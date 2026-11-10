@@ -685,10 +685,8 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
             .ok()
             .and_then(|png| overlays::decode_grey(&png).ok()),
     };
-    match tokio::task::spawn_blocking(move || {
-        preview_jpeg(&kit, &rendering, &req, proxy, focus)
-    })
-    .await
+    match tokio::task::spawn_blocking(move || preview_jpeg(&kit, &rendering, &req, proxy, focus))
+        .await
     {
         Ok(Ok((jpeg, histogram))) => {
             use base64::Engine;
@@ -725,11 +723,7 @@ pub struct LoupeRequest {
     pub color_space: sidecar_color::DisplaySpace,
 }
 
-fn loupe_png(
-    w: &Worker,
-    kit: &export::Kit,
-    req: &LoupeRequest,
-) -> Result<Vec<u8>> {
+fn loupe_png(w: &Worker, kit: &export::Kit, req: &LoupeRequest) -> Result<Vec<u8>> {
     let session = {
         let mut sessions = w.sessions.lock().unwrap();
         sessions.iter().position(|s| s.key == req.key).map(|i| {

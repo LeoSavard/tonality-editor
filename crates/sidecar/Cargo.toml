@@ -1,6 +1,6 @@
 [package]
 name = "sidecar"
-description = "Sidecar: a RAW editor beside Immich. One binary; `sidecar api` and `sidecar worker` run as separate containers."
+description = "Sidecar: a RAW editor that keeps its edits in XMP sidecars. One binary, one command: `sidecar serve`."
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -9,7 +9,6 @@ version.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
-reqwest.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

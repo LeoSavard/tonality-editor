@@ -10,8 +10,8 @@ use std::path::Path;
 
 pub mod af;
 pub mod decoded;
-pub mod formats;
 pub mod dng_write;
+pub mod formats;
 pub mod lens;
 pub mod lensfun;
 pub mod levels;

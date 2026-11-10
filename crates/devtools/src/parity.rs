@@ -32,11 +32,6 @@ struct Case {
     /// `<name>.mono.f32` holds black and white's table over the colour cube.
     #[serde(default)]
     mono: bool,
-    /// `<name>.slide_exposure.f32` and `<name>.slide_response.f32` hold a spectral colour stock's two tables.
-    /// Only written where the operator's standards were there to measure the profile, so a run without them
-    /// simply has no such case rather than a different rendering.
-    #[serde(default)]
-    slide: bool,
     /// `<name>.spots.json` holds retouch spots (with the camera's as-shot multipliers), applied to the source
     /// before anything else.
     #[serde(default)]
@@ -47,32 +42,6 @@ struct Case {
     /// `<name>.defringe.bin` holds the defringe pass's uniform, run over develop's input.
     #[serde(default)]
     defringe: bool,
-    /// `<name>.look.bin` holds the LUT pass's uniform and `<name>.look.f32` its table, RGBA floats this many on
-    /// a side; 0 for no LUT.
-    #[serde(default)]
-    look: u32,
-}
-
-/// The parity case's LUT: a warm, contrasty grade that mixes channels, 17 on a side.
-fn parity_lut() -> sidecar_color::lut::CubeLut {
-    let n = 17u32;
-    let m = (n - 1) as f32;
-    sidecar_color::lut::CubeLut {
-        title: Some("parity".into()),
-        size: n,
-        domain_min: [0.0; 3],
-        domain_max: [1.0; 3],
-        table: (0..n * n * n)
-            .map(|i| {
-                let c = [i % n, (i / n) % n, i / (n * n)].map(|v| v as f32 / m);
-                [
-                    (c[0] * 0.9 + c[1] * 0.15).powf(1.2).min(1.0),
-                    (c[1] * 0.95 + 0.03 * c[2]).powf(1.1),
-                    (c[2] * 0.8 + 0.1 * c[0]).powf(0.9),
-                ]
-            })
-            .collect(),
-    }
 }
 
 /// Masks for the parity case, at half the image's size so both renderers interpolate them: a soft disc and a
@@ -281,7 +250,6 @@ fn cases() -> Vec<Fixture> {
     graded.white_balance.temperature_k = 4300.0;
     graded.white_balance.tint = 12.0;
     graded.exposure.ev = 1.3;
-    graded.exposure.highlight_blend = 1.0;
     graded.tone.contrast = 1.4;
     graded.tone.curve = vec![[0.0, 0.02], [0.25, 0.18], [0.7, 0.8], [1.0, 0.97]];
     graded.mixer.blue = MixerBand {
@@ -385,17 +353,6 @@ fn cases() -> Vec<Fixture> {
         ..phone.clone()
     };
 
-    // Film rendering: the per-channel curves blended with the neutral path, with and without layers on top.
-    let film = |e: &EditParams| EditParams {
-        film: Some(sidecar_color::params::Film {
-            amount: 80.0,
-            interlayer: 60.0,
-            ..Default::default()
-        }),
-        ..e.clone()
-    };
-    let (graded_film, layered_film) = (film(&graded), film(&layered));
-
     // Black and white: a film type behind a filter, read from the table over the colour cube; with layers too.
     let mono = |e: &EditParams, film: &str, filter: &str| EditParams {
         monochrome: Some(sidecar_color::params::Monochrome {
@@ -410,55 +367,19 @@ fn cases() -> Vec<Fixture> {
         mono(&layered, "orthochromatic", "none"),
     );
 
-    // Grain: the hash and both octaves, in black and white, in film colour and on a developed file.
+    // Grain: the hash and both octaves, in black and white, in colour and on a developed file.
     let grain = |e: &EditParams, amount: f64, size: f64| EditParams {
-        grain: Some(sidecar_color::params::Grain {
-            amount,
-            size,
-            layered: false,
-        }),
+        grain: Some(sidecar_color::params::Grain { amount, size }),
         ..e.clone()
     };
-    let (grain_mono, grain_film, grain_heic) = (
+    let (grain_mono, grain_colour, grain_heic) = (
         grain(&graded_mono, 80.0, 100.0),
-        grain(&graded_film, 60.0, 30.0),
+        grain(&graded, 60.0, 30.0),
         grain(&phone, 100.0, 100.0),
     );
-    // Colour film's halation: the red layer's exposure, blurred over the map each side builds, back in.
-    let film_halation = EditParams {
-        film: Some(sidecar_color::params::Film {
-            halation: 100.0,
-            ..graded_film.film.clone().unwrap()
-        }),
-        ..graded_film.clone()
-    };
-    // Colour film's grain per dye layer: three noises, each by its own layer's density.
-    let mut grain_film_layers = grain(&graded_film, 70.0, 40.0);
-    grain_film_layers.grain.as_mut().unwrap().layered = true;
-
-    // Developers: adjacency through the map (built by each side from the picture), development, compensation,
-    // the stain's grain masking; and a light other than daylight.
-    let developed_mono = |e: &EditParams, developer: &str, development: f64, light: &str| {
-        let mut e = e.clone();
-        let m = e.monochrome.as_mut().unwrap();
-        (m.developer, m.development, m.light) = (developer.into(), development, light.into());
-        e
-    };
-    let dev_acutance = developed_mono(&grain_mono, "acutance", 1.0, "daylight");
-    let dev_staining = developed_mono(
-        &grain(&layered_mono, 50.0, 60.0),
-        "staining",
-        -1.0,
-        "tungsten",
-    );
-    let dev_compensating = developed_mono(&graded_mono, "compensating", 0.5, "white-balance");
-    // A named stock: HP5 Plus's sensitivity and toe, with grain and a developer.
-    let mut stock_hp5 = developed_mono(&grain_mono, "staining", 0.0, "daylight");
-    stock_hp5.monochrome.as_mut().unwrap().film = "hp5-plus".into();
-    // SFX 200 behind a red filter: its spectrogram past 700 nm, its shoulder.
-    let mut stock_sfx = graded_mono.clone();
-    stock_sfx.monochrome.as_mut().unwrap().film = "sfx-200".into();
-
+    // Black and white under a light other than daylight.
+    let mut mono_tungsten = grain(&layered_mono, 50.0, 60.0);
+    mono_tungsten.monochrome.as_mut().unwrap().light = "tungsten".into();
     let mut lens = EditParams {
         lens: Some(sidecar_color::params::Lens {
             profile: "sony".into(),
@@ -479,17 +400,6 @@ fn cases() -> Vec<Fixture> {
         ..graded.clone()
     };
 
-    // A LUT at most of its strength, built for video (Rec.709, γ 2.4), over a P3 display.
-    let look = EditParams {
-        lut: Some(sidecar_color::lut::LookLut {
-            id: "0000000000000000".into(),
-            name: "parity".into(),
-            amount: 80.0,
-            space: sidecar_color::lut::LutSpace::Rec709,
-        }),
-        ..graded.clone()
-    };
-
     // A colour range's uniformity on the first synthetic mask: hue and saturation pulled toward its centre.
     let mut uniformity = masked.clone();
     uniformity.masks[0].mask = sidecar_color::color_range::COLOR.into();
@@ -500,23 +410,7 @@ fn cases() -> Vec<Fixture> {
         ..Default::default()
     });
 
-    // Alternative processes: the black and white printed as a cyanotype, and made as a tintype.
-    let process = |name: &str| {
-        let mut e = graded_mono.clone();
-        e.monochrome.as_mut().unwrap().process = name.into();
-        e
-    };
-    let (cyanotype, tintype) = (process("cyanotype"), process("tintype"));
-
-    let mut cases: Vec<Fixture> = vec![
-        (
-            "look".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            look,
-            DisplaySpace::DisplayP3,
-            None,
-        ),
+    vec![
         (
             "defringe".into(),
             nikon_d850(),
@@ -582,22 +476,6 @@ fn cases() -> Vec<Fixture> {
             None,
         ),
         (
-            "cyanotype".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            cyanotype,
-            DisplaySpace::Srgb,
-            None,
-        ),
-        (
-            "tintype".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            tintype,
-            DisplaySpace::Srgb,
-            None,
-        ),
-        (
             "masks".into(),
             nikon_d850(),
             SourceKind::Raw,
@@ -619,14 +497,6 @@ fn cases() -> Vec<Fixture> {
             SourceKind::Developed,
             phone_layered,
             DisplaySpace::DisplayP3,
-            None,
-        ),
-        (
-            "film".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            graded_film,
-            DisplaySpace::Srgb,
             None,
         ),
         (
@@ -732,19 +602,6 @@ fn cases() -> Vec<Fixture> {
             None,
         ),
         (
-            // An edit from before `PROCESS_VERSION` 9: gamut compression in Rec.2020, as it was.
-            "gamut-legacy".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            {
-                let mut e = graded.clone();
-                e.tone.gamut_ap1 = false;
-                e
-            },
-            DisplaySpace::DisplayP3,
-            None,
-        ),
-        (
             // Retouch: a heal, a clone and a red eye on the source before develop, in both renderers.
             "retouch".into(),
             nikon_d850(),
@@ -800,30 +657,6 @@ fn cases() -> Vec<Fixture> {
             None,
         ),
         (
-            // A film negative inverted by its density, its base an orange mask.
-            "negative".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            {
-                let mut e = graded.clone();
-                e.negative = Some(sidecar_color::params::Negative {
-                    base: [0.9, 0.55, 0.3],
-                    gamma: 0.6,
-                });
-                e
-            },
-            DisplaySpace::Srgb,
-            None,
-        ),
-        (
-            "film-layers".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            layered_film,
-            DisplaySpace::DisplayP3,
-            None,
-        ),
-        (
             "mono-red".into(),
             nikon_d850(),
             SourceKind::Raw,
@@ -848,26 +681,18 @@ fn cases() -> Vec<Fixture> {
             None,
         ),
         (
-            "grain-film".into(),
+            "grain-colour".into(),
             nikon_d850(),
             SourceKind::Raw,
-            grain_film,
+            grain_colour,
             DisplaySpace::Srgb,
             None,
         ),
         (
-            "film-halation".into(),
+            "mono-tungsten-layers".into(),
             nikon_d850(),
             SourceKind::Raw,
-            film_halation,
-            DisplaySpace::Srgb,
-            None,
-        ),
-        (
-            "grain-film-layers".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            grain_film_layers,
+            mono_tungsten,
             DisplaySpace::Srgb,
             None,
         ),
@@ -879,98 +704,7 @@ fn cases() -> Vec<Fixture> {
             DisplaySpace::DisplayP3,
             None,
         ),
-        (
-            "dev-acutance".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            dev_acutance,
-            DisplaySpace::Srgb,
-            None,
-        ),
-        (
-            "dev-staining-layers".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            dev_staining,
-            DisplaySpace::Srgb,
-            None,
-        ),
-        (
-            "dev-compensating".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            dev_compensating,
-            DisplaySpace::DisplayP3,
-            None,
-        ),
-        (
-            "stock-hp5".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            stock_hp5,
-            DisplaySpace::Srgb,
-            None,
-        ),
-        (
-            "stock-sfx-red".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            stock_sfx,
-            DisplaySpace::Srgb,
-            None,
-        ),
-    ];
-    // Colour film, spectrally: only where this machine has the two standards the profile is measured through.
-    if slide_standards().is_some() {
-        let stock = |e: &EditParams, amount: f64, light: &str| EditParams {
-            film: Some(sidecar_color::params::Film {
-                amount,
-                interlayer: 45.0,
-                stock: "provia-100f".into(),
-                light: light.into(),
-                halation: 0.0,
-            }),
-            ..e.clone()
-        };
-        cases.push((
-            "slide-provia".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            stock(&graded, 100.0, "daylight"),
-            DisplaySpace::Srgb,
-            None,
-        ));
-        cases.push((
-            "slide-provia-mixed".into(),
-            nikon_d850(),
-            SourceKind::Raw,
-            stock(&layered, 70.0, "tungsten"),
-            DisplaySpace::DisplayP3,
-            None,
-        ));
-    }
-    cases
-}
-
-/// The operator's copies of ISO 5-3's Status A and ISO 7589's sensitometric daylight, as
-/// `sidecar_worker::stocks` reads them. Neither is part of Sidecar, so a machine without them renders no
-/// spectral stock and runs no such parity case.
-fn slide_standards() -> Option<(
-    sidecar_color::slide::Densitometer,
-    [f64; sidecar_color::spectral::SAMPLES],
-)> {
-    let read = |var: &str| std::fs::read_to_string(std::env::var(var).ok()?).ok();
-    let meter = sidecar_color::slide::Densitometer::parse(&read("SIDECAR_STATUS_A")?).ok()?;
-    let daylight = sidecar_color::slide::parse_spectrum(&read("SIDECAR_ISO_DAYLIGHT")?).ok()?;
-    Some((meter, daylight))
-}
-
-/// The profile for whatever stock an edit names, measured here as the worker measures it.
-fn slide_profile(edit: &EditParams) -> Option<sidecar_color::slide::SlideProfile> {
-    let film = edit.film.as_ref()?;
-    let stock = sidecar_color::slide::slide(&film.stock)?;
-    let (meter, daylight) = slide_standards()?;
-    Some(stock.profile(&meter, &daylight))
+    ]
 }
 
 pub fn fixtures(dir: &Path) -> Result<()> {
@@ -978,9 +712,7 @@ pub fn fixtures(dir: &Path) -> Result<()> {
     let mut index = Vec::new();
     for (name, camera, source, edit, display, profile) in cases() {
         let src = synthetic(&camera, 512, 256);
-        let stock = slide_profile(&edit);
-        let packed =
-            sidecar_color::params::pack_with(&edit, &camera, source, display, stock.as_ref());
+        let packed = sidecar_color::pack(&edit, &camera, source, display);
         std::fs::write(dir.join(format!("{name}.src.f16")), src.to_f16_bytes())?;
         std::fs::write(dir.join(format!("{name}.uniform.bin")), &packed.uniform)?;
         std::fs::write(
@@ -1033,30 +765,6 @@ pub fn fixtures(dir: &Path) -> Result<()> {
                 bytemuck::cast_slice(&packed.mono_lut),
             )?;
         }
-        let slide = !packed.slide_exposure.is_empty();
-        if let (true, Some(stock)) = (slide, &stock) {
-            std::fs::write(
-                dir.join(format!("{name}.slide_exposure.f32")),
-                bytemuck::cast_slice(&packed.slide_exposure),
-            )?;
-            std::fs::write(
-                dir.join(format!("{name}.slide_response.f32")),
-                bytemuck::cast_slice(&stock.response),
-            )?;
-        }
-        let look = match &edit.lut {
-            Some(l) => {
-                let lut = parity_lut();
-                let u = l.uniform(display, &lut.header()).unwrap();
-                std::fs::write(dir.join(format!("{name}.look.bin")), u)?;
-                std::fs::write(
-                    dir.join(format!("{name}.look.f32")),
-                    bytemuck::cast_slice(&lut.rgba()),
-                )?;
-                lut.size
-            }
-            None => 0,
-        };
         let defringe = packed.defringe.is_some();
         if let Some(u) = &packed.defringe {
             std::fs::write(dir.join(format!("{name}.defringe.bin")), u)?;
@@ -1094,11 +802,9 @@ pub fn fixtures(dir: &Path) -> Result<()> {
             masks,
             mask_size: if masks > 0 { MASK_SIZE } else { [0; 2] },
             mono,
-            slide,
             spots,
             profile: has_profile,
             defringe,
-            look,
         });
     }
     std::fs::write(dir.join("index.json"), serde_json::to_vec_pretty(&index)?)?;
@@ -1191,36 +897,12 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
         } else {
             Vec::new()
         };
-        let table = |what: &str| -> Result<Vec<f32>> {
-            Ok(match case.slide {
-                true => bytemuck::cast_slice(&std::fs::read(
-                    dir.join(format!("{}.slide_{what}.f32", case.name)),
-                )?)
-                .to_vec(),
-                false => Vec::new(),
-            })
-        };
-        let (slide_exposure, slide_response) = (table("exposure")?, table("response")?);
         let defringe = match case.defringe {
             true => Some(std::fs::read(
                 dir.join(format!("{}.defringe.bin", case.name)),
             )?),
             false => None,
         };
-        let (look_uniform, look_table) = match case.look {
-            0 => (Vec::new(), Vec::new()),
-            _ => (
-                std::fs::read(dir.join(format!("{}.look.bin", case.name)))?,
-                bytemuck::pod_collect_to_vec::<u8, f32>(&std::fs::read(
-                    dir.join(format!("{}.look.f32", case.name)),
-                )?),
-            ),
-        };
-        let look = (case.look > 0).then_some(sidecar_engine::develop::Look {
-            uniform: &look_uniform,
-            size: case.look,
-            table: &look_table,
-        });
         let masks = if case.masks > 0 {
             let params: sidecar_color::params::MaskParams = bytemuck::pod_read_unaligned(
                 &std::fs::read(dir.join(format!("{}.masks.bin", case.name)))?,
@@ -1230,23 +912,16 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
                 textures: mask_textures.iter().map(Option::as_ref).collect(),
                 curves: &curves,
                 mono: &mono,
-                density: None,
                 local: None,
                 haze: None,
                 profile: profile.as_ref(),
                 defringe: defringe.as_deref(),
-                look,
-                slide_exposure: &slide_exposure,
-                slide_response: &slide_response,
             }
         } else {
             sidecar_engine::Masks {
                 mono: &mono,
                 profile: profile.as_ref(),
                 defringe: defringe.as_deref(),
-                look,
-                slide_exposure: &slide_exposure,
-                slide_response: &slide_response,
                 ..sidecar_engine::Masks::none()
             }
         };

@@ -20,20 +20,6 @@ struct Request {
     source: SourceKind,
     #[serde(default)]
     display: DisplaySpace,
-    /// A spectral colour stock's profile, as the browser downloaded it from
-    /// `GET /api/film/stocks/{id}` — its header only; the response table goes straight to the GPU. Absent
-    /// unless the edit names a stock and the server had the standards to measure it.
-    #[serde(default)]
-    slide_profile: Option<SlideHeader>,
-}
-
-/// The profile numbers the uniform needs (`slide::SlideProfile`).
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SlideHeader {
-    offsets: [f32; 3],
-    scale: f32,
-    side: u32,
 }
 
 thread_local! {
@@ -100,16 +86,7 @@ pub unsafe extern "C" fn sc_pack(ptr: *const u8, len: usize) -> *const u8 {
         serde_json::from_slice::<Request>(input)
             .map_err(|e| e.to_string())
             .map(|req| {
-                let profile = req.slide_profile.map(|h| {
-                    sidecar_color::slide::SlideProfile::header(h.offsets, h.scale, h.side)
-                });
-                let p = sidecar_color::params::pack_with(
-                    &req.edit,
-                    &req.camera,
-                    req.source,
-                    req.display,
-                    profile.as_ref(),
-                );
+                let p = sidecar_color::pack(&req.edit, &req.camera, req.source, req.display);
                 let mut out = Vec::with_capacity(p.uniform.len() + p.lut.len() * 4 + 16);
                 out.extend_from_slice(&p.uniform);
                 p.lut
@@ -119,15 +96,9 @@ pub unsafe extern "C" fn sc_pack(ptr: *const u8, len: usize) -> *const u8 {
                 out.extend_from_slice(&p.tint.to_le_bytes());
                 out.extend_from_slice(bytemuck::bytes_of(&p.masks));
                 out.extend_from_slice(bytemuck::cast_slice(&p.mask_curves));
-                // Two tables over the colour cube follow, at most one of them non-empty: black and white's exposures,
-                // and a spectral stock's layer responses — the latter built here from the sheet's sensitivities and the
-                // scene's light, all public (its *response* table is not in this stream; the browser already has it).
-                // Each is preceded by its length in floats, so the reader never has to guess from the uniform or from
-                // the sizes.
+                // Black and white's table over the colour cube, preceded by its length in floats (0 for colour).
                 out.extend_from_slice(&(p.mono_lut.len() as u32).to_le_bytes());
                 out.extend_from_slice(bytemuck::cast_slice(&p.mono_lut));
-                out.extend_from_slice(&(p.slide_exposure.len() as u32).to_le_bytes());
-                out.extend_from_slice(bytemuck::cast_slice(&p.slide_exposure));
                 // The camera profile pass, when the edit renders with one: its uniform's length in bytes (0 for
                 // none), the uniform, then its two tables, each preceded by its length in floats.
                 match &p.profile {
@@ -146,37 +117,6 @@ pub unsafe extern "C" fn sc_pack(ptr: *const u8, len: usize) -> *const u8 {
                 out.extend_from_slice(&(defringe.len() as u32).to_le_bytes());
                 out.extend_from_slice(defringe);
                 out
-            }),
-    )
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct AdoptRequest {
-    edit: EditParams,
-    /// A developed file has no baseline, shoulder or bleach to take up (`adopt_current_rendering`).
-    #[serde(default)]
-    developed: bool,
-}
-
-/// `{ edit, developed }` → `{ edit, changed }`: the edit rendering by today's rules, and whether that is
-/// any different from how it renders now. The rule lives in `sidecar_color` so the browser and the server
-/// cannot drift on what "today's rendering" means.
-///
-/// # Safety
-/// `ptr` must point to `len` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sc_adopt_rendering(ptr: *const u8, len: usize) -> *const u8 {
-    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
-    respond(
-        serde_json::from_slice::<AdoptRequest>(input)
-            .map_err(|e| e.to_string())
-            .and_then(|req| {
-                let mut edit = req.edit;
-                let changed = edit.behind_current_rendering(req.developed);
-                edit.adopt_current_rendering(req.developed);
-                serde_json::to_vec(&serde_json::json!({ "edit": edit, "changed": changed }))
-                    .map_err(|e| e.to_string())
             }),
     )
 }
@@ -310,45 +250,6 @@ pub unsafe extern "C" fn sc_pack_lens(ptr: *const u8, len: usize) -> *const u8 {
     )
 }
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ToneCurveRequest {
-    #[serde(default)]
-    curve: Vec<[f64; 2]>,
-    #[serde(default)]
-    highlights: f64,
-    #[serde(default)]
-    shadows: f64,
-}
-
-/// `{ curve, highlights, shadows }` → `4,096 × f32` LUT bytes (`sidecar_color::spline::tone_curve_lut`), the
-/// same one `sc_pack` bakes into its own result. `curve: []` with the current Highlights/Shadows is the
-/// "ghost" line the curve editor draws for what the sliders alone would do — see
-/// `web/src/lib/ui/CurveEditor.svelte` and docs/ROADMAP.md.
-///
-/// # Safety
-/// `ptr` must point to `len` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sc_tone_curve_lut(ptr: *const u8, len: usize) -> *const u8 {
-    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
-    respond(
-        serde_json::from_slice::<ToneCurveRequest>(input)
-            .map_err(|e| e.to_string())
-            .map(|req| {
-                let lut = sidecar_color::spline::tone_curve_lut(
-                    &req.curve,
-                    req.highlights,
-                    req.shadows,
-                    sidecar_color::spline::LUT_SIZE,
-                );
-                let mut out = Vec::with_capacity(lut.len() * 4);
-                lut.iter()
-                    .for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
-                out
-            }),
-    )
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct NeutralRequest {
@@ -408,84 +309,6 @@ pub unsafe extern "C" fn sc_camera_color(ptr: *const u8, len: usize) -> *const u
         serde_json::from_slice::<sidecar_color::camera::LibrawColor>(input)
             .map_err(|e| e.to_string())
             .and_then(|c| serde_json::to_vec(&c.camera_color()).map_err(|e| e.to_string())),
-    )
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct DepthRequest {
-    edit: EditParams,
-    /// The photo's airlight, camera RGB (from the mask set).
-    airlight: [f32; 3],
-    /// The texture's size: the whole proxy, which is the frame the depth map covers.
-    frame: [u32; 2],
-}
-
-/// `{ edit, airlight, frame }` → the depth passes' uniform (`sidecar_color::depth::pack`, 64 bytes), or nothing
-/// when the edit neither blurs nor hazes by distance.
-///
-/// # Safety
-/// `ptr` must point to `len` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sc_pack_depth(ptr: *const u8, len: usize) -> *const u8 {
-    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
-    respond(
-        serde_json::from_slice::<DepthRequest>(input)
-            .map_err(|e| e.to_string())
-            .map(|req| {
-                sidecar_color::depth::pack(&req.edit, req.airlight, req.frame, [0.0; 2])
-                    .map(|p| bytemuck::bytes_of(&p).to_vec())
-                    .unwrap_or_default()
-            }),
-    )
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct LookRequest {
-    lut: sidecar_color::lut::LookLut,
-    display: DisplaySpace,
-    header: sidecar_color::lut::CubeHeader,
-}
-
-/// `{ lut, display, header }` → the LUT pass's uniform (`LookLut::uniform`, 128 bytes), or no bytes when the
-/// amount leaves nothing to do.
-///
-/// # Safety
-/// `ptr` must point to `len` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sc_pack_look(ptr: *const u8, len: usize) -> *const u8 {
-    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
-    respond(
-        serde_json::from_slice::<LookRequest>(input)
-            .map_err(|e| e.to_string())
-            .map(|req| {
-                req.lut
-                    .uniform(req.display, &req.header)
-                    .unwrap_or_default()
-            }),
-    )
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ProofRequest {
-    display: DisplaySpace,
-    header: sidecar_color::lut::CubeHeader,
-    warn: bool,
-}
-
-/// `{ display, header, warn }` → a soft proof's uniform for the LUT pass (`lut::proof_uniform`, 128 bytes).
-///
-/// # Safety
-/// `ptr` must point to `len` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sc_pack_proof(ptr: *const u8, len: usize) -> *const u8 {
-    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
-    respond(
-        serde_json::from_slice::<ProofRequest>(input)
-            .map_err(|e| e.to_string())
-            .map(|req| sidecar_color::lut::proof_uniform(req.display, &req.header, req.warn)),
     )
 }
 
@@ -569,7 +392,7 @@ mod tests {
             }
         }
         assert!(
-            seen >= 9,
+            seen >= 8,
             "found {seen} request structs; has the source layout changed?"
         );
     }

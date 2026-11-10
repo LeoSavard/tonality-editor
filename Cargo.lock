@@ -2343,7 +2343,6 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
- "reqwest",
  "sidecar-api",
  "sidecar-worker",
  "tokio",

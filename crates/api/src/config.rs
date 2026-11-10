@@ -43,6 +43,7 @@ impl Default for Lensfun {
 pub struct Server {
     /// Loopback by default: there is no sign-in, so whoever reaches this address edits the photos.
     pub listen: String,
+    /// Where the worker listens. `sidecar serve` sets it to the loopback port its own worker took.
     pub worker_url: String,
     pub web_root: PathBuf,
     pub state_dir: PathBuf,

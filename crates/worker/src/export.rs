@@ -560,12 +560,8 @@ pub fn render(
     }
 
     // Masks cover the whole frame, here and in develop: the detail pass reads them for its layers.
-    let mask_textures = rendering.mask_textures(
-        kit,
-        &req.edit,
-        flip,
-        [source.width(), source.height()],
-    );
+    let mask_textures =
+        rendering.mask_textures(kit, &req.edit, flip, [source.width(), source.height()]);
     let settings = detail_settings(&req.edit);
     if !settings.is_noop() {
         stage(tx, "detail", 0.35);

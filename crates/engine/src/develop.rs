@@ -416,8 +416,7 @@ impl DevelopPass {
         use sidecar_color::params::{CLARITY_EPS, CLARITY_RADIUS, TEXTURE_EPS, TEXTURE_RADIUS};
         let size = [small.width(), small.height()];
         // Radii in the map's own texels.
-        let texels =
-            frame[0].max(frame[1]) as f64 / sidecar_color::maps::map_scale(frame) as f64;
+        let texels = frame[0].max(frame[1]) as f64 / sidecar_color::maps::map_scale(frame) as f64;
         let band = |radius: f64, eps: f64| {
             self.guided
                 .coefficients(

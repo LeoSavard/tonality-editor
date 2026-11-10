@@ -1864,14 +1864,12 @@ mod tests {
             at(Some(Grain {
                 amount: 0.0,
                 size: 50.0,
-                ..Default::default()
             })),
             [0.0; 4]
         );
         let g = at(Some(Grain {
             amount: 50.0,
             size: 100.0,
-            ..Default::default()
         }));
         assert!((g[0] - 0.3).abs() < 1e-6);
         assert!((g[1] as f64 - 40.0 / 36_000.0).abs() < 1e-9);
@@ -1879,7 +1877,6 @@ mod tests {
             (Grain {
                 amount: 0.0,
                 size: 0.0,
-                ..Default::default()
             }
             .microns()
                 - 5.0)

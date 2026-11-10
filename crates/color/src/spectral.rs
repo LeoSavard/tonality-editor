@@ -597,13 +597,6 @@ mod tests {
         );
     }
 
-    /// A film's filter factor behind one of our filters, in light `light`.
-    fn factor(s: &[f64; SAMPLES], filter: &str, light: &[f64; SAMPLES]) -> f64 {
-        let t = filter_transmission(filter).unwrap();
-        let open: f64 = (0..SAMPLES).map(|i| light[i] * s[i]).sum();
-        open / (0..SAMPLES).map(|i| light[i] * s[i] * t[i]).sum::<f64>()
-    }
-
     #[test]
     fn the_grid_is_quick_enough() {
         let t = std::time::Instant::now();
