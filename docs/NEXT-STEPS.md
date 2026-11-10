@@ -114,6 +114,28 @@ highlight reconstruction's colour being pulled into view, not something Keep det
 - *Grey is confirmed on real reconstruction*: with the magenta gone, the reconstructed sun area at Highlights
   −100 is a flat light grey (`testdata/cache/clip-fix-survey.jpg`, right). Sub-steps 1–2 below still stand for
   the numbers; the remedies in 4 are unchanged.
+- *The mechanism, from the code* (`shaders/client/develop.wgsl`, the fade to neutral; `rcd_rb_green.wgsl`, clip
+  coverage):
+  1. A pixel's alpha is 1 when any sample in its 2×2 neighbourhood saturated, so it covers partly clipped
+     pixels as well as fully clipped ones; the downsample averages it into a fraction at the edges.
+  2. The develop pass fades colour to neutral by that alpha, after the tone map: an area the sensor did not
+     measure renders without colour. That was chosen when such areas always rendered at white (DESIGN §7
+     "What a blown highlight does", PROCESS_VERSION 5), where neutral is what white looks like anyway.
+  3. The light curve has no notion of clipping: Highlights −100 takes a pixel at the clip level, 3.63 stops
+     over grey, to about 1.65 stops over grey. Neutral plus dimmed is the flat grey.
+  4. The "blue rim" on `_D5N3075.NEF` is measured light around the clipped window: its blue is the scene's
+     (daylight through the window under an indoor white balance), visible at rest as a pale cyan edge and
+     plainly once Highlights dims everything. It reads as a rim because the interior beside it has had its
+     colour removed, not because the edge is wrong.
+- *Remedies to put to the owner* (crops: `testdata/cache/keep3/` at rest, k0, k100; `clip-fix-survey.jpg`):
+  a. **The clip stays white.** Highlights compresses the measured range only: alpha-covered pixels keep the
+     level the curve gives the clip point at rest (display white). Closest to "the sensor saw at least this
+     much"; the rim stays the pale edge it is at rest. Risk: a step in level where measured meets clipped.
+  b. **The clip takes its surroundings' colour.** Keep the curve, but fill unmeasured pixels with the chromaticity
+     of the measured pixels around them (the reconstruction's estimate already carries one) instead of
+     neutral. A darkened blown sky comes out pale blue, not grey. Risk: colour that was never measured.
+  c. **Both.** a for level, b for the transition from measured to clipped.
+  Build the chosen one behind an edit field that defaults to today's rendering, as Keep detail does.
 
 1. Use `sidecar-dev levels <file>` to find where the sensor clips, in stops over grey, on `_D5N3075.NEF`.
 2. Render Highlights 0 / −50 / −100 and read the window's output level. Confirm the 1.65-stop figure above.
