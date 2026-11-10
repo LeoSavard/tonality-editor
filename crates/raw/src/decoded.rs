@@ -63,7 +63,7 @@ pub struct Decoded {
 /// Extensions handled here. RAW extensions are LibRaw's business; the list lives in `sidecar_template` so
 /// the api can answer "will this open?" without depending on LibRaw.
 pub fn is_supported(path: &Path) -> bool {
-    sidecar_template::is_image(path)
+    crate::formats::is_image(path)
 }
 
 fn extension(path: &Path) -> String {

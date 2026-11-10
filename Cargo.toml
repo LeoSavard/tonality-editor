@@ -2,7 +2,7 @@
 resolver = "3"
 members = [
   "crates/shaders", "crates/color", "crates/color-wasm", "crates/engine", "crates/devtools",
-  "crates/libraw-sys", "crates/raw", "crates/template", "crates/xmp", "crates/worker", "crates/api", "crates/sidecar",
+  "crates/libraw-sys", "crates/raw", "crates/xmp", "crates/worker", "crates/api", "crates/sidecar",
   "crates/uniform", "crates/uniform-derive",
 ]
 
@@ -52,7 +52,6 @@ sidecar-shaders = { path = "crates/shaders" }
 sidecar-color = { path = "crates/color" }
 sidecar-engine = { path = "crates/engine" }
 sidecar-raw = { path = "crates/raw" }
-sidecar-template = { path = "crates/template" }
 sidecar-xmp = { path = "crates/xmp" }
 sidecar-worker = { path = "crates/worker" }
 sidecar-api = { path = "crates/api" }

@@ -45,9 +45,6 @@ pub struct RenderRequest {
     pub long_edge: Option<u32>,
     /// Written into the export's XMP.
     pub sidecar: serde_json::Value,
-    /// The asset key, for the masks the edit names.
-    #[serde(default)]
-    pub key: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -75,7 +72,6 @@ pub struct Kit {
     pub lens: sidecar_engine::lens::LensPass,
     pub warp: sidecar_engine::warp::WarpPass,
     pub brush: sidecar_engine::brush::Brush,
-    pub depth: sidecar_engine::depth::DepthPass,
     pub retouch: sidecar_engine::retouch::RetouchPass,
     pub lensfun: std::sync::Arc<crate::lensfun::Lensfun>,
 }
@@ -117,7 +113,6 @@ pub fn detail_settings(edit: &EditParams) -> sidecar_engine::detail::DetailSetti
         sharpen_amount: d.sharpen_amount as f32,
         sharpen_radius: d.sharpen_radius as f32,
         sharpen_iterations: d.sharpen_iterations,
-        noise_model: d.noise_model,
         // Slot `i` is `edit.masks[i]`, as the mask textures are.
         layers: edit
             .masks
@@ -174,13 +169,8 @@ impl Rendering {
         }
     }
 
-    /// A spectral colour stock's profile comes from `crate::stocks`, which measures it from the operator's own
-    /// copies of the standards and caches it: it depends on the stock and those files, nothing about the photo
-    /// or the edit, so it is looked up here rather than threaded through every caller. Without it a named
-    /// stock falls back to the per-channel film approximation.
     pub fn pack(&self, edit: &EditParams, display: DisplaySpace) -> Packed {
-        let profile = crate::stocks::for_edit(edit);
-        sidecar_color::params::pack_with(edit, &self.color, self.kind, display, profile.as_deref())
+        sidecar_color::params::pack(edit, &self.color, self.kind, display)
     }
 
     /// The lens pass's uniforms for this edit over a texture holding the whole frame at `frame` pixels, with
@@ -217,15 +207,14 @@ impl Rendering {
     }
 
     /// The edit's masks as textures covering the same frame as a source of `frame` pixels this rendering
-    /// corrects. A model's mask comes in the proxy's frame, oriented as the photo is shown, and brush strokes
-    /// are placed in that frame too; `flip` is the orientation the source still has to have applied, which
-    /// they are taken back through. The lens correction then moves them as it moves the source — without
-    /// vignetting, whose gain would change a mask's values rather than where they are.
+    /// corrects. Gradients and brush strokes are placed in the photo as shown; `flip` is the orientation the
+    /// source still has to have applied, which they are taken back through. The lens correction then moves them
+    /// as it moves the source — without vignetting, whose gain would change a mask's values rather than where
+    /// they are.
     pub fn mask_textures(
         &self,
         kit: &Kit,
         edit: &EditParams,
-        masks: &[Option<RgbaF32>],
         flip: i32,
         frame: [u32; 2],
     ) -> Vec<Option<wgpu::Texture>> {
@@ -237,8 +226,7 @@ impl Rendering {
         edit.masks
             .iter()
             .take(sidecar_color::params::MAX_MASKS)
-            .enumerate()
-            .map(|(i, layer)| {
+            .map(|layer| {
                 if !layer.renders() {
                     return None;
                 }
@@ -265,12 +253,7 @@ impl Rendering {
                             }),
                         ))
                     }
-                    _ => masks.get(i).cloned().flatten().map(|m| {
-                        sidecar_engine::upload_rgba16(
-                            &kit.gpu,
-                            &m.oriented(sidecar_engine::inverse_flip(flip)),
-                        )
-                    }),
+                    _ => None,
                 };
                 if layer.strokes.is_empty() && layer.range.is_none() && layer.edge.is_none() {
                     return Some(self.correct(kit, &geometry, base?));
@@ -306,71 +289,6 @@ impl Rendering {
             .collect()
     }
 
-    /// The depth map in the frame a source of `frame` pixels this rendering corrects: taken back through the
-    /// orientation `flip` still has to apply and lens-corrected as the source is (without vignetting), as a
-    /// mask is.
-    pub fn depth_texture(
-        &self,
-        kit: &Kit,
-        edit: &EditParams,
-        depth: &RgbaF32,
-        flip: i32,
-    ) -> wgpu::Texture {
-        let mut geometry = edit.clone();
-        if let Some(lens) = &mut geometry.lens {
-            lens.vignetting = 0.0;
-        }
-        let base = sidecar_engine::upload_rgba16(
-            &kit.gpu,
-            &depth.clone().oriented(sidecar_engine::inverse_flip(flip)),
-        );
-        self.correct(kit, &geometry, base)
-    }
-
-    /// `depth`, the model's map, with the photo's own edges (`DepthPass::refined`). `photo` is the whole frame
-    /// in linear light, as the map describes it — never a tile, since the two are sampled across the same
-    /// frame. Falls back to the map it was given when the frame is small enough that there is nothing to
-    /// repair. Done once per photo, before any tiling: it depends on no slider.
-    pub fn refine_depth(
-        &self,
-        kit: &Kit,
-        photo: &wgpu::Texture,
-        depth: wgpu::Texture,
-        frame: [u32; 2],
-    ) -> wgpu::Texture {
-        let out = sidecar_color::depth::refined_size(frame);
-        kit.depth
-            .refined(&kit.gpu, photo, &depth, out)
-            .unwrap_or(depth)
-    }
-
-    /// `source` — the whole frame, `frame` pixels, or a tile of it at `offset` — through the edit's haze and lens
-    /// blur, when it has either and `depth` is here. A tile needs `DepthParams::reach` of margin around what is
-    /// kept of it to come out as the whole picture would.
-    #[allow(clippy::too_many_arguments)]
-    pub fn depth_effects(
-        &self,
-        kit: &Kit,
-        edit: &EditParams,
-        depth: Option<(&crate::masks::DepthMap, &wgpu::Texture)>,
-        source: wgpu::Texture,
-        frame: [u32; 2],
-        offset: [u32; 2],
-    ) -> wgpu::Texture {
-        let Some((map, texture)) = depth else {
-            return source;
-        };
-        match sidecar_color::depth::pack(
-            edit,
-            map.airlight,
-            frame,
-            [offset[0] as f32, offset[1] as f32],
-        ) {
-            Some(params) => kit.depth.apply(&kit.gpu, &source, texture, &params),
-            None => source,
-        }
-    }
-
     /// Crop, straighten, keystone and turn a developed texture holding the whole picture in the orientation
     /// `flip` leaves pending, into the output, oriented. `None` when the edit has no geometry: the caller
     /// orients as before.
@@ -404,15 +322,11 @@ pub fn oriented_size(size: [u32; 2], flip: i32) -> [u32; 2] {
     }
 }
 
-/// `pack`'s mask uniforms, curves, and the textures for them, ready for `DevelopPass::render`. A spectral
-/// colour stock's response table comes from its profile (`Worker::slide_profile`), not from `pack`, which is
-/// also compiled to wasm and must stay clear of the standards it is measured through; `&[]` is no stock.
+/// `pack`'s mask uniforms, curves, and the textures for them, ready for `DevelopPass::render`.
 pub fn masks_for<'a>(
     packed: &'a Packed,
     textures: &'a [Option<wgpu::Texture>],
     frame: [f32; 4],
-    slide_response: &'a [f32],
-    look: Option<&'a crate::luts::Loaded>,
 ) -> sidecar_engine::Masks<'a> {
     let mut params = packed.masks;
     params.frame = frame;
@@ -421,14 +335,10 @@ pub fn masks_for<'a>(
         textures: textures.iter().map(Option::as_ref).collect(),
         curves: &packed.mask_curves,
         mono: &packed.mono_lut,
-        density: None,
         local: None,
         haze: None,
         profile: packed.profile.as_ref(),
         defringe: packed.defringe.as_deref(),
-        look: look.map(crate::luts::Loaded::look),
-        slide_exposure: &packed.slide_exposure,
-        slide_response,
     }
 }
 
@@ -635,12 +545,9 @@ fn copy_metadata(raw: &Path, out: &Path, width: u32, height: u32) -> Result<()> 
     Ok(())
 }
 
-/// `masks` are the edit's masks from the cache, in the order it names them (`Worker::mask_images`).
 pub fn render(
     kit: &Kit,
     req: &RenderRequest,
-    masks: &[Option<RgbaF32>],
-    depth: Option<&crate::masks::DepthMap>,
     outbox: &Path,
     tx: &Sender<Progress>,
 ) -> Result<Progress> {
@@ -656,7 +563,6 @@ pub fn render(
     let mask_textures = rendering.mask_textures(
         kit,
         &req.edit,
-        masks,
         flip,
         [source.width(), source.height()],
     );
@@ -677,32 +583,15 @@ pub fn render(
         stage(tx, "lens", 0.42);
         source = rendering.correct(kit, &req.edit, source);
     }
-    if let Some(map) = depth {
-        stage(tx, "depth", 0.44);
-        let frame = [source.width(), source.height()];
-        let texture = rendering.depth_texture(kit, &req.edit, &map.image, flip);
-        let texture = rendering.refine_depth(kit, &source, texture, frame);
-        source =
-            rendering.depth_effects(kit, &req.edit, Some((map, &texture)), source, frame, [0, 0]);
-    }
 
     stage(tx, "develop", 0.45);
     let packed = rendering.pack(&req.edit, req.color_space);
-    let profile = crate::stocks::for_edit(&req.edit);
-    let slide_response = crate::stocks::response(&profile);
-    let look = crate::luts::for_edit(&req.edit, req.color_space)?;
     let developed = kit.develop.render(
         &kit.gpu,
         &source,
         &packed.uniform,
         &packed.lut,
-        &masks_for(
-            &packed,
-            &mask_textures,
-            [0.0; 4],
-            slide_response,
-            look.as_ref(),
-        ),
+        &masks_for(&packed, &mask_textures, [0.0; 4]),
     )?;
     drop(source);
     drop(mask_textures);

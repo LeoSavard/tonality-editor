@@ -360,31 +360,20 @@ impl History {
         self.nodes.iter().any(|n| n.parent.as_deref() == Some(id))
     }
 
-    /// A version as the editor should see it: `edit_of`, brought to the current `PROCESS_VERSION`. Each node
-    /// records the version it was saved under (the root holds all of `EditParams`, a later node's delta any
-    /// change to it), so a version saved before an upgrade migrates and one saved after is left alone. This
-    /// is what `GET …/history` lists and what a checkout makes current.
+    /// A version as the editor should see it: `edit_of`, rendered as this build renders (the core has one
+    /// rendering, `PROCESS_VERSION`, and no older ones to pin a version to). This is what `GET …/history` lists
+    /// and what a checkout makes current. The original is the absence of an edit: today's defaults.
     pub fn version_of(&self, id: &str) -> Result<EditParams> {
-        // The original is the one node nobody approved: it is the absence of an edit, not a picture someone
-        // chose, so there is nothing to preserve and `migrate`'s pinning has no one to answer to. A history
-        // begun under an older version stored *its* defaults here, and handing those back meant "open the
-        // original" gave a rendering no one had ever asked for — and, through `adopt_current_rendering`'s
-        // absence back then, no way out of either. The original means this file as Sidecar renders it today.
-        //
-        // Only what is *handed out* changes. `edit_of` still rebuilds the stored root as written, because
-        // every child's delta was taken against that and replaying one onto a different base would move
-        // versions nobody touched.
         if id == ORIGINAL {
             return Ok(EditParams::default());
         }
         let mut edit = self.edit_of(id)?;
-        edit.migrate();
+        edit.process_version = sidecar_color::params::PROCESS_VERSION;
         Ok(edit)
     }
 
     /// The full edit a node stands for, rebuilt from the root down its ancestry, exactly as stored. Deltas are
-    /// taken against this, so it must not migrate: a delta computed against a migrated parent would be
-    /// replayed onto the unmigrated one. Anything handed out goes through `version_of`.
+    /// taken against this, so it is handed back as written. Anything handed out goes through `version_of`.
     pub fn edit_of(&self, id: &str) -> Result<EditParams> {
         let mut chain = Vec::new();
         let mut at = Some(id.to_string());

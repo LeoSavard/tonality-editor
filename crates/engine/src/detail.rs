@@ -92,9 +92,6 @@ pub struct DetailSettings {
     /// Gaussian sigma in pixels.
     pub sharpen_radius: f32,
     pub sharpen_iterations: u32,
-    /// Stabilize with this photo's measured noise model (`noise`), not the fixed transform an edit saved
-    /// before `PROCESS_VERSION` 8 was denoised with.
-    pub noise_model: bool,
     /// Mask layers that change the noise reduction or the sharpening where they are.
     pub layers: Vec<LayerDetail>,
 }
@@ -692,7 +689,7 @@ impl Detail {
         let strength = self.strength_map(gpu, s, masks, [src.width(), src.height()]);
         let mut cur = src;
         if s.most_denoise() > 0.0 || s.denoise_chroma > 0.0 {
-            let stab = noise.stabilization(s.noise_model);
+            let stab = noise.stabilization(true);
             cur = self.denoise(gpu, &cur, &stab, &strength, s.denoise_chroma);
         }
         if s.most_sharpen() > 0.0 {
@@ -785,7 +782,6 @@ mod tests {
                 sharpen_amount: 0.0,
                 sharpen_radius: 1.0,
                 sharpen_iterations: 10,
-                noise_model: false,
                 layers: vec![LayerDetail {
                     slot: 0,
                     noise: 100.0,

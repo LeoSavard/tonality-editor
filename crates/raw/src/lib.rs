@@ -10,14 +10,12 @@ use std::path::Path;
 
 pub mod af;
 pub mod decoded;
+pub mod formats;
 pub mod dng_write;
-pub mod gain_map;
-pub mod heif_aux;
 pub mod lens;
 pub mod lensfun;
 pub mod levels;
 pub mod linear_dng;
-pub mod portrait_depth;
 pub use af::AfPoint;
 pub use decoded::SourceSpace;
 pub use sidecar_color::SourceKind;
@@ -450,7 +448,7 @@ mod tests {
         for path in entries
             .flatten()
             .map(|e| e.path())
-            .filter(|p| sidecar_template::is_raw(p))
+            .filter(|p| crate::formats::is_raw(p))
         {
             // Something LibRaw can't open at all is not what this compares.
             let Ok(full) = RawFile::open(&path) else {

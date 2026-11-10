@@ -4,17 +4,11 @@
 //! `POST /v1/ingest { path }`                 hash, read metadata, cache it, pre-build proxies
 //! `GET  /v1/assets/{key}/meta`               cached metadata
 //! `GET  /v1/assets/{key}/proxy?long_edge=N`  RGBA16F proxy bytes; `X-Width`, `X-Height` headers
-//! `GET  /v1/assets/{key}/masks[/{name}]`     masks from the models (`masks.rs`)
 
 pub mod camera;
 pub mod export;
 pub mod lensfun;
-pub mod luts;
-pub mod masks;
-pub mod ml;
-pub mod models;
 pub mod overlays;
-pub mod stocks;
 
 use anyhow::{Context, Result};
 use axum::{
@@ -103,8 +97,6 @@ pub struct Worker {
     /// Full-resolution linear buffers of recently opened photos, for loupe tiles (most recent first).
     sessions: Mutex<Vec<Session>>,
     lensfun: Arc<lensfun::Lensfun>,
-    /// `sidecar-ml`, in the `-ml` image only; masks are unavailable without it.
-    ml: Option<Arc<ml::Ml>>,
 }
 
 /// The camera's own rendering is cached under its own marker, because what invalidates it is how the JPEG
@@ -131,7 +123,6 @@ fn sweep_stale_cache(cache: &std::path::Path) {
     for (dir, marker) in [
         ("proxies", &generation),
         ("focus", &generation),
-        ("masks", &generation),
         ("camera", &camera),
     ] {
         let Ok(entries) = std::fs::read_dir(cache.join(dir)) else {
@@ -168,10 +159,7 @@ impl Worker {
         std::fs::create_dir_all(cache.join("proxies"))?;
         std::fs::create_dir_all(cache.join("focus"))?;
         std::fs::create_dir_all(cache.join("outbox"))?;
-        std::fs::create_dir_all(cache.join("masks"))?;
         sweep_stale_cache(&cache);
-        stocks::set_cache_dir(&cache);
-        luts::set_cache_dir(&cache)?;
         let lensfun = Arc::new(lensfun::Lensfun::open(cache.join("lensfun")));
         let kit = sidecar_engine::Gpu::new_headless().and_then(|gpu| {
             let ingest = sidecar_engine::Ingest::new(&gpu)?;
@@ -180,7 +168,6 @@ impl Worker {
             let lens = sidecar_engine::lens::LensPass::new(&gpu)?;
             let warp = sidecar_engine::warp::WarpPass::new(&gpu)?;
             let brush = sidecar_engine::brush::Brush::new(&gpu)?;
-            let depth = sidecar_engine::depth::DepthPass::new(&gpu)?;
             let retouch = sidecar_engine::retouch::RetouchPass::new(&gpu)?;
             Ok(export::Kit {
                 gpu,
@@ -190,7 +177,6 @@ impl Worker {
                 lens,
                 warp,
                 brush,
-                depth,
                 retouch,
                 lensfun: lensfun.clone(),
             })
@@ -209,7 +195,6 @@ impl Worker {
                 None
             }
         };
-        let ml = ml::Ml::discover(&cache.join("ml")).map(Arc::new);
         Ok(Arc::new(Self {
             cache,
             paths: Mutex::new(HashMap::new()),
@@ -220,7 +205,6 @@ impl Worker {
             export_slot: Semaphore::new(1),
             sessions: Mutex::new(Vec::new()),
             lensfun,
-            ml,
         }))
     }
 
@@ -618,8 +602,6 @@ fn preview_jpeg(
     rendering: &export::Rendering,
     req: &PreviewRequest,
     proxy: (u32, u32, Bytes),
-    masks: &[Option<sidecar_engine::RgbaF32>],
-    depth: Option<&masks::DepthMap>,
     focus: Option<sidecar_engine::RgbaF32>,
 ) -> Result<(Vec<u8>, Vec<u32>)> {
     let (width, height, bytes) = proxy;
@@ -630,40 +612,15 @@ fn preview_jpeg(
     // The proxy is oriented already, as the spots are.
     let source = export::retouch(kit, rendering, &req.edit, &source, 0).unwrap_or(source);
     let source = rendering.correct(kit, &req.edit, source);
-    let depth_texture = depth.map(|d| {
-        rendering.refine_depth(
-            kit,
-            &source,
-            rendering.depth_texture(kit, &req.edit, &d.image, 0),
-            [width, height],
-        )
-    });
-    let source = rendering.depth_effects(
-        kit,
-        &req.edit,
-        depth.zip(depth_texture.as_ref()),
-        source,
-        [width, height],
-        [0, 0],
-    );
     let packed = rendering.pack(&req.edit, req.color_space);
-    let profile = stocks::for_edit(&req.edit);
-    let slide_response = stocks::response(&profile);
-    let look = luts::for_edit(&req.edit, req.color_space)?;
     // The proxy is oriented already, as the masks are.
-    let mask_textures = rendering.mask_textures(kit, &req.edit, masks, 0, [width, height]);
+    let mask_textures = rendering.mask_textures(kit, &req.edit, 0, [width, height]);
     let developed = kit.develop.render(
         &kit.gpu,
         &source,
         &packed.uniform,
         &packed.lut,
-        &export::masks_for(
-            &packed,
-            &mask_textures,
-            [0.0; 4],
-            slide_response,
-            look.as_ref(),
-        ),
+        &export::masks_for(&packed, &mask_textures, [0.0; 4]),
     )?;
     let developed = rendering
         .warp(kit, &req.edit, &developed, 0)
@@ -719,8 +676,6 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
         Ok(m) => export::Rendering::of(&m.info),
         Err(e) => return internal(e),
     };
-    let masks = w.mask_images(&req.key, &req.edit).await;
-    let depth = w.depth_map(&req.key, &req.edit).await;
     // Focus peaking reads the focus mask made with this proxy.
     let focus = match req.overlays & overlays::PEAKING {
         0 => None,
@@ -728,10 +683,10 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
             .focus(&req.key, edge)
             .await
             .ok()
-            .and_then(|png| masks::decode_grey(&png).ok()),
+            .and_then(|png| overlays::decode_grey(&png).ok()),
     };
     match tokio::task::spawn_blocking(move || {
-        preview_jpeg(&kit, &rendering, &req, proxy, &masks, depth.as_ref(), focus)
+        preview_jpeg(&kit, &rendering, &req, proxy, focus)
     })
     .await
     {
@@ -774,8 +729,6 @@ fn loupe_png(
     w: &Worker,
     kit: &export::Kit,
     req: &LoupeRequest,
-    masks: &[Option<sidecar_engine::RgbaF32>],
-    depth: Option<&masks::DepthMap>,
 ) -> Result<Vec<u8>> {
     let session = {
         let mut sessions = w.sessions.lock().unwrap();
@@ -819,33 +772,19 @@ fn loupe_png(
     let settings = export::detail_settings(&req.edit);
     let m = settings.margin();
     let packed = rendering.pack(&req.edit, req.color_space);
-    let profile = stocks::for_edit(&req.edit);
-    let slide_response = stocks::response(&profile);
-    let look = luts::for_edit(&req.edit, req.color_space)?;
     // Masks cover the whole frame; each develop below says where its tile sits in it.
-    let mask_textures = rendering.mask_textures(kit, &req.edit, masks, flip, [sw, sh]);
-    // Black and white's adjacency map covers the whole frame too: averaged down, lens-corrected at that size as
-    // export corrects the whole, then developed and blurred.
+    let mask_textures = rendering.mask_textures(kit, &req.edit, flip, [sw, sh]);
+    // The whole frame averaged down and lens-corrected at that size, as export corrects the whole: what the
+    // frame-wide maps below are made from.
     let small_whole = || {
-        let small = kit.develop.density_source(&kit.gpu, &source);
+        let small = kit.develop.map_source(&kit.gpu, &source);
         let size = [small.width(), small.height()];
         match rendering.lens_params(&req.edit, size, [0.0; 2], [0.0; 2]) {
             Some(p) => kit.lens.apply(&kit.gpu, &small, &p, size),
             None => small,
         }
     };
-    let density = match sidecar_engine::needs_density_map(&packed.uniform) {
-        true => Some(kit.develop.density_map(
-            &kit.gpu,
-            &small_whole(),
-            [sw, sh],
-            &packed.uniform,
-            &packed.lut,
-            &export::masks_for(&packed, &mask_textures, [0.0; 4], slide_response, None),
-        )?),
-        false => None,
-    };
-    // Texture and Clarity's map is the whole frame's as well, at the same size and corrected the same way.
+    // Texture and Clarity's map covers the whole frame, and so does Dehaze's.
     let local = sidecar_engine::needs_local_map(&packed.uniform)
         .then(|| kit.develop.local_map(&kit.gpu, &small_whole(), [sw, sh]));
     let haze = sidecar_engine::needs_haze_map(&packed.uniform).then(|| {
@@ -853,36 +792,21 @@ fn loupe_png(
             .haze_map(&kit.gpu, &small_whole(), [sw, sh], &packed.uniform)
     });
     let masks_at = |x: u32, y: u32| sidecar_engine::Masks {
-        density: density.as_ref(),
         local: local.as_ref(),
         haze: haze.as_ref().map(|(m, a)| (m, a)),
         ..export::masks_for(
             &packed,
             &mask_textures,
             [x as f32, y as f32, sw as f32, sh as f32],
-            slide_response,
-            look.as_ref(),
         )
     };
-    // The whole frame's source, before any tile is cut from it: the refinement reads the photo and the map
-    // across the same frame.
-    let depth_texture = depth.map(|d| {
-        rendering.refine_depth(
-            kit,
-            &source,
-            rendering.depth_texture(kit, &req.edit, &d.image, flip),
-            [sw, sh],
-        )
-    });
-    let depth_params =
-        depth.and_then(|d| sidecar_color::depth::pack(&req.edit, d.airlight, [sw, sh], [0.0; 2]));
     // The detail pass's mask layers, for a region of the source starting at `(x, y)`.
     let layer_masks = |x: u32, y: u32| sidecar_engine::detail::DetailMasks {
         textures: mask_textures.iter().map(Option::as_ref).collect(),
         frame: [x as f32, y as f32, sw as f32, sh as f32],
     };
     // A rectangle of the sensor's pixels, developed as export develops it: denoised, sharpened, lens-corrected,
-    // hazed and blurred by distance, through the masks.
+    // through the masks.
     let develop_rect = |ux: u32, uy: u32, uw: u32, uh: u32| -> Result<Vec<f32>> {
         let tile =
             match rendering.lens_params(&req.edit, [sw, sh], [ux as f64, uy as f64], [0.0; 2]) {
@@ -930,14 +854,6 @@ fn loupe_png(
                     kit.detail.crop(&kit.gpu, &tile, ux - cx, uy - cy, uw, uh)
                 }
             };
-        let tile = rendering.depth_effects(
-            kit,
-            &req.edit,
-            depth.zip(depth_texture.as_ref()),
-            tile,
-            [sw, sh],
-            [ux, uy],
-        );
         let developed = kit.develop.render(
             &kit.gpu,
             &tile,
@@ -951,30 +867,7 @@ fn loupe_png(
     let region = |ox: u32, oy: u32, tw: u32, th: u32| -> Result<sidecar_engine::RgbaF32> {
         // Same rectangle in sensor (unoriented) pixels.
         let (ux, uy, uw, uh) = sidecar_engine::source_rect(flip, sw, sh, (ox, oy, tw, th));
-        let data = match depth_params.filter(|p| p.blurs()) {
-            None => develop_rect(ux, uy, uw, uh)?,
-            // The blur reads around the tile: develop it with the blur's reach of margin, the margin's corner on
-            // the low-resolution grid the whole picture's blur uses, then keep the tile.
-            Some(p) => {
-                let (k, reach) = (p.scale(), p.reach());
-                let (ex, ey) = (
-                    ux.saturating_sub(reach) / k * k,
-                    uy.saturating_sub(reach) / k * k,
-                );
-                let (ew, eh) = (
-                    (ux + uw + reach).min(sw) - ex,
-                    (uy + uh + reach).min(sh) - ey,
-                );
-                let wide = develop_rect(ex, ey, ew, eh)?;
-                let (mx, my) = (ux - ex, uy - ey);
-                let mut data = Vec::with_capacity((uw * uh * 4) as usize);
-                for y in 0..uh {
-                    let row = ((my + y) * ew + mx) as usize * 4;
-                    data.extend_from_slice(&wide[row..row + uw as usize * 4]);
-                }
-                data
-            }
-        };
+        let data = develop_rect(ux, uy, uw, uh)?;
         Ok(sidecar_engine::RgbaF32 {
             width: uw,
             height: uh,
@@ -1054,11 +947,7 @@ async fn loupe(State(w): State<Arc<Worker>>, Json(req): Json<LoupeRequest>) -> R
             .into_response();
     };
     let w2 = w.clone();
-    let masks = w.mask_images(&req.key, &req.edit).await;
-    let depth = w.depth_map(&req.key, &req.edit).await;
-    match tokio::task::spawn_blocking(move || loupe_png(&w2, &kit, &req, &masks, depth.as_ref()))
-        .await
-    {
+    match tokio::task::spawn_blocking(move || loupe_png(&w2, &kit, &req)).await {
         Ok(Ok(png)) => (
             [("content-type", "image/png"), ("cache-control", "no-store")],
             png,
@@ -1094,12 +983,8 @@ async fn render(State(w): State<Arc<Worker>>, Json(req): Json<export::RenderRequ
         let _slot = w2.export_slot.acquire().await;
         let outbox = w2.cache.join("outbox");
         let tx2 = tx.clone();
-        let masks = w2.mask_images(&req.key, &req.edit).await;
-        let depth = w2.depth_map(&req.key, &req.edit).await;
-        let result = tokio::task::spawn_blocking(move || {
-            export::render(&kit, &req, &masks, depth.as_ref(), &outbox, &tx2)
-        })
-        .await;
+        let result =
+            tokio::task::spawn_blocking(move || export::render(&kit, &req, &outbox, &tx2)).await;
         let last = match result {
             Ok(Ok(done)) => done,
             Ok(Err(e)) => export::Progress::Failed {
@@ -1191,7 +1076,6 @@ pub fn router(worker: Arc<Worker>) -> Router {
     Router::new()
         .route("/v1/health", get(|| async { "ok" }))
         .route("/v1/capabilities", get(capabilities))
-        .route("/v1/models", get(models_status))
         .route("/v1/render", post(render))
         .route("/v1/loupe", post(loupe))
         .route("/v1/preview", post(preview))
@@ -1201,56 +1085,17 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/assets/{key}/meta", get(meta))
         .route("/v1/assets/{key}/proxy", get(proxy_handler))
         .route("/v1/assets/{key}/focus", get(focus_handler))
-        .route("/v1/assets/{key}/masks", get(masks_handler))
-        .route("/v1/assets/{key}/masks/{name}", get(mask_handler))
         .route("/v1/assets/{key}/camera", get(camera_handler))
-        .route("/v1/film/stocks", get(film_stocks))
-        .route("/v1/film/stocks/{id}", get(film_stock))
-        .route(
-            "/v1/luts/{id}",
-            axum::routing::put(lut_put)
-                .delete(lut_delete)
-                .layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
-        )
         .route("/v1/lensfun", get(lensfun_status))
         .route("/v1/lensfun/done", post(lensfun_done))
         .route("/v1/lensfun/{name}", axum::routing::put(lensfun_put))
         .with_state(worker)
 }
 
-/// What this worker can do beyond decoding, so the editor shows only the tools that will work: the models'
-/// masks and depth (`sidecar-ml`, in the `-ml` image, and a GPU), and the loupe and full-resolution renders (a GPU).
-/// Each model Sidecar can run and where this server stands with it (`models::status`).
-async fn models_status(State(w): State<Arc<Worker>>) -> Response {
-    let image = w.ml.as_ref().map(|m| m.models_dir().to_path_buf());
-    let user = models::user_dir(&w.cache);
-    Json(models::status(image.as_deref(), &user)).into_response()
-}
-
+/// What this worker can do beyond decoding: the loupe and full-resolution renders need a GPU.
 async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
     let gpu = w.gpu.is_some();
-    Json(serde_json::json!({ "models": gpu && w.ml.is_some(), "gpu": gpu })).into_response()
-}
-
-/// The spectral colour stocks this deployment can render: empty unless the operator's two standards are there
-/// (`stocks`). The editor offers only these, so it never shows a stock that would not render.
-async fn film_stocks() -> Response {
-    Json(serde_json::json!({ "available": stocks::available(), "stocks": stocks::offered() }))
-        .into_response()
-}
-
-/// One stock's profile (`slide::SlideProfile::to_bytes`): the slide's colours over its layers' log H, and three
-/// offsets. Measured on first use — about four seconds — then cached, so this blocks the once.
-async fn film_stock(Path(id): Path<String>) -> Response {
-    match tokio::task::spawn_blocking(move || stocks::profile(&id)).await {
-        Ok(Some(p)) => (
-            [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
-            p.to_bytes(),
-        )
-            .into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(e) => internal(e.into()),
-    }
+    Json(serde_json::json!({ "gpu": gpu })).into_response()
 }
 
 async fn lensfun_status(State(w): State<Arc<Worker>>) -> Response {
@@ -1267,21 +1112,6 @@ async fn lensfun_put(
         Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
         Err(e) => internal(e.into()),
-    }
-}
-
-async fn lut_put(Path(id): Path<String>, body: String) -> Response {
-    match tokio::task::spawn_blocking(move || luts::put(&id, &body)).await {
-        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
-        Ok(Err(e)) => (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
-        Err(e) => internal(e.into()),
-    }
-}
-
-async fn lut_delete(Path(id): Path<String>) -> Response {
-    match luts::remove(&id) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -1346,24 +1176,6 @@ async fn proxy_handler(
 #[derive(Deserialize)]
 struct FocusQuery {
     edge: Option<u32>,
-}
-
-async fn masks_handler(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {
-    match w.masks(&key).await {
-        Ok(set) => Json(set).into_response(),
-        Err(e) => internal(e),
-    }
-}
-
-async fn mask_handler(
-    State(w): State<Arc<Worker>>,
-    Path((key, name)): Path<(String, String)>,
-) -> Response {
-    match w.mask(&key, &name).await {
-        Ok(Some(png)) => ([("content-type", "image/png")], png).into_response(),
-        Ok(None) => (StatusCode::NOT_FOUND, "no such mask here").into_response(),
-        Err(e) => internal(e),
-    }
 }
 
 async fn camera_handler(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {

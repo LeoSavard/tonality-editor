@@ -12,7 +12,6 @@ chacha20poly1305.workspace = true
 getrandom.workspace = true
 hex.workspace = true
 sidecar-color.workspace = true
-sidecar-template.workspace = true
 sidecar-xmp.workspace = true
 anyhow.workspace = true
 axum.workspace = true

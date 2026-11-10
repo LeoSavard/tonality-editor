@@ -398,21 +398,13 @@ impl SidecarDoc {
     }
 
     pub fn edit(&self) -> EditParams {
-        // No edit stored is not an old edit: there is nothing to reinterpret, and migrating the defaults
-        // would hand back something that differs from `EditParams::default()` — which reads as an edit the
-        // photo doesn't have (a stray `Imported` history node), and loses what the current defaults mean.
         let Some(stored_edit) = self.sidecar.get("edit").cloned() else {
             return EditParams::default();
         };
+        // The core has one rendering: an edit saved under an older process version keeps its values and is
+        // rendered as this build renders them (docs/MODULES.md, "Older renderings").
         let mut edit: EditParams = serde_json::from_value(stored_edit).unwrap_or_default();
-        // The sidecar's own version is the one an older Sidecar wrote; the edit inside carries it too, but a
-        // sidecar from before the field existed has none, which means 1.
-        let stored = self
-            .process_version()
-            .unwrap_or(1)
-            .min(edit.process_version as u64) as u32;
-        edit.process_version = stored;
-        edit.migrate();
+        edit.process_version = PROCESS_VERSION;
         edit
     }
 

@@ -2506,7 +2506,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "sidecar-color",
- "sidecar-template",
  "sidecar-xmp",
  "tempfile",
  "thiserror",
@@ -2552,7 +2551,6 @@ dependencies = [
  "sidecar-engine",
  "sidecar-raw",
  "sidecar-shaders",
- "sidecar-template",
  "sidecar-xmp",
  "zune-jpeg",
 ]
@@ -2594,7 +2592,6 @@ dependencies = [
  "serde_json",
  "sidecar-color",
  "sidecar-libraw-sys",
- "sidecar-template",
  "tempfile",
  "thiserror",
  "tiff",
@@ -2608,14 +2605,6 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "naga",
-]
-
-[[package]]
-name = "sidecar-template"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "tempfile",
 ]
 
 [[package]]

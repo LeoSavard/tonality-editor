@@ -343,38 +343,6 @@ fn newer_process_version_is_read_only() {
     assert!(doc.set_edit(&EditParams::default(), "x").is_err());
 }
 
-/// A sidecar a `PROCESS_VERSION` 1 Sidecar wrote, with Highlights at +20 stored the old way (a curve point at
-/// x=0.75), must read back with `tone.highlights == 20` and no such point in `tone.curve` — the point that
-/// would otherwise collide with a hand-drawn one near the same x.
-#[test]
-fn an_old_sidecars_highlight_anchor_migrates_on_read() {
-    let tmp = tempfile::tempdir().unwrap();
-    let roots = [tmp.path().canonicalize().unwrap()];
-    let original = fixture(tmp.path(), "e.NEF");
-    let mut edit = EditParams::default();
-    edit.tone.curve = vec![[0.0, 0.0], [0.75, 0.75 + 20.0 / 100.0 * 0.15], [1.0, 1.0]];
-    update(&original, &roots, |d| {
-        d.set_edit(&edit, "x")?;
-        d.sidecar["processVersion"] = serde_json::json!(1);
-        Ok(())
-    })
-    .unwrap();
-
-    let doc = SidecarDoc::load(&original).unwrap();
-    let migrated = doc.edit();
-    assert!((migrated.tone.highlights - 20.0).abs() < 1e-6);
-    assert_eq!(migrated.tone.shadows, 0.0);
-    assert!(
-        migrated
-            .tone
-            .curve
-            .iter()
-            .all(|p| (p[0] - 0.75).abs() >= 1e-6),
-        "the anchor point is gone: {:?}",
-        migrated.tone.curve
-    );
-}
-
 #[test]
 fn refuses_to_write_outside_roots() {
     let tmp = tempfile::tempdir().unwrap();
@@ -994,41 +962,6 @@ mod history {
         ));
     }
 
-    /// A history written under `PROCESS_VERSION` 1: its versions read back migrated, and a save made from one
-    /// after the upgrade keeps its Highlights. That second part is why `edit_of` stays raw: a delta taken
-    /// against the migrated parent, replayed onto the stored one, would drop Highlights (unchanged, so not in
-    /// the delta) while the anchor point it came from is replaced along with the rest of the curve.
-    #[test]
-    fn versions_saved_before_highlights_left_the_curve_migrate_and_saves_on_top_keep_them() {
-        let mut h = History::begin(&EditParams::default());
-        h.nodes[0].delta["processVersion"] = serde_json::json!(1);
-        let mut old = EditParams {
-            process_version: 1,
-            ..Default::default()
-        };
-        old.tone.curve = vec![[0.0, 0.0], [0.75, 0.75 + 0.2 * 0.15], [1.0, 1.0]];
-        let a = save(&mut h, &old, ORIGINAL).head;
-
-        let shown = h.version_of(&a).unwrap();
-        assert!((shown.tone.highlights - 20.0).abs() < 1e-9, "{shown:?}");
-        assert_eq!(shown.tone.curve, vec![[0.0, 0.0], [1.0, 1.0]]);
-        assert_eq!(
-            shown.process_version,
-            sidecar_color::params::PROCESS_VERSION
-        );
-        assert_eq!(h.edit_of(&a).unwrap(), old, "what's stored is untouched");
-
-        let mut next = shown.clone();
-        next.tone.curve = vec![[0.0, 0.0], [0.4, 0.45], [1.0, 1.0]];
-        let b = save(&mut h, &next, &a).head;
-        assert_eq!(h.version_of(&b).unwrap(), next);
-        assert_eq!(
-            h.checkout(&a).unwrap(),
-            shown,
-            "a checkout makes the migrated version current"
-        );
-    }
-
     /// A virtual copy is another head in the same tree: saving to it moves only its head, `sc:Edit` stays the
     /// photo's own, the copy comes back from the file, and the photo's own saves go on beside it.
     #[test]
@@ -1235,107 +1168,17 @@ fn settings_left_out_at_zero_are_turned_off_in_the_file_and_the_history() {
     assert_eq!(h.edit_of(&heads[1]).unwrap(), EditParams::default());
 }
 
-/// Switching film rendering off (no `film` field) reaches the file and the history.
-#[test]
-fn film_switched_off_is_off_in_the_file_and_the_history() {
-    let tmp = tempfile::tempdir().unwrap();
-    let roots = [tmp.path().canonicalize().unwrap()];
-    let original = fixture(tmp.path(), "DSC_11.NEF");
-    let film = EditParams {
-        film: Some(sidecar_color::params::Film::default()),
-        ..Default::default()
-    };
-    let mut heads = Vec::new();
-    for e in [&film, &EditParams::default()] {
-        let base = SidecarDoc::load(&original).unwrap().history().head;
-        update(&original, &roots, |d| {
-            heads.push(
-                d.commit(
-                    &Commit {
-                        edit: e,
-                        base: &base,
-                        checkpoint: false,
-                        session: None,
-                        user: None,
-                    },
-                    "sha",
-                )?
-                .head,
-            );
-            Ok(())
-        })
-        .unwrap();
-    }
-    let doc = SidecarDoc::load(&original).unwrap();
-    assert_eq!(doc.edit().film, None, "{}", doc.sidecar["edit"]);
-    assert_eq!(doc.history().edit_of(&heads[0]).unwrap(), film);
-    assert_eq!(doc.history().edit_of(&heads[1]).unwrap().film, None);
-}
-
-/// Haze and lens blur turned off (no fields) reach the file and the history.
-#[test]
-fn depth_effects_turned_off_are_off_in_the_file_and_the_history() {
-    let tmp = tempfile::tempdir().unwrap();
-    let roots = [tmp.path().canonicalize().unwrap()];
-    let original = fixture(tmp.path(), "DSC_12.NEF");
-    let on = EditParams {
-        haze: 30.0,
-        lens_blur: Some(sidecar_color::params::LensBlur::default()),
-        ..Default::default()
-    };
-    let mut heads = Vec::new();
-    for e in [&on, &EditParams::default()] {
-        let base = SidecarDoc::load(&original).unwrap().history().head;
-        update(&original, &roots, |d| {
-            heads.push(
-                d.commit(
-                    &Commit {
-                        edit: e,
-                        base: &base,
-                        checkpoint: false,
-                        session: None,
-                        user: None,
-                    },
-                    "sha",
-                )?
-                .head,
-            );
-            Ok(())
-        })
-        .unwrap();
-    }
-    let doc = SidecarDoc::load(&original).unwrap();
-    assert_eq!(doc.edit(), EditParams::default(), "{}", doc.sidecar["edit"]);
-    assert_eq!(doc.history().edit_of(&heads[0]).unwrap(), on);
-    assert_eq!(
-        doc.history().edit_of(&heads[1]).unwrap(),
-        EditParams::default()
-    );
-}
-
 use crate::history::ORIGINAL;
-use sidecar_color::params::{BASELINE_EV, LEGACY_WHITE_EV};
 
-/// **Does opening the original let an old edit use features added since?** Yes — the original is the one
-/// node nobody approved. It is the absence of an edit, so there is no picture to preserve, and a history
-/// begun under an older version must not hand back *its* defaults as though someone had chosen them.
+/// The original is the absence of an edit, so it is this file as Sidecar renders it today: a history begun by
+/// an older Sidecar must not hand back *its* defaults as though someone had chosen them.
 #[test]
 fn the_original_is_todays_rendering_however_old_the_history_is() {
     let mut as_json = serde_json::to_value(History::begin(&EditParams::default())).unwrap();
-    // The root as a Sidecar from before any of it would have written it: version 2, and none of the
-    // references that version had no concept of.
     let root = &mut as_json["nodes"][0]["delta"];
     root["processVersion"] = serde_json::json!(2);
-    root["exposure"]
-        .as_object_mut()
-        .unwrap()
-        .remove("baselineEv");
-    for gone in ["whiteZeroEv", "shoulderOrder", "highlightBleach"] {
-        root["tone"].as_object_mut().unwrap().remove(gone);
-    }
-    // The old white point, which this version did write — the trap in reading the root as an edit: left
-    // alone beside today's reference it would put Whites at −43 without anybody moving it.
-    root["tone"]["whiteEv"] = serde_json::json!(LEGACY_WHITE_EV);
+    // A white point an older version wrote into every root.
+    root["tone"]["whiteEv"] = serde_json::json!(4.0);
     let old: History = serde_json::from_value(as_json).unwrap();
 
     assert_eq!(
@@ -1345,84 +1188,15 @@ fn the_original_is_todays_rendering_however_old_the_history_is() {
     );
 }
 
-/// The root is still rebuilt *as stored* for anything that takes a delta against it, or every version
-/// descended from an old root would move when the rendering did — versions someone did approve.
+/// There is one rendering. A version saved under an older process version keeps its values and is rendered
+/// as today's; nothing is migrated (docs/MODULES.md, "Older renderings").
 #[test]
-fn an_old_root_is_unchanged_for_the_versions_built_on_it() {
-    let mut lifted = EditParams::default();
-    lifted.exposure.ev = 0.6;
-    let mut h = History::begin(&EditParams::default());
-    let child = h
-        .commit(
-            &Commit {
-                edit: &lifted,
-                base: ORIGINAL,
-                checkpoint: false,
-                session: Some("tab"),
-                user: None,
-            },
-            &[],
-        )
-        .unwrap()
-        .head;
-
-    let mut as_json = serde_json::to_value(&h).unwrap();
-    let root = &mut as_json["nodes"][0]["delta"];
-    root["processVersion"] = serde_json::json!(2);
-    root["exposure"]
-        .as_object_mut()
-        .unwrap()
-        .remove("baselineEv");
+fn an_older_version_keeps_its_values_and_renders_as_todays() {
+    let mut edit = EditParams::default();
+    edit.exposure.ev = 0.7;
+    let mut as_json = serde_json::to_value(History::begin(&edit)).unwrap();
+    as_json["nodes"][0]["delta"]["processVersion"] = serde_json::json!(4);
     let old: History = serde_json::from_value(as_json).unwrap();
-
-    assert_eq!(
-        old.edit_of(ORIGINAL).unwrap().process_version,
-        2,
-        "stored as written, which is what the child's delta was taken against"
-    );
-    let from_child = old.version_of(&child).unwrap();
-    assert_eq!(from_child.exposure.ev, 0.6, "the child is still the child");
-    assert_eq!(
-        from_child.exposure.baseline_ev, 0.0,
-        "and still renders the way it was approved: migrate pins what it inherited"
-    );
-}
-
-/// The other case, and the one that surprises:/// The other case, and the one that surprises: a sidecar with **no** stored history — an edit written before
-/// histories existed, or by a Sidecar older than this one — has its history synthesised on read, and the
-/// root of a synthesised history is `EditParams::default()` as it stands *today*. Checking out the original
-/// there does hand over the new rendering. So the answer to "does opening the original get me the new
-/// features" is: only for a photo whose sidecar never recorded a history of its own.
-#[test]
-fn the_original_of_a_synthesised_history_is_todays_rendering() {
-    let tmp = tempfile::tempdir().unwrap();
-    let original = fixture(tmp.path(), "DSC_9100.NEF");
-    // An old edit, stored the way a sidecar without a history stores one.
-    let mut old = EditParams {
-        process_version: 2,
-        ..Default::default()
-    };
-    old.exposure.ev = 0.4;
-    old.exposure.baseline_ev = 0.0;
-    old.tone.white_zero_ev = LEGACY_WHITE_EV;
-    old.tone.shoulder_order = 0.0;
-    let mut doc = SidecarDoc::load(&original).unwrap();
-    doc.set_edit(&old, "abcd").unwrap();
-    doc.save(&original, &[tmp.path().to_path_buf()]).unwrap();
-
-    let doc = SidecarDoc::load(&original).unwrap();
-    assert!(
-        doc.sidecar.get("history").is_none(),
-        "the fixture is the no-history case"
-    );
-    let synthesised = doc.history().version_of(ORIGINAL).unwrap();
-    assert_eq!(
-        synthesised.exposure.baseline_ev, BASELINE_EV,
-        "a synthesised root is today's defaults, so the original does carry the new rendering"
-    );
-    assert!(synthesised.tone.shoulder_order > 0.0);
-
-    // The edit itself is untouched by that: what is on screen when the photo opens is still the old picture.
-    assert_eq!(doc.edit().exposure.baseline_ev, 0.0);
-    assert_eq!(doc.edit().tone.shoulder_order, 0.0);
+    let head = old.nodes.last().unwrap().id.clone();
+    assert_eq!(old.version_of(&head).unwrap(), edit);
 }

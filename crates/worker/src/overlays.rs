@@ -157,3 +157,20 @@ mod tests {
         assert_eq!(&j.data[0..3], &[1.0, 1.0, 1.0], "no flags, no paint");
     }
 }
+
+/// An 8-bit grey PNG as a picture, 0…1 in every channel: how the cached focus mask is read back.
+pub(crate) fn decode_grey(png_bytes: &[u8]) -> anyhow::Result<sidecar_engine::RgbaF32> {
+    use anyhow::Context;
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png_bytes)).read_info()?;
+    let mut buf = vec![0; reader.output_buffer_size().context("mask too large")?];
+    let info = reader.next_frame(&mut buf)?;
+    let data = buf[..info.buffer_size()]
+        .iter()
+        .flat_map(|&v| [v as f32 / 255.0; 4])
+        .collect();
+    Ok(sidecar_engine::RgbaF32 {
+        width: info.width,
+        height: info.height,
+        data,
+    })
+}
