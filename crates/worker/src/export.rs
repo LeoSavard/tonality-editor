@@ -45,6 +45,9 @@ pub struct RenderRequest {
     pub long_edge: Option<u32>,
     /// Written into the export's XMP.
     pub sidecar: serde_json::Value,
+    /// The asset key, for the masks made from the photo's proxy.
+    #[serde(default)]
+    pub key: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -207,7 +210,8 @@ impl Rendering {
     }
 
     /// The edit's masks as textures covering the same frame as a source of `frame` pixels this rendering
-    /// corrects. Gradients and brush strokes are placed in the photo as shown; `flip` is the orientation the
+    /// corrects. A colour range's selection (`masks`, from `Worker::mask_images`), gradients and brush strokes are
+    /// placed in the photo as shown; `flip` is the orientation the
     /// source still has to have applied, which they are taken back through. The lens correction then moves them
     /// as it moves the source — without vignetting, whose gain would change a mask's values rather than where
     /// they are.
@@ -215,6 +219,7 @@ impl Rendering {
         &self,
         kit: &Kit,
         edit: &EditParams,
+        masks: &[Option<RgbaF32>],
         flip: i32,
         frame: [u32; 2],
     ) -> Vec<Option<wgpu::Texture>> {
@@ -226,7 +231,8 @@ impl Rendering {
         edit.masks
             .iter()
             .take(sidecar_color::params::MAX_MASKS)
-            .map(|layer| {
+            .enumerate()
+            .map(|(i, layer)| {
                 if !layer.renders() {
                     return None;
                 }
@@ -253,7 +259,13 @@ impl Rendering {
                             }),
                         ))
                     }
-                    _ => None,
+                    // A colour range's selection comes in the proxy's frame, oriented as the photo is shown.
+                    _ => masks.get(i).cloned().flatten().map(|m| {
+                        sidecar_engine::upload_rgba16(
+                            &kit.gpu,
+                            &m.oriented(sidecar_engine::inverse_flip(flip)),
+                        )
+                    }),
                 };
                 if layer.strokes.is_empty() && layer.range.is_none() && layer.edge.is_none() {
                     return Some(self.correct(kit, &geometry, base?));
@@ -545,9 +557,11 @@ fn copy_metadata(raw: &Path, out: &Path, width: u32, height: u32) -> Result<()> 
     Ok(())
 }
 
+/// `masks` are the edit's masks made from the photo, in the order it names them (`Worker::mask_images`).
 pub fn render(
     kit: &Kit,
     req: &RenderRequest,
+    masks: &[Option<RgbaF32>],
     outbox: &Path,
     tx: &Sender<Progress>,
 ) -> Result<Progress> {
@@ -560,8 +574,13 @@ pub fn render(
     }
 
     // Masks cover the whole frame, here and in develop: the detail pass reads them for its layers.
-    let mask_textures =
-        rendering.mask_textures(kit, &req.edit, flip, [source.width(), source.height()]);
+    let mask_textures = rendering.mask_textures(
+        kit,
+        &req.edit,
+        masks,
+        flip,
+        [source.width(), source.height()],
+    );
     let settings = detail_settings(&req.edit);
     if !settings.is_noop() {
         stage(tx, "detail", 0.35);

@@ -293,6 +293,7 @@ async fn run(
     let body = json!({
         "jobId": job.id, "path": rec.path, "fileName": file_name, "edit": edit, "format": req.format,
         "colorSpace": req.color_space, "quality": req.quality, "longEdge": req.long_edge, "sidecar": sidecar,
+        "key": req.asset_key,
     });
     let resp = app
         .http

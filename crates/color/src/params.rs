@@ -1083,7 +1083,8 @@ impl Default for Stroke {
     }
 }
 
-/// The masks the models make, which an adjustment can name. Kept in step with the worker's `masks::NAMES`.
+/// The masks a segmentation module would make (docs/MODULES.md, "Masks from models"). The core makes none of
+/// them: a layer that names one is kept as written and weighs nothing.
 pub const MASK_NAMES: [&str; 8] = [
     "subject",
     "skin",
@@ -1097,26 +1098,20 @@ pub const MASK_NAMES: [&str; 8] = [
 /// A mask painted from nothing: only its strokes.
 pub const BRUSH: &str = "brush";
 
-/// A layer whose mask is a shape (`Gradient`), drawn rather than found by a model or painted.
+/// A layer whose mask is a shape (`Gradient`), drawn rather than painted.
 pub const GRADIENT: &str = "gradient";
 
 impl MaskAdjustment {
-    /// Whether this version knows how to render it: a mask it knows by name, and nothing a newer version
-    /// added to say it is something else.
+    /// Whether this version knows how to render it: a brush, a gradient or a colour range over the whole
+    /// picture, and nothing a newer version added to say it is something else.
     pub fn renders(&self) -> bool {
         let color = self.mask == crate::color_range::COLOR
-            && self
-                .color
-                .as_ref()
-                .is_none_or(|c| c.within.as_deref().is_none_or(|w| MASK_NAMES.contains(&w)));
-        (self.uses_model()
-            || self.mask == BRUSH
-            || color
-            || (self.mask == GRADIENT && self.gradient.is_some()))
+            && self.color.as_ref().is_none_or(|c| c.within.is_none());
+        (self.mask == BRUSH || color || (self.mask == GRADIENT && self.gradient.is_some()))
             && self.other.is_empty()
     }
 
-    /// Whether its mask starts from one the models make.
+    /// Whether its mask is one a segmentation module would make.
     pub fn uses_model(&self) -> bool {
         MASK_NAMES.contains(&self.mask.as_str())
     }
@@ -1821,7 +1816,7 @@ mod tests {
     #[test]
     fn a_mask_range_is_left_out_until_set_and_packs_in_order() {
         let plain = MaskAdjustment {
-            mask: "depth".into(),
+            mask: BRUSH.into(),
             ..Default::default()
         };
         assert!(serde_json::to_value(&plain).unwrap().get("range").is_none());
@@ -1913,7 +1908,7 @@ mod tests {
         assert!(json.get("masks").is_none());
         let mut e = EditParams::default();
         e.masks.push(MaskAdjustment {
-            mask: "subject".into(),
+            mask: BRUSH.into(),
             exposure: 0.5,
             ..Default::default()
         });
@@ -1926,7 +1921,7 @@ mod tests {
         let cam = crate::camera::nikon_d850();
         let mut e = EditParams::default();
         e.masks.push(MaskAdjustment {
-            mask: "subject".into(),
+            mask: BRUSH.into(),
             exposure: 1.0,
             contrast: 50.0,
             amount: 50.0,
@@ -1934,7 +1929,7 @@ mod tests {
             ..Default::default()
         });
         e.masks.push(MaskAdjustment {
-            mask: "skin".into(),
+            mask: BRUSH.into(),
             temperature: 50.0,
             ..Default::default()
         });
@@ -1976,7 +1971,7 @@ mod tests {
     #[test]
     fn a_layer_with_only_old_fields_serializes_as_before() {
         let m = MaskAdjustment {
-            mask: "subject".into(),
+            mask: BRUSH.into(),
             exposure: 0.5,
             ..Default::default()
         };

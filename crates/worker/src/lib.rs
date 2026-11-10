@@ -8,6 +8,7 @@
 pub mod camera;
 pub mod export;
 pub mod lensfun;
+pub mod masks;
 pub mod overlays;
 
 use anyhow::{Context, Result};
@@ -602,6 +603,7 @@ fn preview_jpeg(
     rendering: &export::Rendering,
     req: &PreviewRequest,
     proxy: (u32, u32, Bytes),
+    masks: &[Option<sidecar_engine::RgbaF32>],
     focus: Option<sidecar_engine::RgbaF32>,
 ) -> Result<(Vec<u8>, Vec<u32>)> {
     let (width, height, bytes) = proxy;
@@ -614,7 +616,7 @@ fn preview_jpeg(
     let source = rendering.correct(kit, &req.edit, source);
     let packed = rendering.pack(&req.edit, req.color_space);
     // The proxy is oriented already, as the masks are.
-    let mask_textures = rendering.mask_textures(kit, &req.edit, 0, [width, height]);
+    let mask_textures = rendering.mask_textures(kit, &req.edit, masks, 0, [width, height]);
     let developed = kit.develop.render(
         &kit.gpu,
         &source,
@@ -676,6 +678,7 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
         Ok(m) => export::Rendering::of(&m.info),
         Err(e) => return internal(e),
     };
+    let masks = w.mask_images(&req.key, &req.edit).await;
     // Focus peaking reads the focus mask made with this proxy.
     let focus = match req.overlays & overlays::PEAKING {
         0 => None,
@@ -685,8 +688,10 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
             .ok()
             .and_then(|png| overlays::decode_grey(&png).ok()),
     };
-    match tokio::task::spawn_blocking(move || preview_jpeg(&kit, &rendering, &req, proxy, focus))
-        .await
+    match tokio::task::spawn_blocking(move || {
+        preview_jpeg(&kit, &rendering, &req, proxy, &masks, focus)
+    })
+    .await
     {
         Ok(Ok((jpeg, histogram))) => {
             use base64::Engine;
@@ -723,7 +728,12 @@ pub struct LoupeRequest {
     pub color_space: sidecar_color::DisplaySpace,
 }
 
-fn loupe_png(w: &Worker, kit: &export::Kit, req: &LoupeRequest) -> Result<Vec<u8>> {
+fn loupe_png(
+    w: &Worker,
+    kit: &export::Kit,
+    req: &LoupeRequest,
+    masks: &[Option<sidecar_engine::RgbaF32>],
+) -> Result<Vec<u8>> {
     let session = {
         let mut sessions = w.sessions.lock().unwrap();
         sessions.iter().position(|s| s.key == req.key).map(|i| {
@@ -767,7 +777,7 @@ fn loupe_png(w: &Worker, kit: &export::Kit, req: &LoupeRequest) -> Result<Vec<u8
     let m = settings.margin();
     let packed = rendering.pack(&req.edit, req.color_space);
     // Masks cover the whole frame; each develop below says where its tile sits in it.
-    let mask_textures = rendering.mask_textures(kit, &req.edit, flip, [sw, sh]);
+    let mask_textures = rendering.mask_textures(kit, &req.edit, masks, flip, [sw, sh]);
     // The whole frame averaged down and lens-corrected at that size, as export corrects the whole: what the
     // frame-wide maps below are made from.
     let small_whole = || {
@@ -941,7 +951,8 @@ async fn loupe(State(w): State<Arc<Worker>>, Json(req): Json<LoupeRequest>) -> R
             .into_response();
     };
     let w2 = w.clone();
-    match tokio::task::spawn_blocking(move || loupe_png(&w2, &kit, &req)).await {
+    let masks = w.mask_images(&req.key, &req.edit).await;
+    match tokio::task::spawn_blocking(move || loupe_png(&w2, &kit, &req, &masks)).await {
         Ok(Ok(png)) => (
             [("content-type", "image/png"), ("cache-control", "no-store")],
             png,
@@ -977,8 +988,14 @@ async fn render(State(w): State<Arc<Worker>>, Json(req): Json<export::RenderRequ
         let _slot = w2.export_slot.acquire().await;
         let outbox = w2.cache.join("outbox");
         let tx2 = tx.clone();
+        w2.paths
+            .lock()
+            .unwrap()
+            .insert(req.key.clone(), req.path.clone());
+        let masks = w2.mask_images(&req.key, &req.edit).await;
         let result =
-            tokio::task::spawn_blocking(move || export::render(&kit, &req, &outbox, &tx2)).await;
+            tokio::task::spawn_blocking(move || export::render(&kit, &req, &masks, &outbox, &tx2))
+                .await;
         let last = match result {
             Ok(Ok(done)) => done,
             Ok(Err(e)) => export::Progress::Failed {
