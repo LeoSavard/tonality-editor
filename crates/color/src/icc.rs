@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! ICC v4 display profiles synthesised from primaries, a white point and the sRGB curve (ICC.1:2022): what a
 //! colour space *is*, written out, instead of a third-party binary. Export embeds one for Rec.2020, the space
-//! Sidecar already works in (ROADMAP, "Wide gamut and HDR").
+//! Sidecar already works in (docs/history/ROADMAP.md, "Wide gamut and HDR").
 //!
 //! The profile states the colorants adapted to the PCS white (D50) with the linear Bradford transform, and the
 //! adaptation itself in `chad`, as version 4 requires; the curve is the sRGB function as a parametric type-3

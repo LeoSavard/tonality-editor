@@ -30,7 +30,7 @@ const PEAK_COLOUR = vec3f(0.98, 0.86, 0.15);
 @group(0) @binding(1) var developed: texture_2d<f32>;
 @group(0) @binding(2) var bilinear: sampler;
 // Worker-computed sharpness (Laplacian energy over full-resolution luminance, normalized by local contrast,
-// max-pooled to this proxy's resolution): see docs/ROADMAP.md, "Focus peaking measures the wrong thing."
+// max-pooled to this proxy's resolution): see docs/history/ROADMAP.md, "Focus peaking measures the wrong thing."
 @group(0) @binding(3) var focus_mask: texture_2d<f32>;
 // The mask being edited, in the developed texture's frame (DESIGN.md §15).
 @group(0) @binding(4) var overlay_mask: texture_2d<f32>;

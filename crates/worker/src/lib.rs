@@ -225,7 +225,7 @@ impl Worker {
     }
 
     /// Focus-peaking mask at `edge`: max-pooled from a full-resolution measure, so it caches (and expires)
-    /// alongside the proxy it overlays, keyed the same way. See docs/ROADMAP.md, "Focus peaking...".
+    /// alongside the proxy it overlays, keyed the same way. See docs/history/ROADMAP.md, "Focus peaking...".
     fn focus_path(&self, key: &str, edge: u32) -> PathBuf {
         self.cache
             .join("focus")
@@ -602,7 +602,7 @@ pub struct PreviewRequest {
 
 /// The develop pass the browser would have run, run here instead, over the same cached proxy and with the
 /// same parameters and shaders — so a browser without WebGPU sees the same picture, just later. See
-/// docs/ROADMAP.md, "Browsers without WebGPU".
+/// docs/history/ROADMAP.md, "Browsers without WebGPU".
 fn preview_jpeg(
     kit: &export::Kit,
     rendering: &export::Rendering,

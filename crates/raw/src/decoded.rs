@@ -10,7 +10,7 @@
 //! `camera::resolve` returns unity multipliers and the correct primaries matrix, and temperature and tint
 //! become relative shifts around D65 rather than an illuminant estimate. That is what they can mean here:
 //! the white balance was baked in by whatever wrote the file, and there is no sensor data to re-derive it
-//! from. See docs/ROADMAP.md, "Editing non-RAW images". Which space, and so which transfer curve, comes from
+//! from. See docs/history/ROADMAP.md, "Editing non-RAW images". Which space, and so which transfer curve, comes from
 //! the file's ICC profile description or, for a camera's Adobe RGB JPEG that carries none, its EXIF
 //! (`SourceSpace::from_tags`); any other profile is still read as sRGB (the review's D10).
 //!

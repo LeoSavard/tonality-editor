@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Full-resolution sharpness measure for focus peaking: high-frequency energy normalized by local contrast,
 //! so a crisp edge outscores a blurred one of the same amplitude. Runs on the demosaiced luminance, before
-//! any develop settings apply, so the result doesn't change when a slider moves. See docs/ROADMAP.md,
+//! any develop settings apply, so the result doesn't change when a slider moves. See docs/history/ROADMAP.md,
 //! "Focus peaking measures the wrong thing."
 
 use crate::{Mono, RgbaF32};

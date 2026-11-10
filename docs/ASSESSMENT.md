@@ -72,8 +72,8 @@ means an end-to-end browser test in `web/scripts/` exercised it against a runnin
   CLAUDE.md; the GPL/AGPL raw editors (darktable, RawTherapee) are off limits even as references for code.
   This is why so much is built from papers and from public specifications — slower, but clean. LibRaw is used
   under CDDL-1.0 and stays in its own crate.
-- **Highlights: what the eye wants against what the arithmetic gives.** Traced on real photos (NEXT-STEPS.md,
-  step 3): (1) bringing Highlights down quartered a bright region's own texture — *Keep detail* now addresses
+- **Highlights: what the eye wants against what the arithmetic gives.** Traced on real photos (HANDOFF.md,
+  "Waiting on the owner"): (1) bringing Highlights down quartered a bright region's own texture — *Keep detail* now addresses
   that; (2) a clipped area turns flat light grey, because the curve does not know where the sensor clipped and
   the reconstruction's colour is faded to neutral; (3) a blown sun came out magenta on a Nikon D7000 because a
   channel saturating early went undetected — fixed. (2) waits on the owner's choice between keeping the clip

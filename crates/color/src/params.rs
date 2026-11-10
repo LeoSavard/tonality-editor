@@ -436,7 +436,7 @@ fn baseline_for(camera: &crate::camera::CameraColor, developed: bool) -> f64 {
 
 /// Where a correctly exposed capture puts middle grey, in stops below sensor saturation, against the `0.18`
 /// the tone curve assumes. Measured against the cameras' own JPEGs: median 1.15 stops over 196 files, 11
-/// bodies, 14 lenses, four brands, and flat across scene brightness (`docs/ROADMAP.md`, "Middle grey sat a
+/// bodies, 14 lenses, four brands, and flat across scene brightness (`docs/history/ROADMAP.md`, "Middle grey sat a
 /// stop below where the curve assumes").
 ///
 /// One number for every camera, deliberately. Per body the median ran from 0.86 (Sony ZV-1) to 1.52 (Nikon
@@ -487,11 +487,11 @@ pub const DEFAULT_BLACK_EV: f64 = -8.0;
 /// saturation sits **3.63 stops** over the grey `BASELINE_EV` places it at (IQR 3.48…3.81 across the
 /// 196-file survey), so this is where a blown highlight renders as white instead of as light grey. It was
 /// 4.5 — `0.18 × 2^4.5`, four times saturation — and the measured consequence was that **nothing in a render
-/// reached white at all**: 0 of 196 frames held a single pixel there (`docs/ROADMAP.md`).
+/// reached white at all**: 0 of 196 frames held a single pixel there (`docs/history/ROADMAP.md`).
 pub const DEFAULT_WHITE_EV: f64 = 3.63;
 
 /// The shoulder the rendering has above middle grey (`develop/tone.wgsl` mirrors it), chosen from pictures against orders 2 and 4
-/// (`docs/ROADMAP.md`, "Tone curve above middle grey"): 2 gives most of the straight segment away, 4 buys
+/// (`docs/history/ROADMAP.md`, "Tone curve above middle grey"): 2 gives most of the straight segment away, 4 buys
 /// another half stop of it and flattens the last stops almost completely.
 pub const SHOULDER_ORDER: f64 = 3.0;
 

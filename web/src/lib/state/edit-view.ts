@@ -10,7 +10,7 @@ import { clean, decimals, signed } from '$lib/ui/format';
 /**
  * A mask layer's Shadows and Highlights still move its curve's points at 25 % and 75 % (unlike the global
  * curve, PROCESS_VERSION 2 gave that its own `tone.highlights`/`shadows` fields instead — see
- * `crates/color/src/params.rs`'s `Tone` and docs/ROADMAP.md).
+ * `crates/color/src/params.rs`'s `Tone` and docs/history/ROADMAP.md).
  */
 export const CURVE_ANCHORS = { shadows: 0.25, highlights: 0.75 } as const;
 export type Anchor = keyof typeof CURVE_ANCHORS;

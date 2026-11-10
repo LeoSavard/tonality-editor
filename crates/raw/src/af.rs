@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Where the camera aimed autofocus, read from MakerNotes ExifTool decodes but LibRaw does not. See
-//! docs/ROADMAP.md, "AF points from the RAW" — a separate, complementary overlay, not a driver for the
+//! docs/history/ROADMAP.md, "AF points from the RAW" — a separate, complementary overlay, not a driver for the
 //! focus-peaking mask (`sidecar_engine::focus_energy`), which keeps measuring actual pixels.
 //!
 //! Coverage: Sony `FocusLocation` and Fujifilm `FocusPixel`, the two makers whose tags resolve to plain

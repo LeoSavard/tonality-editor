@@ -30,7 +30,7 @@ pub fn pivot_for(black_ev: f64, white_ev: f64, k: f64) -> f64 {
 
 /// The display's headroom above middle grey, in stops: sRGB's white is 1.0 and grey is 0.18, so
 /// `log2(1 / 0.18)` — 2.47 stops. Whatever the curve does, everything between grey and `white_ev` has to fit
-/// in this, so a shape can only choose *where* the compression is spent (ROADMAP, "Tone curve above middle
+/// in this, so a shape can only choose *where* the compression is spent (docs/history/ROADMAP.md, "Tone curve above middle
 /// grey").
 pub const HEADROOM_STOPS: f64 = 2.473_931_188_332_41;
 

@@ -178,7 +178,7 @@ pub struct Mono {
 
 impl Mono {
     /// Max-pooled downsample: unlike `RgbaF32::downsampled`'s area-weighted average, the brightest sample in
-    /// each destination cell survives instead of being blended away. Never upscales. See docs/ROADMAP.md,
+    /// each destination cell survives instead of being blended away. Never upscales. See docs/history/ROADMAP.md,
     /// "Focus peaking measures the wrong thing" — a single sharp pixel has to survive.
     pub fn max_pooled(&self, long_edge: u32) -> Mono {
         let scale = (long_edge as f64 / self.width.max(self.height) as f64).min(1.0);
