@@ -16,7 +16,6 @@ use serde::{Deserialize, Serialize};
 use sidecar_color::EditParams;
 
 use crate::App;
-use crate::session::ApiUser;
 use crate::store::random_hex;
 
 /// A person's presets: few, so one record each.
@@ -52,18 +51,18 @@ fn valid_section(s: &str) -> bool {
 }
 
 /// `GET /api/presets`: the person's presets, by name.
-pub async fn list(State(app): State<Arc<App>>, ApiUser(user): ApiUser) -> Response {
-    let mut p: Presets = app.store.get("presets", &user.id).await.unwrap_or_default();
+pub async fn list(State(app): State<Arc<App>>) -> Response {
+    let mut p: Presets = app
+        .store
+        .get("presets", crate::LOCAL)
+        .await
+        .unwrap_or_default();
     p.presets.sort_by_key(|x| x.name.to_lowercase());
     Json(p.presets).into_response()
 }
 
 /// `POST /api/presets` with `{ name, sections, edit }`.
-pub async fn create(
-    State(app): State<Arc<App>>,
-    ApiUser(user): ApiUser,
-    Json(new): Json<NewPreset>,
-) -> Response {
+pub async fn create(State(app): State<Arc<App>>, Json(new): Json<NewPreset>) -> Response {
     let name: String = new.name.trim().chars().take(80).collect();
     if name.is_empty() {
         return (StatusCode::BAD_REQUEST, "A preset needs a name.").into_response();
@@ -88,7 +87,7 @@ pub async fn create(
     let full = std::sync::atomic::AtomicBool::new(false);
     let saved = app
         .store
-        .update("presets", &user.id, |found: Option<Presets>| {
+        .update("presets", crate::LOCAL, |found: Option<Presets>| {
             let mut p = found.unwrap_or_default();
             if p.presets.len() >= MAX_PRESETS {
                 full.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -110,15 +109,11 @@ pub async fn create(
 }
 
 /// `DELETE /api/presets/{id}`.
-pub async fn remove(
-    State(app): State<Arc<App>>,
-    ApiUser(user): ApiUser,
-    Path(id): Path<String>,
-) -> Response {
+pub async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     let gone = std::sync::atomic::AtomicBool::new(false);
     let saved = app
         .store
-        .update("presets", &user.id, |found: Option<Presets>| {
+        .update("presets", crate::LOCAL, |found: Option<Presets>| {
             let mut p = found.unwrap_or_default();
             let before = p.presets.len();
             p.presets.retain(|x| x.id != id);

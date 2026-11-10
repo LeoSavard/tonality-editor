@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Browsing folders (DESIGN.md §3, "Browsing folders"): a file browser over the folders Immich doesn't stand in
-//! front of — the editing folder, and a library Sidecar is given without Immich — so a photo there can be
-//! opened by finding it rather than by knowing its path. A browser, not a catalogue: each request lists one
-//! folder as it is on disk, nothing is indexed or kept, and looking never writes anything.
-//!
-//! A library Immich serves is never browsed here: Immich decides who may see which of its photos, and listing
-//! its folders would step round that.
+//! Browsing folders: a file browser over the configured roots, which is how a photo is opened. A browser, not
+//! a catalogue: each request lists one folder as it is on disk, nothing is indexed or kept, and looking never
+//! writes anything.
 
 use std::path::{Component, Path as FsPath, PathBuf};
 use std::sync::Arc;
@@ -19,8 +15,6 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::config::Root;
-use crate::resolve::Candidate;
-use crate::session::ApiUser;
 use crate::{App, admit};
 
 /// The most entries one listing returns; a folder with more says it was cut short.
@@ -31,7 +25,6 @@ const MAX_ENTRIES: usize = 5_000;
 pub struct FolderRoot {
     index: usize,
     name: String,
-    intake: bool,
 }
 
 #[derive(Serialize)]
@@ -56,14 +49,10 @@ pub struct Listing {
     truncated: bool,
 }
 
-fn browsable(app: &App, root: &Root) -> bool {
-    root.immich_prefix.is_none() || app.immich.is_none()
-}
-
-/// `rel` under the root's folder for this user, or `None` if it would leave it: only plain names, and the
+/// `rel` under the root's folder, or `None` if it would leave it: only plain names, and the
 /// result, links resolved, still inside.
-fn inside(root: &Root, user: &crate::session::User, rel: &str) -> Option<PathBuf> {
-    let base = crate::resolve::mount_for(root, user).canonicalize().ok()?;
+fn inside(root: &Root, rel: &str) -> Option<PathBuf> {
+    let base = root.mount.canonicalize().ok()?;
     let rel = FsPath::new(rel.trim_matches('/'));
     if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
         return None;
@@ -72,18 +61,16 @@ fn inside(root: &Root, user: &crate::session::User, rel: &str) -> Option<PathBuf
     real.starts_with(&base).then_some(real)
 }
 
-/// `GET /api/folders` — the folders this person may browse.
-pub async fn roots(State(app): State<Arc<App>>, ApiUser(_user): ApiUser) -> Response {
+/// `GET /api/folders` — the configured roots.
+pub async fn roots(State(app): State<Arc<App>>) -> Response {
     let out: Vec<FolderRoot> = app
         .config
         .roots
         .iter()
         .enumerate()
-        .filter(|(_, r)| browsable(&app, r))
         .map(|(index, r)| FolderRoot {
             index,
             name: r.name.clone(),
-            intake: r.intake,
         })
         .collect();
     Json(out).into_response()
@@ -98,14 +85,13 @@ pub struct ListQuery {
 /// `GET /api/folders/{root}/list?dir=…` — one folder: its subfolders, and the photos in it.
 pub async fn list(
     State(app): State<Arc<App>>,
-    ApiUser(user): ApiUser,
     Path(index): Path<usize>,
     Query(q): Query<ListQuery>,
 ) -> Response {
-    let Some(root) = app.config.roots.get(index).filter(|r| browsable(&app, r)) else {
+    let Some(root) = app.config.roots.get(index) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Some(dir) = inside(root, &user, &q.dir).filter(|d| d.is_dir()) else {
+    let Some(dir) = inside(root, &q.dir).filter(|d| d.is_dir()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let name = root.name.clone();
@@ -126,7 +112,7 @@ pub async fn list(
             let Ok(ft) = entry.file_type() else { continue };
             if ft.is_dir() {
                 folders.push(fname);
-            } else if ft.is_file() && sidecar_template::is_editable(&entry.path()) {
+            } else if ft.is_file() && sidecar_raw::formats::is_editable(&entry.path()) {
                 let md = entry.metadata()?;
                 files.push(FileEntry {
                     edited: sidecar_xmp::sidecar_path_for(&entry.path()).exists(),
@@ -170,38 +156,30 @@ pub struct OpenBody {
     path: String,
 }
 
-/// `POST /api/folders/{root}/open { path }` — open a photo found by browsing: admitted as `/open` admits one,
-/// and answered with its key.
+/// `POST /api/folders/{root}/open { path }` — open a photo found by browsing; answered with its key.
 pub async fn open(
     State(app): State<Arc<App>>,
-    ApiUser(user): ApiUser,
     Path(index): Path<usize>,
     Json(body): Json<OpenBody>,
 ) -> Response {
-    let Some(root) = app.config.roots.get(index).filter(|r| browsable(&app, r)) else {
+    let Some(root) = app.config.roots.get(index) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Some(path) = inside(root, &user, &body.path).filter(|p| p.is_file()) else {
+    let Some(path) = inside(root, &body.path).filter(|p| p.is_file()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let file_name = path
         .file_name()
         .map(|f| f.to_string_lossy().into_owned())
         .unwrap_or_default();
-    if !sidecar_template::is_editable(&path) {
+    if !sidecar_raw::formats::is_editable(&path) {
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
             crate::cant_open(&file_name),
         )
             .into_response();
     }
-    let c = Candidate {
-        path,
-        file_name,
-        immich_asset_id: None,
-        taken: None,
-    };
-    match admit(&app, &user, c).await {
+    match admit(&app, path, file_name).await {
         Ok(key) => Json(serde_json::json!({ "key": key })).into_response(),
         Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response(),
     }
@@ -221,30 +199,22 @@ mod tests {
         std::fs::write(tmp.path().join("secret.NEF"), b"raw").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(tmp.path(), lib.join("out")).unwrap();
-        let root: Root = toml::from_str(&format!(
-            "name = \"Lib\"\nmount = \"{}\"\ntemplate = \"{{{{filename}}}}\"",
-            lib.display()
-        ))
-        .unwrap();
-        let user = crate::session::User {
-            id: "u".into(),
-            name: "U".into(),
-            email: String::new(),
-            api_key: String::new(),
-            storage_label: None,
+        let root = Root {
+            name: "Lib".into(),
+            mount: lib.clone(),
         };
-        assert!(inside(&root, &user, "").is_some());
-        assert!(inside(&root, &user, "2019/Holidays").is_some());
+        assert!(inside(&root, "").is_some());
+        assert!(inside(&root, "2019/Holidays").is_some());
         assert!(
-            inside(&root, &user, "/2019/").is_some(),
+            inside(&root, "/2019/").is_some(),
             "slashes around a path are trimmed"
         );
-        assert!(inside(&root, &user, "../secret.NEF").is_none());
-        assert!(inside(&root, &user, "2019/../../secret.NEF").is_none());
+        assert!(inside(&root, "../secret.NEF").is_none());
+        assert!(inside(&root, "2019/../../secret.NEF").is_none());
         assert!(
-            inside(&root, &user, "out/secret.NEF").is_none(),
+            inside(&root, "out/secret.NEF").is_none(),
             "a link out of the root"
         );
-        assert!(inside(&root, &user, "missing").is_none());
+        assert!(inside(&root, "missing").is_none());
     }
 }

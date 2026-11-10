@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Small JSON files under the state directory: sessions, asset records, recent lists, picker tokens.
+//! Small JSON files under the state directory: asset records, the recent list and settings, presets.
 //! Everything here is rebuildable or disposable; edit state lives in the sidecars, never here.
 
 use anyhow::{Context, Result};
@@ -26,7 +26,7 @@ fn safe(segment: &str) -> bool {
 
 impl Store {
     pub fn new(dir: PathBuf) -> Result<Self> {
-        for sub in ["sessions", "assets", "users", "picks", "presets"] {
+        for sub in ["assets", "desk", "presets"] {
             std::fs::create_dir_all(dir.join(sub))
                 .with_context(|| format!("creating {}", dir.join(sub).display()))?;
         }
@@ -123,13 +123,13 @@ mod tests {
         let store = Store::new(tmp.path().to_path_buf()).unwrap();
         let writes = (0..16).map(|i| {
             let store = store.clone();
-            tokio::spawn(async move { store.put("users", "u", &i).await })
+            tokio::spawn(async move { store.put("desk", "u", &i).await })
         });
         for w in writes {
             w.await.unwrap().unwrap();
         }
         assert_eq!(
-            std::fs::read_dir(tmp.path().join("users")).unwrap().count(),
+            std::fs::read_dir(tmp.path().join("desk")).unwrap().count(),
             1,
             "no temp file left behind"
         );
@@ -143,7 +143,7 @@ mod tests {
             let store = store.clone();
             tokio::spawn(async move {
                 store
-                    .update("users", "u", |list: Option<Vec<u32>>| {
+                    .update("desk", "u", |list: Option<Vec<u32>>| {
                         let mut list = list.unwrap_or_default();
                         list.push(i);
                         list
@@ -154,6 +154,6 @@ mod tests {
         for u in updates {
             u.await.unwrap().unwrap();
         }
-        assert_eq!(store.get::<Vec<u32>>("users", "u").await.unwrap().len(), 16);
+        assert_eq!(store.get::<Vec<u32>>("desk", "u").await.unwrap().len(), 16);
     }
 }
