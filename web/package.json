@@ -1,0 +1,31 @@
+{
+	"name": "web",
+	"private": true,
+	"version": "0.0.1",
+	"type": "module",
+	"scripts": {
+		"shaders": "cd .. && cargo run -q -p sidecar-shaders -- web/src/lib/gpu/wgsl",
+		"wasm": "cd .. && cargo build -q -p sidecar-color-wasm --target wasm32-unknown-unknown --release && cp ${SIDECAR_TARGET_DIR:-${CARGO_TARGET_DIR:-target}}/wasm32-unknown-unknown/release/sidecar_color_wasm.wasm web/src/lib/color/sidecar_color.wasm",
+		"types": "cd .. && TS_RS_EXPORT_DIR=\"$PWD/web/src/lib/generated\" cargo test -q -p sidecar-color --features ts export_bindings > /dev/null",
+		"uniforms": "cd .. && SIDECAR_WRITE_UNIFORMS=1 cargo test -q -p sidecar-color -p sidecar-engine --lib uniforms > /dev/null",
+		"generate": "npm run uniforms && npm run shaders && npm run wasm && npm run types",
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "npm run -s generate && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-static": "^3.0.10",
+		"@sveltejs/kit": "^2.63.0",
+		"@sveltejs/vite-plugin-svelte": "^7.1.2",
+		"@tailwindcss/vite": "^4.3.0",
+		"@webgpu/types": "^0.1.72",
+		"playwright": "^1.63.0",
+		"svelte": "^5.56.1",
+		"svelte-check": "^4.6.0",
+		"tailwindcss": "^4.3.0",
+		"typescript": "^6.0.3",
+		"vite": "^8.0.16"
+	}
+}

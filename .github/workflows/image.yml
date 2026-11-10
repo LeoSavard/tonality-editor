@@ -1,0 +1,97 @@
+name: image
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true }
+      # The -ml image compiles burn and installs TensorFlow for a model conversion: more than the ~14 GB a
+      # runner has free. The SDKs deleted here are ones this build never uses.
+      - name: Make room for the -ml build
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Third-party notices
+        # cargo-about puts its binary behind the `cli` feature: without it the install "succeeds" and
+        # installs nothing. Pinned so a future release can't change the interface under a tag push.
+        run: |
+          cargo install --locked cargo-about --version "^0.9" --features cli
+          cargo about --version
+          cargo about generate about.hbs >> THIRD_PARTY_NOTICES.md
+      # GHCR rejects uppercase names, and the owner here is mixed case. `latest` follows real releases only:
+      # a tag containing a hyphen (v0.2.0-rc1) is a prerelease and must not move it.
+      - id: tags
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tags="$repo:${GITHUB_REF_NAME}"
+          ml="$repo:${GITHUB_REF_NAME}-ml"
+          mobile="$repo:${GITHUB_REF_NAME}-mobile"
+          mlmobile="$repo:${GITHUB_REF_NAME}-ml-mobile"
+          case "$GITHUB_REF_NAME" in *-*) ;; *)
+            tags="$tags,$repo:latest"; ml="$ml,$repo:latest-ml"
+            mobile="$mobile,$repo:latest-mobile"; mlmobile="$mlmobile,$repo:latest-ml-mobile" ;;
+          esac
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "ml=$ml" >> "$GITHUB_OUTPUT"
+          echo "mobile=$mobile" >> "$GITHUB_OUTPUT"
+          echo "mlmobile=$mlmobile" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            REVISION=${{ github.sha }}
+          tags: ${{ steps.tags.outputs.tags }}
+          sbom: true
+          provenance: mode=max
+      # The same image plus sidecar-ml and its models (`v0.4.0-ml`, `latest-ml`), for anyone with the GPU for
+      # them. Built second so it reuses every layer the plain image just built.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: ml
+          push: true
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            REVISION=${{ github.sha }}
+          tags: ${{ steps.tags.outputs.ml }}
+          sbom: true
+          provenance: mode=max
+      # Each image plus the mobile module at /m (`v0.4.0-mobile`, `v0.4.0-ml-mobile`). One layer on top of an
+      # image already built, so these two cost the module's npm build and little else.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: mobile
+          push: true
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            REVISION=${{ github.sha }}
+          tags: ${{ steps.tags.outputs.mobile }}
+          sbom: true
+          provenance: mode=max
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: ml-mobile
+          push: true
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            REVISION=${{ github.sha }}
+          tags: ${{ steps.tags.outputs.mlmobile }}
+          sbom: true
+          provenance: mode=max

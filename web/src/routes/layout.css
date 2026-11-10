@@ -1,0 +1,44 @@
+@import 'tailwindcss';
+
+/* Neutral surfaces from Carbon's Gray 100 theme. A tinted UI shifts how the eye reads white balance, so the only
+   saturated colours on screen are the clip overlays. */
+@theme {
+	--color-ground: #161616;
+	--color-panel: #262626;
+	--color-raised: #393939;
+	--color-line: #393939;
+	--color-fg: #f4f4f4;
+	--color-fg-2: #c6c6c6;
+	--color-muted: #8d8d8d;
+	--color-danger: #ff8389;
+	/* Carbon's Yellow 30: something completed but not entirely — not a failure, so not danger's red. */
+	--color-warning: #f1c21b;
+	--font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+html,
+body {
+	background: var(--color-ground);
+	color: var(--color-fg);
+	-webkit-text-size-adjust: 100%;
+	overscroll-behavior: none;
+}
+
+/* Panning and nothing else: no pinch or double-tap zoom of the page itself, which the editor's own zoom of the photo
+   replaces ($lib/page-zoom.ts says why, and what else it takes). */
+html {
+	touch-action: pan-x pan-y;
+}
+
+:focus-visible {
+	outline: 2px solid var(--color-fg);
+	outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	* {
+		transition: none !important;
+		animation: none !important;
+	}
+}

@@ -1,0 +1,26 @@
+[package]
+name = "sidecar-raw"
+description = "Safe RAW decoding over LibRaw: metadata, camera colour, linear camera-RGB proxies"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+flate2 = "1"
+half.workspace = true
+base64.workspace = true
+roxmltree.workspace = true
+jxl-oxide.workspace = true
+rayon.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tiff.workspace = true
+zune-jpeg.workspace = true
+sidecar-color.workspace = true
+sidecar-template.workspace = true
+sidecar-libraw-sys = { path = "../libraw-sys" }

@@ -1,0 +1,23 @@
+[package]
+name = "sidecar-xmp"
+description = "The sc:Sidecar schema inside XMP sidecars, read-modify-write through Adobe's XMP Toolkit"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+sha1.workspace = true
+hex.workspace = true
+# `access(2)`, to tell the editor a photo's folder is unwritable before the edit is made rather than after.
+rustix = { version = "1", features = ["fs"] }
+thiserror.workspace = true
+xmp_toolkit = "1.12"
+sidecar-color.workspace = true
+
+[dev-dependencies]
+jpeg-encoder.workspace = true
+tempfile = "3"

@@ -1,0 +1,74 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/shaders", "crates/color", "crates/color-wasm", "crates/engine", "crates/devtools",
+  "crates/libraw-sys", "crates/raw", "crates/template", "crates/xmp", "crates/worker", "crates/api", "crates/sidecar",
+  "crates/ml", "crates/merge", "crates/uniform", "crates/uniform-derive",
+]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+version = "0.5.0"
+repository = "https://github.com/LeoSavard/sidecar-immich"
+
+[workspace.dependencies]
+exr = { version = "1.74", default-features = false }
+anyhow = "1"
+# `multipart` for `POST /api/intake`: a photo handed straight to Sidecar from the device being edited on.
+axum = { version = "0.8", features = ["multipart"] }
+base64 = "0.22"
+chacha20poly1305 = "0.10"
+getrandom = "0.3"
+clap = { version = "4", features = ["derive"] }
+hex = "0.4"
+futures-util = "0.3"
+jpeg-encoder = "0.7"
+tempfile = "3"
+tiff = "0.11"
+zune-jpeg = "0.5"
+tokio-stream = "0.1"
+tokio-util = { version = "0.7", features = ["io"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "multipart", "rustls-tls-native-roots"] }
+sha1 = "0.10"
+tokio = { version = "1", features = ["full"] }
+toml = "0.8"
+tower-http = { version = "0.6", features = ["fs", "compression-br", "compression-zstd", "compression-gzip", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
+bytemuck = { version = "1", features = ["derive"] }
+naga = { version = "30", features = ["wgsl-in"] }
+half = { version = "2", features = ["bytemuck"] }
+palette = "0.7"
+roxmltree = "0.20"
+jxl-oxide = "0.12"
+rayon = "1"
+png = "0.18"
+pollster = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+wgpu = "30"
+sidecar-shaders = { path = "crates/shaders" }
+sidecar-color = { path = "crates/color" }
+sidecar-engine = { path = "crates/engine" }
+sidecar-raw = { path = "crates/raw" }
+sidecar-template = { path = "crates/template" }
+sidecar-xmp = { path = "crates/xmp" }
+sidecar-worker = { path = "crates/worker" }
+sidecar-api = { path = "crates/api" }
+sidecar-merge = { path = "crates/merge" }
+sidecar-uniform = { path = "crates/uniform" }
+
+# What `./dev/serve` builds: dependencies fully optimized (they change rarely and hold the hot loops — wgpu,
+# image codecs, jxl-oxide; LibRaw is C and always -O3), Sidecar's own crates lightly optimized and incremental,
+# so touching one rebuilds in seconds rather than the ~20 s a release build takes. Not for anything shipped.
+[profile.dev-serve]
+inherits = "release"
+opt-level = 1
+incremental = true
+codegen-units = 256
+
+[profile.dev-serve.package."*"]
+opt-level = 3
+codegen-units = 16
