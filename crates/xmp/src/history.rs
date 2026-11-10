@@ -84,7 +84,7 @@ pub struct Node {
     pub kind: NodeKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    /// Who saved it (the Immich user's name).
+    /// Who saved it: the user's name in a Sidecar that had sign-in. The core, for one person, leaves it empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
     /// The editor tab that saved it, so its own checkpoints fold together and another device's never do.

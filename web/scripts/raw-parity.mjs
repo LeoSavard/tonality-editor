@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// A RAW decoded on the phone against the same RAW decoded by the server (docs/MOBILE.md, stage 2): the colour
-// model the phone's LibRaw reads must be the one the worker gives the file, and the proxy — LibRaw in wasm, the
+// A RAW decoded in the browser against the same RAW decoded by the server (docs/SERVERLESS.md): the colour
+// model the browser's LibRaw reads must be the one the worker gives the file, and the proxy — LibRaw in wasm, the
 // ingest shaders in WebGPU — the server's proxy at the same size, sample for sample, within what two GPUs' float
-// arithmetic allows. The phone's way in is the real one: chosen on the home page, imported, and developed by the editor.
+// arithmetic allows. The browser's way in is the real one: chosen on the home page, imported, and developed by the editor.
 //
 // Usage: node scripts/raw-parity.mjs <sidecar url> <RAW file>… [--swiftshader] [--dump <dir>]   (CHROMIUM_PATH to pick a browser)
 // --dump writes both proxies as raw RGBA16F, <name>.phone.f16 and <name>.server.f16, for a closer look.

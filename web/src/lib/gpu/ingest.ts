@@ -2,8 +2,8 @@
 // GPU ingest in the browser: raw mosaic → black level → highlight reconstruction → demosaic (RCD for Bayer, 3×3
 // binning for X-Trans) → proxy, camera-native linear RGB with clip coverage in alpha. The same composed WGSL the
 // worker runs, in the same order with the same parameters: this is crates/engine/src/ingest.rs `Ingest::proxy`
-// followed by `RgbaF32::oriented`, ported pass for pass, so a proxy a phone decoded is the one the server would
-// have sent. A change to either side is a change to both (docs/MOBILE.md, stage 2).
+// followed by `RgbaF32::oriented`, ported pass for pass, so a proxy the browser decoded is the one the server would
+// have sent. A change to either side is a change to both (docs/SERVERLESS.md).
 import normalizeWgsl from './wgsl/ingest_normalize.wgsl?raw';
 import halfWgsl from './wgsl/ingest_hilite_half.wgsl?raw';
 import reduceWgsl from './wgsl/ingest_hilite_reduce.wgsl?raw';

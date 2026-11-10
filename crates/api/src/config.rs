@@ -93,6 +93,8 @@ mod tests {
 
     /// A configuration written for the full Sidecar still loads: what the core has no use for is ignored.
     #[test]
+    /// An older Sidecar's configuration — its `[immich]` table, a root's `immich_prefix` — still loads; the
+    /// keys the core has no use for are ignored.
     fn a_fuller_configuration_still_loads() {
         let c: Config = toml::from_str(
             r#"

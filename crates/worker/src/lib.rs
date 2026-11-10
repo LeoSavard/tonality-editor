@@ -1020,9 +1020,8 @@ async fn render(State(w): State<Arc<Worker>>, Json(req): Json<export::RenderRequ
         .into_response()
 }
 
-/// How long a rendered file stays fetchable after its job finishes. It used to be deleted the moment Immich
-/// took it, which is still what happens when Immich is the only destination — but an export the browser is
-/// going to download has to outlive the job, and a phone that locks mid-download gets to come back to it.
+/// How long a rendered file stays fetchable after its job finishes: an export the browser is going to download
+/// has to outlive the job, and a device that locks mid-download gets to come back to it.
 const OUTBOX_TTL: Duration = Duration::from_secs(24 * 3600);
 
 /// Delete outbox entries older than `OUTBOX_TTL`, hourly. Without this, keeping a copy for the device to

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// A RAW decoded on the phone (docs/MOBILE.md, stage 2): LibRaw, built for the browser, unpacks the sensor data in
-// a worker; the server's own ingest shaders then develop it to a proxy on the phone's GPU (`$lib/gpu/ingest`).
+// A RAW decoded in the browser (docs/SERVERLESS.md): LibRaw, built for the browser, unpacks the sensor data in
+// a worker; the server's own ingest shaders then develop it to a proxy on the device's GPU (`$lib/gpu/ingest`).
 import type { Mosaic } from '$lib/gpu/ingest';
 import { LIBRAW_URL } from './raw-url';
 

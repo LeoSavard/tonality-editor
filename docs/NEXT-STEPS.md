@@ -113,7 +113,11 @@ highlight reconstruction's colour being pulled into view, not something Keep det
    b. *Leave the curve, fix the boundary*: keep grey, remove only the rim.
    Let the owner choose. Build the chosen one behind a parameter defaulting to today's behaviour.
 
-### 4. Stage-1 leftovers (small, mechanical)
+### 4. Stage-1 leftovers (small, mechanical) — done
+NOTICE, THIRD_PARTY_NOTICES and deny.toml carry only what the core uses (`cargo deny check licenses` ok);
+`crates/color/film-data/` deleted; stale Immich/phone wording reworded (the XMP field `immichAssetId` is kept so
+older sidecars round-trip); no orphan shaders were found; `the_editors_whites_zero_is_the_default_white_point`
+ties the two constants. The original list:
 - `deny.toml`, `NOTICE`, `THIRD_PARTY_NOTICES.md`: drop entries for crates and projects the core no longer
   uses; run `./dev/run cargo deny check licenses`.
 - `grep -rni "immich\|mobile" --include=*.rs --include=*.ts --include=*.svelte --include=*.html --include=*.mjs .`

@@ -4,8 +4,8 @@
 //! and `Exports` (the files made from it).
 //!
 //! Everything else in the file — other namespaces, and `sc:` fields written by a newer Sidecar — is kept.
-//! Writes go through a guarded, atomic path: temp file beside the target, fsync, re-check that nobody (Immich)
-//! wrote the sidecar in the meantime, rename, fsync the directory.
+//! Writes go through a guarded, atomic path: temp file beside the target, fsync, re-check that nobody else (another
+//! program, another Sidecar) wrote the sidecar in the meantime, rename, fsync the directory.
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
@@ -31,6 +31,7 @@ const STRING_FIELDS: &[&str] = &[
     "modified",
     "editEtag",
     "file",
+    // Written by a Sidecar that sent exports to Immich; the core writes none but keeps what it finds.
     "immichAssetId",
     "exported",
     "format",
@@ -267,7 +268,7 @@ fn carry_unknown(fresh: &mut Value, stored: &Value, round_trip: &Value) {
 
 /// What makes two `sc:Exports` entries the same render: the edit they came from and the settings the file was
 /// made with. A file name follows from exactly these fields, and the destination deliberately isn't one of
-/// them — the same render asked for twice, once for Immich and once for the device, is one file either way.
+/// them — the same render asked for twice, for two destinations, is one file either way.
 const EXPORT_IDENTITY: &[&str] = &["editEtag", "format", "colorSpace", "quality", "longEdge"];
 
 pub fn same_render(a: &Value, b: &Value) -> bool {
@@ -466,8 +467,8 @@ impl SidecarDoc {
     }
 
     /// Record a finished export. An entry for the same render — the same edit, the same settings, so the same
-    /// file — is filled in rather than duplicated: a version saved to the device and sent to Immich afterwards
-    /// is one file, recorded once. Whatever the earlier entry held and this one doesn't mention is kept.
+    /// file — is filled in rather than duplicated: a version downloaded and later sent somewhere else is one
+    /// file, recorded once. Whatever the earlier entry held and this one doesn't mention is kept.
     pub fn record_export(&mut self, entry: Value) {
         let obj = self.sidecar.as_object_mut().unwrap();
         let list = match obj.entry("exports").or_insert(Value::Array(Vec::new())) {

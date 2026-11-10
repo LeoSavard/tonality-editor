@@ -11,17 +11,6 @@ confidence-threshold = 0.9
 crate = "sidecar-libraw-sys"
 allow = ["CDDL-1.0"]
 
-# MPL-2.0 is copyleft per file: it covers these crates' own files, used unmodified from crates.io, and nothing
-# that links them. Both reach sidecar-ml through burn: buildid through cubecl's kernel cache, colored through
-# burn-tensor's reports. Named one by one so no other MPL crate slips in unreviewed.
-[[licenses.exceptions]]
-crate = "buildid"
-allow = ["MPL-2.0"]
-
-[[licenses.exceptions]]
-crate = "colored"
-allow = ["MPL-2.0"]
-
 [bans]
 multiple-versions = "allow"
 

@@ -2285,4 +2285,20 @@ mod tests {
         assert!((gain(&declares, SourceKind::Raw) - 4.13).abs() < 1e-5);
         assert!(gain(&declares, SourceKind::Developed).abs() < 1e-6);
     }
+
+    /// The editor reads Whites from `WHITE_ZERO_EV` (`web/src/lib/state/edit-view.ts`), which must be this
+    /// crate's `DEFAULT_WHITE_EV`, or Whites at 0 would not be the default rendering.
+    #[test]
+    fn the_editors_whites_zero_is_the_default_white_point() {
+        let ts = include_str!("../../../web/src/lib/state/edit-view.ts");
+        let line = ts
+            .lines()
+            .find(|l| l.starts_with("export const WHITE_ZERO_EV = "))
+            .expect("WHITE_ZERO_EV in edit-view.ts");
+        let value: f64 = line["export const WHITE_ZERO_EV = ".len()..]
+            .trim_end_matches(';')
+            .parse()
+            .unwrap();
+        assert_eq!(value, DEFAULT_WHITE_EV);
+    }
 }

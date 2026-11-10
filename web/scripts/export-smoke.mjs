@@ -21,7 +21,7 @@ await page.getByRole('button', { name: '1024 px' }).click();
 await page.getByRole('dialog').getByRole('button', { name: 'Export', exact: true }).click();
 await page.waitForTimeout(1500);
 await page.screenshot({ path: `${outDir}/export-running.png` });
-await page.getByText(/Exported|Saved to Immich|Already exported/).waitFor({ timeout: 120_000 });
+await page.getByText(/Exported|Already exported/).waitFor({ timeout: 120_000 });
 console.log(`result: ${(await page.getByRole('dialog').innerText()).replace(/\s+/g, ' ')}`);
 await page.screenshot({ path: `${outDir}/export-done.png` });
 await browser.close();

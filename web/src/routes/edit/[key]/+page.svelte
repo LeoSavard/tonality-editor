@@ -64,7 +64,7 @@
 	 */
 	let asShotWb = $state({ temperatureK: 5000, tint: 0 });
 	/**
-	 * The proxy was made on this device from its own copy of the original (docs/MOBILE.md), not downloaded: the
+	 * The proxy was made on this device from its own copy of the original (docs/SERVERLESS.md), not downloaded: the
 	 * editor is the same, and says so in case something it shows relies on the server's decode.
 	 */
 	let onDevice = $state(false);

@@ -7,8 +7,8 @@ use anyhow::{Context, Result, bail};
 
 include!(concat!(env!("OUT_DIR"), "/files.rs"));
 
-/// The ingest passes the browser runs too, for decoding a RAW there (docs/MOBILE.md, stage 2): the same files
-/// the worker runs, so a phone's proxy is the server's. Every `client/` file is an entry without being listed.
+/// The ingest passes the browser runs too, for decoding a RAW there (docs/SERVERLESS.md): the same files
+/// the worker runs, so a proxy the browser made is the server's. Every `client/` file is an entry without being listed.
 const WEB_INGEST: &[&str] = &[
     "ingest/normalize.wgsl",
     "ingest/hilite_half.wgsl",

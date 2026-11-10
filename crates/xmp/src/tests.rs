@@ -254,7 +254,7 @@ fn keeps_fields_from_a_newer_sidecar_and_exports() {
     );
 }
 
-/// An export saved to the device and sent to Immich afterwards is one file: the second record fills the
+/// An export downloaded and later sent to Immich (by an older Sidecar) is one file: the second record fills the
 /// first in rather than making a second version of the same render, and keeps the time the file was made.
 #[test]
 fn recording_the_same_render_twice_fills_one_entry_in() {
@@ -372,7 +372,8 @@ fn detects_a_concurrent_write() {
     assert!(err.downcast_ref::<SidecarError>().is_some());
 }
 
-/// With exiftool available (it is in the dev image), the tag names Immich would merge contain no standard ones.
+/// With exiftool available (it is in the dev image), the tag names another program reading the sidecar would
+/// merge (Immich, for one) contain no standard ones.
 #[test]
 fn exiftool_sees_only_prefixed_tag_names() {
     let tmp = tempfile::tempdir().unwrap();
@@ -406,8 +407,8 @@ fn exiftool_sees_only_prefixed_tag_names() {
     }
 }
 
-/// The failure this was written for: Immich's internal library is owned by root and the api container runs
-/// as the photo owner, so creating the sidecar fails with `Permission denied (os error 13)` — after the edit
+/// The failure this was written for: a library folder owned by root (Immich's internal library was one) while
+/// the server runs as the photo owner, so creating the sidecar fails with `Permission denied (os error 13)` — after the edit
 /// has been made. `writable_beside` answers before it, and `save` names the folder rather than the errno.
 #[test]
 fn an_unwritable_folder_is_reported_up_front_and_by_name() {

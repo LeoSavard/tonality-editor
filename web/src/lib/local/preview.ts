@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The JPEG a camera embeds in its RAW file: a full-size or near-full-size rendering of the photo, there to be
-// shown before anything is decoded. Stage 1 of docs/MOBILE.md: the phone shows it the moment a RAW is chosen,
+// shown before anything is decoded. Shown the moment a RAW is chosen on the device (docs/SERVERLESS.md),
 // with nothing uploaded and no RAW decoder involved.
 //
 // Every RAW format Sidecar opens stores it as a plain JPEG somewhere in the file — in a TIFF IFD (NEF, CR2,
