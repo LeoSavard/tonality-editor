@@ -45,7 +45,9 @@ pub struct Server {
     pub listen: String,
     /// Where the worker listens. `sidecar serve` sets it to the loopback port its own worker took.
     pub worker_url: String,
-    pub web_root: PathBuf,
+    /// The built web app. Unset: the one compiled into the binary (`--features embed-web`), else
+    /// `/usr/share/sidecar/web`, where the image puts it.
+    pub web_root: Option<PathBuf>,
     pub state_dir: PathBuf,
     /// Accept parity renders from a browser (`POST /api/debug/parity`), for checking a phone's WebGPU against the
     /// server's. Development only: the fixtures are in development builds alone.
@@ -57,7 +59,7 @@ impl Default for Server {
         Self {
             listen: "127.0.0.1:8080".into(),
             worker_url: "http://127.0.0.1:8081".into(),
-            web_root: "/usr/share/sidecar/web".into(),
+            web_root: None,
             state_dir: "/state".into(),
             parity_uploads: false,
         }

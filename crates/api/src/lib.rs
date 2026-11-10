@@ -793,11 +793,17 @@ async fn preview(
     .await
 }
 
-pub fn router(app: Arc<App>) -> Router {
+/// The web app from a folder: a built `web/` (`--web`, or the image's `/usr/share/sidecar/web`), every path
+/// it does not hold answered with its `index.html`, as a single-page app wants.
+pub fn web_dir(web: &std::path::Path) -> Router<()> {
+    Router::new()
+        .fallback_service(ServeDir::new(web).fallback(ServeFile::new(web.join("index.html"))))
+}
+
+/// The api, with `web` — the web app, from `web_dir` or compiled into the binary — answering every other path.
+pub fn router(app: Arc<App>, web: Router<()>) -> Router {
     app.start_housekeeping();
     app.start_lensfun_sync();
-    let web = &app.config.server.web_root;
-    let spa = ServeDir::new(web).fallback(ServeFile::new(web.join("index.html")));
     Router::new()
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/capabilities", get(capabilities))
@@ -838,7 +844,7 @@ pub fn router(app: Arc<App>) -> Router {
             axum::routing::post(parity_upload)
                 .layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
         )
-        .fallback_service(spa)
+        .fallback_service(web)
         // Proxies compress with brotli for Safari and zstd for Chromium.
         .layer(
             CompressionLayer::new()

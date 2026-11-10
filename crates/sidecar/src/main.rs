@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `sidecar serve [FOLDER...]`: the whole program in one process. The api (HTTP, sidecars, the web app) and the
 //! worker (decoding, rendering) are two routers; the worker's listens on a loopback port of its own choosing.
+//!
+//! `sidecar` alone is `sidecar serve ~/Pictures --open`: what a double-click on the downloaded binary should do.
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use sidecar_api::config::{Config, Root};
 use std::path::PathBuf;
 
@@ -13,31 +15,39 @@ use std::path::PathBuf;
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 enum Command {
     /// Serve the editor for the given folders.
-    Serve {
-        /// Folders to browse and edit in, added to any the configuration names.
-        folders: Vec<PathBuf>,
-        /// A configuration file (see `deploy/sidecar.toml.example`). Optional: the flags cover a plain run.
-        #[arg(long)]
-        config: Option<PathBuf>,
-        /// Address to listen on. Loopback unless told otherwise: there is no sign-in.
-        #[arg(long)]
-        listen: Option<String>,
-        /// The built web app.
-        #[arg(long)]
-        web: Option<PathBuf>,
-        /// Where recent photos, settings and presets are kept.
-        #[arg(long)]
-        state: Option<PathBuf>,
-        /// Where decoded photos, proxies and finished exports are kept. Safe to delete.
-        #[arg(long)]
-        cache: Option<PathBuf>,
-    },
+    Serve(Serve),
+}
+
+#[derive(Args, Default)]
+struct Serve {
+    /// Folders to browse and edit in, added to any the configuration names. None and no configuration: the
+    /// user's Pictures folder.
+    folders: Vec<PathBuf>,
+    /// A configuration file (see `deploy/sidecar.toml.example`). Optional: the flags cover a plain run.
+    #[arg(long)]
+    config: Option<PathBuf>,
+    /// Address to listen on. Loopback unless told otherwise: there is no sign-in. Unset, the first free port
+    /// from 127.0.0.1:8080.
+    #[arg(long)]
+    listen: Option<String>,
+    /// The built web app. Unset: the one compiled in, if any, else /usr/share/sidecar/web.
+    #[arg(long)]
+    web: Option<PathBuf>,
+    /// Where recent photos, settings and presets are kept.
+    #[arg(long)]
+    state: Option<PathBuf>,
+    /// Where decoded photos, proxies and finished exports are kept. Safe to delete.
+    #[arg(long)]
+    cache: Option<PathBuf>,
+    /// Open the editor in the default browser once it is listening.
+    #[arg(long)]
+    open: bool,
 }
 
 /// A per-user directory by the platform's convention: `$var`, else `$HOME/fallback`, then `sidecar` under it.
@@ -50,6 +60,107 @@ fn user_dir(var: &str, fallback: &str) -> PathBuf {
         .join("sidecar")
 }
 
+/// The user's Pictures folder, where one exists: `$XDG_PICTURES_DIR`, else `Pictures` in the home folder (Linux,
+/// macOS and Windows all name it so).
+fn pictures() -> Option<PathBuf> {
+    std::env::var_os("XDG_PICTURES_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|h| PathBuf::from(h).join("Pictures"))
+        })
+        .filter(|p| p.is_dir())
+}
+
+/// The web app the api serves: a folder when one is named, else the one compiled in, else the image's.
+fn web_app(dir: Option<PathBuf>) -> axum::Router {
+    if let Some(dir) = dir {
+        return sidecar_api::web_dir(&dir);
+    }
+    #[cfg(feature = "embed-web")]
+    return embedded::router();
+    #[cfg(not(feature = "embed-web"))]
+    sidecar_api::web_dir(std::path::Path::new("/usr/share/sidecar/web"))
+}
+
+/// The web app compiled into the binary (`--features embed-web`).
+#[cfg(feature = "embed-web")]
+mod embedded {
+    use axum::http::{StatusCode, Uri, header};
+    use axum::response::{IntoResponse, Response};
+
+    #[derive(rust_embed::Embed)]
+    #[folder = "../../web/build"]
+    struct Web;
+
+    pub fn router() -> axum::Router {
+        axum::Router::new().fallback(serve)
+    }
+
+    /// A file of the build by its path; any other path is the app's `index.html`, as a single-page app wants.
+    /// SvelteKit's `_app/immutable/` files carry a hash in their names and may be kept for good.
+    async fn serve(uri: Uri) -> Response {
+        let path = uri.path().trim_start_matches('/');
+        let (path, file) = match Web::get(path).filter(|_| !path.is_empty()) {
+            Some(file) => (path, file),
+            None => match Web::get("index.html") {
+                Some(file) => ("index.html", file),
+                None => return StatusCode::NOT_FOUND.into_response(),
+            },
+        };
+        let cache = if path.starts_with("_app/immutable/") {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-cache"
+        };
+        (
+            [
+                (header::CONTENT_TYPE, file.metadata.mimetype().to_string()),
+                (header::CACHE_CONTROL, cache.to_string()),
+            ],
+            file.data,
+        )
+            .into_response()
+    }
+}
+
+/// Bind `listen`, or with none the first free port from 8080 on loopback: a second copy, or anything else on
+/// 8080, should not stop a double-clicked binary from starting.
+async fn bind(listen: Option<&str>) -> Result<tokio::net::TcpListener> {
+    if let Some(listen) = listen {
+        return tokio::net::TcpListener::bind(listen)
+            .await
+            .with_context(|| format!("listening on {listen}"));
+    }
+    for port in 8080..8100 {
+        if let Ok(l) = tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+            return Ok(l);
+        }
+    }
+    anyhow::bail!("no free port from 127.0.0.1:8080 to 8099: name one with --listen")
+}
+
+/// Open `url` in the default browser, by each platform's own command.
+fn open_browser(url: &str) {
+    let mut command = if cfg!(target_os = "windows") {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", "", url]);
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    } else {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    if let Err(e) = command.spawn() {
+        tracing::warn!("could not open a browser ({e}); open {url} yourself");
+    }
+}
+
 async fn serve(listener: tokio::net::TcpListener, router: axum::Router) -> Result<()> {
     axum::serve(listener, router).await?;
     Ok(())
@@ -58,14 +169,21 @@ async fn serve(listener: tokio::net::TcpListener, router: axum::Router) -> Resul
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_target(false).init();
-    let Command::Serve {
-        folders,
+    let Serve {
+        mut folders,
         config,
         listen,
         web,
         state,
         cache,
-    } = Cli::parse().command;
+        open,
+    } = match Cli::parse().command {
+        Some(Command::Serve(serve)) => serve,
+        None => Serve {
+            open: true,
+            ..Default::default()
+        },
+    };
 
     let mut config = match &config {
         Some(path) => Config::load(path)?,
@@ -77,14 +195,17 @@ async fn main() -> Result<()> {
             ..Default::default()
         },
     };
-    if let Some(listen) = listen {
-        config.server.listen = listen;
+    if let Some(listen) = &listen {
+        config.server.listen = listen.clone();
     }
     if let Some(web) = web {
-        config.server.web_root = web;
+        config.server.web_root = Some(web);
     }
     if let Some(state) = state {
         config.server.state_dir = state;
+    }
+    if folders.is_empty() && config.roots.is_empty() {
+        folders.extend(pictures());
     }
     for folder in folders {
         let mount = folder
@@ -106,14 +227,20 @@ async fn main() -> Result<()> {
     let worker_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     config.server.worker_url = format!("http://{}", worker_listener.local_addr()?);
 
-    let listener = tokio::net::TcpListener::bind(&config.server.listen)
-        .await
-        .with_context(|| format!("listening on {}", config.server.listen))?;
-    tracing::info!("Sidecar is at http://{}", listener.local_addr()?);
+    // A configuration's own `listen` counts as named; the free-port search is for a plain run.
+    let named =
+        listen.is_some() || config.server.listen != sidecar_api::config::Server::default().listen;
+    let listener = bind(named.then_some(config.server.listen.as_str())).await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    tracing::info!("Sidecar is at {url}");
+    let web = web_app(config.server.web_root.clone());
     let app = sidecar_api::App::new(config)?;
+    if open {
+        open_browser(&url);
+    }
     tokio::try_join!(
         serve(worker_listener, sidecar_worker::router(worker)),
-        serve(listener, sidecar_api::router(app))
+        serve(listener, sidecar_api::router(app, web))
     )?;
     Ok(())
 }

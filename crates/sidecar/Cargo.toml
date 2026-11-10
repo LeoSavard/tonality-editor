@@ -5,7 +5,13 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+# The built web app (`web/build`, from `npm run build` in web/) compiled into the binary, so one file is the whole
+# program: no `--web`, nothing to install beside it (docs/SERVERLESS.md). Build the web app first.
+embed-web = ["dep:rust-embed"]
+
 [dependencies]
+rust-embed = { version = "8", optional = true, features = ["mime-guess"] }
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
