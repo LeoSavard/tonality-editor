@@ -1,11 +1,15 @@
 # Sidecar — working rules
 
-Start with `docs/HANDOFF.md`: where the work stands, the open pull requests and the order to merge them, open
-questions and what comes next. Read `docs/DESIGN.md` before changing behaviour; it is the specification. `docs/ARCHITECTURE.md` maps the code:
-where things live, the checklist for adding a develop control, and the testing pitfalls. Build and test only
-inside the dev container: `./dev/run <command>` (GPU, Rust, Node and Chromium are there; nothing is installed on
-the host). In a fresh clone or worktree, run `./dev/bootstrap` first. `./dev/serve` prints the port it chose;
-never assume 8090, which a real deployment may hold.
+Start with `docs/HANDOFF.md`: where the work stands, the open questions waiting on the owner, and the next
+steps in order. Read `docs/DESIGN.md` before changing behaviour; it is the specification. `docs/ARCHITECTURE.md`
+maps the code: where things live, the checklist for adding a develop control, and the testing pitfalls. Build
+and test only inside the dev container: `./dev/run <command>` (GPU, Rust, Node and Chromium are there; nothing
+is installed on the host); `SIDECAR_GPU=none ./dev/run …` runs on the software renderer. In a fresh clone or
+worktree, run `./dev/bootstrap` first. `./dev/serve` prints the port it chose; never assume 8090, which a real
+deployment may hold.
+
+This repository is the core: the raw developer, one person, folders. Features left out on purpose, and where
+they live in the original project, are in `docs/MODULES.md`; don't bring one back without the owner asking.
 
 ## Licensing — non-negotiable
 
@@ -28,7 +32,8 @@ Sidecar is published as an Apache-2.0 image. Every file you add must keep that p
 
 - The photo libraries under `/mnt/storage/` are the user's. Read them freely; never write, rename or delete
   there during development. Tests use copies under `testdata/cache/`.
-- Don't touch the running Immich containers or their data.
+- Don't touch the running Immich containers or their data, nor the original project's dev servers
+  (`sidecar-serve-*`, `sidecar-sidecar-*`); this copy's are `sidecar-core-serve-*`.
 
 ## Conventions
 
@@ -37,3 +42,8 @@ Sidecar is published as an Apache-2.0 image. Every file you add must keep that p
 - Uniform structs are written once, in Rust, with `#[derive(Uniform)]`; their WGSL in `shaders/uniforms/` is
   generated (`npm run uniforms`), committed, and checked against the struct and by naga in tests.
 - Parity: `web/scripts/parity-browser.mjs` + `sidecar-dev parity …`; mean ΔE2000 ≤ 0.5, p99 ≤ 2.
+- Anything about highlights or the RAW decode: render with `sidecar-dev ingest` (the server's GPU path), not
+  `sidecar-dev develop` (LibRaw's own demosaic, for comparisons only).
+- A change to the browser's ingest (`web/src/lib/gpu/ingest.ts`, `levels.ts`) is a change to
+  `crates/engine/src/ingest.rs` too, and the other way round.
+- Colour and tone are the owner's call by eye: build an A/B, propose the photos, and wait for the choice.
