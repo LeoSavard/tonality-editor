@@ -147,7 +147,8 @@
 		['?', 'This list']
 	];
 	/** What the worker can do (`GET /api/capabilities`); null until it says. */
-	let capabilities = $state<{ gpu: boolean } | null>(null);
+	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null } | null>(null);
+	let softwareNoticeDismissed = $state(false);
 	/** The editing tools put away so the photo has the screen: only the section tabs stay. Kept per device. */
 	let toolsHidden = $state(typeof localStorage !== 'undefined' && localStorage.getItem('sidecar.toolsHidden') === '1');
 	let wide = $state(false);
@@ -2056,6 +2057,12 @@
 					<a href="?server" data-sveltekit-reload class="underline underline-offset-2">Develop it on the server</a>
 				</p>
 				<button type="button" class="-my-1 px-1 text-fg-2" aria-label="Dismiss" onclick={() => (onDeviceNoticeDismissed = true)}>×</button>
+			</div>
+		{:else if capabilities?.adapter?.software && !softwareNoticeDismissed}
+			<!-- The server found no GPU and renders on the CPU (docs/PORTABILITY.md): right, but slow. -->
+			<div role="note" class="absolute inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] mx-auto flex max-w-md items-start gap-2 rounded bg-ground/85 px-3 py-2 text-xs text-fg-2">
+				<p class="flex-1">The server has no GPU and renders on its processor ({capabilities.adapter.name}): the result is the same, but opening and exporting take longer.</p>
+				<button type="button" class="-my-1 px-1 text-fg-2" aria-label="Dismiss" onclick={() => (softwareNoticeDismissed = true)}>×</button>
 			</div>
 		{/if}
 		<!-- The way back. Until this, the only way out of the editor on a phone was the browser's own back

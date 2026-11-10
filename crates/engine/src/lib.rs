@@ -319,7 +319,10 @@ impl Gpu {
     pub fn new_headless() -> Result<Self> {
         pollster::block_on(async {
             let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-            desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL;
+            // Vulkan on Linux, Android and most Windows drivers; Metal on macOS; Direct3D 12 for a Windows driver
+            // without Vulkan (untested: no Windows machine in CI). Software Vulkan (lavapipe) counts as an adapter
+            // too, so a machine with no GPU still renders, slowly. docs/PORTABILITY.md.
+            desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::DX12;
             let instance = wgpu::Instance::new(desc);
             let adapter = instance
                 .request_adapter(&wgpu::RequestAdapterOptions {

@@ -161,7 +161,10 @@ ties the two constants. The original list:
 - Look for WGSL files nothing `requires:` any more and delete them.
 - Add a Rust test that `WHITE_ZERO_EV` in `web/src/lib/state/edit-view.ts` equals `DEFAULT_WHITE_EV` (3.63).
 
-### 5. Rendering on non-NVIDIA systems — measure first
+### 5. Rendering on non-NVIDIA systems — measure first — first pass done
+Measured on lavapipe, D3D12 enabled, the adapter reported and a software adapter flagged in the editor;
+results and the remaining work (tiled export, pipeline cache, adaptive proxy, real hardware) are in
+`docs/PORTABILITY.md`. The original list:
 1. Baseline without the GPU: `SIDECAR_GPU=none ./dev/run cargo test --workspace` (lavapipe). Note what fails
    and how long ingest, develop and export take on one 45 MP file.
 2. List every optional wgpu feature and limit the engine asks for (`grep -rn "Features::\|Limits" crates/engine`).

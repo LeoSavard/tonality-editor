@@ -184,11 +184,16 @@ impl Worker {
         });
         let gpu = match kit {
             Ok(k) => {
-                tracing::info!(
-                    "GPU ingest on {} ({:?})",
-                    k.gpu.adapter_info.name,
-                    k.gpu.adapter_info.backend
-                );
+                let a = &k.gpu.adapter_info;
+                if a.device_type == wgpu::DeviceType::Cpu {
+                    tracing::warn!(
+                        "GPU ingest on {} ({:?}), a software renderer: correct, but several times slower",
+                        a.name,
+                        a.backend
+                    );
+                } else {
+                    tracing::info!("GPU ingest on {} ({:?})", a.name, a.backend);
+                }
                 Some(Arc::new(k))
             }
             Err(e) => {
@@ -1103,9 +1108,19 @@ pub fn router(worker: Arc<Worker>) -> Router {
 }
 
 /// What this worker can do beyond decoding: the loupe and full-resolution renders need a GPU.
+/// `gpu`: whether the GPU ingest and server-side develop run at all. `adapter`: which device they run on, and
+/// `software` when that is a CPU rasterizer (Mesa's lavapipe, about seven times slower here than a GPU), so a
+/// slow machine can be told apart from a broken one (docs/PORTABILITY.md).
 async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
-    let gpu = w.gpu.is_some();
-    Json(serde_json::json!({ "gpu": gpu })).into_response()
+    let adapter = w.gpu.as_ref().map(|k| {
+        let a = &k.gpu.adapter_info;
+        serde_json::json!({
+            "name": a.name,
+            "backend": format!("{:?}", a.backend),
+            "software": a.device_type == wgpu::DeviceType::Cpu,
+        })
+    });
+    Json(serde_json::json!({ "gpu": w.gpu.is_some(), "adapter": adapter })).into_response()
 }
 
 async fn lensfun_status(State(w): State<Arc<Worker>>) -> Response {
