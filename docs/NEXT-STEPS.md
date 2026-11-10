@@ -194,7 +194,7 @@ Two routes; both keep the one codebase, neither is tied to a distribution or an 
    browser on start. Ship static builds per platform from CI. No installer, no daemon.
 Write the design and what works to `docs/SERVERLESS.md` (comments already refer to it).
 
-### 7. The Lightroom assessment
+### 7. The Lightroom assessment — done: `docs/ASSESSMENT.md`
 Write `docs/ASSESSMENT.md` (DESIGN §7 already points to its "Highlights" heading). Suggested shape:
 1. *What Sidecar does by a sounder method*: scene-referred light throughout; controls defined in stops on
    luminance with colour ratios kept; one WGSL pipeline for browser and server held together by a ΔE gate; edits
@@ -209,7 +209,7 @@ Write `docs/ASSESSMENT.md` (DESIGN §7 already points to its "Highlights" headin
    list) and highlights (findings above, steps 2–3).
 Verify every claim against the code or the running app; mark anything unverified as such.
 
-### 8. Optional modules
+### 8. Optional modules — done: `docs/MODULES.md`
 Write `docs/MODULES.md`: one short entry per thing the core dropped (film, ML masks, depth, Immich, sign-in and
 sharing, merges, soft proofing), saying where it lives in the original and what it would plug into here.
 
