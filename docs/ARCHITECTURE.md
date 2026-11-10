@@ -6,52 +6,51 @@ first change, whether you're a person or an agent picking the work up cold.
 ## The one rule
 
 Every develop module is written once, in WGSL under `shaders/`, and runs in the browser (WebGPU) and on the
-server (wgpu on Vulkan). What the phone previews is what export renders. Parity tests hold it to mean ΔE2000
+machine (wgpu on Vulkan, Metal or Direct3D 12). What the browser previews is what export renders. Parity tests hold it to mean ΔE2000
 ≤ 0.5. Anything that changes pixels changes both sides at once, or it's a bug.
 
 ## Crates
 
 ```
-sidecar (the binary: `api`, `worker`, `dev`)
-├── sidecar-api      HTTP, sessions, /open and resolve, the XMP writer, exports + SSE, Immich client
+sidecar (the binary: `sidecar serve`, or `sidecar` alone; the web app optionally compiled in, `embed-web`)
+├── sidecar-api      HTTP: folders and /open, assets, the XMP writer, history, presets, exports + SSE
 │   ├── sidecar-xmp      sc:Sidecar inside XMP, the edit history tree
-│   ├── sidecar-template storage-template rendering, date/name lookup
 │   └── sidecar-color
-└── sidecar-worker   decode, proxies, loupe, preview, export, masks (spawns sidecar-ml)
-    ├── sidecar-engine   wgpu device and passes: ingest, develop, detail, lens, depth, warp, brush, focus
-    ├── sidecar-raw      LibRaw wrapper (sidecar-libraw-sys), JPEG/PNG/TIFF/HEIC, JPEG XL DNGs, lens tables
+└── sidecar-worker   decode, proxies, loupe, preview, export, colour-range masks; on a loopback port
+    ├── sidecar-engine   wgpu device and passes: ingest, develop, detail, lens, warp, brush, focus, haze, retouch
+    ├── sidecar-raw      LibRaw wrapper (sidecar-libraw-sys), JPEG/PNG/TIFF/HEIC, linear DNGs, lens tables
     ├── sidecar-xmp
     └── sidecar-color
 
-sidecar-color        the hub: EditParams, white balance, camera matrices, curve LUTs, lens model, geometry,
-                     spectra for black and white (`spectral`), depth-effect packing (`depth`), and `pack()` —
-                     EditParams → the develop uniform. Also compiled to wasm (sidecar-color-wasm)
-                     so the browser packs uniforms with the same code.
+sidecar-color        the hub: EditParams, white balance, camera matrices and DNG profiles, curve LUTs, lens model,
+                     geometry and Upright, spectra for black and white, clip levels (`levels`), auto, and
+                     `pack()` — EditParams → the develop uniform. Also compiled to wasm (sidecar-color-wasm) so
+                     the browser packs uniforms with the same code.
 sidecar-shaders      embeds shaders/ and composes `//! requires:`; its binary writes the browser's WGSL
 sidecar-uniform      `#[derive(Uniform)]` (sidecar-uniform-derive): a uniform struct's WGSL, written from Rust
                      into shaders/uniforms/; used by sidecar-color and sidecar-engine
-sidecar-ml           its own program (burn on Vulkan), started by the worker on demand; not a library dep
-sidecar-devtools     sidecar-dev: parity fixtures, lens checks, ad hoc develops
+sidecar-devtools     sidecar-dev: parity fixtures, ingest/develop of one file, levels, lens and profile checks
 ```
 
-`sidecar-color` feeds six crates, so a change there rebuilds most of the workspace — about 2 s under
-`./dev/serve`'s profile, 20 s in release.
+`sidecar-color` feeds most crates, so a change there rebuilds most of the workspace — about 2 s under
+`./dev/serve`'s profile, 20 s in release. What the core left out, and where it lives in the original, is
+[`MODULES.md`](MODULES.md).
 
 ## Requests
 
 ```
-browser ──/open?…──▶ api: resolve (Immich checksum → date layout → name search) → admit → 303 /edit/{assetKey}
-browser ──/api/assets/{key}/meta, proxy, focus, masks──▶ api ──/v1/…──▶ worker (decode once, cache in /cache)
+browser ──/api/folders/{root}/open or /open?path=…──▶ api: admit (inside a root) → 303 /edit/{assetKey}
+browser ──/api/assets/{key}/meta, proxy, focus──▶ api ──/v1/…──▶ worker (decode once, cache in the cache dir)
 browser: develop.wgsl on the proxy, every slider move; view.wgsl draws it; histogram.wgsl counts it
 browser ──PUT …/edit {edit, base, checkpoint, session}──▶ api → sidecar-xmp → <original>.xmp (history node)
-browser ──POST /api/exports──▶ api ──/v1/render──▶ worker (full res, same WGSL) → outbox → Immich upload + stack
+browser ──POST /api/exports──▶ api ──/v1/render──▶ worker (full res, same WGSL) → outbox → download
 no WebGPU: POST …/preview → worker develops the proxy with the same shaders → JPEG
 ```
 
-Per pixel, in order: decode/ingest (worker) → detail (worker only) → lens pass → depth pass (haze, lens blur;
-needs the depth mask) → develop (white balance, exposure, camera matrix, black and white, developer, grain, tone map with film or
-neutral, masks, mixer, output) → warp (crop and straighten) → view. Masks are seeded, ranged, painted and
-edged by the brush passes before develop samples them.
+Per pixel, in order: decode/ingest (worker, or the browser for a photo on the device) → detail (worker only)
+→ lens pass → develop (white balance, exposure, camera matrix, local contrast and dehaze, the light controls,
+black and white, grain, tone map, masks, mixer, output) → warp (crop and straighten) → view. Masks are seeded,
+ranged, painted and edged by the brush passes before develop samples them.
 
 `assetKey` is the SHA-1 of the original's bytes. The edit lives in the XMP next to the original, found by
 *path* (`DSC_1234.NEF.xmp`, then `DSC_1234.xmp`).
@@ -62,32 +61,27 @@ edged by the brush passes before develop samples them.
 |---|---|
 | A develop control (slider) | the checklist below |
 | What a develop stage does to pixels | `shaders/develop/*.wgsl`, called from `shaders/client/develop.wgsl` |
-| Decode, demosaic, highlight reconstruction | `crates/raw`, `shaders/ingest/`, `crates/engine/src/ingest.rs` — **and** `web/src/lib/gpu/ingest.ts`, its pass-for-pass port for developing on the device: change both, then `mobile/scripts/raw-parity.mjs` |
+| Decode, demosaic, highlight reconstruction, the clip level | `crates/raw`, `shaders/ingest/`, `crates/engine/src/ingest.rs`, `crates/color/src/levels.rs` — **and** `web/src/lib/gpu/{ingest,levels}.ts`, their ports for developing on the device: change both, then `web/scripts/levels-check.mjs` and `web/scripts/raw-parity.mjs` |
 | Sharpening, noise reduction | `shaders/detail/`, `crates/engine/src/detail.rs` (server only: loupe, export) |
 | Crop, straighten, keystone | `crates/color/src/geometry.rs`, `shaders/server/warp.wgsl`, `web/src/lib/ui/CropOverlay.svelte` |
 | Lens correction | `crates/color/src/lens.rs`, `crates/raw/src/{lens,lensfun}.rs`, `shaders/lens/` |
-| Masks | `shaders/develop/masks.wgsl`, `crates/worker/src/{masks,ml}.rs`, `crates/ml`, `web/src/lib/masks.ts` |
+| Masks | `shaders/develop/masks.wgsl`, `crates/worker/src/masks.rs` (colour range), `web/src/lib/masks.ts` |
 | A mask's range, strokes and edge | `shaders/client/{brush_composite,brush,mask_edge}.wgsl`, `crates/engine/src/brush.rs`, `web/src/lib/gpu/brush.ts` |
-| Depth: the model, the mask, airlight | `crates/ml` (Depth Anything V2 Small), `crates/worker/src/masks.rs` |
-| Lens blur and haze by distance | `shaders/depth/`, `shaders/client/depth_*.wgsl`, `crates/color/src/depth.rs`, `crates/engine/src/depth.rs`, `web/src/lib/gpu/depth.ts`; the map's edge-aware upsampling is `shaders/client/depth_refine.wgsl` + `DepthPass::refined` |
-| Film rendering (colour) | `film_curve_in` in `shaders/develop/tone.wgsl`, `Film` in `crates/color/src/params.rs` |
-| Colour film from a data sheet (PROVIA 100F) | `crates/color/src/slide.rs` (the chain and `SlideProfile`), `shaders/develop/slide.wgsl`, `crates/worker/src/stocks.rs` (the operator's standards, the profile cache, `/v1/film/stocks`), `web/src/lib/film.ts`, the Film section |
 | Black and white: spectra, film types, filters | `crates/color/src/spectral.rs` (+ `spectral_data.rs`), `shaders/develop/mono.wgsl` |
-| Named stocks (HP5 Plus, Tri-X, SFX 200) | `crates/color/src/stock.rs` (curves), `film_sensitivity` in `spectral.rs`, `crates/color/src/film_data.rs` (the sheets' data), `shaders/develop/stock.wgsl`, `crates/color/film-data/` (tracing scripts), `STOCKS` in the Film section |
-| Grain | `Grain` in `crates/color/src/params.rs`, `shaders/develop/grain.wgsl`, the Film section |
-| Developers, development, the adjacency map | `crates/color/src/developer.rs`, `shaders/develop/developer.wgsl`, `shaders/client/density_*.wgsl`, `DevelopPass::density_map` (engine) and `buildDensityMap` (`web/src/lib/gpu/develop.ts`), the loupe in `crates/worker/src/lib.rs` |
+| The light controls (Highlights, Shadows, Contrast, Keep detail) | `shaders/develop/light.wgsl`, `light_uniform` in `crates/color/src/params.rs`, `local_detail` in `shaders/develop/local.wgsl` |
+| Grain | `Grain` in `crates/color/src/params.rs`, `shaders/develop/grain.wgsl`, the Black and white section |
 | The camera's own rendering beside the edit | `crates/worker/src/camera.rs`, the Camera toggle in the editor page |
 | What's stored in the sidecar | `crates/xmp` — it serializes `EditParams` generically, field names in PascalCase |
 | Edit history and versions | `crates/xmp/src/history.rs`, `web/src/lib/ui/HistoryPanel.svelte` |
-| Export, versions, stacking | `crates/api/src/export.rs`, `crates/worker/src/export.rs` |
+| Export and versions | `crates/api/src/export.rs`, `crates/worker/src/export.rs` |
 | The editor's sections (sliders, buttons) | `web/src/lib/ui/sections/*` — one component per section; grouped by the page's `groups` |
 | Loading, saving, drafts, undo, versions | `web/src/lib/state/edit-session.svelte.ts` |
 | Drawing: develop, view, geometry, brush, gestures | `web/src/routes/edit/[key]/+page.svelte` (the next thing worth splitting out) |
 | What a section offers History and a copied look | `web/src/lib/state/edit-view.ts` (`CONTROLS`, `PICKS`) |
-| The mobile module (`/m`, `-mobile` images): the phone's way in (choose, import, open the editor) and LibRaw for the browser | `mobile/`, [`MOBILE.md`](MOBILE.md); served by `server.mobile_root` in `crates/api` |
-| Developing on the device: a proxy made in the browser from the device's copy of the original, which the editor uses instead of the server's | `web/src/lib/local/` (`develop.ts`, `originals.ts`, the decoders), the editor's `developHere`; [`MOBILE.md`](MOBILE.md) |
-| A shared photo the server couldn't find; importing from the device | `web/src/service-worker.ts`, `web/src/lib/{shared,intake}.ts`, the pick page |
-| File extensions the web app offers | `web/src/lib/formats.ts` — checked against `sidecar_template::RAW_EXTENSIONS` by a test |
+| Developing on the device: a proxy made in the browser from the device's copy of the original | `web/src/lib/local/` (`develop.ts`, `originals.ts`, the decoders); [`SERVERLESS.md`](SERVERLESS.md) |
+| The web app compiled into the binary, the free port, `--open` | `crates/sidecar/src/main.rs`; [`SERVERLESS.md`](SERVERLESS.md) |
+| Which GPU the server uses, the software-renderer note | `Gpu::new_headless` in `crates/engine/src/lib.rs`, `capabilities` in `crates/worker/src/lib.rs`; [`PORTABILITY.md`](PORTABILITY.md) |
+| File extensions the web app offers | `web/src/lib/formats.ts` — checked against `sidecar_raw::formats::RAW_EXTENSIONS` by a test |
 
 ### Adding a develop control
 
@@ -115,9 +109,10 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
    `onchange((e) => { … })` — never by mutating `edit` directly. A new section also goes in the page's
    `sections` and in one of its `groups` (Colour, Light, Crop and straighten, Processing, History), and in
    `editor-smoke.mjs`'s `GROUP`.
-8. If old edits would render differently, bump `PROCESS_VERSION` and migrate in `sidecar-xmp` — both where
-   the current edit is read (`SidecarDoc::edit`) and where history rebuilds one (`History::edit_of`).
-   Purely additive fields don't need a bump.
+8. Keep old edits rendering as they did: a new field defaults to "off" and leaves the pixels bit-identical
+   (Keep detail is the example). The core has one rendering and no migrations — an edit saved under an older
+   `PROCESS_VERSION` keeps its values and renders as today's — so a change to what existing values mean is
+   the owner's decision, and brings back a migration (the original's `crates/color/src/process.rs`).
 9. A parity case if the stage is new (`crates/devtools/src/parity.rs`).
 
 ## Working on it
@@ -128,7 +123,7 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   server, so Svelte and TypeScript edits show as you save. Shader or `sidecar-color` changes need
   `./dev/run bash -c 'cd web && npm run generate'` (a second or two), then a reload.
 - **Worktrees are isolated**: each gets its own cargo target directory, server state and container
-  (`sidecar-serve-<worktree>`). sccache shares compiled dependencies between them.
+  (`sidecar-core-serve-<worktree>`). sccache shares compiled dependencies between them.
 - **Formatting is rustfmt's, not yours**: `rustfmt.toml` sets `max_width = 100`, which is rustfmt's own
   default, stated so it cannot drift with a future toolchain. `cargo fmt --all` before you push; CI checks it.
   The width is deliberately narrow for a codebase this wide, and the reason is mechanical rather than
@@ -150,14 +145,15 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
 
   ```bash
   ./dev/run cargo fmt --all --check
-  ./dev/run cargo clippy --workspace --exclude sidecar-ml --all-targets -- -D warnings
-  ./dev/run cargo test --workspace --exclude sidecar-ml
+  ./dev/run cargo clippy --workspace --all-targets -- -D warnings
+  ./dev/run cargo test --workspace
   ./dev/run bash -c 'cd /src && TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p sidecar-color --features ts export_bindings'
   git status --porcelain -- web/src/lib/generated   # must be empty: CI fails on drift
   ```
 
-  CI's other two jobs are `sidecar-ml` on its own runner (it is slow and nothing depends on it) and parity,
-  which builds the fixtures, renders them natively and in Chromium's WebGPU under SwiftShader, and compares.
+  CI's other job is parity, which builds the fixtures, renders them natively and in Chromium's WebGPU under
+  SwiftShader, compares, and checks the browser's clip level (`levels-check.mjs`). `SIDECAR_GPU=none ./dev/run
+  cargo test --workspace` runs everything on the software renderer, as a machine without NVIDIA would.
 - **Editor smoke test**: `web/scripts/editor-smoke.mjs <url> <photo path>` (`--narrow`, `--fallback`) drives
   every section, saves, opens versions, and prints the saved edit. Run it before and after an editor refactor
   and diff the output: the same edit means the same behaviour. From `web/` with
@@ -193,6 +189,6 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
 
 ## Decisions and their records
 
-Specification changes go in `DESIGN.md`, with what the code actually does in its build log at the top.
-Known gaps go in `ROADMAP.md`. Licensing rules are in `CLAUDE.md` and enforced by `cargo deny` and the
+Specification changes go in `DESIGN.md`. Where the work stands and what comes next go in `HANDOFF.md`; the
+longer view in `ROADMAP.md`. The original project's build log is `history/BUILD-LOG.md`. Licensing rules are in `CLAUDE.md` and enforced by `cargo deny` and the
 shader header test.
