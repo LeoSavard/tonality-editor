@@ -82,8 +82,11 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let at = vec2i(pos.xy) + vec2i(M.frame.xy);
   // Texture and Clarity, on the scene's light: a gain from the source's own detail, so exposure, white balance and
   // the masks don't move the bands.
+  var detail = 0.0;
   if (P.local.z > 0.5 && textureDimensions(maps).x > 1u) {
-    c = local_contrast(c, src.rgb, map_texel(0, vec2f(at) + 0.5, frame), P.local);
+    let coef = map_texel(0, vec2f(at) + 0.5, frame);
+    c = local_contrast(c, src.rgb, coef, P.local);
+    detail = local_detail(src.rgb, coef);
   }
   // Dehaze, on the scene's light: the airlight scaled into this pixel's exposure, the transmission at this
   // pixel's own luminance.
@@ -93,8 +96,9 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let air = textureLoad(maps, vec2i(0), 2, 0).rgb * P.exposure * exp2(local.ev);
     c = haze_apply(c, air, t, P.local.w);
   }
-  // Highlights, Shadows and Contrast, per pixel on the scene's light.
-  c = light_apply(c, P.light);
+  // Highlights, Shadows and Contrast on the scene's light: per pixel, or on the pixel's surroundings with its
+  // own detail kept (`P.light.w`).
+  c = light_apply(c, P.light, detail);
   // Black and white: the film's exposure in place of the colour, before the tone map, as film is exposed.
   if (P.mono.x > 0.5) { c = vec3f(mono_exposure(c, mono_lut, P.mono.y)); }
   // Grain, in the exposure the tone map is about to take, placed on the whole frame.

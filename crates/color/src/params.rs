@@ -471,6 +471,13 @@ pub struct Tone {
     #[serde(skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub shadows: f64,
+    /// 0…100: how much of the fine contrast Highlights, Shadows and Contrast leave alone (DESIGN.md §7, "Light,
+    /// by region"). At 0 each pixel is toned on its own luminance; at 100 on the luminance of its surroundings
+    /// — the light that falls there — so the texture within a region keeps its contrast, as it does when real
+    /// light is dimmed. Absent from an edit made before it, which is 0 and renders as it did.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
+    pub keep_detail: f64,
 }
 
 /// Where the default tone curve puts black and white, in stops from middle grey. The Blacks and Whites sliders
@@ -497,6 +504,7 @@ impl Default for Tone {
             curve: vec![[0.0, 0.0], [1.0, 1.0]],
             highlights: 0.0,
             shadows: 0.0,
+            keep_detail: 0.0,
         }
     }
 }
@@ -1242,10 +1250,11 @@ pub struct DevelopParams {
     /// Colour grading: x 1 on, y the shadows/highlights crossover in OKLab lightness, z the overlap exponent.
     pub grade_split: [f32; 4],
     /// Texture and Clarity (`Presence::uniform`): the fine and middle bands' change in contrast, −1…1; z 1 when
-    /// either is on, so develop reads the local-contrast map; w Dehaze, −1…1 (0: no haze map is read).
+    /// either is on or the light controls keep detail, so develop reads the local-contrast map; w Dehaze, −1…1 (0: no haze map is read).
     pub local: [f32; 4],
-    /// The light controls, per pixel (`light_uniform`): Highlights' and Shadows' slope changes, Contrast as a slope
-    /// less one, w unused. All zero is the identity.
+    /// The light controls (`light_uniform`): Highlights' and Shadows' slope changes, Contrast as a slope less
+    /// one, and in w how much of a pixel's fine contrast they leave alone, 0…1 (0: each pixel on its own
+    /// luminance). x, y and z all zero is the identity.
     pub light: [f32; 4],
 }
 
@@ -1278,12 +1287,18 @@ pub fn light_stops(u: f64, light: [f32; 4]) -> f64 {
 
 /// `DevelopParams::light` for these tone settings.
 fn light_uniform(t: &Tone) -> [f32; 4] {
-    [
+    let light = [
         (t.highlights.clamp(-100.0, 100.0) / 100.0 * LIGHT_SLOPE_RANGE) as f32,
         (t.shadows.clamp(-100.0, 100.0) / 100.0 * LIGHT_SLOPE_RANGE) as f32,
         ((t.contrast - 1.0) * LIGHT_CONTRAST_GAIN).max(-0.9) as f32,
-        0.0,
-    ]
+    ];
+    // With nothing to tone there is no detail to keep, and the local-contrast map need not be built.
+    let keep = if light == [0.0; 3] {
+        0.0
+    } else {
+        (t.keep_detail.clamp(0.0, 100.0) / 100.0) as f32
+    };
+    [light[0], light[1], light[2], keep]
 }
 
 /// A developed file's tone settings, from the same stored fields a RAW uses so the editor's sliders need no
@@ -1419,6 +1434,12 @@ pub fn pack(
         .unwrap_or_default();
     let tone = tone_params(edit, developed);
     let (grade, grade_split) = ColorGrading::uniform(edit.color_grading.as_ref());
+    let light = light_uniform(&edit.tone);
+    let mut local = Presence::uniform(edit.presence.as_ref());
+    if light[3] > 0.0 {
+        // The detail the light controls keep is read from the local-contrast map.
+        local[2] = 1.0;
+    }
     let params = DevelopParams {
         wb_mul: wb.mul.map(|v| v as f32),
         // A developed file is already a picture — its own maker placed its grey — so the baseline is a RAW's
@@ -1443,8 +1464,8 @@ pub fn pack(
         grain: Grain::uniform(edit.grain.as_ref()),
         grade,
         grade_split,
-        local: Presence::uniform(edit.presence.as_ref()),
-        light: light_uniform(&edit.tone),
+        local,
+        light,
     };
     let mut masks = MaskParams {
         frame: [0.0; 4],

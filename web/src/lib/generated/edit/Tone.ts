@@ -10,4 +10,11 @@ curve: Array<[number, number]>,
  * −100…100 each: a smooth additive bump on top of `curve` (`spline::tone_curve_lut`), not a point in it,
  * so drawing a custom curve can never have a slider silently steal or move one of its points.
  */
-highlights?: number, shadows?: number, };
+highlights?: number, shadows?: number, 
+/**
+ * 0…100: how much of the fine contrast Highlights, Shadows and Contrast leave alone (DESIGN.md §7, "Light,
+ * by region"). At 0 each pixel is toned on its own luminance; at 100 on the luminance of its surroundings
+ * — the light that falls there — so the texture within a region keeps its contrast, as it does when real
+ * light is dimmed. Absent from an edit made before it, which is 0 and renders as it did.
+ */
+keepDetail?: number, };

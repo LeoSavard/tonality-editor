@@ -33,9 +33,10 @@ struct DevelopParams {
   // Colour grading: x 1 on, y the shadows/highlights crossover in OKLab lightness, z the overlap exponent.
   grade_split: vec4f,
   // Texture and Clarity (`Presence::uniform`): the fine and middle bands' change in contrast, −1…1; z 1 when
-  // either is on, so develop reads the local-contrast map; w Dehaze, −1…1 (0: no haze map is read).
+  // either is on or the light controls keep detail, so develop reads the local-contrast map; w Dehaze, −1…1 (0: no haze map is read).
   local: vec4f,
-  // The light controls, per pixel (`light_uniform`): Highlights' and Shadows' slope changes, Contrast as a slope
-  // less one, w unused. All zero is the identity.
+  // The light controls (`light_uniform`): Highlights' and Shadows' slope changes, Contrast as a slope less
+  // one, and in w how much of a pixel's fine contrast they leave alone, 0…1 (0: each pixel on its own
+  // luminance). x, y and z all zero is the identity.
   light: vec4f,
 }

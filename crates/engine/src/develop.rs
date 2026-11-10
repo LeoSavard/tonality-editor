@@ -1002,6 +1002,95 @@ mod tests {
         assert!(worst < 1e-3, "worst difference {worst}");
     }
 
+    /// Highlights at −100 on a bright region with a ripple in it, next to a dark one: toned per pixel the ripple
+    /// loses contrast with the level; with the detail kept the level moves the same and the ripple keeps most of
+    /// its swing; nothing crosses the edge; and at 0 the pass is the per-pixel one bit for bit.
+    #[test]
+    fn light_by_region_keeps_a_regions_texture() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let (w, h) = (2048u32, 128u32);
+        // Left: a ripple of ±0.15 stop, 60 px across, 2½ stops over grey. Right: a flat 1½ stops under it.
+        let level = |x: u32| -> f32 {
+            if x < 1024 {
+                0.18 * (2.5 + 0.15 * (x as f32 * std::f32::consts::TAU / 60.0).sin()).exp2()
+            } else {
+                0.18 * (-1.5f32).exp2()
+            }
+        };
+        let src = RgbaF32 {
+            width: w,
+            height: h,
+            data: (0..w * h)
+                .flat_map(|i| {
+                    let v = level(i % w);
+                    [v, v, v, 0.0]
+                })
+                .collect(),
+        };
+        let uniform = |light: [f32; 4]| {
+            let mut p: DevelopParams = bytemuck::Zeroable::zeroed();
+            p.wb_mul = [1.0; 3];
+            p.exposure = 1.0;
+            p.cam_to_work = [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+            ];
+            p.work_to_disp = p.cam_to_work;
+            p.tone = default_tone();
+            p.local = [0.0, 0.0, if light[3] > 0.0 { 1.0 } else { 0.0 }, 0.0];
+            p.light = light;
+            bytemuck::bytes_of(&p).to_vec()
+        };
+        let lut: Vec<f32> = (0..4096).map(|i| i as f32 / 4095.0).collect();
+        let tex = crate::upload_rgba16(gpu, &src);
+        let develop = |u: &[u8]| {
+            crate::read_rgba16(
+                gpu,
+                &pass.render(gpu, &tex, u, &lut, &Masks::none()).unwrap(),
+            )
+            .unwrap()
+        };
+        let at = |img: &RgbaF32, x: u32| img.data[((64 * img.width + x) * 4 + 1) as usize];
+        // The ripple's swing and its middle, in stops of the output, over two periods away from the ends.
+        let ripple = |img: &RgbaF32| {
+            let v: Vec<f32> = (420..540).map(|x| at(img, x).log2()).collect();
+            let (hi, lo) = (
+                v.iter().cloned().fold(f32::MIN, f32::max),
+                v.iter().cloned().fold(f32::MAX, f32::min),
+            );
+            (hi - lo, (hi + lo) / 2.0)
+        };
+        let rest = develop(&uniform([0.0; 4]));
+        let pixel = develop(&uniform([-0.75, 0.0, 0.0, 0.0]));
+        let region = develop(&uniform([-0.75, 0.0, 0.0, 1.0]));
+        let ((s0, m0), (s1, m1), (s2, m2)) = (ripple(&rest), ripple(&pixel), ripple(&region));
+        eprintln!(
+            "ripple at rest {s0:.3} @ {m0:.3}; per pixel {s1:.3} @ {m1:.3}; by region {s2:.3} @ {m2:.3}"
+        );
+        assert!(m1 < m0 - 0.3, "Highlights brought the region down");
+        assert!((m2 - m1).abs() < 0.05, "by region, as far: {m1} {m2}");
+        assert!(s1 < 0.5 * s0, "per pixel, the ripple flattens: {s0} → {s1}");
+        assert!(s2 > 0.75 * s0, "by region, it keeps its swing: {s0} → {s2}");
+        // The dark side, well below the ramp, is left alone right up to the edge.
+        let spill = (1032..1100)
+            .map(|x| (at(&region, x) / at(&rest, x)).log2().abs())
+            .fold(0.0, f32::max);
+        assert!(
+            spill < 0.02,
+            "the bright side's change crossed the edge: {spill}"
+        );
+        // Keeping nothing is the per-pixel pass, with or without the map.
+        let mut none = uniform([-0.75, 0.0, 0.0, 0.0]);
+        let p: &mut DevelopParams = bytemuck::from_bytes_mut(&mut none);
+        p.local[2] = 1.0;
+        let none = develop(&none);
+        assert!((0..w).all(|x| at(&none, x) == at(&pixel, x)));
+    }
+
     /// A scene hazed by Koschmieder's model over a depth ramp under a sky, with a known airlight: Dehaze finds the airlight,
     /// and its develop is much nearer the haze-free scene's than the hazy one's is; −100 takes it further away; a
     /// tile given the whole frame's map develops as that part of the whole does.

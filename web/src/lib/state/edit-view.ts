@@ -102,6 +102,7 @@ const CONTROLS: Control[] = [
 	{ label: 'Contrast', get: view.contrast, show: (v) => signed(v) },
 	{ label: 'Highlights', get: (e) => e.tone.highlights ?? 0, show: (v) => signed(v) },
 	{ label: 'Shadows', get: (e) => e.tone.shadows ?? 0, show: (v) => signed(v) },
+	{ label: 'Keep detail', get: (e) => e.tone.keepDetail ?? 0, show: (v) => `${Math.round(v)}` },
 	{ label: 'Whites', get: view.whites, show: (v) => signed(v) },
 	{ label: 'Blacks', get: view.blacks, show: (v) => signed(v) },
 	{ label: 'Texture', get: (e) => e.presence?.texture ?? 0, show: (v) => signed(v) },
@@ -254,6 +255,8 @@ export const PICKS: { id: string; label: string; take: (into: EditParams, from: 
 			e.tone.blackEv = f.tone.blackEv;
 			e.tone.highlights = f.tone.highlights ?? 0;
 			e.tone.shadows = f.tone.shadows ?? 0;
+			if (f.tone.keepDetail) e.tone.keepDetail = f.tone.keepDetail;
+			else delete e.tone.keepDetail;
 			if (f.presence) e.presence = structuredClone(f.presence);
 			else delete e.presence;
 		}

@@ -1506,6 +1506,28 @@ and the adjustments nudge the lightness" — and the other floating and digital.
   which has none of its own — fades whatever Highlights does to it. This ends the magenta a clipped sky showed
   when pulled well below white.
 
+**Light, by region** (`tone.keepDetail`, 0…100, default 0; `light_apply`'s `detail`, `local_detail` in
+`develop/local.wgsl`). Opt-in, and at 0 the rendering is the per-pixel one bit for bit (tested), so no process
+version moves. It is the spatial filter the last point says a per-pixel control cannot do without, built so the
+owner can judge it against the per-pixel rendering rather than argue it on paper.
+
+- **The model.** A pixel's luminance is illumination times reflectance (Land's Retinex; Durand & Dorsey 2002 for
+  the base/detail split). In stops that is a sum: u = base + detail. The base is the clarity band's self-guided
+  filter of the source's log luminance (He, Sun & Tang 2010; the map Texture and Clarity already build), which
+  follows strong edges; the detail is what is left, limited to ±`LOCAL_LIMIT` stops as Clarity's is.
+- **The control.** v = f(u − w·detail) + w·detail, w = keepDetail / 100, f the per-pixel curve above. At w = 1
+  the curve tones the illumination and the surface's contrast is carried over unchanged — less light on that part
+  of the scene, the darkroom's burn. Between, a share of each.
+- **Measured** (`light_by_region_keeps_a_regions_texture`): a ±0.15-stop ripple 2½ stops over grey under
+  Highlights −100 keeps 41 % of its displayed swing per pixel and all of it by region (more than at rest, since
+  the tone map is steeper where the region now sits), the region's level lands within 0.01 stop of the per-pixel
+  one, and a dark region across a hard edge moves by less than 0.02 stop.
+- **Cost.** One more reason to build the local-contrast map (`local[2]`); the browser and the server build it the
+  same way, and the `light-region` parity case holds them to it.
+- **Not decided.** Whether this becomes the default is the owner's call on real photographs (HANDOFF.md, "Open
+  questions"). It does not address a clipped region turning grey under Highlights: that is the curve's level,
+  not its detail (docs/ASSESSMENT.md, "Highlights").
+
 Before version 10, Highlights and Shadows were a bump on the display-encoded curve (`tone_curve_lut`), Highlights
 also moved the white point (`highlight_reach`), and Contrast set the curve's steepness; an older edit renders that
 way, and taking up today's rendering moves it to this.
