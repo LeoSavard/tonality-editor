@@ -72,7 +72,7 @@ If `npm run generate` has not been run after a change to a `#[derive(Uniform)]` 
 
 ## Steps
 
-### 1. Finish verifying Keep detail in a browser
+### 1. Finish verifying Keep detail in a browser — done (`5806f3e`)
 `web/scripts/light-region-smoke.mjs` is written, committed, and has **never run**. Known fault: it fetches
 `/api/assets/{key}/preview` with GET, but the route is POST with a JSON body `{ edit, colorSpace, longEdge }`
 (`crates/api/src/lib.rs`, `fn preview`). Change `measure()` to POST the saved edit, start `./dev/serve`, run the
@@ -84,6 +84,22 @@ with separate `SIDECAR_STATE_DIR`s, or simply one server and the slider. Propose
 photos with bright textured regions (clouds, white fabric, snow) and their numbers, and wait for the owner's
 pick. Ask one question: with Highlights −100, is Keep detail 100 closer to what you want than 0? Record the
 answer in `docs/DESIGN.md` §7. Do not change the default before that.
+
+**Prepared 2026-11-10, waiting on the owner.** Highlights −100, measured on 700-px renders (`sidecar-dev
+develop`; fine = mean |difference| between neighbouring pixels where the rest render is above 128 of 255):
+
+| Photo (under `library/`) | bright share | mean rest → k0 / k100 | fine rest / k0 / k100 |
+|---|---|---|---|
+| `2017/…/survey_5285.NEF` (clouds) | 97.9 % | 228.7 → 180.0 / 180.2 | 0.67 / 0.39 / 0.67 |
+| `2018/…/d5test_3085.RAF` (sunset) | 74.8 % | 186.6 → 150.8 / 151.5 | 0.85 / 0.50 / 0.76 |
+| `2025/…/hilite-d5-doorway-4pc.NEF` (cat, window) | 27.2 % | 81.9 → 69.7 / 70.2 | 3.15 / 1.73 / 2.13 |
+| `2025/…/hilite-d5-sky-8pc.NEF` (blown sky) | 27.2 % | 93.3 → 79.6 / 80.0 | 2.51 / 1.61 / 1.90 |
+
+Sheet sent to the owner: `testdata/cache/keep-candidates.jpg` (rest | k0 | k100 per row). Keep detail
+restores the clouds' texture fully at the same level. Two things it does not fix show up in the same renders,
+and both belong to step 3: blown sky turns to a flat light grey (`hilite-d5-sky`, `hilite-d5-window`), and the
+clipped sun in `survey_5285` becomes a **saturated magenta patch** at −100 (pale pink at rest). That is the
+highlight reconstruction's colour being pulled into view, not something Keep detail causes.
 
 ### 3. Isolate the "clipped turns grey" behaviour, then propose — do not build first
 1. Use `sidecar-dev levels <file>` to find where the sensor clips, in stops over grey, on `_D5N3075.NEF`.
