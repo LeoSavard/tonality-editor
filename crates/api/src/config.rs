@@ -118,4 +118,16 @@ mod tests {
         assert_eq!(c.server.listen, "0.0.0.0:8080");
         assert_eq!(c.roots[0].mount, Path::new("/photos/library"));
     }
+
+    /// The example the docs point to parses, and says what it seems to.
+    #[test]
+    fn the_example_configuration_loads() {
+        let c = Config::load(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/sidecar.toml.example"),
+        )
+        .unwrap();
+        assert_eq!(c.server.listen, "127.0.0.1:8080");
+        assert_eq!(c.roots.len(), 2);
+        assert!(c.lensfun.enabled);
+    }
 }
