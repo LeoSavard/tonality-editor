@@ -5,7 +5,9 @@
 //
 //   node web/scripts/light-region-smoke.mjs <base-url> <photo>
 //
-// Run inside the dev container with --network host, against `./dev/serve`. The photo's edit is reset first.
+// Run inside the dev container with --network host, against `./dev/serve`. The photo's edit is reset first. It
+// needs a photo with bright textured areas: `library/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF` passes;
+// a dark one such as `cm_5639.NEF` has too little above grey for Highlights to move.
 import { chromium } from 'playwright';
 
 const [base, photo] = process.argv.slice(2);
@@ -27,17 +29,35 @@ try {
 	await page.getByRole('slider', { name: 'Exposure' }).first().waitFor({ state: 'attached', timeout: 60000 });
 	await page.waitForTimeout(1500);
 
-	const set = async (id, value) => {
-		const label = page.locator(`#${id}-label`).first();
-		await label.scrollIntoViewIfNeeded();
-		await label.locator('xpath=following-sibling::button').click();
-		await label.locator('xpath=following-sibling::input').fill(String(value));
-		await label.locator('xpath=following-sibling::input').press('Enter');
-		await page.waitForTimeout(1500);
+	const visible = async (locator) => {
+		for (let t = 0; t < 50; t++) {
+			for (const l of await locator.all()) if (await l.isVisible()) return l;
+			await page.waitForTimeout(100);
+		}
+		throw new Error(`nothing visible: ${locator}`);
+	};
+	// The Light section open, with the groups around it.
+	const summary = page.locator('summary').filter({ hasText: /^Light$/ }).last();
+	await summary.evaluate((el) => {
+		for (let d = el.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
+	});
+	/** Set a slider by typing its value, then wait until the saved edit holds what `saved` looks for. */
+	const set = async (id, value, saved) => {
+		await (await visible(page.locator(`#${id}-label`).locator('xpath=following-sibling::button'))).click();
+		const input = await visible(page.locator(`#${id}-label`).locator('xpath=following-sibling::input'));
+		await input.fill(String(value));
+		await input.press('Enter');
+		for (let t = 0; t < 100; t++) {
+			if (saved(await edit())) return true;
+			await page.waitForTimeout(100);
+		}
+		return false;
 	};
 	// The server's render of the saved edit: the level and the fine contrast of its brighter half.
 	const measure = async () => {
-		const jpeg = await (await page.request.get(`${base}/api/assets/${key}/preview?size=1024&t=${Date.now()}`)).body();
+		const res = await page.request.post(`${base}/api/assets/${key}/preview`, { data: { edit: await edit(), longEdge: 1024 } });
+		if (!res.ok()) throw new Error(`preview: ${res.status()} ${await res.text()}`);
+		const jpeg = await res.body();
 		return page.evaluate(async (b64) => {
 			const blob = await (await fetch(`data:image/jpeg;base64,${b64}`)).blob();
 			const bmp = await createImageBitmap(blob);
@@ -61,20 +81,17 @@ try {
 			return { mean: sum / n, fine: bright ? fine / bright : 0, bright: bright / n };
 		}, jpeg.toString('base64'));
 	};
-	const edit = async () => (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
 
+	const edit = async () => (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
 	const rest = await measure();
-	await set('highlights', -100);
-	check((await edit()).tone.highlights === -100, 'Highlights −100 is saved');
+	check(await set('highlights', -100, (e) => e.tone.highlights === -100), 'Highlights −100 is saved');
 	const pixel = await measure();
 	check(pixel.mean < rest.mean - 1, `Highlights darkened the photo (${rest.mean.toFixed(1)} → ${pixel.mean.toFixed(1)})`);
-	await set('keep-detail', 100);
-	check((await edit()).tone.keepDetail === 100, 'Keep detail 100 is saved');
+	check(await set('keep-detail', 100, (e) => e.tone.keepDetail === 100), 'Keep detail 100 is saved');
 	const region = await measure();
 	check(Math.abs(region.mean - pixel.mean) < 3, `the level stays where Highlights put it (${pixel.mean.toFixed(1)} → ${region.mean.toFixed(1)})`);
 	check(region.fine > pixel.fine * 1.05, `fine contrast in the bright half rises (${pixel.fine.toFixed(2)} → ${region.fine.toFixed(2)})`);
-	await set('keep-detail', 0);
-	check((await edit()).tone.keepDetail === undefined, 'back at 0 the edit holds no keepDetail');
+	check(await set('keep-detail', 0, (e) => e.tone.keepDetail === undefined), 'back at 0 the edit holds no keepDetail');
 	const back = await measure();
 	check(Math.abs(back.fine - pixel.fine) < 0.02 && Math.abs(back.mean - pixel.mean) < 0.05, 'and the rendering is the per-pixel one again');
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
