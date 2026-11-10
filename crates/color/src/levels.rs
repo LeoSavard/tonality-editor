@@ -38,6 +38,9 @@ pub struct TopOfRange {
 }
 
 impl TopOfRange {
+    /// Below this fraction of declared, a sample is not counted.
+    pub const FLOOR: f32 = FLOOR;
+
     /// `declared` and `black` are in the sample's own units, as the file states them.
     pub fn new(declared: f32, black: f32) -> Self {
         Self {
@@ -63,6 +66,14 @@ impl TopOfRange {
         let at = ((t - FLOOR) / (1.0 - FLOOR) * BINS as f32) as usize;
         self.bins[at.min(BINS - 1)] += 1;
         self.counted += 1;
+    }
+
+    /// Fold in the counts of another channel's histogram, built with the same `declared` and `black`.
+    pub fn merge(&mut self, other: &Self) {
+        for (a, b) in self.bins.iter_mut().zip(other.bins.iter()) {
+            *a += b;
+        }
+        self.counted += other.counted;
     }
 
     pub fn add_all(&mut self, samples: impl IntoIterator<Item = f32>) {

@@ -63,13 +63,15 @@ export function ingestClip(whiteObs: number, thresholds: number[]): number {
 /** `IngestParams.clip` for a mosaic: `clip_level` in ingest.rs. */
 export function clipLevel(m: Mosaic): number {
 	const tops = m.black.map((b) => new TopOfRange(m.white, b));
+	// Samples under the histogram's floor are skipped by an integer test first; `add` still decides.
+	const skip = Math.max(Math.min(...m.black.map((b) => Math.trunc(f(b + f(FLOOR * f(m.white - b)))))) - 1, 0);
 	let max = 0;
 	for (let y = 0; y < m.height; y++) {
 		const row = (y % m.period) * 6;
 		for (let x = 0; x < m.width; x++) {
 			const v = m.data[y * m.width + x];
 			if (v > max) max = v;
-			tops[m.pattern[row + (x % m.period)]].add(v);
+			if (v > skip) tops[m.pattern[row + (x % m.period)]].add(v);
 		}
 	}
 	const blk = f(Math.min(...m.black));
