@@ -1,0 +1,26 @@
+# sidecar.toml — optional. `sidecar serve FOLDER...` covers a plain run; a file is for several folders with names
+# of their own, or settings the flags don't reach. Pass it with `sidecar serve --config sidecar.toml`.
+
+[server]
+# Loopback by default: Sidecar has no sign-in, so whoever reaches this address edits the photos. Put something
+# that authenticates in front before listening anywhere else.
+listen = "127.0.0.1:8080"
+# Recent photos, settings and presets.
+state_dir = "/var/lib/sidecar"
+# The built web app. Unset: the one compiled into the binary, else /usr/share/sidecar/web.
+# web_root = "/usr/share/sidecar/web"
+
+# The folders that can be browsed — and the only places a sidecar (.xmp) is ever written.
+[[roots]]
+name = "Photos"
+mount = "/home/me/Pictures"
+
+[[roots]]
+name = "Archive"
+mount = "/mnt/archive/photos"
+
+# Lens corrections for lenses whose files carry none, from the lensfun database (CC BY-SA 3.0), downloaded at
+# run time and refreshed monthly. `enabled = false` keeps Sidecar off the network.
+[lensfun]
+enabled = true
+refresh_days = 30
