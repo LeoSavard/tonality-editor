@@ -25,7 +25,7 @@ free_port() {
   echo "$p"
 }
 
-name="sidecar-serve-$SIDECAR_WORKTREE"
+name="sidecar-core-serve-$SIDECAR_WORKTREE"
 if docker ps -q --filter "name=^${name}$" | grep -q .; then
   echo "$name is already running; stop it with: docker stop $name" >&2
   exit 1

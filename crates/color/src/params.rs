@@ -6,13 +6,13 @@ use sidecar_uniform::Uniform;
 
 use crate::camera::{self, CameraColor};
 use crate::mat::{self, M3};
-use crate::spline::{HIGHLIGHT_SHADOW_SCALE, LUT_SIZE, monotone_lut, tone_curve_lut};
+use crate::spline::{LUT_SIZE, monotone_lut};
 use crate::tone;
 
-/// 2: Highlights and Shadows stopped sharing points with the manual curve (`Tone::highlights`/`shadows`,
-/// `migrate_highlight_shadow_anchors`) — an edit saved under version 1 needs its curve read differently, not
-/// just a field that defaults to off, so this is a real bump rather than an additive field. See
-/// docs/ROADMAP.md, "Curve editor: Highlights and Shadows stop sharing points with the manual curve".
+/// The rendering an edit was made under. The core starts where the full Sidecar stood, at 10, so a sidecar
+/// written there at 10 renders the same here for every control the core has; there are no older renderings
+/// to migrate from. Bump it when the same stored edit would render a different picture, and say how an edit
+/// from before keeps its own (docs/DESIGN.md, "Process version").
 pub const PROCESS_VERSION: u32 = 10;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -31,11 +31,6 @@ pub struct EditParams {
     #[serde(skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub saturation: f64,
-    /// Film rendering instead of the neutral one (DESIGN.md §7, "Film"), for a RAW. Absent means neutral, and
-    /// is left out of the serialized edit, so every edit made before it renders and hashes as it did.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub film: Option<Film>,
     /// Black and white, as a film type sees the light (DESIGN.md §7, "Black and white"): absent is colour, and
     /// is left out of the serialized edit. Takes the place of film rendering when both are set.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -59,16 +54,6 @@ pub struct EditParams {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<MaskAdjustment>>", optional))]
     pub masks: Vec<MaskAdjustment>,
-    /// A lens blur by distance, from the depth mask (DESIGN.md §15, "Depth effects"). Absent is none, and is
-    /// left out of the serialized edit.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub lens_blur: Option<LensBlur>,
-    /// Haze by distance, from the depth mask: −100 takes it away, 100 adds it; 0, left out of the serialized
-    /// edit, is none.
-    #[serde(skip_serializing_if = "is_zero")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
-    pub haze: f64,
     /// Colour grading wheels (DESIGN.md §7, "Colour grading"): a colour and a lightness for the shadows,
     /// midtones and highlights, and one for all of it. Absent, and left out of the serialized edit, is none.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -90,21 +75,11 @@ pub struct EditParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub camera_profile: Option<String>,
-    /// The photo is a film negative to invert (DESIGN.md §7, "Negatives"). Absent, and left out of the serialized
-    /// edit, is a positive.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub negative: Option<Negative>,
     /// Purple and green fringes taken out (DESIGN.md §15, "Defringe"). Absent, and left out of the serialized edit,
     /// is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub defringe: Option<Defringe>,
-    /// A 3D LUT applied after develop as a look (DESIGN.md §15, "3D LUTs"). Absent, and left out of the
-    /// serialized edit, is none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub lut: Option<crate::lut::LookLut>,
 }
 
 /// Local contrast at two scales and haze, each −100…100. Texture and Clarity: 0 leaves the picture alone, 100
@@ -303,57 +278,6 @@ pub struct ProfilePass {
     pub look: Vec<f32>,
 }
 
-/// A film negative photographed or scanned: inverted by its density. A negative's transmittance T at a point is
-/// 10^−D, and above its base the density is γ·log₁₀ of the exposure it had (the straight line of its
-/// characteristic curve) — so the scene's light, per channel, is (T_base / T)^(1/γ). Dividing by the base removes
-/// the orange mask and the light it was lit by exactly; γ undoes the film's contrast. Develop subtracts the base's
-/// own level, so unexposed film is black, and scales grey into place (`NEGATIVE_SCALE`).
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
-pub struct Negative {
-    /// The film base's camera RGB, as the photo holds it: an unexposed part of the film (its rebate, between frames).
-    pub base: [f64; 3],
-    /// The film's contrast, the slope of its characteristic curve: about 0.6 for colour negative.
-    pub gamma: f64,
-}
-
-impl Default for Negative {
-    fn default() -> Self {
-        Self {
-            base: [1.0; 3],
-            gamma: 0.6,
-        }
-    }
-}
-
-/// What multiplies the inverted exposure above the base's (`(T_base / T)^(1/γ) − 1`) to put a typical negative's grey
-/// near 0.18: grey sits about two decades of exposure above the film's threshold, 10^2 in those units.
-pub const NEGATIVE_SCALE: f64 = 0.0018;
-
-impl Negative {
-    /// The uniform's `negative`: the base and 1/γ; zero when there is none.
-    pub fn uniform(n: Option<&Negative>) -> [f32; 4] {
-        let Some(n) = n else { return [0.0; 4] };
-        [
-            n.base[0].max(1e-6) as f32,
-            n.base[1].max(1e-6) as f32,
-            n.base[2].max(1e-6) as f32,
-            (1.0 / n.gamma.clamp(0.2, 3.0)) as f32,
-        ]
-    }
-
-    /// A camera colour of the negative inverted, as develop inverts it: what the eyedropper reads back.
-    pub fn invert(&self, c: [f64; 3]) -> [f64; 3] {
-        let g = 1.0 / self.gamma.clamp(0.2, 3.0);
-        std::array::from_fn(|k| {
-            ((self.base[k].max(1e-6) / c[k].max(1e-6 * self.base[k].max(1e-6))).powf(g) - 1.0)
-                .max(0.0)
-                * NEGATIVE_SCALE
-        })
-    }
-}
-
 /// Axial chromatic aberration: a lens focuses the colours at slightly different distances, so beside a high-contrast
 /// edge one colour is sharp and another blurred, and a fringe of that colour shows — purple (blue and red out of
 /// focus) or green. The fringe's signature is the pair: a fringe hue *and* a steep luminance edge within a few
@@ -438,29 +362,6 @@ impl Defringe {
     }
 }
 
-/// A lens blur by distance: how far it reaches, where the focus is, and how deep the sharp band around it is.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
-pub struct LensBlur {
-    /// 0–100: the blur at the farthest from the focus, up to `crate::depth::MAX_BLUR` of the long edge.
-    pub amount: f64,
-    /// 0–100: the distance in focus, as the depth mask reads it (0 farthest, 100 nearest).
-    pub focus: f64,
-    /// 0–100: how much of the depth range around the focus stays sharp.
-    pub range: f64,
-}
-
-impl Default for LensBlur {
-    fn default() -> Self {
-        Self {
-            amount: 50.0,
-            focus: 100.0,
-            range: 10.0,
-        }
-    }
-}
-
 impl Default for EditParams {
     fn default() -> Self {
         Self {
@@ -470,149 +371,22 @@ impl Default for EditParams {
             tone: Tone::default(),
             mixer: Mixer::default(),
             saturation: 0.0,
-            film: None,
             monochrome: None,
             grain: None,
             detail: Detail::default(),
             lens: None,
             geometry: None,
             masks: Vec::new(),
-            lens_blur: None,
-            haze: 0.0,
             color_grading: None,
             presence: None,
             spots: Vec::new(),
             camera_profile: None,
-            negative: None,
             defringe: None,
-            lut: None,
         }
     }
 }
 
-impl EditParams {
-    /// Bring an edit stored under an older `PROCESS_VERSION` to the current meaning, and stamp it current.
-    /// Idempotent: an edit already at this version is left as it is (a point a person later drew at exactly
-    /// x = 0.75 is theirs, not an old Highlights anchor). A newer version is never lowered.
-    pub fn migrate(&mut self) {
-        if self.process_version < 2 {
-            self.migrate_highlight_shadow_anchors();
-        }
-        if self.process_version < 10 {
-            // Its Highlights, Shadows and Contrast bent the tone curve, and its bright colours faded by brightness:
-            // that is the picture the person approved.
-            self.tone.per_pixel_light = false;
-        }
-        if self.process_version < 9 {
-            // Its saturated lights were compressed in Rec.2020 and that is the colour the person approved.
-            self.tone.gamut_ap1 = false;
-        }
-        if self.process_version < 8
-            && (self.detail.denoise_luminance > 0.0 || self.detail.denoise_chroma > 0.0)
-        {
-            // Its noise reduction was tuned by eye under the fixed transform; the same strengths under the
-            // photo's own noise model would denoise its shadows and highlights differently. An edit that
-            // never denoised has nothing to keep, and gets the measured model if it starts to.
-            self.detail.noise_model = false;
-        }
-        if self.process_version < 7 {
-            // Its Highlights bent the curve below white and left anything past it alone, and that is the
-            // picture the person approved — a slider that suddenly reaches two stops further would re-grade
-            // every edit that ever used it.
-            self.tone.highlight_reach_ev = 0.0;
-        }
-        if self.process_version < 6 {
-            // Its highlights were rendered by the logistic all the way up, and that is the picture the
-            // person approved: the straight segment is for edits made since.
-            self.tone.shoulder_order = 0.0;
-        }
-        if self.process_version < 5 {
-            // Its highlights are the ones the person accepted, cast and all: they keep the colour they had
-            // right up to white rather than fading into it.
-            self.tone.highlight_bleach = 0.0;
-        }
-        if self.process_version < 4 {
-            // Its Whites was set against the old white point, and a developed file's Whites *is* that
-            // difference: without this every existing edit of a JPEG would jump to Whites −43.
-            self.tone.white_zero_ev = LEGACY_WHITE_EV;
-        }
-        if self.process_version < 3 {
-            // Rendered before there was a baseline, and its picture is the one the person approved: it keeps
-            // the exposure it was rendered at. Only a new edit starts from the measured placement.
-            self.exposure.baseline_ev = 0.0;
-        }
-        self.process_version = self.process_version.max(PROCESS_VERSION);
-    }
-
-    /// The other direction from [`migrate`](Self::migrate): take up today's rendering, keeping the
-    /// adjustments the person made.
-    ///
-    /// `migrate` exists so an old edit keeps the picture it had — it pins the references the rendering has
-    /// since moved on from, and that is right, because the person approved *that* picture. The cost is that
-    /// an edit made before a reference existed can never see it: a photo edited before `PROCESS_VERSION` 3
-    /// renders 1.15 stops below where the measurement says its middle grey belongs, for as long as it
-    /// exists. This is the way out, and it is a deliberate act rather than something that happens quietly
-    /// on open: **the picture changes**, which is the whole point of asking for it.
-    ///
-    /// What it does not change is anything the person set. Exposure, the curve, masks, film, crop — all of
-    /// it stays. Whites needs care, because it is stored as a white point and *read* as the distance from
-    /// the rendering's own: moving the reference without moving the setting would leave the slider reading
-    /// something nobody chose (`migrate` pins `white_zero_ev` for exactly this reason). The offset is kept,
-    /// so Whites still says what it said.
-    ///
-    /// Only references this file's rendering actually reads are touched, so that offering the action means
-    /// something will visibly change: a developed file is tone-mapped by whatever wrote it, so it has no
-    /// baseline, no shoulder and no bleach to take up — `pack` holds the last two at zero for one — and the
-    /// white point is all there is.
-    pub fn adopt_current_rendering(&mut self, developed: bool) {
-        let whites = self.tone.white_ev - self.tone.white_zero_ev;
-        self.tone.white_zero_ev = DEFAULT_WHITE_EV;
-        self.tone.white_ev = DEFAULT_WHITE_EV + whites;
-        if !developed {
-            self.exposure.baseline_ev = BASELINE_EV;
-            self.tone.shoulder_order = DEFAULT_SHOULDER_ORDER;
-            self.tone.highlight_bleach = Tone::default().highlight_bleach;
-            self.tone.highlight_reach_ev = HIGHLIGHT_REACH_EV;
-            self.tone.gamut_ap1 = true;
-        }
-        self.tone.per_pixel_light = true;
-        self.detail.noise_model = true;
-        self.process_version = PROCESS_VERSION;
-    }
-
-    /// Would [`adopt_current_rendering`](Self::adopt_current_rendering) change anything? The editor asks
-    /// before offering it, so the offer never appears on an edit that already renders by today's rules —
-    /// and never on a reference this file's rendering would ignore.
-    pub fn behind_current_rendering(&self, developed: bool) -> bool {
-        let mut taken_up = self.clone();
-        taken_up.adopt_current_rendering(developed);
-        taken_up != *self
-    }
-
-    /// An edit saved under `PROCESS_VERSION` 1 stored Highlights/Shadows as curve points at x≈0.25/0.75
-    /// (`CURVE_ANCHORS` in the web app, before this version): pulls those two points' offsets out into
-    /// `tone.highlights`/`shadows` and removes them from `tone.curve`, so a slider that was at, say, +20 keeps
-    /// reading +20 — its strength carries forward even though the curve no longer shares a point with it.
-    /// Called through `migrate`, which `sidecar_xmp` runs on the current edit and on every history version
-    /// it hands out; an edit built fresh (no anchor points to find) is unaffected either way.
-    fn migrate_highlight_shadow_anchors(&mut self) {
-        let anchor_offset = |curve: &[[f64; 2]], x: f64| {
-            curve
-                .iter()
-                .find(|p| (p[0] - x).abs() < 1e-6)
-                .map(|p| (p[1] - x) / HIGHLIGHT_SHADOW_SCALE * 100.0)
-        };
-        if let Some(v) = anchor_offset(&self.tone.curve, 0.25) {
-            self.tone.shadows = v;
-        }
-        if let Some(v) = anchor_offset(&self.tone.curve, 0.75) {
-            self.tone.highlights = v;
-        }
-        self.tone
-            .curve
-            .retain(|p| (p[0] - 0.25).abs() >= 1e-6 && (p[0] - 0.75).abs() >= 1e-6);
-    }
-}
+impl EditParams {}
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -647,43 +421,17 @@ impl Default for WhiteBalance {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
 pub struct Exposure {
     pub ev: f64,
-    /// The rendering's own reference exposure, in stops, applied to a RAW before anything the person set.
-    /// Not a control: it says where a correctly exposed capture's middle grey sits under the sensor's
-    /// saturation, which is not the `0.18` the curve assumes. Measured at **1.15 stops** across 196 files
-    /// from 11 bodies and 14 lenses (`BASELINE_EV`); without it Sidecar renders 1.3 stops under the camera's
-    /// own JPEG, which was ROADMAP's "default rendering is darker than the camera's".
-    ///
-    /// Stored per edit rather than applied as a constant so that an edit made before `PROCESS_VERSION` 3
-    /// keeps the picture it had: `migrate` sets it to zero for those, and only a new edit gets the baseline.
-    pub baseline_ev: f64,
-    /// "Highlight recovery": how far a sensor-clipped pixel moves toward a neutral of its own level, by its
-    /// clip coverage (`highlight_blend` in `exposure.wgsl`). **No longer a control** (2026-10-30, the owner's
-    /// call): it was added to hide the magenta cast that a clipped highlight leaves, and the highlight pyramid
-    /// now prevents that cast rather than covering it — swept across the Highlights slider on a 23 %-clipped
-    /// frame, the green deficit stays within one 8-bit level, where gating the pyramid off reaches eleven
-    /// (docs/research/pipeline-review-2026-10.md, "The slider that outlived its problem"). Against ground
-    /// truth it only adds colour error, on the order of 0.06 → 0.22 in a blown core.
-    ///
-    /// The field stays, and the shader still reads it, so that **an edit which stored 0.5 renders exactly as
-    /// it did** — every stored edit carries the field, the history's root holding the complete parameters and
-    /// `sc:Edit` the complete current edit, so no migration is involved. It is 0 for a new edit and nothing in
-    /// the interface can set it. If highlight reconstruction is ever gated off (D5), the cast returns and this
-    /// is the control that answers it; it comes back with that change, not before.
-    pub highlight_blend: f64,
 }
 
 /// The baseline this rendering applies, in stops. A developed file gets none — its maker already placed its
-/// grey. An edit carrying none renders as it always did, which is how an edit from before `PROCESS_VERSION`
-/// 3 keeps its picture. Otherwise the **file's own** `BaselineExposure` is preferred to `BASELINE_EV`,
-/// because one is data the maker wrote down and the other is a measured stand-in for files that did not:
-/// Apple's ProRAW says 4.13 where the stand-in says 1.15, and three stops is the whole picture.
-fn baseline_for(edit: &EditParams, camera: &crate::camera::CameraColor, developed: bool) -> f64 {
-    if developed || edit.exposure.baseline_ev == 0.0 {
+/// grey. The **file's own** `BaselineExposure` is preferred to `BASELINE_EV`, because one is data the maker
+/// wrote down and the other is a measured stand-in for files that did not: Apple's ProRAW says 4.13 where the
+/// stand-in says 1.15, and three stops is the whole picture.
+fn baseline_for(camera: &crate::camera::CameraColor, developed: bool) -> f64 {
+    if developed {
         return 0.0;
     }
-    camera
-        .baseline_exposure
-        .unwrap_or(edit.exposure.baseline_ev)
+    camera.baseline_exposure.unwrap_or(BASELINE_EV)
 }
 
 /// Where a correctly exposed capture puts middle grey, in stops below sensor saturation, against the `0.18`
@@ -701,11 +449,7 @@ pub const BASELINE_EV: f64 = 1.15;
 
 impl Default for Exposure {
     fn default() -> Self {
-        Self {
-            ev: 0.0,
-            baseline_ev: BASELINE_EV,
-            highlight_blend: 0.0,
-        }
+        Self { ev: 0.0 }
     }
 }
 
@@ -715,51 +459,6 @@ impl Default for Exposure {
 pub struct Tone {
     pub black_ev: f64,
     pub white_ev: f64,
-    /// The `whiteEv` this edit calls Whites 0 — the default white point it was made against, stored per edit
-    /// so that moving that default never moves anybody's slider. A RAW reads `white_ev` absolutely, as the
-    /// stops over grey that render white; a developed file has no white point to place, so its Whites is
-    /// `white_zero_ev − white_ev` (`display_tone`), and the editor's slider reads it the same way.
-    pub white_zero_ev: f64,
-    /// The shoulder's order above middle grey, or 0 for the logistic the curve used before
-    /// `PROCESS_VERSION` 6. Above grey the curve is a straight segment in log-log — a stop of scene light
-    /// for a stop of picture — meeting a shoulder `1 − (1 − t)ⁿ` that reaches white at `white_ev` with no
-    /// slope left over. Requiring them to meet without a kink fixes the knee at `(nH − W)/(n − 1)`, so the
-    /// order is the whole choice: **3** holds the straight segment to +1.5 EV and pays for it above +2.5.
-    /// Measured at the shipped white point: local contrast in the band it changes is 8–17% higher than the
-    /// logistic's across four frames (`docs/ROADMAP.md`). Shadows are the logistic's throughout.
-    pub shoulder_order: f64,
-    /// 0…1: how completely colour fades to neutral as a rendered value approaches display white. A detector's
-    /// receptors saturate one after another, so a bright colour loses its cast before it gets there; the
-    /// ratio-preserving scale in `tone_apply` would otherwise hold chromaticity at full strength until the
-    /// output clips, which leaves a coloured band beside anything that reached white — the seam reported
-    /// around a blown window. Begins a stop below white (`BLEACH_FROM` in `tone.wgsl`) and is complete at it.
-    ///
-    /// It subsumes neutralising a *clipped* pixel: once the white point is right such a pixel renders at
-    /// white, where this takes it to neutral anyway (`docs/ROADMAP.md`, "What a blown highlight does").
-    pub highlight_bleach: f64,
-    /// How far Highlights at −100 pulls the white point up, in stops (`HIGHLIGHT_REACH_EV`).
-    ///
-    /// Without it Highlights cannot reach a blown highlight *at all*. The curve maps everything at or above
-    /// `white_ev` to display white before the LUT sees it, and the LUT's ends are pinned, so `LUT(1) = 1`:
-    /// a control that only bends the curve below white is powerless over anything already there. Recovery
-    /// has to act on where white *is*, which is what this does — negative Highlights brings more of the
-    /// scene's top end into the picture, and the shoulder compresses it. Stored per edit, so an edit from
-    /// before `PROCESS_VERSION` 7 keeps the Highlights it was approved with.
-    pub highlight_reach_ev: f64,
-    /// Compress out-of-gamut colour in ACEScg (AP1), the space the ACES Reference Gamut Compression's thresholds
-    /// were derived for, rather than in the working Rec.2020 it ran in before `PROCESS_VERSION` 9. Stored per
-    /// edit so an older one keeps the saturated colours it was approved with; left out of the serialized edit
-    /// when on.
-    #[serde(skip_serializing_if = "is_true")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
-    pub gamut_ap1: bool,
-    /// Highlights, Shadows and Contrast as per-pixel functions of luminance in stops from grey (`Light`,
-    /// `develop/light.wgsl`), the same for a RAW and a developed file, and the fade to neutral keyed on clipped
-    /// samples — since `PROCESS_VERSION` 10. Off, they are the tone curve's bump, the white point's reach and
-    /// the curve's steepness, as an older edit was approved with. Left out of the serialized edit when on.
-    #[serde(skip_serializing_if = "is_true")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
-    pub per_pixel_light: bool,
     pub contrast: f64,
     /// Control points over display-encoded values, `[x, y]` in 0…1. Manually drawn only, as of
     /// `PROCESS_VERSION` 2 — Highlights and Shadows are `highlights`/`shadows` below, not points in here.
@@ -789,27 +488,11 @@ pub const DEFAULT_WHITE_EV: f64 = 3.63;
 /// another half stop of it and flattens the last stops almost completely.
 pub const DEFAULT_SHOULDER_ORDER: f64 = 3.0;
 
-/// The `whiteEv` an edit made before `PROCESS_VERSION` 4 calls "Whites 0". Kept because an edit's Whites is
-/// read against the default it was made under, never against today's (`Tone::white_zero_ev`).
-pub const LEGACY_WHITE_EV: f64 = 4.5;
-
-/// How far Highlights at −100 pulls the white point up. Two stops, because that is what it takes to undo
-/// what the rendering's own defaults put past white: clipping begins at `white_ev − baseline_ev` scene stops
-/// above grey, which the baseline (1.15) and the white point (4.5 → 3.63) together moved from +4.50 to
-/// +2.48. At full travel Highlights can now reach all of it, and Whites still moves the point itself.
-pub const HIGHLIGHT_REACH_EV: f64 = 2.0;
-
 impl Default for Tone {
     fn default() -> Self {
         Self {
             black_ev: DEFAULT_BLACK_EV,
             white_ev: DEFAULT_WHITE_EV,
-            white_zero_ev: DEFAULT_WHITE_EV,
-            shoulder_order: DEFAULT_SHOULDER_ORDER,
-            highlight_bleach: 1.0,
-            highlight_reach_ev: HIGHLIGHT_REACH_EV,
-            gamut_ap1: true,
-            per_pixel_light: true,
             contrast: 1.0,
             curve: vec![[0.0, 0.0], [1.0, 1.0]],
             highlights: 0.0,
@@ -865,16 +548,6 @@ pub struct Detail {
     pub sharpen_iterations: u32,
     pub denoise_luminance: f64,
     pub denoise_chroma: f64,
-    /// Denoise against this photo's measured noise, σ² = a·level + b (`sidecar_engine::noise`), rather than the
-    /// fixed transform edits before `PROCESS_VERSION` 8 were denoised with, which assumed one balance of shot
-    /// and read noise for every camera and ISO. Left out of the serialized edit when on.
-    #[serde(skip_serializing_if = "is_true")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
-    pub noise_model: bool,
-}
-
-fn is_true(v: &bool) -> bool {
-    *v
 }
 
 impl Default for Detail {
@@ -885,69 +558,9 @@ impl Default for Detail {
             sharpen_iterations: 10,
             denoise_luminance: 0.0,
             denoise_chroma: 0.0,
-            noise_model: true,
         }
     }
 }
-
-/// Film rendering: each of red, green and blue goes through the characteristic curve on its own, as a colour
-/// film's three emulsion layers each have their own, instead of one curve on luminance with hue held. That is
-/// what makes highlights fade toward white and lifts midtone saturation the way film does. Before the curves,
-/// each layer's development holds its neighbours back (interlayer effects, from the inhibitors couplers
-/// release), modelled as a spread in log exposure away from the pixel's mean: more separation, more colour,
-/// neutrals untouched. Only for a RAW — a developed file was already rendered by whatever wrote it.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
-pub struct Film {
-    /// 0–100: how far from the neutral rendering toward film's.
-    pub amount: f64,
-    /// 0–100: interlayer effects, at 100 a spread of `FILM_INTERLAYER` in log exposure.
-    pub interlayer: f64,
-    /// A named colour reversal stock (`crate::slide::slide`) to render spectrally — its own sensitivities,
-    /// characteristic curves and dyes, from its data sheet — instead of the per-channel curves above. Empty
-    /// (the default, left out of the serialized edit) is the approximation; `interlayer` has no part in a
-    /// stock's chain, which is the sheet's, and is ignored.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
-    pub stock: String,
-    /// What lit the scene, as `Monochrome.light` names it: a colour film is not white-balanced either, so it
-    /// sees the surface's reflectance times the light. Only read with a `stock`; daylight, the default, is
-    /// left out of the serialized edit, so film rendering made before this hashes as it did.
-    #[serde(skip_serializing_if = "is_daylight")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
-    pub light: String,
-    /// 0–100: halation — light that crossed the emulsion, reflected off the back of the film base and exposed the
-    /// red-sensitive bottom layer again, a red glow around bright things. 100 is a film with no anti-halation
-    /// backing (`HALATION_MAX`); 0, and absent, is none.
-    #[serde(skip_serializing_if = "is_zero")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
-    pub halation: f64,
-}
-
-impl Default for Film {
-    fn default() -> Self {
-        Self {
-            amount: 100.0,
-            interlayer: 45.0,
-            stock: String::new(),
-            light: "daylight".into(),
-            halation: 0.0,
-        }
-    }
-}
-
-/// Halation at 100: the share of the red layer's exposure reflected back into it, as off a film base with no
-/// anti-halation backing (CineStill's films, with their rem-jet removed, are the familiar case), where a backed film
-/// keeps it near 1 %.
-pub const HALATION_MAX: f64 = 0.15;
-/// How far halation spreads: a Gaussian of this standard deviation in mm on a 36 mm frame. The light reflects off
-/// the back of a base about 0.13 mm thick, the strongest of it at the critical angle (≈ 42° for n ≈ 1.5), so it
-/// lands in a ring about 0.24 mm out: a Gaussian of 0.12 mm puts most of its weight within that.
-pub const HALATION_MM: f64 = 0.12;
-/// The share of the halo that exposes the green layer too: the reflected light is mostly red, which the green
-/// layer above barely sees.
-pub const HALATION_GREEN: f64 = 0.15;
 
 /// Film grain: the exposure each spot of the picture got, made to flicker the way silver halide's grains,
 /// developed or not, make it; the tone curve then takes it, so grain is strongest in the midtones, fades into
@@ -963,13 +576,6 @@ pub struct Grain {
     pub amount: f64,
     /// 0–100: the grain's size on a 35 mm frame (`Grain::microns`), 5 µm to 40 µm.
     pub size: f64,
-    /// In colour film rendering, a grain of its own in each dye layer — red, green and blue each flickering
-    /// independently, each by its own layer's density — as colour film's three emulsions are grained apart.
-    /// Off (and absent, so an edit made before it keeps its grain) is one grain for all three, as black and white
-    /// has and a print is left with.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
-    pub layered: bool,
 }
 
 impl Default for Grain {
@@ -977,7 +583,6 @@ impl Default for Grain {
         Self {
             amount: 40.0,
             size: 50.0,
-            layered: false,
         }
     }
 }
@@ -1007,9 +612,6 @@ impl Grain {
 pub const GRAIN_STOPS: f64 = 0.6;
 /// The long edge of a 35 mm frame, which grain sizes are measured on.
 pub const FRAME_MICRONS: f64 = 36_000.0;
-
-/// Interlayer 100 → each channel moves this far again from the mean of the three, in log exposure.
-pub const FILM_INTERLAYER: f64 = 0.6;
 
 /// Distortion, lateral CA and vignetting from the photo's profile, applied by the lens pass before develop
 /// (`crate::lens`, DESIGN.md §15).
@@ -1223,29 +825,10 @@ pub struct Monochrome {
     #[serde(skip_serializing_if = "is_daylight")]
     #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
     pub light: String,
-    /// The developer (`crate::developer::developer`): `standard`, the default and left out of the serialized
-    /// edit, `fine-grain`, `acutance`, `compensating` or `staining`.
-    #[serde(skip_serializing_if = "is_standard")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
-    pub developer: String,
-    /// Development, −2 … 2: the zone system's N−2 … N+2, longer development for more contrast above the
-    /// shadows. 0, left out of the serialized edit, is normal development.
-    #[serde(skip_serializing_if = "is_zero")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
-    pub development: f64,
-    /// An alternative process the black and white is printed or made as (`crate::process`): `cyanotype` or
-    /// `tintype`. Empty, the default and left out of the serialized edit, is a silver gelatin print.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
-    pub process: String,
 }
 
 fn is_daylight(v: &str) -> bool {
     v == "daylight"
-}
-
-fn is_standard(v: &str) -> bool {
-    v == "standard"
 }
 
 impl Default for Monochrome {
@@ -1254,9 +837,6 @@ impl Default for Monochrome {
             film: "panchromatic".into(),
             filter: "none".into(),
             light: "daylight".into(),
-            developer: "standard".into(),
-            development: 0.0,
-            process: String::new(),
         }
     }
 }
@@ -1630,7 +1210,7 @@ pub enum DisplaySpace {
     Rec2020,
 }
 
-/// The develop modules' uniform (608 bytes). Its WGSL declaration,
+/// The develop modules' uniform (416 bytes). Its WGSL declaration,
 /// `shaders/uniforms/develop_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
@@ -1647,54 +1227,20 @@ pub struct DevelopParams {
     /// Linear Rec.2020 → the display's primaries (sRGB or Display P3).
     #[uniform(wgsl = "mat3x3f")]
     pub work_to_disp: [[f32; 4]; 3],
-    /// A RAW: black EV, white EV, steepness, pivot. A developed file: blacks, whites, contrast, knee.
+    /// A RAW: black EV, white EV, steepness, pivot. A developed file: blacks, whites, unused, knee.
     pub tone: [f32; 4],
-    /// Highlight blend strength.
-    pub hl_strength: f32,
     /// 0 for a RAW, 1 for a developed file — see `SourceKind`.
     pub display_referred: f32,
     /// Global chroma gain − 1 (OKLCh) — the mask-saturation baseline every layer's own saturation adds to.
     pub saturation: f32,
-    /// How completely colour fades to neutral as a rendered value approaches display white.
-    pub highlight_bleach: f32,
+    pub _pad: [f32; 2],
     /// Per band: hue shift (radians), chroma gain − 1, lightness shift, unused.
     pub mixer: [[f32; 4]; 8],
-    /// Film rendering: amount 0…1 (0 is the neutral rendering), interlayer spread in log exposure, unused ×2.
-    pub film: [f32; 4],
-    /// Black and white: x 1 when on, y the side of `Packed::mono_lut`'s cube, z 1 to output the adjacency
-    /// map's log exposure, w unused.
+    /// Black and white: x 1 when on, y the side of `Packed::mono_lut`'s cube, unused ×2.
     pub mono: [f32; 4],
-    /// Grain (`Grain::uniform`): standard deviation in stops (0 none), size as a share of the long edge, the
-    /// share a staining developer hides at the white point, 1 for a grain per dye layer.
+    /// Grain (`Grain::uniform`): standard deviation in stops (0 none), size as a share of the long edge,
+    /// unused ×2.
     pub grain: [f32; 4],
-    /// Black and white's developer (`crate::developer`): adjacency, its reach as a share of the long edge,
-    /// development's contrast factor, compensation. `[0, 0, 1, 0]` does nothing. In colour all zero but the reach,
-    /// which carries halation's (`HALATION_MM`) when it is on: the map's blur reads it either way.
-    pub developer: [f32; 4],
-    /// A named stock's curve (`crate::stock::Curve`), from a RAW: 1 on, the toe in stops from grey, its width,
-    /// the shoulder's strength.
-    pub stock: [f32; 4],
-    /// The stock's shoulder in stops from grey, its width, unused ×2.
-    pub shoulder: [f32; 4],
-    /// Colour film, spectrally (`crate::slide`): the amount 0…1 (0 off), the side of `Packed::slide_exposure`'s
-    /// cube, the side of the profile's response table, unused.
-    pub slide: [f32; 4],
-    /// Where a layer response of 1 lands in the response table, per layer, and a decade of log H, as fractions
-    /// of its domain (`slide::SlideProfile`).
-    pub slide_log_h: [f32; 4],
-    /// The tone controls as a *developed file's* (`display_tone`): what comes out of a stock's chain is a
-    /// rendered picture, as a scanned slide is, so Blacks, Whites, Contrast and the curve grade it rather than
-    /// reaching it through the neutral rendering it replaced. All zero without a stock.
-    ///
-    /// The knee is held at 1 — no shoulder. It exists to recover headroom when a developed file's exposure is
-    /// raised; here Exposure has already moved the film along its own characteristic curve, whose shoulder is
-    /// the sheet's, and a second one would be counted twice.
-    pub slide_tone: [f32; 4],
-    /// The base curve's shape above middle grey: x the shoulder's order (0 = the logistic, as before
-    /// `PROCESS_VERSION` 6), y Contrast as an exponent for the S-curve that grades the straight segment,
-    /// since a fixed segment has no steepness of its own for Contrast to set. z 1 to compress out-of-gamut
-    /// colour in ACEScg (`Tone::gamut_ap1`), 0 in Rec.2020 as before `PROCESS_VERSION` 9. w unused.
-    pub tone_shape: [f32; 4],
     /// Colour grading (`ColorGrading::uniform`): per wheel — shadows, midtones, highlights, global — the OKLab a
     /// and b to add and the lightness shift.
     pub grade: [[f32; 4]; 4],
@@ -1703,18 +1249,8 @@ pub struct DevelopParams {
     /// Texture and Clarity (`Presence::uniform`): the fine and middle bands' change in contrast, −1…1; z 1 when
     /// either is on, so develop reads the local-contrast map; w Dehaze, −1…1 (0: no haze map is read).
     pub local: [f32; 4],
-    /// A film negative inverted (`Negative::uniform`): the film base's camera RGB, and 1/γ; all zero for a positive.
-    pub negative: [f32; 4],
-    /// An alternative process (`process::uniform`): x 1 cyanotype, 2 tintype, 0 none; y the cyanotype's peak
-    /// density, z its luminance absorbance per unit density. `process_dark`: the cyanotype's absorbance per channel
-    /// per unit density, or the tintype's black japan; w their luminance. `process_light`: the paper or the
-    /// silver, w its luminance. Linear Rec.2020, as shown.
-    pub process: [f32; 4],
-    pub process_dark: [f32; 4],
-    pub process_light: [f32; 4],
     /// The light controls, per pixel (`light_uniform`): Highlights' and Shadows' slope changes, Contrast as a slope
-    /// less one, w unused. All zero is the identity, and is all an edit before
-    /// `PROCESS_VERSION` 10 packs.
+    /// less one, w unused. All zero is the identity.
     pub light: [f32; 4],
 }
 
@@ -1745,11 +1281,8 @@ pub fn light_stops(u: f64, light: [f32; 4]) -> f64 {
     (1.0 + k) * (u + h * ramp(u - LIGHT_RAMP_FROM) + s * ramp(-u - LIGHT_RAMP_FROM))
 }
 
-/// `DevelopParams::light` for these tone settings: the identity before `PROCESS_VERSION` 10.
+/// `DevelopParams::light` for these tone settings.
 fn light_uniform(t: &Tone) -> [f32; 4] {
-    if !t.per_pixel_light {
-        return [0.0; 4];
-    }
     [
         (t.highlights.clamp(-100.0, 100.0) / 100.0 * LIGHT_SLOPE_RANGE) as f32,
         (t.shadows.clamp(-100.0, 100.0) / 100.0 * LIGHT_SLOPE_RANGE) as f32,
@@ -1759,27 +1292,18 @@ fn light_uniform(t: &Tone) -> [f32; 4] {
 }
 
 /// A developed file's tone settings, from the same stored fields a RAW uses so the editor's sliders need no
-/// second meaning: Blacks and Whites as −1…1 (the slider over 100), Contrast as the S-curve's exponent, and
-/// the shoulder's knee, which only drops below white once exposure pushes the picture past it.
+/// second meaning: Blacks and Whites as −1…1 (the slider over 100), and the shoulder's knee, which only drops
+/// below white once exposure pushes the picture past it. Contrast is the light stage's (`light_uniform`).
 fn display_tone(edit: &EditParams) -> [f32; 4] {
     let t = &edit.tone;
     let blacks = ((DEFAULT_BLACK_EV - t.black_ev) / 3.0).clamp(-1.0, 1.0);
-    let whites = ((t.white_zero_ev - t.white_ev) / 2.0).clamp(-1.0, 1.0);
+    let whites = ((DEFAULT_WHITE_EV - t.white_ev) / 2.0).clamp(-1.0, 1.0);
     let knee = if edit.exposure.ev > 0.0 {
         (1.0 - 0.3 * edit.exposure.ev).clamp(0.4, 1.0)
     } else {
         1.0
     };
-    [
-        blacks as f32,
-        whites as f32,
-        if t.per_pixel_light {
-            1.0
-        } else {
-            t.contrast.max(0.1) as f32
-        },
-        knee as f32,
-    ]
+    [blacks as f32, whites as f32, 1.0, knee as f32]
 }
 
 pub struct Packed {
@@ -1794,10 +1318,6 @@ pub struct Packed {
     pub mask_curves: Vec<f32>,
     /// Black and white's exposures over the colour cube (`crate::spectral::mono_lut`); empty in colour.
     pub mono_lut: Vec<f32>,
-    /// A spectral stock's layer responses over the colour cube (`crate::slide::Slide::exposure_lut`), four
-    /// floats an entry; empty unless a stock is named *and* its profile was given to `pack_with`. The response
-    /// table it goes with is the profile's.
-    pub slide_exposure: Vec<f32>,
     /// The camera profile pass, when the edit renders with one that has tables (`FILE_PROFILE`).
     pub profile: Option<ProfilePass>,
     /// The defringe pass's uniform (`DefringeParams`), when the edit takes fringes out.
@@ -1809,14 +1329,9 @@ pub(crate) fn to_mat3(m: &M3) -> [[f32; 4]; 3] {
     [0, 1, 2].map(|j| [m[0][j] as f32, m[1][j] as f32, m[2][j] as f32, 0.0])
 }
 
-/// The tone map's parameters for these tone settings and exposure — the global edit's, or a layer's.
-/// What Highlights adds to the white point, in stops: nothing until it goes negative, `highlight_reach_ev`
-/// at −100. This is the half of Highlights that can reach a blown highlight; the LUT's bend is the half that
-/// grades everything below white, and the two are meant to be felt as one control.
-fn highlight_reach(t: &Tone) -> f64 {
-    -t.highlights.clamp(-100.0, 0.0) / 100.0 * t.highlight_reach_ev.max(0.0)
-}
-
+/// The tone map's parameters for these tone settings and exposure — the global edit's, or a layer's. A RAW:
+/// black EV, white EV, the curve's steepness and its pivot. Highlights, Shadows and Contrast are not here: they
+/// are the light stage's (`light_uniform`), and the white point and steepness are the rendering's own.
 fn tone_params(edit: &EditParams, developed: bool) -> [f32; 4] {
     let t = &edit.tone;
     if developed {
@@ -1824,42 +1339,12 @@ fn tone_params(edit: &EditParams, developed: bool) -> [f32; 4] {
         // where white went, and `display_tone` grades what is there.
         return display_tone(edit);
     }
-    // Since `PROCESS_VERSION` 10 Highlights and Contrast are the light stage's (`light_uniform`): the white point
-    // and the curve's steepness are the rendering's own.
-    let (white_ev, mut k) = if t.per_pixel_light {
-        (t.white_ev, CONTRAST_SCALE)
-    } else {
-        (
-            t.white_ev + highlight_reach(t),
-            (t.contrast * CONTRAST_SCALE).max(0.5),
-        )
-    };
-    let mut black = t.black_ev;
-    // A named stock's print puts its fog just above paper black, half a stop under the floor its toe flattens the
-    // shadows into, as a printer chooses exposure and grade for a negative; Blacks still moves it from there. The
-    // steepness follows the narrower range, so Contrast means the same midtone contrast it does in colour.
-    if let Some(curve) = stock_curve(edit, developed) {
-        let moved = black - DEFAULT_BLACK_EV + curve.floor() - 0.5;
-        black = moved.min(white_ev - 1.0);
-        k *= (white_ev - black) / (white_ev - t.black_ev);
-    }
     [
-        black as f32,
-        white_ev as f32,
-        k as f32,
-        tone::pivot_for(black, white_ev, k) as f32,
+        t.black_ev as f32,
+        t.white_ev as f32,
+        CONTRAST_SCALE as f32,
+        tone::pivot_for(t.black_ev, t.white_ev, CONTRAST_SCALE) as f32,
     ]
-}
-
-/// The curve of the named stock this edit renders in black and white, from a RAW (a developed file's tones were
-/// already set by whatever wrote it).
-fn stock_curve(edit: &EditParams, developed: bool) -> Option<crate::stock::Curve> {
-    if developed {
-        return None;
-    }
-    let m = edit.monochrome.as_ref()?;
-    crate::spectral::film_sensitivity(&m.film)?;
-    crate::stock::curve(&m.film)
 }
 
 fn mixer_params(mixer: &Mixer) -> [[f32; 4]; 8] {
@@ -1891,38 +1376,13 @@ fn layer_edit(edit: &EditParams, m: &MaskAdjustment) -> EditParams {
     e
 }
 
-/// As `pack`, with the profile of the stock `edit.film.stock` names if the caller has it — the server builds it
-/// from the owner's standards (`slide::SlideProfile`) and hands it to the browser, which has no standard of its
-/// own. Without the profile a named stock cannot be rendered at all, so the edit falls back to the per-channel
-/// film approximation and the develop pass needs no second code path.
-///
-/// Only the profile's offsets, scale and side are read — never its response table, which goes to the GPU
-/// directly — so a caller that already holds the table can pass a `SlideProfile::header`.
-pub fn pack_with(
-    edit: &EditParams,
-    camera: &CameraColor,
-    source: SourceKind,
-    display: DisplaySpace,
-    profile: Option<&crate::slide::SlideProfile>,
-) -> Packed {
-    pack_inner(edit, camera, source, display, profile)
-}
-
+/// Everything the develop pass needs for `edit` on a photo from `camera`: the uniform, the tone curve's LUT,
+/// the masks' uniform and curves, and the optional passes' own (camera profile, defringe).
 pub fn pack(
     edit: &EditParams,
     camera: &CameraColor,
     source: SourceKind,
     display: DisplaySpace,
-) -> Packed {
-    pack_inner(edit, camera, source, display, None)
-}
-
-fn pack_inner(
-    edit: &EditParams,
-    camera: &CameraColor,
-    source: SourceKind,
-    display: DisplaySpace,
-    profile: Option<&crate::slide::SlideProfile>,
 ) -> Packed {
     let white_xy = match edit.white_balance.mode {
         WhiteBalanceMode::AsShot => camera.as_shot_xy(),
@@ -1962,26 +1422,13 @@ fn pack_inner(
             )
         })
         .unwrap_or_default();
-    let mono = !mono_lut.is_empty();
-    // Colour film, spectrally: the stock's own chain, which needs both the public half (its sheet's
-    // sensitivities under the scene's light, tabulated here per edit) and the profile only the server can
-    // build. Black and white and a developed file both take precedence, as they do over film rendering.
-    let slide = (!developed && !mono)
-        .then(|| {
-            let film = edit.film.as_ref()?;
-            let profile = profile?;
-            let stock = crate::slide::slide(&film.stock)?;
-            let light = crate::spectral::light(&film.light, wb.temperature_k)?;
-            Some((stock.exposure_lut(&light), profile))
-        })
-        .flatten();
     let tone = tone_params(edit, developed);
     let (grade, grade_split) = ColorGrading::uniform(edit.color_grading.as_ref());
-    let mut params = DevelopParams {
+    let params = DevelopParams {
         wb_mul: wb.mul.map(|v| v as f32),
         // A developed file is already a picture — its own maker placed its grey — so the baseline is a RAW's
         // alone. `edit.exposure.ev` is the person's, on top.
-        exposure: 2f64.powf(edit.exposure.ev + baseline_for(edit, camera, developed)) as f32,
+        exposure: 2f64.powf(edit.exposure.ev + baseline_for(camera, developed)) as f32,
         cam_to_work: to_mat3(&wb.cam_to_rec2020),
         work_to_disp: to_mat3(match display {
             DisplaySpace::Srgb => &mat::REC2020_TO_SRGB,
@@ -1989,131 +1436,21 @@ fn pack_inner(
             DisplaySpace::Rec2020 => &mat::IDENTITY,
         }),
         tone,
-        // Highlight blending neutralises what white balance does to sensor-clipped pixels; a developed file
-        // has no sensor clipping to speak of.
-        hl_strength: if developed {
-            0.0
-        } else {
-            edit.exposure.highlight_blend.clamp(0.0, 1.0) as f32
-        },
         display_referred: if developed { 1.0 } else { 0.0 },
         saturation: (edit.saturation.clamp(-100.0, 100.0) / 100.0) as f32,
-        // A developed file is already rendered: how it reached its own white is not ours to redo.
-        highlight_bleach: if developed {
-            0.0
-        } else {
-            edit.tone.highlight_bleach.clamp(0.0, 1.0) as f32
-        },
+        _pad: [0.0; 2],
         mixer: mixer_params(&edit.mixer),
-        film: match (&edit.film, developed || mono || slide.is_some()) {
-            (Some(f), false) => [
-                (f.amount.clamp(0.0, 100.0) / 100.0) as f32,
-                (f.interlayer.clamp(0.0, 100.0) / 100.0 * FILM_INTERLAYER) as f32,
-                (f.halation.clamp(0.0, 100.0) / 100.0 * HALATION_MAX) as f32,
-                0.0,
-            ],
-            _ => [0.0; 4],
-        },
-        mono: if mono {
-            [1.0, crate::spectral::GRID as f32, 0.0, 0.0]
-        } else {
+        mono: if mono_lut.is_empty() {
             [0.0; 4]
+        } else {
+            [1.0, crate::spectral::GRID as f32, 0.0, 0.0]
         },
-        // Grain per dye layer only where colour film is rendered from a RAW: black and white has one emulsion, and
-        // a developed file is a print.
-        grain: {
-            let mut g = Grain::uniform(edit.grain.as_ref());
-            let colour_film = !developed && !mono && (edit.film.is_some() || slide.is_some());
-            if colour_film && edit.grain.as_ref().is_some_and(|g| g.layered) {
-                g[3] = 1.0;
-            }
-            g
-        },
-        developer: [0.0; 4],
-        stock: match stock_curve(edit, developed) {
-            Some(c) => [1.0, c.toe_at as f32, c.toe_width as f32, c.shoulder as f32],
-            None => [0.0; 4],
-        },
-        slide: match &slide {
-            Some((_, p)) => [
-                (edit
-                    .film
-                    .as_ref()
-                    .map_or(0.0, |f| f.amount.clamp(0.0, 100.0))
-                    / 100.0) as f32,
-                crate::spectral::GRID as f32,
-                p.side as f32,
-                0.0,
-            ],
-            None => [0.0; 4],
-        },
-        slide_log_h: match &slide {
-            Some((_, p)) => [p.offsets[0], p.offsets[1], p.offsets[2], p.scale],
-            None => [0.0; 4],
-        },
-        // A developed file's tones are its own; the straight segment is for rendering a RAW.
-        tone_shape: [
-            if developed {
-                0.0
-            } else {
-                edit.tone.shoulder_order.clamp(0.0, 8.0) as f32
-            },
-            if edit.tone.per_pixel_light {
-                1.0
-            } else {
-                edit.tone.contrast.max(0.1) as f32
-            },
-            // A developed file is never gamut-compressed (it is already in its display's gamut).
-            if edit.tone.gamut_ap1 { 1.0 } else { 0.0 },
-            // The fade to neutral by clipped samples rather than by output level (`PROCESS_VERSION` 10).
-            if edit.tone.per_pixel_light { 1.0 } else { 0.0 },
-        ],
+        grain: Grain::uniform(edit.grain.as_ref()),
         grade,
         grade_split,
         local: Presence::uniform(edit.presence.as_ref()),
-        // A developed file is a picture already, never a negative to invert.
-        negative: if developed {
-            [0.0; 4]
-        } else {
-            Negative::uniform(edit.negative.as_ref())
-        },
-        // Black and white only: a cyanotype or a tintype is printed from a monochrome rendering.
-        process: [0.0; 4],
-        process_dark: [0.0; 4],
-        process_light: [0.0; 4],
         light: light_uniform(&edit.tone),
-        slide_tone: match &slide {
-            Some(_) => {
-                let mut t = display_tone(edit);
-                t[3] = 1.0;
-                t
-            }
-            None => [0.0; 4],
-        },
-        shoulder: match stock_curve(edit, developed) {
-            Some(c) => [c.shoulder_at as f32, c.shoulder_width as f32, 0.0, 0.0],
-            None => [0.0, 1.0, 0.0, 0.0],
-        },
     };
-    // Black and white's developer and development, and what they do to the grain.
-    if let Some(m) = edit.monochrome.as_ref().filter(|_| mono) {
-        let d = crate::developer::developer(&m.developer);
-        params.developer = [
-            d.adjacency as f32,
-            (d.reach_mm * 1000.0 / FRAME_MICRONS) as f32,
-            crate::developer::gamma(m.development) as f32,
-            d.compensation as f32,
-        ];
-        params.grain[0] *= (d.grain * crate::developer::development_grain(m.development)) as f32;
-        params.grain[2] = d.stain as f32;
-        if let Some([p, dark, light]) = crate::process::uniform(&m.process) {
-            (params.process, params.process_dark, params.process_light) = (p, dark, light);
-        }
-    }
-    // Halation's reach goes where the map's blur reads it: the developer's reach lane, which colour never uses.
-    if params.film[2] > 0.0 {
-        params.developer[1] = (HALATION_MM * 1000.0 / FRAME_MICRONS) as f32;
-    }
     let mut masks = MaskParams {
         frame: [0.0; 4],
         count: 0,
@@ -2165,22 +1502,14 @@ fn pack_inner(
                 .map_or([0.0; 4], |c| c.uniformity()),
         };
     }
-    // Since `PROCESS_VERSION` 10 Highlights and Shadows are the light stage's, not a bump on the curve.
-    let (highlights, shadows) = if edit.tone.per_pixel_light {
-        (0.0, 0.0)
-    } else {
-        (edit.tone.highlights, edit.tone.shadows)
-    };
-    let lut = tone_curve_lut(&edit.tone.curve, highlights, shadows, LUT_SIZE);
     Packed {
         uniform: bytemuck::bytes_of(&params).to_vec(),
-        lut,
+        lut: monotone_lut(&edit.tone.curve, LUT_SIZE),
         temperature_k: wb.temperature_k,
         tint: wb.tint,
         masks,
         mask_curves,
         mono_lut,
-        slide_exposure: slide.map(|(lut, _)| lut).unwrap_or_default(),
         profile: dcp.and_then(|p| {
             // The LookTable applies after the file's own BaselineExposure and the person's exposure (DNG 1.6, chapter
             // 6) — not after Sidecar's placement of grey, which is a rendering choice of its own.
@@ -2238,38 +1567,6 @@ fn profile_pass(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// An edit that denoised under the fixed transform keeps it; one that never denoised, and every new edit,
-    /// uses the photo's measured noise; taking up today's rendering switches it on.
-    #[test]
-    fn denoising_edits_keep_their_transform_and_new_ones_measure() {
-        assert!(EditParams::default().detail.noise_model);
-        let mut old = EditParams {
-            process_version: 7,
-            ..Default::default()
-        };
-        old.detail.denoise_luminance = 30.0;
-        old.migrate();
-        assert!(!old.detail.noise_model);
-        assert!(old.behind_current_rendering(false));
-        old.adopt_current_rendering(false);
-        assert!(old.detail.noise_model);
-
-        let mut plain = EditParams {
-            process_version: 7,
-            ..Default::default()
-        };
-        plain.migrate();
-        assert!(
-            plain.detail.noise_model,
-            "nothing denoised, nothing to keep"
-        );
-        let json = serde_json::to_value(EditParams::default()).unwrap();
-        assert!(
-            json["detail"].get("noiseModel").is_none(),
-            "left out when on"
-        );
-    }
 
     /// A linear gradient is full before its start and empty past its end, linear between; a radial one is full
     /// inside its inner radius and empty outside its ellipse. And a quarter turn between the shown photo and
@@ -2419,103 +1716,6 @@ mod tests {
         );
     }
 
-    /// An edit from before `PROCESS_VERSION` 9 keeps compressing in Rec.2020; a new one, or one that takes up
-    /// today's rendering, compresses in ACEScg; the flag reaches the uniform for a RAW and is left out of the
-    /// serialized edit when on.
-    #[test]
-    fn older_edits_keep_their_gamut_compression() {
-        assert!(EditParams::default().tone.gamut_ap1);
-        let mut old = EditParams {
-            process_version: 8,
-            ..Default::default()
-        };
-        old.migrate();
-        assert!(!old.tone.gamut_ap1);
-        let packed = |e: &EditParams| {
-            let p = pack(
-                e,
-                &crate::camera::nikon_d850(),
-                SourceKind::Raw,
-                DisplaySpace::Srgb,
-            );
-            bytemuck::from_bytes::<DevelopParams>(&p.uniform).tone_shape[2]
-        };
-        assert_eq!(packed(&old), 0.0);
-        assert!(old.behind_current_rendering(false));
-        old.adopt_current_rendering(false);
-        assert!(old.tone.gamut_ap1);
-        assert_eq!(packed(&old), 1.0);
-        let json = serde_json::to_value(EditParams::default()).unwrap();
-        assert!(json["tone"].get("gamutAp1").is_none(), "left out when on");
-    }
-
-    /// A scene exposed onto film of contrast γ, its density above the base γ·log₁₀(H / H₀), read through an orange
-    /// mask lit by a coloured light, inverts to the scene's light above the threshold — the same through either mask,
-    /// in proportion to the exposure.
-    #[test]
-    fn a_negative_inverts_to_the_scene_whatever_its_mask() {
-        let gamma = 0.6;
-        let film = |h: f64, base: [f64; 3]| -> [f64; 3] {
-            let d = gamma * (h / 0.01).log10();
-            base.map(|b| b * 10f64.powf(-d))
-        };
-        let scene = [0.02, 0.18, 0.9];
-        for base in [[0.8, 0.45, 0.25], [0.6, 0.6, 0.6]] {
-            let n = Negative { base, gamma };
-            let out: Vec<[f64; 3]> = scene.iter().map(|&h| n.invert(film(h, base))).collect();
-            for (o, &h) in out.iter().zip(&scene) {
-                let want = (h / 0.01 - 1.0) * NEGATIVE_SCALE;
-                for v in o {
-                    assert!(
-                        (v / want - 1.0).abs() < 1e-9,
-                        "{base:?} {h}: {o:?} against {want}"
-                    );
-                }
-            }
-        }
-        assert_eq!(Negative::uniform(None), [0.0; 4]);
-        assert!(
-            serde_json::to_value(EditParams::default())
-                .unwrap()
-                .get("negative")
-                .is_none()
-        );
-    }
-
-    /// Default settings on a developed file must be the identity: every tone value at its neutral, and the
-    /// RAW-only highlight blend off whatever the stored strength says.
-    #[test]
-    fn a_developed_file_packs_neutral_at_default() {
-        let p = pack(
-            &EditParams::default(),
-            &crate::camera::nikon_d850(),
-            SourceKind::Developed,
-            DisplaySpace::Srgb,
-        );
-        let params: &DevelopParams = bytemuck::from_bytes(&p.uniform);
-        assert_eq!(params.tone, [0.0, 0.0, 1.0, 1.0]);
-        assert_eq!((params.hl_strength, params.display_referred), (0.0, 1.0));
-
-        let mut edit = EditParams::default();
-        // Whites at +100 and Blacks at −100, as positions rather than as the EVs they happen to be: the
-        // slider is a difference from this edit's own zero, so these hold wherever the default white point is.
-        edit.tone.white_ev = edit.tone.white_zero_ev - 2.0;
-        edit.tone.black_ev = DEFAULT_BLACK_EV + 3.0;
-        edit.exposure.ev = 1.0;
-        let p = pack(
-            &edit,
-            &crate::camera::nikon_d850(),
-            SourceKind::Developed,
-            DisplaySpace::Srgb,
-        );
-        let params: &DevelopParams = bytemuck::from_bytes(&p.uniform);
-        assert_eq!(
-            params.tone,
-            [-1.0, 1.0, 1.0, 0.7],
-            "Blacks −100, Whites +100, shoulder at 0.7 for +1 EV"
-        );
-    }
-
     #[test]
     fn a_raw_packs_the_baseline_into_exposure_and_a_developed_file_does_not() {
         let p = pack(
@@ -2524,7 +1724,7 @@ mod tests {
             SourceKind::Raw,
             DisplaySpace::Srgb,
         );
-        assert_eq!(p.uniform.len(), 608);
+        assert_eq!(p.uniform.len(), 416);
         assert_eq!(p.lut.len(), LUT_SIZE);
         // exposure sits at byte 12, and for a RAW at default it is the baseline, not 1.0
         let gain = |p: &Packed| f32::from_le_bytes(p.uniform[12..16].try_into().unwrap());
@@ -2540,102 +1740,6 @@ mod tests {
             1.0,
             "a developed file was already rendered by whatever wrote it"
         );
-    }
-
-    /// A file that states its own `BaselineExposure` is data; `BASELINE_EV` is the measured stand-in for
-    /// files that do not. So the file wins where it speaks — and an edit carrying no baseline at all still
-    /// renders as it did, which is how one from before `PROCESS_VERSION` 3 keeps its picture.
-    #[test]
-    fn a_file_that_states_its_baseline_is_believed_over_the_stand_in() {
-        let plain = crate::camera::nikon_d850();
-        let mut declares = plain.clone();
-        declares.baseline_exposure = Some(4.13); // Apple's ProRAW
-        let gain = |e: &EditParams, cam: &crate::camera::CameraColor, k| {
-            let p = pack(e, cam, k, DisplaySpace::Srgb);
-            (f32::from_le_bytes(p.uniform[12..16].try_into().unwrap()) as f64).log2()
-        };
-        let d = EditParams::default();
-        assert!(
-            (gain(&d, &plain, SourceKind::Raw) - BASELINE_EV).abs() < 1e-5,
-            "no statement: the stand-in"
-        );
-        assert!(
-            (gain(&d, &declares, SourceKind::Raw) - 4.13).abs() < 1e-5,
-            "stated: believed"
-        );
-        assert!(
-            gain(&d, &declares, SourceKind::Developed).abs() < 1e-6,
-            "not a developed file's business"
-        );
-
-        let mut old: EditParams =
-            serde_json::from_str(r#"{"processVersion":2,"exposure":{"ev":0.0}}"#).unwrap();
-        old.migrate();
-        assert!(
-            gain(&old, &declares, SourceKind::Raw).abs() < 1e-6,
-            "an edit from before the baseline keeps its rendering whatever the file says"
-        );
-    }
-
-    /// Colour fades to neutral as a value approaches white, so a bright colour loses its cast before it
-    /// gets there rather than holding it until the output clips. A developed file reached its own white
-    /// however its maker chose, so this is a RAW's alone, and an edit from before it keeps the highlights it
-    /// was approved with.
-    #[test]
-    fn the_highlight_bleach_reaches_the_uniform_for_a_raw_only() {
-        let cam = crate::camera::nikon_d850();
-        let field = |e: &EditParams, k| {
-            let p = pack(e, &cam, k, DisplaySpace::Srgb);
-            let u: &DevelopParams = bytemuck::from_bytes(&p.uniform);
-            u.highlight_bleach
-        };
-        let d = EditParams::default();
-        assert_eq!(field(&d, SourceKind::Raw), 1.0);
-        assert_eq!(field(&d, SourceKind::Developed), 0.0);
-        let mut half = EditParams::default();
-        half.tone.highlight_bleach = 0.5;
-        assert_eq!(field(&half, SourceKind::Raw), 0.5);
-
-        let mut old: EditParams =
-            serde_json::from_str(r#"{"processVersion":4,"exposure":{"ev":0.0}}"#).unwrap();
-        old.migrate();
-        assert_eq!(
-            old.tone.highlight_bleach, 0.0,
-            "an older edit keeps its highlights as they were"
-        );
-        assert_eq!(field(&old, SourceKind::Raw), 0.0);
-    }
-
-    /// Moving the default white point must not move anybody's Whites. A RAW's edit keeps the white point it
-    /// was rendered at; a developed file's Whites is a difference from the zero its edit was made under, so
-    /// both read 0 after the bump — the slider stays where the person left it either way.
-    #[test]
-    fn moving_the_white_point_leaves_every_existing_whites_where_it_was() {
-        let whites = |e: &EditParams| {
-            let t = display_tone(e);
-            (t[1] * 100.0).round() as i32
-        };
-        let mut old: EditParams =
-            serde_json::from_str(r#"{"processVersion":3,"tone":{"whiteEv":4.5}}"#).unwrap();
-        old.migrate();
-        assert_eq!(old.tone.white_zero_ev, LEGACY_WHITE_EV);
-        assert_eq!(
-            old.tone.white_ev, 4.5,
-            "a RAW's white point is not moved under it"
-        );
-        assert_eq!(whites(&old), 0, "and its Whites still reads 0");
-
-        // One that had Whites set: +50 under the old zero is still +50.
-        let mut set: EditParams =
-            serde_json::from_str(r#"{"processVersion":3,"tone":{"whiteEv":3.5}}"#).unwrap();
-        set.migrate();
-        assert_eq!(whites(&set), 50);
-
-        // A new edit: the zero is today's, so the same slider reading comes from a different EV.
-        let fresh = EditParams::default();
-        assert_eq!(fresh.tone.white_zero_ev, DEFAULT_WHITE_EV);
-        assert_eq!(whites(&fresh), 0);
-        assert!((fresh.tone.white_ev - 3.63).abs() < 1e-9);
     }
 
     /// The baseline is the rendering's, not the person's: it moves the gain a RAW is developed at, leaves a
@@ -2656,58 +1760,6 @@ mod tests {
             (gain(&plus, SourceKind::Raw) - 2f64.powf(1.0 + BASELINE_EV)).abs() < 1e-5,
             "the person's stacks on the baseline"
         );
-    }
-
-    /// Highlight recovery starts at 0 for a new edit, and an existing one keeps what it stored: every stored
-    /// edit is written whole, so the 0.5 an older Sidecar defaulted to is in it and no migration is needed.
-    #[test]
-    fn highlight_recovery_is_off_for_a_new_edit_and_kept_for_an_old_one() {
-        assert_eq!(EditParams::default().exposure.highlight_blend, 0.0);
-        let mut stored = serde_json::to_value(EditParams::default()).unwrap();
-        stored["exposure"]["highlightBlend"] = serde_json::json!(0.5);
-        let mut old: EditParams = serde_json::from_value(stored).unwrap();
-        old.migrate();
-        assert_eq!(old.exposure.highlight_blend, 0.5);
-
-        // The control is retired (build log, 2026-10-30), so nothing sets this any more. The stored value
-        // must still reach the shader, or every edit that holds 0.5 quietly changes picture.
-        let cam = crate::camera::nikon_d850();
-        let strength = |e: &EditParams| {
-            let p = pack(e, &cam, SourceKind::Raw, DisplaySpace::Srgb);
-            let u: &DevelopParams = bytemuck::from_bytes(&p.uniform);
-            u.hl_strength
-        };
-        assert_eq!(strength(&old), 0.5, "a stored recovery still renders");
-        assert_eq!(strength(&EditParams::default()), 0.0);
-    }
-
-    /// An edit made before `PROCESS_VERSION` 3 was approved as the picture it rendered, so it keeps that
-    /// picture: migration gives it no baseline. A new edit gets the measured one.
-    #[test]
-    fn an_edit_from_before_the_baseline_keeps_the_exposure_it_was_rendered_at() {
-        let mut old: EditParams =
-            serde_json::from_str(r#"{"processVersion":2,"exposure":{"ev":0.5}}"#).unwrap();
-        old.migrate();
-        assert_eq!(old.exposure.baseline_ev, 0.0);
-        assert_eq!(
-            old.exposure.ev, 0.5,
-            "the person's own exposure is untouched"
-        );
-        assert_eq!(old.process_version, PROCESS_VERSION);
-        let p = pack(
-            &old,
-            &crate::camera::nikon_d850(),
-            SourceKind::Raw,
-            DisplaySpace::Srgb,
-        );
-        let gain = f32::from_le_bytes(p.uniform[12..16].try_into().unwrap()) as f64;
-        assert!(
-            (gain - 2f64.powf(0.5)).abs() < 1e-5,
-            "renders exactly as it did before the bump"
-        );
-        let mut fresh = EditParams::default();
-        fresh.migrate();
-        assert_eq!(fresh.exposure.baseline_ev, BASELINE_EV);
     }
 
     #[test]
@@ -2732,34 +1784,6 @@ mod tests {
             params.saturation, 0.5,
             "same -100..100 -> -1..1 scale as MaskAdjustment.saturation's `unit`"
         );
-    }
-
-    #[test]
-    fn film_packs_for_a_raw_and_never_for_a_developed_file() {
-        let cam = crate::camera::nikon_d850();
-        let at = |edit: &EditParams, source| {
-            *bytemuck::from_bytes::<DevelopParams>(
-                &pack(edit, &cam, source, DisplaySpace::Srgb).uniform,
-            )
-        };
-        assert_eq!(
-            at(&EditParams::default(), SourceKind::Raw).film,
-            [0.0; 4],
-            "absent is the neutral rendering"
-        );
-        let edit = EditParams {
-            film: Some(Film {
-                amount: 50.0,
-                interlayer: 100.0,
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        assert_eq!(
-            at(&edit, SourceKind::Raw).film,
-            [0.5, FILM_INTERLAYER as f32, 0.0, 0.0]
-        );
-        assert_eq!(at(&edit, SourceKind::Developed).film, [0.0; 4]);
     }
 
     /// An edge's reach follows the mask's size; it is blurred at a scale that keeps the radius within 16
@@ -2819,183 +1843,6 @@ mod tests {
         );
     }
 
-    /// Black and white packs its table and switches film rendering off; colour packs none.
-    #[test]
-    fn monochrome_packs_its_table() {
-        let cam = crate::camera::nikon_d850();
-        let colour = pack(
-            &EditParams {
-                film: Some(Film::default()),
-                ..Default::default()
-            },
-            &cam,
-            SourceKind::Raw,
-            DisplaySpace::Srgb,
-        );
-        assert!(colour.mono_lut.is_empty());
-        let edit = EditParams {
-            film: Some(Film::default()),
-            monochrome: Some(Monochrome::default()),
-            ..Default::default()
-        };
-        let p = pack(&edit, &cam, SourceKind::Raw, DisplaySpace::Srgb);
-        let params: &DevelopParams = bytemuck::from_bytes(&p.uniform);
-        assert_eq!(p.mono_lut.len(), crate::spectral::GRID.pow(3));
-        assert_eq!(params.mono, [1.0, crate::spectral::GRID as f32, 0.0, 0.0]);
-        assert_eq!(params.film, [0.0; 4], "film rendering gives way");
-        let unknown = EditParams {
-            monochrome: Some(Monochrome {
-                film: "velvia".into(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        assert!(
-            pack(&unknown, &cam, SourceKind::Raw, DisplaySpace::Srgb)
-                .mono_lut
-                .is_empty(),
-            "an unknown film is colour"
-        );
-        assert!(
-            serde_json::to_value(EditParams::default())
-                .unwrap()
-                .get("monochrome")
-                .is_none()
-        );
-        // Daylight is left out; an edit written before `light` existed reads as daylight.
-        assert_eq!(
-            serde_json::to_value(Monochrome::default()).unwrap(),
-            serde_json::json!({ "film": "panchromatic", "filter": "none" })
-        );
-        let old: Monochrome = serde_json::from_value(
-            serde_json::json!({ "film": "orthochromatic", "filter": "red" }),
-        )
-        .unwrap();
-        assert_eq!(old.light, "daylight");
-        let candle = EditParams {
-            monochrome: Some(Monochrome {
-                light: "candle".into(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        assert!(
-            pack(&candle, &cam, SourceKind::Raw, DisplaySpace::Srgb)
-                .mono_lut
-                .is_empty(),
-            "an unknown light is colour"
-        );
-    }
-
-    /// A named stock packs its curve for a RAW and moves the black point to its fog, keeping grey; a film class and
-    /// a developed file pack none.
-    #[test]
-    fn a_stock_packs_its_toe_and_black_point() {
-        let cam = crate::camera::nikon_d850();
-        let at = |film: &str, source| {
-            *bytemuck::from_bytes::<DevelopParams>(
-                &pack(
-                    &EditParams {
-                        monochrome: Some(Monochrome {
-                            film: film.into(),
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    },
-                    &cam,
-                    source,
-                    DisplaySpace::Srgb,
-                )
-                .uniform,
-            )
-        };
-        let hp5 = at("hp5-plus", SourceKind::Raw);
-        let c = crate::stock::curve("hp5-plus").unwrap();
-        assert_eq!(
-            hp5.stock,
-            [1.0, c.toe_at as f32, c.toe_width as f32, c.shoulder as f32]
-        );
-        assert_eq!(
-            hp5.shoulder,
-            [c.shoulder_at as f32, c.shoulder_width as f32, 0.0, 0.0]
-        );
-        assert!(
-            (hp5.tone[0] as f64 - (c.floor() - 0.5)).abs() < 1e-5,
-            "black {}",
-            hp5.tone[0]
-        );
-        assert!(
-            hp5.tone[2] < at("panchromatic", SourceKind::Raw).tone[2],
-            "steepness follows the narrower range"
-        );
-        assert_eq!(at("panchromatic", SourceKind::Raw).stock, [0.0; 4]);
-        assert_eq!(at("hp5-plus", SourceKind::Developed).stock, [0.0; 4]);
-    }
-
-    /// A developer packs its effects in black and white only, scales the grain, and stays out of the edit at
-    /// its defaults.
-    #[test]
-    fn a_developer_packs_its_effects_and_grain() {
-        let cam = crate::camera::nikon_d850();
-        let at = |edit: &EditParams| {
-            *bytemuck::from_bytes::<DevelopParams>(
-                &pack(edit, &cam, SourceKind::Raw, DisplaySpace::Srgb).uniform,
-            )
-        };
-        let grain = Some(Grain {
-            amount: 50.0,
-            size: 50.0,
-            ..Default::default()
-        });
-        assert_eq!(
-            at(&EditParams {
-                grain: grain.clone(),
-                ..Default::default()
-            })
-            .developer,
-            [0.0; 4],
-            "colour has none"
-        );
-        let plain = at(&EditParams {
-            grain: grain.clone(),
-            monochrome: Some(Monochrome::default()),
-            ..Default::default()
-        });
-        assert_eq!(
-            plain.developer,
-            [0.0, (0.1 * 1000.0 / FRAME_MICRONS) as f32, 1.0, 0.0]
-        );
-        let pushed = Monochrome {
-            developer: "acutance".into(),
-            development: 1.0,
-            ..Default::default()
-        };
-        let p = at(&EditParams {
-            grain,
-            monochrome: Some(pushed),
-            ..Default::default()
-        });
-        assert_eq!((p.developer[0], p.developer[2]), (0.35, 1.25));
-        assert!(
-            (p.grain[0] / plain.grain[0] - 1.2 * 1.15).abs() < 1e-5,
-            "grain {} vs {}",
-            p.grain[0],
-            plain.grain[0]
-        );
-        let staining = at(&EditParams {
-            monochrome: Some(Monochrome {
-                developer: "staining".into(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        });
-        assert_eq!(staining.grain[2], 0.5);
-        assert_eq!(
-            serde_json::to_value(Monochrome::default()).unwrap(),
-            serde_json::json!({ "film": "panchromatic", "filter": "none" })
-        );
-    }
-
     /// Grain packs its strength and its size on the frame; none, or none at amount 0, packs zeros.
     #[test]
     fn grain_packs_strength_and_size() {
@@ -3045,26 +1892,6 @@ mod tests {
                 .get("grain")
                 .is_none()
         );
-    }
-
-    #[test]
-    fn film_is_left_out_until_chosen() {
-        assert!(
-            serde_json::to_value(EditParams::default())
-                .unwrap()
-                .get("film")
-                .is_none()
-        );
-        let e = EditParams {
-            film: Some(Film::default()),
-            ..Default::default()
-        };
-        let json = serde_json::to_value(&e).unwrap();
-        assert_eq!(
-            json["film"],
-            serde_json::json!({ "amount": 100.0, "interlayer": 45.0 })
-        );
-        assert_eq!(serde_json::from_value::<EditParams>(json).unwrap(), e);
     }
 
     #[test]
@@ -3128,20 +1955,6 @@ mod tests {
             "warmer: more red, less blue, green fixed: {:?}",
             m.layers[1].gain
         );
-    }
-
-    #[test]
-    fn edit_params_round_trip_through_json() {
-        let json = r#"{"exposure":{"ev":0.65},"mixer":{"blue":{"luminance":-35}}}"#;
-        let e: EditParams = serde_json::from_str(json).unwrap();
-        assert_eq!(e.exposure.ev, 0.65);
-        assert_eq!(e.mixer.blue.luminance, -35.0);
-        assert_eq!(e.tone.white_ev, DEFAULT_WHITE_EV);
-        assert_eq!(
-            e.tone.white_zero_ev, DEFAULT_WHITE_EV,
-            "a fresh edit's zero is today's default"
-        );
-        assert_eq!(e.lens, None);
     }
 
     #[test]
@@ -3250,255 +2063,6 @@ mod tests {
         assert_eq!(back, e);
     }
 
-    /// A `PROCESS_VERSION` 1 edit with a manually-drawn point plus Highlights at +20 and Shadows untouched:
-    /// migration must carry the +20 forward into the new field, leave the manual point alone, and remove only
-    /// the anchor point — not reinterpret the hand-drawn one as an anchor just because it's nearby-ish.
-    #[test]
-    fn migration_carries_old_anchor_points_into_the_new_fields() {
-        let mut e = EditParams::default();
-        e.tone.curve = vec![
-            [0.0, 0.0],
-            [0.3, 0.22],
-            [0.75, 0.75 + 20.0 / 100.0 * HIGHLIGHT_SHADOW_SCALE],
-            [1.0, 1.0],
-        ];
-        e.migrate_highlight_shadow_anchors();
-        assert!((e.tone.highlights - 20.0).abs() < 1e-9);
-        assert_eq!(e.tone.shadows, 0.0);
-        assert_eq!(e.tone.curve, vec![[0.0, 0.0], [0.3, 0.22], [1.0, 1.0]]);
-    }
-
-    #[test]
-    fn migration_is_a_no_op_without_anchor_points() {
-        let mut e = EditParams::default();
-        e.tone.curve = vec![[0.0, 0.0], [0.4, 0.5], [1.0, 1.0]];
-        let before = e.clone();
-        e.migrate_highlight_shadow_anchors();
-        assert_eq!(e, before);
-    }
-
-    /// The whole point: migrating must reproduce the exact LUT value the old mechanism baked at the anchor,
-    /// not just a numerically-equal slider reading.
-    #[test]
-    fn migrated_edit_packs_the_same_value_at_the_anchor_as_the_old_mechanism_did() {
-        let mut e = EditParams::default();
-        // Anchors are a version-1 edit's, which renders Highlights and Shadows on the curve.
-        e.tone.per_pixel_light = false;
-        let old_y = 0.25 + (-35.0_f64) / 100.0 * HIGHLIGHT_SHADOW_SCALE;
-        e.tone.curve = vec![[0.0, 0.0], [0.25, old_y], [1.0, 1.0]];
-        let before = pack(
-            &e,
-            &crate::camera::nikon_d850(),
-            SourceKind::Raw,
-            DisplaySpace::Srgb,
-        )
-        .lut;
-
-        e.migrate_highlight_shadow_anchors();
-        let after = pack(
-            &e,
-            &crate::camera::nikon_d850(),
-            SourceKind::Raw,
-            DisplaySpace::Srgb,
-        )
-        .lut;
-
-        let i = (0.25 * (LUT_SIZE - 1) as f64).round() as usize;
-        assert!(
-            (before[i] - after[i]).abs() < 1e-3,
-            "before={}, after={}",
-            before[i],
-            after[i]
-        );
-    }
-
-    /// An old edit taking up today's rendering: the references move, and nothing the person set does.
-    #[test]
-    fn taking_up_todays_rendering_keeps_the_persons_settings() {
-        let mut old: EditParams = serde_json::from_str(
-            r#"{"processVersion":2,"exposure":{"ev":0.75},"tone":{"contrast":1.3,"highlights":-40.0,"whiteEv":4.1},"saturation":12.0}"#,
-        )
-        .unwrap();
-        old.migrate();
-        // What migrate pinned, which is the old rendering.
-        assert_eq!(old.exposure.baseline_ev, 0.0);
-        assert_eq!(old.tone.white_zero_ev, LEGACY_WHITE_EV);
-        assert_eq!(old.tone.shoulder_order, 0.0);
-
-        let mut taken_up = old.clone();
-        assert!(taken_up.behind_current_rendering(false));
-        taken_up.adopt_current_rendering(false);
-
-        assert_eq!(taken_up.exposure.baseline_ev, BASELINE_EV);
-        assert_eq!(taken_up.tone.white_zero_ev, DEFAULT_WHITE_EV);
-        assert_eq!(taken_up.tone.shoulder_order, DEFAULT_SHOULDER_ORDER);
-        // Untouched: all of it is the person's.
-        assert_eq!(taken_up.exposure.ev, 0.75);
-        assert_eq!(taken_up.tone.contrast, 1.3);
-        assert_eq!(taken_up.tone.highlights, -40.0);
-        assert_eq!(taken_up.saturation, 12.0);
-        // And it is done: asking again changes nothing.
-        assert!(!taken_up.behind_current_rendering(false));
-    }
-
-    /// Whites is read as the distance from the rendering's own white point, so moving the reference has to
-    /// move the setting with it or the slider jumps to a number nobody chose.
-    #[test]
-    fn whites_still_reads_what_it_read_before() {
-        let whites = |e: &EditParams| (e.tone.white_zero_ev - e.tone.white_ev) / 2.0 * 100.0;
-        let mut old: EditParams =
-            serde_json::from_str(r#"{"processVersion":2,"tone":{"whiteEv":4.1}}"#).unwrap();
-        old.migrate();
-        let before = whites(&old);
-        assert!(
-            (before - 20.0).abs() < 1e-9,
-            "Whites +20 against the old point"
-        );
-
-        let mut taken_up = old.clone();
-        taken_up.adopt_current_rendering(false);
-        assert!(
-            (whites(&taken_up) - before).abs() < 1e-9,
-            "still +20, now against today's: {} vs {before}",
-            whites(&taken_up)
-        );
-        assert_ne!(
-            taken_up.tone.white_ev, old.tone.white_ev,
-            "by moving with it"
-        );
-    }
-
-    /// A developed file is tone-mapped by whatever wrote it: it has no baseline, shoulder or bleach to take
-    /// up, so the offer is about its white point or it is not made at all.
-    #[test]
-    fn a_developed_file_takes_up_only_what_it_renders_with() {
-        let mut old: EditParams =
-            serde_json::from_str(r#"{"processVersion":2,"tone":{"whiteEv":4.5}}"#).unwrap();
-        old.migrate();
-        let mut taken_up = old.clone();
-        taken_up.adopt_current_rendering(true);
-        assert_eq!(taken_up.tone.white_zero_ev, DEFAULT_WHITE_EV);
-        assert_eq!(
-            taken_up.exposure.baseline_ev, 0.0,
-            "a developed file's grey was placed by its maker"
-        );
-        assert_eq!(taken_up.tone.shoulder_order, 0.0);
-        assert_eq!(taken_up.tone.highlight_bleach, 0.0);
-
-        // One already on today's white point has nothing to take up, and is not offered it.
-        let current = EditParams::default();
-        assert!(!current.behind_current_rendering(true));
-        assert!(!current.behind_current_rendering(false));
-    }
-
-    /// The point of the whole thing: the rendering really does change, and in the direction the measurement
-    /// said it should — an old edit was a stop and a bit dark, and taking up the baseline lifts it.
-    #[test]
-    fn taking_it_up_lifts_the_old_edits_grey() {
-        let cam = crate::camera::nikon_d850();
-        let gain = |e: &EditParams| {
-            let p = pack(e, &cam, SourceKind::Raw, DisplaySpace::Srgb);
-            let u: &DevelopParams = bytemuck::from_bytes(&p.uniform);
-            u.exposure
-        };
-        let mut old: EditParams = serde_json::from_str(r#"{"processVersion":2}"#).unwrap();
-        old.migrate();
-        let mut taken_up = old.clone();
-        taken_up.adopt_current_rendering(false);
-        let lift = (gain(&taken_up) / gain(&old)).log2();
-        assert!(
-            (lift - BASELINE_EV as f32).abs() < 1e-3,
-            "expected the baseline back, got {lift} stops"
-        );
-    }
-
-    /// The defect this fixes: everything at or above `white_ev` becomes display white before the LUT sees
-    /// it, and the LUT's ends are pinned, so Highlights could bend the curve below white and reach nothing
-    /// that was already at it. Negative Highlights moved the white point itself, from `PROCESS_VERSION` 7 until
-    /// the light stage took Highlights over in 10; an edit from between keeps it.
-    #[test]
-    fn highlights_can_reach_past_white_now() {
-        let cam = crate::camera::nikon_d850();
-        let white_of = |e: &EditParams| {
-            let p = pack(e, &cam, SourceKind::Raw, DisplaySpace::Srgb);
-            let u: &DevelopParams = bytemuck::from_bytes(&p.uniform);
-            u.tone[1]
-        };
-        let mut e = EditParams::default();
-        e.tone.per_pixel_light = false;
-        let at_rest = white_of(&e);
-        assert!((at_rest - DEFAULT_WHITE_EV as f32).abs() < 1e-6);
-
-        e.tone.highlights = -100.0;
-        assert!(
-            (white_of(&e) - (DEFAULT_WHITE_EV + HIGHLIGHT_REACH_EV) as f32).abs() < 1e-6,
-            "Highlights −100 brings two stops of scene back in"
-        );
-        e.tone.highlights = -50.0;
-        assert!(
-            (white_of(&e) - (DEFAULT_WHITE_EV + 1.0) as f32).abs() < 1e-6,
-            "and half of it at −50"
-        );
-
-        // Positive Highlights is not a white-point control: it grades what is below white, as it always did.
-        e.tone.highlights = 100.0;
-        assert!((white_of(&e) - at_rest).abs() < 1e-6);
-    }
-
-    /// Since `PROCESS_VERSION` 10 Highlights, Shadows and Contrast are the light stage's alone: the white point,
-    /// the curve and its steepness stay the rendering's, and the stage gets the stops and the slope.
-    #[test]
-    fn the_light_controls_pack_into_the_light_stage() {
-        let cam = crate::camera::nikon_d850();
-        let packed = |e: &EditParams, kind| {
-            let p = pack(e, &cam, kind, DisplaySpace::Srgb);
-            let u: DevelopParams = *bytemuck::from_bytes(&p.uniform);
-            (u, p.lut)
-        };
-        let rest = EditParams::default();
-        assert!(rest.tone.per_pixel_light);
-        let (u0, lut0) = packed(&rest, SourceKind::Raw);
-        assert_eq!(u0.light, [0.0; 4], "at rest the stage is the identity");
-        assert_eq!(u0.tone_shape[3], 1.0, "the fade keyed on clipped samples");
-
-        let mut e = rest.clone();
-        e.tone.highlights = -100.0;
-        e.tone.shadows = 50.0;
-        e.tone.contrast = 1.4;
-        for kind in [SourceKind::Raw, SourceKind::Developed] {
-            let (u, lut) = packed(&e, kind);
-            let (r, rlut) = packed(&rest, kind);
-            assert_eq!(u.light[0], -LIGHT_SLOPE_RANGE as f32);
-            assert_eq!(u.light[1], (0.5 * LIGHT_SLOPE_RANGE) as f32);
-            assert!((u.light[2] - 0.2).abs() < 1e-6);
-            assert_eq!(
-                u.tone, r.tone,
-                "{kind:?}: the tone map is the rendering's own"
-            );
-            assert_eq!(u.tone_shape[1], r.tone_shape[1]);
-            assert_eq!(lut, rlut, "{kind:?}: no bump on the curve");
-        }
-        assert_eq!(lut0.len(), LUT_SIZE);
-
-        // An edit from before keeps the curve's Highlights, and the identity stage.
-        let mut old: EditParams =
-            serde_json::from_str(r#"{"processVersion":9,"tone":{"highlights":-100}}"#).unwrap();
-        old.migrate();
-        assert!(!old.tone.per_pixel_light);
-        let (u, _) = packed(&old, SourceKind::Raw);
-        assert_eq!(u.light, [0.0; 4]);
-        assert_eq!(u.tone_shape[3], 0.0);
-        assert!(old.behind_current_rendering(false));
-        old.adopt_current_rendering(false);
-        assert!(old.tone.per_pixel_light);
-        assert!(
-            serde_json::to_value(EditParams::default()).unwrap()["tone"]
-                .get("perPixelLight")
-                .is_none(),
-            "left out when on"
-        );
-    }
-
     /// Each slider does more the further it goes, where it is aimed: Highlights on a tone three stops over grey,
     /// Shadows on one five stops under.
     #[test]
@@ -3552,71 +2116,6 @@ mod tests {
         }
     }
 
-    /// The scene level that renders as white, which is the number the complaint was really about. Recovery
-    /// at full travel undoes what the baseline and the lower white point put past it.
-    #[test]
-    fn recovery_undoes_what_the_defaults_put_past_white() {
-        let clips_at = |e: &EditParams| {
-            // Both curve shapes reach display white exactly at `white_ev`, and the baseline is applied
-            // before the curve, so this is the scene level in stops above middle grey.
-            e.tone.white_ev
-                + -e.tone.highlights.clamp(-100.0, 0.0) / 100.0 * e.tone.highlight_reach_ev
-                - e.exposure.baseline_ev
-        };
-        // As a version-2 sidecar really held it: that version wrote its own white point into the file, and
-        // `migrate` pins the *reference* beside it so Whites keeps reading 0.
-        let mut old: EditParams =
-            serde_json::from_str(r#"{"processVersion":2,"tone":{"whiteEv":4.5}}"#).unwrap();
-        old.migrate();
-        assert!(
-            (clips_at(&old) - LEGACY_WHITE_EV).abs() < 1e-9,
-            "the old rendering: +4.50 stops"
-        );
-
-        let fresh = EditParams::default();
-        assert!(
-            (clips_at(&fresh) - (DEFAULT_WHITE_EV - BASELINE_EV)).abs() < 1e-9,
-            "today's: +2.48 stops, which is the 2.02 the complaint was about"
-        );
-
-        let mut recovered = EditParams::default();
-        recovered.tone.highlights = -100.0;
-        let reached = clips_at(&recovered) - clips_at(&fresh);
-        assert!(
-            (reached - HIGHLIGHT_REACH_EV).abs() < 1e-9,
-            "Highlights at its limit brings back two stops, got {reached}"
-        );
-        // Two stops against the 2.02 the defaults put past white: a hundredth of a stop short of reaching
-        // exactly where the old rendering clipped, and a round number that matches Whites' own travel.
-        assert!(
-            (clips_at(&recovered) - clips_at(&old)).abs() < 0.05,
-            "which is within a rounding of where the old rendering clipped: {} vs {}",
-            clips_at(&recovered),
-            clips_at(&old)
-        );
-    }
-
-    /// An edit from before this keeps the Highlights it was approved with: the slider grades below white and
-    /// the white point does not move, however far it is pulled.
-    #[test]
-    fn an_older_edits_highlights_still_only_grade_below_white() {
-        let cam = crate::camera::nikon_d850();
-        let white_of = |e: &EditParams| {
-            let p = pack(e, &cam, SourceKind::Raw, DisplaySpace::Srgb);
-            let u: &DevelopParams = bytemuck::from_bytes(&p.uniform);
-            u.tone[1]
-        };
-        let mut old: EditParams = serde_json::from_str(r#"{"processVersion":6}"#).unwrap();
-        old.migrate();
-        assert_eq!(old.tone.highlight_reach_ev, 0.0);
-        let at_rest = white_of(&old);
-        old.tone.highlights = -100.0;
-        assert!(
-            (white_of(&old) - at_rest).abs() < 1e-6,
-            "its white point stays where it was"
-        );
-    }
-
     /// A developed file has no scene above its own white: whatever wrote it chose where white went, so
     /// Highlights grades what is there and nothing is pulled.
     #[test]
@@ -3633,44 +2132,144 @@ mod tests {
         assert_eq!(tone_of(&e), at_rest, "its tone parameters do not move");
     }
 
-    /// A grain per dye layer only where colour film is rendered from a RAW, and only when asked for: an edit that
-    /// predates it, black and white, the neutral rendering and a developed file all keep one grain.
     #[test]
-    fn grain_per_dye_layer_only_in_colour_film() {
-        let cam = crate::camera::SourceSpace::Srgb.camera_color();
-        let layered = |edit: &EditParams, source: SourceKind| {
-            let d: DevelopParams =
-                bytemuck::pod_read_unaligned(&pack(edit, &cam, source, DisplaySpace::Srgb).uniform);
-            d.grain[3]
-        };
-        let grain = Grain {
-            amount: 50.0,
-            layered: true,
-            ..Default::default()
-        };
-        let film = EditParams {
-            film: Some(Film::default()),
-            grain: Some(grain.clone()),
-            ..Default::default()
-        };
-        assert_eq!(layered(&film, SourceKind::Raw), 1.0);
-        assert_eq!(
-            layered(&film, SourceKind::Developed),
-            0.0,
-            "a print has one grain"
+    fn edit_params_round_trip_through_json() {
+        let json = r#"{"exposure":{"ev":0.65},"mixer":{"blue":{"luminance":-35}}}"#;
+        let e: EditParams = serde_json::from_str(json).unwrap();
+        assert_eq!(e.exposure.ev, 0.65);
+        assert_eq!(e.mixer.blue.luminance, -35.0);
+        assert_eq!(e.tone.white_ev, DEFAULT_WHITE_EV);
+        assert_eq!(e.lens, None);
+        let back: EditParams = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
+        assert_eq!(back, e);
+    }
+
+    /// A sidecar written by the full Sidecar carries fields the core has no module for: they are ignored, and
+    /// the controls the core does have keep what they said.
+    #[test]
+    fn an_edit_with_fields_from_removed_modules_still_opens() {
+        let json = r#"{"processVersion":10,"exposure":{"ev":0.3,"baselineEv":1.15,"highlightBlend":0},
+            "tone":{"highlights":-40,"whiteZeroEv":3.63,"shoulderOrder":3,"perPixelLight":true},
+            "film":{"amount":80,"stock":"x"},"negative":{"base":[1,1,1]},"haze":20,
+            "monochrome":{"film":"orthochromatic","filter":"red","developer":"staining"}}"#;
+        let e: EditParams = serde_json::from_str(json).unwrap();
+        assert_eq!(e.exposure.ev, 0.3);
+        assert_eq!(e.tone.highlights, -40.0);
+        assert_eq!(e.monochrome.unwrap().filter, "red");
+    }
+
+    #[test]
+    fn a_developed_file_packs_neutral_at_default() {
+        let p = pack(
+            &EditParams::default(),
+            &crate::camera::nikon_d850(),
+            SourceKind::Developed,
+            DisplaySpace::Srgb,
         );
-        let neutral = EditParams {
-            grain: Some(grain.clone()),
+        let params: &DevelopParams = bytemuck::from_bytes(&p.uniform);
+        assert_eq!(params.tone, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!((params.exposure, params.display_referred), (1.0, 1.0));
+
+        let mut edit = EditParams::default();
+        edit.tone.white_ev = DEFAULT_WHITE_EV - 2.0;
+        edit.tone.black_ev = DEFAULT_BLACK_EV + 3.0;
+        edit.exposure.ev = 1.0;
+        let p = pack(
+            &edit,
+            &crate::camera::nikon_d850(),
+            SourceKind::Developed,
+            DisplaySpace::Srgb,
+        );
+        let params: &DevelopParams = bytemuck::from_bytes(&p.uniform);
+        assert_eq!(
+            params.tone,
+            [-1.0, 1.0, 1.0, 0.7],
+            "Blacks −100, Whites +100, shoulder at 0.7 for +1 EV"
+        );
+    }
+
+    #[test]
+    fn the_light_controls_pack_into_the_light_stage() {
+        let cam = crate::camera::nikon_d850();
+        let packed = |e: &EditParams, kind| {
+            let p = pack(e, &cam, kind, DisplaySpace::Srgb);
+            let u: DevelopParams = *bytemuck::from_bytes(&p.uniform);
+            (u, p.lut)
+        };
+        let rest = EditParams::default();
+        let (u0, lut0) = packed(&rest, SourceKind::Raw);
+        assert_eq!(u0.light, [0.0; 4], "at rest the stage is the identity");
+        assert_eq!(lut0.len(), LUT_SIZE);
+
+        let mut e = rest.clone();
+        e.tone.highlights = -100.0;
+        e.tone.shadows = 50.0;
+        e.tone.contrast = 1.4;
+        for kind in [SourceKind::Raw, SourceKind::Developed] {
+            let (u, lut) = packed(&e, kind);
+            let (r, rlut) = packed(&rest, kind);
+            assert_eq!(u.light[0], -LIGHT_SLOPE_RANGE as f32);
+            assert_eq!(u.light[1], (0.5 * LIGHT_SLOPE_RANGE) as f32);
+            assert!((u.light[2] - 0.2).abs() < 1e-6);
+            assert_eq!(
+                u.tone, r.tone,
+                "{kind:?}: the tone map is the rendering's own"
+            );
+            assert_eq!(lut, rlut, "{kind:?}: no bump on the curve");
+        }
+    }
+
+    #[test]
+    fn monochrome_packs_its_table() {
+        let cam = crate::camera::nikon_d850();
+        let colour = pack(
+            &EditParams::default(),
+            &cam,
+            SourceKind::Raw,
+            DisplaySpace::Srgb,
+        );
+        assert!(colour.mono_lut.is_empty());
+        let edit = EditParams {
+            monochrome: Some(Monochrome::default()),
             ..Default::default()
         };
-        assert_eq!(layered(&neutral, SourceKind::Raw), 0.0);
-        let mono = EditParams {
-            monochrome: Some(Default::default()),
-            ..film.clone()
+        let p = pack(&edit, &cam, SourceKind::Raw, DisplaySpace::Srgb);
+        let params: &DevelopParams = bytemuck::from_bytes(&p.uniform);
+        assert_eq!(p.mono_lut.len(), crate::spectral::GRID.pow(3));
+        assert_eq!(params.mono, [1.0, crate::spectral::GRID as f32, 0.0, 0.0]);
+        for (film, light) in [("velvia", "daylight"), ("panchromatic", "candle")] {
+            let unknown = EditParams {
+                monochrome: Some(Monochrome {
+                    film: film.into(),
+                    light: light.into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            assert!(
+                pack(&unknown, &cam, SourceKind::Raw, DisplaySpace::Srgb)
+                    .mono_lut
+                    .is_empty(),
+                "an unknown film or light is colour"
+            );
+        }
+        assert_eq!(
+            serde_json::to_value(Monochrome::default()).unwrap(),
+            serde_json::json!({ "film": "panchromatic", "filter": "none" })
+        );
+    }
+
+    #[test]
+    fn a_file_that_states_its_baseline_is_believed_over_the_stand_in() {
+        let plain = crate::camera::nikon_d850();
+        let mut declares = plain.clone();
+        declares.baseline_exposure = Some(4.13); // Apple's ProRAW
+        let gain = |cam: &crate::camera::CameraColor, k| {
+            let p = pack(&EditParams::default(), cam, k, DisplaySpace::Srgb);
+            (f32::from_le_bytes(p.uniform[12..16].try_into().unwrap()) as f64).log2()
         };
-        assert_eq!(layered(&mono, SourceKind::Raw), 0.0);
-        // An edit saved before the field existed reads it as off.
-        let old: Grain = serde_json::from_str(r#"{"amount":40,"size":50}"#).unwrap();
-        assert!(!old.layered);
+        assert!((gain(&plain, SourceKind::Raw) - BASELINE_EV).abs() < 1e-5);
+        assert!((gain(&declares, SourceKind::Raw) - 4.13).abs() < 1e-5);
+        assert!(gain(&declares, SourceKind::Developed).abs() < 1e-6);
     }
 }
