@@ -177,7 +177,10 @@ results and the remaining work (tiled export, pipeline cache, adaptive proxy, re
 6. The server CPU has no AVX2 and nothing may depend on CUDA or any proprietary runtime — Vulkan/wgpu only.
 7. Write what was measured and decided to `docs/PORTABILITY.md` (`dev/run` already refers to it).
 
-### 6. Running without a server install
+### 6. Running without a server install — route 2 done, route 1 designed
+The single binary works (`cargo build --release -p sidecar --features embed-web`; `sidecar` alone serves
+~/Pictures and opens the browser). The browser-alone design, mapped route by route, is `docs/SERVERLESS.md`.
+The original notes:
 Two routes; both keep the one codebase, neither is tied to a distribution or an app store.
 1. **In the browser alone (desktop and mobile).** `web/src/lib/local/` already holds a local backend and
    `web/libraw/` an in-browser LibRaw (CDDL-1.0 header kept; `web/libraw/build.sh` needs emsdk, which the dev
