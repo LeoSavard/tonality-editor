@@ -29,7 +29,7 @@ Host: Intel Xeon E5-2697 v2 (12 threads, 2013, **no AVX2**), RTX-class NVIDIA ca
 | First open in the editor (server log, includes the file read) | — | 3.6 s | |
 | Whole test suite (`SIDECAR_GPU=none ./dev/run cargo test --workspace`) | passes | passes, no GPU test skipped | |
 
-Run them again with `testdata/cache/timing.sh` under `./dev/run` and `SIDECAR_GPU=none ./dev/run`. The small
+Run them again with `./dev/run sh dev/bench-ingest` and `SIDECAR_GPU=none ./dev/run sh dev/bench-ingest`. The small
 proxy is slower in proportion because lavapipe's fixed costs (dispatch, readback) dominate it.
 
 A machine with an integrated GPU (Intel Iris Xe, AMD Radeon 680M, Apple M-series) sits between these two. None
