@@ -532,8 +532,12 @@ fn encode(img: &RgbaF32, req: &RenderRequest, out: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The RAW's metadata copied into the export by ExifTool. Without ExifTool installed — the single binary on a
+/// desktop that never had it (docs/SERVERLESS.md) — the export goes out without it, and the log says so once;
+/// an ExifTool that runs and fails is still an error.
 fn copy_metadata(raw: &Path, out: &Path, width: u32, height: u32) -> Result<()> {
-    let status = std::process::Command::new("exiftool")
+    static WARNED: std::sync::Once = std::sync::Once::new();
+    let status = match std::process::Command::new("exiftool")
         .args(["-q", "-q", "-overwrite_original", "-TagsFromFile"])
         .arg(raw)
         .args([
@@ -550,7 +554,15 @@ fn copy_metadata(raw: &Path, out: &Path, width: u32, height: u32) -> Result<()> 
         .arg(format!("-Software=Sidecar {}", env!("CARGO_PKG_VERSION")))
         .arg(out)
         .status()
-        .context("running exiftool — is it installed?")?;
+    {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            WARNED.call_once(|| {
+                tracing::warn!("exiftool is not installed: exports carry no camera metadata")
+            });
+            return Ok(());
+        }
+        result => result.context("running exiftool")?,
+    };
     if !status.success() {
         bail!("exiftool couldn't copy metadata ({status})");
     }

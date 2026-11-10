@@ -34,8 +34,10 @@ cargo build --release -p sidecar --features embed-web
   link them statically in `crates/libraw-sys/build.rs`; glibc's floor is set by the build machine, which is
   why `.github/workflows/binary.yml` builds on the oldest Ubuntu runner.
 - **Not done**: macOS and Windows builds (LibRaw's C++ build through `libraw-sys` has to be checked on each),
-  signing, and a launcher icon. Exiftool is used, when present, to copy metadata into exports; without it the
-  export has none.
+  signing, and a launcher icon.
+- **ExifTool** copies the camera's metadata into exports when it is installed. Without it an export still
+  succeeds, carrying only Sidecar's own XMP, and the log says so once (it used to fail outright, which would
+  have broken every export from the binary on a desktop without ExifTool; checked with `export-smoke.mjs`).
 
 ## 2. Browser alone
 
