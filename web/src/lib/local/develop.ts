@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// A photo's proxy made on this device from its original, instead of downloaded from the server (docs/MOBILE.md):
+// A photo's proxy made on this device from its original, instead of downloaded from the server (docs/SERVERLESS.md):
 // a RAW through LibRaw in a worker and the server's own ingest shaders on this GPU (`$lib/gpu/ingest`), a developed
 // photo through the browser's decoder. Both give the proxy the server would send — the same size, orientation
-// and colour, which mobile/scripts/raw-parity.mjs checks — so the editor runs unchanged on it.
+// and colour, which web/scripts/raw-parity.mjs checks — so the editor runs unchanged on it.
 import type { ColorPacker } from '$lib/color/pack';
 import { isRaw } from '$lib/formats';
 import { IngestPass, type Proxy } from '$lib/gpu/ingest';
@@ -21,7 +21,7 @@ export type Developed = {
 	 */
 	camera?: CameraColor;
 	/** What it was, for `?inspect`: the RAW's metadata and the colour model this device's LibRaw read from it
-	 *  (mobile/scripts/raw-parity.mjs checks it is the server's), or the developed photo's space. */
+	 *  (web/scripts/raw-parity.mjs checks it is the server's), or the developed photo's space. */
 	raw?: RawInfo;
 	rawColor?: CameraColor;
 	space?: SourceSpace;
@@ -41,7 +41,7 @@ export async function developOnDevice(device: GPUDevice, file: File, packer: Col
 		if (!photo) return "this browser can't decode the file";
 		return { proxy: photo, camera: packer.sourceColor(photo.space), space: photo.space };
 	}
-	if (!(await rawOnDevice())) return 'this server has no RAW decoder for the browser (the mobile module)';
+	if (!(await rawOnDevice())) return 'this build has no RAW decoder for the browser (web/libraw/build.sh makes it)';
 	const raw = await decodeRaw(await file.arrayBuffer());
 	if (raw.error !== undefined) return `the RAW decoder here couldn't read it (${raw.error})`;
 	if (!raw.mosaic) return 'it holds an already demosaiced image (an sRAW or a linear DNG)';

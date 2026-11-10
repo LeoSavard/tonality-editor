@@ -1,48 +1,31 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Export: saves the edit first, creates a job, and follows it over Server-Sent Events. The render runs on the
-server whether or not this page stays open; reopening the sheet later shows the result. -->
+Export: saves the edit first, creates a job, and follows it over Server-Sent Events, then hands the finished
+file to this device. The render runs whether or not this page stays open. -->
 <script lang="ts">
-	type Destination = 'immich' | 'device' | 'both';
-	type Settings = { format: 'jpeg' | 'tiff'; quality: number; longEdge: number | null; colorSpace: 'srgb' | 'display-p3' | 'rec2020'; destination: Destination };
+	type Settings = { format: 'jpeg' | 'tiff'; quality: number; longEdge: number | null; colorSpace: 'srgb' | 'display-p3' | 'rec2020' };
 	type Props = { assetKey: string; colorSpace: Settings['colorSpace']; prepare: () => Promise<string | null>; onclose: () => void };
 	let { assetKey, colorSpace, prepare, onclose }: Props = $props();
 
 	const SIZES: [string, number | null][] = [['Full size', null], ['4096 px', 4096], ['2048 px', 2048], ['1024 px', 1024]];
-	const STAGES: Record<string, string> = { decode: 'Reading the RAW', demosaic: 'Demosaicing', develop: 'Developing', resample: 'Resizing', encode: 'Encoding', metadata: 'Copying metadata', upload: 'Uploading to Immich', stack: 'Stacking with the original' };
-	const DESTINATIONS: [Destination, string][] = [['immich', 'Immich'], ['device', 'This device'], ['both', 'Both']];
+	const STAGES: Record<string, string> = { decode: 'Reading the RAW', demosaic: 'Demosaicing', develop: 'Developing', resample: 'Resizing', encode: 'Encoding', metadata: 'Copying metadata' };
 
 	let settings = $state<Settings>(load());
 	let phase = $state<'idle' | 'running' | 'done' | 'failed'>('idle');
 	let stage = $state('');
 	let overall = $state(0);
-	let result = $state<{ file: string; immichAssetId?: string | null; download?: string | null; existing?: boolean } | null>(null);
+	let result = $state<{ file: string; download?: string | null } | null>(null);
 	let error = $state('');
 	let warning = $state('');
 	let saving = $state(false);
-	let immich = $state(true);
 	// Set when the render was started to put the file on this device: the share sheet opens as soon as it
 	// finishes, instead of asking for a second tap on a button that has just been replaced by itself.
 	let thenSave = $state(false);
 	let source: EventSource | null = null;
 
-	// Without an Immich library there is nowhere to upload to, so the device is the only destination and the
-	// picker would be a choice of one.
-	$effect(() => {
-		fetch('/api/session')
-			.then((r) => (r.ok ? r.json() : null))
-			.then((s) => {
-				if (s && s.immich === false) {
-					immich = false;
-					settings.destination = 'device';
-				}
-			})
-			.catch(() => {});
-	});
-
 	// The space comes from the editor (the settings page choice), so the export matches what was on screen;
 	// the picker below still overrides it for one export.
 	function load(): Settings {
-		const base: Settings = { format: 'jpeg', quality: 92, longEdge: null, colorSpace, destination: 'immich' };
+		const base: Settings = { format: 'jpeg', quality: 92, longEdge: null, colorSpace };
 		try {
 			const s = JSON.parse(localStorage.getItem('sidecar.export') ?? '');
 			if (s && typeof s === 'object') return { ...base, ...s, colorSpace };
@@ -68,7 +51,7 @@ server whether or not this page stays open; reopening the sheet later shows the 
 				saveToDevice();
 			}
 		});
-		// The render and any upload succeeded, but something after them didn't — recording the version in the
+		// The render succeeded, but something after them didn't — recording the version in the
 		// sidecar, most often. Worth saying, not worth throwing the export away over.
 		source.addEventListener('warning', (e) => {
 			warning = JSON.parse((e as MessageEvent).data).message;
@@ -80,11 +63,8 @@ server whether or not this page stays open; reopening the sheet later shows the 
 		});
 	}
 
-	/**
-	 * Export with the sheet's settings. `destination` overrides the picker for this one render without
-	 * becoming the remembered choice: it is how a file already in one place is sent to the other.
-	 */
-	async function start(destination: Destination = settings.destination, save = false) {
+	/** Export with the sheet's settings; `save` hands the file over the moment it is made. */
+	async function start(save = true) {
 		try {
 			localStorage.setItem('sidecar.export', JSON.stringify(settings));
 		} catch {}
@@ -104,15 +84,8 @@ server whether or not this page stays open; reopening the sheet later shows the 
 		const r = await fetch('/api/exports', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
-			body: JSON.stringify({ assetKey, editEtag: etag, ...settings, destination })
+			body: JSON.stringify({ assetKey, editEtag: etag, ...settings })
 		});
-		if (r.status === 200) {
-			const { existing } = await r.json();
-			result = { ...existing, existing: true };
-			thenSave = false;
-			phase = 'done';
-			return;
-		}
 		if (!r.ok) {
 			phase = 'failed';
 			error = (await r.text()) || r.statusText;
@@ -204,16 +177,6 @@ server whether or not this page stays open; reopening the sheet later shows the 
 						<p class="text-xs text-fg-2">The widest of the three, for further editing or print. No screen shows all of it, and it shows its full range only where the file is opened colour-managed; a 16-bit TIFF keeps the most.</p>
 					{/if}
 				</fieldset>
-				{#if immich}
-					<fieldset class="grid gap-2">
-						<legend class="mb-1 text-xs text-fg-2">Save to</legend>
-						<div class="grid grid-cols-3 gap-2">
-							{#each DESTINATIONS as [value, label] (value)}
-								<button type="button" aria-pressed={settings.destination === value} class="h-10 rounded text-xs {settings.destination === value ? 'bg-fg text-ground' : 'bg-raised'}" onclick={() => (settings.destination = value)}>{label}</button>
-							{/each}
-						</div>
-					</fieldset>
-				{/if}
 				{#if phase === 'failed'}<p class="text-danger">{error}</p>{/if}
 				<button type="button" class="h-11 rounded bg-fg font-medium text-ground" onclick={() => start()}>{phase === 'failed' ? 'Try again' : 'Export'}</button>
 			</div>
@@ -223,30 +186,17 @@ server whether or not this page stays open; reopening the sheet later shows the 
 				<div class="h-1.5 overflow-hidden rounded-full bg-raised" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(overall * 100)}>
 					<div class="h-full bg-fg transition-[width]" style:width="{Math.round(overall * 100)}%"></div>
 				</div>
-				<p class="text-xs text-fg-2">The render continues on your server if you leave this page.</p>
+				<p class="text-xs text-fg-2">The render continues if you leave this page.</p>
 			</div>
 		{:else if result}
 			<div class="grid gap-3 text-sm" aria-live="polite">
-				<p>
-					{#if result.existing}Already in Immich as <span class="font-mono">{result.file}</span>.
-					{:else if result.immichAssetId}Saved to Immich as <span class="font-mono">{result.file}</span>, stacked with the original.
-					{:else}Exported <span class="font-mono">{result.file}</span>.{/if}
-				</p>
+				<p>Exported <span class="font-mono">{result.file}</span>.</p>
 				{#if warning}<p class="text-warning">{warning}</p>{/if}
 				{#if error}<p class="text-danger">{error}</p>{/if}
 				{#if result.download}
 					<button type="button" class="h-11 rounded bg-fg font-medium text-ground disabled:opacity-60" disabled={saving} onclick={saveToDevice}>
 						{saving ? 'Preparing…' : 'Save to this device'}
 					</button>
-				{:else if result.existing}
-					<!-- In Immich, with the local copy dropped: it has to be rendered again before it can be
-					     handed over, so the button says what it does for the person, not what that takes. -->
-					<button type="button" class="h-11 rounded bg-fg font-medium text-ground" onclick={() => start('both', true)}>Save to this device</button>
-				{/if}
-				{#if immich && !result.immichAssetId}
-					<!-- The same version, from the same edit, under the same name: one more place, not one more
-					     version. -->
-					<button type="button" class="h-11 rounded bg-raised font-medium" onclick={() => start('both')}>Also save to Immich</button>
 				{/if}
 			</div>
 		{/if}

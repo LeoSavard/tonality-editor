@@ -4,7 +4,7 @@
 import type { Mosaic } from '$lib/gpu/ingest';
 import { LIBRAW_URL } from './raw-url';
 
-/** What `scw_info` reports (mobile/libraw/wasm_api.cpp). `color` is `sidecar_color::camera::LibrawColor`. */
+/** What `scw_info` reports (web/libraw/wasm_api.cpp). `color` is `sidecar_color::camera::LibrawColor`. */
 export type RawInfo = {
 	width: number;
 	height: number;
@@ -25,7 +25,7 @@ export type RawInfo = {
 /** A decode: the sensor's mosaic, or null for a RAW with none (sRAW, linear DNG, Foveon), or why it failed. */
 export type RawResult = { info: RawInfo; mosaic: Mosaic | null; error?: undefined } | { error: string; info?: undefined; mosaic?: undefined };
 
-/** Whether this deployment can unpack a RAW on the device: the mobile module serves LibRaw. Asked once a page. */
+/** Whether this deployment can unpack a RAW on the device: the build includes LibRaw for the browser. Asked once a page. */
 export async function rawOnDevice(): Promise<boolean> {
 	// Without the module the path still answers 200, with the main app's page: the type is what says.
 	available ??= fetch(LIBRAW_URL, { method: 'HEAD' })

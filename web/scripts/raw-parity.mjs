@@ -27,7 +27,7 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 // A phone: `(pointer: coarse)`, which is what has the editor develop on the device. At 3× the editor asks for a
 // 2,560-pixel proxy, as it does on an iPhone.
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
-// SwiftShader can't present a WebGPU canvas headless (see mobile-smoke.mjs); nothing here needs the screen.
+// SwiftShader can't present a WebGPU canvas headless; nothing here needs the screen.
 if (swiftshader)
 	await context.addInitScript(() => {
 		GPUCanvasContext.prototype.configure = function (c) {

@@ -3,8 +3,6 @@
 import wasmUrl from './sidecar_color.wasm?url';
 import type { ColorRange } from '$lib/generated/edit/ColorRange';
 import type { CameraColor, DisplaySpace, EditParams, Frame, Geometry, Gradient, Lens, LensProfile, MaskEdge, SourceKind } from '$lib/types';
-import type { LookLut } from '$lib/generated/edit/LookLut';
-import type { LutTable } from '$lib/luts';
 
 /** Mirrors `sidecar_color::params::EdgePlan`: the mask edge passes for one mask size. */
 export type EdgePlan = { scale: number; small: [number, number]; radius: number; threshold: number; ramp: number };
@@ -15,9 +13,7 @@ type Exports = {
 	sc_free(ptr: number, len: number): void;
 	sc_pack(ptr: number, len: number): number;
 	sc_pack_lens(ptr: number, len: number): number;
-	sc_tone_curve_lut(ptr: number, len: number): number;
 	sc_geometry(ptr: number, len: number): number;
-	sc_adopt_rendering(ptr: number, len: number): number;
 	sc_geometry_fit(ptr: number, len: number): number;
 	sc_upright(ptr: number, len: number): number;
 	sc_default_edit(): number;
@@ -26,9 +22,6 @@ type Exports = {
 	sc_white_from_neutral(ptr: number, len: number): number;
 	sc_source_color(ptr: number, len: number): number;
 	sc_camera_color(ptr: number, len: number): number;
-	sc_pack_depth(ptr: number, len: number): number;
-	sc_pack_look(ptr: number, len: number): number;
-	sc_pack_proof(ptr: number, len: number): number;
 	sc_mask_edge(ptr: number, len: number): number;
 	sc_gradient(ptr: number, len: number): number;
 	sc_color_select(req: number, reqLen: number, uniform: number, uniformLen: number, pixels: number, pixelsLen: number, mask: number, maskLen: number): number;
@@ -47,7 +40,6 @@ export type Packed = {
 	maskCurves: Float32Array;
 	monoLut: Float32Array;
 	/** A spectral colour stock's layer responses over the colour cube; empty unless one is being rendered. */
-	slideExposure: Float32Array;
 	/** The camera profile pass (`DevelopPass.setProfile`), when the edit renders with the file's profile. */
 	profile: ProfilePass | null;
 	/** The defringe pass's uniform (`DevelopPass.setDefringe`), when the edit takes fringes out. */
@@ -57,12 +49,9 @@ export type Packed = {
 /** `sidecar_color::params::ProfilePass`: the pass's uniform and its HueSatMap and LookTable, four floats an entry. */
 export type ProfilePass = { uniform: Uint8Array; hueSat: Float32Array; look: Float32Array };
 
-/** A spectral colour stock's profile, as `GET /api/film/stocks/{id}` sends it (`slide::SlideProfile`). */
-export type SlideProfile = { offsets: [number, number, number]; scale: number; side: number; response: Float32Array };
-
 /** `DevelopParams` (crates/color/src/params.rs). Checked against the wasm on load, so a
  *  struct that grew on one side fails here, by name, rather than as a garbled render. */
-export const DEVELOP_UNIFORM_BYTES = 608;
+export const DEVELOP_UNIFORM_BYTES = 416;
 const MASK_UNIFORM_BYTES = 1696;
 const EMPTY = new Float32Array(0);
 const LUT = 4096;
@@ -112,16 +101,6 @@ export class ColorPacker {
 		return out;
 	}
 
-	/**
-	 * The edit as today's rendering would make it, and whether that differs from how it renders now
-	 * (`sidecar_color::params::EditParams::adopt_current_rendering`). An edit made before a reference
-	 * existed keeps its own picture for ever otherwise; this is the deliberate way out of that, and the
-	 * picture changes when it is taken.
-	 */
-	adoptRendering(edit: EditParams, developed: boolean): { edit: EditParams; changed: boolean } {
-		return JSON.parse(new TextDecoder().decode(this.call(this.x.sc_adopt_rendering, { edit, developed })));
-	}
-
 	/** The geometry's map and outline over a picture of `size` pixels (`sidecar_color::geometry::frame`). */
 	frame(geometry: Geometry, size: [number, number]): Frame {
 		return JSON.parse(new TextDecoder().decode(this.call(this.x.sc_geometry, { geometry, size })));
@@ -145,15 +124,6 @@ export class ColorPacker {
 		}
 	}
 
-	/**
-	 * The tone curve's own LUT (`sidecar_color::spline::tone_curve_lut`) — the same one `pack()` bakes into
-	 * its result, callable on its own so the curve editor can draw the "ghost" line Highlights/Shadows alone
-	 * would produce (`curve: []`) without a full `pack()` call, which needs camera colour this doesn't have.
-	 */
-	toneCurveLut(curve: [number, number][], highlights: number, shadows: number): Float32Array {
-		return new Float32Array(this.call(this.x.sc_tone_curve_lut, { curve, highlights, shadows }).buffer);
-	}
-
 	/** A gradient layer's uniform for a mask `size` pixels big (`Gradient::uniform`, 48 bytes). */
 	gradientUniform(gradient: Gradient, size: [number, number]): Uint8Array {
 		return this.call(this.x.sc_gradient, { gradient, size });
@@ -162,31 +132,6 @@ export class ColorPacker {
 	/** A mask edge's passes for a mask `size` pixels big (`MaskEdge::plan`); null when it is too narrow to show. */
 	edgePlan(edge: MaskEdge, size: [number, number]): EdgePlan | null {
 		return JSON.parse(new TextDecoder().decode(this.call(this.x.sc_mask_edge, { edge, size })));
-	}
-
-	/** The depth passes' uniform (64 bytes) for the proxy, or `undefined` when the edit neither blurs nor hazes. */
-	packDepth(edit: EditParams, airlight: [number, number, number], frame: [number, number]): Uint8Array | undefined {
-		const input = new TextEncoder().encode(JSON.stringify({ edit, airlight, frame }));
-		const ptr = this.x.sc_alloc(input.length);
-		new Uint8Array(this.x.memory.buffer, ptr, input.length).set(input);
-		const out = this.framed(this.x.sc_pack_depth(ptr, input.length));
-		this.x.sc_free(ptr, input.length);
-		return out.length ? out.slice() : undefined;
-	}
-
-	/** The LUT pass's uniform (128 bytes) for develop's output in `display`, or `undefined` when the amount leaves nothing to do. */
-	packLook(lut: LookLut, display: DisplaySpace, header: LutTable['header']): Uint8Array | undefined {
-		const input = new TextEncoder().encode(JSON.stringify({ lut, display, header }));
-		const ptr = this.x.sc_alloc(input.length);
-		new Uint8Array(this.x.memory.buffer, ptr, input.length).set(input);
-		const out = this.framed(this.x.sc_pack_look(ptr, input.length));
-		this.x.sc_free(ptr, input.length);
-		return out.length ? out.slice() : undefined;
-	}
-
-	/** A soft proof's uniform for the LUT pass (`lut::proof_uniform`), with the gamut warning painted when `warn`. */
-	packProof(display: DisplaySpace, header: LutTable['header'], warn: boolean): Uint8Array {
-		return this.call(this.x.sc_pack_proof, { display, header, warn }).slice();
 	}
 
 	/**
@@ -226,10 +171,8 @@ export class ColorPacker {
 	}
 
 	/** `source` picks the develop pass's tone path: sensor light, or a picture a camera or app already rendered. */
-	pack(edit: EditParams, camera: CameraColor, source: SourceKind, display: DisplaySpace, slide?: SlideProfile): Packed {
-		// The profile's header is all `pack` reads; its response table goes straight to the GPU.
-		const slideProfile = slide ? { offsets: slide.offsets, scale: slide.scale, side: slide.side } : null;
-		const input = new TextEncoder().encode(JSON.stringify({ edit, camera, source, display, slideProfile }));
+	pack(edit: EditParams, camera: CameraColor, source: SourceKind, display: DisplaySpace): Packed {
+		const input = new TextEncoder().encode(JSON.stringify({ edit, camera, source, display }));
 		const ptr = this.x.sc_alloc(input.length);
 		new Uint8Array(this.x.memory.buffer, ptr, input.length).set(input);
 		const out = this.framed(this.x.sc_pack(ptr, input.length));
@@ -238,8 +181,7 @@ export class ColorPacker {
 		const lutBytes = 4096 * 4;
 		const U = DEVELOP_UNIFORM_BYTES;
 		const view = new DataView(out.buffer, out.byteOffset);
-		// Two length-prefixed tables over the colour cube close the stream: black and white's exposures, then a
-		// spectral stock's layer responses. At most one is ever non-empty.
+		// Length-prefixed parts close the stream: black and white's table, the camera profile pass, defringe.
 		let at = U + 16 + lutBytes + MASK_UNIFORM_BYTES + MAX_MASKS * LUT * 4;
 		const table = () => {
 			const floats = view.getUint32(at, true);
@@ -248,12 +190,12 @@ export class ColorPacker {
 			return floats ? new Float32Array(out.slice(start, at).buffer) : EMPTY;
 		};
 		const monoLut = table();
-		const slideExposure = table();
 		const profileBytes = view.getUint32(at, true);
 		let profile: ProfilePass | null = null;
+		at += 4;
 		if (profileBytes) {
-			const uniform = out.slice(at + 4, at + 4 + profileBytes);
-			at += 4 + profileBytes;
+			const uniform = out.slice(at, at + profileBytes);
+			at += profileBytes;
 			profile = { uniform, hueSat: table(), look: table() };
 		}
 		const defringeBytes = view.getUint32(at, true);
@@ -266,7 +208,6 @@ export class ColorPacker {
 			masks: out.slice(U + 16 + lutBytes, U + 16 + lutBytes + MASK_UNIFORM_BYTES),
 			maskCurves: new Float32Array(out.slice(U + 16 + lutBytes + MASK_UNIFORM_BYTES, U + 16 + lutBytes + MASK_UNIFORM_BYTES + MAX_MASKS * LUT * 4).buffer),
 			monoLut,
-			slideExposure,
 			profile,
 			defringe
 		};

@@ -2,7 +2,7 @@
 // Retouch in the browser: `sidecar_engine::retouch::RetouchPass` pass for pass — each spot `client/retouch.wgsl`
 // over its own box, the box copied back, in order — on the proxy before the lens pass.
 import retouchWgsl from './wgsl/client_retouch.wgsl?raw';
-import { kernel } from './depth';
+import { kernel } from './kernel';
 import type { Spot } from '$lib/types';
 
 const KIND = { heal: 0, clone: 1, redEye: 2 } as const;

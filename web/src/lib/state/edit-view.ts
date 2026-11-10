@@ -66,14 +66,14 @@ export function project(m: number[][], [x, y]: [number, number]): [number, numbe
 	return [(m[0][0] * x + m[0][1] * y + m[0][2]) / w, (m[1][0] * x + m[1][1] * y + m[1][2]) / w];
 }
 
+/** Where the Whites slider reads 0: `sidecar_color::params::DEFAULT_WHITE_EV`, which a test there holds this to. */
+export const WHITE_ZERO_EV = 3.63;
+
 /** Slider positions, from the stored parameters. */
 export const view = {
 	contrast: (e: EditParams) => clean((e.tone.contrast - 1) * 100),
-	// Against the edit's own zero, never a literal: an edit made before the white point moved reads 0 here,
-	// as it did when it was made (`Tone::white_zero_ev`).
-	whites: (e: EditParams) => clean(((e.tone.whiteZeroEv - e.tone.whiteEv) / 2) * 100),
-	blacks: (e: EditParams) => clean(((-8 - e.tone.blackEv) / 3) * 100),
-	highlightRecovery: (e: EditParams) => clean(e.exposure.highlightBlend * 100)
+	whites: (e: EditParams) => clean(((WHITE_ZERO_EV - e.tone.whiteEv) / 2) * 100),
+	blacks: (e: EditParams) => clean(((-8 - e.tone.blackEv) / 3) * 100)
 };
 
 const BANDS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'] as const;
@@ -83,20 +83,13 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 /** One control that reads as a number; `show` formats it as its slider does. */
 type Control = { label: string; get: (e: EditParams) => number; show: (v: number) => string };
 
-/** Black and white's film types and stocks, as History names them. */
+/** Black and white's film types, as History names them. */
 const FILM_NAMES: Record<string, string> = {
 	panchromatic: 'Panchromatic',
 	'panchromatic-extended': 'Extended red',
 	orthochromatic: 'Orthochromatic',
-	'blue-sensitive': 'Blue-sensitive',
-	'hp5-plus': 'ILFORD HP5 Plus',
-	'tri-x-400': 'KODAK TRI-X 400',
-	'tri-x-320': 'KODAK TRI-X 320',
-	'sfx-200': 'ILFORD SFX 200'
+	'blue-sensitive': 'Blue-sensitive'
 };
-
-/** Colour reversal stocks rendered spectrally (`sidecar_color::slide`), as History names them. */
-const SLIDE_NAMES: Record<string, string> = { 'provia-100f': 'FUJICHROME PROVIA 100F' };
 
 /** Black and white's lights, as History names them. */
 const LIGHT_NAMES: Record<string, string> = { daylight: 'Daylight', tungsten: 'Tungsten light', 'white-balance': 'Light from white balance' };
@@ -114,7 +107,6 @@ const CONTROLS: Control[] = [
 	{ label: 'Texture', get: (e) => e.presence?.texture ?? 0, show: (v) => signed(v) },
 	{ label: 'Clarity', get: (e) => e.presence?.clarity ?? 0, show: (v) => signed(v) },
 	{ label: 'Dehaze', get: (e) => e.presence?.dehaze ?? 0, show: (v) => signed(v) },
-	{ label: 'Highlight recovery', get: view.highlightRecovery, show: (v) => `${decimals(v)} %` },
 	{ label: 'Saturation', get: (e) => e.saturation ?? 0, show: (v) => signed(v) },
 	...BANDS.flatMap((b) => FIELDS.map((f): Control => ({ label: `${cap(b)} ${f}`, get: (e) => e.mixer[b][f], show: (v) => signed(v) }))),
 	{ label: 'Grain', get: (e) => e.grain?.amount ?? 0, show: (v) => decimals(v) },
@@ -143,28 +135,9 @@ export function describeChanges(from: EditParams, to: EditParams): string[] {
 	if (!!from.monochrome !== !!to.monochrome) out.push(to.monochrome ? 'Black and white' : 'Colour');
 	else if (from.monochrome && to.monochrome) {
 		if (from.monochrome.film !== to.monochrome.film) out.push(FILM_NAMES[to.monochrome.film] ?? `Film type ${to.monochrome.film}`);
-		if ((from.monochrome.developer ?? 'standard') !== (to.monochrome.developer ?? 'standard')) out.push(`Developer ${to.monochrome.developer ?? 'standard'}`);
-		if ((from.monochrome.development ?? 0) !== (to.monochrome.development ?? 0)) out.push(to.monochrome.development ? `Development N${signed(to.monochrome.development, 1)}` : 'Normal development');
 		if ((from.monochrome.light ?? 'daylight') !== (to.monochrome.light ?? 'daylight')) out.push(LIGHT_NAMES[to.monochrome.light ?? 'daylight'] ?? `Light ${to.monochrome.light}`);
 		if (from.monochrome.filter !== to.monochrome.filter) out.push(to.monochrome.filter === 'none' ? 'No filter' : `${to.monochrome.filter[0].toUpperCase()}${to.monochrome.filter.slice(1)} filter`);
 	}
-	if (!!from.film !== !!to.film) out.push(to.film ? 'Film rendering' : 'Neutral rendering');
-	else if (from.film && to.film) {
-		if (from.film.amount !== to.film.amount) out.push(`Film amount ${decimals(to.film.amount)} %`);
-		if (from.film.interlayer !== to.film.interlayer) out.push(`Interlayer effects ${decimals(to.film.interlayer)}`);
-		if ((from.film.stock ?? '') !== (to.film.stock ?? '')) {
-			out.push(to.film.stock ? (SLIDE_NAMES[to.film.stock] ?? `Colour stock ${to.film.stock}`) : 'Generic colour film');
-		}
-		if ((from.film.light ?? 'daylight') !== (to.film.light ?? 'daylight')) out.push(LIGHT_NAMES[to.film.light ?? 'daylight'] ?? `Light ${to.film.light}`);
-	}
-	const [b0, b1] = [from.lensBlur?.amount ?? 0, to.lensBlur?.amount ?? 0];
-	if (!b0 !== !b1) out.push(b1 ? `Lens blur ${decimals(b1)}` : 'No lens blur');
-	else if (from.lensBlur && to.lensBlur) {
-		if (b0 !== b1) out.push(`Lens blur ${decimals(b1)}`);
-		if (from.lensBlur.focus !== to.lensBlur.focus) out.push(`Focus distance ${decimals(to.lensBlur.focus)}`);
-		if (from.lensBlur.range !== to.lensBlur.range) out.push(`Depth of field ${decimals(to.lensBlur.range)}`);
-	}
-	if ((from.haze ?? 0) !== (to.haze ?? 0)) out.push(`Haze ${signed(to.haze ?? 0)}`);
 	if (JSON.stringify(from.colorGrading ?? null) !== JSON.stringify(to.colorGrading ?? null)) out.push(to.colorGrading ? 'Colour grading adjusted' : 'No colour grading');
 	if (ownCurve(from) !== ownCurve(to)) out.push('Curve edited');
 	out.push(...describeGeometry(from.geometry ?? NO_GEOMETRY, to.geometry ?? NO_GEOMETRY));
@@ -176,10 +149,6 @@ export function describeChanges(from: EditParams, to: EditParams): string[] {
 	else if (s1.length < s0.length) out.push(s0.length - s1.length === 1 ? 'Spot removed' : `${s0.length - s1.length} spots removed`);
 	else if (JSON.stringify(s0) !== JSON.stringify(s1)) out.push('Spots adjusted');
 	if ((from.cameraProfile ?? null) !== (to.cameraProfile ?? null)) out.push(to.cameraProfile ? "The file's camera profile" : 'Camera matrix');
-	if (!from.negative !== !to.negative) out.push(to.negative ? 'Film negative' : 'Positive');
-	else if (from.negative && to.negative && JSON.stringify(from.negative) !== JSON.stringify(to.negative)) out.push('Negative adjusted');
-	if ((from.lut?.id ?? '') !== (to.lut?.id ?? '')) out.push(to.lut ? `LUT ${to.lut.name}` : 'No LUT');
-	else if (from.lut && to.lut && JSON.stringify(from.lut) !== JSON.stringify(to.lut)) out.push(`LUT ${to.lut.name} adjusted`);
 	if (JSON.stringify(from.defringe ?? null) !== JSON.stringify(to.defringe ?? null)) out.push(to.defringe ? 'Defringe adjusted' : 'No defringe');
 	return out;
 }
@@ -279,13 +248,9 @@ export const PICKS: { id: string; label: string; take: (into: EditParams, from: 
 		id: 'light',
 		label: 'Light',
 		take: (e, f) => {
-			// A look is what the person set, not the rendering references the other edit was made against:
-			// `baselineEv` and `whiteZeroEv` stay this photo's, and Whites travels as the slider position it
-			// shows rather than as an absolute EV. Carrying them would paste an old edit's darkness onto a
-			// new photo, and its Whites would land 43 points off.
-			e.exposure = { ...structuredClone(f.exposure), baselineEv: e.exposure.baselineEv };
+			e.exposure = structuredClone(f.exposure);
 			e.tone.contrast = f.tone.contrast;
-			e.tone.whiteEv = e.tone.whiteZeroEv - (f.tone.whiteZeroEv - f.tone.whiteEv);
+			e.tone.whiteEv = f.tone.whiteEv;
 			e.tone.blackEv = f.tone.blackEv;
 			e.tone.highlights = f.tone.highlights ?? 0;
 			e.tone.shadows = f.tone.shadows ?? 0;
@@ -295,32 +260,15 @@ export const PICKS: { id: string; label: string; take: (into: EditParams, from: 
 	},
 	{
 		id: 'film',
-		label: 'Film',
+		label: 'Black and white, grain',
 		take: (e, f) => {
-			if (f.film) e.film = structuredClone(f.film);
-			else delete e.film;
 			if (f.monochrome) e.monochrome = structuredClone(f.monochrome);
 			else delete e.monochrome;
 			if (f.grain) e.grain = structuredClone(f.grain);
 			else delete e.grain;
-			// A roll's base and contrast are the same frame to frame.
-			if (f.negative) e.negative = structuredClone(f.negative);
-			else delete e.negative;
-			if (f.lut) e.lut = structuredClone(f.lut);
-			else delete e.lut;
 		}
 	},
 	{ id: 'curve', label: 'Curve', take: (e, f) => (e.tone.curve = structuredClone(f.tone.curve)) },
-	{
-		id: 'depth',
-		label: 'Depth',
-		take: (e, f) => {
-			if (f.lensBlur) e.lensBlur = structuredClone(f.lensBlur);
-			else delete e.lensBlur;
-			if (f.haze) e.haze = f.haze;
-			else delete e.haze;
-		}
-	},
 	{
 		id: 'color',
 		label: 'Color mixer',

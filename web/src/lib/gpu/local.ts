@@ -13,7 +13,7 @@ import hazeDarkWgsl from './wgsl/client_haze_dark.wgsl?raw';
 import hazeMinWgsl from './wgsl/client_haze_min.wgsl?raw';
 import hazeAirWgsl from './wgsl/client_haze_air.wgsl?raw';
 import hazeTransWgsl from './wgsl/client_haze_trans.wgsl?raw';
-import { kernel } from './depth';
+import { kernel } from './kernel';
 
 /** `sidecar_color::params`: each band's radius as a share of the long edge, and ε in log₂ units squared. */
 const TEXTURE_RADIUS = 0.003;

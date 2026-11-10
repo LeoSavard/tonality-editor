@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Per-user settings, kept on the server so the phone and the desktop agree. Loaded once per page.
+// Settings, kept with Sidecar's state so every device agrees. Loaded once per page.
 import { api } from '$lib/api';
 import type { Settings } from '$lib/types';
 

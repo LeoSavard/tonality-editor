@@ -5,17 +5,11 @@
 	import { DevelopPass, requestDevice } from '$lib/gpu/develop';
 	import { CLIP_HIGHS, CLIP_LOWS, MASK_INVERTED, PEAKING, SHOW_MASK, ViewPass, type ViewGeometry, type Viewport } from '$lib/gpu/view';
 	import { ColorSelections } from '$lib/color-range';
-	import { decodeGrey, rateEyes, weighByMask, type Eye, type Grey } from '$lib/peaking';
-	import { BRUSH, COLOR, DEPTH, GRADIENT, MaskLibrary, brushStroke, rangeUniform, type BrushSettings, type MaskSet } from '$lib/masks';
-	import { DepthPass } from '$lib/gpu/depth';
+	import { BRUSH, COLOR, GRADIENT, brushStroke, rangeUniform, type BrushSettings } from '$lib/masks';
 	import { MaskPainter, simplify } from '$lib/gpu/brush';
 	import { HistogramPass, type HistogramData } from '$lib/gpu/histogram';
 	import { LensPass, correctedPoint, sourcePoint } from '$lib/gpu/lens';
-	import { ColorPacker, type SlideProfile } from '$lib/color/pack';
-	import { cachedProfile, loadProfile } from '$lib/film';
-	import { cachedTable, loadTable } from '$lib/luts';
-	import { cachedTable as cachedProof, loadTable as loadProof, type ProofOptions } from '$lib/proofs';
-	import ProofControls from '$lib/ui/ProofControls.svelte';
+	import { ColorPacker } from '$lib/color/pack';
 	import { api } from '$lib/api';
 	import type { Reading } from '$lib/measure';
 	import { saveSettings, settings, SPACE_LABELS } from '$lib/settings';
@@ -32,14 +26,12 @@
 	import GradingSection from '$lib/ui/sections/GradingSection.svelte';
 	import LensSection from '$lib/ui/sections/LensSection.svelte';
 	import SnapshotsBar from '$lib/ui/SnapshotsBar.svelte';
-	import VirtualCopies from '$lib/ui/VirtualCopies.svelte';
 	import CropSection from '$lib/ui/sections/CropSection.svelte';
 	import RetouchSection from '$lib/ui/sections/RetouchSection.svelte';
 	import type { RetouchTool, SpotSettings } from '$lib/ui/sections/section';
 	import WhiteBalanceSection from '$lib/ui/sections/WhiteBalanceSection.svelte';
 	import LightSection from '$lib/ui/sections/LightSection.svelte';
-	import FilmSection from '$lib/ui/sections/FilmSection.svelte';
-	import DepthSection from '$lib/ui/sections/DepthSection.svelte';
+	import MonoSection from '$lib/ui/sections/MonoSection.svelte';
 	import CurveSection from '$lib/ui/sections/CurveSection.svelte';
 	import ColorSection from '$lib/ui/sections/ColorSection.svelte';
 	import DetailSection from '$lib/ui/sections/DetailSection.svelte';
@@ -50,25 +42,15 @@
 
 	const SPACES: DisplaySpace[] = ['srgb', 'display-p3'];
 
-	type Section = 'lens' | 'crop' | 'wb' | 'light' | 'film' | 'curve' | 'color' | 'grading' | 'depth' | 'masks' | 'retouch' | 'detail' | 'history';
+	type Section = 'lens' | 'crop' | 'wb' | 'light' | 'mono' | 'curve' | 'color' | 'grading' | 'masks' | 'retouch' | 'detail' | 'history';
 
-	/**
-	 * The photo's key, and the key of the edit open: the same, or a virtual copy's `<key>~<copy id>` (DESIGN.md
-	 * §15, "Virtual copies"). The file — proxy, masks, metadata, renders — is the photo's; the edit, its history
-	 * and its exports are the copy's.
-	 */
-	const editKey = page.params.key!;
-	const key = editKey.split('~')[0];
+	const key = page.params.key!;
 	let canvas: HTMLCanvasElement;
 	let meta = $state<Meta | null>(null);
 	let defaults: EditParams;
 	let status = $state('Opening…');
 	/** The white balance eyedropper is waiting for a tap on the photo. */
 	let pickingWhite = $state(false);
-	/** The film-base eyedropper (`Negative::base`), waiting for a tap. */
-	let pickingBase = $state(false);
-	/** Tap-to-focus (the lens blur) is waiting for a tap on the photo. */
-	let pickingFocus = $state(false);
 	/** Retouch: the tool armed, the spot selected, what the next spot gets, and the spots on screen. */
 	let retouchTool = $state<RetouchTool>('off');
 	let spotSelected = $state<number | null>(null);
@@ -107,9 +89,6 @@
 	let deviceColor: CameraColor | null = null;
 	const cameraColor = () => deviceColor ?? meta!.info.color;
 	let lut = $state<Float32Array | null>(null);
-	/** The profile of the spectral colour stock this edit names, once the server has sent it. */
-	let slideProfile: SlideProfile | undefined;
-	const NO_TABLE = new Float32Array(0);
 	/** The layers' curves as they render, a 4,096-entry row each: what the selected layer's curve editor draws. */
 	let maskCurves = $state<Float32Array | null>(null);
 	let histogram = $state<HistogramData | null>(null);
@@ -127,25 +106,6 @@
 	let clipHigh = $state(false);
 	let clipLow = $state(false);
 	let peaking = $state(false);
-	/** Soft proofing, a view of the picture and not part of the edit: on or off, and its options, remembered per browser. */
-	let proofOn = $state(false);
-	let proof = $state<ProofOptions | null>(readProof());
-	function readProof(): ProofOptions | null {
-		try {
-			return JSON.parse(localStorage.getItem('sidecar.proof') ?? 'null');
-		} catch {
-			return null;
-		}
-	}
-	function setProof(next: ProofOptions | null) {
-		proof = next;
-		try {
-			localStorage.setItem('sidecar.proof', JSON.stringify(next));
-		} catch {
-			// A private window: the choice lasts the page.
-		}
-		schedule(true);
-	}
 	let before = $state(false);
 	/**
 	 * Split view: the compared version (or the photo as shot) left of the line, the edit right of it, framed alike.
@@ -183,11 +143,11 @@
 		['J', 'Show clipped highlights and shadows'],
 		['H', 'Hide or show the editing tools'],
 		['Double click or double tap', 'Zoom to 100 % and back; in the loupe, 100 → 150 → 200 %'],
-		['Esc', 'Stop picking (white balance, focus, measure)'],
+		['Esc', 'Stop picking (white balance, measure)'],
 		['?', 'This list']
 	];
 	/** What the worker can do (`GET /api/capabilities`); null until it says. */
-	let capabilities = $state<{ models: boolean; gpu: boolean } | null>(null);
+	let capabilities = $state<{ gpu: boolean } | null>(null);
 	/** The editing tools put away so the photo has the screen: only the section tabs stay. Kept per device. */
 	let toolsHidden = $state(typeof localStorage !== 'undefined' && localStorage.getItem('sidecar.toolsHidden') === '1');
 	let wide = $state(false);
@@ -203,11 +163,6 @@
 	let layoutTick = $state(0);
 	/** Screen position (CSS px, relative to the canvas's positioned ancestor) of the AF point marker. */
 	let markerPos = $state<{ x: number; y: number } | null>(null);
-	/** Focus peaking on the subject alone, and each face's eyes rated for sharpness (`$lib/peaking`). */
-	let peakSubject = $state(false);
-	let focusGrey: Grey | null = null;
-	let eyes = $state<Eye[]>([]);
-	let eyeMarks = $state<{ x: number; y: number; sharp: boolean; label: string }[]>([]);
 	let showAfPoint = $state(true);
 	/** A JPEG, HEIC, PNG or TIFF: something else already developed it, so some controls have nothing to act on. */
 	const developed = $derived(meta?.info.sourceKind === 'developed');
@@ -224,7 +179,7 @@
 	let viewport: Viewport = { zoom: 1, panX: 0, panY: 0 };
 
 	/** The edit, its saving and its versions (`$lib/state/edit-session`); the page draws what follows a change. */
-	const session = new EditSession(editKey, {
+	const session = new EditSession(key, {
 		redraw: () => schedule(true),
 		settled: () => {
 			if (fallback) renderPreview();
@@ -279,20 +234,12 @@
 	let corrected: GPUTexture | undefined;
 	/** What the lens pass made for develop: `corrected`, or `undefined` for the proxy itself. */
 	let lensOut: GPUTexture | undefined;
-	let depthPass: DepthPass;
-	/** What the depth pass last ran on and with, so it only runs again when one of them changes. */
-	let depthMadeFrom: { key: string; base: GPUTexture; depth: GPUTexture } | undefined;
-	/** The refined depth map and what it was made from: the photo and the model's map, neither of them a slider. */
-	let refinedFrom: { base: GPUTexture; depth: GPUTexture; out: GPUTexture } | undefined;
 	let correctedMask: GPUTexture | undefined;
 	let lensMadeFrom = '';
-	/** The masks the models made for this photo, fetched when a mask is first needed (`$lib/masks`). */
-	let maskLibrary: MaskLibrary | undefined;
 	/** Colour-range layers' selections, and the develop uniform and white balance of what is being shown. */
 	let colorSelections: ColorSelections | undefined;
 	let shownUniform: Uint8Array | undefined;
 	let shownBalance = '';
-	let maskSet = $state<MaskSet | null>(null);
 	/** The layer being edited, and whether its mask is shown over the photo. */
 	let maskSelected = $state<number | null>(null);
 	let maskShown = $state(false);
@@ -305,8 +252,6 @@
 	const cameraOffered = $derived(!developed && !cameraMissing && !fallback);
 	/** The photo and the camera's rendering side by side — not while cropping or painting, which need the canvas whole. */
 	const sideBySide = $derived(showCamera && cameraOffered && !cropping && !painting);
-	/** Masks lens-corrected as the picture is, and the correction each was made with. */
-	const correctedMasks = new Map<string, { madeFrom: string; texture: GPUTexture }>();
 	let painter: MaskPainter;
 	/**
 	 * Layers with brush strokes, painted at the proxy's size by layer slot: what they were painted from, a
@@ -333,27 +278,6 @@
 	let lensUniform: Uint8Array | undefined;
 	let packer: ColorPacker;
 	let packerReady = $state(false);
-	/**
-	 * This edit renders by rules the pipeline has moved on from (`adopt_current_rendering`). References only
-	 * change through the action below, so this is worked out when the photo opens and after it is taken,
-	 * never on every keystroke.
-	 */
-	let behindRendering = $state(false);
-	/**
-	 * The references this edit had before it was brought up to date, so "keep the old rendering" can put
-	 * them back. Set only when the port happened on its own, under the person's first change.
-	 */
-	let oldRendering = $state<ReturnType<typeof referencesOf> | null>(null);
-	/**
-	 * They asked to keep the old rendering on this photo. Held for as long as it is open and no longer: an
-	 * edit that keeps old references is the thing this is trying to stop, so the next session asks again.
-	 */
-	let keepOldRendering = $state(false);
-	/** What Highlights/Shadows alone would do to an identity curve — the curve editor's "ghost" line, drawn
-	 * behind the real one so a slider's effect stays visible even once a manual curve has its own shape. */
-	// Highlights and Shadows bend the curve only in an edit from before `PROCESS_VERSION` 10; since, they are the
-	// light stage's and the curve has nothing of theirs to draw.
-	const ghostLut = $derived.by(() => (edit && edit.tone.perPixelLight === false ? (packer?.toneCurveLut([], edit.tone.highlights ?? 0, edit.tone.shadows ?? 0) ?? null) : null));
 	let display: DisplaySpace = 'srgb';
 	let developDirty = true;
 	let frame = 0;
@@ -385,7 +309,7 @@
 	function setToolsHidden(hidden: boolean, open?: Section) {
 		toolsHidden = hidden;
 		localStorage.setItem('sidecar.toolsHidden', hidden ? '1' : '0');
-		if (hidden) pickingWhite = pickingFocus = probing = false;
+		if (hidden) pickingWhite = probing = false;
 		if (!open) return;
 		section = open;
 		// On the desktop every section is a <details>: open the one asked for and bring it into view.
@@ -403,13 +327,7 @@
 	/** Resolve the edit through the colour packer — wasm, so it works with or without a GPU. */
 	function repack() {
 		const source = before ? compareEdit() : $state.snapshot(edit!);
-		// A spectral colour stock needs its profile, which only the server can measure; until it arrives the
-		// edit renders as the per-channel film approximation, and the fetch marks the develop dirty again.
-		const stock = source.film?.stock;
-		// `schedule`, not the flag alone: the profile lands in a promise, with no frame on the way.
-		if (stock) loadProfile(stock, () => schedule(true));
-		slideProfile = stock ? cachedProfile(stock) : undefined;
-		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display, slideProfile);
+		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display);
 		shownUniform = packed.uniform;
 		shownBalance = JSON.stringify(source.whiteBalance);
 		if (!before) {
@@ -419,24 +337,6 @@
 		return packed;
 	}
 
-	/** The edit's LUT for the develop pass, once its table is here; until then, and for none, no look. */
-	function lookFor(l: EditParams['lut']) {
-		if (!l) return null;
-		loadTable(l.id, () => schedule(true));
-		const t = cachedTable(l.id);
-		const uniform = t && packer.packLook($state.snapshot(l), display, t.header);
-		return t && uniform ? { uniform, size: t.header.size, rgba: t.rgba } : null;
-	}
-
-	/** The soft proof for the develop pass, once its table is here; until then, and when off, none. */
-	function proofFor() {
-		const o = proof;
-		if (!proofOn || !o?.id) return null;
-		loadProof(o, display, () => schedule(true));
-		const t = cachedProof(o, display);
-		return t ? { uniform: packer.packProof(display, t.header, o.warn), size: t.header.size, rgba: t.rgba } : null;
-	}
-
 	/** Develop what is shown — the edit, or the compared version while `before` — into the output or `into`. */
 	function developShown(into?: GPUTexture) {
 		const shown = before ? compareEdit() : edit!;
@@ -444,20 +344,15 @@
 		const m = cameraColor().asShotMul;
 		if (develop.setSpots($state.snapshot(shown.spots ?? []), [m[0], m[1], m[2]])) {
 			lensMadeFrom = '';
-			depthMadeFrom = undefined;
-			refinedFrom = undefined;
 		}
 		correctLens();
-		depthEffects();
+		develop.setInput(lensOut);
 		const packed = repack();
 		develop.setUniforms(packed.uniform);
 		develop.setProfile(packed.profile);
 		develop.setDefringe(packed.defringe);
-		develop.setLook(lookFor(shown.lut));
-		develop.setProof(proofFor());
 		develop.setToneLut(packed.lut);
 		develop.setMono(packed.monoLut);
-		develop.setSlide(packed.slideExposure, slideProfile?.response ?? NO_TABLE);
 		develop.setMasks(packed.masks, (shown.masks ?? []).map((m, i) => layerTexture(i, m)), packed.maskCurves);
 		if (into) develop.renderInto(into);
 		else develop.render();
@@ -512,12 +407,6 @@
 		view.render(develop.output, canvas, viewport, (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0) | maskFlags, geometry, split && !before && splitTexture ? { texture: splitTexture, at: splitAt } : undefined);
 		markerPos = cropping ? null : imageToScreen(afPoint());
 		spotMarks = !cropping && (section === 'retouch' || retouchTool !== 'off') ? markSpots() : [];
-		eyeMarks = peaking && !cropping
-			? eyes.flatMap((e) => {
-					const p = imageToScreen({ x: e.at[0], y: e.at[1] });
-					return p ? [{ ...p, sharp: e.sharp, label: `${e.side === 'right' ? 'Right' : 'Left'} eye of face ${e.face + 1}: ${e.sharp ? 'sharp' : 'soft'} (${Math.round(e.score * 100)} %)` }] : [];
-				})
-			: [];
 		// The zoom readout: device pixels per output pixel, which is what the double tap's 100 % means. 0 at fit,
 		// where there is nothing to say and nothing to go back to.
 		zoomPercent = viewport.zoom > 1.001 ? Math.round(imageRect().fit * viewport.zoom * 100) : 0;
@@ -871,64 +760,6 @@
 		} else view.useFocusMask(undefined);
 	}
 
-	/**
-	 * Haze and lens blur by distance over what the lens pass made, for develop to read — when the edit shown has
-	 * either, and the depth mask and the photo's airlight have arrived (asking for them if not). Cheap to call on
-	 * every develop: the pass only runs when the lens result, the settings or the depth mask changed.
-	 */
-	function depthEffects() {
-		const shown = before ? compareEdit() : edit!;
-		const base = lensOut ?? develop.proxy;
-		const wanted = (shown.haze ?? 0) !== 0 || (shown.lensBlur?.amount ?? 0) > 0;
-		if (wanted && !maskSet) loadMaskSet();
-		const airlight = maskSet?.airlight;
-		const coarse = wanted && airlight ? maskTexture(DEPTH) : undefined;
-		// The map with the photo's own edges, so a blur's edge follows hair rather than the model's 518².
-		// It depends on the photo and the map alone, so it is kept until one of them changes.
-		let depth = coarse;
-		if (coarse && base) {
-			if (refinedFrom?.base !== base || refinedFrom?.depth !== coarse) {
-				refinedFrom = { base, depth: coarse, out: depthPass.refine(base, coarse, [base.width, base.height]) };
-			}
-			depth = refinedFrom.out;
-		}
-		const uniform = depth && base ? packer.packDepth($state.snapshot(shown), airlight!, [base.width, base.height]) : undefined;
-		if (!uniform || !depth || !base) {
-			depthMadeFrom = undefined;
-			develop.setInput(lensOut);
-			return;
-		}
-		const key = `${lensMadeFrom}|${uniform.join(',')}`;
-		if (depthMadeFrom?.key === key && depthMadeFrom.base === base && depthMadeFrom.depth === depth) return;
-		depthMadeFrom = { key, base, depth };
-		develop.setInput(depthPass.run(base, depth, uniform));
-	}
-
-	/**
-	 * A mask in the frame being developed: loaded, and lens-corrected as the picture is (without vignetting,
-	 * which would change its values rather than move them). `undefined` until it has loaded — it then weighs
-	 * nothing — and loading it redraws.
-	 */
-	function maskTexture(name: string): GPUTexture | undefined {
-		if (!maskLibrary) return undefined;
-		const raw = maskLibrary.ready(name);
-		if (!raw) {
-			maskLibrary.load(name).then(() => schedule(true), () => {});
-			return undefined;
-		}
-		const profile = meta?.info.lensProfile;
-		const lens = before ? compareEdit().lens : edit?.lens;
-		const uniform = profile && lens ? packer.packLens(profile, { ...$state.snapshot(lens), vignetting: 0 }, sensorAspect(meta!.info), [raw.width, raw.height], meta!.info.orientationFlip ?? 0) : undefined;
-		if (!uniform) return raw;
-		const madeFrom = JSON.stringify([lens, profile!.id]);
-		const hit = correctedMasks.get(name);
-		if (hit?.madeFrom === madeFrom) return hit.texture;
-		const texture = hit?.texture ?? lensPass.target(raw, `lens corrected ${name}`);
-		lensPass.run(raw, texture, uniform);
-		correctedMasks.set(name, { madeFrom, texture });
-		return texture;
-	}
-
 	/** Lens uniforms for a mask of `size`: the shown correction without vignetting; none when it is off. */
 	function maskLens(size: [number, number]): { uniform: Uint8Array; madeFrom: string } | undefined {
 		const profile = meta?.info.lensProfile;
@@ -939,12 +770,13 @@
 	}
 
 	/**
-	 * A layer's mask in the frame being developed: the model's mask as it is, or — once it has brush strokes,
-	 * or while one is being painted — painted at the proxy's size over it and lens-corrected. `undefined`
-	 * while something it needs is loading; that redraws when it arrives.
+	 * A layer's mask in the frame being developed: a colour range's selection as it is, or — a gradient, or once
+	 * it has brush strokes, or while one is being painted — painted at the proxy's size and lens-corrected.
+	 * `undefined` while something it needs is loading (that redraws when it arrives) and for a layer on a mask the
+	 * core doesn't make (docs/MODULES.md), which then weighs nothing.
 	 */
 	function layerTexture(i: number, m: MaskAdjustment): GPUTexture | undefined {
-		if (!m.strokes?.length && !m.range && !m.edge && stroke?.layer !== i && m.mask !== GRADIENT) return m.mask === BRUSH ? undefined : m.mask === COLOR ? colorTexture(i, m) : maskTexture(m.mask);
+		if (!m.strokes?.length && !m.range && !m.edge && stroke?.layer !== i && m.mask !== GRADIENT) return m.mask === COLOR ? colorTexture(i, m) : undefined;
 		const entry = layerEntry(i, m);
 		if (!entry) return undefined;
 		const size: [number, number] = [entry.painted.width, entry.painted.height];
@@ -965,7 +797,7 @@
 		return colorSelections.texture(i, $state.snapshot(m.color), shownUniform, shownBalance, () => schedule(true));
 	}
 
-	/** Layer `i` painted from its model mask and strokes, up to date unless a stroke is being drawn on it. */
+	/** Layer `i` painted from its base and strokes, up to date unless a stroke is being drawn on it. */
 	function layerEntry(i: number, m: MaskAdjustment) {
 		const proxy = develop?.proxy;
 		if (!proxy || !painter) return undefined;
@@ -975,13 +807,7 @@
 		} else if (m.mask === COLOR) {
 			base = colorTexture(i, m);
 			if (!base) return undefined;
-		} else if (m.mask !== BRUSH) {
-			base = maskLibrary?.ready(m.mask);
-			if (!base) {
-				maskLibrary?.load(m.mask).then(() => schedule(true), () => {});
-				return undefined;
-			}
-		}
+		} else if (m.mask !== BRUSH) return undefined;
 		let entry = layerTextures.get(i);
 		if (!entry || entry.painted.width !== proxy.width || entry.painted.height !== proxy.height) {
 			entry?.painted.destroy();
@@ -1009,23 +835,19 @@
 
 	/**
 	 * Drop everything cached from a device that has gone away. The textures are not destroyed: the device took
-	 * its memory with it, and each is derived from the proxy, the worker's masks or strokes the edit still
+	 * its memory with it, and each is derived from the proxy or strokes the edit still
 	 * holds, so the next frame makes them again.
 	 *
-	 * The memos matter as much as the textures. `correctLens` and `depthEffects` return early when nothing in
-	 * the edit changed, so after a rebuild they would go on handing the new device views it rejects — which
+	 * The memos matter as much as the textures. `correctLens` returns early when nothing in
+	 * the edit changed, so after a rebuild it would go on handing the new device views it rejects — which
 	 * shows up as a frame that never arrives and no error anywhere, not as a failure.
 	 */
 	function forgetGpuCaches() {
 		layerTextures.clear();
-		correctedMasks.clear();
 		corrected = undefined;
 		lensOut = undefined;
 		correctedMask = undefined;
 		lensMadeFrom = '';
-		depthMadeFrom = undefined;
-		refinedFrom = undefined;
-		maskSet = null;
 	}
 
 	function forgetLayers() {
@@ -1037,17 +859,6 @@
 		layerTextures.clear();
 	}
 
-	/** Ask the worker which masks this photo has — the first time for a photo, that computes them. */
-	function loadMaskSet() {
-		if (!maskLibrary || maskSet) return;
-		maskLibrary.manifest().then((set) => {
-			maskSet = set;
-			// Faces arrived: the eyes can be rated.
-			if (set.faces.length) applyPeaking();
-			schedule(true);
-		});
-	}
-
 	function addMask(name: string) {
 		if (!edit) return;
 		const m: MaskAdjustment = { mask: name, invert: false, amount: 100, exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0 };
@@ -1057,8 +868,6 @@
 			m.mask = GRADIENT;
 			m.gradient = name === 'gradient-linear' ? { kind: 'linear', from: [0.5, 0.2], to: [0.5, 0.55] } : { kind: 'radial', centre: [0.5, 0.5], axes: [0.25, 0.18], angle: 0, feather: 50 };
 		}
-		// Depth on its own is a gradient from far to near; a layer on it starts as the nearer half.
-		if (name === DEPTH) m.range = { from: 50, to: 100, feather: 15 };
 		// A colour range starts on skin tones, anywhere in the photo (`ColorRange::default`).
 		if (name === COLOR) m.color = { hue: 55, width: 40, saturation: [8, 60], feather: 10 };
 		edit.masks = [...(edit.masks ?? []), m];
@@ -1160,86 +969,10 @@
 			return;
 		}
 		pickingWhite = false;
-		// On a negative, the neutral is what develop makes of the sample: inverted.
-		const neutral = edit?.negative ? invertNegative(rgb, edit.negative) : rgb;
-		const wb = packer.whiteFromNeutral(cameraColor(), neutral);
+		const wb = packer.whiteFromNeutral(cameraColor(), rgb);
 		const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
 		update((ed) => {
 			ed.whiteBalance = { mode: 'custom', temperatureK: clamp(wb.temperatureK, 2000, 12000), tint: clamp(wb.tint, -150, 150) };
-		});
-		committed();
-	}
-
-	/** A camera colour of the negative as develop inverts it (`Negative::invert`). */
-	function invertNegative(c: [number, number, number], n: { base: [number, number, number]; gamma: number }): [number, number, number] {
-		const g = 1 / Math.min(3, Math.max(0.2, n.gamma));
-		return c.map((v, k) => Math.max(0, (Math.max(n.base[k], 1e-6) / Math.max(v, 1e-6 * Math.max(n.base[k], 1e-6))) ** g - 1) * 0.0018) as [number, number, number];
-	}
-
-	/**
-	 * Turn a film negative on or off. On, it starts from the clearest film in the frame as its base (each channel's
-	 * 99.5th percentile, the rebate if it shows) and a white balance that makes the inverted picture's mean grey —
-	 * the mask is gone once the base is divided out, and what is left is the light's and the stock's balance.
-	 */
-	async function setNegative(on: boolean) {
-		if (!edit || !packer) return;
-		if (!on) {
-			update((ed) => {
-				delete ed.negative;
-				ed.whiteBalance = { ...ed.whiteBalance, mode: 'asShot' };
-			});
-			committed();
-			return;
-		}
-		const px = await develop.sourcePixels(256);
-		const pick = (k: number) => {
-			const v = px.map((p) => p[k]).sort((a, b) => a - b);
-			return v[Math.floor(v.length * 0.995)] ?? 1;
-		};
-		const negative = { base: [pick(0), pick(1), pick(2)] as [number, number, number], gamma: 0.6 };
-		const mean = [0, 0, 0];
-		for (const p of px) invertNegative(p, negative).forEach((v, k) => (mean[k] += v / px.length));
-		const wb = packer.whiteFromNeutral(cameraColor(), mean as [number, number, number]);
-		const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
-		update((ed) => {
-			ed.negative = negative;
-			ed.whiteBalance = { mode: 'custom', temperatureK: clamp(wb.temperatureK, 2000, 12000), tint: clamp(wb.tint, -150, 150) };
-		});
-		committed();
-	}
-
-	/** The film-base eyedropper: the camera RGB around the tap becomes the negative's base. */
-	async function pickBase(e: PointerEvent) {
-		pickingBase = false;
-		const p = screenToSource(px(e));
-		if (!p || !edit?.negative || p.some((v) => v < 0 || v > 1)) return;
-		const rgb = await develop.sampleSource(p, 4);
-		if (!rgb || rgb.some((v) => v <= 0)) return;
-		update((ed) => {
-			if (ed.negative) ed.negative.base = rgb;
-		});
-		committed();
-	}
-
-	/**
-	 * Tap to focus: the depth mask's value under the tap (a 5 × 5 average) becomes the lens blur's focus
-	 * distance. The mask is in the same frame `screenToSource` maps to: oriented, before lens correction.
-	 */
-	async function pickFocus(e: PointerEvent) {
-		pickingFocus = false;
-		const p = screenToSource(px(e));
-		if (!p || !maskLibrary || p.some((v) => v < 0 || v > 1)) return;
-		const depth = await maskLibrary.values(DEPTH);
-		const [cx, cy] = [Math.round(p[0] * (depth.width - 1)), Math.round(p[1] * (depth.height - 1))];
-		let [sum, n] = [0, 0];
-		for (let y = Math.max(0, cy - 2); y <= Math.min(depth.height - 1, cy + 2); y++)
-			for (let x = Math.max(0, cx - 2); x <= Math.min(depth.width - 1, cx + 2); x++) {
-				sum += depth.data[y * depth.width + x];
-				n++;
-			}
-		const focus = Math.round((sum / n / 255) * 100);
-		update((ed) => {
-			ed.lensBlur = { ...(ed.lensBlur ?? { amount: 50, focus, range: 10 }), focus };
 		});
 		committed();
 	}
@@ -1307,78 +1040,6 @@
 	const readings = $derived(
 		[before ? measured.before : measured.edit, before ? measured.edit : measured.before].filter((r): r is Reading => !!r)
 	);
-
-	// ---------- today's rendering, for an edit made before it
-
-	function checkRendering() {
-		if (!packer || !edit || !meta) return;
-		// Having asked to keep the old rendering, they are not asked again while the photo is open — the
-		// references are back where they were, so the question would otherwise return the moment it was
-		// answered.
-		if (keepOldRendering) {
-			behindRendering = false;
-			return;
-		}
-		try {
-			behindRendering = packer.adoptRendering($state.snapshot(edit), developed).changed;
-		} catch {
-			behindRendering = false;
-		}
-	}
-
-	/** The references as they stand, for putting back: every field `adopt_current_rendering` sets. One left out
-	 *  is never taken up, so the edit stays behind and the offer comes back the moment it was taken. */
-	function referencesOf(e: EditParams) {
-		return { processVersion: e.processVersion, baselineEv: e.exposure.baselineEv, whiteEv: e.tone.whiteEv, whiteZeroEv: e.tone.whiteZeroEv, shoulderOrder: e.tone.shoulderOrder, highlightBleach: e.tone.highlightBleach, highlightReachEv: e.tone.highlightReachEv, gamutAp1: e.tone.gamutAp1, noiseModel: e.detail.noiseModel };
-	}
-
-	function setReferences(e: EditParams, r: ReturnType<typeof referencesOf>) {
-		e.processVersion = r.processVersion;
-		e.exposure = { ...e.exposure, baselineEv: r.baselineEv };
-		e.tone = { ...e.tone, whiteEv: r.whiteEv, whiteZeroEv: r.whiteZeroEv, shoulderOrder: r.shoulderOrder, highlightBleach: r.highlightBleach, highlightReachEv: r.highlightReachEv, gamutAp1: r.gamutAp1 };
-		e.detail = { ...e.detail, noiseModel: r.noiseModel };
-	}
-
-	/**
-	 * Take up today's rendering, in the same change as whatever the person is doing. An ordinary edit, so
-	 * the picture moves at once, Undo takes it back, and saving files it as a version with the old one
-	 * still behind it.
-	 */
-	function adoptRendering() {
-		if (!packer || !edit || !meta) return;
-		const next = packer.adoptRendering($state.snapshot(edit), developed).edit;
-		update((e) => setReferences(e, referencesOf(next)));
-		committed();
-		behindRendering = false;
-		oldRendering = null;
-		status = 'Rendering brought up to date. Undo puts it back.';
-		setTimeout(() => (status = ''), 4000);
-	}
-
-	/**
-	 * Editing an old edit brings it up to date first, unless the person has said to keep the old rendering.
-	 * Letting it stay behind is what lets a rendering nobody can reach any more spread into versions saved
-	 * today — the edit inherits the references it was opened with, so one saved this morning can still be
-	 * rendering by rules from three versions ago. The port is offered back for as long as the photo is open.
-	 */
-	function portBeforeEditing() {
-		if (!behindRendering || readOnly || keepOldRendering || !packer || !edit || !meta) return;
-		const had = referencesOf($state.snapshot(edit));
-		const next = packer.adoptRendering($state.snapshot(edit), developed).edit;
-		setReferences(edit, referencesOf(next));
-		behindRendering = false;
-		oldRendering = had;
-	}
-
-	/** Put the references back and stop offering: this photo keeps the rendering it had, for this session. */
-	function keepOld() {
-		if (!edit || !oldRendering) return;
-		update((e) => setReferences(e, oldRendering!));
-		committed();
-		keepOldRendering = true;
-		behindRendering = false;
-		oldRendering = null;
-	}
 
 	/** The brush's radius in proxy pixels, and on screen in CSS pixels. */
 	function brushRadius() {
@@ -1619,36 +1280,15 @@
 		}
 	}
 
-	// Masks are asked for when a tool needs them — the section is opened, or the edit has some — not with
-	// every photo: the first ask computes them.
-	$effect(() => {
-		if (section === 'masks' || section === 'depth' || wide || (edit?.masks?.length ?? 0) > 0) loadMaskSet();
-	});
-
 	// The eyedropper belongs to the White balance section: leaving it on a phone puts the eyedropper away.
 	$effect(() => {
 		if (!wide && section !== 'wb') pickingWhite = false;
-		if (!wide && section !== 'depth') pickingFocus = false;
 		if (!wide) probing = false;
 	});
 
 	// The history loads when it's first looked at, not with every photo.
 	$effect(() => {
 		if ((section === 'history' || wide) && edit && !session.versions) session.loadVersions();
-	});
-
-	// Whether this edit renders by today's rules. The references below are the whole of what the answer
-	// depends on, so reading them here is what makes this re-run — when the photo opens, when a version is
-	// opened, and after an undo puts an old one back — rather than on every change to anything.
-	$effect(() => {
-		void edit?.processVersion;
-		void edit?.exposure.baselineEv;
-		void edit?.tone.whiteEv;
-		void edit?.tone.whiteZeroEv;
-		void edit?.tone.shoulderOrder;
-		void edit?.tone.highlightBleach;
-		void edit?.tone.highlightReachEv;
-		if (packerReady && edit && meta) checkRendering();
 	});
 
 	async function loadProxy(longEdge: number) {
@@ -1671,33 +1311,11 @@
 		proxyLoaded = true;
 	}
 
-	function useFocusMask(png: ArrayBuffer) {
+	/** The focus mask the view peaks with. */
+	async function useFocusMask(png: ArrayBuffer) {
 		focusMaskBytes = png;
-		decodeGrey(png)
-			.then((g) => {
-				focusGrey = g;
-				applyPeaking();
-			})
-			.catch(() => {});
-		return view.loadFocusMask(png);
-	}
-
-	/**
-	 * The focus mask the view peaks with: the photo's own, or weighted by the subject mask when Subject is on; and
-	 * the eyes rated from the photo's own (an eye is sharp or not whatever else is).
-	 */
-	async function applyPeaking() {
-		if (!focusGrey || !focusMaskBytes) return;
-		eyes = maskSet?.faces?.length ? rateEyes(focusGrey, maskSet.faces) : [];
-		if (peakSubject && maskSet?.names.includes('subject')) {
-			try {
-				const subject = await decodeGrey(await (await api(`/api/assets/${key}/masks/subject`)).blob());
-				view.setFocusMaskPixels(weighByMask(focusGrey, subject));
-			} catch {
-				await view.loadFocusMask(focusMaskBytes);
-			}
-		} else await view.loadFocusMask(focusMaskBytes);
-		// The lens pass corrects whichever mask is current: make it run again.
+		await view.loadFocusMask(png);
+		// The lens pass corrects the mask: make it run again.
 		lensMadeFrom = '';
 		schedule(true);
 	}
@@ -1751,8 +1369,6 @@
 			LensPass.create(device),
 			MaskPainter.create(device)
 		]);
-		depthPass = await DepthPass.create(device);
-		maskLibrary = new MaskLibrary(device, key);
 		colorSelections = new ColorSelections(device, key, packer);
 		// For tests and for looking, as `?inspect` already leaves the proxy on the window: a real device loss
 		// followed by the real recovery. Destroying it invalidates every pipeline and texture built above, so
@@ -1805,7 +1421,6 @@
 			await buildPasses(device);
 			useSource(gpuSource.width, gpuSource.height, gpuSource.f16);
 			if (focusMaskBytes) await useFocusMask(focusMaskBytes);
-			if (section === 'masks' || wide || (edit?.masks?.length ?? 0) > 0) loadMaskSet();
 			status = '';
 			error = '';
 			schedule(true);
@@ -1822,12 +1437,12 @@
 			.then((r) => r.json())
 			.then((c) => {
 				capabilities = c;
-				// A section the server can't run, left open from another photo, gives way to Light.
+				// A section the worker can't run, left open from another photo, gives way to Light.
 				if (!offered(section)) section = 'light';
 			})
 			.catch(() => {});
 		try {
-			const [metaResp, stateResp] = await Promise.all([api(`/api/assets/${key}/meta`), api(`/api/assets/${editKey}/edit`)]);
+			const [metaResp, stateResp] = await Promise.all([api(`/api/assets/${key}/meta`), api(`/api/assets/${key}/edit`)]);
 			meta = await metaResp.json();
 			const state: EditState = await stateResp.json();
 			// A browser without WebGPU still edits: the server runs the develop pass instead. Logged, not
@@ -1859,7 +1474,6 @@
 				return;
 			}
 			await buildPasses(device);
-			if (section === 'masks' || wide || (edit?.masks?.length ?? 0) > 0) loadMaskSet();
 			const phone = matchMedia('(pointer: coarse)').matches;
 			histStride = phone ? 2 : 1;
 			const wanted = Math.round(Math.max(innerWidth, innerHeight) * devicePixelRatio * 1.25);
@@ -1990,7 +1604,7 @@
 		clearTimeout(holdTimer);
 		// With the brush on, one finger paints; a second one turns it into a pinch.
 		if (painting && pointers.size === 1) startStroke(e);
-		else if (pointers.size === 1 && !pickingWhite && !pickingFocus && !probing && retouchTool === 'off') holdTimer = setTimeout(() => setBefore(true), 450);
+		else if (pointers.size === 1 && !pickingWhite && !probing && retouchTool === 'off') holdTimer = setTimeout(() => setBefore(true), 450);
 		if (pointers.size === 2) {
 			cancelStroke();
 			clearTimeout(holdTimer);
@@ -2043,14 +1657,6 @@
 				pickWhite(e);
 				return;
 			}
-			if (pickingBase && !fallback && develop?.output) {
-				pickBase(e);
-				return;
-			}
-			if (pickingFocus && !fallback && develop?.output) {
-				pickFocus(e);
-				return;
-			}
 			if (probing && !fallback && develop?.output) {
 				pickProbe(e);
 				return;
@@ -2083,8 +1689,8 @@
 			showShortcuts = false;
 			return;
 		}
-		if (e.key === 'Escape' && (pickingWhite || pickingFocus || probing)) {
-			pickingWhite = pickingFocus = probing = false;
+		if (e.key === 'Escape' && (pickingWhite || probing)) {
+			pickingWhite = probing = false;
 			return;
 		}
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
@@ -2143,7 +1749,6 @@
 	/** What sections call to change the edit (`$lib/ui/sections`): apply it, then redraw and mark it unsaved. */
 	function update(mutate: (e: EditParams) => void) {
 		if (!edit) return;
-		portBeforeEditing();
 		mutate(edit);
 		changed();
 	}
@@ -2162,14 +1767,13 @@
 			.join(' · ');
 	const allSections: { id: Section; label: string; short: string }[] = [
 		{ id: 'wb', label: 'White balance', short: 'WB' },
-		{ id: 'film', label: 'Film', short: 'Film' },
+		{ id: 'mono', label: 'Black and white', short: 'B&W' },
 		// Not "Colour": that is the group it sits in, and a section named after its group reads as the same thing.
 		{ id: 'color', label: 'Mixer', short: 'Mixer' },
 		{ id: 'grading', label: 'Colour grading', short: 'Grading' },
 		{ id: 'light', label: 'Light', short: 'Light' },
 		{ id: 'curve', label: 'Curve', short: 'Curve' },
 		{ id: 'crop', label: 'Crop and straighten', short: 'Crop' },
-		{ id: 'depth', label: 'Depth', short: 'Depth' },
 		{ id: 'masks', label: 'Masks', short: 'Masks' },
 		{ id: 'retouch', label: 'Retouch', short: 'Retouch' },
 		{ id: 'detail', label: 'Detail', short: 'Detail' },
@@ -2179,24 +1783,24 @@
 	const sectionById = (id: Section) => allSections.find((x) => x.id === id)!;
 	/** The tools as the panel groups them: a group with one section is that section. */
 	const allGroups: { id: string; label: string; short: string; children: Section[] }[] = [
-		{ id: 'colour', label: 'Colour', short: 'Colour', children: ['wb', 'film', 'color', 'grading'] },
+		{ id: 'colour', label: 'Colour', short: 'Colour', children: ['wb', 'mono', 'color', 'grading'] },
 		{ id: 'light', label: 'Light', short: 'Light', children: ['light', 'curve'] },
 		{ id: 'crop', label: 'Crop and straighten', short: 'Crop', children: ['crop'] },
-		{ id: 'processing', label: 'Processing', short: 'Processing', children: ['depth', 'masks', 'retouch', 'detail', 'lens'] },
+		{ id: 'processing', label: 'Processing', short: 'Processing', children: ['masks', 'retouch', 'detail', 'lens'] },
 		{ id: 'history', label: 'History', short: 'History', children: ['history'] }
 	];
 	/**
 	 * A tool this server can't run is left out rather than shown with a sentence saying so (owner's call,
-	 * 2026-10-26): Depth without the models, Detail's loupe without a GPU on the worker. Until the worker has said
+	 * 2026-10-26): Detail's loupe without a GPU on the worker. Until the worker has said
 	 * (`GET /api/capabilities`), everything is shown.
 	 */
-	const offered = (id: Section) => !capabilities || ((id !== 'depth' || capabilities.models) && (id !== 'detail' || capabilities.gpu));
+	const offered = (id: Section) => !capabilities || id !== 'detail' || capabilities.gpu;
 	const sections = $derived(allSections.filter((x) => offered(x.id)));
 	const groups = $derived(allGroups.map((g) => ({ ...g, children: g.children.filter(offered) })).filter((g) => g.children.length > 0));
 	const groupOf = (id: Section) => groups.find((g) => g.children.includes(id)) ?? groups[0];
 </script>
 
-<svelte:head><title>{meta?.fileName ?? 'Sidecar'}{session.copy ? ` — ${session.copy.name}` : ''}</title></svelte:head>
+<svelte:head><title>{meta?.fileName ?? 'Sidecar'}</title></svelte:head>
 <svelte:window onkeydown={keydown} />
 
 {#snippet lensSection()}
@@ -2215,12 +1819,12 @@
 	{#if edit}<LightSection {edit} onchange={update} oncommit={committed} {developed} />{/if}
 {/snippet}
 
-{#snippet filmSection()}
-	{#if edit}<FilmSection {edit} onchange={update} oncommit={committed} {developed} onnegative={fallback || readOnly ? undefined : setNegative} pickingBase={fallback || readOnly ? undefined : pickingBase} onpickbase={(on) => (pickingBase = on)} />{/if}
+{#snippet monoSection()}
+	{#if edit}<MonoSection {edit} onchange={update} oncommit={committed} />{/if}
 {/snippet}
 
 {#snippet curveSection()}
-	{#if edit}<CurveSection {edit} onchange={update} oncommit={committed} {lut} {ghostLut} />{/if}
+	{#if edit}<CurveSection {edit} onchange={update} oncommit={committed} {lut} />{/if}
 {/snippet}
 
 {#snippet detailSection()}
@@ -2251,7 +1855,6 @@
 	{#if edit}
 		<MasksPanel
 			masks={edit.masks ?? []}
-			set={maskSet}
 			selected={maskSelected}
 			shown={maskShown}
 			{brush}
@@ -2273,19 +1876,12 @@
 	<!-- The look taken elsewhere: copied, pasted, kept as presets (`$lib/ui/LookTools`). -->
 	{#if edit && meta}<LookTools edit={() => $state.snapshot(edit!)} defaults={() => defaults} fileName={meta.fileName} {readOnly} onchange={update} oncommit={committed} />{/if}
 	<SnapshotsBar history={session.versions} {readOnly} ontake={(name) => session.snapshot(name)} onopen={(id) => session.openVersion(id)} onsplit={(id) => { session.setCompare(id); setSplit(true); }} />
-	{#if meta}
-		<VirtualCopies photoKey={key} fileName={meta.fileName} current={session.copy} copies={session.copies} {readOnly} onnew={async (name) => { const k = await session.newCopy(key, name); if (k) location.assign(`/edit/${k}`); }} onrename={(id, name) => session.renameCopy(key, id, name)} onremove={(id) => session.removeCopy(key, id)} />
-	{/if}
 	{#if session.versions}
 		<HistoryPanel history={session.versions} compareId={compare?.id ?? null} busy={session.versionsBusy || session.saving} onopen={(id) => session.openVersion(id)} oncompare={(id) => session.setCompare(id)} onpick={(id, section) => session.pickFrom(id, section)} onlabel={(id, label) => session.labelVersion(id, label)} />
 
 	{:else}
 		<p class="text-xs text-fg-2">Loading history…</p>
 	{/if}
-{/snippet}
-
-{#snippet depthSection()}
-	{#if edit}<DepthSection {edit} onchange={update} oncommit={committed} available={fallback ? true : maskSet ? maskSet.available && !!maskSet.airlight : null} picking={fallback || readOnly ? undefined : pickingFocus} onpick={(on) => (pickingFocus = on)} />{/if}
 {/snippet}
 
 {#snippet sectionDetails(s: { id: Section; label: string }, top: boolean)}
@@ -2302,7 +1898,7 @@
 	>
 		<summary class="cursor-pointer py-1 text-xs font-medium">{s.label}</summary>
 		<div class="pt-2">
-			{#if s.id === 'lens'}{@render lensSection()}{:else if s.id === 'crop'}{@render cropSection()}{:else if s.id === 'wb'}{@render wbSection()}{:else if s.id === 'light'}{@render lightSection()}{:else if s.id === 'film'}{@render filmSection()}{:else if s.id === 'curve'}{@render curveSection()}{:else if s.id === 'color'}{@render colorSection()}{:else if s.id === 'grading'}{@render gradingSection()}{:else if s.id === 'depth'}{@render depthSection()}{:else if s.id === 'masks'}{@render masksSection()}{:else if s.id === 'retouch'}{@render retouchSection()}{:else if s.id === 'history'}{@render historySection()}{:else if detailOpen}{@render detailSection()}{/if}
+			{#if s.id === 'lens'}{@render lensSection()}{:else if s.id === 'crop'}{@render cropSection()}{:else if s.id === 'wb'}{@render wbSection()}{:else if s.id === 'light'}{@render lightSection()}{:else if s.id === 'mono'}{@render monoSection()}{:else if s.id === 'curve'}{@render curveSection()}{:else if s.id === 'color'}{@render colorSection()}{:else if s.id === 'grading'}{@render gradingSection()}{:else if s.id === 'masks'}{@render masksSection()}{:else if s.id === 'retouch'}{@render retouchSection()}{:else if s.id === 'history'}{@render historySection()}{:else if detailOpen}{@render detailSection()}{/if}
 		</div>
 	</details>
 {/snippet}
@@ -2323,7 +1919,7 @@
 			bind:this={canvas}
 			data-view
 			title={wide ? 'Hold, or press \\, to see it as shot · double click for 100 %' : undefined}
-			class="block touch-none {sideBySide ? (wide ? 'h-full w-1/2' : 'h-1/2 w-full') : 'h-full w-full'} {fallback ? 'invisible' : ''} {pickingWhite || pickingFocus || probing ? 'cursor-crosshair' : ''}"
+			class="block touch-none {sideBySide ? (wide ? 'h-full w-1/2' : 'h-1/2 w-full') : 'h-full w-full'} {fallback ? 'invisible' : ''} {pickingWhite || probing ? 'cursor-crosshair' : ''}"
 			onpointerdown={canvasDown}
 			onpointermove={canvasMove}
 			onpointerup={canvasUp}
@@ -2359,7 +1955,7 @@
 				data-view
 				role="img"
 				aria-label="The camera's own rendering, at the edit's zoom and position"
-				class="absolute touch-none overflow-hidden border-line bg-ground {wide ? 'inset-y-0 right-0 w-1/2 border-l' : 'inset-x-0 bottom-0 h-1/2 border-t'} {pickingWhite || pickingFocus || probing ? 'cursor-crosshair' : ''}"
+				class="absolute touch-none overflow-hidden border-line bg-ground {wide ? 'inset-y-0 right-0 w-1/2 border-l' : 'inset-x-0 bottom-0 h-1/2 border-t'} {pickingWhite || probing ? 'cursor-crosshair' : ''}"
 				onpointerdown={canvasDown}
 				onpointermove={canvasMove}
 				onpointerup={canvasUp}
@@ -2434,17 +2030,13 @@
 				<button type="button" class="absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-dashed border-white bg-black/30" style="left: {m.from.x}px; top: {m.from.y}px;" aria-label="Spot {i + 1}'s source" onpointerdown={(e) => dragSpot(e, i, 'from')}></button>
 			{/if}
 		{/each}
-		{#each eyeMarks as m, k (k)}
-			<!-- Each face's eyes, rated by the focus measure: green is sharp, amber soft (`$lib/peaking`). -->
-			<span class="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 {m.sharp ? 'border-[#3ddc84]' : 'border-dashed border-[#f5a524]'} shadow-[0_0_0_1px_rgba(0,0,0,0.4)]" style="left: {m.x}px; top: {m.y}px;" role="img" aria-label={m.label} title={m.label}></span>
-		{/each}
 		{#if markerPos && showAfPoint}
 			<!-- While a tool is armed the marker steps aside: it is 28 px over the autofocus point, which on most
 			     cameras is the middle of the frame, and that is exactly where someone aims to sample a neutral.
 			     As a button it swallowed the tap, leaving the tool armed and nothing happening. -->
 			<button
 				type="button"
-				class="absolute h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#fadb26] shadow-[0_0_0_1px_rgba(0,0,0,0.4)] {pickingWhite || pickingFocus || probing ? 'pointer-events-none' : ''}"
+				class="absolute h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#fadb26] shadow-[0_0_0_1px_rgba(0,0,0,0.4)] {pickingWhite || probing ? 'pointer-events-none' : ''}"
 				style="left: {markerPos.x}px; top: {markerPos.y}px;"
 				aria-label="Autofocus point — tap to check in the loupe"
 				onclick={jumpToAfPoint}
@@ -2509,8 +2101,6 @@
 				<!-- Beside Focus, because checking detail is something one does at any time, not only while sharpening
 				     (the October interface review, item 8). Detail keeps its own loupe. -->
 				<button type="button" aria-pressed={loupeOver} class="rounded-full px-2.5 py-1 text-[0.6875rem] {loupeOver ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => (loupeOver = !loupeOver)}>Loupe</button>
-				<button type="button" aria-pressed={proofOn} class="rounded-full px-2.5 py-1 text-[0.6875rem] {proofOn ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => { proofOn = !proofOn; schedule(true); }}>Proof</button>
-				{#if proofOn}<ProofControls value={proof} onchange={setProof} />{/if}
 				<button type="button" aria-pressed={split} class="rounded-full px-2.5 py-1 text-[0.6875rem] {split ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => setSplit(!split)}>Split</button>
 				{#if cameraOffered}
 					<button type="button" aria-pressed={showCamera} class="rounded-full px-2.5 py-1 text-[0.6875rem] {showCamera ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => { showCamera = !showCamera; if (showCamera) split = false; schedule(); }}>Camera</button>
@@ -2575,7 +2165,7 @@
 			{#if !toolsHidden}
 			<header class="flex items-center justify-between gap-3 px-6 pt-3 pb-2 lg:flex-col lg:items-stretch lg:gap-2 lg:px-4">
 				<div class="min-w-0 text-xs text-fg-2">
-					<p class="truncate text-sm text-fg">{meta.fileName}{#if session.copy}<span class="text-fg-2"> — {session.copy.name}</span>{/if}</p>
+					<p class="truncate text-sm text-fg">{meta.fileName}</p>
 					<p class="truncate">{cameraLine(meta.info)}</p>
 				</div>
 				<div class="flex shrink-0 gap-2">
@@ -2600,32 +2190,6 @@
 					</p>
 				{/if}
 				{#if readOnly}<p class="rounded bg-raised p-2 text-xs">A newer Sidecar edited this photo. Update Sidecar to change it.</p>{/if}
-				{#if behindRendering && !readOnly}
-					<!-- Still untouched: the picture is as it was made, and editing it will bring it up to date.
-					     Said now rather than at the moment of the first change, so it is never a surprise. -->
-					<div class="rounded bg-raised p-2 text-xs">
-						<p class="text-fg">This edit was made with an older rendering.</p>
-						<p class="mt-1 text-fg-2">
-							Changing anything brings it up to date first, which keeps everything you set and changes
-							only how Sidecar renders underneath — so the picture will change. What you have now stays
-							in History.
-						</p>
-						<button type="button" class="mt-2 h-8 rounded bg-fg px-3 text-ground disabled:opacity-40" disabled={session.saving} onclick={adoptRendering}>
-							Bring it up to date now
-						</button>
-					</div>
-				{:else if oldRendering}
-					<!-- It has just happened, under their own change. The way back is here for as long as the
-					     photo is open; a later session asks again, because an edit left on old references is
-					     exactly what spreads a rendering nobody can reach any more. -->
-					<div class="rounded bg-raised p-2 text-xs">
-						<p class="text-fg">Brought up to today's rendering.</p>
-						<p class="mt-1 text-fg-2">Everything you set was kept; only the rendering underneath moved.</p>
-						<button type="button" class="mt-2 h-8 rounded bg-raised px-3 text-fg-2 underline underline-offset-4" onclick={keepOld}>
-							Keep the old rendering
-						</button>
-					</div>
-				{/if}
 				{#if !readOnly && !session.writable}<p class="rounded bg-raised p-2 text-xs text-warning">Sidecar can't write in this photo's folder, so edits here can't be saved. Give the account Sidecar runs as write access to it.</p>{/if}
 				{#if session.restoredDraft && session.dirty}<p class="rounded bg-raised p-2 text-xs">Restored unsaved changes from this device.</p>{/if}
 				{#if session.savedFor}
@@ -2671,11 +2235,7 @@
 					<div class="flex flex-wrap items-center gap-2">
 						<button type="button" aria-pressed={peaking} class="rounded-full px-2 py-0.5 {peaking ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => { peaking = !peaking; schedule(); }}>Focus peaking</button>
 						{#if !fallback}
-						{#if peaking && maskSet?.names.includes('subject')}
-							<button type="button" aria-pressed={peakSubject} class="rounded-full px-2 py-0.5 {peakSubject ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="Peak only on the subject: is the subject sharp?" onclick={() => { peakSubject = !peakSubject; applyPeaking(); }}>Subject</button>
-						{/if}
 							<button type="button" aria-pressed={loupeOver} class="rounded-full px-2 py-0.5 {loupeOver ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="The detail at full resolution, over the photo (Z opens Detail's own)" onclick={() => (loupeOver = !loupeOver)}>Loupe</button>
-							<button type="button" aria-pressed={proofOn} class="rounded-full px-2 py-0.5 {proofOn ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="Soft proof: how the photo will look printed through a printer profile, and what the print can't hold" onclick={() => { proofOn = !proofOn; schedule(true); }}>Proof</button>
 							<button type="button" aria-pressed={split} class="rounded-full px-2 py-0.5 {split ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="The compared version — as shot until you choose one in History — left of a line you can drag, the edit right of it" onclick={() => setSplit(!split)}>Split</button>
 							{#if cameraOffered}
 								<button type="button" aria-pressed={showCamera} class="rounded-full px-2 py-0.5 {showCamera ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="The camera's own rendering beside the edit" onclick={() => { showCamera = !showCamera; if (showCamera) split = false; schedule(); }}>Camera</button>
@@ -2693,7 +2253,6 @@
 						{/each}
 					</div>
 				</div>
-				{#if proofOn && !fallback}<div class="mt-1"><ProofControls value={proof} onchange={setProof} /></div>{/if}
 			</div>
 
 			{:else}
@@ -2713,7 +2272,7 @@
 			{/if}
 			{#if !toolsHidden}
 			<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-1">
-				{#if section === 'lens'}{@render lensSection()}{:else if section === 'crop'}{@render cropSection()}{:else if section === 'wb'}{@render wbSection()}{:else if section === 'light'}{@render lightSection()}{:else if section === 'film'}{@render filmSection()}{:else if section === 'curve'}{@render curveSection()}{:else if section === 'color'}{@render colorSection()}{:else if section === 'grading'}{@render gradingSection()}{:else if section === 'depth'}{@render depthSection()}{:else if section === 'masks'}{@render masksSection()}{:else if section === 'retouch'}{@render retouchSection()}{:else if section === 'history'}{@render historySection()}{:else}{@render detailSection()}{/if}
+				{#if section === 'lens'}{@render lensSection()}{:else if section === 'crop'}{@render cropSection()}{:else if section === 'wb'}{@render wbSection()}{:else if section === 'light'}{@render lightSection()}{:else if section === 'mono'}{@render monoSection()}{:else if section === 'curve'}{@render curveSection()}{:else if section === 'color'}{@render colorSection()}{:else if section === 'grading'}{@render gradingSection()}{:else if section === 'masks'}{@render masksSection()}{:else if section === 'retouch'}{@render retouchSection()}{:else if section === 'history'}{@render historySection()}{:else}{@render detailSection()}{/if}
 			</div>
 			{/if}
 
@@ -2753,4 +2312,4 @@
 	</div>
 {/if}
 
-{#if exporting}<ExportSheet assetKey={editKey} colorSpace={displaySpace} prepare={() => session.prepareExport()} onclose={() => (exporting = false)} />{/if}
+{#if exporting}<ExportSheet assetKey={key} colorSpace={displaySpace} prepare={() => session.prepareExport()} onclose={() => (exporting = false)} />{/if}

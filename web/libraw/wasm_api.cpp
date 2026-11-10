@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * The browser's entry into LibRaw, built with Emscripten by mobile/libraw/build.sh: the server's own shim
+ * The browser's entry into LibRaw, built with Emscripten by web/libraw/build.sh: the server's own shim
  * (crates/libraw-sys/shim) over bytes in memory, with what it reads handed back as JSON rather than C structs, so
  * the TypeScript side mirrors no struct layout. One decode at a time per module instance (a Web Worker has one).
  *

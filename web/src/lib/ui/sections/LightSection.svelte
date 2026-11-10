@@ -4,7 +4,7 @@ Clarity (§7, "Local contrast") and Dehaze (§7, "Dehaze"). -->
 <script lang="ts">
 	import Slider from '$lib/ui/Slider.svelte';
 	import { signed } from '$lib/ui/format';
-	import { view as sliders } from '$lib/state/edit-view';
+	import { view as sliders, WHITE_ZERO_EV } from '$lib/state/edit-view';
 	import type { SectionProps } from './section';
 
 	let { edit, onchange, oncommit, developed }: SectionProps & { developed: boolean } = $props();
@@ -25,7 +25,7 @@ Clarity (§7, "Local contrast") and Dehaze (§7, "Dehaze"). -->
 	<Slider id="contrast" label="Contrast" value={sliders.contrast(edit)} min={-70} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { e.tone.contrast = 1 + v / 100; })} {oncommit} />
 	<Slider id="highlights" label="Highlights" value={edit.tone.highlights ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { e.tone.highlights = v; })} {oncommit} />
 	<Slider id="shadows" label="Shadows" value={edit.tone.shadows ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { e.tone.shadows = v; })} {oncommit} />
-	<Slider id="whites" label="Whites" value={sliders.whites(edit)} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { e.tone.whiteEv = e.tone.whiteZeroEv - (v / 100) * 2; })} {oncommit} />
+	<Slider id="whites" label="Whites" value={sliders.whites(edit)} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { e.tone.whiteEv = WHITE_ZERO_EV - (v / 100) * 2; })} {oncommit} />
 	<Slider id="blacks" label="Blacks" value={sliders.blacks(edit)} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { e.tone.blackEv = -8 - (v / 100) * 3; })} {oncommit} />
 	<Slider id="texture" label="Texture" value={edit.presence?.texture ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => presence('texture', v)} {oncommit} />
 	<Slider id="clarity" label="Clarity" value={edit.presence?.clarity ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => presence('clarity', v)} {oncommit} />

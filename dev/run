@@ -16,8 +16,12 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 uid="$(id -u)"; gid="$(id -g)"
 tty=""; [ -t 0 ] && tty="-t"
 . "$here/dev/worktree.sh"
+# SIDECAR_GPU=none leaves the GPU out, and wgpu then finds Mesa's software Vulkan (lavapipe): how the
+# renderer is checked on a machine with no NVIDIA card (docs/PORTABILITY.md).
+gpu="--device nvidia.com/gpu=all -e NVIDIA_DRIVER_CAPABILITIES=all"
+[ "${SIDECAR_GPU:-}" = none ] && gpu=""
 exec docker run --rm -i $tty \
-  --device nvidia.com/gpu=all -e NVIDIA_DRIVER_CAPABILITIES=all \
+  $gpu \
   --security-opt label=disable \
   -v "$here":/src -v sidecar-dev-cache:/cache \
   -e SIDECAR_TARGET_DIR="$SIDECAR_TARGET_DIR" -e SCCACHE_BASEDIRS="$SIDECAR_TARGET_DIR" \

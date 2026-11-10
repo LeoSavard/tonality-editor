@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Mask layers (DESIGN.md §15). A layer is a mask — one the models made (the subject, skin, hair…), refined with
-a brush or not, or one painted from nothing — and its own light and colour: everything the global edit has,
+Mask layers (DESIGN.md §15). A layer is a mask — painted, a gradient, or a range of colours, each refined
+with the brush or not — and its own light and colour: everything the global edit has,
 added on top of it where the mask is. "Show" greys out what the selected mask leaves out. -->
 <script lang="ts">
 	import type { Band, MaskAdjustment, MaskEdge, MixerBand } from '$lib/types';
-	import { BRUSH, COLOR, DEPTH, GRADIENT, MASK_LABELS, type BrushMode, type BrushSettings, type MaskSet } from '$lib/masks';
+	import { BRUSH, COLOR, GRADIENT, MASK_LABELS, type BrushMode, type BrushSettings } from '$lib/masks';
 	import type { Gradient } from '$lib/types';
 	import { curvePointOffset, isIdentityCurve, withCurvePoint } from '$lib/state/edit-view';
 	import Slider from '$lib/ui/Slider.svelte';
@@ -14,8 +14,6 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 
 	type Props = {
 		masks: MaskAdjustment[];
-		/** The models' masks for the photo; `null` while the worker is still making them. */
-		set: MaskSet | null;
 		selected: number | null;
 		/** The selected layer's mask is shown over the photo. */
 		shown: boolean;
@@ -34,7 +32,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		onshow: (on: boolean) => void;
 		onbrush: (patch: Partial<BrushSettings>) => void;
 	};
-	let { masks, set, selected, shown, brush, canPaint, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush }: Props = $props();
+	let { masks, selected, shown, brush, canPaint, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush }: Props = $props();
 
 	const MAX = 8;
 	const TEMP_TRACK = 'linear-gradient(90deg,#5f7fb6,#9aa0a6 50%,#c9a15f)';
@@ -42,7 +40,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	const BANDS: Band[] = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'];
 	const zeroMixer = () => Object.fromEntries(BANDS.map((b) => [b, { hue: 0, saturation: 0, luminance: 0 }])) as Record<Band, MixerBand>;
 
-	/** "Subject", "Not subject", and a number after the first when a mask is used twice. */
+	/** "Brush", "Not brush", and a number after the first when a kind is used twice. */
 	function label(i: number): string {
 		const m = masks[i];
 		const base = m.mask === GRADIENT && m.gradient ? (m.gradient.kind === 'linear' ? 'Linear gradient' : 'Radial gradient') : (MASK_LABELS[m.mask] ?? m.mask);
@@ -51,7 +49,6 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	}
 
 	const layer = $derived(selected !== null ? masks[selected] : undefined);
-	const models = $derived(set?.available ? set.names : []);
 
 	/** Change layer `i`'s edge; an edge of no width is none. Moving any control first gives it a width. */
 	function setEdge(i: number, patch: Partial<MaskEdge>) {
@@ -96,14 +93,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			<button type="button" disabled={disabled || !canPaint} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-linear')}>Linear gradient</button>
 			<button type="button" disabled={disabled || !canPaint} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-radial')}>Radial gradient</button>
 			<button type="button" {disabled} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(COLOR)}>{MASK_LABELS[COLOR]}</button>
-			{#each models as name (name)}
-				<button type="button" {disabled} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(name)}>{MASK_LABELS[name] ?? name}</button>
-			{/each}
 		</div>
-		<!-- Without the models only the brush is offered, with nothing said about what isn't (owner's call). -->
-		{#if set === null}
-			<p class="text-xs text-fg-2">Finding the subject, skin, hair and depth in this photo… The first time on a new server takes a few minutes while the models tune themselves to its GPU.</p>
-		{/if}
 	{/if}
 	{#if !canPaint}<p class="text-xs text-fg-2">Painting needs WebGPU (Safari 26 or a current Chromium); masks already painted still render here.</p>{/if}
 
@@ -153,22 +143,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 				<Slider id="range-uniform-hue" label="Hue" value={c.uniformityHue ?? 0} min={0} max={100} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, uniformityHue: v } })} {oncommit} />
 				<Slider id="range-uniform-sat" label="Saturation" value={c.uniformitySaturation ?? 0} min={0} max={100} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, uniformitySaturation: v } })} {oncommit} />
 				<p class="text-xs text-muted">Uniformity pulls the hue and saturation of what the range selects toward its centre, evening out blotches and redness while keeping lightness.</p>
-				{#if set?.names?.includes('skin')}
-					<div class="flex items-center gap-1.5 text-xs" role="radiogroup" aria-label="Where">
-						<span class="text-fg-2">Where</span>
-						<button type="button" role="radio" aria-checked={!c.within} {disabled} class={chip(!c.within)} onclick={() => { onchange(i, { color: { ...c, within: undefined } }); oncommit(); }}>Anywhere</button>
-						<button type="button" role="radio" aria-checked={c.within === 'skin'} {disabled} class={chip(c.within === 'skin')} onclick={() => { onchange(i, { color: { ...c, within: 'skin' } }); oncommit(); }}>On skin</button>
-					</div>
-				{/if}
-				<p class="text-xs text-muted">Hue and saturation as the eye sees them (OKLab), judged after the white balance. It starts on skin tones; On skin keeps it to people. Show the mask to see what it picks.</p>
-			{/if}
-			{#if layer.mask === DEPTH}
-				{@const r = layer.range ?? { from: 0, to: 100, feather: 0 }}
-				{@render group('Distance')}
-				<p class="text-xs text-muted">0 is the farthest part of the photo, 100 the nearest. Show the mask to see the band.</p>
-				<Slider id="mask-depth-near" label="Near edge" value={r.to} min={0} max={100} defaultValue={100} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { range: { ...r, to: v } })} {oncommit} />
-				<Slider id="mask-depth-far" label="Far edge" value={r.from} min={0} max={100} defaultValue={50} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { range: { ...r, from: v } })} {oncommit} />
-				<Slider id="mask-depth-feather" label="Feather" value={r.feather} min={0} max={50} defaultValue={15} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { range: { ...r, feather: v } })} {oncommit} />
+				<p class="text-xs text-muted">Hue and saturation as the eye sees them (OKLab), judged after the white balance. It starts on skin tones. Show the mask to see what it picks.</p>
 			{/if}
 
 			{@render group('Brush')}
@@ -217,5 +192,4 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			<Slider id="mask-noise" label="Noise reduction" value={layer.noise ?? 0} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { noise: v || undefined })} {oncommit} />
 		</div>
 	{/if}
-	{#if set?.faces.length}<p class="text-[11px] text-muted">{set.faces.length} {set.faces.length === 1 ? 'face' : 'faces'} found.</p>{/if}
 </div>

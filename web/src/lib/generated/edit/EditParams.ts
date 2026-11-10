@@ -3,16 +3,12 @@ import type { ColorGrading } from "./ColorGrading";
 import type { Defringe } from "./Defringe";
 import type { Detail } from "./Detail";
 import type { Exposure } from "./Exposure";
-import type { Film } from "./Film";
 import type { Geometry } from "./Geometry";
 import type { Grain } from "./Grain";
 import type { Lens } from "./Lens";
-import type { LensBlur } from "./LensBlur";
-import type { LookLut } from "./LookLut";
 import type { MaskAdjustment } from "./MaskAdjustment";
 import type { Mixer } from "./Mixer";
 import type { Monochrome } from "./Monochrome";
-import type { Negative } from "./Negative";
 import type { Presence } from "./Presence";
 import type { Spot } from "./Spot";
 import type { Tone } from "./Tone";
@@ -26,11 +22,6 @@ export type EditParams = { processVersion: number, whiteBalance: WhiteBalance, e
  * never touches it keeps the ETag it already had.
  */
 saturation?: number, 
-/**
- * Film rendering instead of the neutral one (DESIGN.md §7, "Film"), for a RAW. Absent means neutral, and
- * is left out of the serialized edit, so every edit made before it renders and hashes as it did.
- */
-film?: Film, 
 /**
  * Black and white, as a film type sees the light (DESIGN.md §7, "Black and white"): absent is colour, and
  * is left out of the serialized edit. Takes the place of film rendering when both are set.
@@ -56,16 +47,6 @@ geometry?: Geometry,
  */
 masks?: Array<MaskAdjustment>, 
 /**
- * A lens blur by distance, from the depth mask (DESIGN.md §15, "Depth effects"). Absent is none, and is
- * left out of the serialized edit.
- */
-lensBlur?: LensBlur, 
-/**
- * Haze by distance, from the depth mask: −100 takes it away, 100 adds it; 0, left out of the serialized
- * edit, is none.
- */
-haze?: number, 
-/**
  * Colour grading wheels (DESIGN.md §7, "Colour grading"): a colour and a lightness for the shadows,
  * midtones and highlights, and one for all of it. Absent, and left out of the serialized edit, is none.
  */
@@ -87,17 +68,7 @@ spots?: Array<Spot>,
  */
 cameraProfile?: string, 
 /**
- * The photo is a film negative to invert (DESIGN.md §7, "Negatives"). Absent, and left out of the serialized
- * edit, is a positive.
- */
-negative?: Negative, 
-/**
  * Purple and green fringes taken out (DESIGN.md §15, "Defringe"). Absent, and left out of the serialized edit,
  * is none.
  */
-defringe?: Defringe, 
-/**
- * A 3D LUT applied after develop as a look (DESIGN.md §15, "3D LUTs"). Absent, and left out of the
- * serialized edit, is none.
- */
-lut?: LookLut, };
+defringe?: Defringe, };

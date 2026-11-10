@@ -16,7 +16,7 @@ import rcdFinalWgsl from './wgsl/ingest_rcd_rb_green.wgsl?raw';
 import xtransBinWgsl from './wgsl/ingest_xtrans_bin.wgsl?raw';
 import downsampleWgsl from './wgsl/ingest_downsample.wgsl?raw';
 import resampleWgsl from './wgsl/ingest_resample.wgsl?raw';
-import { kernel, type Binding } from './depth';
+import { kernel, type Binding } from './kernel';
 
 /** A raw mosaic as LibRaw's shim hands it over (`sc_mosaic`; `sidecar_engine::MosaicInput`). */
 export type Mosaic = {

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# LibRaw and the server's shim, built for the browser with Emscripten (docs/MOBILE.md, stage 2). Writes
-# mobile/static/libraw/sidecar_libraw.{js,wasm}, which are build products and not committed. The module serves them
-# at /m/libraw/, and the editor's RAW worker (web/src/lib/local/raw.worker.ts) loads them from there at run time.
+# LibRaw and the native shim, built for the browser with Emscripten (docs/SERVERLESS.md). Writes
+# web/static/libraw/sidecar_libraw.{js,wasm}, which are build products and not committed. The web app serves them
+# at /libraw/, and the editor's RAW worker (web/src/lib/local/raw.worker.ts) loads them from there at run time.
 #
 # The object list is LibRaw's own (LIB_OBJECTS in third_party/libraw/Makefile.dist), as crates/libraw-sys/build.rs
 # reads it for the server. LibRaw is used under CDDL-1.0, as the server uses it. Needs `emcc` on PATH: the
@@ -12,8 +12,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 libraw="$root/third_party/libraw"
 shim="$root/crates/libraw-sys/shim"
-out="$root/mobile/static/libraw"
-obj="${SIDECAR_LIBRAW_WASM_OBJ:-$root/mobile/libraw/.obj}"
+out="$root/web/static/libraw"
+obj="${SIDECAR_LIBRAW_WASM_OBJ:-$root/web/libraw/.obj}"
 mkdir -p "$out" "$obj"
 
 objects=$(sed -n '/^LIB_OBJECTS=/,/^$/p' "$libraw/Makefile.dist" | tr ' \\' '\n\n' | sed -n 's#^object/\(.*\)\.o$#\1#p')

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Types for the Emscripten module mobile/libraw/build.sh writes into the mobile module (mobile/static/libraw/), which
-// serves it at /m/libraw/; raw.worker.ts loads it from there at run time.
+// Types for the Emscripten module web/libraw/build.sh writes into web/static/libraw/, which
+// serves it at /libraw/; raw.worker.ts loads it from there at run time.
 export type LibRaw = {
 	HEAPU8: Uint8Array;
 	HEAPU16: Uint16Array;

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // LibRaw in a Web Worker, so unpacking a RAW (half a second to a few seconds on a phone) never stalls the page.
-// The module is mobile/libraw's build of LibRaw and the server's shim; see ./raw.ts for what comes back.
+// The module is web/libraw's build of LibRaw and the server's shim; see ./raw.ts for what comes back.
 //
-// It is loaded at run time from the mobile module, which serves it where an image with a -mobile target is
-// deployed (docs/MOBILE.md), rather than bundled: the main app then builds without Emscripten, and a
-// deployment without the module simply has no RAW decoding on the device (`rawOnDevice` in ./raw.ts).
+// It is loaded at run time from /libraw/ (web/libraw/build.sh writes it into web/static/libraw/) rather than
+// bundled: the app then builds without Emscripten, and a build without it simply has no RAW decoding on the
+// device (`rawOnDevice` in ./raw.ts). See docs/SERVERLESS.md.
 /// <reference lib="webworker" />
 import type createLibRaw from './sidecar_libraw';
 import type { RawInfo, RawResult } from './raw';

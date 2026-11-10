@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Browsing folders (DESIGN.md §3, "Browsing folders"): the folders Immich doesn't stand in front of — the editing
-folder, a library given to Sidecar without Immich — listed one level at a time, and a photo opened by choosing it.
+Browsing folders (DESIGN.md §3, "Browsing folders"): the folders Sidecar is configured for
+(`SIDECAR_ROOTS`), listed one level at a time, and a photo opened by choosing it.
 Names only: nothing is decoded or written by looking. -->
 <script lang="ts">
 	import { api } from '$lib/api';
 
-	type Root = { index: number; name: string; intake: boolean };
+	type Root = { index: number; name: string };
 	type Listing = { root: string; dir: string; folders: string[]; files: { name: string; size: number; modified: number; edited: boolean }[]; truncated: boolean };
 
 	let roots = $state<Root[]>([]);

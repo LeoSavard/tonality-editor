@@ -11,5 +11,3 @@ else
   : "${SIDECAR_TARGET_DIR:=/cache/core-wt/$SIDECAR_WORKTREE/target}"
   : "${SIDECAR_STATE_DIR:=/cache/core-wt/$SIDECAR_WORKTREE/state}"
 fi
-# The primary checkout, where ./dev/ml-models leaves the model weights every worktree can share.
-SIDECAR_MAIN_CHECKOUT="$(cd "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"

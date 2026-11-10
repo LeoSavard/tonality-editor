@@ -209,7 +209,7 @@ fn is_zero(m: &[[f64; 3]; 3]) -> bool {
 }
 
 /// The colour data LibRaw reads from a file, as the server's shim (`sc_info`) and the browser's LibRaw build
-/// (mobile/libraw/wasm_api.cpp, in these camelCase names) hand it over. One mapping to a `CameraColor` for both.
+/// (web/libraw/wasm_api.cpp, in these camelCase names) hand it over. One mapping to a `CameraColor` for both.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LibrawColor {
@@ -477,7 +477,7 @@ mod tests {
         );
     }
 
-    /// The JSON the browser's LibRaw build writes (mobile/libraw/wasm_api.cpp) is what `LibrawColor` reads, field
+    /// The JSON the browser's LibRaw build writes (web/libraw/wasm_api.cpp) is what `LibrawColor` reads, field
     /// for field, and maps as the server's shim does: a camera's matrix, its as-shot multipliers over green.
     #[test]
     fn libraw_color_reads_the_browser_builds_json() {
