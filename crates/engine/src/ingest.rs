@@ -69,6 +69,24 @@ pub struct Ingest {
 }
 
 /// Crop offsets that put the mosaic on the phase the shaders expect, and the resulting crop size.
+/// `IngestParams::clip` for a mosaic: `sidecar_color::levels::ingest_clip` from the brightest sample and each
+/// CFA colour's top of range. `web/src/lib/gpu/levels.ts` is the browser's copy.
+fn clip_level(m: &MosaicInput) -> f32 {
+    use sidecar_color::levels::{TopOfRange, clip_threshold, ingest_clip};
+    let mut tops: [TopOfRange; 4] = std::array::from_fn(|c| TopOfRange::new(m.white, m.black[c]));
+    let mut max = 0u16;
+    for (y, row) in m.data.chunks_exact(m.width as usize).enumerate() {
+        let colours = &m.pattern[y % m.period as usize];
+        for (x, &v) in row.iter().enumerate() {
+            max = max.max(v);
+            tops[colours[x % m.period as usize] as usize].add(v as f32);
+        }
+    }
+    let blk = m.black.iter().copied().fold(f32::MAX, f32::min);
+    let white_obs = ((max as f32 - blk) / (m.white - blk)).min(1.0);
+    ingest_clip(white_obs, clip_threshold(&tops))
+}
+
 fn phase(m: &MosaicInput) -> Result<(u32, u32, u32, u32, u32)> {
     let colour = |y: u32, x: u32| match m.pattern[(y % m.period) as usize][(x % m.period) as usize]
     {
@@ -220,22 +238,14 @@ impl Ingest {
                 m.pattern[((i / 6 + oy) % m.period) as usize][((i % 6 + ox) % m.period) as usize];
             pattern[(i / 4) as usize][(i % 4) as usize] = c as u32;
         }
-        let white_obs = {
-            let max = m.data.iter().copied().max().unwrap_or(0) as f32;
-            let blk = m.black.iter().copied().fold(f32::MAX, f32::min);
-            ((max - blk) / (m.white - blk)).min(1.0)
-        };
+        let clip = clip_level(m);
         let base = IngestParams {
             in_size: [w, h],
             out_size: [w, h],
             black: m.black,
             wb: [wb[0], wb[1], wb[2], wb[1]],
             white: m.white,
-            clip: if white_obs > 0.5 {
-                (white_obs * 0.98).min(0.985)
-            } else {
-                0.985
-            },
+            clip,
             desat: 0.3,
             _unused: 0.0,
             sensor,
@@ -596,5 +606,52 @@ mod tests {
         };
         let (ox, oy, w, h, sensor) = phase(&m).unwrap();
         assert_eq!((ox, oy, w, h, sensor), (1, 0, 2, 4, 0));
+    }
+
+    /// The clip level of a synthetic RGGB frame whose greens stop short of declared, and of the same frame
+    /// reaching declared everywhere. `web/scripts/levels-check.mjs` builds the same frames and asserts the
+    /// same numbers for the browser's copy (`web/src/lib/gpu/levels.ts`).
+    #[test]
+    fn clip_level_matches_the_browser() {
+        let mosaic = |green_ceiling: f32| {
+            let (w, h, black, white) = (512u32, 512u32, 512.0f32, 16383.0f32);
+            let data: Vec<u16> = (0..w * h)
+                .map(|i| {
+                    let (x, y) = (i % w, i / w);
+                    let hash = (i.wrapping_mul(2654435761) % 1000) as f64 / 1000.0;
+                    let level = black as f64
+                        + (white - black) as f64
+                            * (1.2 * ((x + y) as f64 / (w + h) as f64 + 0.1 * hash)).min(1.0);
+                    let green = (x + y) % 2 == 1;
+                    (if green {
+                        level.min(green_ceiling as f64)
+                    } else {
+                        level
+                    })
+                    .round() as u16
+                })
+                .collect();
+            (data, w, h, black, white)
+        };
+        let clip = |green_ceiling: f32| {
+            let (data, width, height, black, white) = mosaic(green_ceiling);
+            let mut pattern = [[0u8; 6]; 6];
+            for (r, row) in pattern.iter_mut().enumerate() {
+                for (c, v) in row.iter_mut().enumerate() {
+                    *v = [[0, 1], [3, 2]][r % 2][c % 2];
+                }
+            }
+            clip_level(&MosaicInput {
+                width,
+                height,
+                data: &data,
+                black: [black; 4],
+                white,
+                pattern,
+                period: 2,
+            })
+        };
+        assert_eq!(clip(16383.0), 0.98);
+        assert_eq!(clip(15800.0), 0.943_632_84);
     }
 }

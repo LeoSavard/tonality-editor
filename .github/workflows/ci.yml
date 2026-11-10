@@ -56,3 +56,6 @@ jobs:
       - run: cargo run -p sidecar-devtools -- parity compare web/static/parity testdata/parity-out
       - working-directory: web
         run: npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json
+      # The browser's clip level against the numbers crates/engine/src/ingest.rs asserts for the same frames.
+      - working-directory: web
+        run: node scripts/levels-check.mjs

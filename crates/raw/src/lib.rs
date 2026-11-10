@@ -14,7 +14,8 @@ pub mod dng_write;
 pub mod formats;
 pub mod lens;
 pub mod lensfun;
-pub mod levels;
+/// Where a sensor channel saturates: in `sidecar-color` so the GPU ingest can ask it too.
+pub use sidecar_color::levels;
 pub mod linear_dng;
 pub use af::AfPoint;
 pub use decoded::SourceSpace;

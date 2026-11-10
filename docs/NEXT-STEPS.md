@@ -102,6 +102,19 @@ clipped sun in `survey_5285` becomes a **saturated magenta patch** at −100 (pa
 highlight reconstruction's colour being pulled into view, not something Keep detail causes.
 
 ### 3. Isolate the "clipped turns grey" behaviour, then propose — do not build first
+
+**Progress, 2026-11-10.**
+- *Use `sidecar-dev ingest`, not `develop`, for anything about highlights.* `develop` decodes through LibRaw's
+  own demosaic (`develop_linear`), without the GPU ingest and highlight reconstruction the server runs. The
+  Keep detail sheet in step 2 was made with `develop`; remake it with `ingest` before showing it again.
+- *The magenta sun was a bug, now fixed* (DESIGN.md §5, step 8): the clip level ignored a channel saturating
+  below the others. Only `survey_5285.NEF` (Nikon D7000) changes among the test files. Worth a scan of one
+  blown frame per camera body in the owner's library with `sidecar-dev levels` (read-only) to see which other
+  bodies saturate per channel.
+- *Grey is confirmed on real reconstruction*: with the magenta gone, the reconstructed sun area at Highlights
+  −100 is a flat light grey (`testdata/cache/clip-fix-survey.jpg`, right). Sub-steps 1–2 below still stand for
+  the numbers; the remedies in 4 are unchanged.
+
 1. Use `sidecar-dev levels <file>` to find where the sensor clips, in stops over grey, on `_D5N3075.NEF`.
 2. Render Highlights 0 / −50 / −100 and read the window's output level. Confirm the 1.65-stop figure above.
 3. Find what draws the blue rim: render with highlight reconstruction off and on (ingest), and with the fade

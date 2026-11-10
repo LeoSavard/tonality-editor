@@ -1332,6 +1332,13 @@ On first open, cached by `assetKey + ProcessVersion + IngestGeneration`:
 6. **Pre-WB** — multiply by as-shot `cam_mul`; demosaic algorithms assume roughly neutral input.
 7. **Demosaic** — RCD for Bayer, ported from vkdt's compute shaders; Markesteijn 3-pass for X-Trans, ported from LibRaw. Both WGSL compute (§12).
 8. **Highlight reconstruction** — rebuild clipped channels from unclipped neighbours using the mask (multi-scale inpainting, after vkdt's `hilite` module), at as-shot WB.
+   A sample counts as clipped at one level, `IngestParams::clip` (`sidecar_color::levels::ingest_clip`; the
+   browser's copy is `web/src/lib/gpu/levels.ts`, held to the same numbers by `web/scripts/levels-check.mjs`):
+   98 % of the brightest sample, lowered to 98 % of any CFA colour whose samples pile up short of declared
+   (`TopOfRange`, a histogram of the top of the range). A Nikon D7000's greens stop at 0.963 while its red and
+   blue reach 1.0; under the brightest sample alone the stuck greens read as measured and a blown sun came out
+   magenta, which Highlights −100 then pulled into plain view. Of 14 test files only that one renders
+   differently (`testdata/cache/clip-fix-survey.jpg`, before | after); the others are identical bit for bit.
 9. **Undo pre-WB** — divide `cam_mul` back out, leaving camera-native linear RGB — what the client's WB module expects.
 10. **Orientation** — apply EXIF `flip`.
 11. **Session buffer** — keep the full-resolution result in VRAM (45 MP × RGBA16F ≈ 360 MB) for loupe tiles; LRU-evicted against the VRAM budget.

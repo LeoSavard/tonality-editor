@@ -113,9 +113,42 @@ pub fn clip_threshold(channels: &[TopOfRange; 4]) -> [f32; 4] {
     std::array::from_fn(|c| channels[c].threshold())
 }
 
+/// A spike below this is a channel saturating short of the declared maximum; at or above it, the channel
+/// reaches declared (the top bin's edge clamps to `threshold`'s 0.995).
+const SHORT_OF_DECLARED: f32 = 0.99;
+
+/// The one clip level the GPU ingest compares every normalized sample against (`IngestParams::clip`):
+/// 98 % of where the frame saturates. Where that is was the brightest sample anywhere (`white_obs`, a
+/// fraction of declared above black), which misses a channel that saturates lower than the others: on a
+/// Nikon D7000 the greens stop at 0.963 while red and blue reach 1.0, so a green stuck at its ceiling read as
+/// measured and a blown sun came out magenta. A channel whose samples pile up short of declared
+/// (`TopOfRange`) now lowers it to its own ceiling; a frame whose channels all reach declared is unchanged.
+pub fn ingest_clip(white_obs: f32, thresholds: [f32; 4]) -> f32 {
+    let observed = if white_obs > 0.5 {
+        (white_obs * 0.98).min(0.985)
+    } else {
+        0.985
+    };
+    thresholds
+        .into_iter()
+        .filter(|&t| t < SHORT_OF_DECLARED)
+        .fold(observed, |clip, t| clip.min(0.98 * t))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The ingest's clip level: unchanged when every channel reaches declared, lowered to 98 % of a channel
+    /// that saturates short of it, and never raised by one.
+    #[test]
+    fn the_ingest_clips_at_the_lowest_channel_that_saturates() {
+        assert_eq!(ingest_clip(1.0, [0.995; 4]), 0.98);
+        assert_eq!(ingest_clip(0.3, [0.995; 4]), 0.985);
+        let d7000 = ingest_clip(1.0, [0.995, 0.9629, 0.995, 0.9629]);
+        assert!((d7000 - 0.98 * 0.9629).abs() < 1e-6, "got {d7000}");
+        assert_eq!(ingest_clip(0.9, [0.995, 0.97, 0.995, 0.97]), 0.98 * 0.9);
+    }
 
     /// A frame that saturates where the file says it does: no spike short of the top, so the threshold
     /// stays at the declared maximum.
