@@ -168,20 +168,50 @@ pub async fn open(
     let Some(path) = inside(root, &body.path).filter(|p| p.is_file()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    match admit_file(&app, path).await {
+        Ok(key) => Json(serde_json::json!({ "key": key })).into_response(),
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
+/// The asset key of a photo inside a root, or why it can't be opened.
+async fn admit_file(app: &Arc<App>, path: PathBuf) -> Result<String, (StatusCode, String)> {
     let file_name = path
         .file_name()
         .map(|f| f.to_string_lossy().into_owned())
         .unwrap_or_default();
     if !sidecar_raw::formats::is_editable(&path) {
-        return (
+        return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
             crate::cant_open(&file_name),
-        )
-            .into_response();
+        ));
     }
-    match admit(&app, path, file_name).await {
-        Ok(key) => Json(serde_json::json!({ "key": key })).into_response(),
-        Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response(),
+    admit(app, path, file_name)
+        .await
+        .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))
+}
+
+#[derive(Deserialize)]
+pub struct OpenQuery {
+    path: PathBuf,
+}
+
+/// `GET /open?path=…` — the editor on a photo named by its path on this machine: what a file manager's
+/// "Open with", a script or a bookmark uses. The path must lie inside one of the roots, like any other.
+pub async fn open_path(State(app): State<Arc<App>>, Query(q): Query<OpenQuery>) -> Response {
+    let Some(path) = q.path.canonicalize().ok().filter(|p| {
+        p.is_file()
+            && app
+                .config
+                .roots
+                .iter()
+                .any(|r| r.mount.canonicalize().is_ok_and(|m| p.starts_with(m)))
+    }) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match admit_file(&app, path).await {
+        Ok(key) => axum::response::Redirect::to(&format!("/edit/{key}")).into_response(),
+        Err(refusal) => refusal.into_response(),
     }
 }
 

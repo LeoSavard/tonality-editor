@@ -809,6 +809,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/api/folders/{root}/open",
             axum::routing::post(folders::open),
         )
+        .route("/open", get(folders::open_path))
         .route("/api/presets", get(presets::list).post(presets::create))
         .route("/api/presets/{id}", axum::routing::delete(presets::remove))
         .route("/api/assets/{key}/meta", get(meta))

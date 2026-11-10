@@ -50,7 +50,7 @@ try {
 	// Keyed by the section's label in `allSections`, not by its id: 'Mixer' is the section the panel calls
 	// 'color'. An unknown label used to click an arbitrary button and then wait out the timeout on a tab that
 	// was never coming, so a renamed section cost thirty silent seconds; say so instead.
-	const GROUP = { 'White balance': 'Colour', Film: 'Colour', Mixer: 'Colour', 'Colour grading': 'Colour', Light: 'Light', Curve: 'Light', 'Crop and straighten': 'Crop and straighten', Depth: 'Processing', Masks: 'Processing', Retouch: 'Processing', Detail: 'Processing', Lens: 'Processing', History: 'History' };
+	const GROUP = { 'White balance': 'Colour', 'Black and white': 'Colour', Mixer: 'Colour', 'Colour grading': 'Colour', Light: 'Light', Curve: 'Light', 'Crop and straighten': 'Crop and straighten', Masks: 'Processing', Retouch: 'Processing', Detail: 'Processing', Lens: 'Processing', History: 'History' };
 	async function section(label) {
 		if (narrow) {
 			if (!GROUP[label]) throw new Error(`no group for section "${label}" — has it been renamed?`);
@@ -127,20 +127,14 @@ try {
 		await set('whites', 10);
 		await set('blacks', -5);
 	});
-	await step('film', async () => {
-		await section('Film');
-		await (await visible(page.getByRole('radio', { name: 'Film' }))).click();
-		await set('film-amount', 80);
-		await set('film-interlayer', 45);
+	await step('black and white', async () => {
+		await section('Black and white');
+		await (await visible(page.getByRole('radio', { name: 'Black & white' }))).click();
+		await (await visible(page.getByRole('radio', { name: /^Orthochromatic/ }))).click();
+		await (await visible(page.getByRole('radio', { name: 'Red', exact: true }))).click();
+		await (await visible(page.getByRole('radio', { name: 'Tungsten' }))).click();
 		await set('grain-amount', 30);
 		await set('grain-size', 40);
-	});
-	await step('black and white', async () => {
-		await section('Film');
-		await (await visible(page.getByRole('radio', { name: 'Black & white' }))).click();
-		await (await visible(page.getByRole('radio', { name: /^High acutance/ }))).click();
-		await (await visible(page.getByRole('radio', { name: 'Tungsten' }))).click();
-		await set('mono-development', 1);
 	});
 	await step('curve', async () => {
 		await section('Curve');
@@ -155,7 +149,7 @@ try {
 	await step('color', async () => {
 		await section('Mixer');
 		await set('saturation', 15);
-		await (await visible(page.getByRole('radio', { name: 'Blue' }))).click();
+		await (await visible(page.getByRole('radio', { name: 'Blue', exact: true }))).click();
 		await set('mix-sat', -40);
 	});
 	await step('detail', async () => {
