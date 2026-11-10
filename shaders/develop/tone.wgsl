@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Sidecar contributors
 //! requires: common/transfer.wgsl common/color.wgsl
-// Module 4 — tone map. Luminance is log-encoded between black and white EV, shaped by a normalized
-// logistic curve, then by the user's monotone curve (a 4,096-entry LUT over display-encoded values).
-// RGB is scaled by the luminance ratio, which keeps channel ratios and therefore hue.
-
-/// Where the fade to neutral begins, in display-linear luminance — about a stop under white. Swept against
-/// pictures: starting here clears the coloured band beside a blown area while leaving a bright blue sky and
-/// every midtone alone (0.25 took more of the sky with it, 0.75 left the band showing).
-const BLEACH_FROM = 0.5;
+// Module 4 — tone map. Below middle grey, luminance is log-encoded between black and white EV and shaped by a
+// normalized logistic; above it, a straight segment in log-log meets a shoulder that reaches white at the white
+// point. Then the user's monotone curve (a 4,096-entry LUT over display-encoded values). RGB is scaled by the
+// luminance ratio, which keeps channel ratios and therefore hue. Highlights, Shadows and Contrast are not here:
+// they act on the scene's light before this (`develop/light.wgsl`).
 
 fn lut_sample(lut: texture_1d<f32>, v: f32) -> f32 {
   let last = textureDimensions(lut) - 1u;
@@ -22,7 +19,7 @@ fn logistic(x: f32, k: f32, p: f32) -> f32 {
   return 1.0 / (1.0 + exp(-k * (x - p)));
 }
 
-/// Middle grey, sRGB-encoded: where Contrast pivots on a developed file, as the RAW curve pivots on it too.
+/// Middle grey, sRGB-encoded: where a mask layer's Contrast pivots (`develop/masks.wgsl`).
 const GREY_ENC = 0.4613561295;
 /// How far Blacks and Whites at ±100 move a developed file's black and white points, in encoded units.
 const BLACKS_RANGE = 0.1;
@@ -51,14 +48,6 @@ fn tone_display_curve_in(c: vec3f, tone: vec4f) -> f32 {
   let in_hi = 1.0 - max(tone.y, 0.0) * WHITES_RANGE;
   let out_hi = 1.0 + min(tone.y, 0.0) * WHITES_RANGE;
   e = out_lo + (out_hi - out_lo) * clamp((e - in_lo) / (in_hi - in_lo), 0.0, 1.0);
-  // Contrast: a power S-curve through middle grey, the identity at exponent 1, with the same slope on both
-  // sides of the pivot.
-  let g = tone.z;
-  if (e < GREY_ENC) {
-    e = GREY_ENC * pow(max(e, 0.0) / GREY_ENC, g);
-  } else {
-    e = 1.0 - (1.0 - GREY_ENC) * pow(max(1.0 - e, 0.0) / (1.0 - GREY_ENC), g);
-  }
   return e;
 }
 
@@ -82,69 +71,37 @@ fn straight_stops(u: f32, white_ev: f32, order: f32) -> f32 {
   return k + (HEADROOM_STOPS - k) * (1.0 - pow(1.0 - t, n));
 }
 
-/// Contrast above grey. A fixed segment has no steepness of its own for the slider to set, so Contrast
-/// grades it the way it grades a developed file: a power S-curve through encoded middle grey, the identity
-/// at exponent 1, which leaves grey itself exactly where the segment puts it.
-fn contrast_above_grey(e: f32, g: f32) -> f32 {
-  return 1.0 - (1.0 - GREY_ENC) * pow(max(1.0 - e, 0.0) / (1.0 - GREY_ENC), g);
-}
+/// The shoulder's order: 3 holds the straight segment to +1.5 EV at the default white point and pays for it
+/// above +2.5. Mirrors `sidecar_color::params::SHOULDER_ORDER`.
+const SHOULDER_ORDER = 3.0;
 
 // Module 4 for a RAW, up to the user's curve: the encoded value the base curve gives this luminance.
-// `shape.x` is the shoulder's order above grey, 0 for the logistic an edit from before `PROCESS_VERSION` 6
-// renders with; `shape.y` is Contrast as an exponent. Below grey it is the logistic either way.
-fn tone_map_curve_in(c: vec3f, tone: vec4f, shape: vec4f) -> f32 {
+fn tone_map_curve_in(c: vec3f, tone: vec4f) -> f32 {
   let y = dot(c, LUMA_2020);
   if (y <= 1e-10) { return 0.0; }
-  if (shape.x > 1.0) {
-    let u = log2(y / 0.18);
-    if (u >= 0.0) {
-      return contrast_above_grey(srgb_encode1(0.18 * exp2(straight_stops(u, tone.y, shape.x))), shape.y);
-    }
-  }
-  let x = clamp((log2(y / 0.18) - tone.x) / (tone.y - tone.x), 0.0, 1.0);
+  let u = log2(y / 0.18);
+  if (u >= 0.0) { return srgb_encode1(0.18 * exp2(straight_stops(u, tone.y, SHOULDER_ORDER))); }
+  let x = clamp((u - tone.x) / (tone.y - tone.x), 0.0, 1.0);
   let s0 = logistic(0.0, tone.z, tone.w);
   let s1 = logistic(1.0, tone.z, tone.w);
   return (logistic(x, tone.z, tone.w) - s0) / (s1 - s0);
 }
 
-// Module 4 for a RAW, rendered as film: each channel through the characteristic curve on its own, as each of a
-// colour film's three layers has its own, after interlayer effects spread the channels apart in log exposure
-// (`spread` stops per stop away from their mean; a neutral has no spread to widen). Returns the encoded value
-// per channel that the user's curve then takes; decoding it per channel finishes.
-fn film_curve_in(c: vec3f, tone: vec4f, spread: f32) -> vec3f {
-  // A channel at zero has no log: hold it four stops under the black point, where the curve is flat anyway.
-  let lowest = 0.18 * exp2(tone.x - 4.0);
-  let x = log2(max(c, vec3f(lowest)) / 0.18);
-  let xs = x + spread * (x - vec3f((x.r + x.g + x.b) / 3.0));
-  let t = clamp((xs - vec3f(tone.x)) / (tone.y - tone.x), vec3f(0.0), vec3f(1.0));
-  let s0 = logistic(0.0, tone.z, tone.w);
-  let s1 = logistic(1.0, tone.z, tone.w);
-  return (vec3f(logistic(t.r, tone.z, tone.w), logistic(t.g, tone.z, tone.w), logistic(t.b, tone.z, tone.w)) - vec3f(s0)) / (s1 - s0);
-}
-
 // Scale `c` to the luminance the curves settled on, `e` display-encoded.
-fn tone_apply(c: vec3f, e: f32, developed: bool, bleach: f32) -> vec3f {
+fn tone_apply(c: vec3f, e: f32, developed: bool) -> vec3f {
   let y_out = srgb_decode1(e);
-  if (developed) {
-    let y = max(dot(c, LUMA_2020), 0.0);
-    // Black has no hue to keep, and a ratio can't lift it: Blacks + raises it to a neutral grey.
-    if (y <= 1e-10) { return vec3f(y_out); }
-    return c * (y_out / y);
-  }
   let y = dot(c, LUMA_2020);
-  if (y <= 1e-10) { return vec3f(0.0); }
-  // A detector's receptors saturate one after another, so a bright colour loses its cast before it reaches
-  // white. Scaling by the luminance ratio alone holds chromaticity at full strength right up to the ceiling,
-  // which leaves a coloured band wherever the picture gets there — so fade toward a neutral of the same
-  // luminance over the last stop. `vec3f(y_out)` has exactly that luminance: the weights sum to 1.
-  let t = smoothstep(BLEACH_FROM, 1.0, y_out) * bleach;
-  return mix(c * (y_out / y), vec3f(y_out), t);
+  if (y <= 1e-10) {
+    // Black has no hue to keep, and a ratio can't lift it: a developed file's Blacks + raises it to a neutral grey.
+    return select(vec3f(0.0), vec3f(y_out), developed);
+  }
+  return c * (y_out / y);
 }
 
 fn tone_display(c: vec3f, tone: vec4f, lut: texture_1d<f32>) -> vec3f {
-  return tone_apply(c, lut_sample(lut, tone_display_curve_in(c, tone)), true, 0.0);
+  return tone_apply(c, lut_sample(lut, tone_display_curve_in(c, tone)), true);
 }
 
-fn tone_map(c: vec3f, tone: vec4f, shape: vec4f, lut: texture_1d<f32>) -> vec3f {
-  return tone_apply(c, lut_sample(lut, tone_map_curve_in(c, tone, shape)), false, 0.0);
+fn tone_map(c: vec3f, tone: vec4f, lut: texture_1d<f32>) -> vec3f {
+  return tone_apply(c, lut_sample(lut, tone_map_curve_in(c, tone)), false);
 }

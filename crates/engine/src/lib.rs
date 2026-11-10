@@ -6,10 +6,8 @@ use anyhow::{Context, Result};
 
 pub mod brush;
 pub mod compute;
-pub mod depth;
 pub mod detail;
 pub mod develop;
-pub mod focus;
 pub mod guided;
 pub mod haze;
 pub mod ingest;
@@ -17,10 +15,8 @@ pub mod lens;
 pub mod noise;
 pub mod pyramid;
 pub mod retouch;
-pub mod sky;
 pub mod warp;
-pub use develop::{DevelopPass, Masks, needs_density_map, needs_haze_map, needs_local_map};
-pub use focus::focus_energy;
+pub use develop::{DevelopPass, Masks, needs_haze_map, needs_local_map};
 pub use ingest::{Ingest, MosaicInput};
 
 /// Linear RGBA image in f32, row-major, top-left origin.

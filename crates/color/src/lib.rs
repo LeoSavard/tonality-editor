@@ -10,6 +10,7 @@ pub mod dcp;
 pub mod geometry;
 pub mod icc;
 pub mod lens;
+pub mod maps;
 pub mod mat;
 pub mod params;
 pub mod spectral;

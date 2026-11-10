@@ -483,10 +483,10 @@ pub const DEFAULT_BLACK_EV: f64 = -8.0;
 /// reached white at all**: 0 of 196 frames held a single pixel there (`docs/ROADMAP.md`).
 pub const DEFAULT_WHITE_EV: f64 = 3.63;
 
-/// The shoulder a new edit renders with above middle grey, chosen from pictures against orders 2 and 4
+/// The shoulder the rendering has above middle grey (`develop/tone.wgsl` mirrors it), chosen from pictures against orders 2 and 4
 /// (`docs/ROADMAP.md`, "Tone curve above middle grey"): 2 gives most of the straight segment away, 4 buys
 /// another half stop of it and flattens the last stops almost completely.
-pub const DEFAULT_SHOULDER_ORDER: f64 = 3.0;
+pub const SHOULDER_ORDER: f64 = 3.0;
 
 impl Default for Tone {
     fn default() -> Self {

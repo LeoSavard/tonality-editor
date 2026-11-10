@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Sidecar contributors
-// Adjacency map, pass 1 of 3 (`sidecar_color::developer`): the frame averaged down by `P.x` in each direction —
-// camera light and the highlight flag alike — for develop to turn into the film's log exposure (pass 2, the
-// develop pass itself with `mono.z` set), which `density_blur.wgsl` then blurs (pass 3).
+// The whole frame averaged down by `P.x` in each direction — camera light and the highlight flag alike — for the
+// whole-frame maps (`sidecar_color::maps`): Texture and Clarity's, and Dehaze's.
 
 @group(0) @binding(0) var<uniform> P: vec4f;
 @group(0) @binding(1) var src: texture_2d<f32>;

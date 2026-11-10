@@ -87,7 +87,7 @@ impl Haze {
     ) -> (wgpu::Texture, wgpu::Texture) {
         let size = [small.width(), small.height()];
         let texels =
-            frame[0].max(frame[1]) as f64 / sidecar_color::developer::map_scale(frame) as f64;
+            frame[0].max(frame[1]) as f64 / sidecar_color::maps::map_scale(frame) as f64;
         let p = HazeParams {
             cam_to_work,
             wb: [wb[0], wb[1], wb[2], 0.0],

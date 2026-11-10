@@ -3,8 +3,8 @@
 // Module 3b — gamut compression. Implements the published formulas of the ACES Reference Gamut
 // Compression (Academy Software Foundation, aces-core, Apache-2.0): distance from the achromatic axis is
 // compressed beyond a threshold toward a limit, so saturated lights don't produce negative channels. The
-// thresholds and limits were derived in ACEScg, so since `PROCESS_VERSION` 9 the working Rec.2020 colour is
-// taken there for it (`Tone::gamut_ap1`) and brought back; an older edit compresses in Rec.2020, as it did.
+// thresholds and limits were derived in ACEScg, so the working Rec.2020 colour is taken there for it and
+// brought back.
 
 const GC_THRESHOLD = vec3f(0.815, 0.803, 0.880);
 const GC_LIMIT = vec3f(1.147, 1.264, 1.312);
@@ -42,8 +42,7 @@ fn gamut_compress_in(c: vec3f) -> vec3f {
   return vec3f(ach) - cd * ach;
 }
 
-// Compress `c` (linear Rec.2020): in ACEScg when `ap1`, in Rec.2020 itself otherwise.
-fn gamut_compress(c: vec3f, ap1: bool) -> vec3f {
-  if (!ap1) { return gamut_compress_in(c); }
+// Compress `c` (linear Rec.2020) in ACEScg.
+fn gamut_compress(c: vec3f) -> vec3f {
   return AP1_TO_REC2020 * gamut_compress_in(REC2020_TO_AP1 * c);
 }
