@@ -10,6 +10,8 @@ version.workspace = true
 luts = ["dep:sha2"]
 # Soft proofing (docs/MODULES.md): `/api/proofs`, printer profiles composed into a proof table by LittleCMS.
 proof = ["dep:sha2", "dep:lcms2", "dep:lcms2-sys"]
+# Virtual copies (docs/MODULES.md): `<key>~c……` keys on the edit routes and `/api/assets/{key}/copies`.
+copies = []
 
 [dependencies]
 sha2 = { version = "0.10", optional = true }

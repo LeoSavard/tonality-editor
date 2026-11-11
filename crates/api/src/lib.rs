@@ -4,6 +4,8 @@
 //! and rendering and is reached over HTTP on the same host.
 
 pub mod config;
+#[cfg(feature = "copies")]
+mod copies;
 pub mod export;
 mod folders;
 mod lensfun;
@@ -104,7 +106,7 @@ pub struct AssetRecord {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Desk {
+pub(crate) struct Desk {
     recent: Vec<RecentItem>,
     #[serde(default)]
     settings: Settings,
@@ -176,7 +178,7 @@ async fn admit(app: &Arc<App>, path: std::path::PathBuf, file_name: String) -> R
 
 /// How many photographs stay in Recent. It is a way back to what you were working on, not a library view:
 /// past this the list is scrolling rather than remembering, and every row costs a thumbnail to render.
-const RECENT_KEPT: usize = 40;
+pub(crate) const RECENT_KEPT: usize = 40;
 
 async fn get_settings(State(app): State<Arc<App>>) -> Response {
     let d: Desk = app.store.get("desk", LOCAL).await.unwrap_or_default();
@@ -199,11 +201,35 @@ async fn put_settings(State(app): State<Arc<App>>, Json(settings): Json<Settings
 
 async fn recent(State(app): State<Arc<App>>) -> Response {
     let d: Desk = app.store.get("desk", LOCAL).await.unwrap_or_default();
-    Json(d.recent).into_response()
+    // A virtual copy's entry, from a build with the `copies` module, is kept but not offered by one without it.
+    let openable: Vec<_> = d
+        .recent
+        .into_iter()
+        .filter(|r| split_key(&r.asset_key).is_some())
+        .collect();
+    Json(openable).into_response()
 }
 
 pub(crate) fn valid_key(key: &str) -> bool {
     key.len() == 40 && key.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A key as the editor holds it: the photo's own, or — with the `copies` module — a virtual copy's,
+/// `<key>~<copy id>` (DESIGN.md §15, "Virtual copies"). The photo's part is what everything about the file is
+/// keyed on; the copy only says which edit. `None` for anything else, which every route answers as not found.
+pub(crate) fn split_key(key: &str) -> Option<(&str, Option<&str>)> {
+    match key.split_once('~') {
+        None => Some((key, None)),
+        #[cfg(feature = "copies")]
+        Some((k, c))
+            if c.len() == 7
+                && c.starts_with('c')
+                && c[1..].bytes().all(|b| b.is_ascii_hexdigit()) =>
+        {
+            Some((k, Some(c)))
+        }
+        _ => None,
+    }
 }
 
 /// The asset record, if the photo has been opened and is still where it was. A photo that moved is opened
@@ -320,13 +346,17 @@ const THUMB_EDGE: u32 = 480;
 /// expensive part (reading the RAW) is paid once by whatever opened the photo first. Cached for an hour by
 /// the browser, keyed on the edit's etag so a re-edit shows through.
 async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
+    let Some((key, copy)) = split_key(&key).map(|(k, c)| (k.to_string(), c.map(String::from)))
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let path = rec.path.clone();
     let Ok(edit) = tokio::task::spawn_blocking(move || {
         SidecarDoc::load(&path)
-            .map(|d| d.edit())
+            .and_then(|d| d.edit_for(copy.as_deref()))
             .unwrap_or_default()
     })
     .await
@@ -379,6 +409,8 @@ pub const MODULES: &[&str] = &[
     "luts",
     #[cfg(feature = "proof")]
     "proof",
+    #[cfg(feature = "copies")]
+    "copies",
 ];
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
@@ -485,25 +517,50 @@ struct EditState {
     /// another program is the same picture — and the next save ties the sidecar to this file.
     #[serde(skip_serializing_if = "Option::is_none")]
     saved_for: Option<String>,
+    /// The virtual copy this is, when it is one (module `copies`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    copy: Option<sidecar_xmp::VirtualCopy>,
+    /// The photo's virtual copies, so the editor can list them and move between them. A build without the
+    /// module still reads them from the sidecar, and keeps them there.
+    copies: Vec<sidecar_xmp::VirtualCopy>,
 }
 
 impl EditState {
-    fn of(doc: &SidecarDoc, key: &str, writable: bool, forked: bool) -> anyhow::Result<Self> {
+    /// The edit state of the photo, or of its virtual copy `copy`. `key` is the photo's own.
+    fn of(
+        doc: &SidecarDoc,
+        key: &str,
+        copy: Option<&str>,
+        writable: bool,
+        forked: bool,
+    ) -> anyhow::Result<Self> {
         let saved_for = doc
             .source_sha1()
             .filter(|s| !s.eq_ignore_ascii_case(key))
             .map(String::from);
         let history = doc.history();
-        let edit = doc.edit();
+        let this = copy
+            .map(|id| {
+                history
+                    .copy(id)
+                    .cloned()
+                    .ok_or_else(|| sidecar_xmp::SidecarError::UnknownCopy { id: id.into() })
+            })
+            .transpose()?;
+        let edit = doc.edit_for(copy)?;
         Ok(Self {
             etag: sidecar_xmp::etag_of(&edit),
             edit,
-            head: history.head,
+            head: this
+                .as_ref()
+                .map_or(history.head.clone(), |c| c.head.clone()),
             read_only: doc.is_read_only(),
             writable,
             exports: doc.exports(),
             forked,
             saved_for,
+            copy: this,
+            copies: history.copies,
         })
     }
 
@@ -513,12 +570,17 @@ impl EditState {
 }
 
 async fn get_edit(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
+    let Some((key, copy)) = split_key(&key).map(|(k, c)| (k.to_string(), c.map(String::from)))
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let loaded = tokio::task::spawn_blocking(move || {
         let writable = sidecar_xmp::writable_beside(&rec.path);
-        SidecarDoc::load(&rec.path).and_then(|d| EditState::of(&d, &key, writable, false))
+        SidecarDoc::load(&rec.path)
+            .and_then(|d| EditState::of(&d, &key, copy.as_deref(), writable, false))
     })
     .await;
     match loaded {
@@ -547,6 +609,7 @@ struct Stale;
 async fn write_sidecar(
     app: &Arc<App>,
     key: &str,
+    copy: Option<String>,
     rec: &AssetRecord,
     mut change: impl FnMut(&mut SidecarDoc) -> anyhow::Result<bool> + Send + 'static,
 ) -> Response {
@@ -558,11 +621,13 @@ async fn write_sidecar(
         let mut state = None;
         let saved = sidecar_xmp::update(&path, &roots, |doc| {
             let forked = change(doc)?;
-            state = Some(EditState::of(doc, &key, writable, forked)?);
+            state = Some(EditState::of(doc, &key, copy.as_deref(), writable, forked)?);
             Ok(())
         });
-        let stale =
-            || SidecarDoc::load(&path).and_then(|d| EditState::of(&d, &key, writable, false));
+        let stale = || {
+            SidecarDoc::load(&path)
+                .and_then(|d| EditState::of(&d, &key, copy.as_deref(), writable, false))
+        };
         match saved {
             Ok(_) => Ok(state.expect("set by a successful change")),
             Err(e) if e.is::<Stale>() => Err(Box::new(stale().map_or_else(internal, |s| {
@@ -626,6 +691,10 @@ async fn put_edit(
     headers: HeaderMap,
     Json(body): Json<SaveBody>,
 ) -> Response {
+    let Some((key, copy)) = split_key(&key).map(|(k, c)| (k.to_string(), c.map(String::from)))
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -635,6 +704,14 @@ async fn put_edit(
         .map(|v| v.trim_matches('"').to_string());
     let save = match body {
         SaveBody::Versioned(save) => save,
+        // Virtual copies came long after history: their editor always sends a base.
+        SaveBody::Bare(_) if copy.is_some() => {
+            return (
+                StatusCode::BAD_REQUEST,
+                "Save a virtual copy with the version it was edited from.",
+            )
+                .into_response();
+        }
         SaveBody::Bare(edit) => {
             let Some(if_match) = if_match else {
                 return (
@@ -644,7 +721,7 @@ async fn put_edit(
                     .into_response();
             };
             // Without a base the save can only go on top of the head, and only if the client saw the head.
-            return write_sidecar(&app, &key.clone(), &rec, move |doc| {
+            return write_sidecar(&app, &key.clone(), None, &rec, move |doc| {
                 if doc.etag() != if_match {
                     anyhow::bail!(Stale);
                 }
@@ -665,7 +742,8 @@ async fn put_edit(
             .await;
         }
     };
-    write_sidecar(&app, &key.clone(), &rec, move |doc| {
+    let into = copy.clone();
+    write_sidecar(&app, &key.clone(), copy, &rec, move |doc| {
         let c = Commit {
             edit: &save.edit,
             base: &save.base,
@@ -673,7 +751,7 @@ async fn put_edit(
             session: save.session.as_deref(),
             user: None,
         };
-        Ok(doc.commit(&c, &key)?.forked)
+        Ok(doc.commit_to(into.as_deref(), &c, &key)?.forked)
     })
     .await
 }
@@ -691,12 +769,25 @@ struct HistoryNode {
 
 /// `GET /api/assets/{key}/history` — every version of this photo's edit, oldest first.
 async fn get_history(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
+    let Some((key, copy)) = split_key(&key).map(|(k, c)| (k.to_string(), c.map(String::from)))
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let built = tokio::task::spawn_blocking(move || -> anyhow::Result<serde_json::Value> {
         let doc = SidecarDoc::load(&rec.path)?;
         let (history, exports) = (doc.history(), doc.exports());
+        // A virtual copy's history is the same tree, current where the copy is.
+        let head = match &copy {
+            Some(id) => history
+                .copy(id)
+                .ok_or_else(|| sidecar_xmp::SidecarError::UnknownCopy { id: id.clone() })?
+                .head
+                .clone(),
+            None => history.head.clone(),
+        };
         let nodes = history
             .nodes
             .iter()
@@ -714,7 +805,7 @@ async fn get_history(State(app): State<Arc<App>>, Path(key): Path<String>) -> Re
                 })
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(serde_json::json!({ "head": history.head, "nodes": nodes }))
+        Ok(serde_json::json!({ "head": head, "nodes": nodes, "copies": history.copies }))
     })
     .await;
     match built {
@@ -735,11 +826,17 @@ async fn checkout(
     Path(key): Path<String>,
     Json(body): Json<Checkout>,
 ) -> Response {
+    let Some((key, copy)) = split_key(&key).map(|(k, c)| (k.to_string(), c.map(String::from)))
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    write_sidecar(&app, &key.clone(), &rec, move |doc| {
-        doc.checkout(&body.node, &key).map(|()| false)
+    let into = copy.clone();
+    write_sidecar(&app, &key.clone(), copy, &rec, move |doc| {
+        doc.checkout_to(into.as_deref(), &body.node, &key)
+            .map(|()| false)
     })
     .await
 }
@@ -755,10 +852,14 @@ async fn label(
     Path((key, node)): Path<(String, String)>,
     Json(body): Json<Label>,
 ) -> Response {
+    let Some((key, copy)) = split_key(&key).map(|(k, c)| (k.to_string(), c.map(String::from)))
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    write_sidecar(&app, &key, &rec, move |doc| {
+    write_sidecar(&app, &key, copy, &rec, move |doc| {
         doc.label(&node, body.label.clone()).map(|()| false)
     })
     .await
@@ -858,6 +959,16 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         )
         .route("/api/proofs/{id}", axum::routing::delete(proof::remove))
         .route("/api/proofs/{id}/table", get(proof::table));
+    #[cfg(feature = "copies")]
+    let api = api
+        .route(
+            "/api/assets/{key}/copies",
+            axum::routing::post(copies::create),
+        )
+        .route(
+            "/api/assets/{key}/copies/{id}",
+            axum::routing::put(copies::rename).delete(copies::remove),
+        );
     api
 }
 
@@ -928,11 +1039,29 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
 mod tests {
     use super::*;
 
+    /// A virtual copy's key is the photo's and `~c` with six hex digits; anything else after a `~` is no key.
+    /// Without the `copies` module no `~` key is one.
+    #[test]
+    fn copy_keys_split() {
+        let k = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(split_key(k), Some((k, None)));
+        let copy =
+            split_key(&format!("{k}~c1a2b3c")).map(|(a, b)| (a.to_string(), b.map(String::from)));
+        if cfg!(feature = "copies") {
+            assert_eq!(copy, Some((k.to_string(), Some("c1a2b3c".to_string()))));
+        } else {
+            assert_eq!(copy, None);
+        }
+        assert_eq!(split_key(&format!("{k}~x1a2b3c")), None);
+        assert_eq!(split_key(&format!("{k}~c1a2b3")), None);
+        assert_eq!(split_key(&format!("{k}~c1a2b3g")), None);
+    }
+
     /// The core build has no modules, and the worker's own answer is kept beside the list.
     #[test]
     fn capabilities_name_the_modules_compiled_in() {
         // Each module's feature joins this `any(…)` as it lands.
-        #[cfg(not(any(feature = "luts", feature = "proof")))]
+        #[cfg(not(any(feature = "luts", feature = "proof", feature = "copies")))]
         assert!(MODULES.is_empty(), "the core build answers an empty list");
         let out = with_modules(serde_json::json!({ "gpu": true, "adapter": null }), MODULES);
         assert_eq!(out["gpu"], true);
@@ -969,6 +1098,41 @@ mod tests {
         assert_eq!(e, edit, "a client from before history still saves");
     }
 
+    /// A photo's virtual copies outlive a build without the `copies` module: the photo's own saves keep them,
+    /// and its edit state still lists them.
+    #[test]
+    fn a_photos_copies_are_kept_by_its_own_saves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let original = dir.join("DSC_1.NEF");
+        std::fs::write(&original, b"raw").unwrap();
+        let roots = std::slice::from_ref(&dir);
+        sidecar_xmp::update(&original, roots, |d| {
+            d.set_edit(&EditParams::default(), "aaaa")?;
+            d.add_copy("Mono", None).map(|_| ())
+        })
+        .unwrap();
+        let mut edit = EditParams::default();
+        edit.exposure.ev = 0.7;
+        sidecar_xmp::update(&original, roots, |d| {
+            let base = d.history().head;
+            let c = Commit {
+                edit: &edit,
+                base: &base,
+                checkpoint: false,
+                session: None,
+                user: None,
+            };
+            d.commit_to(None, &c, "aaaa").map(|_| ())
+        })
+        .unwrap();
+        let doc = SidecarDoc::load(&original).unwrap();
+        let state = EditState::of(&doc, "aaaa", None, true, false).unwrap();
+        assert_eq!(state.edit.exposure.ev, 0.7);
+        assert_eq!(state.copies.len(), 1);
+        assert_eq!(state.copies[0].name, "Mono");
+    }
+
     /// A sidecar saved for other bytes says so, whatever the hex's case; the file's own doesn't, and neither
     /// does a photo with no sidecar yet.
     #[test]
@@ -983,22 +1147,30 @@ mod tests {
         .unwrap();
         let doc = SidecarDoc::load(&original).unwrap();
         assert_eq!(
-            EditState::of(&doc, "bbbb", true, false)
+            EditState::of(&doc, "bbbb", None, true, false)
                 .unwrap()
                 .saved_for
                 .as_deref(),
             Some("aaaa")
         );
         assert_eq!(
-            EditState::of(&doc, "AAAA", true, false).unwrap().saved_for,
+            EditState::of(&doc, "AAAA", None, true, false)
+                .unwrap()
+                .saved_for,
             None
         );
         let other = dir.join("DSC_2.NEF");
         std::fs::write(&other, b"raw2").unwrap();
         assert_eq!(
-            EditState::of(&SidecarDoc::load(&other).unwrap(), "bbbb", true, false)
-                .unwrap()
-                .saved_for,
+            EditState::of(
+                &SidecarDoc::load(&other).unwrap(),
+                "bbbb",
+                None,
+                true,
+                false
+            )
+            .unwrap()
+            .saved_for,
             None
         );
     }
