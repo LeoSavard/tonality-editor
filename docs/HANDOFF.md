@@ -19,8 +19,9 @@ At the last commit:
   on the GPU and on the software renderer (`SIDECAR_GPU=none`).
 - svelte-check: 0 errors; `npm run build` succeeds; `cargo deny check licenses` passes.
 - Parity: 25 of 25 cases within the gate (mean ΔE2000 ≤ 0.5, p99 ≤ 2).
-- Renders match the original bit for bit on NEF, ARW and CR2 under four edits (`sidecar-dev develop`, at the cut); the only intended differences
-  are Keep detail (off by default) and the clip-level fix (one test file of 14 changes).
+- Renders match the original bit for bit on NEF, ARW and CR2 under four edits (`sidecar-dev develop`, at the cut); since then the rendering
+  moved on purpose: Highlights below 0 works by region, clipped highlights keep their colour (`PROCESS_VERSION` 11,
+  `INGEST_GENERATION` 6), and the clip-level fix (one test file of 14 changes).
 - Browser end-to-end, this round: `editor-smoke.mjs` (all 14 steps, WebGPU) against the single binary run on
   the host; `light-region-smoke.mjs`; `export-smoke.mjs` on a host without ExifTool. In the cut itself
   (commit d5886ca): editor smoke wide, narrow and `--fallback`; defringe, retouch, snapshots, presets, folders,
@@ -46,27 +47,19 @@ without that being a regression.
 
 ## Waiting on the owner
 
-Colour and tone are decided by eye. Nothing below changes the default rendering until the owner chooses.
+Colour and tone are decided by eye.
 
-1. **Keep detail** (`tone.keepDetail`, the slider under Highlights and Shadows; DESIGN.md §7 "Light, by region").
-   With Highlights −100 it keeps a bright region's texture at the same level, where the per-pixel curve
-   quarters it. Sheet: `testdata/cache/keep-candidates.jpg` (rest | Keep detail 0 | 100, rendered through the
-   server's path) on four candidates — `survey_5285.NEF` (clouds), `d5test_3085.RAF` (sunset),
-   `hilite-d5-doorway-4pc.NEF` (backlit cat), `hilite-d5-sky-8pc.NEF` (blown sky). Question: is 100 closer to
-   what you want than 0, and should it become the default? For a live A/B: `./dev/serve`, open a photo, move
-   the slider (tunnel: `ssh -N -L <port>:127.0.0.1:<port> leosavard@100.117.56.124`).
-2. **Clipped highlights turn flat grey** under Highlights −100. Mechanism, traced in the code: clip coverage
-   (alpha) marks any pixel with a saturated sample; the develop pass fades those to neutral, a choice made when
-   they always rendered at white; the light curve then dims them like any other pixel (3.63 stops over grey →
-   about 1.65). The "blue rim" on `_D5N3075.NEF` is the measured window light beside that neutral interior.
-   Crops: `testdata/cache/keep3/`, `testdata/cache/clip-fix-survey.jpg`. Remedies to choose from:
-   a. **The clip stays white**: Highlights compresses only the measured range; risk, a step in level where
-      measured meets clipped.
-   b. **The clip takes its surroundings' colour** instead of neutral; risk, colour that was never measured.
-   c. **Both.**
-   Build the chosen one behind an edit field defaulting to today's rendering, as Keep detail is.
+1. **Keep detail** — decided 2026-11-11: it is part of Highlights (none at 0, all at −100, linear), and the
+   slider is gone. DESIGN.md §7 "Light, by region".
+2. **Clipped highlights turn flat grey** — decided 2026-11-11: "cannot ship". Fixed: the fade to neutral is
+   removed and the ingest's fill gives a clip the colour of its bright rim plus source light. DESIGN.md §7
+   "Clipped highlights keep their colour", with what it cannot do. Sheet sent to the owner:
+   `testdata/cache/highlights-before-after.jpg` (before | after, at rest and at Highlights −100, six frames).
+   Still the owner's to confirm by eye. Two other fills are kept for comparison, `testdata/cache/fills/`:
+   `common.fill8.wgsl` (near-clip measurements faded: yellow-green ring on `survey_5285.NEF`) and
+   `common.fill9.wgsl` (no cap on the surrounding colour's share: a sky stays one saturated blue up to the sun).
 3. **The clip-level fix** (commit 3d0edf5) changes how `survey_5285.NEF` renders: its blown sun is no longer
-   magenta. It is a bug fix (a channel saturating below the others went undetected), but it moves pixels on
+   magenta. Not answered yet. It is a bug fix (a channel saturating below the others went undetected), but it moves pixels on
    any body that saturates per channel; say if it should sit behind a switch instead.
 
 ## Findings worth keeping

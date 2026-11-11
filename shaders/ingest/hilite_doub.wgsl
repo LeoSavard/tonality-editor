@@ -9,7 +9,7 @@
 //
 // Changed from vkdt: vkdt replaces every sample of a block once any of them nears white, measured ones
 // included, with a scale that averages in the clipped samples' ratios (which are underestimates) under
-// weights that overflow outside [0, 1]. Here only a sample nearing white is replaced, by the estimate scaled
+// weights that overflow outside [0, 1]. Here only a sample nearing white is replaced, by the estimate fitted
 // to the block's measured samples, never below its own value and within a bounded headroom (common.wgsl).
 // docs/research/pipeline-review-2026-10.md, "The highlight stack", has the measurements.
 
@@ -33,8 +33,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var upsm = textureLoad(coarse, ipos, 0).rgb;
   let white = P.clip;
   let softw = 0.97 * white;
+  var wb = hilite_wb(P.wb.rgb);
   if (P.sensor == 1u) {
-    if (((ipos.x + ipos.y) & 1) == 0) { upsm = upsm.bgr; }
+    if (((ipos.x + ipos.y) & 1) == 0) { upsm = upsm.bgr; wb = wb.bgr; }
     let o = 3 * ipos;
     // c1, c7 red; c3, c5 blue; the rest green.
     var c = array<f32, 9>(
@@ -54,7 +55,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       }
     }
     if (max(top.r, max(top.g, top.b)) > softw) {
-      let est = hilite_estimate(upsm, hilite_scale(upsm, sum, n, top), white);
+      let est = hilite_fill(upsm, sum, n, top, wb, white);
       for (var i = 0; i < 9; i++) {
         c[i] = mix(c[i], max(est[ch[i]], c[i]), smoothstep(softw, white, c[i]));
       }
@@ -78,7 +79,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let sum = vec3f(c.w * m.w, c.x * m.x + c.z * m.z, c.y * m.y);
       let n = vec3f(m.w, m.x + m.z, m.y);
       let top = vec3f(c.w, max(c.x, c.z), c.y);
-      let est = hilite_estimate(upsm, hilite_scale(upsm, sum, n, top), white);
+      let est = hilite_fill(upsm, sum, n, top, wb, white);
       let t = smoothstep(vec4f(softw), vec4f(white), c);
       c = mix(c, max(vec4f(est.g, est.b, est.g, est.r), c), t);
     }

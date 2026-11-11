@@ -11,8 +11,8 @@ means an end-to-end browser test in `web/scripts/` exercised it against a runnin
   bring back (DESIGN.md §7). Lightroom's process is also scene-referred internally, but closed; here every
   stage is documented and testable.
 - **Controls defined physically.** Highlights, Shadows and Contrast act on luminance in stops from middle grey
-  and keep colour ratios, as dimming real light does (§7, "Light, per pixel"). "Keep detail" (new) separates
-  illumination from reflectance (Retinex; Durand & Dorsey) so a region can be darkened without flattening it.
+  and keep colour ratios, as dimming real light does (§7, "Light, per pixel"). Bringing Highlights down separates
+  illumination from reflectance (Retinex; Durand & Dorsey), so a region is darkened without being flattened.
   White balance runs in camera space from the camera's own matrices; DNG camera profiles are applied from the
   public specification when the file carries one (`crates/color/src/dcp.rs`).
 - **One renderer, two places.** The same WGSL runs in the browser (WebGPU) and on the server (wgpu), and a
@@ -30,7 +30,7 @@ means an end-to-end browser test in `web/scripts/` exercised it against a runnin
 
 | Lightroom | Sidecar | Checked |
 |---|---|---|
-| Basic: WB, exposure, contrast, highlights, shadows, whites, blacks | Yes, plus Keep detail | smoke |
+| Basic: WB, exposure, contrast, highlights, shadows, whites, blacks | Yes; Highlights down keeps a region's detail | smoke |
 | Presence: texture, clarity, dehaze, saturation | Yes (vibrance: no separate control) | code; parity cases `local`, `dehaze` |
 | Tone curve | Point curve | smoke |
 | HSL / colour mixer | 8 bands × hue, saturation, luminance | smoke |
@@ -73,11 +73,12 @@ means an end-to-end browser test in `web/scripts/` exercised it against a runnin
   This is why so much is built from papers and from public specifications — slower, but clean. LibRaw is used
   under CDDL-1.0 and stays in its own crate.
 - **Highlights: what the eye wants against what the arithmetic gives.** Traced on real photos (HANDOFF.md,
-  "Waiting on the owner"): (1) bringing Highlights down quartered a bright region's own texture — *Keep detail* now addresses
-  that; (2) a clipped area turns flat light grey, because the curve does not know where the sensor clipped and
-  the reconstruction's colour is faded to neutral; (3) a blown sun came out magenta on a Nikon D7000 because a
-  channel saturating early went undetected — fixed. (2) waits on the owner's choice between keeping the clip
-  white and giving it its surroundings' colour.
+  "Waiting on the owner"): (1) bringing Highlights down quartered a bright region's own texture — it now works by
+  region; (2) a clipped area turned flat light grey, because the reconstruction's colour was faded to neutral
+  and the fill gave up while one channel was still measured — the fade is gone and the fill models a clip as its
+  rim's colour plus source light (DESIGN.md §7, "Clipped highlights keep their colour"); what is inside a clip
+  remains an estimate; (3) a blown sun came out magenta on a Nikon D7000 because a channel saturating early
+  went undetected — fixed.
 
 ## Verdict
 

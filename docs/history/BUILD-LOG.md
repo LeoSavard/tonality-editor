@@ -8,6 +8,17 @@ history; where it describes modules the core left out, see MODULES.md.
 
 Where the code differs from the text below, the code and these notes win.
 
+- **Highlights by region, and clipped highlights in colour** (2026-11-11; `PROCESS_VERSION` 11,
+  `INGEST_GENERATION` 6): the owner's verdict on the two open questions. Keep detail became part of Highlights
+  (w = −Highlights / 100, on the Highlights ramp only) and its slider and field went. The grey patch a blown
+  sky became under Highlights −100 had two causes, both removed: the develop pass's fade to neutral by clip
+  coverage, and a fill that did nothing while one channel was measured. The new fill (`hilite_fill`) fits the
+  dichromatic model a·u + b (Shafer 1985) per pixel. Fills tried on the way, and what each showed: pinning a
+  clipped channel at its recorded value (pink halo round a blown pane); a uniform lift to meet a floor (cyan
+  contour in a window frame); fading near-clip measurements (yellow-green ring round the sun on a D7000
+  frame); no cap on a (a sky one saturated blue up to the sun). Checked: workspace tests, parity 25 of 25,
+  `light-region-smoke.mjs`, `editor-smoke.mjs`, and the six frames of DESIGN.md §7 rendered through
+  `sidecar-dev ingest`.
 - **The guided filter, as a primitive** (`sidecar_engine::guided`; `client/guided_stats`, `_box`, `_coef`,
   `_apply.wgsl`, so the browser composes the same passes): He, Sun and Tang's filter in He and Sun's fast
   subsampled form. Statistics on a grid `subsample` times coarser than the output, each texel the mean of its

@@ -6,7 +6,9 @@
 //! requires: ingest/common.wgsl
 // Clipping-aware Gauss reduce: blur one pyramid level down, disregarding clipped pixels, desaturating colours
 // near white. Changed from vkdt: alpha no longer carries the local edge strength, which only vkdt's blend in
-// assemble read.
+// assemble read. It carries each pixel's weight instead (`hilite_weight`, set by half): the average is
+// weighted by it and its own weight is the share of its taps that had any, so a coarse pixel is the colour of
+// the brightest measured pixels under it, not of whatever dark thing stands beside the clipped area.
 
 @group(0) @binding(0) var<uniform> P: IngestParams;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -22,18 +24,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (!(white > 0.0)) { white = 1.0; }
   let w = W;
   var col = vec3f(0.0);
-  var wb = P.wb.rgb;
-  if (!(dot(wb, wb) > 1e-3)) { wb = vec3f(1.0); }
+  let wb = hilite_wb(P.wb.rgb);
   var wgt = 0.0;
   for (var jj = -2; jj <= 2; jj++) {
     for (var ii = -2; ii <= 2; ii++) {
-      var rgb = textureLoad(src, clamp_px(2 * opos + vec2i(ii, jj), P.in_size), 0).rgb;
-      let u = w[ii + 2] * w[jj + 2];
+      let tap = textureLoad(src, clamp_px(2 * opos + vec2i(ii, jj), P.in_size), 0);
+      var rgb = tap.rgb;
+      let u = w[ii + 2] * w[jj + 2] * tap.a;
       let rgbw = rgb * wb;
       let cmax = max(rgbw.r, max(rgbw.g, rgbw.b));
       let cmin = min(rgbw.r, min(rgbw.g, rgbw.b));
       let sat = (cmax - cmin) / max(1e-3, cmax);
-      if (all(rgb < vec3f(white))) {
+      if (u > 0.0 && all(rgb < vec3f(white))) {
         let s = smoothstep(0.2, 1.0, max(rgb.r, max(rgb.g, rgb.b)) / white);
         var t = smoothstep(0.15, 0.9, sat);
         let ds = P.desat * P.desat;
@@ -44,6 +46,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       }
     }
   }
-  if (wgt == 0.0) { col = vec3f(1.0); } else { col /= wgt; }
-  textureStore(dst, opos, vec4f(col, 1.0));
+  // The kernel's weights sum to 1, so `wgt` is the weighted share of the taps that were measured.
+  if (wgt > 0.0) { col /= wgt; } else { col = vec3f(1.0); }
+  textureStore(dst, opos, vec4f(col, wgt));
 }

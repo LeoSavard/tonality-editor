@@ -7,8 +7,9 @@ owner, is in HANDOFF.md. The original project's roadmap, with the research behin
 
 ## Rendering
 
-1. **Clipped highlights under Highlights −100** — keep the clip white, or give it its surroundings' colour, or
-   both (HANDOFF.md, "Waiting on the owner"). Then the default for Keep detail.
+1. **Inside a clip** — the fill gives a clip its rim's colour plus source light (DESIGN.md §7, "Clipped
+   highlights keep their colour"); a wholly clipped core still ends in a hard-edged white. Propagating inward
+   in stages is the next step, if the owner's eye asks for it.
 2. **A scan of the owner's camera bodies** with `sidecar-dev levels` (read-only) for channels that saturate early,
    as the D7000's greens do; one blown frame per body.
 3. **Camera-matching looks built from measurements**: each body's own JPEGs against its raws, fitted into

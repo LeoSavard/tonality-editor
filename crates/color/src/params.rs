@@ -9,11 +9,11 @@ use crate::mat::{self, M3};
 use crate::spline::{LUT_SIZE, monotone_lut};
 use crate::tone;
 
-/// The rendering an edit was made under. The core starts where the full Sidecar stood, at 10, so a sidecar
-/// written there at 10 renders the same here for every control the core has; there are no older renderings
-/// to migrate from. Bump it when the same stored edit would render a different picture, and say how an edit
+/// The rendering an edit was made under. The core started where the full Sidecar stood, at 10. 11: Highlights
+/// below zero keeps a bright region's texture (`light_uniform`), at the owner's decision for every edit, old
+/// ones included; there are no older renderings to migrate from. Bump it when the same stored edit would render a different picture, and say how an edit
 /// from before keeps its own (docs/DESIGN.md, "Process version").
-pub const PROCESS_VERSION: u32 = 10;
+pub const PROCESS_VERSION: u32 = 11;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -471,13 +471,6 @@ pub struct Tone {
     #[serde(skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub shadows: f64,
-    /// 0…100: how much of the fine contrast Highlights, Shadows and Contrast leave alone (DESIGN.md §7, "Light,
-    /// by region"). At 0 each pixel is toned on its own luminance; at 100 on the luminance of its surroundings
-    /// — the light that falls there — so the texture within a region keeps its contrast, as it does when real
-    /// light is dimmed. Absent from an edit made before it, which is 0 and renders as it did.
-    #[serde(skip_serializing_if = "is_zero")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
-    pub keep_detail: f64,
 }
 
 /// Where the default tone curve puts black and white, in stops from middle grey. The Blacks and Whites sliders
@@ -504,7 +497,6 @@ impl Default for Tone {
             curve: vec![[0.0, 0.0], [1.0, 1.0]],
             highlights: 0.0,
             shadows: 0.0,
-            keep_detail: 0.0,
         }
     }
 }
@@ -1275,7 +1267,8 @@ const LIGHT_RAMP_FROM: f64 = 0.5;
 const LIGHT_RAMP_WIDTH: f64 = 1.0;
 
 /// The light stage on a luminance `u` stops from grey, for a packed `light`: the stops it renders at. Mirrors
-/// `light_apply` in `develop/light.wgsl`, for tests and for the curve the editor draws.
+/// `light_apply` in `develop/light.wgsl` for a pixel that is its surroundings' level (no local detail), for
+/// tests and for the curve the editor draws.
 pub fn light_stops(u: f64, light: [f32; 4]) -> f64 {
     let ramp = |t: f64| {
         let x = (t / LIGHT_RAMP_WIDTH).clamp(0.0, 1.0);
@@ -1292,12 +1285,9 @@ fn light_uniform(t: &Tone) -> [f32; 4] {
         (t.shadows.clamp(-100.0, 100.0) / 100.0 * LIGHT_SLOPE_RANGE) as f32,
         ((t.contrast - 1.0) * LIGHT_CONTRAST_GAIN).max(-0.9) as f32,
     ];
-    // With nothing to tone there is no detail to keep, and the local-contrast map need not be built.
-    let keep = if light == [0.0; 3] {
-        0.0
-    } else {
-        (t.keep_detail.clamp(0.0, 100.0) / 100.0) as f32
-    };
+    // Highlights below zero reads its ramp from the pixel's surroundings, in a line from not at all at 0 to
+    // wholly at −100 (`light_apply`), so a bright region brought down keeps its texture's contrast.
+    let keep = (-t.highlights / 100.0).clamp(0.0, 1.0) as f32;
     [light[0], light[1], light[2], keep]
 }
 
@@ -1437,7 +1427,7 @@ pub fn pack(
     let light = light_uniform(&edit.tone);
     let mut local = Presence::uniform(edit.presence.as_ref());
     if light[3] > 0.0 {
-        // The detail the light controls keep is read from the local-contrast map.
+        // Highlights below zero reads the pixel's surroundings from the local-contrast map.
         local[2] = 1.0;
     }
     let params = DevelopParams {
@@ -2099,6 +2089,24 @@ mod tests {
         // Highlights −100 brings at least two stops past white into view.
         let white = DEFAULT_WHITE_EV;
         assert!(at(-100.0, 0.0, white + 2.0) <= white, "reaches past white");
+    }
+
+    /// Highlights reads the pixel's surroundings in a line from not at all at 0 to wholly at −100, and not at
+    /// all above 0; the saved `keepDetail` of an edit made while that was its own slider is ignored.
+    #[test]
+    fn highlights_down_keeps_detail_in_proportion() {
+        let w = |highlights: f64| {
+            light_uniform(&Tone {
+                highlights,
+                ..Tone::default()
+            })[3]
+        };
+        assert_eq!(
+            [w(50.0), w(0.0), w(-25.0), w(-50.0), w(-100.0), w(-150.0)],
+            [0.0, 0.0, 0.25, 0.5, 1.0, 1.0]
+        );
+        let old: Tone = serde_json::from_str(r#"{"highlights":-50,"keepDetail":100}"#).unwrap();
+        assert_eq!(light_uniform(&old)[3], 0.5);
     }
 
     /// The light stage never turns tones over — a brighter pixel always renders at least as bright — and keeps

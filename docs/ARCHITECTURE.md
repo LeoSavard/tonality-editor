@@ -68,7 +68,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | Masks | `shaders/develop/masks.wgsl`, `crates/worker/src/masks.rs` (colour range), `web/src/lib/masks.ts` |
 | A mask's range, strokes and edge | `shaders/client/{brush_composite,brush,mask_edge}.wgsl`, `crates/engine/src/brush.rs`, `web/src/lib/gpu/brush.ts` |
 | Black and white: spectra, film types, filters | `crates/color/src/spectral.rs` (+ `spectral_data.rs`), `shaders/develop/mono.wgsl` |
-| The light controls (Highlights, Shadows, Contrast, Keep detail) | `shaders/develop/light.wgsl`, `light_uniform` in `crates/color/src/params.rs`, `local_detail` in `shaders/develop/local.wgsl` |
+| The light controls (Highlights, Shadows, Contrast; Highlights below 0 by region) | `shaders/develop/light.wgsl`, `light_uniform` in `crates/color/src/params.rs`, `local_detail` in `shaders/develop/local.wgsl` |
 | Grain | `Grain` in `crates/color/src/params.rs`, `shaders/develop/grain.wgsl`, the Black and white section |
 | The camera's own rendering beside the edit | `crates/worker/src/camera.rs`, the Camera toggle in the editor page |
 | What's stored in the sidecar | `crates/xmp` — it serializes `EditParams` generically, field names in PascalCase |
@@ -110,7 +110,7 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
    `sections` and in one of its `groups` (Colour, Light, Crop and straighten, Processing, History), and in
    `editor-smoke.mjs`'s `GROUP`.
 8. Keep old edits rendering as they did: a new field defaults to "off" and leaves the pixels bit-identical
-   (Keep detail is the example). The core has one rendering and no migrations — an edit saved under an older
+   (Defringe is the example). The core has one rendering and no migrations — an edit saved under an older
    `PROCESS_VERSION` keeps its values and renders as today's — so a change to what existing values mean is
    the owner's decision, and brings back a migration (the original's `crates/color/src/process.rs`).
 9. A parity case if the stage is new (`crates/devtools/src/parity.rs`).

@@ -364,32 +364,64 @@ and the adjustments nudge the lightness" — and the other floating and digital.
   range a slider changes, a texture keeps its share of the slope — at least a quarter of its contrast — and outside
   it nothing moves. A per-pixel control cannot both move a band and keep that band's contrast; that would take a
   spatial filter, which the owner chose against for the light controls.
-- **The fade to neutral** is keyed on the clipped samples around a pixel (the ingest's alpha) instead of on the
-  output's brightness: a bright colour that was measured keeps its colour at any level, and a reconstructed one —
-  which has none of its own — fades whatever Highlights does to it. This ends the magenta a clipped sky showed
-  when pulled well below white.
+- **No fade to neutral.** Until `PROCESS_VERSION` 11 a pixel with clipped samples around it (the ingest's
+  alpha) was faded to neutral here, whatever Highlights did to it; pulled down, a blown sky became a flat grey
+  patch. The fade is gone: a clipped area carries the colour the ingest reconstructs for it ("Clipped
+  highlights keep their colour", below).
 
-**Light, by region** (`tone.keepDetail`, 0…100, default 0; `light_apply`'s `detail`, `local_detail` in
-`develop/local.wgsl`). Opt-in, and at 0 the rendering is the per-pixel one bit for bit (tested), so no process
-version moves. It is the spatial filter the last point says a per-pixel control cannot do without, built so the
-owner can judge it against the per-pixel rendering rather than argue it on paper.
+**Light, by region** (`PROCESS_VERSION` 11; `light_apply`'s `detail`, `local_detail` in `develop/local.wgsl`).
+Bringing Highlights down is done by region: it is the spatial filter the per-pixel control cannot do without.
+It began as a slider of its own (Keep detail, 0…100); the owner judged it on real photographs, found it did its
+job at every setting, and asked for it to be part of Highlights — none at 0, all of it at −100, in a line
+between. An edit that stored `keepDetail` loads; the field is ignored.
 
 - **The model.** A pixel's luminance is illumination times reflectance (Land's Retinex; Durand & Dorsey 2002 for
   the base/detail split). In stops that is a sum: u = base + detail. The base is the clarity band's self-guided
   filter of the source's log luminance (He, Sun & Tang 2010; the map Texture and Clarity already build), which
   follows strong edges; the detail is what is left, limited to ±`LOCAL_LIMIT` stops as Clarity's is.
-- **The control.** v = f(u − w·detail) + w·detail, w = keepDetail / 100, f the per-pixel curve above. At w = 1
-  the curve tones the illumination and the surface's contrast is carried over unchanged — less light on that part
-  of the scene, the darkroom's burn. Between, a share of each.
+- **The control.** w = clamp(−Highlights / 100, 0, 1) (`light_uniform`, tested by
+  `highlights_down_keeps_detail_in_proportion`). The Highlights ramp reads u − w·detail in place of u, and the
+  pixel keeps its own u under everything else: v = (1 + c)·(u + h·ramp(u − w·detail) + s·ramp(−u)). At w = 1 the
+  amount Highlights takes off is set by the illumination and the surface's contrast is carried over — less light
+  on that part of the scene, the darkroom's burn. Shadows, Contrast and Highlights above 0 stay per pixel.
 - **Measured** (`light_by_region_keeps_a_regions_texture`): a ±0.15-stop ripple 2½ stops over grey under
   Highlights −100 keeps 41 % of its displayed swing per pixel and all of it by region (more than at rest, since
   the tone map is steeper where the region now sits), the region's level lands within 0.01 stop of the per-pixel
-  one, and a dark region across a hard edge moves by less than 0.02 stop.
-- **Cost.** One more reason to build the local-contrast map (`local[2]`); the browser and the server build it the
-  same way, and the `light-region` parity case holds them to it.
-- **Not decided.** Whether this becomes the default is the owner's call on real photographs (HANDOFF.md, "Open
-  questions"). It does not address a clipped region turning grey under Highlights: that is the curve's level,
-  not its detail (docs/ASSESSMENT.md, "Highlights").
+  one, and a dark region across a hard edge moves by less than 0.02 stop. In the editor
+  (`web/scripts/light-region-smoke.mjs`, `hilite-d5-sky-8pc.NEF`): Highlights −100 darkens the frame and the
+  areas bright at rest keep 87 % of their fine contrast.
+- **Cost.** Highlights below 0 is one more reason to build the local-contrast map (`local[2]`); the browser and
+  the server build it the same way, and the `light-region` parity case holds them to it.
+
+**Clipped highlights keep their colour** (`INGEST_GENERATION` 6; `hilite_fill` in `ingest/common.wgsl`, the
+`hilite_*` passes). A clipped photosite recorded a floor, not a value. The reconstruction (vkdt's push-pull
+pyramid, BSD-2-Clause) gathers the colour of what was measured around the clip and fills the clipped samples
+from it; the develop pass then treats the result as any other pixel. Two things made a grey patch of a blown
+sky under Highlights −100: the fade above, and a fill that did nothing while one channel was still measured.
+
+- **Whose colour.** The pyramid's average is weighted by brightness (the fourth power of the brightest channel
+  over white, carried in alpha): the colour that continues into a clip is that of its bright rim — the sky next
+  to the sun, not the roofline under it.
+- **The model.** In white-balanced units a pixel is a·u + b: a share a of the surrounding colour u plus a share
+  b of the light source itself, which is neutral there (the dichromatic reflection model, Shafer 1985). 0 ≤ a ≤ 1
+  and b ≥ 0: a clip is at least as bright as its rim, and what it adds beyond the rim's colour is source light,
+  so a sky whitens toward the sun instead of staying one blue.
+- **The fit.** a and b are a regularised least-squares fit to the channels that were measured, at full weight
+  up to the clip level (fading them near it threw information away and drew a yellow-green ring round the sun
+  on `survey_5285.NEF`). A clipped channel is a floor: the one the fit leaves furthest below its recorded value
+  joins the fit at that value, and afterwards every channel is at least what was recorded. With nothing
+  measured, the surrounding colour plus as much source light as meets every floor. The result is bounded at
+  `HILITE_HEADROOM` (16) times the clip level.
+- **Measured** (`sidecar-dev hilite-truth`: clip a well-exposed frame artificially and compare with what was
+  there; mean relative error over the pixels at ≥ 0.9 of the clip, two exposures of four files, before → now):
+  0.0188 → 0.0142, 0.0765 → 0.0798, 0.0229 → 0.0308, 0.0143 → 0.0171, 0.0071 → 0.0063, 0.0199 → 0.0184,
+  0.0298 → 0.0435, 0.0310 → 0.0384. Mixed, and the test favours a pure ratio by construction (it scales a
+  diffuse scene, which has no source light in it). The fade it replaces was 2 to 4 times worse than any fill.
+  The choice among fills was made on real clips: `hilite-d5-sky-8pc`, `-doorway-4pc`, `-window-10pc`,
+  `_D5N3075.NEF`, `survey_5285.NEF`, `d5test_3085.RAF`.
+- **What it cannot do.** The colour inside a clip is an estimate from its rim; it is plausible, not measured. A
+  wholly clipped core far from any rim (the sun's disc on `survey_5285.NEF`) comes out white with a hard edge.
+  Propagating inward in stages, each ring fitted to the one outside it, is the next step if that edge matters.
 
 Before version 10, Highlights and Shadows were a bump on the display-encoded curve (`tone_curve_lut`), Highlights
 also moved the white point (`highlight_reach`), and Contrast set the curve's steepness; an older edit renders that

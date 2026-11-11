@@ -18,23 +18,82 @@ fn clamp_px(p: vec2i, size: vec2u) -> vec2i {
 // truth, the result doesn't move from 16 up and gets worse below 4 (`sidecar-dev hilite-truth`).
 const HILITE_HEADROOM = 16.0;
 
-// How far to scale a reconstruction estimate `u` (one value per channel) to fit what a pixel recorded. `sum`
-// and `n` are the pixel's measured (unclipped) samples per channel, added up and counted; `top` is the largest
-// sample of each channel, clipped or not. With measurements, the ratio of sums: each sample's ratio to the
-// estimate, averaged with the estimate as weight, so a channel the estimate barely has carries little weight
-// and can't blow the scale up. With none, the least scale that leaves no channel below what it recorded, as a
-// clipped sample is a lower bound on the light that reached it. 0 when there is no estimate to scale.
-fn hilite_scale(u: vec3f, sum: vec3f, n: vec3f, top: vec3f) -> f32 {
-  let umax = max(u.r, max(u.g, u.b));
-  if (!(umax > 1e-6)) { return 0.0; }
-  let den = dot(n, u);
-  if (den > 1e-6 * umax) { return (sum.r + sum.g + sum.b) / den; }
-  let r = top / max(u, vec3f(umax / HILITE_HEADROOM));
-  return max(r.r, max(r.g, r.b));
+// How much a measured pixel says about what clipped beside it: what clips is the continuation of the brightest
+// things measured, so a pixel near the clip level counts in full and one four stops under it for nothing. `m`
+// is its largest channel over the clip level.
+fn hilite_weight(m: f32) -> f32 {
+  let x = clamp(m, 0.0, 1.0);
+  let x2 = x * x;
+  return x2 * x2;
 }
 
-// The estimate `u` scaled by `s`, per channel, within the headroom. Each clipped sample then takes the larger
-// of this and its own value.
-fn hilite_estimate(u: vec3f, s: f32, clip: f32) -> vec3f {
-  return min(u * s, vec3f(HILITE_HEADROOM * clip));
+// The surface and source light, (a, b), that best fit a·u + b to `t` over the channels weighted in `k`, with
+// 0 ≤ a ≤ 1 and b ≥ 0. Everything is white-balanced, so the source's light is the same in every channel. One
+// channel cannot tell surface from source, nor can two the estimate holds equal: there the surface is taken
+// as far as it goes and the source makes up the rest, and the answer moves smoothly to that as the channels
+// lose their difference.
+fn hilite_solve(u: vec3f, t: vec3f, k: vec3f) -> vec2f {
+  let kn = k / (k.r + k.g + k.b);
+  let mu = dot(kn, u);
+  let mt = dot(kn, t);
+  let du = u - vec3f(mu);
+  let dt = t - vec3f(mt);
+  let e = 0.05 * mu;
+  let a0 = min(mt / max(mu, 1e-9), 1.0);
+  let a = clamp((dot(kn * du, dt) + e * e * a0) / (dot(kn * du, du) + e * e), 0.0, 1.0);
+  let b = mt - a * mu;
+  if (b < 0.0) { return vec2f(min(dot(kn * u, t) / max(dot(kn * u, u), 1e-9), 1.0), 0.0); }
+  return vec2f(a, b);
+}
+
+// What a pixel's clipped samples held, from the estimate `u` — the colour of the brightest measured pixels
+// around it, one value per channel — and what the pixel did record: `sum` and `n` are its measured (unclipped)
+// samples per channel, added up and counted; `top` is the largest sample of each channel, clipped or not, a
+// lower bound on the light that reached it. `wb` is the as-shot white balance, so 1/wb is the sensor's
+// response to the light source's own colour.
+//
+// The pixel is taken to be the estimate's surface under no more light than it was measured in, plus light of
+// the source's own colour: a·u + b/wb, 0 ≤ a ≤ 1, b ≥ 0 (the dichromatic reflection model, Shafer 1985 — what
+// takes a surface past the brightest tone measured on it is the source's reflection in it or glare over it; a
+// sky whitens toward the sun). The pixel's measured channels fix a and b. A clipped channel is a floor, not
+// a value: what it recorded is the least it held. Where the fit leaves one below its floor, the furthest
+// below joins the fit at the value it recorded — which is where the fit already stood when it had only just
+// fallen short, so nothing steps there — and no channel is left below its floor. A pixel with nothing
+// measured is the estimate with as much source light added as takes every channel to what it recorded: the
+// light source's colour, where the estimate has none of its own.
+fn hilite_fill(u: vec3f, sum: vec3f, n: vec3f, top: vec3f, wb: vec3f, clip: f32) -> vec3f {
+  let uw = u * wb;
+  let umax = max(uw.r, max(uw.g, uw.b));
+  if (!(umax > 1e-6)) { return vec3f(0.0); }
+  let got = n > vec3f(0.0);
+  let v = sum / max(n, vec3f(1.0));
+  var k = select(vec3f(0.0), vec3f(1.0), got);
+  var t = select(top, v, got) * wb;
+  var est = uw;
+  if (any(got)) {
+    let ab = hilite_solve(uw, t, k);
+    est = ab.x * uw + vec3f(ab.y);
+  }
+  var short = select(t - est, vec3f(0.0), got);
+  var c = 0u;
+  if (short.g > short[c]) { c = 1u; }
+  if (short.b > short[c]) { c = 2u; }
+  if (any(got) && short[c] > 0.0) {
+    k[c] = 1.0;
+    let ab = hilite_solve(uw, t, k);
+    est = ab.x * uw + vec3f(ab.y);
+  }
+  if (any(got)) {
+    est = max(est, t);
+  } else {
+    short = t - est;
+    est += vec3f(max(max(short.r, max(short.g, short.b)), 0.0));
+  }
+  return min(est / wb, vec3f(HILITE_HEADROOM * clip));
+}
+
+// The white balance the fill reads, with a file that declares none taken as neutral.
+fn hilite_wb(wb: vec3f) -> vec3f {
+  if (!(dot(wb, wb) > 1e-3)) { return vec3f(1.0); }
+  return wb;
 }

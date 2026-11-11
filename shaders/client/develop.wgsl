@@ -115,11 +115,9 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   }
   e = layer_curves(lut_sample(tone_lut, e), layer_curves_tex, local.curves, M.count);
   c = tone_apply(c, e, developed);
-  // The fade to neutral is keyed on what the sensor did not measure — the share of clipped samples around the
-  // pixel, in the source's alpha — rather than on how bright the output is: a bright colour that was measured
-  // keeps it at any level, and a reconstructed one has no colour of its own to keep. A developed file's alpha
-  // carries no clipping.
-  if (!developed) { c = mix(c, vec3f(dot(c, LUMA_2020)), clamp(src.a, 0.0, 1.0)); }
+  // A pixel with clipped samples around it (the source's alpha) keeps the colour the ingest's highlight fill
+  // gave it. It was once faded to neutral here, which turned a blown sky into a flat grey patch as soon as
+  // Highlights brought it below white (DESIGN.md §7, "Clipped highlights keep their colour").
   c = mask_saturation(mask_contrast(c, local.contrast), local.saturation);
   c = color_mixer(c, local.mixer);                             // 5
   if (P.grade_split.x > 0.5) { c = color_grade(c, P.grade, P.grade_split); }

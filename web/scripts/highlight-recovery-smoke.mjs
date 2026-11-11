@@ -56,7 +56,9 @@ const half = await atWhite(edit((c) => { c.tone.highlights = -50; }));
 check(half < none, `Highlights −50 recovers some of it (${none} % → ${half} %)`);
 
 const all = await atWhite(edit((c) => { c.tone.highlights = -100; }));
-check(all < 0.5, `Highlights −100 recovers essentially all of it (${all} %)`);
+// Under 1 %, not 0: a reconstructed highlight keeps what it measured above the clip (a sun-lit rim of hair), and
+// two more stops of white point do not always reach it.
+check(all < 1 && all < none / 10, `Highlights −100 recovers essentially all of it (${all} %)`);
 check(all < half && half < none, 'and the three read monotonically');
 if (outDir) await page.screenshot({ path: `${outDir}/highlight-recovered.png` });
 

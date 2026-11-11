@@ -587,8 +587,7 @@ fn cases() -> Vec<Fixture> {
             None,
         ),
         (
-            // Light by region: the same moves with the local detail kept (`tone.keepDetail`), over the
-            // local-contrast map's clarity band.
+            // Light by region: Highlights well below zero reads the local-contrast map's clarity band.
             "light-region".into(),
             nikon_d850(),
             SourceKind::Raw,
@@ -597,7 +596,6 @@ fn cases() -> Vec<Fixture> {
                 e.tone.highlights = -70.0;
                 e.tone.shadows = 45.0;
                 e.tone.contrast = 1.35;
-                e.tone.keep_detail = 100.0;
                 e
             },
             DisplaySpace::Srgb,
