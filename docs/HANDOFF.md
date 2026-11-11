@@ -8,8 +8,12 @@ ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2
 The **core** of Sidecar, cut from the original project (`/home/leosavard/Claude/sidecar`, branch `light-model`
 at 57cc893, left untouched): the raw developer, one person, folders, one process. Everything else the original
 had — Immich, sign-in, model masks, depth, colour film, merges, soft proofing, migrations, the phone app — is
-listed in MODULES.md with where it lives and where it would plug back in. All work is local commits on `main`;
-nothing has been pushed.
+listed in MODULES.md with where it lives and where it would plug back in. The repository is
+`LeoSavard/immich-editor-core` on GitHub (private); work lands on `main` through pull requests.
+
+**Under way: [INTEGRATION-PLAN.md](INTEGRATION-PLAN.md)** — the left-out modules come back onto the core, one
+pull request each, behind cargo features (MODULES.md, "How a module comes back"). Phase 0, the groundwork, is
+the `full` feature, `modules` in `/api/capabilities`, `hasModule` in the web app, and CI testing both builds.
 
 ## State, verified
 
@@ -31,11 +35,16 @@ At the last commit:
 
 ```sh
 cd /home/leosavard/Claude/sidecar-core
-./dev/run sh -c 'cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
-./dev/run sh -c 'cd web && npm run -s generate && npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json --output machine && npm run -s build'
-# parity:
-./dev/run sh -c 'cargo run -q -p sidecar-devtools -- parity fixtures web/static/parity && cargo run -q -p sidecar-devtools -- parity native web/static/parity testdata/parity-out && cd web && node scripts/parity-browser.mjs ../testdata/parity-out && cd .. && cargo run -q -p sidecar-devtools -- parity compare web/static/parity testdata/parity-out'
+# the core build, then the full build (every module back so far; docs/MODULES.md)
+./dev/run sh -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
+./dev/run sh -c 'cargo clippy --workspace --all-targets --features sidecar/full,sidecar-devtools/full -- -D warnings && cargo test --workspace --features sidecar/full,sidecar-devtools/full'
+./dev/run sh -c 'cargo deny check licenses'
+./dev/run sh -c 'cd web && npm run -s generate && npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json --output machine && npm run -s build && npm test'
+git status --short   # generate must leave nothing modified
+# parity, on the full build (its cases include the core's):
+./dev/run sh -c 'cargo run -q -p sidecar-devtools --features full -- parity fixtures web/static/parity && cargo run -q -p sidecar-devtools --features full -- parity native web/static/parity testdata/parity-out && cd web && node scripts/parity-browser.mjs ../testdata/parity-out && cd .. && cargo run -q -p sidecar-devtools --features full -- parity compare web/static/parity testdata/parity-out'
 ./dev/serve      # prints its port (first free from 8091); container sidecar-core-serve-main
+SIDECAR_FEATURES=full ./dev/serve   # the same, with every module
 SIDECAR_DEV_EXTRA="--network host" ./dev/run sh -c "cd web && node scripts/editor-smoke.mjs http://127.0.0.1:<port> /src/testdata/cache/library/2026/10.October/2026-10-27/cm_5639.NEF"
 ```
 

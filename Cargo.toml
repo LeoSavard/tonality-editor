@@ -10,7 +10,7 @@ members = [
 edition = "2024"
 license = "Apache-2.0"
 version = "0.5.0"
-repository = "https://github.com/LeoSavard/sidecar-immich"
+repository = "https://github.com/LeoSavard/immich-editor-core"
 
 [workspace.dependencies]
 anyhow = "1"

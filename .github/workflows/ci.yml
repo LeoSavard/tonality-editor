@@ -24,10 +24,19 @@ jobs:
       # Dependencies (LibRaw included) come from the cache; only Sidecar's own crates rebuild per push.
       - uses: Swatinem/rust-cache@v2
       # LibRaw builds against zlib and libjpeg; exiftool is shelled out to when copying export metadata.
-      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 libjpeg-dev zlib1g-dev pkg-config libimage-exiftool-perl
+      # Three tries: the runner's mirror has failed to resolve on a first run before.
+      - run: |
+          for i in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 libjpeg-dev zlib1g-dev pkg-config libimage-exiftool-perl && exit 0
+            sleep 20
+          done
+          exit 1
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # GPU tests fall back to lavapipe (software Vulkan) on CI runners.
       - run: cargo test --workspace
+      # The full build: every module that has come back onto the core (docs/MODULES.md).
+      - run: cargo clippy --workspace --all-targets --features sidecar/full,sidecar-devtools/full -- -D warnings
+      - run: cargo test --workspace --features sidecar/full,sidecar-devtools/full
       # The web app's edit types are generated from sidecar-color and committed; fail if they've drifted.
       - name: Generated TypeScript is current
         run: |
@@ -44,18 +53,24 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       # LibRaw builds against zlib and libjpeg; exiftool is shelled out to when copying export metadata.
-      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 libjpeg-dev zlib1g-dev pkg-config libimage-exiftool-perl
+      # Three tries: the runner's mirror has failed to resolve on a first run before.
+      - run: |
+          for i in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 libjpeg-dev zlib1g-dev pkg-config libimage-exiftool-perl && exit 0
+            sleep 20
+          done
+          exit 1
       # The web app imports generated files that are not in git: the composed WGSL and the colour maths as wasm.
       - run: cargo run -p sidecar-shaders -- web/src/lib/gpu/wgsl
       - run: cargo build --release -p sidecar-color-wasm --target wasm32-unknown-unknown
       - run: cp target/wasm32-unknown-unknown/release/sidecar_color_wasm.wasm web/src/lib/color/sidecar_color.wasm
-      - run: cargo run -p sidecar-devtools -- parity fixtures web/static/parity
-      - run: cargo run -p sidecar-devtools -- parity native web/static/parity testdata/parity-out
+      - run: cargo run -p sidecar-devtools --features full -- parity fixtures web/static/parity
+      - run: cargo run -p sidecar-devtools --features full -- parity native web/static/parity testdata/parity-out
       - working-directory: web
         run: npm ci && npx playwright install --with-deps chromium && npm run build && node scripts/parity-browser.mjs ../testdata/parity-out --swiftshader
-      - run: cargo run -p sidecar-devtools -- parity compare web/static/parity testdata/parity-out
+      - run: cargo run -p sidecar-devtools --features full -- parity compare web/static/parity testdata/parity-out
       - working-directory: web
-        run: npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json
+        run: npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json && npm test
       # The browser's clip level against the numbers crates/engine/src/ingest.rs asserts for the same frames.
       - working-directory: web
         run: node scripts/levels-check.mjs

@@ -367,9 +367,34 @@ async fn focus(
     pixels(&app, &key, format!("/v1/assets/{key}/focus?edge={edge}")).await
 }
 
-/// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work.
+/// The modules compiled into this build, by cargo feature name (docs/MODULES.md). A module adds its name here
+/// behind its feature — `#[cfg(feature = "luts")] "luts",` — and the editor shows its controls only when the
+/// name is present. The core build has none.
+pub const MODULES: &[&str] = &[];
+
+/// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
+/// the build's `modules` added.
 async fn capabilities(State(app): State<Arc<App>>) -> Response {
-    relay(app.http.get(app.worker("/v1/capabilities")).send().await).await
+    let resp = match app.http.get(app.worker("/v1/capabilities")).send().await {
+        Ok(r) if r.status().is_success() => r,
+        other => return relay(other).await,
+    };
+    match resp.json::<serde_json::Value>().await {
+        Ok(worker) => Json(with_modules(worker, MODULES)).into_response(),
+        Err(e) => (
+            StatusCode::BAD_GATEWAY,
+            format!("The worker's capabilities didn't parse: {e}"),
+        )
+            .into_response(),
+    }
+}
+
+/// The worker's capabilities with `modules` set to this build's.
+fn with_modules(mut worker: serde_json::Value, modules: &[&str]) -> serde_json::Value {
+    if let Some(o) = worker.as_object_mut() {
+        o.insert("modules".into(), serde_json::json!(modules));
+    }
+    worker
 }
 
 #[derive(Deserialize)]
@@ -865,6 +890,19 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The core build has no modules, and the worker's own answer is kept beside the list.
+    #[test]
+    fn capabilities_name_the_modules_compiled_in() {
+        // Each module's feature joins this `any(…)` as it lands.
+        #[cfg(not(any()))]
+        assert!(MODULES.is_empty(), "the core build answers an empty list");
+        let out = with_modules(serde_json::json!({ "gpu": true, "adapter": null }), MODULES);
+        assert_eq!(out["gpu"], true);
+        assert_eq!(out["modules"], serde_json::json!(MODULES));
+        let out = with_modules(serde_json::json!({ "gpu": false }), &["luts"]);
+        assert_eq!(out["modules"], serde_json::json!(["luts"]));
+    }
 
     /// Every field of an edit has a default, so a versioned save would also parse as a (default) bare edit if
     /// the two were tried the other way round — and quietly save nothing.
