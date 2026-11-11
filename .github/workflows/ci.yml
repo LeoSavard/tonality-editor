@@ -21,8 +21,9 @@ jobs:
         with: { components: "rustfmt, clippy" }
       # Cheap and needs nothing built, so it fails fast and before the long jobs.
       - run: cargo fmt --all --check
+      # Every module's dependencies too: default features alone would never see them.
       - uses: EmbarkStudios/cargo-deny-action@v2
-        with: { command: check licenses }
+        with: { command: check licenses, arguments: --all-features }
       # Dependencies (LibRaw included) come from the cache; only Sidecar's own crates rebuild per push.
       - uses: Swatinem/rust-cache@v2
       # LibRaw builds against zlib and libjpeg; exiftool is shelled out to when copying export metadata.

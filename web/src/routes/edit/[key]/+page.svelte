@@ -38,6 +38,8 @@
 	import { hasModule } from '$lib/modules';
 	import LutControls from '$lib/modules/luts/LutControls.svelte';
 	import { lookFor } from '$lib/modules/luts/look';
+	import ProofControls from '$lib/modules/proof/ProofControls.svelte';
+	import { ProofView } from '$lib/modules/proof/view.svelte';
 	import { NO_GEOMETRY, isNoGeometry, project, twist, untwist } from '$lib/state/edit-view';
 	import type { CameraColor, Crop, DisplaySpace, EditParams, Frame, Geometry, MaskAdjustment, Meta } from '$lib/types';
 	import { originalFile } from '$lib/local/originals';
@@ -108,6 +110,12 @@
 	const probeSeq = { edit: 0, before: 0 };
 	let clipHigh = $state(false);
 	let clipLow = $state(false);
+	/** Soft proofing (module `proof`): a view of the picture, not part of the edit. */
+	const proofView = new ProofView();
+	const setProof = (next: Parameters<ProofView['set']>[0]) => {
+		proofView.set(next);
+		schedule(true);
+	};
 	let peaking = $state(false);
 	let before = $state(false);
 	/**
@@ -355,6 +363,7 @@
 		develop.setUniforms(packed.uniform);
 		develop.setProfile(packed.profile);
 		develop.setDefringe(packed.defringe);
+		develop.setProof(hasModule(capabilities, 'proof') ? proofView.post(packer, display, () => schedule(true)) : null);
 		develop.setLook(hasModule(capabilities, 'luts') ? lookFor($state.snapshot(shown.lut), packer, display, () => schedule(true)) : null);
 		develop.setToneLut(packed.lut);
 		develop.setMono(packed.monoLut);
@@ -2122,6 +2131,10 @@
 				<!-- Beside Focus, because checking detail is something one does at any time, not only while sharpening
 				     (the October interface review, item 8). Detail keeps its own loupe. -->
 				<button type="button" aria-pressed={loupeOver} class="rounded-full px-2.5 py-1 text-[0.6875rem] {loupeOver ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => (loupeOver = !loupeOver)}>Loupe</button>
+				{#if hasModule(capabilities, 'proof')}
+					<button type="button" aria-pressed={proofView.on} class="rounded-full px-2.5 py-1 text-[0.6875rem] {proofView.on ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => { proofView.on = !proofView.on; schedule(true); }}>Proof</button>
+					{#if proofView.on}<ProofControls value={proofView.options} onchange={setProof} />{/if}
+				{/if}
 				<button type="button" aria-pressed={split} class="rounded-full px-2.5 py-1 text-[0.6875rem] {split ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => setSplit(!split)}>Split</button>
 				{#if cameraOffered}
 					<button type="button" aria-pressed={showCamera} class="rounded-full px-2.5 py-1 text-[0.6875rem] {showCamera ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => { showCamera = !showCamera; if (showCamera) split = false; schedule(); }}>Camera</button>
@@ -2257,6 +2270,9 @@
 						<button type="button" aria-pressed={peaking} class="rounded-full px-2 py-0.5 {peaking ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => { peaking = !peaking; schedule(); }}>Focus peaking</button>
 						{#if !fallback}
 							<button type="button" aria-pressed={loupeOver} class="rounded-full px-2 py-0.5 {loupeOver ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="The detail at full resolution, over the photo (Z opens Detail's own)" onclick={() => (loupeOver = !loupeOver)}>Loupe</button>
+							{#if hasModule(capabilities, 'proof')}
+								<button type="button" aria-pressed={proofView.on} class="rounded-full px-2 py-0.5 {proofView.on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="Soft proof: how the photo will look printed through a printer profile, and what the print can't hold" onclick={() => { proofView.on = !proofView.on; schedule(true); }}>Proof</button>
+							{/if}
 							<button type="button" aria-pressed={split} class="rounded-full px-2 py-0.5 {split ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="The compared version — as shot until you choose one in History — left of a line you can drag, the edit right of it" onclick={() => setSplit(!split)}>Split</button>
 							{#if cameraOffered}
 								<button type="button" aria-pressed={showCamera} class="rounded-full px-2 py-0.5 {showCamera ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="The camera's own rendering beside the edit" onclick={() => { showCamera = !showCamera; if (showCamera) split = false; schedule(); }}>Camera</button>
@@ -2274,6 +2290,7 @@
 						{/each}
 					</div>
 				</div>
+				{#if proofView.on && !fallback && hasModule(capabilities, 'proof')}<div class="mt-1"><ProofControls value={proofView.options} onchange={setProof} /></div>{/if}
 			</div>
 
 			{:else}

@@ -10,6 +10,8 @@ mod lensfun;
 #[cfg(feature = "luts")]
 pub mod luts;
 pub mod presets;
+#[cfg(feature = "proof")]
+pub mod proof;
 pub mod store;
 
 use anyhow::Result;
@@ -375,6 +377,8 @@ async fn focus(
 pub const MODULES: &[&str] = &[
     #[cfg(feature = "luts")]
     "luts",
+    #[cfg(feature = "proof")]
+    "proof",
 ];
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
@@ -844,6 +848,16 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         )
         .route("/api/luts/{id}", get(luts::table).delete(luts::remove))
     };
+    #[cfg(feature = "proof")]
+    let api = api
+        .route(
+            "/api/proofs",
+            get(proof::list)
+                .post(proof::upload)
+                .layer(axum::extract::DefaultBodyLimit::max(proof::PROFILE_LIMIT)),
+        )
+        .route("/api/proofs/{id}", axum::routing::delete(proof::remove))
+        .route("/api/proofs/{id}/table", get(proof::table));
     api
 }
 
@@ -918,7 +932,7 @@ mod tests {
     #[test]
     fn capabilities_name_the_modules_compiled_in() {
         // Each module's feature joins this `any(…)` as it lands.
-        #[cfg(not(any(feature = "luts")))]
+        #[cfg(not(any(feature = "luts", feature = "proof")))]
         assert!(MODULES.is_empty(), "the core build answers an empty list");
         let out = with_modules(serde_json::json!({ "gpu": true, "adapter": null }), MODULES);
         assert_eq!(out["gpu"], true);
