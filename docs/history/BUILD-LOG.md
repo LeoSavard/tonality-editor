@@ -24,6 +24,10 @@ Where the code differs from the text below, the code and these notes win.
   is the api's — `split_key` on the edit routes, thumbnails and exports, `/api/assets/{key}/copies`, Recent —
   and the editor's History → Virtual copies. The core's keys (SHA-1 of the bytes) take the `~c……` suffix as
   the full build's did; no key format changed. `copies-smoke.mjs` 10 of 10.
+  Phase 4, multi-frame merges (feature `merge`, devtools only), from #67–#71: `crates/merge` unchanged, the five
+  commands in `crates/devtools/src/merge.rs`, `exr` back in the notices, the research document they cite back
+  in docs/research/. The DNG writer and reader were already identical. `align` and `pano` rerun on the D3
+  panorama with the full build's numbers; HDRI and focus stacks still never tested end to end.
 
 - **Highlights by region, and clipped highlights in colour** (2026-11-11; `PROCESS_VERSION` 11,
   `INGEST_GENERATION` 6): the owner's verdict on the two open questions. Keep detail became part of Highlights

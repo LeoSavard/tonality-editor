@@ -12,9 +12,11 @@ path = "src/main.rs"
 
 [features]
 # Every module's devtools commands and parity cases (docs/MODULES.md): the full build.
-full = ["luts"]
+full = ["luts", "merge"]
 # Look LUTs: the `look` parity case.
 luts = []
+# Multi-frame merges (docs/MODULES.md): `align`, `hdr`, `pano`, `hdri` and `stack`, through sidecar-merge.
+merge = ["dep:sidecar-merge"]
 
 [dependencies]
 anyhow.workspace = true
@@ -28,4 +30,5 @@ sidecar-engine.workspace = true
 sidecar-raw = { path = "../raw" }
 sidecar-xmp = { path = "../xmp" }
 sidecar-shaders.workspace = true
+sidecar-merge = { workspace = true, optional = true }
 zune-jpeg.workspace = true

@@ -2,7 +2,7 @@
 resolver = "3"
 members = [
   "crates/shaders", "crates/color", "crates/color-wasm", "crates/engine", "crates/devtools",
-  "crates/libraw-sys", "crates/raw", "crates/xmp", "crates/worker", "crates/api", "crates/sidecar",
+  "crates/libraw-sys", "crates/raw", "crates/xmp", "crates/worker", "crates/api", "crates/sidecar", "crates/merge",
   "crates/uniform", "crates/uniform-derive",
 ]
 
@@ -41,6 +41,8 @@ palette = "0.7"
 roxmltree = "0.20"
 jxl-oxide = "0.12"
 rayon = "1"
+# OpenEXR for HDRIs (the `merge` module): BSD-3-Clause, pure Rust; its default features add nothing needed.
+exr = { version = "1.74", default-features = false }
 png = "0.18"
 pollster = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -48,6 +50,7 @@ serde_json = "1"
 thiserror = "2"
 wgpu = "30"
 sidecar-shaders = { path = "crates/shaders" }
+sidecar-merge = { path = "crates/merge" }
 sidecar-color = { path = "crates/color" }
 sidecar-engine = { path = "crates/engine" }
 sidecar-raw = { path = "crates/raw" }

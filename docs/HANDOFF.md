@@ -14,7 +14,7 @@ listed in MODULES.md with where it lives and where it would plug back in. The re
 **Under way: [INTEGRATION-PLAN.md](INTEGRATION-PLAN.md)** — the left-out modules come back onto the core, one
 pull request each, behind cargo features (MODULES.md, "How a module comes back"). Phase 0, the groundwork, is
 the `full` feature, `modules` in `/api/capabilities`, `hasModule` in the web app, and CI testing both builds.
-Modules back so far: **look LUTs** (`luts`), **soft proofing** (`proof`), **virtual copies** (`copies`). Still out: merges, film, depth,
+Modules back so far: **look LUTs** (`luts`), **soft proofing** (`proof`), **virtual copies** (`copies`), **multi-frame merges** (`merge`, devtools tools). Still out: film, depth,
 model masks, Immich, migrations (MODULES.md). Parity: 25 cases in the core build, 26 in the full one.
 
 ## State, verified

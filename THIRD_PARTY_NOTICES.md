@@ -104,6 +104,17 @@ Published algorithms; implemented in `crates/color`.
 - **PanoTools normalized radius** — the PanoTools wiki's definition of the lens correction model's radius.
 - **DNG opcodes** — `WarpRectilinear`, `FixVignetteRadial`, per Adobe's DNG Specification 1.7 (`crates/raw/src/lens.rs`).
 
+## exrs (`exr` crate) — BSD-3-Clause
+Copyright (c) 2020 Johannes Vollmer and contributors. Used unmodified from crates.io to write OpenEXR files
+(`sidecar_merge::hdri`). Redistributions in binary form reproduce this notice; neither the name of the
+copyright holder nor the names of its contributors may be used to endorse or promote products derived from it
+without specific prior written permission. Provided "as is", without warranty of any kind.
+
+## Panorama, HDR and focus-stack methods — from the papers
+Brown and Lowe (IJCV 2007), Shum and Szeliski (IJCV 2000), Horn (JOSA A 1987), Lucas and Kanade (IJCAI 1981),
+Burt and Adelson (ACM ToG 1983), Goldman and Chen (ICCV 2005), Ward's RGBE (Graphics Gems II, 1991), ISO 12232.
+Implemented from the publications; no code was copied.
+
 ## ExifTool — Perl licence (Artistic or GPL)
 Copyright Phil Harvey. Runs as a separate program in the image.
 
