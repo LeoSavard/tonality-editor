@@ -1,8 +1,10 @@
 name: ci
 on: [push, pull_request]
+# Pinned to 24.04: since ubuntu-latest moved to 26.04 its runners have failed to reach Ubuntu's mirror at all
+# (every apt-get on 2026-11-11, three tries each). Try ubuntu-latest again before relying on it.
 jobs:
   rust:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Line tables keep backtraces readable at a fraction of full debug info's size: full debug builds of wgpu
     # filled the runner's disk.
     env:
@@ -43,7 +45,7 @@ jobs:
           TS_RS_EXPORT_DIR="$PWD/web/src/lib/generated" cargo test -q -p sidecar-color --features ts export_bindings
           git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)
   parity:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with: { submodules: true }
