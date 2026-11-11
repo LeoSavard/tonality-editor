@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+# Look LUTs (docs/MODULES.md): the worker keeps the api's LUTs and renders through them.
+luts = []
+
 [dependencies]
 png.workspace = true
 base64.workspace = true

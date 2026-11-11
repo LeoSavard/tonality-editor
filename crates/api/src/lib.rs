@@ -7,6 +7,8 @@ pub mod config;
 pub mod export;
 mod folders;
 mod lensfun;
+#[cfg(feature = "luts")]
+pub mod luts;
 pub mod presets;
 pub mod store;
 
@@ -370,7 +372,10 @@ async fn focus(
 /// The modules compiled into this build, by cargo feature name (docs/MODULES.md). A module adds its name here
 /// behind its feature — `#[cfg(feature = "luts")] "luts",` — and the editor shows its controls only when the
 /// name is present. The core build has none.
-pub const MODULES: &[&str] = &[];
+pub const MODULES: &[&str] = &[
+    #[cfg(feature = "luts")]
+    "luts",
+];
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
 /// the build's `modules` added.
@@ -825,11 +830,28 @@ pub fn web_dir(web: &std::path::Path) -> Router<()> {
         .fallback_service(ServeDir::new(web).fallback(ServeFile::new(web.join("index.html"))))
 }
 
+/// The routes of the modules compiled in (docs/MODULES.md), and what they start.
+fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
+    let _ = app;
+    #[cfg(feature = "luts")]
+    let api = {
+        app.start_lut_sync();
+        api.route(
+            "/api/luts",
+            get(luts::list)
+                .post(luts::upload)
+                .layer(axum::extract::DefaultBodyLimit::max(luts::LUT_LIMIT)),
+        )
+        .route("/api/luts/{id}", get(luts::table).delete(luts::remove))
+    };
+    api
+}
+
 /// The api, with `web` — the web app, from `web_dir` or compiled into the binary — answering every other path.
 pub fn router(app: Arc<App>, web: Router<()>) -> Router {
     app.start_housekeeping();
     app.start_lensfun_sync();
-    Router::new()
+    let api = Router::new()
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/capabilities", get(capabilities))
         .route("/api/settings", get(get_settings).put(put_settings))
@@ -868,7 +890,8 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
             "/api/debug/parity",
             axum::routing::post(parity_upload)
                 .layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
-        )
+        );
+    module_routes(&app, api)
         .fallback_service(web)
         // Proxies compress with brotli for Safari and zstd for Chromium.
         .layer(
@@ -895,7 +918,7 @@ mod tests {
     #[test]
     fn capabilities_name_the_modules_compiled_in() {
         // Each module's feature joins this `any(…)` as it lands.
-        #[cfg(not(any()))]
+        #[cfg(not(any(feature = "luts")))]
         assert!(MODULES.is_empty(), "the core build answers an empty list");
         let out = with_modules(serde_json::json!({ "gpu": true, "adapter": null }), MODULES);
         assert_eq!(out["gpu"], true);
