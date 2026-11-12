@@ -49,7 +49,8 @@ export type HistoryNode = {
 	exports: { version?: number; file?: string; format?: string; immichAssetId?: string | null }[];
 };
 
-export type HistoryState = { head: string; nodes: HistoryNode[] };
+/** `head` is the version current for what is open — the photo, or a virtual copy; `photoHead` is the photo's own. */
+export type HistoryState = { head: string; photoHead?: string; nodes: HistoryNode[]; copies?: { id: string; name: string; head: string }[] };
 
 export type CameraColor = {
 	asShotMul: [number, number, number];
