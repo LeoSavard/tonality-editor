@@ -74,11 +74,13 @@ export class DevelopPass {
 	private defringeUbo?: GPUBuffer;
 	private defringed?: GPUTexture;
 	/**
-	 * The LUT pass (`client/look.wgsl`), run after develop for the edit's LUT (module `luts`), with its uniform and
-	 * table when on; and the textures develop and each pass but the last render into on the way.
+	 * The LUT pass (`client/look.wgsl`), run after develop for the edit's LUT (module `luts`) and then for a soft
+	 * proof (module `proof`), each with its uniform and table when on; and the textures develop and each pass but
+	 * the last render into on the way.
 	 */
 	private lookPipeline: GPUComputePipeline;
 	private look?: Post;
+	private proof?: Post;
 	private stages: GPUTexture[] = [];
 
 	private constructor(device: GPUDevice, pipeline: GPURenderPipeline, layout: GPUBindGroupLayout, maskLayout: GPUBindGroupLayout, mapDown: GPUComputePipeline, localMap: LocalMap, retouchPass: RetouchPass, profilePipeline: GPUComputePipeline, defringePipeline: GPUComputePipeline, lookPipeline: GPUComputePipeline) {
@@ -251,6 +253,14 @@ export class DevelopPass {
 	 */
 	setLook(look: PostTable | null) {
 		this.look = this.post(this.look, look, 'look');
+	}
+
+	/**
+	 * A soft proof after the look (`lut::proof_uniform` and the proof's table from `GET /api/proofs/{id}/table`),
+	 * or null for none. It changes only what is shown; the export never sees it.
+	 */
+	setProof(proof: PostTable | null) {
+		this.proof = this.post(this.proof, proof, 'proof');
 	}
 
 	private post(old: Post | undefined, next: PostTable | null, label: string): Post | undefined {
@@ -471,8 +481,9 @@ export class DevelopPass {
 		this.boundMaps = maps;
 		this.boundInput = input;
 		this.bindGroup ??= this.groupFor(this.ubo, input, maps);
-		// The look over the developed picture, as the worker applies it.
-		const posts = [this.look].filter((p): p is Post => !!p);
+		// The look, then a soft proof, over the developed picture: the look as the worker applies it, the proof
+		// for the screen alone.
+		const posts = [this.look, this.proof].filter((p): p is Post => !!p);
 		if (!posts.length) return this.drawWith(this.bindGroup, target, masks);
 		const stage = (i: number) => {
 			const t = this.stages[i];

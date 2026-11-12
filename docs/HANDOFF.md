@@ -14,7 +14,7 @@ listed in MODULES.md with where it lives and where it would plug back in. The re
 **Under way: [INTEGRATION-PLAN.md](INTEGRATION-PLAN.md)** — the left-out modules come back onto the core, one
 pull request each, behind cargo features (MODULES.md, "How a module comes back"). Phase 0, the groundwork, is
 the `full` feature, `modules` in `/api/capabilities`, `hasModule` in the web app, and CI testing both builds.
-Modules back so far: **look LUTs** (`luts`). Still out: soft proofing, virtual copies, merges, film, depth,
+Modules back so far: **look LUTs** (`luts`), **soft proofing** (`proof`). Still out: virtual copies, merges, film, depth,
 model masks, Immich, migrations (MODULES.md). Parity: 25 cases in the core build, 26 in the full one.
 
 ## State, verified
@@ -40,7 +40,7 @@ cd /home/leosavard/Claude/sidecar-core
 # the core build, then the full build (every module back so far; docs/MODULES.md)
 ./dev/run sh -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
 ./dev/run sh -c 'cargo clippy --workspace --all-targets --features sidecar/full,sidecar-devtools/full -- -D warnings && cargo test --workspace --features sidecar/full,sidecar-devtools/full'
-./dev/run sh -c 'cargo deny check licenses'
+./dev/run sh -c 'cargo deny --all-features check licenses'
 ./dev/run sh -c 'cd web && npm run -s generate && npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json --output machine && npm run -s build && npm test'
 git status --short   # generate must leave nothing modified
 # parity, on the full build (its cases include the core's):

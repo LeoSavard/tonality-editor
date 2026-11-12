@@ -16,6 +16,10 @@ Where the code differs from the text below, the code and these notes win.
   `lut-smoke.mjs` (7 of 7). The controls moved from Film (not in the core) to their own Colour → LUT section; a
   LUT copied from a version comes with Colour grading. Without the feature an edit keeps its LUT and renders
   without it. Pixels of the core unchanged; no version bump.
+  Phase 2, soft proofing (feature `proof`), from #83: LittleCMS through `lcms2`/`lcms2-sys` (static), behind the
+  feature; the proof joins the look pass as a second post pass in the browser; Proof sits beside Loupe on both
+  layouts behind `hasModule`. `proof-smoke.mjs` 8 of 8 with ghostscript's SWOP on `cm_5639.NEF`. CI's
+  `cargo deny` now checks all features.
 
 - **Highlights by region, and clipped highlights in colour** (2026-11-11; `PROCESS_VERSION` 11,
   `INGEST_GENERATION` 6): the owner's verdict on the two open questions. Keep detail became part of Highlights

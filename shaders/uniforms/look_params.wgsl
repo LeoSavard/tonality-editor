@@ -11,6 +11,6 @@ struct LookParams {
   domain_min: vec4f,
   domain_max: vec4f,
   // x: the table's size on a side; y: 1 to paint the colours the table's alpha marks (a soft proof's gamut
-  // warning, module `proof`) mid grey; z, w unused.
+  // warning) mid grey; z, w unused.
   size: vec4f,
 }
