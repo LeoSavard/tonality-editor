@@ -15,6 +15,8 @@ listed in MODULES.md with where it lives and where it would plug back in. The re
 modules come back onto the core one pull request each, behind cargo features (MODULES.md, "How a module comes
 back"). Where it stands is the next section.
 
+**Part 2 under way:** phase H, deleting history from a node, is its own pull request (`history-delete`).
+
 **What comes next is [INTEGRATION-PLAN-2.md](INTEGRATION-PLAN-2.md)**: deleting history from a node, then film
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.

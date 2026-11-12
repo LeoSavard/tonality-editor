@@ -805,7 +805,10 @@ async fn get_history(State(app): State<Arc<App>>, Path(key): Path<String>) -> Re
                 })
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(serde_json::json!({ "head": head, "nodes": nodes, "copies": history.copies }))
+        // `photoHead`: the photo's own current version, which a virtual copy's `head` is not.
+        Ok(
+            serde_json::json!({ "head": head, "photoHead": history.head, "nodes": nodes, "copies": history.copies }),
+        )
     })
     .await;
     match built {
@@ -837,6 +840,33 @@ async fn checkout(
     write_sidecar(&app, &key.clone(), copy, &rec, move |doc| {
         doc.checkout_to(into.as_deref(), &body.node, &key)
             .map(|()| false)
+    })
+    .await
+}
+
+/// `DELETE /api/assets/{key}/history/{node}/after` — delete every version after that one, on every branch,
+/// with the virtual copies and snapshots among them, and make it current. On `original`, the reset. Final.
+async fn delete_after(
+    State(app): State<Arc<App>>,
+    Path((key, node)): Path<(String, String)>,
+) -> Response {
+    let Some((key, copy)) = split_key(&key).map(|(k, c)| (k.to_string(), c.map(String::from)))
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(rec) = asset_for(&app, &key).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let into = copy.clone();
+    write_sidecar(&app, &key.clone(), copy, &rec, move |doc| {
+        let gone = doc.delete_after_to(into.as_deref(), &node, &key)?;
+        tracing::info!(
+            "{key}: deleted {} versions after {node} ({} copies, {} snapshots)",
+            gone.nodes,
+            gone.copies.len(),
+            gone.labels.len()
+        );
+        Ok(false)
     })
     .await
 }
@@ -1004,6 +1034,10 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
         .route(
             "/api/assets/{key}/history/{node}/label",
             axum::routing::put(label),
+        )
+        .route(
+            "/api/assets/{key}/history/{node}/after",
+            axum::routing::delete(delete_after),
         )
         .route("/api/assets/{key}/loupe", axum::routing::post(loupe))
         .route("/api/assets/{key}/preview", axum::routing::post(preview))

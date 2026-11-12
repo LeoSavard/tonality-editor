@@ -246,6 +246,37 @@ export class EditSession {
 		}
 	}
 
+	/**
+	 * Delete every version after `id`, on every branch — with the copies and snapshots among them — and make it
+	 * current. On the original, the reset. Unsaved changes are saved first and go with the rest when they were
+	 * made after `id`. It cannot be undone; the panel has asked.
+	 */
+	async deleteAfter(id: string) {
+		this.versionsBusy = true;
+		try {
+			await this.commit();
+			if (this.dirty) return;
+			const state: EditState = await (await api(`/api/assets/${this.key}/history/${id}/after`, { method: 'DELETE' })).json();
+			this.edit = state.edit;
+			this.etag = state.etag;
+			this.head = state.head;
+			this.copies = state.copies ?? this.copies;
+			this.savedFor = state.savedFor ?? null;
+			this.dirty = false;
+			this.restoredDraft = false;
+			await clearDraft(this.key);
+			this.undoStack.reset($state.snapshot(this.edit));
+			this.syncUndo();
+			this.hooks.redraw();
+			this.hooks.settled();
+			await this.loadVersions();
+		} catch (e) {
+			this.hooks.error(e instanceof Error ? e.message : String(e));
+		} finally {
+			this.versionsBusy = false;
+		}
+	}
+
 	/** Take one section — white balance, light, curve, mixer, detail — from another version into this edit. */
 	pickFrom(id: string, section: string) {
 		const from = this.versions?.nodes.find((n) => n.id === id);

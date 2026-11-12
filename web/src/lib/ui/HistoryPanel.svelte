@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Every version of this photo's edit, newest first, drawn as a tree: the line through the current version is the
 leftmost lane, and each branch — an older version edited again, or another device saving at the same time —
-gets a lane of its own. Nothing here deletes anything: opening a version moves "current" to it, and editing
-from there starts a new branch. -->
+gets a lane of its own. Opening a version moves "current" to it, and editing from there starts a new branch.
+The one thing that deletes is "Delete later versions", asked for and confirmed on a version: everything after it
+goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 <script lang="ts">
 	import type { HistoryNode, HistoryState } from '$lib/types';
 	import { describeChanges, PICKS } from '$lib/state/edit-view';
@@ -15,8 +16,12 @@ from there starts a new branch. -->
 		oncompare: (id: string | null) => void;
 		onpick: (id: string, section: string) => void;
 		onlabel: (id: string, label: string | null) => void;
+		/** Delete every version after this one. Absent where the photo can't be changed. */
+		ondelete?: (id: string) => void;
+		/** The virtual copy open, if one is: deleting moves it to the version rather than removing it. */
+		copyId?: string | null;
 	};
-	let { history, compareId, busy = false, onopen, oncompare, onpick, onlabel }: Props = $props();
+	let { history, compareId, busy = false, onopen, oncompare, onpick, onlabel, ondelete, copyId = null }: Props = $props();
 
 	const ROW = 60;
 	const LANE = 14;
@@ -29,6 +34,7 @@ from there starts a new branch. -->
 
 	let selected = $state<string | null>(null);
 	let renaming = $state(false);
+	let confirming = $state(false);
 
 	/** Lanes: the current version's ancestry is lane 0; a node's first child continues its lane, the rest branch. */
 	const graph = $derived.by(() => {
@@ -91,6 +97,24 @@ from there starts a new branch. -->
 	const exportBadge = (e: HistoryNode['exports'][number]) => [e.version && `v${e.version}`, e.format?.toUpperCase()].filter(Boolean).join(' ');
 	const sel = $derived(selected ? graph.byId.get(selected) : undefined);
 
+	/** What deleting after `id` takes: its descendants (a node always comes after its parent in `nodes`), the
+	 *  copies whose head is among them, their snapshots, and whether the photo's own edit moves back. */
+	function after(id: string) {
+		const gone = new Set<string>();
+		const inside = new Set([id]);
+		for (const n of history.nodes)
+			if (n.parent && inside.has(n.parent)) {
+				inside.add(n.id);
+				gone.add(n.id);
+			}
+		const copies = (history.copies ?? []).filter((c) => c.id !== copyId && gone.has(c.head)).map((c) => c.name);
+		const labels = history.nodes.filter((n) => gone.has(n.id) && n.label).map((n) => n.label!);
+		const photoMoves = copyId !== null && !!history.photoHead && gone.has(history.photoHead);
+		return { count: gone.size, copies, labels, photoMoves };
+	}
+	const doomed = $derived(sel ? after(sel.id) : null);
+	const quote = (names: string[]) => names.map((n) => `'${n}'`).join(', ');
+
 	function rename(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
 		if (sel) onlabel(sel.id, input.value.trim() || null);
@@ -120,13 +144,29 @@ from there starts a new branch. -->
 				{:else}
 					<span class="truncate font-medium text-fg">{title(sel)}</span>
 				{/if}
-				<button type="button" class="shrink-0 text-fg-2" aria-label="Close" onclick={() => (selected = null)}>✕</button>
+				<button type="button" class="shrink-0 text-fg-2" aria-label="Close" onclick={() => { selected = null; confirming = false; }}>✕</button>
 			</div>
 			<div class="flex flex-wrap gap-1.5">
 				<button type="button" class="rounded bg-fg px-2.5 py-1 text-ground disabled:opacity-40" disabled={busy || sel.id === history.head} onclick={() => onopen(sel.id)}>{sel.id === history.head ? 'Current' : 'Open'}</button>
 				<button type="button" aria-pressed={compareId === sel.id} class="rounded px-2.5 py-1 {compareId === sel.id ? 'bg-fg text-ground' : 'bg-panel'}" onclick={() => oncompare(compareId === sel.id ? null : sel.id)}>Compare</button>
 				<button type="button" class="rounded bg-panel px-2.5 py-1" onclick={() => (renaming = true)}>{sel.label ? 'Rename' : 'Name'}</button>
+				{#if ondelete && doomed && doomed.count > 0}
+					<button type="button" class="rounded bg-panel px-2.5 py-1 text-danger disabled:opacity-40" disabled={busy} onclick={() => (confirming = true)}>Delete later versions</button>
+				{/if}
 			</div>
+			{#if confirming && ondelete && doomed && doomed.count > 0}
+				<div class="grid gap-2 rounded border border-danger/60 p-2" role="alertdialog" aria-label="Delete later versions">
+					<p class="text-fg">
+						Deletes the {doomed.count === 1 ? 'version' : `${doomed.count} versions`} after this one, on every branch{#if doomed.copies.length}, and also removes the {doomed.copies.length === 1 ? 'copy' : 'copies'} {quote(doomed.copies)}{/if}{#if doomed.labels.length}{doomed.copies.length ? ' and' : ', and also removes'} the {doomed.labels.length === 1 ? 'snapshot' : 'snapshots'} {quote(doomed.labels)}{/if}.
+						{sel.kind === 'original' ? 'The photo goes back to the original.' : 'This version becomes current.'}{#if doomed.photoMoves} The photo's own edit goes back to it too.{/if}
+					</p>
+					<p class="font-medium text-fg">This cannot be undone.</p>
+					<div class="flex gap-1.5">
+						<button type="button" class="rounded bg-danger px-2.5 py-1 text-ground disabled:opacity-40" disabled={busy} onclick={() => { ondelete(sel.id); confirming = false; }}>Delete {doomed.count === 1 ? '1 version' : `${doomed.count} versions`}</button>
+						<button type="button" class="rounded bg-panel px-2.5 py-1" onclick={() => (confirming = false)}>Cancel</button>
+					</div>
+				</div>
+			{/if}
 			{#if sel.id !== history.head}
 				<div class="flex flex-wrap items-center gap-1.5">
 					<span class="text-fg-2">Use its</span>
@@ -162,7 +202,7 @@ from there starts a new branch. -->
 				style:height="{ROW}px"
 				style:left="{graph.width + 6}px"
 				aria-current={n.id === history.head ? 'true' : undefined}
-				onclick={() => { selected = selected === n.id ? null : n.id; renaming = false; }}
+				onclick={() => { selected = selected === n.id ? null : n.id; renaming = false; confirming = false; }}
 			>
 				<span class="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm">
 					<span class="truncate {n.id === history.head ? 'font-medium text-fg' : 'text-fg'}">{title(n)}</span>
