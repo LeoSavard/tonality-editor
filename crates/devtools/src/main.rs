@@ -13,7 +13,18 @@
 //!                                        clipped by raising its mosaic `ev` stops, compared with itself
 //! `sidecar-dev lens <file>…`             the lens correction and identity each file yields
 //! `sidecar-dev profile <dng|dcp>…`       the camera profile each file carries (`sidecar_color::dcp`)
+//! With the `merge` module (docs/MODULES.md):
+//! `sidecar-dev align <raw> <raw>…`       each consecutive pair aligned, with inliers, overlap and motion
+//! `sidecar-dev hdr <out.dng> <raw>…`     a bracket merged into one linear DNG
+//! `sidecar-dev pano <out.dng> <raw>… [--projection rectilinear|cylindrical|spherical] [--scale s]
+//!                  [--no-crop] [--lensfun <dir>] [--png <out.png>]`  frames stitched into one linear DNG
+//! `sidecar-dev hdri <out.exr|out.hdr> <raw>… [--brackets n] [--space rec709|rec2020|acescg] [--half]
+//!                  [--absolute] [--scale s] [--lensfun <dir>] [--png <out.png>]`  brackets merged per
+//!                                        direction, stitched onto the whole sphere
+//! `sidecar-dev stack <out.dng> <raw>… [--depth <out.png>] [--png <out.png>] [--force]`  a focus stack into one DNG
 
+#[cfg(feature = "merge")]
+mod merge;
 mod parity;
 
 use anyhow::{Result, bail};
@@ -53,6 +64,16 @@ fn main() -> Result<()> {
         ["levels", input] => levels(input.as_ref()),
         ["noise", files @ ..] if !files.is_empty() => noise(files),
         ["compare-png", a, b] => compare_png(a.as_ref(), b.as_ref()),
+        #[cfg(feature = "merge")]
+        ["align", files @ ..] if files.len() >= 2 => merge::align(files),
+        #[cfg(feature = "merge")]
+        ["hdr", out, files @ ..] if files.len() >= 2 => merge::hdr(out.as_ref(), files),
+        #[cfg(feature = "merge")]
+        ["pano", out, args @ ..] if args.len() >= 2 => merge::pano(out.as_ref(), args),
+        #[cfg(feature = "merge")]
+        ["hdri", out, args @ ..] if !args.is_empty() => merge::hdri(out.as_ref(), args),
+        #[cfg(feature = "merge")]
+        ["stack", out, args @ ..] if args.len() >= 2 => merge::stack(out.as_ref(), args),
         ["linear-dng", input, out, rest @ ..] => {
             let input: &std::path::Path = input.as_ref();
             let edge: u32 = rest.first().map_or(Ok(1600), |v| v.parse())?;
