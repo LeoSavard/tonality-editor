@@ -747,6 +747,21 @@ fn cases() -> Vec<Fixture> {
             None,
         ),
     ];
+    // A film negative inverted by its density, its base an orange mask (every build: the stage is not gated).
+    cases.push((
+        "negative".into(),
+        nikon_d850(),
+        SourceKind::Raw,
+        EditParams {
+            negative: Some(sidecar_color::params::Negative {
+                base: [0.9, 0.55, 0.3],
+                gamma: 0.6,
+            }),
+            ..graded.clone()
+        },
+        DisplaySpace::Srgb,
+        None,
+    ));
     // A LUT at most of its strength, built for video (Rec.709, γ 2.4), over a P3 display (module `luts`).
     #[cfg(feature = "luts")]
     cases.push((

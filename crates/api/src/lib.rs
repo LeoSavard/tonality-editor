@@ -411,6 +411,8 @@ pub const MODULES: &[&str] = &[
     "proof",
     #[cfg(feature = "copies")]
     "copies",
+    #[cfg(feature = "film")]
+    "film",
 ];
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
@@ -1095,7 +1097,12 @@ mod tests {
     #[test]
     fn capabilities_name_the_modules_compiled_in() {
         // Each module's feature joins this `any(…)` as it lands.
-        #[cfg(not(any(feature = "luts", feature = "proof", feature = "copies")))]
+        #[cfg(not(any(
+            feature = "luts",
+            feature = "proof",
+            feature = "copies",
+            feature = "film"
+        )))]
         assert!(MODULES.is_empty(), "the core build answers an empty list");
         let out = with_modules(serde_json::json!({ "gpu": true, "adapter": null }), MODULES);
         assert_eq!(out["gpu"], true);

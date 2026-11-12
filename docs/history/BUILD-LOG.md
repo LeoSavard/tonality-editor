@@ -8,6 +8,12 @@ history; where it describes modules the core left out, see MODULES.md.
 
 Where the code differs from the text below, the code and these notes win.
 
+- **Film, part 5a: negatives** (2026-11-11; docs/INTEGRATION-PLAN-2.md). From the full build's pull request #80
+  (`23767d2` on its `main`): `EditParams.negative`, the inversion as a stage of its own
+  (`shaders/develop/negative.wgsl`, called first in `client/develop.wgsl`, the one shader the worker also
+  runs), `DevelopParams` 416 → 432 bytes. The controls are a new Colour → Film section in
+  `web/src/lib/modules/film/`, shown with the `film` feature. With the field absent, all 26 existing cases'
+  native renders are byte-identical to `main`; parity 27/27 on the full build (`negative` ΔE 0).
 - **Deleting history from a node** (2026-11-11; docs/INTEGRATION-PLAN-2.md, phase H; DESIGN.md §4, "Deleting
   history"). `History::delete_after` removes a node's descendants on every branch and makes it current; on the
   original it is the reset. Copies whose head goes are removed in every build (the history carries copies with

@@ -10,6 +10,7 @@ import type { LookLut } from "./LookLut";
 import type { MaskAdjustment } from "./MaskAdjustment";
 import type { Mixer } from "./Mixer";
 import type { Monochrome } from "./Monochrome";
+import type { Negative } from "./Negative";
 import type { Presence } from "./Presence";
 import type { Spot } from "./Spot";
 import type { Tone } from "./Tone";
@@ -77,4 +78,9 @@ defringe?: Defringe,
  * A 3D LUT applied after develop as a look (DESIGN.md §15, "3D LUTs"). Absent, and left out of the
  * serialized edit, is none. A build without the `luts` module keeps it and renders without it.
  */
-lut?: LookLut, };
+lut?: LookLut, 
+/**
+ * The photo is a film negative to invert (DESIGN.md §7, "Negatives"). Absent, and left out of the serialized
+ * edit, is a positive.
+ */
+negative?: Negative, };

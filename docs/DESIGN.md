@@ -453,6 +453,25 @@ than from today's constant — a developed file has no white point to place, so 
 whenever the RAW default did. `baselineEv` is a RAW's alone and is not applied here at all.
 Measured on an iPhone HEIC at default settings: mean difference from the file 0.03/255, none above 0.12/255.
 
+**Negatives** (module `film`; `EditParams.negative`, Colour → Film → Film negative). A film negative
+photographed or scanned is inverted by its density, at the very start of develop (`shaders/develop/negative.wgsl`),
+so every stage after it treats the result as any photo's light.
+
+- **The model:** transmittance is 10^−D, and above the base a negative's density is γ·log₁₀ of the exposure. So
+  the scene's light per channel is (T_base / T)^(1/γ). Dividing by the base removes the orange mask and the
+  light it was lit by exactly, and γ (about 0.6 for colour negative) undoes the film's contrast. The base's own
+  level is subtracted so unexposed film is black, and grey is scaled into place (`NEGATIVE_SCALE`).
+- **Turning it on:** the base starts at the clearest film in the frame (each channel's 99.5th percentile; the
+  rebate if it shows), and the white balance starts so the inverted picture's mean is grey: with the mask
+  divided out, only the light's and the stock's balance is left. "Pick the film base" takes it from the rebate
+  instead. The white-balance eyedropper inverts what it samples first.
+- **Copied with Black and white, grain:** a roll's base and γ are the same frame to frame.
+- **Every build renders it.** The stage is not gated; the `film` feature only shows the controls. An edit with a
+  negative opened in the core build renders inverted, with no control to change it.
+- A developed file is never inverted (`pack` writes zero).
+- Checked: a scene exposed onto γ 0.6 film through two different masks inverts to the same light, in proportion
+  to the exposure above the threshold, to 1e-9; parity case `negative` ΔE 0; `negative-smoke.mjs`.
+
 **Film.** A RAW can be rendered the way colour negative film renders light, as an alternative to step 4's
 neutral rendering — the process, not a look imitating any stock. Film has three emulsion layers, each with its
 own characteristic curve, so red, green and blue each pass through the curve separately: a bright saturated
