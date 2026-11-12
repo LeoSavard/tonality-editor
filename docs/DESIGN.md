@@ -992,6 +992,15 @@ misses an entry, and the file the person asked for still arrives.
 
 The api's routes (`router` in `crates/api/src/lib.rs`):
 
+**Who is asking** (`sidecar_api::person`). The core is one person, `LOCAL`: no sign-in, and Recent, settings and
+presets are one record each. With the `immich` module and `[immich] url` set, a request is signed in with an Immich
+API key (`POST /api/session { apiKey }`, checked by `GET /api/users/me`, the key sealed with ChaCha20-Poly1305
+under a per-install secret, the browser holding only an HttpOnly session cookie). A layer around every route
+answers `401` to `/api/…` without a session (liveness and sign-in excepted), sends `/open` to the sign-in page and
+back, and runs a signed-in request as its person (`person::run_as`): no handler takes a user. Records are kept per
+person (`person::id()`), and a person opens only the photos they opened themselves (the module's `access`
+records, through `person::may_open` and `person::admitted`).
+
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/health`, `/api/capabilities` | Liveness; whether the worker has a GPU, and which adapter (PORTABILITY.md) |

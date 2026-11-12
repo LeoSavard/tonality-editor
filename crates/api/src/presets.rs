@@ -54,7 +54,7 @@ fn valid_section(s: &str) -> bool {
 pub async fn list(State(app): State<Arc<App>>) -> Response {
     let mut p: Presets = app
         .store
-        .get("presets", crate::LOCAL)
+        .get("presets", &crate::person::id())
         .await
         .unwrap_or_default();
     p.presets.sort_by_key(|x| x.name.to_lowercase());
@@ -87,7 +87,7 @@ pub async fn create(State(app): State<Arc<App>>, Json(new): Json<NewPreset>) -> 
     let full = std::sync::atomic::AtomicBool::new(false);
     let saved = app
         .store
-        .update("presets", crate::LOCAL, |found: Option<Presets>| {
+        .update("presets", &crate::person::id(), |found: Option<Presets>| {
             let mut p = found.unwrap_or_default();
             if p.presets.len() >= MAX_PRESETS {
                 full.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -113,7 +113,7 @@ pub async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) -> Resp
     let gone = std::sync::atomic::AtomicBool::new(false);
     let saved = app
         .store
-        .update("presets", crate::LOCAL, |found: Option<Presets>| {
+        .update("presets", &crate::person::id(), |found: Option<Presets>| {
             let mut p = found.unwrap_or_default();
             let before = p.presets.len();
             p.presets.retain(|x| x.id != id);

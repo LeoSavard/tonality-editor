@@ -14,8 +14,12 @@ proof = ["dep:sha2", "dep:lcms2", "dep:lcms2-sys"]
 copies = []
 # Film (docs/MODULES.md): the editor's film controls. Its stages are in every build; the stock store comes in 5b.
 film = []
+# Immich (docs/MODULES.md): sign-in with an Immich API key, each request run as its person.
+immich = ["dep:chacha20poly1305"]
 
 [dependencies]
+# Sealing the Immich API keys kept for sessions (module `immich`).
+chacha20poly1305 = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
 # LittleCMS (MIT), for soft proofing: the reference CMS, with intents, black point compensation and a gamut check.
 lcms2 = { version = "6", optional = true }

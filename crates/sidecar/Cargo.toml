@@ -11,7 +11,7 @@ version.workspace = true
 embed-web = ["dep:rust-embed"]
 # Every module that has come back onto the core (docs/MODULES.md): the full build. Each module's feature turns on
 # the same feature in the crates that hold its server code.
-full = ["luts", "proof", "copies", "film"]
+full = ["luts", "proof", "copies", "film", "immich"]
 # Look LUTs: a .cube file as a look after develop.
 luts = ["sidecar-api/luts", "sidecar-worker/luts"]
 # Soft proofing: a printer profile's proof of the picture, with a gamut warning (needs LittleCMS, compiled in).
@@ -21,6 +21,8 @@ copies = ["sidecar-api/copies"]
 # Film: negatives (and, as they come, stocks and colour film). The develop stages are in every build; this turns
 # on the controls and the server's side.
 film = ["sidecar-api/film", "sidecar-worker/film"]
+# Immich: sign-in with an Immich API key (and, as it comes, Immich as a source of photos).
+immich = ["sidecar-api/immich"]
 
 [dependencies]
 rust-embed = { version = "8", optional = true, features = ["mime-guess"] }

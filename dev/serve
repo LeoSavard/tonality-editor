@@ -6,6 +6,8 @@
 #   SIDECAR_FOLDERS="/a /b"      more folders, mounted read-only: they can be browsed and developed, and an
 #                                edit made there is refused rather than written
 #   SIDECAR_GPU=none             no GPU device: the worker falls back to Mesa's software Vulkan (lavapipe)
+#   SIDECAR_CONFIG=path.toml     a configuration file (a module's settings: `[immich]` for sign-in), inside the
+#                                checkout so the container sees it
 #   SIDECAR_FEATURES=full        build the server with every module (docs/MODULES.md), or name modules'
 #                                features, comma-separated; unset is the core
 #
@@ -46,7 +48,7 @@ done
 
 features="${SIDECAR_FEATURES:+--features $SIDECAR_FEATURES}"
 setup='cd web && { [ -d node_modules ] || npm ci; } && npm run -s generate'
-server="cargo run -q --profile dev-serve -p sidecar $features -- serve --listen 0.0.0.0:8080 --web web/build --state $SIDECAR_STATE_DIR --cache /cache/core/render-cache $folders"
+server="cargo run -q --profile dev-serve -p sidecar $features -- serve ${SIDECAR_CONFIG:+--config $SIDECAR_CONFIG} --listen 0.0.0.0:8080 --web web/build --state $SIDECAR_STATE_DIR --cache /cache/core/render-cache $folders"
 if [ "$web" = 1 ]; then
   run="$setup && cd .. && cargo build -q --profile dev-serve -p sidecar $features && { $server & } && cd web && SIDECAR_API=http://127.0.0.1:8080 exec npx vite dev --host 0.0.0.0 --port 5173 --strictPort"
   echo "editor (live reload): http://127.0.0.1:$webport   api: http://127.0.0.1:$port   container: $name"

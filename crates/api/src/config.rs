@@ -14,6 +14,10 @@ pub struct Config {
     pub roots: Vec<Root>,
     #[serde(default)]
     pub lensfun: Lensfun,
+    /// The Immich library and sign-in (module `immich`). Without the module, `[immich]` is ignored.
+    #[cfg(feature = "immich")]
+    #[serde(default)]
+    pub immich: crate::immich::ImmichConfig,
 }
 
 /// The lensfun database, fetched for lenses whose files carry no correction (DESIGN.md §15). Not shipped in

@@ -119,6 +119,21 @@ scripts that need a particular subject: `light-region` passes on `library/2025/0
 with the subject they test (a clear colour, a horizon, converging lines, an open sky) and fail on others
 without that being a regression.
 
+## Testing sign-in (module `immich`)
+
+Against the stand-in, never the owner's Immich: `web/scripts/immich-stub.mjs` answers `/api/users/me` for two
+made-up keys (`stub-key-a`, `stub-key-b`). A fresh state directory each time (never remove state inside the
+container):
+
+```sh
+SIDECAR_DEV_EXTRA="--network host --name sidecar-core-immich-stub" ./dev/run node web/scripts/immich-stub.mjs 18283 &
+SIDECAR_STATE_DIR=/cache/core/state-signin-$(date +%s) SIDECAR_CONFIG=testdata/cache/immich/stub.toml \
+  SIDECAR_FEATURES=full SIDECAR_DEV_EXTRA="--add-host=host.docker.internal:host-gateway" ./dev/serve
+```
+
+with `testdata/cache/immich/stub.toml` holding `[immich] url = "http://host.docker.internal:18283"` and
+`secure_cookies = false`. Then `signin-smoke.mjs <url> <photo>`.
+
 ## Waiting on the owner
 
 Colour and tone are decided by eye.

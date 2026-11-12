@@ -14,7 +14,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use crate::{App, Desk, LOCAL, RecentItem, asset_for, valid_key, write_sidecar};
+use crate::{App, Desk, RecentItem, asset_for, valid_key, write_sidecar};
 
 #[derive(Deserialize)]
 pub struct NewCopy {
@@ -43,7 +43,7 @@ async fn remember(app: &App, key: &str, file_name: &str, copy: &sidecar_xmp::Vir
     };
     let _ = app
         .store
-        .update("desk", LOCAL, |found: Option<Desk>| {
+        .update("desk", &crate::person::id(), |found: Option<Desk>| {
             let mut d = found.unwrap_or_default();
             d.recent.retain(|r| r.asset_key != item.asset_key);
             d.recent.insert(0, item.clone());
@@ -131,7 +131,7 @@ pub async fn remove(
         let gone = format!("{key}~{id}");
         let _ = app
             .store
-            .update("desk", LOCAL, |found: Option<Desk>| {
+            .update("desk", &crate::person::id(), |found: Option<Desk>| {
                 let mut d = found.unwrap_or_default();
                 d.recent.retain(|r| r.asset_key != gone);
                 d

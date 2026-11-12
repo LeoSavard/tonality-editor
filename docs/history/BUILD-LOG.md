@@ -8,6 +8,14 @@ history; where it describes modules the core left out, see MODULES.md.
 
 Where the code differs from the text below, the code and these notes win.
 
+- **Immich, part 8a: sign-in** (2026-11-12; feature `immich`). The plan asked for one seam rather than two copies of each
+  handler. It is `sidecar_api::person`: the core is one person and no handler takes a user; the module's layer runs
+  each signed-in request as its person, the core's per-person records are keyed by `person::id()` (the old `LOCAL`
+  call sites), and two hooks, `may_open` and `admitted`, let the module keep who opened what in its own records
+  (the full build kept a `users` list in every asset record). Sign-in itself is the full build's (an Immich API key
+  sealed with ChaCha20-Poly1305, an HttpOnly session cookie). `signin-smoke.mjs` 13/13 against `immich-stub.mjs`, a
+  stand-in for the few Immich endpoints, on a fresh state directory; without `[immich] url` the full build is the one
+  person and `editor-smoke.mjs` passes.
 - **What an edit needs** (2026-11-12; the owner's decision: an edit missing something is not rendered at all).
   `sidecar_color::needs` lists, once, which fields belong to which module; the worker refuses (`409`) to preview,
   export or loupe an edit missing a module, stock or LUT, and its thumbnail is a grey tile; the editor draws
