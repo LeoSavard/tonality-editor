@@ -9,6 +9,9 @@ version.workspace = true
 # The built web app (`web/build`, from `npm run build` in web/) compiled into the binary, so one file is the whole
 # program: no `--web`, nothing to install beside it (docs/SERVERLESS.md). Build the web app first.
 embed-web = ["dep:rust-embed"]
+# Every module that has come back onto the core (docs/MODULES.md): the full build. Each module's feature turns on
+# the same feature in the crates that hold its server code. Empty until the first module lands.
+full = []
 
 [dependencies]
 rust-embed = { version = "8", optional = true, features = ["mime-guess"] }

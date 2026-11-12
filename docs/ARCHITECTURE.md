@@ -147,6 +147,7 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   ./dev/run cargo fmt --all --check
   ./dev/run cargo clippy --workspace --all-targets -- -D warnings
   ./dev/run cargo test --workspace
+  # the full build too (docs/MODULES.md): the same two with --features sidecar/full,sidecar-devtools/full
   ./dev/run bash -c 'cd /src && TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p sidecar-color --features ts export_bindings'
   git status --porcelain -- web/src/lib/generated   # must be empty: CI fails on drift
   ```

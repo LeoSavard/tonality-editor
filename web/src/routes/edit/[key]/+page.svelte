@@ -147,7 +147,7 @@
 		['?', 'This list']
 	];
 	/** What the worker can do (`GET /api/capabilities`); null until it says. */
-	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null } | null>(null);
+	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[] } | null>(null);
 	let softwareNoticeDismissed = $state(false);
 	/** The editing tools put away so the photo has the screen: only the section tabs stay. Kept per device. */
 	let toolsHidden = $state(typeof localStorage !== 'undefined' && localStorage.getItem('sidecar.toolsHidden') === '1');

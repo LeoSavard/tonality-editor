@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Which optional modules the server was built with (docs/MODULES.md). `GET /api/capabilities` names them in
+ * `modules`, by cargo feature; a module's controls are shown only when its name is there.
+ */
+
+/** The part of `GET /api/capabilities` this reads. */
+export interface ModuleCapabilities {
+	modules?: readonly string[];
+}
+
+/**
+ * Whether the server has module `name`. Until the server has answered (`null`), or from a server that predates
+ * the list, everything is shown — as the editor's `offered` already assumes for `gpu`.
+ */
+export function hasModule(capabilities: ModuleCapabilities | null | undefined, name: string): boolean {
+	if (!capabilities?.modules) return true;
+	return capabilities.modules.includes(name);
+}

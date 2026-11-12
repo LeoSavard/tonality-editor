@@ -1,10 +1,12 @@
-# Modules the core left out
+# Modules
 
 The core (this repository) is the raw developer: one rendering, one person, folders. Everything below was
 built and tested in the original project (`/home/leosavard/Claude/sidecar`, branch `light-model` at 57cc893) and
 left out to keep the core small. Each entry says where it lives there and what it would plug into here, so one
 can come back as a self-contained change. Bring each back behind its own cargo feature or crate, with its own
 parity case where it renders, and keep the default build the core.
+
+## Modules left out
 
 | Module | In the original | Plugs into the core at | Notes |
 |---|---|---|---|
@@ -21,3 +23,27 @@ parity case where it renders, and keep the default build the core.
 
 When a module comes back, add its third-party projects to `NOTICE` and `THIRD_PARTY_NOTICES.md` again (the
 original's copies of both files have the text), and its crates to `deny.toml` if their licences need it.
+
+## How a module comes back
+
+The plan and its order are in [`INTEGRATION-PLAN.md`](INTEGRATION-PLAN.md); these are its rules.
+
+Two builds come out of one codebase: the **core** (default features) and **full** (every module that has come
+back; the `full` feature of `sidecar` and `sidecar-devtools`). The edit types (`EditParams` and its parts),
+their generated TypeScript, shaders, uniform structs and all web code are never gated: there is one web build,
+and a module's edit field exists in every build, omitted from JSON at its default. Server code — routes, worker
+jobs and passes, devtools commands, whole crates — and its dependencies sit behind a cargo feature named for the
+module, declared on each crate that holds such code; `sidecar`'s feature turns on the others', and `full` lists
+every module. A build without a module that meets an edit using it keeps the field and skips the effect, as a
+mask layer naming a model mask is kept and skipped today; each module has a test for that. The server names
+the modules it was built with in `GET /api/capabilities` (`modules`, from `MODULES` in `crates/api/src/lib.rs`),
+and the editor shows a module's controls only where `hasModule` (`web/src/lib/modules.ts`) says so. A module's
+web code lives in `web/src/lib/modules/<name>/`. With its fields at their defaults a module moves no pixel of
+the core: the core's parity cases pass unchanged on both builds. `./dev/serve` builds the full server with
+`SIDECAR_FEATURES=full`.
+
+## Modules present
+
+| Module | Feature | Crates touched | Parity cases | Smoke script |
+|---|---|---|---|---|
+| *(none yet)* | | | | |

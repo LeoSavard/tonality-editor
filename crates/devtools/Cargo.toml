@@ -10,6 +10,11 @@ publish = false
 name = "sidecar-dev"
 path = "src/main.rs"
 
+[features]
+# Every module's devtools commands and parity cases (docs/MODULES.md): the full build. Empty until the first
+# module lands.
+full = []
+
 [dependencies]
 anyhow.workspace = true
 bytemuck.workspace = true
