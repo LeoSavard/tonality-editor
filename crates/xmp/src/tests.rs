@@ -1080,6 +1080,132 @@ mod history {
         assert_eq!(h.copy(&c.id).unwrap().head, first);
         assert_eq!(h.edit_of(&first).unwrap(), ev(0.01));
     }
+
+    /// original → a → b, and a → c: two branches after a.
+    fn branched() -> (History, [String; 3]) {
+        let mut h = History::begin(&EditParams::default());
+        let a = save(&mut h, &ev(0.5), ORIGINAL).head;
+        let b = save(&mut h, &ev(1.0), &a).head;
+        let c = save(&mut h, &ev(-1.0), &a).head;
+        (h, [a, b, c])
+    }
+
+    /// Deleting after a node takes every branch below it, leaves what it holds as it was, and makes it current.
+    #[test]
+    fn deleting_after_a_node_takes_every_branch_below_it() {
+        let (mut h, [a, b, c]) = branched();
+        let d = save(&mut h, &ev(2.0), ORIGINAL).head;
+        let ids = |h: &History| h.after(&a).iter().map(|n| n.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&h), [b.clone(), c.clone()]);
+        let gone = h.delete_after(None, &a).unwrap();
+        assert_eq!(gone.nodes, 2);
+        assert_eq!(h.head, a);
+        assert!(h.node(&b).is_none() && h.node(&c).is_none());
+        assert_eq!(h.edit_of(&a).unwrap(), ev(0.5));
+        assert_eq!(
+            h.edit_of(&d).unwrap(),
+            ev(2.0),
+            "another branch is left alone"
+        );
+        assert!(ids(&h).is_empty());
+        // Nothing after it: still checks it out.
+        let gone = h.delete_after(None, &d).unwrap();
+        assert_eq!((gone.nodes, h.head.as_str()), (0, d.as_str()));
+    }
+
+    /// The copies and snapshots inside the deleted part go with it; one at the node itself stays.
+    #[test]
+    fn deleting_takes_the_copies_and_labels_inside() {
+        let (mut h, [a, b, c]) = branched();
+        h.set_label(&c, Some("Before crop".into())).unwrap();
+        h.set_label(&a, Some("Kept".into())).unwrap();
+        let mono = h.add_copy("Mono", &b).unwrap();
+        let at_a = h.add_copy("Warm", &a).unwrap();
+        let gone = h.delete_after(None, &a).unwrap();
+        assert_eq!(gone.copies, [mono]);
+        assert_eq!(gone.labels, ["Before crop"]);
+        assert_eq!(h.copies, [at_a]);
+        assert_eq!(h.node(&a).unwrap().label.as_deref(), Some("Kept"));
+    }
+
+    /// From a virtual copy, the copy moves to the node; the photo's own head moves too when it was inside.
+    #[test]
+    fn deleting_from_a_copy_moves_the_photo_only_when_its_head_went() {
+        let (mut h, [a, b, c]) = branched();
+        let copy = h.add_copy("Mono", &b).unwrap();
+        assert_eq!(h.head, c);
+        let gone = h.delete_after(Some(&copy.id), &a).unwrap();
+        assert!(gone.photo_moved && gone.copies.is_empty());
+        assert_eq!(
+            (h.head.as_str(), h.copy(&copy.id).unwrap().head.as_str()),
+            (a.as_str(), a.as_str())
+        );
+
+        let (mut h, [a, b, _]) = branched();
+        let copy = h.add_copy("Mono", &b).unwrap();
+        let photo = save(&mut h, &ev(3.0), ORIGINAL).head;
+        let gone = h.delete_after(Some(&copy.id), &a).unwrap();
+        assert!(!gone.photo_moved);
+        assert_eq!(h.head, photo);
+        assert_eq!(h.copy(&copy.id).unwrap().head, a);
+        assert!(h.delete_after(Some("c000000"), &a).is_err());
+        assert!(h.delete_after(None, "nope").is_err());
+    }
+
+    /// After the original, through the file: the reset. One untouched version, `sc:Edit` back to the defaults,
+    /// the export record kept, and no copy left naming a version that is gone — copies are in every build's
+    /// history, so this holds without the `copies` module too.
+    #[test]
+    fn deleting_after_the_original_resets_the_photo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let roots = [tmp.path().canonicalize().unwrap()];
+        let original = fixture(tmp.path(), "IMG_3.HEIC");
+        // A sidecar from before history: its edit is the imported node.
+        update(&original, &roots, |d| d.set_edit(&ev(0.75), "sha")).unwrap();
+        let commit = |e: &EditParams| {
+            let base = SidecarDoc::load(&original).unwrap().history().head;
+            update(&original, &roots, |d| {
+                d.commit(
+                    &Commit {
+                        edit: e,
+                        base: &base,
+                        checkpoint: false,
+                        session: None,
+                        user: None,
+                    },
+                    "sha",
+                )
+                .map(|_| ())
+            })
+            .unwrap();
+        };
+        commit(&ev(1.0));
+        update(&original, &roots, |d| {
+            d.record_export(serde_json::json!({ "editEtag": "e1", "file": "x.jpg" }));
+            d.add_copy("Mono", None).map(|_| ())
+        })
+        .unwrap();
+        commit(&ev(2.0));
+        assert_eq!(
+            SidecarDoc::load(&original).unwrap().history().nodes.len(),
+            4
+        );
+
+        let mut gone = Deleted::default();
+        update(&original, &roots, |d| {
+            gone = d.delete_after_to(None, ORIGINAL, "sha")?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!((gone.nodes, gone.copies.len()), (3, 1));
+        let doc = SidecarDoc::load(&original).unwrap();
+        let h = doc.history();
+        assert_eq!(h.nodes.len(), 1);
+        assert_eq!(h.head, ORIGINAL);
+        assert!(h.copies.is_empty());
+        assert_eq!(doc.edit(), EditParams::default());
+        assert_eq!(doc.exported_etags(), ["e1"], "the export record stays");
+    }
 }
 
 /// Saving writes the edit as it is now: a field this version knows and leaves out (at its default) is gone
