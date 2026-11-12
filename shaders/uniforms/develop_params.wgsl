@@ -39,4 +39,6 @@ struct DevelopParams {
   // one, and in w how much of a pixel's fine contrast they leave alone, 0…1 (0: each pixel on its own
   // luminance). x, y and z all zero is the identity.
   light: vec4f,
+  // A film negative inverted (`Negative::uniform`): the film base's camera RGB, and 1/γ; all zero for a positive.
+  negative: vec4f,
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Sidecar contributors
-//! requires: uniforms/develop_params.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/mono.wgsl develop/grain.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
+//! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/mono.wgsl develop/grain.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
 // Develop pass: full-screen triangle into developedTex (rgba16float, proxy size). Output is display-linear.
 
 @group(0) @binding(0) var<uniform> P: DevelopParams;
@@ -68,7 +68,7 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let src = textureLoad(source_tex, vec2i(pos.xy), 0);
+  let src = negative_invert(textureLoad(source_tex, vec2i(pos.xy), 0), P.negative);
   let developed = P.display_referred > 0.5;
   var local = mask_start(P.tone, P.mixer, P.saturation);
   let weights = mask_weights(pos.xy);

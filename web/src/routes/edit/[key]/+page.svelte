@@ -37,6 +37,8 @@
 	import DetailSection from '$lib/ui/sections/DetailSection.svelte';
 	import { hasModule } from '$lib/modules';
 	import LutControls from '$lib/modules/luts/LutControls.svelte';
+	import FilmSection from '$lib/modules/film/FilmSection.svelte';
+	import { invertNegative, startNegative } from '$lib/modules/film/negative';
 	import { lookFor } from '$lib/modules/luts/look';
 	import ProofControls from '$lib/modules/proof/ProofControls.svelte';
 	import { ProofView } from '$lib/modules/proof/view.svelte';
@@ -48,7 +50,7 @@
 
 	const SPACES: DisplaySpace[] = ['srgb', 'display-p3'];
 
-	type Section = 'lens' | 'crop' | 'wb' | 'light' | 'mono' | 'curve' | 'color' | 'grading' | 'lut' | 'masks' | 'retouch' | 'detail' | 'history';
+	type Section = 'lens' | 'crop' | 'wb' | 'light' | 'mono' | 'film' | 'curve' | 'color' | 'grading' | 'lut' | 'masks' | 'retouch' | 'detail' | 'history';
 
 	/**
 	 * The photo's key, and the key of the edit open: the same, or — with the `copies` module — a virtual copy's
@@ -63,6 +65,8 @@
 	let status = $state('Opening…');
 	/** The white balance eyedropper is waiting for a tap on the photo. */
 	let pickingWhite = $state(false);
+	/** The film-base eyedropper (`Negative::base`), waiting for a tap (module `film`). */
+	let pickingBase = $state(false);
 	/** Retouch: the tool armed, the spot selected, what the next spot gets, and the spots on screen. */
 	let retouchTool = $state<RetouchTool>('off');
 	let spotSelected = $state<number | null>(null);
@@ -990,10 +994,49 @@
 			return;
 		}
 		pickingWhite = false;
-		const wb = packer.whiteFromNeutral(cameraColor(), rgb);
+		// On a negative, the neutral is what develop makes of the sample: inverted.
+		const neutral = edit?.negative ? invertNegative(rgb, edit.negative) : rgb;
+		const wb = packer.whiteFromNeutral(cameraColor(), neutral);
 		const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
 		update((ed) => {
 			ed.whiteBalance = { mode: 'custom', temperatureK: clamp(wb.temperatureK, 2000, 12000), tint: clamp(wb.tint, -150, 150) };
+		});
+		committed();
+	}
+
+	/**
+	 * Turn a film negative on or off (module `film`). On, it starts from the clearest film in the frame as its base
+	 * and a white balance that makes the inverted picture's mean grey (`startNegative`).
+	 */
+	async function setNegative(on: boolean) {
+		if (!edit || !packer || !develop) return;
+		if (!on) {
+			update((ed) => {
+				delete ed.negative;
+				ed.whiteBalance = { ...ed.whiteBalance, mode: 'asShot' };
+			});
+			committed();
+			return;
+		}
+		const { negative, mean } = startNegative(await develop.sourcePixels(256));
+		const wb = packer.whiteFromNeutral(cameraColor(), mean);
+		const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
+		update((ed) => {
+			ed.negative = negative;
+			ed.whiteBalance = { mode: 'custom', temperatureK: clamp(wb.temperatureK, 2000, 12000), tint: clamp(wb.tint, -150, 150) };
+		});
+		committed();
+	}
+
+	/** The film-base eyedropper: the camera RGB around the tap becomes the negative's base. */
+	async function pickBase(e: PointerEvent) {
+		pickingBase = false;
+		const p = screenToSource(px(e));
+		if (!p || !develop || !edit?.negative || p.some((v) => v < 0 || v > 1)) return;
+		const rgb = await develop.sampleSource(p, 4);
+		if (!rgb || rgb.some((v) => v <= 0)) return;
+		update((ed) => {
+			if (ed.negative) ed.negative.base = rgb;
 		});
 		committed();
 	}
@@ -1678,6 +1721,10 @@
 				pickWhite(e);
 				return;
 			}
+			if (pickingBase && !fallback && develop?.output) {
+				pickBase(e);
+				return;
+			}
 			if (probing && !fallback && develop?.output) {
 				pickProbe(e);
 				return;
@@ -1789,6 +1836,7 @@
 	const allSections: { id: Section; label: string; short: string }[] = [
 		{ id: 'wb', label: 'White balance', short: 'WB' },
 		{ id: 'mono', label: 'Black and white', short: 'B&W' },
+		{ id: 'film', label: 'Film', short: 'Film' },
 		// Not "Colour": that is the group it sits in, and a section named after its group reads as the same thing.
 		{ id: 'color', label: 'Mixer', short: 'Mixer' },
 		{ id: 'grading', label: 'Colour grading', short: 'Grading' },
@@ -1805,7 +1853,7 @@
 	const sectionById = (id: Section) => allSections.find((x) => x.id === id)!;
 	/** The tools as the panel groups them: a group with one section is that section. */
 	const allGroups: { id: string; label: string; short: string; children: Section[] }[] = [
-		{ id: 'colour', label: 'Colour', short: 'Colour', children: ['wb', 'mono', 'color', 'grading', 'lut'] },
+		{ id: 'colour', label: 'Colour', short: 'Colour', children: ['wb', 'mono', 'film', 'color', 'grading', 'lut'] },
 		{ id: 'light', label: 'Light', short: 'Light', children: ['light', 'curve'] },
 		{ id: 'crop', label: 'Crop and straighten', short: 'Crop', children: ['crop'] },
 		{ id: 'processing', label: 'Processing', short: 'Processing', children: ['masks', 'retouch', 'detail', 'lens'] },
@@ -1816,7 +1864,7 @@
 	 * 2026-10-26): Detail's loupe without a GPU on the worker, and a module's section in a build without it
 	 * (docs/MODULES.md). Until the worker has said (`GET /api/capabilities`), everything is shown.
 	 */
-	const MODULE_OF: Partial<Record<Section, string>> = { lut: 'luts' };
+	const MODULE_OF: Partial<Record<Section, string>> = { lut: 'luts', film: 'film' };
 	const offered = (id: Section) => {
 		const module = MODULE_OF[id];
 		if (module) return hasModule(capabilities, module);
@@ -1848,6 +1896,10 @@
 
 {#snippet monoSection()}
 	{#if edit}<MonoSection {edit} onchange={update} oncommit={committed} />{/if}
+{/snippet}
+
+{#snippet filmSection()}
+	{#if edit}<FilmSection {edit} onchange={update} oncommit={committed} {developed} onnegative={fallback || readOnly ? undefined : setNegative} pickingBase={fallback || readOnly ? undefined : pickingBase} onpickbase={(on) => (pickingBase = on)} />{/if}
 {/snippet}
 
 {#snippet lutSection()}
@@ -1932,7 +1984,7 @@
 	>
 		<summary class="cursor-pointer py-1 text-xs font-medium">{s.label}</summary>
 		<div class="pt-2">
-			{#if s.id === 'lens'}{@render lensSection()}{:else if s.id === 'crop'}{@render cropSection()}{:else if s.id === 'wb'}{@render wbSection()}{:else if s.id === 'light'}{@render lightSection()}{:else if s.id === 'mono'}{@render monoSection()}{:else if s.id === 'curve'}{@render curveSection()}{:else if s.id === 'color'}{@render colorSection()}{:else if s.id === 'grading'}{@render gradingSection()}{:else if s.id === 'lut'}{@render lutSection()}{:else if s.id === 'masks'}{@render masksSection()}{:else if s.id === 'retouch'}{@render retouchSection()}{:else if s.id === 'history'}{@render historySection()}{:else if detailOpen}{@render detailSection()}{/if}
+			{#if s.id === 'lens'}{@render lensSection()}{:else if s.id === 'crop'}{@render cropSection()}{:else if s.id === 'wb'}{@render wbSection()}{:else if s.id === 'light'}{@render lightSection()}{:else if s.id === 'mono'}{@render monoSection()}{:else if s.id === 'film'}{@render filmSection()}{:else if s.id === 'curve'}{@render curveSection()}{:else if s.id === 'color'}{@render colorSection()}{:else if s.id === 'grading'}{@render gradingSection()}{:else if s.id === 'lut'}{@render lutSection()}{:else if s.id === 'masks'}{@render masksSection()}{:else if s.id === 'retouch'}{@render retouchSection()}{:else if s.id === 'history'}{@render historySection()}{:else if detailOpen}{@render detailSection()}{/if}
 		</div>
 	</details>
 {/snippet}
@@ -2320,7 +2372,7 @@
 			{/if}
 			{#if !toolsHidden}
 			<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-1">
-				{#if section === 'lens'}{@render lensSection()}{:else if section === 'crop'}{@render cropSection()}{:else if section === 'wb'}{@render wbSection()}{:else if section === 'light'}{@render lightSection()}{:else if section === 'mono'}{@render monoSection()}{:else if section === 'curve'}{@render curveSection()}{:else if section === 'color'}{@render colorSection()}{:else if section === 'grading'}{@render gradingSection()}{:else if section === 'lut'}{@render lutSection()}{:else if section === 'masks'}{@render masksSection()}{:else if section === 'retouch'}{@render retouchSection()}{:else if section === 'history'}{@render historySection()}{:else}{@render detailSection()}{/if}
+				{#if section === 'lens'}{@render lensSection()}{:else if section === 'crop'}{@render cropSection()}{:else if section === 'wb'}{@render wbSection()}{:else if section === 'light'}{@render lightSection()}{:else if section === 'mono'}{@render monoSection()}{:else if section === 'film'}{@render filmSection()}{:else if section === 'curve'}{@render curveSection()}{:else if section === 'color'}{@render colorSection()}{:else if section === 'grading'}{@render gradingSection()}{:else if section === 'lut'}{@render lutSection()}{:else if section === 'masks'}{@render masksSection()}{:else if section === 'retouch'}{@render retouchSection()}{:else if section === 'history'}{@render historySection()}{:else}{@render detailSection()}{/if}
 			</div>
 			{/if}
 

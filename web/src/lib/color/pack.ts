@@ -55,7 +55,7 @@ export type ProfilePass = { uniform: Uint8Array; hueSat: Float32Array; look: Flo
 
 /** `DevelopParams` (crates/color/src/params.rs). Checked against the wasm on load, so a
  *  struct that grew on one side fails here, by name, rather than as a garbled render. */
-export const DEVELOP_UNIFORM_BYTES = 416;
+export const DEVELOP_UNIFORM_BYTES = 432;
 const MASK_UNIFORM_BYTES = 1696;
 const EMPTY = new Float32Array(0);
 const LUT = 4096;
