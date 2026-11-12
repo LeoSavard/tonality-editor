@@ -8,6 +8,14 @@ history; where it describes modules the core left out, see MODULES.md.
 
 Where the code differs from the text below, the code and these notes win.
 
+- **Immich, part 8b: Immich as a source of photos** (2026-11-12). The plan's "timeline and albums on the home page"
+  isn't what the full build has: its home page opens a pasted Immich link, and photos come from shares. Brought:
+  opening by link, checksum or name (the full build's resolver without the storage-template walk, whose crate the
+  core left out), following a photo Immich moved, export into the library stacked with its original, sidecar
+  discovery. Key forms written down first: both sources open a photo under the worker's SHA-1 of the original, so
+  they coexist with no change to the core's keys. The core gained `hooks.rs` — relocate, sidecar created, deliver,
+  each a no-op without the module — and `person::spawn`, so an export acts for whoever started it.
+  `immich-source-smoke.mjs` 14/14 against the stand-in.
 - **Immich, part 8a: sign-in** (2026-11-12; feature `immich`). The plan asked for one seam rather than two copies of each
   handler. It is `sidecar_api::person`: the core is one person and no handler takes a user; the module's layer runs
   each signed-in request as its person, the core's per-person records are keyed by `person::id()` (the old `LOCAL`

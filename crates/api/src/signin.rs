@@ -33,6 +33,9 @@ pub struct SignIn {
     pub immich: Immich,
     secret: [u8; 32],
     secure_cookies: bool,
+    /// An admin key, for the one call that needs one (sidecar discovery; `crate::immich_source`).
+    pub admin_key: Option<String>,
+    pub discovery: std::sync::Mutex<crate::immich_source::Discovery>,
 }
 
 impl SignIn {
@@ -41,7 +44,7 @@ impl SignIn {
         if config.url.trim().is_empty() {
             return Ok(None);
         }
-        for sub in ["sessions", "access"] {
+        for sub in ["sessions", "access", "immich-assets"] {
             std::fs::create_dir_all(state_dir.join(sub))?;
         }
         Ok(Some(Self {
@@ -51,6 +54,16 @@ impl SignIn {
             },
             secret: load_secret(state_dir)?,
             secure_cookies: config.secure_cookies,
+            admin_key: match &config.admin_api_key_file {
+                Some(f) => Some(
+                    std::fs::read_to_string(f)
+                        .with_context(|| format!("reading {}", f.display()))?
+                        .trim()
+                        .to_string(),
+                ),
+                None => None,
+            },
+            discovery: Default::default(),
         }))
     }
 }

@@ -134,6 +134,11 @@ SIDECAR_STATE_DIR=/cache/core/state-signin-$(date +%s) SIDECAR_CONFIG=testdata/c
 with `testdata/cache/immich/stub.toml` holding `[immich] url = "http://host.docker.internal:18283"` and
 `secure_cookies = false`. Then `signin-smoke.mjs <url> <photo>`.
 
+For Immich as a source, the stub also takes a library folder — Alice's assets are the photos under its `alice/`, a
+copy: `node web/scripts/immich-stub.mjs 18283 /src/testdata/cache/library/smoke/immich` — and the server
+`testdata/cache/immich/source.toml`, which adds `admin_api_key_file` and a root `immich_prefix = "/data/library"`
+mounted there. Then `immich-source-smoke.mjs <url> http://127.0.0.1:18283`.
+
 ## Waiting on the owner
 
 Colour and tone are decided by eye.

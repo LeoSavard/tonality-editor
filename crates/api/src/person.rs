@@ -44,6 +44,18 @@ pub async fn run_as<F: Future>(p: Person, f: F) -> F::Output {
     PERSON.scope(p, f).await
 }
 
+/// `tokio::spawn`, still as whoever is asking: a background task (an export) acts for the person who started it.
+pub fn spawn<F>(f: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    match current() {
+        Some(p) => tokio::spawn(run_as(p, f)),
+        None => tokio::spawn(f),
+    }
+}
+
 /// Whether whoever is asking may open photo `key`: always, without sign-in.
 pub(crate) async fn may_open(app: &App, key: &str) -> bool {
     #[cfg(feature = "immich")]

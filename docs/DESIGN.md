@@ -58,6 +58,18 @@ path>` does the same for a path inside a root, for scripts, a file manager's "Op
 `assetKey` is the SHA-1 of the original's bytes, so a byte-identical copy is the same photo; its edit is found
 by path, beside it (§4).
 
+**From Immich** (module `immich`). With a root's `immich_prefix` naming where Immich keeps the folder it mounts, a
+photo is opened from Immich by a pasted link (`/open?immich=<asset id>`), or a share (`/open?sha1=…&name=…`):
+by its id; else by checksum (exact bytes, internal library); else Immich's filename search, RAWs first. Its
+`originalPath` maps to the mounted file, which is admitted like a folder's photo — the same key (the original's
+SHA-1) and the same sidecar whichever way it was opened. Immich's id is kept in the module's records, so a photo
+Immich's storage template moved is found again (`hooks::relocate`). An export can go into the person's library
+(`ExportRequest.destination`: Immich, this device, both), stacked with its original, the JPEG on top; its record
+in `sc:Exports` names the Immich asset. A first sidecar beside a photo in Immich's library has Immich asked to
+discover it (at most hourly, with `[immich] admin_api_key_file`). The full build also walked the storage template's
+folders by capture date and name; that crate was left out of the core, and a share Immich can't find by checksum or
+name is not found.
+
 ## 4. Edit state on disk
 
 - **File.** Reuse whichever sidecar exists (`DSC_1234.NEF.xmp`, then `DSC_1234.xmp`); otherwise create `DSC_1234.NEF.xmp` — the name Immich and darktable both look for.

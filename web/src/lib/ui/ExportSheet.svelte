@@ -2,18 +2,21 @@
 Export: saves the edit first, creates a job, and follows it over Server-Sent Events, then hands the finished
 file to this device. The render runs whether or not this page stays open. -->
 <script lang="ts">
+	import ExportDestination from '$lib/modules/immich/ExportDestination.svelte';
 	type Settings = { format: 'jpeg' | 'tiff'; quality: number; longEdge: number | null; colorSpace: 'srgb' | 'display-p3' | 'rec2020' };
 	type Props = { assetKey: string; colorSpace: Settings['colorSpace']; prepare: () => Promise<string | null>; onclose: () => void };
 	let { assetKey, colorSpace, prepare, onclose }: Props = $props();
 
 	const SIZES: [string, number | null][] = [['Full size', null], ['4096 px', 4096], ['2048 px', 2048], ['1024 px', 1024]];
-	const STAGES: Record<string, string> = { decode: 'Reading the RAW', demosaic: 'Demosaicing', develop: 'Developing', resample: 'Resizing', encode: 'Encoding', metadata: 'Copying metadata' };
+	const STAGES: Record<string, string> = { decode: 'Reading the RAW', demosaic: 'Demosaicing', develop: 'Developing', resample: 'Resizing', encode: 'Encoding', metadata: 'Copying metadata', upload: 'Uploading to Immich', stack: 'Stacking with the original' };
+	/** Where the render goes besides this device, where a module offers somewhere (`immich`); none in the core. */
+	let destination = $state<'immich' | 'device' | 'both' | undefined>(undefined);
 
 	let settings = $state<Settings>(load());
 	let phase = $state<'idle' | 'running' | 'done' | 'failed'>('idle');
 	let stage = $state('');
 	let overall = $state(0);
-	let result = $state<{ file: string; download?: string | null } | null>(null);
+	let result = $state<{ file: string; download?: string | null; immichAssetId?: string | null } | null>(null);
 	let error = $state('');
 	let warning = $state('');
 	let saving = $state(false);
@@ -84,7 +87,7 @@ file to this device. The render runs whether or not this page stays open. -->
 		const r = await fetch('/api/exports', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
-			body: JSON.stringify({ assetKey, editEtag: etag, ...settings })
+			body: JSON.stringify({ assetKey, editEtag: etag, ...settings, ...(destination ? { destination } : {}) })
 		});
 		if (!r.ok) {
 			phase = 'failed';
@@ -177,6 +180,7 @@ file to this device. The render runs whether or not this page stays open. -->
 						<p class="text-xs text-fg-2">The widest of the three, for further editing or print. No screen shows all of it, and it shows its full range only where the file is opened colour-managed; a 16-bit TIFF keeps the most.</p>
 					{/if}
 				</fieldset>
+				<ExportDestination bind:value={destination} />
 				{#if phase === 'failed'}<p class="text-danger">{error}</p>{/if}
 				<button type="button" class="h-11 rounded bg-fg font-medium text-ground" onclick={() => start()}>{phase === 'failed' ? 'Try again' : 'Export'}</button>
 			</div>
@@ -190,7 +194,7 @@ file to this device. The render runs whether or not this page stays open. -->
 			</div>
 		{:else if result}
 			<div class="grid gap-3 text-sm" aria-live="polite">
-				<p>Exported <span class="font-mono">{result.file}</span>.</p>
+				<p>Exported <span class="font-mono">{result.file}</span>{result.immichAssetId ? ', into Immich, stacked with the original' : ''}.</p>
 				{#if warning}<p class="text-warning">{warning}</p>{/if}
 				{#if error}<p class="text-danger">{error}</p>{/if}
 				{#if result.download}

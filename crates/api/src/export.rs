@@ -35,6 +35,10 @@ pub struct ExportRequest {
     pub quality: u8,
     #[serde(default)]
     pub long_edge: Option<u32>,
+    /// Where the render goes (module `immich`): into the library, to this device, or both.
+    #[cfg(feature = "immich")]
+    #[serde(default)]
+    pub destination: crate::immich_source::Destination,
 }
 
 fn jpeg() -> String {
@@ -51,7 +55,7 @@ struct JobEvent {
     data: Value,
 }
 
-pub struct Job {
+pub(crate) struct Job {
     pub id: String,
     created: std::time::Instant,
     events: Mutex<Vec<JobEvent>>,
@@ -59,7 +63,7 @@ pub struct Job {
 }
 
 impl Job {
-    fn push(&self, kind: &str, data: Value) {
+    pub(crate) fn push(&self, kind: &str, data: Value) {
         let mut ev = self.events.lock().unwrap();
         let id = ev.len() as u64 + 1;
         ev.push(JobEvent {
@@ -282,7 +286,8 @@ pub async fn create(
     }
     job.push("queued", json!({ "version": version, "file": file_name }));
     let (app2, job2, name2) = (app.clone(), job.clone(), file_name.clone());
-    tokio::spawn(async move {
+    // As whoever started it: a module may act for them once it is rendered (module `immich`: their library).
+    crate::person::spawn(async move {
         let outcome = run(&app2, &job2, &rec, &req, edit, version, &name2, already).await;
         app2.jobs.numbering.lock().unwrap().remove(&req.asset_key);
         if let Err(e) = outcome {
@@ -354,14 +359,20 @@ async fn run(
         }
     }
     let done = done.context("the worker stopped before finishing")?;
+    let delivered = crate::hooks::deliver(app, job, rec, req, file_name, recorded.as_ref()).await?;
 
-    // Nothing to record when the entry already says everything this export did.
-    if recorded.is_none() {
-        let entry = json!({
+    // Nothing to record when the entry already says everything this export did; a delivery that has just given
+    // an earlier render its place elsewhere (module `immich`) fills that entry in.
+    if recorded.is_none() || delivered.immich_asset_id.is_some() {
+        let mut entry = json!({
             "version": version, "editEtag": req.edit_etag, "file": file_name, "format": req.format,
             "colorSpace": req.color_space, "quality": req.quality, "longEdge": req.long_edge,
-            "fileSha1": done["sha1"], "exported": sidecar_xmp::utc_now(),
+            "fileSha1": done["sha1"],
+            "exported": recorded.as_ref().map_or_else(|| Value::from(sidecar_xmp::utc_now()), |e| e["exported"].clone()),
         });
+        if let Some(id) = &delivered.immich_asset_id {
+            entry["immichAssetId"] = json!(id);
+        }
         let roots = app.config.canonical_mounts();
         let path = rec.path.clone();
         // The render is not lost when the sidecar can't be written, so this one failure is reported and stepped
@@ -383,9 +394,23 @@ async fn run(
         }
     }
 
-    // The outbox copy is what `GET /api/exports/{id}/file` serves; the worker sweeps it a day later.
-    let download = format!("/api/exports/{}/file", job.id);
-    job.push("done", json!({ "version": version, "file": file_name, "bytes": done["bytes"], "width": done["width"], "height": done["height"], "download": download }));
+    // The outbox copy is what `GET /api/exports/{id}/file` serves; the worker sweeps it a day later. Where nothing
+    // wants it (delivered elsewhere, this device not asking), it goes now.
+    let download = delivered
+        .to_device
+        .then(|| format!("/api/exports/{}/file", job.id));
+    if download.is_none() {
+        let _ = app
+            .http
+            .delete(app.worker(&format!("/v1/outbox/{}", job.id)))
+            .send()
+            .await;
+    }
+    let mut finished = json!({ "version": version, "file": file_name, "bytes": done["bytes"], "width": done["width"], "height": done["height"], "download": download });
+    if let Some(id) = &delivered.immich_asset_id {
+        finished["immichAssetId"] = json!(id);
+    }
+    job.push("done", finished);
     Ok(())
 }
 

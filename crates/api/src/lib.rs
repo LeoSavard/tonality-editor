@@ -8,8 +8,11 @@ pub mod config;
 mod copies;
 pub mod export;
 mod folders;
+pub(crate) mod hooks;
 #[cfg(feature = "immich")]
 pub mod immich;
+#[cfg(feature = "immich")]
+pub(crate) mod immich_source;
 mod lensfun;
 #[cfg(feature = "luts")]
 pub mod luts;
@@ -159,7 +162,11 @@ pub(crate) fn internal(e: anyhow::Error) -> Response {
 }
 
 /// Ingest an original found by browsing, remember where its key points, add it to Recent.
-async fn admit(app: &Arc<App>, path: std::path::PathBuf, file_name: String) -> Result<String> {
+pub(crate) async fn admit(
+    app: &Arc<App>,
+    path: std::path::PathBuf,
+    file_name: String,
+) -> Result<String> {
     let resp = app.ingest(&path).await?;
     if !resp.status().is_success() {
         anyhow::bail!("{}", resp.text().await.unwrap_or_default());
@@ -256,10 +263,14 @@ pub(crate) async fn asset_for(app: &App, key: &str) -> Option<AssetRecord> {
     if !valid_key(key) || !crate::person::may_open(app, key).await {
         return None;
     }
-    app.store
-        .get("assets", key)
-        .await
-        .filter(|r: &AssetRecord| r.path.is_file())
+    let rec: AssetRecord = app.store.get("assets", key).await?;
+    if rec.path.is_file() {
+        return Some(rec);
+    }
+    // Moved: a module may know where (Immich's storage template moves originals).
+    let found = crate::hooks::relocate(app, key, &rec).await?;
+    let _ = app.store.put("assets", key, &found).await;
+    Some(found)
 }
 
 pub(crate) async fn relay(resp: reqwest::Result<reqwest::Response>) -> Response {
@@ -653,6 +664,7 @@ async fn write_sidecar(
     let roots = app.config.canonical_mounts();
     let path = rec.path.clone();
     let key = key.to_string();
+    let existed = sidecar_xmp::sidecar_path_for(&path).exists();
     let result = tokio::task::spawn_blocking(move || {
         let writable = sidecar_xmp::writable_beside(&path);
         let mut state = None;
@@ -695,7 +707,12 @@ async fn write_sidecar(
     })
     .await;
     match result {
-        Ok(Ok(state)) => state.into_response(),
+        Ok(Ok(state)) => {
+            if !existed {
+                crate::hooks::sidecar_created(app, &rec.path);
+            }
+            state.into_response()
+        }
         Ok(Err(resp)) => *resp,
         Err(e) => internal(e.into()),
     }
@@ -1027,12 +1044,17 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         .route("/api/proofs/{id}", axum::routing::delete(proof::remove))
         .route("/api/proofs/{id}/table", get(proof::table));
     #[cfg(feature = "immich")]
-    let api = api.route(
-        "/api/session",
-        get(signin::session)
-            .post(signin::sign_in)
-            .delete(signin::sign_out),
-    );
+    let api = api
+        .route(
+            "/api/session",
+            get(signin::session)
+                .post(signin::sign_in)
+                .delete(signin::sign_out),
+        )
+        .route(
+            "/api/immich/assets/{id}/thumbnail",
+            get(immich_source::thumbnail),
+        );
     #[cfg(feature = "copies")]
     let api = api
         .route(
@@ -1095,12 +1117,18 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
         );
     let routes = module_routes(&app, api).fallback_service(web);
-    // Sign-in (module `immich`): every request signed in, and run as its person.
+    // Immich (module `immich`): a photo opened from Immich, then — around everything, so it runs first — every
+    // request signed in, and run as its person.
     #[cfg(feature = "immich")]
-    let routes = routes.layer(axum::middleware::from_fn_with_state(
-        app.clone(),
-        signin::layer,
-    ));
+    let routes = routes
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            immich_source::open_layer,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            signin::layer,
+        ));
     routes
         // Proxies compress with brotli for Safari and zstd for Chromium.
         .layer(
