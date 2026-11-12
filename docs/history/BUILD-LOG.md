@@ -8,6 +8,15 @@ history; where it describes modules the core left out, see MODULES.md.
 
 Where the code differs from the text below, the code and these notes win.
 
+- **The modules come back onto the core** (2026-11-11; docs/INTEGRATION-PLAN.md). Phase 0: two builds from one
+  codebase — the core (default features) and `full` — with `modules` in `/api/capabilities` and `hasModule` in
+  the editor; CI tests both and runs on `ubuntu-24.04` (26.04's runners could not reach Ubuntu's mirror).
+  Phase 1, look LUTs (feature `luts`), from the full build's pull request #82 as it stood on its `main`: parser,
+  look pass and its engine test, `/api/luts`, the worker's store, the `look` parity case (ΔE 0) and
+  `lut-smoke.mjs` (7 of 7). The controls moved from Film (not in the core) to their own Colour → LUT section; a
+  LUT copied from a version comes with Colour grading. Without the feature an edit keeps its LUT and renders
+  without it. Pixels of the core unchanged; no version bump.
+
 - **Highlights by region, and clipped highlights in colour** (2026-11-11; `PROCESS_VERSION` 11,
   `INGEST_GENERATION` 6): the owner's verdict on the two open questions. Keep detail became part of Highlights
   (w = −Highlights / 100, on the Highlights ramp only) and its slider and field went. The grey patch a blown

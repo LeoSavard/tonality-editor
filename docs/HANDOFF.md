@@ -14,6 +14,8 @@ listed in MODULES.md with where it lives and where it would plug back in. The re
 **Under way: [INTEGRATION-PLAN.md](INTEGRATION-PLAN.md)** — the left-out modules come back onto the core, one
 pull request each, behind cargo features (MODULES.md, "How a module comes back"). Phase 0, the groundwork, is
 the `full` feature, `modules` in `/api/capabilities`, `hasModule` in the web app, and CI testing both builds.
+Modules back so far: **look LUTs** (`luts`). Still out: soft proofing, virtual copies, merges, film, depth,
+model masks, Immich, migrations (MODULES.md). Parity: 25 cases in the core build, 26 in the full one.
 
 ## State, verified
 
@@ -42,7 +44,8 @@ cd /home/leosavard/Claude/sidecar-core
 ./dev/run sh -c 'cd web && npm run -s generate && npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json --output machine && npm run -s build && npm test'
 git status --short   # generate must leave nothing modified
 # parity, on the full build (its cases include the core's):
-./dev/run sh -c 'cargo run -q -p sidecar-devtools --features full -- parity fixtures web/static/parity && cargo run -q -p sidecar-devtools --features full -- parity native web/static/parity testdata/parity-out && cd web && node scripts/parity-browser.mjs ../testdata/parity-out && cd .. && cargo run -q -p sidecar-devtools --features full -- parity compare web/static/parity testdata/parity-out'
+# (the browser serves web/build, which copies the fixtures when it is built: build after making them)
+./dev/run sh -c 'cargo run -q -p sidecar-devtools --features full -- parity fixtures web/static/parity && cargo run -q -p sidecar-devtools --features full -- parity native web/static/parity testdata/parity-out && cd web && npm run -s build && node scripts/parity-browser.mjs ../testdata/parity-out && cd .. && cargo run -q -p sidecar-devtools --features full -- parity compare web/static/parity testdata/parity-out'
 ./dev/serve      # prints its port (first free from 8091); container sidecar-core-serve-main
 SIDECAR_FEATURES=full ./dev/serve   # the same, with every module
 SIDECAR_DEV_EXTRA="--network host" ./dev/run sh -c "cd web && node scripts/editor-smoke.mjs http://127.0.0.1:<port> /src/testdata/cache/library/2026/10.October/2026-10-27/cm_5639.NEF"

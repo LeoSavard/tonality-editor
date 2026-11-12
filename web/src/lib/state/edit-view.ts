@@ -150,6 +150,8 @@ export function describeChanges(from: EditParams, to: EditParams): string[] {
 	else if (JSON.stringify(s0) !== JSON.stringify(s1)) out.push('Spots adjusted');
 	if ((from.cameraProfile ?? null) !== (to.cameraProfile ?? null)) out.push(to.cameraProfile ? "The file's camera profile" : 'Camera matrix');
 	if (JSON.stringify(from.defringe ?? null) !== JSON.stringify(to.defringe ?? null)) out.push(to.defringe ? 'Defringe adjusted' : 'No defringe');
+	if ((from.lut?.id ?? '') !== (to.lut?.id ?? '')) out.push(to.lut ? `LUT ${to.lut.name}` : 'No LUT');
+	else if (from.lut && to.lut && JSON.stringify(from.lut) !== JSON.stringify(to.lut)) out.push(`LUT ${to.lut.name} adjusted`);
 	return out;
 }
 
@@ -242,6 +244,9 @@ export const PICKS: { id: string; label: string; take: (into: EditParams, from: 
 		take: (e, f) => {
 			if (f.colorGrading) e.colorGrading = structuredClone(f.colorGrading);
 			else delete e.colorGrading;
+			// A LUT (module `luts`) is a grade too; folded in here so a build without the module shows no trace of it.
+			if (f.lut) e.lut = structuredClone(f.lut);
+			else delete e.lut;
 		}
 	},
 	{

@@ -5,7 +5,12 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+# Look LUTs (docs/MODULES.md): `/api/luts`, stored in the state directory and handed to the worker.
+luts = ["dep:sha2"]
+
 [dependencies]
+sha2 = { version = "0.10", optional = true }
 futures-util.workspace = true
 base64.workspace = true
 getrandom.workspace = true

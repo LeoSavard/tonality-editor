@@ -339,6 +339,7 @@ pub fn masks_for<'a>(
     packed: &'a Packed,
     textures: &'a [Option<wgpu::Texture>],
     frame: [f32; 4],
+    look: Option<&'a crate::luts::Loaded>,
 ) -> sidecar_engine::Masks<'a> {
     let mut params = packed.masks;
     params.frame = frame;
@@ -351,6 +352,7 @@ pub fn masks_for<'a>(
         haze: None,
         profile: packed.profile.as_ref(),
         defringe: packed.defringe.as_deref(),
+        look: look.map(crate::luts::Loaded::look),
     }
 }
 
@@ -613,12 +615,13 @@ pub fn render(
 
     stage(tx, "develop", 0.45);
     let packed = rendering.pack(&req.edit, req.color_space);
+    let look = crate::luts::for_edit(&req.edit, req.color_space)?;
     let developed = kit.develop.render(
         &kit.gpu,
         &source,
         &packed.uniform,
         &packed.lut,
-        &masks_for(&packed, &mask_textures, [0.0; 4]),
+        &masks_for(&packed, &mask_textures, [0.0; 4], look.as_ref()),
     )?;
     drop(source);
     drop(mask_textures);
