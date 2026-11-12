@@ -29,6 +29,7 @@ pub mod luts {
     }
 }
 pub mod masks;
+pub mod needs;
 pub mod overlays;
 #[cfg(feature = "film")]
 pub mod stocks;
@@ -690,6 +691,9 @@ fn preview_jpeg(
 }
 
 async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) -> Response {
+    if let Some(refused) = needs::refuse(&req.edit) {
+        return refused;
+    }
     let Some(kit) = w.gpu.clone() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -1001,6 +1005,9 @@ fn loupe_png(
 }
 
 async fn loupe(State(w): State<Arc<Worker>>, Json(req): Json<LoupeRequest>) -> Response {
+    if let Some(refused) = needs::refuse(&req.edit) {
+        return refused;
+    }
     let Some(kit) = w.gpu.clone() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -1028,6 +1035,9 @@ fn outbox_dir(w: &Worker, job: &str) -> Option<PathBuf> {
 
 /// `POST /v1/render` — streams NDJSON `Progress` lines; the last is `done` or `failed`.
 async fn render(State(w): State<Arc<Worker>>, Json(req): Json<export::RenderRequest>) -> Response {
+    if let Some(refused) = needs::refuse(&req.edit) {
+        return refused;
+    }
     let Some(kit) = w.gpu.clone() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,

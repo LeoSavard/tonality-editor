@@ -8,7 +8,8 @@ version.workspace = true
 [features]
 # Look LUTs (docs/MODULES.md): the worker keeps the api's LUTs and renders through them.
 luts = []
-# Film (docs/MODULES.md): the worker keeps the api's stock files and renders black and white through them.
+# Film (docs/MODULES.md): the worker renders a negative, and keeps the api's stock files and renders black and white
+# through them.
 film = []
 
 [dependencies]

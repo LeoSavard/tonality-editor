@@ -1195,6 +1195,12 @@ impl MaskAdjustment {
         MASK_NAMES.contains(&self.mask.as_str())
     }
 
+    /// Whether it is a colour range within a mask a segmentation module would make.
+    pub fn within_model(&self) -> bool {
+        self.mask == crate::color_range::COLOR
+            && self.color.as_ref().is_some_and(|c| c.within.is_some())
+    }
+
     fn has_curve(&self) -> bool {
         !self.curve.is_empty() && self.curve != [[0.0, 0.0], [1.0, 1.0]]
     }
@@ -1491,9 +1497,9 @@ pub fn pack(
 }
 
 /// `pack`, with the stock `edit.monochrome.film` names when the caller has it (`crate::stock::StockModel`, from
-/// the install's stock files: the server reads them, the browser is handed them). Without it, an edit naming a
-/// stock renders in black and white as the generic panchromatic class does, its curve left out: the stock is kept
-/// in the edit and skipped, as a missing LUT is.
+/// the install's stock files: the server reads them, the browser is handed them). Callers don't render an edit
+/// whose stock is missing (`crate::needs`); packed without it anyway, black and white falls back to the
+/// panchromatic class, its curve left out.
 pub fn pack_with(
     edit: &EditParams,
     camera: &CameraColor,

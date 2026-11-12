@@ -3,7 +3,8 @@
 // (crates/color/testdata/synthetic-stock.json, made for the purpose, no product): Black and white on, the stock
 // imported through the editor and chosen, the canvas and the worker's preview both rendering it; the file exported
 // exactly as imported; a file that doesn't cover what the model needs refused, naming the quantity and the range;
-// the stock removed, the edit still naming it, and the editor saying it is missing.
+// the stock removed, the edit still naming it, the photo not shown and the incomplete-edit panel offering its file,
+// and importing it there bringing the photo back.
 //
 //   node web/scripts/stocks-smoke.mjs <base-url> <photo path on the server>
 //
@@ -101,11 +102,15 @@ try {
 	await section.evaluate((s) => {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});
-	const missing = page.getByRole('status').filter({ hasText: `“${ID}”` });
-	await missing.waitFor({ timeout: 15000 });
+	const panel = page.getByRole('alertdialog', { name: 'Incomplete edit' });
+	await panel.waitFor({ timeout: 15000 });
 	check((await (await page.request.get(api('/edit'))).json()).edit.monochrome?.film === ID, "the edit keeps naming the stock it doesn't have");
-	check(await missing.isVisible(), 'the editor says the stock is missing');
+	check((await panel.innerText()).includes(`“${ID}”`), 'the photo is not shown, and the panel names the missing stock');
+	check((await page.request.post(api('/preview'), { data: { edit: saved, colorSpace: 'srgb', longEdge: 400 } })).status() === 409, 'the worker refuses to render it');
 	await page.screenshot({ path: '/src/testdata/cache/shots/phase5b-stock-missing.png' });
+	await panel.locator('input[aria-label="Stock file for this edit"]').setInputFiles(STOCK);
+	await panel.waitFor({ state: 'detached', timeout: 15000 });
+	check((await page.request.post(api('/preview'), { data: { edit: saved, colorSpace: 'srgb', longEdge: 400 } })).ok(), "importing its file from the panel brings the photo back");
 	console.log(steps.map((s) => `ok  ${s}`).join('\n'));
 } finally {
 	await browser.close();

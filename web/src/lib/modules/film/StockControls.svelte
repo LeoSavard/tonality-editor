@@ -91,7 +91,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 		{/each}
 	</div>
 	{#if named && !chosen && (listed || isMissing(named))}
-		<p class="text-xs text-warning" role="status">This edit names the stock “{named}”, which this install doesn't have: it renders as the panchromatic film type until the stock's file is imported.</p>
+		<p class="text-xs text-warning" role="status">This edit names the stock “{named}”, which this install doesn't have: the photo isn't shown until its file is imported, or the edit goes on without it.</p>
 	{:else if chosen}
 		<p class="text-xs text-muted">
 			{chosen.maker}, from {chosen.sheet.title}{chosen.sheet.publication ? ` (${chosen.sheet.publication})` : ''}, {chosen.sheet.date}: its spectral sensitivity and characteristic curve.

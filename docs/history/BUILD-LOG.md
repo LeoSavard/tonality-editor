@@ -8,6 +8,13 @@ history; where it describes modules the core left out, see MODULES.md.
 
 Where the code differs from the text below, the code and these notes win.
 
+- **What an edit needs** (2026-11-12; the owner's decision: an edit missing something is not rendered at all).
+  `sidecar_color::needs` lists, once, which fields belong to which module; the worker refuses (`409`) to preview,
+  export or loupe an edit missing a module, stock or LUT, and its thumbnail is a grey tile; the editor draws
+  nothing and shows `IncompleteEdit` over the viewport, with each module's own loader (the LUT one here) and *Edit
+  without it* (`EditParams::without`, saved as a new version). This replaces "kept and skipped": a negative in the
+  core build, a LUT the server lacks and a model mask's layer are now refused rather than rendered without.
+  `incomplete-smoke.mjs` 6/6 on the core (a negative), 7/7 on the full build (a missing LUT).
 - **Film, part 5b: stocks as data, developers** (2026-11-11; docs/INTEGRATION-PLAN-2.md). A stock is a file, never
   code: `sidecar_color::stock` defines the format (versioned JSON: the sheet's spectral sensitivity sampled at
   380–730 nm and its characteristic curve's points, with what each graph covers), refuses a file that does not cover

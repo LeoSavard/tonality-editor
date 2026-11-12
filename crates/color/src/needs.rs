@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: Apache-2.0
+//! What an edit needs beyond the core to render as it was made (DESIGN.md §4, "What an edit needs"; docs/MODULES.md).
+//!
+//! The core renders every edit it can render completely, and none it can't: an edit that needs a module this build
+//! lacks, or a stock or a LUT this install doesn't have, is not rendered at all — not in the editor, not in an
+//! export, not as a thumbnail — rather than rendered as something it isn't. The editor says what is missing and
+//! offers to load it, or to go on editing without it (`EditParams::without`).
+//!
+//! This is the one place that knows which edit fields belong to which module. A module that adds a field adds its
+//! line here; the core's own fields need nothing.
+
+use serde::{Deserialize, Serialize};
+
+use crate::params::EditParams;
+
+/// One thing an edit needs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
+pub enum Need {
+    /// A module compiled into the build (its cargo feature's name, as `/api/capabilities` lists it).
+    Module { name: String },
+    /// A stock's file in this install (`Monochrome::film` naming one, module `film`).
+    Stock { id: String },
+    /// A LUT in this install (module `luts`), and the name it was chosen under.
+    Lut { id: String, name: String },
+}
+
+/// Black and white's built-in film classes (`crate::spectral::film_sensitivity`): any other film is a stock.
+fn is_class(film: &str) -> bool {
+    crate::spectral::film_sensitivity(film).is_some()
+}
+
+impl EditParams {
+    /// Everything this edit needs beyond the core, each once, modules first.
+    pub fn needs(&self) -> Vec<Need> {
+        let module = |name: &str| Need::Module { name: name.into() };
+        let mut out = Vec::new();
+        if let Some(l) = &self.lut {
+            out.push(module("luts"));
+            out.push(Need::Lut {
+                id: l.id.clone(),
+                name: l.name.clone(),
+            });
+        }
+        if self.negative.is_some() {
+            out.push(module("film"));
+        }
+        if self
+            .masks
+            .iter()
+            .any(|m| m.uses_model() || m.within_model())
+        {
+            out.push(module("masks"));
+        }
+        let mut stocks = Vec::new();
+        if let Some(m) = &self.monochrome {
+            if !is_class(&m.film) {
+                out.push(module("film"));
+                stocks.push(Need::Stock { id: m.film.clone() });
+            }
+            if m.developer != "standard" || m.development != 0.0 {
+                out.push(module("film"));
+            }
+        }
+        out.extend(stocks);
+        let mut seen = Vec::new();
+        out.retain(|n| {
+            let new = !seen.contains(n);
+            seen.push(n.clone());
+            new
+        });
+        out.sort_by_key(|n| !matches!(n, Need::Module { .. }));
+        out
+    }
+
+    /// This edit without what `missing` names: what the person goes on editing from when they choose not to load
+    /// it. A module takes all its fields with it; a stock leaves black and white on the panchromatic class; a LUT
+    /// goes. Everything else is kept as it was.
+    pub fn without(&self, missing: &[Need]) -> EditParams {
+        let mut e = self.clone();
+        let lacks = |name: &str| {
+            missing
+                .iter()
+                .any(|n| matches!(n, Need::Module { name: m } if m == name))
+        };
+        let film = lacks("film");
+        if lacks("luts")
+            || missing
+                .iter()
+                .any(|n| matches!(n, Need::Lut { id, .. } if e.lut.as_ref().is_some_and(|l| &l.id == id)))
+        {
+            e.lut = None;
+        }
+        if film {
+            e.negative = None;
+        }
+        if lacks("masks") {
+            e.masks.retain(|m| !(m.uses_model() || m.within_model()));
+        }
+        if let Some(m) = &mut e.monochrome {
+            let stock_missing = missing
+                .iter()
+                .any(|n| matches!(n, Need::Stock { id } if id == &m.film));
+            if (film || stock_missing) && !is_class(&m.film) {
+                m.film = "panchromatic".into();
+            }
+            if film {
+                m.developer = "standard".into();
+                m.development = 0.0;
+            }
+        }
+        e
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::params::{MaskAdjustment, Monochrome, Negative};
+
+    #[test]
+    fn the_core_needs_nothing() {
+        assert!(EditParams::default().needs().is_empty());
+        let mono = EditParams {
+            monochrome: Some(Monochrome::default()),
+            ..Default::default()
+        };
+        assert!(mono.needs().is_empty(), "a film class is the core's");
+    }
+
+    /// Each module's fields name it; a stock names the module and the stock; nothing is listed twice.
+    #[test]
+    fn a_modules_fields_name_it() {
+        let e = EditParams {
+            negative: Some(Negative::default()),
+            monochrome: Some(Monochrome {
+                film: "tri-x-400".into(),
+                ..Default::default()
+            }),
+            masks: vec![MaskAdjustment {
+                mask: "subject".into(),
+                ..Default::default()
+            }],
+            lut: Some(crate::lut::LookLut {
+                id: "0123456789abcdef".into(),
+                name: "Look".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let m = |n: &str| Need::Module { name: n.into() };
+        assert_eq!(
+            e.needs(),
+            [
+                m("luts"),
+                m("film"),
+                m("masks"),
+                Need::Lut {
+                    id: "0123456789abcdef".into(),
+                    name: "Look".into()
+                },
+                Need::Stock {
+                    id: "tri-x-400".into()
+                },
+            ]
+        );
+    }
+
+    /// Going on without what is missing takes exactly those parts away, and the rest stays.
+    #[test]
+    fn without_takes_only_what_is_missing() {
+        let e = EditParams {
+            negative: Some(Negative::default()),
+            monochrome: Some(Monochrome {
+                film: "tri-x-400".into(),
+                developer: "staining".into(),
+                filter: "red".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let stock_only = e.without(&[Need::Stock {
+            id: "tri-x-400".into(),
+        }]);
+        let m = stock_only.monochrome.as_ref().unwrap();
+        assert_eq!(
+            (m.film.as_str(), m.developer.as_str(), m.filter.as_str()),
+            ("panchromatic", "staining", "red")
+        );
+        assert!(stock_only.negative.is_some());
+        let no_film = e.without(&[Need::Module {
+            name: "film".into(),
+        }]);
+        assert!(no_film.needs().is_empty());
+        assert_eq!(no_film.monochrome.unwrap().filter, "red");
+    }
+}

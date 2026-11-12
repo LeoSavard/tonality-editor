@@ -3,6 +3,7 @@
 import wasmUrl from './sidecar_color.wasm?url';
 import type { ColorRange } from '$lib/generated/edit/ColorRange';
 import type { LookLut } from '$lib/generated/edit/LookLut';
+import type { Need } from '$lib/generated/edit/Need';
 import type { LutTable } from '$lib/modules/luts/luts';
 import type { CameraColor, DisplaySpace, EditParams, Frame, Geometry, Gradient, Lens, LensProfile, MaskEdge, SourceKind } from '$lib/types';
 import type { StockModel } from '$lib/generated/stock/StockModel';
@@ -20,6 +21,8 @@ type Exports = {
 	sc_geometry_fit(ptr: number, len: number): number;
 	sc_upright(ptr: number, len: number): number;
 	sc_default_edit(): number;
+	sc_needs(ptr: number, len: number): number;
+	sc_without(ptr: number, len: number): number;
 	sc_last_error(): number;
 	sc_develop_uniform_bytes(): number;
 	sc_white_from_neutral(ptr: number, len: number): number;
@@ -174,6 +177,16 @@ export class ColorPacker {
 	}
 
 	/** The temperature and tint under which `neutral`, a camera RGB, is grey: the white balance eyedropper. */
+	/** What the edit needs beyond the core (`EditParams::needs`). */
+	needs(edit: EditParams): Need[] {
+		return JSON.parse(new TextDecoder().decode(this.call(this.x.sc_needs, edit)));
+	}
+
+	/** The edit without what is missing (`EditParams::without`): what to go on editing from instead of loading it. */
+	without(edit: EditParams, missing: Need[]): EditParams {
+		return JSON.parse(new TextDecoder().decode(this.call(this.x.sc_without, { edit, missing })));
+	}
+
 	whiteFromNeutral(camera: CameraColor, neutral: [number, number, number]): { temperatureK: number; tint: number } {
 		return JSON.parse(new TextDecoder().decode(this.call(this.x.sc_white_from_neutral, { camera, neutral })));
 	}

@@ -39,9 +39,14 @@
 	import LutControls from '$lib/modules/luts/LutControls.svelte';
 	import FilmSection from '$lib/modules/film/FilmSection.svelte';
 	import StockControls from '$lib/modules/film/StockControls.svelte';
-	import { stockFor } from '$lib/modules/film/stocks';
+	import { isMissing as stockMissing, stockFor } from '$lib/modules/film/stocks';
+	import StockLoader from '$lib/modules/film/StockLoader.svelte';
 	import { invertNegative, startNegative } from '$lib/modules/film/negative';
 	import { lookFor } from '$lib/modules/luts/look';
+	import { cachedTable, isMissing as lutMissing, loadTable } from '$lib/modules/luts/luts';
+	import LutLoader from '$lib/modules/luts/LutLoader.svelte';
+	import IncompleteEdit from '$lib/ui/IncompleteEdit.svelte';
+	import type { Need } from '$lib/generated/edit/Need';
 	import ProofControls from '$lib/modules/proof/ProofControls.svelte';
 	import { ProofView } from '$lib/modules/proof/view.svelte';
 	import VirtualCopies from '$lib/modules/copies/VirtualCopies.svelte';
@@ -303,6 +308,43 @@
 	let lensUniform: Uint8Array | undefined;
 	let packer: ColorPacker;
 	let packerReady = $state(false);
+
+	// ---------- what the edit needs beyond the core (DESIGN.md §4, "What an edit needs")
+	/** Bumped when something an edit needs arrives, or is known missing. */
+	let needsTick = $state(0);
+	const needs = $derived.by((): Need[] => (edit && packerReady ? packer.needs($state.snapshot(edit)) : []));
+	/** Whether this install has `n`: yes, no, or not known yet. */
+	function hasNeed(n: Need): boolean | null {
+		void needsTick;
+		if (!capabilities) return null;
+		if (n.kind === 'module') return hasModule(capabilities, n.name);
+		if (n.kind === 'lut') return !hasModule(capabilities, 'luts') ? false : cachedTable(n.id) ? true : lutMissing(n.id) ? false : null;
+		// A stock (module `film`): its model fetched, or known missing.
+		if (!hasModule(capabilities, 'film')) return false;
+		return stockFor(n.id, () => needsTick++) ? true : stockMissing(n.id) ? false : null;
+	}
+	const missingNeeds = $derived(needs.filter((n) => hasNeed(n) === false));
+	/** Nothing is drawn while the edit needs what is missing, or not yet here. */
+	const blocked = $derived(needs.some((n) => hasNeed(n) !== true));
+	$effect(() => {
+		for (const n of needs) if (n.kind === 'lut' && capabilities && hasModule(capabilities, 'luts')) loadTable(n.id, () => needsTick++);
+	});
+	$effect(() => {
+		if (!blocked && packerReady) schedule(true);
+	});
+
+	/** Go on editing without what is missing (`EditParams::without`), saved as a new version. */
+	async function editWithout() {
+		if (!edit) return;
+		const next = packer.without($state.snapshot(edit), missingNeeds);
+		update((e) => {
+			// Fields `without` took away are absent from `next`, so they go here too.
+			for (const k of Object.keys(e) as (keyof EditParams)[]) if (!(k in next)) delete e[k];
+			Object.assign(e, next);
+		});
+		committed();
+		await session.commit();
+	}
 	let display: DisplaySpace = 'srgb';
 	let developDirty = true;
 	let frame = 0;
@@ -389,7 +431,7 @@
 
 	function draw() {
 		frame = 0;
-		if (!edit || !meta) return;
+		if (!edit || !meta || blocked) return;
 		// Without WebGPU there is nothing to draw here: the picture is a JPEG the server developed. The
 		// packer still runs, so the white-balance readout and the curve stay live while sliders move.
 		if (fallback) {
@@ -2009,6 +2051,14 @@
 
 <div class="flex h-dvh flex-col overflow-hidden bg-ground text-fg select-none [-webkit-touch-callout:none] lg:flex-row">
 	<div class="relative min-h-0 flex-1">
+		{#if missingNeeds.length}
+			<IncompleteEdit missing={missingNeeds} busy={session.saving} {readOnly} onwithout={editWithout}>
+				{#snippet load(n)}
+					{#if n.kind === 'lut' && hasModule(capabilities, 'luts')}<LutLoader need={n} onloaded={() => needsTick++} />{/if}
+					{#if n.kind === 'stock' && hasModule(capabilities, 'film')}<StockLoader need={n} onloaded={() => needsTick++} />{/if}
+				{/snippet}
+			</IncompleteEdit>
+		{/if}
 		<!-- The canvas stays mounted either way so its size observer and gesture handlers keep their bindings;
 		     without WebGPU nothing ever draws into it and the server's JPEG sits on top. -->
 		<canvas

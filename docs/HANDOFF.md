@@ -121,9 +121,11 @@ second may need those two files merged by hand.
    tracer's column range through its ticks.
 3. **Tri-X 320's speed point sits 0.76 stop under ISO 320.** That comes from the sheet film's curve in Kodak's
    F-4017. Worth knowing; no change made.
-4. **A missing stock renders as the panchromatic class.** Before, an unknown film rendered in colour. Keep it?
-5. **A negative renders in the core build too,** with no control there to change it, since the stage is in every
-   build. Keep it, or skip it without the module?
+4. ~~A missing stock renders as the panchromatic class.~~ **Answered 2026-11-12:** an edit missing anything is
+   not rendered at all; a grey panel offers to load it (with a help page) or to edit without it. Done in #12
+   ("What an edit needs") and wired to stocks here.
+5. ~~A negative renders in the core build too.~~ **Answered 2026-11-12:** it doesn't; in the core it is an edit
+   needing the film module, so the same panel. Done in #12.
 
 ## Integration plan: where it stands (2026-11-11)
 

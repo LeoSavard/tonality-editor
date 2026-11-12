@@ -15,6 +15,7 @@ pub mod levels;
 pub mod lut;
 pub mod maps;
 pub mod mat;
+pub mod needs;
 pub mod params;
 pub mod spectral;
 mod spectral_data;
