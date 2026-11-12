@@ -20,6 +20,10 @@ Where the code differs from the text below, the code and these notes win.
   feature; the proof joins the look pass as a second post pass in the browser; Proof sits beside Loupe on both
   layouts behind `hasModule`. `proof-smoke.mjs` 8 of 8 with ghostscript's SWOP on `cm_5639.NEF`. CI's
   `cargo deny` now checks all features.
+  Phase 3, virtual copies (feature `copies`), from #86: the xmp half had stayed in the core, so what came back
+  is the api's — `split_key` on the edit routes, thumbnails and exports, `/api/assets/{key}/copies`, Recent —
+  and the editor's History → Virtual copies. The core's keys (SHA-1 of the bytes) take the `~c……` suffix as
+  the full build's did; no key format changed. `copies-smoke.mjs` 10 of 10.
 
 - **Highlights by region, and clipped highlights in colour** (2026-11-11; `PROCESS_VERSION` 11,
   `INGEST_GENERATION` 6): the owner's verdict on the two open questions. Keep detail became part of Highlights
