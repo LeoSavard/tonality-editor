@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Mask layers as the editor names and paints them: the kinds the core renders (brush, gradient, colour range),
 // a layer's range as the composite takes it, and the brush's settings. Masks made by models are a module
-// (docs/MODULES.md); a layer naming one keeps its place in the edit and renders as nothing.
+// (`$lib/modules/masks`); without it an edit with a layer on one is not rendered (`sidecar_color::needs`).
 import type { MaskRange } from '$lib/types';
 
 export const MASK_LABELS: Record<string, string> = {

@@ -788,7 +788,17 @@ pub fn fixtures(dir: &Path) -> Result<()> {
     let mut index = Vec::new();
     for (name, camera, source, edit, display, profile) in cases() {
         let src = synthetic(&camera, 512, 256);
-        let packed = sidecar_color::pack(&edit, &camera, source, display);
+        // With the `masks` module the renderers are given the model masks (here, synthetic textures), so a layer
+        // on one renders; the core's renderers aren't, and it weighs nothing.
+        let packed = sidecar_color::params::pack_with(
+            &edit,
+            &camera,
+            source,
+            display,
+            &sidecar_color::params::Provided {
+                model_masks: cfg!(feature = "masks"),
+            },
+        );
         std::fs::write(dir.join(format!("{name}.src.f16")), src.to_f16_bytes())?;
         std::fs::write(dir.join(format!("{name}.uniform.bin")), &packed.uniform)?;
         std::fs::write(

@@ -14,6 +14,8 @@ proof = ["dep:sha2", "dep:lcms2", "dep:lcms2-sys"]
 copies = []
 # Film (docs/MODULES.md): the editor's film controls. Its stages are in every build; the stock store comes in 5b.
 film = []
+# Model masks (docs/MODULES.md): `/api/models` and `/api/assets/{key}/masks`, relayed to the worker's `sidecar-ml`.
+masks = []
 
 [dependencies]
 sha2 = { version = "0.10", optional = true }

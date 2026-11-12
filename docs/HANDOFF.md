@@ -100,8 +100,10 @@ At the last commit:
 ```sh
 cd /home/leosavard/Claude/sidecar-core
 # the core build, then the full build (every module back so far; docs/MODULES.md)
-./dev/run sh -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
-./dev/run sh -c 'cargo clippy --workspace --all-targets --features sidecar/full,sidecar-devtools/full -- -D warnings && cargo test --workspace --features sidecar/full,sidecar-devtools/full'
+./dev/run sh -c 'cargo fmt --all --check && cargo clippy --workspace --exclude sidecar-ml --all-targets -- -D warnings && cargo test --workspace --exclude sidecar-ml'
+./dev/run sh -c 'cargo clippy --workspace --exclude sidecar-ml --all-targets --features sidecar/full,sidecar-devtools/full -- -D warnings && cargo test --workspace --exclude sidecar-ml --features sidecar/full,sidecar-devtools/full'
+# sidecar-ml (module `masks`) on its own: burn is slow to build and nothing else depends on it
+./dev/run sh -c 'cargo clippy -p sidecar-ml --all-targets -- -D warnings && cargo test -p sidecar-ml'
 ./dev/run sh -c 'cargo deny --all-features check licenses'
 ./dev/run sh -c 'cd web && npm run -s generate && npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json --output machine && npm run -s build && npm test'
 git status --short   # generate must leave nothing modified

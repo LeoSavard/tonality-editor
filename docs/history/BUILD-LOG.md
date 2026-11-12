@@ -8,6 +8,18 @@ history; where it describes modules the core left out, see MODULES.md.
 
 Where the code differs from the text below, the code and these notes win.
 
+- **Model masks, part 6a** (2026-11-12; docs/INTEGRATION-PLAN-2.md, phase 6; feature `masks`). From the full build:
+  `crates/ml` (`sidecar-ml`, its own program on burn and Vulkan; a workspace member the gate and CI build apart,
+  `--exclude sidecar-ml`), the worker's `ml.rs`, `models.rs` and its masks code as `model_masks.rs` (subject, skin,
+  face and body skin, hair, clothes, depth, sky; parts refined against the photo by `sidecar_color::mask_refine`;
+  sky from depth by `sidecar_engine::sky`), `/api/models` and `/api/assets/{key}/masks`, Settings → Models, model
+  masks offered in Masks with On skin and the depth band. Weights: `dev/ml-models` (into `testdata/cache/ml-models`)
+  and the Dockerfile's `ml` target; `./dev/serve` builds `sidecar-ml` when they are there. The core stays as it
+  was: the packer weighs a model-mask layer only where the caller provides the masks (`Provided::model_masks`,
+  which the core never does), so the core's parity renders are byte-identical, and two small hooks in the core's
+  `masks.rs`. Burn's dependencies were locked at the full build's versions without moving the core's. Fixed on the
+  way: a mask request given up on (the first run tunes the models for minutes) released the photo's lock while
+  its computation went on, so the next request started the same masks beside it.
 - **What an edit needs** (2026-11-12; the owner's decision: an edit missing something is not rendered at all).
   `sidecar_color::needs` lists, once, which fields belong to which module; the worker refuses (`409`) to preview,
   export or loupe an edit missing a module, stock or LUT, and its thumbnail is a grey tile; the editor draws

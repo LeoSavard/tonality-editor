@@ -1168,9 +1168,22 @@ impl MaskAdjustment {
     /// Whether this version knows how to render it: a brush, a gradient or a colour range over the whole
     /// picture, and nothing a newer version added to say it is something else.
     pub fn renders(&self) -> bool {
+        self.renders_with(&Provided::default())
+    }
+
+    /// `renders`, where the caller provides what `with` says: with the model masks (module `masks`) a layer on
+    /// one, or a colour range kept within one, renders too.
+    pub fn renders_with(&self, with: &Provided) -> bool {
+        let known_model = |name: &str| with.model_masks && MASK_NAMES.contains(&name);
         let color = self.mask == crate::color_range::COLOR
-            && self.color.as_ref().is_none_or(|c| c.within.is_none());
-        (self.mask == BRUSH || color || (self.mask == GRADIENT && self.gradient.is_some()))
+            && self
+                .color
+                .as_ref()
+                .is_none_or(|c| c.within.as_deref().is_none_or(known_model));
+        (self.mask == BRUSH
+            || color
+            || (self.mask == GRADIENT && self.gradient.is_some())
+            || known_model(&self.mask))
             && self.other.is_empty()
     }
 
@@ -1449,11 +1462,31 @@ fn layer_edit(edit: &EditParams, m: &MaskAdjustment) -> EditParams {
 
 /// Everything the develop pass needs for `edit` on a photo from `camera`: the uniform, the tone curve's LUT,
 /// the masks' uniform and curves, and the optional passes' own (camera profile, defringe).
+/// What a caller provides beyond the core when it packs an edit: the parts of modules the render needs from it.
+/// The core's own `pack` provides nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Provided {
+    /// The model masks' textures (module `masks`): a layer on one gets its weight.
+    pub model_masks: bool,
+}
+
 pub fn pack(
     edit: &EditParams,
     camera: &CameraColor,
     source: SourceKind,
     display: DisplaySpace,
+) -> Packed {
+    pack_with(edit, camera, source, display, &Provided::default())
+}
+
+/// `pack`, with what the caller provides beyond the core (`Provided`).
+pub fn pack_with(
+    edit: &EditParams,
+    camera: &CameraColor,
+    source: SourceKind,
+    display: DisplaySpace,
+    with: &Provided,
 ) -> Packed {
     let white_xy = match edit.white_balance.mode {
         WhiteBalanceMode::AsShot => camera.as_shot_xy(),
@@ -1543,14 +1576,14 @@ pub fn pack(
     let mut mask_curves = Vec::with_capacity(MAX_MASKS * LUT_SIZE);
     for i in 0..MAX_MASKS {
         let m = edit.masks.get(i);
-        match m.filter(|m| m.renders() && m.has_curve()) {
+        match m.filter(|m| m.renders_with(with) && m.has_curve()) {
             Some(m) => mask_curves.extend(monotone_lut(&m.curve, LUT_SIZE)),
             None => mask_curves.extend(identity_lut()),
         }
         let Some(m) = m else { continue };
         masks.count += 1;
         // Kept in its slot, so texture `i` stays `edit.masks[i]`'s, at no weight.
-        if !m.renders() {
+        if !m.renders_with(with) {
             continue;
         }
         let g = mask_gains(camera, &wb, m);

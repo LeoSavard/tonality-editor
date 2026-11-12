@@ -66,6 +66,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | Crop, straighten, keystone | `crates/color/src/geometry.rs`, `shaders/server/warp.wgsl`, `web/src/lib/ui/CropOverlay.svelte` |
 | Lens correction | `crates/color/src/lens.rs`, `crates/raw/src/{lens,lensfun}.rs`, `shaders/lens/` |
 | Masks | `shaders/develop/masks.wgsl`, `crates/worker/src/masks.rs` (colour range), `web/src/lib/masks.ts` |
+| Model masks (module `masks`): subject, skin, hair, clothes, depth, sky | `crates/ml` (`sidecar-ml`, its own program; weights by `dev/ml-models`), `crates/worker/src/{ml,models,model_masks}.rs`, `crates/color/src/mask_refine.rs`, `crates/engine/src/sky.rs`, `crates/api/src/masks.rs`, `web/src/lib/modules/masks/` |
 | A mask's range, strokes and edge | `shaders/client/{brush_composite,brush,mask_edge}.wgsl`, `crates/engine/src/brush.rs`, `web/src/lib/gpu/brush.ts` |
 | Black and white: spectra, film types, filters | `crates/color/src/spectral.rs` (+ `spectral_data.rs`), `shaders/develop/mono.wgsl` |
 | The light controls (Highlights, Shadows, Contrast; Highlights below 0 by region) | `shaders/develop/light.wgsl`, `light_uniform` in `crates/color/src/params.rs`, `local_detail` in `shaders/develop/local.wgsl` |
@@ -146,8 +147,8 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
 
   ```bash
   ./dev/run cargo fmt --all --check
-  ./dev/run cargo clippy --workspace --all-targets -- -D warnings
-  ./dev/run cargo test --workspace
+  ./dev/run cargo clippy --workspace --exclude sidecar-ml --all-targets -- -D warnings
+  ./dev/run cargo test --workspace --exclude sidecar-ml    # sidecar-ml (module `masks`) is checked on its own
   # the full build too (docs/MODULES.md): the same two with --features sidecar/full,sidecar-devtools/full
   ./dev/run bash -c 'cd /src && TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p sidecar-color --features ts export_bindings'
   git status --porcelain -- web/src/lib/generated   # must be empty: CI fails on drift

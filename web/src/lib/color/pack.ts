@@ -202,9 +202,10 @@ export class ColorPacker {
 		return JSON.parse(new TextDecoder().decode(this.call(this.x.sc_camera_color, libraw)));
 	}
 
-	/** `source` picks the develop pass's tone path: sensor light, or a picture a camera or app already rendered. */
-	pack(edit: EditParams, camera: CameraColor, source: SourceKind, display: DisplaySpace): Packed {
-		const input = new TextEncoder().encode(JSON.stringify({ edit, camera, source, display }));
+	/** `source` picks the develop pass's tone path: sensor light, or a picture a camera or app already rendered.
+	 *  `provided` is what the editor provides beyond the core (`sidecar_color::params::Provided`). */
+	pack(edit: EditParams, camera: CameraColor, source: SourceKind, display: DisplaySpace, provided: { modelMasks?: boolean } = {}): Packed {
+		const input = new TextEncoder().encode(JSON.stringify({ edit, camera, source, display, provided }));
 		const ptr = this.x.sc_alloc(input.length);
 		new Uint8Array(this.x.memory.buffer, ptr, input.length).set(input);
 		const out = this.framed(this.x.sc_pack(ptr, input.length));

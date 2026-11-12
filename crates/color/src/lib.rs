@@ -13,6 +13,7 @@ pub mod lens;
 pub mod levels;
 pub mod lut;
 pub mod maps;
+pub mod mask_refine;
 pub mod mat;
 pub mod needs;
 pub mod params;

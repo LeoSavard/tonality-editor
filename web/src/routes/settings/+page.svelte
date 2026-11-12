@@ -5,6 +5,11 @@ judge on screen is what the exported file holds. -->
 	import { onMount } from 'svelte';
 	import { DEFAULTS, saveSettings, settings, SPACE_LABELS } from '$lib/settings';
 	import type { DisplaySpace, Settings } from '$lib/types';
+	import { hasModule, type ModuleCapabilities } from '$lib/modules';
+	import ModelsSettings from '$lib/modules/masks/ModelsSettings.svelte';
+
+	/** Which modules this server has: a module's settings show only with it. */
+	let capabilities = $state<ModuleCapabilities | null>(null);
 
 	let current = $state<Settings>({ ...DEFAULTS });
 	let status = $state<'loading' | 'idle' | 'saving' | 'saved' | 'failed'>('loading');
@@ -17,6 +22,10 @@ judge on screen is what the exported file holds. -->
 	];
 
 	onMount(async () => {
+		fetch('/api/capabilities')
+			.then((r) => (r.ok ? r.json() : null))
+			.then((c) => (capabilities = c ?? { modules: [] }))
+			.catch(() => (capabilities = { modules: [] }));
 		current = await settings();
 		status = 'idle';
 		wideDisplay = matchMedia('(color-gamut: p3)').matches;
@@ -91,4 +100,5 @@ judge on screen is what the exported file holds. -->
 	<p class="mt-6 h-5 text-xs text-fg-2" role="status">
 		{#if status === 'saving'}Saving…{:else if status === 'saved'}Saved{:else if status === 'failed'}Couldn't save: {error}{/if}
 	</p>
+	{#if capabilities && hasModule(capabilities, 'masks')}<ModelsSettings />{/if}
 </main>

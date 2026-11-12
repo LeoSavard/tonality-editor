@@ -187,4 +187,37 @@ mod tests {
         assert!(no_film.needs().is_empty());
         assert_eq!(no_film.monochrome.unwrap().filter, "red");
     }
+
+    /// A layer on a model mask weighs nothing unless the caller provides the masks (module `masks`), and the
+    /// edit then names the module; given the masks, it renders.
+    #[test]
+    fn a_model_mask_renders_only_where_the_masks_are_provided() {
+        use crate::params::Provided;
+        let subject = MaskAdjustment {
+            mask: "subject".into(),
+            ..Default::default()
+        };
+        assert!(!subject.renders());
+        assert!(subject.renders_with(&Provided { model_masks: true }));
+        let within = MaskAdjustment {
+            mask: crate::color_range::COLOR.into(),
+            color: Some(crate::color_range::ColorRange {
+                within: Some("skin".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(!within.renders() && within.renders_with(&Provided { model_masks: true }));
+        let e = EditParams {
+            masks: vec![subject, within],
+            ..Default::default()
+        };
+        assert_eq!(
+            e.needs(),
+            [Need::Module {
+                name: "masks".into()
+            }]
+        );
+        assert!(e.without(&e.needs()).masks.is_empty());
+    }
 }

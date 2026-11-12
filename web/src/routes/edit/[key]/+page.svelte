@@ -43,6 +43,9 @@
 	import { cachedTable, isMissing as lutMissing, loadTable } from '$lib/modules/luts/luts';
 	import LutLoader from '$lib/modules/luts/LutLoader.svelte';
 	import IncompleteEdit from '$lib/ui/IncompleteEdit.svelte';
+	import { MaskLibrary, type MaskSet } from '$lib/modules/masks/library';
+	import MaskLayerControls from '$lib/modules/masks/LayerControls.svelte';
+	import MaskNotice from '$lib/modules/masks/Notice.svelte';
 	import type { Need } from '$lib/generated/edit/Need';
 	import ProofControls from '$lib/modules/proof/ProofControls.svelte';
 	import { ProofView } from '$lib/modules/proof/view.svelte';
@@ -173,7 +176,7 @@
 		['?', 'This list']
 	];
 	/** What the worker can do (`GET /api/capabilities`); null until it says. */
-	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[] } | null>(null);
+	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[]; models?: boolean } | null>(null);
 	let softwareNoticeDismissed = $state(false);
 	/** The editing tools put away so the photo has the screen: only the section tabs stay. Kept per device. */
 	let toolsHidden = $state(typeof localStorage !== 'undefined' && localStorage.getItem('sidecar.toolsHidden') === '1');
@@ -265,6 +268,12 @@
 	let lensMadeFrom = '';
 	/** Colour-range layers' selections, and the develop uniform and white balance of what is being shown. */
 	let colorSelections: ColorSelections | undefined;
+	/** The models' masks for this photo (module `masks`), and which there are: `null` until the worker says. */
+	let maskLibrary: MaskLibrary | undefined;
+	let maskSet = $state<MaskSet | null>(null);
+	let maskLibraryReady = $state(false);
+	/** The model masks can be had here: the module, and the worker's `sidecar-ml` with its weights and a GPU. */
+	const modelMasks = $derived(hasModule(capabilities, 'masks') && capabilities?.models !== false);
 	let shownUniform: Uint8Array | undefined;
 	let shownBalance = '';
 	/** The layer being edited, and whether its mask is shown over the photo. */
@@ -314,7 +323,7 @@
 	function hasNeed(n: Need): boolean | null {
 		void needsTick;
 		if (!capabilities) return null;
-		if (n.kind === 'module') return hasModule(capabilities, n.name);
+		if (n.kind === 'module') return n.name === 'masks' ? modelMasks : hasModule(capabilities, n.name);
 		if (n.kind === 'lut') return !hasModule(capabilities, 'luts') ? false : cachedTable(n.id) ? true : lutMissing(n.id) ? false : null;
 		// A stock: none in this build until the film module's stock store.
 		return false;
@@ -390,7 +399,7 @@
 	/** Resolve the edit through the colour packer — wasm, so it works with or without a GPU. */
 	function repack() {
 		const source = before ? compareEdit() : $state.snapshot(edit!);
-		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display);
+		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display, { modelMasks });
 		shownUniform = packed.uniform;
 		shownBalance = JSON.stringify(source.whiteBalance);
 		if (!before) {
@@ -841,7 +850,7 @@
 	 * core doesn't make (docs/MODULES.md), which then weighs nothing.
 	 */
 	function layerTexture(i: number, m: MaskAdjustment): GPUTexture | undefined {
-		if (!m.strokes?.length && !m.range && !m.edge && stroke?.layer !== i && m.mask !== GRADIENT) return m.mask === COLOR ? colorTexture(i, m) : undefined;
+		if (!m.strokes?.length && !m.range && !m.edge && stroke?.layer !== i && m.mask !== GRADIENT) return m.mask === COLOR ? colorTexture(i, m) : m.mask === BRUSH ? undefined : maskTexture(m.mask);
 		const entry = layerEntry(i, m);
 		if (!entry) return undefined;
 		const size: [number, number] = [entry.painted.width, entry.painted.height];
@@ -854,6 +863,29 @@
 			entry.correctedFrom = from;
 		}
 		return entry.corrected;
+	}
+
+	/** A model's mask (module `masks`) once loaded; asked for, and drawn again when it lands, until then. */
+	function maskTexture(name: string): GPUTexture | undefined {
+		if (!maskLibrary || !modelMasks) return undefined;
+		const t = maskLibrary.ready(name);
+		if (!t) maskLibrary.load(name).then(() => schedule(true), () => {});
+		return t;
+	}
+
+	// Which masks the photo has, once they can be offered or are needed: the Masks section open (always on a wide
+	// screen), or an edit with layers.
+	$effect(() => {
+		if (maskLibraryReady && modelMasks && (section === 'masks' || wide || (edit?.masks?.length ?? 0) > 0)) loadMaskSet();
+	});
+
+	/** Ask the worker which masks this photo has — the first time for a photo, that computes them. */
+	function loadMaskSet() {
+		if (!maskLibrary || maskSet || !modelMasks) return;
+		maskLibrary.manifest().then((set) => {
+			maskSet = set;
+			schedule(true);
+		});
 	}
 
 	/** A colour-range layer's selection (`$lib/color-range`), under the white balance of what is shown. */
@@ -872,7 +904,10 @@
 		} else if (m.mask === COLOR) {
 			base = colorTexture(i, m);
 			if (!base) return undefined;
-		} else if (m.mask !== BRUSH) return undefined;
+		} else if (m.mask !== BRUSH) {
+			base = maskTexture(m.mask);
+			if (!base) return undefined;
+		}
 		let entry = layerTextures.get(i);
 		if (!entry || entry.painted.width !== proxy.width || entry.painted.height !== proxy.height) {
 			entry?.painted.destroy();
@@ -1474,6 +1509,9 @@
 			MaskPainter.create(device)
 		]);
 		colorSelections = new ColorSelections(device, key, packer);
+		maskLibrary?.destroy();
+		maskLibrary = new MaskLibrary(device, key);
+		maskLibraryReady = true;
 		// For tests and for looking, as `?inspect` already leaves the proxy on the window: a real device loss
 		// followed by the real recovery. Destroying it invalidates every pipeline and texture built above, so
 		// what runs afterwards is the rebuild and nothing else.
@@ -1991,7 +2029,11 @@
 			oncommit={committed}
 			onshow={(on) => { maskShown = on; schedule(); }}
 			onbrush={(patch) => { Object.assign(brush, patch); schedule(); }}
-			/>
+			models={modelMasks && maskSet?.available ? maskSet.names : []}
+			>
+			{#snippet notice()}{#if modelMasks}<MaskNotice set={maskSet} />{/if}{/snippet}
+			{#snippet layerExtra(layer, i)}{#if modelMasks}<MaskLayerControls {layer} {i} set={maskSet} disabled={readOnly} onchange={setMask} oncommit={committed} />{/if}{/snippet}
+		</MasksPanel>
 	{/if}
 {/snippet}
 

@@ -10,6 +10,9 @@ version.workspace = true
 luts = []
 # Film (docs/MODULES.md): the worker renders an edit using it (a negative; stocks and developers from 5b on).
 film = []
+# Model masks (docs/MODULES.md): subject, skin, hair, clothes, depth and sky, made by `sidecar-ml` (crates/ml, a
+# program of its own the worker starts) and refined against the photo.
+masks = []
 
 [dependencies]
 png.workspace = true

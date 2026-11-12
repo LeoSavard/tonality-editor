@@ -17,6 +17,8 @@ pub const MODULES: &[&str] = &[
     "luts",
     #[cfg(feature = "film")]
     "film",
+    #[cfg(feature = "masks")]
+    "masks",
 ];
 
 /// Whether this install has stock `id`. None yet: the stock store comes with the film module's stocks (5b).
