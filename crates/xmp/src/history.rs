@@ -132,6 +132,19 @@ pub struct Commit<'a> {
     pub user: Option<&'a str>,
 }
 
+/// What `delete_after` took away, so it can be said.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Deleted {
+    /// How many versions went.
+    pub nodes: usize,
+    /// Virtual copies whose head was among them.
+    pub copies: Vec<VirtualCopy>,
+    /// The names of the snapshots (labelled versions) among them.
+    pub labels: Vec<String>,
+    /// The photo's own head was among them, and moved to the node (only when deleting from a virtual copy).
+    pub photo_moved: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Committed {
     pub head: String,
@@ -523,6 +536,65 @@ impl History {
         Ok(edit)
     }
 
+    /// Every node after `id` — its descendants, on every branch — in creation order. Not `id` itself.
+    pub fn after(&self, id: &str) -> Vec<&Node> {
+        let mut inside = std::collections::HashSet::from([id]);
+        let mut out = Vec::new();
+        // A node always comes after its parent, so one pass finds the whole subtree.
+        for n in &self.nodes {
+            if n.parent.as_deref().is_some_and(|p| inside.contains(p)) {
+                inside.insert(n.id.as_str());
+                out.push(n);
+            }
+        }
+        out
+    }
+
+    /// Delete everything after `id` and make `id` current for `copy` (the photo itself for `None`). Only
+    /// descendants go: every other node is stored as a difference from its parent, so removing a node with
+    /// anything after it would change what those mean. Another head among the deleted moves to `id` when it is
+    /// the photo's own, and takes its virtual copy with it otherwise. What exports recorded is not touched.
+    pub fn delete_after(&mut self, copy: Option<&str>, id: &str) -> Result<Deleted> {
+        if self.node(id).is_none() {
+            bail!(SidecarError::UnknownVersion { id: id.into() });
+        }
+        if let Some(c) = copy.filter(|c| self.copy(c).is_none()) {
+            bail!(SidecarError::UnknownCopy { id: c.into() });
+        }
+        let gone: std::collections::HashSet<String> =
+            self.after(id).into_iter().map(|n| n.id.clone()).collect();
+        let mut deleted = Deleted {
+            nodes: gone.len(),
+            labels: self
+                .nodes
+                .iter()
+                .filter(|n| gone.contains(&n.id))
+                .filter_map(|n| n.label.clone())
+                .collect(),
+            ..Deleted::default()
+        };
+        match copy {
+            None => self.head = id.to_string(),
+            Some(_) if gone.contains(&self.head) => {
+                self.head = id.to_string();
+                deleted.photo_moved = true;
+            }
+            Some(_) => {}
+        }
+        let (kept, removed) = std::mem::take(&mut self.copies)
+            .into_iter()
+            .map(|mut c| {
+                if copy == Some(c.id.as_str()) {
+                    c.head = id.to_string();
+                }
+                c
+            })
+            .partition(|c| !gone.contains(&c.head));
+        (self.copies, deleted.copies) = (kept, removed);
+        self.nodes.retain(|n| !gone.contains(&n.id));
+        Ok(deleted)
+    }
+
     pub fn set_label(&mut self, id: &str, label: Option<String>) -> Result<()> {
         let n = self
             .node_mut(id)
@@ -657,6 +729,24 @@ impl SidecarDoc {
         let mut h = self.history();
         h.remove_copy(id)?;
         self.set_history(&h)
+    }
+
+    /// Delete everything after version `id` and make it current — for virtual copy `copy`, or the photo for
+    /// `None`. On the original this is the reset: the photo is left with its one untouched version. It cannot
+    /// be undone.
+    pub fn delete_after_to(
+        &mut self,
+        copy: Option<&str>,
+        id: &str,
+        source_sha1: &str,
+    ) -> Result<Deleted> {
+        let mut h = self.history();
+        let deleted = h.delete_after(copy, id)?;
+        if copy.is_none() || deleted.photo_moved {
+            self.set_edit(&h.version_of(&h.head)?, source_sha1)?;
+        }
+        self.set_history(&h)?;
+        Ok(deleted)
     }
 
     pub fn label(&mut self, id: &str, label: Option<String>) -> Result<()> {

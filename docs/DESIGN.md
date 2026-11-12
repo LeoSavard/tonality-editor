@@ -102,6 +102,16 @@ only it is unaffected.
 - **Other operations.** `GET …/history` returns every node with its full edit and the exports made from it;
   `POST …/history/checkout { node }` makes a version (or the original) current; `PUT …/history/{node}/label`
   names one. Opening another version saves unsaved changes first.
+- **Deleting history.** `DELETE …/history/{node}/after` removes every descendant of a node, on every branch, and
+  makes the node current (for the photo, or for the virtual copy the key names). On the original it is the
+  reset: the photo is left with its one untouched version and `sc:Edit` at the defaults. Only descendants can
+  go — each node is stored as a difference from its parent, so removing one with anything after it would
+  change what those mean — which is why the operation is "after this node" and never "this node". What
+  points into the deleted part goes with it: a virtual copy whose head is there is removed (in every build:
+  the history keeps copies whether or not the `copies` module is in), and so are the snapshots (labels) on
+  its nodes; when deleting from a copy, the photo's own head, if it was there, moves to the node too. `sc:Exports`
+  is kept: it is about files that exist outside the sidecar. In the editor it is *Delete later versions* on a
+  version's menu, with a confirmation that names the copies and snapshots it takes and says it cannot be undone.
 - **Pruning.** Past 300 nodes, the oldest node that is not the original, the head, labelled, exported or a
   fork point is squashed into its only child. Exports record the ETag they were made from, so the version
   behind every export stays reachable.
@@ -988,6 +998,7 @@ The api's routes (`router` in `crates/api/src/lib.rs`):
 | GET | `/api/assets/{key}/history` | The history tree |
 | POST | `/api/assets/{key}/history/checkout` | Make a node the current edit |
 | PUT | `/api/assets/{key}/history/{node}/label` | Name a version |
+| DELETE | `/api/assets/{key}/history/{node}/after` | Delete every version after a node and make it current; on `original`, the reset |
 | POST | `/api/assets/{key}/loupe` | A 1:1 tile, developed on the server |
 | POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG — for browsers without WebGPU |
 | POST, GET | `/api/exports`, `/api/exports/{id}/events` | Start an export; its progress as `text/event-stream` |

@@ -16,7 +16,7 @@ use std::time::SystemTime;
 use xmp_toolkit::{IterOptions, OpenFileOptions, ToStringOptions, XmpFile, XmpMeta, XmpValue};
 
 pub mod history;
-pub use history::{Commit, Committed, History, Node, NodeKind, VirtualCopy};
+pub use history::{Commit, Committed, Deleted, History, Node, NodeKind, VirtualCopy};
 
 /// Sidecar's XMP namespace. Never change it once sidecars exist.
 pub const NS: &str = "https://sidecar.ls-tech.ca/ns/1.0/";

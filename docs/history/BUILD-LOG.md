@@ -14,6 +14,12 @@ Where the code differs from the text below, the code and these notes win.
   runs), `DevelopParams` 416 → 432 bytes. The controls are a new Colour → Film section in
   `web/src/lib/modules/film/`, shown with the `film` feature. With the field absent, all 26 existing cases'
   native renders are byte-identical to `main`; parity 27/27 on the full build (`negative` ΔE 0).
+- **Deleting history from a node** (2026-11-11; docs/INTEGRATION-PLAN-2.md, phase H; DESIGN.md §4, "Deleting
+  history"). `History::delete_after` removes a node's descendants on every branch and makes it current; on the
+  original it is the reset. Copies whose head goes are removed in every build (the history carries copies with
+  or without the `copies` module), labels go with their nodes, `sc:Exports` stays. `DELETE
+  …/history/{node}/after`; in the editor, *Delete later versions* on a version, confirmed by name.
+  `history-delete-smoke.mjs` 10 of 10 on the full build, 9 of 9 on the core (no copy step).
 - **The modules come back onto the core** (2026-11-11; docs/INTEGRATION-PLAN.md). Phase 0: two builds from one
   codebase — the core (default features) and `full` — with `modules` in `/api/capabilities` and `hasModule` in
   the editor; CI tests both and runs on `ubuntu-24.04` (26.04's runners could not reach Ubuntu's mirror).
