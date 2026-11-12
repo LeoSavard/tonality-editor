@@ -5,5 +5,5 @@
 # in the same hunk, where at 100 those arguments sit on their own lines and merge cleanly. With a stack of
 # branches that each merge `main` back down, that is the difference between a conflict and no conflict.
 # `git blame` gains the same precision, and 100 is what every other Rust project uses, which matters if
-# anyone else is ever to send a patch. See docs/V2.md.
+# anyone else is ever to send a patch. See docs/ARCHITECTURE.md ("Formatting is rustfmt's").
 max_width = 100

@@ -957,7 +957,9 @@ for the new `DisplaySpace` and saves it as the setting, so `/settings` and the n
 
 ## Housekeeping
 
-- **Adopt rustfmt — now a priority**, not housekeeping (owner's call, 2026-10-16: maintainability over new
+- **Adopt rustfmt — done** (2026-10, the original's commit `cd20551` "Reformat every Rust source with rustfmt",
+  at `max_width = 100`, with the `cargo fmt --check` gate in CI; the core was cut from sources already
+  formatted). What follows is the item as it was planned. **Adopt rustfmt — now a priority**, not housekeeping (owner's call, 2026-10-16: maintainability over new
   features). The sources are hand-wrapped past what rustfmt will reproduce, so the diff never reaches zero and
   the only question is how large a one-time reflow to accept: measured at **20,365** diff lines at
   `max_width = 100`, **12,583** at 140, **9,688** at 160 and **7,012** at 200, against ~41,000 lines of Rust.
