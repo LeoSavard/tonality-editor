@@ -65,7 +65,7 @@ and the space it was built in, which the file itself doesn't say. -->
 </div>
 {#if error}<p class="text-xs text-warning">{error}</p>{/if}
 {#if edit.lut}
-	{#if isMissing(edit.lut.id)}<p class="text-xs text-warning">This server doesn’t have “{edit.lut.name}”, so the picture shows without it and exports will fail until it is uploaded again.</p>{/if}
+	{#if isMissing(edit.lut.id)}<p class="text-xs text-warning">This server doesn’t have “{edit.lut.name}”: the photo isn’t shown until it is uploaded again, or the edit goes on without it.</p>{/if}
 	<Slider id="lut-amount" label="Amount" value={edit.lut.amount} min={0} max={100} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange((e) => { if (e.lut) e.lut.amount = v; })} {oncommit} />
 	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Built for">
 		{#each SPACES as s (s.id)}

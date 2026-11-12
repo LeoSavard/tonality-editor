@@ -11,7 +11,7 @@ parity case where it renders, and keep the default build the core.
 | Module | In the original | Plugs into the core at | Notes |
 |---|---|---|---|
 | **Immich library** (timeline, albums, sign-in, sharing, upload from a device) | `crates/api/src/{immich,session,store,resolve}.rs`, `web/src/routes/{signin,setup,pick}`, the home page's timeline | `crates/api` as a second source of photos beside `folders.rs`; the editor already opens by asset key | Immich's code is AGPL-3.0: talk to its HTTP API only, never copy from it. The XMP field `immichAssetId` is still read and kept. |
-| **Model masks** (subject, sky, people, depth) | `crates/ml` (burn on Vulkan through CubeCL), `crates/worker/src/{ml,models}.rs`, `crates/color/src/mask_refine.rs` | `MaskLayer` (a layer naming a model mask is already kept and skipped, `crates/worker/src/masks.rs`) | No CUDA. Weights are licensed separately (BiRefNet MIT, MediaPipe Apache-2.0, Depth Anything V2 Small Apache-2.0); burn pulls two MPL-2.0 crates (`buildid`, `colored`) that `deny.toml` then needs to allow by name. |
+| **Model masks** (subject, sky, people, depth) | `crates/ml` (burn on Vulkan through CubeCL), `crates/worker/src/{ml,models}.rs`, `crates/color/src/mask_refine.rs` | `MaskLayer` (a layer naming a model mask is kept, and the edit is not rendered without the module: `sidecar_color::needs`) | No CUDA. Weights are licensed separately (BiRefNet MIT, MediaPipe Apache-2.0, Depth Anything V2 Small Apache-2.0); burn pulls two MPL-2.0 crates (`buildid`, `colored`) that `deny.toml` then needs to allow by name. |
 | **Depth effects** (lens blur, haze by depth) | `shaders/depth/effects.wgsl`, `crates/color/src/depth.rs` | after the develop pass, with a depth map from the model masks | Needs model masks first. |
 | **Colour film, named stocks, developers, slide film** (negatives are back: "Modules present") | `crates/color/src/{stock,film_data,developer,slide}.rs`, `shaders/develop/{stock,developer,slide}.wgsl`, `crates/worker/src/stocks.rs`, `crates/color/film-data/` | the develop chain beside `mono.wgsl` (black and white stayed in the core) | Named stocks use only their makers' published datasheets (see the memory note on film); ISO tables stay out of the public repository. |
 | **Process-version migrations** | `EditParams::migrate` and `adopt_current_rendering` in `crates/color/src/params.rs` (the original's `process.rs` is the alternative processes, part of film) | `EditParams` loading | The core renders every edit with today's process (PROCESS_VERSION 11); an older edit keeps its values but not its old look. Decided 2026-11-11: they do not come back; an old edit is reset from its history instead (INTEGRATION-PLAN-2.md, phase H). |
@@ -32,8 +32,12 @@ their generated TypeScript, shaders, uniform structs and all web code are never 
 and a module's edit field exists in every build, omitted from JSON at its default. Server code — routes, worker
 jobs and passes, devtools commands, whole crates — and its dependencies sit behind a cargo feature named for the
 module, declared on each crate that holds such code; `sidecar`'s feature turns on the others', and `full` lists
-every module. A build without a module that meets an edit using it keeps the field and skips the effect, as a
-mask layer naming a model mask is kept and skipped today; each module has a test for that. The server names
+every module. A build without a module that meets an edit using it keeps the field and **does not render the edit
+at all** — not in the editor, not in an export, not as a thumbnail — rather than render it as something it isn't
+(decided by the owner, 2026-11-12; DESIGN.md §4, "What an edit needs"). Which fields belong to which module is
+written once, in `sidecar_color::needs`; a module that adds a field adds its line there, and the worker's
+`needs::MODULES` its name. The editor covers the photo with a grey panel naming what is missing, with the
+module's own control to load what can be loaded (a stock's file, a LUT) and *Edit without it*. The server names
 the modules it was built with in `GET /api/capabilities` (`modules`, from `MODULES` in `crates/api/src/lib.rs`),
 and the editor shows a module's controls only where `hasModule` (`web/src/lib/modules.ts`) says so. A module's
 web code lives in `web/src/lib/modules/<name>/`. With its fields at their defaults a module moves no pixel of

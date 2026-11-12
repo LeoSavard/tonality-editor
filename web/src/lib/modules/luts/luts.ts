@@ -30,6 +30,11 @@ export async function remove(id: string): Promise<void> {
 	await fetch(`/api/luts/${id}`, { method: 'DELETE' });
 }
 
+/** Forget what is known of `id`, so the next `loadTable` asks the server again: after the LUT was uploaded. */
+export function forget(id: string) {
+	tables.delete(id);
+}
+
 /** A table already in hand, for the packer, which runs while a slider moves and cannot wait. */
 export function cachedTable(id: string): LutTable | undefined {
 	const t = tables.get(id);

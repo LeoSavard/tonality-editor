@@ -377,6 +377,18 @@ async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response
             .await,
     )
     .await;
+    if out.status() == StatusCode::CONFLICT {
+        // The edit needs what this install lacks, so it isn't rendered: a grey tile says so instead of the photo
+        // shown as something it isn't (DESIGN.md §4, "What an edit needs").
+        return (
+            [
+                (header::CONTENT_TYPE, "image/svg+xml"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            INCOMPLETE_THUMB,
+        )
+            .into_response();
+    }
     if out.status().is_success() {
         out.headers_mut().insert(
             header::CACHE_CONTROL,
@@ -385,6 +397,9 @@ async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response
     }
     out
 }
+
+/// The thumbnail of an edit this install can't render completely.
+const INCOMPLETE_THUMB: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><rect width="300" height="200" fill="#3a3a3a"/><text x="150" y="96" fill="#d0d0d0" font-family="sans-serif" font-size="15" text-anchor="middle">Incomplete edit</text><text x="150" y="118" fill="#a0a0a0" font-family="sans-serif" font-size="11" text-anchor="middle">Open it to see what is missing</text></svg>"##;
 
 #[derive(Deserialize)]
 struct FocusQuery {
