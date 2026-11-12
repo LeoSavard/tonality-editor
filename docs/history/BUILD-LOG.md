@@ -20,6 +20,8 @@ Where the code differs from the text below, the code and these notes win.
   `masks.rs`. Burn's dependencies were locked at the full build's versions without moving the core's. Fixed on the
   way: a mask request given up on (the first run tunes the models for minutes) released the photo's lock while
   its computation went on, so the next request started the same masks beside it.
+  Part 6b: subject-weighted focus peaking and each face's eyes rated for sharpness (`modules/masks/peaking.ts`),
+  shown only where the model masks are; `peaking-smoke.mjs` passes on a portrait.
 - **What an edit needs** (2026-11-12; the owner's decision: an edit missing something is not rendered at all).
   `sidecar_color::needs` lists, once, which fields belong to which module; the worker refuses (`409`) to preview,
   export or loupe an edit missing a module, stock or LUT, and its thumbnail is a grey tile; the editor draws

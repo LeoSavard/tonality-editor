@@ -46,6 +46,7 @@
 	import { MaskLibrary, type MaskSet } from '$lib/modules/masks/library';
 	import MaskLayerControls from '$lib/modules/masks/LayerControls.svelte';
 	import MaskNotice from '$lib/modules/masks/Notice.svelte';
+	import { decodeGrey as decodeFocus, rateEyes, weighByMask, type Eye, type Grey } from '$lib/modules/masks/peaking';
 	import type { Need } from '$lib/generated/edit/Need';
 	import ProofControls from '$lib/modules/proof/ProofControls.svelte';
 	import { ProofView } from '$lib/modules/proof/view.svelte';
@@ -272,6 +273,11 @@
 	let maskLibrary: MaskLibrary | undefined;
 	let maskSet = $state<MaskSet | null>(null);
 	let maskLibraryReady = $state(false);
+	/** Focus peaking on the subject alone, and each face's eyes rated for sharpness (module `masks`). */
+	let peakSubject = $state(false);
+	let focusGrey: Grey | null = null;
+	let eyes = $state<Eye[]>([]);
+	let eyeMarks = $state<{ x: number; y: number; sharp: boolean; label: string }[]>([]);
 	/** The model masks can be had here: the module, and the worker's `sidecar-ml` with its weights and a GPU. */
 	const modelMasks = $derived(hasModule(capabilities, 'masks') && capabilities?.models !== false);
 	let shownUniform: Uint8Array | undefined;
@@ -481,6 +487,12 @@
 		view.render(develop.output, canvas, viewport, (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0) | maskFlags, geometry, split && !before && splitTexture ? { texture: splitTexture, at: splitAt } : undefined);
 		markerPos = cropping ? null : imageToScreen(afPoint());
 		spotMarks = !cropping && (section === 'retouch' || retouchTool !== 'off') ? markSpots() : [];
+		eyeMarks = peaking && !cropping
+			? eyes.flatMap((e) => {
+					const p = imageToScreen({ x: e.at[0], y: e.at[1] });
+					return p ? [{ ...p, sharp: e.sharp, label: `${e.side === 'right' ? 'Right' : 'Left'} eye of face ${e.face + 1}: ${e.sharp ? 'sharp' : 'soft'} (${Math.round(e.score * 100)} %)` }] : [];
+				})
+			: [];
 		// The zoom readout: device pixels per output pixel, which is what the double tap's 100 % means. 0 at fit,
 		// where there is nothing to say and nothing to go back to.
 		zoomPercent = viewport.zoom > 1.001 ? Math.round(imageRect().fit * viewport.zoom * 100) : 0;
@@ -884,6 +896,8 @@
 		if (!maskLibrary || maskSet || !modelMasks) return;
 		maskLibrary.manifest().then((set) => {
 			maskSet = set;
+			// Faces arrived: the eyes can be rated.
+			if (set.faces.length) applyPeaking();
 			schedule(true);
 		});
 	}
@@ -1453,8 +1467,33 @@
 	/** The focus mask the view peaks with. */
 	async function useFocusMask(png: ArrayBuffer) {
 		focusMaskBytes = png;
+		if (modelMasks)
+			decodeFocus(png)
+				.then((g) => {
+					focusGrey = g;
+					applyPeaking();
+				})
+				.catch(() => {});
 		await view.loadFocusMask(png);
 		// The lens pass corrects the mask: make it run again.
+		lensMadeFrom = '';
+		schedule(true);
+	}
+
+	/**
+	 * With the model masks (module `masks`): the focus mask weighted by the subject mask when Subject is on, and the
+	 * eyes rated from the photo's own (an eye is sharp or not whatever else is).
+	 */
+	async function applyPeaking() {
+		if (!focusGrey || !focusMaskBytes) return;
+		eyes = maskSet?.faces?.length ? rateEyes(focusGrey, maskSet.faces) : [];
+		if (peakSubject && maskSet?.names.includes('subject') && maskLibrary) {
+			try {
+				view.setFocusMaskPixels(weighByMask(focusGrey, await decodeFocus(await (await api(`/api/assets/${key}/masks/subject`)).blob())));
+			} catch {
+				await view.loadFocusMask(focusMaskBytes);
+			}
+		} else await view.loadFocusMask(focusMaskBytes);
 		lensMadeFrom = '';
 		schedule(true);
 	}
@@ -2192,6 +2231,10 @@
 		{#if brushCursor && painting}
 			<div class="pointer-events-none absolute rounded-full border border-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.5)]" style="left: {brushCursor.x - brushCursor.r}px; top: {brushCursor.y - brushCursor.r}px; width: {brushCursor.r * 2}px; height: {brushCursor.r * 2}px;"></div>
 		{/if}
+		{#each eyeMarks as m, k (k)}
+			<!-- Each face's eyes, rated by the focus measure: green is sharp, amber soft (module `masks`). -->
+			<span class="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 {m.sharp ? 'border-[#3ddc84]' : 'border-dashed border-[#f5a524]'} shadow-[0_0_0_1px_rgba(0,0,0,0.4)]" style="left: {m.x}px; top: {m.y}px;" role="img" aria-label={m.label} title={m.label}></span>
+		{/each}
 		{#each spotMarks as m, i (i)}
 			<svg class="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
 				{#if m.from}
@@ -2419,6 +2462,9 @@
 				<div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-[0.6875rem]">
 					<div class="flex flex-wrap items-center gap-2">
 						<button type="button" aria-pressed={peaking} class="rounded-full px-2 py-0.5 {peaking ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => { peaking = !peaking; schedule(); }}>Focus peaking</button>
+						{#if peaking && modelMasks && maskSet?.names.includes('subject')}
+							<button type="button" aria-pressed={peakSubject} class="rounded-full px-2 py-0.5 {peakSubject ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="Peak only on the subject: is the subject sharp?" onclick={() => { peakSubject = !peakSubject; applyPeaking(); }}>Subject</button>
+						{/if}
 						{#if !fallback}
 							<button type="button" aria-pressed={loupeOver} class="rounded-full px-2 py-0.5 {loupeOver ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="The detail at full resolution, over the photo (Z opens Detail's own)" onclick={() => (loupeOver = !loupeOver)}>Loupe</button>
 							{#if hasModule(capabilities, 'proof')}
