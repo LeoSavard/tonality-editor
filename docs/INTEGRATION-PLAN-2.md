@@ -35,6 +35,8 @@ Decisions made by the owner on 2026-11-11 — do not reopen:
    separately at its owner's discretion. The app carries no decoder for any maker's datasheet: building a stock
    file from a sheet is done outside the app, by hand or by an agent, along a documented path (phase 5).
    Adding a stock never needs a rebuild.
+5. **Model masks as the full build did them**: burn's two MPL-2.0 crates (`buildid`, `colored`) are allowed
+   by name, and the `-ml` image ships the weights of the four models (phase 6).
 
 ## 1. Rules
 
@@ -219,8 +221,9 @@ model code, on burn through Vulkan.
 - `deny.toml`: burn pulls two MPL-2.0 crates, `buildid` and `colored`. Allow them **by name**, as the full
   build's `deny.toml` does, never MPL-2.0 as a licence. Each model's notice goes in `NOTICE` and
   `THIRD_PARTY_NOTICES.md` (the full build's section "Machine-learning models").
-- **Ask the owner in the pull request, and do not merge until answered**: the two MPL-2.0 exceptions, and
-  whether the `-ml` image keeps shipping the weights.
+- **Decided by the owner, 2026-11-11:** the two MPL-2.0 exceptions are accepted, and the `-ml` image keeps
+  shipping the four models' weights, since their licences allow it. A model whose weights may not be
+  redistributed goes through the `OnDemand` path instead, and is a question for the owner when one comes up.
 - CI: the full build now compiles burn. Measure the CI time before and after; if the full job passes thirty
   minutes, say so and propose a cache, do not drop the job.
 - Depth sources beside the model — `crates/raw/src/{heif_aux,portrait_depth,gain_map}.rs` (Apple's depth and
