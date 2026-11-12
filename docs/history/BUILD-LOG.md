@@ -8,6 +8,17 @@ history; where it describes modules the core left out, see MODULES.md.
 
 Where the code differs from the text below, the code and these notes win.
 
+- **Film, part 5b: stocks as data, developers** (2026-11-11; docs/INTEGRATION-PLAN-2.md). A stock is a file, never
+  code: `sidecar_color::stock` defines the format (versioned JSON: the sheet's spectral sensitivity sampled at
+  380–730 nm and its characteristic curve's points, with what each graph covers), refuses a file that does not cover
+  what the model needs, and derives the model (the full build's `fit.py` ported to Rust). `/api/stocks` imports,
+  lists, exports as imported, removes; the worker is handed each file as LUTs are. The developers, the adjacency map
+  (on the core's `map_down`; the full build's `density_down.wgsl` was the same shader) and the stock's curve came
+  across; `DevelopParams` 432 → 480 bytes. No named stock in the repository: the full build's four tables were
+  converted to files under `testdata/cache/stocks/` by the tracing scripts, now `tools/stocks/` with emitters that
+  write stock files. Tri-X 400 and 320 fit to the full build's constants exactly; SFX 200 nearly (no fog points
+  added); HP5 Plus and Provia are refused, their graphs not reaching 730 nm. Through the stock file Tri-X 400
+  renders as the full build's compiled-in one (ΔE2000 mean 0.002 on three photos). Parity 32/32.
 - **Film, part 5a: negatives** (2026-11-11; docs/INTEGRATION-PLAN-2.md). From the full build's pull request #80
   (`23767d2` on its `main`): `EditParams.negative`, the inversion as a stage of its own
   (`shaders/develop/negative.wgsl`, called first in `client/develop.wgsl`, the one shader the worker also

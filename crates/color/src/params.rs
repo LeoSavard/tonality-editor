@@ -888,10 +888,24 @@ pub struct Monochrome {
     #[serde(skip_serializing_if = "is_daylight")]
     #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
     pub light: String,
+    /// The developer (`crate::developer::developer`): `standard`, the default and left out of the serialized
+    /// edit, `fine-grain`, `acutance`, `compensating` or `staining`.
+    #[serde(skip_serializing_if = "is_standard")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
+    pub developer: String,
+    /// Development, −2 … 2: the zone system's N−2 … N+2, longer development for more contrast above the
+    /// shadows. 0, left out of the serialized edit, is normal development.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
+    pub development: f64,
 }
 
 fn is_daylight(v: &str) -> bool {
     v == "daylight"
+}
+
+fn is_standard(v: &str) -> bool {
+    v == "standard"
 }
 
 impl Default for Monochrome {
@@ -900,6 +914,8 @@ impl Default for Monochrome {
             film: "panchromatic".into(),
             filter: "none".into(),
             light: "daylight".into(),
+            developer: "standard".into(),
+            development: 0.0,
         }
     }
 }
@@ -1268,7 +1284,7 @@ pub enum DisplaySpace {
     Rec2020,
 }
 
-/// The develop modules' uniform (432 bytes). Its WGSL declaration,
+/// The develop modules' uniform (480 bytes). Its WGSL declaration,
 /// `shaders/uniforms/develop_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
@@ -1296,7 +1312,8 @@ pub struct DevelopParams {
     pub mixer: [[f32; 4]; 8],
     /// Black and white: x 1 when on, y the side of `Packed::mono_lut`'s cube, unused ×2.
     pub mono: [f32; 4],
-    /// Grain (`Grain::uniform`): standard deviation in stops (0 none), size as a share of the long edge,
+    /// Grain (`Grain::uniform`): standard deviation in stops (0 none), size as a share of the long edge, the
+    /// share a staining developer's stain hides at the white point (black and white only),
     /// unused ×2.
     pub grain: [f32; 4],
     /// Colour grading (`ColorGrading::uniform`): per wheel — shadows, midtones, highlights, global — the OKLab a
@@ -1313,6 +1330,15 @@ pub struct DevelopParams {
     pub light: [f32; 4],
     /// A film negative inverted (`Negative::uniform`): the film base's camera RGB, and 1/γ; all zero for a positive.
     pub negative: [f32; 4],
+    /// Black and white's developer (`crate::developer`): adjacency, its reach as a share of the long edge,
+    /// development's contrast factor, compensation. All zero in colour; `[0, reach, 1, 0]`, the standard
+    /// developer at normal development, does nothing.
+    pub developer: [f32; 4],
+    /// A stock's curve (`crate::stock::Curve`), from a RAW: 1 on, the toe in stops from grey, its width, the
+    /// shoulder's strength.
+    pub stock: [f32; 4],
+    /// The stock's shoulder in stops from grey, its width, unused ×2.
+    pub shoulder: [f32; 4],
 }
 
 /// Contrast slider value → logistic steepness.
@@ -1397,18 +1423,30 @@ pub(crate) fn to_mat3(m: &M3) -> [[f32; 4]; 3] {
 /// The tone map's parameters for these tone settings and exposure — the global edit's, or a layer's. A RAW:
 /// black EV, white EV, the curve's steepness and its pivot. Highlights, Shadows and Contrast are not here: they
 /// are the light stage's (`light_uniform`), and the white point and steepness are the rendering's own.
-fn tone_params(edit: &EditParams, developed: bool) -> [f32; 4] {
+fn tone_params(
+    edit: &EditParams,
+    developed: bool,
+    stock: Option<&crate::stock::Curve>,
+) -> [f32; 4] {
     let t = &edit.tone;
     if developed {
         // A developed file has no scene above its own white to recover: whatever wrote it already chose
         // where white went, and `display_tone` grades what is there.
         return display_tone(edit);
     }
+    let (mut black, mut k) = (t.black_ev, CONTRAST_SCALE);
+    // A stock's print puts its fog just above paper black, half a stop under the floor its toe flattens the
+    // shadows into, as a printer chooses exposure and grade for a negative; Blacks still moves it from there. The
+    // steepness follows the narrower range, so the midtones keep the contrast they have without a stock.
+    if let Some(curve) = stock {
+        black = (black - DEFAULT_BLACK_EV + curve.floor() - 0.5).min(t.white_ev - 1.0);
+        k *= (t.white_ev - black) / (t.white_ev - t.black_ev);
+    }
     [
-        t.black_ev as f32,
+        black as f32,
         t.white_ev as f32,
-        CONTRAST_SCALE as f32,
-        tone::pivot_for(t.black_ev, t.white_ev, CONTRAST_SCALE) as f32,
+        k as f32,
+        tone::pivot_for(black, t.white_ev, k) as f32,
     ]
 }
 
@@ -1449,6 +1487,25 @@ pub fn pack(
     source: SourceKind,
     display: DisplaySpace,
 ) -> Packed {
+    pack_with(edit, camera, source, display, None)
+}
+
+/// `pack`, with the stock `edit.monochrome.film` names when the caller has it (`crate::stock::StockModel`, from
+/// the install's stock files: the server reads them, the browser is handed them). Without it, an edit naming a
+/// stock renders in black and white as the generic panchromatic class does, its curve left out: the stock is kept
+/// in the edit and skipped, as a missing LUT is.
+pub fn pack_with(
+    edit: &EditParams,
+    camera: &CameraColor,
+    source: SourceKind,
+    display: DisplaySpace,
+    stock: Option<&crate::stock::StockModel>,
+) -> Packed {
+    let stock = stock.filter(|s| {
+        edit.monochrome
+            .as_ref()
+            .is_some_and(|m| m.film == s.id && crate::spectral::film_sensitivity(&m.film).is_none())
+    });
     let white_xy = match edit.white_balance.mode {
         WhiteBalanceMode::AsShot => camera.as_shot_xy(),
         WhiteBalanceMode::Custom => {
@@ -1480,14 +1537,18 @@ pub fn pack(
         .monochrome
         .as_ref()
         .and_then(|m| {
-            crate::spectral::mono_lut(
-                &m.film,
-                &m.filter,
-                &crate::spectral::light(&m.light, wb.temperature_k)?,
-            )
+            let light = crate::spectral::light(&m.light, wb.temperature_k)?;
+            // A film class by its id; a stock by its file's sensitivity; a stock this install lacks as the class.
+            let film = crate::spectral::film_sensitivity(&m.film)
+                .or_else(|| stock.and_then(|s| s.sensitivity()))
+                .or_else(|| crate::spectral::film_sensitivity("panchromatic"))?;
+            crate::spectral::mono_lut_for(&film, &m.filter, &light)
         })
         .unwrap_or_default();
-    let tone = tone_params(edit, developed);
+    let mono = !mono_lut.is_empty();
+    // A stock's curve, from a RAW: a developed file's tones were already set by whatever wrote it.
+    let curve = stock.filter(|_| mono && !developed).map(|s| s.curve);
+    let tone = tone_params(edit, developed, curve.as_ref());
     let (grade, grade_split) = ColorGrading::uniform(edit.color_grading.as_ref());
     let light = light_uniform(&edit.tone);
     let mut local = Presence::uniform(edit.presence.as_ref());
@@ -1495,7 +1556,7 @@ pub fn pack(
         // Highlights below zero reads the pixel's surroundings from the local-contrast map.
         local[2] = 1.0;
     }
-    let params = DevelopParams {
+    let mut params = DevelopParams {
         wb_mul: wb.mul.map(|v| v as f32),
         // A developed file is already a picture — its own maker placed its grey — so the baseline is a RAW's
         // alone. `edit.exposure.ev` is the person's, on top.
@@ -1527,7 +1588,28 @@ pub fn pack(
         } else {
             Negative::uniform(edit.negative.as_ref())
         },
+        developer: [0.0; 4],
+        stock: match curve {
+            Some(c) => [1.0, c.toe_at as f32, c.toe_width as f32, c.shoulder as f32],
+            None => [0.0; 4],
+        },
+        shoulder: match curve {
+            Some(c) => [c.shoulder_at as f32, c.shoulder_width as f32, 0.0, 0.0],
+            None => [0.0, 1.0, 0.0, 0.0],
+        },
     };
+    // Black and white's developer and development, and what they do to the grain.
+    if let Some(m) = edit.monochrome.as_ref().filter(|_| mono) {
+        let d = crate::developer::developer(&m.developer);
+        params.developer = [
+            d.adjacency as f32,
+            (d.reach_mm * 1000.0 / FRAME_MICRONS) as f32,
+            crate::developer::gamma(m.development) as f32,
+            d.compensation as f32,
+        ];
+        params.grain[0] *= (d.grain * crate::developer::development_grain(m.development)) as f32;
+        params.grain[2] = d.stain as f32;
+    }
     let mut masks = MaskParams {
         frame: [0.0; 4],
         count: 0,
@@ -1549,7 +1631,7 @@ pub fn pack(
         }
         let g = mask_gains(camera, &wb, m);
         let unit = |v: f64| (v.clamp(-100.0, 100.0) / 100.0) as f32;
-        let tone_map = tone_params(&layer_edit(edit, m), developed);
+        let tone_map = tone_params(&layer_edit(edit, m), developed, curve.as_ref());
         let flag = |on: bool| if on { 1.0 } else { 0.0 };
         masks.layers[i] = MaskLayer {
             gain: [
@@ -1801,7 +1883,7 @@ mod tests {
             SourceKind::Raw,
             DisplaySpace::Srgb,
         );
-        assert_eq!(p.uniform.len(), 432);
+        assert_eq!(p.uniform.len(), 480);
         assert_eq!(p.lut.len(), LUT_SIZE);
         // exposure sits at byte 12, and for a RAW at default it is the baseline, not 1.0
         let gain = |p: &Packed| f32::from_le_bytes(p.uniform[12..16].try_into().unwrap());
@@ -2362,22 +2444,35 @@ mod tests {
         let params: &DevelopParams = bytemuck::from_bytes(&p.uniform);
         assert_eq!(p.mono_lut.len(), crate::spectral::GRID.pow(3));
         assert_eq!(params.mono, [1.0, crate::spectral::GRID as f32, 0.0, 0.0]);
-        for (film, light) in [("velvia", "daylight"), ("panchromatic", "candle")] {
-            let unknown = EditParams {
-                monochrome: Some(Monochrome {
-                    film: film.into(),
-                    light: light.into(),
-                    ..Default::default()
-                }),
+        let unknown = |film: &str, light: &str| EditParams {
+            monochrome: Some(Monochrome {
+                film: film.into(),
+                light: light.into(),
                 ..Default::default()
-            };
-            assert!(
-                pack(&unknown, &cam, SourceKind::Raw, DisplaySpace::Srgb)
-                    .mono_lut
-                    .is_empty(),
-                "an unknown film or light is colour"
-            );
-        }
+            }),
+            ..Default::default()
+        };
+        assert!(
+            pack(
+                &unknown("panchromatic", "candle"),
+                &cam,
+                SourceKind::Raw,
+                DisplaySpace::Srgb
+            )
+            .mono_lut
+            .is_empty(),
+            "an unknown light is colour"
+        );
+        // A film that is no class is a stock; without its file it renders as the panchromatic class, its curve
+        // left out, and the edit keeps naming it.
+        let missing = pack(
+            &unknown("hp5-plus", "daylight"),
+            &cam,
+            SourceKind::Raw,
+            DisplaySpace::Srgb,
+        );
+        assert_eq!(missing.mono_lut, p.mono_lut);
+        assert_eq!(missing.uniform, p.uniform);
         assert_eq!(
             serde_json::to_value(Monochrome::default()).unwrap(),
             serde_json::json!({ "film": "panchromatic", "filter": "none" })

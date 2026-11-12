@@ -12,7 +12,9 @@ path = "src/main.rs"
 
 [features]
 # Every module's devtools commands and parity cases (docs/MODULES.md): the full build.
-full = ["luts", "merge"]
+full = ["luts", "merge", "film"]
+# Film: `stock check`, for a stock file read from a datasheet (docs/STOCKS.md).
+film = []
 # Look LUTs: the `look` parity case.
 luts = []
 # Multi-frame merges (docs/MODULES.md): `align`, `hdr`, `pano`, `hdri` and `stack`, through sidecar-merge.

@@ -38,6 +38,8 @@
 	import { hasModule } from '$lib/modules';
 	import LutControls from '$lib/modules/luts/LutControls.svelte';
 	import FilmSection from '$lib/modules/film/FilmSection.svelte';
+	import StockControls from '$lib/modules/film/StockControls.svelte';
+	import { stockFor } from '$lib/modules/film/stocks';
 	import { invertNegative, startNegative } from '$lib/modules/film/negative';
 	import { lookFor } from '$lib/modules/luts/look';
 	import ProofControls from '$lib/modules/proof/ProofControls.svelte';
@@ -350,7 +352,9 @@
 	/** Resolve the edit through the colour packer — wasm, so it works with or without a GPU. */
 	function repack() {
 		const source = before ? compareEdit() : $state.snapshot(edit!);
-		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display);
+		// The stock the black and white names, once fetched (module `film`); without it, the film type's class.
+		const stock = hasModule(capabilities, 'film') ? stockFor(source.monochrome?.film, () => schedule(true)) : null;
+		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display, stock);
 		shownUniform = packed.uniform;
 		shownBalance = JSON.stringify(source.whiteBalance);
 		if (!before) {
@@ -1895,7 +1899,13 @@
 {/snippet}
 
 {#snippet monoSection()}
-	{#if edit}<MonoSection {edit} onchange={update} oncommit={committed} />{/if}
+	{#if edit}
+		<MonoSection {edit} onchange={update} oncommit={committed}>
+			{#snippet film()}
+				{#if hasModule(capabilities, 'film')}<StockControls edit={edit!} onchange={update} oncommit={committed} />{/if}
+			{/snippet}
+		</MonoSection>
+	{/if}
 {/snippet}
 
 {#snippet filmSection()}

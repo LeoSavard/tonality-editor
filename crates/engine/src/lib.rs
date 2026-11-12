@@ -17,7 +17,7 @@ pub mod noise;
 pub mod pyramid;
 pub mod retouch;
 pub mod warp;
-pub use develop::{DevelopPass, Masks, needs_haze_map, needs_local_map};
+pub use develop::{DevelopPass, Masks, needs_density_map, needs_haze_map, needs_local_map};
 pub use focus::focus_energy;
 pub use ingest::{Ingest, MosaicInput};
 

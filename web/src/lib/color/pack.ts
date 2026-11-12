@@ -5,6 +5,7 @@ import type { ColorRange } from '$lib/generated/edit/ColorRange';
 import type { LookLut } from '$lib/generated/edit/LookLut';
 import type { LutTable } from '$lib/modules/luts/luts';
 import type { CameraColor, DisplaySpace, EditParams, Frame, Geometry, Gradient, Lens, LensProfile, MaskEdge, SourceKind } from '$lib/types';
+import type { StockModel } from '$lib/generated/stock/StockModel';
 
 /** Mirrors `sidecar_color::params::EdgePlan`: the mask edge passes for one mask size. */
 export type EdgePlan = { scale: number; small: [number, number]; radius: number; threshold: number; ramp: number };
@@ -55,7 +56,7 @@ export type ProfilePass = { uniform: Uint8Array; hueSat: Float32Array; look: Flo
 
 /** `DevelopParams` (crates/color/src/params.rs). Checked against the wasm on load, so a
  *  struct that grew on one side fails here, by name, rather than as a garbled render. */
-export const DEVELOP_UNIFORM_BYTES = 432;
+export const DEVELOP_UNIFORM_BYTES = 480;
 const MASK_UNIFORM_BYTES = 1696;
 const EMPTY = new Float32Array(0);
 const LUT = 4096;
@@ -189,9 +190,10 @@ export class ColorPacker {
 		return JSON.parse(new TextDecoder().decode(this.call(this.x.sc_camera_color, libraw)));
 	}
 
-	/** `source` picks the develop pass's tone path: sensor light, or a picture a camera or app already rendered. */
-	pack(edit: EditParams, camera: CameraColor, source: SourceKind, display: DisplaySpace): Packed {
-		const input = new TextEncoder().encode(JSON.stringify({ edit, camera, source, display }));
+	/** `source` picks the develop pass's tone path: sensor light, or a picture a camera or app already rendered.
+	 *  `stock` is the stock the edit's black and white names, when it is in hand (module `film`). */
+	pack(edit: EditParams, camera: CameraColor, source: SourceKind, display: DisplaySpace, stock?: StockModel | null): Packed {
+		const input = new TextEncoder().encode(JSON.stringify({ edit, camera, source, display, stock: stock ?? null }));
 		const ptr = this.x.sc_alloc(input.length);
 		new Uint8Array(this.x.memory.buffer, ptr, input.length).set(input);
 		const out = this.framed(this.x.sc_pack(ptr, input.length));

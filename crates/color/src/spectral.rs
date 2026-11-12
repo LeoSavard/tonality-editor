@@ -403,7 +403,12 @@ pub(crate) fn grid() -> &'static [([f64; 3], f64)] {
 /// (white at 1) makes up the rest. A colour beyond the cube is scaled into it by its largest channel, which then
 /// scales the exposure: light is linear. `None` for a film or filter this version doesn't know.
 pub fn mono_lut(film: &str, filter: &str, light: &[f64; SAMPLES]) -> Option<Vec<f32>> {
-    let (s, f) = (film_sensitivity(film)?, filter_transmission(filter)?);
+    mono_lut_for(&film_sensitivity(film)?, filter, light)
+}
+
+/// `mono_lut` for a film's sensitivity `s` itself: a stock's, from its file (`crate::stock::StockModel`).
+pub fn mono_lut_for(s: &[f64; SAMPLES], filter: &str, light: &[f64; SAMPLES]) -> Option<Vec<f32>> {
+    let f = filter_transmission(filter)?;
     let weight: [f64; SAMPLES] = std::array::from_fn(|i| light[i] * s[i] * f[i]);
     let total: f64 = weight.iter().sum();
     let exposure = |(c, k): ([f64; 3], f64)| {

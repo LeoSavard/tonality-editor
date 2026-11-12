@@ -7,6 +7,7 @@ pub mod camera;
 pub mod cct;
 pub mod color_range;
 pub mod dcp;
+pub mod developer;
 pub mod geometry;
 pub mod icc;
 pub mod lens;
@@ -18,6 +19,7 @@ pub mod params;
 pub mod spectral;
 mod spectral_data;
 pub mod spline;
+pub mod stock;
 pub mod tone;
 pub mod upright;
 

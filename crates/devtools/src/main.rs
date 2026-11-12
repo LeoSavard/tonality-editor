@@ -2,7 +2,8 @@
 //! `sidecar-dev parity fixtures <dir>`    write synthetic sources + packed uniforms for each parity case
 //! `sidecar-dev parity native <dir> <out>`  render every case with wgpu
 //! `sidecar-dev parity compare <dir> <out> [browser]`  compare <case>.native.f16 with <case>.browser.f16 (ΔE2000)
-//! `sidecar-dev develop <raw> <out.png> [long_edge]`  decode → proxy → GPU develop (as shot) → PNG
+//! `sidecar-dev develop <raw> <out.png> [long_edge]`  decode → proxy → GPU develop (as shot) → PNG; `SIDECAR_EDIT`
+//!                                        carries an edit, and (module `film`) `SIDECAR_STOCK` a stock file, as `ingest`
 //! `sidecar-dev ingest <raw> <out.png> [long_edge]`  the scene-referred proxy alone
 //! `sidecar-dev linear-dng <dng> <out.png> [long_edge]`  a linear DNG developed; `SIDECAR_EDIT` carries an edit
 //! `sidecar-dev png <in.f16> <width> <height> <out.png>`  sRGB-encode a display-linear RGBA16F dump for viewing
@@ -13,6 +14,9 @@
 //!                                        clipped by raising its mosaic `ev` stops, compared with itself
 //! `sidecar-dev lens <file>…`             the lens correction and identity each file yields
 //! `sidecar-dev profile <dng|dcp>…`       the camera profile each file carries (`sidecar_color::dcp`)
+//! With the `film` module (docs/MODULES.md):
+//! `sidecar-dev stock check <file.json>`  a stock file checked as an import checks it, its fitted curve, and its
+//!                                        speed point against the sheet's ISO (docs/STOCKS.md)
 //! With the `merge` module (docs/MODULES.md):
 //! `sidecar-dev align <raw> <raw>…`       each consecutive pair aligned, with inliers, overlap and motion
 //! `sidecar-dev hdr <out.dng> <raw>…`     a bracket merged into one linear DNG
@@ -26,8 +30,38 @@
 #[cfg(feature = "merge")]
 mod merge;
 mod parity;
+#[cfg(feature = "film")]
+mod stock;
 
 use anyhow::{Result, bail};
+
+/// `pack` for sRGB, with the stock file `SIDECAR_STOCK` names when the edit's black and white names its id (module
+/// `film`).
+fn pack_for(
+    edit: &sidecar_color::EditParams,
+    color: &sidecar_color::camera::CameraColor,
+    kind: sidecar_color::SourceKind,
+) -> Result<sidecar_color::Packed> {
+    #[cfg(feature = "film")]
+    let stock = match std::env::var("SIDECAR_STOCK") {
+        Ok(path) => Some(
+            sidecar_color::stock::StockFile::parse(&std::fs::read(&path)?)
+                .map_err(|e| anyhow::anyhow!("{path}: {e}"))?
+                .model()
+                .ok_or_else(|| anyhow::anyhow!("{path}: not a black-and-white stock"))?,
+        ),
+        Err(_) => None,
+    };
+    #[cfg(not(feature = "film"))]
+    let stock = None;
+    Ok(sidecar_color::params::pack_with(
+        edit,
+        color,
+        kind,
+        sidecar_color::DisplaySpace::Srgb,
+        stock.as_ref(),
+    ))
+}
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -64,6 +98,8 @@ fn main() -> Result<()> {
         ["levels", input] => levels(input.as_ref()),
         ["noise", files @ ..] if !files.is_empty() => noise(files),
         ["compare-png", a, b] => compare_png(a.as_ref(), b.as_ref()),
+        #[cfg(feature = "film")]
+        ["stock", "check", file] => stock::check(file.as_ref()),
         #[cfg(feature = "merge")]
         ["align", files @ ..] if files.len() >= 2 => merge::align(files),
         #[cfg(feature = "merge")]
@@ -224,12 +260,7 @@ fn develop(input: &std::path::Path, out: &std::path::Path, long_edge: u32) -> Re
         Ok(json) => serde_json::from_str(&json)?,
         Err(_) => Default::default(),
     };
-    let packed = sidecar_color::pack(
-        &edit,
-        &info.color,
-        info.source_kind,
-        sidecar_color::DisplaySpace::Srgb,
-    );
+    let packed = pack_for(&edit, &info.color, info.source_kind)?;
     let src = proxy;
     let t_gpu0 = std::time::Instant::now();
     let masks = sidecar_engine::Masks {
@@ -692,13 +723,21 @@ fn ingest(input: &std::path::Path, out: &std::path::Path, long_edge: u32) -> Res
             println!("lens: no profile in the file");
         }
     }
-    let packed = sidecar_color::pack(
-        &edit,
-        &info.color,
-        info.source_kind,
-        sidecar_color::DisplaySpace::Srgb,
-    );
-    let img = develop.run(&gpu, &proxy, &packed.uniform, &packed.lut)?;
+    let packed = pack_for(&edit, &info.color, info.source_kind)?;
+    // Black and white's table too, which `run` leaves out.
+    let img = sidecar_engine::read_rgba16(
+        &gpu,
+        &develop.render(
+            &gpu,
+            &sidecar_engine::upload_rgba16(&gpu, &proxy),
+            &packed.uniform,
+            &packed.lut,
+            &sidecar_engine::Masks {
+                mono: &packed.mono_lut,
+                ..sidecar_engine::Masks::none()
+            },
+        )?,
+    )?;
     write_png(&img, out)?;
     println!(
         "{} {} ({:?}) → GPU proxy {}×{} · open {:.0} ms, mosaic copy {:.0} ms, GPU ingest {:.0} ms",
