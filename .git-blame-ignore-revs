@@ -5,5 +5,6 @@
 #     git config blame.ignoreRevsFile .git-blame-ignore-revs
 # GitHub reads this file on its own and needs no configuration.
 
-# Reformat every Rust source with rustfmt (max_width = 100).
+# Reformat every Rust source with rustfmt (max_width = 100). A commit of the original project (sidecar-immich),
+# made before the core was imported: not in this repository's history, kept for blaming across both.
 cd20551beb67abab752c0c8744fda6960de37acc

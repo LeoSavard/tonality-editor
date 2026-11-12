@@ -130,9 +130,10 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   aesthetic: git is line-granular, so two branches that touch *different* arguments of one wide call collide
   in the same hunk, where at 100 those arguments sit on their own lines and merge cleanly. With a stack of
   branches that each merge `main` back down, that is the difference between a conflict and no conflict.
-  `git blame` gets the same benefit. The one-time reflow is recorded in `.git-blame-ignore-revs`, so run
-  `git config blame.ignoreRevsFile .git-blame-ignore-revs` once in your clone and blame will step over it
-  (GitHub honours the file automatically).
+  `git blame` gets the same benefit. The one-time reflow was done in the original project (its commit
+  `cd20551`), before the core was imported, so the core's history holds no reformatting commit to step over;
+  `.git-blame-ignore-revs` still names that commit for anyone blaming across both histories, and is where any
+  future formatting-only commit goes (then `git config blame.ignoreRevsFile .git-blame-ignore-revs` once).
 - **Fast checks**: `./dev/run cargo check -p <crate>`, `./dev/run cargo test -p <crate>`,
   `./dev/run bash -c 'cd web && npm run check'`.
 - **Parity on a phone.** CI's parity drives headless Chromium; a phone's browser can't be driven, so it sends its
