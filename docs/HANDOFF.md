@@ -15,11 +15,14 @@ listed in MODULES.md with where it lives and where it would plug back in. The re
 modules come back onto the core one pull request each, behind cargo features (MODULES.md, "How a module comes
 back"). Where it stands is the next section.
 
+**What comes next is [INTEGRATION-PLAN-2.md](INTEGRATION-PLAN-2.md)**: deleting history from a node, then film
+(stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
+deployed image. It records the owner's decisions of 2026-11-11.
+
 ## Integration plan: where it stands (2026-11-11)
 
-Every phase is a pull request, **stacked** (each targets the one before), all CI-green or running, **none
-merged**: merging was refused by this session's permission settings, so the owner merges, in order —
-#1 → #2 → #3 → #4 → #5 (GitHub retargets each to `main` as the one below it merges).
+Every phase was a pull request, stacked on the one before. **All are merged**: #1 into `main`, #2–#5 into their
+stacked bases and from there into `main` through #6.
 
 | Phase | Pull request | Feature | State |
 |---|---|---|---|

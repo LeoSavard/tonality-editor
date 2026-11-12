@@ -14,7 +14,7 @@ parity case where it renders, and keep the default build the core.
 | **Model masks** (subject, sky, people, depth) | `crates/ml` (burn on Vulkan through CubeCL), `crates/worker/src/{ml,models}.rs`, `crates/color/src/mask_refine.rs` | `MaskLayer` (a layer naming a model mask is already kept and skipped, `crates/worker/src/masks.rs`) | No CUDA. Weights are licensed separately (BiRefNet MIT, MediaPipe Apache-2.0, Depth Anything V2 Small Apache-2.0); burn pulls two MPL-2.0 crates (`buildid`, `colored`) that `deny.toml` then needs to allow by name. |
 | **Depth effects** (lens blur, haze by depth) | `shaders/depth/effects.wgsl`, `crates/color/src/depth.rs` | after the develop pass, with a depth map from the model masks | Needs model masks first. |
 | **Colour film, negatives, named stocks, developers, slide film** | `crates/color/src/{stock,film_data,developer,slide}.rs`, `shaders/develop/{stock,developer,slide}.wgsl`, `crates/worker/src/stocks.rs`, `crates/color/film-data/` | the develop chain beside `mono.wgsl` (black and white stayed in the core) | Named stocks use only their makers' published datasheets (see the memory note on film); ISO tables stay out of the public repository. |
-| **Process-version migrations** | `crates/color/src/process.rs` | `EditParams` loading | The core renders every edit with today's process (PROCESS_VERSION 11); an older edit keeps its values but not its old look. Bring migrations back before sharing edits between the two. |
+| **Process-version migrations** | `EditParams::migrate` and `adopt_current_rendering` in `crates/color/src/params.rs` (the original's `process.rs` is the alternative processes, part of film) | `EditParams` loading | The core renders every edit with today's process (PROCESS_VERSION 11); an older edit keeps its values but not its old look. Decided 2026-11-11: they do not come back; an old edit is reset from its history instead (INTEGRATION-PLAN-2.md, phase H). |
 | **Phone app** (`mobile/`) | `mobile/` | its browser RAW decoder moved to `web/libraw`; the rest is superseded by docs/SERVERLESS.md | |
 | **Rendering templates** (`crates/template`) | `crates/template` | — | Its formats now live in `sidecar-raw`. |
 
@@ -23,7 +23,8 @@ original's copies of both files have the text), and its crates to `deny.toml` if
 
 ## How a module comes back
 
-The plan and its order are in [`INTEGRATION-PLAN.md`](INTEGRATION-PLAN.md); these are its rules.
+The plan and its order are in [`INTEGRATION-PLAN.md`](INTEGRATION-PLAN.md) (phases 0–4, done) and
+[`INTEGRATION-PLAN-2.md`](INTEGRATION-PLAN-2.md) (film, model masks, depth, Immich, the switch); these are the rules.
 
 Two builds come out of one codebase: the **core** (default features) and **full** (every module that has come
 back; the `full` feature of `sidecar` and `sidecar-devtools`). The edit types (`EditParams` and its parts),
