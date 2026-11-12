@@ -80,6 +80,11 @@ pub struct EditParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub defringe: Option<Defringe>,
+    /// A 3D LUT applied after develop as a look (DESIGN.md §15, "3D LUTs"). Absent, and left out of the
+    /// serialized edit, is none. A build without the `luts` module keeps it and renders without it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub lut: Option<crate::lut::LookLut>,
 }
 
 /// Local contrast at two scales and haze, each −100…100. Texture and Clarity: 0 leaves the picture alone, 100
@@ -382,6 +387,7 @@ impl Default for EditParams {
             spots: Vec::new(),
             camera_profile: None,
             defringe: None,
+            lut: None,
         }
     }
 }

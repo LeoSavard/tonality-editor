@@ -2,6 +2,8 @@
 // The Rust colour maths (crates/color) running as WebAssembly. Same code the worker uses for export.
 import wasmUrl from './sidecar_color.wasm?url';
 import type { ColorRange } from '$lib/generated/edit/ColorRange';
+import type { LookLut } from '$lib/generated/edit/LookLut';
+import type { LutTable } from '$lib/modules/luts/luts';
 import type { CameraColor, DisplaySpace, EditParams, Frame, Geometry, Gradient, Lens, LensProfile, MaskEdge, SourceKind } from '$lib/types';
 
 /** Mirrors `sidecar_color::params::EdgePlan`: the mask edge passes for one mask size. */
@@ -23,6 +25,8 @@ type Exports = {
 	sc_source_color(ptr: number, len: number): number;
 	sc_camera_color(ptr: number, len: number): number;
 	sc_mask_edge(ptr: number, len: number): number;
+	sc_pack_look(ptr: number, len: number): number;
+	sc_pack_proof(ptr: number, len: number): number;
 	sc_gradient(ptr: number, len: number): number;
 	sc_color_select(req: number, reqLen: number, uniform: number, uniformLen: number, pixels: number, pixelsLen: number, mask: number, maskLen: number): number;
 };
@@ -151,6 +155,21 @@ export class ColorPacker {
 		parts.forEach((p, k) => this.x.sc_free(ptrs[k], Math.max(p.length, 1)));
 		if (out.length === 0) throw new Error(new TextDecoder().decode(this.framed(this.x.sc_last_error())));
 		return out;
+	}
+
+	/** The LUT pass's uniform (128 bytes) for develop's output in `display`, or `undefined` when the amount leaves nothing to do. */
+	packLook(lut: LookLut, display: DisplaySpace, header: LutTable['header']): Uint8Array | undefined {
+		const input = new TextEncoder().encode(JSON.stringify({ lut, display, header }));
+		const ptr = this.x.sc_alloc(input.length);
+		new Uint8Array(this.x.memory.buffer, ptr, input.length).set(input);
+		const out = this.framed(this.x.sc_pack_look(ptr, input.length));
+		this.x.sc_free(ptr, input.length);
+		return out.length ? out.slice() : undefined;
+	}
+
+	/** A soft proof's uniform for the LUT pass (`lut::proof_uniform`), with the gamut warning painted when `warn`. */
+	packProof(display: DisplaySpace, header: LutTable['header'], warn: boolean): Uint8Array {
+		return this.call(this.x.sc_pack_proof, { display, header, warn }).slice();
 	}
 
 	/** The temperature and tint under which `neutral`, a camera RGB, is grey: the white balance eyedropper. */

@@ -8,6 +8,26 @@
 pub mod camera;
 pub mod export;
 pub mod lensfun;
+#[cfg(feature = "luts")]
+pub mod luts;
+/// Without the `luts` module there is no LUT to load: an edit naming one keeps it and renders without it
+/// (docs/MODULES.md).
+#[cfg(not(feature = "luts"))]
+pub mod luts {
+    use sidecar_color::{DisplaySpace, EditParams};
+
+    pub enum Loaded {}
+
+    impl Loaded {
+        pub fn look(&self) -> sidecar_engine::develop::Look<'_> {
+            match *self {}
+        }
+    }
+
+    pub fn for_edit(_: &EditParams, _: DisplaySpace) -> anyhow::Result<Option<Loaded>> {
+        Ok(None)
+    }
+}
 pub mod masks;
 pub mod overlays;
 
@@ -162,6 +182,8 @@ impl Worker {
         std::fs::create_dir_all(cache.join("proxies"))?;
         std::fs::create_dir_all(cache.join("focus"))?;
         std::fs::create_dir_all(cache.join("outbox"))?;
+        #[cfg(feature = "luts")]
+        luts::set_cache_dir(&cache)?;
         sweep_stale_cache(&cache);
         let lensfun = Arc::new(lensfun::Lensfun::open(cache.join("lensfun")));
         let kit = sidecar_engine::Gpu::new_headless().and_then(|gpu| {
@@ -624,12 +646,13 @@ fn preview_jpeg(
     let packed = rendering.pack(&req.edit, req.color_space);
     // The proxy is oriented already, as the masks are.
     let mask_textures = rendering.mask_textures(kit, &req.edit, masks, 0, [width, height]);
+    let look = luts::for_edit(&req.edit, req.color_space)?;
     let developed = kit.develop.render(
         &kit.gpu,
         &source,
         &packed.uniform,
         &packed.lut,
-        &export::masks_for(&packed, &mask_textures, [0.0; 4]),
+        &export::masks_for(&packed, &mask_textures, [0.0; 4], look.as_ref()),
     )?;
     let developed = rendering
         .warp(kit, &req.edit, &developed, 0)
@@ -785,6 +808,7 @@ fn loupe_png(
     let packed = rendering.pack(&req.edit, req.color_space);
     // Masks cover the whole frame; each develop below says where its tile sits in it.
     let mask_textures = rendering.mask_textures(kit, &req.edit, masks, flip, [sw, sh]);
+    let look = luts::for_edit(&req.edit, req.color_space)?;
     // The whole frame averaged down and lens-corrected at that size, as export corrects the whole: what the
     // frame-wide maps below are made from.
     let small_whole = || {
@@ -809,6 +833,7 @@ fn loupe_png(
             &packed,
             &mask_textures,
             [x as f32, y as f32, sw as f32, sh as f32],
+            look.as_ref(),
         )
     };
     // The detail pass's mask layers, for a region of the source starting at `(x, y)`.
@@ -1090,7 +1115,7 @@ async fn outbox_delete(State(w): State<Arc<Worker>>, Path(job): Path<String>) ->
 
 pub fn router(worker: Arc<Worker>) -> Router {
     sweep_outbox(worker.cache.clone());
-    Router::new()
+    let routes = Router::new()
         .route("/v1/health", get(|| async { "ok" }))
         .route("/v1/capabilities", get(capabilities))
         .route("/v1/render", post(render))
@@ -1105,8 +1130,32 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/assets/{key}/camera", get(camera_handler))
         .route("/v1/lensfun", get(lensfun_status))
         .route("/v1/lensfun/done", post(lensfun_done))
-        .route("/v1/lensfun/{name}", axum::routing::put(lensfun_put))
-        .with_state(worker)
+        .route("/v1/lensfun/{name}", axum::routing::put(lensfun_put));
+    #[cfg(feature = "luts")]
+    let routes = routes.route(
+        "/v1/luts/{id}",
+        axum::routing::put(lut_put)
+            .delete(lut_delete)
+            .layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
+    );
+    routes.with_state(worker)
+}
+
+#[cfg(feature = "luts")]
+async fn lut_put(Path(id): Path<String>, body: String) -> Response {
+    match tokio::task::spawn_blocking(move || luts::put(&id, &body)).await {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
+        Err(e) => internal(e.into()),
+    }
+}
+
+#[cfg(feature = "luts")]
+async fn lut_delete(Path(id): Path<String>) -> Response {
+    match luts::remove(&id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 /// What this worker can do beyond decoding: the loupe and full-resolution renders need a GPU.
@@ -1235,6 +1284,43 @@ async fn focus_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A LUT in an edit outlives a build without the `luts` module: saved and loaded back, it is still there,
+    /// and that build renders without it rather than failing.
+    #[test]
+    fn a_lut_is_kept_and_skipped_without_the_module() {
+        let tmp = tempfile::tempdir().unwrap();
+        let roots = [tmp.path().canonicalize().unwrap()];
+        let original = tmp.path().join("DSC_1.NEF");
+        std::fs::write(&original, b"raw bytes").unwrap();
+        let edit = sidecar_color::EditParams {
+            lut: Some(sidecar_color::lut::LookLut {
+                id: "0123456789abcdef".into(),
+                name: "Warm".into(),
+                amount: 60.0,
+                space: sidecar_color::lut::LutSpace::Rec709,
+            }),
+            ..Default::default()
+        };
+        sidecar_xmp::update(&original, &roots, |d| d.set_edit(&edit, "x")).unwrap();
+        let loaded = sidecar_xmp::SidecarDoc::load(&original).unwrap().edit();
+        assert_eq!(loaded.lut, edit.lut);
+        #[cfg(not(feature = "luts"))]
+        assert!(
+            luts::for_edit(&loaded, sidecar_color::DisplaySpace::Srgb)
+                .unwrap()
+                .is_none()
+        );
+        // With the module, a LUT this worker hasn't been given fails the render and names it.
+        #[cfg(feature = "luts")]
+        {
+            luts::set_cache_dir(tmp.path()).unwrap();
+            let err = luts::for_edit(&loaded, sidecar_color::DisplaySpace::Srgb)
+                .err()
+                .unwrap();
+            assert!(format!("{err:#}").contains("Warm"), "{err:#}");
+        }
+    }
 
     /// Develop a display-linear Display P3 test card as a developed file, in Display P3.
     /// One test at a time holds a GPU device. Creating and destroying several at once in one process

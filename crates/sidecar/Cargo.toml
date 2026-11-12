@@ -10,8 +10,14 @@ version.workspace = true
 # program: no `--web`, nothing to install beside it (docs/SERVERLESS.md). Build the web app first.
 embed-web = ["dep:rust-embed"]
 # Every module that has come back onto the core (docs/MODULES.md): the full build. Each module's feature turns on
-# the same feature in the crates that hold its server code. Empty until the first module lands.
-full = []
+# the same feature in the crates that hold its server code.
+full = ["luts", "proof", "copies"]
+# Look LUTs: a .cube file as a look after develop.
+luts = ["sidecar-api/luts", "sidecar-worker/luts"]
+# Soft proofing: a printer profile's proof of the picture, with a gamut warning (needs LittleCMS, compiled in).
+proof = ["sidecar-api/proof"]
+# Virtual copies: further entries for one photo, each a head of its own in the photo's history.
+copies = ["sidecar-api/copies"]
 
 [dependencies]
 rust-embed = { version = "8", optional = true, features = ["mime-guess"] }

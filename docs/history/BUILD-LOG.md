@@ -8,6 +8,27 @@ history; where it describes modules the core left out, see MODULES.md.
 
 Where the code differs from the text below, the code and these notes win.
 
+- **The modules come back onto the core** (2026-11-11; docs/INTEGRATION-PLAN.md). Phase 0: two builds from one
+  codebase — the core (default features) and `full` — with `modules` in `/api/capabilities` and `hasModule` in
+  the editor; CI tests both and runs on `ubuntu-24.04` (26.04's runners could not reach Ubuntu's mirror).
+  Phase 1, look LUTs (feature `luts`), from the full build's pull request #82 as it stood on its `main`: parser,
+  look pass and its engine test, `/api/luts`, the worker's store, the `look` parity case (ΔE 0) and
+  `lut-smoke.mjs` (7 of 7). The controls moved from Film (not in the core) to their own Colour → LUT section; a
+  LUT copied from a version comes with Colour grading. Without the feature an edit keeps its LUT and renders
+  without it. Pixels of the core unchanged; no version bump.
+  Phase 2, soft proofing (feature `proof`), from #83: LittleCMS through `lcms2`/`lcms2-sys` (static), behind the
+  feature; the proof joins the look pass as a second post pass in the browser; Proof sits beside Loupe on both
+  layouts behind `hasModule`. `proof-smoke.mjs` 8 of 8 with ghostscript's SWOP on `cm_5639.NEF`. CI's
+  `cargo deny` now checks all features.
+  Phase 3, virtual copies (feature `copies`), from #86: the xmp half had stayed in the core, so what came back
+  is the api's — `split_key` on the edit routes, thumbnails and exports, `/api/assets/{key}/copies`, Recent —
+  and the editor's History → Virtual copies. The core's keys (SHA-1 of the bytes) take the `~c……` suffix as
+  the full build's did; no key format changed. `copies-smoke.mjs` 10 of 10.
+  Phase 4, multi-frame merges (feature `merge`, devtools only), from #67–#71: `crates/merge` unchanged, the five
+  commands in `crates/devtools/src/merge.rs`, `exr` back in the notices, the research document they cite back
+  in docs/research/. The DNG writer and reader were already identical. `align` and `pano` rerun on the D3
+  panorama with the full build's numbers; HDRI and focus stacks still never tested end to end.
+
 - **Highlights by region, and clipped highlights in colour** (2026-11-11; `PROCESS_VERSION` 11,
   `INGEST_GENERATION` 6): the owner's verdict on the two open questions. Keep detail became part of Highlights
   (w = −Highlights / 100, on the Highlights ramp only) and its slider and field went. The grey patch a blown

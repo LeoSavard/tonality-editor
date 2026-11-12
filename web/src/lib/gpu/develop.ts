@@ -6,6 +6,7 @@ import mapDownWgsl from './wgsl/client_map_down.wgsl?raw';
 import profileWgsl from './wgsl/client_profile.wgsl?raw';
 import type { ProfilePass } from '$lib/color/pack';
 import defringeWgsl from './wgsl/client_defringe.wgsl?raw';
+import lookWgsl from './wgsl/client_look.wgsl?raw';
 import { DEVELOP_UNIFORM_BYTES } from '$lib/color/pack';
 import { fromHalf } from '$lib/color/transfer';
 import { kernel } from './kernel';
@@ -24,6 +25,10 @@ const MAP_LONG = 1024;
 const LOCAL = 96;
 /** Layers of develop's whole-frame maps: local contrast, Dehaze's transmission, the airlight. */
 const MAP_LAYERS = 3;
+
+/** A pass after develop through a 3D table (`client/look.wgsl`): its uniform and the table, RGBA floats `size` on a side. */
+export type PostTable = { uniform: Uint8Array; size: number; rgba: Float32Array };
+type Post = { ubo: GPUBuffer; table: GPUTexture; rgba: Float32Array };
 
 export class DevelopPass {
 	readonly device: GPUDevice;
@@ -68,7 +73,17 @@ export class DevelopPass {
 	private defringePipeline: GPUComputePipeline;
 	private defringeUbo?: GPUBuffer;
 	private defringed?: GPUTexture;
-	private constructor(device: GPUDevice, pipeline: GPURenderPipeline, layout: GPUBindGroupLayout, maskLayout: GPUBindGroupLayout, mapDown: GPUComputePipeline, localMap: LocalMap, retouchPass: RetouchPass, profilePipeline: GPUComputePipeline, defringePipeline: GPUComputePipeline) {
+	/**
+	 * The LUT pass (`client/look.wgsl`), run after develop for the edit's LUT (module `luts`) and then for a soft
+	 * proof (module `proof`), each with its uniform and table when on; and the textures develop and each pass but
+	 * the last render into on the way.
+	 */
+	private lookPipeline: GPUComputePipeline;
+	private look?: Post;
+	private proof?: Post;
+	private stages: GPUTexture[] = [];
+
+	private constructor(device: GPUDevice, pipeline: GPURenderPipeline, layout: GPUBindGroupLayout, maskLayout: GPUBindGroupLayout, mapDown: GPUComputePipeline, localMap: LocalMap, retouchPass: RetouchPass, profilePipeline: GPUComputePipeline, defringePipeline: GPUComputePipeline, lookPipeline: GPUComputePipeline) {
 		this.device = device;
 		this.pipeline = pipeline;
 		this.layout = layout;
@@ -79,6 +94,7 @@ export class DevelopPass {
 		this.retouchPass = retouchPass;
 		this.profilePipeline = profilePipeline;
 		this.defringePipeline = defringePipeline;
+		this.lookPipeline = lookPipeline;
 		this.ubo = device.createBuffer({ label: 'develop params', size: DEVELOP_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 		// Zeroed on creation: no masks until `setMasks` says otherwise.
 		this.maskUbo = device.createBuffer({ label: 'develop masks', size: MASK_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -122,14 +138,15 @@ export class DevelopPass {
 			fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] },
 			primitive: { topology: 'triangle-list' }
 		});
-		const [mapDown, localMap, retouchPass, profilePipeline, defringePipeline] = await Promise.all([
+		const [mapDown, localMap, retouchPass, profilePipeline, defringePipeline, lookPipeline] = await Promise.all([
 			kernel(device, 'map down', mapDownWgsl, ['uniform', 'texture', 'storage']),
 			LocalMap.create(device),
 			RetouchPass.create(device),
 			kernel(device, 'camera profile', profileWgsl, ['uniform', 'texture', 'texture3d', 'texture3d', 'storage']),
-			kernel(device, 'defringe', defringeWgsl, ['uniform', 'texture', 'storage'])
+			kernel(device, 'defringe', defringeWgsl, ['uniform', 'texture', 'storage']),
+			kernel(device, 'look', lookWgsl, ['uniform', 'texture', 'storage', 'texture3d'])
 		]);
-		return new DevelopPass(device, pipeline, layout, maskLayout, mapDown, localMap, retouchPass, profilePipeline, defringePipeline);
+		return new DevelopPass(device, pipeline, layout, maskLayout, mapDown, localMap, retouchPass, profilePipeline, defringePipeline, lookPipeline);
 	}
 
 	get output(): GPUTexture | undefined {
@@ -228,6 +245,38 @@ export class DevelopPass {
 		}
 		this.profile!.pass = pass;
 		this.device.queue.writeBuffer(this.profile!.ubo, 0, pass.uniform);
+	}
+
+	/**
+	 * A 3D LUT after develop (`LookLut::uniform` and its table, RGBA floats `size` on a side), or null for none.
+	 * The table uploads once for as long as the same one is passed.
+	 */
+	setLook(look: PostTable | null) {
+		this.look = this.post(this.look, look, 'look');
+	}
+
+	/**
+	 * A soft proof after the look (`lut::proof_uniform` and the proof's table from `GET /api/proofs/{id}/table`),
+	 * or null for none. It changes only what is shown; the export never sees it.
+	 */
+	setProof(proof: PostTable | null) {
+		this.proof = this.post(this.proof, proof, 'proof');
+	}
+
+	private post(old: Post | undefined, next: PostTable | null, label: string): Post | undefined {
+		if (!next) {
+			old?.ubo.destroy();
+			old?.table.destroy();
+			return undefined;
+		}
+		const ubo = old?.ubo ?? this.device.createBuffer({ label: `${label} params`, size: next.uniform.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+		this.device.queue.writeBuffer(ubo, 0, next.uniform);
+		if (old && old.rgba === next.rgba) return { ...old, ubo };
+		old?.table.destroy();
+		const n = next.size;
+		const table = this.device.createTexture({ label: `${label} table`, size: [n, n, n], dimension: '3d', format: 'rgba32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+		this.device.queue.writeTexture({ texture: table }, next.rgba, { bytesPerRow: n * 16, rowsPerImage: n }, [n, n, n]);
+		return { ubo, table, rgba: next.rgba };
 	}
 
 	/** The defringe pass's uniform (`Packed.defringe`), or null for none: run over develop's input on every render. */
@@ -432,7 +481,38 @@ export class DevelopPass {
 		this.boundMaps = maps;
 		this.boundInput = input;
 		this.bindGroup ??= this.groupFor(this.ubo, input, maps);
-		this.drawWith(this.bindGroup, target, masks);
+		// The look, then a soft proof, over the developed picture: the look as the worker applies it, the proof
+		// for the screen alone.
+		const posts = [this.look, this.proof].filter((p): p is Post => !!p);
+		if (!posts.length) return this.drawWith(this.bindGroup, target, masks);
+		const stage = (i: number) => {
+			const t = this.stages[i];
+			if (t?.width === target.width && t?.height === target.height) return t;
+			t?.destroy();
+			return (this.stages[i] = this.device.createTexture({ label: `developed, stage ${i}`, size: [target.width, target.height], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING }));
+		};
+		let from = stage(0);
+		this.drawWith(this.bindGroup, from, masks);
+		const encoder = this.device.createCommandEncoder();
+		posts.forEach((p, i) => {
+			const to = i === posts.length - 1 ? target : stage(i + 1);
+			const bind = this.device.createBindGroup({
+				layout: this.lookPipeline.getBindGroupLayout(0),
+				entries: [
+					{ binding: 0, resource: { buffer: p.ubo } },
+					{ binding: 1, resource: from.createView() },
+					{ binding: 2, resource: to.createView() },
+					{ binding: 3, resource: p.table.createView() }
+				]
+			});
+			const pass = encoder.beginComputePass();
+			pass.setPipeline(this.lookPipeline);
+			pass.setBindGroup(0, bind);
+			pass.dispatchWorkgroups(Math.ceil(to.width / 16), Math.ceil(to.height / 16));
+			pass.end();
+			from = to;
+		});
+		this.device.queue.submit([encoder.finish()]);
 	}
 
 	private drawWith(group: GPUBindGroup, target: GPUTexture, masks: GPUBindGroup) {

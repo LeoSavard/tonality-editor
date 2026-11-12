@@ -1,7 +1,7 @@
 # Handoff
 
 Where the work stands, what waits on the owner, and what comes next, in order. Read this first; then
-ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-11-10.
+ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-11-11.
 
 ## What this repository is
 
@@ -11,9 +11,68 @@ had — Immich, sign-in, model masks, depth, colour film, merges, soft proofing,
 listed in MODULES.md with where it lives and where it would plug back in. The repository is
 `LeoSavard/immich-editor-core` on GitHub (private); work lands on `main` through pull requests.
 
-**Under way: [INTEGRATION-PLAN.md](INTEGRATION-PLAN.md)** — the left-out modules come back onto the core, one
-pull request each, behind cargo features (MODULES.md, "How a module comes back"). Phase 0, the groundwork, is
-the `full` feature, `modules` in `/api/capabilities`, `hasModule` in the web app, and CI testing both builds.
+**The integration plan ([INTEGRATION-PLAN.md](INTEGRATION-PLAN.md)) has run to its STOP line**: the left-out
+modules come back onto the core one pull request each, behind cargo features (MODULES.md, "How a module comes
+back"). Where it stands is the next section.
+
+## Integration plan: where it stands (2026-11-11)
+
+Every phase is a pull request, **stacked** (each targets the one before), all CI-green or running, **none
+merged**: merging was refused by this session's permission settings, so the owner merges, in order —
+#1 → #2 → #3 → #4 → #5 (GitHub retargets each to `main` as the one below it merges).
+
+| Phase | Pull request | Feature | State |
+|---|---|---|---|
+| 0 Groundwork | #1 `phase0-groundwork` | `full` | CI green. Also: CI on `ubuntu-24.04` (26.04 runners could not reach Ubuntu's mirror) |
+| 1 Look LUTs | #2 `module-luts` | `luts` | CI green |
+| 2 Soft proofing | #3 `module-proof` | `proof` | CI green; CI's `cargo deny` now checks all features |
+| 3 Virtual copies | #4 `module-copies` | `copies` | keys fit the core's: no STOP |
+| 4 Multi-frame merges | #5 `module-merge` | `merge` (devtools) | tools only, as in the full build |
+
+Modules back: **look LUTs**, **soft proofing**, **virtual copies**, **multi-frame merges**. Still out: film,
+depth, model masks, Immich, migrations (MODULES.md) — the STOP list, waiting on the owner.
+
+**The gate's last results** (local, dev container, RTX A4000, on #5's head): fmt; clippy `-D warnings` and
+`cargo test --workspace` pass for the core and for `--features sidecar/full,sidecar-devtools/full`;
+`cargo deny --all-features check licenses` ok; svelte-check 0/0; `npm run build`; `npm test` 3/3.
+**Parity: 25 of 25 in the core build, 26 of 26 in the full one** (`look` ΔE 0).
+
+**Smoke scripts run**, all on `testdata/cache/library/2026/10.October/2026-10-27/cm_5639.NEF`:
+`editor-smoke.mjs` on both builds after each phase (exit 0); `lut-smoke.mjs` 7/7; `proof-smoke.mjs` 8/8 with
+ghostscript's SWOP (`testdata/cache/icc/default_cmyk.icc`); `copies-smoke.mjs` 10/10. Merges have no smoke
+script: `sidecar-dev align` and `pano` were run on copies of the library's D3 panorama
+(`testdata/cache/merge/pano/`, LSP_1020–1023). Screenshots of each module in the full build and of its
+absence in the core: `testdata/cache/shots/phase{0,1,2,3}-*`, `phase4-pano-d3.jpg`.
+
+**Adapted from the full build's code, and why** (details in each pull request):
+- No accounts: `ApiUser` dropped from every handler; LUTs and printer profiles are one set in the state
+  directory (the full build's sets were shared across accounts too); Recent is the single `desk` record.
+- The LUT controls had lived in Film, which the core lacks: they are their own Colour → LUT section; a LUT
+  copied from a version comes with Colour grading, so the core shows no trace of it.
+- The engine's look pass is not gated (a pass that does nothing without a table); only server routes, stores,
+  devtools commands and the merge crate's use are.
+- Without a module: the worker's stub `luts::for_edit` renders an edit's LUT as absent; `split_key` refuses
+  copy keys and `/api/recent` hides their entries; the sidecar keeps LUTs and copies through every save
+  (tested).
+- The plan's "export path's proofing option" does not exist in the full build (proofing is a view only).
+- The plan named `origin/main` at 4eba68d as the full build and HANDOFF named `light-model` at 57cc893; the
+  code was taken from `origin/main`.
+
+**Not tested, said plainly:** an export through a LUT end to end (preview checked, same code); the LUT-missing
+warning in the editor; print accuracy of soft proofing (no printer profile of the owner's; SWOP stands in) and
+the no-WebGPU fallback with a proof or a copy; HDR merge on a real bracket in the core (the full build's ZV-1
+bracket isn't recorded anywhere I could find); HDRIs and focus stacks end to end, in either build.
+
+**Small items:** `rendering-update-smoke.mjs`, `folder-limit-smoke.mjs` and `peaking-smoke.mjs` were not brought:
+the core has none of what they test (no `adopt_current_rendering` — DESIGN.md §8's "Taking up today's
+rendering" describes code the core no longer has —, no Immich editing folder, no model masks for eye ratings).
+
+**For the film decision (measured, nothing built):** the full build's develop uniform is 608 bytes against the
+core's 416 (`DEVELOP_UNIFORM_BYTES`), its generated `develop_params.wgsl` 84 lines against 42, its
+`client/develop.wgsl` 228 lines against 127; film adds `shaders/develop/{stock,developer,slide}.wgsl` (25, 30,
+46 lines), `crates/color/src/{stock,film_data,developer,slide}.rs` (229, 612, 87, 737 lines), 18 files of
+`crates/color/film-data/`, and `FilmSection.svelte` (288). Part of the uniform difference belongs to the other
+left-out modules (depth, model masks), not film alone.
 
 ## State, verified
 
@@ -21,8 +80,8 @@ At the last commit:
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings` and `cargo test --workspace` pass,
   on the GPU and on the software renderer (`SIDECAR_GPU=none`).
-- svelte-check: 0 errors; `npm run build` succeeds; `cargo deny check licenses` passes.
-- Parity: 25 of 25 cases within the gate (mean ΔE2000 ≤ 0.5, p99 ≤ 2).
+- svelte-check: 0 errors; `npm run build` succeeds; `cargo deny --all-features check licenses` passes.
+- Parity: 25 of 25 cases in the core build, 26 of 26 in the full one, within the gate (mean ΔE2000 ≤ 0.5, p99 ≤ 2).
 - Renders match the original bit for bit on NEF, ARW and CR2 under four edits (`sidecar-dev develop`, at the cut); since then the rendering
   moved on purpose: Highlights below 0 works by region, clipped highlights keep their colour (`PROCESS_VERSION` 11,
   `INGEST_GENERATION` 6), and the clip-level fix (one test file of 14 changes).
@@ -38,11 +97,12 @@ cd /home/leosavard/Claude/sidecar-core
 # the core build, then the full build (every module back so far; docs/MODULES.md)
 ./dev/run sh -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
 ./dev/run sh -c 'cargo clippy --workspace --all-targets --features sidecar/full,sidecar-devtools/full -- -D warnings && cargo test --workspace --features sidecar/full,sidecar-devtools/full'
-./dev/run sh -c 'cargo deny check licenses'
+./dev/run sh -c 'cargo deny --all-features check licenses'
 ./dev/run sh -c 'cd web && npm run -s generate && npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json --output machine && npm run -s build && npm test'
 git status --short   # generate must leave nothing modified
 # parity, on the full build (its cases include the core's):
-./dev/run sh -c 'cargo run -q -p sidecar-devtools --features full -- parity fixtures web/static/parity && cargo run -q -p sidecar-devtools --features full -- parity native web/static/parity testdata/parity-out && cd web && node scripts/parity-browser.mjs ../testdata/parity-out && cd .. && cargo run -q -p sidecar-devtools --features full -- parity compare web/static/parity testdata/parity-out'
+# (the browser serves web/build, which copies the fixtures when it is built: build after making them)
+./dev/run sh -c 'cargo run -q -p sidecar-devtools --features full -- parity fixtures web/static/parity && cargo run -q -p sidecar-devtools --features full -- parity native web/static/parity testdata/parity-out && cd web && npm run -s build && node scripts/parity-browser.mjs ../testdata/parity-out && cd .. && cargo run -q -p sidecar-devtools --features full -- parity compare web/static/parity testdata/parity-out'
 ./dev/serve      # prints its port (first free from 8091); container sidecar-core-serve-main
 SIDECAR_FEATURES=full ./dev/serve   # the same, with every module
 SIDECAR_DEV_EXTRA="--network host" ./dev/run sh -c "cd web && node scripts/editor-smoke.mjs http://127.0.0.1:<port> /src/testdata/cache/library/2026/10.October/2026-10-27/cm_5639.NEF"

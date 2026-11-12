@@ -35,6 +35,12 @@
 	import CurveSection from '$lib/ui/sections/CurveSection.svelte';
 	import ColorSection from '$lib/ui/sections/ColorSection.svelte';
 	import DetailSection from '$lib/ui/sections/DetailSection.svelte';
+	import { hasModule } from '$lib/modules';
+	import LutControls from '$lib/modules/luts/LutControls.svelte';
+	import { lookFor } from '$lib/modules/luts/look';
+	import ProofControls from '$lib/modules/proof/ProofControls.svelte';
+	import { ProofView } from '$lib/modules/proof/view.svelte';
+	import VirtualCopies from '$lib/modules/copies/VirtualCopies.svelte';
 	import { NO_GEOMETRY, isNoGeometry, project, twist, untwist } from '$lib/state/edit-view';
 	import type { CameraColor, Crop, DisplaySpace, EditParams, Frame, Geometry, MaskAdjustment, Meta } from '$lib/types';
 	import { originalFile } from '$lib/local/originals';
@@ -42,9 +48,15 @@
 
 	const SPACES: DisplaySpace[] = ['srgb', 'display-p3'];
 
-	type Section = 'lens' | 'crop' | 'wb' | 'light' | 'mono' | 'curve' | 'color' | 'grading' | 'masks' | 'retouch' | 'detail' | 'history';
+	type Section = 'lens' | 'crop' | 'wb' | 'light' | 'mono' | 'curve' | 'color' | 'grading' | 'lut' | 'masks' | 'retouch' | 'detail' | 'history';
 
-	const key = page.params.key!;
+	/**
+	 * The photo's key, and the key of the edit open: the same, or — with the `copies` module — a virtual copy's
+	 * `<key>~<copy id>` (DESIGN.md §15, "Virtual copies"). The file — proxy, masks, metadata, renders — is the
+	 * photo's; the edit, its history and its exports are the copy's.
+	 */
+	const editKey = page.params.key!;
+	const key = editKey.split('~')[0];
 	let canvas: HTMLCanvasElement;
 	let meta = $state<Meta | null>(null);
 	let defaults: EditParams;
@@ -105,6 +117,12 @@
 	const probeSeq = { edit: 0, before: 0 };
 	let clipHigh = $state(false);
 	let clipLow = $state(false);
+	/** Soft proofing (module `proof`): a view of the picture, not part of the edit. */
+	const proofView = new ProofView();
+	const setProof = (next: Parameters<ProofView['set']>[0]) => {
+		proofView.set(next);
+		schedule(true);
+	};
 	let peaking = $state(false);
 	let before = $state(false);
 	/**
@@ -180,7 +198,7 @@
 	let viewport: Viewport = { zoom: 1, panX: 0, panY: 0 };
 
 	/** The edit, its saving and its versions (`$lib/state/edit-session`); the page draws what follows a change. */
-	const session = new EditSession(key, {
+	const session = new EditSession(editKey, {
 		redraw: () => schedule(true),
 		settled: () => {
 			if (fallback) renderPreview();
@@ -352,6 +370,8 @@
 		develop.setUniforms(packed.uniform);
 		develop.setProfile(packed.profile);
 		develop.setDefringe(packed.defringe);
+		develop.setProof(hasModule(capabilities, 'proof') ? proofView.post(packer, display, () => schedule(true)) : null);
+		develop.setLook(hasModule(capabilities, 'luts') ? lookFor($state.snapshot(shown.lut), packer, display, () => schedule(true)) : null);
 		develop.setToneLut(packed.lut);
 		develop.setMono(packed.monoLut);
 		develop.setMasks(packed.masks, (shown.masks ?? []).map((m, i) => layerTexture(i, m)), packed.maskCurves);
@@ -1443,7 +1463,7 @@
 			})
 			.catch(() => {});
 		try {
-			const [metaResp, stateResp] = await Promise.all([api(`/api/assets/${key}/meta`), api(`/api/assets/${key}/edit`)]);
+			const [metaResp, stateResp] = await Promise.all([api(`/api/assets/${key}/meta`), api(`/api/assets/${editKey}/edit`)]);
 			meta = await metaResp.json();
 			const state: EditState = await stateResp.json();
 			// A browser without WebGPU still edits: the server runs the develop pass instead. Logged, not
@@ -1772,6 +1792,7 @@
 		// Not "Colour": that is the group it sits in, and a section named after its group reads as the same thing.
 		{ id: 'color', label: 'Mixer', short: 'Mixer' },
 		{ id: 'grading', label: 'Colour grading', short: 'Grading' },
+		{ id: 'lut', label: 'LUT', short: 'LUT' },
 		{ id: 'light', label: 'Light', short: 'Light' },
 		{ id: 'curve', label: 'Curve', short: 'Curve' },
 		{ id: 'crop', label: 'Crop and straighten', short: 'Crop' },
@@ -1784,7 +1805,7 @@
 	const sectionById = (id: Section) => allSections.find((x) => x.id === id)!;
 	/** The tools as the panel groups them: a group with one section is that section. */
 	const allGroups: { id: string; label: string; short: string; children: Section[] }[] = [
-		{ id: 'colour', label: 'Colour', short: 'Colour', children: ['wb', 'mono', 'color', 'grading'] },
+		{ id: 'colour', label: 'Colour', short: 'Colour', children: ['wb', 'mono', 'color', 'grading', 'lut'] },
 		{ id: 'light', label: 'Light', short: 'Light', children: ['light', 'curve'] },
 		{ id: 'crop', label: 'Crop and straighten', short: 'Crop', children: ['crop'] },
 		{ id: 'processing', label: 'Processing', short: 'Processing', children: ['masks', 'retouch', 'detail', 'lens'] },
@@ -1792,16 +1813,21 @@
 	];
 	/**
 	 * A tool this server can't run is left out rather than shown with a sentence saying so (owner's call,
-	 * 2026-10-26): Detail's loupe without a GPU on the worker. Until the worker has said
-	 * (`GET /api/capabilities`), everything is shown.
+	 * 2026-10-26): Detail's loupe without a GPU on the worker, and a module's section in a build without it
+	 * (docs/MODULES.md). Until the worker has said (`GET /api/capabilities`), everything is shown.
 	 */
-	const offered = (id: Section) => !capabilities || id !== 'detail' || capabilities.gpu;
+	const MODULE_OF: Partial<Record<Section, string>> = { lut: 'luts' };
+	const offered = (id: Section) => {
+		const module = MODULE_OF[id];
+		if (module) return hasModule(capabilities, module);
+		return !capabilities || id !== 'detail' || capabilities.gpu;
+	};
 	const sections = $derived(allSections.filter((x) => offered(x.id)));
 	const groups = $derived(allGroups.map((g) => ({ ...g, children: g.children.filter(offered) })).filter((g) => g.children.length > 0));
 	const groupOf = (id: Section) => groups.find((g) => g.children.includes(id)) ?? groups[0];
 </script>
 
-<svelte:head><title>{meta?.fileName ?? 'Sidecar'}</title></svelte:head>
+<svelte:head><title>{meta?.fileName ?? 'Sidecar'}{session.copy ? ` — ${session.copy.name}` : ''}</title></svelte:head>
 <svelte:window onkeydown={keydown} />
 
 {#snippet lensSection()}
@@ -1822,6 +1848,10 @@
 
 {#snippet monoSection()}
 	{#if edit}<MonoSection {edit} onchange={update} oncommit={committed} />{/if}
+{/snippet}
+
+{#snippet lutSection()}
+	{#if edit}<LutControls {edit} onchange={update} oncommit={committed} />{/if}
 {/snippet}
 
 {#snippet curveSection()}
@@ -1877,6 +1907,9 @@
 	<!-- The look taken elsewhere: copied, pasted, kept as presets (`$lib/ui/LookTools`). -->
 	{#if edit && meta}<LookTools edit={() => $state.snapshot(edit!)} defaults={() => defaults} fileName={meta.fileName} {readOnly} onchange={update} oncommit={committed} />{/if}
 	<SnapshotsBar history={session.versions} {readOnly} ontake={(name) => session.snapshot(name)} onopen={(id) => session.openVersion(id)} onsplit={(id) => { session.setCompare(id); setSplit(true); }} />
+	{#if meta && hasModule(capabilities, 'copies')}
+		<VirtualCopies photoKey={key} fileName={meta.fileName} current={session.copy} copies={session.copies} {readOnly} onnew={async (name) => { const k = await session.newCopy(key, name); if (k) location.assign(`/edit/${k}`); }} onrename={(id, name) => session.renameCopy(key, id, name)} onremove={(id) => session.removeCopy(key, id)} />
+	{/if}
 	{#if session.versions}
 		<HistoryPanel history={session.versions} compareId={compare?.id ?? null} busy={session.versionsBusy || session.saving} onopen={(id) => session.openVersion(id)} oncompare={(id) => session.setCompare(id)} onpick={(id, section) => session.pickFrom(id, section)} onlabel={(id, label) => session.labelVersion(id, label)} />
 
@@ -1899,7 +1932,7 @@
 	>
 		<summary class="cursor-pointer py-1 text-xs font-medium">{s.label}</summary>
 		<div class="pt-2">
-			{#if s.id === 'lens'}{@render lensSection()}{:else if s.id === 'crop'}{@render cropSection()}{:else if s.id === 'wb'}{@render wbSection()}{:else if s.id === 'light'}{@render lightSection()}{:else if s.id === 'mono'}{@render monoSection()}{:else if s.id === 'curve'}{@render curveSection()}{:else if s.id === 'color'}{@render colorSection()}{:else if s.id === 'grading'}{@render gradingSection()}{:else if s.id === 'masks'}{@render masksSection()}{:else if s.id === 'retouch'}{@render retouchSection()}{:else if s.id === 'history'}{@render historySection()}{:else if detailOpen}{@render detailSection()}{/if}
+			{#if s.id === 'lens'}{@render lensSection()}{:else if s.id === 'crop'}{@render cropSection()}{:else if s.id === 'wb'}{@render wbSection()}{:else if s.id === 'light'}{@render lightSection()}{:else if s.id === 'mono'}{@render monoSection()}{:else if s.id === 'curve'}{@render curveSection()}{:else if s.id === 'color'}{@render colorSection()}{:else if s.id === 'grading'}{@render gradingSection()}{:else if s.id === 'lut'}{@render lutSection()}{:else if s.id === 'masks'}{@render masksSection()}{:else if s.id === 'retouch'}{@render retouchSection()}{:else if s.id === 'history'}{@render historySection()}{:else if detailOpen}{@render detailSection()}{/if}
 		</div>
 	</details>
 {/snippet}
@@ -2108,6 +2141,10 @@
 				<!-- Beside Focus, because checking detail is something one does at any time, not only while sharpening
 				     (the October interface review, item 8). Detail keeps its own loupe. -->
 				<button type="button" aria-pressed={loupeOver} class="rounded-full px-2.5 py-1 text-[0.6875rem] {loupeOver ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => (loupeOver = !loupeOver)}>Loupe</button>
+				{#if hasModule(capabilities, 'proof')}
+					<button type="button" aria-pressed={proofView.on} class="rounded-full px-2.5 py-1 text-[0.6875rem] {proofView.on ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => { proofView.on = !proofView.on; schedule(true); }}>Proof</button>
+					{#if proofView.on}<ProofControls value={proofView.options} onchange={setProof} />{/if}
+				{/if}
 				<button type="button" aria-pressed={split} class="rounded-full px-2.5 py-1 text-[0.6875rem] {split ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => setSplit(!split)}>Split</button>
 				{#if cameraOffered}
 					<button type="button" aria-pressed={showCamera} class="rounded-full px-2.5 py-1 text-[0.6875rem] {showCamera ? 'bg-fg text-ground' : 'bg-ground/80 text-fg-2'}" onclick={() => { showCamera = !showCamera; if (showCamera) split = false; schedule(); }}>Camera</button>
@@ -2172,7 +2209,7 @@
 			{#if !toolsHidden}
 			<header class="flex items-center justify-between gap-3 px-6 pt-3 pb-2 lg:flex-col lg:items-stretch lg:gap-2 lg:px-4">
 				<div class="min-w-0 text-xs text-fg-2">
-					<p class="truncate text-sm text-fg">{meta.fileName}</p>
+					<p class="truncate text-sm text-fg">{meta.fileName}{#if session.copy}<span class="text-fg-2"> — {session.copy.name}</span>{/if}</p>
 					<p class="truncate">{cameraLine(meta.info)}</p>
 				</div>
 				<div class="flex shrink-0 gap-2">
@@ -2243,6 +2280,9 @@
 						<button type="button" aria-pressed={peaking} class="rounded-full px-2 py-0.5 {peaking ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => { peaking = !peaking; schedule(); }}>Focus peaking</button>
 						{#if !fallback}
 							<button type="button" aria-pressed={loupeOver} class="rounded-full px-2 py-0.5 {loupeOver ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="The detail at full resolution, over the photo (Z opens Detail's own)" onclick={() => (loupeOver = !loupeOver)}>Loupe</button>
+							{#if hasModule(capabilities, 'proof')}
+								<button type="button" aria-pressed={proofView.on} class="rounded-full px-2 py-0.5 {proofView.on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="Soft proof: how the photo will look printed through a printer profile, and what the print can't hold" onclick={() => { proofView.on = !proofView.on; schedule(true); }}>Proof</button>
+							{/if}
 							<button type="button" aria-pressed={split} class="rounded-full px-2 py-0.5 {split ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="The compared version — as shot until you choose one in History — left of a line you can drag, the edit right of it" onclick={() => setSplit(!split)}>Split</button>
 							{#if cameraOffered}
 								<button type="button" aria-pressed={showCamera} class="rounded-full px-2 py-0.5 {showCamera ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="The camera's own rendering beside the edit" onclick={() => { showCamera = !showCamera; if (showCamera) split = false; schedule(); }}>Camera</button>
@@ -2260,6 +2300,7 @@
 						{/each}
 					</div>
 				</div>
+				{#if proofView.on && !fallback && hasModule(capabilities, 'proof')}<div class="mt-1"><ProofControls value={proofView.options} onchange={setProof} /></div>{/if}
 			</div>
 
 			{:else}
@@ -2279,7 +2320,7 @@
 			{/if}
 			{#if !toolsHidden}
 			<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-1">
-				{#if section === 'lens'}{@render lensSection()}{:else if section === 'crop'}{@render cropSection()}{:else if section === 'wb'}{@render wbSection()}{:else if section === 'light'}{@render lightSection()}{:else if section === 'mono'}{@render monoSection()}{:else if section === 'curve'}{@render curveSection()}{:else if section === 'color'}{@render colorSection()}{:else if section === 'grading'}{@render gradingSection()}{:else if section === 'masks'}{@render masksSection()}{:else if section === 'retouch'}{@render retouchSection()}{:else if section === 'history'}{@render historySection()}{:else}{@render detailSection()}{/if}
+				{#if section === 'lens'}{@render lensSection()}{:else if section === 'crop'}{@render cropSection()}{:else if section === 'wb'}{@render wbSection()}{:else if section === 'light'}{@render lightSection()}{:else if section === 'mono'}{@render monoSection()}{:else if section === 'curve'}{@render curveSection()}{:else if section === 'color'}{@render colorSection()}{:else if section === 'grading'}{@render gradingSection()}{:else if section === 'lut'}{@render lutSection()}{:else if section === 'masks'}{@render masksSection()}{:else if section === 'retouch'}{@render retouchSection()}{:else if section === 'history'}{@render historySection()}{:else}{@render detailSection()}{/if}
 			</div>
 			{/if}
 
@@ -2319,4 +2360,4 @@
 	</div>
 {/if}
 
-{#if exporting}<ExportSheet assetKey={key} colorSpace={displaySpace} prepare={() => session.prepareExport()} onclose={() => (exporting = false)} />{/if}
+{#if exporting}<ExportSheet assetKey={editKey} colorSpace={displaySpace} prepare={() => session.prepareExport()} onclose={() => (exporting = false)} />{/if}
