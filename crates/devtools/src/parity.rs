@@ -1106,7 +1106,7 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
-fn lab(p: &[f32]) -> Lab {
+pub(crate) fn lab(p: &[f32]) -> Lab {
     LinSrgb::new(
         p[0].clamp(0.0, 1.0),
         p[1].clamp(0.0, 1.0),

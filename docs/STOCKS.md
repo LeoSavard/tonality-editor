@@ -77,8 +77,17 @@ The points must show the **toe down to fog** (to at least 0.1 log E below the sp
 that is the range a print uses. A curve the fit misses by more than 0.05 density anywhere is refused too — the
 points are then not a toe, a straight line and a shoulder, or were read wrongly.
 
-**Colour** (`colour`, rendered from phase 5c on; checked and kept until then): `red`, `green` and `blue`, each a
-layer with its own `sensitivity` and `curve`, and `cyan`, `magenta` and `yellow`, each dye's spectral density.
+**Colour** (`colour`; reversal stocks): `red`, `green` and `blue`, each a layer with its own `sensitivity` and
+`curve`; `cyan`, `magenta` and `yellow`, each dye's spectral density; and `iso`, the sheet's speed. The three
+sensitivities are read on one scale, as the sheet draws them against each other. A layer's curve is its Status A
+density over log H **in lux·seconds** (`"exposure": "lux-seconds"`: the layers are placed by it), falling with
+exposure, and **flat at both ends** — the sheet showing D-max and D-min over at least 0.2 log H — since the model
+holds it past them. A curve that rises with exposure (a colour negative) is refused. The fitted toe, line and
+shoulder above are black and white's; a colour curve is used as its points.
+
+`sidecar-dev stock ends <file>` measures, for a colour file whose graphs end short of 380–730 nm, how much those
+ends could weigh: each layer's share of its response from them, and how far the rendered slide moves when they
+are filled with nothing, the graph's last value, or its last slope. It is a measurement; an import fills nothing.
 
 ## Reading a graph
 

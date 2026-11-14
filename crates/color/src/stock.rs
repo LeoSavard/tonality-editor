@@ -99,6 +99,8 @@ pub struct Colour {
     pub cyan: Spectrum,
     pub magenta: Spectrum,
     pub yellow: Spectrum,
+    /// The sheet's ISO speed: the exposure a metered middle grey gets (ISO 2720).
+    pub iso: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -223,7 +225,7 @@ impl Spectrum {
     /// The values the model reads: null — below the floor, or past a graph's end where its trace had reached
     /// zero — is none, everything else as written. Only after `check`, which refuses a null the sheet doesn't
     /// account for.
-    fn linear(&self) -> [f64; SAMPLES] {
+    pub(crate) fn linear(&self) -> [f64; SAMPLES] {
         std::array::from_fn(|i| match (self.unit, self.values[i]) {
             (_, None) => 0.0,
             (SpectrumUnit::Log10, Some(v)) => 10f64.powf(v),
@@ -573,6 +575,78 @@ impl StockModel {
     }
 }
 
+/// How far a traced curve may wander, in density, and still be flat or falling: a tracing's noise.
+const TRACE_NOISE: f64 = 0.02;
+/// The stretch of log H at each end over which a colour layer's curve must be flat.
+const FLAT_END: f64 = 0.2;
+
+/// A colour layer's curve as the slide model reads it (`crate::slide`): Status A density over log H in lux·s,
+/// falling with exposure (reversal), and flat at both ends — the sheet showing its D-max and its D-min — since
+/// the model holds the curve past them.
+fn check_colour_curve(quantity: &str, c: &CharacteristicCurve) -> Result<(), Refusal> {
+    let p = &c.points;
+    if p.len() < 8 {
+        return refuse(
+            quantity,
+            format!("{} points; at least 8 are needed", p.len()),
+        );
+    }
+    if p.iter().flatten().any(|v| !v.is_finite()) {
+        return refuse(quantity, "a point is not a number");
+    }
+    if p.windows(2).any(|w| w[1][0] <= w[0][0]) {
+        return refuse(quantity, "log exposure must increase from point to point");
+    }
+    if c.exposure != ExposureUnit::LuxSeconds {
+        return refuse(
+            quantity,
+            "its exposure is relative; a colour stock's layers are placed by their curves' lux·seconds",
+        );
+    }
+    let (first, last) = (p[0], p[p.len() - 1]);
+    if first[1] <= last[1] {
+        return refuse(
+            quantity,
+            "density rises with exposure: a colour negative, and Sidecar renders reversal stocks only",
+        );
+    }
+    if let Some(w) = p.windows(2).find(|w| w[1][1] > w[0][1] + TRACE_NOISE) {
+        return refuse(
+            quantity,
+            format!(
+                "density rises again at log H {}: not a reversal curve",
+                w[1][0]
+            ),
+        );
+    }
+    for (end, name, flat) in [
+        (
+            first,
+            "D-max",
+            p.iter()
+                .take_while(|q| q[0] <= first[0] + FLAT_END)
+                .collect::<Vec<_>>(),
+        ),
+        (
+            last,
+            "D-min",
+            p.iter().skip_while(|q| q[0] < last[0] - FLAT_END).collect(),
+        ),
+    ] {
+        if flat.len() < 2 || flat.iter().any(|q| (q[1] - end[1]).abs() > TRACE_NOISE) {
+            return refuse(
+                quantity,
+                format!(
+                    "the curve is not flat over its last {FLAT_END} log H at log H {}: the sheet does not show its \
+                     {name}, and the model needs it to",
+                    end[0]
+                ),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// A characteristic curve's points, checked and fitted, with what the model needs of their range.
 fn check_curve(quantity: &str, c: &CharacteristicCurve) -> Result<Fit, Refusal> {
     let p = &c.points;
@@ -710,7 +784,7 @@ impl StockFile {
                 for (name, l) in [("red", &c.red), ("green", &c.green), ("blue", &c.blue)] {
                     l.sensitivity
                         .check(&format!("{name} layer's spectral sensitivity"))?;
-                    check_curve(&format!("{name} layer's characteristic curve"), &l.curve)?;
+                    check_colour_curve(&format!("{name} layer's characteristic curve"), &l.curve)?;
                 }
                 for (name, d) in [
                     ("cyan", &c.cyan),
@@ -718,6 +792,9 @@ impl StockFile {
                     ("yellow", &c.yellow),
                 ] {
                     d.check(&format!("{name} dye's spectral density"))?;
+                }
+                if !(c.iso.is_finite() && c.iso > 0.0) {
+                    return refuse("iso", "must be a positive number");
                 }
                 Ok(())
             }
@@ -850,6 +927,53 @@ mod tests {
         assert_eq!(e.quantity, "id");
         let e = with(|v| v["unknownField"] = 1.into()).unwrap_err();
         assert!(e.problem.contains("unknown field"), "{e}");
+    }
+
+    /// A colour stock is a reversal one, its layers' curves in lux·seconds and flat at both ends.
+    #[test]
+    fn a_colour_stock_is_checked_as_the_slide_model_reads_it() {
+        const COLOUR: &str = include_str!("../testdata/synthetic-colour-stock.json");
+        let f = StockFile::parse(COLOUR.as_bytes()).unwrap();
+        assert!(f.model().is_none() && crate::slide::Slide::from_stock(&f).is_some());
+        let with = |edit: &dyn Fn(&mut serde_json::Value)| {
+            let mut v: serde_json::Value = serde_json::from_str(COLOUR).unwrap();
+            edit(&mut v);
+            StockFile::parse(&serde_json::to_vec(&v).unwrap()).unwrap_err()
+        };
+        let e = with(&|v| v["colour"]["red"]["curve"]["exposure"] = "relative".into());
+        assert!(
+            e.quantity.starts_with("red layer") && e.problem.contains("lux·seconds"),
+            "{e}"
+        );
+        let e = with(&|v| {
+            v["colour"]["green"]["curve"]["points"]
+                .as_array_mut()
+                .unwrap()
+                .reverse()
+        });
+        assert!(e.problem.contains("must increase"), "{e}");
+        let e = with(&|v| {
+            for p in v["colour"]["green"]["curve"]["points"]
+                .as_array_mut()
+                .unwrap()
+            {
+                p[1] = (3.5 - p[1].as_f64().unwrap()).into();
+            }
+        });
+        assert!(e.problem.contains("colour negative"), "{e}");
+        // The shoulder cut off: D-min is not shown.
+        let e = with(&|v| {
+            let pts = v["colour"]["blue"]["curve"]["points"]
+                .as_array_mut()
+                .unwrap();
+            pts.retain(|p| p[0].as_f64().unwrap() < -1.0);
+        });
+        assert!(
+            e.quantity.starts_with("blue layer") && e.problem.contains("D-min"),
+            "{e}"
+        );
+        let e = with(&|v| v["colour"]["iso"] = 0.into());
+        assert_eq!(e.quantity, "iso");
     }
 
     /// Zero stays zero: a graph that ends short of what the model samples is read as nothing past its end, where
