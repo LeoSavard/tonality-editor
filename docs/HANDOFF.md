@@ -15,26 +15,28 @@ listed in MODULES.md with where it lives and where it would plug back in. The re
 modules come back onto the core one pull request each, behind cargo features (MODULES.md, "How a module comes
 back"). Where it stands is the next section.
 
-**Part 2 under way:** phase H, deleting history from a node, is its own pull request (`history-delete`).
+**Part 2 under way:** see "where it stands" below.
 
 **What comes next is [INTEGRATION-PLAN-2.md](INTEGRATION-PLAN-2.md)**: deleting history from a node, then film
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
 
-## Integration plan, part 2: where it stands — STOP after 5b (2026-11-11)
+## Integration plan, part 2: where it stands (2026-11-14)
 
-[INTEGRATION-PLAN-2.md](INTEGRATION-PLAN-2.md) has run to its first STOP line, after phase 5b. **Nothing of
-part 2 is merged.** The session's permission settings refused `gh pr merge` (the plan's rule 1 foresaw it), so
-each phase waits for the owner:
+Merged: H (#10), 5a (#11), and the dependency gate (#12: an edit missing a module, stock or LUT is not rendered).
+The session's permission settings refuse `gh pr merge`, so each phase waits for the owner:
 
 | Phase | Branch | Pull request | State |
 |---|---|---|---|
-| H Delete history from a node | `history-delete` | #10, against `main` | CI green; waiting to be merged |
-| 5a Film negatives | `module-film-negative` | #11, against `main` | waiting to be merged; independent of #10 |
-| 5b Stocks as data, developers | `module-film-stocks` | none yet: it stands on 5a, so (rule 1) it is opened against `main` once #11 is merged | pushed; **STOP: the owner looks at the format** |
+| 5b Stocks as data, developers | `module-film-stocks` | #13 | **STOP: the owner looks at the format** |
+| 6 Model masks | `module-masks` | #14, contains #13 | waiting |
+| 8a Immich sign-in | `module-immich-signin` | #15, contains #14 | waiting |
+| 8b Immich as a source | `module-immich-source` | #16, contains #15 | waiting |
 
-Merging #10 and #11 in either order is fine; both touch `docs/HANDOFF.md` and `docs/history/BUILD-LOG.md`, so the
-second may need those two files merged by hand.
+All four target `main`, and each branch carries the ones before it with their conflicts resolved (5b and 6
+conflicted in ten files; both now hand the packer what they provide through `Provided`). Merge them in order, or
+merge a later one alone and it lands everything before it. Still to do: 8c (sharing, intake, picks: where an
+imported photo goes without the storage templates is the owner's to say), 5c, 5d, 7 (depth), 9 (audit), 10 (STOP).
 
 **The stock format, for the owner** ([STOCKS.md](STOCKS.md) has it field by field, with how to read a sheet):
 
