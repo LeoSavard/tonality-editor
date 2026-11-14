@@ -408,6 +408,43 @@ pub unsafe extern "C" fn sc_gradient(ptr: *const u8, len: usize) -> *const u8 {
     )
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WithoutRequest {
+    edit: EditParams,
+    missing: Vec<sidecar_color::needs::Need>,
+}
+
+/// `EditParams` → what it needs beyond the core (`EditParams::needs`), as JSON.
+///
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sc_needs(ptr: *const u8, len: usize) -> *const u8 {
+    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
+    respond(
+        serde_json::from_slice::<EditParams>(input)
+            .map_err(|e| e.to_string())
+            .and_then(|e| serde_json::to_vec(&e.needs()).map_err(|e| e.to_string())),
+    )
+}
+
+/// `{ edit, missing }` → the edit without what is missing (`EditParams::without`), as JSON.
+///
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sc_without(ptr: *const u8, len: usize) -> *const u8 {
+    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
+    respond(
+        serde_json::from_slice::<WithoutRequest>(input)
+            .map_err(|e| e.to_string())
+            .and_then(|r| {
+                serde_json::to_vec(&r.edit.without(&r.missing)).map_err(|e| e.to_string())
+            }),
+    )
+}
+
 /// Default edit parameters as length-prefixed JSON, so the web app never duplicates them.
 #[unsafe(no_mangle)]
 pub extern "C" fn sc_default_edit() -> *const u8 {

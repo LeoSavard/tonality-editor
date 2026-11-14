@@ -1179,6 +1179,12 @@ impl MaskAdjustment {
         MASK_NAMES.contains(&self.mask.as_str())
     }
 
+    /// Whether it is a colour range within a mask a segmentation module would make.
+    pub fn within_model(&self) -> bool {
+        self.mask == crate::color_range::COLOR
+            && self.color.as_ref().is_some_and(|c| c.within.is_some())
+    }
+
     fn has_curve(&self) -> bool {
         !self.curve.is_empty() && self.curve != [[0.0, 0.0], [1.0, 1.0]]
     }

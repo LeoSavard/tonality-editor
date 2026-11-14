@@ -20,7 +20,7 @@ proof = ["sidecar-api/proof"]
 copies = ["sidecar-api/copies"]
 # Film: negatives (and, as they come, stocks and colour film). The develop stages are in every build; this turns
 # on the controls and the server's side.
-film = ["sidecar-api/film"]
+film = ["sidecar-api/film", "sidecar-worker/film"]
 
 [dependencies]
 rust-embed = { version = "8", optional = true, features = ["mime-guess"] }

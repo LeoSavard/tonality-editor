@@ -102,6 +102,15 @@ only it is unaffected.
 - **Other operations.** `GET …/history` returns every node with its full edit and the exports made from it;
   `POST …/history/checkout { node }` makes a version (or the original) current; `PUT …/history/{node}/label`
   names one. Opening another version saves unsaved changes first.
+- **What an edit needs** (`sidecar_color::needs`; decided by the owner, 2026-11-12). The core renders an edit
+  completely or not at all. `EditParams::needs` lists what it needs beyond the core: a module (`film` for a
+  negative or a stock, `luts` for a LUT, `masks` for a model mask's layer), and a stock's file or a LUT that this
+  install must have. The worker refuses to preview, export or render a loupe of an edit missing any of them (`409`,
+  with the list), and a thumbnail of one is a grey tile saying it is incomplete. The editor draws nothing while
+  something is missing or still loading: a grey panel over the viewport names what is missing, with the module's
+  own control to load what can be loaded, and *Edit without it*, which saves `EditParams::without` (those parts
+  taken out, the rest kept) as a new version. The tools stay usable, so History can open a version that needs
+  nothing missing.
 - **Deleting history.** `DELETE …/history/{node}/after` removes every descendant of a node, on every branch, and
   makes the node current (for the photo, or for the virtual copy the key names). On the original it is the
   reset: the photo is left with its one untouched version and `sc:Edit` at the defaults. Only descendants can
