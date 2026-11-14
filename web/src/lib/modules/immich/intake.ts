@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+// Importing a photo from this device (module `immich`, `POST /api/intake`): from the home page's picker, a drop,
+// or a photo shared from the phone that the server couldn't find.
+import { api } from '$lib/api';
+
+export type FolderItem = { assetKey: string; fileName: string; at: string; bytes: number; modifiedUnix: number; exported: boolean; edited: boolean };
+/** What `GET /api/intake/folder` says: where an import can go here, and what the editing folder holds. */
+export type Folder = { configured: boolean; library: boolean; name?: string; limit?: number; full?: boolean; nextOut?: string | null; items?: FolderItem[] };
+
+export type Destination = 'immich' | 'folder';
+
+/** Where an import can go here: the library when someone is signed in to one, the editing folder when one is configured. */
+export function destinations(folder: Folder | null): Destination[] {
+	return [...(folder?.library ? (['immich'] as const) : []), ...(folder?.configured ? (['folder'] as const) : [])];
+}
+
+/** What this Sidecar can import into; `null` where it can't (the core, or the module with nothing configured). */
+export async function loadFolder(): Promise<Folder | null> {
+	try {
+		const r = await fetch('/api/intake/folder');
+		return r.ok && r.headers.get('content-type')?.includes('json') ? await r.json() : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Send the photo to `to` and return the asset key the editor opens it by. */
+export async function importPhoto(file: File, to: Destination): Promise<string> {
+	const q = new URLSearchParams({ to, name: file.name });
+	const r = await api(`/api/intake?${q}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file });
+	return (await r.json()).assetKey;
+}

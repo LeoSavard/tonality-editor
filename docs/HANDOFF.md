@@ -35,8 +35,12 @@ The session's permission settings refuse `gh pr merge`, so each phase waits for 
 
 All four target `main`, and each branch carries the ones before it with their conflicts resolved (5b and 6
 conflicted in ten files; both now hand the packer what they provide through `Provided`). Merge them in order, or
-merge a later one alone and it lands everything before it. Still to do: 8c (sharing, intake, picks: where an
-imported photo goes without the storage templates is the owner's to say), 5c, 5d, 7 (depth), 9 (audit), 10 (STOP).
+merge a later one alone and it lands everything before it. All four are merged (2026-11-14). 8c (sharing, picks,
+importing) is `module-immich-intake`: the owner's call (2026-11-14) was that `crates/template` stays, since it is
+how files from Immich and their sidecars are put in Immich's standard directory; what stayed out is the earlier
+attempts, not that. Still to do: 5c (decided 2026-11-14: the stock format is accepted; a short spectrum is zero
+where the sheet has no data — "zero stays zero" — and using only what a sheet covers waits on a measurement),
+5d, 7 (depth), 9 (audit), 10 (STOP).
 
 **The stock format, for the owner** ([STOCKS.md](STOCKS.md) has it field by field, with how to read a sheet):
 
@@ -248,6 +252,13 @@ For Immich as a source, the stub also takes a library folder — Alice's assets 
 copy: `node web/scripts/immich-stub.mjs 18283 /src/testdata/cache/library/smoke/immich` — and the server
 `testdata/cache/immich/source.toml`, which adds `admin_api_key_file` and a root `immich_prefix = "/data/library"`
 mounted there. Then `immich-source-smoke.mjs <url> http://127.0.0.1:18283`.
+
+For sharing, picks and importing: the stub over `/src/testdata/cache/library/smoke/immich-intake` (two different
+photos both called `pair.NEF` under `alice/a` and `alice/b`), the server with `testdata/cache/immich/intake.toml`
+(that root, and an editing folder: `intake = true`, `intake_limit = 2`, a `template`), and
+`immich-intake-smoke.mjs <url> http://127.0.0.1:18283 /src/testdata/cache/intake-src` — a folder outside every
+root holding `IMG_1768.CR2`, `d5test_3085.RAF` and `survey_5285.NEF`. `immich-source-smoke.mjs` expects its photo to
+have no sidecar yet: remove the `.xmp` a previous run left in the copy before running it again.
 
 ## Waiting on the owner
 

@@ -41,11 +41,13 @@ pub struct SignIn {
 impl SignIn {
     /// Sign-in for this configuration: `None` without `[immich] url`.
     pub fn new(config: &ImmichConfig, state_dir: &std::path::Path) -> Result<Option<Self>> {
+        // The module's own records. A pick is kept without sign-in too: a share can match several photos in
+        // the folders alone.
+        for sub in ["sessions", "access", "immich-assets", "picks"] {
+            std::fs::create_dir_all(state_dir.join(sub))?;
+        }
         if config.url.trim().is_empty() {
             return Ok(None);
-        }
-        for sub in ["sessions", "access", "immich-assets"] {
-            std::fs::create_dir_all(state_dir.join(sub))?;
         }
         Ok(Some(Self {
             immich: Immich {

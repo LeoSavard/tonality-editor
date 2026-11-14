@@ -229,12 +229,7 @@ mod tests {
         std::fs::write(tmp.path().join("secret.NEF"), b"raw").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(tmp.path(), lib.join("out")).unwrap();
-        let root = Root {
-            name: "Lib".into(),
-            mount: lib.clone(),
-            #[cfg(feature = "immich")]
-            immich_prefix: None,
-        };
+        let root = Root::new("Lib", lib.clone());
         assert!(inside(&root, "").is_some());
         assert!(inside(&root, "2019/Holidays").is_some());
         assert!(

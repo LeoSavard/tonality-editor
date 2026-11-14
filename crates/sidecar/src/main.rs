@@ -215,12 +215,7 @@ async fn main() -> Result<()> {
             || mount.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
         );
-        config.roots.push(Root {
-            name,
-            mount,
-            #[cfg(feature = "immich")]
-            immich_prefix: None,
-        });
+        config.roots.push(Root::new(name, mount));
     }
     anyhow::ensure!(
         !config.roots.is_empty(),

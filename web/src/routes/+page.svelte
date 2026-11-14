@@ -5,6 +5,7 @@ Home: the photos opened lately, and the folders Sidecar is configured for. -->
 	import SelectionBar from '$lib/ui/SelectionBar.svelte';
 	import FolderBrowser from '$lib/ui/FolderBrowser.svelte';
 	import OpenLink from '$lib/modules/immich/OpenLink.svelte';
+	import Intake from '$lib/modules/immich/Intake.svelte';
 
 	type Recent = { assetKey: string; fileName: string; openedAt: string };
 	let recent = $state<Recent[] | null>(null);
@@ -46,6 +47,7 @@ Home: the photos opened lately, and the folders Sidecar is configured for. -->
 	<p class="mt-2 text-sm text-fg-2">Open a photo from one of the folders below. Edits are kept beside each photo, in an XMP sidecar; the photo itself is never changed.</p>
 	{#if error}<p class="mt-2 text-sm text-danger">{error}</p>{/if}
 	<OpenLink />
+	<Intake />
 
 	<div class="mt-8 mb-3 flex items-baseline gap-2">
 		<h2 class="text-sm font-medium text-[#c6c6c6]">Recent</h2>

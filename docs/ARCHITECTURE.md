@@ -29,6 +29,8 @@ sidecar-color        the hub: EditParams, white balance, camera matrices and DNG
 sidecar-shaders      embeds shaders/ and composes `//! requires:`; its binary writes the browser's WGSL
 sidecar-uniform      `#[derive(Uniform)]` (sidecar-uniform-derive): a uniform struct's WGSL, written from Rust
                      into shaders/uniforms/; used by sidecar-color and sidecar-engine
+sidecar-template     Immich's storage template (module `immich` only): the folder for a capture date, an original
+                     found by date and name; used by sidecar-api's resolver and the editing folder
 sidecar-devtools     sidecar-dev: parity fixtures, ingest/develop of one file, levels, lens and profile checks
 ```
 

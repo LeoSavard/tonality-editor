@@ -13,6 +13,8 @@ pub(crate) mod hooks;
 pub mod immich;
 #[cfg(feature = "immich")]
 pub(crate) mod immich_source;
+#[cfg(feature = "immich")]
+mod intake;
 mod lensfun;
 #[cfg(feature = "luts")]
 pub mod luts;
@@ -156,7 +158,7 @@ pub(crate) struct RecentItem {
     opened_at: String,
 }
 
-fn cant_open(file_name: &str) -> String {
+pub(crate) fn cant_open(file_name: &str) -> String {
     format!("Sidecar can't open {file_name} — it edits RAW files, JPEG, HEIC, PNG and TIFF.")
 }
 
@@ -1060,7 +1062,22 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         .route(
             "/api/immich/assets/{id}/thumbnail",
             get(immich_source::thumbnail),
-        );
+        )
+        .route(
+            "/api/intake",
+            axum::routing::post(intake::intake)
+                .layer(axum::extract::DefaultBodyLimit::max(intake::INTAKE_LIMIT)),
+        )
+        .route("/api/intake/folder", get(intake::folder))
+        .route(
+            "/api/intake/folder/{key}",
+            axum::routing::delete(intake::forget),
+        )
+        .route(
+            "/api/picks/{token}",
+            get(intake::get_pick).post(intake::choose_pick),
+        )
+        .route("/manifest.webmanifest", get(intake::manifest));
     #[cfg(feature = "masks")]
     let api = api
         .route("/api/models", get(masks::models))
