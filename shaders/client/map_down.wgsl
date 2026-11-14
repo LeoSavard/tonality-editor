@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Sidecar contributors
 // The whole frame averaged down by `P.x` in each direction — camera light and the highlight flag alike — for the
-// whole-frame maps (`sidecar_color::maps`): Texture and Clarity's, and Dehaze's.
+// whole-frame maps (`sidecar_color::maps`): Texture and Clarity's, Dehaze's, and black and white's adjacency map
+// (developed to the film's log exposure by develop itself with `mono.z` set, then `density_blur.wgsl`).
 
 @group(0) @binding(0) var<uniform> P: vec4f;
 @group(0) @binding(1) var src: texture_2d<f32>;

@@ -8,6 +8,36 @@ history; where it describes modules the core left out, see MODULES.md.
 
 Where the code differs from the text below, the code and these notes win.
 
+- **Immich, part 8b: Immich as a source of photos** (2026-11-12). The plan's "timeline and albums on the home page"
+  isn't what the full build has: its home page opens a pasted Immich link, and photos come from shares. Brought:
+  opening by link, checksum or name (the full build's resolver without the storage-template walk, whose crate the
+  core left out), following a photo Immich moved, export into the library stacked with its original, sidecar
+  discovery. Key forms written down first: both sources open a photo under the worker's SHA-1 of the original, so
+  they coexist with no change to the core's keys. The core gained `hooks.rs` — relocate, sidecar created, deliver,
+  each a no-op without the module — and `person::spawn`, so an export acts for whoever started it.
+  `immich-source-smoke.mjs` 14/14 against the stand-in.
+- **Immich, part 8a: sign-in** (2026-11-12; feature `immich`). The plan asked for one seam rather than two copies of each
+  handler. It is `sidecar_api::person`: the core is one person and no handler takes a user; the module's layer runs
+  each signed-in request as its person, the core's per-person records are keyed by `person::id()` (the old `LOCAL`
+  call sites), and two hooks, `may_open` and `admitted`, let the module keep who opened what in its own records
+  (the full build kept a `users` list in every asset record). Sign-in itself is the full build's (an Immich API key
+  sealed with ChaCha20-Poly1305, an HttpOnly session cookie). `signin-smoke.mjs` 13/13 against `immich-stub.mjs`, a
+  stand-in for the few Immich endpoints, on a fresh state directory; without `[immich] url` the full build is the one
+  person and `editor-smoke.mjs` passes.
+- **Model masks, part 6a** (2026-11-12; docs/INTEGRATION-PLAN-2.md, phase 6; feature `masks`). From the full build:
+  `crates/ml` (`sidecar-ml`, its own program on burn and Vulkan; a workspace member the gate and CI build apart,
+  `--exclude sidecar-ml`), the worker's `ml.rs`, `models.rs` and its masks code as `model_masks.rs` (subject, skin,
+  face and body skin, hair, clothes, depth, sky; parts refined against the photo by `sidecar_color::mask_refine`;
+  sky from depth by `sidecar_engine::sky`), `/api/models` and `/api/assets/{key}/masks`, Settings → Models, model
+  masks offered in Masks with On skin and the depth band. Weights: `dev/ml-models` (into `testdata/cache/ml-models`)
+  and the Dockerfile's `ml` target; `./dev/serve` builds `sidecar-ml` when they are there. The core stays as it
+  was: the packer weighs a model-mask layer only where the caller provides the masks (`Provided::model_masks`,
+  which the core never does), so the core's parity renders are byte-identical, and two small hooks in the core's
+  `masks.rs`. Burn's dependencies were locked at the full build's versions without moving the core's. Fixed on the
+  way: a mask request given up on (the first run tunes the models for minutes) released the photo's lock while
+  its computation went on, so the next request started the same masks beside it.
+  Part 6b: subject-weighted focus peaking and each face's eyes rated for sharpness (`modules/masks/peaking.ts`),
+  shown only where the model masks are; `peaking-smoke.mjs` passes on a portrait.
 - **What an edit needs** (2026-11-12; the owner's decision: an edit missing something is not rendered at all).
   `sidecar_color::needs` lists, once, which fields belong to which module; the worker refuses (`409`) to preview,
   export or loupe an edit missing a module, stock or LUT, and its thumbnail is a grey tile; the editor draws
@@ -15,6 +45,17 @@ Where the code differs from the text below, the code and these notes win.
   without it* (`EditParams::without`, saved as a new version). This replaces "kept and skipped": a negative in the
   core build, a LUT the server lacks and a model mask's layer are now refused rather than rendered without.
   `incomplete-smoke.mjs` 6/6 on the core (a negative), 7/7 on the full build (a missing LUT).
+- **Film, part 5b: stocks as data, developers** (2026-11-11; docs/INTEGRATION-PLAN-2.md). A stock is a file, never
+  code: `sidecar_color::stock` defines the format (versioned JSON: the sheet's spectral sensitivity sampled at
+  380–730 nm and its characteristic curve's points, with what each graph covers), refuses a file that does not cover
+  what the model needs, and derives the model (the full build's `fit.py` ported to Rust). `/api/stocks` imports,
+  lists, exports as imported, removes; the worker is handed each file as LUTs are. The developers, the adjacency map
+  (on the core's `map_down`; the full build's `density_down.wgsl` was the same shader) and the stock's curve came
+  across; `DevelopParams` 432 → 480 bytes. No named stock in the repository: the full build's four tables were
+  converted to files under `testdata/cache/stocks/` by the tracing scripts, now `tools/stocks/` with emitters that
+  write stock files. Tri-X 400 and 320 fit to the full build's constants exactly; SFX 200 nearly (no fog points
+  added); HP5 Plus and Provia are refused, their graphs not reaching 730 nm. Through the stock file Tri-X 400
+  renders as the full build's compiled-in one (ΔE2000 mean 0.002 on three photos). Parity 32/32.
 - **Film, part 5a: negatives** (2026-11-11; docs/INTEGRATION-PLAN-2.md). From the full build's pull request #80
   (`23767d2` on its `main`): `EditParams.negative`, the inversion as a stage of its own
   (`shaders/develop/negative.wgsl`, called first in `client/develop.wgsl`, the one shader the worker also

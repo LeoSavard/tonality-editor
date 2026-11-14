@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Sidecar contributors
-//! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/mono.wgsl develop/grain.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
+//! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
 // Develop pass: full-screen triangle into developedTex (rgba16float, proxy size). Output is display-linear.
 
 @group(0) @binding(0) var<uniform> P: DevelopParams;
@@ -13,6 +13,9 @@
 // bands' guided-filter coefficients (`develop/local.wgsl`), layer 1 Dehaze's transmission coefficients, and the
 // airlight in texel (0, 0) of layer 2 (`develop/haze.wgsl`, working space before exposure). 1×1 when unused.
 @group(0) @binding(4) var maps: texture_2d_array<f32>;
+// Black and white's adjacency map (`sidecar_color::developer`): the film's log exposure around each place, over
+// the whole frame at the maps' size; 1×1 when there is none.
+@group(0) @binding(5) var density_map: texture_2d<f32>;
 
 // Layer `layer` of the whole-frame maps at frame position `at` of a frame `frame` pixels across: the maps cover the
 // whole frame, one texel per `ceil(long edge / 1024)` pixels square (`sidecar_engine::maps::map_scale`).
@@ -99,12 +102,29 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   // Highlights, Shadows and Contrast on the scene's light: per pixel, or on the pixel's surroundings with its
   // own detail kept (`P.light.w`).
   c = light_apply(c, P.light, detail);
-  // Black and white: the film's exposure in place of the colour, before the tone map, as film is exposed.
-  if (P.mono.x > 0.5) { c = vec3f(mono_exposure(c, mono_lut, P.mono.y)); }
+  // Black and white: the film's exposure in place of the colour, before the tone map, as film is exposed; then
+  // what the developer makes of it.
+  if (P.mono.x > 0.5) {
+    let e = mono_exposure(c, mono_lut, P.mono.y);
+    // The adjacency map's own pass: the film's log exposure, nothing after it.
+    if (P.mono.z > 0.5) { return vec4f(vec3f(log2(max(e, 1e-6) / 0.18)), 1.0); }
+    var around = 0.0;
+    var adjacency = 0.0;
+    let map = vec2f(textureDimensions(density_map));
+    if (P.developer.x != 0.0 && map.x > 1.0) {
+      // The map averages `k` × `k` of the frame's pixels per texel (`sidecar_color::maps::map_scale`).
+      let k = max(ceil(max(frame.x, frame.y) / 1024.0), 1.0);
+      around = textureSampleLevel(density_map, mask_sampler, (vec2f(at) + 0.5) / k / map, 0.0).r;
+      adjacency = P.developer.x;
+    }
+    c = vec3f(developer_apply(e, around, adjacency, P.developer));
+  }
   // Grain, in the exposure the tone map is about to take, placed on the whole frame.
   if (P.grain.x > 0.0) {
-    c = grain_apply(c, grain_noise(at, P.grain.y * max(frame.x, frame.y)), P.grain.x, P.tone, developed);
+    c = grain_apply(c, grain_noise(at, P.grain.y * max(frame.x, frame.y)), P.grain.x, P.grain.z, P.tone, developed);
   }
+  // A stock's curve: the shadows, grain and all, bent into its fog, the highlights over its shoulder.
+  if (P.stock.x > 0.5) { c = vec3f(stock_print(c.r, P.stock, P.shoulder)); }
   var e: f32;
   if (developed) {
     // Already inside its own display gamut and already tone-mapped: neither step is the file's to take again.

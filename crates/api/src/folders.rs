@@ -232,6 +232,8 @@ mod tests {
         let root = Root {
             name: "Lib".into(),
             mount: lib.clone(),
+            #[cfg(feature = "immich")]
+            immich_prefix: None,
         };
         assert!(inside(&root, "").is_some());
         assert!(inside(&root, "2019/Holidays").is_some());

@@ -38,11 +38,18 @@
 	import { hasModule } from '$lib/modules';
 	import LutControls from '$lib/modules/luts/LutControls.svelte';
 	import FilmSection from '$lib/modules/film/FilmSection.svelte';
+	import StockControls from '$lib/modules/film/StockControls.svelte';
+	import { isMissing as stockMissing, stockFor } from '$lib/modules/film/stocks';
+	import StockLoader from '$lib/modules/film/StockLoader.svelte';
 	import { invertNegative, startNegative } from '$lib/modules/film/negative';
 	import { lookFor } from '$lib/modules/luts/look';
 	import { cachedTable, isMissing as lutMissing, loadTable } from '$lib/modules/luts/luts';
 	import LutLoader from '$lib/modules/luts/LutLoader.svelte';
 	import IncompleteEdit from '$lib/ui/IncompleteEdit.svelte';
+	import { MaskLibrary, type MaskSet } from '$lib/modules/masks/library';
+	import MaskLayerControls from '$lib/modules/masks/LayerControls.svelte';
+	import MaskNotice from '$lib/modules/masks/Notice.svelte';
+	import { decodeGrey as decodeFocus, rateEyes, weighByMask, type Eye, type Grey } from '$lib/modules/masks/peaking';
 	import type { Need } from '$lib/generated/edit/Need';
 	import ProofControls from '$lib/modules/proof/ProofControls.svelte';
 	import { ProofView } from '$lib/modules/proof/view.svelte';
@@ -173,7 +180,7 @@
 		['?', 'This list']
 	];
 	/** What the worker can do (`GET /api/capabilities`); null until it says. */
-	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[] } | null>(null);
+	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[]; models?: boolean } | null>(null);
 	let softwareNoticeDismissed = $state(false);
 	/** The editing tools put away so the photo has the screen: only the section tabs stay. Kept per device. */
 	let toolsHidden = $state(typeof localStorage !== 'undefined' && localStorage.getItem('sidecar.toolsHidden') === '1');
@@ -265,6 +272,17 @@
 	let lensMadeFrom = '';
 	/** Colour-range layers' selections, and the develop uniform and white balance of what is being shown. */
 	let colorSelections: ColorSelections | undefined;
+	/** The models' masks for this photo (module `masks`), and which there are: `null` until the worker says. */
+	let maskLibrary: MaskLibrary | undefined;
+	let maskSet = $state<MaskSet | null>(null);
+	let maskLibraryReady = $state(false);
+	/** Focus peaking on the subject alone, and each face's eyes rated for sharpness (module `masks`). */
+	let peakSubject = $state(false);
+	let focusGrey: Grey | null = null;
+	let eyes = $state<Eye[]>([]);
+	let eyeMarks = $state<{ x: number; y: number; sharp: boolean; label: string }[]>([]);
+	/** The model masks can be had here: the module, and the worker's `sidecar-ml` with its weights and a GPU. */
+	const modelMasks = $derived(hasModule(capabilities, 'masks') && capabilities?.models !== false);
 	let shownUniform: Uint8Array | undefined;
 	let shownBalance = '';
 	/** The layer being edited, and whether its mask is shown over the photo. */
@@ -314,10 +332,11 @@
 	function hasNeed(n: Need): boolean | null {
 		void needsTick;
 		if (!capabilities) return null;
-		if (n.kind === 'module') return hasModule(capabilities, n.name);
+		if (n.kind === 'module') return n.name === 'masks' ? modelMasks : hasModule(capabilities, n.name);
 		if (n.kind === 'lut') return !hasModule(capabilities, 'luts') ? false : cachedTable(n.id) ? true : lutMissing(n.id) ? false : null;
-		// A stock: none in this build until the film module's stock store.
-		return false;
+		// A stock (module `film`): its model fetched, or known missing.
+		if (!hasModule(capabilities, 'film')) return false;
+		return stockFor(n.id, () => needsTick++) ? true : stockMissing(n.id) ? false : null;
 	}
 	const missingNeeds = $derived(needs.filter((n) => hasNeed(n) === false));
 	/** Nothing is drawn while the edit needs what is missing, or not yet here. */
@@ -390,7 +409,9 @@
 	/** Resolve the edit through the colour packer — wasm, so it works with or without a GPU. */
 	function repack() {
 		const source = before ? compareEdit() : $state.snapshot(edit!);
-		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display);
+		// The stock the black and white names, once fetched (module `film`); without it, the film type's class.
+		const stock = hasModule(capabilities, 'film') ? stockFor(source.monochrome?.film, () => schedule(true)) : null;
+		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display, { modelMasks, stock });
 		shownUniform = packed.uniform;
 		shownBalance = JSON.stringify(source.whiteBalance);
 		if (!before) {
@@ -472,6 +493,12 @@
 		view.render(develop.output, canvas, viewport, (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0) | maskFlags, geometry, split && !before && splitTexture ? { texture: splitTexture, at: splitAt } : undefined);
 		markerPos = cropping ? null : imageToScreen(afPoint());
 		spotMarks = !cropping && (section === 'retouch' || retouchTool !== 'off') ? markSpots() : [];
+		eyeMarks = peaking && !cropping
+			? eyes.flatMap((e) => {
+					const p = imageToScreen({ x: e.at[0], y: e.at[1] });
+					return p ? [{ ...p, sharp: e.sharp, label: `${e.side === 'right' ? 'Right' : 'Left'} eye of face ${e.face + 1}: ${e.sharp ? 'sharp' : 'soft'} (${Math.round(e.score * 100)} %)` }] : [];
+				})
+			: [];
 		// The zoom readout: device pixels per output pixel, which is what the double tap's 100 % means. 0 at fit,
 		// where there is nothing to say and nothing to go back to.
 		zoomPercent = viewport.zoom > 1.001 ? Math.round(imageRect().fit * viewport.zoom * 100) : 0;
@@ -841,7 +868,7 @@
 	 * core doesn't make (docs/MODULES.md), which then weighs nothing.
 	 */
 	function layerTexture(i: number, m: MaskAdjustment): GPUTexture | undefined {
-		if (!m.strokes?.length && !m.range && !m.edge && stroke?.layer !== i && m.mask !== GRADIENT) return m.mask === COLOR ? colorTexture(i, m) : undefined;
+		if (!m.strokes?.length && !m.range && !m.edge && stroke?.layer !== i && m.mask !== GRADIENT) return m.mask === COLOR ? colorTexture(i, m) : m.mask === BRUSH ? undefined : maskTexture(m.mask);
 		const entry = layerEntry(i, m);
 		if (!entry) return undefined;
 		const size: [number, number] = [entry.painted.width, entry.painted.height];
@@ -854,6 +881,31 @@
 			entry.correctedFrom = from;
 		}
 		return entry.corrected;
+	}
+
+	/** A model's mask (module `masks`) once loaded; asked for, and drawn again when it lands, until then. */
+	function maskTexture(name: string): GPUTexture | undefined {
+		if (!maskLibrary || !modelMasks) return undefined;
+		const t = maskLibrary.ready(name);
+		if (!t) maskLibrary.load(name).then(() => schedule(true), () => {});
+		return t;
+	}
+
+	// Which masks the photo has, once they can be offered or are needed: the Masks section open (always on a wide
+	// screen), or an edit with layers.
+	$effect(() => {
+		if (maskLibraryReady && modelMasks && (section === 'masks' || wide || (edit?.masks?.length ?? 0) > 0)) loadMaskSet();
+	});
+
+	/** Ask the worker which masks this photo has — the first time for a photo, that computes them. */
+	function loadMaskSet() {
+		if (!maskLibrary || maskSet || !modelMasks) return;
+		maskLibrary.manifest().then((set) => {
+			maskSet = set;
+			// Faces arrived: the eyes can be rated.
+			if (set.faces.length) applyPeaking();
+			schedule(true);
+		});
 	}
 
 	/** A colour-range layer's selection (`$lib/color-range`), under the white balance of what is shown. */
@@ -872,7 +924,10 @@
 		} else if (m.mask === COLOR) {
 			base = colorTexture(i, m);
 			if (!base) return undefined;
-		} else if (m.mask !== BRUSH) return undefined;
+		} else if (m.mask !== BRUSH) {
+			base = maskTexture(m.mask);
+			if (!base) return undefined;
+		}
 		let entry = layerTextures.get(i);
 		if (!entry || entry.painted.width !== proxy.width || entry.painted.height !== proxy.height) {
 			entry?.painted.destroy();
@@ -1418,8 +1473,33 @@
 	/** The focus mask the view peaks with. */
 	async function useFocusMask(png: ArrayBuffer) {
 		focusMaskBytes = png;
+		if (modelMasks)
+			decodeFocus(png)
+				.then((g) => {
+					focusGrey = g;
+					applyPeaking();
+				})
+				.catch(() => {});
 		await view.loadFocusMask(png);
 		// The lens pass corrects the mask: make it run again.
+		lensMadeFrom = '';
+		schedule(true);
+	}
+
+	/**
+	 * With the model masks (module `masks`): the focus mask weighted by the subject mask when Subject is on, and the
+	 * eyes rated from the photo's own (an eye is sharp or not whatever else is).
+	 */
+	async function applyPeaking() {
+		if (!focusGrey || !focusMaskBytes) return;
+		eyes = maskSet?.faces?.length ? rateEyes(focusGrey, maskSet.faces) : [];
+		if (peakSubject && maskSet?.names.includes('subject') && maskLibrary) {
+			try {
+				view.setFocusMaskPixels(weighByMask(focusGrey, await decodeFocus(await (await api(`/api/assets/${key}/masks/subject`)).blob())));
+			} catch {
+				await view.loadFocusMask(focusMaskBytes);
+			}
+		} else await view.loadFocusMask(focusMaskBytes);
 		lensMadeFrom = '';
 		schedule(true);
 	}
@@ -1474,6 +1554,9 @@
 			MaskPainter.create(device)
 		]);
 		colorSelections = new ColorSelections(device, key, packer);
+		maskLibrary?.destroy();
+		maskLibrary = new MaskLibrary(device, key);
+		maskLibraryReady = true;
 		// For tests and for looking, as `?inspect` already leaves the proxy on the window: a real device loss
 		// followed by the real recovery. Destroying it invalidates every pipeline and texture built above, so
 		// what runs afterwards is the rebuild and nothing else.
@@ -1935,7 +2018,13 @@
 {/snippet}
 
 {#snippet monoSection()}
-	{#if edit}<MonoSection {edit} onchange={update} oncommit={committed} />{/if}
+	{#if edit}
+		<MonoSection {edit} onchange={update} oncommit={committed}>
+			{#snippet film()}
+				{#if hasModule(capabilities, 'film')}<StockControls edit={edit!} onchange={update} oncommit={committed} />{/if}
+			{/snippet}
+		</MonoSection>
+	{/if}
 {/snippet}
 
 {#snippet filmSection()}
@@ -1991,7 +2080,11 @@
 			oncommit={committed}
 			onshow={(on) => { maskShown = on; schedule(); }}
 			onbrush={(patch) => { Object.assign(brush, patch); schedule(); }}
-			/>
+			models={modelMasks && maskSet?.available ? maskSet.names : []}
+			>
+			{#snippet notice()}{#if modelMasks}<MaskNotice set={maskSet} />{/if}{/snippet}
+			{#snippet layerExtra(layer, i)}{#if modelMasks}<MaskLayerControls {layer} {i} set={maskSet} disabled={readOnly} onchange={setMask} oncommit={committed} />{/if}{/snippet}
+		</MasksPanel>
 	{/if}
 {/snippet}
 
@@ -2043,6 +2136,7 @@
 			<IncompleteEdit missing={missingNeeds} busy={session.saving} {readOnly} onwithout={editWithout}>
 				{#snippet load(n)}
 					{#if n.kind === 'lut' && hasModule(capabilities, 'luts')}<LutLoader need={n} onloaded={() => needsTick++} />{/if}
+					{#if n.kind === 'stock' && hasModule(capabilities, 'film')}<StockLoader need={n} onloaded={() => needsTick++} />{/if}
 				{/snippet}
 			</IncompleteEdit>
 		{/if}
@@ -2150,6 +2244,10 @@
 		{#if brushCursor && painting}
 			<div class="pointer-events-none absolute rounded-full border border-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.5)]" style="left: {brushCursor.x - brushCursor.r}px; top: {brushCursor.y - brushCursor.r}px; width: {brushCursor.r * 2}px; height: {brushCursor.r * 2}px;"></div>
 		{/if}
+		{#each eyeMarks as m, k (k)}
+			<!-- Each face's eyes, rated by the focus measure: green is sharp, amber soft (module `masks`). -->
+			<span class="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 {m.sharp ? 'border-[#3ddc84]' : 'border-dashed border-[#f5a524]'} shadow-[0_0_0_1px_rgba(0,0,0,0.4)]" style="left: {m.x}px; top: {m.y}px;" role="img" aria-label={m.label} title={m.label}></span>
+		{/each}
 		{#each spotMarks as m, i (i)}
 			<svg class="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
 				{#if m.from}
@@ -2377,6 +2475,9 @@
 				<div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-[0.6875rem]">
 					<div class="flex flex-wrap items-center gap-2">
 						<button type="button" aria-pressed={peaking} class="rounded-full px-2 py-0.5 {peaking ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => { peaking = !peaking; schedule(); }}>Focus peaking</button>
+						{#if peaking && modelMasks && maskSet?.names.includes('subject')}
+							<button type="button" aria-pressed={peakSubject} class="rounded-full px-2 py-0.5 {peakSubject ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="Peak only on the subject: is the subject sharp?" onclick={() => { peakSubject = !peakSubject; applyPeaking(); }}>Subject</button>
+						{/if}
 						{#if !fallback}
 							<button type="button" aria-pressed={loupeOver} class="rounded-full px-2 py-0.5 {loupeOver ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" title="The detail at full resolution, over the photo (Z opens Detail's own)" onclick={() => (loupeOver = !loupeOver)}>Loupe</button>
 							{#if hasModule(capabilities, 'proof')}

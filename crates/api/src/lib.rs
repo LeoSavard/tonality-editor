@@ -8,12 +8,24 @@ pub mod config;
 mod copies;
 pub mod export;
 mod folders;
+pub(crate) mod hooks;
+#[cfg(feature = "immich")]
+pub mod immich;
+#[cfg(feature = "immich")]
+pub(crate) mod immich_source;
 mod lensfun;
 #[cfg(feature = "luts")]
 pub mod luts;
+#[cfg(feature = "masks")]
+mod masks;
+pub mod person;
 pub mod presets;
 #[cfg(feature = "proof")]
 pub mod proof;
+#[cfg(feature = "immich")]
+pub mod signin;
+#[cfg(feature = "film")]
+pub mod stocks;
 pub mod store;
 
 use anyhow::Result;
@@ -43,19 +55,23 @@ pub struct App {
     pub http: reqwest::Client,
     pub store: Store,
     pub jobs: export::Jobs,
+    /// Sign-in with Immich (module `immich`), where `[immich] url` is set.
+    #[cfg(feature = "immich")]
+    pub signin: Option<signin::SignIn>,
 }
-
-/// The id of the one record each of settings, recent photos and presets: there is one person.
-pub(crate) const LOCAL: &str = "local";
 
 impl App {
     pub fn new(config: Config) -> Result<Arc<Self>> {
         let store = Store::new(config.server.state_dir.clone())?;
+        #[cfg(feature = "immich")]
+        let signin = signin::SignIn::new(&config.immich, &config.server.state_dir)?;
         Ok(Arc::new(Self {
             config,
             http: reqwest::Client::new(),
             store,
             jobs: export::Jobs::default(),
+            #[cfg(feature = "immich")]
+            signin,
         }))
     }
 
@@ -150,7 +166,11 @@ pub(crate) fn internal(e: anyhow::Error) -> Response {
 }
 
 /// Ingest an original found by browsing, remember where its key points, add it to Recent.
-async fn admit(app: &Arc<App>, path: std::path::PathBuf, file_name: String) -> Result<String> {
+pub(crate) async fn admit(
+    app: &Arc<App>,
+    path: std::path::PathBuf,
+    file_name: String,
+) -> Result<String> {
     let resp = app.ingest(&path).await?;
     if !resp.status().is_success() {
         anyhow::bail!("{}", resp.text().await.unwrap_or_default());
@@ -159,13 +179,14 @@ async fn admit(app: &Arc<App>, path: std::path::PathBuf, file_name: String) -> R
     let key = meta["assetKey"].as_str().unwrap_or_default().to_string();
     let rec = AssetRecord { path, file_name };
     app.store.put("assets", &key, &rec).await?;
+    crate::person::admitted(app, &key).await;
     let item = RecentItem {
         asset_key: key.clone(),
         file_name: rec.file_name,
         opened_at: sidecar_xmp::utc_now(),
     };
     app.store
-        .update("desk", LOCAL, |found: Option<Desk>| {
+        .update("desk", &crate::person::id(), |found: Option<Desk>| {
             let mut d = found.unwrap_or_default();
             d.recent.retain(|r| r.asset_key != key);
             d.recent.insert(0, item);
@@ -181,14 +202,18 @@ async fn admit(app: &Arc<App>, path: std::path::PathBuf, file_name: String) -> R
 pub(crate) const RECENT_KEPT: usize = 40;
 
 async fn get_settings(State(app): State<Arc<App>>) -> Response {
-    let d: Desk = app.store.get("desk", LOCAL).await.unwrap_or_default();
+    let d: Desk = app
+        .store
+        .get("desk", &crate::person::id())
+        .await
+        .unwrap_or_default();
     Json(d.settings).into_response()
 }
 
 async fn put_settings(State(app): State<Arc<App>>, Json(settings): Json<Settings>) -> Response {
     let saved = app
         .store
-        .update("desk", LOCAL, |found: Option<Desk>| Desk {
+        .update("desk", &crate::person::id(), |found: Option<Desk>| Desk {
             settings: settings.clone(),
             ..found.unwrap_or_default()
         })
@@ -200,7 +225,11 @@ async fn put_settings(State(app): State<Arc<App>>, Json(settings): Json<Settings
 }
 
 async fn recent(State(app): State<Arc<App>>) -> Response {
-    let d: Desk = app.store.get("desk", LOCAL).await.unwrap_or_default();
+    let d: Desk = app
+        .store
+        .get("desk", &crate::person::id())
+        .await
+        .unwrap_or_default();
     // A virtual copy's entry, from a build with the `copies` module, is kept but not offered by one without it.
     let openable: Vec<_> = d
         .recent
@@ -235,13 +264,17 @@ pub(crate) fn split_key(key: &str) -> Option<(&str, Option<&str>)> {
 /// The asset record, if the photo has been opened and is still where it was. A photo that moved is opened
 /// again from its folder: its key is its content, so its sidecar and cached proxies are found again.
 pub(crate) async fn asset_for(app: &App, key: &str) -> Option<AssetRecord> {
-    if !valid_key(key) {
+    if !valid_key(key) || !crate::person::may_open(app, key).await {
         return None;
     }
-    app.store
-        .get("assets", key)
-        .await
-        .filter(|r: &AssetRecord| r.path.is_file())
+    let rec: AssetRecord = app.store.get("assets", key).await?;
+    if rec.path.is_file() {
+        return Some(rec);
+    }
+    // Moved: a module may know where (Immich's storage template moves originals).
+    let found = crate::hooks::relocate(app, key, &rec).await?;
+    let _ = app.store.put("assets", key, &found).await;
+    Some(found)
 }
 
 pub(crate) async fn relay(resp: reqwest::Result<reqwest::Response>) -> Response {
@@ -298,7 +331,7 @@ struct ProxyQuery {
 ///
 /// Both are keyed by content hash, so a success is cached for a day. A failure is not: the browser would
 /// go on showing a broken photo long after the worker recovered.
-async fn pixels(app: &Arc<App>, key: &str, worker_path: String) -> Response {
+pub(crate) async fn pixels(app: &Arc<App>, key: &str, worker_path: String) -> Response {
     let Some(rec) = asset_for(app, key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -428,6 +461,10 @@ pub const MODULES: &[&str] = &[
     "copies",
     #[cfg(feature = "film")]
     "film",
+    #[cfg(feature = "immich")]
+    "immich",
+    #[cfg(feature = "masks")]
+    "masks",
 ];
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
@@ -633,6 +670,7 @@ async fn write_sidecar(
     let roots = app.config.canonical_mounts();
     let path = rec.path.clone();
     let key = key.to_string();
+    let existed = sidecar_xmp::sidecar_path_for(&path).exists();
     let result = tokio::task::spawn_blocking(move || {
         let writable = sidecar_xmp::writable_beside(&path);
         let mut state = None;
@@ -675,7 +713,12 @@ async fn write_sidecar(
     })
     .await;
     match result {
-        Ok(Ok(state)) => state.into_response(),
+        Ok(Ok(state)) => {
+            if !existed {
+                crate::hooks::sidecar_created(app, &rec.path);
+            }
+            state.into_response()
+        }
         Ok(Err(resp)) => *resp,
         Err(e) => internal(e.into()),
     }
@@ -1006,6 +1049,35 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         )
         .route("/api/proofs/{id}", axum::routing::delete(proof::remove))
         .route("/api/proofs/{id}/table", get(proof::table));
+    #[cfg(feature = "immich")]
+    let api = api
+        .route(
+            "/api/session",
+            get(signin::session)
+                .post(signin::sign_in)
+                .delete(signin::sign_out),
+        )
+        .route(
+            "/api/immich/assets/{id}/thumbnail",
+            get(immich_source::thumbnail),
+        );
+    #[cfg(feature = "masks")]
+    let api = api
+        .route("/api/models", get(masks::models))
+        .route("/api/assets/{key}/masks", get(masks::list))
+        .route("/api/assets/{key}/masks/{name}", get(masks::one));
+    #[cfg(feature = "film")]
+    let api = {
+        app.start_stock_sync();
+        api.route(
+            "/api/stocks",
+            get(stocks::list)
+                .post(stocks::import)
+                .layer(axum::extract::DefaultBodyLimit::max(stocks::FILE_LIMIT)),
+        )
+        .route("/api/stocks/{id}", get(stocks::get).delete(stocks::remove))
+        .route("/api/stocks/{id}/file", get(stocks::file))
+    };
     #[cfg(feature = "copies")]
     let api = api
         .route(
@@ -1067,8 +1139,20 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
             axum::routing::post(parity_upload)
                 .layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
         );
-    module_routes(&app, api)
-        .fallback_service(web)
+    let routes = module_routes(&app, api).fallback_service(web);
+    // Immich (module `immich`): a photo opened from Immich, then — around everything, so it runs first — every
+    // request signed in, and run as its person.
+    #[cfg(feature = "immich")]
+    let routes = routes
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            immich_source::open_layer,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            signin::layer,
+        ));
+    routes
         // Proxies compress with brotli for Safari and zstd for Chromium.
         .layer(
             CompressionLayer::new()
@@ -1116,7 +1200,9 @@ mod tests {
             feature = "luts",
             feature = "proof",
             feature = "copies",
-            feature = "film"
+            feature = "film",
+            feature = "immich",
+            feature = "masks"
         )))]
         assert!(MODULES.is_empty(), "the core build answers an empty list");
         let out = with_modules(serde_json::json!({ "gpu": true, "adapter": null }), MODULES);

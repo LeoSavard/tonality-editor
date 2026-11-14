@@ -6,8 +6,11 @@
 #   SIDECAR_FOLDERS="/a /b"      more folders, mounted read-only: they can be browsed and developed, and an
 #                                edit made there is refused rather than written
 #   SIDECAR_GPU=none             no GPU device: the worker falls back to Mesa's software Vulkan (lavapipe)
+#   SIDECAR_CONFIG=path.toml     a configuration file (a module's settings: `[immich]` for sign-in), inside the
+#                                checkout so the container sees it
 #   SIDECAR_FEATURES=full        build the server with every module (docs/MODULES.md), or name modules'
-#                                features, comma-separated; unset is the core
+#                                features, comma-separated; unset is the core. With `masks` (or `full`) and the
+#                                weights from ./dev/ml-models, sidecar-ml is built and the model masks work.
 #
 # Each checkout gets its own container (sidecar-core-serve-<worktree>), port and state, so several can run at
 # once. The port is SIDECAR_PORT, or the first free one from 8091 — 8090 is left to a real deployment.
@@ -45,8 +48,18 @@ for f in ${SIDECAR_FOLDERS:-}; do
 done
 
 features="${SIDECAR_FEATURES:+--features $SIDECAR_FEATURES}"
+# The model masks (module `masks`), as in the -ml image, once ./dev/ml-models has written the weights.
+ml=""
+case ",${SIDECAR_FEATURES:-}," in
+  *,full,*|*,masks,*)
+    if [ -f "$here/testdata/cache/ml-models/birefnet.bpk" ]; then
+      ml='cargo build -q --profile dev-serve -p sidecar-ml && export SIDECAR_ML=$SIDECAR_TARGET_DIR/dev-serve/sidecar-ml SIDECAR_ML_MODELS=/src/testdata/cache/ml-models &&'
+    else
+      echo "no model weights in testdata/cache/ml-models: masks are unavailable (./dev/ml-models fetches them)" >&2
+    fi ;;
+esac
 setup='cd web && { [ -d node_modules ] || npm ci; } && npm run -s generate'
-server="cargo run -q --profile dev-serve -p sidecar $features -- serve --listen 0.0.0.0:8080 --web web/build --state $SIDECAR_STATE_DIR --cache /cache/core/render-cache $folders"
+server="$ml cargo run -q --profile dev-serve -p sidecar $features -- serve ${SIDECAR_CONFIG:+--config $SIDECAR_CONFIG} --listen 0.0.0.0:8080 --web web/build --state $SIDECAR_STATE_DIR --cache /cache/core/render-cache $folders"
 if [ "$web" = 1 ]; then
   run="$setup && cd .. && cargo build -q --profile dev-serve -p sidecar $features && { $server & } && cd web && SIDECAR_API=http://127.0.0.1:8080 exec npx vite dev --host 0.0.0.0 --port 5173 --strictPort"
   echo "editor (live reload): http://127.0.0.1:$webport   api: http://127.0.0.1:$port   container: $name"

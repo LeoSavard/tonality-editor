@@ -14,6 +14,10 @@ pub struct Config {
     pub roots: Vec<Root>,
     #[serde(default)]
     pub lensfun: Lensfun,
+    /// The Immich library and sign-in (module `immich`). Without the module, `[immich]` is ignored.
+    #[cfg(feature = "immich")]
+    #[serde(default)]
+    pub immich: crate::immich::ImmichConfig,
 }
 
 /// The lensfun database, fetched for lenses whose files carry no correction (DESIGN.md §15). Not shipped in
@@ -66,11 +70,16 @@ impl Default for Server {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Root {
     pub name: String,
     /// The folder, as this process sees it.
     pub mount: PathBuf,
+    /// Where Immich keeps this folder, as an asset's `originalPath` starts (module `immich`): how an Immich asset
+    /// is found on disk. `None` for a folder Immich knows nothing about.
+    #[cfg(feature = "immich")]
+    #[serde(default)]
+    pub immich_prefix: Option<String>,
 }
 
 impl Config {
