@@ -12,9 +12,11 @@ path = "src/main.rs"
 
 [features]
 # Every module's devtools commands and parity cases (docs/MODULES.md): the full build.
-full = ["luts", "merge", "masks"]
+full = ["luts", "merge", "masks", "film"]
 # Model masks: the parity cases render their model-mask layers (synthetic textures), as the masks module does.
 masks = []
+# Film: `stock check`, for a stock file read from a datasheet (docs/STOCKS.md).
+film = []
 # Look LUTs: the `look` parity case.
 luts = []
 # Multi-frame merges (docs/MODULES.md): `align`, `hdr`, `pano`, `hdri` and `stack`, through sidecar-merge.

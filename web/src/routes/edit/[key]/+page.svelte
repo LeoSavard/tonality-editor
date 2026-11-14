@@ -38,6 +38,9 @@
 	import { hasModule } from '$lib/modules';
 	import LutControls from '$lib/modules/luts/LutControls.svelte';
 	import FilmSection from '$lib/modules/film/FilmSection.svelte';
+	import StockControls from '$lib/modules/film/StockControls.svelte';
+	import { isMissing as stockMissing, stockFor } from '$lib/modules/film/stocks';
+	import StockLoader from '$lib/modules/film/StockLoader.svelte';
 	import { invertNegative, startNegative } from '$lib/modules/film/negative';
 	import { lookFor } from '$lib/modules/luts/look';
 	import { cachedTable, isMissing as lutMissing, loadTable } from '$lib/modules/luts/luts';
@@ -331,8 +334,9 @@
 		if (!capabilities) return null;
 		if (n.kind === 'module') return n.name === 'masks' ? modelMasks : hasModule(capabilities, n.name);
 		if (n.kind === 'lut') return !hasModule(capabilities, 'luts') ? false : cachedTable(n.id) ? true : lutMissing(n.id) ? false : null;
-		// A stock: none in this build until the film module's stock store.
-		return false;
+		// A stock (module `film`): its model fetched, or known missing.
+		if (!hasModule(capabilities, 'film')) return false;
+		return stockFor(n.id, () => needsTick++) ? true : stockMissing(n.id) ? false : null;
 	}
 	const missingNeeds = $derived(needs.filter((n) => hasNeed(n) === false));
 	/** Nothing is drawn while the edit needs what is missing, or not yet here. */
@@ -405,7 +409,9 @@
 	/** Resolve the edit through the colour packer — wasm, so it works with or without a GPU. */
 	function repack() {
 		const source = before ? compareEdit() : $state.snapshot(edit!);
-		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display, { modelMasks });
+		// The stock the black and white names, once fetched (module `film`); without it, the film type's class.
+		const stock = hasModule(capabilities, 'film') ? stockFor(source.monochrome?.film, () => schedule(true)) : null;
+		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display, { modelMasks, stock });
 		shownUniform = packed.uniform;
 		shownBalance = JSON.stringify(source.whiteBalance);
 		if (!before) {
@@ -2012,7 +2018,13 @@
 {/snippet}
 
 {#snippet monoSection()}
-	{#if edit}<MonoSection {edit} onchange={update} oncommit={committed} />{/if}
+	{#if edit}
+		<MonoSection {edit} onchange={update} oncommit={committed}>
+			{#snippet film()}
+				{#if hasModule(capabilities, 'film')}<StockControls edit={edit!} onchange={update} oncommit={committed} />{/if}
+			{/snippet}
+		</MonoSection>
+	{/if}
 {/snippet}
 
 {#snippet filmSection()}
@@ -2124,6 +2136,7 @@
 			<IncompleteEdit missing={missingNeeds} busy={session.saving} {readOnly} onwithout={editWithout}>
 				{#snippet load(n)}
 					{#if n.kind === 'lut' && hasModule(capabilities, 'luts')}<LutLoader need={n} onloaded={() => needsTick++} />{/if}
+					{#if n.kind === 'stock' && hasModule(capabilities, 'film')}<StockLoader need={n} onloaded={() => needsTick++} />{/if}
 				{/snippet}
 			</IncompleteEdit>
 		{/if}

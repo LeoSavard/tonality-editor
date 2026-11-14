@@ -3,6 +3,7 @@
 // and the WGSL is the same composed file, so the parity harness can compare the two renders directly.
 import developWgsl from './wgsl/client_develop.wgsl?raw';
 import mapDownWgsl from './wgsl/client_map_down.wgsl?raw';
+import densityBlurWgsl from './wgsl/client_density_blur.wgsl?raw';
 import profileWgsl from './wgsl/client_profile.wgsl?raw';
 import type { ProfilePass } from '$lib/color/pack';
 import defringeWgsl from './wgsl/client_defringe.wgsl?raw';
@@ -21,8 +22,11 @@ const MAX_MASKS = 8;
 const LUT = 4096;
 /** The whole-frame maps' long edge, at most: `sidecar_engine`'s `MAP_LONG`. */
 const MAP_LONG = 1024;
-/** Float offset of `DevelopParams.local` (crates/color/src/params.rs): Texture, Clarity, on, Dehaze. */
+/** Float offsets in `DevelopParams` (crates/color/src/params.rs): `mono`; `local` (Texture, Clarity, on,
+ *  Dehaze); `developer`. */
+const MONO = 68;
 const LOCAL = 96;
+const DEVELOPER = 108;
 /** Layers of develop's whole-frame maps: local contrast, Dehaze's transmission, the airlight. */
 const MAP_LAYERS = 3;
 
@@ -61,6 +65,11 @@ export class DevelopPass {
 	private local?: { small: GPUTexture; map: GPUTexture; haze: GPUTexture; air: GPUTexture; maps: GPUTexture; params: GPUBuffer };
 	private noMaps: GPUTexture;
 	private boundMaps?: GPUTexture;
+	/** Black and white's adjacency map and what it is made in (`sidecar_color::developer`): the averaged-down picture,
+	 *  developed to the film's log exposure, blurred across and down. */
+	private densityBlur: GPUComputePipeline;
+	private density?: { small: GPUTexture; exposure: GPUTexture; across: GPUTexture; map: GPUTexture; ubo: GPUBuffer; params: GPUBuffer[] };
+	private boundDensity?: GPUTexture;
 	/** Retouch (`./retouch`): the proxy with the edit's spots applied, and what it was made from. */
 	private retouchPass: RetouchPass;
 	private retouched?: { out: GPUTexture; scratch: GPUTexture; key: string };
@@ -83,12 +92,13 @@ export class DevelopPass {
 	private proof?: Post;
 	private stages: GPUTexture[] = [];
 
-	private constructor(device: GPUDevice, pipeline: GPURenderPipeline, layout: GPUBindGroupLayout, maskLayout: GPUBindGroupLayout, mapDown: GPUComputePipeline, localMap: LocalMap, retouchPass: RetouchPass, profilePipeline: GPUComputePipeline, defringePipeline: GPUComputePipeline, lookPipeline: GPUComputePipeline) {
+	private constructor(device: GPUDevice, pipeline: GPURenderPipeline, layout: GPUBindGroupLayout, maskLayout: GPUBindGroupLayout, mapDown: GPUComputePipeline, densityBlur: GPUComputePipeline, localMap: LocalMap, retouchPass: RetouchPass, profilePipeline: GPUComputePipeline, defringePipeline: GPUComputePipeline, lookPipeline: GPUComputePipeline) {
 		this.device = device;
 		this.pipeline = pipeline;
 		this.layout = layout;
 		this.maskLayout = maskLayout;
 		this.mapDown = mapDown;
+		this.densityBlur = densityBlur;
 		this.localMap = localMap;
 		this.noMaps = device.createTexture({ label: 'no maps', size: [1, 1, MAP_LAYERS], format: 'rgba32float', usage: GPUTextureUsage.TEXTURE_BINDING });
 		this.retouchPass = retouchPass;
@@ -118,7 +128,8 @@ export class DevelopPass {
 				{ binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
 				{ binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '1d' } },
 				{ binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } },
-				{ binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' } }
+				{ binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' } },
+				{ binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } }
 			]
 		});
 		// Mirrors crates/engine/src/develop.rs: the mask uniforms, a linear sampler, a texture per slot.
@@ -138,15 +149,16 @@ export class DevelopPass {
 			fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] },
 			primitive: { topology: 'triangle-list' }
 		});
-		const [mapDown, localMap, retouchPass, profilePipeline, defringePipeline, lookPipeline] = await Promise.all([
+		const [mapDown, densityBlur, localMap, retouchPass, profilePipeline, defringePipeline, lookPipeline] = await Promise.all([
 			kernel(device, 'map down', mapDownWgsl, ['uniform', 'texture', 'storage']),
+			kernel(device, 'density blur', densityBlurWgsl, ['uniform', 'texture', 'storage']),
 			LocalMap.create(device),
 			RetouchPass.create(device),
 			kernel(device, 'camera profile', profileWgsl, ['uniform', 'texture', 'texture3d', 'texture3d', 'storage']),
 			kernel(device, 'defringe', defringeWgsl, ['uniform', 'texture', 'storage']),
 			kernel(device, 'look', lookWgsl, ['uniform', 'texture', 'storage', 'texture3d'])
 		]);
-		return new DevelopPass(device, pipeline, layout, maskLayout, mapDown, localMap, retouchPass, profilePipeline, defringePipeline, lookPipeline);
+		return new DevelopPass(device, pipeline, layout, maskLayout, mapDown, densityBlur, localMap, retouchPass, profilePipeline, defringePipeline, lookPipeline);
 	}
 
 	get output(): GPUTexture | undefined {
@@ -341,6 +353,12 @@ export class DevelopPass {
 		new Uint8Array(this.uniform.buffer).set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
 	}
 
+	/** Black and white, a developer with adjacency: `crates/engine`'s `needs_density_map`. */
+	private get needsDensityMap(): boolean {
+		const u = this.uniform;
+		return u[MONO + 2] < 0.5 && u[MONO] > 0.5 && u[DEVELOPER] !== 0;
+	}
+
 	/** Texture or Clarity is on: `crates/engine`'s `needs_local_map`. */
 	private get needsLocalMap(): boolean {
 		return this.uniform[LOCAL + 2] > 0.5;
@@ -409,6 +427,51 @@ export class DevelopPass {
 		pass.end();
 	}
 
+	/**
+	 * The adjacency map over the picture develop reads, as `DevelopPass::density_map` makes it on the server:
+	 * averaged down by the maps' whole number, developed to the film's log exposure, blurred over the developer's
+	 * reach.
+	 */
+	private buildDensityMap(masks: GPUBindGroup) {
+		// Before the defringe and profile passes, as the worker's map is made.
+		const input = this.input ?? this.proxy!;
+		const [w, h] = [input.width, input.height];
+		const k = Math.max(1, Math.ceil(Math.max(w, h) / MAP_LONG));
+		const [mw, mh] = [Math.ceil(w / k), Math.ceil(h / k)];
+		if (this.density?.map.width !== mw || this.density?.map.height !== mh) {
+			if (this.density) for (const t of [this.density.small, this.density.exposure, this.density.across, this.density.map]) t.destroy();
+			const small = (label: string) => this.storage(label, mw, mh);
+			const params = [0, 1, 2].map(() => this.device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+			this.density = {
+				small: small('density source'),
+				exposure: this.device.createTexture({ label: 'density exposure', size: [mw, mh], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }),
+				across: small('density across'),
+				map: small('density map'),
+				ubo: this.density?.ubo ?? this.device.createBuffer({ label: 'density develop params', size: DEVELOP_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
+				params
+			};
+			this.bindGroup = undefined;
+		}
+		const d = this.density;
+		const own = this.uniform.slice();
+		own[MONO + 2] = 1;
+		// The film's exposure, without Texture, Clarity or Dehaze, as on the server.
+		own.fill(0, LOCAL, LOCAL + 4);
+		this.device.queue.writeBuffer(d.ubo, 0, own);
+		const sigma = (this.uniform[DEVELOPER + 1] * Math.max(w, h)) / k;
+		this.device.queue.writeBuffer(d.params[0], 0, new Float32Array([k, 0, 0, 0]));
+		this.device.queue.writeBuffer(d.params[1], 0, new Float32Array([sigma, 1, 0, 0]));
+		this.device.queue.writeBuffer(d.params[2], 0, new Float32Array([sigma, 0, 1, 0]));
+		let encoder = this.device.createCommandEncoder();
+		this.dispatch(encoder, this.mapDown, d.params[0], input, d.small);
+		this.device.queue.submit([encoder.finish()]);
+		this.drawWith(this.groupFor(d.ubo, d.small, this.noMaps, this.noMask), d.exposure, masks);
+		encoder = this.device.createCommandEncoder();
+		this.dispatch(encoder, this.densityBlur, d.params[1], d.exposure, d.across);
+		this.dispatch(encoder, this.densityBlur, d.params[2], d.across, d.map);
+		this.device.queue.submit([encoder.finish()]);
+	}
+
 	setToneLut(lut: Float32Array) {
 		if (!this.lut || this.lut.width !== lut.length) {
 			this.lut?.destroy();
@@ -457,7 +520,7 @@ export class DevelopPass {
 		});
 	}
 
-	private groupFor(ubo: GPUBuffer, input: GPUTexture, maps: GPUTexture): GPUBindGroup {
+	private groupFor(ubo: GPUBuffer, input: GPUTexture, maps: GPUTexture, density: GPUTexture): GPUBindGroup {
 		return this.device.createBindGroup({
 			layout: this.layout,
 			entries: [
@@ -465,13 +528,18 @@ export class DevelopPass {
 				{ binding: 1, resource: input.createView() },
 				{ binding: 2, resource: this.lut!.createView() },
 				{ binding: 3, resource: this.mono.createView() },
-				{ binding: 4, resource: maps.createView({ dimension: '2d-array' }) }
+				{ binding: 4, resource: maps.createView({ dimension: '2d-array' }) },
+				{ binding: 5, resource: density.createView() }
 			]
 		});
 	}
 
 	private draw(target: GPUTexture, masks: GPUBindGroup) {
 		if (!this.source || !this.lut) throw new Error('develop pass needs a source and a tone LUT');
+		if (this.needsDensityMap) this.buildDensityMap(masks);
+		const density = this.needsDensityMap && this.density ? this.density.map : this.noMask;
+		if (density !== this.boundDensity) this.bindGroup = undefined;
+		this.boundDensity = density;
 		const wantMaps = this.needsLocalMap || this.needsHazeMap;
 		const input = this.developInput();
 		// The maps read the picture before the defringe and profile passes, as the worker's do.
@@ -480,7 +548,7 @@ export class DevelopPass {
 		if (maps !== this.boundMaps || input !== this.boundInput) this.bindGroup = undefined;
 		this.boundMaps = maps;
 		this.boundInput = input;
-		this.bindGroup ??= this.groupFor(this.ubo, input, maps);
+		this.bindGroup ??= this.groupFor(this.ubo, input, maps, density);
 		// The look, then a soft proof, over the developed picture: the look as the worker applies it, the proof
 		// for the screen alone.
 		const posts = [this.look, this.proof].filter((p): p is Post => !!p);

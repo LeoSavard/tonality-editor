@@ -175,7 +175,11 @@ impl Rendering {
     }
 
     pub fn pack(&self, edit: &EditParams, display: DisplaySpace) -> Packed {
-        sidecar_color::params::pack_with(edit, &self.color, self.kind, display, &crate::PROVIDED)
+        let with = sidecar_color::params::Provided {
+            stock: crate::stocks::for_edit(edit).map(|s| (*s).clone()),
+            ..crate::PROVIDED
+        };
+        sidecar_color::params::pack_with(edit, &self.color, self.kind, display, &with)
     }
 
     /// The lens pass's uniforms for this edit over a texture holding the whole frame at `frame` pixels, with
@@ -352,6 +356,7 @@ pub fn masks_for<'a>(
         mono: &packed.mono_lut,
         local: None,
         haze: None,
+        density: None,
         profile: packed.profile.as_ref(),
         defringe: packed.defringe.as_deref(),
         look: look.map(crate::luts::Loaded::look),

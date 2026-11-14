@@ -6,8 +6,10 @@ the scene's light; and grain, in colour or not. -->
 	import { decimals } from '$lib/ui/format';
 	import { grainMicrons } from '$lib/state/edit-view';
 	import type { SectionProps } from './section';
+	import type { Snippet } from 'svelte';
 
-	let { edit, onchange, oncommit }: SectionProps = $props();
+	/** `film`: what the `film` module adds to black and white — a stock, the developer — where it is built in. */
+	let { edit, onchange, oncommit, film }: SectionProps & { film?: Snippet } = $props();
 
 	/** The film types `sidecar_color::spectral` knows, and what each does to colours. */
 	const FILMS = [
@@ -93,6 +95,7 @@ the scene's light; and grain, in colour or not. -->
 		</div>
 		<p class="text-xs text-muted">Film has no white balance: under a tungsten bulb it gets plenty of red and little blue, so reds and skin print lighter and blues darker than in daylight. From white balance takes the light the white balance names.</p>
 		<p class="text-xs text-muted">Each colour's spectrum is estimated from the photo, then seen as the film type would: the types are their classes' sensitivities, not any one stock.</p>
+		{@render film?.()}
 	{/if}
 	<p class="pt-1 text-[11px] font-medium tracking-wide text-muted uppercase">Grain</p>
 	<Slider id="grain-amount" label="Amount" value={edit.grain?.amount ?? 0} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setGrain('amount', v)} {oncommit} />

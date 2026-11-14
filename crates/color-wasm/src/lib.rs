@@ -20,7 +20,8 @@ struct Request {
     source: SourceKind,
     #[serde(default)]
     display: DisplaySpace,
-    /// What the browser provides beyond the core (`Provided`): the model masks' textures with module `masks`.
+    /// What the browser provides beyond the core (`Provided`): the model masks' textures with module `masks`, the
+    /// stock the edit's black and white names with module `film`.
     #[serde(default)]
     provided: sidecar_color::params::Provided,
 }

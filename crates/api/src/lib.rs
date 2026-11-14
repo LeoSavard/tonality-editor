@@ -16,6 +16,8 @@ mod masks;
 pub mod presets;
 #[cfg(feature = "proof")]
 pub mod proof;
+#[cfg(feature = "film")]
+pub mod stocks;
 pub mod store;
 
 use anyhow::Result;
@@ -1015,6 +1017,18 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         .route("/api/models", get(masks::models))
         .route("/api/assets/{key}/masks", get(masks::list))
         .route("/api/assets/{key}/masks/{name}", get(masks::one));
+    #[cfg(feature = "film")]
+    let api = {
+        app.start_stock_sync();
+        api.route(
+            "/api/stocks",
+            get(stocks::list)
+                .post(stocks::import)
+                .layer(axum::extract::DefaultBodyLimit::max(stocks::FILE_LIMIT)),
+        )
+        .route("/api/stocks/{id}", get(stocks::get).delete(stocks::remove))
+        .route("/api/stocks/{id}/file", get(stocks::file))
+    };
     #[cfg(feature = "copies")]
     let api = api
         .route(

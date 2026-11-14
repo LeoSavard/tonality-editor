@@ -8,7 +8,8 @@ version.workspace = true
 [features]
 # Look LUTs (docs/MODULES.md): the worker keeps the api's LUTs and renders through them.
 luts = []
-# Film (docs/MODULES.md): the worker renders an edit using it (a negative; stocks and developers from 5b on).
+# Film (docs/MODULES.md): the worker renders a negative, and keeps the api's stock files and renders black and white
+# through them.
 film = []
 # Model masks (docs/MODULES.md): subject, skin, hair, clothes, depth and sky, made by `sidecar-ml` (crates/ml, a
 # program of its own the worker starts) and refined against the photo.

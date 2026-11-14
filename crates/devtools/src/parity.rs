@@ -406,6 +406,28 @@ fn cases() -> Vec<Fixture> {
     // Black and white under a light other than daylight.
     let mut mono_tungsten = grain(&layered_mono, 50.0, 60.0);
     mono_tungsten.monochrome.as_mut().unwrap().light = "tungsten".into();
+    // Developers (every build: the stages are not gated): adjacency through the map each side builds from the
+    // picture, development, compensation, the stain's grain masking; and a light other than daylight.
+    let developed_mono = |e: &EditParams, developer: &str, development: f64, light: &str| {
+        let mut e = e.clone();
+        let m = e.monochrome.as_mut().unwrap();
+        (m.developer, m.development, m.light) = (developer.into(), development, light.into());
+        e
+    };
+    let dev_acutance = developed_mono(&grain_mono, "acutance", 1.0, "daylight");
+    let dev_staining = developed_mono(
+        &grain(&layered_mono, 50.0, 60.0),
+        "staining",
+        -1.0,
+        "tungsten",
+    );
+    let dev_compensating = developed_mono(&graded_mono, "compensating", 0.5, "white-balance");
+    // A stock from its file: the synthetic test stock's sensitivity and curve (`SYNTHETIC_STOCK`), with grain and
+    // a developer, and behind a red filter.
+    let mut stock_grain = developed_mono(&grain_mono, "staining", 0.0, "daylight");
+    stock_grain.monochrome.as_mut().unwrap().film = "sidecar-synthetic".into();
+    let mut stock_red = graded_mono.clone();
+    stock_red.monochrome.as_mut().unwrap().film = "sidecar-synthetic".into();
     let mut lens = EditParams {
         lens: Some(sidecar_color::params::Lens {
             profile: "sony".into(),
@@ -747,6 +769,26 @@ fn cases() -> Vec<Fixture> {
             None,
         ),
     ];
+    for (name, edit, display) in [
+        ("dev-acutance", dev_acutance, DisplaySpace::Srgb),
+        ("dev-staining-layers", dev_staining, DisplaySpace::Srgb),
+        (
+            "dev-compensating",
+            dev_compensating,
+            DisplaySpace::DisplayP3,
+        ),
+        ("stock-synthetic", stock_grain, DisplaySpace::Srgb),
+        ("stock-synthetic-red", stock_red, DisplaySpace::Srgb),
+    ] {
+        cases.push((
+            name.into(),
+            nikon_d850(),
+            SourceKind::Raw,
+            edit,
+            display,
+            None,
+        ));
+    }
     // A film negative inverted by its density, its base an orange mask (every build: the stage is not gated).
     cases.push((
         "negative".into(),
@@ -783,6 +825,17 @@ fn cases() -> Vec<Fixture> {
     cases
 }
 
+/// The synthetic stock the tests use (`crates/color/testdata/synthetic-stock.json`): made for the purpose, it
+/// describes no product. `pack_with` takes it only for an edit naming it.
+fn synthetic_stock() -> sidecar_color::stock::StockModel {
+    sidecar_color::stock::StockFile::parse(include_bytes!(
+        "../../color/testdata/synthetic-stock.json"
+    ))
+    .expect("the synthetic stock reads")
+    .model()
+    .expect("it is black and white")
+}
+
 pub fn fixtures(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     let mut index = Vec::new();
@@ -797,6 +850,7 @@ pub fn fixtures(dir: &Path) -> Result<()> {
             display,
             &sidecar_color::params::Provided {
                 model_masks: cfg!(feature = "masks"),
+                stock: Some(synthetic_stock()),
             },
         );
         std::fs::write(dir.join(format!("{name}.src.f16")), src.to_f16_bytes())?;
@@ -1028,6 +1082,7 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
                 mono: &mono,
                 local: None,
                 haze: None,
+                density: None,
                 profile: profile.as_ref(),
                 defringe: defringe.as_deref(),
                 look,

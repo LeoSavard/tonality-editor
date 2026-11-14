@@ -54,11 +54,14 @@ impl EditParams {
             out.push(module("masks"));
         }
         let mut stocks = Vec::new();
-        if let Some(m) = &self.monochrome
-            && !is_class(&m.film)
-        {
-            out.push(module("film"));
-            stocks.push(Need::Stock { id: m.film.clone() });
+        if let Some(m) = &self.monochrome {
+            if !is_class(&m.film) {
+                out.push(module("film"));
+                stocks.push(Need::Stock { id: m.film.clone() });
+            }
+            if m.developer != "standard" || m.development != 0.0 {
+                out.push(module("film"));
+            }
         }
         out.extend(stocks);
         let mut seen = Vec::new();
@@ -101,6 +104,10 @@ impl EditParams {
                 .any(|n| matches!(n, Need::Stock { id } if id == &m.film));
             if (film || stock_missing) && !is_class(&m.film) {
                 m.film = "panchromatic".into();
+            }
+            if film {
+                m.developer = "standard".into();
+                m.development = 0.0;
             }
         }
         e
@@ -167,6 +174,7 @@ mod tests {
             negative: Some(Negative::default()),
             monochrome: Some(Monochrome {
                 film: "tri-x-400".into(),
+                developer: "staining".into(),
                 filter: "red".into(),
                 ..Default::default()
             }),
@@ -177,8 +185,8 @@ mod tests {
         }]);
         let m = stock_only.monochrome.as_ref().unwrap();
         assert_eq!(
-            (m.film.as_str(), m.filter.as_str()),
-            ("panchromatic", "red")
+            (m.film.as_str(), m.developer.as_str(), m.filter.as_str()),
+            ("panchromatic", "staining", "red")
         );
         assert!(stock_only.negative.is_some());
         let no_film = e.without(&[Need::Module {
@@ -198,7 +206,10 @@ mod tests {
             ..Default::default()
         };
         assert!(!subject.renders());
-        assert!(subject.renders_with(&Provided { model_masks: true }));
+        assert!(subject.renders_with(&Provided {
+            model_masks: true,
+            ..Default::default()
+        }));
         let within = MaskAdjustment {
             mask: crate::color_range::COLOR.into(),
             color: Some(crate::color_range::ColorRange {
@@ -207,7 +218,13 @@ mod tests {
             }),
             ..Default::default()
         };
-        assert!(!within.renders() && within.renders_with(&Provided { model_masks: true }));
+        assert!(
+            !within.renders()
+                && within.renders_with(&Provided {
+                    model_masks: true,
+                    ..Default::default()
+                })
+        );
         let e = EditParams {
             masks: vec![subject, within],
             ..Default::default()

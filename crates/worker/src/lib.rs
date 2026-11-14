@@ -37,6 +37,18 @@ pub mod model_masks;
 pub mod models;
 pub mod needs;
 pub mod overlays;
+#[cfg(feature = "film")]
+pub mod stocks;
+/// Without the `film` module there is no stock to load: an edit naming one keeps it and renders without it
+/// (docs/MODULES.md).
+#[cfg(not(feature = "film"))]
+pub mod stocks {
+    pub fn for_edit(
+        _: &sidecar_color::EditParams,
+    ) -> Option<std::sync::Arc<sidecar_color::stock::StockModel>> {
+        None
+    }
+}
 
 use anyhow::{Context, Result};
 use axum::{
@@ -136,6 +148,7 @@ pub struct Worker {
 /// What this worker provides beyond the core when it packs an edit (`sidecar_color::params::Provided`).
 pub const PROVIDED: sidecar_color::params::Provided = sidecar_color::params::Provided {
     model_masks: cfg!(feature = "masks"),
+    stock: None,
 };
 
 /// The camera's own rendering is cached under its own marker, because what invalidates it is how the JPEG
@@ -203,6 +216,8 @@ impl Worker {
         std::fs::create_dir_all(cache.join("masks"))?;
         #[cfg(feature = "luts")]
         luts::set_cache_dir(&cache)?;
+        #[cfg(feature = "film")]
+        stocks::set_cache_dir(&cache)?;
         sweep_stale_cache(&cache);
         let lensfun = Arc::new(lensfun::Lensfun::open(cache.join("lensfun")));
         let kit = sidecar_engine::Gpu::new_headless().and_then(|gpu| {
@@ -845,7 +860,18 @@ fn loupe_png(
             None => small,
         }
     };
-    // Texture and Clarity's map covers the whole frame, and so does Dehaze's.
+    // Black and white's adjacency map covers the whole frame, as Texture and Clarity's and Dehaze's do.
+    let density = match sidecar_engine::needs_density_map(&packed.uniform) {
+        true => Some(kit.develop.density_map(
+            &kit.gpu,
+            &small_whole(),
+            [sw, sh],
+            &packed.uniform,
+            &packed.lut,
+            &export::masks_for(&packed, &mask_textures, [0.0; 4], None),
+        )?),
+        false => None,
+    };
     let local = sidecar_engine::needs_local_map(&packed.uniform)
         .then(|| kit.develop.local_map(&kit.gpu, &small_whole(), [sw, sh]));
     let haze = sidecar_engine::needs_haze_map(&packed.uniform).then(|| {
@@ -853,6 +879,7 @@ fn loupe_png(
             .haze_map(&kit.gpu, &small_whole(), [sw, sh], &packed.uniform)
     });
     let masks_at = |x: u32, y: u32| sidecar_engine::Masks {
+        density: density.as_ref(),
         local: local.as_ref(),
         haze: haze.as_ref().map(|(m, a)| (m, a)),
         ..export::masks_for(
@@ -1168,6 +1195,11 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/models", get(models_status))
         .route("/v1/assets/{key}/masks", get(masks_handler))
         .route("/v1/assets/{key}/masks/{name}", get(mask_handler));
+    #[cfg(feature = "film")]
+    let routes = routes.route(
+        "/v1/stocks/{id}",
+        axum::routing::put(stock_put).delete(stock_delete),
+    );
     #[cfg(feature = "luts")]
     let routes = routes.route(
         "/v1/luts/{id}",
@@ -1184,6 +1216,23 @@ async fn lut_put(Path(id): Path<String>, body: String) -> Response {
         Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
         Err(e) => internal(e.into()),
+    }
+}
+
+#[cfg(feature = "film")]
+async fn stock_put(Path(id): Path<String>, body: Bytes) -> Response {
+    match tokio::task::spawn_blocking(move || stocks::put(&id, &body)).await {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
+        Err(e) => internal(e.into()),
+    }
+}
+
+#[cfg(feature = "film")]
+async fn stock_delete(Path(id): Path<String>) -> Response {
+    match stocks::remove(&id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 

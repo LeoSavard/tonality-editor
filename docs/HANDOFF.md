@@ -21,6 +21,112 @@ back"). Where it stands is the next section.
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
 
+## Integration plan, part 2: where it stands — STOP after 5b (2026-11-11)
+
+[INTEGRATION-PLAN-2.md](INTEGRATION-PLAN-2.md) has run to its first STOP line, after phase 5b. **Nothing of
+part 2 is merged.** The session's permission settings refused `gh pr merge` (the plan's rule 1 foresaw it), so
+each phase waits for the owner:
+
+| Phase | Branch | Pull request | State |
+|---|---|---|---|
+| H Delete history from a node | `history-delete` | #10, against `main` | CI green; waiting to be merged |
+| 5a Film negatives | `module-film-negative` | #11, against `main` | waiting to be merged; independent of #10 |
+| 5b Stocks as data, developers | `module-film-stocks` | none yet: it stands on 5a, so (rule 1) it is opened against `main` once #11 is merged | pushed; **STOP: the owner looks at the format** |
+
+Merging #10 and #11 in either order is fine; both touch `docs/HANDOFF.md` and `docs/history/BUILD-LOG.md`, so the
+second may need those two files merged by hand.
+
+**The stock format, for the owner** ([STOCKS.md](STOCKS.md) has it field by field, with how to read a sheet):
+
+- A versioned JSON file per stock. It holds:
+  - the stock's identity and the sheet it was read from;
+  - for black and white, the spectral sensitivity sampled at 380–730 nm every 10 nm, with the wavelengths the
+    graph covers, and the characteristic curve as the points read off it, with developer, development and ISO;
+  - for colour, the same per layer, plus the three dyes.
+- Nothing derived is stored. The app fits the curve (`fit.py`, ported).
+- **Refused, not completed:**
+  - an unknown version;
+  - a spectrum whose graph doesn't cover 380–730 nm;
+  - a curve that doesn't show its toe down to fog or stops before white;
+  - points no toe, line and shoulder fit within 0.05 density.
+
+  The refusal names the quantity and the range.
+- Imported, listed, exported as imported and removed in Black and white → Stock. The repository ships none. An
+  edit naming a stock the install lacks keeps it and renders as the panchromatic class, and the editor says so.
+
+**Seen and measured:**
+
+- **Import, export, render:** `stocks-smoke.mjs` 9/9, with the synthetic stock on `IMG_1768.CR2`. Import chooses
+  the stock; the canvas and the worker's preview render it; export is byte-identical; a refusal names its quantity
+  and range; removal leaves the edit naming a missing stock, and the editor says so.
+- **Tri-X 400 against the full build**, same edit, both builds' `sidecar-dev develop`: ΔE2000 mean 0.002, max 1.2
+  on `cm_5639.NEF`, `hilite-d5-overcast-10pc.NEF` and `IMG_1768.CR2`. Sheet:
+  `testdata/cache/ab-5b-trix400-sheet.jpg` (columns: core panchromatic class | core Tri-X 400 from its file |
+  full build's Tri-X 400).
+- **The dev install** (`./dev/serve`'s state) has Tri-X 400, Tri-X 320 and SFX 200 imported.
+- **Screenshots:**
+  - `testdata/cache/shots/phase5b-trix400-full.png`;
+  - `phase5b-stock-missing.png`;
+  - `phase5b-core-no-stocks.png` (the core build: no Stock or Developer controls).
+
+**Gate, last run on `module-film-stocks`:**
+
+- fmt; clippy `-D warnings` and `cargo test --workspace` on the core and on `full`;
+- `cargo deny --all-features check licenses`;
+- svelte-check 0/0, `npm run build`, `npm test` 3/3.
+- **Parity 32/32 on the full build.** The five new cases (three developers, two with the synthetic stock) are at ΔE
+  ≤ 0.0002 mean. Every earlier case's native render is byte-identical to `main` (5a) and to 5a's (5b): no fixture
+  moved.
+- **Smoke:** `editor-smoke.mjs` exits 0 on both builds after each phase. Also run: `history-delete-smoke.mjs` 10/10
+  (full) and 9/9 (core), `negative-smoke.mjs` 5/5, `stocks-smoke.mjs` 9/9. Each ran on its own copy under
+  `testdata/cache/library/smoke/`.
+
+**Adapted, and why:**
+
+- **History deletion takes copies in every build.** Copies live in the history struct whatever the build, so a
+  build without `copies` removes a copy whose head is deleted.
+- **The negative is its own stage module.** The full build put it inline in the develop entry shader; here it is
+  `develop/negative.wgsl` (the convention). The worker runs the same entry file, so there is no "server twin".
+- **The negative's controls are a new Colour → Film section.** The core had no Film section. 5c's controls join it.
+- **Stock and developer controls sit in Black and white,** through a snippet the `film` module fills, as the plan
+  preferred.
+- **The adjacency map reuses `map_down.wgsl`.** The full build's `density_down.wgsl` was the same code.
+- **Stocks reach the worker as LUTs do:** pushed on import and at start, cached by id.
+- **An unknown film id now renders as the panchromatic class, not in colour.** That is the plan's "kept, rendered
+  without it". The old rule rendered it in colour, with a test pinning it.
+- **The fog points stay out of SFX 200's file.** The full build's `fit.py` prepended them; adding them would hold a
+  value. Its fit differs a little from the full build's constant (fog 0.253 against 0.276).
+- **The core's `sidecar-dev ingest` left black and white's table out.** So does the full build's. Fixed here; the
+  A/B used `develop` in both.
+
+**Not tested, said plainly:**
+
+- A real film negative scan.
+- An export through a stock end to end: the worker's preview is checked, and it is the same code.
+- The loupe with a developer's adjacency: the engine test checks a tile against the whole.
+- HP5 Plus and Provia, refused (questions below).
+- Colour stock files are only checked, not rendered (5c).
+
+**Questions waiting on the owner:**
+
+1. **The stock format.** Does it carry what you want, and in the form you want? 5c builds colour film on it.
+2. **HP5 Plus is refused.** Its traced spectrogram covers 350–698 nm; its sensitivity is already 0 from about 660
+   nm, inside the graph. Two options:
+   - keep refusing;
+   - allow "the trace has reached zero inside the graph and the graph goes on" to count as zero beyond the graph's
+     end.
+
+   Your rule decides. The same applies to Provia's 400–700 nm sensitivities and 388–719 nm dyes (5c). The sheets
+   could not be fetched to re-read the graphs' axes (the maker's site answers a bot check), so the 698 nm is the
+   tracer's column range through its ticks.
+3. **Tri-X 320's speed point sits 0.76 stop under ISO 320.** That comes from the sheet film's curve in Kodak's
+   F-4017. Worth knowing; no change made.
+4. ~~A missing stock renders as the panchromatic class.~~ **Answered 2026-11-12:** an edit missing anything is
+   not rendered at all; a grey panel offers to load it (with a help page) or to edit without it. Done in #12
+   ("What an edit needs") and wired to stocks here.
+5. ~~A negative renders in the core build too.~~ **Answered 2026-11-12:** it doesn't; in the core it is an edit
+   needing the film module, so the same panel. Done in #12.
+
 ## Integration plan: where it stands (2026-11-11)
 
 Every phase was a pull request, stacked on the one before. **All are merged**: #1 into `main`, #2–#5 into their
