@@ -9,3 +9,4 @@ node_modules
 /testdata/cache
 /testdata/parity-out
 /web/src/lib/color/sidecar_color.wasm
+__pycache__/

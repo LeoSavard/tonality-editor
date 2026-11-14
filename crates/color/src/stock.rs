@@ -220,8 +220,9 @@ pub const GREY_ABOVE_SPEED_POINT: f64 = 1.2;
 pub const FIT_TOLERANCE: f64 = 0.05;
 
 impl Spectrum {
-    /// The values the model reads: null below the floor is none, everything else as written. Only after
-    /// `check`, which refuses a null the sheet doesn't account for.
+    /// The values the model reads: null — below the floor, or past a graph's end where its trace had reached
+    /// zero — is none, everything else as written. Only after `check`, which refuses a null the sheet doesn't
+    /// account for.
     fn linear(&self) -> [f64; SAMPLES] {
         std::array::from_fn(|i| match (self.unit, self.values[i]) {
             (_, None) => 0.0,
@@ -235,6 +236,15 @@ impl Spectrum {
         let s = self.linear();
         let max = s.iter().cloned().fold(0.0, f64::max);
         s.map(|v| v / max)
+    }
+
+    /// Whether the sheet shows the film seeing nothing at sample `i`: 0 on a linear scale, below the floor on a
+    /// log one.
+    fn is_nothing(&self, i: usize) -> bool {
+        match (self.unit, self.values[i]) {
+            (SpectrumUnit::Log10, v) => v.is_none() && self.floor.is_some(),
+            (_, v) => v == Some(0.0),
+        }
     }
 
     fn check(&self, quantity: &str) -> Result<(), Refusal> {
@@ -251,17 +261,38 @@ impl Spectrum {
         if !(from.is_finite() && to.is_finite() && from < to) {
             return refuse(quantity, "covers must be two wavelengths, the first lower");
         }
-        // The model weighs every wavelength from FIRST_NM to LAST_NM: a sheet that shows less is not completed.
-        if from > FIRST_NM || to < LAST_NM {
+        // The model weighs every wavelength from FIRST_NM to LAST_NM. A sheet that shows less is not completed —
+        // except by nothing: where the trace has reached zero inside the graph, it is zero past the graph's end.
+        let inside = |i: usize| (from..=to).contains(&nm(i));
+        let Some(first) = (0..SAMPLES).find(|&i| inside(i)) else {
+            return refuse(
+                quantity,
+                format!("the sheet covers {from}–{to} nm, none of what the model samples"),
+            );
+        };
+        let last = (0..SAMPLES).rfind(|&i| inside(i)).unwrap_or(first);
+        for (edge, short) in [(first, from > FIRST_NM), (last, to < LAST_NM)] {
+            if short && !self.is_nothing(edge) {
+                return refuse(
+                    quantity,
+                    format!(
+                        "the sheet covers {from}–{to} nm; the model needs {FIRST_NM}–{LAST_NM} nm, and the trace has \
+                         not reached zero by {} nm: a spectrum is never extended past what its sheet shows",
+                        nm(edge)
+                    ),
+                );
+            }
+        }
+        if let Some(i) = (0..SAMPLES).find(|&i| !inside(i) && self.values[i].is_some()) {
             return refuse(
                 quantity,
                 format!(
-                    "the sheet covers {from}–{to} nm; the model needs {FIRST_NM}–{LAST_NM} nm, and a spectrum is \
-                     never extended past what its sheet shows"
+                    "a value at {} nm, outside the {from}–{to} nm the sheet covers",
+                    nm(i)
                 ),
             );
         }
-        for (i, v) in self.values.iter().enumerate() {
+        for (i, v) in self.values.iter().enumerate().filter(|(i, _)| inside(*i)) {
             match v {
                 Some(v) if !v.is_finite() => {
                     return refuse(
@@ -784,7 +815,9 @@ mod tests {
                 .unwrap_err();
         assert_eq!(e.quantity, "spectral sensitivity");
         assert!(
-            e.problem.contains("400–700 nm") && e.problem.contains("380–730 nm"),
+            e.problem.contains("400–700 nm")
+                && e.problem.contains("380–730 nm")
+                && e.problem.contains("not reached zero by 400 nm"),
             "{e}"
         );
 
@@ -817,6 +850,60 @@ mod tests {
         assert_eq!(e.quantity, "id");
         let e = with(|v| v["unknownField"] = 1.into()).unwrap_err();
         assert!(e.problem.contains("unknown field"), "{e}");
+    }
+
+    /// Zero stays zero: a graph that ends short of what the model samples is read as nothing past its end, where
+    /// its trace had already reached nothing inside it — and is refused where it had not, or where the file
+    /// carries a value from past the graph.
+    #[test]
+    fn a_trace_at_zero_at_its_graphs_end_is_zero_past_it() {
+        let shape = |i: usize| 1.0 - (i as f64 - 17.0).abs() / 20.0;
+        let linear = Spectrum {
+            graph: None,
+            unit: SpectrumUnit::Relative,
+            covers: [400.0, 700.0],
+            floor: None,
+            values: (0..SAMPLES)
+                .map(|i| match nm(i) {
+                    n if !(400.0..=700.0).contains(&n) => None,
+                    _ => Some(shape(i)),
+                })
+                .collect(),
+        };
+        // 400 nm and 700 nm are inside the graph and not zero there.
+        assert!(linear.check("x").is_err());
+        let mut reached = linear.clone();
+        reached.values[2] = Some(0.0);
+        reached.values[32] = Some(0.0);
+        reached.check("x").unwrap();
+        let n = reached.normalised();
+        assert_eq!((n[0], n[1], n[2], n[17], n[35]), (0.0, 0.0, 0.0, 1.0, 0.0));
+        // One end at zero doesn't excuse the other.
+        let mut one_end = reached.clone();
+        one_end.values[32] = Some(0.2);
+        let e = one_end.check("x").unwrap_err();
+        assert!(e.problem.contains("not reached zero by 700 nm"), "{e}");
+        // Nothing is carried from past the graph.
+        let mut past = reached.clone();
+        past.values[34] = Some(0.0);
+        let e = past.check("x").unwrap_err();
+        assert!(e.problem.contains("720 nm, outside"), "{e}");
+
+        // On a log scale, nothing is below the floor.
+        let log = Spectrum {
+            graph: None,
+            unit: SpectrumUnit::Log10,
+            covers: [350.0, 698.0],
+            floor: Some(0.0),
+            values: (0..SAMPLES)
+                .map(|i| (i < 30).then_some(2.0 - i as f64 * 0.05))
+                .collect(),
+        };
+        log.check("x").unwrap();
+        assert_eq!(log.normalised()[33], 0.0);
+        let mut not_yet = log.clone();
+        not_yet.values[31] = Some(0.1);
+        assert!(not_yet.check("x").is_err());
     }
 
     /// A log scale's floor: below it the sheet shows the film seeing nothing, which is read as none.

@@ -59,7 +59,9 @@ JSON, UTF-8. `crates/color/src/stock.rs` is the definition; this is its reading.
 
 Within `covers`, a wavelength where the graph shows the film seeing nothing is `0` on a linear scale, and `null` on
 a log scale (below its `floor`, which must then be given). Outside `covers` every value is `null`. **The model
-needs 380–730 nm**: a sheet whose graph covers less is refused.
+needs 380–730 nm.** A graph that ends short of that is read one way only: *zero stays zero* — where the trace has
+already reached nothing at the last sampled wavelength inside the graph (`0`, or `null` below a log floor), it is
+nothing past the graph's end too. A graph whose trace is still above nothing where it ends is refused.
 
 **A characteristic curve:**
 
@@ -96,8 +98,10 @@ layer with its own `sensitivity` and `curve`, and `cyan`, `magenta` and `yellow`
    floor). Where the graph itself ends, the sheet shows nothing: leave `null`.
 5. **Sample** a spectrum at 380–730 nm every 10 nm from your trace; keep a curve's points as read (or every 0.1
    log E).
-6. **Never complete.** If the graph stops before 730 nm, or a curve stops before white, the file will be refused.
-   That is the answer: the sheet does not support the stock. Do not extend, hold, or borrow.
+6. **Never complete.** If the graph stops before 730 nm with its trace still above nothing, or a curve stops
+   before white, the file will be refused. That is the answer: the sheet does not support the stock. Do not
+   extend, hold, or borrow. (A trace that has reached nothing inside the graph needs no completing: the check
+   reads it as nothing beyond the graph, from the `null`s you left there.)
 
 The scripts in `tools/stocks/` do exactly this for two kinds of sheet; `tools/stocks/README.md` has their commands.
 

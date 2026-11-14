@@ -608,7 +608,8 @@ purpose (`crates/color/testdata/synthetic-stock.json`, "not a product"). Adding 
   time it was made with and the sheet's ISO; for colour, each layer's curve and sensitivity and the three dyes'
   spectral densities. Each spectrum states the wavelengths its graph covers. Versioned (`format`, `version`).
 - *Refused, never completed.* An import is checked (`StockFile::parse`): an unknown version; a spectrum whose
-  sheet does not cover 380–730 nm; a curve that does not show its toe down to fog (from 0.1 log E below its speed
+  sheet does not cover 380–730 nm, unless its trace has reached zero where the graph ends (zero stays zero past
+  it; nothing else is ever assumed past a graph); a curve that does not show its toe down to fog (from 0.1 log E below its speed
   point) or stops before the print's white at the default tone (grey + `DEFAULT_WHITE_EV` stops); points a toe, a
   straight line and a shoulder miss by more than 0.05 density. The refusal names the quantity and the range. A
   value is never extended by holding the last one. Inside a log-scale graph, a wavelength below its floor (where

@@ -17,7 +17,8 @@ extracted graphs; the output is a stock file.
 | Colour, vectors and stencil images | `provia-100f/grid.py`, `provia-100f/provia.py`, `provia-100f/emit.py` | FUJICHROME PROVIA 100F, AF3-036E, p. 6 |
 
 `stockfile.py` is what the emitters share: sampling a spectrum at 380–730 nm, writing `null` where the graph
-does not reach, never filling in.
+does not reach, never filling in. On a linear scale it writes 0 past a trace's end only where the trace had come
+down to the axis (within a twentieth of its peak).
 
 ```bash
 # Images (HP5 Plus)
@@ -46,6 +47,9 @@ What these readings found, as `stock check` reports it:
 
 - Tri-X 400's curve fits within 0.007 density, and its speed point falls 0.01 stop from where ISO 400 puts it.
 - Tri-X 320's (sheet film) falls 0.76 stop under ISO 320's.
-- HP5 Plus is refused. Its traced spectrogram covers 350–698 nm (the tracer's columns through its ticks; the
-  graph's own axis was not re-read), and the model needs 380–730 nm.
-- PROVIA 100F is refused. Its sensitivities are plotted over 400–700 nm.
+- HP5 Plus passes. Its traced spectrogram covers 350–698 nm (the tracer's columns through its ticks; the graph's
+  own axis was not re-read); its trace meets the axis by 660 nm, so it is read as zero from there to 730 nm (zero
+  stays zero, docs/STOCKS.md).
+- PROVIA 100F is refused: a colour stock, which Sidecar does not render yet. Its sensitivities are plotted over
+  400–700 nm and the blue layer's is not at the floor at 400 nm; its dyes are plotted over 388–719 nm and are
+  not at zero at either end.
