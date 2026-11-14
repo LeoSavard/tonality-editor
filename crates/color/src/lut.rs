@@ -411,10 +411,10 @@ mod tests {
         let u: LookParams =
             bytemuck::pod_read_unaligned(&look.uniform(DisplaySpace::Srgb, &header).unwrap());
         // sRGB output into an sRGB LUT: no primaries change.
-        for i in 0..3 {
-            for j in 0..3 {
+        for (i, row) in u.to_lut.iter().enumerate().take(3) {
+            for (j, v) in row.iter().enumerate().take(3) {
                 let want = if i == j { 1.0 } else { 0.0 };
-                assert!((u.to_lut[i][j] - want).abs() < 1e-5);
+                assert!((v - want).abs() < 1e-5);
             }
         }
         assert_eq!(u.domain_min[3], 1.0);
