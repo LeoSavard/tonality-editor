@@ -573,7 +573,7 @@ Development scales grain by `1 + 0.15 N`. These are the developers' kinds as the
 fits to one formula's measurements. The standard developer at N returns its input exactly.
 
 `local` comes from an *adjacency map*: the frame averaged down by a whole number to at most 1,024 texels on its
-long edge (`client/density_down.wgsl`), developed by the develop pass itself with `mono.z` set — which returns
+long edge (`client/map_down.wgsl`, the whole-frame maps' own pass), developed by the develop pass itself with `mono.z` set — which returns
 the film's log exposure right after `mono_exposure`, through the whole frame's masks — then blurred twice
 (`client/density_blur.wgsl`, separable Gaussian, σ the reach in map texels). The develop pass samples it
 bilinearly at the pixel's place in the frame. A develop of the whole frame builds its own map (browser:
@@ -582,49 +582,46 @@ the loupe builds one from the whole session source, lens-corrected at the map's 
 tile, so a tile's edges are the whole picture's (engine test: within 0.001). Depth effects and the detail
 filters are not in the loupe's map; at a fraction of a millimetre's reach this doesn't show.
 
-**Stocks.** A named stock is a film type with its maker's measured curves, offered under its type in the
-editor (the edit names the stock). Four so far, read from the datasheets the owner supplied by the scripts in
-`crates/color/film-data/` (its README lists the sheets and how to rerun them); the data is in
-`crates/color/src/film_data.rs`:
+**Stocks** (module `film`; `sidecar_color::stock`; how to make one: [STOCKS.md](STOCKS.md)). A stock is data,
+never code: a file read from its maker's datasheet, imported into an install (`POST /api/stocks`, kept as it
+came in `<state>/stocks/<id>.json`, handed to the worker), exported as it came (`GET /api/stocks/{id}/file`) and
+shared at its owner's discretion. The repository ships none; tests and parity use a synthetic stock made for the
+purpose (`crates/color/testdata/synthetic-stock.json`, "not a product"). Adding a stock never needs a rebuild.
 
-| stock | type | spectral sensitivity | characteristic curve |
-|---|---|---|---|
-| ILFORD HP5 Plus | panchromatic | spectrogram, traced | ILFOTEC HC 1+31, 6½ min |
-| KODAK TRI-X 400 | panchromatic | log sensitivity, vector | D-76, 8 min |
-| KODAK TRI-X 320 | panchromatic | Tri-X's one curve (the sheet gives no other) | D-76, 8 min, sheets |
-| ILFORD SFX 200 | extended red | spectrogram to 740 nm, traced | ID-11, 10 min |
-
-- *Spectral sensitivity.* Kodak plots log₁₀ of the reciprocal of the energy giving density 1.0 over fog — the
-  film's own sensitivity, used as it is. ILFORD plots a "wedge spectrogram to tungsten light (2,850 K)", 0 to
-  1; it is read as drawn, the film's relative sensitivity. *That corrects the first reading of HP5*, which
-  divided the light out: SFX 200's filter-factor table decides it — read as drawn, SFX needs ×2.9 behind a red
-  filter where the sheet says ×2.8; divided by tungsten it would need ×9. (The first reading had leaned on the
-  sheet's warning that cameras' meters underexpose by up to 1½ stops behind deep red: that is about meters'
-  red response, not the film's spectrum.) Every stock's red (Wratten 25) factor through Sidecar's generic red
-  filter lands within 0.3 stop of its sheet: SFX 2.9 / 2.8, Tri-X 9.0 / 8 in daylight and 4.1 / 5 in tungsten.
-  Our yellow is a long-pass at 500 nm, deeper than a Wratten 8 (Tri-X 2.4 / 2, SFX 1.6 / 2). HP5 read as drawn renders yellow 0.6 stop darker and a blue sky 0.4 stop lighter than
-  the eye — the classic panchromatic its sheet describes; its red factor, 6.3, sits with Tri-X's.
-- *Characteristic curve.* Each is fitted (`sheets/fit.py`, Nelder–Mead) as
+- *The file* carries what the model takes and nothing derived from it: identity (id, the name as the maker writes
+  it, the maker, the sheet: title, publication, date, URL); for black and white, the spectral sensitivity sampled
+  at 380–730 nm every 10 nm and the characteristic curve as the points read off its graph, with the developer and
+  time it was made with and the sheet's ISO; for colour, each layer's curve and sensitivity and the three dyes'
+  spectral densities. Each spectrum states the wavelengths its graph covers. Versioned (`format`, `version`).
+- *Refused, never completed.* An import is checked (`StockFile::parse`): an unknown version; a spectrum whose
+  sheet does not cover 380–730 nm; a curve that does not show its toe down to fog (from 0.1 log E below its speed
+  point) or stops before the print's white at the default tone (grey + `DEFAULT_WHITE_EV` stops); points a toe, a
+  straight line and a shoulder miss by more than 0.05 density. The refusal names the quantity and the range. A
+  value is never extended by holding the last one. Inside a log-scale graph, a wavelength below its floor (where
+  the sheet draws nothing) is none, and the file says where the floor is.
+- *Derived by the app* (`StockFile::model`): the sensitivity's shape, largest 1 (a log scale taken out of the
+  log); the curve fitted (`Fit::of`, Nelder–Mead from nine starts, the full build's `fit.py` ported) as
   `fog + G·(w·sp((log E − e₀)/w) − c·v·sp((log E − e₁)/v))`, `sp(u) = ln(1 + eᵘ)`: a toe that becomes the
-  straight line, and a shoulder taking `c` of the gradient away — within 0.015 density of every trace. Middle
-  grey sits 1.2 log E (Zone V four stops over Zone I) above the speed point at fog + 0.1; Kodak's curves are in
-  lux·s, and Tri-X 400's speed point falls at log −2.701, where ISO 400 (0.8 / 400 lux·s) puts it: −2.699. In
-  stops from grey the toes sit near −3.7 to −4 (HP5, Tri-X 400, SFX), Tri-X 320's at −1.4 and twice
-  as wide — the long toe it is known for; shoulders: SFX 200 rolls fully over around the white point, Tri-X 400
-  takes 30 % off above +4.4, HP5 is nearly straight.
-- *Rendering.* `stock = [1, toe at, toe width, shoulder strength]` and `shoulder = [at, width]` reach the develop
-  pass, which bends exposure after grain (`develop/stock.wgsl`): the curve's shape, scaled to slope 1 at grey,
-  so the deepest shadows flatten into fog, grain with them, and the highlights go over the shoulder, while
-  grey and Contrast's midtone slope are kept. The print puts the fog half a stop over the tone map's black
-  point (`tone_params`): the black point moves to the curve's floor, Blacks still moves it from there, and the
-  steepness follows the narrower range. The gradient itself is the print's: a darkroom printer picks the
-  paper grade. From a RAW only; a developed file keeps its own tones and takes just the sensitivity.
+  straight line, and a shoulder taking `c` of the gradient away. Middle grey sits 1.2 log E (Zone V four stops
+  over Zone I) above the speed point at fog + 0.1 — where Kodak's Tri-X 400 curve, in lux·s, puts it on ISO
+  400's 0.8 / 400 lux·s. The browser takes the derived model from `GET /api/stocks/{id}` and hands it to the
+  packer, which stays synchronous: an edit naming a stock not yet fetched packs without it and draws again once
+  it lands.
+- *Rendering.* An edit names a stock by its id in `Monochrome.film`, where a film class would be. The
+  sensitivity takes the class's place in black and white's table; `stock = [1, toe at, toe width, shoulder
+  strength]` and `shoulder = [at, width]` reach the develop pass, which bends exposure after grain
+  (`develop/stock.wgsl`): the curve's shape, scaled to slope 1 at grey, so the deepest shadows flatten into fog,
+  grain with them, and the highlights go over the shoulder, while grey and the midtone slope are kept. The print
+  puts the fog half a stop over the tone map's black point (`tone_params`): the black point moves to the curve's
+  floor, Blacks still moves it from there, and the steepness follows the narrower range. The gradient itself is
+  the print's. From a RAW only; a developed file keeps its own tones and takes just the sensitivity.
+- *A stock the install lacks* — an edit made where it was, opened where it isn't, or a build without `film` — is
+  kept in the edit, and the edit is not rendered (§4, "What an edit needs"): the incomplete-edit panel offers to
+  import its file (with `/help/stocks`, the short version of STOCKS.md), or to edit without it.
 
-*Named products use their own data.* The owner's rule: generic items (the film classes, the developer kinds, Film's
-interlayer model) may rest on assumptions, but anything carrying a product name must rest on that product's own
-data or a published standard — never another product's curves. The generic items name no products. One known gap:
-Double-X's sheet plots its sensitivity from 420 nm and the trace is held flat below, which carries 15 % of a
-daylight exposure (Tri-X, measured to 300 nm, carries 18 % there): it needs the owner's decision.
+*Named products use their own data.* Generic items (the film classes, the developer kinds) may rest on
+assumptions; anything carrying a product name rests on that product's own sheet or a published standard, and a
+stock whose sheet does not cover what the model needs is refused rather than completed.
 
 **Colour film, spectrally (stage 3).** `crate::slide` renders a colour reversal stock from its data
 sheet alone — FUJICHROME PROVIA 100F first, whose sheet (AF3-036E) gives each layer's spectral sensitivity, the
@@ -1272,7 +1269,7 @@ Sidecar is published as an Apache-2.0 Docker image on GitHub Container Registry,
 **Masks.**
 
 - Weights: gradients (still to come) are analytic in the shader. Brush strokes — normalized points, radius, feather, flow — are rasterized by shared WGSL render passes into `r8unorm` masks, at proxy size on the phone and up to 4,096 px on the server (see the build log).
-- Model masks (subject, skin, hair, clothes, depth; sky is still to come) run on the worker's GPU through `sidecar-ml`. A layer's `range` keeps a band of its mask's values — on depth, a band of distance. The sidecar stores only the mask's name; the raster lives in `/cache` and is recomputed if the cache is gone, so nothing binary lands beside the RAW. See the build log.
+- Model masks (module `masks`: subject, skin, hair, clothes, depth and sky) run on the worker's GPU through `sidecar-ml`, a program of its own the worker starts for a task. The packer gives a layer on one its weight only where the caller provides the masks (`Provided::model_masks`): the core never does, and without the module an edit with one is not rendered (§4, "What an edit needs"). A layer's `range` keeps a band of its mask's values — on depth, a band of distance. The sidecar stores only the mask's name; the raster lives in `/cache` and is recomputed if the cache is gone, so nothing binary lands beside the RAW. See the build log.
 - Blending: `ev = global.ev + Σ wₖ · maskₖ.ev`, and likewise for WB multipliers, contrast, saturation and mixer values; the tone map's parameters blend toward the layer's, and each layer's curve applies after the global one by its weight. Up to 8 layers per photo, in a fixed-size uniform array.
 - Display: the selected mask shows as desaturation outside it, which keeps red and blue reserved for clipping.
 

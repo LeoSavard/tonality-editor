@@ -29,8 +29,26 @@ pub mod luts {
     }
 }
 pub mod masks;
+#[cfg(feature = "masks")]
+pub mod ml;
+#[cfg(feature = "masks")]
+pub mod model_masks;
+#[cfg(feature = "masks")]
+pub mod models;
 pub mod needs;
 pub mod overlays;
+#[cfg(feature = "film")]
+pub mod stocks;
+/// Without the `film` module there is no stock to load: an edit naming one keeps it and renders without it
+/// (docs/MODULES.md).
+#[cfg(not(feature = "film"))]
+pub mod stocks {
+    pub fn for_edit(
+        _: &sidecar_color::EditParams,
+    ) -> Option<std::sync::Arc<sidecar_color::stock::StockModel>> {
+        None
+    }
+}
 
 use anyhow::{Context, Result};
 use axum::{
@@ -121,7 +139,17 @@ pub struct Worker {
     /// Full-resolution linear buffers of recently opened photos, for loupe tiles (most recent first).
     sessions: Mutex<Vec<Session>>,
     lensfun: Arc<lensfun::Lensfun>,
+    /// `sidecar-ml` (module `masks`), where the program and its weights are installed; masks are unavailable
+    /// without it.
+    #[cfg(feature = "masks")]
+    ml: Option<Arc<ml::Ml>>,
 }
+
+/// What this worker provides beyond the core when it packs an edit (`sidecar_color::params::Provided`).
+pub const PROVIDED: sidecar_color::params::Provided = sidecar_color::params::Provided {
+    model_masks: cfg!(feature = "masks"),
+    stock: None,
+};
 
 /// The camera's own rendering is cached under its own marker, because what invalidates it is how the JPEG
 /// is labelled rather than how a RAW decodes: it has no reason to be thrown away when `INGEST_GENERATION`
@@ -147,6 +175,7 @@ fn sweep_stale_cache(cache: &std::path::Path) {
     for (dir, marker) in [
         ("proxies", &generation),
         ("focus", &generation),
+        ("masks", &generation),
         ("camera", &camera),
     ] {
         let Ok(entries) = std::fs::read_dir(cache.join(dir)) else {
@@ -183,8 +212,12 @@ impl Worker {
         std::fs::create_dir_all(cache.join("proxies"))?;
         std::fs::create_dir_all(cache.join("focus"))?;
         std::fs::create_dir_all(cache.join("outbox"))?;
+        #[cfg(feature = "masks")]
+        std::fs::create_dir_all(cache.join("masks"))?;
         #[cfg(feature = "luts")]
         luts::set_cache_dir(&cache)?;
+        #[cfg(feature = "film")]
+        stocks::set_cache_dir(&cache)?;
         sweep_stale_cache(&cache);
         let lensfun = Arc::new(lensfun::Lensfun::open(cache.join("lensfun")));
         let kit = sidecar_engine::Gpu::new_headless().and_then(|gpu| {
@@ -226,6 +259,8 @@ impl Worker {
                 None
             }
         };
+        #[cfg(feature = "masks")]
+        let cache_for_ml = cache.join("ml");
         Ok(Arc::new(Self {
             cache,
             paths: Mutex::new(HashMap::new()),
@@ -236,6 +271,8 @@ impl Worker {
             export_slot: Semaphore::new(1),
             sessions: Mutex::new(Vec::new()),
             lensfun,
+            #[cfg(feature = "masks")]
+            ml: ml::Ml::discover(&cache_for_ml).map(Arc::new),
         }))
     }
 
@@ -823,7 +860,18 @@ fn loupe_png(
             None => small,
         }
     };
-    // Texture and Clarity's map covers the whole frame, and so does Dehaze's.
+    // Black and white's adjacency map covers the whole frame, as Texture and Clarity's and Dehaze's do.
+    let density = match sidecar_engine::needs_density_map(&packed.uniform) {
+        true => Some(kit.develop.density_map(
+            &kit.gpu,
+            &small_whole(),
+            [sw, sh],
+            &packed.uniform,
+            &packed.lut,
+            &export::masks_for(&packed, &mask_textures, [0.0; 4], None),
+        )?),
+        false => None,
+    };
     let local = sidecar_engine::needs_local_map(&packed.uniform)
         .then(|| kit.develop.local_map(&kit.gpu, &small_whole(), [sw, sh]));
     let haze = sidecar_engine::needs_haze_map(&packed.uniform).then(|| {
@@ -831,6 +879,7 @@ fn loupe_png(
             .haze_map(&kit.gpu, &small_whole(), [sw, sh], &packed.uniform)
     });
     let masks_at = |x: u32, y: u32| sidecar_engine::Masks {
+        density: density.as_ref(),
         local: local.as_ref(),
         haze: haze.as_ref().map(|(m, a)| (m, a)),
         ..export::masks_for(
@@ -1141,6 +1190,16 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/lensfun", get(lensfun_status))
         .route("/v1/lensfun/done", post(lensfun_done))
         .route("/v1/lensfun/{name}", axum::routing::put(lensfun_put));
+    #[cfg(feature = "masks")]
+    let routes = routes
+        .route("/v1/models", get(models_status))
+        .route("/v1/assets/{key}/masks", get(masks_handler))
+        .route("/v1/assets/{key}/masks/{name}", get(mask_handler));
+    #[cfg(feature = "film")]
+    let routes = routes.route(
+        "/v1/stocks/{id}",
+        axum::routing::put(stock_put).delete(stock_delete),
+    );
     #[cfg(feature = "luts")]
     let routes = routes.route(
         "/v1/luts/{id}",
@@ -1157,6 +1216,23 @@ async fn lut_put(Path(id): Path<String>, body: String) -> Response {
         Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
         Err(e) => internal(e.into()),
+    }
+}
+
+#[cfg(feature = "film")]
+async fn stock_put(Path(id): Path<String>, body: Bytes) -> Response {
+    match tokio::task::spawn_blocking(move || stocks::put(&id, &body)).await {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
+        Err(e) => internal(e.into()),
+    }
+}
+
+#[cfg(feature = "film")]
+async fn stock_delete(Path(id): Path<String>) -> Response {
+    match stocks::remove(&id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -1181,7 +1257,41 @@ async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
             "software": a.device_type == wgpu::DeviceType::Cpu,
         })
     });
-    Json(serde_json::json!({ "gpu": w.gpu.is_some(), "adapter": adapter })).into_response()
+    // `models`: the model masks can be made here (module `masks`: `sidecar-ml`, its weights, and a GPU).
+    #[cfg(feature = "masks")]
+    let models = w.gpu.is_some() && w.ml.is_some();
+    #[cfg(not(feature = "masks"))]
+    let models = false;
+    Json(serde_json::json!({ "gpu": w.gpu.is_some(), "adapter": adapter, "models": models }))
+        .into_response()
+}
+
+/// Each model Sidecar can run and where this server stands with it (`models::status`; module `masks`).
+#[cfg(feature = "masks")]
+async fn models_status(State(w): State<Arc<Worker>>) -> Response {
+    let image = w.ml.as_ref().map(|m| m.models_dir().to_path_buf());
+    let user = models::user_dir(&w.cache);
+    Json(models::status(image.as_deref(), &user)).into_response()
+}
+
+#[cfg(feature = "masks")]
+async fn masks_handler(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {
+    match w.masks(&key).await {
+        Ok(set) => Json(set).into_response(),
+        Err(e) => internal(e),
+    }
+}
+
+#[cfg(feature = "masks")]
+async fn mask_handler(
+    State(w): State<Arc<Worker>>,
+    Path((key, name)): Path<(String, String)>,
+) -> Response {
+    match w.mask(&key, &name).await {
+        Ok(Some(png)) => ([("content-type", "image/png")], png).into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "no such mask here").into_response(),
+        Err(e) => internal(e),
+    }
 }
 
 async fn lensfun_status(State(w): State<Arc<Worker>>) -> Response {

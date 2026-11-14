@@ -18,8 +18,10 @@ pub struct DevelopPass {
     layout: wgpu::BindGroupLayout,
     mask_layout: wgpu::BindGroupLayout,
     mask_sampler: wgpu::Sampler,
-    /// What an unused mask slot binds: 1×1, zero.
+    /// What an unused mask slot binds: 1×1, zero. Also the adjacency map's binding when there is none.
     no_mask: wgpu::Texture,
+    /// The adjacency map's blur (`client/density_blur.wgsl`); its other passes are `map_down` and develop itself.
+    density_blur: Kernel,
     /// The whole frame averaged down to the maps' size (`client/map_down.wgsl`).
     map_down: Kernel,
     /// Every layer's curve the identity, for a develop whose layers have none.
@@ -63,6 +65,8 @@ pub struct Masks<'a> {
     pub local: Option<&'a wgpu::Texture>,
     /// Dehaze's map and airlight over the whole frame (`DevelopPass::haze_map`); the same rule.
     pub haze: Option<(&'a wgpu::Texture, &'a wgpu::Texture)>,
+    /// Black and white's adjacency map over the whole frame (`DevelopPass::density_map`); the same rule.
+    pub density: Option<&'a wgpu::Texture>,
     /// The camera profile pass (`Packed::profile`), run over the source first: per pixel, so a tile needs nothing
     /// of the whole frame for it.
     pub profile: Option<&'a sidecar_color::params::ProfilePass>,
@@ -81,6 +85,7 @@ impl Masks<'_> {
             mono: &[],
             local: None,
             haze: None,
+            density: None,
             profile: None,
             defringe: None,
             look: None,
@@ -98,6 +103,13 @@ pub fn needs_haze_map(uniform: &[u8]) -> bool {
 pub fn needs_local_map(uniform: &[u8]) -> bool {
     let p: &DevelopParams = bytemuck::from_bytes(uniform);
     p.local[2] > 0.5
+}
+
+/// Whether a develop with this uniform reads the adjacency map: black and white with a developer that has
+/// adjacency, and not the map's own pass.
+pub fn needs_density_map(uniform: &[u8]) -> bool {
+    let p: &DevelopParams = bytemuck::from_bytes(uniform);
+    p.mono[2] < 0.5 && p.mono[0] > 0.5 && p.developer[0] != 0.0
 }
 
 /// Black and white's table as a 3D texture, `side`³; a single zero in colour.
@@ -226,6 +238,17 @@ impl DevelopPass {
                         },
                         count: None,
                     },
+                    // Black and white's adjacency map, sampled with the masks' linear sampler.
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 5,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
         // Mirrors web/src/lib/gpu/develop.ts: the mask uniforms, a linear sampler, and a texture per slot.
@@ -328,6 +351,11 @@ impl DevelopPass {
         let identity_curves = curves_texture(gpu, &identity);
         let store = B::Store(wgpu::TextureFormat::Rgba16Float);
         let map_down = Kernel::new(gpu, "client/map_down.wgsl", &[B::Uniform, B::Tex, store])?;
+        let density_blur = Kernel::new(
+            gpu,
+            "client/density_blur.wgsl",
+            &[B::Uniform, B::Tex, store],
+        )?;
         let local_pack = Kernel::new(
             gpu,
             "client/local_pack.wgsl",
@@ -393,6 +421,7 @@ impl DevelopPass {
             mask_layout,
             mask_sampler,
             no_mask,
+            density_blur,
             map_down,
             identity_curves,
             guided: crate::guided::GuidedFilter::new(gpu)?,
@@ -429,6 +458,57 @@ impl DevelopPass {
         );
         gpu.queue.submit([enc.finish()]);
         small
+    }
+
+    /// The adjacency map for a frame `frame` pixels across, from `small` (`map_source`'s, at the maps' size): the
+    /// film's log exposure, as this develop sees it through the whole frame's masks, blurred over the developer's
+    /// reach.
+    pub fn density_map(
+        &self,
+        gpu: &Gpu,
+        small: &wgpu::Texture,
+        frame: [u32; 2],
+        uniform: &[u8],
+        lut: &[f32],
+        masks: &Masks,
+    ) -> Result<wgpu::Texture> {
+        let mut own: DevelopParams = *bytemuck::from_bytes(uniform);
+        own.mono[2] = 1.0;
+        // The film's exposure, without Texture, Clarity or Dehaze: the browser's map is made the same way.
+        own.local = [0.0; 4];
+        let mut whole = masks.params;
+        whole.frame = [0.0; 4];
+        let whole = Masks {
+            params: whole,
+            textures: masks.textures.clone(),
+            curves: masks.curves,
+            mono: masks.mono,
+            ..Masks::none()
+        };
+        let exposure = self.render(gpu, small, bytemuck::bytes_of(&own), lut, &whole)?;
+        let (w, h) = (small.width(), small.height());
+        let (across, map) = (
+            texture(gpu, w, h, wgpu::TextureFormat::Rgba16Float),
+            texture(gpu, w, h, wgpu::TextureFormat::Rgba16Float),
+        );
+        let sigma = sidecar_color::developer::map_sigma(own.developer[1], frame);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        self.density_blur.run(
+            gpu,
+            &mut enc,
+            &[sigma, 1.0, 0.0, 0.0],
+            [w, h],
+            &[Res::View(&view(&exposure)), Res::View(&view(&across))],
+        );
+        self.density_blur.run(
+            gpu,
+            &mut enc,
+            &[sigma, 0.0, 1.0, 0.0],
+            [w, h],
+            &[Res::View(&view(&across)), Res::View(&view(&map))],
+        );
+        gpu.queue.submit([enc.finish()]);
+        Ok(map)
     }
 
     /// Texture and Clarity's map for a frame `frame` pixels across, from `small` (`map_source`'s: the whole
@@ -712,6 +792,28 @@ impl DevelopPass {
         let src_tex = defringed.as_ref().unwrap_or(src_tex);
         let profiled = masks.profile.map(|p| self.apply_profile(gpu, src_tex, p));
         let src_tex = profiled.as_ref().unwrap_or(src_tex);
+        // The whole frame makes its own adjacency map; a tile is given the whole frame's.
+        let own_density = match (
+            masks.density,
+            needs_density_map(uniform) && masks.params.frame[2] == 0.0,
+        ) {
+            (None, true) => {
+                let small = self.map_source(gpu, src_tex);
+                Some(self.density_map(
+                    gpu,
+                    &small,
+                    [src_tex.width(), src_tex.height()],
+                    uniform,
+                    lut,
+                    masks,
+                )?)
+            }
+            _ => None,
+        };
+        let density = masks
+            .density
+            .or(own_density.as_ref())
+            .unwrap_or(&self.no_mask);
         let own_local =
             (masks.local.is_none() && needs_local_map(uniform) && masks.params.frame[2] == 0.0)
                 .then(|| {
@@ -810,6 +912,12 @@ impl DevelopPass {
                         },
                     )),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(
+                        &density.create_view(&Default::default()),
+                    ),
+                },
             ],
         });
         let mask_ubo = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -896,6 +1004,140 @@ mod tests {
         use sidecar_color::params::CONTRAST_SCALE;
         let pivot = sidecar_color::tone::pivot_for(-10.0, 6.5, CONTRAST_SCALE);
         [-10.0, 6.5, CONTRAST_SCALE as f32, pivot as f32]
+    }
+
+    /// Identity colour, default tone, black and white on panchromatic film with a developer of the given effects.
+    fn mono_uniform(developer: [f32; 4]) -> Vec<u8> {
+        let mut p: DevelopParams = bytemuck::Zeroable::zeroed();
+        p.wb_mul = [1.0; 3];
+        p.exposure = 1.0;
+        p.cam_to_work = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        p.work_to_disp = p.cam_to_work;
+        p.tone = default_tone();
+        p.mono = [1.0, sidecar_color::spectral::GRID as f32, 0.0, 0.0];
+        p.developer = developer;
+        bytemuck::bytes_of(&p).to_vec()
+    }
+
+    /// A developer with adjacency lightens the bright side of an edge and darkens the dark side against their
+    /// interiors; the standard one leaves both sides flat. A tile given the whole frame's map develops as the
+    /// same part of the whole does.
+    #[test]
+    fn adjacency_sharpens_edges_and_a_tile_matches_the_whole() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let (w, h) = (2048u32, 64u32);
+        let src = RgbaF32 {
+            width: w,
+            height: h,
+            data: (0..w * h)
+                .flat_map(|i| {
+                    let v = if i % w < w / 2 { 0.03 } else { 0.4 };
+                    [v, v, v, 0.0]
+                })
+                .collect(),
+        };
+        let lut: Vec<f32> = (0..4096).map(|i| i as f32 / 4095.0).collect();
+        let table = sidecar_color::spectral::mono_lut(
+            "panchromatic",
+            "none",
+            &sidecar_color::spectral::light("daylight", 6500.0).unwrap(),
+        )
+        .unwrap();
+        let tex = crate::upload_rgba16(gpu, &src);
+        let masks = Masks {
+            mono: &table,
+            ..Masks::none()
+        };
+        let at = |img: &RgbaF32, x: u32| img.data[((32 * img.width + x) * 4) as usize];
+        // Reach: 0.1 mm on 36 mm, so about 5.7 pixels here; the edge at 1024.
+        let standard = mono_uniform([0.0, 0.1 / 36.0, 1.0, 0.0]);
+        let flat = crate::read_rgba16(
+            gpu,
+            &pass.render(gpu, &tex, &standard, &lut, &masks).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(at(&flat, 1030), at(&flat, 1900));
+        assert_eq!(at(&flat, 1018), at(&flat, 100));
+        let sharp = mono_uniform([0.35, 0.1 / 36.0, 1.0, 0.0]);
+        let whole = crate::read_rgba16(gpu, &pass.render(gpu, &tex, &sharp, &lut, &masks).unwrap())
+            .unwrap();
+        assert!(
+            at(&whole, 1027) > at(&whole, 1900) * 1.02,
+            "bright side {} interior {}",
+            at(&whole, 1027),
+            at(&whole, 1900)
+        );
+        assert!(
+            at(&whole, 1021) < at(&whole, 100) * 0.98,
+            "dark side {} interior {}",
+            at(&whole, 1021),
+            at(&whole, 100)
+        );
+        eprintln!(
+            "edge: bright {:.4} → {:.4}, dark {:.4} → {:.4}",
+            at(&whole, 1900),
+            at(&whole, 1027),
+            at(&whole, 100),
+            at(&whole, 1021)
+        );
+        assert!(
+            (at(&whole, 1900) - at(&flat, 1900)).abs() < 2e-3,
+            "interiors as they were"
+        );
+        // A tile at 960, 128 wide, its place in the frame and the whole frame's map given.
+        let map = pass
+            .density_map(
+                gpu,
+                &pass.map_source(gpu, &tex),
+                [w, h],
+                &sharp,
+                &lut,
+                &masks,
+            )
+            .unwrap();
+        let cut = RgbaF32 {
+            width: 128,
+            height: h,
+            data: (0..h)
+                .flat_map(|y| {
+                    src.data[((y * w + 960) * 4) as usize..((y * w + 1088) * 4) as usize].to_vec()
+                })
+                .collect(),
+        };
+        let mut placed = masks.params;
+        placed.frame = [960.0, 0.0, w as f32, h as f32];
+        let tile_masks = Masks {
+            params: placed,
+            density: Some(&map),
+            ..Masks {
+                mono: &table,
+                ..Masks::none()
+            }
+        };
+        let tile = crate::read_rgba16(
+            gpu,
+            &pass
+                .render(
+                    gpu,
+                    &crate::upload_rgba16(gpu, &cut),
+                    &sharp,
+                    &lut,
+                    &tile_masks,
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        let worst = (0..128)
+            .map(|x| (at(&tile, x) - at(&whole, 960 + x)).abs())
+            .fold(0.0, f32::max);
+        assert!(worst < 1e-3, "worst difference {worst}");
     }
 
     #[test]

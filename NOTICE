@@ -28,4 +28,10 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/sideca
 - exrs (the `exr` crate) — Johannes Vollmer and contributors (BSD-3-Clause): OpenEXR output for HDRIs (the
   `merge` module's tools).
 - wgpu and naga — the wgpu contributors (MIT OR Apache-2.0).
+- burn and CubeCL — Tracel AI and the burn contributors (MIT OR Apache-2.0): the machine-learning runtime in
+  sidecar-ml (the `masks` module).
+- YuNet face detector — Shiqi Yu, via OpenCV Zoo (MIT).
+- BiRefNet — Peng Zheng and contributors (MIT), as exported to ONNX by onnx-community.
+- MediaPipe multi-class selfie segmentation — Google (Apache-2.0).
+- Depth Anything V2 Small — the Depth Anything V2 authors (Apache-2.0), as exported to ONNX by onnx-community.
 - ts-rs — Aleph Alpha GmbH and contributors (MIT): generates the web app's TypeScript for the edit types.

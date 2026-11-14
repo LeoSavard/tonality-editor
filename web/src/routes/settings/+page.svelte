@@ -6,6 +6,7 @@ judge on screen is what the exported file holds. -->
 	import { DEFAULTS, saveSettings, settings, SPACE_LABELS } from '$lib/settings';
 	import type { DisplaySpace, Settings } from '$lib/types';
 	import { hasModule, type ModuleCapabilities } from '$lib/modules';
+	import ModelsSettings from '$lib/modules/masks/ModelsSettings.svelte';
 	import Account from '$lib/modules/immich/Account.svelte';
 
 	/** Which modules this server has: a module's settings show only with it. */
@@ -100,5 +101,6 @@ judge on screen is what the exported file holds. -->
 	<p class="mt-6 h-5 text-xs text-fg-2" role="status">
 		{#if status === 'saving'}Saving…{:else if status === 'saved'}Saved{:else if status === 'failed'}Couldn't save: {error}{/if}
 	</p>
+	{#if capabilities && hasModule(capabilities, 'masks')}<ModelsSettings />{/if}
 	{#if capabilities && hasModule(capabilities, 'immich')}<Account />{/if}
 </main>

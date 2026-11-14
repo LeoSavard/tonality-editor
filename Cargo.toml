@@ -3,7 +3,7 @@ resolver = "3"
 members = [
   "crates/shaders", "crates/color", "crates/color-wasm", "crates/engine", "crates/devtools",
   "crates/libraw-sys", "crates/raw", "crates/xmp", "crates/worker", "crates/api", "crates/sidecar", "crates/merge",
-  "crates/uniform", "crates/uniform-derive",
+  "crates/uniform", "crates/uniform-derive", "crates/ml",
 ]
 
 [workspace.package]

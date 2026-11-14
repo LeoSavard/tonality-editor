@@ -20,6 +20,10 @@ struct Request {
     source: SourceKind,
     #[serde(default)]
     display: DisplaySpace,
+    /// What the browser provides beyond the core (`Provided`): the model masks' textures with module `masks`, the
+    /// stock the edit's black and white names with module `film`.
+    #[serde(default)]
+    provided: sidecar_color::params::Provided,
 }
 
 thread_local! {
@@ -86,7 +90,13 @@ pub unsafe extern "C" fn sc_pack(ptr: *const u8, len: usize) -> *const u8 {
         serde_json::from_slice::<Request>(input)
             .map_err(|e| e.to_string())
             .map(|req| {
-                let p = sidecar_color::pack(&req.edit, &req.camera, req.source, req.display);
+                let p = sidecar_color::params::pack_with(
+                    &req.edit,
+                    &req.camera,
+                    req.source,
+                    req.display,
+                    &req.provided,
+                );
                 let mut out = Vec::with_capacity(p.uniform.len() + p.lut.len() * 4 + 16);
                 out.extend_from_slice(&p.uniform);
                 p.lut
