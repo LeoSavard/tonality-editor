@@ -13,12 +13,16 @@ pub mod immich;
 mod lensfun;
 #[cfg(feature = "luts")]
 pub mod luts;
+#[cfg(feature = "masks")]
+mod masks;
 pub mod person;
 pub mod presets;
 #[cfg(feature = "proof")]
 pub mod proof;
 #[cfg(feature = "immich")]
 pub mod signin;
+#[cfg(feature = "film")]
+pub mod stocks;
 pub mod store;
 
 use anyhow::Result;
@@ -316,7 +320,7 @@ struct ProxyQuery {
 ///
 /// Both are keyed by content hash, so a success is cached for a day. A failure is not: the browser would
 /// go on showing a broken photo long after the worker recovered.
-async fn pixels(app: &Arc<App>, key: &str, worker_path: String) -> Response {
+pub(crate) async fn pixels(app: &Arc<App>, key: &str, worker_path: String) -> Response {
     let Some(rec) = asset_for(app, key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -448,6 +452,8 @@ pub const MODULES: &[&str] = &[
     "film",
     #[cfg(feature = "immich")]
     "immich",
+    #[cfg(feature = "masks")]
+    "masks",
 ];
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
@@ -1033,6 +1039,23 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             .post(signin::sign_in)
             .delete(signin::sign_out),
     );
+    #[cfg(feature = "masks")]
+    let api = api
+        .route("/api/models", get(masks::models))
+        .route("/api/assets/{key}/masks", get(masks::list))
+        .route("/api/assets/{key}/masks/{name}", get(masks::one));
+    #[cfg(feature = "film")]
+    let api = {
+        app.start_stock_sync();
+        api.route(
+            "/api/stocks",
+            get(stocks::list)
+                .post(stocks::import)
+                .layer(axum::extract::DefaultBodyLimit::max(stocks::FILE_LIMIT)),
+        )
+        .route("/api/stocks/{id}", get(stocks::get).delete(stocks::remove))
+        .route("/api/stocks/{id}/file", get(stocks::file))
+    };
     #[cfg(feature = "copies")]
     let api = api
         .route(
@@ -1150,7 +1173,8 @@ mod tests {
             feature = "proof",
             feature = "copies",
             feature = "film",
-            feature = "immich"
+            feature = "immich",
+            feature = "masks"
         )))]
         assert!(MODULES.is_empty(), "the core build answers an empty list");
         let out = with_modules(serde_json::json!({ "gpu": true, "adapter": null }), MODULES);

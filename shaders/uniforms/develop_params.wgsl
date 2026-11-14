@@ -24,7 +24,8 @@ struct DevelopParams {
   mixer: array<vec4f, 8>,
   // Black and white: x 1 when on, y the side of `Packed::mono_lut`'s cube, unused ×2.
   mono: vec4f,
-  // Grain (`Grain::uniform`): standard deviation in stops (0 none), size as a share of the long edge,
+  // Grain (`Grain::uniform`): standard deviation in stops (0 none), size as a share of the long edge, the
+  // share a staining developer's stain hides at the white point (black and white only),
   // unused ×2.
   grain: vec4f,
   // Colour grading (`ColorGrading::uniform`): per wheel — shadows, midtones, highlights, global — the OKLab a
@@ -41,4 +42,13 @@ struct DevelopParams {
   light: vec4f,
   // A film negative inverted (`Negative::uniform`): the film base's camera RGB, and 1/γ; all zero for a positive.
   negative: vec4f,
+  // Black and white's developer (`crate::developer`): adjacency, its reach as a share of the long edge,
+  // development's contrast factor, compensation. All zero in colour; `[0, reach, 1, 0]`, the standard
+  // developer at normal development, does nothing.
+  developer: vec4f,
+  // A stock's curve (`crate::stock::Curve`), from a RAW: 1 on, the toe in stops from grey, its width, the
+  // shoulder's strength.
+  stock: vec4f,
+  // The stock's shoulder in stops from grey, its width, unused ×2.
+  shoulder: vec4f,
 }

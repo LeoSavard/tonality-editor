@@ -11,6 +11,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	import ColorMixer from '$lib/ui/ColorMixer.svelte';
 	import CurveEditor from '$lib/ui/CurveEditor.svelte';
 	import { decimals, signed } from '$lib/ui/format';
+	import type { Snippet } from 'svelte';
 
 	type Props = {
 		masks: MaskAdjustment[];
@@ -31,8 +32,14 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		oncommit: () => void;
 		onshow: (on: boolean) => void;
 		onbrush: (patch: Partial<BrushSettings>) => void;
+		/** Masks a module makes from the photo (module `masks`), offered beside the core's kinds. */
+		models?: string[];
+		/** What the module has to say under Add: that it is still making the masks, the faces it found. */
+		notice?: Snippet;
+		/** A module's own controls for layer `i`, after the colour range's. */
+		layerExtra?: Snippet<[MaskAdjustment, number]>;
 	};
-	let { masks, selected, shown, brush, canPaint, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush }: Props = $props();
+	let { masks, selected, shown, brush, canPaint, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush, models = [], notice, layerExtra }: Props = $props();
 
 	const MAX = 8;
 	const TEMP_TRACK = 'linear-gradient(90deg,#5f7fb6,#9aa0a6 50%,#c9a15f)';
@@ -93,8 +100,12 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			<button type="button" disabled={disabled || !canPaint} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-linear')}>Linear gradient</button>
 			<button type="button" disabled={disabled || !canPaint} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-radial')}>Radial gradient</button>
 			<button type="button" {disabled} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(COLOR)}>{MASK_LABELS[COLOR]}</button>
+			{#each models as name (name)}
+				<button type="button" {disabled} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(name)}>{MASK_LABELS[name] ?? name}</button>
+			{/each}
 		</div>
 	{/if}
+	{@render notice?.()}
 	{#if !canPaint}<p class="text-xs text-fg-2">Painting needs WebGPU (Safari 26 or a current Chromium); masks already painted still render here.</p>{/if}
 
 	{#if layer && selected !== null}
@@ -145,6 +156,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 				<p class="text-xs text-muted">Uniformity pulls the hue and saturation of what the range selects toward its centre, evening out blotches and redness while keeping lightness.</p>
 				<p class="text-xs text-muted">Hue and saturation as the eye sees them (OKLab), judged after the white balance. It starts on skin tones. Show the mask to see what it picks.</p>
 			{/if}
+			{@render layerExtra?.(layer, i)}
 
 			{@render group('Brush')}
 			<div class="flex gap-1 text-xs" role="radiogroup" aria-label="Brush">

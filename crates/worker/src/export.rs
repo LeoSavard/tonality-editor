@@ -121,7 +121,9 @@ pub fn detail_settings(edit: &EditParams) -> sidecar_engine::detail::DetailSetti
             .masks
             .iter()
             .enumerate()
-            .filter(|(_, m)| m.renders() && (m.noise != 0.0 || m.sharpness != 0.0))
+            .filter(|(_, m)| {
+                m.renders_with(&crate::PROVIDED) && (m.noise != 0.0 || m.sharpness != 0.0)
+            })
             .map(|(slot, m)| sidecar_engine::detail::LayerDetail {
                 slot,
                 noise: m.noise as f32,
@@ -173,7 +175,11 @@ impl Rendering {
     }
 
     pub fn pack(&self, edit: &EditParams, display: DisplaySpace) -> Packed {
-        sidecar_color::params::pack(edit, &self.color, self.kind, display)
+        let with = sidecar_color::params::Provided {
+            stock: crate::stocks::for_edit(edit).map(|s| (*s).clone()),
+            ..crate::PROVIDED
+        };
+        sidecar_color::params::pack_with(edit, &self.color, self.kind, display, &with)
     }
 
     /// The lens pass's uniforms for this edit over a texture holding the whole frame at `frame` pixels, with
@@ -233,7 +239,7 @@ impl Rendering {
             .take(sidecar_color::params::MAX_MASKS)
             .enumerate()
             .map(|(i, layer)| {
-                if !layer.renders() {
+                if !layer.renders_with(&crate::PROVIDED) {
                     return None;
                 }
                 // Painted masks are at the source's resolution up to 4,096 px on the long edge: a mask is
@@ -350,6 +356,7 @@ pub fn masks_for<'a>(
         mono: &packed.mono_lut,
         local: None,
         haze: None,
+        density: None,
         profile: packed.profile.as_ref(),
         defringe: packed.defringe.as_deref(),
         look: look.map(crate::luts::Loaded::look),

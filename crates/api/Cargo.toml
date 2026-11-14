@@ -12,10 +12,13 @@ luts = ["dep:sha2"]
 proof = ["dep:sha2", "dep:lcms2", "dep:lcms2-sys"]
 # Virtual copies (docs/MODULES.md): `<key>~c……` keys on the edit routes and `/api/assets/{key}/copies`.
 copies = []
-# Film (docs/MODULES.md): the editor's film controls. Its stages are in every build; the stock store comes in 5b.
+# Film (docs/MODULES.md): `/api/stocks`, the install's stock files in the state directory, handed to the worker.
+# The develop stages are in every build.
 film = []
 # Immich (docs/MODULES.md): sign-in with an Immich API key, each request run as its person.
 immich = ["dep:chacha20poly1305"]
+# Model masks (docs/MODULES.md): `/api/models` and `/api/assets/{key}/masks`, relayed to the worker's `sidecar-ml`.
+masks = []
 
 [dependencies]
 # Sealing the Immich API keys kept for sessions (module `immich`).

@@ -17,11 +17,21 @@ pub const MODULES: &[&str] = &[
     "luts",
     #[cfg(feature = "film")]
     "film",
+    #[cfg(feature = "masks")]
+    "masks",
 ];
 
-/// Whether this install has stock `id`. None yet: the stock store comes with the film module's stocks (5b).
-fn has_stock(_id: &str) -> bool {
-    false
+/// Whether this install has stock `id` (module `film`).
+fn has_stock(id: &str) -> bool {
+    #[cfg(feature = "film")]
+    {
+        crate::stocks::get(id).is_ok()
+    }
+    #[cfg(not(feature = "film"))]
+    {
+        let _ = id;
+        false
+    }
 }
 
 fn has_lut(id: &str) -> bool {
