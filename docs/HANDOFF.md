@@ -350,7 +350,98 @@ a real photo (the engine's tile test and the worker's preview are), tap to focus
 and a server with the module but without the depth model (Depth is then left out, by the same rule as Detail
 without a GPU).
 
-Left of the plan: 9 (audit), 10 (STOP).
+**9, the audit (`audit`).** Every file of the full build's `origin/main` (4eba68d) that the core lacks (90), and
+every shared file more than a few lines shorter here, sorted into back, deliberately gone, or missed.
+
+*Back, under another name or place:* the web files of each module (`film.ts`, `gpu/depth.ts`, `intake.ts`,
+`luts.ts`, `peaking.ts`, `proofs.ts`, `shared.ts`, the section components) are under `web/src/lib/modules/`;
+`crates/raw/src/levels.rs` is `crates/color/src/levels.rs`; `density_down.wgsl` is `map_down.wgsl`;
+`crates/api/src/{session,resolve}.rs` are `signin.rs` and `immich_source.rs`; `/api/film/stocks` is `/api/stocks`;
+devtools' merge, parity and stock commands are files of their own; the editing folder's limit
+(`folder-limit-smoke.mjs`) is checked by `immich-intake-smoke.mjs`; `slide-check.mjs` by `film-smoke.mjs`.
+`detail.noise_model` (#61): the per-camera noise model is in the core and always on (`crates/engine/src/detail.rs`);
+only the switch between it and the old transform is gone, which was a process-version switch.
+
+*Missed, brought in this phase:*
+
+- `/setup`, the page that walks a person through the iPhone shortcut sharing a photo from Immich to `/open`: it
+  went with the single-person refactor. Back in module `immich` (`ShortcutSetup.svelte`, `routes/setup`), linked
+  from the home page's "Open from Immich".
+- `/open`'s error page: a failed open answered in plain text to a link the person followed. A page again.
+- `slide-tone.mjs`'s check that Contrast and Blacks reach a colour stock (they once did nothing): two checks added
+  to `film-smoke.mjs`.
+- `mask-dump.mjs` (a mask beside its photo, for looking at), as it was.
+
+*Deliberately gone* (docs/MODULES.md, "Modules left out", has each with where it lives in the full build):
+process-version migrations and everything that served them (`adopt_current_rendering`, `tone_curve_lut`,
+`highlight_weight`, `contrast_above_grey`, `highlight_bleach`, `baselineEv`, their tests, and
+`rendering-update-smoke.mjs`); `mobile/`, `ios/` and the mobile root; named stocks as code; five research commands
+of `sidecar-dev`; the readers `heif_aux`, `gain_map`, `portrait_depth` (nothing in either build calls them);
+the other deployment examples and the `-ml`/`-mobile` image jobs; research notes.
+
+*The 34 edited photos.* Copies of each original and its sidecar (`testdata/cache/library/audit34`, a second copy
+for the other build) rendered by the worker at each one's stored edit, in the deployed image (`sidecar:local`, run
+as a separate pair of containers over the copy, with the real standards mounted read-only; production's containers,
+state and libraries were only read) and in this branch's full build (with `hp5-plus` imported, the one stock the
+edits name). The sheet: `testdata/cache/sheets/audit34/audit34-sheet.jpg`, each pair with its mean difference.
+
+- All 34 render in both; none is refused, none comes out black, turned, cropped differently or without its masks
+  (four use model masks, three film rendering, two black and white, one of them on HP5 Plus).
+- **Ten RAW edits come out about a stop brighter** (10, 11, 16, 22, 23, 24, 25, 27, 28, 30; mean +26 to +58
+  levels). They were saved before the baseline exposure existed (`baselineEv` 0 in the full build's reading of
+  them, 1.15 for later edits) and the full build held them at the exposure they were made at. The core has no
+  such field: it is the "old edits are not migrated" decision, seen on the owner's photos. Several have blown
+  skies or skin where they did not (22, 25, 27, 28).
+- Developed files (HEIC, JPEG) saved before the same change come out a little darker (−8 to −15 levels on 02,
+  04, 05, 08, 09, 19).
+- The rest differ by a few levels: today's tone curve.
+
+## Integration plan, part 2: the report at its end (2026-11-15)
+
+**Phases.** Merged: H (#10), 5a (#11), the dependency gate (#12), 5b (#13), 6 (#14), 8a (#15), 8b (#16). Open, CI
+green, each stacked on the one before, waiting for the owner to merge in this order (this session cannot merge):
+#17 (8c sharing, picks, importing), #18 (5c colour film), #19 (5d alternative processes), #20 (7 depth effects),
+then the audit's pull request. Merging the last one alone lands them all. Phase 10 is not started.
+
+**Gates, on `audit`:** `cargo fmt`, clippy with `-D warnings` and `cargo test --workspace` for the core and for
+`full`, clippy on Rust 1.100 for both, `cargo deny check licenses`, `svelte-check`, `npm test`: all pass. Parity:
+41 of 41 cases (run on `module-depth`; this phase changes no shader or packer).
+
+**Smokes run in this phase:** `film-smoke.mjs … standards` on `smoke/film/IMG_1768.CR2` (19 checks, with the two
+new ones); `/setup` at desktop and phone width; `immich-source-smoke.mjs` against the stand-in. Earlier phases' are
+in their paragraphs above.
+
+**Not tested, said plainly:** a real stock through the real standards in a smoke (the audit's sheet does render
+the owner's HP5 Plus edit through them); an export through a stock, a process or a depth effect end to end (the
+worker's preview is, and it is the same code); tap to focus in a browser; the depth section at phone width; the
+depth module without the depth model; the shortcut itself on an iPhone; the 34 photos in a browser (the sheet is
+the worker's rendering, which parity ties to the browser's); an image built with `FEATURES=full`.
+
+**Is the switch (phase 10) ready?** The code is: every module production uses is back, and all 34 edits open and
+render. Three things are not, and are the switch's own work:
+
+1. No image of the full build has been built from this repository (`docker build --build-arg FEATURES=full
+   --target ml`), and the image workflow publishes the core only.
+2. The core is one process (`sidecar serve`), production is two containers: it needs its own compose file. The
+   deployed `sidecar.toml` should load as it is (read against `config.rs`, not run): `server.secure_cookies` is now
+   `[immich] secure_cookies` with the same default; `allow_path_open` and `moves_files` are gone and ignored.
+3. Stocks are files now: the install needs `hp5-plus` imported (and any stock the owner wants) and the two
+   standards configured, or that edit is not shown.
+
+**Waiting on the owner, in one list:**
+
+1. Merge #17, #18, #19, #20 and the audit, in order.
+2. **The ten brighter RAW edits.** Keep the decision (reset each from its history, phase H), or allow one
+   exception: read an edit that has no baseline as carrying −1.15 EV of exposure, once, on load. It is a
+   migration, a small one; it is not built.
+3. **Colour stocks whose sheet stops short (C, measured in 5c above):** recommended: sensitivities take only what
+   the sheet shows (holding blue's last value adds 2.3 % response, 0.03 stop, ΔE mean 0.29, p99 3.0); dyes hold
+   their last value (the ends carry at most 0.04 % of the light-table XYZ; ΔE mean 0.09, p99 1.05; zero would be
+   physically wrong). Open: the blue trace reaches 390 nm though the file says 400–700. An A/B on two ports can
+   follow, on images proposed first.
+4. Tri-X 320's speed point sits 0.76 stop under ISO 320 (the sheet film's curve); no change made.
+5. The research commands and the three unused readers stay out unless asked for.
+6. Phase 10: say when to build the full image and run it beside production.
 
 ## Testing colour film (module `film`)
 

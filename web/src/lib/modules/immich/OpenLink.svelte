@@ -44,7 +44,7 @@ signed-in person, since the link is opened with their Immich account. -->
 {#if signedIn}
 	<section class="mt-6" aria-labelledby="immich-heading">
 		<h2 id="immich-heading" class="text-sm font-medium text-[#c6c6c6]">Open from Immich</h2>
-		<p class="mt-1 text-sm text-fg-2">Paste a photo link from Immich, or share a photo from the Immich app.</p>
+		<p class="mt-1 text-sm text-fg-2">Paste a photo link from Immich, or share a photo from the Immich app (<a href="/setup" class="underline">on an iPhone, with a shortcut</a>).</p>
 		<form class="mt-2 flex gap-2" onsubmit={openLink}>
 			<label class="sr-only" for="immich-link">Immich photo link</label>
 			<input id="immich-link" bind:value={link} placeholder="https://immich…/photos/…" class="h-11 min-w-0 flex-1 rounded bg-panel px-3 text-sm outline-none focus:ring-2 focus:ring-fg" />

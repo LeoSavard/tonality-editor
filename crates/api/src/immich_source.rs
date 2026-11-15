@@ -16,7 +16,7 @@ use axum::{
     extract::{Path as UrlPath, Request, State},
     http::{StatusCode, header},
     middleware::Next,
-    response::{IntoResponse, Redirect, Response},
+    response::{Html, IntoResponse, Redirect, Response},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -440,19 +440,32 @@ pub async fn open_layer(State(app): State<Arc<App>>, req: Request, next: Next) -
         }
     };
     match resolve(&app, who, &q).await {
-        Ok(Resolved::Found(c)) if !sidecar_raw::formats::is_editable(&c.path) => (
+        Ok(Resolved::Found(c)) if !sidecar_raw::formats::is_editable(&c.path) => error_page(
             StatusCode::UNPROCESSABLE_ENTITY,
-            crate::cant_open(&c.file_name),
-        )
-            .into_response(),
+            &crate::cant_open(&c.file_name),
+        ),
         Ok(Resolved::Found(c)) => match admit(&app, c).await {
             Ok(key) => Redirect::to(&format!("/edit/{key}")).into_response(),
-            Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response(),
+            Err(e) => error_page(StatusCode::UNPROCESSABLE_ENTITY, &format!("{e:#}")),
         },
         Ok(Resolved::Choose(list)) => pick(list).await,
         Ok(Resolved::NotFound) => pick(Vec::new()).await,
-        Err(e) => (StatusCode::NOT_FOUND, format!("{e:#}")).into_response(),
+        Err(e) => error_page(StatusCode::NOT_FOUND, &format!("{e:#}")),
     }
+}
+
+/// What `/open` answers when it can't open the photo: a page, since it is a link the person followed.
+fn error_page(status: StatusCode, message: &str) -> Response {
+    let escaped = message.replace('&', "&amp;").replace('<', "&lt;");
+    (
+        status,
+        Html(format!(
+            "<!doctype html><meta name=viewport content='width=device-width'><title>Sidecar</title>\
+             <body style='background:#161616;color:#f4f4f4;font:15px system-ui;padding:24px'>\
+             <h1 style='font-size:18px'>Sidecar couldn't open that photo</h1><p style='color:#c6c6c6'>{escaped}</p>"
+        )),
+    )
+        .into_response()
 }
 
 /// `crate::hooks::relocate`: the photo moved — Immich's storage template moves originals — so where Immich has

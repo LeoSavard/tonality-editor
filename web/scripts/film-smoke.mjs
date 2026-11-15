@@ -143,6 +143,21 @@ try {
 		d = await distance(page, stock, await canvas.screenshot());
 		check(d > 1, `and the stock sees it (${d.toFixed(2)})`);
 		await page.screenshot({ path: '/src/testdata/cache/shots/phase5c-stock.png' });
+		// The tone controls reach a stock: they once moved and did nothing, reaching the picture only through the
+		// neutral rendering the stock had replaced.
+		for (const name of ['Contrast', 'Blacks']) {
+			const before = await canvas.screenshot();
+			const s = page.getByRole('slider', { name, exact: true }).first();
+			await s.evaluate((el) => {
+				for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
+			});
+			await s.scrollIntoViewIfNeeded();
+			await s.focus();
+			await page.keyboard.press('End');
+			await page.waitForTimeout(4000);
+			d = await distance(page, before, await canvas.screenshot());
+			check(d > 1, `${name} grades what the stock gives (${d.toFixed(2)})`);
+		}
 	} else {
 		await panel.waitFor({ timeout: 30000 });
 		check((await panel.innerText()).includes(`“${ID}”`), 'without the standards the photo is not shown, and the panel names the stock');
