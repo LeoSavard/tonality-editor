@@ -17,6 +17,8 @@
 //! With the `film` module (docs/MODULES.md):
 //! `sidecar-dev stock check <file.json>`  a stock file checked as an import checks it, its fitted curve, and its
 //!                                        speed point against the sheet's ISO (docs/STOCKS.md)
+//! `sidecar-dev stock ends <file.json>`   a colour stock whose graphs end short of 380–730 nm: how much the
+//!                                        missing ends could weigh, by rendering it with them filled three ways
 //! With the `merge` module (docs/MODULES.md):
 //! `sidecar-dev align <raw> <raw>…`       each consecutive pair aligned, with inliers, overlap and motion
 //! `sidecar-dev hdr <out.dng> <raw>…`     a bracket merged into one linear DNG
@@ -103,6 +105,8 @@ fn main() -> Result<()> {
         ["compare-png", a, b] => compare_png(a.as_ref(), b.as_ref()),
         #[cfg(feature = "film")]
         ["stock", "check", file] => stock::check(file.as_ref()),
+        #[cfg(feature = "film")]
+        ["stock", "ends", file] => stock::ends(file.as_ref()),
         #[cfg(feature = "merge")]
         ["align", files @ ..] if files.len() >= 2 => merge::align(files),
         #[cfg(feature = "merge")]

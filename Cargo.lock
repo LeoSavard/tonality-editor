@@ -6535,6 +6535,7 @@ dependencies = [
  "sha2 0.10.9",
  "sidecar-color",
  "sidecar-raw",
+ "sidecar-template",
  "sidecar-xmp",
  "tempfile",
  "thiserror 2.0.20",
@@ -6661,6 +6662,14 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "naga",
+]
+
+[[package]]
+name = "sidecar-template"
+version = "0.5.0"
+dependencies = [
+ "sidecar-raw",
+ "tempfile",
 ]
 
 [[package]]

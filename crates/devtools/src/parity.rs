@@ -46,6 +46,9 @@ struct Case {
     /// a side; 0 for no LUT.
     #[serde(default)]
     look: u32,
+    /// `<name>.slide_exposure.f32` and `<name>.slide_response.f32` hold a colour stock's two tables.
+    #[serde(default)]
+    slide: bool,
 }
 
 /// The parity case's LUT: a warm, contrasty grade that mixes channels, 17 on a side.
@@ -395,13 +398,53 @@ fn cases() -> Vec<Fixture> {
 
     // Grain: the hash and both octaves, in black and white, in colour and on a developed file.
     let grain = |e: &EditParams, amount: f64, size: f64| EditParams {
-        grain: Some(sidecar_color::params::Grain { amount, size }),
+        grain: Some(sidecar_color::params::Grain {
+            amount,
+            size,
+            layered: false,
+        }),
         ..e.clone()
     };
     let (grain_mono, grain_colour, grain_heic) = (
         grain(&graded_mono, 80.0, 100.0),
         grain(&graded, 60.0, 30.0),
         grain(&phone, 100.0, 100.0),
+    );
+    // Film rendering (module `film`): the per-channel curves blended with the neutral path, with and without
+    // layers on top; its halation, the red layer's exposure blurred over the map each side builds; grain per dye
+    // layer, three noises each by its own layer's density.
+    let film = |e: &EditParams| EditParams {
+        film: Some(sidecar_color::params::Film {
+            amount: 80.0,
+            interlayer: 60.0,
+            ..Default::default()
+        }),
+        ..e.clone()
+    };
+    let (graded_film, layered_film) = (film(&graded), film(&layered));
+    let film_halation = EditParams {
+        film: Some(sidecar_color::params::Film {
+            halation: 100.0,
+            ..graded_film.film.clone().unwrap()
+        }),
+        ..graded_film.clone()
+    };
+    let grain_film = grain(&graded_film, 60.0, 30.0);
+    let mut grain_film_layers = grain(&graded_film, 70.0, 40.0);
+    grain_film_layers.grain.as_mut().unwrap().layered = true;
+    // A colour stock from its file: the synthetic one, through the stand-in standards.
+    let slide = |e: &EditParams, amount: f64, light: &str| EditParams {
+        film: Some(sidecar_color::params::Film {
+            amount,
+            stock: "sidecar-synthetic-colour".into(),
+            light: light.into(),
+            ..Default::default()
+        }),
+        ..e.clone()
+    };
+    let (slide_graded, slide_mixed) = (
+        slide(&graded, 100.0, "daylight"),
+        slide(&layered, 70.0, "tungsten"),
     );
     // Black and white under a light other than daylight.
     let mut mono_tungsten = grain(&layered_mono, 50.0, 60.0);
@@ -428,6 +471,13 @@ fn cases() -> Vec<Fixture> {
     stock_grain.monochrome.as_mut().unwrap().film = "sidecar-synthetic".into();
     let mut stock_red = graded_mono.clone();
     stock_red.monochrome.as_mut().unwrap().film = "sidecar-synthetic".into();
+    // Alternative processes: the black and white printed as a cyanotype, and made as a tintype.
+    let process = |name: &str| {
+        let mut e = graded_mono.clone();
+        e.monochrome.as_mut().unwrap().process = name.into();
+        e
+    };
+    let (cyanotype, tintype) = (process("cyanotype"), process("tintype"));
     let mut lens = EditParams {
         lens: Some(sidecar_color::params::Lens {
             profile: "sony".into(),
@@ -779,6 +829,19 @@ fn cases() -> Vec<Fixture> {
         ),
         ("stock-synthetic", stock_grain, DisplaySpace::Srgb),
         ("stock-synthetic-red", stock_red, DisplaySpace::Srgb),
+        ("cyanotype", cyanotype, DisplaySpace::Srgb),
+        ("tintype", tintype, DisplaySpace::Srgb),
+        ("film", graded_film, DisplaySpace::Srgb),
+        ("film-layers", layered_film, DisplaySpace::DisplayP3),
+        ("film-halation", film_halation, DisplaySpace::Srgb),
+        ("grain-film", grain_film, DisplaySpace::Srgb),
+        ("grain-film-layers", grain_film_layers, DisplaySpace::Srgb),
+        ("slide-synthetic", slide_graded, DisplaySpace::Srgb),
+        (
+            "slide-synthetic-mixed",
+            slide_mixed,
+            DisplaySpace::DisplayP3,
+        ),
     ] {
         cases.push((
             name.into(),
@@ -836,9 +899,27 @@ fn synthetic_stock() -> sidecar_color::stock::StockModel {
     .expect("it is black and white")
 }
 
+/// The synthetic colour stock (`crates/color/testdata/synthetic-colour-stock.json`), which describes no product,
+/// profiled through the stand-in standards (`sidecar_color::slide::stand_in_standards`), which are no standard:
+/// the chain is what both sides are compared on. A small response table keeps the fixtures small.
+fn synthetic_slide() -> (
+    sidecar_color::slide::SlideModel,
+    sidecar_color::slide::SlideProfile,
+) {
+    let file = sidecar_color::stock::StockFile::parse(include_bytes!(
+        "../../color/testdata/synthetic-colour-stock.json"
+    ))
+    .expect("the synthetic colour stock reads");
+    let slide = sidecar_color::slide::Slide::from_stock(&file).expect("it is colour");
+    let (meter, light) = sidecar_color::slide::stand_in_standards();
+    let profile = slide.profile_sized(&meter, &light, 33);
+    (slide.model(&file.id, &file.name, &profile), profile)
+}
+
 pub fn fixtures(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     let mut index = Vec::new();
+    let (slide_model, slide_profile) = synthetic_slide();
     for (name, camera, source, edit, display, profile) in cases() {
         let src = synthetic(&camera, 512, 256);
         // With the `masks` module the renderers are given the model masks (here, synthetic textures), so a layer
@@ -851,6 +932,7 @@ pub fn fixtures(dir: &Path) -> Result<()> {
             &sidecar_color::params::Provided {
                 model_masks: cfg!(feature = "masks"),
                 stock: Some(synthetic_stock()),
+                slide: Some(slide_model.clone()),
             },
         );
         std::fs::write(dir.join(format!("{name}.src.f16")), src.to_f16_bytes())?;
@@ -903,6 +985,17 @@ pub fn fixtures(dir: &Path) -> Result<()> {
             std::fs::write(
                 dir.join(format!("{name}.mono.f32")),
                 bytemuck::cast_slice(&packed.mono_lut),
+            )?;
+        }
+        let slide = !packed.slide_exposure.is_empty();
+        if slide {
+            std::fs::write(
+                dir.join(format!("{name}.slide_exposure.f32")),
+                bytemuck::cast_slice(&packed.slide_exposure),
+            )?;
+            std::fs::write(
+                dir.join(format!("{name}.slide_response.f32")),
+                bytemuck::cast_slice(&slide_profile.response),
             )?;
         }
         let look = match &edit.lut {
@@ -959,6 +1052,7 @@ pub fn fixtures(dir: &Path) -> Result<()> {
             profile: has_profile,
             defringe,
             look,
+            slide,
         });
     }
     std::fs::write(dir.join("index.json"), serde_json::to_vec_pretty(&index)?)?;
@@ -1051,6 +1145,16 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
         } else {
             Vec::new()
         };
+        let table = |what: &str| -> Result<Vec<f32>> {
+            Ok(match case.slide {
+                true => bytemuck::cast_slice(&std::fs::read(
+                    dir.join(format!("{}.slide_{what}.f32", case.name)),
+                )?)
+                .to_vec(),
+                false => Vec::new(),
+            })
+        };
+        let (slide_exposure, slide_response) = (table("exposure")?, table("response")?);
         let defringe = match case.defringe {
             true => Some(std::fs::read(
                 dir.join(format!("{}.defringe.bin", case.name)),
@@ -1086,6 +1190,8 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
                 profile: profile.as_ref(),
                 defringe: defringe.as_deref(),
                 look,
+                slide_exposure: &slide_exposure,
+                slide_response: &slide_response,
             }
         } else {
             sidecar_engine::Masks {
@@ -1093,6 +1199,8 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
                 profile: profile.as_ref(),
                 defringe: defringe.as_deref(),
                 look,
+                slide_exposure: &slide_exposure,
+                slide_response: &slide_response,
                 ..sidecar_engine::Masks::none()
             }
         };
@@ -1106,7 +1214,7 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
-fn lab(p: &[f32]) -> Lab {
+pub(crate) fn lab(p: &[f32]) -> Lab {
     LinSrgb::new(
         p[0].clamp(0.0, 1.0),
         p[1].clamp(0.0, 1.0),

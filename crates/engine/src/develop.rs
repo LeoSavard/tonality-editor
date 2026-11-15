@@ -67,6 +67,10 @@ pub struct Masks<'a> {
     pub haze: Option<(&'a wgpu::Texture, &'a wgpu::Texture)>,
     /// Black and white's adjacency map over the whole frame (`DevelopPass::density_map`); the same rule.
     pub density: Option<&'a wgpu::Texture>,
+    /// A colour stock's two tables (module `film`; `Packed::slide_exposure` and the stock profile's response
+    /// table); both empty unless one is being rendered.
+    pub slide_exposure: &'a [f32],
+    pub slide_response: &'a [f32],
     /// The camera profile pass (`Packed::profile`), run over the source first: per pixel, so a tile needs nothing
     /// of the whole frame for it.
     pub profile: Option<&'a sidecar_color::params::ProfilePass>,
@@ -86,6 +90,8 @@ impl Masks<'_> {
             local: None,
             haze: None,
             density: None,
+            slide_exposure: &[],
+            slide_response: &[],
             profile: None,
             defringe: None,
             look: None,
@@ -105,11 +111,12 @@ pub fn needs_local_map(uniform: &[u8]) -> bool {
     p.local[2] > 0.5
 }
 
-/// Whether a develop with this uniform reads the adjacency map: black and white with a developer that has
-/// adjacency, and not the map's own pass.
+/// Whether a develop with this uniform reads the map of the film's exposure around each place: black and white
+/// with a developer that has adjacency, or colour film's halation (module `film`), and not the map's own pass.
 pub fn needs_density_map(uniform: &[u8]) -> bool {
     let p: &DevelopParams = bytemuck::from_bytes(uniform);
-    p.mono[2] < 0.5 && p.mono[0] > 0.5 && p.developer[0] != 0.0
+    p.mono[2] < 0.5
+        && ((p.mono[0] > 0.5 && p.developer[0] != 0.0) || (p.mono[0] < 0.5 && p.film[2] > 0.0))
 }
 
 /// Black and white's table as a 3D texture, `side`³; a single zero in colour.
@@ -121,6 +128,18 @@ fn mono_texture(gpu: &Gpu, data: &[f32]) -> wgpu::Texture {
         (1, &[0.0f32][..])
     };
     cube_texture(gpu, "mono table", wgpu::TextureFormat::R32Float, side, data)
+}
+
+/// One of a colour stock's tables as a 3D texture of four-float entries, `side`³; a single zero entry when
+/// there is no stock, so the binding is always there.
+fn slide_texture(gpu: &Gpu, label: &str, data: &[f32]) -> wgpu::Texture {
+    let side = (data.len() as f64 / 4.0).cbrt().round() as u32;
+    let (side, data) = if side > 0 && (side as usize).pow(3) * 4 == data.len() {
+        (side, data)
+    } else {
+        (1, &[0.0f32; 4][..])
+    };
+    cube_texture(gpu, label, wgpu::TextureFormat::Rgba32Float, side, data)
 }
 
 fn cube_texture(
@@ -245,6 +264,27 @@ impl DevelopPass {
                         ty: wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float { filterable: true },
                             view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    // A colour stock's two tables (module `film`).
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 6,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D3,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 7,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D3,
                             multisampled: false,
                         },
                         count: None,
@@ -877,6 +917,8 @@ impl DevelopPass {
             view_formats: &[],
         });
         let mono_tex = mono_texture(gpu, masks.mono);
+        let slide_exposures = slide_texture(gpu, "slide exposures", masks.slide_exposure);
+        let slide_responses = slide_texture(gpu, "slide responses", masks.slide_response);
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("develop"),
             layout: &self.layout,
@@ -916,6 +958,18 @@ impl DevelopPass {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(
                         &density.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(
+                        &slide_exposures.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::TextureView(
+                        &slide_responses.create_view(&Default::default()),
                     ),
                 },
             ],
@@ -1995,6 +2049,286 @@ mod tests {
             assert!((on.data[k] - grey).abs() < 2e-3, "{:?}", &on.data[..3]);
             assert!((off.data[k] - marked).abs() < 4e-3, "{:?}", &off.data[..3]);
             assert!((on.data[4 + k] - kept).abs() < 4e-3, "{:?}", &on.data[4..7]);
+        }
+    }
+    /// The develop pass renders a colour stock as `slide::Slide` does on the CPU: the same two tables, read the
+    /// same way. A made-up stock through stand-in standards — the chain is what is being checked. At amount 0
+    /// the pass is the neutral rendering, bit for bit.
+    #[test]
+    fn a_spectral_stock_develops_as_its_chain_does() {
+        use sidecar_color::params::DevelopParams;
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let file = sidecar_color::stock::StockFile::parse(include_bytes!(
+            "../../color/testdata/synthetic-colour-stock.json"
+        ))
+        .unwrap();
+        let stock = sidecar_color::slide::Slide::from_stock(&file).unwrap();
+        let (meter, light) = sidecar_color::slide::stand_in_standards();
+        // 33³ rather than the full 65³, which costs a debug build most of a minute: the coarser lattice is most of
+        // the margin below (at 65³ every colour here is within 0.06 stop).
+        let profile = stock.profile_sized(&meter, &light, 33);
+        let exposures = stock.exposure_lut(&light);
+        let colours: [[f32; 3]; 5] = [
+            [0.18, 0.18, 0.18],
+            [0.04, 0.04, 0.04],
+            [0.6, 0.6, 0.6],
+            [0.45, 0.12, 0.1],
+            [0.1, 0.2, 0.5],
+        ];
+        let src = RgbaF32 {
+            width: colours.len() as u32,
+            height: 1,
+            data: colours
+                .iter()
+                .flat_map(|c| [c[0], c[1], c[2], 0.0])
+                .collect(),
+        };
+        let mut p: DevelopParams = bytemuck::Zeroable::zeroed();
+        p.wb_mul = [1.0; 3];
+        p.exposure = 1.0;
+        p.cam_to_work = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        p.work_to_disp = p.cam_to_work;
+        p.tone = [-10.0, 6.5, 7.0, 0.5];
+        p.slide = [
+            1.0,
+            sidecar_color::spectral::GRID as f32,
+            profile.side as f32,
+            0.0,
+        ];
+        p.slide_log_h = [
+            profile.offsets[0],
+            profile.offsets[1],
+            profile.offsets[2],
+            profile.scale,
+        ];
+        // The tone controls at their defaults, in a developed file's terms: the identity, so what comes out is
+        // the chain's own colour.
+        p.slide_tone = [0.0, 0.0, 0.0, 1.0];
+        let lut: Vec<f32> = (0..4096).map(|i| i as f32 / 4095.0).collect();
+        let tex = crate::upload_rgba16(gpu, &src);
+        let masks = Masks {
+            slide_exposure: &exposures,
+            slide_response: &profile.response,
+            ..Masks::none()
+        };
+        let on = bytemuck::bytes_of(&p).to_vec();
+        let out =
+            crate::read_rgba16(gpu, &pass.render(gpu, &tex, &on, &lut, &masks).unwrap()).unwrap();
+        for (i, c) in colours.iter().enumerate() {
+            let want = stock.render(c.map(|v| v as f64), &light, &meter, &light);
+            let got = [out.data[i * 4], out.data[i * 4 + 1], out.data[i * 4 + 2]];
+            eprintln!("{c:?} → gpu {got:?}, chain {want:?}");
+            for k in 0..3 {
+                // In stops, so a dark slide is held to the same relative accuracy as a bright one. rgba16float
+                // output and the table's 33³ lattice are what the margin is for.
+                let off = (got[k].max(1e-6) as f64 / want[k].max(1e-6)).log2().abs();
+                assert!(
+                    off < 0.08,
+                    "{c:?} channel {k}: gpu {} chain {} ({off:+.3} stop)",
+                    got[k],
+                    want[k]
+                );
+            }
+        }
+        // A stock's output is a rendered picture, so Blacks and Whites grade it — the identity at their
+        // defaults (asserted above, against the chain), and they must bite when moved.
+        let dark = |img: &RgbaF32| img.data[4 + 1]; // the near-black patch's green
+        let mut lifted = p;
+        lifted.slide_tone = [0.6, 0.0, 0.0, 1.0]; // Blacks up
+        let raised = crate::read_rgba16(
+            gpu,
+            &pass
+                .render(gpu, &tex, bytemuck::bytes_of(&lifted), &lut, &masks)
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(
+            dark(&raised) > dark(&out) + 1e-4,
+            "Blacks must lift the shadows: {} against {}",
+            dark(&raised),
+            dark(&out)
+        );
+
+        // Amount 0 is the neutral rendering, untouched.
+        let mut off_params = p;
+        off_params.slide = [0.0; 4];
+        let off = crate::read_rgba16(
+            gpu,
+            &pass
+                .render(gpu, &tex, bytemuck::bytes_of(&off_params), &lut, &masks)
+                .unwrap(),
+        )
+        .unwrap();
+        let plain = crate::read_rgba16(
+            gpu,
+            &pass
+                .render(
+                    gpu,
+                    &tex,
+                    bytemuck::bytes_of(&off_params),
+                    &lut,
+                    &Masks::none(),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            off.data, plain.data,
+            "a stock at amount 0 renders as if it were not there"
+        );
+    }
+
+    /// Colour film's grain per dye layer: on flat grey, one grain moves red, green and blue together (their
+    /// correlation near 1), a grain per layer moves them apart — independent in the working space where the
+    /// layers are, and on screen negatively correlated by the Rec.2020 → sRGB matrix's negative terms, film's own
+    /// interlayer coupling left out — and the picture's level is what one grain leaves it at (grain
+    /// keeps the mean exposure; the tone curve then bends it the same way for both).
+    #[test]
+    fn grain_per_dye_layer_decorrelates_the_channels() {
+        use sidecar_color::params::{Film, Grain};
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let (w, h) = (256u32, 256u32);
+        let src = RgbaF32 {
+            width: w,
+            height: h,
+            data: [0.12f32, 0.12, 0.12, 0.0].repeat((w * h) as usize),
+        };
+        let cam = sidecar_color::camera::SourceSpace::Srgb.camera_color();
+        let render = |layered: bool, amount: f64| {
+            let edit = sidecar_color::EditParams {
+                film: Some(Film {
+                    interlayer: 0.0,
+                    ..Film::default()
+                }),
+                grain: Some(Grain {
+                    amount,
+                    size: 0.0,
+                    layered,
+                }),
+                ..Default::default()
+            };
+            let p = sidecar_color::pack(
+                &edit,
+                &cam,
+                sidecar_color::SourceKind::Raw,
+                sidecar_color::DisplaySpace::Srgb,
+            );
+            pass.run(gpu, &src, &p.uniform, &p.lut).unwrap()
+        };
+        let stats = |img: &RgbaF32| {
+            let n = (w * h) as f64;
+            let mean: [f64; 3] =
+                std::array::from_fn(|k| img.data.chunks(4).map(|p| p[k] as f64).sum::<f64>() / n);
+            let cov = |a: usize, b: usize| {
+                img.data
+                    .chunks(4)
+                    .map(|p| (p[a] as f64 - mean[a]) * (p[b] as f64 - mean[b]))
+                    .sum::<f64>()
+                    / n
+            };
+            (mean, cov(0, 1) / (cov(0, 0) * cov(1, 1)).sqrt())
+        };
+        let (flat, _) = stats(&render(false, 0.0));
+        let (m1, r1) = stats(&render(false, 100.0));
+        let (m3, r3) = stats(&render(true, 100.0));
+        println!(
+            "one grain: mean {m1:?} corr {r1:.3}; per layer: mean {m3:?} corr {r3:.3}; no grain {flat:?}"
+        );
+        assert!(r1 > 0.9, "one grain moves the channels together: {r1}");
+        assert!(r3 < 0.0, "a grain per layer moves them apart: {r3}");
+        assert!(flat[0] > m1[0], "grain against no grain: {flat:?}");
+        for k in 0..3 {
+            assert!(
+                (m3[k] / m1[k] - 1.0).abs() < 0.01,
+                "channel {k}: {} against one grain's {}",
+                m3[k],
+                m1[k]
+            );
+        }
+    }
+
+    /// Halation: around a bright square on a dark field, film with halation glows red just outside the square —
+    /// a little green, no blue — while far from it the picture is what it was without.
+    #[test]
+    fn halation_glows_red_beside_bright_things() {
+        use sidecar_color::params::Film;
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let (w, h) = (512u32, 512u32);
+        let src = RgbaF32 {
+            width: w,
+            height: h,
+            data: (0..w * h)
+                .flat_map(|i| {
+                    let (x, y) = (i % w, i / w);
+                    let v = if (248..264).contains(&x) && (248..264).contains(&y) {
+                        40.0
+                    } else {
+                        0.01
+                    };
+                    [v, v, v, 0.0]
+                })
+                .collect(),
+        };
+        let cam = sidecar_color::camera::SourceSpace::Srgb.camera_color();
+        let tex = crate::upload_rgba16(gpu, &src);
+        let render = |halation: f64| {
+            let edit = sidecar_color::EditParams {
+                film: Some(Film {
+                    interlayer: 0.0,
+                    halation,
+                    ..Film::default()
+                }),
+                ..Default::default()
+            };
+            let p = sidecar_color::pack(
+                &edit,
+                &cam,
+                sidecar_color::SourceKind::Raw,
+                sidecar_color::DisplaySpace::Srgb,
+            );
+            let out = pass
+                .render(gpu, &tex, &p.uniform, &p.lut, &Masks::none())
+                .unwrap();
+            crate::read_rgba16(gpu, &out).unwrap()
+        };
+        let (off, on) = (render(0.0), render(100.0));
+        let at = |img: &RgbaF32, x: u32, y: u32| {
+            let i = ((y * w + x) * 4) as usize;
+            [img.data[i], img.data[i + 1], img.data[i + 2]]
+        };
+        let (near_off, near_on) = (at(&off, 265, 256), at(&on, 265, 256));
+        let (far_off, far_on) = (at(&off, 40, 40), at(&on, 40, 40));
+        println!("beside: {near_off:?} → {near_on:?}; far: {far_off:?} → {far_on:?}");
+        assert!(
+            near_on[0] > near_off[0] * 1.5,
+            "red glows beside the square"
+        );
+        assert!(
+            near_on[0] - near_off[0] > 3.0 * (near_on[1] - near_off[1]).max(0.0),
+            "red far more than green"
+        );
+        assert!(
+            (near_on[2] - near_off[2]).abs() < (near_on[0] - near_off[0]) * 0.2,
+            "little blue"
+        );
+        for k in 0..3 {
+            assert!(
+                (far_on[k] - far_off[k]).abs() < 0.01 * far_off[k].max(1e-3) + 1e-4,
+                "far away, as it was"
+            );
         }
     }
 }

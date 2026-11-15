@@ -9,28 +9,41 @@ FIRST_NM, STEP_NM, SAMPLES = 380, 10, 36
 
 
 def interp(points, x):
-    """Linear between the traced points; None outside them."""
+    """Linear between the traced points; None outside them, and across a point the tracer could not read (NaN)."""
     pts = sorted(points)
     for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
-        if xa <= x <= xb and xb > xa:
+        if not xa <= x <= xb or xb <= xa:
+            continue
+        if x == xa and not math.isnan(ya):
+            return ya
+        if x == xb and not math.isnan(yb):
+            return yb
+        if not (math.isnan(ya) or math.isnan(yb)):
             return ya + (yb - ya) * (x - xa) / (xb - xa)
     return None
 
 
+# How close to the axis a linear trace's end must be to count as having met it: a twentieth of its peak.
+MET_THE_AXIS = 0.05
+
+
 def spectrum(points, covers, unit="relative", graph=None, floor=None):
     """A spectrum sampled at 380-730 nm every 10 nm from traced (nm, value) points. `covers` is the graph's own
-    wavelength axis. Inside it, where the trace has no point, the sheet draws nothing above its floor: 0 on a linear
-    scale, null on a log scale (then `floor` says where the graph's bottom is). Outside it: null."""
+    wavelength axis. Inside it, where the trace has no point: on a log scale, null (the trace has gone below
+    `floor`, the graph's bottom); on a linear scale, 0 where the trace's nearest end had come down to the axis,
+    and null where it simply stops short (which Sidecar refuses: the sheet shows no value there). Outside it:
+    null."""
+    read = sorted((x, y) for x, y in points if not math.isnan(y))
+    peak = max(y for _, y in read)
     values = []
     for i in range(SAMPLES):
         nm = FIRST_NM + STEP_NM * i
         v = interp(points, nm)
-        if v is not None and math.isnan(v):
-            v = None
         if not covers[0] <= nm <= covers[1]:
             v = None
         elif v is None and unit != "log10":
-            v = 0.0
+            end = min(read, key=lambda p: abs(p[0] - nm))
+            v = 0.0 if end[1] <= MET_THE_AXIS * peak else None
         values.append(None if v is None else round(v, 4))
     out = {"unit": unit, "covers": [round(covers[0], 1), round(covers[1], 1)], "values": values}
     if graph:

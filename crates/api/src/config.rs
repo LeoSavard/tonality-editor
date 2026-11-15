@@ -80,6 +80,63 @@ pub struct Root {
     #[cfg(feature = "immich")]
     #[serde(default)]
     pub immich_prefix: Option<String>,
+    /// The storage template photos here are filed by (module `immich`), as Immich writes it:
+    /// `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}`. Where a shared photo is looked for by its capture
+    /// date, and where an imported one is put. Empty: no template — nothing is looked for by date, and an import
+    /// lands in the folder itself.
+    #[cfg(feature = "immich")]
+    #[serde(default)]
+    pub template: String,
+    /// The language the template's month names are written in (`en`, `fr`).
+    #[cfg(feature = "immich")]
+    #[serde(default = "english")]
+    pub month_locale: String,
+    /// Immich's internal library keeps one folder per person (storage label, or user id) before the template.
+    #[cfg(feature = "immich")]
+    #[serde(default)]
+    pub per_user: bool,
+    /// The editing folder (module `immich`): photos imported from a device land here instead of in Immich. At
+    /// most one root is; the first one marked wins.
+    #[cfg(feature = "immich")]
+    #[serde(default)]
+    pub intake: bool,
+    /// How many photos the editing folder may hold. It is a workbench, not a shelf: usually a volume beside the
+    /// image, which left alone grows until the host fills up. Only the editing folder reads this.
+    #[cfg(feature = "immich")]
+    #[serde(default = "four")]
+    pub intake_limit: usize,
+}
+
+#[cfg(feature = "immich")]
+fn english() -> String {
+    "en".into()
+}
+
+#[cfg(feature = "immich")]
+fn four() -> usize {
+    4
+}
+
+impl Root {
+    /// A folder and its name, with nothing a module adds.
+    pub fn new(name: impl Into<String>, mount: impl Into<PathBuf>) -> Self {
+        Self {
+            name: name.into(),
+            mount: mount.into(),
+            #[cfg(feature = "immich")]
+            immich_prefix: None,
+            #[cfg(feature = "immich")]
+            template: String::new(),
+            #[cfg(feature = "immich")]
+            month_locale: english(),
+            #[cfg(feature = "immich")]
+            per_user: false,
+            #[cfg(feature = "immich")]
+            intake: false,
+            #[cfg(feature = "immich")]
+            intake_limit: four(),
+        }
+    }
 }
 
 impl Config {
@@ -87,6 +144,12 @@ impl Config {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    }
+
+    /// The editing folder, where there is one (module `immich`).
+    #[cfg(feature = "immich")]
+    pub fn intake_root(&self) -> Option<&Root> {
+        self.roots.iter().find(|r| r.intake)
     }
 
     /// Canonical mounts of every root, for the sidecar writer's guard.

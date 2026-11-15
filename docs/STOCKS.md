@@ -59,7 +59,9 @@ JSON, UTF-8. `crates/color/src/stock.rs` is the definition; this is its reading.
 
 Within `covers`, a wavelength where the graph shows the film seeing nothing is `0` on a linear scale, and `null` on
 a log scale (below its `floor`, which must then be given). Outside `covers` every value is `null`. **The model
-needs 380–730 nm**: a sheet whose graph covers less is refused.
+needs 380–730 nm.** A graph that ends short of that is read one way only: *zero stays zero* — where the trace has
+already reached nothing at the last sampled wavelength inside the graph (`0`, or `null` below a log floor), it is
+nothing past the graph's end too. A graph whose trace is still above nothing where it ends is refused.
 
 **A characteristic curve:**
 
@@ -75,8 +77,24 @@ The points must show the **toe down to fog** (to at least 0.1 log E below the sp
 that is the range a print uses. A curve the fit misses by more than 0.05 density anywhere is refused too — the
 points are then not a toe, a straight line and a shoulder, or were read wrongly.
 
-**Colour** (`colour`, rendered from phase 5c on; checked and kept until then): `red`, `green` and `blue`, each a
-layer with its own `sensitivity` and `curve`, and `cyan`, `magenta` and `yellow`, each dye's spectral density.
+**Colour** (`colour`; reversal stocks): `red`, `green` and `blue`, each a layer with its own `sensitivity` and
+`curve`; `cyan`, `magenta` and `yellow`, each dye's spectral density; and `iso`, the sheet's speed. The three
+sensitivities are read on one scale, as the sheet draws them against each other. A layer's curve is its Status A
+density over log H **in lux·seconds** (`"exposure": "lux-seconds"`: the layers are placed by it), falling with
+exposure, and **flat at both ends** — the sheet showing D-max and D-min over at least 0.2 log H — since the model
+holds it past them. A curve that rises with exposure (a colour negative) is refused. The fitted toe, line and
+shoulder above are black and white's; a colour curve is used as its points.
+
+**Rendering a colour stock needs two standards the repository cannot carry** (DESIGN.md §7, "Colour film,
+spectrally"): ISO 5-3's Status A spectral products and ISO 7589's sensitometric daylight. The operator points at
+their own copies — `SIDECAR_STATUS_A` and `SIDECAR_ISO_DAYLIGHT`, each a CSV the worker reads at run time — and the
+first render through a stock measures its profile (seconds), kept under `<cache>/stocks/`. Without them a colour
+stock is imported, listed and exported as any other, and an edit naming it is not rendered: the editor says the
+standards are missing and offers to go on without the stock.
+
+`sidecar-dev stock ends <file>` measures, for a colour file whose graphs end short of 380–730 nm, how much those
+ends could weigh: each layer's share of its response from them, and how far the rendered slide moves when they
+are filled with nothing, the graph's last value, or its last slope. It is a measurement; an import fills nothing.
 
 ## Reading a graph
 
@@ -96,8 +114,10 @@ layer with its own `sensitivity` and `curve`, and `cyan`, `magenta` and `yellow`
    floor). Where the graph itself ends, the sheet shows nothing: leave `null`.
 5. **Sample** a spectrum at 380–730 nm every 10 nm from your trace; keep a curve's points as read (or every 0.1
    log E).
-6. **Never complete.** If the graph stops before 730 nm, or a curve stops before white, the file will be refused.
-   That is the answer: the sheet does not support the stock. Do not extend, hold, or borrow.
+6. **Never complete.** If the graph stops before 730 nm with its trace still above nothing, or a curve stops
+   before white, the file will be refused. That is the answer: the sheet does not support the stock. Do not
+   extend, hold, or borrow. (A trace that has reached nothing inside the graph needs no completing: the check
+   reads it as nothing beyond the graph, from the `null`s you left there.)
 
 The scripts in `tools/stocks/` do exactly this for two kinds of sheet; `tools/stocks/README.md` has their commands.
 

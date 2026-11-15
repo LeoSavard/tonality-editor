@@ -10,4 +10,8 @@ red: Layer, green: Layer, blue: Layer,
 /**
  * Each dye's spectral density, as the sheet draws it.
  */
-cyan: Spectrum, magenta: Spectrum, yellow: Spectrum, };
+cyan: Spectrum, magenta: Spectrum, yellow: Spectrum, 
+/**
+ * The sheet's ISO speed: the exposure a metered middle grey gets (ISO 2720).
+ */
+iso: number, };

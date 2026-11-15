@@ -6,6 +6,7 @@
 //! `GET  /v1/assets/{key}/proxy?long_edge=N`  RGBA16F proxy bytes; `X-Width`, `X-Height` headers
 
 pub mod camera;
+pub mod depth;
 pub mod export;
 pub mod lensfun;
 #[cfg(feature = "luts")]
@@ -46,6 +47,13 @@ pub mod stocks {
     pub fn for_edit(
         _: &sidecar_color::EditParams,
     ) -> Option<std::sync::Arc<sidecar_color::stock::StockModel>> {
+        None
+    }
+    pub struct Ready {
+        pub model: sidecar_color::slide::SlideModel,
+        pub profile: std::sync::Arc<sidecar_color::slide::SlideProfile>,
+    }
+    pub fn slide_for_edit(_: &sidecar_color::EditParams) -> Option<Ready> {
         None
     }
 }
@@ -149,6 +157,7 @@ pub struct Worker {
 pub const PROVIDED: sidecar_color::params::Provided = sidecar_color::params::Provided {
     model_masks: cfg!(feature = "masks"),
     stock: None,
+    slide: None,
 };
 
 /// The camera's own rendering is cached under its own marker, because what invalidates it is how the JPEG
@@ -228,6 +237,8 @@ impl Worker {
             let warp = sidecar_engine::warp::WarpPass::new(&gpu)?;
             let brush = sidecar_engine::brush::Brush::new(&gpu)?;
             let retouch = sidecar_engine::retouch::RetouchPass::new(&gpu)?;
+            #[cfg(feature = "depth")]
+            let depth = sidecar_engine::depth::DepthPass::new(&gpu)?;
             Ok(export::Kit {
                 gpu,
                 ingest,
@@ -237,6 +248,8 @@ impl Worker {
                 warp,
                 brush,
                 retouch,
+                #[cfg(feature = "depth")]
+                depth,
                 lensfun: lensfun.clone(),
             })
         });
@@ -671,6 +684,7 @@ fn preview_jpeg(
     req: &PreviewRequest,
     proxy: (u32, u32, Bytes),
     masks: &[Option<sidecar_engine::RgbaF32>],
+    depth: Option<&depth::DepthMap>,
     focus: Option<sidecar_engine::RgbaF32>,
 ) -> Result<(Vec<u8>, Vec<u32>)> {
     let (width, height, bytes) = proxy;
@@ -681,16 +695,32 @@ fn preview_jpeg(
     // The proxy is oriented already, as the spots are.
     let source = export::retouch(kit, rendering, &req.edit, &source, 0).unwrap_or(source);
     let source = rendering.correct(kit, &req.edit, source);
+    let depth = depth::in_frame(kit, rendering, &req.edit, depth, &source, 0);
+    let source = depth::effects(
+        kit,
+        &req.edit,
+        depth.as_ref(),
+        source,
+        [width, height],
+        [0, 0],
+    );
     let packed = rendering.pack(&req.edit, req.color_space);
     // The proxy is oriented already, as the masks are.
     let mask_textures = rendering.mask_textures(kit, &req.edit, masks, 0, [width, height]);
     let look = luts::for_edit(&req.edit, req.color_space)?;
+    let slide = stocks::slide_for_edit(&req.edit);
     let developed = kit.develop.render(
         &kit.gpu,
         &source,
         &packed.uniform,
         &packed.lut,
-        &export::masks_for(&packed, &mask_textures, [0.0; 4], look.as_ref()),
+        &export::masks_for(
+            &packed,
+            &mask_textures,
+            [0.0; 4],
+            look.as_ref(),
+            slide.as_ref(),
+        ),
     )?;
     let developed = rendering
         .warp(kit, &req.edit, &developed, 0)
@@ -750,6 +780,7 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
         Err(e) => return internal(e),
     };
     let masks = w.mask_images(&req.key, &req.edit).await;
+    let depth = w.depth_map(&req.key, &req.edit).await;
     // Focus peaking reads the focus mask made with this proxy.
     let focus = match req.overlays & overlays::PEAKING {
         0 => None,
@@ -760,7 +791,7 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
             .and_then(|png| overlays::decode_grey(&png).ok()),
     };
     match tokio::task::spawn_blocking(move || {
-        preview_jpeg(&kit, &rendering, &req, proxy, &masks, focus)
+        preview_jpeg(&kit, &rendering, &req, proxy, &masks, depth.as_ref(), focus)
     })
     .await
     {
@@ -804,6 +835,7 @@ fn loupe_png(
     kit: &export::Kit,
     req: &LoupeRequest,
     masks: &[Option<sidecar_engine::RgbaF32>],
+    depth: Option<&depth::DepthMap>,
 ) -> Result<Vec<u8>> {
     let session = {
         let mut sessions = w.sessions.lock().unwrap();
@@ -850,6 +882,7 @@ fn loupe_png(
     // Masks cover the whole frame; each develop below says where its tile sits in it.
     let mask_textures = rendering.mask_textures(kit, &req.edit, masks, flip, [sw, sh]);
     let look = luts::for_edit(&req.edit, req.color_space)?;
+    let slide = stocks::slide_for_edit(&req.edit);
     // The whole frame averaged down and lens-corrected at that size, as export corrects the whole: what the
     // frame-wide maps below are made from.
     let small_whole = || {
@@ -868,7 +901,7 @@ fn loupe_png(
             [sw, sh],
             &packed.uniform,
             &packed.lut,
-            &export::masks_for(&packed, &mask_textures, [0.0; 4], None),
+            &export::masks_for(&packed, &mask_textures, [0.0; 4], None, None),
         )?),
         false => None,
     };
@@ -887,15 +920,18 @@ fn loupe_png(
             &mask_textures,
             [x as f32, y as f32, sw as f32, sh as f32],
             look.as_ref(),
+            slide.as_ref(),
         )
     };
+    // The depth map across the whole frame's source, before any tile is cut from it.
+    let depth = depth::in_frame(kit, &rendering, &req.edit, depth, &source, flip);
     // The detail pass's mask layers, for a region of the source starting at `(x, y)`.
     let layer_masks = |x: u32, y: u32| sidecar_engine::detail::DetailMasks {
         textures: mask_textures.iter().map(Option::as_ref).collect(),
         frame: [x as f32, y as f32, sw as f32, sh as f32],
     };
     // A rectangle of the sensor's pixels, developed as export develops it: denoised, sharpened, lens-corrected,
-    // through the masks.
+    // hazed and blurred by distance where the edit does, through the masks.
     let develop_rect = |ux: u32, uy: u32, uw: u32, uh: u32| -> Result<Vec<f32>> {
         let tile =
             match rendering.lens_params(&req.edit, [sw, sh], [ux as f64, uy as f64], [0.0; 2]) {
@@ -943,6 +979,7 @@ fn loupe_png(
                     kit.detail.crop(&kit.gpu, &tile, ux - cx, uy - cy, uw, uh)
                 }
             };
+        let tile = depth::effects(kit, &req.edit, depth.as_ref(), tile, [sw, sh], [ux, uy]);
         let developed = kit.develop.render(
             &kit.gpu,
             &tile,
@@ -956,7 +993,13 @@ fn loupe_png(
     let region = |ox: u32, oy: u32, tw: u32, th: u32| -> Result<sidecar_engine::RgbaF32> {
         // Same rectangle in sensor (unoriented) pixels.
         let (ux, uy, uw, uh) = sidecar_engine::source_rect(flip, sw, sh, (ox, oy, tw, th));
-        let data = develop_rect(ux, uy, uw, uh)?;
+        let data = depth::with_reach(
+            &req.edit,
+            depth.as_ref(),
+            [sw, sh],
+            (ux, uy, uw, uh),
+            develop_rect,
+        )?;
         Ok(sidecar_engine::RgbaF32 {
             width: uw,
             height: uh,
@@ -1040,7 +1083,10 @@ async fn loupe(State(w): State<Arc<Worker>>, Json(req): Json<LoupeRequest>) -> R
     };
     let w2 = w.clone();
     let masks = w.mask_images(&req.key, &req.edit).await;
-    match tokio::task::spawn_blocking(move || loupe_png(&w2, &kit, &req, &masks)).await {
+    let depth = w.depth_map(&req.key, &req.edit).await;
+    match tokio::task::spawn_blocking(move || loupe_png(&w2, &kit, &req, &masks, depth.as_ref()))
+        .await
+    {
         Ok(Ok(png)) => (
             [("content-type", "image/png"), ("cache-control", "no-store")],
             png,
@@ -1084,9 +1130,11 @@ async fn render(State(w): State<Arc<Worker>>, Json(req): Json<export::RenderRequ
             .unwrap()
             .insert(req.key.clone(), req.path.clone());
         let masks = w2.mask_images(&req.key, &req.edit).await;
-        let result =
-            tokio::task::spawn_blocking(move || export::render(&kit, &req, &masks, &outbox, &tx2))
-                .await;
+        let depth = w2.depth_map(&req.key, &req.edit).await;
+        let result = tokio::task::spawn_blocking(move || {
+            export::render(&kit, &req, &masks, depth.as_ref(), &outbox, &tx2)
+        })
+        .await;
         let last = match result {
             Ok(Ok(done)) => done,
             Ok(Err(e)) => export::Progress::Failed {
@@ -1196,10 +1244,13 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/assets/{key}/masks", get(masks_handler))
         .route("/v1/assets/{key}/masks/{name}", get(mask_handler));
     #[cfg(feature = "film")]
-    let routes = routes.route(
-        "/v1/stocks/{id}",
-        axum::routing::put(stock_put).delete(stock_delete),
-    );
+    let routes = routes
+        .route(
+            "/v1/stocks/{id}",
+            axum::routing::put(stock_put).delete(stock_delete),
+        )
+        .route("/v1/stocks/{id}/slide", get(stock_slide))
+        .route("/v1/stocks/{id}/profile", get(stock_profile));
     #[cfg(feature = "luts")]
     let routes = routes.route(
         "/v1/luts/{id}",
@@ -1224,6 +1275,34 @@ async fn stock_put(Path(id): Path<String>, body: Bytes) -> Response {
     match tokio::task::spawn_blocking(move || stocks::put(&id, &body)).await {
         Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
+        Err(e) => internal(e.into()),
+    }
+}
+
+/// A colour stock as the packer takes it (`sidecar_color::slide::SlideModel`): 404 for a stock this install
+/// can't render — not here, black and white, or no standards. The first request for a stock measures its
+/// profile, which takes seconds.
+#[cfg(feature = "film")]
+async fn stock_slide(Path(id): Path<String>) -> Response {
+    match tokio::task::spawn_blocking(move || stocks::slide(&id)).await {
+        Ok(Some(s)) => Json(s.model).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => internal(e.into()),
+    }
+}
+
+/// A colour stock's profile as bytes (`SlideProfile::to_bytes`): the response table the browser's pass reads.
+#[cfg(feature = "film")]
+async fn stock_profile(Path(id): Path<String>) -> Response {
+    match tokio::task::spawn_blocking(move || stocks::slide(&id).map(|s| s.profile.to_bytes()))
+        .await
+    {
+        Ok(Some(bytes)) => (
+            [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+            bytes,
+        )
+            .into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => internal(e.into()),
     }
 }

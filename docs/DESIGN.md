@@ -59,16 +59,32 @@ path>` does the same for a path inside a root, for scripts, a file manager's "Op
 by path, beside it (§4).
 
 **From Immich** (module `immich`). With a root's `immich_prefix` naming where Immich keeps the folder it mounts, a
-photo is opened from Immich by a pasted link (`/open?immich=<asset id>`), or a share (`/open?sha1=…&name=…`):
+photo is opened from Immich by a pasted link (`/open?immich=<asset id>`), or a share (`/open?sha1=…&name=…`; on an
+iPhone through a shortcut the person builds once, `/setup` walks them through it with this server's address):
 by its id; else by checksum (exact bytes, internal library); else Immich's filename search, RAWs first. Its
 `originalPath` maps to the mounted file, which is admitted like a folder's photo — the same key (the original's
 SHA-1) and the same sidecar whichever way it was opened. Immich's id is kept in the module's records, so a photo
-Immich's storage template moved is found again (`hooks::relocate`). An export can go into the person's library
+Immich's storage template moved is found again (`hooks::relocate`). An `/open` that can't open the photo answers
+with a page saying why, since it is a link the person followed. An export can go into the person's library
 (`ExportRequest.destination`: Immich, this device, both), stacked with its original, the JPEG on top; its record
 in `sc:Exports` names the Immich asset. A first sidecar beside a photo in Immich's library has Immich asked to
-discover it (at most hourly, with `[immich] admin_api_key_file`). The full build also walked the storage template's
-folders by capture date and name; that crate was left out of the core, and a share Immich can't find by checksum or
-name is not found.
+discover it (at most hourly, with `[immich] admin_api_key_file`).
+
+A share Immich can't place by checksum is looked for on disk: in the folders a root's storage template (`template`,
+as Immich writes it; `sidecar-template`) gives for the capture date, by name; then by Immich's filename search;
+then by a walk of every root for the name. Given a checksum, files are hashed and the one whose bytes match wins —
+files with the same bytes are one photo. One answer opens; several, or none, go to the pick page (`/pick/<token>`),
+which lists them by name (never by path), searches by name, and — when the share came from this device — offers
+to import the shared file, which the service worker kept on the device under its checksum.
+
+**From this device** (module `immich`). `POST /api/intake?to=immich|folder&name=…`, the file as the body. `immich`
+uploads it to the signed-in person's library and opens what Immich filed, once it is filed. `folder` writes it to
+the editing folder — the root with `intake = true`, which Immich knows nothing about — under the path its template
+gives for the capture date; the same bytes twice are one file. The editing folder is bounded (`intake_limit`,
+4 by default): when it is full the oldest photo that has been exported goes, original and sidecar, and when
+nothing in it has been exported the import is refused — a photo never rendered elsewhere is the only copy of its
+work. The home page asks before the file picker opens. `DELETE /api/intake/folder/{key}` is the one place Sidecar
+deletes a photo, and only one inside the editing folder.
 
 ## 4. Edit state on disk
 
@@ -594,7 +610,8 @@ purpose (`crates/color/testdata/synthetic-stock.json`, "not a product"). Adding 
   time it was made with and the sheet's ISO; for colour, each layer's curve and sensitivity and the three dyes'
   spectral densities. Each spectrum states the wavelengths its graph covers. Versioned (`format`, `version`).
 - *Refused, never completed.* An import is checked (`StockFile::parse`): an unknown version; a spectrum whose
-  sheet does not cover 380–730 nm; a curve that does not show its toe down to fog (from 0.1 log E below its speed
+  sheet does not cover 380–730 nm, unless its trace has reached zero where the graph ends (zero stays zero past
+  it; nothing else is ever assumed past a graph); a curve that does not show its toe down to fog (from 0.1 log E below its speed
   point) or stops before the print's white at the default tone (grey + `DEFAULT_WHITE_EV` stops); points a toe, a
   straight line and a shoulder miss by more than 0.05 density. The refusal names the quantity and the range. A
   value is never extended by holding the last one. Inside a log-scale graph, a wavelength below its floor (where
@@ -623,9 +640,10 @@ purpose (`crates/color/testdata/synthetic-stock.json`, "not a product"). Adding 
 assumptions; anything carrying a product name rests on that product's own sheet or a published standard, and a
 stock whose sheet does not cover what the model needs is refused rather than completed.
 
-**Colour film, spectrally (stage 3).** `crate::slide` renders a colour reversal stock from its data
-sheet alone — FUJICHROME PROVIA 100F first, whose sheet (AF3-036E) gives each layer's spectral sensitivity, the
-three characteristic curves and each dye's spectral density, all traced (`crates/color/film-data/provia-100f/`):
+**Colour film, spectrally (stage 3; module `film`).** `crate::slide` renders a colour reversal stock from its data
+sheet alone: each layer's spectral sensitivity, the three characteristic curves and each dye's spectral density,
+as the stock's file carries them (docs/STOCKS.md; the repository ships no stock, and the tests and parity cases
+use the synthetic one in `crates/color/testdata/`). It was built on FUJICHROME PROVIA 100F's sheet (AF3-036E):
 
 1. The scene's spectrum: each colour's reflectance (Jakob and Hanika) under the scene's light, at the exposure a
    reflected-light meter gives ISO 100 for Sidecar's middle grey (ISO 2720: q·K/S = 0.65 × 12.5 / 100 lux·s).
@@ -669,18 +687,23 @@ curve did nothing at all while still moving. Exposure worked throughout, since i
 browser must hold no ISO table. So a stock splits in two. The **profile** — the response table and the three
 offsets, all a standard touches — is measured on the server from the operator's files, cached per stock
 (`sidecar_worker::stocks`, in memory and under `cache/stocks`; about four seconds, a quarter of a million dye
-solves) and served by `GET /api/film/stocks/{id}`; the browser fetches it once and uploads the table straight to
-the GPU. Neither standard can be recovered from it: it is a table of colours and three numbers. Everything else
+solves; `PROFILE_VERSION` in its name, so a changed chain measures again) and served by
+`GET /api/stocks/{id}/profile`, the numbers beside it in `GET /api/stocks/{id}` (`slide`); the browser fetches the
+table once per stock and uploads it straight to the GPU (bindings 6 and 7 of the develop pass). Neither standard can be recovered from it: it is a table of colours and three numbers. Everything else
 — the sheet's sensitivities and the scene's light — is public, so `exposure_lut` is built per edit on whichever
-side is rendering. A deployment without the two files renders no stock and offers none: `GET /api/film/stocks`
-reports what it has, and the editor shows the choice only for those.
+side is rendering. A deployment without the two files still imports, lists and hands back a colour stock's
+file, but renders none: `GET /api/stocks/{id}` then has `slide: null`, the worker answers 409, and an edit naming
+the stock is an edit missing it ("What an edit needs") — not shown, with the panel offering to edit without it
+(film rendering on its per-channel curves), and the Colour film section saying why.
 
-Edges, stated: sensitivities beyond the sheet's plotted floor (about 1/30 of each peak) are 0;
-dyes beyond 388–719 nm hold their end values, where the eye sees under 0.1 % of the light. Viewing places the light
+Edges, stated: a spectrum is what its sheet shows and nothing more. A graph that has reached zero inside its own
+range is zero past it ("zero stays zero", decided 2026-11-14); one still above zero where it ends short of
+380–730 nm is refused, not completed. Whether to use only what such a sheet covers waits on the owner
+(`sidecar-dev stock ends` measures what the missing ends weigh; docs/HANDOFF.md). Viewing places the light
 table at the display's white, so the slide keeps its density: a slide's middle grey is darker than Sidecar's
 neutral rendering of the same exposure, as it is on a light table.
 
-**Alternative processes** (`Monochrome.process`, Film → Print, `sidecar_color::process`). Black and white printed
+**Alternative processes** (`Monochrome.process`, Black and white → Print, `sidecar_color::process`, `develop/process.wgsl`; module `film`). Black and white printed
 as a **cyanotype** or made as a **tintype**, each in colours computed from a model of its materials under D65, not
 picked. A cyanotype is Prussian blue formed in cotton-rag paper (reflectance 0.80 → 0.86 across the spectrum); its
 absorbance is a broad band centred at 700 nm (σ 110 nm) over a weak 15 % everywhere, and its peak density is solved
@@ -1270,6 +1293,7 @@ Sidecar is published as an Apache-2.0 Docker image on GitHub Container Registry,
 
 - Weights: gradients (still to come) are analytic in the shader. Brush strokes — normalized points, radius, feather, flow — are rasterized by shared WGSL render passes into `r8unorm` masks, at proxy size on the phone and up to 4,096 px on the server (see the build log).
 - Model masks (module `masks`: subject, skin, hair, clothes, depth and sky) run on the worker's GPU through `sidecar-ml`, a program of its own the worker starts for a task. The packer gives a layer on one its weight only where the caller provides the masks (`Provided::model_masks`): the core never does, and without the module an edit with one is not rendered (§4, "What an edit needs"). A layer's `range` keeps a band of its mask's values — on depth, a band of distance. The sidecar stores only the mask's name; the raster lives in `/cache` and is recomputed if the cache is gone, so nothing binary lands beside the RAW. See the build log.
+- Depth effects (module `depth`, which needs `masks`: `EditParams.lensBlur` and `haze`, Processing → Depth): lens blur and haze by distance, a pass between the lens pass and develop on camera-native linear light, so a blurred highlight spreads as the light it is and haze is light in the scene before white balance sees it (`shaders/depth/effects.wgsl` and four `client/depth_*.wgsl` entries, the same WGSL in the browser and the worker; uniform packed by `sidecar_color::depth::pack`, 64 bytes). *Haze*: transmittance `t = exp(−τ·(1 − nearness))`, τ up to 3 at ±100; adding mixes toward the airlight, removing inverts that with t floored at 0.2. The airlight is the mean camera RGB of the farthest 3 % of the photo, estimated by the worker with the depth mask. *Lens blur*: the circle of confusion is linear in the difference in nearness from the focus (the model gives inverse depth, which a thin lens's blur follows), minus half the depth of field, up to 2.5 % of the long edge; gathered at a scale where the largest disc is ≤ 16 texels (a 160-sample golden-angle gather, composed at full resolution). A sample counts if its own disc reaches the texel, a farther one only as far as the texel's own disc, so a sharp subject doesn't take in the blurred background behind it while a nearer blurred one spreads over what is behind it; samples weigh by the inverse of their disc's area, so a bright point becomes a bright disc. The depth map's edges are the photo's: the model's 518² map is upsampled against the photo (joint bilateral upsampling, Kopf et al. 2007, from the paper; `client/depth_refine.wgsl`), once per photo, capped at 2,048 on the long edge. A loupe tile is developed with the blur's reach of margin and matches the whole (engine test). Tap to focus reads the depth mask under the tap. Both fields are left out when off; an edit with either needs the module, the depth model with it, and is not rendered without (§4, "What an edit needs"). Checked in the browser with `web/scripts/depth-edges.mjs`.
 - Blending: `ev = global.ev + Σ wₖ · maskₖ.ev`, and likewise for WB multipliers, contrast, saturation and mixer values; the tone map's parameters blend toward the layer's, and each layer's curve applies after the global one by its weight. Up to 8 layers per photo, in a fixed-size uniform array.
 - Display: the selected mask shows as desaturation outside it, which keeps red and blue reserved for clipping.
 

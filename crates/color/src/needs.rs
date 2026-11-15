@@ -20,7 +20,7 @@ use crate::params::EditParams;
 pub enum Need {
     /// A module compiled into the build (its cargo feature's name, as `/api/capabilities` lists it).
     Module { name: String },
-    /// A stock's file in this install (`Monochrome::film` naming one, module `film`).
+    /// A stock's file in this install (`Monochrome::film` or `Film::stock` naming one, module `film`).
     Stock { id: String },
     /// A LUT in this install (module `luts`), and the name it was chosen under.
     Lut { id: String, name: String },
@@ -53,13 +53,27 @@ impl EditParams {
         {
             out.push(module("masks"));
         }
+        if self.lens_blur.is_some() || self.haze != 0.0 {
+            out.push(module("depth"));
+        }
         let mut stocks = Vec::new();
+        if let Some(f) = &self.film {
+            out.push(module("film"));
+            if !f.stock.is_empty() {
+                stocks.push(Need::Stock {
+                    id: f.stock.clone(),
+                });
+            }
+        }
+        if self.grain.as_ref().is_some_and(|g| g.layered) {
+            out.push(module("film"));
+        }
         if let Some(m) = &self.monochrome {
             if !is_class(&m.film) {
                 out.push(module("film"));
                 stocks.push(Need::Stock { id: m.film.clone() });
             }
-            if m.developer != "standard" || m.development != 0.0 {
+            if m.developer != "standard" || m.development != 0.0 || !m.process.is_empty() {
                 out.push(module("film"));
             }
         }
@@ -75,8 +89,8 @@ impl EditParams {
     }
 
     /// This edit without what `missing` names: what the person goes on editing from when they choose not to load
-    /// it. A module takes all its fields with it; a stock leaves black and white on the panchromatic class; a LUT
-    /// goes. Everything else is kept as it was.
+    /// it. A module takes all its fields with it; a stock leaves black and white on the panchromatic class and
+    /// film rendering on its per-channel curves; a LUT goes. Everything else is kept as it was.
     pub fn without(&self, missing: &[Need]) -> EditParams {
         let mut e = self.clone();
         let lacks = |name: &str| {
@@ -94,9 +108,24 @@ impl EditParams {
         }
         if film {
             e.negative = None;
+            e.film = None;
+            if let Some(g) = &mut e.grain {
+                g.layered = false;
+            }
+        }
+        if let Some(f) = &mut e.film
+            && missing
+                .iter()
+                .any(|n| matches!(n, Need::Stock { id } if id == &f.stock))
+        {
+            f.stock = String::new();
         }
         if lacks("masks") {
             e.masks.retain(|m| !(m.uses_model() || m.within_model()));
+        }
+        if lacks("depth") {
+            e.lens_blur = None;
+            e.haze = 0.0;
         }
         if let Some(m) = &mut e.monochrome {
             let stock_missing = missing
@@ -108,6 +137,7 @@ impl EditParams {
             if film {
                 m.developer = "standard".into();
                 m.development = 0.0;
+                m.process = String::new();
             }
         }
         e
@@ -175,6 +205,7 @@ mod tests {
             monochrome: Some(Monochrome {
                 film: "tri-x-400".into(),
                 developer: "staining".into(),
+                process: "cyanotype".into(),
                 filter: "red".into(),
                 ..Default::default()
             }),
@@ -188,12 +219,65 @@ mod tests {
             (m.film.as_str(), m.developer.as_str(), m.filter.as_str()),
             ("panchromatic", "staining", "red")
         );
+        assert_eq!(m.process, "cyanotype");
         assert!(stock_only.negative.is_some());
         let no_film = e.without(&[Need::Module {
             name: "film".into(),
         }]);
         assert!(no_film.needs().is_empty());
         assert_eq!(no_film.monochrome.unwrap().filter, "red");
+        let printed = EditParams {
+            monochrome: Some(Monochrome {
+                process: "tintype".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            printed.needs(),
+            [Need::Module {
+                name: "film".into()
+            }],
+            "an alternative process is the film module's"
+        );
+    }
+
+    /// Film rendering names the module, a colour stock the stock too; without the stock the per-channel curves
+    /// are left, without the module nothing of it.
+    #[test]
+    fn film_rendering_names_the_module_and_its_stock() {
+        use crate::params::{Film, Grain};
+        let m = Need::Module {
+            name: "film".into(),
+        };
+        let stock = Need::Stock {
+            id: "a-slide".into(),
+        };
+        let e = EditParams {
+            film: Some(Film {
+                stock: "a-slide".into(),
+                halation: 30.0,
+                ..Default::default()
+            }),
+            grain: Some(Grain {
+                layered: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(e.needs(), [m.clone(), stock.clone()]);
+        let generic = e.without(&[stock]);
+        assert_eq!(generic.needs(), std::slice::from_ref(&m));
+        let f = generic.film.as_ref().unwrap();
+        assert_eq!((f.stock.as_str(), f.halation), ("", 30.0));
+        let core = e.without(&[m]);
+        assert!(core.needs().is_empty() && core.film.is_none());
+        assert_eq!(core.grain.unwrap().amount, Grain::default().amount);
+        let grain_only = EditParams {
+            grain: Some(Grain::default()),
+            ..Default::default()
+        };
+        assert!(grain_only.needs().is_empty(), "one grain is the core's");
     }
 
     /// A layer on a model mask weighs nothing unless the caller provides the masks (module `masks`), and the
@@ -236,5 +320,26 @@ mod tests {
             }]
         );
         assert!(e.without(&e.needs()).masks.is_empty());
+    }
+
+    /// Lens blur and haze by distance are the depth module's, and going on without it takes both away.
+    #[test]
+    fn depth_effects_name_the_depth_module() {
+        let depth = Need::Module {
+            name: "depth".into(),
+        };
+        let blurred = EditParams {
+            lens_blur: Some(Default::default()),
+            ..Default::default()
+        };
+        let hazed = EditParams {
+            haze: -30.0,
+            ..Default::default()
+        };
+        assert_eq!(blurred.needs(), std::slice::from_ref(&depth));
+        assert_eq!(hazed.needs(), std::slice::from_ref(&depth));
+        let missing = std::slice::from_ref(&depth);
+        assert_eq!(blurred.without(missing), EditParams::default());
+        assert_eq!(hazed.without(missing), EditParams::default());
     }
 }

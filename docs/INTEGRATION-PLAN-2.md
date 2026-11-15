@@ -274,10 +274,11 @@ One item is already known to be missing from every phase: the per-camera noise m
 1. List every file in the full build's `origin/main` that the core lacks, and every shared file that is more
    than a few lines shorter in the core. For each: back, deliberately gone (say why), or missed. Bring the
    missed ones, each behind the module it belongs to or as a small pull request of its own. Known candidates:
-   `noise_model`; the rest of `heif_aux`, `gain_map`, `portrait_depth`; `service-worker.ts`;
+   `noise_model`; the rest of `heif_aux`, `gain_map`, `portrait_depth`;
    `rendering-update-smoke.mjs` (only if what it tests exists).
 2. Deliberately gone, by the owner's decisions: process-version migrations and `adopt_current_rendering`;
-   `mobile/`; `crates/template`.
+   `mobile/`. (`crates/template` came back with 8c, on the owner's word: it is how Immich's standard directory
+   is followed.)
 3. Render the owner's 34 edited photos (copies under `testdata/cache/`, never the originals' folders) in the
    deployed build and in the core's full build, side by side, one sheet. Differences are expected: the
    rendering moved on purpose. The sheet is for the owner to look for anything that is broken rather than

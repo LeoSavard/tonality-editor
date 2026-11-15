@@ -51,7 +51,7 @@ features="${SIDECAR_FEATURES:+--features $SIDECAR_FEATURES}"
 # The model masks (module `masks`), as in the -ml image, once ./dev/ml-models has written the weights.
 ml=""
 case ",${SIDECAR_FEATURES:-}," in
-  *,full,*|*,masks,*)
+  *,full,*|*,masks,*|*,depth,*)
     if [ -f "$here/testdata/cache/ml-models/birefnet.bpk" ]; then
       ml='cargo build -q --profile dev-serve -p sidecar-ml && export SIDECAR_ML=$SIDECAR_TARGET_DIR/dev-serve/sidecar-ml SIDECAR_ML_MODELS=/src/testdata/cache/ml-models &&'
     else

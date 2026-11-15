@@ -29,6 +29,8 @@ sidecar-color        the hub: EditParams, white balance, camera matrices and DNG
 sidecar-shaders      embeds shaders/ and composes `//! requires:`; its binary writes the browser's WGSL
 sidecar-uniform      `#[derive(Uniform)]` (sidecar-uniform-derive): a uniform struct's WGSL, written from Rust
                      into shaders/uniforms/; used by sidecar-color and sidecar-engine
+sidecar-template     Immich's storage template (module `immich` only): the folder for a capture date, an original
+                     found by date and name; used by sidecar-api's resolver and the editing folder
 sidecar-devtools     sidecar-dev: parity fixtures, ingest/develop of one file, levels, lens and profile checks
 ```
 
@@ -67,11 +69,14 @@ ranged, painted and edged by the brush passes before develop samples them.
 | Lens correction | `crates/color/src/lens.rs`, `crates/raw/src/{lens,lensfun}.rs`, `shaders/lens/` |
 | Masks | `shaders/develop/masks.wgsl`, `crates/worker/src/masks.rs` (colour range), `web/src/lib/masks.ts` |
 | Model masks (module `masks`): subject, skin, hair, clothes, depth, sky | `crates/ml` (`sidecar-ml`, its own program; weights by `dev/ml-models`), `crates/worker/src/{ml,models,model_masks}.rs`, `crates/color/src/mask_refine.rs`, `crates/engine/src/sky.rs`, `crates/api/src/masks.rs`, `web/src/lib/modules/masks/` |
+| Depth effects (module `depth`): lens blur and haze by distance | `crates/color/src/depth.rs`, `crates/engine/src/depth.rs`, `shaders/depth/effects.wgsl`, `shaders/client/depth_{down,gather,refine,compose}.wgsl`, `crates/worker/src/depth.rs`, `web/src/lib/modules/depth/` |
 | A mask's range, strokes and edge | `shaders/client/{brush_composite,brush,mask_edge}.wgsl`, `crates/engine/src/brush.rs`, `web/src/lib/gpu/brush.ts` |
 | Black and white: spectra, film types, filters | `crates/color/src/spectral.rs` (+ `spectral_data.rs`), `shaders/develop/mono.wgsl` |
 | The light controls (Highlights, Shadows, Contrast; Highlights below 0 by region) | `shaders/develop/light.wgsl`, `light_uniform` in `crates/color/src/params.rs`, `local_detail` in `shaders/develop/local.wgsl` |
 | Grain | `Grain` in `crates/color/src/params.rs`, `shaders/develop/grain.wgsl`, the Black and white section |
 | Film stocks as data, developers (module `film`) | `crates/color/src/{stock,developer}.rs`, `shaders/develop/{stock,developer}.wgsl`, `client/density_blur.wgsl`, `crates/{api,worker}/src/stocks.rs`, `web/src/lib/modules/film/`; [`STOCKS.md`](STOCKS.md), `tools/stocks/` |
+| Colour film (module `film`): per-channel curves, halation, grain per dye layer, colour reversal stocks | `crates/color/src/slide.rs`, `Film` and `Grain.layered` in `params.rs`, `shaders/develop/{film,slide,grain}.wgsl`, the worker's profiles in `crates/worker/src/stocks.rs`, `web/src/lib/modules/film/{FilmRendering,LayeredGrain}.svelte` (handed to `MonoSection` as snippets) |
+| Alternative processes (module `film`): cyanotype, tintype | `crates/color/src/process.rs`, `shaders/develop/process.wgsl`, the Print choice in `web/src/lib/modules/film/StockControls.svelte` |
 | The camera's own rendering beside the edit | `crates/worker/src/camera.rs`, the Camera toggle in the editor page |
 | What's stored in the sidecar | `crates/xmp` — it serializes `EditParams` generically, field names in PascalCase |
 | Edit history and versions | `crates/xmp/src/history.rs`, `web/src/lib/ui/HistoryPanel.svelte` |

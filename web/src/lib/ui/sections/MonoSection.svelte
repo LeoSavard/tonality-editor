@@ -8,8 +8,9 @@ the scene's light; and grain, in colour or not. -->
 	import type { SectionProps } from './section';
 	import type { Snippet } from 'svelte';
 
-	/** `film`: what the `film` module adds to black and white — a stock, the developer — where it is built in. */
-	let { edit, onchange, oncommit, film }: SectionProps & { film?: Snippet } = $props();
+	/** What the `film` module adds where it is built in: `film` to black and white — a stock, the developer;
+	 *  `colour` to the colour rendering — colour film; `layers` to grain. */
+	let { edit, onchange, oncommit, film, colour, layers }: SectionProps & { film?: Snippet; colour?: Snippet; layers?: Snippet } = $props();
 
 	/** The film types `sidecar_color::spectral` knows, and what each does to colours. */
 	const FILMS = [
@@ -54,7 +55,7 @@ the scene's light; and grain, in colour or not. -->
 	/** Grain, kept while its size is set even at amount 0, so the size isn't lost on the way back up. */
 	function setGrain(field: 'amount' | 'size', v: number) {
 		onchange((e) => {
-			const g = { amount: e.grain?.amount ?? 0, size: e.grain?.size ?? 50, [field]: v };
+			const g = { ...e.grain, amount: e.grain?.amount ?? 0, size: e.grain?.size ?? 50, [field]: v };
 			if (g.amount === 0 && g.size === 50) delete e.grain;
 			else e.grain = g;
 		});
@@ -96,9 +97,12 @@ the scene's light; and grain, in colour or not. -->
 		<p class="text-xs text-muted">Film has no white balance: under a tungsten bulb it gets plenty of red and little blue, so reds and skin print lighter and blues darker than in daylight. From white balance takes the light the white balance names.</p>
 		<p class="text-xs text-muted">Each colour's spectrum is estimated from the photo, then seen as the film type would: the types are their classes' sensitivities, not any one stock.</p>
 		{@render film?.()}
+	{:else}
+		{@render colour?.()}
 	{/if}
 	<p class="pt-1 text-[11px] font-medium tracking-wide text-muted uppercase">Grain</p>
 	<Slider id="grain-amount" label="Amount" value={edit.grain?.amount ?? 0} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setGrain('amount', v)} {oncommit} />
 	<Slider id="grain-size" label="Size" value={edit.grain?.size ?? 50} min={0} max={100} defaultValue={50} format={(v) => `${Math.round(grainMicrons(v))} µm`} onchange={(v) => setGrain('size', v)} {oncommit} />
+	{@render layers?.()}
 	<p class="text-xs text-muted">Size is a grain on a 35 mm negative, so it keeps its share of the picture at any size. The preview, smaller than the photo, shows grain softer than the export does; zoom in to see it as exported.</p>
 </div>

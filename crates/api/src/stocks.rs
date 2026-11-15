@@ -41,8 +41,12 @@ pub struct StockInfo {
 struct Stock {
     #[serde(flatten)]
     info: StockInfo,
-    /// `None` for a colour stock, which this build checks and keeps but doesn't render.
+    /// Black and white's model; `None` for a colour stock.
     model: Option<StockModel>,
+    /// A colour stock as the packer takes it; `None` for black and white, and for a colour stock this install
+    /// can't render: its profile is measured through two standards only the operator can supply, which the
+    /// worker reads (`sidecar_worker::stocks`).
+    slide: Option<sidecar_color::slide::SlideModel>,
 }
 
 fn dir(app: &App) -> PathBuf {
@@ -130,15 +134,58 @@ pub async fn get(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respons
     let Some((_, file)) = read(&app, &id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    // The worker holds the standards a colour stock is profiled through; the first request for one measures it.
+    let slide = match file.colour {
+        Some(_) => match app
+            .http
+            .get(app.worker(&format!("/v1/stocks/{id}/slide")))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => r.json().await.ok(),
+            _ => None,
+        },
+        None => None,
+    };
     // The fit runs here, once per request; the browser caches the answer.
     let built = tokio::task::spawn_blocking(move || Stock {
         info: info(&file),
         model: file.model(),
+        slide,
     })
     .await;
     match built {
         Ok(s) => Json(s).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// `GET /api/stocks/{id}/profile`: a colour stock's profile (`sidecar_color::slide::SlideProfile::to_bytes`),
+/// relayed from the worker: the response table the browser's develop pass reads. It holds the slide's colours,
+/// not the standards they were measured through.
+pub async fn profile(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    if read(&app, &id).is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let resp = app
+        .http
+        .get(app.worker(&format!("/v1/stocks/{id}/profile")))
+        .send()
+        .await;
+    match resp {
+        Ok(r) if r.status().is_success() => match r.bytes().await {
+            Ok(bytes) => (
+                [
+                    (header::CONTENT_TYPE, "application/octet-stream"),
+                    (header::CACHE_CONTROL, "private, no-cache"),
+                ],
+                bytes,
+            )
+                .into_response(),
+            Err(e) => (StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
+        },
+        Ok(_) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
     }
 }
 

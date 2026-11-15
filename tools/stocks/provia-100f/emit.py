@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Write PROVIA 100F's stock file from provia.py's output (provia.txt): each layer's characteristic curve and log
-# sensitivity, and the three dyes' spectral densities. A colour stock: Sidecar renders those from phase 5c on.
+# sensitivity, and the three dyes' spectral densities. A colour reversal stock.
 #   python3 provia.py > provia.txt && python3 emit.py provia-100f.json
 import os
 import re
@@ -39,6 +39,6 @@ for name in ("cyan", "magenta", "yellow"):
 
 write(sys.argv[1] if len(sys.argv) > 1 else "provia-100f.json", id="provia-100f", name="FUJICHROME PROVIA 100F Professional [RDP III]",
       maker="FUJIFILM", sheet={"title": "FUJICHROME PROVIA 100F Professional [RDP III] data sheet", "publication": "AF3-036E", "date": "unknown"},
-      colour={**layers, **dyes},
+      colour={**layers, **dyes, "iso": 100},
       notes="Read by tools/stocks/provia-100f/provia.py: sensitivities from the page's vector paths, curves and dyes from its stencil images. "
             "The green and blue curves are drawn only where they part from red; elsewhere the sheet shows them on the red curve.")

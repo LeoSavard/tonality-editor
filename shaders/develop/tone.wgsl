@@ -75,16 +75,20 @@ fn straight_stops(u: f32, white_ev: f32, order: f32) -> f32 {
 /// above +2.5. Mirrors `sidecar_color::params::SHOULDER_ORDER`.
 const SHOULDER_ORDER = 3.0;
 
-// Module 4 for a RAW, up to the user's curve: the encoded value the base curve gives this luminance.
-fn tone_map_curve_in(c: vec3f, tone: vec4f) -> f32 {
-  let y = dot(c, LUMA_2020);
-  if (y <= 1e-10) { return 0.0; }
-  let u = log2(y / 0.18);
+// The base curve for a RAW: the encoded value it gives light `u` stops from middle grey.
+fn tone_curve_stops(u: f32, tone: vec4f) -> f32 {
   if (u >= 0.0) { return srgb_encode1(0.18 * exp2(straight_stops(u, tone.y, SHOULDER_ORDER))); }
   let x = clamp((u - tone.x) / (tone.y - tone.x), 0.0, 1.0);
   let s0 = logistic(0.0, tone.z, tone.w);
   let s1 = logistic(1.0, tone.z, tone.w);
   return (logistic(x, tone.z, tone.w) - s0) / (s1 - s0);
+}
+
+// Module 4 for a RAW, up to the user's curve: the encoded value the base curve gives this luminance.
+fn tone_map_curve_in(c: vec3f, tone: vec4f) -> f32 {
+  let y = dot(c, LUMA_2020);
+  if (y <= 1e-10) { return 0.0; }
+  return tone_curve_stops(log2(y / 0.18), tone);
 }
 
 // Scale `c` to the luminance the curves settled on, `e` display-encoded.

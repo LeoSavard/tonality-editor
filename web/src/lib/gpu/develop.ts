@@ -27,8 +27,14 @@ const MAP_LONG = 1024;
 const MONO = 68;
 const LOCAL = 96;
 const DEVELOPER = 108;
+const FILM = 120;
 /** Layers of develop's whole-frame maps: local contrast, Dehaze's transmission, the airlight. */
 const MAP_LAYERS = 3;
+
+/** One of a colour stock's tables (module `film`): `side`³ of four floats, read corner by corner (rgba32float can't filter). */
+function slideTexture(device: GPUDevice, label: string, side: number): GPUTexture {
+	return device.createTexture({ label, size: [side, side, side], dimension: '3d', format: 'rgba32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+}
 
 /** A pass after develop through a 3D table (`client/look.wgsl`): its uniform and the table, RGBA floats `size` on a side. */
 export type PostTable = { uniform: Uint8Array; size: number; rgba: Float32Array };
@@ -70,6 +76,11 @@ export class DevelopPass {
 	private densityBlur: GPUComputePipeline;
 	private density?: { small: GPUTexture; exposure: GPUTexture; across: GPUTexture; map: GPUTexture; ubo: GPUBuffer; params: GPUBuffer[] };
 	private boundDensity?: GPUTexture;
+	/** A colour stock's two tables (`setSlide`); 1×1×1 without one. */
+	private slideExposures: GPUTexture;
+	private slideResponses: GPUTexture;
+	/** The response table already on the GPU, so a slider move doesn't rewrite megabytes. */
+	private boundResponses?: Float32Array;
 	/** Retouch (`./retouch`): the proxy with the edit's spots applied, and what it was made from. */
 	private retouchPass: RetouchPass;
 	private retouched?: { out: GPUTexture; scratch: GPUTexture; key: string };
@@ -114,6 +125,8 @@ export class DevelopPass {
 		const identity = new Float32Array(LUT * MAX_MASKS).map((_, i) => (i % LUT) / (LUT - 1));
 		device.queue.writeTexture({ texture: this.layerCurves }, identity, { bytesPerRow: LUT * 4 }, [LUT, MAX_MASKS]);
 		this.mono = device.createTexture({ label: 'mono table', size: [1, 1, 1], dimension: '3d', format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+		this.slideExposures = slideTexture(device, 'slide exposures', 1);
+		this.slideResponses = slideTexture(device, 'slide responses', 1);
 	}
 
 	static async create(device: GPUDevice): Promise<DevelopPass> {
@@ -129,7 +142,9 @@ export class DevelopPass {
 				{ binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '1d' } },
 				{ binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } },
 				{ binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' } },
-				{ binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } }
+				{ binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
+				{ binding: 6, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } },
+				{ binding: 7, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '3d' } }
 			]
 		});
 		// Mirrors crates/engine/src/develop.rs: the mask uniforms, a linear sampler, a texture per slot.
@@ -353,10 +368,10 @@ export class DevelopPass {
 		new Uint8Array(this.uniform.buffer).set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
 	}
 
-	/** Black and white, a developer with adjacency: `crates/engine`'s `needs_density_map`. */
+	/** Black and white with a developer that has adjacency, or colour film's halation: `crates/engine`'s `needs_density_map`. */
 	private get needsDensityMap(): boolean {
 		const u = this.uniform;
-		return u[MONO + 2] < 0.5 && u[MONO] > 0.5 && u[DEVELOPER] !== 0;
+		return u[MONO + 2] < 0.5 && ((u[MONO] > 0.5 && u[DEVELOPER] !== 0) || (u[MONO] < 0.5 && u[FILM + 2] > 0));
 	}
 
 	/** Texture or Clarity is on: `crates/engine`'s `needs_local_map`. */
@@ -494,6 +509,31 @@ export class DevelopPass {
 	}
 
 	/**
+	 * A colour stock's two tables (module `film`): `exposures` from the packer (`Packed.slideExposure`, rebuilt per
+	 * edit because it depends on the scene's light) and `responses` from the stock's profile, downloaded once.
+	 * Either empty keeps a 1×1×1 table, which the uniform's amount of 0 then never reads. The response table is
+	 * megabytes and changes only with the stock, so it is written only when it changes.
+	 */
+	setSlide(exposures: Float32Array, responses: Float32Array) {
+		this.slideExposures = this.writeSlide(this.slideExposures, 'slide exposures', exposures, true);
+		this.slideResponses = this.writeSlide(this.slideResponses, 'slide responses', responses, this.boundResponses !== responses);
+		this.boundResponses = responses;
+	}
+
+	private writeSlide(texture: GPUTexture, label: string, table: Float32Array, changed: boolean): GPUTexture {
+		const side = Math.round(Math.cbrt(table.length / 4));
+		const want = side > 0 && side ** 3 * 4 === table.length ? side : 1;
+		if (texture.width !== want) {
+			texture.destroy();
+			texture = slideTexture(this.device, label, want);
+			this.bindGroup = undefined;
+			changed = true;
+		}
+		if (want > 1 && changed) this.device.queue.writeTexture({ texture }, table, { bytesPerRow: want * 16, rowsPerImage: want }, [want, want, want]);
+		return texture;
+	}
+
+	/**
 	 * The edit's masks: `params` and `curves` from the packer (`Packed.masks`, `Packed.maskCurves`), and a
 	 * texture per mask in the frame being developed — `undefined` for one not loaded yet, which then weighs
 	 * nothing.
@@ -529,7 +569,9 @@ export class DevelopPass {
 				{ binding: 2, resource: this.lut!.createView() },
 				{ binding: 3, resource: this.mono.createView() },
 				{ binding: 4, resource: maps.createView({ dimension: '2d-array' }) },
-				{ binding: 5, resource: density.createView() }
+				{ binding: 5, resource: density.createView() },
+				{ binding: 6, resource: this.slideExposures.createView() },
+				{ binding: 7, resource: this.slideResponses.createView() }
 			]
 		});
 	}

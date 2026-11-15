@@ -35,8 +35,38 @@ The session's permission settings refuse `gh pr merge`, so each phase waits for 
 
 All four target `main`, and each branch carries the ones before it with their conflicts resolved (5b and 6
 conflicted in ten files; both now hand the packer what they provide through `Provided`). Merge them in order, or
-merge a later one alone and it lands everything before it. Still to do: 8c (sharing, intake, picks: where an
-imported photo goes without the storage templates is the owner's to say), 5c, 5d, 7 (depth), 9 (audit), 10 (STOP).
+merge a later one alone and it lands everything before it. All four are merged (2026-11-14). 8c (sharing, picks,
+importing) is `module-immich-intake`: the owner's call (2026-11-14) was that `crates/template` stays, since it is
+how files from Immich and their sidecars are put in Immich's standard directory; what stayed out is the earlier
+attempts, not that. Still to do: 5c (decided 2026-11-14: the stock format is accepted; a short spectrum is zero
+where the sheet has no data — "zero stays zero" — and using only what a sheet covers waits on a measurement),
+5d, 7 (depth), 9 (audit), 10 (STOP) — 5c, 5d and 7 are since built (below).
+
+**5c, colour film (`module-film-colour`).** Black and white → Colour film turns on film rendering from a RAW:
+per-channel curves with interlayer effects and halation, or a colour reversal stock imported as a file, under the
+scene's light; Grain → Dye layers grains each layer on its own. All of it is the `film` module's: the core's
+`MonoSection` takes the two controls as snippets and knows nothing of them. A colour stock renders only where
+the operator has configured the two standards (`SIDECAR_STATUS_A`, `SIDECAR_ISO_DAYLIGHT`; STOCKS.md); elsewhere
+an edit naming one is not shown, the panel offers to edit without it, and the section says why.
+
+- **Tested:** parity 39/39 (new: `film`, `film-layers`, `film-halation`, `grain-film`, `grain-film-layers`,
+  `slide-synthetic`, `slide-synthetic-mixed`; largest mean ΔE 0.0019); `film-smoke.mjs` with stand-in standards
+  17/17 and without 15/15, on `IMG_1768.CR2` (`testdata/cache/shots/phase5c-{film,stock,stock-unmeasured}.png`).
+- **Not tested:** a real stock through the real standards (the smoke uses the synthetic stock and stand-ins, which
+  render no real slide); an export through a colour stock end to end (the worker's preview is checked).
+- **With a stock,** Halation and Interlayer effects are not offered (the stock's chain is its sheet's), and a
+  scene's light the build doesn't know renders the per-channel curves.
+- **Measured for the owner's question C** (use only what a sheet covers?), with `sidecar-dev stock ends` on the
+  Provia 100F file through the stand-in standards, 124 colours, ΔE2000 against filling the ends with nothing:
+  - *Sensitivities (400–700 nm on the sheet).* Red and green: nothing in the missing ends. Blue: holding its last
+    value adds 2.3 % to its response in D65 (0.03 stop; 1.6 % in tungsten), following its last slope 0.3 %.
+    Rendered: holding moves colours by 0.29 mean, 3.0 at p99, 4.6 at most; the slope by 0.03 mean, 0.42 at most.
+  - *Dyes (388–719 nm).* The missing ends carry 0.04 % of the light table's X, 0.01 % of Y, 0.02 % of Z. Holding
+    or following the slope moves colours by 0.09 mean, 1.05 at p99, about 1.2 at most (near-blacks), and the two
+    agree; reading the dyes as zero there is the physically wrong one, since a dye does not stop absorbing.
+  - *Recommended:* sensitivities as the sheet shows them and nothing past it; dyes held at their last value.
+    Open: the blue trace reaches 390 nm although the file says the graph covers 400–700 nm; if the sheet's axis
+    really starts at 390, the file should say so and most of the blue question goes away.
 
 **The stock format, for the owner** ([STOCKS.md](STOCKS.md) has it field by field, with how to read a sheet):
 
@@ -249,6 +279,13 @@ copy: `node web/scripts/immich-stub.mjs 18283 /src/testdata/cache/library/smoke/
 `testdata/cache/immich/source.toml`, which adds `admin_api_key_file` and a root `immich_prefix = "/data/library"`
 mounted there. Then `immich-source-smoke.mjs <url> http://127.0.0.1:18283`.
 
+For sharing, picks and importing: the stub over `/src/testdata/cache/library/smoke/immich-intake` (two different
+photos both called `pair.NEF` under `alice/a` and `alice/b`), the server with `testdata/cache/immich/intake.toml`
+(that root, and an editing folder: `intake = true`, `intake_limit = 2`, a `template`), and
+`immich-intake-smoke.mjs <url> http://127.0.0.1:18283 /src/testdata/cache/intake-src` — a folder outside every
+root holding `IMG_1768.CR2`, `d5test_3085.RAF` and `survey_5285.NEF`. `immich-source-smoke.mjs` expects its photo to
+have no sidecar yet: remove the `.xmp` a previous run left in the copy before running it again.
+
 ## Waiting on the owner
 
 Colour and tone are decided by eye.
@@ -282,6 +319,147 @@ Colour and tone are decided by eye.
 - `testdata/cache/File152.cr2` is rejected by LibRaw ("Unsupported file format"); use
   `library/2019/03.March/2019-03-12/IMG_1768.CR2` for Canon.
 - On lavapipe (no GPU) everything passes, about 5–14× slower than the RTX A4000 (PORTABILITY.md).
+
+**5d, alternative processes (`module-film-processes`, on top of 5c).** Black and white → Print: silver gelatin
+(the default), cyanotype or tintype, each in colours computed from a model of its materials (`process.rs`, as in
+the full build; generic processes, so they stay in code). The stage sits after the grade and before the output
+transform, three more fields on the develop uniform (592 bytes). An edit with a process needs the film module;
+without it the process goes and the black and white stays. Tested: parity 41/41 (new: `cyanotype`, `tintype`,
+ΔE 0), `process-smoke.mjs` 15/15 on `IMG_1768.CR2` (`testdata/cache/shots/phase5d-{cyanotype,tintype}.png`).
+Not tested: an export through a process end to end (the worker's preview is checked).
+
+With 5d the film module is whole: MODULES.md lists what is in every build and what is gated, and the repository
+holds no named stock's data.
+
+**7, depth effects (`module-depth`).** Lens blur and haze by distance (Processing → Depth, tap to focus), the
+`depth` feature, which turns on `masks`: the effects read the depth mask and the photo's airlight. The core is
+touched in three places. The edit gains `lensBlur` and `haze` (left out when off; an edit with either needs the
+module and is not rendered without). The worker's `depth.rs` is always compiled, and without the feature its
+functions pass the picture through, so the preview, the loupe's tiles and the export call it without a `cfg` of
+their own. The editor's `developShown` calls `depthEffects()` where it set the lens pass's result as develop's
+input; without the module that is what it still does, and the pass itself is made the first time an edit asks.
+A section a version can hand another (`PICKS`) may now name its module, and History and the look tools list it
+only in a build that has it. Tested: both gates, parity 41/41 (no new case: the full build has none; the engine's
+tests hold the pass and its tiles), `depth-edges.mjs` 7/7 on `IMG_1768.CR2` against a `full` server — the blur and
+the haze in the browser's canvas and in the worker's preview, which agree once the canvas's margins are counted
+(blur: 54.8 % of the canvas, 76.0 % of the preview, the photo being 72 % of the canvas; captures in
+`testdata/cache/shots/depth-edges-*`). On the core build the same photo's edit is refused (the incomplete-edit
+panel names "Depth effects", the preview answers 409, *Edit without it* takes the haze out), there is no Depth
+section, and `editor-smoke.mjs` exits 0. Not tested: an export or a loupe tile with a depth effect end to end on
+a real photo (the engine's tile test and the worker's preview are), tap to focus in a browser, a phone's width,
+and a server with the module but without the depth model (Depth is then left out, by the same rule as Detail
+without a GPU).
+
+**9, the audit (`audit`).** Every file of the full build's `origin/main` (4eba68d) that the core lacks (90), and
+every shared file more than a few lines shorter here, sorted into back, deliberately gone, or missed.
+
+*Back, under another name or place:* the web files of each module (`film.ts`, `gpu/depth.ts`, `intake.ts`,
+`luts.ts`, `peaking.ts`, `proofs.ts`, `shared.ts`, the section components) are under `web/src/lib/modules/`;
+`crates/raw/src/levels.rs` is `crates/color/src/levels.rs`; `density_down.wgsl` is `map_down.wgsl`;
+`crates/api/src/{session,resolve}.rs` are `signin.rs` and `immich_source.rs`; `/api/film/stocks` is `/api/stocks`;
+devtools' merge, parity and stock commands are files of their own; the editing folder's limit
+(`folder-limit-smoke.mjs`) is checked by `immich-intake-smoke.mjs`; `slide-check.mjs` by `film-smoke.mjs`.
+`detail.noise_model` (#61): the per-camera noise model is in the core and always on (`crates/engine/src/detail.rs`);
+only the switch between it and the old transform is gone, which was a process-version switch.
+
+*Missed, brought in this phase:*
+
+- `/setup`, the page that walks a person through the iPhone shortcut sharing a photo from Immich to `/open`: it
+  went with the single-person refactor. Back in module `immich` (`ShortcutSetup.svelte`, `routes/setup`), linked
+  from the home page's "Open from Immich".
+- `/open`'s error page: a failed open answered in plain text to a link the person followed. A page again.
+- `slide-tone.mjs`'s check that Contrast and Blacks reach a colour stock (they once did nothing): two checks added
+  to `film-smoke.mjs`.
+- `mask-dump.mjs` (a mask beside its photo, for looking at), as it was.
+
+*Deliberately gone* (docs/MODULES.md, "Modules left out", has each with where it lives in the full build):
+process-version migrations and everything that served them (`adopt_current_rendering`, `tone_curve_lut`,
+`highlight_weight`, `contrast_above_grey`, `highlight_bleach`, `baselineEv`, their tests, and
+`rendering-update-smoke.mjs`); `mobile/`, `ios/` and the mobile root; named stocks as code; five research commands
+of `sidecar-dev`; the readers `heif_aux`, `gain_map`, `portrait_depth` (nothing in either build calls them);
+the other deployment examples and the `-ml`/`-mobile` image jobs; research notes.
+
+*The 34 edited photos.* Copies of each original and its sidecar (`testdata/cache/library/audit34`, a second copy
+for the other build) rendered by the worker at each one's stored edit, in the deployed image (`sidecar:local`, run
+as a separate pair of containers over the copy, with the real standards mounted read-only; production's containers,
+state and libraries were only read) and in this branch's full build (with `hp5-plus` imported, the one stock the
+edits name). The sheet: `testdata/cache/sheets/audit34/audit34-sheet.jpg`, each pair with its mean difference.
+
+- All 34 render in both; none is refused, none comes out black, turned, cropped differently or without its masks
+  (four use model masks, three film rendering, two black and white, one of them on HP5 Plus).
+- **Ten RAW edits come out about a stop brighter** (10, 11, 16, 22, 23, 24, 25, 27, 28, 30; mean +26 to +58
+  levels). They were saved before the baseline exposure existed (`baselineEv` 0 in the full build's reading of
+  them, 1.15 for later edits) and the full build held them at the exposure they were made at. The core has no
+  such field: it is the "old edits are not migrated" decision, seen on the owner's photos. Several have blown
+  skies or skin where they did not (22, 25, 27, 28).
+- Developed files (HEIC, JPEG) saved before the same change come out a little darker (−8 to −15 levels on 02,
+  04, 05, 08, 09, 19).
+- The rest differ by a few levels: today's tone curve.
+
+## Integration plan, part 2: the report at its end (2026-11-15)
+
+**Phases.** Merged: H (#10), 5a (#11), the dependency gate (#12), 5b (#13), 6 (#14), 8a (#15), 8b (#16). Open, CI
+green, each stacked on the one before, waiting for the owner to merge in this order (this session cannot merge):
+#17 (8c sharing, picks, importing), #18 (5c colour film), #19 (5d alternative processes), #20 (7 depth effects),
+then the audit's pull request. Merging the last one alone lands them all. Phase 10 is not started.
+
+**Gates, on `audit`:** `cargo fmt`, clippy with `-D warnings` and `cargo test --workspace` for the core and for
+`full`, clippy on Rust 1.100 for both, `cargo deny check licenses`, `svelte-check`, `npm test`: all pass. Parity:
+41 of 41 cases (run on `module-depth`; this phase changes no shader or packer).
+
+**Smokes run in this phase:** `film-smoke.mjs … standards` on `smoke/film/IMG_1768.CR2` (19 checks, with the two
+new ones); `/setup` at desktop and phone width; `immich-source-smoke.mjs` against the stand-in. Earlier phases' are
+in their paragraphs above.
+
+**Not tested, said plainly:** a real stock through the real standards in a smoke (the audit's sheet does render
+the owner's HP5 Plus edit through them); an export through a stock, a process or a depth effect end to end (the
+worker's preview is, and it is the same code); tap to focus in a browser; the depth section at phone width; the
+depth module without the depth model; the shortcut itself on an iPhone; the 34 photos in a browser (the sheet is
+the worker's rendering, which parity ties to the browser's); an image built with `FEATURES=full`.
+
+**Is the switch (phase 10) ready?** The code is: every module production uses is back, and all 34 edits open and
+render. Three things are not, and are the switch's own work:
+
+1. No image of the full build has been built from this repository (`docker build --build-arg FEATURES=full
+   --target ml`), and the image workflow publishes the core only.
+2. The core is one process (`sidecar serve`), production is two containers: it needs its own compose file. The
+   deployed `sidecar.toml` should load as it is (read against `config.rs`, not run): `server.secure_cookies` is now
+   `[immich] secure_cookies` with the same default; `allow_path_open` and `moves_files` are gone and ignored.
+3. Stocks are files now: the install needs `hp5-plus` imported (and any stock the owner wants) and the two
+   standards configured, or that edit is not shown.
+
+**Waiting on the owner, in one list:**
+
+1. Merge #17, #18, #19, #20 and the audit, in order.
+2. **The ten brighter RAW edits.** Keep the decision (reset each from its history, phase H), or allow one
+   exception: read an edit that has no baseline as carrying −1.15 EV of exposure, once, on load. It is a
+   migration, a small one; it is not built.
+3. **Colour stocks whose sheet stops short (C, measured in 5c above):** recommended: sensitivities take only what
+   the sheet shows (holding blue's last value adds 2.3 % response, 0.03 stop, ΔE mean 0.29, p99 3.0); dyes hold
+   their last value (the ends carry at most 0.04 % of the light-table XYZ; ΔE mean 0.09, p99 1.05; zero would be
+   physically wrong). Open: the blue trace reaches 390 nm though the file says 400–700. An A/B on two ports can
+   follow, on images proposed first.
+4. Tri-X 320's speed point sits 0.76 stop under ISO 320 (the sheet film's curve); no change made.
+5. The research commands and the three unused readers stay out unless asked for.
+6. Phase 10: say when to build the full image and run it beside production.
+
+## Testing colour film (module `film`)
+
+`film-smoke.mjs <url> <a RAW> [standards|none]`, twice, each on a fresh state directory: once with the standards
+configured, once without. The real standards are the operator's; for the mechanics, any two CSVs of the right
+shape do (the ones used here are `testdata/cache/standins/{densitometer,light}.csv`, git-ignored, and render no
+real slide):
+
+```sh
+SIDECAR_STATE_DIR=/cache/core/state-film-$(date +%s) SIDECAR_FEATURES=full \
+  SIDECAR_DEV_EXTRA="-e SIDECAR_STATUS_A=/src/testdata/cache/standins/densitometer.csv -e SIDECAR_ISO_DAYLIGHT=/src/testdata/cache/standins/light.csv" \
+  ./dev/serve
+SIDECAR_DEV_EXTRA="--network host" ./dev/run node web/scripts/film-smoke.mjs http://127.0.0.1:<port> \
+  /src/testdata/cache/library/smoke/film/IMG_1768.CR2 standards
+```
+
+and the same without the two `-e`, with `none`. The parity cases `slide-synthetic*` build their profile from
+stand-ins inside `sidecar-dev parity fixtures`, so they need no files.
 
 ## Next, in order
 
