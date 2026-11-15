@@ -443,6 +443,11 @@ render. Three things are not, and are the switch's own work:
 5. The research commands and the three unused readers stay out unless asked for.
 6. Phase 10: say when to build the full image and run it beside production.
 
+**Answered 2026-11-15:** 2 — brighter and darker edits are expected (the core's lightness controls have more
+range); no migration. 4 — Tri-X 320 stays as its sheet has it. 6 — planned in `docs/INTEGRATION-PLAN-3.md`: an
+installer that asks for the modules, builds the image and remembers the answers; HP5 Plus goes in under "zero stays
+zero". Nothing of that plan is built yet.
+
 ## Testing colour film (module `film`)
 
 `film-smoke.mjs <url> <a RAW> [standards|none]`, twice, each on a fresh state directory: once with the standards
