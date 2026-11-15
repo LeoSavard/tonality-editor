@@ -42,6 +42,32 @@ attempts, not that. Still to do: 5c (decided 2026-11-14: the stock format is acc
 where the sheet has no data — "zero stays zero" — and using only what a sheet covers waits on a measurement),
 5d, 7 (depth), 9 (audit), 10 (STOP).
 
+**5c, colour film (`module-film-colour`).** Black and white → Colour film turns on film rendering from a RAW:
+per-channel curves with interlayer effects and halation, or a colour reversal stock imported as a file, under the
+scene's light; Grain → Dye layers grains each layer on its own. All of it is the `film` module's: the core's
+`MonoSection` takes the two controls as snippets and knows nothing of them. A colour stock renders only where
+the operator has configured the two standards (`SIDECAR_STATUS_A`, `SIDECAR_ISO_DAYLIGHT`; STOCKS.md); elsewhere
+an edit naming one is not shown, the panel offers to edit without it, and the section says why.
+
+- **Tested:** parity 39/39 (new: `film`, `film-layers`, `film-halation`, `grain-film`, `grain-film-layers`,
+  `slide-synthetic`, `slide-synthetic-mixed`; largest mean ΔE 0.0019); `film-smoke.mjs` with stand-in standards
+  17/17 and without 15/15, on `IMG_1768.CR2` (`testdata/cache/shots/phase5c-{film,stock,stock-unmeasured}.png`).
+- **Not tested:** a real stock through the real standards (the smoke uses the synthetic stock and stand-ins, which
+  render no real slide); an export through a colour stock end to end (the worker's preview is checked).
+- **With a stock,** Halation and Interlayer effects are not offered (the stock's chain is its sheet's), and a
+  scene's light the build doesn't know renders the per-channel curves.
+- **Measured for the owner's question C** (use only what a sheet covers?), with `sidecar-dev stock ends` on the
+  Provia 100F file through the stand-in standards, 124 colours, ΔE2000 against filling the ends with nothing:
+  - *Sensitivities (400–700 nm on the sheet).* Red and green: nothing in the missing ends. Blue: holding its last
+    value adds 2.3 % to its response in D65 (0.03 stop; 1.6 % in tungsten), following its last slope 0.3 %.
+    Rendered: holding moves colours by 0.29 mean, 3.0 at p99, 4.6 at most; the slope by 0.03 mean, 0.42 at most.
+  - *Dyes (388–719 nm).* The missing ends carry 0.04 % of the light table's X, 0.01 % of Y, 0.02 % of Z. Holding
+    or following the slope moves colours by 0.09 mean, 1.05 at p99, about 1.2 at most (near-blacks), and the two
+    agree; reading the dyes as zero there is the physically wrong one, since a dye does not stop absorbing.
+  - *Recommended:* sensitivities as the sheet shows them and nothing past it; dyes held at their last value.
+    Open: the blue trace reaches 390 nm although the file says the graph covers 400–700 nm; if the sheet's axis
+    really starts at 390, the file should say so and most of the blue question goes away.
+
 **The stock format, for the owner** ([STOCKS.md](STOCKS.md) has it field by field, with how to read a sheet):
 
 - A versioned JSON file per stock. It holds:
@@ -293,6 +319,24 @@ Colour and tone are decided by eye.
 - `testdata/cache/File152.cr2` is rejected by LibRaw ("Unsupported file format"); use
   `library/2019/03.March/2019-03-12/IMG_1768.CR2` for Canon.
 - On lavapipe (no GPU) everything passes, about 5–14× slower than the RTX A4000 (PORTABILITY.md).
+
+## Testing colour film (module `film`)
+
+`film-smoke.mjs <url> <a RAW> [standards|none]`, twice, each on a fresh state directory: once with the standards
+configured, once without. The real standards are the operator's; for the mechanics, any two CSVs of the right
+shape do (the ones used here are `testdata/cache/standins/{densitometer,light}.csv`, git-ignored, and render no
+real slide):
+
+```sh
+SIDECAR_STATE_DIR=/cache/core/state-film-$(date +%s) SIDECAR_FEATURES=full \
+  SIDECAR_DEV_EXTRA="-e SIDECAR_STATUS_A=/src/testdata/cache/standins/densitometer.csv -e SIDECAR_ISO_DAYLIGHT=/src/testdata/cache/standins/light.csv" \
+  ./dev/serve
+SIDECAR_DEV_EXTRA="--network host" ./dev/run node web/scripts/film-smoke.mjs http://127.0.0.1:<port> \
+  /src/testdata/cache/library/smoke/film/IMG_1768.CR2 standards
+```
+
+and the same without the two `-e`, with `none`. The parity cases `slide-synthetic*` build their profile from
+stand-ins inside `sidecar-dev parity fixtures`, so they need no files.
 
 ## Next, in order
 

@@ -1094,6 +1094,7 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         )
         .route("/api/stocks/{id}", get(stocks::get).delete(stocks::remove))
         .route("/api/stocks/{id}/file", get(stocks::file))
+        .route("/api/stocks/{id}/profile", get(stocks::profile))
     };
     #[cfg(feature = "copies")]
     let api = api

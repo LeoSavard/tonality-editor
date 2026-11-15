@@ -177,6 +177,7 @@ impl Rendering {
     pub fn pack(&self, edit: &EditParams, display: DisplaySpace) -> Packed {
         let with = sidecar_color::params::Provided {
             stock: crate::stocks::for_edit(edit).map(|s| (*s).clone()),
+            slide: crate::stocks::slide_for_edit(edit).map(|s| s.model),
             ..crate::PROVIDED
         };
         sidecar_color::params::pack_with(edit, &self.color, self.kind, display, &with)
@@ -346,6 +347,7 @@ pub fn masks_for<'a>(
     textures: &'a [Option<wgpu::Texture>],
     frame: [f32; 4],
     look: Option<&'a crate::luts::Loaded>,
+    slide: Option<&'a crate::stocks::Ready>,
 ) -> sidecar_engine::Masks<'a> {
     let mut params = packed.masks;
     params.frame = frame;
@@ -360,6 +362,9 @@ pub fn masks_for<'a>(
         profile: packed.profile.as_ref(),
         defringe: packed.defringe.as_deref(),
         look: look.map(crate::luts::Loaded::look),
+        // The two go together: without the stock, `pack` left the exposures empty and the uniform off.
+        slide_exposure: &packed.slide_exposure,
+        slide_response: slide.map_or(&[], |s| &s.profile.response),
     }
 }
 
@@ -623,12 +628,19 @@ pub fn render(
     stage(tx, "develop", 0.45);
     let packed = rendering.pack(&req.edit, req.color_space);
     let look = crate::luts::for_edit(&req.edit, req.color_space)?;
+    let slide = crate::stocks::slide_for_edit(&req.edit);
     let developed = kit.develop.render(
         &kit.gpu,
         &source,
         &packed.uniform,
         &packed.lut,
-        &masks_for(&packed, &mask_textures, [0.0; 4], look.as_ref()),
+        &masks_for(
+            &packed,
+            &mask_textures,
+            [0.0; 4],
+            look.as_ref(),
+            slide.as_ref(),
+        ),
     )?;
     drop(source);
     drop(mask_textures);

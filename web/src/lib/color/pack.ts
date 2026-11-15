@@ -6,6 +6,7 @@ import type { LookLut } from '$lib/generated/edit/LookLut';
 import type { Need } from '$lib/generated/edit/Need';
 import type { LutTable } from '$lib/modules/luts/luts';
 import type { CameraColor, DisplaySpace, EditParams, Frame, Geometry, Gradient, Lens, LensProfile, MaskEdge, SourceKind } from '$lib/types';
+import type { SlideModel } from '$lib/generated/stock/SlideModel';
 import type { StockModel } from '$lib/generated/stock/StockModel';
 
 /** Mirrors `sidecar_color::params::EdgePlan`: the mask edge passes for one mask size. */
@@ -47,11 +48,12 @@ export type Packed = {
 	masks: Uint8Array;
 	maskCurves: Float32Array;
 	monoLut: Float32Array;
-	/** A spectral colour stock's layer responses over the colour cube; empty unless one is being rendered. */
 	/** The camera profile pass (`DevelopPass.setProfile`), when the edit renders with the file's profile. */
 	profile: ProfilePass | null;
 	/** The defringe pass's uniform (`DevelopPass.setDefringe`), when the edit takes fringes out. */
 	defringe: Uint8Array | null;
+	/** A colour stock's layer responses over the colour cube (module `film`); empty unless one is being rendered. */
+	slideExposure: Float32Array;
 };
 
 /** `sidecar_color::params::ProfilePass`: the pass's uniform and its HueSatMap and LookTable, four floats an entry. */
@@ -59,7 +61,7 @@ export type ProfilePass = { uniform: Uint8Array; hueSat: Float32Array; look: Flo
 
 /** `DevelopParams` (crates/color/src/params.rs). Checked against the wasm on load, so a
  *  struct that grew on one side fails here, by name, rather than as a garbled render. */
-export const DEVELOP_UNIFORM_BYTES = 480;
+export const DEVELOP_UNIFORM_BYTES = 544;
 const MASK_UNIFORM_BYTES = 1696;
 const EMPTY = new Float32Array(0);
 const LUT = 4096;
@@ -205,8 +207,9 @@ export class ColorPacker {
 
 	/** `source` picks the develop pass's tone path: sensor light, or a picture a camera or app already rendered.
 	 *  `provided` is what the editor provides beyond the core (`sidecar_color::params::Provided`): the model masks'
-	 *  textures (module `masks`), the stock the edit's black and white names when it is in hand (module `film`). */
-	pack(edit: EditParams, camera: CameraColor, source: SourceKind, display: DisplaySpace, provided: { modelMasks?: boolean; stock?: StockModel | null } = {}): Packed {
+	 *  textures (module `masks`), the stock the edit's black and white names, or the colour stock its film rendering
+	 *  names, when it is in hand (module `film`). */
+	pack(edit: EditParams, camera: CameraColor, source: SourceKind, display: DisplaySpace, provided: { modelMasks?: boolean; stock?: StockModel | null; slide?: SlideModel | null } = {}): Packed {
 		const input = new TextEncoder().encode(JSON.stringify({ edit, camera, source, display, provided }));
 		const ptr = this.x.sc_alloc(input.length);
 		new Uint8Array(this.x.memory.buffer, ptr, input.length).set(input);
@@ -216,7 +219,8 @@ export class ColorPacker {
 		const lutBytes = 4096 * 4;
 		const U = DEVELOP_UNIFORM_BYTES;
 		const view = new DataView(out.buffer, out.byteOffset);
-		// Length-prefixed parts close the stream: black and white's table, the camera profile pass, defringe.
+		// Length-prefixed parts close the stream: black and white's table, the camera profile pass, defringe, a
+		// colour stock's exposures.
 		let at = U + 16 + lutBytes + MASK_UNIFORM_BYTES + MAX_MASKS * LUT * 4;
 		const table = () => {
 			const floats = view.getUint32(at, true);
@@ -235,6 +239,8 @@ export class ColorPacker {
 		}
 		const defringeBytes = view.getUint32(at, true);
 		const defringe = defringeBytes ? out.slice(at + 4, at + 4 + defringeBytes) : null;
+		at += 4 + defringeBytes;
+		const slideExposure = table();
 		return {
 			uniform: out.slice(0, U),
 			lut: new Float32Array(out.slice(U, U + lutBytes).buffer),
@@ -244,7 +250,8 @@ export class ColorPacker {
 			maskCurves: new Float32Array(out.slice(U + 16 + lutBytes + MASK_UNIFORM_BYTES, U + 16 + lutBytes + MASK_UNIFORM_BYTES + MAX_MASKS * LUT * 4).buffer),
 			monoLut,
 			profile,
-			defringe
+			defringe,
+			slideExposure
 		};
 	}
 }

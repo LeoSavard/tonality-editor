@@ -50,6 +50,7 @@
 				pass.setUniforms(await get('uniform.bin'));
 				pass.setProfile(c.profile ? { uniform: new Uint8Array(await get('profile.bin')), hueSat: new Float32Array(await get('profile_hs.f32')), look: new Float32Array(await get('profile_lt.f32')) } : null);
 				pass.setMono(c.mono ? new Float32Array(await get('mono.f32')) : new Float32Array(0));
+				pass.setSlide(c.slide ? new Float32Array(await get('slide_exposure.f32')) : new Float32Array(0), c.slide ? new Float32Array(await get('slide_response.f32')) : new Float32Array(0));
 				pass.setDefringe(c.defringe ? new Uint8Array(await get('defringe.bin')) : null);
 				pass.setLook(c.look ? { uniform: new Uint8Array(await get('look.bin')), size: c.look, rgba: new Float32Array(await get('look.f32')) } : null);
 				pass.setToneLut(new Float32Array(await get('lut.f32')));

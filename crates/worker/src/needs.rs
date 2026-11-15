@@ -21,11 +21,12 @@ pub const MODULES: &[&str] = &[
     "masks",
 ];
 
-/// Whether this install has stock `id` (module `film`).
+/// Whether this install renders through stock `id` (module `film`): it has the file and, for a colour stock,
+/// the operator's standards.
 fn has_stock(id: &str) -> bool {
     #[cfg(feature = "film")]
     {
-        crate::stocks::get(id).is_ok()
+        crate::stocks::renders(id)
     }
     #[cfg(not(feature = "film"))]
     {

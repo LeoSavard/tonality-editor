@@ -638,9 +638,10 @@ purpose (`crates/color/testdata/synthetic-stock.json`, "not a product"). Adding 
 assumptions; anything carrying a product name rests on that product's own sheet or a published standard, and a
 stock whose sheet does not cover what the model needs is refused rather than completed.
 
-**Colour film, spectrally (stage 3).** `crate::slide` renders a colour reversal stock from its data
-sheet alone — FUJICHROME PROVIA 100F first, whose sheet (AF3-036E) gives each layer's spectral sensitivity, the
-three characteristic curves and each dye's spectral density, all traced (`crates/color/film-data/provia-100f/`):
+**Colour film, spectrally (stage 3; module `film`).** `crate::slide` renders a colour reversal stock from its data
+sheet alone: each layer's spectral sensitivity, the three characteristic curves and each dye's spectral density,
+as the stock's file carries them (docs/STOCKS.md; the repository ships no stock, and the tests and parity cases
+use the synthetic one in `crates/color/testdata/`). It was built on FUJICHROME PROVIA 100F's sheet (AF3-036E):
 
 1. The scene's spectrum: each colour's reflectance (Jakob and Hanika) under the scene's light, at the exposure a
    reflected-light meter gives ISO 100 for Sidecar's middle grey (ISO 2720: q·K/S = 0.65 × 12.5 / 100 lux·s).
@@ -684,14 +685,19 @@ curve did nothing at all while still moving. Exposure worked throughout, since i
 browser must hold no ISO table. So a stock splits in two. The **profile** — the response table and the three
 offsets, all a standard touches — is measured on the server from the operator's files, cached per stock
 (`sidecar_worker::stocks`, in memory and under `cache/stocks`; about four seconds, a quarter of a million dye
-solves) and served by `GET /api/film/stocks/{id}`; the browser fetches it once and uploads the table straight to
-the GPU. Neither standard can be recovered from it: it is a table of colours and three numbers. Everything else
+solves; `PROFILE_VERSION` in its name, so a changed chain measures again) and served by
+`GET /api/stocks/{id}/profile`, the numbers beside it in `GET /api/stocks/{id}` (`slide`); the browser fetches the
+table once per stock and uploads it straight to the GPU (bindings 6 and 7 of the develop pass). Neither standard can be recovered from it: it is a table of colours and three numbers. Everything else
 — the sheet's sensitivities and the scene's light — is public, so `exposure_lut` is built per edit on whichever
-side is rendering. A deployment without the two files renders no stock and offers none: `GET /api/film/stocks`
-reports what it has, and the editor shows the choice only for those.
+side is rendering. A deployment without the two files still imports, lists and hands back a colour stock's
+file, but renders none: `GET /api/stocks/{id}` then has `slide: null`, the worker answers 409, and an edit naming
+the stock is an edit missing it ("What an edit needs") — not shown, with the panel offering to edit without it
+(film rendering on its per-channel curves), and the Colour film section saying why.
 
-Edges, stated: sensitivities beyond the sheet's plotted floor (about 1/30 of each peak) are 0;
-dyes beyond 388–719 nm hold their end values, where the eye sees under 0.1 % of the light. Viewing places the light
+Edges, stated: a spectrum is what its sheet shows and nothing more. A graph that has reached zero inside its own
+range is zero past it ("zero stays zero", decided 2026-11-14); one still above zero where it ends short of
+380–730 nm is refused, not completed. Whether to use only what such a sheet covers waits on the owner
+(`sidecar-dev stock ends` measures what the missing ends weigh; docs/HANDOFF.md). Viewing places the light
 table at the display's white, so the slide keeps its density: a slide's middle grey is darker than Sidecar's
 neutral rendering of the same exposure, as it is on a light table.
 

@@ -85,6 +85,13 @@ exposure, and **flat at both ends** — the sheet showing D-max and D-min over a
 holds it past them. A curve that rises with exposure (a colour negative) is refused. The fitted toe, line and
 shoulder above are black and white's; a colour curve is used as its points.
 
+**Rendering a colour stock needs two standards the repository cannot carry** (DESIGN.md §7, "Colour film,
+spectrally"): ISO 5-3's Status A spectral products and ISO 7589's sensitometric daylight. The operator points at
+their own copies — `SIDECAR_STATUS_A` and `SIDECAR_ISO_DAYLIGHT`, each a CSV the worker reads at run time — and the
+first render through a stock measures its profile (seconds), kept under `<cache>/stocks/`. Without them a colour
+stock is imported, listed and exported as any other, and an edit naming it is not rendered: the editor says the
+standards are missing and offers to go on without the stock.
+
 `sidecar-dev stock ends <file>` measures, for a colour file whose graphs end short of 380–730 nm, how much those
 ends could weigh: each layer's share of its response from them, and how far the rendered slide moves when they
 are filled with nothing, the graph's last value, or its last slope. It is a measurement; an import fills nothing.

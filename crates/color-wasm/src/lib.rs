@@ -3,7 +3,8 @@
 //! JSON `{ edit, camera, source, display }`, and reads back a packed result. See web/src/lib/color/pack.ts.
 //!
 //! Result layout: `[u32 len][`sc_develop_uniform_bytes` uniform bytes][4096 × f32 tone LUT][f64 temperature][f64 tint][1,568 mask
-//! uniform bytes][8 × 4096 × f32 layer curves][f32 × n black and white table, n = 0 in colour]`, or len 0 with the error message available from `sc_last_error`.
+//! uniform bytes][8 × 4096 × f32 layer curves][f32 × n black and white table, n = 0 in colour]…`, each further part
+//! preceded by its length (see `sc_pack`), or len 0 with the error message available from `sc_last_error`.
 //! Geometry calls take and return JSON.
 
 use serde::Deserialize;
@@ -21,7 +22,7 @@ struct Request {
     #[serde(default)]
     display: DisplaySpace,
     /// What the browser provides beyond the core (`Provided`): the model masks' textures with module `masks`, the
-    /// stock the edit's black and white names with module `film`.
+    /// stock the edit's black and white or its film rendering names with module `film`.
     #[serde(default)]
     provided: sidecar_color::params::Provided,
 }
@@ -126,6 +127,10 @@ pub unsafe extern "C" fn sc_pack(ptr: *const u8, len: usize) -> *const u8 {
                 let defringe = p.defringe.as_deref().unwrap_or(&[]);
                 out.extend_from_slice(&(defringe.len() as u32).to_le_bytes());
                 out.extend_from_slice(defringe);
+                // A colour stock's layer responses over the colour cube, preceded by their length in floats (0
+                // without one).
+                out.extend_from_slice(&(p.slide_exposure.len() as u32).to_le_bytes());
+                out.extend_from_slice(bytemuck::cast_slice(&p.slide_exposure));
                 out
             }),
     )

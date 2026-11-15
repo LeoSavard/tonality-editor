@@ -140,6 +140,15 @@ export function describeChanges(from: EditParams, to: EditParams): string[] {
 		if ((from.monochrome.light ?? 'daylight') !== (to.monochrome.light ?? 'daylight')) out.push(LIGHT_NAMES[to.monochrome.light ?? 'daylight'] ?? `Light ${to.monochrome.light}`);
 		if (from.monochrome.filter !== to.monochrome.filter) out.push(to.monochrome.filter === 'none' ? 'No filter' : `${to.monochrome.filter[0].toUpperCase()}${to.monochrome.filter.slice(1)} filter`);
 	}
+	if (!from.film !== !to.film) out.push(to.film ? 'Colour film' : 'No film rendering');
+	else if (from.film && to.film) {
+		if ((from.film.stock ?? '') !== (to.film.stock ?? '')) out.push(to.film.stock ? `Stock ${to.film.stock}` : 'No stock');
+		if (from.film.amount !== to.film.amount) out.push(`Film ${decimals(to.film.amount)} %`);
+		if (from.film.interlayer !== to.film.interlayer) out.push(`Interlayer effects ${decimals(to.film.interlayer)}`);
+		if ((from.film.halation ?? 0) !== (to.film.halation ?? 0)) out.push(`Halation ${decimals(to.film.halation ?? 0)}`);
+		if ((from.film.light ?? 'daylight') !== (to.film.light ?? 'daylight')) out.push(LIGHT_NAMES[to.film.light ?? 'daylight'] ?? `Light ${to.film.light}`);
+	}
+	if (!from.grain?.layered !== !to.grain?.layered) out.push(to.grain?.layered ? 'Grain per dye layer' : 'One grain');
 	if (JSON.stringify(from.colorGrading ?? null) !== JSON.stringify(to.colorGrading ?? null)) out.push(to.colorGrading ? 'Colour grading adjusted' : 'No colour grading');
 	if (ownCurve(from) !== ownCurve(to)) out.push('Curve edited');
 	out.push(...describeGeometry(from.geometry ?? NO_GEOMETRY, to.geometry ?? NO_GEOMETRY));
@@ -273,6 +282,8 @@ export const PICKS: { id: string; label: string; take: (into: EditParams, from: 
 		take: (e, f) => {
 			if (f.monochrome) e.monochrome = structuredClone(f.monochrome);
 			else delete e.monochrome;
+			if (f.film) e.film = structuredClone(f.film);
+			else delete e.film;
 			if (f.grain) e.grain = structuredClone(f.grain);
 			else delete e.grain;
 			// A roll's base and contrast are the same frame to frame.

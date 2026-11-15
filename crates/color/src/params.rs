@@ -31,6 +31,11 @@ pub struct EditParams {
     #[serde(skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub saturation: f64,
+    /// Film rendering instead of the neutral one (DESIGN.md §7, "Colour film"; module `film`), for a RAW. Absent
+    /// means neutral, and is left out of the serialized edit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub film: Option<Film>,
     /// Black and white, as a film type sees the light (DESIGN.md §7, "Black and white"): absent is colour, and
     /// is left out of the serialized edit. Takes the place of film rendering when both are set.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -432,6 +437,7 @@ impl Default for EditParams {
             tone: Tone::default(),
             mixer: Mixer::default(),
             saturation: 0.0,
+            film: None,
             monochrome: None,
             grain: None,
             detail: Detail::default(),
@@ -639,6 +645,13 @@ pub struct Grain {
     pub amount: f64,
     /// 0–100: the grain's size on a 35 mm frame (`Grain::microns`), 5 µm to 40 µm.
     pub size: f64,
+    /// In colour film rendering (module `film`), a grain of its own in each dye layer — red, green and blue each
+    /// flickering independently, each by its own layer's density — as colour film's three emulsions are grained
+    /// apart. Off (and absent, so an edit made before it keeps its grain) is one grain for all three, as black
+    /// and white has and a print is left with.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub layered: bool,
 }
 
 impl Default for Grain {
@@ -646,6 +659,7 @@ impl Default for Grain {
         Self {
             amount: 40.0,
             size: 50.0,
+            layered: false,
         }
     }
 }
@@ -670,6 +684,67 @@ impl Grain {
         }
     }
 }
+
+/// Film rendering (module `film`): each of red, green and blue goes through the characteristic curve on its own,
+/// as a colour film's three emulsion layers each have their own, instead of one curve on luminance with hue held.
+/// That is what makes highlights fade toward white and lifts midtone saturation the way film does. Before the
+/// curves, each layer's development holds its neighbours back (interlayer effects, from the inhibitors couplers
+/// release), modelled as a spread in log exposure away from the pixel's mean: more separation, more colour,
+/// neutrals untouched. Only for a RAW — a developed file was already rendered by whatever wrote it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
+pub struct Film {
+    /// 0–100: how far from the neutral rendering toward film's.
+    pub amount: f64,
+    /// 0–100: interlayer effects, at 100 a spread of `FILM_INTERLAYER` in log exposure.
+    pub interlayer: f64,
+    /// A colour reversal stock of the install's (`crate::stock`, by id) to render spectrally — its own
+    /// sensitivities, characteristic curves and dyes, from its file (`crate::slide`) — instead of the per-channel
+    /// curves above. Empty (the default, left out of the serialized edit) is the approximation; `interlayer` has
+    /// no part in a stock's chain, which is the sheet's, and is ignored.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
+    pub stock: String,
+    /// What lit the scene, as `Monochrome.light` names it: a colour film is not white-balanced either, so it
+    /// sees the surface's reflectance times the light. Only read with a `stock`; daylight, the default, is
+    /// left out of the serialized edit.
+    #[serde(skip_serializing_if = "is_daylight")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
+    pub light: String,
+    /// 0–100: halation — light that crossed the emulsion, reflected off the back of the film base and exposed the
+    /// red-sensitive bottom layer again, a red glow around bright things. 100 is a film with no anti-halation
+    /// backing (`HALATION_MAX`); 0, and absent, is none.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
+    pub halation: f64,
+}
+
+impl Default for Film {
+    fn default() -> Self {
+        Self {
+            amount: 100.0,
+            interlayer: 45.0,
+            stock: String::new(),
+            light: "daylight".into(),
+            halation: 0.0,
+        }
+    }
+}
+
+/// Interlayer 100 → each channel moves this far again from the mean of the three, in log exposure.
+pub const FILM_INTERLAYER: f64 = 0.6;
+/// Halation at 100: the share of the red layer's exposure reflected back into it, as off a film base with no
+/// anti-halation backing (a cinema film with its rem-jet removed is the familiar case), where a backed film
+/// keeps it near 1 %.
+pub const HALATION_MAX: f64 = 0.15;
+/// How far halation spreads: a Gaussian of this standard deviation in mm on a 36 mm frame. The light reflects off
+/// the back of a base about 0.13 mm thick, the strongest of it at the critical angle (≈ 42° for n ≈ 1.5), so it
+/// lands in a ring about 0.24 mm out: a Gaussian of 0.12 mm puts most of its weight within that.
+pub const HALATION_MM: f64 = 0.12;
+/// The share of the halo that exposes the green layer too: the reflected light is mostly red, which the green
+/// layer above barely sees.
+pub const HALATION_GREEN: f64 = 0.15;
 
 /// Grain amount 100 → a standard deviation of this many stops in a grain's exposure.
 pub const GRAIN_STOPS: f64 = 0.6;
@@ -1303,7 +1378,7 @@ pub enum DisplaySpace {
     Rec2020,
 }
 
-/// The develop modules' uniform (480 bytes). Its WGSL declaration,
+/// The develop modules' uniform (544 bytes). Its WGSL declaration,
 /// `shaders/uniforms/develop_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
@@ -1329,11 +1404,12 @@ pub struct DevelopParams {
     pub _pad: [f32; 2],
     /// Per band: hue shift (radians), chroma gain − 1, lightness shift, unused.
     pub mixer: [[f32; 4]; 8],
-    /// Black and white: x 1 when on, y the side of `Packed::mono_lut`'s cube, unused ×2.
+    /// Black and white: x 1 when on, y the side of `Packed::mono_lut`'s cube, z 1 to output the film's exposure
+    /// for the map pass (black and white's adjacency map; colour film's halation), w unused.
     pub mono: [f32; 4],
     /// Grain (`Grain::uniform`): standard deviation in stops (0 none), size as a share of the long edge, the
-    /// share a staining developer's stain hides at the white point (black and white only),
-    /// unused ×2.
+    /// share a staining developer's stain hides at the white point (black and white only), 1 for a grain per
+    /// dye layer (module `film`).
     pub grain: [f32; 4],
     /// Colour grading (`ColorGrading::uniform`): per wheel — shadows, midtones, highlights, global — the OKLab a
     /// and b to add and the lightness shift.
@@ -1350,14 +1426,33 @@ pub struct DevelopParams {
     /// A film negative inverted (`Negative::uniform`): the film base's camera RGB, and 1/γ; all zero for a positive.
     pub negative: [f32; 4],
     /// Black and white's developer (`crate::developer`): adjacency, its reach as a share of the long edge,
-    /// development's contrast factor, compensation. All zero in colour; `[0, reach, 1, 0]`, the standard
-    /// developer at normal development, does nothing.
+    /// development's contrast factor, compensation. `[0, reach, 1, 0]`, the standard developer at normal
+    /// development, does nothing. In colour all zero but the reach, which carries halation's (`HALATION_MM`)
+    /// when it is on: the map's blur reads it either way.
     pub developer: [f32; 4],
     /// A stock's curve (`crate::stock::Curve`), from a RAW: 1 on, the toe in stops from grey, its width, the
     /// shoulder's strength.
     pub stock: [f32; 4],
     /// The stock's shoulder in stops from grey, its width, unused ×2.
     pub shoulder: [f32; 4],
+    /// Film rendering (module `film`): amount 0…1 (0 is the neutral rendering), interlayer spread in log
+    /// exposure, halation's share of the red layer's exposure (0 none), unused.
+    pub film: [f32; 4],
+    /// Colour film, spectrally (`crate::slide`): the amount 0…1 (0 off), the side of `Packed::slide_exposure`'s
+    /// cube, the side of the profile's response table, unused.
+    pub slide: [f32; 4],
+    /// Where a layer response of 1 lands in the response table, per layer, and a decade of log H, as fractions
+    /// of its domain (`slide::SlideProfile`).
+    pub slide_log_h: [f32; 4],
+    /// Blacks and Whites as a *developed file's* (`display_tone`): what comes out of a stock's chain is a rendered
+    /// picture, as a scanned slide is, so they and the curve grade it rather than reaching it through the neutral
+    /// rendering it replaced. All zero without a stock.
+    ///
+    /// The knee is held at 1 — no shoulder. It exists to recover headroom when a developed file's exposure is
+    /// raised; here Exposure has already moved the film along its own characteristic curve, whose shoulder is
+    /// the sheet's, and a second one would be counted twice. Highlights, Shadows and Contrast need nothing here:
+    /// they act on the scene's light before the film is exposed.
+    pub slide_tone: [f32; 4],
 }
 
 /// Contrast slider value → logistic steepness.
@@ -1428,6 +1523,10 @@ pub struct Packed {
     pub mask_curves: Vec<f32>,
     /// Black and white's exposures over the colour cube (`crate::spectral::mono_lut`); empty in colour.
     pub mono_lut: Vec<f32>,
+    /// A colour stock's layer responses over the colour cube (`crate::slide::Slide::exposure_lut`), four floats
+    /// an entry; empty unless the edit names a stock *and* the caller provided it (`Provided::slide`). The
+    /// response table it goes with is the stock's profile's.
+    pub slide_exposure: Vec<f32>,
     /// The camera profile pass, when the edit renders with one that has tables (`FILE_PROFILE`).
     pub profile: Option<ProfilePass>,
     /// The defringe pass's uniform (`DefringeParams`), when the edit takes fringes out.
@@ -1510,6 +1609,10 @@ pub struct Provided {
     /// missing (`crate::needs`); packed without it anyway, black and white falls back to the panchromatic class,
     /// its curve left out.
     pub stock: Option<crate::stock::StockModel>,
+    /// The colour stock `edit.film.stock` names, with its profile's numbers, when the caller has both (module
+    /// `film`, on an install whose operator supplied the two standards a profile is measured through). Packed
+    /// without it anyway, film rendering falls back to the per-channel curves.
+    pub slide: Option<crate::slide::SlideModel>,
 }
 
 /// Everything the develop pass needs for `edit` on a photo from `camera`: the uniform, the tone curve's LUT,
@@ -1576,6 +1679,18 @@ pub fn pack_with(
         })
         .unwrap_or_default();
     let mono = !mono_lut.is_empty();
+    // Colour film, spectrally: the stock's own chain, from its sensitivities under the scene's light, tabulated
+    // here per edit, and its profile. Black and white and a developed file both take precedence, as they do over
+    // film rendering.
+    let slide = (!developed && !mono)
+        .then(|| {
+            let film = edit.film.as_ref()?;
+            let model = with.slide.as_ref().filter(|s| s.id == film.stock)?;
+            let light = crate::spectral::light(&film.light, wb.temperature_k)?;
+            Some((model.exposure_lut(&light)?, model))
+        })
+        .flatten();
+    let amount = |f: &Film| (f.amount.clamp(0.0, 100.0) / 100.0) as f32;
     // A stock's curve, from a RAW: a developed file's tones were already set by whatever wrote it.
     let curve = stock.filter(|_| mono && !developed).map(|s| s.curve);
     let tone = tone_params(edit, developed, curve.as_ref());
@@ -1607,7 +1722,19 @@ pub fn pack_with(
         } else {
             [1.0, crate::spectral::GRID as f32, 0.0, 0.0]
         },
-        grain: Grain::uniform(edit.grain.as_ref()),
+        // Grain per dye layer only where colour film is rendered from a RAW: black and white has one emulsion,
+        // and a developed file is a print.
+        grain: {
+            let mut g = Grain::uniform(edit.grain.as_ref());
+            if !developed
+                && !mono
+                && edit.film.is_some()
+                && edit.grain.as_ref().is_some_and(|g| g.layered)
+            {
+                g[3] = 1.0;
+            }
+            g
+        },
         grade,
         grade_split,
         local,
@@ -1627,7 +1754,40 @@ pub fn pack_with(
             Some(c) => [c.shoulder_at as f32, c.shoulder_width as f32, 0.0, 0.0],
             None => [0.0, 1.0, 0.0, 0.0],
         },
+        // A stock's chain is its sheet's alone: the approximation's curves, interlayer spread and halation have
+        // no part in it.
+        film: match (&edit.film, developed || mono || slide.is_some()) {
+            (Some(f), false) => [
+                amount(f),
+                (f.interlayer.clamp(0.0, 100.0) / 100.0 * FILM_INTERLAYER) as f32,
+                (f.halation.clamp(0.0, 100.0) / 100.0 * HALATION_MAX) as f32,
+                0.0,
+            ],
+            _ => [0.0; 4],
+        },
+        slide: match (&slide, &edit.film) {
+            (Some((_, m)), Some(f)) => {
+                [amount(f), crate::spectral::GRID as f32, m.side as f32, 0.0]
+            }
+            _ => [0.0; 4],
+        },
+        slide_log_h: match &slide {
+            Some((_, m)) => [m.offsets[0], m.offsets[1], m.offsets[2], m.scale],
+            None => [0.0; 4],
+        },
+        slide_tone: match &slide {
+            Some(_) => {
+                let mut t = display_tone(edit);
+                t[3] = 1.0;
+                t
+            }
+            None => [0.0; 4],
+        },
     };
+    // Halation's reach goes where the map's blur reads it: the developer's reach lane, which colour never uses.
+    if params.film[2] > 0.0 {
+        params.developer[1] = (HALATION_MM * 1000.0 / FRAME_MICRONS) as f32;
+    }
     // Black and white's developer and development, and what they do to the grain.
     if let Some(m) = edit.monochrome.as_ref().filter(|_| mono) {
         let d = crate::developer::developer(&m.developer);
@@ -1699,6 +1859,7 @@ pub fn pack_with(
         masks,
         mask_curves,
         mono_lut,
+        slide_exposure: slide.map(|(lut, _)| lut).unwrap_or_default(),
         profile: dcp.and_then(|p| {
             // The LookTable applies after the file's own BaselineExposure and the person's exposure (DNG 1.6, chapter
             // 6) — not after Sidecar's placement of grey, which is a rendering choice of its own.
@@ -1913,7 +2074,7 @@ mod tests {
             SourceKind::Raw,
             DisplaySpace::Srgb,
         );
-        assert_eq!(p.uniform.len(), 480);
+        assert_eq!(p.uniform.len(), 544);
         assert_eq!(p.lut.len(), LUT_SIZE);
         // exposure sits at byte 12, and for a RAW at default it is the baseline, not 1.0
         let gain = |p: &Packed| f32::from_le_bytes(p.uniform[12..16].try_into().unwrap());
@@ -2053,12 +2214,14 @@ mod tests {
             at(Some(Grain {
                 amount: 0.0,
                 size: 50.0,
+                layered: false,
             })),
             [0.0; 4]
         );
         let g = at(Some(Grain {
             amount: 50.0,
             size: 100.0,
+            layered: false,
         }));
         assert!((g[0] - 0.3).abs() < 1e-6);
         assert!((g[1] as f64 - 40.0 / 36_000.0).abs() < 1e-9);
@@ -2066,6 +2229,7 @@ mod tests {
             (Grain {
                 amount: 0.0,
                 size: 0.0,
+                layered: false,
             }
             .microns()
                 - 5.0)
@@ -2537,5 +2701,146 @@ mod tests {
             .parse()
             .unwrap();
         assert_eq!(value, DEFAULT_WHITE_EV);
+    }
+
+    /// Film rendering (module `film`) packs for a RAW, and gives way to black and white and to a developed
+    /// file; halation's reach goes in the developer's lane; absent, it is left out of the sidecar.
+    #[test]
+    fn film_packs_for_a_raw_and_gives_way() {
+        let cam = crate::camera::nikon_d850();
+        let at = |edit: &EditParams, source| {
+            bytemuck::pod_read_unaligned::<DevelopParams>(
+                &pack(edit, &cam, source, DisplaySpace::Srgb).uniform,
+            )
+        };
+        assert_eq!(at(&EditParams::default(), SourceKind::Raw).film, [0.0; 4]);
+        let edit = EditParams {
+            film: Some(Film {
+                amount: 50.0,
+                interlayer: 100.0,
+                halation: 100.0,
+                ..Default::default()
+            }),
+            grain: Some(Grain {
+                amount: 50.0,
+                layered: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let raw = at(&edit, SourceKind::Raw);
+        assert_eq!(
+            raw.film,
+            [0.5, FILM_INTERLAYER as f32, HALATION_MAX as f32, 0.0]
+        );
+        assert!(raw.developer[1] > 0.0, "halation's reach");
+        assert_eq!(raw.grain[3], 1.0, "a grain per dye layer");
+        let developed = at(&edit, SourceKind::Developed);
+        assert_eq!((developed.film, developed.grain[3]), ([0.0; 4], 0.0));
+        let mono = at(
+            &EditParams {
+                monochrome: Some(Default::default()),
+                ..edit.clone()
+            },
+            SourceKind::Raw,
+        );
+        assert_eq!((mono.film, mono.grain[3]), ([0.0; 4], 0.0));
+        let neutral = at(
+            &EditParams {
+                film: None,
+                ..edit.clone()
+            },
+            SourceKind::Raw,
+        );
+        assert_eq!(neutral.grain[3], 0.0, "one grain without film");
+        // Left out until chosen, and an edit from before the fields reads them as off.
+        let json = serde_json::to_value(EditParams {
+            film: Some(Film::default()),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(
+            json["film"],
+            serde_json::json!({ "amount": 100.0, "interlayer": 45.0 })
+        );
+        assert!(
+            serde_json::to_value(EditParams::default())
+                .unwrap()
+                .get("film")
+                .is_none()
+        );
+        let old: Grain = serde_json::from_str(r#"{"amount":40,"size":50}"#).unwrap();
+        assert!(!old.layered);
+    }
+
+    /// A colour stock renders only when the caller provides it (`Provided::slide`), and then the per-channel
+    /// curves, interlayer spread and halation have no part: the stock's table is packed for the edit's light.
+    #[test]
+    fn a_colour_stock_packs_only_when_provided() {
+        let cam = crate::camera::nikon_d850();
+        let file = crate::stock::StockFile::parse(include_bytes!(
+            "../testdata/synthetic-colour-stock.json"
+        ))
+        .unwrap();
+        let slide = crate::slide::Slide::from_stock(&file).unwrap();
+        let (meter, light) = crate::slide::stand_in_standards();
+        let profile = slide.profile_sized(&meter, &light, 2);
+        let provided = Provided {
+            slide: Some(slide.model(&file.id, &file.name, &profile)),
+            ..Default::default()
+        };
+        let edit = |stock: &str, light: &str| EditParams {
+            film: Some(Film {
+                amount: 80.0,
+                stock: stock.into(),
+                light: light.into(),
+                halation: 50.0,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let at = |e: &EditParams, source, with: &Provided| {
+            let p = pack_with(e, &cam, source, DisplaySpace::Srgb, with);
+            (
+                bytemuck::pod_read_unaligned::<DevelopParams>(&p.uniform),
+                p.slide_exposure,
+            )
+        };
+        let (d, table) = at(&edit(&file.id, "daylight"), SourceKind::Raw, &provided);
+        assert_eq!(d.film, [0.0; 4], "the stock's chain is its sheet's alone");
+        assert_eq!((d.slide[0], d.slide[2], d.slide_tone[3]), (0.8, 2.0, 1.0));
+        assert_eq!(
+            d.slide_log_h,
+            [
+                profile.offsets[0],
+                profile.offsets[1],
+                profile.offsets[2],
+                profile.scale
+            ]
+        );
+        assert!(!table.is_empty());
+        let (_, tungsten) = at(&edit(&file.id, "tungsten"), SourceKind::Raw, &provided);
+        assert_ne!(table, tungsten, "the exposures follow the scene's light");
+        // Not provided, another stock, a developed file: no table, and never the stock's uniform.
+        for (e, source, with) in [
+            (
+                edit(&file.id, "daylight"),
+                SourceKind::Raw,
+                Provided::default(),
+            ),
+            (
+                edit("another", "daylight"),
+                SourceKind::Raw,
+                provided.clone(),
+            ),
+            (
+                edit(&file.id, "daylight"),
+                SourceKind::Developed,
+                provided.clone(),
+            ),
+        ] {
+            let (d, table) = at(&e, source, &with);
+            assert!(table.is_empty() && d.slide == [0.0; 4] && d.slide_tone == [0.0; 4]);
+        }
     }
 }

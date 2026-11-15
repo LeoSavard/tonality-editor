@@ -37,9 +37,11 @@
 	import DetailSection from '$lib/ui/sections/DetailSection.svelte';
 	import { hasModule } from '$lib/modules';
 	import LutControls from '$lib/modules/luts/LutControls.svelte';
+	import FilmRendering from '$lib/modules/film/FilmRendering.svelte';
 	import FilmSection from '$lib/modules/film/FilmSection.svelte';
+	import LayeredGrain from '$lib/modules/film/LayeredGrain.svelte';
 	import StockControls from '$lib/modules/film/StockControls.svelte';
-	import { isMissing as stockMissing, stockFor } from '$lib/modules/film/stocks';
+	import { inHand as stockInHand, isMissing as stockMissing, slideFor, stockFor } from '$lib/modules/film/stocks';
 	import StockLoader from '$lib/modules/film/StockLoader.svelte';
 	import { invertNegative, startNegative } from '$lib/modules/film/negative';
 	import { lookFor } from '$lib/modules/luts/look';
@@ -334,9 +336,9 @@
 		if (!capabilities) return null;
 		if (n.kind === 'module') return n.name === 'masks' ? modelMasks : hasModule(capabilities, n.name);
 		if (n.kind === 'lut') return !hasModule(capabilities, 'luts') ? false : cachedTable(n.id) ? true : lutMissing(n.id) ? false : null;
-		// A stock (module `film`): its model fetched, or known missing.
+		// A stock (module `film`): in hand, or known missing — a colour stock's profile with it.
 		if (!hasModule(capabilities, 'film')) return false;
-		return stockFor(n.id, () => needsTick++) ? true : stockMissing(n.id) ? false : null;
+		return stockInHand(n.id, () => needsTick++) ? true : stockMissing(n.id) ? false : null;
 	}
 	const missingNeeds = $derived(needs.filter((n) => hasNeed(n) === false));
 	/** Nothing is drawn while the edit needs what is missing, or not yet here. */
@@ -406,12 +408,20 @@
 			});
 	}
 
+	const NO_TABLE: Float32Array = new Float32Array(0);
+	/** The response table of the colour stock last packed for (module `film`); empty without one. */
+	let slideResponse: Float32Array = NO_TABLE;
+
 	/** Resolve the edit through the colour packer — wasm, so it works with or without a GPU. */
 	function repack() {
 		const source = before ? compareEdit() : $state.snapshot(edit!);
 		// The stock the black and white names, once fetched (module `film`); without it, the film type's class.
-		const stock = hasModule(capabilities, 'film') ? stockFor(source.monochrome?.film, () => schedule(true)) : null;
-		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display, { modelMasks, stock });
+		const film = hasModule(capabilities, 'film');
+		const stock = film ? stockFor(source.monochrome?.film, () => schedule(true)) : null;
+		// And the colour stock its film rendering names, with its profile's table for the GPU.
+		const slide = film ? slideFor(source.film?.stock, () => schedule(true)) : null;
+		slideResponse = slide?.response ?? NO_TABLE;
+		const packed = packer.pack(source, cameraColor(), meta!.info.sourceKind ?? 'raw', display, { modelMasks, stock, slide: slide?.model });
 		shownUniform = packed.uniform;
 		shownBalance = JSON.stringify(source.whiteBalance);
 		if (!before) {
@@ -439,6 +449,7 @@
 		develop.setLook(hasModule(capabilities, 'luts') ? lookFor($state.snapshot(shown.lut), packer, display, () => schedule(true)) : null);
 		develop.setToneLut(packed.lut);
 		develop.setMono(packed.monoLut);
+		develop.setSlide(packed.slideExposure, slideResponse);
 		develop.setMasks(packed.masks, (shown.masks ?? []).map((m, i) => layerTexture(i, m)), packed.maskCurves);
 		if (into) develop.renderInto(into);
 		else develop.render();
@@ -2022,6 +2033,12 @@
 		<MonoSection {edit} onchange={update} oncommit={committed}>
 			{#snippet film()}
 				{#if hasModule(capabilities, 'film')}<StockControls edit={edit!} onchange={update} oncommit={committed} />{/if}
+			{/snippet}
+			{#snippet colour()}
+				{#if hasModule(capabilities, 'film')}<FilmRendering edit={edit!} onchange={update} oncommit={committed} {developed} />{/if}
+			{/snippet}
+			{#snippet layers()}
+				{#if hasModule(capabilities, 'film')}<LayeredGrain edit={edit!} onchange={update} oncommit={committed} />{/if}
 			{/snippet}
 		</MonoSection>
 	{/if}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Sidecar contributors
-//! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
+//! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/film.wgsl develop/slide.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
 // Develop pass: full-screen triangle into developedTex (rgba16float, proxy size). Output is display-linear.
 
 @group(0) @binding(0) var<uniform> P: DevelopParams;
@@ -16,6 +16,10 @@
 // Black and white's adjacency map (`sidecar_color::developer`): the film's log exposure around each place, over
 // the whole frame at the maps' size; 1×1 when there is none.
 @group(0) @binding(5) var density_map: texture_2d<f32>;
+// A colour stock's two tables (module `film`; `develop/slide.wgsl`): each colour's layer responses over the colour
+// cube, and the slide's colour over the layers' log H. 1×1×1 without a stock.
+@group(0) @binding(6) var slide_exposures: texture_3d<f32>;
+@group(0) @binding(7) var slide_responses: texture_3d<f32>;
 
 // Layer `layer` of the whole-frame maps at frame position `at` of a frame `frame` pixels across: the maps cover the
 // whole frame, one texel per `ceil(long edge / 1024)` pixels square (`sidecar_engine::maps::map_scale`).
@@ -119,22 +123,64 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     }
     c = vec3f(developer_apply(e, around, adjacency, P.developer));
   }
+  // Halation (module `film`), colour film's: the red layer's exposure around this place, from the map, as light
+  // before the grain. The map pass reads the red layer itself.
+  if (P.mono.x < 0.5 && P.film.z > 0.0) {
+    if (P.mono.z > 0.5) { return vec4f(vec3f(max(c.r, 0.0)), 1.0); }
+    let map = vec2f(textureDimensions(density_map));
+    if (map.x > 1.0) {
+      let k = max(ceil(max(frame.x, frame.y) / 1024.0), 1.0);
+      c = film_halation(c, textureSampleLevel(density_map, mask_sampler, (vec2f(at) + 0.5) / k / map, 0.0).r, P.film.z);
+    }
+  }
   // Grain, in the exposure the tone map is about to take, placed on the whole frame.
   if (P.grain.x > 0.0) {
-    c = grain_apply(c, grain_noise(at, P.grain.y * max(frame.x, frame.y)), P.grain.x, P.grain.z, P.tone, developed);
+    let size = P.grain.y * max(frame.x, frame.y);
+    if (P.grain.w > 0.5) {
+      // Colour film's (module `film`): a grain of its own in each dye layer.
+      let n = vec3f(grain_noise_layer(at, size, 1u), grain_noise_layer(at, size, 2u), grain_noise_layer(at, size, 3u));
+      c = grain_apply_layers(c, n, P.grain.x, P.grain.z, P.tone);
+    } else {
+      c = grain_apply(c, grain_noise(at, size), P.grain.x, P.grain.z, P.tone, developed);
+    }
   }
   // A stock's curve: the shadows, grain and all, bent into its fog, the highlights over its shoulder.
   if (P.stock.x > 0.5) { c = vec3f(stock_print(c.r, P.stock, P.shoulder)); }
+  // The light a colour stock is exposed to (module `film`): the working colour as it stands here, before the
+  // neutral path compresses it into the display's gamut and tone-maps it. Grain is already in it, as a film's is.
+  let scene = c;
   var e: f32;
+  // Film rendering (module `film`; RAW only, `pack` leaves it at 0 for a developed file): the curve per channel,
+  // blended with the neutral rendering by its amount. At 0 none of it runs, so the neutral path is unchanged.
+  let film = P.film.x > 0.0;
+  var ef = vec3f(0.0);
   if (developed) {
     // Already inside its own display gamut and already tone-mapped: neither step is the file's to take again.
     e = tone_display_curve_in(c, local.tone);                  // 4
   } else {
     c = gamut_compress(c);
     e = tone_map_curve_in(c, local.tone);                      // 4
+    if (film) { ef = film_curve_in(c, local.tone, P.film.y); }
   }
   e = layer_curves(lut_sample(tone_lut, e), layer_curves_tex, local.curves, M.count);
   c = tone_apply(c, e, developed);
+  if (film) {
+    let user = vec3f(
+      layer_curves(lut_sample(tone_lut, ef.r), layer_curves_tex, local.curves, M.count),
+      layer_curves(lut_sample(tone_lut, ef.g), layer_curves_tex, local.curves, M.count),
+      layer_curves(lut_sample(tone_lut, ef.b), layer_curves_tex, local.curves, M.count),
+    );
+    c = mix(c, vec3f(srgb_decode1(user.r), srgb_decode1(user.g), srgb_decode1(user.b)), P.film.x);
+  }
+  // Colour film, spectrally (module `film`): the stock's own chain in place of the neutral rendering, mixed in by
+  // its amount. What comes out is a rendered picture — a slide on a light table — so Blacks, Whites and the
+  // user's curve grade it the way they grade a developed file, which is the identity where they sit at their
+  // defaults (`P.slide_tone` carries them in a developed file's terms).
+  if (P.slide.x > 0.0) {
+    let s = slide_colour(scene, slide_exposures, slide_responses, P.slide, P.slide_log_h);
+    let graded = layer_curves(lut_sample(tone_lut, tone_display_curve_in(s, P.slide_tone)), layer_curves_tex, local.curves, M.count);
+    c = mix(c, tone_apply(s, graded, true), P.slide.x);
+  }
   // A pixel with clipped samples around it (the source's alpha) keeps the colour the ingest's highlight fill
   // gave it. It was once faded to neutral here, which turned a blown sky into a flat grey patch as soon as
   // Highlights brought it below white (DESIGN.md §7, "Clipped highlights keep their colour").

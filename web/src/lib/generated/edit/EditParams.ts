@@ -3,6 +3,7 @@ import type { ColorGrading } from "./ColorGrading";
 import type { Defringe } from "./Defringe";
 import type { Detail } from "./Detail";
 import type { Exposure } from "./Exposure";
+import type { Film } from "./Film";
 import type { Geometry } from "./Geometry";
 import type { Grain } from "./Grain";
 import type { Lens } from "./Lens";
@@ -24,6 +25,11 @@ export type EditParams = { processVersion: number, whiteBalance: WhiteBalance, e
  * never touches it keeps the ETag it already had.
  */
 saturation?: number, 
+/**
+ * Film rendering instead of the neutral one (DESIGN.md §7, "Colour film"; module `film`), for a RAW. Absent
+ * means neutral, and is left out of the serialized edit.
+ */
+film?: Film, 
 /**
  * Black and white, as a film type sees the light (DESIGN.md §7, "Black and white"): absent is colour, and
  * is left out of the serialized edit. Takes the place of film rendering when both are set.

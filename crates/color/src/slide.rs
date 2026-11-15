@@ -361,6 +361,53 @@ impl Slide {
             })
             .collect()
     }
+
+    /// What a caller packs with to render this stock (`SlideModel`): the public half of it, and where `profile`
+    /// puts its layers in the response table.
+    pub fn model(&self, id: &str, name: &str, profile: &SlideProfile) -> SlideModel {
+        SlideModel {
+            id: id.into(),
+            name: name.into(),
+            sensitivity: self.sensitivity.map(|s| s.to_vec()),
+            iso: self.iso,
+            offsets: profile.offsets,
+            scale: profile.scale,
+            side: profile.side,
+        }
+    }
+}
+
+/// What the packer takes from a colour stock (`crate::params::Provided::slide`): its sensitivities and speed,
+/// from which each edit's light gives the layers' exposures (`exposure_lut`), and the numbers that describe its
+/// profile's response table (`SlideProfile`), which goes to the GPU as it is. Derived from the stock's file and
+/// the profile, never stored; the server hands it to the browser.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "stock/"))]
+pub struct SlideModel {
+    pub id: String,
+    pub name: String,
+    /// The red, green and blue layers' spectral sensitivities, relative to one another, at `SAMPLES` wavelengths.
+    pub sensitivity: [Vec<f64>; 3],
+    pub iso: f64,
+    /// `SlideProfile::offsets`, `scale` and `side`.
+    pub offsets: [f32; 3],
+    pub scale: f32,
+    pub side: u32,
+}
+
+impl SlideModel {
+    /// `Slide::exposure_lut` for this stock under `light`; `None` if the sensitivities are not `SAMPLES` long.
+    pub fn exposure_lut(&self, light: &[f64; SAMPLES]) -> Option<Vec<f32>> {
+        let s = |k: usize| self.sensitivity[k].as_slice().try_into().ok();
+        let slide = Slide {
+            curves: Default::default(),
+            sensitivity: [s(0)?, s(1)?, s(2)?],
+            dyes: [[0.0; SAMPLES]; 3],
+            iso: self.iso,
+        };
+        Some(slide.exposure_lut(light))
+    }
 }
 
 /// The share of the light table's X, Y and Z that reaches the eye through the samples `at` picks: what the
