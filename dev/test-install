@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# ./dev/test-install — runs ./install against a stand-in for `docker` that records its calls, and checks what the
+# installer asks, remembers and builds (docs/INTEGRATION-PLAN-3.md, step C). Nothing is built or started. With a
+# real Docker on the host, the compose files written are also checked by `docker compose config`.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+real_docker="$(command -v docker || true)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/sidecar-test-install.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+stub="$work/bin"; images="$work/images"; mkdir -p "$stub" "$images" "$work/photos/a" "$work/stocks"
+echo '{}' > "$work/stocks/one.json"
+export STUB_LOG="$work/docker.log" STUB_IMAGES="$images"
+: > "$STUB_LOG"
+
+# The stand-in: records each call; images are files named after their tags, holding an id.
+cat > "$stub/docker" <<'EOF'
+#!/usr/bin/env bash
+echo "docker $*" >> "$STUB_LOG"
+file_of() { printf '%s/%s' "$STUB_IMAGES" "$(tr ':/' '__' <<< "$1")"; }
+case "$1" in
+  compose)
+    shift; dir=""
+    if [[ "$1" == -f ]]; then dir="$(dirname "$2")"; shift 2; fi
+    case "$1" in
+      version) echo "Docker Compose version stub" ;;
+      ls) echo "[]" ;;
+      exec) sed -n 's/^modules=//p' "$dir/sidecar.install" | tr ',' '\n' ;;
+    esac ;;
+  image)
+    f="$(file_of "${*: -1}")"; [[ -f "$f" ]] && cat "$f" || exit 1 ;;
+  build)
+    tag=""; prev=""
+    for a in "$@"; do [[ "$prev" == -t ]] && tag="$a"; prev="$a"; done
+    n=$(( $(ls "$STUB_IMAGES" | wc -l) + 1 ))
+    echo "sha256:built$n-$RANDOM" > "$(file_of "$tag")" ;;
+  tag)
+    if [[ "$2" == sha256:* ]]; then echo "$2" > "$(file_of "$3")"; else cp "$(file_of "$2")" "$(file_of "$3")"; fi ;;
+esac
+exit 0
+EOF
+# The stand-in for the server: healthy, and reporting the modules the install says it ticked.
+cat > "$stub/fetch" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  */api/health) printf '200\nok' ;;
+  */api/capabilities)
+    m="$(sed -n 's/^modules=//p' "$STUB_DIR/sidecar.install")"
+    printf '200\n{"gpu":true,"modules":[%s]}' "$(sed 's/[^,][^,]*/"&"/g' <<< "$m")" ;;
+esac
+EOF
+chmod +x "$stub/docker" "$stub/fetch"
+
+failures=0 passed=0
+check() {
+  local what="$1"; shift
+  if "$@"; then passed=$((passed + 1)); echo "ok   $what"
+  else failures=$((failures + 1)); echo "FAIL $what"; fi
+}
+has() { grep -qF -- "$2" "$1"; }
+lacks() { ! grep -qF -- "$2" "$1"; }
+setting() { sed -n "s/^$2=//p" "$1/sidecar.install"; }
+last_build() { grep '^docker build ' "$STUB_LOG" | tail -1; }
+
+# run DIR INPUT ARGS…: the installer with the stand-ins, INPUT on standard input; its stderr in $work/err.
+run() {
+  local d="$1" input="$2"; shift 2
+  STUB_DIR="$d" PATH="$stub:$PATH" SIDECAR_INSTALL_FETCH="$stub/fetch" SIDECAR_INSTALL_WAIT=4 \
+    "$here/install" --dir "$d" "$@" <<< "$input" > "$work/out" 2> "$work/err"
+}
+answers=(--set "photos=$work/photos/a" --set port=18080 --set gpu=none --set user=1000:1000
+  --set address=127.0.0.1 --set read_only=0 --set stocks=- --set status_a=- --set iso_daylight=-
+  --set immich_url=- --set immich_key=- --set immich_secure=0 --set immich_network=- --set immich_path_0=-)
+
+# 1. A first run, "everything".
+all="$work/all"
+run "$all" $'1\nn' "${answers[@]}" --set project=t-all || { cat "$work/err"; exit 1; }
+check "1. everything builds FEATURES=full --target ml" grep -q -- '--build-arg FEATURES=full --target ml' <<< "$(last_build)"
+check "1. and remembers mode=all" [ "$(setting "$all" mode)" = all ]
+check "1. HEIC asked on its own, and off" [ "$(setting "$all" heif)" = 0 ]
+check "1. the server's modules were checked" has "$work/err" "The server reports the modules ticked"
+first_build="$(last_build)"
+
+# 2. A second run, Enter: the same build, nothing else asked.
+run "$all" ''
+check "2. Enter keeps: the same build line" [ "$(last_build)" = "$first_build" ]
+check "2. the keep prompt is shown" has "$work/err" "Enter) Keep these settings"
+check "2. no other question" bash -c '[ "$(grep -c "]: \|^Enter or e: " "$1")" = 1 ]' _ "$work/err"
+check "2. the image before is kept for --back" [ -f "$images/sidecar_previous-t-all" ]
+
+# 3. The options gain one; installed with "everything": announced, on, in the build.
+options="$work/options.toml"
+cp "$here/deploy/options.toml" "$options"
+cat >> "$options" <<'EOF'
+
+[[option]]
+id = "prints"
+title = "Print sizes"
+about = "Lay an export out on a sheet of paper."
+feature = "prints"
+requires = []
+ml = false
+EOF
+SIDECAR_INSTALL_OPTIONS="$options" run "$all" ''
+check "3. a new option is announced" has "$work/err" "[x] Print sizes"
+check "3. on, because the install was everything" has "$work/err" '(on: you chose "everything")'
+check "3. and ticked" grep -q ',prints$' <<< "$(setting "$all" modules)"
+check "3. and built (full has every option)" grep -q -- 'FEATURES=full' <<< "$(last_build)"
+
+# 4. The same with a checklist install: announced, off, not built; not announced again.
+chosen="$work/chosen"
+run "$chosen" $'3\n1 4\nn\ny' "${answers[@]}" --set project=t-chosen --set stocks="$work/stocks" \
+  || { cat "$work/err"; exit 1; }
+check "4. a checklist builds what was ticked" grep -q -- '--build-arg FEATURES=luts,film --target runtime' <<< "$(last_build)"
+check "4. browser RAW asked in the checklist" grep -q -- '--build-arg BROWSER_RAW=1' <<< "$(last_build)"
+check "4. the stock folder is imported" has "$STUB_LOG" "stock import --state /state /import/stocks"
+SIDECAR_INSTALL_OPTIONS="$options" run "$chosen" ''
+check "4. the new option is announced" has "$work/err" "[ ] Print sizes"
+check "4. off, with how to add it" has "$work/err" "(off: press e to add it)"
+check "4. not ticked" [ "$(setting "$chosen" modules)" = luts,film ]
+check "4. not built" grep -q -- 'FEATURES=luts,film ' <<< "$(last_build)"
+SIDECAR_INSTALL_OPTIONS="$options" run "$chosen" ''
+check "4. a third run doesn't announce it again" lacks "$work/err" "New in this version"
+
+# 5. Edit changes one answer and keeps the rest. A probe on a copy counts the questions before the port's.
+cp -r "$chosen" "$work/probe"
+enters() { local n="$1" out=""; while (( n-- > 0 )); do out+=$'\n'; done; REPLY="$out"; }
+enters 40; many="$REPLY"
+SIDECAR_INSTALL_OPTIONS="$options" run "$work/probe" "e$many" || { cat "$work/err"; exit 1; }
+before="$(grep ']: \|^Enter or e: ' "$work/err" | grep -n 'The port' | cut -d: -f1)"
+enters $((before - 2)); input="e"$'\n'"$REPLY""18181$many"
+cp "$chosen/sidecar.install" "$work/before.install"
+SIDECAR_INSTALL_OPTIONS="$options" run "$chosen" "$input"
+check "5. edit changes the port" [ "$(setting "$chosen" port)" = 18181 ]
+check "5. and keeps the rest" bash -c 'diff <(grep -v "^port=" "$1" | sort) <(grep -v "^port=" "$2" | sort)' _ \
+  "$work/before.install" "$chosen/sidecar.install"
+check "5. the compose file follows" has "$chosen/compose.yaml" '"127.0.0.1:18181:8080"'
+
+# 6. Ticking depth ticks masks.
+depth="$work/depth"
+run "$depth" '' --modules depth "${answers[@]}" --set heif=0 --set browser_raw=0 --set project=t-depth \
+  || { cat "$work/err"; exit 1; }
+check "6. depth ticks masks" [ "$(setting "$depth" modules)" = masks,depth ]
+check "6. and says so" has "$work/err" "Depth effects needs Model masks: ticked too."
+check "6. built with the models" grep -q -- 'FEATURES=masks,depth --target ml' <<< "$(last_build)"
+
+# 7. The compose files pass the real `docker compose config`.
+if [[ -n "$real_docker" ]] && "$real_docker" compose version >/dev/null 2>&1; then
+  for d in "$all" "$chosen" "$depth"; do
+    check "7. docker compose config: $(basename "$d")" "$real_docker" compose -f "$d/compose.yaml" config -q
+  done
+else
+  echo "skip 7. no docker compose on this host"
+fi
+
+# 8. --yes on a first install fails, with a sentence.
+if run "$work/fresh" '' --yes; then check "8. --yes on a first install fails" false
+else
+  check "8. --yes on a first install fails" true
+  check "8. saying why" has "$work/err" "--yes has no settings to keep"
+fi
+
+# --back starts the install before, with its settings, and a second --back returns.
+installed="$(cat "$images/sidecar_installed-t-chosen")"; previous="$(cat "$images/sidecar_previous-t-chosen")"
+run "$chosen" '' --back
+check "--back: the image before is installed" [ "$(cat "$images/sidecar_installed-t-chosen")" = "$previous" ]
+check "--back: with its settings" [ "$(setting "$chosen" port)" = 18080 ]
+run "$chosen" '' --back
+check "--back twice returns" [ "$(cat "$images/sidecar_installed-t-chosen")" = "$installed" ]
+
+# Without a terminal, a question without its answer fails rather than taking a default.
+if run "$work/no-answers" '' --core; then check "a missing answer fails" false
+else check "a missing answer fails, saying which" has "$work/err" 'No answer to "Photo folders'; fi
+
+echo
+echo "$passed passed, $failures failed"
+(( failures == 0 ))

@@ -24,19 +24,45 @@ something that authenticates in front: a reverse proxy with a login, a Cloudflar
 `tailscale serve`. Browsers only offer WebGPU on secure pages (HTTPS or localhost); without WebGPU the editor
 falls back to the server rendering each change, slower but the same result.
 
-## 2. Container
+## 2. Container, with the installer
 
 ```sh
-docker build -t sidecar .
-# then deploy/compose.yaml: set your photo folder, pick the GPU block, `docker compose up -d`
+git clone --recurse-submodules <repository> && cd <repository>
+./install
 ```
 
-- `user:` in the compose file must own the photo folder: edits are saved as XMP beside the originals.
-- GPU: `/dev/dri` for Intel and AMD (Mesa), the NVIDIA block for NVIDIA (container toolkit), neither for the
-  software renderer.
-- `--build-arg HEIF=1` adds HEIC support through libheif (LGPL, run as a separate program, never linked); the
-  default image has none, so that it stays Apache-2.0 throughout. `--build-arg BROWSER_RAW=0` leaves out the
-  in-browser LibRaw (WebAssembly), which needs Emscripten to build.
+`./install` needs bash, Docker with Compose, and the clone. It asks which parts of Sidecar to build —
+everything, the core only, or a checklist of the modules (`deploy/options.toml` is the list) — and then only
+the questions those parts need: the photo folders, the port (the first free one from 8080 is proposed), the
+account that owns the photos, the GPU (NVIDIA through CDI, Intel/AMD through `/dev/dri`, or none: detected and
+proposed), HEIC; with Immich, its address, the admin key's file, whether cookies are `Secure` and the Docker
+network it is on; with film, a folder of stock files to import and the two standards' files for colour stocks.
+`--config sidecar.toml` uses an existing configuration as it is instead, and asks which folder of this machine
+each of its roots is mounted from.
+
+It then builds the image (`sidecar:<version>-<hash of the choices>`, tagged `sidecar:installed-<project>`),
+writes `compose.yaml` and `sidecar.toml` in `deploy/installed/` (`--dir` for elsewhere), imports the stocks,
+starts it, waits for `/api/health` and checks that the server reports the modules that were ticked.
+
+The answers are kept beside the compose file in `sidecar.install`, plain `key=value` lines. A later run shows
+them, and Enter rebuilds with the same answers; `e` walks the questions again with them as defaults. Installed
+with *everything*, a module a later version adds is turned on; installed with the core or a checklist, it is
+announced and left off. `./install --back` starts the image installed before, with the settings it was built
+for (and again, to return).
+
+Without a terminal: `--yes` keeps the current settings (and fails on a first install), `--all`, `--core` and
+`--modules film,luts` choose the parts, `--set KEY=VALUE` answers a question ahead (the keys are those of
+`sidecar.install`), and `--print` writes the files without building or starting anything.
+
+- The account that owns the photos must be able to write there: edits are saved as XMP beside the originals.
+  Mounted read-only (a question), no edit can be saved there.
+- HEIC is through libheif (LGPL, run as a separate program, never linked; HEVC is under patent pools): it is
+  always asked on its own and off unless chosen, so that the default image stays Apache-2.0 throughout. RAW
+  decoding in the browser (LibRaw as WebAssembly, needing Emscripten to build) is on unless unticked.
+- *Everything* includes the models (`--target ml`): a long first build, and about 4 GB of GPU memory.
+
+`deploy/compose.yaml` is a hand-written example of the same thing, for a build of your own
+(`docker build -t sidecar .`, `--build-arg FEATURES=…`, `--build-arg HEIF=1`, `--build-arg BROWSER_RAW=0`).
 
 ## 3. From source
 

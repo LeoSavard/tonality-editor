@@ -70,6 +70,14 @@ jobs:
           exit 1
       - run: cargo clippy -p sidecar-ml --all-targets -- -D warnings
       - run: cargo test -p sidecar-ml
+  # ./install against a stand-in for docker that records its calls (dev/test-install); the runner's own Docker
+  # checks the compose files it writes.
+  install:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true }
+      - run: ./dev/test-install
   parity:
     runs-on: ubuntu-24.04
     steps:

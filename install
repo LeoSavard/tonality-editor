@@ -1,0 +1,815 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# ./install — ask which parts of Sidecar to build, build that image, write its compose file, start it, and
+# remember the answers for the next run (docs/INSTALL.md, section 2; docs/INTEGRATION-PLAN-3.md).
+#
+# Needs bash 4, Docker with Compose, and this repository (with its submodule: git submodule update --init).
+# The checklist comes from deploy/options.toml and nowhere else.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+options_file="${SIDECAR_INSTALL_OPTIONS:-$here/deploy/options.toml}"
+# For dev/test-install: a command that takes a URL and prints the HTTP status on its first line, then the body.
+fetch_command="${SIDECAR_INSTALL_FETCH:-}"
+health_wait="${SIDECAR_INSTALL_WAIT:-240}"
+
+usage() {
+  cat <<'EOF'
+Usage: ./install [options]
+
+Asks which parts of Sidecar you want, builds that image, writes its compose file and starts it. A later run
+starts from the answers it remembers (sidecar.install, beside the compose file): Enter keeps them.
+
+  --dir DIR          where the compose file and the answers live (default: deploy/installed in this clone)
+  --config FILE      an existing sidecar.toml, used as it is, instead of the folder questions
+  --yes              keep the current settings without asking (fails on a first install)
+  --all              everything: every module, and whatever later versions add
+  --core             the core only: the editor, nothing else
+  --modules A,B      these modules (ids from deploy/options.toml)
+  --set KEY=VALUE    answer one question ahead (the keys of sidecar.install: port, gpu, photos, …); repeatable
+  --print            write the files; build and start nothing
+  --back             start the image that was installed before, with the settings it was built for
+  -h, --help         this
+
+Without a terminal, every question needs its answer from a flag: --yes, --all, --core or --modules, and --set.
+EOF
+}
+
+say() { printf '%s\n' "$*" >&2; }
+die() { printf '\n%s\n' "$*" >&2; exit 1; }
+
+(( BASH_VERSINFO[0] >= 4 )) || die "The installer needs bash 4 or later (this is $BASH_VERSION)."
+
+# ---------------------------------------------------------------------------------------------------- arguments
+
+dir="$here/deploy/installed"
+config_arg="" yes=0 print=0 back=0 mode_flag="" modules_flag=""
+declare -A preset=()
+while (( $# )); do
+  case "$1" in
+    --dir) dir="${2:?--dir needs a folder}"; shift ;;
+    --config) config_arg="${2:?--config needs a file}"; shift ;;
+    --yes) yes=1 ;;
+    --all) mode_flag=all ;;
+    --core) mode_flag=core ;;
+    --modules) mode_flag=chosen; modules_flag="${2?--modules needs a list}"; shift ;;
+    --set)
+      kv="${2:?--set needs KEY=VALUE}"; shift
+      [[ "$kv" == *=* ]] || die "--set $kv: write it KEY=VALUE."
+      preset["${kv%%=*}"]="${kv#*=}" ;;
+    --print) print=1 ;;
+    --back) back=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; die "Unknown argument: $1" ;;
+  esac
+  shift
+done
+mkdir -p "$dir"
+dir="$(cd "$dir" && pwd)"
+state_file="$dir/sidecar.install"
+compose_file="$dir/compose.yaml"
+toml_file="$dir/sidecar.toml"
+if [[ -n "$config_arg" ]]; then
+  [[ -f "$config_arg" ]] || die "--config $config_arg: no such file."
+  preset[config]="$(cd "$(dirname "$config_arg")" && pwd)/$(basename "$config_arg")"
+fi
+
+have_docker=1
+command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 || have_docker=0
+(( have_docker || print )) || die "The installer needs Docker with Compose (docker compose version failed)."
+
+# -------------------------------------------------------------------------------------------------- the options
+
+declare -a opt_ids=() sw_ids=()
+declare -A opt_title=() opt_about=() opt_feature=() opt_requires=() opt_ml=()
+declare -A sw_title=() sw_about=() sw_arg=() sw_on=() sw_off=() sw_default=() sw_alone=()
+
+# deploy/options.toml in the plain form its test keeps it in: one record per table, fields split by \x1f.
+while IFS=$'\x1f' read -r kind id title about feature requires ml arg on off default alone; do
+  case "$kind" in
+    option)
+      opt_ids+=("$id"); opt_title[$id]="$title"; opt_about[$id]="$about"; opt_feature[$id]="$feature"
+      opt_requires[$id]="$requires"; opt_ml[$id]="$ml" ;;
+    switch)
+      sw_ids+=("$id"); sw_title[$id]="$title"; sw_about[$id]="$about"; sw_arg[$id]="$arg"
+      sw_on[$id]="$on"; sw_off[$id]="$off"; sw_default[$id]="$default"; sw_alone[$id]="$alone" ;;
+  esac
+done < <(awk '
+  function flush() {
+    if (kind != "")
+      printf "%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\n", kind, v["id"], v["title"],
+        v["about"], v["feature"], v["requires"], v["ml"], v["build_arg"], v["on"], v["off"], v["default"], v["alone"]
+    split("", v)
+  }
+  /^\[\[option\]\]$/ { flush(); kind = "option"; next }
+  /^\[\[switch\]\]$/ { flush(); kind = "switch"; next }
+  /^[a-z_]+ = / {
+    k = $0; sub(/ = .*/, "", k); val = $0; sub(/^[a-z_]+ = /, "", val)
+    if (val ~ /^\[/) gsub(/[][" ]/, "", val); else gsub(/^"|"$/, "", val)
+    v[k] = val
+  }
+  END { flush() }' "$options_file")
+(( ${#opt_ids[@]} )) || die "$options_file lists no options."
+
+is_option() { [[ -n "${opt_title[$1]+x}" ]]; }
+is_switch() { [[ -n "${sw_title[$1]+x}" ]]; }
+key_of() { printf '%s' "${1//-/_}"; }          # a switch's key in sidecar.install
+in_list() { [[ ",$2," == *",$1,"* ]]; }        # in_list ID A,B,C
+
+# ------------------------------------------------------------------------------------------- what is remembered
+
+declare -A S=()
+first=1
+load_settings() {
+  local f="$1" line
+  S=()
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    S["${line%%=*}"]="${line#*=}"
+  done < "$f"
+}
+[[ -f "$state_file" ]] && { load_settings "$state_file"; first=0; }
+
+# ---------------------------------------------------------------------------------------------------- questions
+
+tty=0; [[ -t 0 ]] && tty=1
+
+# answer QUESTION DEFAULT: one line from the person; Enter takes the default. End of input is no answer.
+answer() {
+  local q="$1" def="$2" line
+  if [[ -n "$def" ]]; then printf '%s [%s]: ' "$q" "$def" >&2; else printf '%s: ' "$q" >&2; fi
+  if ! IFS= read -r line; then
+    printf '\n' >&2
+    die "No answer to \"$q\". Run ./install in a terminal, or give the answers as flags (./install --help)."
+  fi
+  (( tty )) || printf '%s\n' "$line" >&2
+  [[ -z "$line" ]] && line="$def"
+  REPLY="$line"
+}
+
+# ask KEY QUESTION DEFAULT CHECK: S[KEY] from --set, else asked until CHECK (a function, given the value) passes.
+# `-` answers "none" where a question takes none.
+ask() {
+  local key="$1" q="$2" def="$3" check="${4:-ok}" v
+  if [[ -n "${preset[$key]+x}" ]]; then
+    v="${preset[$key]}"
+    [[ "$v" == - ]] && v=""
+    $check "$v" || die "--set $key=${preset[$key]}: not an answer to \"$q\"."
+    S[$key]="$v"; return
+  fi
+  while :; do
+    answer "$q" "${def:--}"
+    v="$REPLY"; [[ "$v" == - ]] && v=""
+    if $check "$v"; then S[$key]="$v"; return; fi
+  done
+}
+
+# yes_no KEY QUESTION DEFAULT(0|1): stored as 1 or 0.
+yes_no() {
+  local key="$1" q="$2" def="$3" v
+  if [[ -n "${preset[$key]+x}" ]]; then
+    case "${preset[$key]}" in 1|y|yes|on|true) S[$key]=1 ;; 0|n|no|off|false) S[$key]=0 ;;
+      *) die "--set $key=${preset[$key]}: yes or no." ;; esac
+    return
+  fi
+  while :; do
+    answer "$q" "$( (( def )) && echo Y/n || echo y/N )"
+    case "${REPLY,,}" in
+      y/n) S[$key]=$def; return ;; y|yes) S[$key]=1; return ;; n|no) S[$key]=0; return ;;
+      *) say "  Answer y or n." ;;
+    esac
+  done
+}
+
+ok() { :; }
+check_dirs() {
+  local d rest="$1"
+  [[ -n "$1" ]] || { say "  At least one folder."; return 1; }
+  IFS=: read -ra parts <<< "$1"
+  for d in "${parts[@]}"; do
+    [[ "$d" == /* ]] || { say "  $d: give the whole path, from /."; return 1; }
+    [[ -d "$d" ]] || { say "  $d: no such folder."; return 1; }
+    [[ "$d" != *'"'* && "$d" != *\\* ]] || { say "  $d: a quote or backslash in the path."; return 1; }
+  done
+}
+check_dir_or_none() { [[ -z "$1" ]] || check_dirs "$1"; }
+check_file_or_none() {
+  [[ -z "$1" ]] && return 0
+  [[ "$1" == /* ]] || { say "  $1: give the whole path, from /."; return 1; }
+  [[ -f "$1" ]] || { say "  $1: no such file."; return 1; }
+}
+check_port() { [[ "$1" =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 65535 )) || { say "  A port is a number, 1 to 65535."; return 1; }; }
+check_address() { [[ "$1" =~ ^[0-9.]+$|^\[?[0-9a-fA-F:]+\]?$ ]] || { say "  An IP address: 127.0.0.1 for this machine only, 0.0.0.0 for every address."; return 1; }; }
+check_gpu() { [[ "$1" == nvidia || "$1" == dri || "$1" == none ]] || { say "  nvidia, dri or none."; return 1; }; }
+check_user() { [[ "$1" =~ ^[0-9]+:[0-9]+$ ]] || { say "  UID:GID, numbers (id -u, id -g)."; return 1; }; }
+check_url_or_none() { [[ -z "$1" || "$1" =~ ^https?://[^\ \"]+$ ]] || { say "  An address such as http://immich_server:2283."; return 1; }; }
+check_network_or_none() { [[ -z "$1" || "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { say "  A Docker network's name (docker network ls)."; return 1; }; }
+check_project() {
+  [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { say "  Lowercase letters, digits, - and _."; return 1; }
+  (( have_docker )) || return 0
+  # A project of that name belonging to another compose file would share its volumes: refuse it.
+  local theirs
+  theirs="$(docker compose ls -a --format json 2>/dev/null | tr '{' '\n' \
+    | grep -F "\"Name\":\"$1\"" | sed -n 's/.*"ConfigFiles":"\([^"]*\)".*/\1/p' | head -1)" || true
+  if [[ -n "$theirs" && "$theirs" != "$compose_file" ]]; then
+    say "  A compose project called $1 already exists ($theirs), and its volumes are named after it: choose another."
+    return 1
+  fi
+}
+
+# What this machine has, proposed as defaults.
+detect_gpu() {
+  if compgen -G '/etc/cdi/nvidia*.yaml' >/dev/null || compgen -G '/var/run/cdi/nvidia*.yaml' >/dev/null; then echo nvidia
+  elif compgen -G '/dev/dri/renderD*' >/dev/null; then echo dri
+  else echo none; fi
+}
+port_taken() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+free_port() { local p; for p in $(seq 8080 8199); do port_taken "$p" || { echo "$p"; return; }; done; echo 8080; }
+owner_of() { stat -c '%u:%g' "$1" 2>/dev/null || echo "$(id -u):$(id -g)"; }
+immich_network() { (( have_docker )) && docker network ls --format '{{.Name}}' 2>/dev/null | grep -i immich | head -1 || true; }
+first_existing() { local f; for f in "$@"; do [[ -e "$f" ]] && { echo "$f"; return; }; done; }
+
+# The roots of a --config file, one "name\x1fmount" per line, and its [immich] admin_api_key_file.
+config_roots() {
+  awk '
+    function value(line) { if (match(line, /"[^"]*"/)) return substr(line, RSTART + 1, RLENGTH - 2); return "" }
+    function flush() { if (inroot) printf "%s\037%s\n", name, mount; inroot = 0; name = ""; mount = "" }
+    /^\[\[roots\]\]/ { flush(); inroot = 1; next }
+    /^\[/ { flush(); next }
+    inroot && /^[ \t]*name[ \t]*=/ { name = value($0) }
+    inroot && /^[ \t]*mount[ \t]*=/ { mount = value($0) }
+    END { flush() }' "$1"
+}
+config_key_file() {
+  awk '/^\[/ { inimmich = ($0 ~ /^\[immich\]/) }
+       inimmich && /^[ \t]*admin_api_key_file[ \t]*=/ { if (match($0, /"[^"]*"/)) print substr($0, RSTART + 1, RLENGTH - 2) }' "$1"
+}
+
+# ------------------------------------------------------------------------------------------- choosing modules
+
+all_ids() { local IFS=,; printf '%s' "${opt_ids[*]}"; }
+every_id() { local IFS=,; printf '%s' "${opt_ids[*]}${sw_ids:+,}${sw_ids[*]}"; }
+
+# Ticking an option ticks what it requires; say so for each one added.
+close_requires() {
+  local list="$1" changed=1 id r
+  while (( changed )); do
+    changed=0
+    for id in "${opt_ids[@]}"; do
+      in_list "$id" "$list" || continue
+      IFS=, read -ra reqs <<< "${opt_requires[$id]}"
+      for r in "${reqs[@]}"; do
+        [[ -n "$r" ]] && ! in_list "$r" "$list" || continue
+        say "${opt_title[$id]} needs ${opt_title[$r]}: ticked too."
+        list="$list${list:+,}$r"; changed=1
+      done
+    done
+  done
+  # In the options' order.
+  local out=""
+  for id in "${opt_ids[@]}"; do in_list "$id" "$list" && out="$out${out:+,}$id"; done
+  printf '%s' "$out"
+}
+
+check_modules_flag() {
+  local m
+  IFS=, read -ra ms <<< "$1"
+  for m in "${ms[@]}"; do
+    [[ -z "$m" ]] || is_option "$m" || die "--modules: no module called \"$m\" (the modules: $(all_ids | sed 's/,/, /g'))."
+  done
+}
+
+choose_mode() {
+  local def="${1:-1}"
+  say ""
+  say "Which parts of Sidecar do you want?"
+  say "  1) Everything           all ${#opt_ids[@]} modules, and whatever later versions add"
+  say "  2) The core only        the editor, nothing else"
+  say "  3) Let me choose        a checklist"
+  while :; do
+    answer "Choice" "$def"
+    case "$REPLY" in 1) S[mode]=all; return ;; 2) S[mode]=core; return ;; 3) S[mode]=chosen; return ;; esac
+    say "  1, 2 or 3."
+  done
+}
+
+checklist() {
+  local current="$1" i id def="" n
+  say ""
+  say "Tick the modules: their numbers, separated by spaces (none: -)."
+  i=0
+  for id in "${opt_ids[@]}"; do
+    i=$((i + 1))
+    if in_list "$id" "$current"; then def="$def${def:+ }$i"; n="[x]"; else n="[ ]"; fi
+    say "  $i) $n ${opt_title[$id]} — ${opt_about[$id]}"
+  done
+  while :; do
+    answer "Modules" "${def:--}"
+    local picked="" bad=0 w
+    [[ "$REPLY" == - ]] && REPLY=""
+    for w in $REPLY; do
+      if [[ "$w" =~ ^[0-9]+$ ]] && (( w >= 1 && w <= ${#opt_ids[@]} )); then
+        picked="$picked${picked:+,}${opt_ids[$((w - 1))]}"
+      else bad=1; fi
+    done
+    (( bad )) && { say "  Numbers from 1 to ${#opt_ids[@]}."; continue; }
+    S[modules]="$(close_requires "$picked")"
+    return
+  done
+}
+
+describe() {
+  local m="${S[modules]:-}" heif=""
+  case "${S[mode]}" in
+    all) printf 'everything (%s)' "${m//,/, }" ;;
+    core) printf 'the core only' ;;
+    *) printf 'a checklist (%s)' "$( [[ -n "$m" ]] && echo "${m//,/, }" || echo nothing ticked)" ;;
+  esac
+  for id in "${sw_ids[@]}"; do
+    [[ "${sw_alone[$id]}" == true ]] || continue
+    printf ', %s %s' "${sw_title[$id]}" "$( [[ "${S[$(key_of "$id")]:-0}" == 1 ]] && echo on || echo off)"
+  done
+}
+
+gpu_name() { case "$1" in nvidia) echo NVIDIA ;; dri) echo "Intel/AMD (/dev/dri)" ;; *) echo "none (the software renderer)" ;; esac; }
+
+# The other questions, with the current answers (or what this machine has) as defaults.
+questions() {
+  local id k
+  for id in "${sw_ids[@]}"; do
+    k="$(key_of "$id")"
+    if [[ "${sw_alone[$id]}" == true || "${S[mode]}" == chosen ]]; then
+      local d="${S[$k]:-}"; [[ -n "$d" ]] || { [[ "${sw_default[$id]}" == true ]] && d=1 || d=0; }
+      yes_no "$k" "${sw_title[$id]}? ${sw_about[$id]}" "$d"
+    elif [[ -z "${S[$k]:-}" ]]; then
+      [[ "${sw_default[$id]}" == true ]] && S[$k]=1 || S[$k]=0
+    fi
+  done
+
+  say ""
+  if [[ -n "${preset[config]+x}" ]]; then S[config]="${preset[config]}"; [[ "${S[config]}" != - ]] || S[config]=""; fi
+  if [[ -n "${S[config]:-}" ]]; then
+    [[ -f "${S[config]}" ]] || die "The configuration ${S[config]} is gone; run ./install --config FILE again."
+    say "The configuration: ${S[config]}, used as it is. Each of its folders is mounted from a folder of this machine."
+    local roots=() root name mount mounts="" i=0 cur
+    IFS=: read -ra cur <<< "${S[mounts]:-}"
+    # Read first: the questions read the person's answers from standard input.
+    mapfile -t roots < <(config_roots "${S[config]}")
+    (( ${#roots[@]} )) || die "${S[config]} lists no [[roots]]."
+    for root in "${roots[@]}"; do
+      IFS=$'\x1f' read -r name mount <<< "$root"
+      local def="${cur[$i]:-}"; [[ -n "$def" ]] || { [[ -d "$mount" ]] && def="$mount"; }
+      ask "mount_$i" "This machine's folder for \"$name\" (mounted at $mount)" "$def" check_dirs
+      mounts="$mounts${mounts:+:}${S[mount_$i]}"; unset "S[mount_$i]"
+      i=$((i + 1))
+    done
+    S[mounts]="$mounts"; S[photos]=""
+  else
+    ask photos "Photo folders, separated by : (the whole paths)" "${S[photos]:-}" check_dirs
+    if in_list immich "${S[modules]}"; then
+      local p prefixes="" i=0 cur
+      IFS=: read -ra cur <<< "${S[immich_paths]:-}"
+      IFS=: read -ra ps <<< "${S[photos]}"
+      for p in "${ps[@]}"; do
+        ask "immich_path_$i" "Where Immich's own container sees $p (none: Immich doesn't hold it)" "${cur[$i]:-}" ok
+        (( i == 0 )) || prefixes="$prefixes:"
+        prefixes="$prefixes${S[immich_path_$i]}"; unset "S[immich_path_$i]"; i=$((i + 1))
+      done
+      S[immich_paths]="$prefixes"
+    fi
+  fi
+  local first_photo="${S[photos]%%:*}"; [[ -n "$first_photo" ]] || first_photo="${S[mounts]%%:*}"
+  yes_no read_only "Mount the photo folders read-only? Edits then can't be saved beside the photos" "${S[read_only]:-0}"
+  ask user "The account that owns the photos, UID:GID (edits are saved as .xmp beside them)" \
+    "${S[user]:-$(owner_of "$first_photo")}" check_user
+  ask port "The port" "${S[port]:-$(free_port)}" check_port
+  ask address "The address it listens on (127.0.0.1: this machine only; there is no sign-in without Immich)" \
+    "${S[address]:-127.0.0.1}" check_address
+  local g="${S[gpu]:-$(detect_gpu)}"
+  ask gpu "The GPU: nvidia (through CDI), dri (Intel/AMD, /dev/dri) or none — found: $(gpu_name "$(detect_gpu)")" "$g" check_gpu
+
+  if in_list immich "${S[modules]}"; then
+    say ""
+    if [[ -z "${S[config]:-}" ]]; then
+      ask immich_url "Immich's address, as this container reaches it (none: no Immich yet)" "${S[immich_url]:-}" check_url_or_none
+      ask immich_key "The Immich admin API key's file (optional)" "${S[immich_key]:-}" check_file_or_none
+      yes_no immich_secure "Mark the session cookie Secure (yes behind HTTPS)" "${S[immich_secure]:-1}"
+    else
+      local at; at="$(config_key_file "${S[config]}")"
+      if [[ -n "$at" ]]; then
+        ask immich_key "This machine's file for the admin API key (the configuration reads it at $at)" \
+          "${S[immich_key]:-}" check_file_or_none
+      fi
+    fi
+    ask immich_network "The Docker network Immich is on (none: reach it by address)" \
+      "${S[immich_network]-$(immich_network)}" check_network_or_none
+  fi
+  if in_list film "${S[modules]}"; then
+    say ""
+    ask stocks "A folder of stock files to import (optional)" \
+      "${S[stocks]-$(first_existing "$HOME/.config/sidecar/stocks")}" check_dir_or_none
+    say "Colour stocks are measured through two standards' files; without them a colour stock is listed and not rendered."
+    ask status_a "The Status A densitometer file (optional)" \
+      "${S[status_a]-$(first_existing "$HOME/.config/sidecar/standards/status-a.csv")}" check_file_or_none
+    ask iso_daylight "The ISO sensitometric daylight file (optional)" \
+      "${S[iso_daylight]-$(first_existing "$HOME/.config/sidecar/standards/iso-sensitometric-daylight.csv")}" check_file_or_none
+  fi
+  if [[ -z "${S[project]:-}" ]]; then
+    say ""
+    ask project "The compose project's name (its volumes are named after it; asked once)" "sidecar-core" check_project
+  fi
+}
+
+# --------------------------------------------------------------------------------------------- the files written
+
+quoted() {
+  [[ "$1" != *'"'* && "$1" != *\\* ]] || die "A quote or backslash in \"$1\": not supported."
+  printf '"%s"' "$1"
+}
+
+# A folder's name for its root, unique among the roots.
+root_names() {
+  declare -A used=()
+  local p n k
+  IFS=: read -ra ps <<< "${S[photos]}"
+  for p in "${ps[@]}"; do
+    n="$(basename "$p")"; n="${n//[^A-Za-z0-9._-]/_}"; [[ -n "$n" && "$n" != . ]] || n=photos
+    k="$n"; local i=2
+    while [[ -n "${used[$k]+x}" ]]; do k="$n-$i"; i=$((i + 1)); done
+    used[$k]=1; echo "$k"
+  done
+}
+
+write_settings() {
+  local f="$1" k
+  {
+    echo "# Sidecar's install: the answers ./install was given, read by its next run. Edit by hand or with ./install."
+    echo "# mode: all (everything, and what later versions add) | core | chosen (the modules listed)"
+    echo "# seen: every option this install has been offered; one not in it is announced as new"
+    for k in mode modules seen version image project; do echo "$k=${S[$k]:-}"; done
+    for k in $(printf '%s\n' "${!S[@]}" | sort); do
+      case "$k" in mode|modules|seen|version|image|project) ;; *) echo "$k=${S[$k]}" ;; esac
+    done
+  } > "$f.tmp"
+  mv "$f.tmp" "$f"
+}
+
+write_toml() {
+  local f="$1" i=0 p
+  local names; mapfile -t names < <(root_names)
+  IFS=: read -ra ps <<< "${S[photos]}"
+  IFS=: read -ra prefixes <<< "${S[immich_paths]:-}"
+  {
+    echo "# Generated by ./install from sidecar.install beside it: run ./install again to change it."
+    echo "[server]"
+    echo "state_dir = \"/state\""
+    for p in "${ps[@]}"; do
+      echo ""
+      echo "[[roots]]"
+      echo "name = $(quoted "${names[$i]}")"
+      echo "mount = $(quoted "/photos/${names[$i]}")"
+      [[ -n "${prefixes[$i]:-}" ]] && echo "immich_prefix = $(quoted "${prefixes[$i]}")"
+      i=$((i + 1))
+    done
+    if in_list immich "${S[modules]}"; then
+      echo ""
+      echo "[immich]"
+      echo "url = $(quoted "${S[immich_url]:-}")"
+      [[ -n "${S[immich_key]:-}" ]] && echo "admin_api_key_file = \"/run/secrets/immich_admin_key\""
+      echo "secure_cookies = $( [[ "${S[immich_secure]:-1}" == 1 ]] && echo true || echo false)"
+    fi
+  } > "$f.tmp"
+  mv "$f.tmp" "$f"
+}
+
+write_compose() {
+  local f="$1" ro="" i=0 p
+  [[ "${S[read_only]:-0}" == 1 ]] && ro=":ro"
+  local config="${S[config]:-$toml_file}"
+  {
+    echo "# Generated by ./install on $(date -u +%Y-%m-%d) from sidecar.install beside it: run ./install again to"
+    echo "# change it (an edit here is overwritten). deploy/compose.yaml is the hand-written example."
+    echo "# Answers: $(describe); port ${S[port]}, GPU $(gpu_name "${S[gpu]}")."
+    echo "name: ${S[project]}"
+    echo "services:"
+    echo "  sidecar:"
+    echo "    image: sidecar:installed-${S[project]}"
+    echo "    command: [\"serve\", \"--config\", \"/etc/sidecar/sidecar.toml\", \"--listen\", \"0.0.0.0:8080\", \"--state\", \"/state\", \"--cache\", \"/cache\"]"
+    echo "    user: \"${S[user]}\""
+    echo "    volumes:"
+    echo "      - $(quoted "$config:/etc/sidecar/sidecar.toml:ro")"
+    if [[ -n "${S[config]:-}" ]]; then
+      local mounts; IFS=: read -ra mounts <<< "${S[mounts]}"
+      local name mount
+      while IFS=$'\x1f' read -r name mount; do
+        echo "      - $(quoted "${mounts[$i]}:$mount$ro")"; i=$((i + 1))
+      done < <(config_roots "${S[config]}")
+    else
+      local names; mapfile -t names < <(root_names)
+      IFS=: read -ra ps <<< "${S[photos]}"
+      for p in "${ps[@]}"; do echo "      - $(quoted "$p:/photos/${names[$i]}$ro")"; i=$((i + 1)); done
+    fi
+    echo "      - cache:/cache                 # decoded photos, proxies, finished exports; safe to delete"
+    echo "      - state:/state                 # recent photos, settings, presets, stocks"
+    if in_list immich "${S[modules]}" && [[ -n "${S[immich_key]:-}" ]]; then
+      local at="/run/secrets/immich_admin_key"
+      [[ -n "${S[config]:-}" ]] && at="$(config_key_file "${S[config]}")"
+      echo "      - $(quoted "${S[immich_key]}:$at:ro")"
+    fi
+    local env=()
+    if in_list film "${S[modules]}"; then
+      if [[ -n "${S[status_a]:-}" ]]; then
+        echo "      - $(quoted "${S[status_a]}:/etc/sidecar/standards/status-a.csv:ro")"
+        env+=("SIDECAR_STATUS_A: /etc/sidecar/standards/status-a.csv")
+      fi
+      if [[ -n "${S[iso_daylight]:-}" ]]; then
+        echo "      - $(quoted "${S[iso_daylight]}:/etc/sidecar/standards/iso-daylight.csv:ro")"
+        env+=("SIDECAR_ISO_DAYLIGHT: /etc/sidecar/standards/iso-daylight.csv")
+      fi
+    fi
+    if (( ${#env[@]} )); then
+      echo "    environment:"
+      printf '      %s\n' "${env[@]}"
+    fi
+    echo "    ports: [$(quoted "${S[address]}:${S[port]}:8080")]"
+    case "${S[gpu]}" in
+      nvidia) echo "    devices: [\"nvidia.com/gpu=all\"]        # CDI device from the NVIDIA Container Toolkit" ;;
+      dri)
+        echo "    devices: [\"/dev/dri:/dev/dri\"]"
+        local g; g="$(stat -c %g /dev/dri/renderD128 2>/dev/null || true)"
+        [[ -n "$g" ]] && echo "    group_add: [\"$g\"]                  # the render nodes' group"
+        ;;
+    esac
+    echo "    # SELinux would refuse the photo folders unless relabelled, and relabelling is a write to them."
+    echo "    security_opt: [\"label=disable\"]"
+    if in_list immich "${S[modules]}" && [[ -n "${S[immich_network]:-}" ]]; then
+      echo "    networks: [default, immich]"
+    fi
+    echo "    restart: unless-stopped"
+    echo ""
+    echo "volumes:"
+    echo "  cache: {}"
+    echo "  state: {}"
+    if in_list immich "${S[modules]}" && [[ -n "${S[immich_network]:-}" ]]; then
+      echo ""
+      echo "networks:"
+      echo "  immich: { external: true, name: ${S[immich_network]} }"
+    fi
+  } > "$f.tmp"
+  mv "$f.tmp" "$f"
+}
+
+# ------------------------------------------------------------------------------------------- building, starting
+
+compose() { docker compose -f "$compose_file" "$@"; }
+image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true; }
+
+# fetch URL: HTTP_STATUS and HTTP_BODY, by bash alone (nothing else is assumed on the host).
+fetch() {
+  local out
+  if [[ -n "$fetch_command" ]]; then
+    out="$("$fetch_command" "$1" 2>/dev/null)" || return 1
+    HTTP_STATUS="${out%%$'\n'*}"; HTTP_BODY="${out#*$'\n'}"; return 0
+  fi
+  local rest="${1#http://}" hostport path host port
+  hostport="${rest%%/*}"; path="/${rest#*/}"; host="${hostport%:*}"; port="${hostport##*:}"
+  out="$(timeout 10 bash -c 'exec 3<>"/dev/tcp/$0/$1" || exit 1
+    printf "GET %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n" "$2" "$0" >&3; cat <&3' \
+    "$host" "$port" "$path" 2>/dev/null)" || return 1
+  out="${out//$'\r'/}"
+  HTTP_STATUS="$(printf '%s' "${out%%$'\n'*}" | awk '{print $2}')"
+  HTTP_BODY="${out#*$'\n\n'}"
+}
+
+same_set() { [[ "$(tr ',' '\n' <<< "$1" | grep -v '^$' | sort | tr '\n' ,)" == "$(tr ',' '\n' <<< "$2" | grep -v '^$' | sort | tr '\n' ,)" ]]; }
+
+# Wait for /api/health, then check the modules the server reports against the ticked ones.
+check_running() {
+  local base="http://127.0.0.1:${S[port]}" waited=0 reported=""
+  [[ "${S[address]}" == 127.* || "${S[address]}" == 0.0.0.0 ]] || base="http://${S[address]}:${S[port]}"
+  say "Waiting for $base/api/health …"
+  until fetch "$base/api/health" && [[ "$HTTP_STATUS" == 200 ]]; do
+    (( waited < health_wait )) || { compose logs --tail 40 >&2 || true; die "Sidecar didn't answer at $base/api/health in ${health_wait} s; the log is above."; }
+    sleep 2; waited=$((waited + 2))
+  done
+  while :; do
+    fetch "$base/api/capabilities" || HTTP_STATUS=0
+    case "$HTTP_STATUS" in
+      200) reported="$(sed -n 's/.*"modules":\[\([^]]*\)\].*/\1/p' <<< "$HTTP_BODY" | tr -d '" ')"; break ;;
+      401|403)
+        # Sign-in stands in front of the capabilities: ask the binary in the container instead.
+        reported="$(compose exec -T sidecar sidecar modules | tr '\n' , | sed 's/,$//')"; break ;;
+    esac
+    (( waited < health_wait )) || die "GET $base/api/capabilities answered ${HTTP_STATUS:-nothing}: the worker may not have started (compose logs)."
+    sleep 2; waited=$((waited + 2))
+  done
+  if ! same_set "$reported" "${S[modules]}"; then
+    die "The server reports the modules [${reported//,/, }], not the ones ticked [${S[modules]//,/, }]: stopped here. The image is sidecar:installed-${S[project]}."
+  fi
+  say "The server reports the modules ticked: ${S[modules]:-none}."
+}
+
+start() {
+  say ""
+  say "Starting ${S[project]} …"
+  compose up -d --force-recreate --remove-orphans
+  check_running
+  local shown="http://127.0.0.1:${S[port]}"
+  [[ "${S[address]}" == 127.* || "${S[address]}" == 0.0.0.0 ]] || shown="http://${S[address]}:${S[port]}"
+  say ""
+  say "Sidecar is at $shown — installed with $(describe)."
+  say "The compose file and the answers: $dir"
+}
+
+# ------------------------------------------------------------------------------------------------------- --back
+
+if (( back )); then
+  (( ! first )) || die "Nothing is installed in $dir, so there is nothing to go back from."
+  prev="$dir/previous"
+  [[ -f "$prev/sidecar.install" && -f "$prev/compose.yaml" ]] || die "No earlier install is kept in $prev: nothing to go back to."
+  project="${S[project]}"
+  a="$(image_id "sidecar:installed-$project")"; b="$(image_id "sidecar:previous-$project")"
+  [[ -n "$b" ]] || die "The image sidecar:previous-$project is gone: nothing to go back to."
+  docker tag "$b" "sidecar:installed-$project"
+  [[ -n "$a" ]] && docker tag "$a" "sidecar:previous-$project"
+  swap="$(mktemp -d "$dir/.swap.XXXXXX")"
+  for f in sidecar.install compose.yaml sidecar.toml; do
+    [[ -f "$dir/$f" ]] && mv "$dir/$f" "$swap/$f"
+    [[ -f "$prev/$f" ]] && mv "$prev/$f" "$dir/$f"
+    [[ -f "$swap/$f" ]] && mv "$swap/$f" "$prev/$f"
+  done
+  rmdir "$swap"
+  load_settings "$state_file"
+  say "Going back to the install before: $(describe)."
+  start
+  say "./install --back again returns to the one just left."
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------------------------------- the run
+
+[[ -z "$modules_flag" ]] || check_modules_flag "$modules_flag"
+edit=0
+if (( first )); then
+  if (( yes )) && [[ -z "$mode_flag" ]]; then
+    die "Nothing is installed in $dir yet, so --yes has no settings to keep: run ./install in a terminal, or say what to build with --all, --core or --modules, and the answers with --set."
+  fi
+  case "$mode_flag" in
+    all) S[mode]=all ;; core) S[mode]=core ;; chosen) S[mode]=chosen; S[modules]="$(close_requires "$modules_flag")" ;;
+    *) choose_mode 1; [[ "${S[mode]}" == chosen ]] && checklist "" ;;
+  esac
+  edit=1
+else
+  # What this version offers that the last run hadn't seen, and what it no longer offers.
+  new=() gone=()
+  for id in "${opt_ids[@]}" "${sw_ids[@]}"; do in_list "$id" "${S[seen]:-}" || new+=("$id"); done
+  IFS=, read -ra had <<< "${S[modules]:-}"
+  for id in "${had[@]}"; do [[ -z "$id" ]] || is_option "$id" || gone+=("$id"); done
+  kept=""
+  for id in "${opt_ids[@]}"; do
+    if [[ "${S[mode]}" == all ]] || in_list "$id" "${S[modules]:-}"; then kept="$kept${kept:+,}$id"; fi
+  done
+  [[ "${S[mode]}" == core ]] && kept=""
+  S[modules]="$kept"
+  for id in "${sw_ids[@]}"; do
+    k="$(key_of "$id")"
+    [[ -n "${S[$k]:-}" ]] || { [[ "${sw_default[$id]}" == true ]] && S[$k]=1 || S[$k]=0; }
+  done
+  if (( ${#new[@]} )); then
+    say "New in this version:"
+    for id in "${new[@]}"; do
+      if is_option "$id"; then
+        if [[ "${S[mode]}" == all ]]; then
+          say "  [x] ${opt_title[$id]} — ${opt_about[$id]}        (on: you chose \"everything\")"
+        else
+          say "  [ ] ${opt_title[$id]} — ${opt_about[$id]}        (off: press e to add it)"
+        fi
+      else
+        k="$(key_of "$id")"
+        if [[ "${S[$k]}" == 1 ]]; then
+          say "  [x] ${sw_title[$id]} — ${sw_about[$id]}        (on: its default; press e to change it)"
+        else
+          say "  [ ] ${sw_title[$id]} — ${sw_about[$id]}        (off: its default; press e to change it)"
+        fi
+      fi
+    done
+    say ""
+  fi
+  for id in "${gone[@]}"; do say "Removed in this version: $id (it was ticked; dropped)."; done
+  (( ${#gone[@]} )) && say ""
+
+  if [[ -n "$mode_flag" ]]; then
+    case "$mode_flag" in
+      all) S[mode]=all; S[modules]="$(all_ids)" ;; core) S[mode]=core; S[modules]="" ;;
+      chosen) S[mode]=chosen; S[modules]="$(close_requires "$modules_flag")" ;;
+    esac
+  fi
+  if (( yes )) || [[ -n "$mode_flag" ]] || (( ${#preset[@]} )); then
+    edit=0
+  else
+    say "Sidecar is installed with: $(describe)."
+    where="${S[photos]:-}"; [[ -n "$where" ]] || where="${S[config]:-}"
+    say "Photos: ${where//:/, }   Port: ${S[port]:-?}   GPU: $(gpu_name "${S[gpu]:-none}")"
+    say ""
+    say "  Enter) Keep these settings"
+    say "  e)     Edit them"
+    while :; do
+      answer "Enter or e" ""
+      case "${REPLY,,}" in "") break ;; e) edit=1; break ;; *) say "  Enter, or e." ;; esac
+    done
+  fi
+  if (( edit )); then
+    old_mode="${S[mode]}"
+    case "$old_mode" in all) d=1 ;; core) d=2 ;; *) d=3 ;; esac
+    choose_mode "$d"
+    [[ "${S[mode]}" == chosen ]] && checklist "${S[modules]}"
+  fi
+fi
+case "${S[mode]}" in all) S[modules]="$(all_ids)" ;; core) S[modules]="" ;; esac
+
+if (( edit )); then
+  questions
+else
+  # Kept, with any --set applied; a value a flag sets is checked as its question would.
+  for k in "${!preset[@]}"; do
+    [[ "$k" == config ]] && continue
+    v="${preset[$k]}"; [[ "$v" == - ]] && v=""
+    case "$k" in
+      port) check_port "$v" ;; gpu) check_gpu "$v" ;; user) check_user "$v" ;; photos) check_dirs "$v" ;;
+      address) check_address "$v" ;; project) die "The project's name is pinned (${S[project]}): it names the volumes." ;;
+    esac || die "--set $k=${preset[$k]}: not a usable answer."
+    S[$k]="$v"
+  done
+  if [[ -n "${preset[config]+x}" ]]; then S[config]="${preset[config]}"; [[ "${S[config]}" != - ]] || S[config]=""; fi
+fi
+# Whatever the questions were, anything the build needs and nothing answered: ask now.
+for k in project port gpu user address; do [[ -n "${S[$k]:-}" ]] || { questions; break; }; done
+[[ -n "${S[photos]:-}${S[mounts]:-}" ]] || questions
+
+# The build.
+features=""; target=runtime
+if [[ "${S[mode]}" == all ]]; then features=full; fi
+IFS=, read -ra ticked <<< "${S[modules]}"
+for id in "${ticked[@]}"; do
+  [[ -n "$id" ]] || continue
+  [[ "${S[mode]}" == all ]] || features="$features${features:+,}${opt_feature[$id]}"
+  [[ "${opt_ml[$id]}" == true ]] && target=ml
+done
+build_args=(--build-arg "FEATURES=$features" --target "$target")
+for id in "${sw_ids[@]}"; do
+  k="$(key_of "$id")"
+  if [[ "${S[$k]:-0}" == 1 ]]; then build_args+=(--build-arg "${sw_arg[$id]}=${sw_on[$id]}")
+  else build_args+=(--build-arg "${sw_arg[$id]}=${sw_off[$id]}"); fi
+done
+version="$(awk -F'"' '/^\[workspace.package\]/ { p = 1 } p && /^version = / { print $2; exit }' "$here/Cargo.toml")"
+revision="$(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+hash="$(printf '%s\n' "${build_args[@]}" | sha256sum | cut -c1-10)"
+tag="sidecar:${version:-dev}-$hash"
+S[seen]="$(every_id)"
+S[version]="$version"
+S[image]="$tag"
+
+if (( print )); then
+  [[ -n "${S[config]:-}" ]] || write_toml "$toml_file"
+  write_compose "$compose_file"
+  write_settings "$state_file"
+  say ""
+  say "Written, nothing built or started: $compose_file"
+  say "The build would be: docker build ${build_args[*]} -t $tag ."
+  exit 0
+fi
+
+[[ -e "$here/third_party/libraw/libraw/libraw.h" ]] \
+  || die "third_party/libraw is empty: run git submodule update --init, then ./install again."
+
+say ""
+say "Building $tag: $(describe) …"
+docker build "${build_args[@]}" --build-arg "VERSION=$version" --build-arg "REVISION=$revision" -t "$tag" "$here"
+
+# The files of the install before this one, and its image, are kept for --back.
+project="${S[project]}"
+old="$(image_id "sidecar:installed-$project")"; new_id="$(image_id "$tag")"
+if (( ! first )) && [[ -n "$old" && "$old" != "$new_id" ]]; then
+  mkdir -p "$dir/previous"
+  for f in sidecar.install compose.yaml sidecar.toml; do
+    if [[ -f "$dir/$f" ]]; then cp "$dir/$f" "$dir/previous/$f"; else rm -f "$dir/previous/$f"; fi
+  done
+  docker tag "sidecar:installed-$project" "sidecar:previous-$project"
+fi
+docker tag "$tag" "sidecar:installed-$project"
+
+if [[ -z "${S[config]:-}" ]]; then write_toml "$toml_file"; else rm -f "$toml_file"; fi
+write_compose "$compose_file"
+compose config -q || die "docker compose config refused $compose_file (above)."
+write_settings "$state_file"
+
+# Stocks, before the start: the server hands the worker its stored stocks when it starts.
+if in_list film "${S[modules]}" && [[ -n "${S[stocks]:-}" ]]; then
+  say ""
+  say "Importing the stocks in ${S[stocks]} …"
+  compose run --rm --no-deps -T -v "${S[stocks]}:/import/stocks:ro" sidecar stock import --state /state /import/stocks \
+    || say "Some stock files were refused (above); the install goes on without them."
+fi
+
+start

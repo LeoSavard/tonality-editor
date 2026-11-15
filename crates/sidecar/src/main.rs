@@ -22,6 +22,9 @@ struct Cli {
 enum Command {
     /// Serve the editor for the given folders.
     Serve(Serve),
+    /// Print the modules this build has (docs/MODULES.md), one per line: what `GET /api/capabilities` reports,
+    /// for when sign-in stands in front of it (`./install` checks an install with it).
+    Modules,
     /// Film stocks (module `film`; docs/STOCKS.md).
     #[cfg(feature = "film")]
     #[command(subcommand)]
@@ -193,6 +196,12 @@ async fn serve(listener: tokio::net::TcpListener, router: axum::Router) -> Resul
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_target(false).init();
     let command = Cli::parse().command;
+    if let Some(Command::Modules) = command {
+        for m in sidecar_api::MODULES {
+            println!("{m}");
+        }
+        return Ok(());
+    }
     #[cfg(feature = "film")]
     if let Some(Command::Stock(Stock::Import {
         files,
@@ -218,6 +227,7 @@ async fn main() -> Result<()> {
         open,
     } = match command {
         Some(Command::Serve(serve)) => serve,
+        Some(Command::Modules) => unreachable!("handled above"),
         #[cfg(feature = "film")]
         Some(Command::Stock(_)) => unreachable!("handled above"),
         None => Serve {

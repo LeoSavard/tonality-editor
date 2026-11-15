@@ -10,3 +10,4 @@ node_modules
 /testdata/parity-out
 /web/src/lib/color/sidecar_color.wasm
 __pycache__/
+/deploy/installed

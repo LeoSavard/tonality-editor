@@ -32,7 +32,8 @@ their generated TypeScript, shaders, uniform structs and all web code are never 
 and a module's edit field exists in every build, omitted from JSON at its default. Server code — routes, worker
 jobs and passes, devtools commands, whole crates — and its dependencies sit behind a cargo feature named for the
 module, declared on each crate that holds such code; `sidecar`'s feature turns on the others', and `full` lists
-every module. A build without a module that meets an edit using it keeps the field and **does not render the edit
+every module. Each module is also an entry of `deploy/options.toml`, the installer's checklist (`cargo test -p
+sidecar-api` fails when the two disagree, or when this file's "Modules present" does). A build without a module that meets an edit using it keeps the field and **does not render the edit
 at all** — not in the editor, not in an export, not as a thumbnail — rather than render it as something it isn't
 (decided by the owner, 2026-11-12; DESIGN.md §4, "What an edit needs"). Which fields belong to which module is
 written once, in `sidecar_color::needs`; a module that adds a field adds its line there, and the worker's
