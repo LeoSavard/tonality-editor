@@ -320,6 +320,17 @@ Colour and tone are decided by eye.
   `library/2019/03.March/2019-03-12/IMG_1768.CR2` for Canon.
 - On lavapipe (no GPU) everything passes, about 5–14× slower than the RTX A4000 (PORTABILITY.md).
 
+**5d, alternative processes (`module-film-processes`, on top of 5c).** Black and white → Print: silver gelatin
+(the default), cyanotype or tintype, each in colours computed from a model of its materials (`process.rs`, as in
+the full build; generic processes, so they stay in code). The stage sits after the grade and before the output
+transform, three more fields on the develop uniform (592 bytes). An edit with a process needs the film module;
+without it the process goes and the black and white stays. Tested: parity 41/41 (new: `cyanotype`, `tintype`,
+ΔE 0), `process-smoke.mjs` 15/15 on `IMG_1768.CR2` (`testdata/cache/shots/phase5d-{cyanotype,tintype}.png`).
+Not tested: an export through a process end to end (the worker's preview is checked).
+
+With 5d the film module is whole: MODULES.md lists what is in every build and what is gated, and the repository
+holds no named stock's data. Left of the plan: 7 (depth), 9 (audit), 10 (STOP).
+
 ## Testing colour film (module `film`)
 
 `film-smoke.mjs <url> <a RAW> [standards|none]`, twice, each on a fresh state directory: once with the standards

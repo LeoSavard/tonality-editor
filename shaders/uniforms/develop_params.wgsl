@@ -71,4 +71,11 @@ struct DevelopParams {
   // the sheet's, and a second one would be counted twice. Highlights, Shadows and Contrast need nothing here:
   // they act on the scene's light before the film is exposed.
   slide_tone: vec4f,
+  // An alternative process (`process::uniform`; module `film`): x 1 cyanotype, 2 tintype, 0 none; y the
+  // cyanotype's peak density, z its luminance absorbance per unit density. `process_dark`: the cyanotype's
+  // absorbance per channel per unit density, or the tintype's black japan; w their luminance.
+  // `process_light`: the paper or the silver, w its luminance. All zero in colour.
+  process: vec4f,
+  process_dark: vec4f,
+  process_light: vec4f,
 }

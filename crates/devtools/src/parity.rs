@@ -471,6 +471,13 @@ fn cases() -> Vec<Fixture> {
     stock_grain.monochrome.as_mut().unwrap().film = "sidecar-synthetic".into();
     let mut stock_red = graded_mono.clone();
     stock_red.monochrome.as_mut().unwrap().film = "sidecar-synthetic".into();
+    // Alternative processes: the black and white printed as a cyanotype, and made as a tintype.
+    let process = |name: &str| {
+        let mut e = graded_mono.clone();
+        e.monochrome.as_mut().unwrap().process = name.into();
+        e
+    };
+    let (cyanotype, tintype) = (process("cyanotype"), process("tintype"));
     let mut lens = EditParams {
         lens: Some(sidecar_color::params::Lens {
             profile: "sony".into(),
@@ -822,6 +829,8 @@ fn cases() -> Vec<Fixture> {
         ),
         ("stock-synthetic", stock_grain, DisplaySpace::Srgb),
         ("stock-synthetic-red", stock_red, DisplaySpace::Srgb),
+        ("cyanotype", cyanotype, DisplaySpace::Srgb),
+        ("tintype", tintype, DisplaySpace::Srgb),
         ("film", graded_film, DisplaySpace::Srgb),
         ("film-layers", layered_film, DisplaySpace::DisplayP3),
         ("film-halation", film_halation, DisplaySpace::Srgb),

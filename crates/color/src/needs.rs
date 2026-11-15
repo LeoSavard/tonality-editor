@@ -70,7 +70,7 @@ impl EditParams {
                 out.push(module("film"));
                 stocks.push(Need::Stock { id: m.film.clone() });
             }
-            if m.developer != "standard" || m.development != 0.0 {
+            if m.developer != "standard" || m.development != 0.0 || !m.process.is_empty() {
                 out.push(module("film"));
             }
         }
@@ -130,6 +130,7 @@ impl EditParams {
             if film {
                 m.developer = "standard".into();
                 m.development = 0.0;
+                m.process = String::new();
             }
         }
         e
@@ -197,6 +198,7 @@ mod tests {
             monochrome: Some(Monochrome {
                 film: "tri-x-400".into(),
                 developer: "staining".into(),
+                process: "cyanotype".into(),
                 filter: "red".into(),
                 ..Default::default()
             }),
@@ -210,12 +212,27 @@ mod tests {
             (m.film.as_str(), m.developer.as_str(), m.filter.as_str()),
             ("panchromatic", "staining", "red")
         );
+        assert_eq!(m.process, "cyanotype");
         assert!(stock_only.negative.is_some());
         let no_film = e.without(&[Need::Module {
             name: "film".into(),
         }]);
         assert!(no_film.needs().is_empty());
         assert_eq!(no_film.monochrome.unwrap().filter, "red");
+        let printed = EditParams {
+            monochrome: Some(Monochrome {
+                process: "tintype".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            printed.needs(),
+            [Need::Module {
+                name: "film".into()
+            }],
+            "an alternative process is the film module's"
+        );
     }
 
     /// Film rendering names the module, a colour stock the stock too; without the stock the per-channel curves

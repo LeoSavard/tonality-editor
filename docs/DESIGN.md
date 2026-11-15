@@ -701,7 +701,7 @@ range is zero past it ("zero stays zero", decided 2026-11-14); one still above z
 table at the display's white, so the slide keeps its density: a slide's middle grey is darker than Sidecar's
 neutral rendering of the same exposure, as it is on a light table.
 
-**Alternative processes** (`Monochrome.process`, Film → Print, `sidecar_color::process`). Black and white printed
+**Alternative processes** (`Monochrome.process`, Black and white → Print, `sidecar_color::process`, `develop/process.wgsl`; module `film`). Black and white printed
 as a **cyanotype** or made as a **tintype**, each in colours computed from a model of its materials under D65, not
 picked. A cyanotype is Prussian blue formed in cotton-rag paper (reflectance 0.80 → 0.86 across the spectrum); its
 absorbance is a broad band centred at 700 nm (σ 110 nm) over a weak 15 % everywhere, and its peak density is solved
