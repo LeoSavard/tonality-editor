@@ -31,6 +31,7 @@ type Exports = {
 	sc_camera_color(ptr: number, len: number): number;
 	sc_mask_edge(ptr: number, len: number): number;
 	sc_pack_look(ptr: number, len: number): number;
+	sc_pack_depth(ptr: number, len: number): number;
 	sc_pack_proof(ptr: number, len: number): number;
 	sc_gradient(ptr: number, len: number): number;
 	sc_color_select(req: number, reqLen: number, uniform: number, uniformLen: number, pixels: number, pixelsLen: number, mask: number, maskLen: number): number;
@@ -169,6 +170,16 @@ export class ColorPacker {
 		const ptr = this.x.sc_alloc(input.length);
 		new Uint8Array(this.x.memory.buffer, ptr, input.length).set(input);
 		const out = this.framed(this.x.sc_pack_look(ptr, input.length));
+		this.x.sc_free(ptr, input.length);
+		return out.length ? out.slice() : undefined;
+	}
+
+	/** The depth passes' uniform (64 bytes) for the proxy, or `undefined` when the edit neither blurs nor hazes (module `depth`). */
+	packDepth(edit: EditParams, airlight: [number, number, number], frame: [number, number]): Uint8Array | undefined {
+		const input = new TextEncoder().encode(JSON.stringify({ edit, airlight, frame }));
+		const ptr = this.x.sc_alloc(input.length);
+		new Uint8Array(this.x.memory.buffer, ptr, input.length).set(input);
+		const out = this.framed(this.x.sc_pack_depth(ptr, input.length));
 		this.x.sc_free(ptr, input.length);
 		return out.length ? out.slice() : undefined;
 	}

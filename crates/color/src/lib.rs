@@ -7,6 +7,7 @@ pub mod camera;
 pub mod cct;
 pub mod color_range;
 pub mod dcp;
+pub mod depth;
 pub mod developer;
 pub mod geometry;
 pub mod icc;
@@ -50,6 +51,8 @@ mod uniforms {
                 R::of::<crate::params::GradientParams>(),
                 R::of::<crate::geometry::WarpParams>(),
                 R::of::<crate::lens::LensParams>(),
+                R::of::<crate::depth::DepthParams>(),
+                R::of::<crate::depth::DepthRefineParams>(),
             ],
         );
     }

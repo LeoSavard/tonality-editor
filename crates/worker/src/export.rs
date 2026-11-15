@@ -76,6 +76,9 @@ pub struct Kit {
     pub warp: sidecar_engine::warp::WarpPass,
     pub brush: sidecar_engine::brush::Brush,
     pub retouch: sidecar_engine::retouch::RetouchPass,
+    /// Lens blur and haze by distance (module `depth`).
+    #[cfg(feature = "depth")]
+    pub depth: sidecar_engine::depth::DepthPass,
     pub lensfun: std::sync::Arc<crate::lensfun::Lensfun>,
 }
 
@@ -588,6 +591,7 @@ pub fn render(
     kit: &Kit,
     req: &RenderRequest,
     masks: &[Option<RgbaF32>],
+    depth: Option<&crate::depth::DepthMap>,
     outbox: &Path,
     tx: &Sender<Progress>,
 ) -> Result<Progress> {
@@ -623,6 +627,11 @@ pub fn render(
     if req.edit.lens.is_some() {
         stage(tx, "lens", 0.42);
         source = rendering.correct(kit, &req.edit, source);
+    }
+    if let Some(depth) = crate::depth::in_frame(kit, &rendering, &req.edit, depth, &source, flip) {
+        stage(tx, "depth", 0.44);
+        let frame = [source.width(), source.height()];
+        source = crate::depth::effects(kit, &req.edit, Some(&depth), source, frame, [0, 0]);
     }
 
     stage(tx, "develop", 0.45);

@@ -53,6 +53,9 @@ impl EditParams {
         {
             out.push(module("masks"));
         }
+        if self.lens_blur.is_some() || self.haze != 0.0 {
+            out.push(module("depth"));
+        }
         let mut stocks = Vec::new();
         if let Some(f) = &self.film {
             out.push(module("film"));
@@ -119,6 +122,10 @@ impl EditParams {
         }
         if lacks("masks") {
             e.masks.retain(|m| !(m.uses_model() || m.within_model()));
+        }
+        if lacks("depth") {
+            e.lens_blur = None;
+            e.haze = 0.0;
         }
         if let Some(m) = &mut e.monochrome {
             let stock_missing = missing
@@ -313,5 +320,26 @@ mod tests {
             }]
         );
         assert!(e.without(&e.needs()).masks.is_empty());
+    }
+
+    /// Lens blur and haze by distance are the depth module's, and going on without it takes both away.
+    #[test]
+    fn depth_effects_name_the_depth_module() {
+        let depth = Need::Module {
+            name: "depth".into(),
+        };
+        let blurred = EditParams {
+            lens_blur: Some(Default::default()),
+            ..Default::default()
+        };
+        let hazed = EditParams {
+            haze: -30.0,
+            ..Default::default()
+        };
+        assert_eq!(blurred.needs(), std::slice::from_ref(&depth));
+        assert_eq!(hazed.needs(), std::slice::from_ref(&depth));
+        let missing = std::slice::from_ref(&depth);
+        assert_eq!(blurred.without(missing), EditParams::default());
+        assert_eq!(hazed.without(missing), EditParams::default());
     }
 }

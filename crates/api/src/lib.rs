@@ -467,6 +467,8 @@ pub const MODULES: &[&str] = &[
     "immich",
     #[cfg(feature = "masks")]
     "masks",
+    #[cfg(feature = "depth")]
+    "depth",
 ];
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with

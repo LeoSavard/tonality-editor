@@ -11,7 +11,7 @@ version.workspace = true
 embed-web = ["dep:rust-embed"]
 # Every module that has come back onto the core (docs/MODULES.md): the full build. Each module's feature turns on
 # the same feature in the crates that hold its server code.
-full = ["luts", "proof", "copies", "film", "masks", "immich"]
+full = ["luts", "proof", "copies", "film", "masks", "depth", "immich"]
 # Look LUTs: a .cube file as a look after develop.
 luts = ["sidecar-api/luts", "sidecar-worker/luts"]
 # Soft proofing: a printer profile's proof of the picture, with a gamut warning (needs LittleCMS, compiled in).
@@ -24,6 +24,8 @@ film = ["sidecar-api/film", "sidecar-worker/film"]
 # Model masks: subject, skin, hair, clothes, depth and sky, from `sidecar-ml` (crates/ml), which is built and
 # installed on its own, with its weights (dev/ml-models; the `-ml` image).
 masks = ["sidecar-api/masks", "sidecar-worker/masks"]
+# Depth effects: lens blur and haze by distance, from the masks module's depth mask (which it turns on).
+depth = ["masks", "sidecar-api/depth", "sidecar-worker/depth"]
 # Immich: sign-in with an Immich API key (and, as it comes, Immich as a source of photos).
 immich = ["sidecar-api/immich"]
 

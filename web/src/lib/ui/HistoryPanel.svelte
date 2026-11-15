@@ -20,8 +20,10 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 		ondelete?: (id: string) => void;
 		/** The virtual copy open, if one is: deleting moves it to the version rather than removing it. */
 		copyId?: string | null;
+		/** Whether this build has a module: a section that is all a module's is offered only with it. */
+		offers?: (module: string) => boolean;
 	};
-	let { history, compareId, busy = false, onopen, oncompare, onpick, onlabel, ondelete, copyId = null }: Props = $props();
+	let { history, compareId, busy = false, onopen, oncompare, onpick, onlabel, ondelete, copyId = null, offers = () => true }: Props = $props();
 
 	const ROW = 60;
 	const LANE = 14;
@@ -170,7 +172,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 			{#if sel.id !== history.head}
 				<div class="flex flex-wrap items-center gap-1.5">
 					<span class="text-fg-2">Use its</span>
-					{#each PICKS as p (p.id)}
+					{#each PICKS.filter((p) => !p.module || offers(p.module)) as p (p.id)}
 						<button type="button" class="rounded bg-panel px-2 py-1 disabled:opacity-40" disabled={busy} onclick={() => onpick(sel.id, p.id)}>{p.label}</button>
 					{/each}
 				</div>

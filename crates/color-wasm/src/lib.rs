@@ -471,6 +471,35 @@ pub extern "C" fn sc_last_error() -> *const u8 {
     ERROR.with(|e| e.borrow().as_ptr())
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DepthRequest {
+    edit: EditParams,
+    /// The photo's airlight, camera RGB (from the mask set).
+    airlight: [f32; 3],
+    /// The texture's size: the whole proxy, which is the frame the depth map covers.
+    frame: [u32; 2],
+}
+
+/// `{ edit, airlight, frame }` → the depth passes' uniform (`sidecar_color::depth::pack`, 64 bytes), or nothing
+/// when the edit neither blurs nor hazes by distance (module `depth`).
+///
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sc_pack_depth(ptr: *const u8, len: usize) -> *const u8 {
+    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
+    respond(
+        serde_json::from_slice::<DepthRequest>(input)
+            .map_err(|e| e.to_string())
+            .map(|req| {
+                sidecar_color::depth::pack(&req.edit, req.airlight, req.frame, [0.0; 2])
+                    .map(|p| bytemuck::bytes_of(&p).to_vec())
+                    .unwrap_or_default()
+            }),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     /// The browser sends camelCase. A request struct without the rename reads a two-word field as absent, and

@@ -13,8 +13,18 @@ onto another photo, and kept as presets — applied here, exported as files, imp
 		fileName,
 		readOnly,
 		onchange,
-		oncommit
-	}: { edit: () => EditParams; defaults: () => EditParams; fileName: string; readOnly: boolean; onchange: (fn: (e: EditParams) => void) => void; oncommit: () => void } = $props();
+		oncommit,
+		offers = () => true
+	}: {
+		edit: () => EditParams;
+		defaults: () => EditParams;
+		fileName: string;
+		readOnly: boolean;
+		onchange: (fn: (e: EditParams) => void) => void;
+		oncommit: () => void;
+		/** Whether this build has a module: a section that is all a module's is listed only with it. */
+		offers?: (module: string) => boolean;
+	} = $props();
 
 	let clipboard = $state<LookClipboard | null>(readLookClipboard());
 	let list = $state<Preset[]>([]);
@@ -89,7 +99,7 @@ onto another photo, and kept as presets — applied here, exported as files, imp
 {#snippet chooser()}
 	<fieldset class="grid grid-cols-2 gap-x-3 gap-y-1 rounded-md bg-raised/50 p-2">
 		<legend class="sr-only">Sections</legend>
-		{#each SECTIONS as s (s.id)}
+		{#each SECTIONS.filter((s) => !s.module || offers(s.module)) as s (s.id)}
 			<label class="flex items-center gap-1.5 text-fg-2">
 				<input type="checkbox" checked={chosen.includes(s.id)} onchange={(ev) => (chosen = (ev.currentTarget as HTMLInputElement).checked ? [...chosen, s.id] : chosen.filter((x) => x !== s.id))} />
 				{s.label}

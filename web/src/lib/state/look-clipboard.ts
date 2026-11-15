@@ -13,7 +13,7 @@ import type { EditParams } from '$lib/types';
 export const LOOK_SECTIONS = ['wb', 'light', 'film', 'curve', 'color', 'detail'];
 
 /** Every section a look or a preset can carry, as the editor names them. */
-export const SECTIONS = PICKS.map(({ id, label }) => ({ id, label }));
+export const SECTIONS = PICKS.map(({ id, label, module }) => ({ id, label, module }));
 
 export type LookClipboard = { edit: EditParams; from: string; copiedAt: number; sections: string[] };
 

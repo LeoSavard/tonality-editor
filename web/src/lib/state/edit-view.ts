@@ -150,6 +150,14 @@ export function describeChanges(from: EditParams, to: EditParams): string[] {
 		if ((from.film.light ?? 'daylight') !== (to.film.light ?? 'daylight')) out.push(LIGHT_NAMES[to.film.light ?? 'daylight'] ?? `Light ${to.film.light}`);
 	}
 	if (!from.grain?.layered !== !to.grain?.layered) out.push(to.grain?.layered ? 'Grain per dye layer' : 'One grain');
+	const [b0, b1] = [from.lensBlur?.amount ?? 0, to.lensBlur?.amount ?? 0];
+	if (!b0 !== !b1) out.push(b1 ? `Lens blur ${decimals(b1)}` : 'No lens blur');
+	else if (from.lensBlur && to.lensBlur) {
+		if (b0 !== b1) out.push(`Lens blur ${decimals(b1)}`);
+		if (from.lensBlur.focus !== to.lensBlur.focus) out.push(`Focus distance ${decimals(to.lensBlur.focus)}`);
+		if (from.lensBlur.range !== to.lensBlur.range) out.push(`Depth of field ${decimals(to.lensBlur.range)}`);
+	}
+	if ((from.haze ?? 0) !== (to.haze ?? 0)) out.push(`Haze ${signed(to.haze ?? 0)}`);
 	if (JSON.stringify(from.colorGrading ?? null) !== JSON.stringify(to.colorGrading ?? null)) out.push(to.colorGrading ? 'Colour grading adjusted' : 'No colour grading');
 	if (ownCurve(from) !== ownCurve(to)) out.push('Curve edited');
 	out.push(...describeGeometry(from.geometry ?? NO_GEOMETRY, to.geometry ?? NO_GEOMETRY));
@@ -224,8 +232,11 @@ function describeMasks(from: MaskAdjustment[], to: MaskAdjustment[]): string[] {
 	return out;
 }
 
-/** Sections one version can take from another, as the editor groups its tools. */
-export const PICKS: { id: string; label: string; take: (into: EditParams, from: EditParams) => void }[] = [
+/**
+ * Sections one version can take from another, as the editor groups its tools. A section that is all a module's
+ * names it (`module`), and is offered only in a build with that module (docs/MODULES.md).
+ */
+export const PICKS: { id: string; label: string; module?: string; take: (into: EditParams, from: EditParams) => void }[] = [
 	{
 		id: 'lens',
 		label: 'Lens correction',
@@ -293,6 +304,17 @@ export const PICKS: { id: string; label: string; take: (into: EditParams, from: 
 		}
 	},
 	{ id: 'curve', label: 'Curve', take: (e, f) => (e.tone.curve = structuredClone(f.tone.curve)) },
+	{
+		id: 'depth',
+		label: 'Depth',
+		module: 'depth',
+		take: (e, f) => {
+			if (f.lensBlur) e.lensBlur = structuredClone(f.lensBlur);
+			else delete e.lensBlur;
+			if (f.haze) e.haze = f.haze;
+			else delete e.haze;
+		}
+	},
 	{
 		id: 'color',
 		label: 'Color mixer',

@@ -287,7 +287,7 @@ impl Worker {
         })
     }
 
-    async fn airlight(&self, key: &str) -> Option<[f32; 3]> {
+    pub(crate) async fn airlight(&self, key: &str) -> Option<[f32; 3]> {
         let json: serde_json::Value = serde_json::from_slice(
             &tokio::fs::read(self.mask_path(key, "depth.json"))
                 .await

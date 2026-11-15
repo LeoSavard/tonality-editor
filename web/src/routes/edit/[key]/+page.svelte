@@ -48,7 +48,9 @@
 	import { cachedTable, isMissing as lutMissing, loadTable } from '$lib/modules/luts/luts';
 	import LutLoader from '$lib/modules/luts/LutLoader.svelte';
 	import IncompleteEdit from '$lib/ui/IncompleteEdit.svelte';
-	import { MaskLibrary, type MaskSet } from '$lib/modules/masks/library';
+	import { DEPTH, MaskLibrary, type MaskSet } from '$lib/modules/masks/library';
+	import { DepthPass } from '$lib/modules/depth/pass';
+	import DepthSection from '$lib/modules/depth/DepthSection.svelte';
 	import MaskLayerControls from '$lib/modules/masks/LayerControls.svelte';
 	import MaskNotice from '$lib/modules/masks/Notice.svelte';
 	import { decodeGrey as decodeFocus, rateEyes, weighByMask, type Eye, type Grey } from '$lib/modules/masks/peaking';
@@ -63,7 +65,7 @@
 
 	const SPACES: DisplaySpace[] = ['srgb', 'display-p3'];
 
-	type Section = 'lens' | 'crop' | 'wb' | 'light' | 'mono' | 'film' | 'curve' | 'color' | 'grading' | 'lut' | 'masks' | 'retouch' | 'detail' | 'history';
+	type Section = 'lens' | 'crop' | 'wb' | 'light' | 'mono' | 'film' | 'curve' | 'color' | 'grading' | 'lut' | 'depth' | 'masks' | 'retouch' | 'detail' | 'history';
 
 	/**
 	 * The photo's key, and the key of the edit open: the same, or — with the `copies` module — a virtual copy's
@@ -80,6 +82,8 @@
 	let pickingWhite = $state(false);
 	/** The film-base eyedropper (`Negative::base`), waiting for a tap (module `film`). */
 	let pickingBase = $state(false);
+	/** Tap to focus (module `depth`): the next tap sets the lens blur's focus distance. */
+	let pickingFocus = $state(false);
 	/** Retouch: the tool armed, the spot selected, what the next spot gets, and the spots on screen. */
 	let retouchTool = $state<RetouchTool>('off');
 	let spotSelected = $state<number | null>(null);
@@ -285,6 +289,17 @@
 	let eyeMarks = $state<{ x: number; y: number; sharp: boolean; label: string }[]>([]);
 	/** The model masks can be had here: the module, and the worker's `sidecar-ml` with its weights and a GPU. */
 	const modelMasks = $derived(hasModule(capabilities, 'masks') && capabilities?.models !== false);
+	/**
+	 * Lens blur and haze by distance (module `depth`): the module, and the depth model with it. The pass is made
+	 * the first time an edit asks for it, on the device the other passes were built on.
+	 */
+	const depthModule = $derived(hasModule(capabilities, 'depth') && modelMasks);
+	let gpuDevice: GPUDevice | undefined;
+	let depthPass: DepthPass | undefined;
+	let depthPassMaking = false;
+	/** What the depth pass last made, and from what; and the depth map refined to the photo's edges. */
+	let depthMadeFrom: { key: string; base: GPUTexture; depth: GPUTexture } | undefined;
+	let refinedFrom: { base: GPUTexture; depth: GPUTexture; out: GPUTexture } | undefined;
 	let shownUniform: Uint8Array | undefined;
 	let shownBalance = '';
 	/** The layer being edited, and whether its mask is shown over the photo. */
@@ -334,7 +349,7 @@
 	function hasNeed(n: Need): boolean | null {
 		void needsTick;
 		if (!capabilities) return null;
-		if (n.kind === 'module') return n.name === 'masks' ? modelMasks : hasModule(capabilities, n.name);
+		if (n.kind === 'module') return n.name === 'masks' ? modelMasks : n.name === 'depth' ? depthModule : hasModule(capabilities, n.name);
 		if (n.kind === 'lut') return !hasModule(capabilities, 'luts') ? false : cachedTable(n.id) ? true : lutMissing(n.id) ? false : null;
 		// A stock (module `film`): in hand, or known missing — a colour stock's profile with it.
 		if (!hasModule(capabilities, 'film')) return false;
@@ -393,7 +408,7 @@
 	function setToolsHidden(hidden: boolean, open?: Section) {
 		toolsHidden = hidden;
 		localStorage.setItem('sidecar.toolsHidden', hidden ? '1' : '0');
-		if (hidden) pickingWhite = probing = false;
+		if (hidden) pickingWhite = pickingFocus = probing = false;
 		if (!open) return;
 		section = open;
 		// On the desktop every section is a <details>: open the one asked for and bring it into view.
@@ -438,9 +453,11 @@
 		const m = cameraColor().asShotMul;
 		if (develop.setSpots($state.snapshot(shown.spots ?? []), [m[0], m[1], m[2]])) {
 			lensMadeFrom = '';
+			depthMadeFrom = undefined;
+			refinedFrom = undefined;
 		}
 		correctLens();
-		develop.setInput(lensOut);
+		depthEffects();
 		const packed = repack();
 		develop.setUniforms(packed.uniform);
 		develop.setProfile(packed.profile);
@@ -894,6 +911,50 @@
 		return entry.corrected;
 	}
 
+	/**
+	 * Haze and lens blur by distance (module `depth`) over what the lens pass made, for develop to read — when the
+	 * edit shown has either, and the depth mask and the photo's airlight have arrived (asking for them if not).
+	 * Without the module, or without either effect, develop reads what the lens pass made. Cheap to call on every
+	 * develop: the pass only runs when the lens result, the settings or the depth mask changed.
+	 */
+	function depthEffects() {
+		const shown = before ? compareEdit() : edit!;
+		const base = lensOut ?? develop.proxy;
+		const wanted = depthModule && ((shown.haze ?? 0) !== 0 || (shown.lensBlur?.amount ?? 0) > 0);
+		if (wanted && !maskSet) loadMaskSet();
+		if (wanted && !depthPass && !depthPassMaking && gpuDevice) {
+			depthPassMaking = true;
+			const device = gpuDevice;
+			DepthPass.create(device)
+				.then((pass) => {
+					if (device === gpuDevice) depthPass = pass;
+					schedule(true);
+				})
+				.finally(() => (depthPassMaking = false));
+		}
+		const airlight = maskSet?.airlight;
+		const coarse = wanted && airlight && depthPass ? maskTexture(DEPTH) : undefined;
+		// The map with the photo's own edges, so a blur's edge follows hair rather than the model's 518².
+		// It depends on the photo and the map alone, so it is kept until one of them changes.
+		let depth = coarse;
+		if (coarse && base && depthPass) {
+			if (refinedFrom?.base !== base || refinedFrom?.depth !== coarse) {
+				refinedFrom = { base, depth: coarse, out: depthPass.refine(base, coarse, [base.width, base.height]) };
+			}
+			depth = refinedFrom.out;
+		}
+		const uniform = depth && base ? packer.packDepth($state.snapshot(shown), airlight!, [base.width, base.height]) : undefined;
+		if (!uniform || !depth || !base || !depthPass) {
+			depthMadeFrom = undefined;
+			develop.setInput(lensOut);
+			return;
+		}
+		const made = `${lensMadeFrom}|${uniform.join(',')}`;
+		if (depthMadeFrom?.key === made && depthMadeFrom.base === base && depthMadeFrom.depth === depth) return;
+		depthMadeFrom = { key: made, base, depth };
+		develop.setInput(depthPass.run(base, depth, uniform));
+	}
+
 	/** A model's mask (module `masks`) once loaded; asked for, and drawn again when it lands, until then. */
 	function maskTexture(name: string): GPUTexture | undefined {
 		if (!maskLibrary || !modelMasks) return undefined;
@@ -902,10 +963,10 @@
 		return t;
 	}
 
-	// Which masks the photo has, once they can be offered or are needed: the Masks section open (always on a wide
-	// screen), or an edit with layers.
+	// Which masks the photo has, once they can be offered or are needed: the Masks or Depth section open (always
+	// on a wide screen), or an edit with layers.
 	$effect(() => {
-		if (maskLibraryReady && modelMasks && (section === 'masks' || wide || (edit?.masks?.length ?? 0) > 0)) loadMaskSet();
+		if (maskLibraryReady && modelMasks && (section === 'masks' || section === 'depth' || wide || (edit?.masks?.length ?? 0) > 0)) loadMaskSet();
 	});
 
 	/** Ask the worker which masks this photo has — the first time for a photo, that computes them. */
@@ -979,6 +1040,8 @@
 		lensOut = undefined;
 		correctedMask = undefined;
 		lensMadeFrom = '';
+		depthMadeFrom = undefined;
+		refinedFrom = undefined;
 	}
 
 	function forgetLayers() {
@@ -1143,6 +1206,30 @@
 		if (!rgb || rgb.some((v) => v <= 0)) return;
 		update((ed) => {
 			if (ed.negative) ed.negative.base = rgb;
+		});
+		committed();
+	}
+
+	/**
+	 * Tap to focus (module `depth`): the depth mask's value under the tap (a 5 × 5 average) becomes the lens
+	 * blur's focus distance. The mask is in the same frame `screenToSource` maps to: oriented, before lens
+	 * correction.
+	 */
+	async function pickFocus(e: PointerEvent) {
+		pickingFocus = false;
+		const p = screenToSource(px(e));
+		if (!p || !maskLibrary || p.some((v) => v < 0 || v > 1)) return;
+		const depth = await maskLibrary.values(DEPTH);
+		const [cx, cy] = [Math.round(p[0] * (depth.width - 1)), Math.round(p[1] * (depth.height - 1))];
+		let [sum, n] = [0, 0];
+		for (let y = Math.max(0, cy - 2); y <= Math.min(depth.height - 1, cy + 2); y++)
+			for (let x = Math.max(0, cx - 2); x <= Math.min(depth.width - 1, cx + 2); x++) {
+				sum += depth.data[y * depth.width + x];
+				n++;
+			}
+		const focus = Math.round((sum / n / 255) * 100);
+		update((ed) => {
+			ed.lensBlur = { ...(ed.lensBlur ?? { amount: 50, focus, range: 10 }), focus };
 		});
 		committed();
 	}
@@ -1453,6 +1540,7 @@
 	// The eyedropper belongs to the White balance section: leaving it on a phone puts the eyedropper away.
 	$effect(() => {
 		if (!wide && section !== 'wb') pickingWhite = false;
+		if (!wide && section !== 'depth') pickingFocus = false;
 		if (!wide) probing = false;
 	});
 
@@ -1564,6 +1652,9 @@
 			LensPass.create(device),
 			MaskPainter.create(device)
 		]);
+		// The depth pass (module `depth`) is made again on this device when an edit next asks for it.
+		gpuDevice = device;
+		depthPass = undefined;
 		colorSelections = new ColorSelections(device, key, packer);
 		maskLibrary?.destroy();
 		maskLibrary = new MaskLibrary(device, key);
@@ -1802,7 +1893,7 @@
 		clearTimeout(holdTimer);
 		// With the brush on, one finger paints; a second one turns it into a pinch.
 		if (painting && pointers.size === 1) startStroke(e);
-		else if (pointers.size === 1 && !pickingWhite && !probing && retouchTool === 'off') holdTimer = setTimeout(() => setBefore(true), 450);
+		else if (pointers.size === 1 && !pickingWhite && !pickingFocus && !probing && retouchTool === 'off') holdTimer = setTimeout(() => setBefore(true), 450);
 		if (pointers.size === 2) {
 			cancelStroke();
 			clearTimeout(holdTimer);
@@ -1855,6 +1946,10 @@
 				pickWhite(e);
 				return;
 			}
+			if (pickingFocus && !fallback && develop?.output) {
+				pickFocus(e);
+				return;
+			}
 			if (pickingBase && !fallback && develop?.output) {
 				pickBase(e);
 				return;
@@ -1891,8 +1986,8 @@
 			showShortcuts = false;
 			return;
 		}
-		if (e.key === 'Escape' && (pickingWhite || probing)) {
-			pickingWhite = probing = false;
+		if (e.key === 'Escape' && (pickingWhite || pickingFocus || probing)) {
+			pickingWhite = pickingFocus = probing = false;
 			return;
 		}
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
@@ -1979,6 +2074,7 @@
 		{ id: 'curve', label: 'Curve', short: 'Curve' },
 		{ id: 'crop', label: 'Crop and straighten', short: 'Crop' },
 		{ id: 'masks', label: 'Masks', short: 'Masks' },
+		{ id: 'depth', label: 'Depth', short: 'Depth' },
 		{ id: 'retouch', label: 'Retouch', short: 'Retouch' },
 		{ id: 'detail', label: 'Detail', short: 'Detail' },
 		{ id: 'lens', label: 'Lens', short: 'Lens' },
@@ -1990,7 +2086,7 @@
 		{ id: 'colour', label: 'Colour', short: 'Colour', children: ['wb', 'mono', 'film', 'color', 'grading', 'lut'] },
 		{ id: 'light', label: 'Light', short: 'Light', children: ['light', 'curve'] },
 		{ id: 'crop', label: 'Crop and straighten', short: 'Crop', children: ['crop'] },
-		{ id: 'processing', label: 'Processing', short: 'Processing', children: ['masks', 'retouch', 'detail', 'lens'] },
+		{ id: 'processing', label: 'Processing', short: 'Processing', children: ['depth', 'masks', 'retouch', 'detail', 'lens'] },
 		{ id: 'history', label: 'History', short: 'History', children: ['history'] }
 	];
 	/**
@@ -1998,8 +2094,10 @@
 	 * 2026-10-26): Detail's loupe without a GPU on the worker, and a module's section in a build without it
 	 * (docs/MODULES.md). Until the worker has said (`GET /api/capabilities`), everything is shown.
 	 */
-	const MODULE_OF: Partial<Record<Section, string>> = { lut: 'luts', film: 'film' };
+	const MODULE_OF: Partial<Record<Section, string>> = { lut: 'luts', film: 'film', depth: 'depth' };
 	const offered = (id: Section) => {
+		// Depth is nothing without its model: left out where the worker has none, as it is without the module.
+		if (id === 'depth' && capabilities) return depthModule;
 		const module = MODULE_OF[id];
 		if (module) return hasModule(capabilities, module);
 		return !capabilities || id !== 'detail' || capabilities.gpu;
@@ -2060,6 +2158,10 @@
 	{#if edit}<DetailSection {edit} onchange={update} oncommit={committed} assetKey={key} {loupeCenter} colorSpace={displaySpace} />{/if}
 {/snippet}
 
+{#snippet depthSection()}
+	{#if edit}<DepthSection {edit} onchange={update} oncommit={committed} available={fallback ? true : maskSet ? maskSet.available && !!maskSet.airlight : null} picking={fallback || readOnly ? undefined : pickingFocus} onpick={(on) => (pickingFocus = on)} />{/if}
+{/snippet}
+
 {#snippet retouchSection()}
 	{#if edit}
 		<RetouchSection
@@ -2107,13 +2209,13 @@
 
 {#snippet historySection()}
 	<!-- The look taken elsewhere: copied, pasted, kept as presets (`$lib/ui/LookTools`). -->
-	{#if edit && meta}<LookTools edit={() => $state.snapshot(edit!)} defaults={() => defaults} fileName={meta.fileName} {readOnly} onchange={update} oncommit={committed} />{/if}
+	{#if edit && meta}<LookTools edit={() => $state.snapshot(edit!)} defaults={() => defaults} fileName={meta.fileName} {readOnly} onchange={update} oncommit={committed} offers={(m) => hasModule(capabilities, m)} />{/if}
 	<SnapshotsBar history={session.versions} {readOnly} ontake={(name) => session.snapshot(name)} onopen={(id) => session.openVersion(id)} onsplit={(id) => { session.setCompare(id); setSplit(true); }} />
 	{#if meta && hasModule(capabilities, 'copies')}
 		<VirtualCopies photoKey={key} fileName={meta.fileName} current={session.copy} copies={session.copies} {readOnly} onnew={async (name) => { const k = await session.newCopy(key, name); if (k) location.assign(`/edit/${k}`); }} onrename={(id, name) => session.renameCopy(key, id, name)} onremove={(id) => session.removeCopy(key, id)} />
 	{/if}
 	{#if session.versions}
-		<HistoryPanel history={session.versions} compareId={compare?.id ?? null} busy={session.versionsBusy || session.saving} onopen={(id) => session.openVersion(id)} oncompare={(id) => session.setCompare(id)} onpick={(id, section) => session.pickFrom(id, section)} onlabel={(id, label) => session.labelVersion(id, label)} ondelete={readOnly ? undefined : (id) => session.deleteAfter(id)} copyId={session.copy?.id ?? null} />
+		<HistoryPanel history={session.versions} compareId={compare?.id ?? null} busy={session.versionsBusy || session.saving} onopen={(id) => session.openVersion(id)} oncompare={(id) => session.setCompare(id)} onpick={(id, section) => session.pickFrom(id, section)} onlabel={(id, label) => session.labelVersion(id, label)} ondelete={readOnly ? undefined : (id) => session.deleteAfter(id)} copyId={session.copy?.id ?? null} offers={(m) => hasModule(capabilities, m)} />
 
 	{:else}
 		<p class="text-xs text-fg-2">Loading history…</p>
@@ -2134,7 +2236,7 @@
 	>
 		<summary class="cursor-pointer py-1 text-xs font-medium">{s.label}</summary>
 		<div class="pt-2">
-			{#if s.id === 'lens'}{@render lensSection()}{:else if s.id === 'crop'}{@render cropSection()}{:else if s.id === 'wb'}{@render wbSection()}{:else if s.id === 'light'}{@render lightSection()}{:else if s.id === 'mono'}{@render monoSection()}{:else if s.id === 'film'}{@render filmSection()}{:else if s.id === 'curve'}{@render curveSection()}{:else if s.id === 'color'}{@render colorSection()}{:else if s.id === 'grading'}{@render gradingSection()}{:else if s.id === 'lut'}{@render lutSection()}{:else if s.id === 'masks'}{@render masksSection()}{:else if s.id === 'retouch'}{@render retouchSection()}{:else if s.id === 'history'}{@render historySection()}{:else if detailOpen}{@render detailSection()}{/if}
+			{#if s.id === 'lens'}{@render lensSection()}{:else if s.id === 'crop'}{@render cropSection()}{:else if s.id === 'wb'}{@render wbSection()}{:else if s.id === 'light'}{@render lightSection()}{:else if s.id === 'mono'}{@render monoSection()}{:else if s.id === 'film'}{@render filmSection()}{:else if s.id === 'curve'}{@render curveSection()}{:else if s.id === 'color'}{@render colorSection()}{:else if s.id === 'grading'}{@render gradingSection()}{:else if s.id === 'lut'}{@render lutSection()}{:else if s.id === 'depth'}{@render depthSection()}{:else if s.id === 'masks'}{@render masksSection()}{:else if s.id === 'retouch'}{@render retouchSection()}{:else if s.id === 'history'}{@render historySection()}{:else if detailOpen}{@render detailSection()}{/if}
 		</div>
 	</details>
 {/snippet}
@@ -2163,7 +2265,7 @@
 			bind:this={canvas}
 			data-view
 			title={wide ? 'Hold, or press \\, to see it as shot · double click for 100 %' : undefined}
-			class="block touch-none {sideBySide ? (wide ? 'h-full w-1/2' : 'h-1/2 w-full') : 'h-full w-full'} {fallback ? 'invisible' : ''} {pickingWhite || probing ? 'cursor-crosshair' : ''}"
+			class="block touch-none {sideBySide ? (wide ? 'h-full w-1/2' : 'h-1/2 w-full') : 'h-full w-full'} {fallback ? 'invisible' : ''} {pickingWhite || pickingFocus || probing ? 'cursor-crosshair' : ''}"
 			onpointerdown={canvasDown}
 			onpointermove={canvasMove}
 			onpointerup={canvasUp}
@@ -2199,7 +2301,7 @@
 				data-view
 				role="img"
 				aria-label="The camera's own rendering, at the edit's zoom and position"
-				class="absolute touch-none overflow-hidden border-line bg-ground {wide ? 'inset-y-0 right-0 w-1/2 border-l' : 'inset-x-0 bottom-0 h-1/2 border-t'} {pickingWhite || probing ? 'cursor-crosshair' : ''}"
+				class="absolute touch-none overflow-hidden border-line bg-ground {wide ? 'inset-y-0 right-0 w-1/2 border-l' : 'inset-x-0 bottom-0 h-1/2 border-t'} {pickingWhite || pickingFocus || probing ? 'cursor-crosshair' : ''}"
 				onpointerdown={canvasDown}
 				onpointermove={canvasMove}
 				onpointerup={canvasUp}
@@ -2284,7 +2386,7 @@
 			     As a button it swallowed the tap, leaving the tool armed and nothing happening. -->
 			<button
 				type="button"
-				class="absolute h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#fadb26] shadow-[0_0_0_1px_rgba(0,0,0,0.4)] {pickingWhite || probing ? 'pointer-events-none' : ''}"
+				class="absolute h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#fadb26] shadow-[0_0_0_1px_rgba(0,0,0,0.4)] {pickingWhite || pickingFocus || probing ? 'pointer-events-none' : ''}"
 				style="left: {markerPos.x}px; top: {markerPos.y}px;"
 				aria-label="Autofocus point — tap to check in the loupe"
 				onclick={jumpToAfPoint}
@@ -2537,7 +2639,7 @@
 			{/if}
 			{#if !toolsHidden}
 			<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-1">
-				{#if section === 'lens'}{@render lensSection()}{:else if section === 'crop'}{@render cropSection()}{:else if section === 'wb'}{@render wbSection()}{:else if section === 'light'}{@render lightSection()}{:else if section === 'mono'}{@render monoSection()}{:else if section === 'film'}{@render filmSection()}{:else if section === 'curve'}{@render curveSection()}{:else if section === 'color'}{@render colorSection()}{:else if section === 'grading'}{@render gradingSection()}{:else if section === 'lut'}{@render lutSection()}{:else if section === 'masks'}{@render masksSection()}{:else if section === 'retouch'}{@render retouchSection()}{:else if section === 'history'}{@render historySection()}{:else}{@render detailSection()}{/if}
+				{#if section === 'lens'}{@render lensSection()}{:else if section === 'crop'}{@render cropSection()}{:else if section === 'wb'}{@render wbSection()}{:else if section === 'light'}{@render lightSection()}{:else if section === 'mono'}{@render monoSection()}{:else if section === 'film'}{@render filmSection()}{:else if section === 'curve'}{@render curveSection()}{:else if section === 'color'}{@render colorSection()}{:else if section === 'grading'}{@render gradingSection()}{:else if section === 'lut'}{@render lutSection()}{:else if section === 'depth'}{@render depthSection()}{:else if section === 'masks'}{@render masksSection()}{:else if section === 'retouch'}{@render retouchSection()}{:else if section === 'history'}{@render historySection()}{:else}{@render detailSection()}{/if}
 			</div>
 			{/if}
 

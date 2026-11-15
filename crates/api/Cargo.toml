@@ -20,6 +20,9 @@ film = []
 immich = ["dep:chacha20poly1305", "dep:sidecar-template"]
 # Model masks (docs/MODULES.md): `/api/models` and `/api/assets/{key}/masks`, relayed to the worker's `sidecar-ml`.
 masks = []
+# Depth effects (docs/MODULES.md): lens blur and haze by distance. The api only says the module is here; the masks
+# module's routes carry the depth mask and the airlight.
+depth = ["masks"]
 
 [dependencies]
 # Sealing the Immich API keys kept for sessions (module `immich`).

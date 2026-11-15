@@ -19,6 +19,8 @@ pub const MODULES: &[&str] = &[
     "film",
     #[cfg(feature = "masks")]
     "masks",
+    #[cfg(feature = "depth")]
+    "depth",
 ];
 
 /// Whether this install renders through stock `id` (module `film`): it has the file and, for a colour stock,

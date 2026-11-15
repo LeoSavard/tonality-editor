@@ -40,7 +40,7 @@ importing) is `module-immich-intake`: the owner's call (2026-11-14) was that `cr
 how files from Immich and their sidecars are put in Immich's standard directory; what stayed out is the earlier
 attempts, not that. Still to do: 5c (decided 2026-11-14: the stock format is accepted; a short spectrum is zero
 where the sheet has no data — "zero stays zero" — and using only what a sheet covers waits on a measurement),
-5d, 7 (depth), 9 (audit), 10 (STOP).
+5d, 7 (depth), 9 (audit), 10 (STOP) — 5c, 5d and 7 are since built (below).
 
 **5c, colour film (`module-film-colour`).** Black and white → Colour film turns on film rendering from a RAW:
 per-channel curves with interlayer effects and halation, or a colour reversal stock imported as a file, under the
@@ -329,7 +329,28 @@ without it the process goes and the black and white stays. Tested: parity 41/41 
 Not tested: an export through a process end to end (the worker's preview is checked).
 
 With 5d the film module is whole: MODULES.md lists what is in every build and what is gated, and the repository
-holds no named stock's data. Left of the plan: 7 (depth), 9 (audit), 10 (STOP).
+holds no named stock's data.
+
+**7, depth effects (`module-depth`).** Lens blur and haze by distance (Processing → Depth, tap to focus), the
+`depth` feature, which turns on `masks`: the effects read the depth mask and the photo's airlight. The core is
+touched in three places. The edit gains `lensBlur` and `haze` (left out when off; an edit with either needs the
+module and is not rendered without). The worker's `depth.rs` is always compiled, and without the feature its
+functions pass the picture through, so the preview, the loupe's tiles and the export call it without a `cfg` of
+their own. The editor's `developShown` calls `depthEffects()` where it set the lens pass's result as develop's
+input; without the module that is what it still does, and the pass itself is made the first time an edit asks.
+A section a version can hand another (`PICKS`) may now name its module, and History and the look tools list it
+only in a build that has it. Tested: both gates, parity 41/41 (no new case: the full build has none; the engine's
+tests hold the pass and its tiles), `depth-edges.mjs` 7/7 on `IMG_1768.CR2` against a `full` server — the blur and
+the haze in the browser's canvas and in the worker's preview, which agree once the canvas's margins are counted
+(blur: 54.8 % of the canvas, 76.0 % of the preview, the photo being 72 % of the canvas; captures in
+`testdata/cache/shots/depth-edges-*`). On the core build the same photo's edit is refused (the incomplete-edit
+panel names "Depth effects", the preview answers 409, *Edit without it* takes the haze out), there is no Depth
+section, and `editor-smoke.mjs` exits 0. Not tested: an export or a loupe tile with a depth effect end to end on
+a real photo (the engine's tile test and the worker's preview are), tap to focus in a browser, a phone's width,
+and a server with the module but without the depth model (Depth is then left out, by the same rule as Detail
+without a GPU).
+
+Left of the plan: 9 (audit), 10 (STOP).
 
 ## Testing colour film (module `film`)
 
