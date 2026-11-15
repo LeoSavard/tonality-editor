@@ -2,7 +2,8 @@
 
 A film stock in Sidecar is a file: what its maker's datasheet says, read into numbers. Sidecar ships no stock and
 carries no decoder for any maker's sheet. A stock file is made outside the app — by hand, by a script, or by an
-agent — imported into an install (Black and white → Stock → *Import a stock file…*, or `POST /api/stocks`), and
+agent — imported into an install (Black and white → Stock → *Import a stock file…*, `POST /api/stocks`, or
+`sidecar stock import FILE…` against the install's state directory, which `./install` runs on its stock folder), and
 shared, or not, at its owner's discretion. Adding one never needs a rebuild. How the renderer uses it is in
 [DESIGN.md](DESIGN.md) §7, "Stocks".
 

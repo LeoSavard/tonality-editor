@@ -22,6 +22,29 @@ struct Cli {
 enum Command {
     /// Serve the editor for the given folders.
     Serve(Serve),
+    /// Film stocks (module `film`; docs/STOCKS.md).
+    #[cfg(feature = "film")]
+    #[command(subcommand)]
+    Stock(Stock),
+}
+
+#[cfg(feature = "film")]
+#[derive(Subcommand)]
+enum Stock {
+    /// Import stock files into the install's state, each checked as `POST /api/stocks` checks it. A folder
+    /// imports every `.json` in it. A refused file is reported with the reason and the rest still go in; the
+    /// exit status is 1 if any was refused. A running server hands the worker the new stocks when it restarts.
+    Import {
+        /// Stock files, or folders of them.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// The state directory, as `serve --state`.
+        #[arg(long)]
+        state: Option<PathBuf>,
+        /// A configuration file, for its `state_dir`.
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
 }
 
 #[derive(Args, Default)]
@@ -169,6 +192,22 @@ async fn serve(listener: tokio::net::TcpListener, router: axum::Router) -> Resul
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_target(false).init();
+    let command = Cli::parse().command;
+    #[cfg(feature = "film")]
+    if let Some(Command::Stock(Stock::Import {
+        files,
+        state,
+        config,
+    })) = command
+    {
+        let state = match (state, config) {
+            (Some(state), _) => state,
+            (None, Some(config)) => Config::load(&config)?.server.state_dir,
+            (None, None) => user_dir("XDG_STATE_HOME", ".local/state"),
+        };
+        let all = sidecar_api::stocks::import_files(&state, &files, &mut std::io::stdout())?;
+        std::process::exit(if all { 0 } else { 1 });
+    }
     let Serve {
         mut folders,
         config,
@@ -177,8 +216,10 @@ async fn main() -> Result<()> {
         state,
         cache,
         open,
-    } = match Cli::parse().command {
+    } = match command {
         Some(Command::Serve(serve)) => serve,
+        #[cfg(feature = "film")]
+        Some(Command::Stock(_)) => unreachable!("handled above"),
         None => Serve {
             open: true,
             ..Default::default()
