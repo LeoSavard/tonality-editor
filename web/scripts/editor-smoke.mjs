@@ -50,13 +50,16 @@ try {
 	// Keyed by the section's label in `allSections`, not by its id: 'Mixer' is the section the panel calls
 	// 'color'. An unknown label used to click an arbitrary button and then wait out the timeout on a tab that
 	// was never coming, so a renamed section cost thirty silent seconds; say so instead.
-	const GROUP = { 'White balance': 'Colour', 'Black and white': 'Colour', Film: 'Colour', Mixer: 'Colour', 'Colour grading': 'Colour', LUT: 'Colour', Light: 'Light', Curve: 'Light', 'Crop and straighten': 'Crop and straighten', Masks: 'Processing', Retouch: 'Processing', Detail: 'Processing', Lens: 'Processing', History: 'History' };
+	const GROUP = { 'White balance': 'Colour', 'Black and white': 'Colour', 'Black & white and film': 'Colour', Mixer: 'Colour', 'Colour grading': 'Colour', LUT: 'Colour', Light: 'Light', Curve: 'Light', 'Crop and straighten': 'Crop and straighten', Masks: 'Processing', Retouch: 'Processing', Detail: 'Processing', Lens: 'Processing', History: 'History' };
 	async function section(label) {
+		// Black and white is named for film too where the film module is built in.
+		if (!narrow && label === 'Black and white' && (await page.locator('summary').filter({ hasText: /^Black & white and film$/ }).count())) label = 'Black & white and film';
 		if (narrow) {
 			if (!GROUP[label]) throw new Error(`no group for section "${label}" — has it been renamed?`);
 			// The group's tab, then — in a group of several — the section's tab in the row below.
 			await page.getByRole('button', { name: GROUP[label], exact: true }).first().click();
-			if (GROUP[label] !== label || label === 'Light') await page.getByRole('tab', { name: label, exact: true }).click();
+			const tab = label === 'Black and white' ? { name: /^Black (and|&) white( and film)?$/ } : { name: label, exact: true };
+			if (GROUP[label] !== label || label === 'Light') await page.getByRole('tab', tab).click();
 			return;
 		}
 		// The section's own header (a group can share its name, as Light does), opened with the group around it.

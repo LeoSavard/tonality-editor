@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Film (module `film`; DESIGN.md §7, "Negatives"): a film negative, inverted by its density — its base picked from
-the rebate, its contrast γ. -->
+A scanned film negative (module `film`; DESIGN.md §7, "Negatives"), at the top of Black & white and film: inverted
+by its density — its base picked from the rebate, its contrast γ. A RAW only; nothing is shown for a developed
+file. -->
 <script lang="ts">
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals } from '$lib/ui/format';
@@ -26,13 +27,13 @@ the rebate, its contrast γ. -->
 
 <div class="grid gap-2">
 	{#if developed}
-		<p class="text-xs text-muted">A negative is inverted from the camera's raw light; this photo is a developed file.</p>
+		<!-- A negative is inverted from the camera's raw light: nothing to offer a developed file. -->
 	{:else if !onnegative}
-		<p class="text-xs text-muted">{edit.negative ? 'Inverted as a film negative.' : 'A positive.'}</p>
+		{#if edit.negative}<p class="text-xs text-muted">Inverted as a scanned film negative.</p>{/if}
 	{:else}
-		<p class="text-[11px] font-medium tracking-wide text-muted uppercase">Negative</p>
 		<div class="flex flex-wrap items-center gap-1.5 text-xs">
 			<button type="button" aria-pressed={!!edit.negative} class="rounded-full px-2.5 py-1 {edit.negative ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => onnegative(!edit.negative)}>Film negative</button>
+			{#if !edit.negative}<span class="text-muted">This photo is a scan of a negative</span>{/if}
 			{#if edit.negative && pickingBase !== undefined}
 				<button type="button" aria-pressed={pickingBase} class="rounded-full px-2.5 py-1 {pickingBase ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => onpickbase?.(!pickingBase)}>Pick the film base</button>
 			{/if}

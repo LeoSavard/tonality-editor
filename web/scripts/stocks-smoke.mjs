@@ -59,7 +59,7 @@ try {
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
 	key = await open();
 	const api = (p) => `${base}/api/assets/${key}${p}`;
-	const section = page.locator('summary').filter({ hasText: /^Black and white$/ }).last();
+	const section = page.locator('summary').filter({ hasText: /^Black (and|&) white( and film)?$/ }).last();
 	await section.evaluate((s) => {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});

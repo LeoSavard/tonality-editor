@@ -290,7 +290,7 @@ export const PICKS: { id: string; label: string; module?: string; take: (into: E
 	},
 	{
 		id: 'film',
-		label: 'Black and white, grain',
+		label: 'Black & white, film, grain',
 		take: (e, f) => {
 			if (f.monochrome) e.monochrome = structuredClone(f.monochrome);
 			else delete e.monochrome;

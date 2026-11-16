@@ -36,7 +36,7 @@ try {
 	page.on('pageerror', (e) => console.error('[pageerror]', e.message));
 	const caps = await (await page.request.get(`${base}/api/capabilities`)).json();
 	check(caps.modules?.includes('film'), 'the server has the film module');
-	const section = page.locator('summary').filter({ hasText: /^Black and white$/ }).last();
+	const section = page.locator('summary').filter({ hasText: /^Black (and|&) white( and film)?$/ }).last();
 	const open = async () => {
 		await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });
 		await page.getByRole('slider', { name: 'Exposure' }).first().waitFor({ state: 'attached', timeout: 60000 });

@@ -39,6 +39,7 @@
 	import LutControls from '$lib/modules/luts/LutControls.svelte';
 	import FilmRendering from '$lib/modules/film/FilmRendering.svelte';
 	import FilmSection from '$lib/modules/film/FilmSection.svelte';
+	import { startColourFilm } from '$lib/modules/film/look';
 	import LayeredGrain from '$lib/modules/film/LayeredGrain.svelte';
 	import StockControls from '$lib/modules/film/StockControls.svelte';
 	import { inHand as stockInHand, isMissing as stockMissing, slideFor, stockFor } from '$lib/modules/film/stocks';
@@ -65,7 +66,7 @@
 
 	const SPACES: DisplaySpace[] = ['srgb', 'display-p3'];
 
-	type Section = 'lens' | 'crop' | 'wb' | 'light' | 'mono' | 'film' | 'curve' | 'color' | 'grading' | 'lut' | 'depth' | 'masks' | 'retouch' | 'detail' | 'history';
+	type Section = 'lens' | 'crop' | 'wb' | 'light' | 'mono' | 'curve' | 'color' | 'grading' | 'lut' | 'depth' | 'masks' | 'retouch' | 'detail' | 'history';
 
 	/**
 	 * The photo's key, and the key of the edit open: the same, or — with the `copies` module — a virtual copy's
@@ -2065,7 +2066,6 @@
 	const allSections: { id: Section; label: string; short: string }[] = [
 		{ id: 'wb', label: 'White balance', short: 'WB' },
 		{ id: 'mono', label: 'Black and white', short: 'B&W' },
-		{ id: 'film', label: 'Film', short: 'Film' },
 		// Not "Colour": that is the group it sits in, and a section named after its group reads as the same thing.
 		{ id: 'color', label: 'Mixer', short: 'Mixer' },
 		{ id: 'grading', label: 'Colour grading', short: 'Grading' },
@@ -2080,10 +2080,10 @@
 		{ id: 'lens', label: 'Lens', short: 'Lens' },
 		{ id: 'history', label: 'History', short: 'History' }
 	];
-	const sectionById = (id: Section) => allSections.find((x) => x.id === id)!;
+	const sectionById = (id: Section) => named(allSections.find((x) => x.id === id)!);
 	/** The tools as the panel groups them: a group with one section is that section. */
 	const allGroups: { id: string; label: string; short: string; children: Section[] }[] = [
-		{ id: 'colour', label: 'Colour', short: 'Colour', children: ['wb', 'mono', 'film', 'color', 'grading', 'lut'] },
+		{ id: 'colour', label: 'Colour', short: 'Colour', children: ['wb', 'mono', 'color', 'grading', 'lut'] },
 		{ id: 'light', label: 'Light', short: 'Light', children: ['light', 'curve'] },
 		{ id: 'crop', label: 'Crop and straighten', short: 'Crop', children: ['crop'] },
 		{ id: 'processing', label: 'Processing', short: 'Processing', children: ['depth', 'masks', 'retouch', 'detail', 'lens'] },
@@ -2094,7 +2094,7 @@
 	 * 2026-10-26): Detail's loupe without a GPU on the worker, and a module's section in a build without it
 	 * (docs/MODULES.md). Until the worker has said (`GET /api/capabilities`), everything is shown.
 	 */
-	const MODULE_OF: Partial<Record<Section, string>> = { lut: 'luts', film: 'film', depth: 'depth' };
+	const MODULE_OF: Partial<Record<Section, string>> = { lut: 'luts', depth: 'depth' };
 	const offered = (id: Section) => {
 		// Depth is nothing without its model: left out where the worker has none, as it is without the module.
 		if (id === 'depth' && capabilities) return depthModule;
@@ -2102,7 +2102,10 @@
 		if (module) return hasModule(capabilities, module);
 		return !capabilities || id !== 'detail' || capabilities.gpu;
 	};
-	const sections = $derived(allSections.filter((x) => offered(x.id)));
+	/** With the film module, Black and white is the film section too (negatives, colour film, stocks). */
+	const named = (x: { id: Section; label: string; short: string }) =>
+		x.id === 'mono' && hasModule(capabilities, 'film') ? { ...x, label: 'Black & white and film', short: 'B&W, film' } : x;
+	const sections = $derived(allSections.filter((x) => offered(x.id)).map(named));
 	const groups = $derived(allGroups.map((g) => ({ ...g, children: g.children.filter(offered) })).filter((g) => g.children.length > 0));
 	const groupOf = (id: Section) => groups.find((g) => g.children.includes(id)) ?? groups[0];
 </script>
@@ -2128,7 +2131,10 @@
 
 {#snippet monoSection()}
 	{#if edit}
-		<MonoSection {edit} onchange={update} oncommit={committed}>
+		<MonoSection {edit} onchange={update} oncommit={committed} colourFilm={hasModule(capabilities, 'film') && !developed ? startColourFilm : undefined}>
+			{#snippet negative()}
+				{#if hasModule(capabilities, 'film')}<FilmSection edit={edit!} onchange={update} oncommit={committed} {developed} onnegative={fallback || readOnly ? undefined : setNegative} pickingBase={fallback || readOnly ? undefined : pickingBase} onpickbase={(on) => (pickingBase = on)} />{/if}
+			{/snippet}
 			{#snippet film()}
 				{#if hasModule(capabilities, 'film')}<StockControls edit={edit!} onchange={update} oncommit={committed} />{/if}
 			{/snippet}
@@ -2140,10 +2146,6 @@
 			{/snippet}
 		</MonoSection>
 	{/if}
-{/snippet}
-
-{#snippet filmSection()}
-	{#if edit}<FilmSection {edit} onchange={update} oncommit={committed} {developed} onnegative={fallback || readOnly ? undefined : setNegative} pickingBase={fallback || readOnly ? undefined : pickingBase} onpickbase={(on) => (pickingBase = on)} />{/if}
 {/snippet}
 
 {#snippet lutSection()}
@@ -2236,7 +2238,7 @@
 	>
 		<summary class="cursor-pointer py-1 text-xs font-medium">{s.label}</summary>
 		<div class="pt-2">
-			{#if s.id === 'lens'}{@render lensSection()}{:else if s.id === 'crop'}{@render cropSection()}{:else if s.id === 'wb'}{@render wbSection()}{:else if s.id === 'light'}{@render lightSection()}{:else if s.id === 'mono'}{@render monoSection()}{:else if s.id === 'film'}{@render filmSection()}{:else if s.id === 'curve'}{@render curveSection()}{:else if s.id === 'color'}{@render colorSection()}{:else if s.id === 'grading'}{@render gradingSection()}{:else if s.id === 'lut'}{@render lutSection()}{:else if s.id === 'depth'}{@render depthSection()}{:else if s.id === 'masks'}{@render masksSection()}{:else if s.id === 'retouch'}{@render retouchSection()}{:else if s.id === 'history'}{@render historySection()}{:else if detailOpen}{@render detailSection()}{/if}
+			{#if s.id === 'lens'}{@render lensSection()}{:else if s.id === 'crop'}{@render cropSection()}{:else if s.id === 'wb'}{@render wbSection()}{:else if s.id === 'light'}{@render lightSection()}{:else if s.id === 'mono'}{@render monoSection()}{:else if s.id === 'curve'}{@render curveSection()}{:else if s.id === 'color'}{@render colorSection()}{:else if s.id === 'grading'}{@render gradingSection()}{:else if s.id === 'lut'}{@render lutSection()}{:else if s.id === 'depth'}{@render depthSection()}{:else if s.id === 'masks'}{@render masksSection()}{:else if s.id === 'retouch'}{@render retouchSection()}{:else if s.id === 'history'}{@render historySection()}{:else if detailOpen}{@render detailSection()}{/if}
 		</div>
 	</details>
 {/snippet}
@@ -2639,7 +2641,7 @@
 			{/if}
 			{#if !toolsHidden}
 			<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-1">
-				{#if section === 'lens'}{@render lensSection()}{:else if section === 'crop'}{@render cropSection()}{:else if section === 'wb'}{@render wbSection()}{:else if section === 'light'}{@render lightSection()}{:else if section === 'mono'}{@render monoSection()}{:else if section === 'film'}{@render filmSection()}{:else if section === 'curve'}{@render curveSection()}{:else if section === 'color'}{@render colorSection()}{:else if section === 'grading'}{@render gradingSection()}{:else if section === 'lut'}{@render lutSection()}{:else if section === 'depth'}{@render depthSection()}{:else if section === 'masks'}{@render masksSection()}{:else if section === 'retouch'}{@render retouchSection()}{:else if section === 'history'}{@render historySection()}{:else}{@render detailSection()}{/if}
+				{#if section === 'lens'}{@render lensSection()}{:else if section === 'crop'}{@render cropSection()}{:else if section === 'wb'}{@render wbSection()}{:else if section === 'light'}{@render lightSection()}{:else if section === 'mono'}{@render monoSection()}{:else if section === 'curve'}{@render curveSection()}{:else if section === 'color'}{@render colorSection()}{:else if section === 'grading'}{@render gradingSection()}{:else if section === 'lut'}{@render lutSection()}{:else if section === 'depth'}{@render depthSection()}{:else if section === 'masks'}{@render masksSection()}{:else if section === 'retouch'}{@render retouchSection()}{:else if section === 'history'}{@render historySection()}{:else}{@render detailSection()}{/if}
 			</div>
 			{/if}
 

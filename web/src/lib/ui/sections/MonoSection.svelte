@@ -1,16 +1,31 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Black and white, and grain (DESIGN.md §7): the light as a film type sees it, through a filter on the lens, under
-the scene's light; and grain, in colour or not. -->
+the scene's light; and grain, in colour or not. With the `film` module it is the film section too: a scanned
+negative's inversion at the top, and colour film as a third look beside colour and black and white. -->
 <script lang="ts">
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals } from '$lib/ui/format';
 	import { grainMicrons } from '$lib/state/edit-view';
 	import type { SectionProps } from './section';
+	import type { EditParams } from '$lib/generated/edit/EditParams';
 	import type { Snippet } from 'svelte';
 
-	/** What the `film` module adds where it is built in: `film` to black and white — a stock, the developer;
-	 *  `colour` to the colour rendering — colour film; `layers` to grain. */
-	let { edit, onchange, oncommit, film, colour, layers }: SectionProps & { film?: Snippet; colour?: Snippet; layers?: Snippet } = $props();
+	/** What the `film` module adds where it is built in: `negative` above everything — a scanned negative's
+	 *  inversion; `film` to black and white — a stock, the developer; `colourFilm`, which starts colour film on an
+	 *  edit, offering it as a look, and `colour`, its controls; `layers` to grain. */
+	let {
+		edit,
+		onchange,
+		oncommit,
+		negative,
+		film,
+		colourFilm,
+		colour,
+		layers
+	}: SectionProps & { negative?: Snippet; film?: Snippet; colourFilm?: (e: EditParams) => void; colour?: Snippet; layers?: Snippet } = $props();
+
+	/** The look: colour, colour film (an edit's film rendering, module `film`), or black and white. */
+	const look = $derived(edit.monochrome ? 'mono' : edit.film ? 'film' : 'colour');
 
 	/** The film types `sidecar_color::spectral` knows, and what each does to colours. */
 	const FILMS = [
@@ -33,11 +48,17 @@ the scene's light; and grain, in colour or not. -->
 		{ id: 'white-balance', label: 'From white balance' }
 	];
 
-	function setOn(on: boolean) {
-		if (on === !!edit.monochrome) return;
+	/** Black and white keeps a colour film's settings for the way back, as it always has; Colour drops both. */
+	function setLook(to: 'colour' | 'film' | 'mono') {
+		if (to === look) return;
 		onchange((e) => {
-			if (on) e.monochrome = { film: 'panchromatic', filter: 'none' };
-			else delete e.monochrome;
+			if (to === 'mono') {
+				e.monochrome = { film: 'panchromatic', filter: 'none' };
+				return;
+			}
+			delete e.monochrome;
+			if (to === 'colour') delete e.film;
+			else colourFilm?.(e);
 		});
 		oncommit();
 	}
@@ -65,9 +86,13 @@ the scene's light; and grain, in colour or not. -->
 </script>
 
 <div class="grid gap-2">
-	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Rendering">
-		<button type="button" role="radio" aria-checked={!edit.monochrome} class={choice(!edit.monochrome)} onclick={() => setOn(false)}>Colour</button>
-		<button type="button" role="radio" aria-checked={!!edit.monochrome} class={choice(!!edit.monochrome)} onclick={() => setOn(true)}>Black &amp; white</button>
+	{@render negative?.()}
+	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Look">
+		<button type="button" role="radio" aria-checked={look === 'colour'} class={choice(look === 'colour')} onclick={() => setLook('colour')}>Colour</button>
+		{#if colourFilm || look === 'film'}
+			<button type="button" role="radio" aria-checked={look === 'film'} class={choice(look === 'film')} disabled={!colourFilm} onclick={() => setLook('film')}>Colour film</button>
+		{/if}
+		<button type="button" role="radio" aria-checked={look === 'mono'} class={choice(look === 'mono')} onclick={() => setLook('mono')}>Black &amp; white</button>
 	</div>
 	{#if edit.monochrome}
 		{@const mono = edit.monochrome}

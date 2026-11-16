@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Colour film rendering (module `film`; DESIGN.md §7, "Film" and "Colour film, spectrally"): each colour channel
 through its own curve, as a colour film's layers each have theirs, with interlayer effects and halation; or a
-colour stock this install has imported (docs/STOCKS.md), rendered from its datasheet end to end. Shown under the
-Colour rendering, for a RAW. -->
+colour stock this install has imported (docs/STOCKS.md), rendered from its datasheet end to end. The controls of
+the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. -->
 <script lang="ts">
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals } from '$lib/ui/format';
@@ -44,15 +44,6 @@ Colour rendering, for a RAW. -->
 		inHand(named, () => landed++);
 		return isUnmeasured(named);
 	});
-
-	function setOn(on: boolean) {
-		if (on === !!edit.film) return;
-		onchange((e) => {
-			if (on) e.film = { amount: 100, interlayer: 45 };
-			else delete e.film;
-		});
-		oncommit();
-	}
 
 	/** The stock the rendering names, or none for the per-channel curves. */
 	function choose(id: string | null) {
@@ -104,10 +95,6 @@ Colour rendering, for a RAW. -->
 {#if developed}
 	{#if film}<p class="text-xs text-muted">Film rendering works on a RAW's light; this photo is a developed file, so it is shown without.</p>{/if}
 {:else}
-	<p class="pt-1 text-[11px] font-medium tracking-wide text-muted uppercase">Film rendering</p>
-	<div class="flex flex-wrap items-center gap-1.5 text-xs">
-		<button type="button" aria-pressed={!!film} class={choice(!!film)} onclick={() => setOn(!film)}>Colour film</button>
-	</div>
 	{#if film}
 		<p class="pt-1 text-[11px] font-medium tracking-wide text-muted uppercase">Colour stock</p>
 		<div class="flex flex-wrap gap-1.5 text-xs" role="radiogroup" aria-label="Colour stock">

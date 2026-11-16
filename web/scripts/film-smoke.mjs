@@ -49,7 +49,7 @@ try {
 	const caps = await (await page.request.get(`${base}/api/capabilities`)).json();
 	check(caps.modules?.includes('film'), 'the server has the film module');
 	await page.request.delete(`${base}/api/stocks/${ID}`);
-	const section = page.locator('summary').filter({ hasText: /^Black and white$/ }).last();
+	const section = page.locator('summary').filter({ hasText: /^Black (and|&) white( and film)?$/ }).last();
 	const open = async () => {
 		await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });
 		await page.getByRole('slider', { name: 'Exposure' }).first().waitFor({ state: 'attached', timeout: 60000 });
@@ -88,7 +88,7 @@ try {
 
 	const neutral = await canvas.screenshot();
 	const neutralEdit = await saved();
-	await page.getByRole('button', { name: 'Colour film', exact: true }).click();
+	await page.getByRole('radio', { name: 'Colour film', exact: true }).click();
 	await page.waitForTimeout(4000);
 	let edit = await saved();
 	check(edit.film?.amount === 100 && edit.film?.interlayer === 45 && !edit.film.stock, 'Colour film turns the film rendering on, with no stock');
