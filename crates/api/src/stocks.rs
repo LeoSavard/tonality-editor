@@ -72,22 +72,35 @@ fn read(app: &App, id: &str) -> Option<(Vec<u8>, StockFile)> {
         return None;
     }
     let bytes = std::fs::read(dir(app).join(format!("{id}.json"))).ok()?;
-    let file = StockFile::parse(&bytes).ok()?;
+    // Checked when it was imported; read, not checked again (`list`).
+    let file: StockFile = serde_json::from_slice(&bytes).ok()?;
     Some((bytes, file))
 }
 
-/// `GET /api/stocks`: every stock the install has, by name.
+/// `GET /api/stocks`: every stock the install has, by name. The files were checked when they were imported, so
+/// they are only read here, not checked again (the check fits each curve: about 0.3 s a stock), and off the async
+/// runtime, which a slow disk would otherwise hold up for every request.
 pub async fn list(State(app): State<Arc<App>>) -> Response {
-    let mut out: Vec<StockInfo> = std::fs::read_dir(dir(&app))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .filter_map(|e| StockFile::parse(&std::fs::read(e.path()).ok()?).ok())
-        .map(|f| info(&f))
-        .collect();
-    out.sort_by_key(|s| (s.maker.to_lowercase(), s.name.to_lowercase()));
-    Json(out).into_response()
+    let d = dir(&app);
+    let listed = tokio::task::spawn_blocking(move || {
+        let mut out: Vec<StockInfo> = std::fs::read_dir(d)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .filter_map(|e| {
+                serde_json::from_slice::<StockFile>(&std::fs::read(e.path()).ok()?).ok()
+            })
+            .map(|f| info(&f))
+            .collect();
+        out.sort_by_key(|s| (s.maker.to_lowercase(), s.name.to_lowercase()));
+        out
+    })
+    .await;
+    match listed {
+        Ok(out) => Json(out).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
 }
 
 /// Why a stock file was not stored.

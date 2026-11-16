@@ -90,6 +90,19 @@ the default; start E once the core has the full build's features — it does not
   real (only `--print` with a copy of production's file, which mounted its three roots as expected); the macOS
   shell (the script needs bash 4 and GNU `stat`).
 
+## Usability round (2026-11-16)
+
+The owner signed in on step E's install, saw the read-only notice (as designed: the libraries are mounted
+read-only beside production; the notice's advice is wrong for that case, P1 in the review), and asked for Black and
+white and Film to be merged and for an overall look at the logic and UI/UX with a crawler. Done:
+
+- **One section, "Black & white and film"** (commit "Editor: Black & white and Film are one section").
+- **`web/scripts/crawl.mjs`**: pages, photos, every control, undo bursts, four browsers at once; usability checks
+  per screen. Usage in its header; reports in `testdata/cache/crawl/`.
+- **`/api/stocks` took 1.2 s and stalled other requests** under load: fixed (read, not re-checked; off the runtime).
+- **[UX-REVIEW.md](UX-REVIEW.md)**: findings by priority with proposals. Waiting on the owner: which to build, in
+  particular the save model (automatic, or Save with a "not saved" status) and a Basic view.
+
 ## Step E: the owner's install, beside production (2026-11-16) — STOP, for the owner to look
 
 Running: project `sidecar-core`, `~/sidecar-core/` (`compose.yaml`, `sidecar.install`, `sidecar.toml`),
