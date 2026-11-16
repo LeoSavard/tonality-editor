@@ -30,6 +30,9 @@ case "$1" in
     esac ;;
   image)
     f="$(file_of "${*: -1}")"; [[ -f "$f" ]] && cat "$f" || exit 1 ;;
+  pull)
+    [[ "$2" == *"$STUB_PULLABLE"* && -n "$STUB_PULLABLE" ]] || exit 1
+    echo "sha256:pulled-$RANDOM" > "$(file_of "$2")" ;;
   build)
     tag=""; prev=""
     for a in "$@"; do [[ "$prev" == -t ]] && tag="$a"; prev="$a"; done
@@ -67,6 +70,7 @@ last_build() { grep '^docker build ' "$STUB_LOG" | tail -1; }
 run() {
   local d="$1" input="$2"; shift 2
   STUB_DIR="$d" PATH="$stub:$PATH" SIDECAR_INSTALL_FETCH="$stub/fetch" SIDECAR_INSTALL_WAIT=4 \
+    SIDECAR_INSTALL_RELEASE="${release-}" STUB_PULLABLE="${pullable-}" \
     "$here/install" --dir "$d" "$@" <<< "$input" > "$work/out" 2> "$work/err"
 }
 answers=(--set "photos=$work/photos/a" --set port=18080 --set gpu=none --set user=1000:1000
@@ -168,6 +172,31 @@ check "--back: the image before is installed" [ "$(cat "$images/sidecar_installe
 check "--back: with its settings" [ "$(setting "$chosen" port)" = 18080 ]
 run "$chosen" '' --back
 check "--back twice returns" [ "$(cat "$images/sidecar_installed-t-chosen")" = "$installed" ]
+
+# A published image is pulled when the clone is at its release and the choices are exactly that image's.
+version="$(awk -F'"' '/^\[workspace.package\]/ { p = 1 } p && /^version = / { print $2; exit }' "$here/Cargo.toml")"
+release="v$version" pullable="immich-editor-core:v$version"
+: > "$STUB_LOG"
+run "$work/pull-all" '' --all "${answers[@]}" --set heif=0 --set project=t-pull-all || { cat "$work/err"; exit 1; }
+check "pull: everything, no HEIC, at a release: pulled" has "$STUB_LOG" "docker pull ghcr.io/leosavard/immich-editor-core:v$version-full"
+check "pull: and not built" lacks "$STUB_LOG" "docker build"
+: > "$STUB_LOG"
+run "$work/pull-core" '' --core "${answers[@]}" --set heif=0 --set browser_raw=1 --set project=t-pull-core
+check "pull: the core at a release: pulled" grep -qx "docker pull ghcr.io/leosavard/immich-editor-core:v$version" "$STUB_LOG"
+: > "$STUB_LOG"
+run "$work/pull-heif" '' --all "${answers[@]}" --set heif=1 --set project=t-pull-heif
+check "pull: with HEIC on, built" bash -c 'grep -q "^docker build" "$1" && ! grep -q "^docker pull" "$1"' _ "$STUB_LOG"
+: > "$STUB_LOG"
+run "$work/pull-chosen" '' --modules film "${answers[@]}" --set heif=0 --set browser_raw=1 --set project=t-pull-chosen
+check "pull: a checklist, built" lacks "$STUB_LOG" "docker pull"
+pullable=""
+: > "$STUB_LOG"
+run "$work/pull-fails" '' --all "${answers[@]}" --set heif=0 --set project=t-pull-fails
+check "pull: a refused pull builds instead" bash -c 'grep -q "^docker pull" "$1" && grep -q "^docker build" "$1"' _ "$STUB_LOG"
+: > "$STUB_LOG"
+release="" run "$work/pull-nonrelease" '' --all "${answers[@]}" --set heif=0 --set project=t-pull-nonrelease
+check "pull: not at a release, built" lacks "$STUB_LOG" "docker pull"
+release=""
 
 # Without a terminal, a question without its answer fails rather than taking a default.
 if run "$work/no-answers" '' --core; then check "a missing answer fails" false

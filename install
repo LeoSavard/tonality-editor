@@ -28,6 +28,7 @@ starts from the answers it remembers (sidecar.install, beside the compose file):
   --modules A,B      these modules (ids from deploy/options.toml)
   --set KEY=VALUE    answer one question ahead (the keys of sidecar.install: port, gpu, photos, …); repeatable
   --print            write the files; build and start nothing
+  --build            build the image even where a published one could be pulled
   --back             start the image that was installed before, with the settings it was built for
   -h, --help         this
 
@@ -43,7 +44,7 @@ die() { printf '\n%s\n' "$*" >&2; exit 1; }
 # ---------------------------------------------------------------------------------------------------- arguments
 
 dir="$here/deploy/installed"
-config_arg="" yes=0 print=0 back=0 mode_flag="" modules_flag=""
+config_arg="" yes=0 print=0 back=0 build=0 mode_flag="" modules_flag=""
 declare -A preset=()
 while (( $# )); do
   case "$1" in
@@ -58,6 +59,7 @@ while (( $# )); do
       [[ "$kv" == *=* ]] || die "--set $kv: write it KEY=VALUE."
       preset["${kv%%=*}"]="${kv#*=}" ;;
     --print) print=1 ;;
+    --build) build=1 ;;
     --back) back=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "Unknown argument: $1" ;;
@@ -780,12 +782,41 @@ if (( print )); then
   exit 0
 fi
 
-[[ -e "$here/third_party/libraw/libraw/libraw.h" ]] \
-  || die "third_party/libraw is empty: run git submodule update --init, then ./install again."
+# A published image is pulled instead of built when the clone is at its release tag and the choices are exactly
+# that image's: the core, or everything with the models, both without HEIF and with RAW decoding in the browser
+# (.github/workflows/image.yml).
+published=""
+if (( ! build )); then
+  release="${SIDECAR_INSTALL_RELEASE-$(git -C "$here" describe --tags --exact-match HEAD 2>/dev/null || true)}"
+  registry="${SIDECAR_INSTALL_REGISTRY:-ghcr.io/leosavard/immich-editor-core}"
+  plain=1
+  for id in "${sw_ids[@]}"; do
+    k="$(key_of "$id")"; d=0; [[ "${sw_default[$id]}" == true ]] && d=1
+    [[ "${S[$k]:-$d}" == "$d" ]] || plain=0
+  done
+  if [[ "$release" == "v$version" ]] && (( plain )); then
+    if [[ -z "$features" && "$target" == runtime ]]; then published="$registry:$release"
+    elif [[ "$features" == full && "$target" == ml ]]; then published="$registry:$release-full"; fi
+  fi
+fi
 
-say ""
-say "Building $tag: $(describe) …"
-docker build "${build_args[@]}" --build-arg "VERSION=$version" --build-arg "REVISION=$revision" -t "$tag" "$here"
+pulled=0
+if [[ -n "$published" ]]; then
+  say ""
+  say "Pulling $published: $(describe) …"
+  if docker pull "$published"; then
+    docker tag "$published" "$tag"; pulled=1
+  else
+    say "It couldn't be pulled (a private repository needs docker login ghcr.io); building instead."
+  fi
+fi
+if (( ! pulled )); then
+  [[ -e "$here/third_party/libraw/libraw/libraw.h" ]] \
+    || die "third_party/libraw is empty: run git submodule update --init, then ./install again."
+  say ""
+  say "Building $tag: $(describe) …"
+  docker build "${build_args[@]}" --build-arg "VERSION=$version" --build-arg "REVISION=$revision" -t "$tag" "$here"
+fi
 
 # The files of the install before this one, and its image, are kept for --back.
 project="${S[project]}"

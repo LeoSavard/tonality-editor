@@ -43,6 +43,10 @@ each of its roots is mounted from.
 It then builds the image (`sidecar:<version>-<hash of the choices>`, tagged `sidecar:installed-<project>`),
 writes `compose.yaml` and `sidecar.toml` in `deploy/installed/` (`--dir` for elsewhere), imports the stocks,
 starts it, waits for `/api/health` and checks that the server reports the modules that were ticked.
+When the clone is at a release tag and the choices are exactly one of the two published images — the core, or
+everything with the models, both without HEIC and with RAW decoding in the browser — it pulls that image
+(`ghcr.io/leosavard/immich-editor-core:<tag>` or `:<tag>-full`) instead of building; `--build` builds anyway,
+and a pull that fails (a private repository needs `docker login ghcr.io`) falls back to building.
 
 The answers are kept beside the compose file in `sidecar.install`, plain `key=value` lines. A later run shows
 them, and Enter rebuilds with the same answers; `e` walks the questions again with them as defaults. Installed
