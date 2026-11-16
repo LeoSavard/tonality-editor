@@ -1,7 +1,7 @@
 # Handoff
 
 Where the work stands, what waits on the owner, and what comes next, in order. Read this first; then
-ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-11-11.
+ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-11-15.
 
 ## What this repository is
 
@@ -20,6 +20,69 @@ back"). Where it stands is the next section.
 **What comes next is [INTEGRATION-PLAN-2.md](INTEGRATION-PLAN-2.md)**: deleting history from a node, then film
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
+
+## Integration plan, part 3: the installer (2026-11-15)
+
+[INTEGRATION-PLAN-3.md](INTEGRATION-PLAN-3.md). Steps A, B and C are built, on branch `install-plan`, one commit
+each; D waits on the owner's question 1 and E on being asked.
+
+- **A, `deploy/options.toml`:** the seven modules and two build switches (`heif`, alone and off; `browser-raw`,
+  on, asked only in the checklist). `crates/api/tests/install_options.rs` fails when the file and the `full`
+  feature disagree, when an option's `requires` is not what its feature turns on, when `MODULES` (in the full
+  build) or docs/MODULES.md's "Modules present" names other modules, when a switch's argument is not the
+  Dockerfile's, or when a line leaves the plain form the installer's awk reads.
+- **B, `sidecar stock import [--state DIR | --config FILE] FILE|FOLDER…`** (film build): the api's check and store
+  are one function, `stocks::store`; a refusal is the api's sentence; exit 1 if any file was refused. Also new:
+  `sidecar modules`, the build's modules one per line, which the installer asks when sign-in stands in front of
+  `/api/capabilities`.
+- **C, `./install`:** as the plan describes; `dev/test-install` (in CI, job `install`) runs it against a stand-in
+  for `docker` and checks the plan's eight points and `--back`, 35 checks. INSTALL.md section 2 is the installer.
+
+**Adapted, and why:**
+
+- **Image tags are per install: `sidecar:installed-<project>` and `sidecar:previous-<project>`**, not the plan's
+  `sidecar:installed`/`sidecar:previous`. Two installs on one machine (step C's own check) would otherwise retag
+  each other's image, and this machine already has a `sidecar:previous` from the original project, which the
+  plan's name would have overwritten. The compose file names the `installed-` tag; `sidecar:<version>-<hash>`
+  is the build itself.
+- **The stocks are imported before the start, not after:** the api hands the worker its stored stocks when it
+  starts, so a stock imported into a running install would not reach exports until a restart. Every run
+  recreates the container (`up -d --force-recreate`).
+- **"Everything" builds `FEATURES=full`**, and step A's test is what makes `full` every option; a checklist
+  builds the list of its features. Without the models the target is `runtime` (the Dockerfile's last stage is
+  `ml`, so no `--target` would have built the models).
+- **Questions the plan did not list:** whether the photo folders are mounted read-only (step E needs it), the
+  address to listen on (127.0.0.1 by default), Immich's Docker network, and, per folder, the path Immich's own
+  container sees it at (`immich_prefix`). With `--config`, the host folder each root's `mount` comes from, and
+  the host file for its `admin_api_key_file`.
+- **`--set KEY=VALUE`** answers any question ahead, beside the plan's `--yes`/`--all`/`--core`/`--modules`/
+  `--print`: without a terminal an unanswered question fails, naming it, rather than taking a default. On a
+  later run, any of these flags means "keep, with these changes", without the Enter/e prompt.
+- **A project name that another compose file already uses is refused** (`docker compose ls`): its volumes would
+  be shared. `sidecar` is production's here.
+- **`security_opt: label=disable`** in the compose file, as production has: on SELinux the photo folders would
+  otherwise have to be relabelled, which is a write to them.
+
+**Tested:**
+
+- Gates: fmt; clippy `-D warnings` and `cargo test --workspace` (core and full); `dev/test-install` 35/35, with
+  the real `docker compose config` on the compose files it writes.
+- **The real run, both on this machine (RTX A4000), over a copy of two photos** (`testdata/cache/library/install/`).
+  Each install's directory is `testdata/cache/install/{core,all}/`.
+  - *Core*: project `sidecar-core-install-core`, port 18480; built and started in 5 min 36 s; the server
+    reports no modules.
+  - *Everything, HEIC on*: project `sidecar-core-install-all`, port 18481, 12 min 32 s. The four black and white
+    stocks were imported by `sidecar stock import`, HP5 Plus among them, and the standards were mounted read-only
+    from `~/.config/sidecar/standards/`. The server reports all seven modules, the models are installed and
+    `heif-dec` is in the image.
+  - `editor-smoke.mjs` exits 0 on both (WebGPU). Screenshots: `testdata/cache/shots/install-{core,all}.png`; the
+    full one shows Proof and Colour film, which the core's lacks.
+  - Both are still running; `docker compose -f testdata/cache/install/<x>/compose.yaml down` stops one (add `-v`
+    to drop its volumes).
+- **Not tested:** `--back` and a second build against real Docker (the stand-in covers both); Intel/AMD through
+  `/dev/dri`; an install with Immich (address, key, network, `immich_prefix`); a `--config` install started for
+  real (only `--print` with a copy of production's file, which mounted its three roots as expected); the macOS
+  shell (the script needs bash 4 and GNU `stat`).
 
 ## Integration plan, part 2: where it stands (2026-11-14)
 

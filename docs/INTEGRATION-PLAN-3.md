@@ -1,6 +1,6 @@
 # Integration plan, part 3: the installer and the full image
 
-Written 2026-11-15, after part 2's audit (#21). This is a plan; nothing in it is built. It replaces part 2's
+Written 2026-11-15, after part 2's audit (#21). Steps A, B and C are built (HANDOFF.md, "part 3"); D and E are not. It replaces part 2's
 phase 10 ("switching the deployed image") with a way to get there that anyone can use: an installer that asks
 which modules to build, builds that image, writes the compose file, and remembers the answers.
 
