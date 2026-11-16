@@ -23,8 +23,9 @@ deployed image. It records the owner's decisions of 2026-11-11.
 
 ## Integration plan, part 3: the installer (2026-11-15)
 
-[INTEGRATION-PLAN-3.md](INTEGRATION-PLAN-3.md). Steps A, B and C are built, on branch `install-plan`, one commit
-each; D waits on the owner's question 1 and E on being asked.
+[INTEGRATION-PLAN-3.md](INTEGRATION-PLAN-3.md). Steps A–D are built, on branch `install-plan` (#22), one commit
+each. The owner answered 2026-11-16: publish a full image that can be pulled (D, done); `./deploy/installed/` is
+the default; start E once the core has the full build's features — it does not yet (below).
 
 - **A, `deploy/options.toml`:** the seven modules and two build switches (`heif`, alone and off; `browser-raw`,
   on, asked only in the checklist). `crates/api/tests/install_options.rs` fails when the file and the `full`
@@ -35,6 +36,11 @@ each; D waits on the owner's question 1 and E on being asked.
   are one function, `stocks::store`; a refusal is the api's sentence; exit 1 if any file was refused. Also new:
   `sidecar modules`, the build's modules one per line, which the installer asks when sign-in stands in front of
   `/api/capabilities`.
+- **D, the full image:** the image workflow publishes `:<tag>-full` and `:full` (target `ml`, `FEATURES=full`,
+  no HEIF) beside the core, which now names its target: without one it built the Dockerfile's last stage, `ml`,
+  so the core image carried `sidecar-ml` and the models. `./install` pulls when the clone is at the release tag
+  and the choices are exactly one image's; otherwise, with `--build`, or when the pull fails, it builds. Not run:
+  the workflow itself (it runs on a tag push).
 - **C, `./install`:** as the plan describes; `dev/test-install` (in CI, job `install`) runs it against a stand-in
   for `docker` and checks the plan's eight points and `--back`, 35 checks. INSTALL.md section 2 is the installer.
 
@@ -83,6 +89,49 @@ each; D waits on the owner's question 1 and E on being asked.
   `/dev/dri`; an install with Immich (address, key, network, `immich_prefix`); a `--config` install started for
   real (only `--print` with a copy of production's file, which mounted its three roots as expected); the macOS
   shell (the script needs bash 4 and GNU `stat`).
+
+## Parity with the full build, before step E (2026-11-16)
+
+The owner's condition for starting step E: the same features in both. **Not met**; the migration has not started.
+
+**What "the full build" is.** Production runs `sidecar:local`, built 2026-11-09 from `light-model` at 57cc893;
+the original's `origin/main` (4eba68d) is that and two research notes. Of the original's 50 other branches, all
+but three landed in its `main` (95–100 % of their added code lines are there; the rest is code refactored
+since): `clip-histogram` (15 %, superseded here by the clip-level fix), `local-sign-in` (4 %, local accounts,
+never merged) and `clarity` (89 %). None is in production.
+
+**Compared, beyond phase 9's file inventory:** the HTTP routes of the api and the worker, every field of the edit
+format, every Svelte component and page, `sidecar-dev`'s commands, the configuration's keys and the environment
+variables read.
+
+**Diverging, and not decided:**
+
+1. **Which folders a signed-in person may browse and open (module `immich`).** In the full build, with Immich
+   configured, a folder Immich holds (`immich_prefix`) is not browsable; a `per_user` folder is narrowed to the
+   person's own subfolder (`mount_for`); and `/open?path=` is refused unless `allow_path_open` (production: off).
+   In the core none of the three exists: `/api/folders` lists every root, `/api/folders/{root}/list` and
+   `/open?path=` reach any file under any root, and opening a file admits it for that person. With production's
+   configuration, any signed-in Immich account could browse and edit every account's originals in Immich's
+   internal library. **This blocks the migration.**
+2. **Export jobs are not tied to who started them.** The full build answers `/api/exports/{id}` and its events
+   and file only to the person who started the job; the core answers anyone signed in who has the id (128 random
+   bits, so it must leak first).
+3. **Asking Immich to discover a new sidecar.** The full build asks only for roots marked `moves_files` (production:
+   the internal library); the core asks for every root Immich holds (production's external library too), which
+   starts Immich's sidecar discovery job there as well. `moves_files` is ignored.
+
+**Diverging by the owner's decisions** (no action): the process-version migrations and the nine per-edit
+pins that served them (`baselineEv`, `highlightBlend`, `highlightBleach`, `highlightReachEv`, `whiteZeroEv`,
+`shoulderOrder`, `perPixelLight`, `gamutAp1`, `noiseModel`), whence the ten brighter RAW edits; clipped
+highlights keep their colour instead of `highlightBleach`'s neutral; the phone app (production does not serve
+it: no `mobile` directory in `sidecar:local`); named stocks as code (now files: four to import); the research
+commands; the unused readers, with `SIDECAR_HEIF_AUX_DECODER`; `/api/film/stocks` renamed `/api/stocks`; the
+keys `mobile_root`, `allow_path_open` (see 1), `moves_files` (see 3) and `server.secure_cookies` (now under
+`[immich]`); two processes (`api`, `worker`) become one (`serve`).
+
+**The same:** every other route, every other edit field, every component and page (the core has 17 more, its
+modules' own), the editor's sections, presets, Recent, settings, copies and picks per person, and the 34 edited
+photos (phase 9).
 
 ## Integration plan, part 2: where it stands (2026-11-14)
 
