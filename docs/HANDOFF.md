@@ -90,6 +90,44 @@ the default; start E once the core has the full build's features — it does not
   real (only `--print` with a copy of production's file, which mounted its three roots as expected); the macOS
   shell (the script needs bash 4 and GNU `stat`).
 
+## Step E: the owner's install, beside production (2026-11-16) — STOP, for the owner to look
+
+Running: project `sidecar-core`, `~/sidecar-core/` (`compose.yaml`, `sidecar.install`, `sidecar.toml`),
+**http://127.0.0.1:8082**, image `sidecar:installed-sidecar-core` (everything, HEIC on, built here).
+
+- `sidecar.toml` is a copy of production's `deploy/local/sidecar.toml` with `worker_url` removed and
+  `secure_cookies` moved under `[immich]` (true, as production); `allow_path_open = false` and the roots'
+  `moves_files` now mean what they meant there.
+- The two libraries mounted **read-only** at production's paths (`/mnt/storage/Photography/Library`,
+  `/mnt/storage/immich_library/library` at `/data/library`); the editing folder is a new, empty, writable
+  `~/sidecar-core/editing` (production's is its `sidecar-photos` volume, not touched).
+- A fresh state volume (`sidecar-core_state`); the NVIDIA GPU; the admin key and the standards mounted read-only
+  from `~/.config/sidecar/`; the stocks imported from `~/.config/sidecar/stocks/` (HP5 Plus, Tri-X 400, Tri-X
+  320, SFX 200, copied from `testdata/cache/stocks/`; Provia waits on question C). On Immich's network
+  `immich_default`, as production.
+- Checked: the server reports all seven modules; it reaches production's Immich (a wrong key is refused by Immich);
+  the sign-in page (`testdata/cache/shots/step-e-signin.png`). Production's containers, volumes and Immich were not
+  touched (`sidecar-sidecar-*` up 6 days throughout). No one has signed in: that needs the owner's key.
+- Published on loopback only: with `secure_cookies = true` a browser keeps the session cookie only over HTTPS or
+  on localhost. From another device: `ssh -L 8082:127.0.0.1:8082 <server>`, then http://localhost:8082 (WebGPU
+  works there too).
+- **Read-only, checked on a copy first** (the step C test install re-run with `read_only=1`): an edit shows
+  "Sidecar can't write in this photo's folder, so edits here can't be saved. Give the account Sidecar runs as write
+  access to it." and nothing is written (`testdata/cache/shots/install-readonly.png`).
+- **Not done, on purpose:** no export to Immich and no import into Immich (both would write to the real library).
+- **Going back:** `docker compose -f ~/sidecar-core/compose.yaml down` stops it (add `-v` to drop its volumes);
+  production is unchanged. The swap itself is the owner's to do or to ask for.
+
+**GitHub Actions minutes ran out on 2026-11-16, until 2026-12-01.** Until then every check runs locally and
+commits stay local, pushed in bulk afterwards. The image workflow dispatched on `install-plan` (run 43927692656)
+had published the core image (`:install-plan`) and was building the full one when the minutes ran out; whether
+`:install-plan-full` was published is to be checked. A pull needs `docker login ghcr.io` (the repository is
+private); this machine is not logged in.
+
+Found on the way: `./install --config` with the configuration in the install folder deleted it (fixed, tested).
+Real runs of the installer since step C: a second run that keeps the answers with one change (`--set read_only=1`,
+4 min 53 s, the image before kept as `previous`), and `--back` twice, each restoring the image and the files.
+
 ## Parity with the full build, before step E (2026-11-16)
 
 The owner's condition for starting step E: the same features in both. Not met on 2026-11-16 morning; the owner
