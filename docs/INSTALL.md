@@ -59,7 +59,8 @@ Without a terminal: `--yes` keeps the current settings (and fails on a first ins
 `sidecar.install`), and `--print` writes the files without building or starting anything.
 
 - The account that owns the photos must be able to write there: edits are saved as XMP beside the originals.
-  Mounted read-only (a question), no edit can be saved there.
+  Mounted read-only (a question), no edit can be saved there, and the editor says so; `--set writable=/a:/b`
+  leaves those folders writable (an editing folder beside read-only libraries).
 - HEIC is through libheif (LGPL, run as a separate program, never linked; HEVC is under patent pools): it is
   always asked on its own and off unless chosen, so that the default image stays Apache-2.0 throughout. RAW
   decoding in the browser (LibRaw as WebAssembly, needing Emscripten to build) is on unless unticked.

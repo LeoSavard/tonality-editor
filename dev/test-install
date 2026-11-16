@@ -141,6 +141,13 @@ check "5. and keeps the rest" bash -c 'diff <(grep -v "^port=" "$1" | sort) <(gr
   "$work/before.install" "$chosen/sidecar.install"
 check "5. the compose file follows" has "$chosen/compose.yaml" '"127.0.0.1:18181:8080"'
 
+# Read-only folders, one of them left writable.
+mkdir -p "$work/photos/b"
+run "$work/ro" '' --core "${answers[@]}" --set "photos=$work/photos/a:$work/photos/b" --set read_only=1 \
+  --set "writable=$work/photos/b" --set heif=0 --set browser_raw=1 --set project=t-ro --print || { cat "$work/err"; exit 1; }
+check "read-only: the folder mounted :ro" has "$work/ro/compose.yaml" "$work/photos/a:/photos/a:ro\""
+check "read-only: but the one listed writable, not" has "$work/ro/compose.yaml" "$work/photos/b:/photos/b\""
+
 # 6. Ticking depth ticks masks.
 depth="$work/depth"
 run "$depth" '' --modules depth "${answers[@]}" --set heif=0 --set browser_raw=0 --set project=t-depth \
