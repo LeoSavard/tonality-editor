@@ -57,6 +57,8 @@ struct JobEvent {
 
 pub(crate) struct Job {
     pub id: String,
+    /// Who started it (`person::id()`): the only one it answers.
+    person: String,
     created: std::time::Instant,
     events: Mutex<Vec<JobEvent>>,
     notify: tokio::sync::Notify,
@@ -201,7 +203,8 @@ pub async fn create(
     let idem = headers
         .get("idempotency-key")
         .and_then(|v| v.to_str().ok())
-        .map(String::from);
+        // Per person: two people's keys never name one job.
+        .map(|k| format!("{}:{k}", crate::person::id()));
     if let Some(k) = &idem
         && let Some(id) = app.jobs.by_idempotency.lock().unwrap().get(k).cloned()
     {
@@ -268,6 +271,7 @@ pub async fn create(
 
     let job = Arc::new(Job {
         id: random_hex(16),
+        person: crate::person::id(),
         created: std::time::Instant::now(),
         events: Mutex::new(Vec::new()),
         notify: tokio::sync::Notify::new(),
@@ -414,8 +418,10 @@ async fn run(
     Ok(())
 }
 
+/// Job `id`, if whoever is asking started it.
 fn job_for(app: &App, id: &str) -> Option<Arc<Job>> {
-    app.jobs.by_id.lock().unwrap().get(id).cloned()
+    let job = app.jobs.by_id.lock().unwrap().get(id).cloned()?;
+    (job.person == crate::person::id()).then_some(job)
 }
 
 pub async fn status(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
@@ -559,6 +565,7 @@ mod tests {
         let job = |id: &str, age: Duration, kind: &str| {
             let j = Arc::new(Job {
                 id: id.into(),
+                person: crate::person::LOCAL.into(),
                 created: std::time::Instant::now() - age,
                 events: Mutex::default(),
                 notify: Default::default(),
@@ -657,5 +664,42 @@ mod tests {
             name(r#"{"assetKey":"a","editEtag":"b","format":"tiff","quality":80}"#),
             "DSC_1234-v1.tif"
         );
+    }
+
+    /// A job answers only the person who started it.
+    #[tokio::test]
+    async fn a_job_answers_only_who_started_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        let app = crate::App::new(config).unwrap();
+        let job = Arc::new(Job {
+            id: "j1".into(),
+            person: "u1".into(),
+            created: std::time::Instant::now(),
+            events: Mutex::default(),
+            notify: Default::default(),
+        });
+        app.jobs.by_id.lock().unwrap().insert("j1".into(), job);
+        let as_ = |id: &str| crate::person::Person {
+            id: id.into(),
+            name: String::new(),
+            email: String::new(),
+            api_key: String::new(),
+            storage_label: None,
+        };
+        let app2 = app.clone();
+        assert!(
+            crate::person::run_as(as_("u1"), async move { job_for(&app2, "j1") })
+                .await
+                .is_some()
+        );
+        let app2 = app.clone();
+        assert!(
+            crate::person::run_as(as_("u2"), async move { job_for(&app2, "j1") })
+                .await
+                .is_none()
+        );
+        assert!(job_for(&app, "j1").is_none(), "nor the core's one person");
     }
 }

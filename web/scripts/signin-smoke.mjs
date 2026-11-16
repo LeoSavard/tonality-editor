@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Sign-in (module `immich`), against the Immich stand-in (`immich-stub.mjs`): signed out, the api answers 401 and
-// /open sends to the sign-in page; a wrong key is refused; Alice signs in through the page and lands on the photo
-// she asked for; her Recent and settings are hers; Bob, signed in beside her, can't open her photo and has his own
+// /open sends to the sign-in page; a wrong key is refused; Alice signs in through the page and is brought back to
+// the photo she asked for by its path, which sign-in refuses (`allow_path_open` is off), so she opens it from its
+// folder; a folder Immich holds is not listed; her Recent and settings are hers; Bob, signed in beside her, can't open her photo and has his own
 // Recent; signing out ends it.
 //
 //   node web/scripts/signin-smoke.mjs <base-url> <photo path on the server>
@@ -36,10 +37,19 @@ try {
 	check(true, 'a wrong key is refused with Immich’s answer');
 	await page.locator('#api-key').fill('stub-key-a');
 	await page.getByRole('button', { name: 'Sign in' }).click();
-	await page.waitForURL(/\/edit\//, { timeout: 60000 });
+	await page.waitForURL(/\/open\?path=/, { timeout: 60000 });
+	await page.getByText('turned off on this server').waitFor({ timeout: 10000 });
+	check(true, 'Alice signs in and is brought back to /open, which refuses a path with sign-in');
+	const roots = await (await page.request.get(`${base}/api/folders`)).json();
+	const root = roots.find((r) => photo.includes(`/${r.name}/`));
+	check(!!root, `the photo's folder is listed (${roots.map((r) => r.name).join(', ')})`);
+	const rel = photo.slice(photo.indexOf(`/${root.name}/`) + root.name.length + 2);
+	const opened = await page.request.post(`${base}/api/folders/${root.index}/open`, { data: { path: rel } });
+	check(opened.ok(), `she opens it from its folder (${opened.status()})`);
+	const { key } = await opened.json();
+	await page.goto(`${base}/edit/${key}`, { waitUntil: 'load' });
 	await page.getByRole('slider', { name: 'Exposure' }).first().waitFor({ state: 'attached', timeout: 60000 });
-	const key = page.url().split('/edit/')[1];
-	check(!!key, 'Alice signs in and lands on the photo she asked for');
+	check(!!key, 'and edits it');
 	const session = await (await page.request.get(`${base}/api/session`)).json();
 	check(session.name === 'Alice Stub' && session.authRequired, 'the session is Alice’s');
 	const recent = await (await page.request.get(`${base}/api/recent`)).json();

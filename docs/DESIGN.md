@@ -1031,7 +1031,13 @@ under a per-install secret, the browser holding only an HttpOnly session cookie)
 answers `401` to `/api/…` without a session (liveness and sign-in excepted), sends `/open` to the sign-in page and
 back, and runs a signed-in request as its person (`person::run_as`): no handler takes a user. Records are kept per
 person (`person::id()`), and a person opens only the photos they opened themselves (the module's `access`
-records, through `person::may_open` and `person::admitted`).
+records, through `person::may_open` and `person::admitted`). What they may open in the first place: a folder
+Immich holds (`immich_prefix`) is not browsable — its photos are opened through Immich, which says who may see
+each —, a per-person folder (`per_user`) is narrowed to their own subfolder (storage label, else id), and a photo
+is opened by its path (`/open?path=`) only where `[server] allow_path_open` says so (`person::folder`,
+`person::may_open_paths`; the module's `signin::browsable_folder`). An export job answers only the person who
+started it. A first sidecar is announced to Immich only in a folder marked `moves_files` (its internal library,
+whose originals it moves).
 
 | Method | Path | Purpose |
 |---|---|---|

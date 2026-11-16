@@ -68,6 +68,17 @@ pub fn immich_path(config: &Config, mounted: &Path) -> Option<String> {
     })
 }
 
+/// Whether the root holding `original` is one Immich moves its files in.
+fn moves_files(config: &Config, original: &Path) -> bool {
+    let Ok(real) = original.canonicalize() else {
+        return false;
+    };
+    config
+        .roots
+        .iter()
+        .any(|r| r.moves_files && r.mount.canonicalize().is_ok_and(|m| real.starts_with(m)))
+}
+
 fn signed_in(app: &App) -> Option<(&crate::signin::SignIn, Person)> {
     Some((app.signin.as_ref()?, crate::person::current()?))
 }
@@ -529,14 +540,15 @@ pub struct Discovery {
     last: Option<Instant>,
 }
 
-/// `crate::hooks::sidecar_created`: a new sidecar beside a photo in Immich's library. Immich only moves a sidecar
-/// with its original when it knows of it, so it is asked to look — at most once an hour, with the admin key.
+/// `crate::hooks::sidecar_created`: a new sidecar beside a photo in a folder Immich moves files in (`moves_files`,
+/// its internal library). Immich only moves a sidecar with its original when it knows of it, so it is asked to
+/// look — at most once an hour, with the admin key. An external library's scan finds sidecars by itself.
 pub(crate) fn sidecar_created(app: &Arc<App>, original: &Path) {
     let Some(s) = app.signin.as_ref() else { return };
     let Some(key) = s.admin_key.clone() else {
         return;
     };
-    if immich_path(&app.config, original).is_none() {
+    if immich_path(&app.config, original).is_none() || !moves_files(&app.config, original) {
         return;
     }
     let delay = {
@@ -685,5 +697,24 @@ mod tests {
         };
         assert!(q("/open?immich=00000000-0000-4000-8000-000000000001").is_ours());
         assert!(!q("/open?path=%2Fphotos%2Fa.NEF").is_ours());
+    }
+
+    /// A new sidecar is announced to Immich only in a folder it moves files in.
+    #[test]
+    fn only_a_folder_immich_moves_files_in_asks_for_discovery() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (internal, external) = (tmp.path().join("internal"), tmp.path().join("external"));
+        for d in [&internal, &external] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("a.NEF"), b"raw").unwrap();
+        }
+        let mut moving = Root::new("internal", internal.clone());
+        moving.moves_files = true;
+        let config = Config {
+            roots: vec![moving, Root::new("external", external.clone())],
+            ..Default::default()
+        };
+        assert!(moves_files(&config, &internal.join("a.NEF")));
+        assert!(!moves_files(&config, &external.join("a.NEF")));
     }
 }

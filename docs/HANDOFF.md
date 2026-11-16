@@ -92,7 +92,12 @@ the default; start E once the core has the full build's features — it does not
 
 ## Parity with the full build, before step E (2026-11-16)
 
-The owner's condition for starting step E: the same features in both. **Not met**; the migration has not started.
+The owner's condition for starting step E: the same features in both. Not met on 2026-11-16 morning; the owner
+then asked for the three differences below to be brought back (2026-11-16), and **they are** (commit "Sign-in: the
+folders a person may browse, export jobs, moves_files"): `signin::browsable_folder` through `person::folder` and
+`person::may_open_paths`, `[server] allow_path_open` and `Root::moves_files` (module `immich`), and `Job::person`.
+Tested: unit tests for each; `signin-smoke.mjs` 16/16 (it now opens its photo from its folder, and checks that
+`/open?path=` is refused with sign-in), `immich-source-smoke.mjs` 14/14, `immich-intake-smoke.mjs` all checks.
 
 **What "the full build" is.** Production runs `sidecar:local`, built 2026-11-09 from `light-model` at 57cc893;
 the original's `origin/main` (4eba68d) is that and two research notes. Of the original's 50 other branches, all
@@ -104,7 +109,7 @@ never merged) and `clarity` (89 %). None is in production.
 format, every Svelte component and page, `sidecar-dev`'s commands, the configuration's keys and the environment
 variables read.
 
-**Diverging, and not decided:**
+**Diverging, and not decided** (as found; all three since brought back):
 
 1. **Which folders a signed-in person may browse and open (module `immich`).** In the full build, with Immich
    configured, a folder Immich holds (`immich_prefix`) is not browsable; a `per_user` folder is narrowed to the
@@ -389,7 +394,8 @@ with `testdata/cache/immich/stub.toml` holding `[immich] url = "http://host.dock
 For Immich as a source, the stub also takes a library folder — Alice's assets are the photos under its `alice/`, a
 copy: `node web/scripts/immich-stub.mjs 18283 /src/testdata/cache/library/smoke/immich` — and the server
 `testdata/cache/immich/source.toml`, which adds `admin_api_key_file` and a root `immich_prefix = "/data/library"`
-mounted there. Then `immich-source-smoke.mjs <url> http://127.0.0.1:18283`.
+mounted there, marked `moves_files = true` (the stand-in plays Immich's internal library, and only such a folder
+asks Immich to discover a new sidecar). Then `immich-source-smoke.mjs <url> http://127.0.0.1:18283`.
 
 For sharing, picks and importing: the stub over `/src/testdata/cache/library/smoke/immich-intake` (two different
 photos both called `pair.NEF` under `alice/a` and `alice/b`), the server with `testdata/cache/immich/intake.toml`

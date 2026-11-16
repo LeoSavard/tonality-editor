@@ -56,6 +56,11 @@ pub struct Server {
     /// Accept parity renders from a browser (`POST /api/debug/parity`), for checking a phone's WebGPU against the
     /// server's. Development only: the fixtures are in development builds alone.
     pub parity_uploads: bool,
+    /// With sign-in (module `immich`): whether a signed-in person may open a photo by its path, `/open?path=…`.
+    /// Off by default: the folders they may browse are theirs to open, and Immich says which of its photos are.
+    /// Without sign-in there is one person, who may always.
+    #[cfg(feature = "immich")]
+    pub allow_path_open: bool,
 }
 
 impl Default for Server {
@@ -66,6 +71,8 @@ impl Default for Server {
             web_root: None,
             state_dir: "/state".into(),
             parity_uploads: false,
+            #[cfg(feature = "immich")]
+            allow_path_open: false,
         }
     }
 }
@@ -95,6 +102,12 @@ pub struct Root {
     #[cfg(feature = "immich")]
     #[serde(default)]
     pub per_user: bool,
+    /// Immich moves the originals here (its storage template, the internal library): a new sidecar is one Immich
+    /// must be asked to discover, or it would leave it behind when it moves the photo. Off for an external
+    /// library, which Immich's own scan reads.
+    #[cfg(feature = "immich")]
+    #[serde(default)]
+    pub moves_files: bool,
     /// The editing folder (module `immich`): photos imported from a device land here instead of in Immich. At
     /// most one root is; the first one marked wins.
     #[cfg(feature = "immich")]
@@ -131,6 +144,8 @@ impl Root {
             month_locale: english(),
             #[cfg(feature = "immich")]
             per_user: false,
+            #[cfg(feature = "immich")]
+            moves_files: false,
             #[cfg(feature = "immich")]
             intake: false,
             #[cfg(feature = "immich")]

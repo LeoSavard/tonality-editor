@@ -229,6 +229,23 @@ pub(crate) async fn admitted(app: &App, p: &Person, key: &str) {
     }
 }
 
+/// The part of `root` a signed-in person may browse, and open photos in by path: none of a folder Immich holds
+/// (its photos are opened through Immich, which says who may see each), their own subfolder of a per-person one
+/// (storage label, or id), the whole of any other.
+pub(crate) fn browsable_folder(
+    root: &crate::config::Root,
+    p: &Person,
+) -> Option<std::path::PathBuf> {
+    if root.immich_prefix.is_some() {
+        return None;
+    }
+    Some(if root.per_user {
+        root.mount.join(p.storage_label.as_deref().unwrap_or(&p.id))
+    } else {
+        root.mount.clone()
+    })
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignInBody {
@@ -349,5 +366,29 @@ mod tests {
             public("/api/health") && public("/api/session") && public("/") && public("/edit/abc")
         );
         assert!(!public("/api/recent") && !public("/api/assets/abc/edit") && !public("/open"));
+    }
+
+    /// A folder Immich holds is no one's to browse; a per-person one is each person's own subfolder.
+    #[test]
+    fn the_folders_a_person_browses() {
+        let p = |label: Option<&str>| Person {
+            id: "u-1".into(),
+            name: String::new(),
+            email: String::new(),
+            api_key: String::new(),
+            storage_label: label.map(String::from),
+        };
+        let plain = crate::config::Root::new("Plain", "/photos");
+        assert_eq!(browsable_folder(&plain, &p(None)), Some("/photos".into()));
+        let mut held = crate::config::Root::new("Immich", "/data/library");
+        held.immich_prefix = Some("/data/library".into());
+        assert_eq!(browsable_folder(&held, &p(None)), None);
+        let mut per = crate::config::Root::new("People", "/people");
+        per.per_user = true;
+        assert_eq!(
+            browsable_folder(&per, &p(Some("ann"))),
+            Some("/people/ann".into())
+        );
+        assert_eq!(browsable_folder(&per, &p(None)), Some("/people/u-1".into()));
     }
 }
