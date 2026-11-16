@@ -148,6 +148,14 @@ run "$work/ro" '' --core "${answers[@]}" --set "photos=$work/photos/a:$work/phot
 check "read-only: the folder mounted :ro" has "$work/ro/compose.yaml" "$work/photos/a:/photos/a:ro\""
 check "read-only: but the one listed writable, not" has "$work/ro/compose.yaml" "$work/photos/b:/photos/b\""
 
+# --config with the configuration where a generated sidecar.toml would go: kept, used as it is.
+mkdir -p "$work/cfg"
+printf '[[roots]]\nname = "a"\nmount = "/photos/a"\n' > "$work/cfg/sidecar.toml"
+run "$work/cfg" '' --core --config "$work/cfg/sidecar.toml" "${answers[@]}" --set "mount_0=$work/photos/a" \
+  --set heif=0 --set browser_raw=1 --set project=t-cfg || { cat "$work/err"; exit 1; }
+check "--config in the install's folder: kept" has "$work/cfg/sidecar.toml" 'mount = "/photos/a"'
+check "--config: its root mounted" has "$work/cfg/compose.yaml" "$work/photos/a:/photos/a\""
+
 # 6. Ticking depth ticks masks.
 depth="$work/depth"
 run "$depth" '' --modules depth "${answers[@]}" --set heif=0 --set browser_raw=0 --set project=t-depth \
