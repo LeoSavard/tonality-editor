@@ -132,6 +132,8 @@ white and Film to be merged and for an overall look at the logic and UI/UX with 
 - **`/api/stocks` took 1.2 s and stalled other requests** under load: fixed (read, not re-checked; off the runtime).
 - **[UX-REVIEW.md](UX-REVIEW.md)**: findings by priority with proposals. Waiting on the owner: which to build, in
   particular the save model (automatic, or Save with a "not saved" status) and a Basic view.
+- **[UX-PLAN.md](UX-PLAN.md)** (2026-11-17): the review judged against standard practice for a 70 % phone /
+  30 % desktop use, in nine ordered steps. Waiting on the owner: its section 4's five decisions.
 
 ## Step E: the owner's install, beside production (2026-11-16) — STOP, for the owner to look
 
