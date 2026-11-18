@@ -11,6 +11,14 @@ ordered, testable steps. Nothing here changes colour or tone.
   A **glossary** explains every concept, with the formulas the code uses (Part B, step B5).
 - **Structure:** the editor being one file for every device is to go. The website is **redesigned from the
   ground up, modular as the core is** (Part A), not just split.
+- **Saving:** automatic wherever it covers the case, a manual control wherever it can't (B2 lists every case).
+- **Groups:** the recommended order; each group titled by its main word, its contents as a subtitle (Colour —
+  White balance, Mixer, Grading, LUT).
+- **Migration:** replaced in stages; each stage deletes the old code it replaces. No setting, no old editor kept
+  beside the new.
+- **On the photo:** the loupe and the histogram stay; the other toggles go in View.
+- **Glossary maths:** asked "why one over the other?" — answered in the doc (both end as the same MathML; TeX is
+  far shorter to write and check, at the cost of one build-time tool). Still open.
 
 ## 1. Yardsticks, and what "70 % phone" changes
 
@@ -117,7 +125,8 @@ the core does with its builds.
 ## A2. How it is built: designed from scratch, moved in by pieces
 
 The design is new; the move is incremental, because the GPU pipeline and the gestures are the risky part and
-the ~40 Playwright smoke scripts (`web/scripts/*-smoke.mjs`) are the safety net.
+the ~40 Playwright smoke scripts (`web/scripts/*-smoke.mjs`) are the safety net. **Each stage deletes the old
+code it replaces** (owner, 2026-11-18): no setting, no old editor kept beside the new.
 
 1. **The kit and tokens** (`lib/ui/kit/`, `layout.css`): each component enforces its own minimum target (44 pt
    coarse / 24 px fine), type scale 12 / 14 / 16, `--color-muted-raised` (#a8a8a8, 4.9 : 1 on `raised`), solid
@@ -127,12 +136,13 @@ the ~40 Playwright smoke scripts (`web/scripts/*-smoke.mjs`) are the safety net.
    *Vitest* (MIT), in `NOTICE` and `THIRD_PARTY_NOTICES.md`.
 3. **Registry and manifests**: the fourteen sections and the module controls become tools; `edit-view.ts`'s
    `CONTROLS`/`PICKS` move into the manifests and are rebuilt from the registry; `editor-smoke.mjs` reads it.
-4. **The surfaces**, phone first (A3), on the new route behind a setting (*Settings → New editor*, off by
-   default), so the owner can switch back and forth on their phone during the work.
-5. **Parity of behaviour**: every smoke script passes against the new editor (selectors by role and name, which
-   the kit keeps); the crawler shows no regression against the step 0 baseline; render parity unchanged (pixels
-   come from the same `lib/gpu`).
-6. **The switch**: the new editor becomes the default; the old page and its setting are deleted one release later.
+4. **The surfaces**, phone first (A3): the phone layout replaces the page's phone markup, then the desktop
+   layout its side panel.
+5. **Every stage lands only when** every smoke script passes (selectors by role and name, which the kit keeps),
+   the crawler shows no regression against the step 0 baseline, and render parity is unchanged (pixels come from
+   the same `lib/gpu`). With no old editor to fall back on, the way back is the previous release (`./install
+   --back`).
+6. **Last stage:** nothing of the old page is left; the route is about 100 lines.
 
 Home, folders and Settings are rebuilt on the same kit and surfaces (A4).
 
@@ -146,7 +156,7 @@ Portrait (most use):
 │    Saved                     │  status line
 │                              │
 │           PHOTO              │  ≥ 50 % of the height
-│                         [◐]  │  View: histogram, focus peaking, loupe, split, camera, proof, AF point, output space
+│ [▤][⌕]                  [◐]  │  histogram and loupe stay on the photo; View: focus peaking, split, camera, proof, AF point, output space
 ├──────────── ── ──────────────┤
 │  Light   Curve               │  sub-tabs, 44 pt
 │  Exposure ⓘ          +0.35   │
@@ -156,6 +166,7 @@ Portrait (most use):
 └──────────────────────────────┘
 ```
 
+- The histogram and the loupe keep their own 44 pt toggles on the photo (owner); the rest go in View.
 - Landscape: the same pieces as a side rail; photo ≥ 60 % of the width.
 - The sheet keeps the owner's hold-then-drag handle; a tap on it also steps compact → medium → tall (optional).
 - Slider value field 16 px on touch.
@@ -187,12 +198,27 @@ Small enough not to wait for the rebuild, and one of them is wrong advice on the
 - **Contrast:** `--color-muted-raised` on raised surfaces.
 - **iOS zoom:** the slider's value field at 16 px on touch.
 
-## B2 — Saving and status (S)
+## B2 — Saving and status (M)
 
-*Recommended (decision 1):* automatic, as the code already does: Save removed; a status line — "Saved",
-"Saving…", "Kept on this device — this folder is read-only", "Couldn't save — Retry"; a save on leaving the
-editor (`beforeNavigate`, keepalive) and on Export. Named versions stay with History → Take snapshot. Tests in
-`lib/editor/` for each state.
+The owner's answer: automatic wherever it covers the case, a manual control wherever it can't. Every case the
+editor meets (`lib/state/edit-session.svelte.ts`), and what covers it:
+
+| Case | Today | Automatic | Manual control |
+|---|---|---|---|
+| You change something | Saved 4 s after you stop | Same | Tap the status line ("Unsaved") to save now |
+| You leave the photo by the back arrow | Left to the 4 s timer | Saved on leaving (`beforeNavigate`) | — |
+| You close the tab or switch apps | Saved as the page hides (`keepalive`) | Same; an edit over the browsers' 64 KiB `keepalive` cap (to be measured with masks) stays a draft and is saved on return | — |
+| A save fails (network, server) | Error shown, **never retried** (`save()` catches, no new checkpoint) | Retried with growing waits; the draft stays | Retry |
+| No network | As a failed save | Saved on `online` | Retry |
+| Folder read-only, or not allowed | Save offered, can't work | Kept on this device as a draft | Export; Discard this device's changes |
+| Another device saved since this device's draft | **Draft dropped silently** (`load()` uses a draft only when its `baseEtag` matches) | — | Keep mine (saved on the draft's base, so it forks beside theirs in History) or Discard |
+| Unsaved changes restored on this device | A note | Saved like any change | Discard this device's changes |
+| Saved elsewhere while open | Both kept (`forked`), a note | Same | See History |
+| A version you want to name | — | — | Take snapshot (exists) |
+| Edited by a newer Sidecar | Read-only | — | None: update Sidecar |
+
+The Save button goes; the status line reads Saved, Saving…, Unsaved, Kept on this device, or Couldn't save.
+Tests in `lib/editor/` for every row.
 
 ## B3 — Waiting (S)
 
@@ -202,7 +228,8 @@ something photo-shaped within 100 ms of the tap.
 
 ## B4 — Less at once (M; decision 2)
 
-- Groups and order come from the manifests. *Recommended:* **Crop · Light** (Light, Curve) **· Colour** (White
+- Groups and order come from the manifests, each group titled by its main word with its contents as a
+  subtitle (on a phone the subtitle heads the open sheet; the strip keeps the one word). *Chosen:* **Crop · Light** (Light, Curve) **· Colour** (White
   balance, Mixer, Grading, LUT) **· Effects** (Black & white and film, Depth) **· Detail** (Noise and
   sharpening, Retouch) **· Lens · Masks · History**.
 - Each control may be marked `advanced` in its manifest; those fold under "More" in their tool (remembered per
@@ -254,16 +281,11 @@ UX-REVIEW.md.
 
 ## 3. Decisions for the owner
 
-1. **Save model (B2).** *Recommended:* automatic, which the code already does. Alternative: Save kept, with "Not
-   saved yet" and a prompt when leaving.
-2. **Tool order and groups (B4).** The recommendation above, or the review's Basic / Colour / Effects / Repair /
-   Local / History.
-3. **Glossary maths (B5).** TeX converted by Temml at build (recommended: easier to write and check), or
-   hand-written MathML (no dependency).
-4. **The new editor beside the old (A2.4).** *Recommended:* behind a setting until every smoke passes, then the
-   default. Alternative: replace in place, branch by branch.
-5. **View toggles on a phone (A3).** *Recommended:* all of them in the View sheet, output space included (also in
-   Export and Settings).
+Answered 2026-11-18 (top of this file), except:
+
+- **Glossary maths (B5).** TeX converted by Temml at build (recommended: one short line per formula against 5–10×
+  as much nested MathML, easier to check against the code; nothing extra reaches the phone), or hand-written
+  MathML (no dependency).
 
 ## 4. Order and size
 
@@ -276,12 +298,12 @@ S ≈ a day, M ≈ 2–3 days, L ≈ a week.
 | 3 | A2.1 Kit and tokens | M | — |
 | 4 | A2.2 Headless editor + unit tests | L | — |
 | 5 | A2.3 Registry and manifests | M | — |
-| 6 | A3 Phone surface (portrait, landscape), behind the setting | L | decision 4, 5 |
-| 7 | B2 Saving and status · B3 Waiting | S + S | decision 1 |
-| 8 | B5 Glossary (structure, tests, first entries) | M, then ongoing | decision 3 |
-| 9 | B4 Less at once | M | decision 2 |
+| 6 | A3 Phone surface (portrait, landscape), replacing the page's | L | — |
+| 7 | B2 Saving and status · B3 Waiting | M + S | — |
+| 8 | B5 Glossary (structure, tests, first entries) | M, then ongoing | the maths choice |
+| 9 | B4 Less at once | M | — |
 | 10 | Desktop surface; A4 home, folders, Settings | M + M | — |
-| 11 | A2.5–6 Parity and the switch | M | the owner, on their phone |
+| 11 | A2.6 Last stage: nothing of the old page left | M | the owner, on their phone |
 | 12 | B6 People | S | — |
 
 Gates on every step: `./dev/run npm run check`, the unit tests, every smoke script, the crawler at both widths
