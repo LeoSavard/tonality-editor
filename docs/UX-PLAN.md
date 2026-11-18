@@ -1,221 +1,295 @@
-# UX plan: phone first (2026-11-17)
+# UX plan: a modular, phone-first website (2026-11-18)
 
-The website update that answers [UX-REVIEW.md](UX-REVIEW.md). Each of its findings is judged against standard
-design practice, re-weighted for how Sidecar is used — **about 70 % on a phone, 30 % on a computer** — and turned
-into ordered, testable steps. Nothing here changes colour or tone; renames, groupings and the save model are
-proposals for the owner (section 4).
+The website update that answers [UX-REVIEW.md](UX-REVIEW.md). Each finding is judged against standard design
+practice, weighted for how Sidecar is used — **about 70 % on a phone, 30 % on a computer** — and turned into
+ordered, testable steps. Nothing here changes colour or tone.
 
-## 1. What "70 % phone" changes
+**The owner's answers so far (2026-11-18):**
 
-The review measured the desktop thoroughly and the phone barely: at 390 px the crawler audited only the editor's
-first screen (22 controls, no section opened) and could not time the first picture. A phone-first plan therefore
-starts by measuring the phone (step 0) and judges every finding by its phone weight first.
+- The review's findings: agreed in most cases.
+- **Words:** accurate terms stay, specialised ones included; they are not to be swapped for what other apps say.
+  A **glossary** explains every concept, with the formulas the code uses (Part B, step B5).
+- **Structure:** the editor being one file for every device is to go. The website is **redesigned from the
+  ground up, modular as the core is** (Part A), not just split.
 
-The yardsticks, as applied here:
+## 1. Yardsticks, and what "70 % phone" changes
 
 | # | Rule | Source |
 |---|---|---|
-| R1 | Design at 390 × 844 first; the desktop panel is the enhancement, not the reference. | Mobile-first (Wroblewski); Material 3 window classes |
-| R2 | While editing, the photo keeps at least half the screen in portrait and 60 % in landscape. | HIG "Photo editing": content first, controls defer to it |
-| R3 | Frequent actions sit in the lower third (thumb zone); rare ones at the top or in a sheet. | Hoober's thumb-zone studies; HIG / Material bottom navigation |
+| R1 | Design at 390 × 844 first; the desktop is a second layout, not the reference. | Mobile-first; Material 3 window size classes |
+| R2 | While editing, the photo keeps at least half the screen in portrait and 60 % in landscape. | HIG, photo editing: content first |
+| R3 | Frequent actions in the lower third (thumb zone); rare ones at the top or in a sheet. | Hoober's thumb-zone studies; HIG / Material bottom navigation |
 | R4 | Touch targets 44 × 44 pt on a coarse pointer; 24 px minimum (32 preferred) on a fine one. | HIG; Material 48 dp; WCAG 2.2 2.5.8 |
-| R5 | No information behind hover alone: every `title` tooltip has a tap equivalent or is redundant. | WCAG 1.4.13; touch has no hover |
-| R6 | Text: 12 px floor, 14 px for anything read on a phone, **16 px in any text input** (iOS Safari zooms the page on focus below 16 px). | HIG Dynamic Type; WebKit behaviour |
-| R7 | One tool at a time on a phone; progressive disclosure everywhere. | NN/g progressive disclosure; Lightroom mobile, Snapseed |
-| R8 | Save automatically; show status as text, never as a disabled button. | HIG "Saving"; Nielsen 1 (status) and 5 (error prevention) |
-| R9 | Over 1 s needs a progress cue, under 0.1 s needs none; show something useful at once (progressive image load). | Nielsen's response-time limits |
-| R10 | Plain words first, the specialist term second or behind ⓘ; keep the terms the target apps have already taught (Exposure, Highlights, Clarity, Luminance). | Nielsen 2 (match the real world) |
+| R5 | Nothing behind hover alone: every tooltip has a tap equivalent. | WCAG 1.4.13; touch has no hover |
+| R6 | Text: 12 px floor, 14 px for reading on a phone, **16 px in text inputs** (iOS Safari zooms the page below that). | HIG; WebKit behaviour |
+| R7 | One tool at a time on a phone; progressive disclosure everywhere. | NN/g; Lightroom mobile, Snapseed |
+| R8 | Save automatically; show status as text, never as a disabled button. | HIG "Saving"; Nielsen 1 and 5 |
+| R9 | Over 1 s needs a progress cue; show something useful at once. | Nielsen's response-time limits |
+| R10 | Precise terms, each one a tap away from its definition. | Owner's decision; Nielsen 6 and 10 (recognition, help in context) |
+
+The review measured the phone barely: at 390 px the crawler audited only the editor's first screen and could not
+time the first picture. Measuring the phone comes first (step 0).
 
 ## 2. The findings, judged
 
-| Review finding | Review | Verdict against practice | Phone weight | Plan priority |
-|---|---|---|---|---|
-| Save model unclear | P1 | **Agree, and cheaper than the review thought**: the editor already saves to the sidecar 4 s after each gesture and when the tab hides (DESIGN.md, "Drafts", "Checkpoints"). The Save button misdescribes what already happens. | High: frees the crowded phone header | **1** |
-| Read-only notice wrong | P1 | **Agree** (Nielsen 9: precise cause, constructive fix). The probe (`sidecar_xmp::writable_beside`, `access(W_OK)`) already gets `EROFS` and `EACCES` separately; only the mapping is missing. | Same everywhere | **1** |
-| Photo covered on a phone | P1 | **Agree, and the most important for this split**, beyond what the review saw: no landscape layout, and the tool row sits mid-sheet, out of thumb reach (section 3). | Highest | **1** |
-| Too much at once | P1 | **Agree with progressive disclosure, not with a global "Basic view" mode.** A mode toggle is a known source of mode errors ("where did my slider go?"), and none of the reference apps have one. Use order + disclosure instead: the basic tools first, specialist controls under "More" inside each section, help as one line + ⓘ. On a phone the sheet already shows one section, so the problem there is density per section and 66-word help paragraphs in a sheet ~400 px tall. | High (density) | **2** |
-| Jargon | P1 | **Agree, with limits** (R10): drop units and physics words from labels, but keep the vocabulary Lightroom/Snapseed already taught — "Luminance" in the mixer and "Clarity" stay. "LUT" → **"Profile"** follows Lightroom's own name for the same thing. Server errors become sentences. | Medium | **2** |
-| Targets and text too small | P2 | **Agree**; on a phone 44 pt (R4), not 24 px. Sliders already pass (`Slider.svelte`: 44 px track on touch); the failures are chips, toggles, header buttons, `size-9` (36 px) undo/redo, the 28 px sub-tabs. | High | **1** (comes with the phone layout) |
-| Contrast 3.48 : 1 | P2 | **Agree.** `--color-muted` #8d8d8d passes on `ground` and (4.56) on `panel` but fails on `raised`. Also: chips over the photo on `bg-ground/80` can't guarantee contrast on a bright photo — make them solid. | Medium (outdoor screens make it worse) | **2** |
-| Waiting without feedback | P2 | **Agree, and go further** (R9): show the photo's existing thumbnail (`/api/assets/{key}/thumb`, already made for Recent) scaled up at once under "Opening…", then the proxy. Perceived wait drops on slow mobile links, where it matters most. | High (mobile networks) | **2** |
-| Grouping and names | P3 | **Agree with task grouping**; propose aligning with the taxonomy Lightroom mobile users know (Light, Colour, Effects, Detail, Optics) instead of a new "Basic" group: order does what "Basic" would. | Medium (the groups become the phone's tool strip) | **2** |
-| First-run home page | P3 | **Agree.** A single 20 px chip as the only way in fails R4 on a phone and doesn't look like a way in. | Medium (first impression) | **3** |
-| Icon-only buttons | P3 | **Agree, and promote on phones**: tooltips don't exist on touch (R5), so the panel toggle's meaning is invisible there. Give ambiguous icons a label. | Medium | **2** |
+| Review finding | Verdict against practice | Phone weight | Where |
+|---|---|---|---|
+| **Save model unclear** (P1) | Agree, and cheaper than the review thought: the editor already saves to the sidecar 4 s after each gesture and when the tab hides (DESIGN.md, "Drafts", "Checkpoints"). The Save button misdescribes it. Missing: a save on in-app back. | High | B2 |
+| **Read-only notice wrong** (P1) | Agree (Nielsen 9). `sidecar_xmp::writable_beside` already gets `EROFS` and `EACCES` apart; only the mapping is missing. | Same everywhere | **0b, now** |
+| **Photo covered on a phone** (P1) | Agree, the most important for this split, and worse than seen: no landscape layout, the tool row mid-sheet out of thumb reach. | Highest | A3 |
+| **Too much at once** (P1) | Agree with progressive disclosure, **not** a global "Basic view" mode (mode errors; none of the reference apps has one). Order + "More" inside sections + one-line help with ⓘ. | High | B4 |
+| **Jargon** (P1) | **Changed by the owner:** precise terms stay. What remains true: no repository paths in the UI, no raw server errors without a sentence, and no term without a definition one tap away. | Medium | B5 |
+| **Targets and text too small** (P2) | Agree; 44 pt on phones. Sliders already pass; chips, toggles, 36 px undo/redo, 28 px sub-tabs fail. | High | A2 (in the kit) |
+| **Contrast 3.48 : 1** (P2) | Agree: `--color-muted` fails only on `raised`. Chips over the photo on `bg-ground/80` can fail over bright photos. | Medium | **0b, now** |
+| **Waiting without feedback** (P2) | Agree; show the existing thumbnail at once, then the proxy. | High (mobile networks) | B3 |
+| **Grouping and names** (P3) | Agree with task grouping; the groups become the phone's tool strip. | Medium | B4 |
+| **First-run home page** (P3) | Agree: a 20 px chip as the only way in. | Medium | A4 |
+| **Icon-only buttons** (P3) | Agree, more so on phones (no tooltips). | Medium | A2 |
 
-## 3. Found while planning (phone, not in the review)
+**Found while planning:** no landscape layout (a phone on its side keeps the bottom sheet at 48 dvh: ~200 px of
+photo); iOS zooms on the slider's number field (`text-xs`); the tool row sits mid-sheet; the crawler never opens
+a section on a phone nor emulates touch; in-app back doesn't save explicitly; and the editor is one
+2,684-line component that every change edits.
 
-- **N1 — No landscape layout.** The layout switches at `min-width: 1024px` only (`wide`); a phone on its side
-  (844 × 390) keeps the bottom sheet at 48 dvh, so the photo gets ~200 px of height. Practice (Lightroom mobile,
-  Photos): in landscape the tools move to a side rail. Proposal: a side panel when the viewport is short and
-  landscape (`(orientation: landscape) and (max-height: 500px)`), using the phone's one-tool-at-a-time content.
-- **N2 — iOS zoom on the slider's number input.** `Slider.svelte` types values in a `text-xs` field; iOS Safari
-  zooms the page to any focused input under 16 px, and the page's own zoom is disabled (`page-zoom.ts`), so the
-  user is stranded zoomed in. Fix: 16 px on coarse pointers.
-- **N3 — The tool row is in the middle of the sheet** (header → tabs → content), the hardest place to reach
-  one-handed. Practice (Lightroom mobile, Snapseed, iOS tab bars): the tool strip sits at the very bottom and the
-  section's controls above it.
-- **N4 — Measurement blind spots on phones**: the crawler opens no section at 390 px, can't time the first
-  picture there, and never runs a coarse pointer (so `pointer-fine:` styles are what it measures). Step 0.
-- **N5 — In-app back doesn't save explicitly.** Leaving with the back arrow relies on the 4 s checkpoint timer or
-  on the tab hiding; an automatic-save model needs a commit on leave (SvelteKit `beforeNavigate`, keepalive).
-- **N6 — The editor is one 2,684-line component** (`routes/edit/[key]/+page.svelte`), with the same chip markup
-  written out ~20 times. The phone and desktop chrome must be split out first, or every step below edits the same
-  file and the styling drifts again.
+# Part A — The rebuild: a modular website
 
-## 4. Decisions for the owner
+## A1. Why, and the shape
 
-Each is a question with a recommendation; the step that needs it waits for the answer.
+The core is modular: a module is a cargo feature, declares once which edit fields it owns
+(`sidecar_color::needs`), plugs in through named hooks, and is announced by `/api/capabilities`. The web is not:
+`lib/modules/<name>/` holds components, but `routes/edit/[key]/+page.svelte` imports all fourteen sections and
+every module by hand, and also carries the GPU orchestration, crop maths, brush, retouch, the five pickers,
+gestures, keys, the phone sheet and the desktop panel. Adding one control touches three web files besides its
+section (ARCHITECTURE.md, "Adding a develop control", items 6–7), and every device shares one layout tree.
 
-1. **Save model (step 2).** *Recommended:* automatic, which is what the code already does. Remove Save; show a
-   status line — "Saved", "Saving…", "Changes kept on this device — this folder is read-only", "Couldn't save —
-   Retry". Named versions stay with History → Take snapshot. Alternative: keep Save and add "Not saved yet" and a
-   prompt when leaving.
-2. **Tool order and grouping (step 4).** *Recommended phone strip, left to right:* **Crop · Light** (Light,
-   Curve) **· Colour** (White balance, Mixer, Grading, Profile) **· Effects** (Black & white and film, Depth)
-   **· Detail** (Noise and sharpening, Retouch) **· Lens · Masks · History**. The same groups as the desktop
-   panel's headings. Alternative: the review's Basic / Colour / Effects / Repair / Local / History.
-3. **Renames (step 5).** The glossary in step 5; each row to accept or refuse.
-4. **The sheet's hold-then-drag handle** (the owner's call, kept). Practice is snap heights (iOS/Material
-   detents). *Recommended:* keep hold-then-drag, add a tap on the handle cycling compact → medium → tall.
-   Optional.
-5. **What the View sheet holds on a phone (step 3).** *Recommended:* Histogram, Focus peaking, Loupe, Compare
-   (Split), Camera's rendering, Proof, AF point, and Output colour space (sRGB / P3; also in Export and Settings).
+**The new shape, mirroring the core:**
 
-## 5. The update, in order
+```
+routes/                       thin: load data, pick a surface — no logic
+  edit/[key]/+page.svelte       ~100 lines
+lib/editor/                   the headless editor: state and behaviour, no markup
+  session.svelte.ts             the edit, undo, saving, history (today's EditSession, kept)
+  view.svelte.ts                zoom, pan, compare, overlays shown, output space
+  render.ts                     GPU passes, schedule, draw, device loss, server fallback
+  geometry.ts                   crop / straighten / keystone maths
+  input.ts                      one pointer-mode machine: view | crop | brush | spot | pick(white|base|focus|probe)
+  keys.ts                       keyboard shortcuts, as a table
+lib/tools/<id>/               one folder per tool — the web's equivalent of a module's crate
+  tool.ts                       the manifest (below)
+  Panel.svelte                  its controls
+  Overlay.svelte                its on-photo handles, if any (crop, gradient, spots)
+lib/modules/<name>/           a module's tools, view toggles and loaders, registered the same way
+lib/registry.ts               collects every manifest; filters by `hasModule`; orders and groups
+lib/ui/kit/                   the design system: Button, IconButton, Chip, Tabs, Sheet, Info, Slider, Status
+lib/surfaces/                 layouts only, composed from the kit and the registry
+  phone/                        portrait: top bar, photo, sheet, bottom tool strip
+  phone-landscape/              side rail
+  desktop/                      side panel of sections
+  layout.svelte.ts              which surface: window class by width *and* height, not one breakpoint
+lib/glossary/                 the glossary's entries (Part B, B5)
+lib/gpu, lib/local, lib/color kept as they are: already modules, tested by parity
+```
 
-One commit (or pull request) per step; each step leaves the app shippable. Sizes: S ≈ a day, M ≈ 2–3 days,
-L ≈ a week. The gates for every step: `./dev/run npm run check`, the web tests, `editor-smoke.mjs`, and the
-crawler at both widths, with no new failures in its audit table.
+**A tool's manifest** — the one place a tool is declared, as `needs` is for a module's fields:
 
-### Step 0 — Measure the phone (S)
+```ts
+export default defineTool({
+  id: 'light',
+  label: 'Light',
+  group: 'light',            // which strip entry / panel heading
+  order: 10,
+  module: undefined,         // or 'film', 'luts', … — hidden unless the server has it
+  panel: () => import('./Panel.svelte'),     // loaded when first opened: a phone downloads less
+  overlay: undefined,
+  input: undefined,          // a pointer mode it arms, e.g. 'crop'
+  controls: [ /* the CONTROLS / PICKS entries now in edit-view.ts: history summaries, copied looks */ ],
+  terms: ['exposure', 'ev', 'highlights', 'clarity'],   // glossary entries its ⓘ links to
+});
+```
 
-- `web/scripts/crawl.mjs`: at 390 × 844 **and** 844 × 390, emulate touch (`hasTouch`, `isMobile`, coarse
-  pointer) so `pointer-coarse` styles are the ones measured; open **every** tool tab on the phone and audit each as
-  its own screen; time the first picture from the canvas's first non-empty frame (a `data-ready` attribute set by
-  the page) rather than a screenshot; add two measures: **photo area share** while editing (R2) and **text inputs
-  under 16 px** (N2).
-- Re-run, and keep the result as the baseline in `testdata/cache/crawl/baseline/`.
+Adding a control becomes: the Rust steps 1–5 and 8–9 as today, then its `tool.ts` and `Panel.svelte`; no page,
+no list, no smoke script's `GROUP` to edit (the smoke reads the registry).
 
-### Step 1 — Foundation: tokens, small components, the editor split (M)
+**Recommended, not one layout per route:** the surfaces share one route and one headless editor. Separate
+`/m/…` pages per device would duplicate behaviour and break shared links; separate surfaces over one core is what
+the core does with its builds.
 
-- `layout.css`: add `--color-muted-raised` (#a8a8a8, 4.9 : 1 on `raised`), size tokens (`--tap: 44px` coarse /
-  `32px` fine), and the type scale (12 / 14 / 16).
-- `lib/ui/kit/`: `Chip.svelte` (toggle and radio), `IconButton.svelte` (icon + accessible name + optional visible
-  label), `Sheet.svelte` (modal bottom sheet on phones, popover on desktop; focus trap, Escape, swipe down),
-  `Info.svelte` (the ⓘ: tap opens a sheet/popover, never hover-only). Each enforces the minimum target on its own,
-  so the size rule lives in one place.
-- Split `routes/edit/[key]/+page.svelte` into `EditorTopBar`, `ViewControls`, `ToolStrip`, `SectionPanel` and
-  `StatusLine` under `lib/ui/editor/`, with no change of behaviour (screenshots before and after match). Section
-  list and groups move to `lib/ui/editor/sections.ts`.
-- **Done when:** the page component is under ~1,500 lines, no chip is styled inline, the crawler's tables are
-  unchanged.
+## A2. How it is built: designed from scratch, moved in by pieces
 
-### Step 2 — Status and saving (S–M; needs decision 1)
+The design is new; the move is incremental, because the GPU pipeline and the gestures are the risky part and
+the ~40 Playwright smoke scripts (`web/scripts/*-smoke.mjs`) are the safety net.
 
-- Server: `EditState.writable: bool` becomes `write: "ok" | "read-only" | "denied"` from `writable_beside`'s errno
-  (`EROFS` → read-only, `EACCES`/`EPERM` → denied). The TypeScript type is regenerated (ts-rs). Old clients read
-  `writable`: keep it one release.
-- Client (if automatic): remove Save; `StatusLine` shows the save state as text with `role="status"`;
-  commit on leave (`beforeNavigate` + keepalive) and on Export (already). Failed save: the line turns to
-  "Couldn't save — Retry" and the draft stays.
-- The read-only and denied sentences:
-  - read-only: "This folder is read-only, so edits stay on this device. Export still works."
-  - denied: "Sidecar isn't allowed to write in this folder, so edits stay on this device. An administrator can
-    give Sidecar write access."
-  - newer edit (`readOnly`): "This photo was edited with a newer Sidecar. Update Sidecar to change it."
-- Tests: the api's unit test for the three cases (a read-only bind mount needs root; test `EROFS` mapping through
-  a seam); a web test that leaving the editor commits; `signin-smoke` and `editor-smoke` unchanged.
+1. **The kit and tokens** (`lib/ui/kit/`, `layout.css`): each component enforces its own minimum target (44 pt
+   coarse / 24 px fine), type scale 12 / 14 / 16, `--color-muted-raised` (#a8a8a8, 4.9 : 1 on `raised`), solid
+   chips over the photo. `Info` opens a sheet on a phone and a popover on a desktop — never hover-only.
+2. **The headless editor** (`lib/editor/`), extracted from the page with its behaviour unchanged, and **unit
+   tests** for what has none today: geometry, the input machine, keys, saving. That needs a test runner:
+   *Vitest* (MIT), in `NOTICE` and `THIRD_PARTY_NOTICES.md`.
+3. **Registry and manifests**: the fourteen sections and the module controls become tools; `edit-view.ts`'s
+   `CONTROLS`/`PICKS` move into the manifests and are rebuilt from the registry; `editor-smoke.mjs` reads it.
+4. **The surfaces**, phone first (A3), on the new route behind a setting (*Settings → New editor*, off by
+   default), so the owner can switch back and forth on their phone during the work.
+5. **Parity of behaviour**: every smoke script passes against the new editor (selectors by role and name, which
+   the kit keeps); the crawler shows no regression against the step 0 baseline; render parity unchanged (pixels
+   come from the same `lib/gpu`).
+6. **The switch**: the new editor becomes the default; the old page and its setting are deleted one release later.
 
-### Step 3 — The phone layout (L)
+Home, folders and Settings are rebuilt on the same kit and surfaces (A4).
+
+## A3. The phone surface
 
 Portrait (most use):
 
 ```
 ┌──────────────────────────────┐
-│ ←  _D5N3075.NEF   ↶  ↷  ⇪    │  top bar: back, name (middle-ellipsis), undo, redo, export; 44 pt each
-│    Saved                     │  status line under the name
+│ ←  _D5N3075.NEF   ↶  ↷  ⇪    │  back, name (middle ellipsis), undo, redo, export — 44 pt each
+│    Saved                     │  status line
 │                              │
-│           PHOTO              │  ≥ 50 % of the height (R2)
-│                         [◐]  │  one View button → View sheet (decision 5)
+│           PHOTO              │  ≥ 50 % of the height
+│                         [◐]  │  View: histogram, focus peaking, loupe, split, camera, proof, AF point, output space
 ├──────────── ── ──────────────┤
 │  Light   Curve               │  sub-tabs, 44 pt
-│  Exposure            +0.35   │
-│  ━━━━━━━━━━━●━━━━━━━━━━━━━━  │  one section's controls, scrolling
-│  …                           │
+│  Exposure ⓘ          +0.35   │
+│  ━━━━━━━━━━━●━━━━━━━━━━━━━━  │  one tool's controls, scrolling
 ├──────────────────────────────┤
-│ Crop Light Colour Effects …  │  tool strip at the bottom (N3), icons + labels
+│ Crop Light Colour Effects …  │  tool strip at the bottom, icon + label
 └──────────────────────────────┘
 ```
 
-- The seven overlay toggles leave the photo for the View sheet; the file name gets a whole line; undo/redo grow
-  to 44 pt; Export becomes the share icon with a visible name in its sheet.
-- Landscape phone (N1): the same pieces as a right-hand rail — tool strip vertical at the edge, section beside
-  it, photo the rest.
-- Slider value input at 16 px on coarse pointers (N2).
-- Desktop: the toggles under the histogram become `Chip`s at 24 px minimum (32 px row); nothing else moves.
-- **Done when:** on every phone tab, 0 controls under 44 pt and 0 inputs under 16 px; photo share ≥ 50 % portrait,
-  ≥ 60 % landscape; the owner has tried it on their phone.
+- Landscape: the same pieces as a side rail; photo ≥ 60 % of the width.
+- The sheet keeps the owner's hold-then-drag handle; a tap on it also steps compact → medium → tall (optional).
+- Slider value field 16 px on touch.
+- Desktop surface: today's side panel on the kit; toggles as `Chip`s at 32 px.
 
-### Step 4 — Less at once (M; needs decision 2)
+## A4. Home, folders, Settings
 
-- Re-group and re-order the sections (decision 2) in `sections.ts`; on a phone the strip, on the desktop the panel
-  headings, from the same list.
-- Desktop panel: Light and White balance open on first use; all others closed; the open set remembered per
-  device (as now).
-- Per section, mark specialist controls `advanced` and fold them under "More" (closed by default, remembered):
-  e.g. Light's Texture, Dehaze; Detail's radius and threshold; film's interlayer and halation. The list is drafted
-  with the owner on a screen-by-screen A/B, not decided here.
-- Help: one line under a control at most (≤ 15 words); the rest behind `Info` (ⓘ). The film type and developer
-  descriptions become ⓘ too, instead of unfolding under the selection.
-- **Done when:** the desktop panel shows ≤ 60 controls and ≤ 250 words on first open (review: 200 and 700); no
-  phone tab over 120 words.
+- First run: "Choose a folder to start", the folders as full-width tiles (≥ 56 px) with their photo counts.
+- Settings as a labelled 44 pt button. Every page on the kit.
 
-### Step 5 — Words (S; needs decision 3)
+# Part B — The UX work, on the new structure
 
-Draft glossary — label first, term second or in ⓘ:
+## Step 0 — Measure the phone (S)
 
-| Now | Proposed |
-|---|---|
-| Film contrast (γ) | Film contrast (γ in ⓘ) |
-| Halation | Glow around highlights |
-| Interlayer effects | Colour separation |
-| High acutance (developer) | Crisp edges |
-| Orthochromatic / Panchromatic | Red-blind (orthochromatic) / All colours (panchromatic) |
-| Grain "Size" shown in µm | Size shown as fine – coarse (µm in ⓘ) |
-| LUT | Profile |
-| Exposure "EV" suffix | No unit; EV in ⓘ |
-| Output sRGB / P3 | Colour space: Standard (sRGB) / Wide (P3), in the View sheet and Export |
-| "docs/STOCKS.md", "datasheet" | Removed from the UI; a link to Help |
-| XMP sidecar (home) | "Your edits are saved next to each photo; the original is never changed." |
-| API (Settings) | Plain wording per setting |
+`web/scripts/crawl.mjs` at 390 × 844 and 844 × 390 with touch emulated (`hasTouch`, `isMobile`, coarse pointer);
+every tool opened and audited on the phone; first picture timed from a `data-ready` attribute the page sets;
+two new measures, **photo share** while editing and **text inputs under 16 px**. The run is kept as the baseline
+(`testdata/cache/crawl/baseline/`).
 
-- Server errors map to sentences in one place (`lib/api.ts`): 422 from the decoder → "This camera's RAW format
-  isn't supported yet." with LibRaw's words behind ⓘ.
-- The crawler's jargon list stays the check: 0 hits outside ⓘ.
+## Step 0b — Fix now, on the current page (S)
 
-### Step 6 — Waiting (S)
+Small enough not to wait for the rebuild, and one of them is wrong advice on the owner's own install:
 
-- On open: the thumbnail, scaled to fit, under a small "Opening…" (`role="status"`), replaced by the proxy; on a
-  failed open, a sentence and "Back to folder".
-- Recent and folder thumbnails: a shimmer while missing (static under `prefers-reduced-motion`, already global).
-- **Done when:** something photo-shaped is on screen within 100 ms of tapping a photo, on the phone emulation.
+- **Read-only notice:** the server's `writable: bool` becomes `write: "ok" | "read-only" | "denied"` from the
+  errno (`writable` kept one release for old clients). Sentences:
+  - read-only: "This folder is mounted read-only, so edits stay on this device as a draft. Export still works."
+  - denied: "Sidecar's account may not write in this folder, so edits stay on this device as a draft."
+  - Save disabled with the reason, in both cases.
+- **Contrast:** `--color-muted-raised` on raised surfaces.
+- **iOS zoom:** the slider's value field at 16 px on touch.
 
-### Step 7 — The first screen (S)
+## B2 — Saving and status (S)
 
-- Home with no Recent: "Choose a folder to start" and the folders as full-width tiles (≥ 56 px) with their photo
-  counts; Settings as a 44 pt icon button with a visible label.
-- The XMP sentence becomes the one in step 5.
+*Recommended (decision 1):* automatic, as the code already does: Save removed; a status line — "Saved",
+"Saving…", "Kept on this device — this folder is read-only", "Couldn't save — Retry"; a save on leaving the
+editor (`beforeNavigate`, keepalive) and on Export. Named versions stay with History → Take snapshot. Tests in
+`lib/editor/` for each state.
 
-### Step 8 — Check with people (S)
+## B3 — Waiting (S)
 
-- Three people who have never used a RAW editor, **on their own phones**: open a photo, make it brighter and
-  warmer, crop it, find it again tomorrow. Note where they hesitate; no help given. This is the review's own
-  "cheapest next step", and the only check of steps 3–5 that measurement can't do.
-- Re-run the crawler; compare with step 0's baseline; write the results into UX-REVIEW.md.
+On open, the thumbnail (`/api/assets/{key}/thumb`) scaled to fit under "Opening…", then the proxy; a failed open
+says why and offers "Back to folder". Thumbnails being made shimmer (static under reduced motion). Target:
+something photo-shaped within 100 ms of the tap.
 
-## 6. Targets, in one table (crawler, every screen)
+## B4 — Less at once (M; decision 2)
 
-| Measure | Review (desktop) | Phone target | Desktop target |
+- Groups and order come from the manifests. *Recommended:* **Crop · Light** (Light, Curve) **· Colour** (White
+  balance, Mixer, Grading, LUT) **· Effects** (Black & white and film, Depth) **· Detail** (Noise and
+  sharpening, Retouch) **· Lens · Masks · History**.
+- Each control may be marked `advanced` in its manifest; those fold under "More" in their tool (remembered per
+  device). Which ones: chosen with the owner, screen by screen.
+- Help under a control: one line at most; the rest is the glossary entry behind ⓘ.
+- Targets: desktop first open ≤ 60 controls and ≤ 250 words (review: ~200 and ~700); ≤ 120 words per phone tool.
+
+## B5 — Precise words and the glossary (M; decision 3)
+
+**The interface keeps its terms** — γ, halation, interlayer effects, acutance, orthochromatic, panchromatic,
+LUT, EV, sRGB / P3, luminance, chroma — and each one gets a definition one tap away. Changes to wording only
+where something is wrong rather than technical:
+
+- No repository path in the UI ("docs/STOCKS.md" becomes a link to the glossary or Help).
+- A server error gets a sentence, with the original text kept beneath it: "LibRaw can't read this file:
+  Unsupported file format or not RAW file."
+- An inaccurate label is corrected, not simplified; the audit is part of writing each entry.
+
+**The glossary** (`/help/glossary`, and `/help/glossary/<term>` for each entry):
+
+- **One entry per concept**, in `web/src/lib/glossary/<term>.md`: the term and its symbol; a one-line definition
+  (what ⓘ shows); what it does to the photo; **the formula(s), with every symbol defined**; the units and the
+  slider's mapping to them (e.g. grain size 0–100 → µm on a 35 mm frame); **where it is computed** (the Rust or
+  WGSL function, e.g. `Grain::microns` in `sidecar-color`); its source (paper, datasheet, standard); related
+  entries.
+- **Formulas are transcribed from the code that runs**, not from textbooks, so the glossary is the
+  specification's plain-language companion; where the code follows a paper, the entry cites it.
+- **Rendering:** written in TeX, converted at build time to MathML, which Safari, Chrome and Firefox draw
+  natively — no maths script on the phone. Converter: *Temml* (MIT; to be checked and added to `NOTICE` and
+  `THIRD_PARTY_NOTICES.md`), or hand-written MathML if the owner prefers no dependency.
+- **Kept true by tests:** every `terms` id in a manifest has an entry; every entry's code reference names a file
+  and symbol that exist (the test fails when one is renamed or removed, so the entry is revisited); no UI string
+  contains a repository path.
+- **First entries** (from the review's list and the sections): exposure and EV; white balance (temperature,
+  tint); highlights and shadows; the tone curve; clarity, texture, dehaze; luminance, chroma, hue; the colour
+  mixer; colour grading; LUT (3D, interpolation); sRGB, Display P3 and the working space; characteristic curve,
+  density, γ; negative inversion and the film base; interlayer effects; halation; grain and granularity;
+  orthochromatic and panchromatic; developers and acutance; noise reduction and sharpening; lens distortion,
+  vignetting, chromatic aberration; keystone; soft proofing; depth effects; focus peaking; histogram and
+  clipping; demosaicing; highlight reconstruction; ΔE2000.
+- **Who checks it:** each entry's formula against its code (by the author, with a test where the formula can be
+  evaluated against the function), and the owner for wording.
+
+## B6 — Check with people (S)
+
+Three people who have never used a RAW editor, on their own phones: open a photo, make it brighter and warmer,
+crop it, find it again tomorrow. Then the crawler against the baseline, and the results written into
+UX-REVIEW.md.
+
+## 3. Decisions for the owner
+
+1. **Save model (B2).** *Recommended:* automatic, which the code already does. Alternative: Save kept, with "Not
+   saved yet" and a prompt when leaving.
+2. **Tool order and groups (B4).** The recommendation above, or the review's Basic / Colour / Effects / Repair /
+   Local / History.
+3. **Glossary maths (B5).** TeX converted by Temml at build (recommended: easier to write and check), or
+   hand-written MathML (no dependency).
+4. **The new editor beside the old (A2.4).** *Recommended:* behind a setting until every smoke passes, then the
+   default. Alternative: replace in place, branch by branch.
+5. **View toggles on a phone (A3).** *Recommended:* all of them in the View sheet, output space included (also in
+   Export and Settings).
+
+## 4. Order and size
+
+S ≈ a day, M ≈ 2–3 days, L ≈ a week.
+
+| Order | Step | Size | Waits on |
+|---|---|---|---|
+| 1 | 0 Measure the phone | S | — |
+| 2 | 0b Read-only notice, contrast, iOS zoom (current page) | S | — |
+| 3 | A2.1 Kit and tokens | M | — |
+| 4 | A2.2 Headless editor + unit tests | L | — |
+| 5 | A2.3 Registry and manifests | M | — |
+| 6 | A3 Phone surface (portrait, landscape), behind the setting | L | decision 4, 5 |
+| 7 | B2 Saving and status · B3 Waiting | S + S | decision 1 |
+| 8 | B5 Glossary (structure, tests, first entries) | M, then ongoing | decision 3 |
+| 9 | B4 Less at once | M | decision 2 |
+| 10 | Desktop surface; A4 home, folders, Settings | M + M | — |
+| 11 | A2.5–6 Parity and the switch | M | the owner, on their phone |
+| 12 | B6 People | S | — |
+
+Gates on every step: `./dev/run npm run check`, the unit tests, every smoke script, the crawler at both widths
+and both orientations with no regression against the baseline, and render parity unchanged.
+
+## 5. Targets (crawler, every screen)
+
+| Measure | Review | Phone target | Desktop target |
 |---|---|---|---|
 | Controls under 44 pt | 22 of 22 (first screen) | 0 | — |
 | Controls under 24 px | 47–63 | 0 | 0 |
@@ -223,14 +297,12 @@ Draft glossary — label first, term second or in ⓘ:
 | Text inputs under 16 px | not measured | 0 | — |
 | Contrast failures | 2 | 0 | 0 |
 | Photo share while editing | not measured | ≥ 50 % portrait, ≥ 60 % landscape | unchanged |
-| Words on first open | ~700 | ≤ 120 per tab | ≤ 250 |
-| Jargon outside ⓘ | 13 terms | 0 | 0 |
+| Words on first open | ~700 | ≤ 120 per tool | ≤ 250 |
+| Terms without a glossary entry | — | 0 | 0 |
 | Feedback after tapping a photo | none for 1.3–2.7 s | < 100 ms | < 100 ms |
+| Lines in the editor route | 2,684 | ~100 | ~100 |
 
-## 7. Not in this plan
+## 6. Not in this plan
 
-- Colour and tone, including any "Auto" button: the owner's eye decides those.
-- Features left out of the core (MODULES.md).
-- The phone app, which production doesn't serve.
-- A light theme: the dark neutral surfaces are deliberate (`layout.css`: a tinted UI shifts how the eye reads white
-  balance).
+Colour and tone, including any "Auto"; features left out of the core (MODULES.md); the phone app, which
+production doesn't serve; a light theme (the neutral dark surfaces are deliberate, `layout.css`).
