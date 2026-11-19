@@ -1,0 +1,8 @@
+# A RAW decoded in the browser and imported (raw-parity.mjs): an editing folder that takes imports, no sign-in.
+# Filled in by dev/release-check.
+[[roots]]
+name = "Editing"
+mount = "@DATA@/library/smoke/editing"
+template = "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+intake = true
+intake_limit = 100

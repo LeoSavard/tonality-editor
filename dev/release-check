@@ -32,6 +32,7 @@
 #   signin     full, signed in against the Immich stand-in
 #   source     full, Immich as a source of photos (stand-in with Alice's library)
 #   intake     full, sharing, picks and importing (stand-in with two photos of one name)
+#   rawimport  full, an editing folder that takes imports and no sign-in: a RAW decoded in the browser
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/dev/worktree.sh"
@@ -50,7 +51,7 @@ while [ $# -gt 0 ]; do
 done
 has() { case ",$1," in *",$2,"*) return 0 ;; *) return 1 ;; esac; }
 
-PROFILE_ORDER="none full standards core software signin source intake"
+PROFILE_ORDER="none full standards core software signin source intake rawimport"
 cases() { grep -v '^#' dev/release/smoke.tsv | grep -v '^\s*$'; }
 selected() { # name profile → 0 when the case runs
   has "$stages" smoke || return 1
@@ -118,7 +119,7 @@ if has "$stages" gates; then
   step gates web-check dev bash -c 'cd web && npm run check'
   step gates web-test dev bash -c 'cd web && npm test'
   if dev cargo deny --version > /dev/null 2>&1; then
-    step gates licenses dev cargo deny check licenses --all-features
+    step gates licenses dev cargo deny --all-features check licenses
   else
     record gates licenses skipped 0 - "cargo-deny is not in the dev image (CI runs it)"
   fi
@@ -166,6 +167,13 @@ for profile in $PROFILE_ORDER; do
   [ "$profile" = full ] && [ "$crawl_wanted" = 1 ] && todo="$todo crawl"
   [ -z "$(echo $todo)" ] && continue
   say "profile $profile: $(echo $todo)"
+  # The browser's own LibRaw (web/static/libraw) is built with Emscripten, which only the image's `build` stage has:
+  # build that stage and take the two files out, so a RAW can be decoded in the browser as on a phone.
+  if [ "$profile" = rawimport ] && [ ! -f web/static/libraw/sidecar_libraw.wasm ]; then
+    step smoke browser-libraw bash -c 'docker build --target build -t "sidecar-release-libraw:$1" . \
+      && id=$(docker create "sidecar-release-libraw:$1") && mkdir -p web/static \
+      && docker cp "$id:/src/web/static/libraw" web/static/ ; rc=$?; docker rm "$id" > /dev/null; exit $rc' _ "$SIDECAR_WORKTREE"
+  fi
   stage_data "$profile"
   DATA="/src/$run/$profile"; LIB="$DATA/library"; BASE=""; STUB=""; serve_pid=""; stub_pid=""
   gpu_env=""; [ "$profile" = software ] && gpu_env="none"
@@ -187,10 +195,12 @@ for profile in $PROFILE_ORDER; do
       SIDECAR_DEV_EXTRA="--network host --name $stub_name" ./dev/run node web/scripts/immich-stub.mjs "$stub_port" $stub_lib \
         > "$run/logs/stub-$profile.log" 2>&1 < /dev/null &
       stub_pid=$!
-      sed -e "s#@STUB@#http://host.docker.internal:$stub_port#g" -e "s#@DATA@#$DATA#g" "dev/release/config/$profile.toml" > "$run/$profile/config.toml"
-      serve_env+=(SIDECAR_CONFIG="$run/$profile/config.toml")
       serve_extra="$serve_extra --add-host=host.docker.internal:host-gateway" ;;
     esac
+    if [ -f "dev/release/config/$profile.toml" ]; then
+      sed -e "s#@STUB@#http://host.docker.internal:${stub_port:-0}#g" -e "s#@DATA@#$DATA#g" "dev/release/config/$profile.toml" > "$run/$profile/config.toml"
+      serve_env+=(SIDECAR_CONFIG="$run/$profile/config.toml")
+    fi
     env "${serve_env[@]}" SIDECAR_DEV_EXTRA="$serve_extra" ./dev/serve > "$run/logs/serve-$profile.log" 2>&1 < /dev/null &
     serve_pid=$!
     start=$SECONDS; up=0

@@ -19,7 +19,7 @@ const rows = (file) =>
 const smoke = rows('smoke.tsv').map(([name, profile, module, script, args]) => ({ name, profile, module, script, args: args ?? '' }));
 const notRun = rows('not-run.tsv').map(([script, why]) => ({ script, why }));
 const fixtures = rows('fixtures.tsv').map(([dest]) => dest);
-const PROFILES = ['none', 'full', 'standards', 'core', 'software', 'signin', 'source', 'intake'];
+const PROFILES = ['none', 'full', 'standards', 'core', 'software', 'signin', 'source', 'intake', 'rawimport'];
 const modules = [...readFileSync(join(root, 'deploy', 'options.toml'), 'utf8').matchAll(/\[\[option\]\]\s*\nid = "([^"]+)"/g)].map((m) => m[1]);
 
 test('every script in web/scripts/ is run by the release check, or says why not', () => {
