@@ -1,11 +1,12 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-The editor's route: the edit named in the address, and its view. The editor itself is `$lib/editor`. -->
+The editor's route: the edit named in the address, laid out for this screen. The editor itself is `$lib/editor`; its
+tools `$lib/tools`; the layouts `$lib/surfaces`. -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import { createEditor } from '$lib/editor/editor.svelte';
-	import EditorView from '$lib/editor/EditorView.svelte';
+	import EditorSurface from '$lib/surfaces/EditorSurface.svelte';
 
 	const ed = createEditor(page.params.key!, () => page.url);
 </script>
 
-<EditorView {ed} />
+<EditorSurface {ed} />

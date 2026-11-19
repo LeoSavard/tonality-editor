@@ -71,7 +71,7 @@ try {
 	const before = await shot();
 	console.log('before   ', fmt(before));
 
-	await page.getByRole('button', { name: 'Proof', exact: true }).click();
+	await page.getByRole('button', { name: 'Soft proof', exact: true }).click();
 	await page.locator('input[type=file][accept=".icc,.icm"]').first().setInputFiles({ name: basename(icc), mimeType: 'application/vnd.iccprofile', buffer: readFileSync(icc) });
 	await page.getByRole('radio', { name: 'Perceptual' }).waitFor({ timeout: 20000 });
 	const warned = await shot();
@@ -96,7 +96,7 @@ try {
 	proofId = (await (await page.request.get(`${base}/api/proofs`)).json()).find((p) => p.name === basename(icc).replace(/\.ic[cm]$/, ''))?.id;
 	check(!!proofId, 'the server lists the profile');
 
-	await page.getByRole('button', { name: 'Proof', exact: true }).click();
+	await page.getByRole('button', { name: 'Soft proof', exact: true }).click();
 	const off = await shot();
 	check(Math.abs(off.chroma - before.chroma) < 0.5 && Math.abs(off.dark - before.dark) < 1, `off again, the photo is as it was (${fmt(off)})`);
 	console.log(steps.map((s) => `ok  ${s}`).join('\n'));

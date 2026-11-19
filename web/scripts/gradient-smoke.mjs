@@ -94,9 +94,8 @@ try {
 	await page.mouse.down();
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 120, { steps: 8 });
 	await page.mouse.up();
-	const saveButton = page.getByRole('button', { name: 'Save' }).first();
-	if (await saveButton.isVisible()) await saveButton.click();
-	await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Saved'), null, { timeout: 15000 });
+	await page.keyboard.press('ControlOrMeta+s');
+	await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some((b) => b.textContent?.trim() === 'Saved'), null, { timeout: 15000 });
 	const saved = (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
 	const g = saved.masks?.[0]?.gradient;
 	console.log('saved', JSON.stringify(saved.masks?.[0]));

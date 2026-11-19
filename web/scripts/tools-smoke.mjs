@@ -72,8 +72,9 @@ await page.getByRole('button', { name: 'Show', exact: true }).click();
 await page.waitForTimeout(400);
 await shot('brushed-plain');
 
-await page.getByRole('button', { name: /^(Save|Saved|Saving…)$/ }).click();
-await page.waitForTimeout(1500);
+// Saved now (⌘S / Ctrl+S), not after the few seconds edits otherwise wait; the status line says when it's done.
+await page.keyboard.press('ControlOrMeta+s');
+await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some((b) => b.textContent?.trim() === 'Saved'), null, { timeout: 15000 });
 
 // ---- what was saved
 const state = await page.evaluate(async (k) => (await fetch(`/api/assets/${k}/edit`)).json(), key);

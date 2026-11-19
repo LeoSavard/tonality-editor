@@ -14,11 +14,17 @@ import { LensPass, correctedPoint, sourcePoint } from '$lib/gpu/lens';
 import { ColorPacker } from '$lib/color/pack';
 import { api } from '$lib/api';
 import type { Reading } from '$lib/measure';
-import { saveSettings, settings, SPACE_LABELS } from '$lib/settings';
+import { saveSettings, settings } from '$lib/settings';
+import { beforeNavigate, goto } from '$app/navigation';
+import { FIT, insideQuad, placeOnCanvas, zoomAround } from './viewport';
+import { actionFor } from './keys';
+import { chooseSource as findSource } from './retouch';
+import { histogramFromHeader } from './photo-info';
+import { groupOf as catalogGroup, type ToolId } from './catalog';
+import { groups as offeredGroups, offered as isOffered, tools as offeredTools } from '$lib/tools/registry';
 import { EditSession, type EditState } from '$lib/state/edit-session.svelte';
 import type { RetouchTool, SpotSettings } from '$lib/ui/sections/section';
 import { hasModule } from '$lib/modules';
-import { startColourFilm } from '$lib/modules/film/look';
 import { inHand as stockInHand, isMissing as stockMissing, slideFor, stockFor } from '$lib/modules/film/stocks';
 import { invertNegative, startNegative } from '$lib/modules/film/negative';
 import { lookFor } from '$lib/modules/luts/look';
@@ -144,25 +150,16 @@ export function createEditor(editKey: string, url: () => URL) {
 	let showPhoneHistogram = $state(true);
 	/** The keyboard shortcuts, listed over the editor (`?`). */
 	let showShortcuts = $state(false);
-	const SHORTCUTS: [string, string][] = [
-		['\\', 'Before and after: see it as shot (or as the version chosen in History), and back'],
-		['Press and hold the photo', 'The same, while held'],
-		['⌘Z / Ctrl+Z', 'Undo'],
-		['⇧⌘Z / Ctrl+Shift+Z', 'Redo'],
-		['E', 'Export'],
-		['Z', 'Open or close Detail, with the loupe'],
-		['R', 'Crop and straighten'],
-		['J', 'Show clipped highlights and shadows'],
-		['H', 'Hide or show the editing tools'],
-		['Double click or double tap', 'Zoom to 100 % and back; in the loupe, 100 → 150 → 200 %'],
-		['Esc', 'Stop picking (white balance, measure)'],
-		['?', 'This list']
-	];
 	/** What the worker can do (`GET /api/capabilities`); null until it says. */
 	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[]; models?: boolean } | null>(null);
 	let softwareNoticeDismissed = $state(false);
 	/** The editing tools put away so the photo has the screen: only the section tabs stay. Kept per device. */
 	let toolsHidden = $state(typeof localStorage !== 'undefined' && localStorage.getItem('sidecar.toolsHidden') === '1');
+	/**
+	 * Which screen this is (docs/UX-PLAN.md, A3): a desktop (wide and tall enough), a phone on its side (short and
+	 * landscape), or a phone. `wide` is the desktop, where every tool is in the panel at once.
+	 */
+	let layout = $state<'phone' | 'landscape' | 'desktop'>('phone');
 	let wide = $state(false);
 	let exporting = $state(false);
 	let loupeCenter = $state<[number, number]>([0.5, 0.5]);
@@ -622,17 +619,6 @@ export function createEditor(editKey: string, url: () => URL) {
 	}
 
 	/** Inside the convex outline the picture makes after straightening and keystone. */
-	function insideQuad(quad: [number, number][], [x, y]: [number, number]): boolean {
-		let sign = 0;
-		for (let i = 0; i < 4; i++) {
-			const [a, b] = [quad[i], quad[(i + 1) % 4]];
-			const cross = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
-			if (Math.abs(cross) < 1e-9) continue;
-			if (!sign) sign = Math.sign(cross);
-			else if (Math.sign(cross) !== sign) return false;
-		}
-		return true;
-	}
 
 	function cropFits(r: [number, number, number, number]): boolean {
 		const size = pictureSize();
@@ -710,33 +696,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	 */
 	async function chooseSource(p: [number, number], r: number): Promise<[number, number]> {
 		const { lum, size } = await develop.proxyLuminance(512);
-		const [w, h] = size;
-		const long = Math.max(w, h);
-		const at = (x: number, y: number) => lum[Math.min(h - 1, Math.max(0, Math.round(y))) * w + Math.min(w - 1, Math.max(0, Math.round(x)))];
-		const rings = (cx: number, cy: number) => {
-			const v: number[] = [];
-			for (const k of [1.2, 1.45, 1.7])
-				for (let a = 0; a < 24; a++) {
-					const t = (a / 24) * 2 * Math.PI;
-					v.push(at(cx + Math.cos(t) * k * r * long, cy + Math.sin(t) * k * r * long));
-				}
-			return v;
-		};
-		const [tx, ty] = [p[0] * w, p[1] * h];
-		const target = rings(tx, ty);
-		let best: [number, number] = [p[0] + 2.5 * r * (long / w), p[1]];
-		let bestScore = Infinity;
-		for (const d of [2.2, 2.8, 3.6])
-			for (let a = 0; a < 24; a++) {
-				const t = (a / 24) * 2 * Math.PI;
-				const [cx, cy] = [tx + Math.cos(t) * d * r * long, ty + Math.sin(t) * d * r * long];
-				const reach = 1.8 * r * long;
-				if (cx < reach || cy < reach || cx > w - reach || cy > h - reach) continue;
-				const c = rings(cx, cy);
-				const score = c.reduce((s, v, i) => s + Math.abs(v - target[i]), 0) / c.length;
-				if (score < bestScore) [bestScore, best] = [score, [cx / w, cy / h]];
-			}
-		return best;
+		return findSource(lum, size, p, r);
 	}
 
 	/** A tap with a retouch tool armed: a spot there, selected. */
@@ -807,7 +767,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	$effect(() => {
 		// The crop tool shows the whole picture at fit: no zoom or pan to fight its handles. Only entering and
 		// leaving it re-runs this; what the redraw reads is not this effect's business.
-		if (cropping) viewport = { zoom: 1, panX: 0, panY: 0 };
+		if (cropping) viewport = { ...FIT };
 		untrack(() => {
 			schedule();
 			if (fallback && edit) renderPreview();
@@ -1415,11 +1375,8 @@ export function createEditor(editKey: string, url: () => URL) {
 			if (!img) return { x: 0, y: 0, w: 1, h: 1, fit: 1 };
 			return { x: (img.left - box.left) * devicePixelRatio, y: (img.top - box.top) * devicePixelRatio, w: img.width * devicePixelRatio, h: img.height * devicePixelRatio, fit: 1 };
 		}
-		const [ow, oh] = displayFrame()?.frame.size ?? [develop.output!.width, develop.output!.height];
-		const fit = Math.min(canvas.width / ow, canvas.height / oh);
-		const w = ow * fit * viewport.zoom;
-		const h = oh * fit * viewport.zoom;
-		return { x: (canvas.width - w) / 2 + viewport.panX, y: (canvas.height - h) / 2 + viewport.panY, w, h, fit };
+		const out = displayFrame()?.frame.size ?? [develop.output!.width, develop.output!.height];
+		return placeOnCanvas(out, [canvas.width, canvas.height], viewport);
 	}
 
 	/** `imageRect` in CSS pixels, for overlays. The markup passes `layoutTick` so it asks again each frame. */
@@ -1462,14 +1419,6 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * render per frame.
 	 */
 	/** The server's histogram (`x-histogram`: `histogram.wgsl`'s 1,026 counts, base64), as the GPU pass reports one. */
-	function histogramFromHeader(b64: string | null): HistogramData | null {
-		if (!b64) return null;
-		const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-		if (bytes.byteLength !== 1026 * 4) return null;
-		const v = new Uint32Array(bytes.buffer);
-		const luma = v.slice(768, 1024);
-		return { r: v.slice(0, 256), g: v.slice(256, 512), b: v.slice(512, 768), luma, clippedHigh: v[1024], clippedLow: v[1025], total: luma.reduce((a, x) => a + x, 0) };
-	}
 
 	// Without WebGPU, an overlay switched on or off is a new preview from the server.
 	$effect(() => {
@@ -1756,6 +1705,10 @@ export function createEditor(editKey: string, url: () => URL) {
 	// ---------- the phone's panel: its height, set by holding its handle and then dragging
 	const SHEET_KEY = 'sidecar.sheetVh';
 	const SHEET_MIN = 22;
+	/** The panel's height on a phone at first: a third of the screen, so the photo keeps more than half of it. */
+	const SHEET_DEFAULT = 34;
+	/** What a tap on the handle steps through. */
+	const SHEET_STEPS = [34, 50, 70];
 	const SHEET_MAX = 85;
 	let sheet = $state<{ vh: number | null; armed: boolean }>({ vh: null, armed: false });
 	try {
@@ -1815,7 +1768,19 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (e.pointerId !== sheetFrom.id) return;
 		clearTimeout(sheetHold);
 		sheetFrom.id = -1;
-		if (!sheet.armed) return;
+		if (!sheet.armed) {
+			// A tap, not a drag: the next height.
+			if (e.type === 'pointerup' && Math.abs(e.clientY - sheetFrom.y) < 8) {
+				const now = sheet.vh ?? SHEET_DEFAULT;
+				sheet.vh = SHEET_STEPS.find((v) => v > now + 1) ?? SHEET_STEPS[0];
+				try {
+					localStorage.setItem(SHEET_KEY, String(sheet.vh));
+				} catch {
+					// The height lasts as long as the page.
+				}
+			}
+			return;
+		}
 		sheet.armed = false;
 		try {
 			if (sheet.vh) localStorage.setItem(SHEET_KEY, String(sheet.vh));
@@ -1843,12 +1808,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	};
 
 	function zoomAt(point: { x: number; y: number }, nextZoom: number, from = { zoom: viewport.zoom, panX: viewport.panX, panY: viewport.panY }) {
-		const z = Math.min(16, Math.max(1, nextZoom));
-		const cx = canvas.width / 2;
-		const cy = canvas.height / 2;
-		const k = z / from.zoom;
-		viewport = { zoom: z, panX: (point.x - cx) * (1 - k) + from.panX * k, panY: (point.y - cy) * (1 - k) + from.panY * k };
-		if (z === 1) viewport = { zoom: 1, panX: 0, panY: 0 };
+		viewport = zoomAround(point, nextZoom, [canvas.width, canvas.height], from);
 		schedule();
 	}
 
@@ -1953,40 +1913,77 @@ export function createEditor(editKey: string, url: () => URL) {
 	}
 
 	function keydown(e: KeyboardEvent) {
-		if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-		if (e.key === '?') {
-			showShortcuts = !showShortcuts;
-			return;
-		}
-		if (e.key === 'Escape' && showShortcuts) {
-			showShortcuts = false;
-			return;
-		}
-		if (e.key === 'Escape' && (pickingWhite || pickingFocus || probing)) {
-			pickingWhite = pickingFocus = probing = false;
-			return;
-		}
-		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-			e.preventDefault();
-			if (e.shiftKey) session.redo();
-			else session.undo();
-		} else if (e.key === '\\') setBefore(!before);
-		else if (e.key.toLowerCase() === 'h' && !e.metaKey && !e.ctrlKey) setToolsHidden(!toolsHidden);
-		else if (e.key.toLowerCase() === 'e' && !e.metaKey && !e.ctrlKey) exporting = true;
-		else if (e.key.toLowerCase() === 'z' && !e.metaKey && !e.ctrlKey) {
-			section = 'detail';
-			detailOpen = !detailOpen;
-		}
-		else if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) {
-			if (wide) cropOpen = !cropOpen;
-			else section = section === 'crop' ? 'light' : 'crop';
-		}
-		else if (e.key.toLowerCase() === 'j') {
-			const on = !(clipHigh && clipLow);
-			clipHigh = clipLow = on;
-			schedule();
+		const t = e.target as HTMLElement | null;
+		if (t?.tagName === 'INPUT' || t?.tagName === 'TEXTAREA' || t?.tagName === 'SELECT' || t?.isContentEditable) return;
+		// A sheet of the kit (`role=dialog`) handles its own keys.
+		if (t?.closest?.('[role=dialog]') && !showShortcuts) return;
+		const action = actionFor(e, { sheetOpen: showShortcuts, picking: pickingWhite || pickingFocus || probing || pickingBase });
+		if (!action) return;
+		if (action === 'undo' || action === 'redo' || action === 'save') e.preventDefault();
+		switch (action) {
+			case 'shortcuts':
+				showShortcuts = !showShortcuts;
+				break;
+			case 'close':
+				showShortcuts = false;
+				break;
+			case 'stop-picking':
+				pickingWhite = pickingFocus = probing = pickingBase = false;
+				break;
+			case 'undo':
+				session.undo();
+				break;
+			case 'redo':
+				session.redo();
+				break;
+			case 'save':
+				session.commit();
+				break;
+			case 'before':
+				setBefore(!before);
+				break;
+			case 'hide-tools':
+				setToolsHidden(!toolsHidden);
+				break;
+			case 'export':
+				exporting = true;
+				break;
+			case 'detail':
+				section = 'detail';
+				detailOpen = !detailOpen;
+				break;
+			case 'crop':
+				if (wide) cropOpen = !cropOpen;
+				else section = section === 'crop' ? 'light' : 'crop';
+				break;
+			case 'clipping': {
+				const on = !(clipHigh && clipLow);
+				clipHigh = clipLow = on;
+				schedule();
+				break;
+			}
 		}
 	}
+
+	/**
+	 * Leaving the photo — the back arrow, the browser's back, a swipe back — waits for its save, which then goes as an
+	 * ordinary request (no 64 KiB limit), and only then leaves. A save that fails or takes over five seconds lets it
+	 * go anyway; the edit stays on the device as a draft and is saved when the photo is next opened.
+	 */
+	let leaving = false;
+	beforeNavigate((nav) => {
+		if (leaving || nav.type === 'leave' || !session.dirty || !session.writable || session.readOnly || !nav.to) return;
+		nav.cancel();
+		leaving = true;
+		status = 'Saving…';
+		const to = nav.to.url;
+		const delta = nav.type === 'popstate' ? nav.delta : undefined;
+		Promise.race([session.commit(), new Promise((r) => setTimeout(r, 5000))]).finally(() => {
+			status = '';
+			if (delta) history.go(delta);
+			else goto(to);
+		});
+	});
 
 	// The editor starts once the view has given it its canvas, which the GPU's view pass draws into for as long as
 	// the editor lives: every surface keeps that one element, so it is never replaced.
@@ -1996,10 +1993,15 @@ export function createEditor(editKey: string, url: () => URL) {
 		return untrack(() => mount());
 	});
 	function mount() {
-		const mq = matchMedia('(min-width: 1024px)');
-		wide = mq.matches;
-		const onWide = () => (wide = mq.matches);
+		const mq = matchMedia('(min-width: 1024px) and (min-height: 501px)');
+		const side = matchMedia('(orientation: landscape) and (max-height: 500px)');
+		const onWide = () => {
+			layout = mq.matches ? 'desktop' : side.matches ? 'landscape' : 'phone';
+			wide = layout === 'desktop';
+		};
+		onWide();
 		mq.addEventListener('change', onWide);
+		side.addEventListener('change', onWide);
 		// Installed, so launched from /m rather than opened in a tab. iOS Safari answered `navigator.standalone`
 		// before it understood the media query, and still does from a home-screen icon.
 		const app = matchMedia('(display-mode: standalone)');
@@ -2012,7 +2014,12 @@ export function createEditor(editKey: string, url: () => URL) {
 			schedule();
 		});
 		ro.observe(canvas);
+		// Closing or switching apps can't be waited for: the save goes as it can (keepalive when small enough), and
+		// the device's draft holds the rest.
 		const onHide = () => document.visibilityState === 'hidden' && session.commit(true);
+		const onNet = () => session.network(navigator.onLine);
+		addEventListener('online', onNet);
+		addEventListener('offline', onNet);
 		document.addEventListener('visibilitychange', onHide);
 		canvas.addEventListener('wheel', wheel, { passive: false });
 		if (!started) {
@@ -2023,8 +2030,11 @@ export function createEditor(editKey: string, url: () => URL) {
 		return () => {
 			ro.disconnect();
 			mq.removeEventListener('change', onWide);
+			side.removeEventListener('change', onWide);
 			app.removeEventListener('change', onApp);
 			document.removeEventListener('visibilitychange', onHide);
+			removeEventListener('online', onNet);
+			removeEventListener('offline', onNet);
 			el.removeEventListener('wheel', wheel);
 		};
 	}
@@ -2037,66 +2047,18 @@ export function createEditor(editKey: string, url: () => URL) {
 		changed();
 	}
 
-	const shutter = (s: number) => (s >= 1 ? `${s}s` : `1/${Math.round(1 / s)}`);
-
-	/** Camera line, skipping whatever this file didn't record — plenty of JPEGs carry almost no EXIF. */
-	const cameraLine = (info: Meta['info']) =>
-		[
-			[info.make, info.model].filter(Boolean).join(' '),
-			info.iso > 0 && `ISO ${info.iso}`,
-			info.shutterS > 0 && shutter(info.shutterS),
-			info.aperture > 0 && `f/${info.aperture}`
-		]
-			.filter(Boolean)
-			.join(' · ');
-	const allSections: { id: Section; label: string; short: string }[] = [
-		{ id: 'wb', label: 'White balance', short: 'WB' },
-		{ id: 'mono', label: 'Black and white', short: 'B&W' },
-		// Not "Colour": that is the group it sits in, and a section named after its group reads as the same thing.
-		{ id: 'color', label: 'Mixer', short: 'Mixer' },
-		{ id: 'grading', label: 'Colour grading', short: 'Grading' },
-		{ id: 'lut', label: 'LUT', short: 'LUT' },
-		{ id: 'light', label: 'Light', short: 'Light' },
-		{ id: 'curve', label: 'Curve', short: 'Curve' },
-		{ id: 'crop', label: 'Crop and straighten', short: 'Crop' },
-		{ id: 'masks', label: 'Masks', short: 'Masks' },
-		{ id: 'depth', label: 'Depth', short: 'Depth' },
-		{ id: 'retouch', label: 'Retouch', short: 'Retouch' },
-		{ id: 'detail', label: 'Detail', short: 'Detail' },
-		{ id: 'lens', label: 'Lens', short: 'Lens' },
-		{ id: 'history', label: 'History', short: 'History' }
-	];
-	const sectionById = (id: Section) => named(allSections.find((x) => x.id === id)!);
-	/** The tools as the panel groups them: a group with one section is that section. */
-	const allGroups: { id: string; label: string; short: string; children: Section[] }[] = [
-		{ id: 'colour', label: 'Colour', short: 'Colour', children: ['wb', 'mono', 'color', 'grading', 'lut'] },
-		{ id: 'light', label: 'Light', short: 'Light', children: ['light', 'curve'] },
-		{ id: 'crop', label: 'Crop and straighten', short: 'Crop', children: ['crop'] },
-		{ id: 'processing', label: 'Processing', short: 'Processing', children: ['depth', 'masks', 'retouch', 'detail', 'lens'] },
-		{ id: 'history', label: 'History', short: 'History', children: ['history'] }
-	];
-	/**
-	 * A tool this server can't run is left out rather than shown with a sentence saying so (owner's call,
-	 * 2026-10-26): Detail's loupe without a GPU on the worker, and a module's section in a build without it
-	 * (docs/MODULES.md). Until the worker has said (`GET /api/capabilities`), everything is shown.
-	 */
-	const MODULE_OF: Partial<Record<Section, string>> = { lut: 'luts', depth: 'depth' };
-	const offered = (id: Section) => {
-		// Depth is nothing without its model: left out where the worker has none, as it is without the module.
-		if (id === 'depth' && capabilities) return depthModule;
-		const module = MODULE_OF[id];
-		if (module) return hasModule(capabilities, module);
-		return !capabilities || id !== 'detail' || capabilities.gpu;
-	};
-	/** With the film module, Black and white is the film section too (negatives, colour film, stocks). */
-	const named = (x: { id: Section; label: string; short: string }) =>
-		x.id === 'mono' && hasModule(capabilities, 'film') ? { ...x, label: 'Black & white and film', short: 'B&W, film' } : x;
-	const sections = $derived(allSections.filter((x) => offered(x.id)).map(named));
-	const groups = $derived(allGroups.map((g) => ({ ...g, children: g.children.filter(offered) })).filter((g) => g.children.length > 0));
-	const groupOf = (id: Section) => groups.find((g) => g.children.includes(id)) ?? groups[0];
+	/** What this server offers (`$lib/tools/registry`): a tool it can't run is left out (owner's call, 2026-10-26). */
+	const offer = () => ({ capabilities, depth: depthModule });
+	const offered = (id: Section) => isOffered(id as ToolId, offer());
+	const sections = $derived(offeredTools(offer()));
+	const groups = $derived(offeredGroups(offer()));
+	const sectionById = (id: Section) => sections.find((t) => t.id === id) ?? sections[0];
+	const groupOf = (id: Section) => groups.find((g) => g.tools.includes(id as ToolId)) ?? groups.find((g) => g.id === catalogGroup(id as ToolId).id) ?? groups[0];
 
 	return {
 		editKey,
+		get layout() { return layout; },
+		get SHEET_DEFAULT() { return SHEET_DEFAULT; },
 		get SPACES() { return SPACES; },
 		get key() { return key; },
 		get canvas() { return canvas; },
@@ -2183,7 +2145,6 @@ export function createEditor(editKey: string, url: () => URL) {
 		set showPhoneHistogram(v) { showPhoneHistogram = v; },
 		get showShortcuts() { return showShortcuts; },
 		set showShortcuts(v) { showShortcuts = v; },
-		get SHORTCUTS() { return SHORTCUTS; },
 		get capabilities() { return capabilities; },
 		set capabilities(v) { capabilities = v; },
 		get softwareNoticeDismissed() { return softwareNoticeDismissed; },
@@ -2354,7 +2315,6 @@ export function createEditor(editKey: string, url: () => URL) {
 		get displayFrame() { return displayFrame; },
 		get cropOnScreen() { return cropOnScreen; },
 		get cropFromScreen() { return cropFromScreen; },
-		get insideQuad() { return insideQuad; },
 		get cropFits() { return cropFits; },
 		get setGeometry() { return setGeometry; },
 		get setCrop() { return setCrop; },
@@ -2410,7 +2370,6 @@ export function createEditor(editKey: string, url: () => URL) {
 		get imageToScreen() { return imageToScreen; },
 		get toOutput() { return toOutput; },
 		get jumpToAfPoint() { return jumpToAfPoint; },
-		get histogramFromHeader() { return histogramFromHeader; },
 		get renderPreview() { return renderPreview; },
 		get loadProxy() { return loadProxy; },
 		get useSource() { return useSource; },
@@ -2453,14 +2412,8 @@ export function createEditor(editKey: string, url: () => URL) {
 		get wheel() { return wheel; },
 		get keydown() { return keydown; },
 		get update() { return update; },
-		get shutter() { return shutter; },
-		get cameraLine() { return cameraLine; },
-		get allSections() { return allSections; },
 		get sectionById() { return sectionById; },
-		get allGroups() { return allGroups; },
-		get MODULE_OF() { return MODULE_OF; },
 		get offered() { return offered; },
-		get named() { return named; },
 		get sections() { return sections; },
 		get groups() { return groups; },
 		get groupOf() { return groupOf; },
