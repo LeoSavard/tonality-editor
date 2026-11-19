@@ -14,9 +14,6 @@ import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
-const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
-
 const [base, photo, out] = process.argv.slice(2);
 if (!base || !photo || !out) throw new Error('usage: depth-edges.mjs <base-url> <photo path> <out dir>');
 
@@ -96,7 +93,7 @@ try {
 		await input.press('Enter');
 	};
 	const shot = async (name) => {
-		const png = await page.locator('canvas').first().screenshot({ style: PHOTO_ONLY });
+		const png = await page.locator('canvas').first().screenshot();
 		writeFileSync(`${out}/${name}.png`, png);
 		log(`${name}: ${png.length} bytes, sha1 ${createHash('sha1').update(png).digest('hex').slice(0, 12)}`);
 		return png;

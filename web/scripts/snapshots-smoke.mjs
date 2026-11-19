@@ -8,9 +8,6 @@
 // Run inside the dev container with --network host, against `./dev/serve`. The photo's edit is reset first.
 import { chromium } from 'playwright';
 
-/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
-const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
-
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: snapshots-smoke.mjs <base-url> <photo path>');
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
@@ -95,10 +92,10 @@ try {
 	check(named.length === 2 && named.find((n) => n.label === bright)?.edit.exposure.ev === 1 && named.find((n) => n.label === dark)?.edit.exposure.ev === -1, 'two snapshots, each holding its own exposure');
 
 	const canvas = page.locator('canvas').first();
-	const darkShot = await canvas.screenshot({ style: PHOTO_ONLY });
+	const darkShot = await canvas.screenshot();
 	await page.getByRole('button', { name: `${bright} beside the edit` }).click();
 	await page.waitForTimeout(1500);
-	const half = await canvas.screenshot({ style: PHOTO_ONLY });
+	const half = await canvas.screenshot();
 
 	const handle = page.getByRole('slider', { name: /^Split between/ });
 	const box = await canvas.boundingBox();
@@ -108,7 +105,7 @@ try {
 	await page.mouse.move(box.x + box.width * 0.25, h.y + h.height / 2, { steps: 5 });
 	await page.mouse.up();
 	await page.waitForTimeout(800);
-	const quarter = await canvas.screenshot({ style: PHOTO_ONLY });
+	const quarter = await canvas.screenshot();
 
 	await page.getByRole('button', { name: 'Split', exact: true }).click();
 	await page.waitForTimeout(500);
@@ -117,7 +114,7 @@ try {
 	await page.waitForTimeout(2500);
 	const state = await (await page.request.get(`${base}/api/assets/${key}/edit`)).json();
 	check(state.edit.exposure.ev === 1, 'opening the snapshot makes it current again');
-	const brightShot = await canvas.screenshot({ style: PHOTO_ONLY });
+	const brightShot = await canvas.screenshot();
 
 	// Bands across the canvas: B where it is the snapshot (Bright), D where it is the edit (Dark).
 	const s1 = (await sides(page, half, brightShot, darkShot, 8)).replace(/B/g, 'D').replace(/A/g, 'B');

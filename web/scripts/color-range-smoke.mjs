@@ -8,9 +8,6 @@
 // Run inside the dev container with --network host, against `./dev/serve`. The photo's edit is reset first.
 import { chromium } from 'playwright';
 
-/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
-const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
-
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: color-range-smoke.mjs <base-url> <photo path>');
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
@@ -87,16 +84,16 @@ try {
 	await summary.evaluate((s) => {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});
-	const before = await canvas.screenshot({ style: PHOTO_ONLY });
+	const before = await canvas.screenshot();
 	await page.getByRole('button', { name: 'Colour range', exact: true }).click();
 	await set('mask-exposure', 1.5);
-	const skinShot = await canvas.screenshot({ style: PHOTO_ONLY });
+	const skinShot = await canvas.screenshot();
 	const skin = await brightened(page, before, 'image/png', skinShot, 'image/png', 15, 95);
 	console.log('skin range, canvas', JSON.stringify(skin));
 	check(skin.n > 500 && skin.share > 0.85, `the default range brightens skin-coloured pixels: ${(skin.share * 100).toFixed(0)} % of ${skin.n} were warm hues`);
 
 	await set('range-hue', 240);
-	const blueShot = await canvas.screenshot({ style: PHOTO_ONLY });
+	const blueShot = await canvas.screenshot();
 	const blue = await brightened(page, before, 'image/png', blueShot, 'image/png', 195, 285);
 	console.log('blue range, canvas', JSON.stringify(blue));
 	check(blue.n > 200 && blue.share > 0.85, `moved to 240°, it brightens blues: ${(blue.share * 100).toFixed(0)} % of ${blue.n}`);

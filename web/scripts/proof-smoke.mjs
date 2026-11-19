@@ -12,9 +12,6 @@ import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { chromium } from 'playwright';
 
-/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
-const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
-
 const [base, photo, icc] = process.argv.slice(2);
 if (!base || !photo || !icc) throw new Error('usage: proof-smoke.mjs <base-url> <photo path> <profile.icc>');
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
@@ -69,7 +66,7 @@ try {
 	const canvas = page.locator('canvas').first();
 	const shot = async () => {
 		await page.waitForTimeout(1500);
-		return stats(page, await canvas.screenshot({ style: PHOTO_ONLY }));
+		return stats(page, await canvas.screenshot());
 	};
 	const before = await shot();
 	console.log('before   ', fmt(before));

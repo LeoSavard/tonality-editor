@@ -40,8 +40,9 @@ step is a commit; `./dev/release-check` ran whole at the end (below).
 
 **Changed from the plan, and why:**
 
-- **The desktop, after the owner looked (2026-11-19):** the histogram and viewing aids are back over the photo (only
-  the phone keeps it clear), so no open tool pushes them out of reach; the tool panel's width is dragged by its left
+- **The desktop, after the owner looked (2026-11-19):** the histogram, Measure and the viewing aids are a fixed
+  block under the panel's header, as the original build has them (the tools scroll beneath it), so no open tool
+  pushes them out of reach; the phone keeps its photo clear; the tool panel's width is dragged by its left
   edge (or arrow keys), remembered per device; groups are menus that fold, with a bright title and their contents
   under it, and their tools are submenus set in under a rule.
 

@@ -13,9 +13,6 @@
 // densitometer and light: this checks the plumbing, not a film). The photo's edit is reset first.
 import { chromium } from 'playwright';
 
-/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
-const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
-
 const [base, photo, mode = 'none'] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: film-smoke.mjs <base-url> <photo path> [standards|none]');
 const STOCK = new URL('../../crates/color/testdata/synthetic-colour-stock.json', import.meta.url).pathname;
@@ -93,13 +90,13 @@ try {
 		await page.waitForTimeout(4000);
 	};
 
-	const neutral = await canvas.screenshot({ style: PHOTO_ONLY });
+	const neutral = await canvas.screenshot();
 	const neutralEdit = await saved();
 	await page.getByRole('radio', { name: 'Colour film', exact: true }).click();
 	await page.waitForTimeout(4000);
 	let edit = await saved();
 	check(edit.film?.amount === 100 && edit.film?.interlayer === 45 && !edit.film.stock, 'Colour film turns the film rendering on, with no stock');
-	const film = await canvas.screenshot({ style: PHOTO_ONLY });
+	const film = await canvas.screenshot();
 	let d = await distance(page, neutral, film);
 	check(d > 0.5, `the canvas renders it (mean difference from neutral ${d.toFixed(2)} levels)`);
 	d = await distance(page, await (await preview(neutralEdit)).body(), await (await preview(edit)).body());
@@ -108,7 +105,7 @@ try {
 	await toEnd('Halation');
 	edit = await saved();
 	check(edit.film?.halation === 100, 'Halation is kept in the edit');
-	d = await distance(page, film, await canvas.screenshot({ style: PHOTO_ONLY }));
+	d = await distance(page, film, await canvas.screenshot());
 	check(d > 0.05, `and glows on the canvas (${d.toFixed(2)})`);
 
 	await toEnd('Amount');
@@ -123,7 +120,7 @@ try {
 	check(d > 0.05, `which the worker renders differently (${d.toFixed(2)})`);
 	await page.screenshot({ path: '/src/testdata/cache/shots/phase5c-film.png' });
 
-	const generic = await canvas.screenshot({ style: PHOTO_ONLY });
+	const generic = await canvas.screenshot();
 	const genericEdit = edit;
 	await page.locator('input[aria-label="Colour stock file"]').setInputFiles(STOCK);
 	await page.getByRole('radio', { name: 'Synthetic colour test stock (not a product)' }).waitFor({ timeout: 15000 });
@@ -136,7 +133,7 @@ try {
 		await page.waitForFunction(async (u) => !!(await (await fetch(u)).json()).slide, `${base}/api/stocks/${ID}`, { timeout: 300000 });
 		await page.waitForTimeout(8000);
 		check((await panel.count()) === 0, 'with the standards configured, the photo is shown');
-		const stock = await canvas.screenshot({ style: PHOTO_ONLY });
+		const stock = await canvas.screenshot();
 		d = await distance(page, generic, stock);
 		check(d > 1, `the canvas renders the stock, not the per-channel curves (${d.toFixed(2)})`);
 		const r = await preview(edit);
@@ -147,13 +144,13 @@ try {
 		await page.getByRole('radio', { name: 'Tungsten', exact: true }).click();
 		await page.waitForTimeout(3000);
 		check((await saved()).film?.light === 'tungsten', "the scene's light is kept in the edit");
-		d = await distance(page, stock, await canvas.screenshot({ style: PHOTO_ONLY }));
+		d = await distance(page, stock, await canvas.screenshot());
 		check(d > 1, `and the stock sees it (${d.toFixed(2)})`);
 		await page.screenshot({ path: '/src/testdata/cache/shots/phase5c-stock.png' });
 		// The tone controls reach a stock: they once moved and did nothing, reaching the picture only through the
 		// neutral rendering the stock had replaced.
 		for (const name of ['Contrast', 'Blacks']) {
-			const before = await canvas.screenshot({ style: PHOTO_ONLY });
+			const before = await canvas.screenshot();
 			const s = page.getByRole('slider', { name, exact: true }).first();
 			await s.evaluate((el) => {
 				for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
@@ -162,7 +159,7 @@ try {
 			await s.focus();
 			await page.keyboard.press('End');
 			await page.waitForTimeout(4000);
-			d = await distance(page, before, await canvas.screenshot({ style: PHOTO_ONLY }));
+			d = await distance(page, before, await canvas.screenshot());
 			check(d > 1, `${name} grades what the stock gives (${d.toFixed(2)})`);
 		}
 	} else {

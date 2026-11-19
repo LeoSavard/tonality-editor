@@ -8,9 +8,6 @@
 // Run inside the dev container with --network host, against `./dev/serve`. The photo's edit is reset first.
 import { chromium } from 'playwright';
 
-/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
-const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
-
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: gradient-smoke.mjs <base-url> <photo path>');
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
@@ -59,7 +56,7 @@ try {
 	key = await open();
 	const canvas = page.locator('canvas').first();
 	await page.waitForTimeout(1500);
-	const before = await bands(page, await canvas.screenshot({ style: PHOTO_ONLY }), 'image/png');
+	const before = await bands(page, await canvas.screenshot(), 'image/png');
 	const preview = async (edit) => {
 		const r = await page.request.post(`${base}/api/assets/${key}/preview`, { data: { edit, colorSpace: 'srgb', longEdge: 800 } });
 		if (!r.ok()) throw new Error(`preview: ${r.status()} ${await r.text()}`);
@@ -84,7 +81,7 @@ try {
 	const show = page.getByRole('button', { name: 'Show', exact: true }).first();
 	if ((await show.getAttribute('aria-pressed')) === 'true') await show.click();
 	await page.waitForTimeout(1500);
-	const after = await bands(page, await canvas.screenshot({ style: PHOTO_ONLY }), 'image/png');
+	const after = await bands(page, await canvas.screenshot(), 'image/png');
 	console.log('browser', JSON.stringify({ before, after }));
 	// The canvas holds the photo with margins around it, so the browser's drop is diluted; the worker's below is exact.
 	check(after.top < before.top * 0.8, `the browser darkens the top (${before.top.toFixed(1)} → ${after.top.toFixed(1)})`);

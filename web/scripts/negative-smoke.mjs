@@ -8,9 +8,6 @@
 // Run inside the dev container with --network host, against `./dev/serve`. The photo's edit is reset first.
 import { chromium } from 'playwright';
 
-/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
-const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
-
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: negative-smoke.mjs <base-url> <photo path>');
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
@@ -55,7 +52,7 @@ try {
 	key = await open();
 	await page.waitForTimeout(1500);
 	const canvas = page.locator('canvas').first();
-	const before = await canvas.screenshot({ style: PHOTO_ONLY });
+	const before = await canvas.screenshot();
 	const summary = page.locator('summary').filter({ hasText: /^Black & white and film$/ }).last();
 	await summary.evaluate((s) => {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
@@ -68,7 +65,7 @@ try {
 	console.log('edit', JSON.stringify({ negative: saved.negative, whiteBalance: saved.whiteBalance }));
 	check(saved.negative?.base?.length === 3 && saved.negative.gamma === 0.6, 'Film negative saves a base and γ 0.6');
 	check(saved.whiteBalance.mode === 'custom', 'and a white balance for the inverted picture');
-	const after = await canvas.screenshot({ style: PHOTO_ONLY });
+	const after = await canvas.screenshot();
 	const c = await correlation(page, before, 'image/png', after, 'image/png');
 	console.log('canvas correlation', c.toFixed(3));
 	check(c < -0.3, `the canvas is inverted: luminance correlation with before ${c.toFixed(2)}`);

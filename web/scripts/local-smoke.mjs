@@ -9,9 +9,6 @@
 // Run inside the dev container with --network host, against `./dev/serve`. The photo's edit is reset first.
 import { chromium } from 'playwright';
 
-/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
-const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
-
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: local-smoke.mjs <base-url> <photo path>');
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
@@ -66,7 +63,7 @@ try {
 	key = await open();
 	const canvas = page.locator('canvas').first();
 	await page.waitForTimeout(1500);
-	const before = await measure(page, await canvas.screenshot({ style: PHOTO_ONLY }), 'image/png');
+	const before = await measure(page, await canvas.screenshot(), 'image/png');
 	const preview = async (edit) => {
 		const r = await page.request.post(`${base}/api/assets/${key}/preview`, { data: { edit, colorSpace: 'srgb', longEdge: 1200 } });
 		if (!r.ok()) throw new Error(`preview: ${r.status()} ${await r.text()}`);
@@ -88,7 +85,7 @@ try {
 		await page.waitForTimeout(1500);
 	};
 	await set('clarity', 80);
-	const after = await measure(page, await canvas.screenshot({ style: PHOTO_ONLY }), 'image/png');
+	const after = await measure(page, await canvas.screenshot(), 'image/png');
 	console.log('browser', JSON.stringify({ before, after }));
 	check(after.contrast > before.contrast * 1.1, `Clarity +80 raises the browser's local contrast (${before.contrast.toFixed(4)} → ${after.contrast.toFixed(4)})`);
 	check(Math.abs(after.mean - before.mean) < 0.15, `at about the same brightness (${before.mean.toFixed(3)} → ${after.mean.toFixed(3)} log₂)`);
@@ -102,14 +99,14 @@ try {
 
 	await set('clarity', -80);
 	await set('texture', -80);
-	const softer = await measure(page, await canvas.screenshot({ style: PHOTO_ONLY }), 'image/png');
+	const softer = await measure(page, await canvas.screenshot(), 'image/png');
 	console.log('softer', JSON.stringify(softer));
 	check(softer.contrast < before.contrast * 0.9, `Clarity and Texture at −80 lower it (${before.contrast.toFixed(4)} → ${softer.contrast.toFixed(4)})`);
 	await set('clarity', 0);
 	await set('texture', 0);
 	// Dehaze takes the air's veil off: more local contrast in the canvas and in the worker's preview alike.
 	await set('dehaze', 80);
-	const clearer = await measure(page, await canvas.screenshot({ style: PHOTO_ONLY }), 'image/png');
+	const clearer = await measure(page, await canvas.screenshot(), 'image/png');
 	console.log('dehaze', JSON.stringify(clearer));
 	check(clearer.contrast > before.contrast * 1.05, `Dehaze +80 raises the browser's local contrast (${before.contrast.toFixed(4)} → ${clearer.contrast.toFixed(4)})`);
 	await page.waitForTimeout(5500);

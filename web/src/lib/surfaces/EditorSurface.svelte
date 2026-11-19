@@ -13,7 +13,6 @@ canvas for the editor's whole life, so turning a phone moves the chrome around i
 	import ToolSheet from './phone/ToolSheet.svelte';
 	import OnPhoto from './phone/OnPhoto.svelte';
 	import SidePanel from './desktop/SidePanel.svelte';
-	import DesktopOnPhoto from './desktop/OnPhoto.svelte';
 	import type { Editor } from '$lib/editor/editor.svelte';
 
 	let { ed }: { ed: Editor } = $props();
@@ -36,7 +35,7 @@ canvas for the editor's whole life, so turning a phone moves the chrome around i
 	<main class="relative min-h-0 min-w-0 [grid-area:photo]">
 		<PhotoView {ed}>
 			{#snippet controls()}
-				{#if ed.layout !== 'desktop'}<OnPhoto {ed} />{:else if ed.edit}<DesktopOnPhoto {ed} />{/if}
+				{#if ed.layout !== 'desktop'}<OnPhoto {ed} />{/if}
 				{#if ed.layout === 'desktop' && ed.toolsHidden && ed.edit && ed.meta}
 					<!-- Tools put away on a desktop: a strip of the groups over the photo brings them back. -->
 					<nav class="absolute bottom-3 left-1/2 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 gap-1 overflow-x-auto rounded-full bg-panel p-1" aria-label="Tools">

@@ -3,12 +3,20 @@ The desktop's panel beside the photo: the photo's name and whether it is saved, 
 the groups' order. Two levels (the owner's call, 2026-11-19): a group is a menu with a clear title and what it holds
 under it, and folds when clicked; its tools are submenus, indented under it, each folding on its own. Which are open is
 remembered per device, and so is the panel's width, which its left edge drags (the arrow keys move it too). The
-histogram and the viewing aids are over the photo (`OnPhoto.svelte`), so no open tool pushes them out of reach. -->
+histogram, Measure and the viewing aids are a fixed block under the header, as the original build has them: the tools
+scroll beneath it, so no open tool pushes them out of reach. -->
 <script lang="ts">
 	import Button from '$lib/ui/kit/Button.svelte';
 	import IconButton from '$lib/ui/kit/IconButton.svelte';
 	import Icon from '$lib/ui/kit/Icon.svelte';
 	import Notices from '$lib/editor/Notices.svelte';
+	import Chip from '$lib/ui/kit/Chip.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
+	import Histogram from '$lib/ui/Histogram.svelte';
+	import Readout from '$lib/ui/Readout.svelte';
+	import ProofControls from '$lib/modules/proof/ProofControls.svelte';
+	import { hasModule } from '$lib/modules';
+	import { SPACE_LABELS } from '$lib/settings';
 	import StatusLine from '$lib/editor/StatusLine.svelte';
 	import ToolPanel from '$lib/editor/ToolPanel.svelte';
 	import { cameraLine } from '$lib/editor/photo-info';
@@ -147,6 +155,53 @@ histogram and the viewing aids are over the photo (`OnPhoto.svelte`), so no open
 		</div>
 		<Notices {ed} />
 	</header>
+
+	<!-- The histogram and how the photo is viewed: fixed, the tools scroll below. -->
+	<div class="shrink-0 border-b border-line px-4 pb-2">
+		<!-- Without WebGPU the server counts the histogram and paints the overlays into its preview
+		     (`sidecar_worker::overlays`); the measuring tools still need the picture here. -->
+		<div class="transition-opacity {ed.painting ? 'opacity-30' : ''}" title={ed.painting ? 'Paused while painting' : undefined}>
+			<Histogram data={ed.histogram} clipHigh={ed.clipHigh} clipLow={ed.clipLow} ontoggle={(w) => { if (w === 'high') ed.clipHigh = !ed.clipHigh; else ed.clipLow = !ed.clipLow; ed.schedule(); }} />
+		</div>
+		{#if !ed.fallback}
+			<details class="mt-1">
+				<summary class="flex min-h-6 cursor-pointer items-center text-xs text-fg-2">Measure</summary>
+				<div class="mt-1">
+					<Readout readings={ed.readings} probing={ed.probing} onprobe={(on) => (ed.probing = on)} probed={!!ed.probePoint} onclear={ed.clearProbe} title="{ed.meta?.fileName ?? 'photo'} · {SPACE_LABELS[ed.displaySpace]}" />
+				</div>
+			</details>
+		{/if}
+		<div class="mt-1 flex flex-wrap items-center justify-between gap-2">
+			<div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Viewing aids">
+				<Chip pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }}>Focus peaking</Chip>
+				{#if !ed.fallback}
+					{#if ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
+						<Chip pressed={ed.peakSubject} title="Peak only on the subject: is the subject sharp?" onclick={() => { ed.peakSubject = !ed.peakSubject; ed.applyPeaking(); }}>Subject</Chip>
+					{/if}
+					<Chip pressed={ed.loupeOver} title="The detail at full resolution, over the photo (Z opens Sharpening and noise's own)" onclick={() => (ed.loupeOver = !ed.loupeOver)}>Loupe</Chip>
+					{#if hasModule(ed.capabilities, 'proof')}
+						<Chip pressed={ed.proofView.on} title="Soft proof: how the photo will look printed through a printer profile, and what the print can't hold" onclick={() => { ed.proofView.on = !ed.proofView.on; ed.schedule(true); }}>Soft proof</Chip>
+					{/if}
+					<Chip pressed={ed.split} title="The compared version — as shot until you choose one in History — left of a line you can drag, the edit right of it" onclick={() => ed.setSplit(!ed.split)}>Split</Chip>
+					{#if ed.cameraOffered}
+						<Chip pressed={ed.showCamera} title="The camera's own rendering beside the edit" onclick={() => { ed.showCamera = !ed.showCamera; if (ed.showCamera) ed.split = false; ed.schedule(); }}>Camera's rendering</Chip>
+					{/if}
+					{#if ed.meta?.info.afPoint}
+						<Chip pressed={ed.showAfPoint} onclick={() => (ed.showAfPoint = !ed.showAfPoint)}>AF point</Chip>
+					{/if}
+				{/if}
+			</div>
+			<!-- "Output", not "Display": the space decides the export as well as the screen. -->
+			<div class="flex items-center gap-1" role="radiogroup" aria-label="Viewing and exporting in" title="The colour space the photo is shown and exported in">
+				<span class="pr-0.5 text-xs text-muted">Output</span>
+				{#each ['srgb', 'display-p3'] as const as sp (sp)}
+					<Chip checked={ed.displaySpace === sp} title="View and export in {SPACE_LABELS[sp]}" onclick={() => ed.setOutputSpace(sp)}>{sp === 'srgb' ? 'sRGB' : 'P3'}</Chip>
+				{/each}
+				<Info term="colour-space" label="sRGB and Display P3" />
+			</div>
+		</div>
+		{#if ed.proofView.on && !ed.fallback && hasModule(ed.capabilities, 'proof')}<div class="mt-1"><ProofControls value={ed.proofView.options} onchange={ed.setProof} /></div>{/if}
+	</div>
 
 	<div class="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
 		{#each ed.groups as g (g.id)}
