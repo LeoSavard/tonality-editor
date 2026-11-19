@@ -541,7 +541,14 @@ write_compose() {
       echo "    environment:"
       printf '      %s\n' "${env[@]}"
     fi
-    echo "    ports: [$(quoted "${S[address]}:${S[port]}:8080")]"
+    # 0.0.0.0, "every address", is written with no address: Docker then listens on IPv6 as well, where
+    # "0.0.0.0:" alone is IPv4 only, and a proxy that reaches this machine by name over IPv6 (a tailnet's
+    # MagicDNS) would find nothing there.
+    if [[ "${S[address]}" == 0.0.0.0 ]]; then
+      echo "    ports: [$(quoted "${S[port]}:8080")]"
+    else
+      echo "    ports: [$(quoted "${S[address]}:${S[port]}:8080")]"
+    fi
     case "${S[gpu]}" in
       nvidia) echo "    devices: [\"nvidia.com/gpu=all\"]        # CDI device from the NVIDIA Container Toolkit" ;;
       dri)

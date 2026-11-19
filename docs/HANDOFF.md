@@ -147,6 +147,26 @@ white and Film to be merged and for an overall look at the logic and UI/UX with 
   decided: precise terms stay, with a glossary and its formulas; the website is rebuilt modular, as the core is
   (Part A). Owner answered every decision 2026-11-18.
 
+## Production is the core, UX build (2026-11-19)
+
+At the owner's request, **sidecar.ls-tech.ca is served by this build**: install `~/sidecar-live` (project
+`sidecar-live`, `./install` answers in its `sidecar.install`), image `sidecar:installed-sidecar-live` from `ux-build`,
+port 8090 on every address (the VPS's Caddy dials this machine's tailnet name, over IPv6), the libraries
+**writable** as production had them, the editing folder `~/sidecar-live/editing` (production's four files, copied).
+
+- **State carried over:** production's `sidecar_sidecar-state`, converted in a copy to the core's layout (each
+  `assets/*.json`'s `users` → `access/`, `immichAssetId` → `immich-assets/`; `users/` → `desk/`), the secret key
+  and the sessions kept, so no one is signed out. Production's own volumes are untouched.
+- **The old stack is stopped, not removed:** `sidecar-sidecar-api-1` and `-worker-1` (`sidecar:local`).
+  **Going back:** `docker compose -f ~/sidecar-live/compose.yaml stop`, then
+  `docker compose -f ~/Claude/sidecar/deploy/local/compose.yaml start`. An edit saved by the new build is process
+  version 11, which the old build opens read-only.
+- **Backups:** `~/sidecar-backups/2026-11-19/` (both production volumes, step E's state and files).
+- **Found on the way:** the installer wrote `0.0.0.0:` for "every address", which Docker binds on IPv4 only; the
+  first swap gave the public site a 502 and was rolled back within minutes. It now writes no address (both
+  families); `dev/test-install` checks it.
+- Step E's install (`~/sidecar-core`, 8082, read-only) still runs beside it, on its own state.
+
 ## Step E: the owner's install, beside production (2026-11-16) — STOP, for the owner to look
 
 Running: project `sidecar-core`, `~/sidecar-core/` (`compose.yaml`, `sidecar.install`, `sidecar.toml`),
