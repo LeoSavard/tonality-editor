@@ -564,8 +564,12 @@ struct EditState {
     head: String,
     read_only: bool,
     /// False when the photo's folder can't take a sidecar, so the editor can say so before the edit is made
-    /// rather than at the first save. Advisory — see `sidecar_xmp::writable_beside`.
+    /// rather than at the first save. Advisory — see `sidecar_xmp::writable_beside`. Kept for clients that
+    /// predate `write`.
     writable: bool,
+    /// Why a sidecar can't be written, when it can't: `read-only` (the file system is mounted read-only, which
+    /// no permission change helps) or `denied`; `ok` otherwise.
+    write: sidecar_xmp::WriteAccess,
     exports: Vec<serde_json::Value>,
     /// This save branched: another device had saved since the version it was made from. Both are kept.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -589,7 +593,7 @@ impl EditState {
         doc: &SidecarDoc,
         key: &str,
         copy: Option<&str>,
-        writable: bool,
+        write: sidecar_xmp::WriteAccess,
         forked: bool,
     ) -> anyhow::Result<Self> {
         let saved_for = doc
@@ -613,7 +617,8 @@ impl EditState {
                 .as_ref()
                 .map_or(history.head.clone(), |c| c.head.clone()),
             read_only: doc.is_read_only(),
-            writable,
+            writable: write == sidecar_xmp::WriteAccess::Ok,
+            write,
             exports: doc.exports(),
             forked,
             saved_for,
@@ -636,9 +641,9 @@ async fn get_edit(State(app): State<Arc<App>>, Path(key): Path<String>) -> Respo
         return StatusCode::NOT_FOUND.into_response();
     };
     let loaded = tokio::task::spawn_blocking(move || {
-        let writable = sidecar_xmp::writable_beside(&rec.path);
+        let write = sidecar_xmp::write_access_beside(&rec.path);
         SidecarDoc::load(&rec.path)
-            .and_then(|d| EditState::of(&d, &key, copy.as_deref(), writable, false))
+            .and_then(|d| EditState::of(&d, &key, copy.as_deref(), write, false))
     })
     .await;
     match loaded {
@@ -676,16 +681,16 @@ async fn write_sidecar(
     let key = key.to_string();
     let existed = sidecar_xmp::sidecar_path_for(&path).exists();
     let result = tokio::task::spawn_blocking(move || {
-        let writable = sidecar_xmp::writable_beside(&path);
+        let write = sidecar_xmp::write_access_beside(&path);
         let mut state = None;
         let saved = sidecar_xmp::update(&path, &roots, |doc| {
             let forked = change(doc)?;
-            state = Some(EditState::of(doc, &key, copy.as_deref(), writable, forked)?);
+            state = Some(EditState::of(doc, &key, copy.as_deref(), write, forked)?);
             Ok(())
         });
         let stale = || {
             SidecarDoc::load(&path)
-                .and_then(|d| EditState::of(&d, &key, copy.as_deref(), writable, false))
+                .and_then(|d| EditState::of(&d, &key, copy.as_deref(), write, false))
         };
         match saved {
             Ok(_) => Ok(state.expect("set by a successful change")),
@@ -1289,7 +1294,7 @@ mod tests {
         })
         .unwrap();
         let doc = SidecarDoc::load(&original).unwrap();
-        let state = EditState::of(&doc, "aaaa", None, true, false).unwrap();
+        let state = EditState::of(&doc, "aaaa", None, sidecar_xmp::WriteAccess::Ok, false).unwrap();
         assert_eq!(state.edit.exposure.ev, 0.7);
         assert_eq!(state.copies.len(), 1);
         assert_eq!(state.copies[0].name, "Mono");
@@ -1309,14 +1314,14 @@ mod tests {
         .unwrap();
         let doc = SidecarDoc::load(&original).unwrap();
         assert_eq!(
-            EditState::of(&doc, "bbbb", None, true, false)
+            EditState::of(&doc, "bbbb", None, sidecar_xmp::WriteAccess::Ok, false)
                 .unwrap()
                 .saved_for
                 .as_deref(),
             Some("aaaa")
         );
         assert_eq!(
-            EditState::of(&doc, "AAAA", None, true, false)
+            EditState::of(&doc, "AAAA", None, sidecar_xmp::WriteAccess::Ok, false)
                 .unwrap()
                 .saved_for,
             None
@@ -1328,7 +1333,7 @@ mod tests {
                 &SidecarDoc::load(&other).unwrap(),
                 "bbbb",
                 None,
-                true,
+                sidecar_xmp::WriteAccess::Ok,
                 false
             )
             .unwrap()

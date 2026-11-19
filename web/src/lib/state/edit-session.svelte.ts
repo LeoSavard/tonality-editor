@@ -9,7 +9,10 @@ import { UndoStack } from '$lib/state/undo';
 import type { EditParams, HistoryState, LensProfile } from '$lib/types';
 
 /** What `GET`/`PUT …/edit` and a checkout answer. */
-export type EditState = { edit: EditParams; etag: string; head: string; readOnly: boolean; writable?: boolean; exports: unknown[]; forked?: boolean; savedFor?: string; copy?: VirtualCopy; copies?: VirtualCopy[] };
+/** Whether a sidecar can be written beside the photo, and why not (`sidecar_xmp::WriteAccess`). */
+export type WriteAccess = 'ok' | 'read-only' | 'denied';
+
+export type EditState = { edit: EditParams; etag: string; head: string; readOnly: boolean; writable?: boolean; write?: WriteAccess; exports: unknown[]; forked?: boolean; savedFor?: string; copy?: VirtualCopy; copies?: VirtualCopy[] };
 
 /** Mirrors `sidecar_xmp::VirtualCopy`: another entry for the same photo, a head of its own in its history (module `copies`). */
 export type VirtualCopy = { id: string; name: string; head: string };
@@ -32,6 +35,8 @@ export class EditSession {
 	readOnly = $state(false);
 	/** False when the photo's folder can't take a sidecar: said up front rather than at the first save. */
 	writable = $state(true);
+	/** Why it can't: a read-only mount, which no permission helps, or a refused permission. */
+	write = $state<WriteAccess>('ok');
 	dirty = $state(false);
 	saving = $state(false);
 	restoredDraft = $state(false);
@@ -77,7 +82,8 @@ export class EditSession {
 		this.head = state.head;
 		this.readOnly = state.readOnly;
 		this.savedFor = state.savedFor ?? null;
-		this.writable = state.writable !== false;
+		this.write = state.write ?? (state.writable === false ? 'denied' : 'ok');
+		this.writable = this.write === 'ok';
 		this.copy = state.copy ?? null;
 		this.copies = state.copies ?? [];
 		const draft = await loadDraft(this.key);

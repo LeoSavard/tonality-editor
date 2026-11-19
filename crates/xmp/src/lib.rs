@@ -85,14 +85,66 @@ pub fn sidecar_path_for(original: &Path) -> PathBuf {
 /// answer this question later than `access(2)` can. `save` is still the authority, and reports
 /// `SidecarError::NotWritable` when this was too optimistic.
 pub fn writable_beside(original: &Path) -> bool {
+    write_access_beside(original) == WriteAccess::Ok
+}
+
+/// Whether a sidecar can be written beside a photo, and if not, why: the two causes call for different
+/// things. A file system mounted read-only (as an install beside another one mounts the libraries) can't
+/// be written by anyone, so no permission change helps; a refused permission can be granted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WriteAccess {
+    Ok,
+    /// The file system is mounted read-only (`EROFS`).
+    ReadOnly,
+    /// Anything else: the account Sidecar runs as may not write there, or the folder is gone.
+    Denied,
+}
+
+/// `writable_beside`, with the reason when it can't. Advisory, as that is.
+pub fn write_access_beside(original: &Path) -> WriteAccess {
     let Some(dir) = original.parent() else {
-        return false;
+        return WriteAccess::Denied;
     };
-    rustix::fs::access(
+    write_access_from(rustix::fs::access(
         dir,
         rustix::fs::Access::WRITE_OK | rustix::fs::Access::EXEC_OK,
-    )
-    .is_ok()
+    ))
+}
+
+/// What `access(2)`'s answer means for writing a sidecar.
+fn write_access_from(answer: rustix::io::Result<()>) -> WriteAccess {
+    match answer {
+        Ok(()) => WriteAccess::Ok,
+        Err(rustix::io::Errno::ROFS) => WriteAccess::ReadOnly,
+        Err(_) => WriteAccess::Denied,
+    }
+}
+
+#[cfg(test)]
+mod write_access_tests {
+    use super::*;
+
+    #[test]
+    fn a_read_only_mount_is_told_apart_from_a_refused_permission() {
+        assert_eq!(write_access_from(Ok(())), WriteAccess::Ok);
+        assert_eq!(
+            write_access_from(Err(rustix::io::Errno::ROFS)),
+            WriteAccess::ReadOnly
+        );
+        assert_eq!(
+            write_access_from(Err(rustix::io::Errno::ACCESS)),
+            WriteAccess::Denied
+        );
+        assert_eq!(
+            write_access_from(Err(rustix::io::Errno::PERM)),
+            WriteAccess::Denied
+        );
+        assert_eq!(
+            serde_json::to_string(&WriteAccess::ReadOnly).unwrap(),
+            "\"read-only\""
+        );
+    }
 }
 
 fn register() -> Result<()> {

@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: Apache-2.0
+// The editor's keyboard shortcuts, as a table: what each key does, and the list the `?` sheet shows, from one place.
+// `actionFor` is pure, so the mapping is tested without a page (keys.test.mjs).
+
+export type KeyAction =
+	| 'shortcuts'
+	| 'close'
+	| 'stop-picking'
+	| 'undo'
+	| 'redo'
+	| 'save'
+	| 'before'
+	| 'hide-tools'
+	| 'export'
+	| 'detail'
+	| 'crop'
+	| 'clipping';
+
+/** What the `?` sheet lists, in its order. */
+export const SHORTCUTS: [string, string][] = [
+	['\\', 'Before and after: see it as shot (or as the version chosen in History), and back'],
+	['Press and hold the photo', 'The same, while held'],
+	['⌘Z / Ctrl+Z', 'Undo'],
+	['⇧⌘Z / Ctrl+Shift+Z', 'Redo'],
+	['⌘S / Ctrl+S', 'Save now (edits also save by themselves a few seconds after each change)'],
+	['E', 'Export'],
+	['Z', 'Open or close Sharpening and noise, with the loupe'],
+	['R', 'Crop and straighten'],
+	['J', 'Show clipped highlights and shadows'],
+	['H', 'Hide or show the editing tools'],
+	['Double click or double tap', 'Zoom to 100 % and back; in the loupe, 100 → 150 → 200 %'],
+	['Esc', 'Stop picking (white balance, measure), or close a sheet'],
+	['?', 'This list']
+];
+
+export type KeyLike = { key: string; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean };
+
+/**
+ * What a key press does, given whether the shortcuts sheet is open and whether a picker is armed; null for a key
+ * the editor leaves alone. A key typed into a field never reaches here (the caller checks).
+ */
+export function actionFor(e: KeyLike, state: { sheetOpen: boolean; picking: boolean }): KeyAction | null {
+	const mod = !!(e.metaKey || e.ctrlKey);
+	const k = e.key.toLowerCase();
+	if (e.key === '?') return 'shortcuts';
+	if (e.key === 'Escape') return state.sheetOpen ? 'close' : state.picking ? 'stop-picking' : null;
+	if (mod && k === 'z') return e.shiftKey ? 'redo' : 'undo';
+	if (mod && k === 's') return 'save';
+	if (mod || e.altKey) return null;
+	if (e.key === '\\') return 'before';
+	if (k === 'h') return 'hide-tools';
+	if (k === 'e') return 'export';
+	if (k === 'z') return 'detail';
+	if (k === 'r') return 'crop';
+	if (k === 'j') return 'clipping';
+	return null;
+}

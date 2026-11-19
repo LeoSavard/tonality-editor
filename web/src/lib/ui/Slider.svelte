@@ -224,7 +224,7 @@ Thumb-first slider:
 		<span id="{id}-label" class="text-fg-2">{label}{#if fine}<span class="ml-1.5 rounded bg-raised px-1 text-[10px] tracking-wide text-fg uppercase">Fine</span>{/if}</span>
 		{#if editing}
 			<input
-				class="w-20 rounded bg-raised px-1 text-right text-fg tabular-nums outline-none"
+				class="w-20 rounded bg-raised px-1 text-right text-fg tabular-nums outline-none pointer-coarse:text-base"
 				value={value}
 				inputmode="decimal"
 				aria-label="{label} value"

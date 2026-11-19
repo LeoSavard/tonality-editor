@@ -10,6 +10,8 @@
 	--color-fg: #f4f4f4;
 	--color-fg-2: #c6c6c6;
 	--color-muted: #8d8d8d;
+	/* Muted text on a raised surface: #8d8d8d is 3.5 : 1 there, under WCAG's 4.5; this is 4.9 : 1. */
+	--color-muted-raised: #a8a8a8;
 	--color-danger: #ff8389;
 	/* Carbon's Yellow 30: something completed but not entirely — not a failure, so not danger's red. */
 	--color-warning: #f1c21b;
@@ -29,6 +31,16 @@ body {
    replaces ($lib/page-zoom.ts says why, and what else it takes). */
 html {
 	touch-action: pan-x pan-y;
+}
+
+/* iOS Safari zooms the page into a focused field whose text is under 16 px, and the page's own zoom is off, so it
+   would stay zoomed. Every field, on a touch screen, is at least 16 px. */
+@media (pointer: coarse) {
+	input:not([type='range']):not([type='checkbox']):not([type='radio']),
+	select,
+	textarea {
+		font-size: max(16px, 1em);
+	}
 }
 
 :focus-visible {

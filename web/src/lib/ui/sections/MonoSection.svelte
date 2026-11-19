@@ -102,7 +102,7 @@ negative's inversion at the top, and colour film as a third look beside colour a
 				{@const on = mono.film === f.id}
 				<button type="button" role="radio" aria-checked={on} class="rounded px-2 py-1.5 text-left {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setMono('film', f.id)}>
 					<span class="font-medium">{f.label}</span>
-					{#if on}<span class="block pt-0.5 text-muted">{f.note}</span>{/if}
+					{#if on}<span class="block pt-0.5 text-muted-raised">{f.note}</span>{/if}
 				</button>
 			{/each}
 		</div>

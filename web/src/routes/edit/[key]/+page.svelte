@@ -520,6 +520,8 @@
 		const shown = displayFrame();
 		const geometry: ViewGeometry | undefined = shown ? { toPicture: shown.frame.toPicture, size: shown.frame.size } : undefined;
 		view.render(develop.output, canvas, viewport, (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0) | maskFlags, geometry, split && !before && splitTexture ? { texture: splitTexture, at: splitAt } : undefined);
+		// The first picture is on screen: said on the page, for the crawler and the smoke tests to time it by.
+		if (document.documentElement.dataset.picture !== 'shown') document.documentElement.dataset.picture = 'shown';
 		markerPos = cropping ? null : imageToScreen(afPoint());
 		spotMarks = !cropping && (section === 'retouch' || retouchTool !== 'off') ? markSpots() : [];
 		eyeMarks = peaking && !cropping
@@ -1723,6 +1725,7 @@
 	}
 
 	async function start() {
+		document.documentElement.dataset.picture = 'opening';
 		api('/api/capabilities')
 			.then((r) => r.json())
 			.then((c) => {
@@ -2329,7 +2332,7 @@
 		{#if fallback}
 			<div class="absolute inset-0 flex items-center justify-center p-2">
 				{#if previewUrl}
-					<img bind:this={fallbackImg} src={previewUrl} alt="" class="max-h-full max-w-full object-contain {previewBusy ? 'opacity-60' : ''}" onload={() => schedule()} />
+					<img bind:this={fallbackImg} src={previewUrl} alt="" class="max-h-full max-w-full object-contain {previewBusy ? 'opacity-60' : ''}" onload={() => { document.documentElement.dataset.picture = 'shown'; schedule(); }} />
 				{/if}
 			</div>
 			{#if previewBusy}
@@ -2538,7 +2541,7 @@
 						<svg viewBox="0 0 16 16" class="size-4 -scale-x-100" aria-hidden="true"><path d="M6 3 2 7l4 4M2.5 7H10a4 4 0 0 1 0 8H8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
 					</button>
 					<button type="button" class="h-9 rounded bg-raised px-3 text-sm" title="Export (E)" onclick={() => (exporting = true)}>Export</button>
-					<button type="button" class="h-9 rounded bg-fg px-4 text-sm font-medium text-ground disabled:bg-raised disabled:text-muted" disabled={!session.dirty || session.saving || readOnly} onclick={() => session.commit()}>
+					<button type="button" class="h-9 rounded bg-fg px-4 text-sm font-medium text-ground disabled:bg-raised disabled:text-muted" disabled={!session.dirty || session.saving || readOnly || !session.writable} title={session.writable ? undefined : session.write === 'read-only' ? 'This folder is mounted read-only' : 'Sidecar may not write in this folder'} onclick={() => session.commit()}>
 						{session.saving ? 'Saving…' : session.dirty ? 'Save' : 'Saved'}
 					</button>
 				</div>
@@ -2552,7 +2555,8 @@
 					</p>
 				{/if}
 				{#if readOnly}<p class="rounded bg-raised p-2 text-xs">A newer Sidecar edited this photo. Update Sidecar to change it.</p>{/if}
-				{#if !readOnly && !session.writable}<p class="rounded bg-raised p-2 text-xs text-warning">Sidecar can't write in this photo's folder, so edits here can't be saved. Give the account Sidecar runs as write access to it.</p>{/if}
+				{#if !readOnly && session.write === 'read-only'}<p class="rounded bg-raised p-2 text-xs text-warning">This folder is mounted read-only, so edits stay on this device as a draft. Export still works.</p>{/if}
+				{#if !readOnly && session.write === 'denied'}<p class="rounded bg-raised p-2 text-xs text-warning">Sidecar's account may not write in this folder, so edits stay on this device as a draft. Export still works.</p>{/if}
 				{#if session.restoredDraft && session.dirty}<p class="rounded bg-raised p-2 text-xs">Restored unsaved changes from this device.</p>{/if}
 				{#if session.savedFor}
 					<p class="rounded bg-raised p-2 text-xs">

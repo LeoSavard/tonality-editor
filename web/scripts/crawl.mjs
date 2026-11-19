@@ -6,7 +6,7 @@
 // Run from web/ inside the dev container with --network host, against `./dev/serve` over copies (it saves edits:
 // sidecars are written beside the photos it opens). Nothing is deleted, exported to Immich or signed out.
 //
-// 1. Pages: every same-origin page reachable from `/`, at a desktop and a phone width.
+// 1. Pages: every same-origin page reachable from `/`, on a desktop and on a phone (touch; upright and on its side).
 // 2. Photos: the folders walked through the file browser's own API, up to --photos editable files.
 // 3. The editor, per photo: time to the first picture, every section opened, every slider moved by keyboard,
 //    every choice tried, undo and redo in bursts, the next photo opened before the last one settled.
@@ -41,7 +41,9 @@ mkdirSync(`${out}/shots`, { recursive: true });
 const GPU = ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'];
 const browser = await chromium.launch({ headless: true, args: GPU });
 const WIDE = { width: 1440, height: 900 };
-const NARROW = { width: 390, height: 844 };
+/** A phone, as a phone is: touch, a coarse pointer, 3× pixels; upright and on its side. */
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 };
+const LANDSCAPE = { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 };
 /** Never clicked: they lose work, leave, or write outside the copies. */
 const DANGER = /remove|delete|sign out|reset all|discard|forget|import|upload|send to immich|to immich|choose file|export/i;
 
@@ -147,6 +149,28 @@ function auditInPage() {
 	const all = text.join('\n');
 	const jargon = JARGON.filter((j) => all.toLowerCase().includes(j.toLowerCase()));
 	const longHelp = [...document.querySelectorAll('p')].filter(visible).map((p) => p.textContent.trim()).filter((t) => t.split(/\s+/).length > 40).map((t) => `${t.split(/\s+/).length} words: “${t.slice(0, 80)}…”`);
+	// The photo's share of the screen (the editor's canvas), and the controls drawn over it; and text inputs
+	// under 16 px, which iOS Safari zooms the page to when one is focused.
+	const photo = [...document.querySelectorAll('canvas')].find(visible);
+	let photoShare = null;
+	let overPhoto = 0;
+	if (photo) {
+		const p = photo.getBoundingClientRect();
+		const w = Math.max(0, Math.min(p.right, innerWidth) - Math.max(p.left, 0));
+		const h = Math.max(0, Math.min(p.bottom, innerHeight) - Math.max(p.top, 0));
+		photoShare = Math.round(((w * h) / (innerWidth * innerHeight)) * 100);
+		for (const el of controls) {
+			if (el === photo || el.contains(photo)) continue;
+			const r = el.getBoundingClientRect();
+			const ix = Math.min(r.right, p.right) - Math.max(r.left, p.left);
+			const iy = Math.min(r.bottom, p.bottom) - Math.max(r.top, p.top);
+			if (ix > 4 && iy > 4) overPhoto++;
+		}
+	}
+	const smallInputs = [...document.querySelectorAll('input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]), textarea, select')]
+		.filter(visible)
+		.filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16)
+		.map((el) => `${describe(el)} ${parseFloat(getComputedStyle(el).fontSize)}px`);
 	const imgs = [...document.querySelectorAll('img')].filter(visible).filter((i) => !i.hasAttribute('alt')).length;
 	return {
 		title: document.title,
@@ -164,6 +188,9 @@ function auditInPage() {
 		jargon,
 		longHelp,
 		imagesWithoutAlt: imgs,
+		photoShare,
+		overPhoto,
+		smallInputs,
 		alerts: [...document.querySelectorAll('[role=alert],[role=status],.text-warning,.text-danger')].filter(visible).map((e) => e.textContent.trim()).filter(Boolean)
 	};
 }
@@ -214,7 +241,7 @@ async function audit(page, where, shot) {
 // ------------------------------------------------------------------------------------------------- 1. pages
 
 async function crawlPages(viewport, tag) {
-	const ctx = await browser.newContext({ viewport });
+	const ctx = await browser.newContext(viewport.viewport ? viewport : { viewport });
 	const page = await ctx.newPage();
 	const at = watch(page, '/');
 	const queue = ['/', '/settings', '/setup', '/help/stocks'];
@@ -277,6 +304,13 @@ async function openPhoto(page, f) {
 	// The first picture: a screenshot of the canvas that is not one flat colour (the page itself can't read a
 	// WebGPU canvas back). A flat frame compresses to a few kilobytes; a photo to far more.
 	let pictureMs = null;
+	// The editor marks its first frame (`data-picture="shown"`); before it did, a screenshot of the canvas that
+	// isn't one flat colour stood in, which a small phone canvas never passed.
+	const marked = await page
+		.waitForSelector('[data-picture=shown]', { state: 'attached', timeout: 30000 })
+		.then(() => Date.now() - t0)
+		.catch(() => null);
+	if (marked !== null) return { key, controlsMs, pictureMs: marked };
 	const canvas = page.locator('canvas').first();
 	for (let i = 0; i < 120; i++) {
 		const png = await canvas.screenshot({ timeout: 2000 }).catch(() => null);
@@ -321,8 +355,39 @@ async function exerciseSections(page, where) {
 	return tried;
 }
 
+/**
+ * On a phone, every tool as its own screen: each entry of the tool strip (`nav[aria-label=Tools]`), and each tab
+ * it opens, audited where it stands, a slider moved in each.
+ */
+async function phoneTools(page, where, tag) {
+	const tried = { sections: 0, sliders: 0, choices: 0 };
+	const strip = page.locator('nav[aria-label="Tools"]').first();
+	const count = await strip.locator('button').count();
+	for (let i = 0; i < count; i++) {
+		const tool = strip.locator('button').nth(i);
+		const toolName = ((await tool.getAttribute('aria-label')) || (await tool.textContent()) || `tool ${i}`).trim();
+		await tool.click({ timeout: 3000 }).catch(() => {});
+		await page.waitForTimeout(300);
+		const tabNames = [];
+		for (const t of await page.locator('[role=tablist] [role=tab]').all()) if (await t.isVisible().catch(() => false)) tabNames.push(((await t.getAttribute('aria-label')) || (await t.textContent()) || '').trim());
+		for (const name of tabNames.length ? tabNames : [null]) {
+			if (name) await page.locator('[role=tablist] [role=tab]').filter({ hasText: name }).first().click({ timeout: 3000 }).catch(() => page.getByRole('tab', { name, exact: true }).first().click({ timeout: 3000 }).catch(() => {}));
+			await page.waitForTimeout(250);
+			tried.sections++;
+			const s = page.getByRole('slider').first();
+			if (await s.isVisible().catch(() => false)) {
+				await s.focus().catch(() => {});
+				await page.keyboard.press(pick(['ArrowRight', 'ArrowLeft']));
+				tried.sliders++;
+			}
+			await audit(page, `editor ${toolName}${name && name !== toolName ? ` › ${name}` : ''}: ${where}`, `editor-${report.editor.length}-${tag}-${i}${name ? `-${name.replace(/\W+/g, '_')}` : ''}`);
+		}
+	}
+	return tried;
+}
+
 async function editorRound(viewport, tag, photos) {
-	const ctx = await browser.newContext({ viewport });
+	const ctx = await browser.newContext(viewport.viewport ? viewport : { viewport });
 	const page = await ctx.newPage();
 	const at = watch(page, 'editor');
 	for (const f of photos) {
@@ -335,15 +400,8 @@ async function editorRound(viewport, tag, photos) {
 			const t0 = Date.now();
 			if (tag === 'wide') row.tried = await exerciseSections(page, where);
 			else {
-				for (const tab of (await page.getByRole('tab').all()).slice(0, 14)) {
-					await tab.click({ timeout: 3000 }).catch(() => {});
-					const s = page.getByRole('slider').first();
-					if (await s.isVisible().catch(() => false)) {
-						await s.focus();
-						await page.keyboard.press(pick(['ArrowRight', 'ArrowLeft']));
-					}
-				}
 				await audit(page, `editor: ${where}`, `editor-${report.editor.length}-${tag}`);
+				row.tried = await phoneTools(page, where, tag);
 			}
 			// Undo and redo in bursts.
 			for (let i = 0; i < 15; i++) await page.keyboard.press(i < 10 ? 'Control+z' : 'Control+Shift+z');
@@ -415,15 +473,18 @@ async function load(photos) {
 try {
 	console.error('pages…');
 	await crawlPages(WIDE, 'wide');
-	await crawlPages(NARROW, 'narrow');
+	await crawlPages(PHONE, 'phone');
+	await crawlPages(LANDSCAPE, 'landscape');
 	const ctx = await browser.newContext();
 	const photos = await findPhotos(ctx.request);
 	await ctx.close();
 	report.photos = photos.map((f) => `${f.rootName}/${f.path}`);
 	console.error(`${photos.length} photos; the editor, wide…`);
 	await editorRound(WIDE, 'wide', photos);
-	console.error('the editor, narrow…');
-	await editorRound(NARROW, 'narrow', photos.slice(0, 3));
+	console.error('the editor, on a phone…');
+	await editorRound(PHONE, 'phone', photos.slice(0, 3));
+	console.error('the editor, on a phone on its side…');
+	await editorRound(LANDSCAPE, 'landscape', photos.slice(0, 2));
 	if (SECONDS > 0 && photos.length) {
 		console.error(`load: ${WORKERS} browsers for ${SECONDS} s…`);
 		report.load = await load(photos);
@@ -453,8 +514,8 @@ function summary(r) {
 		lines.push('', `## Load: ${r.load.workers} browsers, ${r.load.seconds} s, ${r.load.opened} photos opened, ${r.load.requests} API requests, ${r.load.errors} errors`, '', '| Path | n | p50 ms | p95 ms | max ms |', '|---|---|---|---|---|');
 		for (const [p, s] of Object.entries(r.load.byPath).slice(0, 15)) lines.push(`| ${p} | ${s.n} | ${s.p50} | ${s.p95} | ${s.max} |`);
 	}
-	lines.push('', '## Audit, per screen', '', '| Screen | Controls | Words | Unnamed | <24 px | <44 px | Low contrast | <12 px text | Keyboard reach | No focus ring | Sideways | Jargon |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
-	for (const a of r.audits) lines.push(`| ${a.where} | ${a.controls} | ${a.words} | ${a.unnamed.length} | ${a.small.length} | ${a.under44} | ${a.lowContrast.length} | ${a.tiny.length} | ${a.keyboard?.reached} | ${a.keyboard?.withoutVisibleFocus} | ${a.sideways ? 'yes' : ''} | ${a.jargon.join(', ')} |`);
+	lines.push('', '## Audit, per screen', '', '| Screen | Controls | Words | Unnamed | <24 px | <44 px | Low contrast | <12 px text | Inputs <16 px | Photo % | Over photo | Keyboard reach | No focus ring | Sideways | Jargon |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+	for (const a of r.audits) lines.push(`| ${a.where} | ${a.controls} | ${a.words} | ${a.unnamed.length} | ${a.small.length} | ${a.under44} | ${a.lowContrast.length} | ${a.tiny.length} | ${a.smallInputs?.length ?? ''} | ${a.photoShare ?? ''} | ${a.photoShare === null || a.photoShare === undefined ? '' : a.overPhoto} | ${a.keyboard?.reached} | ${a.keyboard?.withoutVisibleFocus} | ${a.sideways ? 'yes' : ''} | ${a.jargon.join(', ')} |`);
 	lines.push('', '## Examples', '');
 	for (const a of r.audits) {
 		const ex = [
@@ -462,6 +523,7 @@ function summary(r) {
 			a.small.length && `small: ${a.small.slice(0, 4).join('; ')}`,
 			a.lowContrast.length && `contrast: ${a.lowContrast.slice(0, 3).join('; ')}`,
 			a.tiny.length && `tiny: ${a.tiny.slice(0, 3).join('; ')}`,
+			a.smallInputs?.length && `inputs under 16 px: ${a.smallInputs.slice(0, 3).join('; ')}`,
 			a.longHelp.length && `long help: ${a.longHelp.slice(0, 2).join('; ')}`,
 			a.keyboard?.examples?.length && `focus not shown on: ${a.keyboard.examples.join(', ')}`,
 			a.alerts.length && `messages: ${a.alerts.slice(0, 3).join(' | ')}`

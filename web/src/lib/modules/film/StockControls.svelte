@@ -118,7 +118,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 			{@const on = (mono.developer ?? 'standard') === d.id}
 			<button type="button" role="radio" aria-checked={on} class="rounded px-2 py-1.5 text-left {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setDeveloper(d.id)}>
 				<span class="font-medium">{d.label}</span>
-				{#if on}<span class="block pt-0.5 text-muted">{d.note}</span>{/if}
+				{#if on}<span class="block pt-0.5 text-muted-raised">{d.note}</span>{/if}
 			</button>
 		{/each}
 	</div>
