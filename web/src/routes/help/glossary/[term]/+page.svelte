@@ -52,7 +52,7 @@ code computes it, and where the method comes from. -->
 			{#if e.related?.length}
 				<p class="text-sm text-fg-2">
 					See also:
-					{#each e.related as r, i (r)}{#if i}, {/if}<a class="underline" href="/help/glossary/{r}">{entry(r)?.term ?? r}</a>{/each}
+					{#each e.related as r, i (r)}{#if i}{', '}{/if}<a class="underline" href="/help/glossary/{r}">{entry(r)?.term ?? r}</a>{/each}
 				</p>
 			{/if}
 		</article>

@@ -19,7 +19,9 @@ export function render() {
 	const all = {};
 	for (const e of ENTRIES) {
 		if (!e.formulas?.length) continue;
-		all[e.id] = e.formulas.map((f) => temml.renderToString(f.tex, { displayMode: true, throwOnError: true, xml: true }));
+		// Two statements side by side (`\qquad`) go one under the other: a phone is narrow.
+		const lines = (tex) => (tex.includes('\\qquad') ? `\\begin{gathered}${tex.split('\\qquad').join('\\\\')}\\end{gathered}` : tex);
+		all[e.id] = e.formulas.map((f) => temml.renderToString(lines(f.tex), { displayMode: true, throwOnError: true, xml: true }));
 	}
 	return JSON.stringify(all, null, '\t') + '\n';
 }

@@ -51,7 +51,8 @@ Home: the photos opened lately, and the folders Sidecar is configured for. -->
 		</nav>
 	</header>
 	<p class="mt-2 text-sm text-fg-2">
-		Develop your photos: open one from a folder, edit it, and the edit is kept in an XMP sidecar beside it<Info term="xmp-sidecar" label="an XMP sidecar" />; the photo itself is never changed.
+		Develop your photos: open one from a folder and edit it. The edit is kept in an XMP sidecar beside the photo; the photo itself is never changed.
+		<Info term="xmp-sidecar" label="an XMP sidecar" />
 	</p>
 	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
 	<OpenLink />
