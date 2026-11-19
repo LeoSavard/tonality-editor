@@ -17,8 +17,7 @@ ordered, testable steps. Nothing here changes colour or tone.
 - **Migration:** replaced in stages; each stage deletes the old code it replaces. No setting, no old editor kept
   beside the new.
 - **On the photo:** the loupe and the histogram stay; the other toggles go in View.
-- **Glossary maths:** asked "why one over the other?" — answered in the doc (both end as the same MathML; TeX is
-  far shorter to write and check, at the cost of one build-time tool). Still open.
+- **Glossary maths:** TeX, converted to MathML at build by Temml.
 
 ## 1. Yardsticks, and what "70 % phone" changes
 
@@ -206,8 +205,8 @@ editor meets (`lib/state/edit-session.svelte.ts`), and what covers it:
 | Case | Today | Automatic | Manual control |
 |---|---|---|---|
 | You change something | Saved 4 s after you stop | Same | Tap the status line ("Unsaved") to save now |
-| You leave the photo by the back arrow | Left to the 4 s timer | Saved on leaving (`beforeNavigate`) | — |
-| You close the tab or switch apps | Saved as the page hides (`keepalive`) | Same; an edit over the browsers' 64 KiB `keepalive` cap (to be measured with masks) stays a draft and is saved on return | — |
+| You leave the photo by the back arrow, the browser's back or a swipe back | Left to the 4 s timer | Leaving waits for the save (owner, 2026-11-18): `beforeNavigate` cancels the navigation while the edit is unsaved, "Saving…" shows, the save runs as an ordinary request (no 64 KiB cap), then the navigation goes ahead. A save that fails or takes over ~5 s lets it go anyway, the draft kept on the device | — |
+| You close the tab or switch apps | Saved as the page hides (`keepalive`) | Can't be delayed: browsers don't wait for a page that is closing. `keepalive` when the edit is under 64 KiB, an ordinary request above it (an app switch freezes the page rather than killing it, so it usually finishes); in every case only the last few seconds are at risk (the 4 s checkpoints), and the draft, written 500 ms after each change, saves them on the next open on this device | — |
 | A save fails (network, server) | Error shown, **never retried** (`save()` catches, no new checkpoint) | Retried with growing waits; the draft stays | Retry |
 | No network | As a failed save | Saved on `online` | Retry |
 | Folder read-only, or not allowed | Save offered, can't work | Kept on this device as a draft | Export; Discard this device's changes |
@@ -257,9 +256,9 @@ where something is wrong rather than technical:
   entries.
 - **Formulas are transcribed from the code that runs**, not from textbooks, so the glossary is the
   specification's plain-language companion; where the code follows a paper, the entry cites it.
-- **Rendering:** written in TeX, converted at build time to MathML, which Safari, Chrome and Firefox draw
-  natively — no maths script on the phone. Converter: *Temml* (MIT; to be checked and added to `NOTICE` and
-  `THIRD_PARTY_NOTICES.md`), or hand-written MathML if the owner prefers no dependency.
+- **Rendering (owner's choice):** written in TeX, converted at build time to MathML, which Safari, Chrome and
+  Firefox draw natively — no maths script on the phone. Converter: *Temml* (MIT; checked and added to `NOTICE`
+  and `THIRD_PARTY_NOTICES.md` when it comes in).
 - **Kept true by tests:** every `terms` id in a manifest has an entry; every entry's code reference names a file
   and symbol that exist (the test fails when one is renamed or removed, so the entry is revisited); no UI string
   contains a repository path.
@@ -281,11 +280,7 @@ UX-REVIEW.md.
 
 ## 3. Decisions for the owner
 
-Answered 2026-11-18 (top of this file), except:
-
-- **Glossary maths (B5).** TeX converted by Temml at build (recommended: one short line per formula against 5–10×
-  as much nested MathML, easier to check against the code; nothing extra reaches the phone), or hand-written
-  MathML (no dependency).
+All answered 2026-11-18 (top of this file).
 
 ## 4. Order and size
 
@@ -300,7 +295,7 @@ S ≈ a day, M ≈ 2–3 days, L ≈ a week.
 | 5 | A2.3 Registry and manifests | M | — |
 | 6 | A3 Phone surface (portrait, landscape), replacing the page's | L | — |
 | 7 | B2 Saving and status · B3 Waiting | M + S | — |
-| 8 | B5 Glossary (structure, tests, first entries) | M, then ongoing | the maths choice |
+| 8 | B5 Glossary (structure, tests, first entries) | M, then ongoing | — |
 | 9 | B4 Less at once | M | — |
 | 10 | Desktop surface; A4 home, folders, Settings | M + M | — |
 | 11 | A2.6 Last stage: nothing of the old page left | M | the owner, on their phone |

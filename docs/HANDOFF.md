@@ -134,7 +134,7 @@ white and Film to be merged and for an overall look at the logic and UI/UX with 
   particular the save model (automatic, or Save with a "not saved" status) and a Basic view.
 - **[UX-PLAN.md](UX-PLAN.md)** (2026-11-18): the review judged for 70 % phone / 30 % desktop use. The owner
   decided: precise terms stay, with a glossary and its formulas; the website is rebuilt modular, as the core is
-  (Part A). Owner answered 2026-11-18; one choice left (glossary maths).
+  (Part A). Owner answered every decision 2026-11-18.
 
 ## Step E: the owner's install, beside production (2026-11-16) — STOP, for the owner to look
 
