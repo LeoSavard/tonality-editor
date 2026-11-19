@@ -174,6 +174,9 @@ Running: project `sidecar-core`, `~/sidecar-core/` (`compose.yaml`, `sidecar.ins
 - **Not done, on purpose:** no export to Immich and no import into Immich (both would write to the real library).
 - **Going back:** `docker compose -f ~/sidecar-core/compose.yaml down` stops it (add `-v` to drop its volumes);
   production is unchanged. The swap itself is the owner's to do or to ask for.
+- **Upgraded to the UX build on 2026-11-19, at the owner's request:** `./install --dir ~/sidecar-core --yes --build`
+  from `ux-build` at 5330869, every answer kept (`sidecar.install` and `sidecar.toml` unchanged, same volumes); the
+  image before is `sidecar:previous-sidecar-core`, so `./install --dir ~/sidecar-core --back` returns to it.
 
 **GitHub Actions minutes ran out on 2026-11-16, until 2026-12-01.** Until then every check runs locally and
 commits stay local, pushed in bulk afterwards. The image workflow dispatched on `install-plan` (run 43927692656)
