@@ -9,6 +9,9 @@
 // Run inside the dev container with --network host, against `./dev/serve`. The photo's edit is reset first.
 import { chromium } from 'playwright';
 
+/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
+const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
+
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: lut-smoke.mjs <base-url> <photo path>');
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
@@ -57,7 +60,7 @@ try {
 	key = await open();
 	await page.waitForTimeout(1500);
 	const canvas = page.locator('canvas').first();
-	const before = await means(page, await canvas.screenshot(), 'image/png');
+	const before = await means(page, await canvas.screenshot({ style: PHOTO_ONLY }), 'image/png');
 
 	const upload = page.locator('input[type=file][accept=".cube"]').first();
 	await upload.evaluate((el) => {
@@ -66,7 +69,7 @@ try {
 	await upload.setInputFiles({ name: 'swap-red-blue.cube', mimeType: 'text/plain', buffer: Buffer.from(swapCube()) });
 	await page.getByRole('slider', { name: 'Amount' }).last().waitFor({ state: 'attached', timeout: 20000 });
 	await page.waitForTimeout(2000);
-	const after = await means(page, await canvas.screenshot(), 'image/png');
+	const after = await means(page, await canvas.screenshot({ style: PHOTO_ONLY }), 'image/png');
 	console.log('canvas', fmt(before), '→', fmt(after));
 	check(Math.abs(after[0] - before[2]) < 3 && Math.abs(after[2] - before[0]) < 3 && Math.abs(after[1] - before[1]) < 3, 'the canvas has red and blue swapped');
 	check(Math.abs(before[0] - before[2]) > 3, `on a photo where that shows (red ${before[0].toFixed(1)}, blue ${before[2].toFixed(1)})`);
@@ -93,7 +96,7 @@ try {
 	await input.fill('0');
 	await input.press('Enter');
 	await page.waitForTimeout(1500);
-	const none = await means(page, await canvas.screenshot(), 'image/png');
+	const none = await means(page, await canvas.screenshot({ style: PHOTO_ONLY }), 'image/png');
 	check([0, 1, 2].every((k) => Math.abs(none[k] - before[k]) < 1.5), `Amount 0 is the photo again (${fmt(none)})`);
 
 	await page.locator('#lut-choice').selectOption('');

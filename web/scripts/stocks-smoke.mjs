@@ -13,6 +13,9 @@
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 
+/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
+const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
+
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: stocks-smoke.mjs <base-url> <photo path>');
 const STOCK = new URL('../../crates/color/testdata/synthetic-stock.json', import.meta.url).pathname;
@@ -66,14 +69,14 @@ try {
 	await page.getByRole('radio', { name: 'Black & white' }).click();
 	await page.waitForTimeout(2000);
 	const canvas = page.locator('canvas').first();
-	const generic = await canvas.screenshot();
+	const generic = await canvas.screenshot({ style: PHOTO_ONLY });
 
 	await page.locator('input[aria-label="Stock file"]').setInputFiles(STOCK);
 	await page.getByRole('radio', { name: 'Synthetic test stock (not a product)' }).waitFor({ timeout: 15000 });
 	await page.waitForTimeout(6000);
 	const saved = (await (await page.request.get(api('/edit'))).json()).edit;
 	check(saved.monochrome?.film === ID, 'importing the stock chooses it, and the edit names it');
-	const withStock = await canvas.screenshot();
+	const withStock = await canvas.screenshot({ style: PHOTO_ONLY });
 	const d = await distance(page, generic, withStock);
 	console.log('canvas, panchromatic class against the stock:', d.toFixed(2));
 	check(d > 1, `the canvas renders the stock (mean difference ${d.toFixed(2)} levels)`);

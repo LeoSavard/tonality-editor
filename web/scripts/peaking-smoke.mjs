@@ -7,6 +7,9 @@
 // Run inside the dev container with --network host, against `./dev/serve` with the models (sidecar-ml).
 import { chromium } from 'playwright';
 
+/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
+const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
+
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: peaking-smoke.mjs <base-url> <portrait path>');
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
@@ -42,10 +45,10 @@ try {
 	check(labels.length >= 2, `each face's eyes are rated over the photo (${labels.length})`);
 	const canvas = page.locator('canvas').first();
 	await page.waitForTimeout(1000);
-	const all = await peaked(page, await canvas.screenshot());
+	const all = await peaked(page, await canvas.screenshot({ style: PHOTO_ONLY }));
 	await page.getByRole('button', { name: 'Subject', exact: true }).click();
 	await page.waitForTimeout(2500);
-	const subject = await peaked(page, await canvas.screenshot());
+	const subject = await peaked(page, await canvas.screenshot({ style: PHOTO_ONLY }));
 	console.log({ all, subject });
 	check(all > 0 && subject > 0 && subject < all, `Subject keeps peaking to the subject (${all} → ${subject} pixels)`);
 	console.log(steps.map((s) => `ok  ${s}`).join('\n'));

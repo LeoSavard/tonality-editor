@@ -8,6 +8,9 @@
 // Run inside the dev container with --network host, against `./dev/serve`. The photo's edit is reset first.
 import { chromium } from 'playwright';
 
+/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
+const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
+
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: defringe-smoke.mjs <base-url> <photo path>');
 const browser = await chromium.launch({
@@ -70,7 +73,7 @@ try {
 	key = await open();
 	await page.waitForTimeout(1500);
 	const canvas = page.locator('canvas').first();
-	const before = await canvas.screenshot();
+	const before = await canvas.screenshot({ style: PHOTO_ONLY });
 
 	const set = async (id, value) => {
 		const label = page.locator(`#${id}-label`).first();
@@ -86,7 +89,7 @@ try {
 	};
 	await set('fringe-purple', 100);
 	await set('fringe-green', 100);
-	const after = await canvas.screenshot();
+	const after = await canvas.screenshot({ style: PHOTO_ONLY });
 	const browserMoved = await difference(page, before, 'image/png', after, 'image/png');
 	console.log('browser', JSON.stringify(browserMoved));
 	check(browserMoved.moved > 0, `the canvas changes (${(browserMoved.moved * 100).toFixed(3)} % of pixels)`);

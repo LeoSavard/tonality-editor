@@ -9,6 +9,9 @@
 // is reset first.
 import { chromium } from 'playwright';
 
+/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
+const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
+
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: process-smoke.mjs <base-url> <photo path>');
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
@@ -70,7 +73,7 @@ try {
 		const edit = await saved();
 		const r = await preview(edit);
 		check(r.ok(), `the worker renders ${edit.monochrome?.process ?? 'silver gelatin'}`);
-		return { edit, shown: await mean(page, await canvas.screenshot()), worker: await mean(page, await r.body()) };
+		return { edit, shown: await mean(page, await canvas.screenshot({ style: PHOTO_ONLY })), worker: await mean(page, await r.body()) };
 	};
 
 	await page.getByRole('radio', { name: 'Black & white', exact: true }).click();

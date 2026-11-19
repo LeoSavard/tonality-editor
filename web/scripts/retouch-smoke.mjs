@@ -8,6 +8,9 @@
 // Run inside the dev container with --network host, against `./dev/serve`. The photo's edit is reset first.
 import { chromium } from 'playwright';
 
+/** The photo alone: the desktop shows its histogram and viewing aids over it (`lib/surfaces/desktop/OnPhoto.svelte`), which a measure of the picture must not count. */
+const PHOTO_ONLY = '[aria-label="Histogram and viewing aids"] { visibility: hidden !important; }';
+
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: retouch-smoke.mjs <base-url> <photo path>');
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
@@ -71,7 +74,7 @@ try {
 	await tools.scrollIntoViewIfNeeded();
 	await tools.getByRole('button', { name: 'Heal', exact: true }).click();
 	check((await tools.getByRole('button', { name: 'Heal', exact: true }).getAttribute('aria-pressed')) === 'true', 'Heal is armed');
-	const before = await canvas.screenshot();
+	const before = await canvas.screenshot({ style: PHOTO_ONLY });
 	const box = await canvas.boundingBox();
 	await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.5);
 	await page.waitForTimeout(6000);
@@ -81,7 +84,7 @@ try {
 	check(saved.spots?.length === 1 && spot.kind === 'heal', 'a tap makes one heal spot, saved');
 	check(Math.hypot(spot.from[0] - spot.at[0], spot.from[1] - spot.at[1]) > 1.5 * spot.radius, 'with a source found away from it');
 	check(await page.getByRole('button', { name: "Spot 1's source", exact: true }).isVisible(), 'drawn on the photo with its source');
-	const after = await canvas.screenshot();
+	const after = await canvas.screenshot({ style: PHOTO_ONLY });
 	const shot = await differ(page, before, after, 'image/png', [0.45, 0.5], 0.03);
 	console.log('canvas', JSON.stringify(shot));
 	check(shot.inside > 4 * Math.max(shot.outside, 0.25), `the canvas changes at the spot (${shot.inside.toFixed(2)}) and hardly elsewhere (${shot.outside.toFixed(2)})`);

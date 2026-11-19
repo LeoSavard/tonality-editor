@@ -40,6 +40,11 @@ step is a commit; `./dev/release-check` ran whole at the end (below).
 
 **Changed from the plan, and why:**
 
+- **The desktop, after the owner looked (2026-11-19):** the histogram and viewing aids are back over the photo (only
+  the phone keeps it clear), so no open tool pushes them out of reach; the tool panel's width is dragged by its left
+  edge (or arrow keys), remembered per device; groups are menus that fold, with a bright title and their contents
+  under it, and their tools are submenus set in under a rule.
+
 - **Tests run on Node's own runner, not Vitest:** `npm test` already used it; no new dependency. 29 tests.
 - **History's summaries stay in `edit-view.ts`** (`CONTROLS`, `PICKS`), shared by the session, History and copied
   looks; the manifests are the catalogue and the panels. Adding a control: ARCHITECTURE.md, step 7.
