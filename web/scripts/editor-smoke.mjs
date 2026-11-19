@@ -31,7 +31,7 @@ const visible = async (locator) => {
 try {
 	const page = await browser.newPage({ viewport: narrow ? { width: 390, height: 844 } : { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
 	// Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
-	await page.addInitScript(() => { for (const k of ['light', 'detail', 'crop', 'film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
+	await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
 	page.on('pageerror', (e) => log('[pageerror]', e.message));
 	page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !m.text().includes('WebGPU unavailable') && log(`[console ${m.type()}]`, m.text()));
 

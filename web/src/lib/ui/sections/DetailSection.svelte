@@ -2,7 +2,6 @@
 Detail: sharpening and noise reduction, judged in the loupe — they run at full resolution on the server, so
 the proxy on screen can't show them (DESIGN.md §5, "Loupe"). -->
 <script lang="ts">
-	import More from '$lib/ui/kit/More.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import Loupe from '$lib/ui/Loupe.svelte';
 	import { decimals } from '$lib/ui/format';
@@ -17,9 +16,7 @@ the proxy on screen can't show them (DESIGN.md §5, "Loupe"). -->
 	<Loupe {assetKey} edit={$state.snapshot(edit)} center={loupeCenter} {colorSpace} />
 	<p class="text-xs text-muted">Tap the photo to move the loupe.</p>
 	<Slider id="sharpen" term="sharpening" label="Sharpening" value={edit.detail.sharpenAmount} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => onchange((e) => { e.detail.sharpenAmount = v; })} {oncommit} />
-	<More name="detail" label="Sharpening radius">
-		<Slider id="sharpen-radius" label="Sharpening radius" value={edit.detail.sharpenRadius} min={0.5} max={2} step={0.1} defaultValue={1} format={(v) => `${decimals(v, 1)} px`} onchange={(v) => onchange((e) => { e.detail.sharpenRadius = v; })} {oncommit} />
-	</More>
+	<Slider id="sharpen-radius" label="Sharpening radius" value={edit.detail.sharpenRadius} min={0.5} max={2} step={0.1} defaultValue={1} format={(v) => `${decimals(v, 1)} px`} onchange={(v) => onchange((e) => { e.detail.sharpenRadius = v; })} {oncommit} />
 	<Slider id="denoise-luma" term="noise-reduction" label="Noise reduction" value={edit.detail.denoiseLuminance} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => onchange((e) => { e.detail.denoiseLuminance = v; })} {oncommit} />
 	<Slider id="denoise-chroma" label="Colour noise reduction" value={edit.detail.denoiseChroma} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => onchange((e) => { e.detail.denoiseChroma = v; })} {oncommit} />
 </div>

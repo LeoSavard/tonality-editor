@@ -5,7 +5,7 @@
 // `$lib/tools/<id>/Panel.svelte`; `$lib/tools/registry.ts` pairs the two and filters by what the server offers.
 
 /** A tool of the editor: one section of controls. */
-export type ToolId = 'crop' | 'light' | 'curve' | 'wb' | 'color' | 'grading' | 'lut' | 'mono' | 'depth' | 'detail' | 'retouch' | 'lens' | 'masks' | 'history';
+export type ToolId = 'crop' | 'light' | 'presence' | 'curve' | 'wb' | 'color' | 'grading' | 'lut' | 'mono' | 'depth' | 'detail' | 'retouch' | 'lens' | 'masks' | 'history';
 
 /** A group of tools: one entry of the phone's tool strip, one heading of the desktop panel. */
 export type GroupId = 'crop' | 'light' | 'colour' | 'effects' | 'detail' | 'lens' | 'masks' | 'history';
@@ -36,7 +36,7 @@ export type Group = {
  */
 export const GROUPS: Group[] = [
 	{ id: 'crop', label: 'Crop', tools: ['crop'] },
-	{ id: 'light', label: 'Light', tools: ['light', 'curve'] },
+	{ id: 'light', label: 'Light', tools: ['light', 'presence', 'curve'] },
 	{ id: 'colour', label: 'Colour', tools: ['wb', 'color', 'grading', 'lut'] },
 	{ id: 'effects', label: 'Effects', tools: ['mono', 'depth'] },
 	{ id: 'detail', label: 'Detail', tools: ['detail', 'retouch'] },
@@ -47,7 +47,9 @@ export const GROUPS: Group[] = [
 
 export const TOOLS: Tool[] = [
 	{ id: 'crop', label: 'Crop and straighten', short: 'Crop', group: 'crop', terms: ['crop', 'keystone'] },
-	{ id: 'light', label: 'Light', short: 'Light', group: 'light', terms: ['exposure', 'contrast', 'highlights-shadows', 'whites-blacks', 'clarity', 'texture', 'dehaze'] },
+	{ id: 'light', label: 'Light', short: 'Light', group: 'light', terms: ['exposure', 'contrast', 'highlights-shadows', 'whites-blacks'] },
+	// Local contrast and haze: their own tool beside Light (the owner's call, 2026-11-19), not a fold inside it.
+	{ id: 'presence', label: 'Texture, Clarity, Dehaze', short: 'Texture, Clarity, Dehaze', group: 'light', terms: ['texture', 'clarity', 'dehaze'] },
 	{ id: 'curve', label: 'Curve', short: 'Curve', group: 'light', terms: ['tone-curve'] },
 	{ id: 'wb', label: 'White balance', short: 'White balance', group: 'colour', terms: ['white-balance'] },
 	// Not "Colour": that is the group it sits in, and a tool named after its group reads as the same thing.

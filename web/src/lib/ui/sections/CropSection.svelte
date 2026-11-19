@@ -2,7 +2,6 @@
 Crop and straighten (DESIGN.md §15). The geometry is fitted by the page — it needs the picture's size and the
 colour packer — so this section only asks for changes; the crop itself is drawn on the photo (CropOverlay). -->
 <script lang="ts">
-	import More from '$lib/ui/kit/More.svelte';
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { signed } from '$lib/ui/format';
@@ -63,8 +62,6 @@ colour packer — so this section only asks for changes; the crop itself is draw
 	<Slider id="geo-angle" term="crop" label="Straighten" value={g.angle} min={-45} max={45} step={0.1} defaultValue={0} bipolar disabled={readOnly} format={(v) => `${signed(v, 1)}°`} onchange={(v) => ongeometry({ angle: v })} {oncommit} />
 	<Slider id="geo-vertical" term="keystone" label="Vertical" value={g.vertical} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ vertical: v })} {oncommit} />
 	<Slider id="geo-horizontal" label="Horizontal" value={g.horizontal} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ horizontal: v })} {oncommit} />
-	<More name="crop" label="Aspect">
-		<Slider id="geo-aspect" label="Aspect" value={g.aspect} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ aspect: v })} {oncommit} />
-	</More>
+	<Slider id="geo-aspect" label="Aspect" value={g.aspect} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ aspect: v })} {oncommit} />
 	<Help>Drag the frame's corners and edges to crop, or inside it to move it. Straighten and keystone keep the crop inside the photo.</Help>
 </div>

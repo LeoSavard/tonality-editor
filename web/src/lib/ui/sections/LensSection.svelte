@@ -65,7 +65,6 @@ Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off
 		{/if}
 	{/if}
 	<More name="lens" label="Defringe">
-		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Defringe</p>
 		<Slider id="fringe-purple" label="Purple" value={fringe.purple} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setFringe({ purple: v })} {oncommit} />
 		{#if fringe.purple > 0}
 			<Slider id="fringe-purple-from" label="Purple hues from" value={fringe.purpleHue[0]} min={0} max={360} defaultValue={280} format={(v) => `${decimals(v)}°`} onchange={(v) => setFringe({ purpleHue: [v, fringe.purpleHue[1]] })} {oncommit} />

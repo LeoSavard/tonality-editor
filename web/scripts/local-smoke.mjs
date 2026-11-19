@@ -51,7 +51,7 @@ async function measure(page, bytes, type) {
 try {
 	const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
 	// Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
-	await page.addInitScript(() => { for (const k of ['light', 'detail', 'crop', 'film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
+	await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
 	page.on('pageerror', (e) => console.error('[pageerror]', e.message));
 	const open = async () => {
 		await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });
@@ -61,6 +61,8 @@ try {
 	let key = await open();
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
 	key = await open();
+	// Texture, Clarity and Dehaze are a tool of the Light group: opened, with the group around it.
+	await page.evaluate(() => { document.getElementById('group-light').open = true; document.getElementById('section-presence').open = true; });
 	const canvas = page.locator('canvas').first();
 	await page.waitForTimeout(1500);
 	const before = await measure(page, await canvas.screenshot(), 'image/png');

@@ -99,7 +99,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 {#snippet tool(t: Tool, nested: boolean)}
 	<details
 		id="section-{t.id}"
-		class="group/t {nested ? 'py-0.5' : 'border-t border-line py-1'}"
+		class="group/t {nested ? 'border-t border-line/60 py-0.5 first:border-t-0' : 'border-t border-line py-1'}"
 		open={ed.openSections.has(t.id) || (t.id === 'crop' && ed.cropOpen)}
 		ontoggle={(e) => {
 			const open = (e.currentTarget as HTMLDetailsElement).open;
@@ -109,8 +109,8 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		}}
 	>
 		<!-- The chevron is drawn (\`before:\`), so the summary's text is the tool's name alone. -->
-		<summary class="flex min-h-8 cursor-pointer list-none items-center gap-1.5 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] group-open/t:before:rotate-90 {nested ? 'text-sm text-fg' : 'text-base font-semibold text-fg'}">{t.label}</summary>
-		<div class="pt-2 pb-2 {nested ? 'pl-[1.125rem]' : 'pl-[1.125rem]'}">
+		<summary class="flex min-h-8 cursor-pointer list-none items-center gap-1.5 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] group-open/t:before:rotate-90 {nested ? 'text-sm font-medium text-fg' : 'text-base font-semibold text-fg'}">{t.label}</summary>
+		<div class="pt-1 pb-2 pl-1.5">
 			<!-- Sharpening and noise renders its loupe at full resolution: only while open. -->
 			{#if t.id !== 'detail' || ed.detailOpen}<ToolPanel {ed} id={t.id as ToolId} />{/if}
 		</div>
@@ -203,7 +203,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		{#if ed.proofView.on && !ed.fallback && hasModule(ed.capabilities, 'proof')}<div class="mt-1"><ProofControls value={ed.proofView.options} onchange={ed.setProof} /></div>{/if}
 	</div>
 
-	<div class="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
+	<div class="min-h-0 flex-1 overflow-y-auto pr-4 pb-3 pl-3">
 		{#each ed.groups as g (g.id)}
 			{#if g.tools.length === 1}
 				<!-- A group of one tool is that tool: a menu with nothing under it to tell apart. -->
@@ -222,7 +222,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 						</span>
 					</summary>
 					<!-- The group's tools, set in under it: a rule and an indent say whose they are. -->
-					<div class="mt-1 ml-1.5 border-l border-line pl-3">
+					<div class="mt-0.5 ml-1 border-l border-line pl-2">
 						{#each g.tools as id (id)}{@render tool(ed.sectionById(id), true)}{/each}
 					</div>
 				</details>

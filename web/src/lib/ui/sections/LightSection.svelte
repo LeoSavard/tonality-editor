@@ -1,8 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Light: exposure and the tone map's controls (DESIGN.md §7, modules 2 and 4), then local contrast — Texture and
-Clarity (§7, "Local contrast") and Dehaze (§7, "Dehaze"). -->
+Light: exposure and the tone map's controls (DESIGN.md §7, modules 2 and 4). Texture, Clarity and Dehaze are their
+own tool beside it (`PresenceSection.svelte`). -->
 <script lang="ts">
-	import More from '$lib/ui/kit/More.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { signed } from '$lib/ui/format';
 	import { view as sliders, WHITE_ZERO_EV } from '$lib/state/edit-view';
@@ -10,14 +9,6 @@ Clarity (§7, "Local contrast") and Dehaze (§7, "Dehaze"). -->
 
 	let { edit, onchange, oncommit, developed }: SectionProps & { developed: boolean } = $props();
 
-	/** Set one control; all three back at 0 leaves no `presence` in the edit at all. */
-	function presence(control: 'texture' | 'clarity' | 'dehaze', v: number) {
-		onchange((e) => {
-			const p = { texture: 0, clarity: 0, dehaze: 0, ...e.presence, [control]: v };
-			if (p.texture === 0 && p.clarity === 0 && p.dehaze === 0) delete e.presence;
-			else e.presence = p;
-		});
-	}
 </script>
 
 <div class="grid gap-2">
@@ -28,9 +19,4 @@ Clarity (§7, "Local contrast") and Dehaze (§7, "Dehaze"). -->
 	<Slider id="shadows" label="Shadows" value={edit.tone.shadows ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { e.tone.shadows = v; })} {oncommit} />
 	<Slider id="whites" term="whites-blacks" label="Whites" value={sliders.whites(edit)} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { e.tone.whiteEv = WHITE_ZERO_EV - (v / 100) * 2; })} {oncommit} />
 	<Slider id="blacks" label="Blacks" value={sliders.blacks(edit)} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { e.tone.blackEv = -8 - (v / 100) * 3; })} {oncommit} />
-	<More name="light" label="Texture, Clarity, Dehaze">
-		<Slider id="texture" term="texture" label="Texture" value={edit.presence?.texture ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => presence('texture', v)} {oncommit} />
-		<Slider id="clarity" term="clarity" label="Clarity" value={edit.presence?.clarity ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => presence('clarity', v)} {oncommit} />
-		<Slider id="dehaze" term="dehaze" label="Dehaze" value={edit.presence?.dehaze ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => presence('dehaze', v)} {oncommit} />
-	</More>
 </div>

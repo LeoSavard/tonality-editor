@@ -42,7 +42,11 @@ step is a commit; `./dev/release-check` ran whole at the end (below).
 
 - **The desktop, after the owner looked (2026-11-19):** the histogram, Measure and the viewing aids are a fixed
   block under the panel's header, as the original build has them (the tools scroll beneath it), so no open tool
-  pushes them out of reach; the phone keeps its photo clear; the tool panel's width is dragged by its left
+  pushes them out of reach; the phone keeps its photo clear;
+- **The panel's hierarchy, the owner's second look (2026-11-19):** Texture, Clarity, Dehaze is its own tool of the
+  Light group (it had been a fold inside Light); a fold that held one control (Aspect, Sharpening radius) is gone, the
+  control back with the rest; Defringe's fold looks like a submenu and no longer repeats its name inside; sibling
+  tools are parted by a rule; each level is indented about a third less, for room on the right; the tool panel's width is dragged by its left
   edge (or arrow keys), remembered per device; groups are menus that fold, with a bright title and their contents
   under it, and their tools are submenus set in under a rule.
 
