@@ -20,10 +20,17 @@ tty=""; [ -t 0 ] && tty="-t"
 # renderer is checked on a machine with no NVIDIA card (docs/PORTABILITY.md).
 gpu="--device nvidia.com/gpu=all -e NVIDIA_DRIVER_CAPABILITIES=all"
 [ "${SIDECAR_GPU:-}" = none ] && gpu=""
+# A worktree may reach testdata/cache through a link to another checkout's: the container then needs the link's
+# target at the same path, or /src/testdata/cache leads nowhere ("opening testdata/cache/library").
+cache=""
+if [ -L "$here/testdata/cache" ]; then
+  c="$(readlink -f "$here/testdata/cache")"
+  case " ${SIDECAR_DEV_EXTRA:-} " in *" $c:$c "*) ;; *) cache="-v $c:$c" ;; esac
+fi
 exec docker run --rm -i $tty \
   $gpu \
   --security-opt label=disable \
-  -v "$here":/src -v sidecar-dev-cache:/cache \
+  -v "$here":/src -v sidecar-dev-cache:/cache $cache \
   -e SIDECAR_TARGET_DIR="$SIDECAR_TARGET_DIR" -e SCCACHE_BASEDIRS="$SIDECAR_TARGET_DIR" \
   ${SIDECAR_DEV_EXTRA:-} \
   -w /src sidecar-dev bash -c '
