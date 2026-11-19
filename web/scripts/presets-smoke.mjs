@@ -107,8 +107,14 @@ try {
 	await open(photos[2]);
 	await openSection('History');
 	await page.getByRole('button', { name: 'Smoke bright', exact: true }).click();
-	await page.waitForTimeout(5500);
-	check((await edit(c)).exposure.ev === 0.8, 'the preset applies in the editor too');
+	// Saved by the checkpoint four seconds after the change; a busy server takes longer, so wait for it rather than
+	// for a fixed time (a 5.5 s sleep failed one release check in two).
+	let appliedEv;
+	for (const until = Date.now() + 20_000; Date.now() < until; await page.waitForTimeout(500)) {
+		appliedEv = (await edit(c)).exposure?.ev;
+		if (appliedEv === 0.8) break;
+	}
+	check(appliedEv === 0.8, `the preset applies in the editor too (${appliedEv})`);
 
 	// Export the preset and import it back.
 	await open(photos[0]);
