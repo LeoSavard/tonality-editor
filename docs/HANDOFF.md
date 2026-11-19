@@ -90,6 +90,36 @@ the default; start E once the core has the full build's features — it does not
   real (only `--print` with a copy of production's file, which mounted its three roots as expected); the macOS
   shell (the script needs bash 4 and GNU `stat`).
 
+## Release check (2026-11-18), branch `release-check`
+
+The owner asked for a regression suite that tests every feature locally before a major release.
+**`./dev/release-check`** (ARCHITECTURE.md, "Before a major release"): CI's gates and more, parity on the GPU and
+on SwiftShader, the installer test, all 44 smoke cases against nine fresh server profiles, and the crawler, with one
+report in `testdata/release-check/<time>/report.md`. `npm test` now fails when a test script or a module has no
+case in `dev/release/smoke.tsv`. A complete run takes about 45 minutes here (RTX A4000), plus ~8 minutes the first
+time to build the browser's LibRaw.
+
+**Last complete run (20261118-230818, at `cbc5a53`): 71 passed, 3 failed**; `presets` was a timing race in the
+test, since fixed (three runs out of three pass). Found and fixed on the way:
+
+- **A regression: a RAW imported on a phone was never developed on the phone** (`importPhoto` lost its
+  `keepOriginal` in the core refactor, eafa43f): every photo went to the server, silently. Fixed; `raw-parity`
+  now matches the server exactly on NEF, RAF and CR2.
+- Out-of-date tests: `detail-smoke` (Detail is a tab of Processing on a phone), `preview-check` (a CR2's
+  multi-picture preview), `presets-smoke` (a fixed sleep).
+- `cargo deny` had never run locally (wrong argument order); it passes.
+
+**Waiting on the owner (both colour, so not changed):**
+
+1. **Clarity's strength.** `local-smoke` wants Clarity +80 to raise local contrast by 10 %; it raises it by 5 % on
+   `hilite-d5-sky-8pc.NEF` and not measurably on `cm_5639.NEF`. Browser and server agree (parity `local`, mean
+   ΔE 0.01), so this is the strength, not a renderer bug: either Clarity is weaker than when the test was written,
+   or the test's 10 % is to be lowered. An A/B on a few photos would decide it.
+2. **A DNG's embedded camera profile isn't read by the browser's decode.** `xtrans-blown.dng` develops on a phone
+   without the "Adobe Standard" profile the server applies, so its colours differ from the server's. The original
+   project's browser decode didn't read it either: a gap, not a regression. A change here is a change to
+   `crates/engine/src/ingest.rs`'s pair too.
+
 ## Usability round (2026-11-16)
 
 The owner signed in on step E's install, saw the read-only notice (as designed: the libraries are mounted
