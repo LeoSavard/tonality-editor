@@ -8,6 +8,16 @@ import { saveStatus, retryDelay, mayKeepAlive } from '../src/lib/editor/save-sta
 import { chooseSource } from '../src/lib/editor/retouch.ts';
 import { cameraLine, histogramFromHeader, middleEllipsis } from '../src/lib/editor/photo-info.ts';
 import { GROUPS, TOOLS, groupOf, subtitle, toolById } from '../src/lib/editor/catalog.ts';
+import { sentence } from '../src/lib/errors.ts';
+
+// ---------- errors as sentences
+
+test('a server error becomes a sentence that keeps its own words', () => {
+	assert.equal(sentence({ status: 422, message: 'LibRaw: Unsupported file format or not RAW file' }), "LibRaw, which reads RAW files, can't read this one: Unsupported file format or not RAW file");
+	assert.match(sentence(new TypeError('Failed to fetch')), /didn't answer/);
+	assert.match(sentence({ status: 503, message: 'busy' }), /^The server ran into a problem \(503\): busy$/);
+	assert.equal(sentence('plain words'), 'plain words');
+});
 
 // ---------- viewport
 

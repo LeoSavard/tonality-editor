@@ -13,6 +13,7 @@ import { HistogramPass, type HistogramData } from '$lib/gpu/histogram';
 import { LensPass, correctedPoint, sourcePoint } from '$lib/gpu/lens';
 import { ColorPacker } from '$lib/color/pack';
 import { api } from '$lib/api';
+import { sentence } from '$lib/errors';
 import type { Reading } from '$lib/measure';
 import { saveSettings, settings } from '$lib/settings';
 import { beforeNavigate, goto } from '$app/navigation';
@@ -371,7 +372,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		try {
 			await saveSettings({ ...(await settings()), outputSpace: next });
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = sentence(e);
 		}
 	}
 
@@ -1455,7 +1456,7 @@ export function createEditor(editKey: string, url: () => URL) {
 				previewUrl = url;
 			} while (previewPending);
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = sentence(e);
 		} finally {
 			previewBusy = false;
 		}
@@ -1698,7 +1699,7 @@ export function createEditor(editKey: string, url: () => URL) {
 			status = '';
 			await loadProxy(edge);
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = sentence(e);
 		}
 	}
 

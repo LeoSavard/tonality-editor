@@ -9,3 +9,4 @@ immich-stub.mjs	the Immich stand-in the signin, source and intake profiles start
 mask-dump.mjs	a tool: writes a mask beside its photo for looking at
 preview-check.mjs	a tool: compares embedded previews of RAW files, by eye
 screenshot.mjs	a tool: one screenshot of a page
+glossary.mjs	a generator: writes the glossary's MathML (npm run glossary); glossary.test.mjs checks it is current

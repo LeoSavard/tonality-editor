@@ -142,7 +142,7 @@ file to this device. The render runs whether or not this page stays open. -->
 	<div class="w-full max-w-md rounded-t-xl bg-panel p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:rounded-xl" role="dialog" aria-modal="true" aria-labelledby="export-title">
 		<div class="mb-4 flex items-center justify-between">
 			<h2 id="export-title" class="text-base font-medium">Export</h2>
-			<button type="button" class="rounded px-2 py-1 text-sm text-fg-2 hover:bg-raised" onclick={onclose}>{phase === 'running' ? 'Hide' : 'Close'}</button>
+			<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded px-2 py-1 text-sm text-fg-2 hover:bg-raised" onclick={onclose}>{phase === 'running' ? 'Hide' : 'Close'}</button>
 		</div>
 
 		{#if phase === 'idle' || phase === 'failed'}

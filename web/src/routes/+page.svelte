@@ -6,6 +6,7 @@ Home: the photos opened lately, and the folders Sidecar is configured for. -->
 	import FolderBrowser from '$lib/ui/FolderBrowser.svelte';
 	import OpenLink from '$lib/modules/immich/OpenLink.svelte';
 	import Intake from '$lib/modules/immich/Intake.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
 
 	type Recent = { assetKey: string; fileName: string; openedAt: string };
 	let recent = $state<Recent[] | null>(null);
@@ -34,47 +35,54 @@ Home: the photos opened lately, and the folders Sidecar is configured for. -->
 
 	const names = $derived(Object.fromEntries((recent ?? []).map((x) => [x.assetKey, x.fileName])));
 	/** The photo as its edit renders it. */
+	/** Thumbnails that have arrived: until then a shimmer stands in (docs/UX-PLAN.md, B3). */
+	let shown = $state<Record<string, boolean>>({});
 	const thumb = (assetKey: string) => `/api/assets/${assetKey}/thumb${thumbVersion[assetKey] ? `?v=${thumbVersion[assetKey]}` : ''}`;
 </script>
 
 <svelte:head><title>Sidecar</title></svelte:head>
 
-<main class="mx-auto min-h-dvh max-w-3xl bg-[#161616] px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-[#f4f4f4]">
-	<header class="flex items-baseline justify-between">
+<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
+	<header class="flex items-center justify-between gap-2">
 		<h1 class="text-xl">Sidecar</h1>
-		<a href="/settings" class="text-sm text-[#c6c6c6] underline underline-offset-4">Settings</a>
+		<nav class="flex gap-1" aria-label="Sidecar">
+			<a href="/help/glossary" class="inline-flex min-h-11 items-center rounded px-3 text-sm text-fg-2 hover:bg-panel pointer-fine:min-h-8">Glossary</a>
+			<a href="/settings" class="inline-flex min-h-11 items-center rounded px-3 text-sm text-fg-2 hover:bg-panel pointer-fine:min-h-8">Settings</a>
+		</nav>
 	</header>
-	<p class="mt-2 text-sm text-fg-2">Open a photo from one of the folders below. Edits are kept beside each photo, in an XMP sidecar; the photo itself is never changed.</p>
-	{#if error}<p class="mt-2 text-sm text-danger">{error}</p>{/if}
+	<p class="mt-2 text-sm text-fg-2">
+		Develop your photos: open one from a folder, edit it, and the edit is kept in an XMP sidecar beside it<Info term="xmp-sidecar" label="an XMP sidecar" />; the photo itself is never changed.
+	</p>
+	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
 	<OpenLink />
 	<Intake />
 
-	<div class="mt-8 mb-3 flex items-baseline gap-2">
-		<h2 class="text-sm font-medium text-[#c6c6c6]">Recent</h2>
-		{#if recent?.length}
-			<button type="button" aria-pressed={selecting} class="ml-auto text-xs text-fg-2 underline underline-offset-4" onclick={() => (selecting ? stopSelecting() : (selecting = true))}>{selecting ? 'Cancel' : 'Select'}</button>
-		{/if}
-	</div>
+	{#if recent && !recent.length}
+		<!-- A first visit: nothing opened yet, so the folders are the way in. -->
+		<FolderBrowser />
+	{/if}
 	{#if recent?.length}
+		<div class="mt-8 mb-3 flex items-center gap-2">
+			<h2 class="text-sm font-medium text-fg-2">Recent</h2>
+			<button type="button" aria-pressed={selecting} class="ml-auto inline-flex min-h-11 items-center px-2 text-sm text-fg-2 underline underline-offset-4 pointer-fine:min-h-8" onclick={() => (selecting ? stopSelecting() : (selecting = true))}>{selecting ? 'Cancel' : 'Select'}</button>
+		</div>
 		<ul class="grid grid-cols-2 gap-3 sm:grid-cols-4">
 			{#each recent as r (r.assetKey)}
 				<li>
-					<a href="/edit/{r.assetKey}" class="relative block overflow-hidden rounded bg-[#262626] hover:bg-[#393939] {selected.includes(r.assetKey) ? 'ring-2 ring-fg' : ''}" onclick={(e) => toggleSelect(e, r.assetKey)}>
+					<a href="/edit/{r.assetKey}" class="relative block overflow-hidden rounded bg-panel hover:bg-raised {selected.includes(r.assetKey) ? 'ring-2 ring-fg' : ''}" onclick={(e) => toggleSelect(e, r.assetKey)}>
 						{#if selecting}
-							<span class="absolute top-1.5 left-1.5 grid size-5 place-items-center rounded-full text-xs {selected.includes(r.assetKey) ? 'bg-fg text-ground' : 'bg-ground/70 text-transparent ring-1 ring-fg-2'}" aria-hidden="true">✓</span>
+							<span class="absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full text-xs {selected.includes(r.assetKey) ? 'bg-fg text-ground' : 'bg-ground text-transparent ring-1 ring-fg-2'}" aria-hidden="true">✓</span>
 							<span class="sr-only">{selected.includes(r.assetKey) ? 'Selected:' : 'Not selected:'}</span>
 						{/if}
-						<img src={thumb(r.assetKey)} alt="" class="aspect-[3/2] w-full bg-[#1f1f1f] object-cover" loading="lazy" />
+						<img src={thumb(r.assetKey)} alt="" class="aspect-[3/2] w-full object-cover {shown[r.assetKey] ? 'bg-[#1f1f1f]' : 'animate-pulse bg-raised'}" loading="lazy" onload={() => (shown = { ...shown, [r.assetKey]: true })} />
 						<span class="block truncate p-2 text-sm">{r.fileName}</span>
 					</a>
 				</li>
 			{/each}
 		</ul>
-	{:else if recent}
-		<p class="text-sm text-[#8d8d8d]">Photos you open appear here.</p>
 	{/if}
 	{#if selecting && selected.length}
 		<SelectionBar keys={selected} {names} onclear={stopSelecting} ondone={(changed) => (thumbVersion = { ...thumbVersion, ...Object.fromEntries(changed.map((k) => [k, Date.now()])) })} />
 	{/if}
-	<FolderBrowser />
+	{#if !recent || recent.length}<FolderBrowser />{/if}
 </main>

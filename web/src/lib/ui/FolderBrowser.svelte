@@ -4,6 +4,7 @@ Browsing folders (DESIGN.md §3, "Browsing folders"): the folders Sidecar is con
 Names only: nothing is decoded or written by looking. -->
 <script lang="ts">
 	import { api } from '$lib/api';
+	import { sentence } from '$lib/errors';
 
 	type Root = { index: number; name: string };
 	type Listing = { root: string; dir: string; folders: string[]; files: { name: string; size: number; modified: number; edited: boolean }[]; truncated: boolean };
@@ -26,7 +27,7 @@ Names only: nothing is decoded or written by looking. -->
 		try {
 			listing = await (await api(`/api/folders/${index}/list?dir=${encodeURIComponent(dir)}`)).json();
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = sentence(e);
 		}
 	}
 
@@ -38,7 +39,7 @@ Names only: nothing is decoded or written by looking. -->
 			const { key } = await (await api(`/api/folders/${root}/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) })).json();
 			location.href = `/edit/${key}`;
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = sentence(e);
 			busy = '';
 		}
 	}
@@ -48,38 +49,48 @@ Names only: nothing is decoded or written by looking. -->
 </script>
 
 {#if roots.length}
+	<!-- The folders as tiles (docs/UX-PLAN.md, A4): the way in, large enough to see as one and to tap. -->
 	<section class="mt-8" aria-label="Folders">
-		<div class="mb-3 flex flex-wrap items-baseline gap-2">
-			<h2 class="text-sm font-medium text-[#c6c6c6]">Folders</h2>
+		<h2 class="mb-3 text-sm font-medium text-fg-2">{root === null ? 'Choose a folder to start' : 'Folders'}</h2>
+		<div class="grid gap-2 sm:grid-cols-2">
 			{#each roots as r (r.index)}
-				<button type="button" aria-pressed={root === r.index} class="rounded-full px-2.5 py-0.5 text-xs {root === r.index ? 'bg-fg text-ground' : 'bg-[#262626] text-fg-2'}" onclick={() => show(r.index)}>{r.name}</button>
+				<button
+					type="button"
+					aria-pressed={root === r.index}
+					aria-label={r.name}
+					class="flex min-h-14 items-center gap-3 rounded-lg px-4 text-left text-base {root === r.index ? 'bg-fg text-ground' : 'bg-panel text-fg hover:bg-raised'}"
+					onclick={() => show(r.index)}
+				>
+					<span aria-hidden="true" class="text-xl">📁</span>
+					<span class="min-w-0 flex-1 truncate">{r.name}</span>
+				</button>
 			{/each}
 		</div>
 		{#if listing && root !== null}
-			<nav class="mb-2 flex flex-wrap items-center gap-1 text-xs text-fg-2" aria-label="Folder">
-				<button type="button" class="underline underline-offset-4" onclick={() => show(root!)}>{listing.root}</button>
+			<nav class="mt-4 mb-2 flex flex-wrap items-center gap-x-1 text-sm text-fg-2" aria-label="Folder">
+				<button type="button" class="min-h-11 underline underline-offset-4 pointer-fine:min-h-8" onclick={() => show(root!)}>{listing.root}</button>
 				{#each crumbs as c, i (i)}
-					<span>/</span>
-					<button type="button" class="underline underline-offset-4" onclick={() => show(root!, crumbs.slice(0, i + 1).join('/'))}>{c}</button>
+					<span aria-hidden="true">/</span>
+					<button type="button" class="min-h-11 underline underline-offset-4 pointer-fine:min-h-8" onclick={() => show(root!, crumbs.slice(0, i + 1).join('/'))}>{c}</button>
 				{/each}
 			</nav>
 			<ul class="grid gap-1 text-sm">
 				{#each listing.folders as f (f)}
-					<li><button type="button" class="w-full truncate rounded bg-[#262626] px-3 py-2 text-left hover:bg-[#393939]" onclick={() => show(root!, listing!.dir ? `${listing!.dir}/${f}` : f)}>📁 {f}</button></li>
+					<li><button type="button" class="flex min-h-11 w-full items-center truncate rounded bg-panel px-3 text-left hover:bg-raised" onclick={() => show(root!, listing!.dir ? `${listing!.dir}/${f}` : f)}>📁 {f}</button></li>
 				{/each}
 				{#each listing.files as f (f.name)}
 					<li>
-						<button type="button" class="flex w-full items-center gap-2 rounded bg-[#1f1f1f] px-3 py-2 text-left hover:bg-[#393939] disabled:opacity-50" disabled={!!busy} onclick={() => open(f.name)}>
+						<button type="button" class="flex min-h-11 w-full items-center gap-2 rounded bg-[#1f1f1f] px-3 text-left hover:bg-raised disabled:opacity-50" disabled={!!busy} onclick={() => open(f.name)}>
 							<span class="min-w-0 flex-1 truncate">{f.name}</span>
-							{#if f.edited}<span class="rounded-full bg-[#393939] px-1.5 py-0.5 text-[0.6875rem] text-fg-2" title="A sidecar is beside it">edited</span>{/if}
+							{#if f.edited}<span class="rounded-full bg-raised px-2 py-0.5 text-xs text-fg-2" title="Its edit is in an XMP sidecar beside it">edited</span>{/if}
 							<span class="text-xs text-fg-2">{busy === f.name ? 'Opening…' : mb(f.size)}</span>
 						</button>
 					</li>
 				{/each}
 			</ul>
-			{#if !listing.folders.length && !listing.files.length}<p class="text-sm text-[#8d8d8d]">Nothing to open here.</p>{/if}
+			{#if !listing.folders.length && !listing.files.length}<p class="text-sm text-fg-2">Nothing to open here.</p>{/if}
 			{#if listing.truncated}<p class="mt-2 text-xs text-fg-2">This folder holds more than can be listed; the first 5,000 are shown.</p>{/if}
 		{/if}
-		{#if error}<p class="mt-2 text-sm text-danger">{error}</p>{/if}
+		{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
 	</section>
 {/if}

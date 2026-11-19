@@ -198,14 +198,14 @@ Renders nothing where there is neither a library nor an editing folder. -->
 								<span class="block truncate p-2 text-sm">{f.fileName}</span>
 							</a>
 							{#if moreInfo}
-								<div class="flex items-center gap-2 px-2 pb-2 text-[0.6875rem]">
+								<div class="flex items-center gap-2 px-2 pb-2 text-xs">
 									<span class="text-fg-2">{mb(f.bytes)}</span>
 									{#if f.exported}
 										<span class="rounded-full bg-[#393939] px-1.5 py-0.5 text-fg-2" title="A render of this photo exists elsewhere, so it is the first one removed when room is needed">exported</span>
 									{/if}
 									<button
 										type="button"
-										class="ml-auto rounded-full px-2 py-0.5 {armed === f.assetKey ? 'bg-danger text-ground' : 'bg-[#393939] text-fg-2'}"
+										class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 ml-auto rounded-full px-2 py-0.5 {armed === f.assetKey ? 'bg-danger text-ground' : 'bg-[#393939] text-fg-2'}"
 										disabled={folderBusy === f.assetKey}
 										aria-label={armed === f.assetKey ? `Confirm removing ${f.fileName} from the folder` : `Remove ${f.fileName} from the folder`}
 										onclick={() => (armed === f.assetKey ? remove(f) : arm(f.assetKey))}>{folderBusy === f.assetKey ? 'Removing…' : armed === f.assetKey ? 'Remove?' : 'Remove'}</button

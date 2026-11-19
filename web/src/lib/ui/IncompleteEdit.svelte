@@ -49,8 +49,8 @@ module's specifics: a module that can load something passes its control in. -->
 		</ul>
 		{#if !readOnly}
 			<div class="grid gap-1">
-				<button type="button" class="justify-self-start rounded bg-fg px-3 py-1.5 text-xs text-ground disabled:opacity-40" disabled={busy} onclick={onwithout}>Edit without {shown.length === 1 ? 'it' : 'them'}</button>
-				<p class="text-[11px] text-muted">Takes those parts out and keeps the rest of the edit, as a new version: the one with them stays in History.</p>
+				<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 justify-self-start rounded bg-fg px-3 py-1.5 text-xs text-ground disabled:opacity-40" disabled={busy} onclick={onwithout}>Edit without {shown.length === 1 ? 'it' : 'them'}</button>
+				<p class="text-xs text-muted">Takes those parts out and keeps the rest of the edit, as a new version: the one with them stays in History.</p>
 			</div>
 		{/if}
 	</div>

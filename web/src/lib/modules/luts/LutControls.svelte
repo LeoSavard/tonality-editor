@@ -2,6 +2,7 @@
 A 3D LUT as a look (DESIGN.md §15, "3D LUTs"): one of the server's, or a .cube file uploaded now; how much of it;
 and the space it was built in, which the file itself doesn't say. -->
 <script lang="ts">
+	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals } from '$lib/ui/format';
 	import { isMissing, list, upload, type LutInfo } from './luts';
@@ -49,7 +50,7 @@ and the space it was built in, which the file itself doesn't say. -->
 		}
 	}
 
-	const choice = (on: boolean) => `rounded-full px-3 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-3 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
 	const space = $derived(SPACES.find((s) => s.id === (edit.lut?.space ?? 'srgb'))!);
 </script>
 
@@ -60,17 +61,17 @@ and the space it was built in, which the file itself doesn't say. -->
 		{#each luts as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
 		{#if edit.lut && !luts.some((l) => l.id === edit.lut?.id)}<option value={edit.lut.id}>{edit.lut.name} (not on this server)</option>{/if}
 	</select>
-	<button type="button" class="rounded-full bg-raised px-3 py-1 text-fg-2" disabled={busy} onclick={() => input?.click()}>{busy ? 'Uploading…' : 'Upload .cube'}</button>
+	<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-3 py-1 text-fg-2" disabled={busy} onclick={() => input?.click()}>{busy ? 'Uploading…' : 'Upload .cube'}</button>
 	<input bind:this={input} type="file" accept=".cube" class="hidden" aria-label="Upload a .cube LUT" onchange={picked} />
 </div>
 {#if error}<p class="text-xs text-warning">{error}</p>{/if}
 {#if edit.lut}
 	{#if isMissing(edit.lut.id)}<p class="text-xs text-warning">This server doesn’t have “{edit.lut.name}”: the photo isn’t shown until it is uploaded again, or the edit goes on without it.</p>{/if}
-	<Slider id="lut-amount" label="Amount" value={edit.lut.amount} min={0} max={100} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange((e) => { if (e.lut) e.lut.amount = v; })} {oncommit} />
+	<Slider id="lut-amount" term="lut" label="Amount" value={edit.lut.amount} min={0} max={100} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange((e) => { if (e.lut) e.lut.amount = v; })} {oncommit} />
 	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Built for">
 		{#each SPACES as s (s.id)}
 			<button type="button" role="radio" aria-checked={space.id === s.id} class={choice(space.id === s.id)} onclick={() => { onchange((e) => { if (e.lut) e.lut.space = s.id; }); oncommit(); }}>{s.label}</button>
 		{/each}
 	</div>
-	<p class="text-xs text-muted">{space.note} A LUT applies after everything else, to the picture as displayed; pick the space it was built in, which the file doesn’t say.</p>
+	<Help>{space.note} A LUT applies after everything else, to the picture as displayed; pick the space it was built in, which the file doesn’t say.</Help>
 {/if}

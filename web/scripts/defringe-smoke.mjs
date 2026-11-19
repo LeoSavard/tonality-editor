@@ -53,6 +53,8 @@ try {
 		viewport: { width: 1400, height: 1000 },
 		deviceScaleFactor: 1
 	});
+	// Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
+	await page.addInitScript(() => { for (const k of ['light', 'detail', 'crop', 'film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
 	page.on('pageerror', (e) => console.error('[pageerror]', e.message));
 	const open = async () => {
 		await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, {

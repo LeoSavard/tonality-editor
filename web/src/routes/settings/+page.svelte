@@ -2,6 +2,7 @@
 Settings: one choice of output space drives the viewport, the loupe and the export default, so what you
 judge on screen is what the exported file holds. -->
 <script lang="ts">
+	import Info from '$lib/ui/kit/Info.svelte';
 	import { onMount } from 'svelte';
 	import { DEFAULTS, saveSettings, settings, SPACE_LABELS } from '$lib/settings';
 	import type { DisplaySpace, Settings } from '$lib/types';
@@ -50,11 +51,11 @@ judge on screen is what the exported file holds. -->
 <svelte:head><title>Settings · Sidecar</title></svelte:head>
 
 <main class="mx-auto min-h-dvh max-w-xl bg-ground px-5 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-fg">
-	<a href="/" class="text-sm text-fg-2">← Sidecar</a>
+	<a href="/" class="inline-flex min-h-11 items-center text-sm text-fg-2 pointer-fine:min-h-8">← Sidecar</a>
 	<h1 class="mt-3 text-xl">Settings</h1>
 
 	<section class="mt-6">
-		<h2 class="text-sm font-medium">Output space</h2>
+		<h2 class="flex items-center gap-1 text-sm font-medium">Output space <Info term="colour-space" label="sRGB and Display P3" /></h2>
 		<p class="mt-1 text-sm text-fg-2">
 			The viewport, the loupe and new exports all use this. Editing in the space you export to means the colours you see are the colours you get —
 			pick a wider space and the screen can show reds the file can't hold.
@@ -85,11 +86,11 @@ judge on screen is what the exported file holds. -->
 		</p>
 		<div class="mt-3 grid gap-2">
 			{#each [['clipHighlights', 'Start with highlight warnings on'], ['clipShadows', 'Start with shadow warnings on']] as [key, label] (key)}
-				<label class="flex items-center justify-between rounded bg-raised p-3 text-sm">
+				<label class="flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded bg-raised px-3 text-sm">
 					<span>{label}</span>
 					<input
 						type="checkbox"
-						class="size-5 accent-fg"
+						class="size-6 shrink-0 accent-fg"
 						checked={current[key as 'clipHighlights' | 'clipShadows']}
 						onchange={(e) => update({ [key]: e.currentTarget.checked } as Partial<Settings>)}
 					/>
@@ -98,7 +99,7 @@ judge on screen is what the exported file holds. -->
 		</div>
 	</section>
 
-	<p class="mt-6 h-5 text-xs text-fg-2" role="status">
+	<p class="mt-6 h-5 text-sm text-fg-2" role="status">
 		{#if status === 'saving'}Saving…{:else if status === 'saved'}Saved{:else if status === 'failed'}Couldn't save: {error}{/if}
 	</p>
 	{#if capabilities && hasModule(capabilities, 'masks')}<ModelsSettings />{/if}

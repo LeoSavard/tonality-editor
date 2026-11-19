@@ -30,6 +30,8 @@ const visible = async (locator) => {
 
 try {
 	const page = await browser.newPage({ viewport: narrow ? { width: 390, height: 844 } : { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
+	// Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
+	await page.addInitScript(() => { for (const k of ['light', 'detail', 'crop', 'film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
 	page.on('pageerror', (e) => log('[pageerror]', e.message));
 	page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !m.text().includes('WebGPU unavailable') && log(`[console ${m.type()}]`, m.text()));
 
@@ -211,7 +213,7 @@ try {
 	/** What the Exposure slider shows once it reads `want` (the Light section is opened to see it). */
 	const shownExposure = async (want) => {
 		await section('Light');
-		await page.waitForFunction((w) => document.querySelector('[role=slider][aria-labelledby="exposure-label"]')?.getAttribute('aria-valuenow') === w, want, { timeout: 5000 });
+		await page.waitForFunction((w) => document.querySelector('[role=slider]#exposure')?.getAttribute('aria-valuenow') === w, want, { timeout: 5000 });
 		return Number(await (await visible(page.getByRole('slider', { name: 'Exposure' }))).getAttribute('aria-valuenow'));
 	};
 	await step('back to original', async () => {

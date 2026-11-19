@@ -17,7 +17,7 @@ server's own address in the link. -->
 </script>
 
 {#snippet chip(text: string)}
-	<button type="button" class="inline-flex max-w-full items-center gap-2 rounded bg-raised px-2 py-1 font-mono text-xs break-all text-fg" onclick={() => copy(text)}>
+	<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 inline-flex max-w-full items-center gap-2 rounded bg-raised px-2 py-1 font-mono text-xs break-all text-fg" onclick={() => copy(text)}>
 		<span>{text}</span><span class="shrink-0 text-fg-2">{copied === text ? 'Copied' : 'Copy'}</span>
 	</button>
 {/snippet}

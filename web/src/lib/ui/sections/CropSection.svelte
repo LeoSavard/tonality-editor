@@ -2,6 +2,8 @@
 Crop and straighten (DESIGN.md §15). The geometry is fitted by the page — it needs the picture's size and the
 colour packer — so this section only asks for changes; the crop itself is drawn on the photo (CropOverlay). -->
 <script lang="ts">
+	import More from '$lib/ui/kit/More.svelte';
+	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { signed } from '$lib/ui/format';
 	import { NO_GEOMETRY } from '$lib/state/edit-view';
@@ -39,28 +41,30 @@ colour packer — so this section only asks for changes; the crop itself is draw
 	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Crop proportions">
 		{#each ratios as r (r.label)}
 			{@const on = r.value === 0 ? !g.ratio : Math.abs(g.ratio - r.value) < 1e-3 || (r.label !== 'Original' && Math.abs(g.ratio - 1 / r.value) < 1e-3 && r.value !== 1)}
-			<button type="button" role="radio" aria-checked={on} disabled={readOnly} class="rounded-full px-2.5 py-1 {on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => once({ ratio: r.value })}>{r.label}</button>
+			<button type="button" role="radio" aria-checked={on} disabled={readOnly} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 {on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => once({ ratio: r.value })}>{r.label}</button>
 		{/each}
-		<button type="button" disabled={readOnly || !g.ratio || g.ratio === 1} class="rounded-full bg-raised px-2.5 py-1 text-fg-2 disabled:opacity-40" aria-label="Swap portrait and landscape" onclick={() => once({ ratio: 1 / g.ratio })}>⇄</button>
+		<button type="button" disabled={readOnly || !g.ratio || g.ratio === 1} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg-2 disabled:opacity-40" aria-label="Swap portrait and landscape" onclick={() => once({ ratio: 1 / g.ratio })}>⇄</button>
 	</div>
 	<div class="flex flex-wrap gap-1.5 text-xs">
-		<button type="button" disabled={readOnly} class="rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => onturn(-1)}>⟲ Left</button>
-		<button type="button" disabled={readOnly} class="rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => onturn(1)}>⟳ Right</button>
-		<button type="button" disabled={readOnly} aria-pressed={g.flip} class="rounded-full px-2.5 py-1 {g.flip ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => once({ flip: !g.flip })}>Mirror</button>
-		<button type="button" disabled={readOnly || !edit.geometry} class="ml-auto rounded-full bg-raised px-2.5 py-1 text-fg-2 disabled:opacity-40" onclick={onreset}>Reset</button>
+		<button type="button" disabled={readOnly} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => onturn(-1)}>⟲ Left</button>
+		<button type="button" disabled={readOnly} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => onturn(1)}>⟳ Right</button>
+		<button type="button" disabled={readOnly} aria-pressed={g.flip} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 {g.flip ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => once({ flip: !g.flip })}>Mirror</button>
+		<button type="button" disabled={readOnly || !edit.geometry} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 ml-auto rounded-full bg-raised px-2.5 py-1 text-fg-2 disabled:opacity-40" onclick={onreset}>Reset</button>
 	</div>
 	{#if onupright}
 		<div class="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Upright">
 			<span class="text-fg-2">Upright</span>
-			<button type="button" disabled={readOnly} class="rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => upright('level')}>Level</button>
-			<button type="button" disabled={readOnly} class="rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => upright('vertical')}>Vertical</button>
-			<button type="button" disabled={readOnly} class="rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => upright('full')}>Full</button>
+			<button type="button" disabled={readOnly} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => upright('level')}>Level</button>
+			<button type="button" disabled={readOnly} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => upright('vertical')}>Vertical</button>
+			<button type="button" disabled={readOnly} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => upright('full')}>Full</button>
 		</div>
 		{#if uprightNote}<p class="text-xs text-muted">{uprightNote}</p>{/if}
 	{/if}
-	<Slider id="geo-angle" label="Straighten" value={g.angle} min={-45} max={45} step={0.1} defaultValue={0} bipolar disabled={readOnly} format={(v) => `${signed(v, 1)}°`} onchange={(v) => ongeometry({ angle: v })} {oncommit} />
-	<Slider id="geo-vertical" label="Vertical" value={g.vertical} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ vertical: v })} {oncommit} />
+	<Slider id="geo-angle" term="crop" label="Straighten" value={g.angle} min={-45} max={45} step={0.1} defaultValue={0} bipolar disabled={readOnly} format={(v) => `${signed(v, 1)}°`} onchange={(v) => ongeometry({ angle: v })} {oncommit} />
+	<Slider id="geo-vertical" term="keystone" label="Vertical" value={g.vertical} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ vertical: v })} {oncommit} />
 	<Slider id="geo-horizontal" label="Horizontal" value={g.horizontal} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ horizontal: v })} {oncommit} />
-	<Slider id="geo-aspect" label="Aspect" value={g.aspect} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ aspect: v })} {oncommit} />
-	<p class="text-xs text-muted">Drag the frame's corners and edges to crop, or inside it to move it. Straighten and keystone keep the crop inside the photo.</p>
+	<More name="crop" label="Aspect">
+		<Slider id="geo-aspect" label="Aspect" value={g.aspect} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ aspect: v })} {oncommit} />
+	</More>
+	<Help>Drag the frame's corners and edges to crop, or inside it to move it. Straighten and keystone keep the crop inside the photo.</Help>
 </div>

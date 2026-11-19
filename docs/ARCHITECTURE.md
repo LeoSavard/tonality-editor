@@ -77,13 +77,17 @@ ranged, painted and edged by the brush passes before develop samples them.
 | Film stocks as data, developers (module `film`) | `crates/color/src/{stock,developer}.rs`, `shaders/develop/{stock,developer}.wgsl`, `client/density_blur.wgsl`, `crates/{api,worker}/src/stocks.rs`, `web/src/lib/modules/film/`; [`STOCKS.md`](STOCKS.md), `tools/stocks/` |
 | Colour film (module `film`): per-channel curves, halation, grain per dye layer, colour reversal stocks | `crates/color/src/slide.rs`, `Film` and `Grain.layered` in `params.rs`, `shaders/develop/{film,slide,grain}.wgsl`, the worker's profiles in `crates/worker/src/stocks.rs`, `web/src/lib/modules/film/{FilmRendering,LayeredGrain}.svelte` (handed to `MonoSection` as snippets) |
 | Alternative processes (module `film`): cyanotype, tintype | `crates/color/src/process.rs`, `shaders/develop/process.wgsl`, the Print choice in `web/src/lib/modules/film/StockControls.svelte` |
-| The camera's own rendering beside the edit | `crates/worker/src/camera.rs`, the Camera toggle in the editor page |
+| The camera's own rendering beside the edit | `crates/worker/src/camera.rs`, the toggle in `web/src/lib/editor/ViewControls.svelte` |
 | What's stored in the sidecar | `crates/xmp` — it serializes `EditParams` generically, field names in PascalCase |
 | Edit history and versions | `crates/xmp/src/history.rs`, `web/src/lib/ui/HistoryPanel.svelte` |
 | Export and versions | `crates/api/src/export.rs`, `crates/worker/src/export.rs` |
-| The editor's sections (sliders, buttons) | `web/src/lib/ui/sections/*` — one component per section; grouped by the page's `groups` |
-| Loading, saving, drafts, undo, versions | `web/src/lib/state/edit-session.svelte.ts` |
-| Drawing: develop, view, geometry, brush, gestures | `web/src/routes/edit/[key]/+page.svelte` (the next thing worth splitting out) |
+| The editor's tools: names, groups, order, module, glossary terms | `web/src/lib/editor/catalog.ts` (plain data: the app, the smoke scripts and the tests read it) |
+| A tool's controls | `web/src/lib/tools/<id>/Panel.svelte`, which wires `web/src/lib/ui/sections/*` (and a module's components) to the editor; `web/src/lib/tools/registry.ts` loads them and filters by what the server offers |
+| The editor's behaviour: develop, view, geometry, brush, pickers, gestures, keys | `web/src/lib/editor/editor.svelte.ts` (`createEditor`), with its pure parts beside it, each tested in `web/scripts/editor.test.mjs`: `viewport.ts`, `keys.ts`, `save-status.ts`, `retouch.ts`, `photo-info.ts` |
+| The editor's layouts: a phone upright, on its side, a desktop | `web/src/lib/surfaces/` (`EditorSurface.svelte` chooses; `phone/`, `desktop/`), around one `web/src/lib/editor/PhotoView.svelte`; the route `web/src/routes/edit/[key]/+page.svelte` only creates the editor |
+| The design kit: buttons, chips, tabs, sheets, ⓘ, help, More | `web/src/lib/ui/kit/` — each holds its own minimum target (44 on touch, 24+ with a mouse) |
+| Loading, saving, drafts, undo, versions; the save status | `web/src/lib/state/edit-session.svelte.ts`; `web/src/lib/editor/save-status.ts`, `StatusLine.svelte` |
+| The glossary: every term, its formulas, the code that computes it | `web/src/lib/glossary/entries.ts`, `mathml.json` (`npm run glossary`, Temml), the pages in `web/src/routes/help/glossary/`; `web/scripts/glossary.test.mjs` keeps it true |
 | What a section offers History and a copied look | `web/src/lib/state/edit-view.ts` (`CONTROLS`, `PICKS`) |
 | Developing on the device: a proxy made in the browser from the device's copy of the original | `web/src/lib/local/` (`develop.ts`, `originals.ts`, the decoders); [`SERVERLESS.md`](SERVERLESS.md) |
 | The web app compiled into the binary, the free port, `--open` | `crates/sidecar/src/main.rs`; [`SERVERLESS.md`](SERVERLESS.md) |
@@ -113,9 +117,12 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
 6. `web/src/lib/state/edit-view.ts` — a `CONTROLS` entry (history summaries) and the right `PICKS` section
    ("use its …" in History, and what a copied look carries).
 7. The slider in its section component (`web/src/lib/ui/sections/`), changing the edit through
-   `onchange((e) => { … })` — never by mutating `edit` directly. A new section also goes in the page's
-   `sections` and in one of its `groups` (Colour, Light, Crop and straighten, Processing, History), and in
-   `editor-smoke.mjs`'s `GROUP`. A new smoke script goes in `dev/release/smoke.tsv` (the release check).
+   `onchange((e) => { … })` — never by mutating `edit` directly; `term="…"` names its glossary entry, which
+   `web/src/lib/glossary/entries.ts` must have (with the formula the code computes, `npm run glossary` after).
+   A specialist control goes inside the section's `<More>`. A new tool is a line in
+   `web/src/lib/editor/catalog.ts` (its group, its terms) and a `web/src/lib/tools/<id>/Panel.svelte`, listed in
+   `registry.ts`; the editor, the smoke scripts and the tests take it from there. A new smoke script goes in
+   `dev/release/smoke.tsv` (the release check).
 8. Keep old edits rendering as they did: a new field defaults to "off" and leaves the pixels bit-identical
    (Defringe is the example). The core has one rendering and no migrations — an edit saved under an older
    `PROCESS_VERSION` keeps its values and renders as today's — so a change to what existing values mean is

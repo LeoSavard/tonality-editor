@@ -38,6 +38,20 @@ export type Entry = {
 };
 
 export const ENTRIES: Entry[] = [
+	// ---------------------------------------------------------------- the files
+	{
+		id: 'xmp-sidecar',
+		term: 'XMP sidecar',
+		short: 'A small file beside the photo that holds its edit and the edit’s history; the photo itself is never written.',
+		body: [
+			'Sidecar keeps an edit in a file of its own next to the photo, in XMP (Adobe’s Extensible Metadata Platform, ISO 16684-1), so the original stays exactly as the camera wrote it and the edit travels with it when the folder is copied or backed up. The file is named after the photo: DSC_1234.NEF.xmp, or DSC_1234.xmp when one by that name is already there.',
+			'It holds the edit as it stands, every version saved before it (History), the named snapshots and the virtual copies. Edits are saved there a few seconds after each change.'
+		],
+		code: [{ file: 'crates/xmp/src/lib.rs', symbol: 'pub fn sidecar_path_for' }],
+		sources: [{ title: 'ISO 16684-1:2019, Extensible metadata platform (XMP) — Part 1: Data model, serialization and core properties' }],
+		related: []
+	},
+
 	// ---------------------------------------------------------------- light
 	{
 		id: 'exposure',

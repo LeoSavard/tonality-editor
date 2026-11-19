@@ -19,7 +19,7 @@ call, 2026-11-18). -->
 	<div class="flex flex-wrap gap-2 pointer-fine:gap-1.5" role="group" aria-label="Viewing aids">
 		<Chip pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }}>Focus peaking</Chip>
 		{#if ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
-			<Chip pressed={ed.peakSubject} title="Peak only on the subject: is the subject sharp?" onclick={() => { ed.peakSubject = !ed.peakSubject; ed.applyPeaking(); }}>On the subject</Chip>
+			<Chip pressed={ed.peakSubject} title="Peak only on the subject: is the subject sharp?" onclick={() => { ed.peakSubject = !ed.peakSubject; ed.applyPeaking(); }}>Subject</Chip>
 		{/if}
 		{#if !ed.fallback}
 			{#if withLoupe}<Chip pressed={ed.loupeOver} title="The detail at full resolution, over the photo" onclick={() => (ed.loupeOver = !ed.loupeOver)}>Loupe</Chip>{/if}

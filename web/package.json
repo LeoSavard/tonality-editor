@@ -14,6 +14,7 @@
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"test": "node --test scripts/*.test.mjs",
+		"glossary": "node scripts/glossary.mjs",
 		"check": "npm run -s generate && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
 	},
 	"devDependencies": {
@@ -26,6 +27,7 @@
 		"svelte": "^5.56.1",
 		"svelte-check": "^4.6.0",
 		"tailwindcss": "^4.3.0",
+		"temml": "0.14.0",
 		"typescript": "^6.0.3",
 		"vite": "^8.0.16"
 	}

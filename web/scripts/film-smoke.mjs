@@ -45,6 +45,8 @@ async function distance(page, a, b) {
 
 try {
 	const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
+	// Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
+	await page.addInitScript(() => { for (const k of ['light', 'detail', 'crop', 'film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
 	page.on('pageerror', (e) => console.error('[pageerror]', e.message));
 	const caps = await (await page.request.get(`${base}/api/capabilities`)).json();
 	check(caps.modules?.includes('film'), 'the server has the film module');
@@ -66,6 +68,8 @@ try {
 	const stored = async () => (await (await page.request.get(api('/edit'))).json()).edit;
 	/** The edit once the editor has saved what was just done: the stored edit, settled after a change. */
 	const saved = async () => {
+		// Saved now (⌘S / Ctrl+S), rather than racing the few seconds an edit otherwise waits before it saves.
+		await page.keyboard.press('ControlOrMeta+s');
 		let last = JSON.stringify(await stored());
 		for (let i = 0, same = 0; i < 40 && same < 4; i++) {
 			await page.waitForTimeout(500);

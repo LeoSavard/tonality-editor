@@ -23,6 +23,8 @@ const browser = await chromium.launch({
 	args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist']
 });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
+await page.addInitScript(() => { for (const k of ['light', 'detail', 'crop', 'film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
 const complaints = [];
 page.on('console', (m) => {
 	const line = m.text().split('\n')[0];

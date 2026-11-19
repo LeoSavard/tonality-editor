@@ -69,6 +69,10 @@ This software is based in part on the work of the Independent JPEG Group.
 Aleph Alpha GmbH and the ts-rs contributors. A build-time code generator: it writes `web/src/lib/generated/` from
 `sidecar-color`'s types (`--features ts`) and is not compiled into the published image.
 
+## Temml — MIT
+Ron Kok and the Temml contributors (a fork of KaTeX, MIT). A build-time converter: `web/scripts/glossary.mjs`
+turns the glossary's TeX into the MathML in `web/src/lib/glossary/mathml.json`; no Temml code is shipped.
+
 ## libgomp — GPL-3.0 with the GCC Runtime Library Exception
 Linked for OpenMP in LibRaw; the exception permits distribution with non-GPL software.
 

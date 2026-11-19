@@ -3,6 +3,7 @@ Mask layers (DESIGN.md §15). A layer is a mask — painted, a gradient, or a ra
 with the brush or not — and its own light and colour: everything the global edit has,
 added on top of it where the mask is. "Show" greys out what the selected mask leaves out. -->
 <script lang="ts">
+	import Help from '$lib/ui/kit/Help.svelte';
 	import type { Band, MaskAdjustment, MaskEdge, MixerBand } from '$lib/types';
 	import { BRUSH, COLOR, GRADIENT, MASK_LABELS, type BrushMode, type BrushSettings } from '$lib/masks';
 	import type { Gradient } from '$lib/types';
@@ -77,11 +78,11 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		onchange(selected, { mixer: unused ? undefined : mixer });
 	}
 
-	const chip = (on: boolean) => `rounded-full px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const chip = (on: boolean) => `inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
 </script>
 
 {#snippet group(title: string)}
-	<p class="pt-1 text-[11px] font-medium tracking-wide text-muted uppercase">{title}</p>
+	<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">{title}</p>
 {/snippet}
 
 <div class="grid gap-3">
@@ -96,12 +97,12 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	{#if masks.length < MAX}
 		<div class="flex flex-wrap items-center gap-1.5 text-xs">
 			<span class="text-fg-2">Add</span>
-			<button type="button" disabled={disabled || !canPaint} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(BRUSH)}>{MASK_LABELS[BRUSH]}</button>
-			<button type="button" disabled={disabled || !canPaint} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-linear')}>Linear gradient</button>
-			<button type="button" disabled={disabled || !canPaint} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-radial')}>Radial gradient</button>
-			<button type="button" {disabled} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(COLOR)}>{MASK_LABELS[COLOR]}</button>
+			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(BRUSH)}>{MASK_LABELS[BRUSH]}</button>
+			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-linear')}>Linear gradient</button>
+			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-radial')}>Radial gradient</button>
+			<button type="button" {disabled} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(COLOR)}>{MASK_LABELS[COLOR]}</button>
 			{#each models as name (name)}
-				<button type="button" {disabled} class="rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(name)}>{MASK_LABELS[name] ?? name}</button>
+				<button type="button" {disabled} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(name)}>{MASK_LABELS[name] ?? name}</button>
 			{/each}
 		</div>
 	{/if}
@@ -116,25 +117,25 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 				<div class="flex shrink-0 gap-1">
 					<button type="button" aria-pressed={shown} class={chip(shown)} onclick={() => onshow(!shown)}>Show</button>
 					<button type="button" aria-pressed={layer.invert} {disabled} class={chip(layer.invert)} onclick={() => { onchange(i, { invert: !layer.invert }); oncommit(); }}>Invert</button>
-					<button type="button" {disabled} class="rounded-full bg-raised px-2.5 py-1 text-fg-2" aria-label="Remove {label(i)}" onclick={() => onremove(i)}>✕</button>
+					<button type="button" {disabled} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg-2" aria-label="Remove {label(i)}" onclick={() => onremove(i)}>✕</button>
 				</div>
 			</div>
-			<Slider id="mask-amount" label="Amount" value={layer.amount} min={0} max={100} defaultValue={100} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange(i, { amount: v })} {oncommit} />
+			<Slider id="mask-amount" term="masks" label="Amount" value={layer.amount} min={0} max={100} defaultValue={100} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange(i, { amount: v })} {oncommit} />
 			{@render group('Edge')}
 			<Slider id="mask-edge-width" label="Edge width" value={layer.edge?.width ?? 0} min={0} max={100} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => setEdge(i, { width: v })} {oncommit} />
 			{#if layer.edge}
 				<Slider id="mask-edge-feather" label="Feather" value={layer.edge.feather} min={0} max={100} defaultValue={100} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => setEdge(i, { feather: v })} {oncommit} />
 				<Slider id="mask-edge-shift" label="Shift" value={layer.edge.shift} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => (v < 0 ? `${decimals(-v)} in` : v > 0 ? `${decimals(v)} out` : '0')} onchange={(v) => setEdge(i, { shift: v })} {oncommit} />
-				<p class="text-xs text-muted">Width is how far the edge reaches; Feather how soft it is across that width; Shift moves it inward or outward.</p>
+				<Help>Width is how far the edge reaches; Feather how soft it is across that width; Shift moves it inward or outward.</Help>
 			{/if}
 			{#if layer.mask === GRADIENT && layer.gradient}
 				{@const g = layer.gradient}
 				{@render group('Shape')}
 				{#if g.kind === 'linear'}
-					<p class="text-xs text-muted">Full effect at the larger handle, none at the smaller, falling evenly between — as a graduated ND filter's density does. Drag either end, or the line to move both.</p>
+					<Help>Full effect at the larger handle, none at the smaller, falling evenly between — as a graduated ND filter's density does. Drag either end, or the line to move both.</Help>
 				{:else}
 					{@const set = (patch: Partial<Extract<Gradient, { kind: 'radial' }>>) => onchange(i, { gradient: { ...g, ...patch } })}
-					<p class="text-xs text-muted">Full effect inside, fading to none at the outline. Drag the centre to move it, the handles to size and turn it; Invert puts the effect outside.</p>
+					<Help>Full effect inside, fading to none at the outline. Drag the centre to move it, the handles to size and turn it; Invert puts the effect outside.</Help>
 					<Slider id="gradient-size" label="Size" value={Math.round(g.axes[0] * 100)} min={1} max={100} defaultValue={25} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => set({ axes: [v / 100, (g.axes[1] * v) / 100 / Math.max(g.axes[0], 0.01)] })} {oncommit} />
 					<Slider id="gradient-roundness" label="Roundness" value={Math.round((g.axes[1] / Math.max(g.axes[0], 0.01)) * 100)} min={5} max={100} defaultValue={72} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => set({ axes: [g.axes[0], (g.axes[0] * v) / 100] })} {oncommit} />
 					<Slider id="gradient-angle" label="Angle" value={g.angle} min={-90} max={90} defaultValue={0} bipolar {disabled} format={(v) => `${decimals(v)}°`} onchange={(v) => set({ angle: v })} {oncommit} />
@@ -153,8 +154,8 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 				{@render group('Uniformity')}
 				<Slider id="range-uniform-hue" label="Hue" value={c.uniformityHue ?? 0} min={0} max={100} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, uniformityHue: v } })} {oncommit} />
 				<Slider id="range-uniform-sat" label="Saturation" value={c.uniformitySaturation ?? 0} min={0} max={100} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, uniformitySaturation: v } })} {oncommit} />
-				<p class="text-xs text-muted">Uniformity pulls the hue and saturation of what the range selects toward its centre, evening out blotches and redness while keeping lightness.</p>
-				<p class="text-xs text-muted">Hue and saturation as the eye sees them (OKLab), judged after the white balance. It starts on skin tones. Show the mask to see what it picks.</p>
+				<Help>Uniformity pulls the hue and saturation of what the range selects toward its centre, evening out blotches and redness while keeping lightness.</Help>
+				<Help>Hue and saturation as the eye sees them (OKLab), judged after the white balance. It starts on skin tones. Show the mask to see what it picks.</Help>
 			{/if}
 			{@render layerExtra?.(layer, i)}
 
@@ -164,11 +165,11 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 					<button type="button" role="radio" aria-checked={brush.mode === mode} disabled={disabled || (!canPaint && mode !== 'off')} class="{chip(brush.mode === mode)} disabled:opacity-40" onclick={() => onbrush({ mode: mode as BrushMode })}>{text}</button>
 				{/each}
 				{#if layer.strokes?.length}
-					<button type="button" {disabled} class="ml-auto rounded-full bg-raised px-2.5 py-1 text-fg-2" onclick={() => { onchange(i, { strokes: undefined }); oncommit(); }}>Clear strokes</button>
+					<button type="button" {disabled} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 ml-auto rounded-full bg-raised px-2.5 py-1 text-fg-2" onclick={() => { onchange(i, { strokes: undefined }); oncommit(); }}>Clear strokes</button>
 				{/if}
 			</div>
 			{#if brush.mode !== 'off'}
-				<p class="text-[11px] text-muted">One finger paints; two pinch and pan.</p>
+				<p class="text-xs text-muted">One finger paints; two pinch and pan.</p>
 				<Slider id="brush-size" label="Size" value={brush.size} min={0} max={100} defaultValue={50} format={(v) => decimals(v)} onchange={(v) => onbrush({ size: v })} oncommit={() => {}} />
 				<Slider id="brush-feather" label="Feather" value={brush.feather} min={0} max={100} defaultValue={50} format={(v) => `${decimals(v)} %`} onchange={(v) => onbrush({ feather: v })} oncommit={() => {}} />
 				<Slider id="brush-flow" label="Flow" value={brush.flow} min={1} max={100} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => onbrush({ flow: v })} oncommit={() => {}} />
@@ -194,12 +195,12 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 				<summary class="cursor-pointer py-1 text-fg-2">Curve{isIdentityCurve(layer.curve) ? '' : ' · edited'}</summary>
 				<div class="grid gap-2 pt-2">
 					<CurveEditor points={layer.curve ?? [[0, 0], [1, 1]]} lut={curveLut} onchange={setCurve} {oncommit} />
-					<button type="button" class="justify-self-end rounded px-2 py-1 text-fg-2 hover:bg-raised" onclick={() => { setCurve([[0, 0], [1, 1]]); oncommit(); }}>Reset curve</button>
+					<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 justify-self-end rounded px-2 py-1 text-fg-2 hover:bg-raised" onclick={() => { setCurve([[0, 0], [1, 1]]); oncommit(); }}>Reset curve</button>
 				</div>
 			</details>
 
 			{@render group('Detail')}
-			<p class="text-[11px] text-muted">Added to the Detail section's settings where this mask is; seen in the 1:1 loupe and in exports.</p>
+			<p class="text-xs text-muted">Added to the Detail section's settings where this mask is; seen in the 1:1 loupe and in exports.</p>
 			<Slider id="mask-sharpness" label="Sharpness" value={layer.sharpness ?? 0} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { sharpness: v || undefined })} {oncommit} />
 			<Slider id="mask-noise" label="Noise reduction" value={layer.noise ?? 0} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { noise: v || undefined })} {oncommit} />
 		</div>

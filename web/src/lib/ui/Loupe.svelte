@@ -82,11 +82,11 @@ buttons pick one. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div bind:this={box} class="relative aspect-square w-full touch-manipulation overflow-hidden rounded bg-ground select-none" onpointerup={tapped}>
 	{#if url}<img src={url} alt="Detail at {scale * 100} %" class="h-full w-full object-cover [image-rendering:pixelated]" draggable="false" />{/if}
-	<div class="absolute bottom-1 left-1 flex items-center gap-0.5 rounded bg-ground/80 p-0.5 text-[10px] text-fg-2">
+	<div class="absolute bottom-1 left-1 flex items-center gap-0.5 rounded bg-ground/80 p-0.5 text-xs text-fg-2">
 		{#each SCALES as s (s)}
 			<button
 				type="button"
-				class="rounded px-1.5 py-0.5 {scale === s ? 'bg-fg text-ground' : ''}"
+				class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded px-1.5 py-0.5 {scale === s ? 'bg-fg text-ground' : ''}"
 				aria-pressed={scale === s}
 				title="Show the detail at {s * 100} % (double tap the loupe to step through)"
 				onpointerup={(e) => e.stopPropagation()}

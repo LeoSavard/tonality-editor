@@ -218,6 +218,12 @@ for profile in $PROFILE_ORDER; do
   fi
 
   key() { curl -s -o /dev/null -w '%{redirect_url}' "$BASE/open?path=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1")" | sed 's#.*/edit/##'; }
+  # The model masks' first computation on a fresh server compiles sidecar-ml's GPU kernels: about four minutes,
+  # then under two seconds a photo. Paid here, once, so no case meets it inside its own timeout.
+  if [ "$profile" = full ] && [ -f testdata/cache/ml-models/birefnet.bpk ]; then
+    k="$(key "$LIB/smoke/masks/IMG_1768.CR2")"
+    step smoke warm-models curl -sf --max-time 900 -o /dev/null "$BASE/api/assets/$k/masks"
+  fi
   while IFS=$'\t' read -r name p module script args; do
     [ "$p" = "$profile" ] && selected "$name" "$p" || continue
     OUT="/src/$run/out/$name"; mkdir -p "$run/out/$name"

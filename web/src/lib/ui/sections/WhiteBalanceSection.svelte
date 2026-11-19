@@ -55,16 +55,16 @@ White balance (DESIGN.md §7, module 1). The sliders read as-shot until moved; m
 		{/if}
 		<!-- Normal text colour while it can do something, muted when there is nothing to reset: grey either way read as
 		     permanently disabled (the October interface review, item 16). -->
-		<button type="button" class="rounded px-2 py-1 hover:bg-raised disabled:opacity-40 {edit.whiteBalance.mode === 'asShot' ? 'text-fg-2' : 'text-fg'}" disabled={edit.whiteBalance.mode === 'asShot'} onclick={() => { onchange((e) => { e.whiteBalance.mode = 'asShot'; }); oncommit(); }}>Reset to {asShotLabel}</button>
+		<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded px-2 py-1 hover:bg-raised disabled:opacity-40 {edit.whiteBalance.mode === 'asShot' ? 'text-fg-2' : 'text-fg'}" disabled={edit.whiteBalance.mode === 'asShot'} onclick={() => { onchange((e) => { e.whiteBalance.mode = 'asShot'; }); oncommit(); }}>Reset to {asShotLabel}</button>
 	</div>
 	{#if picking}<p class="text-xs text-fg-2">Tap something in the photo that should be grey or white. Esc cancels.</p>{/if}
-	<Slider id="wb-temp" label="Temperature" value={edit.whiteBalance.mode === 'asShot' ? Math.round(asShot.temperatureK) : edit.whiteBalance.temperatureK} min={2000} max={12000} step={10} defaultValue={Math.round(asShot.temperatureK)} trackGradient={TEMP_TRACK} format={(v) => `${decimals(v)} K`} onchange={(v) => set('temperatureK', v)} {oncommit} />
+	<Slider id="wb-temp" term="white-balance" label="Temperature" value={edit.whiteBalance.mode === 'asShot' ? Math.round(asShot.temperatureK) : edit.whiteBalance.temperatureK} min={2000} max={12000} step={10} defaultValue={Math.round(asShot.temperatureK)} trackGradient={TEMP_TRACK} format={(v) => `${decimals(v)} K`} onchange={(v) => set('temperatureK', v)} {oncommit} />
 	<Slider id="wb-tint" label="Tint" value={edit.whiteBalance.mode === 'asShot' ? Math.round(asShot.tint) : edit.whiteBalance.tint} min={-150} max={150} defaultValue={0} bipolar trackGradient={TINT_TRACK} format={(v) => signed(v)} onchange={(v) => set('tint', v)} {oncommit} />
 	{#if fileProfile && !developed}
 		<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Camera profile">
 			<span class="text-fg-2">Profile</span>
-			<button type="button" role="radio" aria-checked={!edit.cameraProfile} class="rounded-full px-2.5 py-1 {!edit.cameraProfile ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => setProfile(false)}>Camera matrix</button>
-			<button type="button" role="radio" aria-checked={edit.cameraProfile === 'file'} class="rounded-full px-2.5 py-1 {edit.cameraProfile === 'file' ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => setProfile(true)}>{fileProfile} (from the file)</button>
+			<button type="button" role="radio" aria-checked={!edit.cameraProfile} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 {!edit.cameraProfile ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => setProfile(false)}>Camera matrix</button>
+			<button type="button" role="radio" aria-checked={edit.cameraProfile === 'file'} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 {edit.cameraProfile === 'file' ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => setProfile(true)}>{fileProfile} (from the file)</button>
 		</div>
 	{/if}
 </div>

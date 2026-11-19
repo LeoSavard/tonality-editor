@@ -33,7 +33,7 @@ here. A LUT is known by its file's hash, so another file is another look and is 
 </script>
 
 <div class="flex flex-wrap items-center gap-2">
-	<button type="button" class="rounded bg-panel px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Upload its .cube file…</button>
+	<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-panel px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Upload its .cube file…</button>
 	<input bind:this={input} type="file" accept=".cube" class="hidden" aria-label="LUT file" onchange={picked} />
 </div>
 {#if error}<p class="text-danger" role="alert">{error}</p>{/if}

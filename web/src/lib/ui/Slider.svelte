@@ -22,8 +22,11 @@ Thumb-first slider:
 		format?: (v: number) => string;
 		onchange: (v: number) => void;
 		oncommit?: () => void;
+		/** The glossary entry its ⓘ opens (`$lib/glossary`): precise terms stay, each explained a tap away. */
+		term?: string;
 	};
-	let { id, label, value, min, max, step = 1, defaultValue = min, bipolar = false, trackGradient, disabled = false, format = (v) => String(v), onchange, oncommit }: Props = $props();
+	let { id, label, value, min, max, step = 1, defaultValue = min, bipolar = false, trackGradient, disabled = false, format = (v) => String(v), onchange, oncommit, term }: Props = $props();
+	import Info from '$lib/ui/kit/Info.svelte';
 
 	let row: HTMLDivElement;
 	let root: HTMLDivElement;
@@ -221,7 +224,7 @@ Thumb-first slider:
 
 <div bind:this={root} class="grid gap-0.5 select-none {disabled ? 'opacity-40' : ''}">
 	<div class="flex items-baseline justify-between text-xs">
-		<span id="{id}-label" class="text-fg-2">{label}{#if fine}<span class="ml-1.5 rounded bg-raised px-1 text-[10px] tracking-wide text-fg uppercase">Fine</span>{/if}</span>
+		<span id="{id}-label" class="text-fg-2 pointer-coarse:text-sm">{label}{#if term}<Info {term} {label} />{/if}{#if fine}<span class="ml-1.5 rounded bg-raised px-1 text-xs tracking-wide text-fg uppercase">Fine</span>{/if}</span>
 		{#if editing}
 			<input
 				class="w-20 rounded bg-raised px-1 text-right text-fg tabular-nums outline-none pointer-coarse:text-base"
@@ -233,7 +236,7 @@ Thumb-first slider:
 				{@attach (el) => el.focus()}
 			/>
 		{:else}
-			<button type="button" class="text-fg tabular-nums transition-colors {flash ? 'text-white underline' : ''}" disabled={disabled} onclick={() => (editing = true)}>{format(value)}</button>
+			<button type="button" class="-my-3 inline-flex min-h-11 min-w-11 items-center justify-end text-fg tabular-nums transition-colors pointer-coarse:text-sm pointer-fine:-my-1 pointer-fine:min-h-6 pointer-fine:min-w-6 {flash ? 'text-white underline' : ''}" aria-label="{label}: {format(value)}. Type a value" disabled={disabled} onclick={() => (editing = true)}>{format(value)}</button>
 		{/if}
 	</div>
 	<div
@@ -242,7 +245,7 @@ Thumb-first slider:
 		class="relative h-11 cursor-ew-resize touch-pan-y outline-none pointer-fine:h-8"
 		role="slider"
 		tabindex={disabled ? -1 : 0}
-		aria-labelledby="{id}-label"
+		aria-label={label}
 		aria-valuemin={min}
 		aria-valuemax={max}
 		aria-valuenow={value}
@@ -264,7 +267,7 @@ Thumb-first slider:
 		></div>
 	</div>
 	{#if fine}
-		<div class="flex justify-between text-[10px] text-muted tabular-nums" aria-hidden="true">
+		<div class="flex justify-between text-xs text-muted tabular-nums" aria-hidden="true">
 			<span>{format(snap(lo, unit))}</span>
 			<span>{format(snap(lo + span, unit))}</span>
 		</div>

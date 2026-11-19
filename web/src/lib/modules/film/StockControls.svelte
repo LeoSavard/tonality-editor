@@ -3,6 +3,7 @@ Black and white's stock and development (module `film`; DESIGN.md §7, "Stocks" 
 install has imported from its maker's datasheet (docs/STOCKS.md), in place of the film type's class; the
 developer; and N+/N− development. Importing, exporting and removing stock files are here too. -->
 <script lang="ts">
+	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals } from '$lib/ui/format';
 	import type { SectionProps } from '$lib/ui/sections/section';
@@ -85,11 +86,11 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 		{ id: 'cyanotype', label: 'Cyanotype', note: 'Prussian blue on cotton paper: the iron process, its blue and its short range of tones computed from the pigment and the paper.' },
 		{ id: 'tintype', label: 'Tintype', note: 'Collodion silver on black-japanned iron, a direct positive: warm grey on black, three and a half stops. Collodion saw only blue — pair it with the Blue-sensitive film type.' }
 	];
-	const choice = (on: boolean) => `rounded-full px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
 </script>
 
 {#if mono}
-	<p class="pt-1 text-[11px] font-medium tracking-wide text-muted uppercase">Stock</p>
+	<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Stock</p>
 	<div class="flex flex-wrap gap-1.5 text-xs" role="radiogroup" aria-label="Stock">
 		<button type="button" role="radio" aria-checked={!named} class={choice(!named)} onclick={() => choose(null)}>None</button>
 		{#each stocks as s (s.id)}
@@ -99,32 +100,32 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 	{#if named && !chosen && (listed || isMissing(named))}
 		<p class="text-xs text-warning" role="status">This edit names the stock “{named}”, which this install doesn't have: the photo isn't shown until its file is imported, or the edit goes on without it.</p>
 	{:else if chosen}
-		<p class="text-xs text-muted">
+		<Help>
 			{chosen.maker}, from {chosen.sheet.title}{chosen.sheet.publication ? ` (${chosen.sheet.publication})` : ''}, {chosen.sheet.date}: its spectral sensitivity and characteristic curve.
 			<a class="underline" href={fileUrl(chosen.id)} download>Export the file</a> ·
 			<button type="button" class="underline disabled:opacity-40" disabled={busy} onclick={() => remove(chosen.id)}>Remove from this install</button>
-		</p>
+		</Help>
 	{:else}
-		<p class="text-xs text-muted">A stock is read from its maker's datasheet into a stock file and imported here; Sidecar ships none (docs/STOCKS.md).</p>
+		<Help>A stock is read from its maker's datasheet into a stock file and imported here; Sidecar ships none (<a class="underline" href="/help/stocks">how to make one</a>).</Help>
 	{/if}
 	<div class="flex items-center gap-2 text-xs">
-		<button type="button" class="rounded bg-raised px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import a stock file…</button>
+		<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-raised px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import a stock file…</button>
 		<input bind:this={input} type="file" accept=".json,application/json" class="hidden" aria-label="Stock file" onchange={pick} />
 	</div>
 	{#if error}<p class="text-xs text-danger" role="alert">{error}</p>{/if}
-	<p class="pt-1 text-[11px] font-medium tracking-wide text-muted uppercase">Developer</p>
+	<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Developer</p>
 	<div class="grid gap-1 text-xs" role="radiogroup" aria-label="Developer">
 		{#each DEVELOPERS as d (d.id)}
 			{@const on = (mono.developer ?? 'standard') === d.id}
-			<button type="button" role="radio" aria-checked={on} class="rounded px-2 py-1.5 text-left {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setDeveloper(d.id)}>
+			<button type="button" role="radio" aria-checked={on} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded px-2 py-1.5 text-left {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setDeveloper(d.id)}>
 				<span class="font-medium">{d.label}</span>
 				{#if on}<span class="block pt-0.5 text-muted-raised">{d.note}</span>{/if}
 			</button>
 		{/each}
 	</div>
-	<Slider id="mono-development" label="Development" value={mono.development ?? 0} min={-2} max={2} step={0.5} defaultValue={0} bipolar format={zone} onchange={(v) => onchange((e) => { if (!e.monochrome) return; if (v === 0) delete e.monochrome.development; else e.monochrome.development = v; })} {oncommit} />
-	<p class="text-xs text-muted">Longer development (N+) gives the negative more contrast above the shadows and coarser grain; shorter (N−) less, for a scene too contrasty to hold.</p>
-	<p class="pt-1 text-[11px] font-medium tracking-wide text-muted uppercase">Print</p>
+	<Slider id="mono-development" term="developer" label="Development" value={mono.development ?? 0} min={-2} max={2} step={0.5} defaultValue={0} bipolar format={zone} onchange={(v) => onchange((e) => { if (!e.monochrome) return; if (v === 0) delete e.monochrome.development; else e.monochrome.development = v; })} {oncommit} />
+	<Help>Longer development (N+) gives the negative more contrast above the shadows and coarser grain; shorter (N−) less, for a scene too contrasty to hold.</Help>
+	<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Print</p>
 	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Print">
 		{#each PROCESSES as p (p.id)}
 			<button type="button" role="radio" aria-checked={(mono.process ?? '') === p.id} class={choice((mono.process ?? '') === p.id)} onclick={() => { onchange((e) => { if (!e.monochrome) return; if (p.id) e.monochrome.process = p.id; else delete e.monochrome.process; }); oncommit(); }}>{p.label}</button>

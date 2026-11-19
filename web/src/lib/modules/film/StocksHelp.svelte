@@ -12,7 +12,7 @@ of an edit that names a stock this install doesn't have. -->
 		<ol class="mt-1 grid list-decimal gap-1 pl-5">
 			<li>Get the film's technical datasheet from its maker (a PDF).</li>
 			<li>Read two graphs off it into numbers: the <strong>spectral sensitivity</strong> (sampled every 10 nm from 380 to 730 nm) and the <strong>characteristic curve</strong> (density against log exposure, as points), with the developer and time it was made with.</li>
-			<li>Write them into a stock file. The format, field by field, and how to read a graph, are in <code>docs/STOCKS.md</code>; the scripts in <code>tools/stocks/</code> do it for two kinds of sheet.</li>
+			<li>Write them into a stock file. The format, field by field, and how to read a graph, are in Sidecar's documentation on stocks (STOCKS.md, with its source); its stock scripts do it for two kinds of sheet.</li>
 			<li>Check it with <code>sidecar-dev stock check &lt;file&gt;</code>, then import it.</li>
 		</ol>
 	</div>

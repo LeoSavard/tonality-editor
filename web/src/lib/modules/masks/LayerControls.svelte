@@ -2,6 +2,7 @@
 What the model masks add to a mask layer (module `masks`): a colour range kept to skin, and a depth layer's band of
 distance. -->
 <script lang="ts">
+	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals } from '$lib/ui/format';
 	import { COLOR } from '$lib/masks';
@@ -18,7 +19,7 @@ distance. -->
 	};
 	let { layer, i, set, disabled = false, onchange, oncommit }: Props = $props();
 
-	const chip = (on: boolean) => `rounded-full px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const chip = (on: boolean) => `inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
 </script>
 
 {#if layer.mask === COLOR && layer.color && set?.names.includes('skin')}
@@ -32,8 +33,8 @@ distance. -->
 {/if}
 {#if layer.mask === DEPTH}
 	{@const r = layer.range ?? { from: 0, to: 100, feather: 0 }}
-	<p class="pt-1 text-[11px] font-medium tracking-wide text-muted uppercase">Distance</p>
-	<p class="text-xs text-muted">0 is the farthest part of the photo, 100 the nearest. Show the mask to see the band.</p>
+	<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Distance</p>
+	<Help>0 is the farthest part of the photo, 100 the nearest. Show the mask to see the band.</Help>
 	<Slider id="mask-depth-near" label="Near edge" value={r.to} min={0} max={100} defaultValue={100} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { range: { ...r, to: v } })} {oncommit} />
 	<Slider id="mask-depth-far" label="Far edge" value={r.from} min={0} max={100} defaultValue={50} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { range: { ...r, from: v } })} {oncommit} />
 	<Slider id="mask-depth-feather" label="Feather" value={r.feather} min={0} max={50} defaultValue={15} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { range: { ...r, feather: v } })} {oncommit} />
