@@ -19,6 +19,59 @@ ordered, testable steps. Nothing here changes colour or tone.
 - **On the photo:** the loupe and the histogram stay; the other toggles go in View.
 - **Glossary maths:** TeX, converted to MathML at build by Temml.
 
+## Built (2026-11-19), branch `ux-build`
+
+Everything in Part A and Part B except B6 (three people on their own phones, which only people can do). Every
+step is a commit; `./dev/release-check` ran whole at the end (below).
+
+| Step | What it is now |
+|---|---|
+| 0 | `web/scripts/crawl.mjs` audits a phone as a phone (touch, coarse pointer, 3×), upright and on its side, every tool and tab; photo share, controls over the photo, inputs under 16 px; first picture from `data-picture`. Baseline: `testdata/cache/crawl/baseline/`. |
+| 0b | `sidecar_xmp::WriteAccess` (`ok`, `read-only` from `EROFS`, `denied`), `EditState.write`; the notice says which; muted text on raised surfaces 4.9 : 1; every field 16 px on touch. |
+| A2.1 | `web/src/lib/ui/kit/`: Button, IconButton, Chip, Tabs, Sheet, Info (ⓘ), Help, More, Icon — each holds its own target (44 touch, 24+ mouse). |
+| A2.2 | `web/src/lib/editor/editor.svelte.ts` (`createEditor`): the page's behaviour, moved verbatim; pure parts beside it with tests (`viewport`, `keys`, `save-status`, `retouch`, `photo-info`). The route is 12 lines. |
+| A2.3 | `web/src/lib/editor/catalog.ts` (data: tools, the owner's groups and order, modules, terms), `web/src/lib/tools/<id>/Panel.svelte` (14, loaded when first opened), `web/src/lib/tools/registry.ts`. `editor-smoke.mjs` reads the catalogue. |
+| A3 | `web/src/lib/surfaces/`: phone upright (top bar, photo with histogram/loupe/View, the group with its subtitle and tabs, the strip at the bottom), phone on its side (side column, vertical strip), desktop (side panel with group headings and subtitles); one `PhotoView`, so the GPU's canvas survives turning the phone. The sheet's handle: hold then drag (kept), a tap steps 34 → 50 → 70 %. |
+| B2 | No Save button: the status line (Saved, Saving…, Unsaved — tap or ⌘S to save now, Kept on this device, Couldn't save — retried 2, 4, 8… s and on `online`); leaving waits up to 5 s for the save; keepalive under 64 KiB; a stale draft offered back (Keep mine / Discard); a device's changes can be discarded. |
+| B3 | The thumbnail under "Opening…" until the first frame; a failed open says why and offers the way back; shimmering thumbnails on the home page. |
+| B4 | Help is one line, the rest a tap away (25 paragraphs); specialist controls under More, remembered per device. |
+| B5 | `web/src/lib/glossary/entries.ts` (36 entries, formulas from the code, its file and function, sources), MathML by Temml at build (`npm run glossary`), `/help/glossary`; an ⓘ beside 27 controls; `glossary.test.mjs`; server errors as sentences (`web/src/lib/errors.ts`). |
+| A4 | Home: what Sidecar is for first, Glossary and Settings as 44 pt links, "Choose a folder to start" with 56 px folder tiles on a first visit; Settings and the help page on the kit. |
+
+**Changed from the plan, and why:**
+
+- **Tests run on Node's own runner, not Vitest:** `npm test` already used it; no new dependency. 29 tests.
+- **History's summaries stay in `edit-view.ts`** (`CONTROLS`, `PICKS`), shared by the session, History and copied
+  looks; the manifests are the catalogue and the panels. Adding a control: ARCHITECTURE.md, step 7.
+- **Tapping the open group puts the tools away** on a phone (the photo gets the screen), as Lightroom mobile does.
+
+**For the owner to look at:**
+
+- **The More folds are a proposal:** Texture, Clarity, Dehaze; the sharpening radius; Aspect; Defringe;
+  interlayer effects and halation. One line each to change (`<More>` in the section).
+- **On the phone itself:** everything was measured on an emulated phone; B6 (three people) is still to do.
+- **Still open from before:** Clarity's strength (`local-smoke`), a DNG's profile in the browser (`raw-parity`).
+
+**The release check at the end (20261119-083547, at `0a525cf`): 73 passed, 2 failed** — the two colour questions,
+left for later at the owner's word: `local` (Clarity's strength) and `raw-parity` (a DNG's profile in the browser).
+Parity 41/41 on the GPU and on SwiftShader; the crawler's only problems are `File152.cr2`'s refusal, as expected.
+
+| Measure (crawler) | Before (baseline) | Now | Target |
+|---|---|---|---|
+| Phone: controls under 24 px | 9 a screen | 0 | 0 |
+| Phone: controls under 44 pt | 21–46 a tool | 2 on most screens, 8–10 on Mixer and B&W and film | 0 |
+| Phone: text under 12 px | 6–18 runs | 0 | 0 |
+| Phone: text inputs under 16 px | not measured | 0 | 0 |
+| Photo share | 52 % upright, 52 % on its side (a strip) | 53 % upright, 62 % on its side | ≥ 50 %, ≥ 60 % |
+| Controls over the photo | 10–25 | 5 (14 while cropping: the frame's handles) | — |
+| Desktop: controls under 24 px | 40–44 | 0 | 0 |
+| Desktop: text under 12 px | 37–45 runs | 0 | 0 |
+| Editor route | 2,684 lines | 12 lines | ~100 |
+
+Not met yet: the Mixer's colour swatches and the film panel's choice rows are still under 44 pt on a phone (their
+own components, not yet on the kit), and the Black & white and film tool still holds ~300 words, most of them
+folded help (the crawler counts folded text).
+
 ## 1. Yardsticks, and what "70 % phone" changes
 
 | # | Rule | Source |

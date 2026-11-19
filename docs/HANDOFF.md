@@ -90,6 +90,17 @@ the default; start E once the core has the full build's features — it does not
   real (only `--print` with a copy of production's file, which mounted its three roots as expected); the macOS
   shell (the script needs bash 4 and GNU `stat`).
 
+## The UX plan, built (2026-11-19), branch `ux-build`
+
+The owner asked to build [UX-PLAN.md](UX-PLAN.md) whole and run the release check after; the colour questions wait.
+Built: every step but B6 (three people, on their phones). What each step is now, what changed from the plan, and
+the measures before and after: UX-PLAN.md, "Built". The last release check: 73 passed, 2 failed (the two colour
+questions below). The code map is ARCHITECTURE.md's (`lib/editor`, `lib/tools`, `lib/surfaces`, `lib/ui/kit`,
+`lib/glossary`).
+
+**Waiting on the owner:** the More folds (a proposal: Texture, Clarity, Dehaze; the sharpening radius; Aspect;
+Defringe; interlayer effects and halation); a look on the phone itself; B6; and the two colour questions below.
+
 ## Release check (2026-11-18), branch `release-check`
 
 The owner asked for a regression suite that tests every feature locally before a major release.
