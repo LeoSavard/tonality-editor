@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+# The release check: everything that tests Sidecar, run locally before a major release, with one report.
+#
+#   ./dev/release-check                      every stage: gates, parity, install, smoke, crawl
+#   ./dev/release-check --stages smoke,crawl only those stages
+#   ./dev/release-check --profiles full,core only the smoke cases of those server profiles (stage smoke)
+#   ./dev/release-check --only lut,proof     only those smoke cases (by name; implies --stages smoke)
+#   ./dev/release-check --list               the steps and smoke cases it would run, and stop
+#
+# Stages, in order:
+#   gates    what CI runs (fmt; clippy and tests, core and full; sidecar-ml; the generated TypeScript), plus the
+#            workspace tests on the software renderer (SIDECAR_GPU=none), `npm run check` and `npm test`, and
+#            `cargo deny check licenses` when the dev image has cargo-deny
+#   parity   fixtures, native renders, the browser's renders on this GPU and on SwiftShader, both compared;
+#            levels-check
+#   install  dev/test-install, the installer against a stand-in docker
+#   smoke    every case of dev/release/smoke.tsv, each profile against a fresh server: a fresh state, a fresh
+#            render cache and fresh copies of the fixtures (dev/release/fixtures.tsv); the Immich profiles also
+#            start the stand-in (web/scripts/immich-stub.mjs)
+#   crawl    web/scripts/crawl.mjs against the full profile: every page and photo of the crawl set at a desktop and
+#            a phone width, the usability audit, and four browsers at once for two minutes
+#
+# Everything lands in testdata/release-check/<time>/: report.md (the summary), logs/ (one per step), out/ (what
+# the scripts write), and each profile's data folder. Exit 0 only if nothing failed. Fixtures come from
+# $SIDECAR_FIXTURES (default testdata/cache), the owner's photos, never committed; a missing or different file is
+# reported before anything runs. The server profiles:
+#   none       no server (checks that read files only)
+#   full       every module, the model masks when their weights are in testdata/cache/ml-models
+#   standards  full, with the colour-film standards (stand-ins) configured
+#   core       the default build
+#   software   full, with no GPU anywhere: the worker on lavapipe, the browser without WebGPU
+#   signin     full, signed in against the Immich stand-in
+#   source     full, Immich as a source of photos (stand-in with Alice's library)
+#   intake     full, sharing, picks and importing (stand-in with two photos of one name)
+set -uo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/dev/worktree.sh"
+cd "$here"
+
+stages="gates,parity,install,smoke,crawl"; profiles=""; only=""; list=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --stages) stages="$2"; shift 2 ;;
+    --profiles) profiles="$2"; shift 2 ;;
+    --only) only="$2"; stages="smoke"; shift 2 ;;
+    --list) list=1; shift ;;
+    -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown argument: $1 (see --help)" >&2; exit 2 ;;
+  esac
+done
+has() { case ",$1," in *",$2,"*) return 0 ;; *) return 1 ;; esac; }
+
+PROFILE_ORDER="none full standards core software signin source intake"
+cases() { grep -v '^#' dev/release/smoke.tsv | grep -v '^\s*$'; }
+selected() { # name profile → 0 when the case runs
+  has "$stages" smoke || return 1
+  [ -z "$only" ] || has "$only" "$1" || return 1
+  [ -z "$profiles" ] || has "$profiles" "$2" || return 1
+}
+
+if [ "$list" = 1 ]; then
+  for s in gates parity install crawl; do has "$stages" "$s" && echo "stage $s"; done
+  cases | while IFS=$'\t' read -r name profile module script args; do
+    selected "$name" "$profile" && printf 'smoke  %-20s %-10s %-7s %s\n' "$name" "$profile" "$module" "$script"
+  done
+  exit 0
+fi
+
+stamp="$(date +%Y%m%d-%H%M%S)"
+run="testdata/release-check/$stamp"
+mkdir -p "$run/logs" "$run/out"
+results="$run/results.tsv"; : > "$results"
+fixtures="${SIDECAR_FIXTURES:-testdata/cache}"
+# A worktree may reach testdata/cache through a link; the container then needs the target at the same path.
+extra=""
+if [ -L testdata/cache ]; then c="$(readlink -f testdata/cache)"; extra="-v $c:$c"; fi
+dev() { SIDECAR_DEV_EXTRA="$extra ${DEV_EXTRA:-}" ./dev/run "$@"; }
+
+say() { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*"; }
+record() { # stage name status seconds log [note]
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "${6:-}" >> "$results"
+  say "$(printf '%-8s %-24s %-7s %5ss' "$1" "$2" "$3" "$4")${6:+  $6}"
+}
+step() { # stage name command…: runs it, logs it, records pass/fail
+  local stage=$1 name=$2; shift 2
+  local log="$run/logs/$stage-$name.log" start=$SECONDS
+  "$@" > "$log" 2>&1 < /dev/null
+  local rc=$?
+  record "$stage" "$name" "$([ $rc = 0 ] && echo pass || echo FAIL)" $((SECONDS - start)) "$log" "$([ $rc = 0 ] || echo "exit $rc: $(grep -v '^\s*$' "$log" | tail -1 | cut -c1-140)")"
+}
+
+say "release check $stamp on $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD) → $run"
+
+# ---------- fixtures: present and the right bytes, before anything long starts
+missing=0
+while IFS=$'\t' read -r dest src sha; do
+  case "$dest" in ''|'#'*|*/) continue ;; esac
+  if [ ! -f "$fixtures/$src" ]; then echo "missing fixture: $fixtures/$src" >&2; missing=1
+  elif [ "$(sha1sum < "$fixtures/$src" | cut -d' ' -f1)" != "$sha" ]; then echo "different fixture: $fixtures/$src (expected SHA-1 $sha)" >&2; missing=1; fi
+done < dev/release/fixtures.tsv
+if [ "$missing" = 1 ] && { has "$stages" smoke || has "$stages" crawl; }; then
+  echo "fixtures are missing or different (dev/release/fixtures.tsv): fix them or leave out the smoke and crawl stages" >&2
+  exit 2
+fi
+
+# ---------- gates
+if has "$stages" gates; then
+  full="--features sidecar/full,sidecar-devtools/full"
+  step gates fmt dev cargo fmt --all --check
+  step gates clippy-core dev cargo clippy --workspace --exclude sidecar-ml --all-targets -- -D warnings
+  step gates test-core dev cargo test --workspace --exclude sidecar-ml
+  step gates clippy-full dev cargo clippy --workspace --exclude sidecar-ml --all-targets $full -- -D warnings
+  step gates test-full dev cargo test --workspace --exclude sidecar-ml $full
+  step gates clippy-ml dev cargo clippy -p sidecar-ml --all-targets -- -D warnings
+  step gates test-ml dev cargo test -p sidecar-ml
+  step gates generated-ts bash -c 'SIDECAR_DEV_EXTRA="'"$extra"'" ./dev/run bash -c "TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p sidecar-color --features ts export_bindings" && git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)'
+  step gates software-renderer env SIDECAR_GPU=none SIDECAR_DEV_EXTRA="$extra" ./dev/run cargo test --workspace --exclude sidecar-ml
+  step gates web-check dev bash -c 'cd web && npm run check'
+  step gates web-test dev bash -c 'cd web && npm test'
+  if dev cargo deny --version > /dev/null 2>&1; then
+    step gates licenses dev cargo deny check licenses --all-features
+  else
+    record gates licenses skipped 0 - "cargo-deny is not in the dev image (CI runs it)"
+  fi
+fi
+
+# ---------- parity
+if has "$stages" parity; then
+  P="cargo run -q -p sidecar-devtools --features full --"
+  step parity fixtures dev bash -c "$P parity fixtures web/static/parity"
+  step parity native dev bash -c "$P parity native web/static/parity testdata/parity-out"
+  step parity web-build dev bash -c 'cd web && npm run -s build'
+  step parity browser-gpu dev bash -c 'cd web && node scripts/parity-browser.mjs ../testdata/parity-out'
+  step parity compare-gpu dev bash -c "$P parity compare web/static/parity testdata/parity-out"
+  step parity browser-swiftshader dev bash -c 'cd web && node scripts/parity-browser.mjs ../testdata/parity-out --swiftshader'
+  step parity compare-swiftshader dev bash -c "$P parity compare web/static/parity testdata/parity-out"
+  step parity levels-check dev bash -c 'cd web && node scripts/levels-check.mjs'
+fi
+
+# ---------- install
+has "$stages" install && step install test-install ./dev/test-install
+
+# ---------- smoke and crawl, one server profile at a time
+free_port() { local p=$1; while ss -ltnH "sport = :$p" | grep -q .; do p=$((p + 1)); done; echo "$p"; }
+stage_data() { # profile → fresh copies of the fixtures under $run/<profile>
+  local d="$run/$1"
+  while IFS=$'\t' read -r dest src sha; do
+    case "$dest" in ''|'#'*) continue ;; */) mkdir -p "$d/$dest"; continue ;; esac
+    mkdir -p "$(dirname "$d/$dest")"; cp --reflink=auto "$fixtures/$src" "$d/$dest"
+  done < dev/release/fixtures.tsv
+  mkdir -p "$d/immich"; printf 'stub-key-a' > "$d/immich/admin.key"
+}
+serve_name="sidecar-core-serve-$SIDECAR_WORKTREE"
+stub_name="sidecar-core-release-stub-$SIDECAR_WORKTREE"
+stop_all() {
+  docker stop "$serve_name" "$stub_name" > /dev/null 2>&1
+  [ -n "${serve_pid:-}" ] && wait "$serve_pid" 2> /dev/null
+  [ -n "${stub_pid:-}" ] && wait "$stub_pid" 2> /dev/null
+  serve_pid=""; stub_pid=""
+}
+trap 'stop_all; exit 130' INT TERM
+
+crawl_wanted=0; has "$stages" crawl && crawl_wanted=1
+for profile in $PROFILE_ORDER; do
+  todo="$(cases | while IFS=$'\t' read -r name p rest; do [ "$p" = "$profile" ] && selected "$name" "$p" && echo "$name"; done)"
+  [ "$profile" = full ] && [ "$crawl_wanted" = 1 ] && todo="$todo crawl"
+  [ -z "$(echo $todo)" ] && continue
+  say "profile $profile: $(echo $todo)"
+  stage_data "$profile"
+  DATA="/src/$run/$profile"; LIB="$DATA/library"; BASE=""; STUB=""; serve_pid=""; stub_pid=""
+  gpu_env=""; [ "$profile" = software ] && gpu_env="none"
+
+  if [ "$profile" != none ]; then
+    port="$(free_port 18491)"; BASE="http://127.0.0.1:$port"
+    serve_env=(SIDECAR_PORT="$port" SIDECAR_LIBRARY="$run/$profile/library"
+      SIDECAR_STATE_DIR="/cache/core-wt/$SIDECAR_WORKTREE/release/$stamp-$profile/state"
+      SIDECAR_RENDER_CACHE="/cache/core-wt/$SIDECAR_WORKTREE/release/$stamp-$profile/render")
+    [ "$profile" = core ] || serve_env+=(SIDECAR_FEATURES=full)
+    [ -n "$gpu_env" ] && serve_env+=(SIDECAR_GPU=none)
+    serve_extra="$extra"
+    if [ "$profile" = standards ]; then
+      serve_extra="$serve_extra -e SIDECAR_STATUS_A=$DATA/standins/densitometer.csv -e SIDECAR_ISO_DAYLIGHT=$DATA/standins/light.csv"
+    fi
+    case "$profile" in signin|source|intake)
+      stub_port="$(free_port 18283)"; STUB="http://127.0.0.1:$stub_port"
+      stub_lib=""; [ "$profile" = source ] && stub_lib="$LIB/smoke/immich"; [ "$profile" = intake ] && stub_lib="$LIB/smoke/immich-intake"
+      SIDECAR_DEV_EXTRA="--network host --name $stub_name" ./dev/run node web/scripts/immich-stub.mjs "$stub_port" $stub_lib \
+        > "$run/logs/stub-$profile.log" 2>&1 < /dev/null &
+      stub_pid=$!
+      sed -e "s#@STUB@#http://host.docker.internal:$stub_port#g" -e "s#@DATA@#$DATA#g" "dev/release/config/$profile.toml" > "$run/$profile/config.toml"
+      serve_env+=(SIDECAR_CONFIG="$run/$profile/config.toml")
+      serve_extra="$serve_extra --add-host=host.docker.internal:host-gateway" ;;
+    esac
+    env "${serve_env[@]}" SIDECAR_DEV_EXTRA="$serve_extra" ./dev/serve > "$run/logs/serve-$profile.log" 2>&1 < /dev/null &
+    serve_pid=$!
+    start=$SECONDS; up=0
+    while [ $((SECONDS - start)) -lt 3600 ] && kill -0 "$serve_pid" 2> /dev/null; do
+      code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/capabilities")"
+      [ "$code" != 000 ] && { up=1; break; }
+      sleep 5
+    done
+    if [ "$up" = 0 ]; then
+      record smoke "serve-$profile" FAIL $((SECONDS - start)) "$run/logs/serve-$profile.log" "the server never answered: $(tail -1 "$run/logs/serve-$profile.log" | cut -c1-140)"
+      for n in $todo; do record smoke "$n" FAIL 0 - "no server ($profile)"; done
+      stop_all; continue
+    fi
+    record smoke "serve-$profile" pass $((SECONDS - start)) "$run/logs/serve-$profile.log"
+  fi
+
+  key() { curl -s -o /dev/null -w '%{redirect_url}' "$BASE/open?path=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1")" | sed 's#.*/edit/##'; }
+  while IFS=$'\t' read -r name p module script args; do
+    [ "$p" = "$profile" ] && selected "$name" "$p" || continue
+    OUT="/src/$run/out/$name"; mkdir -p "$run/out/$name"
+    eval "argv=\"$args\""
+    step smoke "$name" timeout 1800 env SIDECAR_GPU="$gpu_env" SIDECAR_DEV_EXTRA="--network host $extra" ./dev/run bash -c "cd web && node scripts/$script $argv"
+  done < <(cases)
+  if [ "$profile" = full ] && [ "$crawl_wanted" = 1 ]; then
+    mkdir -p "$run/out/crawl"
+    step crawl crawl timeout 3600 env SIDECAR_DEV_EXTRA="--network host $extra" ./dev/run bash -c \
+      "cd web && node scripts/crawl.mjs $BASE /src/$run/out/crawl --under crawl --photos 8 --workers 4 --seconds 120"
+  fi
+  stop_all
+done
+
+# ---------- the report
+fails="$(awk -F'\t' '$3=="FAIL"' "$results" | wc -l)"
+passes="$(awk -F'\t' '$3=="pass"' "$results" | wc -l)"
+skips="$(awk -F'\t' '$3=="skipped"' "$results" | wc -l)"
+{
+  echo "# Release check $stamp"
+  echo
+  echo "Branch \`$(git rev-parse --abbrev-ref HEAD)\` at \`$(git rev-parse --short HEAD)\`$(git diff --quiet HEAD || echo ' (with uncommitted changes)'); GPU: $(nvidia-smi --query-gpu=name --format=csv,noheader 2> /dev/null | head -1 || echo none)."
+  echo
+  echo "**$([ "$fails" = 0 ] && echo PASSED || echo FAILED): $passes passed, $fails failed, $skips skipped.**"
+  echo
+  echo "| Stage | Step | Result | Time | Note |"
+  echo "|---|---|---|---|---|"
+  awk -F'\t' '{ printf "| %s | %s | %s | %s s | %s |\n", $1, $2, ($3=="FAIL" ? "**FAIL**" : $3), $4, $6 }' "$results"
+  if [ -f "$run/logs/parity-compare-gpu.log" ]; then
+    echo
+    echo "## Parity (mean ΔE2000 ≤ 0.5, p99 ≤ 2)"
+    for c in gpu swiftshader; do
+      l="$run/logs/parity-compare-$c.log"; [ -f "$l" ] || continue
+      echo
+      echo "- **$c:** $(grep -c ' pass$' "$l") cases pass, $(grep -cE ' (fail|FAIL)' "$l") fail; highest p99: $(awk '{for(i=1;i<=NF;i++) if($i=="p99") {if($(i+1)>m){m=$(i+1);c=$1}}} END{print c, m}' "$l")"
+    done
+  fi
+  if [ -f "$run/out/crawl/report.md" ]; then
+    echo
+    echo "## Crawl"
+    echo
+    echo "Full report: \`$run/out/crawl/report.md\`. $(grep -m1 '^## Problems' "$run/out/crawl/report.md")"
+  fi
+  echo
+  echo "Logs: \`$run/logs/\`. Not run as smoke tests, and why: \`dev/release/not-run.tsv\`."
+} > "$run/report.md"
+say "report: $run/report.md — $passes passed, $fails failed, $skips skipped"
+[ "$fails" = 0 ]

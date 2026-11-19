@@ -115,7 +115,7 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
 7. The slider in its section component (`web/src/lib/ui/sections/`), changing the edit through
    `onchange((e) => { … })` — never by mutating `edit` directly. A new section also goes in the page's
    `sections` and in one of its `groups` (Colour, Light, Crop and straighten, Processing, History), and in
-   `editor-smoke.mjs`'s `GROUP`.
+   `editor-smoke.mjs`'s `GROUP`. A new smoke script goes in `dev/release/smoke.tsv` (the release check).
 8. Keep old edits rendering as they did: a new field defaults to "off" and leaves the pixels bit-identical
    (Defringe is the example). The core has one rendering and no migrations — an edit saved under an older
    `PROCESS_VERSION` keeps its values and renders as today's — so a change to what existing values mean is
@@ -163,6 +163,16 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   CI's other job is parity, which builds the fixtures, renders them natively and in Chromium's WebGPU under
   SwiftShader, compares, and checks the browser's clip level (`levels-check.mjs`). `SIDECAR_GPU=none ./dev/run
   cargo test --workspace` runs everything on the software renderer, as a machine without NVIDIA would.
+- **Before a major release: `./dev/release-check`.** Everything above and every browser test, locally, with one
+  report: the gates (CI's, plus the workspace tests on the software renderer, `npm run check`, `npm test`), parity
+  on this GPU and on SwiftShader, the installer test, every smoke script against a fresh server per profile (full,
+  core, film standards, no GPU at all, and the three Immich set-ups against the stand-in), and the crawler. Hours,
+  not minutes. Its manifests are `dev/release/`: `smoke.tsv` (each case: profile, module, script, arguments),
+  `not-run.tsv` (scripts it deliberately doesn't run, and why), `fixtures.tsv` (the photos, copied afresh from
+  `testdata/cache` per profile and checked by SHA-1) and `config/` (the Immich profiles' configurations).
+  **A new test script or module must get a line in `smoke.tsv`**: `npm test` (`release-suite.test.mjs`) fails
+  until it does. `--list`, `--stages`, `--profiles` and `--only` narrow a run; the report and logs land in
+  `testdata/release-check/<time>/`.
 - **Editor smoke test**: `web/scripts/editor-smoke.mjs <url> <photo path>` (`--narrow`, `--fallback`) drives
   every section, saves, opens versions, and prints the saved edit. Run it before and after an editor refactor
   and diff the output: the same edit means the same behaviour. From `web/` with

@@ -1,0 +1,12 @@
+# Immich as a source of photos against the stand-in, for immich-source-smoke.mjs: the root plays Immich's internal
+# library (`moves_files`, so the server asks Immich to discover a new sidecar). Filled in by dev/release-check.
+[immich]
+url = "@STUB@"
+secure_cookies = false
+admin_api_key_file = "@DATA@/immich/admin.key"
+
+[[roots]]
+name = "immich"
+mount = "@DATA@/library/smoke/immich"
+immich_prefix = "/data/library"
+moves_files = true

@@ -5,6 +5,8 @@
 #                                browser as you save, without a rebuild (shaders and wasm: `npm run generate`)
 #   SIDECAR_FOLDERS="/a /b"      more folders, mounted read-only: they can be browsed and developed, and an
 #                                edit made there is refused rather than written
+#   SIDECAR_LIBRARY=dir          the editable folder instead of testdata/cache/library, inside the checkout
+#   SIDECAR_RENDER_CACHE=dir     the render cache inside the container instead of /cache/core/render-cache
 #   SIDECAR_GPU=none             no GPU device: the worker falls back to Mesa's software Vulkan (lavapipe)
 #   SIDECAR_CONFIG=path.toml     a configuration file (a module's settings: `[immich]` for sign-in), inside the
 #                                checkout so the container sees it
@@ -39,8 +41,9 @@ fi
 
 port="${SIDECAR_PORT:-$(free_port 8091)}"
 webport="$(free_port $((port + 1)))"
-mkdir -p "$here/testdata/cache/library"
-folders="testdata/cache/library"
+library="${SIDECAR_LIBRARY:-testdata/cache/library}"
+mkdir -p "$here/$library"
+folders="$library"
 mounts=""
 for f in ${SIDECAR_FOLDERS:-}; do
   mounts="$mounts -v $f:$f:ro"
@@ -59,7 +62,7 @@ case ",${SIDECAR_FEATURES:-}," in
     fi ;;
 esac
 setup='cd web && { [ -d node_modules ] || npm ci; } && npm run -s generate'
-server="$ml cargo run -q --profile dev-serve -p sidecar $features -- serve ${SIDECAR_CONFIG:+--config $SIDECAR_CONFIG} --listen 0.0.0.0:8080 --web web/build --state $SIDECAR_STATE_DIR --cache /cache/core/render-cache $folders"
+server="$ml cargo run -q --profile dev-serve -p sidecar $features -- serve ${SIDECAR_CONFIG:+--config $SIDECAR_CONFIG} --listen 0.0.0.0:8080 --web web/build --state $SIDECAR_STATE_DIR --cache ${SIDECAR_RENDER_CACHE:-/cache/core/render-cache} $folders"
 if [ "$web" = 1 ]; then
   run="$setup && cd .. && cargo build -q --profile dev-serve -p sidecar $features && { $server & } && cd web && SIDECAR_API=http://127.0.0.1:8080 exec npx vite dev --host 0.0.0.0 --port 5173 --strictPort"
   echo "editor (live reload): http://127.0.0.1:$webport   api: http://127.0.0.1:$port   container: $name"

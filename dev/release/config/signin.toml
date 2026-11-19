@@ -1,0 +1,5 @@
+# Sign-in against the Immich stand-in (web/scripts/immich-stub.mjs), for signin-smoke.mjs. dev/release-check fills
+# in @STUB@ (the stand-in's address as the server's container sees it) and @DATA@ (the run's data folder).
+[immich]
+url = "@STUB@"
+secure_cookies = false
