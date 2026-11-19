@@ -101,9 +101,9 @@ negative's inversion at the top, and colour film as a third look beside colour a
 		<div class="grid gap-1 text-xs" role="radiogroup" aria-label="Film type">
 			{#each FILMS as f (f.id)}
 				{@const on = mono.film === f.id}
-				<button type="button" role="radio" aria-checked={on} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded px-2 py-1.5 text-left {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setMono('film', f.id)}>
+				<button type="button" role="radio" aria-checked={on} class="flex min-h-11 flex-col items-start justify-center pointer-fine:min-h-7 rounded px-2 py-1.5 text-left {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setMono('film', f.id)}>
 					<span class="font-medium">{f.label}</span>
-					{#if on}<span class="block pt-0.5 text-muted-raised">{f.note}</span>{/if}
+					{#if on}<span class="mt-1.5 block w-full border-t border-line pt-1.5 leading-snug text-muted-raised">{f.note}</span>{/if}
 				</button>
 			{/each}
 		</div>
