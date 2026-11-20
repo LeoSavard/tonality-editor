@@ -170,6 +170,8 @@ try {
 	});
 	await step('crop', async () => {
 		await section('Crop and straighten');
+		// The proportions are folded into one pill: open it, then choose.
+		await (await visible(page.locator('[aria-controls="crop-proportions"]'))).click();
 		await (await visible(page.getByRole('radio', { name: '1:1' }))).click();
 		await set('geo-angle', 2);
 	});

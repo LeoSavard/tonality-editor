@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 What sits on the photo on a phone: the histogram and the loupe (the owner's call, 2026-11-18), and one View button for
-the rest (docs/UX-PLAN.md, A3) — three solid 44 × 44 buttons in a corner instead of seven toggles down the side. -->
+the rest (docs/UX-PLAN.md, A3) — three 44 × 44 buttons in a corner instead of seven toggles down the side. They let the
+photo through, and step aside while cropping, where they would cover the frame's corner (the owner, 2026-11-19). -->
 <script lang="ts">
 	import Histogram from '$lib/ui/Histogram.svelte';
 	import IconButton from '$lib/ui/kit/IconButton.svelte';
@@ -12,6 +13,7 @@ the rest (docs/UX-PLAN.md, A3) — three solid 44 × 44 buttons in a corner inst
 	let viewing = $state(false);
 </script>
 
+{#if !ed.cropping}
 <div class="absolute top-2 right-2 grid justify-items-end gap-2">
 	{#if ed.showPhoneHistogram}
 		<div class="transition-opacity {ed.painting ? 'opacity-30' : ''}" title={ed.painting ? 'Paused while painting' : undefined}>
@@ -24,6 +26,7 @@ the rest (docs/UX-PLAN.md, A3) — three solid 44 × 44 buttons in a corner inst
 		<IconButton icon="view" label="View" tone="over-photo" pressed={viewing} onclick={() => (viewing = true)} />
 	</div>
 </div>
+{/if}
 
 {#if viewing}
 	<Sheet title="View" onclose={() => (viewing = false)}>

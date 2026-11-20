@@ -7,14 +7,13 @@ is the column beside the photo. -->
 	import Tabs from '$lib/ui/kit/Tabs.svelte';
 	import Notices from '$lib/editor/Notices.svelte';
 	import ToolPanel from '$lib/editor/ToolPanel.svelte';
-	import { subtitle, type ToolId } from '$lib/editor/catalog';
+	import type { ToolId } from '$lib/editor/catalog';
 	import type { Editor } from '$lib/editor/editor.svelte';
 	import type { Snippet } from 'svelte';
 
 	let { ed, side = false, top }: { ed: Editor; side?: boolean; top?: Snippet } = $props();
 	const group = $derived(ed.groupOf(ed.section));
 	const tabs = $derived(group.tools.map((id) => ({ id, label: ed.sectionById(id).short })));
-	const sub = $derived(subtitle(group, ed.sections));
 </script>
 
 <section
@@ -41,10 +40,8 @@ is the column beside the photo. -->
 	{/if}
 	{#if !ed.toolsHidden}
 		<div class="grid gap-1 px-4 pb-2 {side ? 'pt-2' : ''}">
-			<div class="flex items-baseline gap-2">
-				<h2 class="text-sm font-medium">{group.label}</h2>
-				{#if sub}<p class="truncate text-xs text-fg-2">{sub}</p>{/if}
-			</div>
+			<!-- The name alone: the tabs right under it are the tools (the owner, 2026-11-19). -->
+			<h2 class="text-sm font-medium">{group.label}</h2>
 			{#if tabs.length > 1}<Tabs label={group.label} items={tabs} selected={ed.section as ToolId} onselect={(id) => (ed.section = id)} />{/if}
 		</div>
 		<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3">

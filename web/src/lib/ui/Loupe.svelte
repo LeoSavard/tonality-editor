@@ -80,7 +80,9 @@ buttons pick one. -->
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div bind:this={box} class="relative aspect-square w-full touch-manipulation overflow-hidden rounded bg-ground select-none" onpointerup={tapped}>
+<!-- Square where there is room; a 2:1 strip on a phone, where a square as wide as the screen would fill the tool
+     sheet on its own (the owner, 2026-11-19). -->
+<div bind:this={box} class="relative aspect-[2/1] w-full sm:aspect-square touch-manipulation overflow-hidden rounded bg-ground select-none" onpointerup={tapped}>
 	{#if url}<img src={url} alt="Detail at {scale * 100} %" class="h-full w-full object-cover [image-rendering:pixelated]" draggable="false" />{/if}
 	<div class="absolute bottom-1 left-1 flex items-center gap-0.5 rounded bg-ground/80 p-0.5 text-xs text-fg-2">
 		{#each SCALES as s (s)}

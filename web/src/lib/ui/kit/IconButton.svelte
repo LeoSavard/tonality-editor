@@ -8,8 +8,17 @@ when `show` is set — a touch screen has no hover, so an icon whose meaning isn
 
 	type Props = HTMLButtonAttributes & { icon: IconName; label: string; show?: boolean; pressed?: boolean; tone?: 'over-photo' | 'panel' };
 	let { icon, label, show = false, pressed, tone = 'panel', class: extra = '', type = 'button', ...rest }: Props = $props();
-	// Over the photo the button is solid: a translucent one can't promise its contrast on a bright picture.
-	const base = $derived(tone === 'over-photo' ? (pressed ? 'bg-fg text-ground' : 'bg-ground text-fg') : pressed ? 'bg-fg text-ground' : 'bg-raised text-fg');
+	// Over the photo the button lets the photo through (the owner's call, 2026-11-19): half the ground's colour and a
+	// blur behind it, which keeps the icon's contrast on a bright picture while the picture still shows.
+	const base = $derived(
+		tone === 'over-photo'
+			? pressed
+				? 'bg-fg/75 text-ground backdrop-blur-sm'
+				: 'bg-ground/45 text-fg backdrop-blur-sm'
+			: pressed
+				? 'bg-fg text-ground'
+				: 'bg-raised text-fg'
+	);
 </script>
 
 <button {type} aria-label={show ? undefined : label} aria-pressed={pressed} title={label} class="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full text-sm disabled:opacity-40 pointer-fine:min-h-8 pointer-fine:min-w-8 {show ? 'px-3' : ''} {base} {extra}" {...rest}>
