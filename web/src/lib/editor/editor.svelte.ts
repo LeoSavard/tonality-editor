@@ -148,6 +148,8 @@ export function createEditor(editKey: string, url: () => URL) {
 		schedule();
 	}
 	let section = $state<Section>('light');
+	/** The tool open before this one: where the phone's full-sheet curve goes back to. */
+	let previousSection = $state<Section>('light');
 	let showPhoneHistogram = $state(true);
 	/** The keyboard shortcuts, listed over the editor (`?`). */
 	let showShortcuts = $state(false);
@@ -2141,7 +2143,8 @@ export function createEditor(editKey: string, url: () => URL) {
 		get setSplit() { return setSplit; },
 		get dragSplit() { return dragSplit; },
 		get section() { return section; },
-		set section(v) { section = v; },
+		set section(v) { if (v !== section) previousSection = section; section = v; },
+		get previousSection() { return previousSection; },
 		get showPhoneHistogram() { return showPhoneHistogram; },
 		set showPhoneHistogram(v) { showPhoneHistogram = v; },
 		get showShortcuts() { return showShortcuts; },

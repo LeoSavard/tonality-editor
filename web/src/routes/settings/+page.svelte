@@ -99,6 +99,23 @@ judge on screen is what the exported file holds. -->
 		</div>
 	</section>
 
+	<section class="mt-8">
+		<h2 class="text-sm font-medium">Hand</h2>
+		<p class="mt-1 text-sm text-fg-2">
+			On a phone, a strip 40 px wide beside the tools always scrolls them, so a swipe there never moves the curve, a colour wheel or a slider.
+			It goes on the side of the thumb that scrolls.
+		</p>
+		<div class="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Hand">
+			{#each [['right', 'Right-handed', 'Strip on the right'], ['left', 'Left-handed', 'Strip on the left']] as [value, label, blurb] (value)}
+				{@const on = current.handedness === value}
+				<button type="button" role="radio" aria-checked={on} class="rounded p-3 text-left {on ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => update({ handedness: value as Settings['handedness'] })}>
+					<span class="block text-sm font-medium">{label}</span>
+					<span class="mt-0.5 block text-xs {on ? 'text-ground/70' : 'text-fg-2'}">{blurb}</span>
+				</button>
+			{/each}
+		</div>
+	</section>
+
 	<p class="mt-6 h-5 text-sm text-fg-2" role="status">
 		{#if status === 'saving'}Saving…{:else if status === 'saved'}Saved{:else if status === 'failed'}Couldn't save: {error}{/if}
 	</p>

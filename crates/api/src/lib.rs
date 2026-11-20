@@ -138,6 +138,17 @@ pub struct Settings {
     pub output_space: sidecar_color::DisplaySpace,
     pub clip_highlights: bool,
     pub clip_shadows: bool,
+    /// The hand that holds the phone: its tool sheet keeps a strip on that side where a touch always scrolls.
+    pub handedness: Handedness,
+}
+
+/// Which side of a phone's controls the scroll strip is on: the thumb's.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Handedness {
+    #[default]
+    Right,
+    Left,
 }
 
 impl Default for Settings {
@@ -146,6 +157,7 @@ impl Default for Settings {
             output_space: sidecar_color::DisplaySpace::Srgb,
             clip_highlights: false,
             clip_shadows: false,
+            handedness: Handedness::Right,
         }
     }
 }

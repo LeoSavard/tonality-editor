@@ -31,7 +31,7 @@ export type { Tone } from './generated/edit/Tone';
 export type Band = keyof Mixer;
 
 /** Mirrors crates/api Settings. The viewport renders in `outputSpace`, and exports start from it. */
-export type Settings = { outputSpace: DisplaySpace; clipHighlights: boolean; clipShadows: boolean };
+export type Settings = { outputSpace: DisplaySpace; clipHighlights: boolean; clipShadows: boolean; handedness: 'right' | 'left' };
 
 /** Mirrors `sidecar_raw::lens::LensIdentity`. */
 export type LensIdentity = { lensId?: string | null; lensModel?: string | null; lensMake?: string | null; cropFactor?: number | null; focusDistanceM?: number | null };
