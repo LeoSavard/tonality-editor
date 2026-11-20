@@ -18,8 +18,9 @@ struct DevelopParams {
   display_referred: f32,
   // Global chroma gain − 1 (OKLCh) — the mask-saturation baseline every layer's own saturation adds to.
   saturation: f32,
-  _pad0: f32,
-  _pad1: f32,
+  // Where the curves act and how far bright colours go to white (`Tone::per_channel`, `Tone::to_white`), 0…1;
+  // both 0 for a developed file, whose tones are its own.
+  tone_mix: vec2f,
   // Per band: hue shift (radians), chroma gain − 1, lightness shift, unused.
   mixer: array<vec4f, 8>,
   // Black and white: x 1 when on, y the side of `Packed::mono_lut`'s cube, z 1 to output the film's exposure

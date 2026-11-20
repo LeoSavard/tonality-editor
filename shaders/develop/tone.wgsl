@@ -102,6 +102,37 @@ fn tone_apply(c: vec3f, e: f32, developed: bool) -> vec3f {
   return c * (y_out / y);
 }
 
+// Module 4 per channel (`Tone::per_channel`): the encoded value the base curve gives each of R, G and B on its own,
+// as `tone_map_curve_in` gives it the luminance. A channel at zero has no log: it is held four stops under the
+// black point, where the curve is flat anyway.
+fn tone_channels_in(c: vec3f, tone: vec4f) -> vec3f {
+  let lowest = 0.18 * exp2(tone.x - 4.0);
+  let x = log2(max(c, vec3f(lowest)) / 0.18);
+  return vec3f(tone_curve_stops(x.r, tone), tone_curve_stops(x.g, tone), tone_curve_stops(x.b, tone));
+}
+
+// The hue held through a per-channel curve: `o` is each channel of `c` through the same rising curve, so their
+// order is kept; the largest and smallest stay as the curve put them and the middle one is placed between them
+// where it was between `c`'s. The method the DNG specification gives for its RGB tone curve (Adobe, DNG 1.4,
+// "ProfileToneCurve"), written from that description.
+fn hue_hold(c: vec3f, o: vec3f) -> vec3f {
+  let hi = max(c.r, max(c.g, c.b));
+  let lo = min(c.r, min(c.g, c.b));
+  if (hi - lo < 1e-7) { return o; }
+  let ohi = max(o.r, max(o.g, o.b));
+  let olo = min(o.r, min(o.g, o.b));
+  return vec3f(olo) + (ohi - olo) * (c - vec3f(lo)) / (hi - lo);
+}
+
+// Bright colours toward white (`Tone::to_white`): toward the neutral of the same luminance, by `amount` times how
+// far up the encoded range this pixel is from its middle.
+fn tone_to_white(c: vec3f, amount: f32) -> vec3f {
+  if (amount <= 0.0) { return c; }
+  let y = max(dot(c, LUMA_2020), 0.0);
+  let up = smoothstep(0.5, 1.0, srgb_encode1(min(y, 1.0)));
+  return mix(c, vec3f(y), amount * up);
+}
+
 fn tone_display(c: vec3f, tone: vec4f, lut: texture_1d<f32>) -> vec3f {
   return tone_apply(c, lut_sample(lut, tone_display_curve_in(c, tone)), true);
 }

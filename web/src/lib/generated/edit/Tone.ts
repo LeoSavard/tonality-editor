@@ -10,4 +10,17 @@ curve: Array<[number, number]>,
  * −100…100 each: a smooth additive bump on top of `curve` (`spline::tone_curve_lut`), not a point in it,
  * so drawing a custom curve can never have a slider silently steal or move one of its points.
  */
-highlights?: number, shadows?: number, };
+highlights?: number, shadows?: number, 
+/**
+ * 0–100: where the curves act (docs/research/colour-system.md). 0, the rendering since the start, is each
+ * pixel's luminance: its colour ratios kept, so contrast never adds colour and a bright colour never turns
+ * white. 100 is R, G and B apart with the hue held — the largest and smallest channel through the curves,
+ * the middle one placed between them where it was — so contrast adds colour and bright colours run to
+ * white, as a camera's or most raw developers' curves do. Between, a blend. A RAW only. Absent is 0.
+ */
+perChannel?: number, 
+/**
+ * 0–100: the bright tones' colour taken toward neutral at their own luminance — so toward white — the more
+ * the nearer white they are (from the middle of the encoded range up). A RAW only. Absent is 0.
+ */
+toWhite?: number, };

@@ -163,7 +163,20 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     if (film) { ef = film_curve_in(c, local.tone, P.film.y); }
   }
   e = layer_curves(lut_sample(tone_lut, e), layer_curves_tex, local.curves, M.count);
+  // Where the curves act (`Tone::per_channel`, RAW only; 0 for a developed file): R, G and B each through the
+  // same curves, the hue held, blended with the luminance rendering. At 0 none of it runs.
+  let before_tone = c;
   c = tone_apply(c, e, developed);
+  if (P.tone_mix.x > 0.0) {
+    let ec = tone_channels_in(before_tone, local.tone);
+    let o = vec3f(
+      srgb_decode1(layer_curves(lut_sample(tone_lut, ec.r), layer_curves_tex, local.curves, M.count)),
+      srgb_decode1(layer_curves(lut_sample(tone_lut, ec.g), layer_curves_tex, local.curves, M.count)),
+      srgb_decode1(layer_curves(lut_sample(tone_lut, ec.b), layer_curves_tex, local.curves, M.count)),
+    );
+    c = mix(c, hue_hold(before_tone, o), P.tone_mix.x);
+  }
+  c = tone_to_white(c, P.tone_mix.y);
   if (film) {
     let user = vec3f(
       layer_curves(lut_sample(tone_lut, ef.r), layer_curves_tex, local.curves, M.count),

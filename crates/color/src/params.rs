@@ -575,6 +575,19 @@ pub struct Tone {
     #[serde(skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub shadows: f64,
+    /// 0–100: where the curves act (docs/research/colour-system.md). 0, the rendering since the start, is each
+    /// pixel's luminance: its colour ratios kept, so contrast never adds colour and a bright colour never turns
+    /// white. 100 is R, G and B apart with the hue held — the largest and smallest channel through the curves,
+    /// the middle one placed between them where it was — so contrast adds colour and bright colours run to
+    /// white, as a camera's or most raw developers' curves do. Between, a blend. A RAW only. Absent is 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
+    pub per_channel: f64,
+    /// 0–100: the bright tones' colour taken toward neutral at their own luminance — so toward white — the more
+    /// the nearer white they are (from the middle of the encoded range up). A RAW only. Absent is 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
+    pub to_white: f64,
 }
 
 /// Where the default tone curve puts black and white, in stops from middle grey. The Blacks and Whites sliders
@@ -601,6 +614,8 @@ impl Default for Tone {
             curve: vec![[0.0, 0.0], [1.0, 1.0]],
             highlights: 0.0,
             shadows: 0.0,
+            per_channel: 0.0,
+            to_white: 0.0,
         }
     }
 }
@@ -1443,7 +1458,9 @@ pub struct DevelopParams {
     pub display_referred: f32,
     /// Global chroma gain − 1 (OKLCh) — the mask-saturation baseline every layer's own saturation adds to.
     pub saturation: f32,
-    pub _pad: [f32; 2],
+    /// Where the curves act and how far bright colours go to white (`Tone::per_channel`, `Tone::to_white`), 0…1;
+    /// both 0 for a developed file, whose tones are its own.
+    pub tone_mix: [f32; 2],
     /// Per band: hue shift (radians), chroma gain − 1, lightness shift, unused.
     pub mixer: [[f32; 4]; 8],
     /// Black and white: x 1 when on, y the side of `Packed::mono_lut`'s cube, z 1 to output the film's exposure
@@ -1764,7 +1781,14 @@ pub fn pack_with(
         tone,
         display_referred: if developed { 1.0 } else { 0.0 },
         saturation: (edit.saturation.clamp(-100.0, 100.0) / 100.0) as f32,
-        _pad: [0.0; 2],
+        tone_mix: if developed {
+            [0.0; 2]
+        } else {
+            [
+                (edit.tone.per_channel.clamp(0.0, 100.0) / 100.0) as f32,
+                (edit.tone.to_white.clamp(0.0, 100.0) / 100.0) as f32,
+            ]
+        },
         mixer: mixer_params(&edit.mixer),
         mono: if mono_lut.is_empty() {
             [0.0; 4]
