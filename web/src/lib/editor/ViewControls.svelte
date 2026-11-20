@@ -35,6 +35,15 @@ call, 2026-11-18). -->
 			{/if}
 		{/if}
 	</div>
+	{#if ed.cameraOffered}
+		<div class="grid gap-1">
+			<div class="flex flex-wrap items-center gap-2 pointer-fine:gap-1.5">
+				<Chip disabled={ed.matching || ed.readOnly} title="Set this photo's look — tone curve, saturation and colour grading — to match the camera's own rendering; crop, lens, detail and masks are kept" onclick={() => ed.matchToCamera()}>{ed.matching ? 'Matching…' : 'Match the camera'}</Chip>
+				<Info term="match-camera" label="Match the camera" />
+			</div>
+			{#if ed.matchNote}<p class="text-xs text-fg-2" role="status">{ed.matchNote}</p>{/if}
+		</div>
+	{/if}
 	{#if ed.proofView.on && !ed.fallback && hasModule(ed.capabilities, 'proof')}<ProofControls value={ed.proofView.options} onchange={ed.setProof} />{/if}
 	<!-- "Output", not "Display": the space decides the export as well as the screen. -->
 	<div class="flex flex-wrap items-center gap-2 pointer-fine:gap-1.5" role="radiogroup" aria-label="Viewing and exporting in">

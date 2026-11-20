@@ -20,6 +20,7 @@ import { beforeNavigate, goto } from '$app/navigation';
 import { FIT, insideQuad, placeOnCanvas, zoomAround } from './viewport';
 import { actionFor } from './keys';
 import { chooseSource as findSource } from './retouch';
+import { COMPARE_WIDTH, forComparing, matchCamera, putLook, withDefaultLook, type Img } from './match-camera';
 import { histogramFromHeader } from './photo-info';
 import { groupOf as catalogGroup, type ToolId } from './catalog';
 import { groups as offeredGroups, offered as isOffered, tools as offeredTools } from '$lib/tools/registry';
@@ -2042,6 +2043,54 @@ export function createEditor(editKey: string, url: () => URL) {
 		};
 	}
 
+	// ---------- match the camera (`./match-camera`)
+	let matching = $state(false);
+	/** What the last match did, said under its button: how far from the camera, before and after. */
+	let matchNote = $state('');
+
+	/** The camera's own rendering, as a look: fitted from server renders against the JPEG in the RAW, then set as
+	 *  one change (one undo). */
+	async function matchToCamera() {
+		if (!edit || matching || readOnly) return;
+		matching = true;
+		matchNote = '';
+		try {
+			const read = async (blob: Blob, size?: { w: number; h: number }): Promise<Img> => {
+				const bmp = await createImageBitmap(blob);
+				const w = size?.w ?? COMPARE_WIDTH;
+				const h = size?.h ?? Math.round((w * bmp.height) / bmp.width);
+				if (size && Math.abs(bmp.width / bmp.height - w / h) > 0.012) throw new Error("The camera's JPEG is framed differently from the RAW, so the two can't be compared.");
+				const c = new OffscreenCanvas(w, h);
+				const g = c.getContext('2d')!;
+				g.imageSmoothingQuality = 'high';
+				g.drawImage(bmp, 0, 0, w, h);
+				bmp.close();
+				return { w, h, data: g.getImageData(0, 0, w, h).data };
+			};
+			const cam = await api(`/api/assets/${key}/camera`);
+			if (!cam.ok) throw new Error("This photo has no camera rendering to match.");
+			const camera = await read(await cam.blob());
+			const render = async (e: EditParams) => {
+				const r = await api(`/api/assets/${key}/preview`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ edit: forComparing(e), colorSpace: 'srgb', longEdge: 720 })
+				});
+				if (!r.ok) throw new Error(await r.text());
+				return read(await r.blob(), { w: camera.w, h: camera.h });
+			};
+			const start = withDefaultLook($state.snapshot(edit) as EditParams, defaults);
+			const res = await matchCamera(start, camera, render, (step) => (matchNote = step));
+			update((e) => putLook(e, res.edit));
+			committed();
+			matchNote = `Matched: ${res.before.toFixed(1)} → ${res.after.toFixed(1)} from the camera (mean ΔE in OKLab, ×100).`;
+		} catch (e) {
+			matchNote = e instanceof Error ? e.message : String(e);
+		} finally {
+			matching = false;
+		}
+	}
+
 	// ---------- edit helpers
 	/** What sections call to change the edit (`$lib/ui/sections`): apply it, then redraw and mark it unsaved. */
 	function update(mutate: (e: EditParams) => void) {
@@ -2262,6 +2311,9 @@ export function createEditor(editKey: string, url: () => URL) {
 		get cameraMissing() { return cameraMissing; },
 		set cameraMissing(v) { cameraMissing = v; },
 		get cameraOffered() { return cameraOffered; },
+		get matching() { return matching; },
+		get matchNote() { return matchNote; },
+		matchToCamera,
 		get sideBySide() { return sideBySide; },
 		get painter() { return painter; },
 		set painter(v) { painter = v; },

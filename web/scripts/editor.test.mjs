@@ -9,6 +9,7 @@ import { chooseSource } from '../src/lib/editor/retouch.ts';
 import { cameraLine, histogramFromHeader, middleEllipsis } from '../src/lib/editor/photo-info.ts';
 import { GROUPS, TOOLS, groupOf, subtitle, toolById } from '../src/lib/editor/catalog.ts';
 import { sentence } from '../src/lib/errors.ts';
+import { samples, colourFit, curveFrom, gradeWeights, oklab, withDefaultLook, withLookOf, forComparing, putLook, GRADE_CHROMA } from '../src/lib/editor/match-camera.ts';
 
 // ---------- errors as sentences
 
@@ -157,4 +158,92 @@ test('every tool is in exactly one group, and a group of several has a subtitle 
 
 test('the groups are in the owner’s order: crop, light, colour first', () => {
 	assert.deepEqual(GROUPS.map((g) => g.id), ['crop', 'light', 'colour', 'effects', 'detail', 'lens', 'masks', 'history']);
+});
+
+// ---- Match the camera (src/lib/editor/match-camera.ts), on images made to a known answer
+
+/** OKLab → linear sRGB (Ottosson's inverse), for building a "camera" image from a render. */
+function fromOklab([L, a, b]) {
+	const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+	const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+	const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+	return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+}
+const enc = (v) => Math.round(255 * Math.min(1, Math.max(0, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)));
+/** A render of soft colours at every lightness, and the camera's version of each pixel from `f` (OKLab → OKLab). */
+function pair(f, w = 96, h = 64) {
+	const r = new Uint8ClampedArray(w * h * 4), c = new Uint8ClampedArray(w * h * 4);
+	for (let y = 0; y < h; y++)
+		for (let x = 0; x < w; x++) {
+			// Soft enough that the camera's version stays inside sRGB: a clipped pixel would bias the fit, as it does a real one.
+			const L = 0.2 + (0.74 * x) / w, hue = (2 * Math.PI * y) / h, C = 0.01 + 0.03 * ((x * 7 + y * 3) % 11) / 11;
+			const lab = [L, C * Math.cos(hue), C * Math.sin(hue)];
+			const i = (y * w + x) * 4;
+			fromOklab(lab).forEach((v, k) => (r[i + k] = enc(v)));
+			fromOklab(f(lab)).forEach((v, k) => (c[i + k] = enc(v)));
+			r[i + 3] = c[i + 3] = 255;
+		}
+	return [{ w, h, data: r }, { w, h, data: c }];
+}
+
+test('match the camera: the colour fit finds a known saturation and three known wheels', () => {
+	const k = 1.25, g = [[0.012, 0.02], [0.004, -0.006], [-0.015, -0.03]];
+	const [render, camera] = pair(([L, a, b]) => {
+		const w = gradeWeights(L);
+		return [L, k * a + w[0] * g[0][0] + w[1] * g[1][0] + w[2] * g[2][0], k * b + w[0] * g[0][1] + w[1] * g[1][1] + w[2] * g[2][1]];
+	});
+	const f = colourFit(samples(render, camera));
+	assert.ok(Math.abs(f.k - k) < 0.03, `k ${f.k}`);
+	f.g.forEach((gi, i) => assert.ok(Math.hypot(gi[0] - g[i][0], gi[1] - g[i][1]) < GRADE_CHROMA * 0.05, `wheel ${i}: ${gi} for ${g[i]}`));
+});
+
+test('match the camera: nothing to fit is found as nothing', () => {
+	const [render, camera] = pair((lab) => lab);
+	const f = colourFit(samples(render, camera));
+	assert.ok(Math.abs(f.k - 1) < 0.01 && f.g.every(([a, b]) => Math.hypot(a, b) < 0.002), JSON.stringify(f));
+});
+
+test('match the camera: the tone curve takes the render’s luminance to the camera’s, rising, black and white kept', () => {
+	// The camera's lightness as a power of the render's: a curve that darkens the shadows and keeps the ends.
+	const [render, camera] = pair(([L, a, b]) => [L ** 1.3, a, b]);
+	const s = samples(render, camera);
+	const curve = curveFrom(s);
+	assert.deepEqual(curve[0], [0, 0]);
+	assert.deepEqual(curve[curve.length - 1], [1, 1]);
+	for (let i = 1; i < curve.length; i++) assert.ok(curve[i][0] > curve[i - 1][0] && curve[i][1] >= curve[i - 1][1], JSON.stringify(curve));
+	// Each inner point where the camera has it, within what 8-bit images and medians allow.
+	const want = (x) => {
+		const near = s.filter((p) => Math.abs(p.xr - x) < 0.01).map((p) => p.xc).sort((a, b) => a - b);
+		return near[near.length >> 1];
+	};
+	for (const [x, y] of curve.slice(1, -1)) assert.ok(Math.abs(y - want(x)) < 0.02, `point ${x} → ${y}, camera ${want(x)}`);
+});
+
+test('match the camera: only the look changes; crop, lens, masks and the rest are kept', () => {
+	const edit = { whiteBalance: { mode: 'custom', temperatureK: 4000, tint: 9 }, exposure: { ev: 1 }, tone: { curve: [[0, 0], [1, 1]], contrast: 1.4 }, saturation: 30, presence: { clarity: 40 }, geometry: { angle: 2 }, lens: { profile: 'x' }, masks: [{ name: 'm' }], detail: { sharpenAmount: 20 } };
+	const defaults = { whiteBalance: { mode: 'asShot', temperatureK: 5000, tint: 0 }, exposure: { ev: 0 }, tone: { curve: [[0, 0], [1, 1]], contrast: 1.19 }, saturation: 0 };
+	const start = withDefaultLook(edit, defaults);
+	assert.equal(start.whiteBalance.mode, 'asShot');
+	assert.equal(start.exposure.ev, 0);
+	assert.equal(start.presence, undefined);
+	assert.deepEqual(start.geometry, { angle: 2 });
+	const probe = forComparing(start);
+	assert.equal(probe.geometry, undefined);
+	assert.deepEqual(probe.masks, []);
+	const fitted = { ...start, saturation: 27, colorGrading: { highlights: { hue: 246, saturation: 64, luminance: 0 } } };
+	const out = withLookOf(edit, fitted);
+	assert.equal(out.saturation, 27);
+	assert.equal(out.colorGrading.highlights.hue, 246);
+	assert.deepEqual(out.geometry, { angle: 2 });
+	assert.deepEqual(out.masks, [{ name: 'm' }]);
+	assert.deepEqual(out.detail, { sharpenAmount: 20 });
+	assert.equal(out.presence, undefined);	// Into a live edit, in place: the same result.
+	const live = structuredClone(edit);
+	putLook(live, fitted);
+	assert.deepEqual(live, out);
+});
+
+test('match the camera: OKLab of white is (1, 0, 0)', () => {
+	const [L, a, b] = oklab(1, 1, 1);
+	assert.ok(Math.abs(L - 1) < 1e-4 && Math.abs(a) < 1e-4 && Math.abs(b) < 1e-4);
 });
