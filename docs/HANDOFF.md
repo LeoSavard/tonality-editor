@@ -147,7 +147,22 @@ white and Film to be merged and for an overall look at the logic and UI/UX with 
   decided: precise terms stay, with a glossary and its formulas; the website is rebuilt modular, as the core is
   (Part A). Owner answered every decision 2026-11-18.
 
-## Production is the core, UX build (2026-11-19)
+## Production is Tonalité, install ~/tonality-live (2026-11-21)
+
+After the rename, at the owner's call, production moved to a tonality install: `~/tonality-live` (project
+`tonality-live`, `tonality.install`, `tonality.toml`), image `tonality:installed-tonality-live`, port 8090 on every
+address, still at **sidecar.ls-tech.ca** (the DNS and the VPS's Caddy are the owner's to rename). Its state volume
+`tonality-live_state` is a copy of `sidecar-live_state` (155 files, the same secret key, so no one was signed out),
+its editing folder a copy of `~/sidecar-live/editing` (4 files).
+
+- **Going back:** `docker compose -f ~/tonality-live/compose.yaml stop`, then
+  `docker compose -f ~/sidecar-live/compose.yaml start` (stopped, kept, its volumes untouched).
+- **Found on the way:** the copied config named `web_root = "/usr/share/sidecar/web"`, which the renamed image
+  doesn't have: the API answered and the pages were 404 for about five minutes, until the path was fixed. The
+  server now falls back to `/usr/share/tonality/…` for an old path that is missing (`renamed_path`), and a switch is
+  checked on the page itself, not only `/api/health`.
+
+## Production is the core, UX build (2026-11-19), superseded by the section above
 
 At the owner's request, **sidecar.ls-tech.ca is served by this build**: install `~/sidecar-live` (project
 `sidecar-live`, `./install` answers in its `tonality.install`), image `tonality:installed-sidecar-live` from `ux-build`,

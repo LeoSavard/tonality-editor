@@ -5,7 +5,7 @@
 //! `tonality` alone is `tonality serve ~/Pictures --open`: what a double-click on the downloaded binary should do.
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tonality_api::config::{Config, Root};
 
 #[derive(Parser)]
@@ -108,12 +108,35 @@ fn pictures() -> Option<PathBuf> {
 /// The web app the api serves: a folder when one is named, else the one compiled in, else the image's.
 fn web_app(dir: Option<PathBuf>) -> axum::Router {
     if let Some(dir) = dir {
-        return tonality_api::web_dir(&dir);
+        return tonality_api::web_dir(&renamed_path(dir));
     }
     #[cfg(feature = "embed-web")]
     return embedded::router();
     #[cfg(not(feature = "embed-web"))]
     tonality_api::web_dir(std::path::Path::new("/usr/share/tonality/web"))
+}
+
+/// A configured path under the image's folders as named before Tonalité (`/usr/share/sidecar/…`, 2026-11-21):
+/// when it is missing and the renamed one exists, the renamed one, so an older `tonality.toml` (or `sidecar.toml`)
+/// still serves the web app. Anything else is left as configured.
+fn renamed_path(dir: PathBuf) -> PathBuf {
+    if dir.exists() {
+        return dir;
+    }
+    let Some(rest) = dir.strip_prefix("/usr/share/sidecar").ok() else {
+        return dir;
+    };
+    let now = Path::new("/usr/share/tonality").join(rest);
+    if now.exists() {
+        tracing::warn!(
+            "{} doesn't exist; serving {} (the name before Tonalité)",
+            dir.display(),
+            now.display()
+        );
+        now
+    } else {
+        dir
+    }
 }
 
 /// The web app compiled into the binary (`--features embed-web`).
@@ -300,4 +323,23 @@ async fn main() -> Result<()> {
         serve(listener, tonality_api::router(app, web))
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod renamed_path_tests {
+    use super::renamed_path;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_path_that_exists_or_isnt_the_old_one_is_kept() {
+        let here = std::env::temp_dir();
+        assert_eq!(renamed_path(here.clone()), here);
+        let elsewhere = PathBuf::from("/nowhere/at/all/web");
+        assert_eq!(renamed_path(elsewhere.clone()), elsewhere);
+        // The old folder, missing, with no renamed one beside it on this machine: kept as configured.
+        if !std::path::Path::new("/usr/share/tonality/web").exists() {
+            let old = PathBuf::from("/usr/share/sidecar/web");
+            assert_eq!(renamed_path(old.clone()), old);
+        }
+    }
 }
