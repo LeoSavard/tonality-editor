@@ -24,10 +24,24 @@ const WEB_INGEST: &[&str] = &[
     "ingest/resample.wgsl",
 ];
 
+/// The denoise passes the browser runs over the proxy (`web/src/lib/gpu/denoise.ts`): the worker's own, so the
+/// preview's noise reduction is the export's method at the preview's scale.
+pub const WEB_DENOISE: &[&str] = &[
+    "detail/to_opponent.wgsl",
+    "detail/from_opponent.wgsl",
+    "detail/atrous_blur.wgsl",
+    "detail/shrink.wgsl",
+    "detail/detail_band.wgsl",
+];
+
 /// Entry points that the browser needs, composed into `web/src/lib/gpu/wgsl/`: all of `client/`, then
-/// [`WEB_INGEST`].
+/// [`WEB_INGEST`] and [`WEB_DENOISE`].
 pub fn web_entries() -> impl Iterator<Item = &'static str> {
-    CLIENT_ENTRIES.iter().chain(WEB_INGEST).copied()
+    CLIENT_ENTRIES
+        .iter()
+        .chain(WEB_INGEST)
+        .chain(WEB_DENOISE)
+        .copied()
 }
 
 pub fn source(path: &str) -> Result<&'static str> {

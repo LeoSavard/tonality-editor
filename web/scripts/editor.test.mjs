@@ -9,6 +9,7 @@ import { chooseSource } from '../src/lib/editor/retouch.ts';
 import { cameraLine, histogramFromHeader, middleEllipsis } from '../src/lib/editor/photo-info.ts';
 import { GROUPS, TOOLS, groupOf, subtitle, toolById } from '../src/lib/editor/catalog.ts';
 import { sentence } from '../src/lib/errors.ts';
+import { tiles, bandThresholds, BAND_NOISE, CHROMA_NOISE, TILE, MARGIN } from '../src/lib/gpu/denoise-plan.ts';
 import { samples, colourFit, curveFrom, gradeWeights, oklab, withDefaultLook, withLookOf, forComparing, putLook, GRADE_CHROMA } from '../src/lib/editor/match-camera.ts';
 
 // ---------- errors as sentences
@@ -246,4 +247,32 @@ test('match the camera: only the look changes; crop, lens, masks and the rest ar
 test('match the camera: OKLab of white is (1, 0, 0)', () => {
 	const [L, a, b] = oklab(1, 1, 1);
 	assert.ok(Math.abs(L - 1) < 1e-4 && Math.abs(a) < 1e-4 && Math.abs(b) < 1e-4);
+});
+
+// ---- The preview's noise reduction (src/lib/gpu/denoise-plan.ts)
+
+test('denoise tiles cover every pixel of the proxy once, each read with its margin clipped to the image', () => {
+	for (const [w, h] of [[2560, 1707], [768, 768], [100, 3000], [1, 1]]) {
+		const seen = new Uint8Array(w * h);
+		for (const t of tiles(w, h)) {
+			assert.ok(t.rx <= t.x && t.ry <= t.y && t.rx + t.rw >= t.x + t.w && t.ry + t.rh >= t.y + t.h, 'the read holds the tile');
+			assert.ok(t.rx >= 0 && t.ry >= 0 && t.rx + t.rw <= w && t.ry + t.rh <= h, 'the read stays in the image');
+			assert.ok(t.w <= TILE && t.h <= TILE && t.rw <= TILE + 2 * MARGIN && t.rh <= TILE + 2 * MARGIN, 'the working textures hold it');
+			// Inside the image, the margin is whole on every side.
+			if (t.x > 0) assert.equal(t.x - t.rx, MARGIN);
+			if (t.y > 0) assert.equal(t.y - t.ry, MARGIN);
+			for (let y = t.y; y < t.y + t.h; y++) for (let x = t.x; x < t.x + t.w; x++) seen[y * w + x]++;
+		}
+		assert.ok(seen.every((v) => v === 1), `${w}×${h}: every pixel once`);
+	}
+	// The margin covers the five bands' reach, 2·(1 + 2 + 4 + 8 + 16).
+	assert.ok(MARGIN >= 2 * (2 ** BAND_NOISE.length - 1));
+});
+
+test('denoise thresholds are the worker’s: 3 σ·band for luminance, 4·chroma/100 σ·band·2.45 for chroma', () => {
+	const [a, b] = bandThresholds(0.02, 50, 1);
+	assert.ok(Math.abs(a - 3 * 0.02 * BAND_NOISE[1]) < 1e-12);
+	assert.ok(Math.abs(b - 2 * 0.02 * BAND_NOISE[1] * CHROMA_NOISE) < 1e-12);
+	assert.deepEqual(bandThresholds(0.02, 0, 0)[1], 0);
+	assert.ok(Math.abs(bandThresholds(0.02, 400, 0)[1] - 4 * 0.02 * BAND_NOISE[0] * CHROMA_NOISE) < 1e-12, 'chroma clamped at 100');
 });

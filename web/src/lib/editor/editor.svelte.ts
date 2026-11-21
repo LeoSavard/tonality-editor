@@ -11,6 +11,7 @@ import { BRUSH, COLOR, GRADIENT, brushStroke, rangeUniform, type BrushSettings }
 import { MaskPainter, simplify } from '$lib/gpu/brush';
 import { HistogramPass, type HistogramData } from '$lib/gpu/histogram';
 import { LensPass, correctedPoint, sourcePoint } from '$lib/gpu/lens';
+import { DenoisePass, type Noise } from '$lib/gpu/denoise';
 import { ColorPacker } from '$lib/color/pack';
 import { api } from '$lib/api';
 import { sentence } from '$lib/errors';
@@ -248,6 +249,15 @@ export function createEditor(editKey: string, url: () => URL) {
 	let corrected: GPUTexture | undefined;
 	/** What the lens pass made for develop: `corrected`, or `undefined` for the proxy itself. */
 	let lensOut: GPUTexture | undefined;
+	// Noise reduction over the whole preview (`$lib/gpu/denoise`): its output, which the lens pass reads in place of
+	// the proxy; what it was made from; and the proxy's measured noise level.
+	let denoisePass: DenoisePass | undefined;
+	let denoised: GPUTexture | undefined;
+	let cleanOut: GPUTexture | undefined;
+	let noiseMadeFrom = '';
+	let noiseFor: GPUTexture | undefined;
+	let noiseSigma: { of: GPUTexture; noise: Noise } | undefined;
+	let noiseMeasuring = false;
 	let correctedMask: GPUTexture | undefined;
 	let lensMadeFrom = '';
 	/** Colour-range layers' selections, and the develop uniform and white balance of what is being shown. */
@@ -427,9 +437,11 @@ export function createEditor(editKey: string, url: () => URL) {
 		const m = cameraColor().asShotMul;
 		if (develop.setSpots($state.snapshot(shown.spots ?? []), [m[0], m[1], m[2]])) {
 			lensMadeFrom = '';
+			noiseMadeFrom = '';
 			depthMadeFrom = undefined;
 			refinedFrom = undefined;
 		}
+		correctNoise();
 		correctLens();
 		depthEffects();
 		const packed = repack();
@@ -778,6 +790,51 @@ export function createEditor(editKey: string, url: () => URL) {
 		});
 	});
 
+	/**
+	 * Noise reduction over the whole preview, before the lens pass (as the worker runs it before develop): when the
+	 * shown edit's noise settings, the proxy or its retouch spots changed, never per frame, and nothing at all when
+	 * both amounts are 0. The proxy's noise level is measured once, in the background; until it is, the preview
+	 * shows the proxy as it is (owner's call, 2026-11-21: the loupe alone showed it).
+	 */
+	function correctNoise() {
+		const proxy = develop.proxy;
+		const d = (before ? compareEdit() : edit)?.detail;
+		const luminance = d?.denoiseLuminance ?? 0;
+		const chroma = d?.denoiseChroma ?? 0;
+		if (!proxy || !denoisePass || (luminance <= 0 && chroma <= 0)) {
+			if (cleanOut) lensMadeFrom = '';
+			cleanOut = undefined;
+			noiseMadeFrom = '';
+			return;
+		}
+		if (noiseSigma?.of !== proxy) {
+			if (!noiseMeasuring) {
+				noiseMeasuring = true;
+				denoisePass
+					.measure(proxy, (lum, w, h) => packer.noiseModel(lum, w, h))
+					.then((noise) => {
+						noiseSigma = { of: proxy, noise };
+						// A develop, not only a view: the denoised proxy is what develop reads.
+						schedule(true);
+					})
+					.catch((e) => console.warn('measuring the preview\'s noise:', e))
+					.finally(() => (noiseMeasuring = false));
+			}
+			return;
+		}
+		const made = JSON.stringify([luminance, chroma, proxy.width, proxy.height, noiseSigma.noise]);
+		if (made === noiseMadeFrom && noiseFor === proxy && cleanOut) return;
+		noiseMadeFrom = made;
+		noiseFor = proxy;
+		if (denoised?.width !== proxy.width || denoised?.height !== proxy.height) {
+			denoised?.destroy();
+			denoised = denoisePass.target(proxy, 'denoised');
+		}
+		denoisePass.run(proxy, denoised, luminance, chroma, noiseSigma.noise);
+		cleanOut = denoised;
+		lensMadeFrom = '';
+	}
+
 	/** Width ÷ height before orientation: where the photo's edges are for the lens pass. */
 	const sensorAspect = (info: Meta['info']) => ((info.orientationFlip ?? 0) & 4 ? info.height / info.width : info.width / info.height);
 
@@ -787,7 +844,8 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * to call on every develop: it does nothing unless something it depends on moved.
 	 */
 	function correctLens() {
-		const proxy = develop.proxy;
+		// The denoised proxy when noise reduction is on (`correctNoise`), else the proxy as uploaded.
+		const proxy = cleanOut ?? develop.proxy;
 		const profile = meta?.info.lensProfile;
 		const lens = before ? compareEdit().lens : edit?.lens;
 		const mask = view.focusMaskSource;
@@ -858,7 +916,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	 */
 	function depthEffects() {
 		const shown = before ? compareEdit() : edit!;
-		const base = lensOut ?? develop.proxy;
+		const base = lensOut ?? cleanOut ?? develop.proxy;
 		const wanted = depthModule && ((shown.haze ?? 0) !== 0 || (shown.lensBlur?.amount ?? 0) > 0);
 		if (wanted && !maskSet) loadMaskSet();
 		if (wanted && !depthPass && !depthPassMaking && gpuDevice) {
@@ -885,7 +943,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		const uniform = depth && base ? packer.packDepth($state.snapshot(shown), airlight!, [base.width, base.height]) : undefined;
 		if (!uniform || !depth || !base || !depthPass) {
 			depthMadeFrom = undefined;
-			develop.setInput(lensOut);
+			develop.setInput(lensOut ?? cleanOut);
 			return;
 		}
 		const made = `${lensMadeFrom}|${uniform.join(',')}`;
@@ -977,6 +1035,11 @@ export function createEditor(editKey: string, url: () => URL) {
 		layerTextures.clear();
 		corrected = undefined;
 		lensOut = undefined;
+		denoised = undefined;
+		cleanOut = undefined;
+		noiseMadeFrom = '';
+		noiseFor = undefined;
+		noiseSigma = undefined;
 		correctedMask = undefined;
 		lensMadeFrom = '';
 		depthMadeFrom = undefined;
@@ -1580,6 +1643,11 @@ export function createEditor(editKey: string, url: () => URL) {
 			LensPass.create(device),
 			MaskPainter.create(device)
 		]);
+		// Without it the preview shows no noise reduction, as before; the loupe and the export still do.
+		denoisePass = await DenoisePass.create(device).catch((e) => {
+			console.warn('no noise reduction in the preview:', e);
+			return undefined;
+		});
 		// The depth pass (module `depth`) is made again on this device when an edit next asks for it.
 		gpuDevice = device;
 		depthPass = undefined;

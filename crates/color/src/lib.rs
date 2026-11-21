@@ -18,6 +18,7 @@ pub mod maps;
 pub mod mask_refine;
 pub mod mat;
 pub mod needs;
+pub mod noise;
 pub mod params;
 pub mod process;
 pub mod slide;

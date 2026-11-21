@@ -277,6 +277,44 @@ struct NeutralRequest {
 /// eyedropper (`CameraColor::neutral_xy`).
 ///
 /// # Safety
+/// The noise model of a luminance image (`tonality_color::noise::estimate`): input `[u32 w][u32 h]` then `w·h`
+/// little-endian f32, row by row; output `{"gain","read"}` as JSON, or empty with the reason in `sc_last_error`
+/// when the image has too few flat levels to fit one. The browser's preview denoise measures with it, as the
+/// worker does (`Detail::noise`).
+///
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sc_noise_model(ptr: *const u8, len: usize) -> *const u8 {
+    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
+    respond((|| {
+        if input.len() < 8 {
+            return Err("no size".to_string());
+        }
+        let w = u32::from_le_bytes(input[0..4].try_into().unwrap()) as usize;
+        let h = u32::from_le_bytes(input[4..8].try_into().unwrap()) as usize;
+        let body = &input[8..];
+        if body.len() != w * h * 4 {
+            return Err(format!(
+                "{w}×{h} wants {} bytes, got {}",
+                w * h * 4,
+                body.len()
+            ));
+        }
+        let lum: Vec<f32> = body
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        let (m, _) = tonality_color::noise::estimate(&lum, w, h)
+            .ok_or_else(|| "too few flat levels for a noise model".to_string())?;
+        serde_json::to_vec(&serde_json::json!({ "gain": m.gain, "read": m.read }))
+            .map_err(|e| e.to_string())
+    })())
+}
+
+/// # Safety
 /// `ptr` must point to `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sc_white_from_neutral(ptr: *const u8, len: usize) -> *const u8 {

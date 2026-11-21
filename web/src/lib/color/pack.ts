@@ -27,6 +27,7 @@ type Exports = {
 	sc_last_error(): number;
 	sc_develop_uniform_bytes(): number;
 	sc_white_from_neutral(ptr: number, len: number): number;
+	sc_noise_model(ptr: number, len: number): number;
 	sc_source_color(ptr: number, len: number): number;
 	sc_camera_color(ptr: number, len: number): number;
 	sc_mask_edge(ptr: number, len: number): number;
@@ -198,6 +199,21 @@ export class ColorPacker {
 	/** The edit without what is missing (`EditParams::without`): what to go on editing from instead of loading it. */
 	without(edit: EditParams, missing: Need[]): EditParams {
 		return JSON.parse(new TextDecoder().decode(this.call(this.x.sc_without, { edit, missing })));
+	}
+
+	/** The noise model of a luminance image (`tonality_color::noise::estimate`), or null when it has too few flat
+	 *  levels to fit one: what the preview's denoise stabilizes with, as the worker's does. */
+	noiseModel(lum: Float32Array, w: number, h: number): { gain: number; read: number } | null {
+		const input = new Uint8Array(8 + lum.byteLength);
+		const head = new DataView(input.buffer);
+		head.setUint32(0, w, true);
+		head.setUint32(4, h, true);
+		input.set(new Uint8Array(lum.buffer, lum.byteOffset, lum.byteLength), 8);
+		const ptr = this.x.sc_alloc(input.length);
+		new Uint8Array(this.x.memory.buffer, ptr, input.length).set(input);
+		const out = this.framed(this.x.sc_noise_model(ptr, input.length));
+		this.x.sc_free(ptr, input.length);
+		return out.length ? JSON.parse(new TextDecoder().decode(out)) : null;
 	}
 
 	whiteFromNeutral(camera: CameraColor, neutral: [number, number, number]): { temperatureK: number; tint: number } {

@@ -14,7 +14,9 @@ pub mod guided;
 pub mod haze;
 pub mod ingest;
 pub mod lens;
-pub mod noise;
+// The noise model is plain arithmetic, in `tonality_color` so the browser runs the same one (through WebAssembly);
+// kept here under its old path.
+pub use tonality_color::noise;
 pub mod pyramid;
 pub mod retouch;
 pub mod sky;
