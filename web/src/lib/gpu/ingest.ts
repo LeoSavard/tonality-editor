@@ -19,7 +19,7 @@ import resampleWgsl from './wgsl/ingest_resample.wgsl?raw';
 import { kernel, type Binding } from './kernel';
 import { clipLevel } from './levels';
 
-/** A raw mosaic as LibRaw's shim hands it over (`sc_mosaic`; `sidecar_engine::MosaicInput`). */
+/** A raw mosaic as LibRaw's shim hands it over (`sc_mosaic`; `tonality_engine::MosaicInput`). */
 export type Mosaic = {
 	width: number;
 	height: number;
@@ -37,7 +37,7 @@ export type Mosaic = {
 /** A proxy as `DevelopPass.setSource` takes it: RGBA16F, row-major, oriented. */
 export type Proxy = { width: number; height: number; f16: Uint16Array };
 
-/** `IngestParams` (shaders/ingest/common.wgsl; `sidecar_engine::ingest::IngestParams`), 224 bytes. */
+/** `IngestParams` (shaders/ingest/common.wgsl; `tonality_engine::ingest::IngestParams`), 224 bytes. */
 const PARAMS_BYTES = 224;
 type Params = {
 	inSize: [number, number];

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/haze_params.wgsl
 // Dehaze: the coarse transmission from the normalised dark channel's patch minimum, t = 1 − ω·dark (He et al.,
 // eq. 12; ω keeps a trace of haze, as distance needs), in every channel of an rgba16float texture for the guided

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// A stand-in for Immich's HTTP API (module `immich`), for the smoke scripts: the few endpoints Sidecar calls,
+// A stand-in for Immich's HTTP API (module `immich`), for the smoke scripts: the few endpoints Tonalité calls,
 // answered for two made-up users, so sign-in and the rest are tested without an Immich and never by writing to a
 // real one. It knows nothing of Immich's code (AGPL-3.0): only the shapes of its documented responses.
 //
@@ -7,7 +7,7 @@
 //
 // Keys `stub-key-a` (Alice, an admin) and `stub-key-b` (Bob). Alice's library is `[library dir]/alice/…` as the
 // configuration mounts it, which Immich calls `/data/library/alice/…`; every RAW or JPEG there is one of her
-// assets, its checksum its SHA-1. Bob has none. What Sidecar sends back — uploads, stacks, sidecar discovery — is
+// assets, its checksum its SHA-1. Bob has none. What Tonalité sends back — uploads, stacks, sidecar discovery — is
 // recorded for `GET /stub/log` (an upload is also filed under `<user>/uploads/` and becomes an asset), and `POST /stub/move?id=…&to=…` moves an asset as a storage template would.
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -134,7 +134,7 @@ http
 		}
 		if (req.method === 'PUT' && url.pathname === '/api/jobs/sidecar') {
 			if (!user.isAdmin) return send(res, 403, { message: 'Forbidden' });
-			log.push({ call: 'sidecar-discovery', user: user.name, body: JSON.parse((await read(req)).toString()) });
+			log.push({ call: 'tonality-discovery', user: user.name, body: JSON.parse((await read(req)).toString()) });
 			return send(res, 200, {});
 		}
 		send(res, 404, { message: `not in the stub: ${req.method} ${url.pathname}` });

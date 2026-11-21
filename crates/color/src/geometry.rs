@@ -13,7 +13,7 @@
 //! isotropic in between: one unit is the picture's height, so a rotation is a rotation however wide it is.
 
 use serde::{Deserialize, Serialize};
-use sidecar_uniform::Uniform;
+use tonality_uniform::Uniform;
 
 use crate::mat::{self, M3};
 
@@ -439,7 +439,7 @@ pub fn sensor_from_oriented(flip: i32) -> M3 {
 }
 
 /// The export warp's uniform (64 bytes). Its WGSL declaration, `shaders/uniforms/warp_params.wgsl`,
-/// is generated from this struct (`sidecar-uniform`); the `uniforms` test checks the file and every
+/// is generated from this struct (`tonality-uniform`); the `uniforms` test checks the file and every
 /// offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]

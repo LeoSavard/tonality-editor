@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The models Sidecar can run, and which of them this server has (DESIGN.md §12, "Models"; ROADMAP "Models on
+//! The models Tonalité can run, and which of them this server has (DESIGN.md §12, "Models"; ROADMAP "Models on
 //! demand"). Settings → Models lists them: what each enables, its licence and what that licence restricts.
 //!
 //! Two ways a model's weights arrive. **Shipped**: cleared for distribution and baked into the `-ml` image. **On
 //! demand**: offered for download from the publisher's own URL, pinned by SHA-256, never shipped — weights
-//! whose licence allows a person to use them but not Sidecar to redistribute them. Only weights ever arrive this
-//! way: a model's graph is compiled into `sidecar-ml`, so what can run is this list, fixed per release.
+//! whose licence allows a person to use them but not Tonalité to redistribute them. Only weights ever arrive this
+//! way: a model's graph is compiled into `tonality-ml`, so what can run is this list, fixed per release.
 //!
-//! The models folder (`SIDECAR_MODELS_DIR`, by default `models/` in the cache) is scanned rather than recorded:
+//! The models folder (`TONALITY_MODELS_DIR`, by default `models/` in the cache) is scanned rather than recorded:
 //! a weights file copied in by hand counts the same as a download. Each file there carries a stamp naming the
 //! converter it was made for; after an upgrade a stale one reads as *needs update* rather than loading into a
 //! structure that changed under it. No model is offered on demand yet — the first comes with the feature that
@@ -38,7 +38,7 @@ pub struct Model {
     pub licence: &'static str,
     /// What the licence restricts, if anything does.
     pub restrictions: Option<&'static str>,
-    /// The weights file `sidecar-ml` loads.
+    /// The weights file `tonality-ml` loads.
     pub file: &'static str,
     pub delivery: Delivery,
 }
@@ -94,7 +94,7 @@ pub struct Stamp {
 pub enum State {
     /// Present and current.
     Installed,
-    /// Shipped, but this image has no `sidecar-ml` or no weights for it: the plain image.
+    /// Shipped, but this image has no `tonality-ml` or no weights for it: the plain image.
     NotInThisImage,
     /// On demand and not downloaded.
     NotDownloaded,
@@ -116,11 +116,11 @@ pub struct Status {
 
 /// The folder downloaded or copied-in weights live in.
 pub fn user_dir(cache: &Path) -> PathBuf {
-    std::env::var_os("SIDECAR_MODELS_DIR").map_or_else(|| cache.join("models"), PathBuf::from)
+    std::env::var_os("TONALITY_MODELS_DIR").map_or_else(|| cache.join("models"), PathBuf::from)
 }
 
 /// Each model and where this server stands with it. `image` is the `-ml` image's weights folder (or `None`
-/// without `sidecar-ml`); `user` is the models folder.
+/// without `tonality-ml`); `user` is the models folder.
 pub fn status(image: Option<&Path>, user: &Path) -> Vec<Status> {
     MODELS
         .iter()

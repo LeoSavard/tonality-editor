@@ -31,7 +31,7 @@ pub enum Res<'a> {
 
 impl Kernel {
     pub fn new(gpu: &Gpu, entry: &str, bindings: &[B]) -> Result<Self> {
-        let src = sidecar_shaders::compose(entry)?;
+        let src = tonality_shaders::compose(entry)?;
         let module = gpu
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {

@@ -65,7 +65,7 @@ pub fn refine(
     refine_with(mask, mw, mh, rgba, w, h, develop, SIGMA_COLOUR)
 }
 
-/// `refine` with the colour sigma given, for measuring (`sidecar-dev maskedge`).
+/// `refine` with the colour sigma given, for measuring (`tonality-dev maskedge`).
 #[allow(clippy::too_many_arguments)]
 pub fn refine_with(
     mask: &[u8],

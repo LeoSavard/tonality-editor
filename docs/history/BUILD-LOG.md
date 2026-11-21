@@ -1,6 +1,6 @@
 # Build log of the original project
 
-Moved here from DESIGN.md when the core was cut (2026-11-10). It records how the original Sidecar — with Immich,
+Moved here from DESIGN.md when the core was cut (2026-11-10). It records how the original Tonalité — with Immich,
 models, film and merges — was built, entry by entry. Where it describes code the core still has, it is accurate
 history; where it describes modules the core left out, see MODULES.md.
 
@@ -17,7 +17,7 @@ Where the code differs from the text below, the code and these notes win.
   each a no-op without the module — and `person::spawn`, so an export acts for whoever started it.
   `immich-source-smoke.mjs` 14/14 against the stand-in.
 - **Immich, part 8a: sign-in** (2026-11-12; feature `immich`). The plan asked for one seam rather than two copies of each
-  handler. It is `sidecar_api::person`: the core is one person and no handler takes a user; the module's layer runs
+  handler. It is `tonality_api::person`: the core is one person and no handler takes a user; the module's layer runs
   each signed-in request as its person, the core's per-person records are keyed by `person::id()` (the old `LOCAL`
   call sites), and two hooks, `may_open` and `admitted`, let the module keep who opened what in its own records
   (the full build kept a `users` list in every asset record). Sign-in itself is the full build's (an Immich API key
@@ -25,12 +25,12 @@ Where the code differs from the text below, the code and these notes win.
   stand-in for the few Immich endpoints, on a fresh state directory; without `[immich] url` the full build is the one
   person and `editor-smoke.mjs` passes.
 - **Model masks, part 6a** (2026-11-12; docs/INTEGRATION-PLAN-2.md, phase 6; feature `masks`). From the full build:
-  `crates/ml` (`sidecar-ml`, its own program on burn and Vulkan; a workspace member the gate and CI build apart,
-  `--exclude sidecar-ml`), the worker's `ml.rs`, `models.rs` and its masks code as `model_masks.rs` (subject, skin,
-  face and body skin, hair, clothes, depth, sky; parts refined against the photo by `sidecar_color::mask_refine`;
-  sky from depth by `sidecar_engine::sky`), `/api/models` and `/api/assets/{key}/masks`, Settings → Models, model
+  `crates/ml` (`tonality-ml`, its own program on burn and Vulkan; a workspace member the gate and CI build apart,
+  `--exclude tonality-ml`), the worker's `ml.rs`, `models.rs` and its masks code as `model_masks.rs` (subject, skin,
+  face and body skin, hair, clothes, depth, sky; parts refined against the photo by `tonality_color::mask_refine`;
+  sky from depth by `tonality_engine::sky`), `/api/models` and `/api/assets/{key}/masks`, Settings → Models, model
   masks offered in Masks with On skin and the depth band. Weights: `dev/ml-models` (into `testdata/cache/ml-models`)
-  and the Dockerfile's `ml` target; `./dev/serve` builds `sidecar-ml` when they are there. The core stays as it
+  and the Dockerfile's `ml` target; `./dev/serve` builds `tonality-ml` when they are there. The core stays as it
   was: the packer weighs a model-mask layer only where the caller provides the masks (`Provided::model_masks`,
   which the core never does), so the core's parity renders are byte-identical, and two small hooks in the core's
   `masks.rs`. Burn's dependencies were locked at the full build's versions without moving the core's. Fixed on the
@@ -39,14 +39,14 @@ Where the code differs from the text below, the code and these notes win.
   Part 6b: subject-weighted focus peaking and each face's eyes rated for sharpness (`modules/masks/peaking.ts`),
   shown only where the model masks are; `peaking-smoke.mjs` passes on a portrait.
 - **What an edit needs** (2026-11-12; the owner's decision: an edit missing something is not rendered at all).
-  `sidecar_color::needs` lists, once, which fields belong to which module; the worker refuses (`409`) to preview,
+  `tonality_color::needs` lists, once, which fields belong to which module; the worker refuses (`409`) to preview,
   export or loupe an edit missing a module, stock or LUT, and its thumbnail is a grey tile; the editor draws
   nothing and shows `IncompleteEdit` over the viewport, with each module's own loader (the LUT one here) and *Edit
   without it* (`EditParams::without`, saved as a new version). This replaces "kept and skipped": a negative in the
   core build, a LUT the server lacks and a model mask's layer are now refused rather than rendered without.
   `incomplete-smoke.mjs` 6/6 on the core (a negative), 7/7 on the full build (a missing LUT).
 - **Film, part 5b: stocks as data, developers** (2026-11-11; docs/INTEGRATION-PLAN-2.md). A stock is a file, never
-  code: `sidecar_color::stock` defines the format (versioned JSON: the sheet's spectral sensitivity sampled at
+  code: `tonality_color::stock` defines the format (versioned JSON: the sheet's spectral sensitivity sampled at
   380–730 nm and its characteristic curve's points, with what each graph covers), refuses a file that does not cover
   what the model needs, and derives the model (the full build's `fit.py` ported to Rust). `/api/stocks` imports,
   lists, exports as imported, removes; the worker is handed each file as LUTs are. The developers, the adjacency map
@@ -99,8 +99,8 @@ Where the code differs from the text below, the code and these notes win.
   contour in a window frame); fading near-clip measurements (yellow-green ring round the sun on a D7000
   frame); no cap on a (a sky one saturated blue up to the sun). Checked: workspace tests, parity 25 of 25,
   `light-region-smoke.mjs`, `editor-smoke.mjs`, and the six frames of DESIGN.md §7 rendered through
-  `sidecar-dev ingest`.
-- **The guided filter, as a primitive** (`sidecar_engine::guided`; `client/guided_stats`, `_box`, `_coef`,
+  `tonality-dev ingest`.
+- **The guided filter, as a primitive** (`tonality_engine::guided`; `client/guided_stats`, `_box`, `_coef`,
   `_apply.wgsl`, so the browser composes the same passes): He, Sun and Tang's filter in He and Sun's fast
   subsampled form. Statistics on a grid `subsample` times coarser than the output, each texel the mean of its
   footprint (products averaged, not multiplied after averaging, since the covariance needs E[I·p]); box means
@@ -112,7 +112,7 @@ Where the code differs from the text below, the code and these notes win.
   for its defining behaviour: a noisy step keeps the guide's edge while each flat side is smoothed, at
   subsample 1 and 4, linear and log guide; a constant input is returned unchanged. No feature uses it yet.
 
-- **Gaussian and Laplacian pyramids on the GPU** (`sidecar_engine::pyramid`; `client/pyr_reduce.wgsl`,
+- **Gaussian and Laplacian pyramids on the GPU** (`tonality_engine::pyramid`; `client/pyr_reduce.wgsl`,
   `client/pyr_expand.wgsl`, composed by the browser too): Burt and Adelson's 5-tap binomial kernel, levels of
   ceil(n/2), a clamped border, and an expansion that renormalises its weights per parity so a flat level
   expands to itself. One expand pass serves three uses (`mode`): the expansion, a Laplacian level (fine −
@@ -155,7 +155,7 @@ Where the code differs from the text below, the code and these notes win.
     that half of a 1:1 tile (0.54 → 0.24) and leaves the right half identical.
 
 - **Noise reduction against each photo's measured noise** (`PROCESS_VERSION` 8, `Detail::noise_model`):
-  `sidecar_engine::noise` fits σ² = a·y + b to the luminance of a central 1024² crop — 5×5 local mean as the
+  `tonality_engine::noise` fits σ² = a·y + b to the luminance of a central 1024² crop — 5×5 local mean as the
   level, a 4-neighbour high-pass (noise gain √1.25) as the noise, the flattest 40 % of each of 24 log-spaced
   level bins, a robust MAD per bin, weighted least squares with a and b held non-negative (Foi, Trimeche,
   Katkovnik and Egiazarian 2008). `to_opponent.wgsl` then applies the generalized Anscombe transform for
@@ -168,11 +168,11 @@ Where the code differs from the text below, the code and these notes win.
   denoises every band by the same factor (0.06–0.10 of its noise) where the fixed transform kept 59 % of the
   deepest band's noise and 6.5 % of the brightest's; every band's mean moves by under a tenth of its noise (the
   deepest by +14 % of its level at about six photo-electrons, where soft thresholding of skewed noise is not
-  quite unbiased; the fixed transform moved it −7 %). `sidecar-dev noise` and `denoise-truth` are the tools.
+  quite unbiased; the fixed transform moved it −7 %). `tonality-dev noise` and `denoise-truth` are the tools.
   An edit saved before version 8 that denoised keeps the fixed transform (`migrate`); one that never did gets
   the model if it starts to; "take up today's rendering" switches it on.
 
-- **Writing a linear DNG** (`sidecar_raw::dng_write`; read back by `linear_dng`): what every merge will
+- **Writing a linear DNG** (`tonality_raw::dng_write`; read back by `linear_dng`): what every merge will
   produce, so its result is an original like any other (docs/research/multi-frame-and-denoise.md).
   Camera-native linear RGB as 16-bit IEEE floats — `PhotometricInterpretation` LinearRaw, `SampleFormat` 3 —
   in 256² tiles, Deflate with TIFF Technical Note 3's floating-point predictor, the directory first so readers
@@ -185,8 +185,8 @@ Where the code differs from the text below, the code and these notes win.
   size with light up to 5× white; LibRaw — an independent decoder — opens it and reads the same picture
   (bright/dark ratio 21.95 against 21.91 after its integer conversion; LibRaw only takes a file as tiled when
   a tile fits inside the image both ways, so nothing smaller than 256 px an edge); ExifTool validates it.
-  `sidecar-dev to-dng <raw> <out.dng> [png]` writes one from a raw's full-resolution demosaic, and the DNG
-  develops identically to that demosaic (ΔE2000 mean 0.000, p99 0.000, max 1.1). `sidecar-dev compare-png`
+  `tonality-dev to-dng <raw> <out.dng> [png]` writes one from a raw's full-resolution demosaic, and the DNG
+  develops identically to that demosaic (ΔE2000 mean 0.000, p99 0.000, max 1.1). `tonality-dev compare-png`
   is the measure. A 20.8 MP frame is 69 MB and takes 9–17 s to write.
 
 - **Gradients** (§15): a layer whose `mask` is `gradient` carries a `Gradient` — `linear` (full at `from`, none
@@ -203,7 +203,7 @@ Where the code differs from the text below, the code and these notes win.
   `web/scripts/gradient-smoke.mjs` end to end — added in the editor, two stops down, its handle dragged, saved —
   with the browser's canvas and the worker's `/preview` both darker at the top and unchanged at the bottom.
 
-- **Dehaze without depth** (§7, `Presence::dehaze`, `sidecar_engine::haze`, `client/haze_*.wgsl`,
+- **Dehaze without depth** (§7, `Presence::dehaze`, `tonality_engine::haze`, `client/haze_*.wgsl`,
   `develop/haze.wgsl`; a slider under Clarity): Koschmieder's I = J·t + A·(1 − t) on the scene's light, where it
   holds. This works without the depth model; the Depth section's Haze is the same air, with distance from the
   model.
@@ -272,14 +272,14 @@ Where the code differs from the text below, the code and these notes win.
 - **Rec.2020 export** (§9): `DisplaySpace::Rec2020`, export only — no screen shows it and no WebGPU canvas
   takes it, so the editor's viewing choice stays sRGB or P3. The working space already is linear Rec.2020, so
   its matrix is the identity and the encoding is the sRGB curve every export uses. The file carries an ICC v4
-  profile *synthesised* from the primaries (`sidecar_color::icc::rgb_profile`, written from ICC.1:2022):
+  profile *synthesised* from the primaries (`tonality_color::icc::rgb_profile`, written from ICC.1:2022):
   colorants adapted to D50 by Bradford, `chad`, D50 `wtpt`, and the sRGB function as a parametric type-3
   curve. Checked: built from sRGB's primaries it matches the bundled Compact-ICC-Profiles `sRGB-v4.icc` tag by
   tag (within 6e-4); Rec.2020's unadapted luminance row is BT.2020's 0.2627, 0.6780, 0.0593; and an export
   through the server, read back by ExifTool, states R (0.6735, 0.2790, −0.0019), G (0.1657, 0.6753, 0.0300),
   B (0.1251, 0.0456, 0.7968) — the published D50 Rec.2020 colorants. Names end `-rec2020`.
 
-- **Aligning frames** (`sidecar_merge::align`, a new crate for the multi-frame work): FAST-9 corners scored and
+- **Aligning frames** (`tonality_merge::align`, a new crate for the multi-frame work): FAST-9 corners scored and
   spread over a grid, oriented by intensity centroid, described by steered BRIEF with BRIEF's Gaussian sampling
   pattern from a fixed seed, matched by Hamming distance with the ratio test and a cross-check, and a
   homography by RANSAC over normalised four-point DLTs refined on its inliers — all from the papers. It runs on
@@ -287,10 +287,10 @@ Where the code differs from the text below, the code and these notes win.
   brackets and panoramas, and a homography is the exact model for a camera turning about its lens. Checked: a
   known homography (pan, turn, perspective) recovered from a copy two stops darker to under 0.75 px at the
   corners; unrelated frames don't align (the same frame turned half round does, as it should). On the library,
-  `sidecar-dev align` aligns a 9-frame ZV-1 bracket across 8 EV with 366–528 inliers and sub-pixel error — and
+  `tonality-dev align` aligns a 9-frame ZV-1 bracket across 8 EV with 366–528 inliers and sub-pixel error — and
   shows a 2 px handheld drift per frame — and finds a four-frame D3 panorama by its overlaps.
 
-- **HDRIs** (`sidecar_merge::hdri`, `sidecar-dev hdri <out.exr|.hdr> <raw>… [--brackets n] [--space
+- **HDRIs** (`tonality_merge::hdri`, `tonality-dev hdri <out.exr|.hdr> <raw>… [--brackets n] [--space
   rec709|rec2020|acescg] [--half] [--absolute] …`): merge first, stitch second, as the research says —
   each direction's bracket through the HDR merge (`merge_bracket`, now shared with `hdr`), then the merged
   frames through the panorama solve onto a 2 : 1 equirectangular canvas of the whole sphere (`layout(…,
@@ -305,14 +305,14 @@ Where the code differs from the text below, the code and these notes win.
   sphere layout 2 : 1 and wrapping, and the D3 panorama placed on the sphere (3 % of it) with the right colour.
   No 360° set exists in the library to test the whole path; the owner may shoot one.
 
-- **Focus stacking** (`sidecar_merge::focus`, `sidecar-dev stack <out.dng> <raw>… [--depth <png>]`):
+- **Focus stacking** (`tonality_merge::focus`, `tonality-dev stack <out.dng> <raw>… [--depth <png>]`):
   defocus is a low-pass filter, so a point is sharpest in the frame focused on it. Instead of picking the
   sharpest sample per pixel (which follows noise where there's no detail, and leaves halos where it switches),
   a **depth map** is built: the index of the frame with the highest sum-modified Laplacian (Nayar and Nakagawa,
   PAMI 1994) of log luminance. Each index is trusted by how far that frame stands out from the mean, then
   spread by normalised push–pull into the flat regions that carry no focus information. A point between two
   focus planes takes from both, linearly, and the frames are joined by the multi-band blend — now
-  `sidecar_merge::blend`, shared with the panorama. Alignment is a chain of homographies (neighbours differ
+  `tonality_merge::blend`, shared with the panorama. Alignment is a chain of homographies (neighbours differ
   least in focus) composed onto the middle frame, so focus breathing's scale is included, and the output keeps
   what every frame saw. It runs in two streaming passes, one full frame at a time. Checked on a synthetic stack
   (five focus planes over a depth ramp with a near square): the depth map finds both, and the stack's error
@@ -323,7 +323,7 @@ Where the code differs from the text below, the code and these notes win.
   every burst whose EXIF focus distance changes monotonically turned up refocusing on moving subjects, which
   the guards reject (the first one tried failed at the third pair).
 
-- **Panoramas** (`sidecar_merge::pano`, `sidecar-dev pano <out.dng> <raw>… [--projection …] [--scale s]
+- **Panoramas** (`tonality_merge::pano`, `tonality-dev pano <out.dng> <raw>… [--projection …] [--scale s]
   [--no-crop] [--lensfun <dir>] [--png <out>]`): frames turned about one point, stitched into one linear DNG,
   after Brown and Lowe (IJCV 2007), from the papers. Every pair is matched on proxies and kept when its inliers
   pass Brown–Lowe's test; each inlier is then **refined by Lucas–Kanade** on its 15 × 15 patch (translation and
@@ -347,13 +347,13 @@ Where the code differs from the text below, the code and these notes win.
   length is 60.8 mm against EXIF's 60, gains within 0.06 EV, no visible seam, 6880 × 4152 in 11 s — and
   LSP_1020 is left out, rightly: 9 % overlap of defocused grass gives 10 agreeing matches of 54.
 
-- **HDR merge** (`sidecar_merge::hdr`, `sidecar-dev hdr <out.dng> <raw>…`): a bracket merged into one linear
+- **HDR merge** (`tonality_merge::hdr`, `tonality-dev hdr <out.dng> <raw>…`): a bracket merged into one linear
   DNG. Raw is linear, so no response curve is estimated; each frame is scaled into the reference's radiance and
   the frames are averaged with inverse-variance weights from each frame's *measured* noise model (Granados et
   al., CVPR 2010) — a sample at or near saturation weighs nothing. A second pass drops samples further than
   4σ from the first estimate, so something that moved is taken from fewer frames instead of smeared (after
   Granados et al. 2013). The reference is the median exposure; frames are aligned to it on proxies
-  (`sidecar_merge::align`) and the homography carried to full resolution; the exposure steps are *measured*
+  (`tonality_merge::align`) and the homography carried to full resolution; the exposure steps are *measured*
   as a chain outward from the reference, each frame against its neighbour (far apart, too few pixels are well
   exposed in both), with EXIF as the fallback when a measurement strays more than half a stop. It streams —
   frames demosaiced one at a time into running sums, twice — so memory is two accumulators, not nine frames.
@@ -368,7 +368,7 @@ Where the code differs from the text below, the code and these notes win.
 
 
 
-- **The sky mask** (§15, `sidecar_engine::sky`, mask name `sky`, `MASK_REVISION` 6): found in the depth
+- **The sky mask** (§15, `tonality_engine::sky`, mask name `sky`, `MASK_REVISION` 6): found in the depth
   map, drawn by the photo.
   - **Coarse:** the far plane, by hysteresis. Seeds are within 6 % of the depth range from the farthest,
     connected to the top edge and brighter than most of the frame; the flood reaches out to 25 %, across the
@@ -390,7 +390,7 @@ Where the code differs from the text below, the code and these notes win.
     is left out, and only the sky between its branches kept. A blown window behind a cat is partly taken —
     far, white and above, so genuinely ambiguous. A blown window behind a portrait is barely touched.
 
-- **Upright** (§15, `sidecar_color::upright`, Crop → Upright: Level · Vertical · Full): straighten and keystone
+- **Upright** (§15, `tonality_color::upright`, Crop → Upright: Level · Vertical · Full): straighten and keystone
   from the photo's own lines.
   - **Segments:** found by gradient-orientation region growing, as LSD does (written from the paper; its
     reference code is AGPL), each region's principal axis.
@@ -414,7 +414,7 @@ Where the code differs from the text below, the code and these notes win.
     cat at a window, it makes the blurred window posts vertical (vertical 40, a heavy crop). On a night
     portrait it says there aren't enough straight lines and leaves the geometry alone.
 
-- **Retouch: heal, clone, red eye** (§15, `EditParams::spots`, `client/retouch.wgsl`, `sidecar_engine::retouch`,
+- **Retouch: heal, clone, red eye** (§15, `EditParams::spots`, `client/retouch.wgsl`, `tonality_engine::retouch`,
   `web/src/lib/gpu/retouch.ts`, Processing → Retouch): spots on the photo's camera-native linear light, before
   everything else, in order — a spot can take from what an earlier one healed. Positions are in the masks' frame
   (oriented, before lens correction); the radius is a share of the long edge.
@@ -440,12 +440,12 @@ Where the code differs from the text below, the code and these notes win.
     it, drawn on the photo. It changes the canvas at the spot (54) and nowhere else (0.04), and the worker's
     preview likewise (18 against 0.00); removing it leaves no spots in the edit.
 
-- **Camera profiles from the file** (§7, `sidecar_color::dcp`, `EditParams::camera_profile`, `client/profile.wgsl`;
+- **Camera profiles from the file** (§7, `tonality_color::dcp`, `EditParams::camera_profile`, `client/profile.wgsl`;
   White balance → Profile): a DNG carries the profile it was made with ("Adobe Standard" from Adobe's converter),
   and it is now read and can be rendered — from the DNG specification (1.6, chapter 6), which is public. No
   profile is shipped.
   - **Parsing:** `ForwardMatrix1/2`, `ProfileHueSatMapDims/Data1/2/Encoding` and `ProfileLookTableDims/Data/Encoding`,
-    from a DNG's first IFD or a `.dcp` file (`linear_dng::profile_in`; `sidecar-dev profile <file>…`).
+    from a DNG's first IFD or a `.dcp` file (`linear_dng::profile_in`; `tonality-dev profile <file>…`).
   - **With the file's profile:** develop's matrix comes from the forward matrices (white-balanced camera →
     XYZ D50, Bradford to D65, normalised as `resolve` does). A pre-pass then applies the HueSatMap and LookTable in
     linear ProPhoto RGB, as the specification orders them: the HueSatMap before exposure, the LookTable at the file's
@@ -453,15 +453,15 @@ Where the code differs from the text below, the code and these notes win.
     pre-pass because develop is at the fragment stage's sixteen textures, and the HueSatMap is a characterisation of
     the camera. It is the same WGSL in both renderers (inside `DevelopPass`), and `pack` hands both the uniform and
     the tables, interpolated by the white balance's temperature as the matrices are.
-  - **Not used:** the profile's tone curve is the maker's contrast look, and Sidecar's own tone curve stays in charge.
+  - **Not used:** the profile's tone curve is the maker's contrast look, and Tonalité's own tone curve stays in charge.
   - **Edits:** an edit that doesn't ask renders as before, so there is no `PROCESS_VERSION` bump.
   Checked:
   - The pass matches the CPU reference (`dcp::apply`) on GPU colours; an identity table changes nothing and a
     neutral stays neutral.
   - Parity case `profile` (forward matrices, a HueSatMap, a LookTable with value divisions): ΔE 0.0000.
-  - Against the files' own Adobe-rendered previews (`sidecar-dev profile-check`), comparing the chroma-weighted
+  - Against the files' own Adobe-rendered previews (`tonality-dev profile-check`), comparing the chroma-weighted
     hue histograms of the coloured midtones (the preview may be cropped, so not pixel by pixel): Canon EOS M3
-    0.186 → 0.128 with the profile, Nikon D7000 0.195 → 0.185. With the LookTable read at Sidecar's own grey
+    0.186 → 0.128 with the profile, Nikon D7000 0.195 → 0.185. With the LookTable read at Tonalité's own grey
     placement instead of the file's baseline, the D7000 went the other way (0.276), which is how the right
     exposure was settled. An X100F's preview matched neither (0.94), so it isn't a usable reference.
 
@@ -625,7 +625,7 @@ Where the code differs from the text below, the code and these notes win.
   clipped; the write-back (`hilite_doub`) replaces only samples nearing white, never below their own value. The
   scale is a ratio of sums over measured samples (`hilite_scale` in `shaders/ingest/common.wgsl`) held within
   16× the clip level, with no `exp`: vkdt's weights overflowed outside [0, 1] and made a truncated CR2 a
-  quarter NaN. vkdt's `soft` and edge alpha are gone. Measured with the new `sidecar-dev hilite-truth` (a frame
+  quarter NaN. vkdt's `soft` and edge alpha are gone. Measured with the new `tonality-dev hilite-truth` (a frame
   clipped on purpose, compared with itself unclipped): the old pass was worse than plain clipping in the partly
   clipped band and is now better than both everywhere, on three frames at +2 and +4 EV. Checked: 0 NaN on the
   damaged file, server and phone; phone/server parity unchanged; a GPU test on Bayer and X-Trans. Open:
@@ -634,7 +634,7 @@ Where the code differs from the text below, the code and these notes win.
 - **The mobile module, stage 2: a RAW decoded and developed on the phone** (docs/MOBILE.md): LibRaw and the
   server's shim compiled to WebAssembly with Emscripten (`mobile/libraw/`) unpack the mosaic in a Web Worker;
   `web/src/lib/gpu/ingest.ts` runs the server's ingest shaders (now in `WEB_ENTRIES`) pass for pass as
-  `Ingest::proxy` does; `LibrawColor::camera_color` in `sidecar-color` is now the one mapping from LibRaw's data to
+  `Ingest::proxy` does; `LibrawColor::camera_color` in `tonality-color` is now the one mapping from LibRaw's data to
   a `CameraColor`, for the worker and the browser alike. The page shows the embedded preview, then opens the editor
   on the phone's own proxy with a RAW's controls; an sRAW/linear DNG, an oversized frame, more than 26 MP on a
   phone or a GPU error leaves the preview and the way to the server. `requestDevice` now asks for the adapter's
@@ -674,7 +674,7 @@ Where the code differs from the text below, the code and these notes win.
   proxy shape the server sends (linear RGBA16F, Display P3 where the canvas allows), developed by the editor's
   own `DevelopPass`/`ViewPass`/packer and sections, saved as a JPEG on the phone, or sent to the server with the
   phone's edit as its first version; a RAW goes to the server the way a share does. Its `$lib` is the main
-  app's (`files.lib`), so there is no second pipeline; for it, `SourceSpace` moved into `sidecar-color` with a
+  app's (`files.lib`), so there is no second pipeline; for it, `SourceSpace` moved into `tonality-color` with a
   wasm export (`sc_source_color`), and the TypeScript sRGB curve, half floats and extension lists became one
   module each (the extension list checked against Rust by a test, after the picker and share target had drifted
   to 10 and 11 of 21). Checked: `mobile/scripts/mobile-smoke.mjs` against a real `sidecar dev` (no GPU on the
@@ -701,19 +701,19 @@ Where the code differs from the text below, the code and these notes win.
 
 - **The camera's preview is labelled with the space it was written in** (§4): reported from the editor — the
   same photograph looked like four different pictures across Immich, Gwenview, the camera's screen and
-  Sidecar, when it should have been two. Measured first, and the measurement said the pipeline was not the
+  Tonalité, when it should have been two. Measured first, and the measurement said the pipeline was not the
   problem: the editor's canvas and its export agree to **1.1 % against 1.11 % at white, 0.00 % against
-  0.03 % at black** on the reported frame, so Sidecar renders one picture, not two. What differed was the
+  0.03 % at black** on the reported frame, so Tonalité renders one picture, not two. What differed was the
   *camera's* preview, which carries no ICC profile, no `ColorSpace` and no `InteropIndex` — verified on the
   file — while the RAW carries Nikon's `ColorSpace: Adobe RGB` and the DCF filename convention says the same.
-  Sidecar copied only the orientation onto that preview and so passed the camera's omission on; the browser
+  Tonalité copied only the orientation onto that preview and so passed the camera's omission on; the browser
   guessed sRGB and under-saturated it. An Adobe RGB profile now goes on when the RAW says that is what it is,
   without re-encoding (546 bytes on that file). Checked: the served preview carries `A98C` with its
   orientation intact, and as the browser decodes it the mean saturation goes **62.46 % → 75.33 %** (mean RGB
   58.2/43.0/23.1 → 59.0/37.8/16.6) — confirmed correct by eye on the owner's calibrated display, which is
   the only instrument that settles it. Unit tests for the APP2 identifier and for what the RAW's tags mean.
-  *What this does not fix:* Gwenview and Immich still guess, so Sidecar now differs from them **more**, and
-  correctly. Whether a viewer applies the display's own profile is a separate question and outside Sidecar.
+  *What this does not fix:* Gwenview and Immich still guess, so Tonalité now differs from them **more**, and
+  correctly. Whether a viewer applies the display's own profile is a separate question and outside Tonalité.
 
 - **Highlights could not reach a highlight** (§7): reported from the editor — bringing Exposure down
   recovered a blown sky, so the data was plainly there, but Highlights at −100 left it exactly as it was.
@@ -775,7 +775,7 @@ Where the code differs from the text below, the code and these notes win.
   (`RECENT_KEPT`): it is a way back to what you were working on, not a library view, and every row costs a
   thumbnail. Thumbnails now have a second source — `GET /api/assets/{key}/thumb` renders the photo as the
   edit currently renders it, small, from the cached proxy, so it costs a develop pass over a 480-pixel image
-  rather than a decode. Immich's own thumbnail stays the fast path where there is one; Sidecar's answers both
+  rather than a decode. Immich's own thumbnail stays the fast path where there is one; Tonalité's answers both
   halves of the gap, a photo Immich has never seen *and* one it holds but will not thumbnail, the iPhone DNGs
   among them, through an `onerror` that falls through to the same place. And the editor has **a way back**:
   until now the only way out on a phone was the browser's own back gesture, which a photo opened from a share
@@ -800,9 +800,9 @@ Where the code differs from the text below, the code and these notes win.
   unknown key is a `404`. Unit tests for the eviction order, for an unexported photo never being chosen, and
   for the default of four.
 
-- **Sidecar without Immich, as a deployment rather than a possibility** (§3): the editing folder made a
+- **Tonalité without Immich, as a deployment rather than a possibility** (§3): the editing folder made a
   no-Immich configuration expressible; this makes it something you can run. `/photos` is created in the image
-  and owned by the user Sidecar runs as, because Docker takes a fresh named volume's ownership from the
+  and owned by the user Tonalité runs as, because Docker takes a fresh named volume's ownership from the
   image's directory at that path — a path the image does not have becomes root-owned, and the uid-1000
   process cannot write to it, which would have failed every import on a permission error. Verified with a
   two-line image: the chowned path writes, a root-owned one is refused. `deploy/standalone/` is the worked
@@ -827,7 +827,7 @@ Where the code differs from the text below, the code and these notes win.
   key and leaves one file, a different photo of the same name becomes `-1`, nothing is left in `.incoming`,
   and an edit saved on the import writes its XMP beside the original in the editing folder; unit tests for
   the naming rule, for a prefix-less root being invisible to `mount_path` and `immich_path`, and for
-  `Date::from_unix`, which is new in `sidecar-template`.
+  `Date::from_unix`, which is new in `tonality-template`.
 
 - **The numbers behind a rendering** (§8): the histogram's corner triangles already knew how much of the
   picture was at white, but only as a tooltip on whichever rendering was on screen, which is no way to compare
@@ -899,13 +899,13 @@ Where the code differs from the text below, the code and these notes win.
   Selwyn's law where finer than a pixel. Checked: packing tests; parity `grain-mono`, `grain-film`, `grain-heic`
   identical browser to server (16/16 pass); a portrait developed at 1600 px and 5584 px with grain 0/40/80
   (midtones grainy, deep shadows and the bright fleece less so; the proxy softer, as expected); the three editor
-  smoke runs set Amount 30 and Size 40 and save them. `sidecar-dev develop` now passes black and white's table and
+  smoke runs set Amount 30 and Size 40 and save them. `tonality-dev develop` now passes black and white's table and
   demosaics at full size when asked for more than half the sensor.
 
 - **Immich checksums:** Immich hashes file contents only for its internal library. External-library assets get `sha1("path:" + originalPath)` as their checksum, so checksum search can't find them. Resolution therefore relies on the date layout and filename search for external RAWs, confirms candidates by hashing the local files, and finds the Immich asset by `originalPath`.
-- **Layouts that aren't the template's** (2026-11-06): a root's template is searched, not joined. `sidecar_template::find_by_date_and_name` turns the folder part into one pattern per level — date tokens as their text (`{{W}}`/`{{WW}}`, the ISO week, among them), `{{MMMM}}`/`{{MMM}}` as any month name in English, French, German, Spanish, Italian, Portuguese or Dutch and any abbreviation of it, every other token (`{{album}}`, `{{hh}}`, an event) as anything — and matches folders case-insensitively, the exact join first so the usual layout costs what it did. When that misses, and Immich's filename search can't answer (or there is no Immich), the **name walk** (`find_by_name`, from #28) looks through each library for the exact name, bounded at 20,000 folders, newest first, hidden folders and symlinks left alone; whatever it finds is confirmed as the date path's finds are. Without Immich the picker's search walks the libraries too, by part of a name. So `2019/Holidays/` opens where the template says `2019/07.July/2019-07-04/`. This is finding an original for the editor, not a library: nothing is indexed or kept.
-- **The histogram and overlays without WebGPU** (2026-11-06): in fallback, the view pass that draws the clipping and peaking overlays, and the histogram pass, don't run, so the server does what they do over the image its preview is about to encode (`sidecar_worker::overlays`). Same bins (R, G, B and luma of the sRGB-encoded picture, 256 each), same white and black thresholds (half a code value from either end, on the brightest channel), same colours (red, blue, and the peaking yellow), same order. The 1,026 counts come back in an `x-histogram` header beside the JPEG, which the editor reads as it reads the GPU's. Focus peaking reads the focus mask made with the preview's proxy, taken through the lens correction and the geometry as the picture is. Toggling an overlay asks for a new preview. Checked by `fallback-overlays-smoke.mjs`: each channel counts every pixel, the pixels painted red are the clipped count (77,404 of 77,968 through JPEG), the editor's clipped share matches the server's (8.1 % against 8.11 %), and clipping and peaking appear when switched on.
-- **Auto-edit, measured before it was built** (2026-11-06; ROADMAP "Context-aware auto-edit"): the textbook estimators are implemented from their papers (`sidecar_color::auto`: grey-world, white-patch at the 99th percentile, shades-of-grey, grey-edge; Reinhard's log-average key for exposure) and measured on this library with two tools, before any Auto button. **White balance** (`sidecar-dev autowb 150 <library>`), the angle to each camera's own as-shot light over 150 RAWs from 2003 to 2026: grey-world 4.59° median (p90 14.1°), white-patch 4.52°, shades-of-grey p=4 4.38°, **p=6 4.13° (p90 12.2°)**, grey-edge p=1 4.35°, p=6 5.26°; a third or fewer within 3°. The camera's estimate is not the truth, but it has its own metering to go on, and every statistical method sits 4–5° from it — the level the literature reports for them — so on a RAW that recorded an as-shot white balance, replacing it would usually make things worse. **Exposure** (`sidecar-dev autotone 150 <library>`), against the owner's own Lightroom `crs:Exposure2012` on 150 photos: leaving exposure at 0 is within 0.11 stop of the person on average, while the key asks for +1.36 on average and correlates 0.30. Even recentred, damped and gated (the best of 35 settings, checked on a held-out half) it does worse than nothing: 0.133 against 0.101. The person set Whites and Blacks on 13 of 170 photos. So Sidecar's default rendering is already where its owner leaves a photo, and **no automatic adjustment is wired in**. The estimators stay, tested, for what has no as-shot light to keep: shades-of-grey p=6 is the one to use there. Face-weighted exposure (`key_ev`'s weights) could not be measured without the models in the tool and is not wired either.
+- **Layouts that aren't the template's** (2026-11-06): a root's template is searched, not joined. `tonality_template::find_by_date_and_name` turns the folder part into one pattern per level — date tokens as their text (`{{W}}`/`{{WW}}`, the ISO week, among them), `{{MMMM}}`/`{{MMM}}` as any month name in English, French, German, Spanish, Italian, Portuguese or Dutch and any abbreviation of it, every other token (`{{album}}`, `{{hh}}`, an event) as anything — and matches folders case-insensitively, the exact join first so the usual layout costs what it did. When that misses, and Immich's filename search can't answer (or there is no Immich), the **name walk** (`find_by_name`, from #28) looks through each library for the exact name, bounded at 20,000 folders, newest first, hidden folders and symlinks left alone; whatever it finds is confirmed as the date path's finds are. Without Immich the picker's search walks the libraries too, by part of a name. So `2019/Holidays/` opens where the template says `2019/07.July/2019-07-04/`. This is finding an original for the editor, not a library: nothing is indexed or kept.
+- **The histogram and overlays without WebGPU** (2026-11-06): in fallback, the view pass that draws the clipping and peaking overlays, and the histogram pass, don't run, so the server does what they do over the image its preview is about to encode (`tonality_worker::overlays`). Same bins (R, G, B and luma of the sRGB-encoded picture, 256 each), same white and black thresholds (half a code value from either end, on the brightest channel), same colours (red, blue, and the peaking yellow), same order. The 1,026 counts come back in an `x-histogram` header beside the JPEG, which the editor reads as it reads the GPU's. Focus peaking reads the focus mask made with the preview's proxy, taken through the lens correction and the geometry as the picture is. Toggling an overlay asks for a new preview. Checked by `fallback-overlays-smoke.mjs`: each channel counts every pixel, the pixels painted red are the clipped count (77,404 of 77,968 through JPEG), the editor's clipped share matches the server's (8.1 % against 8.11 %), and clipping and peaking appear when switched on.
+- **Auto-edit, measured before it was built** (2026-11-06; ROADMAP "Context-aware auto-edit"): the textbook estimators are implemented from their papers (`tonality_color::auto`: grey-world, white-patch at the 99th percentile, shades-of-grey, grey-edge; Reinhard's log-average key for exposure) and measured on this library with two tools, before any Auto button. **White balance** (`tonality-dev autowb 150 <library>`), the angle to each camera's own as-shot light over 150 RAWs from 2003 to 2026: grey-world 4.59° median (p90 14.1°), white-patch 4.52°, shades-of-grey p=4 4.38°, **p=6 4.13° (p90 12.2°)**, grey-edge p=1 4.35°, p=6 5.26°; a third or fewer within 3°. The camera's estimate is not the truth, but it has its own metering to go on, and every statistical method sits 4–5° from it — the level the literature reports for them — so on a RAW that recorded an as-shot white balance, replacing it would usually make things worse. **Exposure** (`tonality-dev autotone 150 <library>`), against the owner's own Lightroom `crs:Exposure2012` on 150 photos: leaving exposure at 0 is within 0.11 stop of the person on average, while the key asks for +1.36 on average and correlates 0.30. Even recentred, damped and gated (the best of 35 settings, checked on a held-out half) it does worse than nothing: 0.133 against 0.101. The person set Whites and Blacks on 13 of 170 photos. So Tonalité's default rendering is already where its owner leaves a photo, and **no automatic adjustment is wired in**. The estimators stay, tested, for what has no as-shot light to keep: shades-of-grey p=6 is the one to use there. Face-weighted exposure (`key_ev`'s weights) could not be measured without the models in the tool and is not wired either.
 - **Focus peaking, refined** (2026-11-06; ROADMAP "Subject-aware tools"): **Subject**, beside Focus peaking once the subject mask exists, peaks with the focus measure multiplied by the subject mask (`$lib/peaking`), so it answers "is the subject sharp?" rather than "where is anything sharp?"; the weighted mask replaces the focus mask's source, so the lens correction still moves it with the picture. **Eyes first**: while peaking is on, each face YuNet found has its eyes rated from the focus measure — the highest value within 15 % of the face's width of the eye's landmark, against the same threshold the view peaks at — and ringed over the photo, green when sharp, amber dashed when soft, largest face first, each with its score in its label. Checked by `web/scripts/peaking-smoke.mjs` on a portrait (both eyes rated, 87 % and 60 %; Subject takes the lit pixels from 1,038 to 471) and by eye in a crop that placed the rings on the eyes.
 - **Immich is 3.2.0** on the server (floating `v3` tag). The API behaviour relied on is unchanged from 3.1.0. `GET /api/users/me` needs `user.read`, so the sign-in key needs `user.read, asset.read, asset.view, asset.upload, asset.update, stack.create`.
 - **Uniform layouts** are mirrored by hand in `#[repr(C)]` Rust structs and checked against the WGSL by parsing it with naga in tests. `encase` 0.12 dropped glam support and `webgpu-utils` isn't needed: the browser packs uniforms with the same Rust code compiled to WebAssembly (`crates/color-wasm`).
@@ -913,17 +913,17 @@ Where the code differs from the text below, the code and these notes win.
 - **Proxies (milestone 2)** use LibRaw's half-size mode (2×2 binning, no interpolation): 0.3–0.5 s for a 45 MP NEF, ~2 s for a compressed RAF. The GPU demosaic of milestone 5 replaces this.
 - **XMP field names** follow the JSON parameters in PascalCase inside `sc:Sidecar/sc:Edit` (`sc:Ev`, `sc:TemperatureK`, …). The namespace URI is `https://sidecar.ls-tech.ca/ns/1.0/` and must never change.
 - **Library root:** the external library's template starts at `/mnt/storage/Photography/Library`.
-- **Lightroom-merged panorama DNGs** in JPEG XL, which LibRaw 0.22 can't decode, are read by `sidecar_raw::linear_dng` (see below).
+- **Lightroom-merged panorama DNGs** in JPEG XL, which LibRaw 0.22 can't decode, are read by `tonality_raw::linear_dng` (see below).
 - **GPU ingest (milestone 5):** vkdt's highlight pyramid and RCD are ported to WGSL; RCD is split into five full-texture passes instead of vkdt's shared-memory tiles. X-Trans proxies use 3×3 binning on the GPU; full-resolution X-Trans (export, loupe) still uses LibRaw's Markesteijn on the CPU — a WGSL port of LibRaw's code is the remaining step. LibRaw is built with OpenMP (a Fuji RAF opens in 0.2 s instead of 1.7 s).
 - **Export (milestone 6):** JPEG through `jpeg-encoder` (pure Rust, MIT/Apache + IJG) rather than mozjpeg. The worker streams NDJSON progress to the api, which relays it as SSE with `Last-Event-ID` replay. The outbox is reached through worker endpoints, so the api keeps `/cache` read-only.
 - **Detail (milestone 7):** denoise and sharpening are implemented from the published methods (à-trous wavelets with square-root variance stabilization and a per-image noise estimate; Richardson–Lucy on luminance), not ported — vkdt's denoise depends on per-camera noise profiles. The worker keeps the last two full-resolution buffers for loupe tiles.
 - **Internal library** roots can set `per_user = true`: Immich keeps a folder per user (storage label or id) before the template.
 - **Entry points (milestone 8):** Android share target hashes in the service worker and opens `/open?sha1=…` (keeping the file, so a photo nothing matches can be imported from the pick page); desktop pastes an Immich link, resolved through `GET /api/assets/{id}`.
-- **Development:** `./dev/serve` runs api + worker on the first free port from `127.0.0.1:8091`, the real library read-only, and a writable test copy under `testdata/cache/library`. It builds the `dev-serve` cargo profile (dependencies optimized, Sidecar's crates at `opt-level = 1`, incremental): touching `sidecar-color` rebuilds in 2 s instead of 22 s. Each git worktree has its own target directory, server state and container; sccache shares compiled dependencies between them. `--web` adds Vite's dev server for live reload. See `docs/ARCHITECTURE.md`.
+- **Development:** `./dev/serve` runs api + worker on the first free port from `127.0.0.1:8091`, the real library read-only, and a writable test copy under `testdata/cache/library`. It builds the `dev-serve` cargo profile (dependencies optimized, Tonalité's crates at `opt-level = 1`, incremental): touching `tonality-color` rebuilds in 2 s instead of 22 s. Each git worktree has its own target directory, server state and container; sccache shares compiled dependencies between them. `--web` adds Vite's dev server for live reload. See `docs/ARCHITECTURE.md`.
 - **First live run (2026-09-15):** share → resolve → develop → sidecar → export → upload → stack, against the real external library. The Immich *admin* key is scoped without `asset.read`, so stacks can't be checked from the CLI — only in the Immich app.
 - **Output space is a user setting** (§11), not a guess from `matchMedia`. It drives the develop uniform, the canvas, the loupe request and the export default together; the export sheet still overrides it for one export. The editor previewing in P3 while exports defaulted to sRGB was a real trap: saturated reds fit on screen and clipped in the file.
 - **Tint direction:** the slider names what happens to the *image*, as every editor does. Positive tint moves the assumed illuminant toward green so the photo goes magenta. It shipped inverted and is fixed; `positive_tint_moves_the_illuminant_toward_green` pins it.
-- **Where middle grey and white sit** (`PROCESS_VERSION` 3 and 4): `normalize.wgsl` puts sensor saturation at 1.0 linear, and the curve read middle grey at 0.18 of that and white at `0.18 × 2^4.5`. Both were wrong, and measurably: against the cameras' own JPEGs over **196 files, 11 bodies, 14 lenses, four brands**, a correctly exposed capture puts middle grey **1.15 stops lower** (so Sidecar rendered the camera's grey at −1.31 EV), and saturation sits **3.63 stops** over that grey, not 4.5 — so **no render ever reached display white**: 0 of 196 frames held a pixel there, and a blown window came out light grey. `Exposure::baseline_ev` (1.15) and `DEFAULT_WHITE_EV` (3.63) fix them; re-rendering all 196 puts grey at −0.01 EV and the brightest pixel on a clipping frame at 0.965 linear against 0.689. One constant for every camera deliberately — the per-body spread is barely larger than the spread within a body, and does not follow the exposure program. Both references are **stored per edit** (`baseline_ev`, `tone.white_zero_ev`) so an edit made before each bump renders exactly as it did and its sliders read where they were left.
+- **Where middle grey and white sit** (`PROCESS_VERSION` 3 and 4): `normalize.wgsl` puts sensor saturation at 1.0 linear, and the curve read middle grey at 0.18 of that and white at `0.18 × 2^4.5`. Both were wrong, and measurably: against the cameras' own JPEGs over **196 files, 11 bodies, 14 lenses, four brands**, a correctly exposed capture puts middle grey **1.15 stops lower** (so Tonalité rendered the camera's grey at −1.31 EV), and saturation sits **3.63 stops** over that grey, not 4.5 — so **no render ever reached display white**: 0 of 196 frames held a pixel there, and a blown window came out light grey. `Exposure::baseline_ev` (1.15) and `DEFAULT_WHITE_EV` (3.63) fix them; re-rendering all 196 puts grey at −0.01 EV and the brightest pixel on a clipping frame at 0.965 linear against 0.689. One constant for every camera deliberately — the per-body spread is barely larger than the spread within a body, and does not follow the exposure program. Both references are **stored per edit** (`baseline_ev`, `tone.white_zero_ev`) so an edit made before each bump renders exactly as it did and its sliders read where they were left.
 - **What a blown highlight does** (`PROCESS_VERSION` 5): the output transform clips at display white instead of rolling the top tenth off with a tanh shoulder — that shoulder never reached white (a neutral blown pixel came out at 252 of 255, and a channel had to reach 1.2 to encode 255), and clipping per channel bleaches a bright colour toward white as film does, one channel reaching the ceiling before the next. Above that, **colour fades to neutral over the last stop** (`Tone::highlight_bleach`, from 0.5 display-linear, complete at white): a detector's receptors saturate one after another so a bright colour loses its cast before it gets there, where `tone_apply`'s luminance-ratio scale holds chromaticity to the ceiling and leaves a coloured band beside anything that reached white. Measured: a blown window goes from no white at all to 12.2% pure white, its bright-but-coloured pixels 34.7% → 23.4%, and **midtone saturation unchanged on every frame tested** — only the top stop moves. A coverage-driven control for neutralising fully clipped pixels was built first and withdrawn: once the white point is right those pixels render at white, where the bleach neutralises them anyway. An edit from before the bump keeps the highlights it was approved with.
 - **The curve above middle grey** (`PROCESS_VERSION` 6): a straight segment in log-log — a stop of scene light for a stop of picture — meeting a shoulder `1 − (1 − t)ⁿ` that reaches white at `whiteEv` with no slope left over. Without a kink the knee is fixed at `(nH − W)/(n − 1)`, so the order is the whole choice, and it is **3** (`Tone::shoulder_order`), chosen from pictures. Against the logistic it replaces: a stop in is a stop out to +1.5 EV where the logistic held 0.74, paid for above +2.5 (0.42 against 0.50); on rendered frames local contrast in that band is 8–17% higher. Shadows are the logistic's throughout and are bit-identical. A fixed segment has no steepness for Contrast to set, so Contrast grades it as it grades a developed file, a power S-curve through encoded grey — the identity at 1, so grey stays where the segment puts it. An edit from before the bump keeps the logistic above grey. The uniform carries the shape in a new `tone_shape` lane and so grows to 432 bytes, verified against the WGSL by naga.
 - **Lens correction (§15), from the file first:** a survey of this library found who writes what. Sony ARW
@@ -931,30 +931,30 @@ Where the code differs from the text below, the code and these notes win.
   vignetting; Lightroom's DNGs carry `WarpRectilinear`/`FixVignetteRadial` opcodes; Nikon DSLRs, Canon, Olympus
   and Panasonic carry only on/off flags or unverified tables, and phones only `GainMap` shading. Each reading
   was checked against a second source rather than assumed — Sony distortion and CA against Lightroom's opcodes
-  for the same exposures (within a pixel) and against the camera's own JPEG (`sidecar-dev camera-jpeg`: 36 of
+  for the same exposures (within a pixel) and against the camera's own JPEG (`tonality-dev camera-jpeg`: 36 of
   36 frames align better through the table), Fujifilm vignetting against Lightroom's to 0.3 %. Sony's
   vignetting table is left unused: the ZV-1 writes shading-corrected sensor data (its JPEG adds 0.00 EV at the
   corners where the table asks for 0.3–0.8), so applying it would correct twice. Everything converts into
-  one radial model (`sidecar_color::lens`), sampled into 64 knots for a separate lens pass
+  one radial model (`tonality_color::lens`), sampled into 64 knots for a separate lens pass
   (`shaders/client/lens.wgsl`, bicubic reads) that runs before develop — in the browser only when a lens
   setting changes, on the server after denoise and sharpening, with loupe tiles cropping only the source the
   tile reads. A zoom about the optical centre keeps blank edges out of the frame. ExifTool reads the tags in
   the same run as the AF point; `META_REVISION` re-reads cached metadata without rebuilding proxies.
 - **lensfun for the rest:** the api fetches the database files from lensfun's repository on first start and
-  monthly (`[lensfun]` in `sidecar.toml`) and hands them to the worker, which has no internet route; cached
+  monthly (`[lensfun]` in `tonality.toml`) and hands them to the worker, which has no internet route; cached
   metadata is re-matched when a newer database arrives. Lenses are matched on ExifTool's `LensID` among
   lenses that fit the body's mount, requiring the same focal range and maximum aperture. The crop factor is
   lensfun's for the body, not ExifTool's: a ZV-1 writes a rounded "24 mm" equivalent, and that 6 % showed up
   as the profile's radius being off against the camera's own JPEG. Only sensor mosaics get lensfun: a linear
   DNG a program made (Lightroom's merges) was corrected by it already.
 - **JPEG XL linear DNGs:** Lightroom's panoramas since 2023 store linear RGB as JPEG XL tiles, which LibRaw
-  0.22 can't open; `sidecar_raw::linear_dng` reads the DNG structure and decodes them with `jxl-oxide`, a row
+  0.22 can't open; `tonality_raw::linear_dng` reads the DNG structure and decodes them with `jxl-oxide`, a row
   of tiles at a time in parallel, averaged down to the size asked for (a 40 MP merge: 2.7 s). The tiles are
   tagged BT.2100 with the sRGB curve and must be rendered with a linear transfer to get the DNG's values back.
   Every other Lightroom-made DNG in the library (deflate float HDR merges, lossy-JPEG panoramas, Enhanced
   CFA) already decodes through LibRaw. Exports of merges wider than the GPU's texture limit are rendered at
   that limit.
-- **Machine learning (`sidecar-ml`, in progress):** its own program, not part of the worker, so a
+- **Machine learning (`tonality-ml`, in progress):** its own program, not part of the worker, so a
   machine without the GPU for it never loads it and GPU memory comes back when it exits — burn only releases
   memory with its process. The worker will start it on demand with one end of a Unix socket pair as its
   stdin (framed JSON plus raw pixels, documented in `crates/ml/src/main.rs`); it exits after five idle
@@ -965,10 +965,10 @@ Where the code differs from the text below, the code and these notes win.
   fetch them pinned by SHA-256 and convert two, and `dev/ml-models` uses the same stages to regenerate the
   code. Weights are found by the names the generated code gives them, so code and weights must come from the
   same conversion: the conversions are made reproducible (tf2onnx's constant names canonicalised, burn's
-  random parameter ids stripped from the weight files) and pinned by hash, and the image compiles sidecar-ml
+  random parameter ids stripped from the weight files) and pinned by hash, and the image compiles tonality-ml
   after importing. burn is a pre-release, pinned exactly. Tuned kernels and the driver's shader cache must live on a
   volume (`--cache`): without them each start recompiles for 30–90 s; with them it is ready in 1–6 s.
-- **Masks (§15), the model-made kind:** the worker starts `sidecar-ml` when a photo's masks are first asked
+- **Masks (§15), the model-made kind:** the worker starts `tonality-ml` when a photo's masks are first asked
   for (`crates/worker/src/ml.rs`), develops the proxy at default settings — a normal-looking photo, what the
   models were trained on — and caches `subject`, `skin`, `face-skin`, `body-skin`, `hair`, `clothes` and the
   faces beside the photo's proxies, in the proxy's frame (oriented, before lens correction), keyed like the
@@ -978,7 +978,7 @@ Where the code differs from the text below, the code and these notes win.
   mask (`EditParams.masks`, at most 8): the develop pass samples each mask and adds `wₖ ×` its exposure (in
   stops, before the tone map), white balance (camera-space gains), contrast and saturation (after the tone
   map). An edit without masks serializes as before, so no ETag, history id or export record moves, and no
-  `ProcessVersion` bump was needed: an older Sidecar keeps masks it can't render, and entries a newer one adds
+  `ProcessVersion` bump was needed: an older Tonalité keeps masks it can't render, and entries a newer one adds
   (a `kind`) are carried and skipped here. The first masks on a new install take minutes while burn tunes
   itself to the GPU; after that a photo's masks take seconds, once.
 - **The camera's rendering beside the edit:** the worker extracts the largest JPEG the camera embedded in a RAW
@@ -1002,7 +1002,7 @@ Where the code differs from the text below, the code and these notes win.
 - **Depth effects (§15): lens blur and haze by distance.** A pass between the lens pass and develop, on
   camera-native linear light, so a blurred highlight spreads as the light it is and haze is light in the scene
   before white balance sees it (`shaders/depth/effects.wgsl` and three `client/depth_*.wgsl` entries, the same
-  WGSL in the browser and the worker; uniform packed by `sidecar_color::depth::pack`, 64 bytes). *Haze*:
+  WGSL in the browser and the worker; uniform packed by `tonality_color::depth::pack`, 64 bytes). *Haze*:
   transmittance `t = exp(−τ·(1 − nearness))`, τ up to 3 at ±100; adding mixes toward the airlight, removing
   inverts that with t floored at 0.2. The airlight is the mean camera RGB of the farthest 3 % of the photo,
   estimated by the worker with the depth mask (`depth.json`, listed with the masks; `MASK_REVISION` 3).
@@ -1039,7 +1039,7 @@ Where the code differs from the text below, the code and these notes win.
   in the browser and on export), so strokes still add to or take from the band it selects, and the develop
   pass is unchanged. A new depth layer starts as the nearer half (50–100, feather 15). A mirror's reflection
   sits at the mirror's distance, where Apple's Portrait matte counts it as subject.
-- **Crop and straighten (§15):** `sidecar_color::geometry` turns `EditParams.geometry` — quarter turns, a
+- **Crop and straighten (§15):** `tonality_color::geometry` turns `EditParams.geometry` — quarter turns, a
   mirror, straighten, Vertical and Horizontal keystone (a virtual camera tilt of up to 30° with a focal length of
   0.8 picture diagonals, Aspect for the stretch that leaves), and a crop — into one projective map from the
   output to the lens-corrected picture. It is applied *after* develop, which is per pixel: the editor's view

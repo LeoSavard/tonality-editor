@@ -11,7 +11,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 
 	let { edit, onchange, oncommit }: SectionProps = $props();
 
-	/** The developers `sidecar_color::developer` knows, and what each does. Generic, as developers are. */
+	/** The developers `tonality_color::developer` knows, and what each does. Generic, as developers are. */
 	const DEVELOPERS = [
 		{ id: 'standard', label: 'Standard', note: 'A general-purpose developer: the film as its datasheet shows it.' },
 		{ id: 'fine-grain', label: 'Fine grain', note: 'A solvent developer: smaller, smoother grain.' },
@@ -80,7 +80,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 	}
 
 	const zone = (v: number) => (v === 0 ? 'N (normal)' : `N${v > 0 ? '+' : '−'}${decimals(Math.abs(v), 1)}`);
-	/** Black and white printed or made as (`sidecar_color::process`). */
+	/** Black and white printed or made as (`tonality_color::process`). */
 	const PROCESSES = [
 		{ id: '', label: 'Silver gelatin', note: 'A black-and-white print on paper, as the film renders it.' },
 		{ id: 'cyanotype', label: 'Cyanotype', note: 'Prussian blue on cotton paper: the iron process, its blue and its short range of tones computed from the pigment and the paper.' },
@@ -106,7 +106,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 			<button type="button" class="underline disabled:opacity-40" disabled={busy} onclick={() => remove(chosen.id)}>Remove from this install</button>
 		</Help>
 	{:else}
-		<Help>A stock is read from its maker's datasheet into a stock file and imported here; Sidecar ships none (<a class="underline" href="/help/stocks">how to make one</a>).</Help>
+		<Help>A stock is read from its maker's datasheet into a stock file and imported here; Tonalité ships none (<a class="underline" href="/help/stocks">how to make one</a>).</Help>
 	{/if}
 	<div class="flex items-center gap-2 text-xs">
 		<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-raised px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import a stock file…</button>

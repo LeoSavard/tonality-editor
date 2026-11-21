@@ -1,5 +1,5 @@
 [package]
-name = "sidecar-engine"
+name = "tonality-engine"
 description = "Headless wgpu device and the develop pass, shared by the worker and the parity harness"
 edition.workspace = true
 license.workspace = true
@@ -8,12 +8,12 @@ version.workspace = true
 [dependencies]
 anyhow.workspace = true
 bytemuck.workspace = true
-sidecar-uniform.workspace = true
+tonality-uniform.workspace = true
 half.workspace = true
 pollster.workspace = true
 wgpu.workspace = true
-sidecar-shaders.workspace = true
-sidecar-color.workspace = true
+tonality-shaders.workspace = true
+tonality-color.workspace = true
 
 [dev-dependencies]
-sidecar-uniform = { workspace = true, features = ["check"] }
+tonality-uniform = { workspace = true, features = ["check"] }

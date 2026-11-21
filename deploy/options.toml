@@ -1,10 +1,10 @@
 # What `./install` offers. The installer learns of an option here and nowhere else (docs/INTEGRATION-PLAN-3.md).
 #
-# `[[option]]` is a module (docs/MODULES.md): ticking it builds the image with its cargo feature of `sidecar`.
+# `[[option]]` is a module (docs/MODULES.md): ticking it builds the image with its cargo feature of `tonality`.
 #   id        the module's name, as `GET /api/capabilities` reports it
 #   title     the checklist's line
 #   about     one sentence, shown beside the title and when a later version adds the option
-#   feature   the cargo feature it turns on (crates/sidecar/Cargo.toml)
+#   feature   the cargo feature it turns on (crates/tonality/Cargo.toml)
 #   requires  the options ticking it ticks too: the modules its feature turns on
 #   ml        true: the image is built with `--target ml` (the models, about 4 GB of GPU memory)
 #
@@ -14,7 +14,7 @@
 #   default    what a first install proposes, and what a later version's new switch starts as
 #   alone      true: asked on every first install and edit, whatever was chosen; false: only in the checklist
 #
-# `cargo test -p sidecar-api` checks this file against the `full` feature, `MODULES` and docs/MODULES.md, and
+# `cargo test -p tonality-api` checks this file against the `full` feature, `MODULES` and docs/MODULES.md, and
 # that it stays in the plain form the installer reads: one `key = value` per line; values are a "string" without
 # quotes or # inside, true or false, or a list of strings on one line.
 

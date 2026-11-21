@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: develop/tone.wgsl
-// Film rendering (DESIGN.md §7, "Colour film"; module `film`; `sidecar_color::params::Film`): the approximation
+// Film rendering (DESIGN.md §7, "Colour film"; module `film`; `tonality_color::params::Film`): the approximation
 // that needs no stock — each channel through the base curve on its own, as each of a colour film's three layers
 // has its own characteristic curve — and halation.
 
@@ -17,7 +17,7 @@ fn film_curve_in(c: vec3f, tone: vec4f, spread: f32) -> vec3f {
   return vec3f(tone_curve_stops(xs.r, tone), tone_curve_stops(xs.g, tone), tone_curve_stops(xs.b, tone));
 }
 
-// `HALATION_GREEN` in `sidecar_color::params`: the share of the halo the green layer sees.
+// `HALATION_GREEN` in `tonality_color::params`: the share of the halo the green layer sees.
 const HALATION_GREEN = 0.15;
 
 // Halation (`Film.halation`): the red layer's exposure around this place (`halo`, blurred over the base's

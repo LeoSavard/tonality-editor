@@ -6,7 +6,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 real_docker="$(command -v docker || true)"
-work="$(mktemp -d "${TMPDIR:-/tmp}/sidecar-test-install.XXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/tonality-test-install.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 stub="$work/bin"; images="$work/images"; mkdir -p "$stub" "$images" "$work/photos/a" "$work/stocks"
@@ -26,7 +26,7 @@ case "$1" in
     case "$1" in
       version) echo "Docker Compose version stub" ;;
       ls) echo "[]" ;;
-      exec) sed -n 's/^modules=//p' "$dir/sidecar.install" | tr ',' '\n' ;;
+      exec) sed -n 's/^modules=//p' "$dir/tonality.install" | tr ',' '\n' ;;
     esac ;;
   image)
     f="$(file_of "${*: -1}")"; [[ -f "$f" ]] && cat "$f" || exit 1 ;;
@@ -49,7 +49,7 @@ cat > "$stub/fetch" <<'EOF'
 case "$1" in
   */api/health) printf '200\nok' ;;
   */api/capabilities)
-    m="$(sed -n 's/^modules=//p' "$STUB_DIR/sidecar.install")"
+    m="$(sed -n 's/^modules=//p' "$STUB_DIR/tonality.install")"
     printf '200\n{"gpu":true,"modules":[%s]}' "$(sed 's/[^,][^,]*/"&"/g' <<< "$m")" ;;
 esac
 EOF
@@ -63,14 +63,14 @@ check() {
 }
 has() { grep -qF -- "$2" "$1"; }
 lacks() { ! grep -qF -- "$2" "$1"; }
-setting() { sed -n "s/^$2=//p" "$1/sidecar.install"; }
+setting() { sed -n "s/^$2=//p" "$1/tonality.install"; }
 last_build() { grep '^docker build ' "$STUB_LOG" | tail -1; }
 
 # run DIR INPUT ARGS…: the installer with the stand-ins, INPUT on standard input; its stderr in $work/err.
 run() {
   local d="$1" input="$2"; shift 2
-  STUB_DIR="$d" PATH="$stub:$PATH" SIDECAR_INSTALL_FETCH="$stub/fetch" SIDECAR_INSTALL_WAIT=4 \
-    SIDECAR_INSTALL_RELEASE="${release-}" STUB_PULLABLE="${pullable-}" \
+  STUB_DIR="$d" PATH="$stub:$PATH" TONALITY_INSTALL_FETCH="$stub/fetch" TONALITY_INSTALL_WAIT=4 \
+    TONALITY_INSTALL_RELEASE="${release-}" STUB_PULLABLE="${pullable-}" \
     "$here/install" --dir "$d" "$@" <<< "$input" > "$work/out" 2> "$work/err"
 }
 answers=(--set "photos=$work/photos/a" --set port=18080 --set gpu=none --set user=1000:1000
@@ -96,7 +96,7 @@ run "$all" ''
 check "2. Enter keeps: the same build line" [ "$(last_build)" = "$first_build" ]
 check "2. the keep prompt is shown" has "$work/err" "Enter) Keep these settings"
 check "2. no other question" bash -c '[ "$(grep -c "]: \|^Enter or e: " "$1")" = 1 ]' _ "$work/err"
-check "2. the image before is kept for --back" [ -f "$images/sidecar_previous-t-all" ]
+check "2. the image before is kept for --back" [ -f "$images/tonality_previous-t-all" ]
 
 # 3. The options gain one; installed with "everything": announced, on, in the build.
 options="$work/options.toml"
@@ -111,7 +111,7 @@ feature = "prints"
 requires = []
 ml = false
 EOF
-SIDECAR_INSTALL_OPTIONS="$options" run "$all" ''
+TONALITY_INSTALL_OPTIONS="$options" run "$all" ''
 check "3. a new option is announced" has "$work/err" "[x] Print sizes"
 check "3. on, because the install was everything" has "$work/err" '(on: you chose "everything")'
 check "3. and ticked" grep -q ',prints$' <<< "$(setting "$all" modules)"
@@ -124,26 +124,26 @@ run "$chosen" $'3\n1 4\nn\ny' "${answers[@]}" --set project=t-chosen --set stock
 check "4. a checklist builds what was ticked" grep -q -- '--build-arg FEATURES=luts,film --target runtime' <<< "$(last_build)"
 check "4. browser RAW asked in the checklist" grep -q -- '--build-arg BROWSER_RAW=1' <<< "$(last_build)"
 check "4. the stock folder is imported" has "$STUB_LOG" "stock import --state /state /import/stocks"
-SIDECAR_INSTALL_OPTIONS="$options" run "$chosen" ''
+TONALITY_INSTALL_OPTIONS="$options" run "$chosen" ''
 check "4. the new option is announced" has "$work/err" "[ ] Print sizes"
 check "4. off, with how to add it" has "$work/err" "(off: press e to add it)"
 check "4. not ticked" [ "$(setting "$chosen" modules)" = luts,film ]
 check "4. not built" grep -q -- 'FEATURES=luts,film ' <<< "$(last_build)"
-SIDECAR_INSTALL_OPTIONS="$options" run "$chosen" ''
+TONALITY_INSTALL_OPTIONS="$options" run "$chosen" ''
 check "4. a third run doesn't announce it again" lacks "$work/err" "New in this version"
 
 # 5. Edit changes one answer and keeps the rest. A probe on a copy counts the questions before the port's.
 cp -r "$chosen" "$work/probe"
 enters() { local n="$1" out=""; while (( n-- > 0 )); do out+=$'\n'; done; REPLY="$out"; }
 enters 40; many="$REPLY"
-SIDECAR_INSTALL_OPTIONS="$options" run "$work/probe" "e$many" || { cat "$work/err"; exit 1; }
+TONALITY_INSTALL_OPTIONS="$options" run "$work/probe" "e$many" || { cat "$work/err"; exit 1; }
 before="$(grep ']: \|^Enter or e: ' "$work/err" | grep -n 'The port' | cut -d: -f1)"
 enters $((before - 2)); input="e"$'\n'"$REPLY""18181$many"
-cp "$chosen/sidecar.install" "$work/before.install"
-SIDECAR_INSTALL_OPTIONS="$options" run "$chosen" "$input"
+cp "$chosen/tonality.install" "$work/before.install"
+TONALITY_INSTALL_OPTIONS="$options" run "$chosen" "$input"
 check "5. edit changes the port" [ "$(setting "$chosen" port)" = 18181 ]
 check "5. and keeps the rest" bash -c 'diff <(grep -v "^port=" "$1" | sort) <(grep -v "^port=" "$2" | sort)' _ \
-  "$work/before.install" "$chosen/sidecar.install"
+  "$work/before.install" "$chosen/tonality.install"
 check "5. the compose file follows" has "$chosen/compose.yaml" '"127.0.0.1:18181:8080"'
 
 # Read-only folders, one of them left writable.
@@ -153,12 +153,12 @@ run "$work/ro" '' --core "${answers[@]}" --set "photos=$work/photos/a:$work/phot
 check "read-only: the folder mounted :ro" has "$work/ro/compose.yaml" "$work/photos/a:/photos/a:ro\""
 check "read-only: but the one listed writable, not" has "$work/ro/compose.yaml" "$work/photos/b:/photos/b\""
 
-# --config with the configuration where a generated sidecar.toml would go: kept, used as it is.
+# --config with the configuration where a generated tonality.toml would go: kept, used as it is.
 mkdir -p "$work/cfg"
-printf '[[roots]]\nname = "a"\nmount = "/photos/a"\n' > "$work/cfg/sidecar.toml"
-run "$work/cfg" '' --core --config "$work/cfg/sidecar.toml" "${answers[@]}" --set "mount_0=$work/photos/a" \
+printf '[[roots]]\nname = "a"\nmount = "/photos/a"\n' > "$work/cfg/tonality.toml"
+run "$work/cfg" '' --core --config "$work/cfg/tonality.toml" "${answers[@]}" --set "mount_0=$work/photos/a" \
   --set heif=0 --set browser_raw=1 --set project=t-cfg || { cat "$work/err"; exit 1; }
-check "--config in the install's folder: kept" has "$work/cfg/sidecar.toml" 'mount = "/photos/a"'
+check "--config in the install's folder: kept" has "$work/cfg/tonality.toml" 'mount = "/photos/a"'
 check "--config: its root mounted" has "$work/cfg/compose.yaml" "$work/photos/a:/photos/a\""
 
 # 6. Ticking depth ticks masks.
@@ -186,12 +186,12 @@ else
 fi
 
 # --back starts the install before, with its settings, and a second --back returns.
-installed="$(cat "$images/sidecar_installed-t-chosen")"; previous="$(cat "$images/sidecar_previous-t-chosen")"
+installed="$(cat "$images/tonality_installed-t-chosen")"; previous="$(cat "$images/tonality_previous-t-chosen")"
 run "$chosen" '' --back
-check "--back: the image before is installed" [ "$(cat "$images/sidecar_installed-t-chosen")" = "$previous" ]
+check "--back: the image before is installed" [ "$(cat "$images/tonality_installed-t-chosen")" = "$previous" ]
 check "--back: with its settings" [ "$(setting "$chosen" port)" = 18080 ]
 run "$chosen" '' --back
-check "--back twice returns" [ "$(cat "$images/sidecar_installed-t-chosen")" = "$installed" ]
+check "--back twice returns" [ "$(cat "$images/tonality_installed-t-chosen")" = "$installed" ]
 
 # A published image is pulled when the clone is at its release and the choices are exactly that image's.
 version="$(awk -F'"' '/^\[workspace.package\]/ { p = 1 } p && /^version = / { print $2; exit }' "$here/Cargo.toml")"

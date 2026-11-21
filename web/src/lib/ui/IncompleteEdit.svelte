@@ -37,7 +37,7 @@ module's specifics: a module that can load something passes its control in. -->
 			{#each shown as n, i (i)}
 				<li class="grid gap-1.5 rounded bg-raised p-2 text-xs">
 					{#if n.kind === 'module'}
-						<span><span class="font-medium">{MODULES[n.name] ?? n.name}</span>: this build of Sidecar doesn't include it.</span>
+						<span><span class="font-medium">{MODULES[n.name] ?? n.name}</span>: this build of Tonalité doesn't include it.</span>
 					{:else if n.kind === 'stock'}
 						<span>The film stock <span class="font-medium">“{n.id}”</span>: its file isn't in this install.</span>
 					{:else}

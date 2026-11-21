@@ -1,10 +1,10 @@
 # Tracing scripts for stock files
 
 Worked examples of [docs/STOCKS.md](../../docs/STOCKS.md): scripts that read film datasheets' graphs and write
-Sidecar stock files. They come from the original project's `crates/color/film-data/`. They hold no maker's data:
-they work only on sheets you fetch yourself, and what they write stays with you (Sidecar ships no stock). They
+Tonalité stock files. They come from the original project's `crates/color/film-data/`. They hold no maker's data:
+they work only on sheets you fetch yourself, and what they write stays with you (Tonalité ships no stock). They
 are outside every crate and every build. A sheet they do not cover is traced by whatever means, and checked with
-`sidecar-dev stock check`.
+`tonality-dev stock check`.
 
 Python 3 with Pillow; `pdfimages` and `pdftocairo` from poppler. Run each from a directory holding the sheet's
 extracted graphs; the output is a stock file.
@@ -36,7 +36,7 @@ python3 tools/stocks/sheets/sfx.py > sfx.txt && python3 tools/stocks/sheets/sfx_
 python3 tools/stocks/sheets/emit.py .            # tri-x-400.json, tri-x-320.json, sfx-200.json
 
 # Then, for each file
-./dev/run cargo run -q -p sidecar-devtools --features film -- stock check tri-x-400.json
+./dev/run cargo run -q -p tonality-devtools --features film -- stock check tri-x-400.json
 ```
 
 Each tracer's header says how its graph is calibrated (gridlines, ticks or the vector frame). The index numbers
@@ -50,6 +50,6 @@ What these readings found, as `stock check` reports it:
 - HP5 Plus passes. Its traced spectrogram covers 350–698 nm (the tracer's columns through its ticks; the graph's
   own axis was not re-read); its trace meets the axis by 660 nm, so it is read as zero from there to 730 nm (zero
   stays zero, docs/STOCKS.md).
-- PROVIA 100F is refused: a colour stock, which Sidecar does not render yet. Its sensitivities are plotted over
+- PROVIA 100F is refused: a colour stock, which Tonalité does not render yet. Its sensitivities are plotted over
   400–700 nm and the blue layer's is not at the floor at 400 nm; its dyes are plotted over 388–719 nm and are
   not at zero at either end.

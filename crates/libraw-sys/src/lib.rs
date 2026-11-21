@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Raw FFI to shim/shim.h. See the `sidecar-raw` crate for the safe API.
+//! Raw FFI to shim/shim.h. See the `tonality-raw` crate for the safe API.
 #![allow(non_camel_case_types)]
 
 use std::ffi::{c_char, c_int, c_void};

@@ -61,14 +61,14 @@ fn masks_round_trip_and_can_be_removed() {
     let roots = [tmp.path().canonicalize().unwrap()];
     let original = fixture(tmp.path(), "DSC_2.NEF");
     let mut edit = EditParams::default();
-    edit.masks.push(sidecar_color::params::MaskAdjustment {
+    edit.masks.push(tonality_color::params::MaskAdjustment {
         mask: "subject".into(),
         invert: true,
         exposure: 0.5,
         contrast: -20.0,
         ..Default::default()
     });
-    edit.masks.push(sidecar_color::params::MaskAdjustment {
+    edit.masks.push(tonality_color::params::MaskAdjustment {
         mask: "skin".into(),
         temperature: 15.0,
         amount: 60.0,
@@ -87,8 +87,8 @@ fn masks_round_trip_and_can_be_removed() {
 /// are arrays inside structs inside an array — and a geometry reset removes it from the file.
 #[test]
 fn geometry_and_brushed_layers_round_trip() {
-    use sidecar_color::geometry::{Crop, Geometry};
-    use sidecar_color::params::{MaskAdjustment, Stroke};
+    use tonality_color::geometry::{Crop, Geometry};
+    use tonality_color::params::{MaskAdjustment, Stroke};
     let tmp = tempfile::tempdir().unwrap();
     let roots = [tmp.path().canonicalize().unwrap()];
     let original = fixture(tmp.path(), "DSC_3.NEF");
@@ -185,7 +185,7 @@ fn lens_round_trips_and_is_absent_from_disk_when_off() {
     );
 
     let edit = EditParams {
-        lens: Some(sidecar_color::params::Lens {
+        lens: Some(tonality_color::params::Lens {
             profile: "fujifilm/xf16mmf14".into(),
             distortion: 80.0,
             ..Default::default()
@@ -254,7 +254,7 @@ fn keeps_fields_from_a_newer_sidecar_and_exports() {
     );
 }
 
-/// An export downloaded and later sent to Immich (by an older Sidecar) is one file: the second record fills the
+/// An export downloaded and later sent to Immich (by an older Tonalité) is one file: the second record fills the
 /// first in rather than making a second version of the same render, and keeps the time the file was made.
 #[test]
 fn recording_the_same_render_twice_fills_one_entry_in() {
@@ -480,7 +480,7 @@ mod history {
         let roots = [tmp.path().canonicalize().unwrap()];
         let original = fixture(tmp.path(), "IMG_1.HEIC");
         let with_lens = EditParams {
-            lens: Some(sidecar_color::params::Lens {
+            lens: Some(tonality_color::params::Lens {
                 profile: "a/b".into(),
                 ..Default::default()
             }),
@@ -544,11 +544,11 @@ mod history {
     fn a_field_left_out_is_removed_in_the_version_that_left_it_out() {
         let mut h = History::begin(&EditParams::default());
         let shaped = EditParams {
-            geometry: Some(sidecar_color::geometry::Geometry {
+            geometry: Some(tonality_color::geometry::Geometry {
                 angle: 3.0,
                 ..Default::default()
             }),
-            masks: vec![sidecar_color::params::MaskAdjustment {
+            masks: vec![tonality_color::params::MaskAdjustment {
                 mask: "subject".into(),
                 exposure: 1.0,
                 ..Default::default()
@@ -732,8 +732,8 @@ mod history {
             )
             .unwrap();
         };
-        let wb = sidecar_color::params::WhiteBalance {
-            mode: sidecar_color::params::WhiteBalanceMode::Custom,
+        let wb = tonality_color::params::WhiteBalance {
+            mode: tonality_color::params::WhiteBalanceMode::Custom,
             temperature_k: 5460.0,
             tint: 15.0,
         };
@@ -1209,7 +1209,7 @@ mod history {
 }
 
 /// Saving writes the edit as it is now: a field this version knows and leaves out (at its default) is gone
-/// from the file, however the last save had it, while what a newer Sidecar wrote — a field this version doesn't
+/// from the file, however the last save had it, while what a newer Tonalité wrote — a field this version doesn't
 /// know, at the top or inside one it does — is carried along.
 #[test]
 fn saving_drops_known_fields_left_out_and_keeps_unknown_ones() {
@@ -1217,11 +1217,11 @@ fn saving_drops_known_fields_left_out_and_keeps_unknown_ones() {
     let roots = [tmp.path().canonicalize().unwrap()];
     let original = fixture(tmp.path(), "DSC_9.NEF");
     let shaped = EditParams {
-        geometry: Some(sidecar_color::geometry::Geometry {
+        geometry: Some(tonality_color::geometry::Geometry {
             angle: 3.0,
             ..Default::default()
         }),
-        masks: vec![sidecar_color::params::MaskAdjustment {
+        masks: vec![tonality_color::params::MaskAdjustment {
             mask: "subject".into(),
             exposure: 1.0,
             ..Default::default()
@@ -1297,8 +1297,8 @@ fn settings_left_out_at_zero_are_turned_off_in_the_file_and_the_history() {
 
 use crate::history::ORIGINAL;
 
-/// The original is the absence of an edit, so it is this file as Sidecar renders it today: a history begun by
-/// an older Sidecar must not hand back *its* defaults as though someone had chosen them.
+/// The original is the absence of an edit, so it is this file as Tonalité renders it today: a history begun by
+/// an older Tonalité must not hand back *its* defaults as though someone had chosen them.
 #[test]
 fn the_original_is_todays_rendering_however_old_the_history_is() {
     let mut as_json = serde_json::to_value(History::begin(&EditParams::default())).unwrap();
@@ -1311,7 +1311,7 @@ fn the_original_is_todays_rendering_however_old_the_history_is() {
     assert_eq!(
         old.version_of(ORIGINAL).unwrap(),
         EditParams::default(),
-        "the original is this file as Sidecar renders it today, whatever the history was begun under"
+        "the original is this file as Tonalité renders it today, whatever the history was begun under"
     );
 }
 

@@ -8,7 +8,7 @@
 //! `AsShotNeutral`, colour from `ColorMatrix1/2`. Only what that needs is read from the TIFF structure; the
 //! rest of the EXIF comes from ExifTool, as for any file LibRaw doesn't handle.
 //!
-//! The same module reads what Sidecar writes itself (`dng_write`): linear RGB as 16- or 32-bit IEEE floats in
+//! The same module reads what Tonalité writes itself (`dng_write`): linear RGB as 16- or 32-bit IEEE floats in
 //! Deflate tiles with the floating-point predictor, the DNG specification's float layout. There white is 1.0
 //! and a value above it is light, not clipping.
 //!
@@ -17,7 +17,7 @@
 
 use std::path::Path;
 
-use sidecar_color::camera::{Calibration, CameraColor, dng_xyz_to_camera};
+use tonality_color::camera::{Calibration, CameraColor, dng_xyz_to_camera};
 
 use crate::{RawInfo, SensorKind, SourceKind};
 
@@ -183,7 +183,7 @@ fn first(tags: &Tags, tag: u16) -> Option<f64> {
 }
 
 /// Linear RGB this module decodes: JPEG XL tiles (Lightroom's merges, Apple's ProRAW), or float samples in
-/// Deflate tiles (Sidecar's own).
+/// Deflate tiles (Tonalité's own).
 fn decodable(main: &Tags) -> bool {
     first(main, 262) == Some(34892.0)
         && match first(main, 259) {
@@ -222,10 +222,10 @@ fn matrix(tags: &Tags, tag: u16) -> Option<[[f64; 3]; 3]> {
     (v.len() >= 9).then(|| [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], v[8]]])
 }
 
-/// The camera profile a DNG (or a DCP file's) first IFD carries (`sidecar_color::dcp`): its name, forward
+/// The camera profile a DNG (or a DCP file's) first IFD carries (`tonality_color::dcp`): its name, forward
 /// matrices and hue/saturation tables, each with its calibration's temperature. `None` without any of them.
-fn dcp_profile(ifd0: &Tags) -> Option<Box<sidecar_color::dcp::Profile>> {
-    use sidecar_color::dcp::{HsvTable, Profile};
+fn dcp_profile(ifd0: &Tags) -> Option<Box<tonality_color::dcp::Profile>> {
+    use tonality_color::dcp::{HsvTable, Profile};
     let temperature = |tag: u16| {
         first(ifd0, tag)
             .and_then(|code| crate::illuminant_temperature(code as u16))
@@ -274,7 +274,7 @@ fn dcp_profile(ifd0: &Tags) -> Option<Box<sidecar_color::dcp::Profile>> {
 }
 
 /// The camera profile in a DNG or a DCP file, read whole (a profile's tables can sit anywhere in it).
-pub fn profile_in(path: &Path) -> Option<sidecar_color::dcp::Profile> {
+pub fn profile_in(path: &Path) -> Option<tonality_color::dcp::Profile> {
     let d = std::fs::read(path).ok()?;
     let le = match d.get(0..2)? {
         b"II" => true,

@@ -1,10 +1,10 @@
-Sidecar
-Copyright Sidecar contributors
+Tonalité
+Copyright Tonalité contributors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-Sidecar builds on the work of others. Full licence texts for every dependency and ported file are in
-THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/sidecar/.
+Tonalité builds on the work of others. Full licence texts for every dependency and ported file are in
+THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonality/.
 
 - LibRaw — LibRaw LLC, used under CDDL-1.0; LibRaw builds on dcraw by Dave Coffin. Also compiled to WebAssembly
   for developing in the browser alone, in images built with `BROWSER_RAW=1` (the default).
@@ -20,7 +20,7 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/sideca
 - lensfun database — the lensfun contributors (CC BY-SA 3.0): lens calibrations downloaded at run time for
   lenses whose files carry no correction; not shipped in the image. The lensfun library is not used.
 - libheif — Dirk Farin (LGPL-3.0-or-later), only in images built with `--build-arg HEIF=1`, never linked:
-  Sidecar runs a HEIF decoder as a separate program. The published image ships none.
+  Tonalité runs a HEIF decoder as a separate program. The published image ships none.
 - jpeg-encoder — this software is based in part on the work of the Independent JPEG Group.
 - Compact-ICC-Profiles — Clinton Ingram (CC0-1.0).
 - LittleCMS — Marti Maria Saguer (MIT), compiled in through lcms2-sys and lcms2 (Kornel Lesiński, MIT), only in
@@ -29,7 +29,7 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/sideca
   `merge` module's tools).
 - wgpu and naga — the wgpu contributors (MIT OR Apache-2.0).
 - burn and CubeCL — Tracel AI and the burn contributors (MIT OR Apache-2.0): the machine-learning runtime in
-  sidecar-ml (the `masks` module).
+  tonality-ml (the `masks` module).
 - YuNet face detector — Shiqi Yu, via OpenCV Zoo (MIT).
 - BiRefNet — Peng Zheng and contributors (MIT), as exported to ONNX by onnx-community.
 - MediaPipe multi-class selfie segmentation — Google (Apache-2.0).

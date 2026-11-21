@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: detail/common.wgsl
 // Linear RGB → variance-stabilized opponent channels: luminance through a square-root transform, so photon
 // noise becomes signal-independent, and the chroma differences scaled by the same derivative. Alpha passes
@@ -7,7 +7,7 @@
 //   0  the fixed one, y = 2·sqrt(luminance + ε) — Poisson noise with one assumed read-noise floor, which is
 //      what an edit saved before PROCESS_VERSION 8 was denoised with;
 //   1  the generalized Anscombe transform for this photo's measured noise, σ² = a·y + b
-//      (`sidecar_engine::noise`; a in P.a, b in P.b): unit-variance noise at every level, shadows to highlights.
+//      (`tonality_engine::noise`; a in P.a, b in P.b): unit-variance noise at every level, shadows to highlights.
 
 @group(0) @binding(0) var<uniform> P: DetailParams;
 @group(0) @binding(1) var src: texture_2d<f32>;

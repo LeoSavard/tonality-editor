@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/brush_params.wgsl
 // Brush strokes onto a mask (DESIGN.md §15), one stroke at a time: each segment of the path is drawn as a
 // capsule — a quad around it, the fragment measuring its distance to the segment — into a coverage target

@@ -41,7 +41,7 @@ they carry consequences a person must accept one by one and so are never part of
   why the published image has none). Always asked on its own, default off.
 - `browser-raw` — LibRaw in the browser (needs Emscripten at build time). Default on.
 
-A test (`cargo test -p sidecar-api`) fails when the file and the `full` feature disagree, so a module cannot be
+A test (`cargo test -p tonality-api`) fails when the file and the `full` feature disagree, so a module cannot be
 added to the build without becoming a checkbox, and the other way round.
 
 ### 2. What it asks
@@ -49,7 +49,7 @@ added to the build without becoming a checkbox, and the other way round.
 **First install.** Three choices, then the checklist only for the third:
 
 ```
-Which parts of Sidecar do you want?
+Which parts of Tonalité do you want?
   1) Everything           all seven modules, and whatever later versions add
   2) The core only        the editor, nothing else
   3) Let me choose        a checklist
@@ -63,12 +63,12 @@ Then only the questions the ticked options need:
 - `immich`: Immich's address, the admin key's file (optional), whether cookies are `Secure`;
 - `film`: a folder of stock files to import (optional), and the two standards' files for colour stocks
   (optional; without them a colour stock is listed and not rendered, as today);
-- or, instead of the folder questions, `--config my.toml`: an existing `sidecar.toml` used as it is.
+- or, instead of the folder questions, `--config my.toml`: an existing `tonality.toml` used as it is.
 
 **Every later run** starts from what was answered before:
 
 ```
-Sidecar is installed with: everything (luts, proof, copies, film, immich, masks, depth), HEIC on.
+Tonalité is installed with: everything (luts, proof, copies, film, immich, masks, depth), HEIC on.
 Photos: /mnt/photos   Port: 8080   GPU: NVIDIA
 
   Enter) Keep these settings
@@ -99,7 +99,7 @@ seen.
 
 ### 3. What it remembers
 
-`sidecar.install` beside the compose file it writes (`--dir`, default `./deploy/installed/`, git-ignored): plain
+`tonality.install` beside the compose file it writes (`--dir`, default `./deploy/installed/`, git-ignored): plain
 `key=value` lines, readable and editable by hand.
 
 ```
@@ -117,14 +117,14 @@ declined.
 ### 4. What it builds, writes and starts
 
 - **Builds** `docker build --build-arg FEATURES=<the features> [--target ml] [--build-arg HEIF=1] …`, tagged
-  `sidecar:<version>-<short hash of the options>` and `sidecar:installed`. The image that was `installed` before
-  is kept as `sidecar:previous`, and `./install --back` starts it again with the settings it was built for.
-- **Writes** `compose.yaml` (one service, `sidecar serve`; the file says it is generated and by what answers)
-  and, unless `--config` gave one, `sidecar.toml`. The compose project's name is asked once and pinned, so the
+  `sidecar:<version>-<short hash of the options>` and `tonality:installed`. The image that was `installed` before
+  is kept as `tonality:previous`, and `./install --back` starts it again with the settings it was built for.
+- **Writes** `compose.yaml` (one service, `tonality serve`; the file says it is generated and by what answers)
+  and, unless `--config` gave one, `tonality.toml`. The compose project's name is asked once and pinned, so the
   volumes stay with the install.
 - **Starts** it, waits for `/api/health`, then checks `GET /api/capabilities`: the modules the server reports
   must be the ones ticked, or the install says which differ and stops.
-- **Imports the stocks** from the stock folder with a new command, `sidecar stock import FILE…` (module `film`),
+- **Imports the stocks** from the stock folder with a new command, `tonality stock import FILE…` (module `film`),
   run in the image against the state volume. It is the same check `/api/stocks` applies; a refused file is
   reported with the reason and the install goes on. No stock file is in the repository or the image: named
   stocks stay the operator's own files.
@@ -136,8 +136,8 @@ Each is one pull request against `main`, gates and parity as in part 2.
 | | Step | Done when |
 |---|---|---|
 | A | `deploy/options.toml`, and the test tying it to the `full` feature and to `docs/MODULES.md` | the test fails if either side gains or loses a module |
-| B | `sidecar stock import` | a unit test imports the synthetic stock and refuses a short one with the API's message |
-| C | `./install`: questions, `sidecar.install`, build, compose, start, checks, `--back` | `dev/test-install` passes (below); `docs/INSTALL.md` section 2 is the installer; `deploy/compose.yaml` stays as the hand-written example |
+| B | `tonality stock import` | a unit test imports the synthetic stock and refuses a short one with the API's message |
+| C | `./install`: questions, `tonality.install`, build, compose, start, checks, `--back` | `dev/test-install` passes (below); `docs/INSTALL.md` section 2 is the installer; `deploy/compose.yaml` stays as the hand-written example |
 | D | The image workflow also publishes the full image (`:full`, with the models; no HEIF) | a tag push produces both; the installer may pull instead of build when the ticked set is exactly one of the two |
 | E | **STOP.** The owner's install, beside production | see below |
 
@@ -159,10 +159,10 @@ name and port, the editor opened in a browser on each.
 
 Not started until asked. With the installer:
 
-- directory `~/sidecar-core/` (outside both repositories), project name `sidecar-core` — not `sidecar`, whose
+- directory `~/sidecar-core/` (outside both repositories), project name `sidecar-core` — not `tonality`, whose
   volumes are production's;
 - everything, HEIC on (the library is mostly HEIC and JPEG);
-- `--config` a copy of the deployed `sidecar.toml` with `worker_url` removed and `secure_cookies` moved under
+- `--config` a copy of the deployed `tonality.toml` with `worker_url` removed and `secure_cookies` moved under
   `[immich]`; it is run this time, not only read;
 - a free port that is not 8090, 8091 or 8092;
 - the libraries mounted **read-only**, a fresh state volume, the NVIDIA GPU;
@@ -182,6 +182,6 @@ editor says when a sidecar cannot be written); the second is left alone: no expo
    (the models). Publishing a full image lets "everything" installs skip the build. Recommended: yes, as step D,
    after the installer works by building.
 2. **Provia 100F** is left out of the stock folder until question C is answered (recommended: sensitivities as
-   the sheet shows them, dyes held at their last value). It can be added by one `sidecar stock import` later.
+   the sheet shows them, dyes held at their last value). It can be added by one `tonality stock import` later.
 3. **Where the installer's files live** by default: `./deploy/installed/` in the clone (proposed), or a folder
    outside it.

@@ -4,7 +4,7 @@
 //! tiles and for export, with the same noise estimate for both.
 
 use anyhow::Result;
-use sidecar_uniform::Uniform;
+use tonality_uniform::Uniform;
 use wgpu::TextureFormat as F;
 
 use crate::compute::{B, Kernel, Res, texture, view};
@@ -12,7 +12,7 @@ use crate::noise::NoiseModel;
 use crate::{Gpu, read_rgba16};
 
 /// The detail passes' uniform (32 bytes). Its WGSL declaration,
-/// `shaders/uniforms/detail_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
+/// `shaders/uniforms/detail_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -30,7 +30,7 @@ pub struct DetailParams {
 }
 
 /// Detail per layer's uniform (`detail/strength.wgsl`, 160 bytes). Its WGSL declaration,
-/// `shaders/uniforms/detail_layers.wgsl`, is generated from this struct (`sidecar-uniform`).
+/// `shaders/uniforms/detail_layers.wgsl`, is generated from this struct (`tonality-uniform`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct DetailLayers {

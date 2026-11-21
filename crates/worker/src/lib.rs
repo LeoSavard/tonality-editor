@@ -15,12 +15,12 @@ pub mod luts;
 /// (docs/MODULES.md).
 #[cfg(not(feature = "luts"))]
 pub mod luts {
-    use sidecar_color::{DisplaySpace, EditParams};
+    use tonality_color::{DisplaySpace, EditParams};
 
     pub enum Loaded {}
 
     impl Loaded {
-        pub fn look(&self) -> sidecar_engine::develop::Look<'_> {
+        pub fn look(&self) -> tonality_engine::develop::Look<'_> {
             match *self {}
         }
     }
@@ -45,15 +45,15 @@ pub mod stocks;
 #[cfg(not(feature = "film"))]
 pub mod stocks {
     pub fn for_edit(
-        _: &sidecar_color::EditParams,
-    ) -> Option<std::sync::Arc<sidecar_color::stock::StockModel>> {
+        _: &tonality_color::EditParams,
+    ) -> Option<std::sync::Arc<tonality_color::stock::StockModel>> {
         None
     }
     pub struct Ready {
-        pub model: sidecar_color::slide::SlideModel,
-        pub profile: std::sync::Arc<sidecar_color::slide::SlideProfile>,
+        pub model: tonality_color::slide::SlideModel,
+        pub profile: std::sync::Arc<tonality_color::slide::SlideProfile>,
     }
-    pub fn slide_for_edit(_: &sidecar_color::EditParams) -> Option<Ready> {
+    pub fn slide_for_edit(_: &tonality_color::EditParams) -> Option<Ready> {
         None
     }
 }
@@ -68,13 +68,13 @@ use axum::{
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
-use sidecar_color::params::PROCESS_VERSION;
-use sidecar_raw::{RawFile, RawInfo};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Semaphore;
+use tonality_color::params::PROCESS_VERSION;
+use tonality_raw::{RawFile, RawInfo};
 
 /// Proxy sizes built together from one decode: a quick first paint, and the phone-sized proxy.
 pub const PREVIEW_EDGE: u32 = 768;
@@ -85,7 +85,7 @@ pub const DEFAULT_EDGE: u32 = 2560;
 /// the downsample — so the cache stops answering with output the current code would not have made.
 ///
 /// `ProcessVersion` alone used to key these files, and it can't do this job: it versions the develop
-/// parameters written into a sidecar, and raising it marks every sidecar as read-only to an older Sidecar.
+/// parameters written into a sidecar, and raising it marks every sidecar as read-only to an older Tonalité.
 /// The two move for unrelated reasons. 0.2.1 fixed a HEIC at EXIF orientation 3 being rotated 180° twice —
 /// libheif had already applied the file's own `irot` — and left every proxy decoded before it in place and
 /// upside down, because nothing in the file name had changed. Generation 2 is that fix; 3 orients the
@@ -147,14 +147,14 @@ pub struct Worker {
     /// Full-resolution linear buffers of recently opened photos, for loupe tiles (most recent first).
     sessions: Mutex<Vec<Session>>,
     lensfun: Arc<lensfun::Lensfun>,
-    /// `sidecar-ml` (module `masks`), where the program and its weights are installed; masks are unavailable
+    /// `tonality-ml` (module `masks`), where the program and its weights are installed; masks are unavailable
     /// without it.
     #[cfg(feature = "masks")]
     ml: Option<Arc<ml::Ml>>,
 }
 
-/// What this worker provides beyond the core when it packs an edit (`sidecar_color::params::Provided`).
-pub const PROVIDED: sidecar_color::params::Provided = sidecar_color::params::Provided {
+/// What this worker provides beyond the core when it packs an edit (`tonality_color::params::Provided`).
+pub const PROVIDED: tonality_color::params::Provided = tonality_color::params::Provided {
     model_masks: cfg!(feature = "masks"),
     stock: None,
     slide: None,
@@ -229,16 +229,16 @@ impl Worker {
         stocks::set_cache_dir(&cache)?;
         sweep_stale_cache(&cache);
         let lensfun = Arc::new(lensfun::Lensfun::open(cache.join("lensfun")));
-        let kit = sidecar_engine::Gpu::new_headless().and_then(|gpu| {
-            let ingest = sidecar_engine::Ingest::new(&gpu)?;
-            let develop = sidecar_engine::DevelopPass::new(&gpu)?;
-            let detail = sidecar_engine::detail::Detail::new(&gpu)?;
-            let lens = sidecar_engine::lens::LensPass::new(&gpu)?;
-            let warp = sidecar_engine::warp::WarpPass::new(&gpu)?;
-            let brush = sidecar_engine::brush::Brush::new(&gpu)?;
-            let retouch = sidecar_engine::retouch::RetouchPass::new(&gpu)?;
+        let kit = tonality_engine::Gpu::new_headless().and_then(|gpu| {
+            let ingest = tonality_engine::Ingest::new(&gpu)?;
+            let develop = tonality_engine::DevelopPass::new(&gpu)?;
+            let detail = tonality_engine::detail::Detail::new(&gpu)?;
+            let lens = tonality_engine::lens::LensPass::new(&gpu)?;
+            let warp = tonality_engine::warp::WarpPass::new(&gpu)?;
+            let brush = tonality_engine::brush::Brush::new(&gpu)?;
+            let retouch = tonality_engine::retouch::RetouchPass::new(&gpu)?;
             #[cfg(feature = "depth")]
-            let depth = sidecar_engine::depth::DepthPass::new(&gpu)?;
+            let depth = tonality_engine::depth::DepthPass::new(&gpu)?;
             Ok(export::Kit {
                 gpu,
                 ingest,
@@ -324,7 +324,8 @@ impl Worker {
             Some(key) => key,
             None => {
                 let p = path.clone();
-                let key = tokio::task::spawn_blocking(move || sidecar_xmp::sha1_file(&p)).await??;
+                let key =
+                    tokio::task::spawn_blocking(move || tonality_xmp::sha1_file(&p)).await??;
                 if let Some((len, at)) = stamp {
                     self.hashed
                         .lock()
@@ -348,7 +349,7 @@ impl Worker {
                 .lens_profile
                 .as_ref()
                 .is_none_or(|p| p.id.starts_with("lensfun:"));
-            let raw = meta.info.source_kind == sidecar_raw::SourceKind::Raw;
+            let raw = meta.info.source_kind == tonality_raw::SourceKind::Raw;
             let relens = raw && from_lensfun && meta.lensfun != self.lensfun.updated();
             if relens {
                 meta.info.lens_profile = None;
@@ -373,14 +374,14 @@ impl Worker {
         let _slot = self.decode_slots.acquire().await?;
         let (k, p, lf) = (key.clone(), path.clone(), self.lensfun.clone());
         let meta = tokio::task::spawn_blocking(move || -> Result<Meta> {
-            let info = if sidecar_raw::decoded::is_supported(&p) {
+            let info = if tonality_raw::decoded::is_supported(&p) {
                 // Non-RAW: EXIF alone, without decoding the pixels — see `decoded::info`.
-                sidecar_raw::decoded::info(&sidecar_raw::decoded::exif(&p))
-            } else if sidecar_raw::linear_dng::is_supported(&p) {
+                tonality_raw::decoded::info(&tonality_raw::decoded::exif(&p))
+            } else if tonality_raw::linear_dng::is_supported(&p) {
                 // A JPEG XL linear DNG LibRaw can't open: colour from its own tags, the rest from ExifTool.
                 lf.described(
                     &p,
-                    sidecar_raw::linear_dng::info(&p, &sidecar_raw::decoded::exif(&p))?,
+                    tonality_raw::linear_dng::info(&p, &tonality_raw::decoded::exif(&p))?,
                 )
             } else {
                 lf.described(&p, RawFile::metadata(&p)?)
@@ -478,7 +479,7 @@ impl Worker {
             let full = decode_full(&path, info.as_ref(), gpu.as_deref(), largest)?;
             // Full-resolution, on the demosaiced image, before any develop setting applies (§ ingest, not §
             // develop) — so it caches like the proxy and never has to be recomputed when a slider moves.
-            let focus = sidecar_engine::focus_energy(&full);
+            let focus = tonality_engine::focus_energy(&full);
             for (e, out, focus_out) in edges {
                 let p = full.downsampled(e);
                 let mut bytes = Vec::with_capacity(8 + p.data.len() * 2);
@@ -540,33 +541,33 @@ fn decode_full(
     info: Option<&RawInfo>,
     gpu: Option<&export::Kit>,
     largest: u32,
-) -> Result<sidecar_engine::RgbaF32> {
-    if sidecar_raw::decoded::is_supported(path) {
+) -> Result<tonality_engine::RgbaF32> {
+    if tonality_raw::decoded::is_supported(path) {
         let (flip, space) = match info.and_then(|i| Some((i.orientation_flip, i.source_space?))) {
             Some(known) => known,
             None => {
-                let exif = sidecar_raw::decoded::exif(path);
+                let exif = tonality_raw::decoded::exif(path);
                 (exif.orientation_flip, exif.space)
             }
         };
-        let d = sidecar_raw::decoded::decode(path, flip, space)?;
-        let full = sidecar_engine::RgbaF32 {
+        let d = tonality_raw::decoded::decode(path, flip, space)?;
+        let full = tonality_engine::RgbaF32 {
             width: d.width,
             height: d.height,
             data: d.rgba,
         };
         return Ok(full.downsampled(largest).oriented(d.pending_flip));
     }
-    if sidecar_raw::linear_dng::is_supported(path) {
+    if tonality_raw::linear_dng::is_supported(path) {
         let flip = match info {
             Some(i) => i.orientation_flip,
             None => {
-                sidecar_raw::linear_dng::info(path, &sidecar_raw::decoded::exif(path))?
+                tonality_raw::linear_dng::info(path, &tonality_raw::decoded::exif(path))?
                     .orientation_flip
             }
         };
-        let d = sidecar_raw::linear_dng::decode(path, largest)?;
-        return Ok(sidecar_engine::RgbaF32 {
+        let d = tonality_raw::linear_dng::decode(path, largest)?;
+        return Ok(tonality_engine::RgbaF32 {
             width: d.width,
             height: d.height,
             data: d.rgba,
@@ -578,7 +579,7 @@ fn decode_full(
     Ok(match (gpu, raw.mosaic()) {
         (Some(export::Kit { gpu: g, ingest, .. }), Ok(m)) => {
             let mul = raw.info().color.as_shot_mul;
-            let input = sidecar_engine::MosaicInput {
+            let input = tonality_engine::MosaicInput {
                 width: m.width,
                 height: m.height,
                 data: &m.data,
@@ -593,7 +594,7 @@ fn decode_full(
         }
         _ => {
             let linear = raw.develop_linear(true)?;
-            sidecar_engine::RgbaF32 {
+            tonality_engine::RgbaF32 {
                 width: linear.width,
                 height: linear.height,
                 data: linear.rgba(),
@@ -633,7 +634,7 @@ fn unique_tmp(target: &std::path::Path) -> PathBuf {
 }
 
 /// Atomic write, mirroring the proxy cache's temp-then-rename pattern.
-fn write_focus_png(path: &std::path::Path, mono: &sidecar_engine::Mono) -> Result<()> {
+fn write_focus_png(path: &std::path::Path, mono: &tonality_engine::Mono) -> Result<()> {
     let mut out = Vec::new();
     {
         let mut info = png::Info::with_size(mono.width, mono.height);
@@ -653,7 +654,7 @@ pub struct Session {
     key: String,
     source: Arc<wgpu::Texture>,
     flip: i32,
-    noise: sidecar_engine::detail::Noise,
+    noise: tonality_engine::detail::Noise,
     rendering: export::Rendering,
 }
 
@@ -664,9 +665,9 @@ const SESSION_LIMIT: usize = 2;
 pub struct PreviewRequest {
     pub key: String,
     pub path: PathBuf,
-    pub edit: sidecar_color::EditParams,
+    pub edit: tonality_color::EditParams,
     #[serde(default)]
-    pub color_space: sidecar_color::DisplaySpace,
+    pub color_space: tonality_color::DisplaySpace,
     /// Long edge of the returned JPEG. The cached proxy at this size is developed — not the original — so
     /// this costs a develop pass over a small image, not a decode.
     pub long_edge: Option<u32>,
@@ -683,14 +684,14 @@ fn preview_jpeg(
     rendering: &export::Rendering,
     req: &PreviewRequest,
     proxy: (u32, u32, Bytes),
-    masks: &[Option<sidecar_engine::RgbaF32>],
+    masks: &[Option<tonality_engine::RgbaF32>],
     depth: Option<&depth::DepthMap>,
-    focus: Option<sidecar_engine::RgbaF32>,
+    focus: Option<tonality_engine::RgbaF32>,
 ) -> Result<(Vec<u8>, Vec<u32>)> {
     let (width, height, bytes) = proxy;
-    let source = sidecar_engine::upload_rgba16(
+    let source = tonality_engine::upload_rgba16(
         &kit.gpu,
-        &sidecar_engine::RgbaF32::from_f16_bytes(width, height, &bytes),
+        &tonality_engine::RgbaF32::from_f16_bytes(width, height, &bytes),
     );
     // The proxy is oriented already, as the spots are.
     let source = export::retouch(kit, rendering, &req.edit, &source, 0).unwrap_or(source);
@@ -725,18 +726,18 @@ fn preview_jpeg(
     let developed = rendering
         .warp(kit, &req.edit, &developed, 0)
         .unwrap_or(developed);
-    let mut img = sidecar_engine::read_rgba16(&kit.gpu, &developed)?;
+    let mut img = tonality_engine::read_rgba16(&kit.gpu, &developed)?;
     // The histogram before any overlay is painted in, as the browser counts the developed picture.
     let histogram = overlays::histogram(&img);
     // The focus mask goes where the picture went: through the lens correction and the geometry.
-    let focus = focus.map(|mask| -> Result<sidecar_engine::RgbaF32> {
+    let focus = focus.map(|mask| -> Result<tonality_engine::RgbaF32> {
         let tex = rendering.correct(
             kit,
             &req.edit,
-            sidecar_engine::upload_rgba16(&kit.gpu, &mask),
+            tonality_engine::upload_rgba16(&kit.gpu, &mask),
         );
         let tex = rendering.warp(kit, &req.edit, &tex, 0).unwrap_or(tex);
-        sidecar_engine::read_rgba16(&kit.gpu, &tex)
+        tonality_engine::read_rgba16(&kit.gpu, &tex)
     });
     let focus = focus.transpose()?;
     overlays::paint(&mut img, req.overlays, focus.as_ref());
@@ -825,16 +826,16 @@ pub struct LoupeRequest {
     /// Centre in the oriented image, 0–1 — in the output, cropped and turned, when the edit has geometry.
     pub center: [f32; 2],
     pub size: [u32; 2],
-    pub edit: sidecar_color::EditParams,
+    pub edit: tonality_color::EditParams,
     #[serde(default)]
-    pub color_space: sidecar_color::DisplaySpace,
+    pub color_space: tonality_color::DisplaySpace,
 }
 
 fn loupe_png(
     w: &Worker,
     kit: &export::Kit,
     req: &LoupeRequest,
-    masks: &[Option<sidecar_engine::RgbaF32>],
+    masks: &[Option<tonality_engine::RgbaF32>],
     depth: Option<&depth::DepthMap>,
 ) -> Result<Vec<u8>> {
     let session = {
@@ -894,7 +895,7 @@ fn loupe_png(
         }
     };
     // Black and white's adjacency map covers the whole frame, as Texture and Clarity's and Dehaze's do.
-    let density = match sidecar_engine::needs_density_map(&packed.uniform) {
+    let density = match tonality_engine::needs_density_map(&packed.uniform) {
         true => Some(kit.develop.density_map(
             &kit.gpu,
             &small_whole(),
@@ -905,13 +906,13 @@ fn loupe_png(
         )?),
         false => None,
     };
-    let local = sidecar_engine::needs_local_map(&packed.uniform)
+    let local = tonality_engine::needs_local_map(&packed.uniform)
         .then(|| kit.develop.local_map(&kit.gpu, &small_whole(), [sw, sh]));
-    let haze = sidecar_engine::needs_haze_map(&packed.uniform).then(|| {
+    let haze = tonality_engine::needs_haze_map(&packed.uniform).then(|| {
         kit.develop
             .haze_map(&kit.gpu, &small_whole(), [sw, sh], &packed.uniform)
     });
-    let masks_at = |x: u32, y: u32| sidecar_engine::Masks {
+    let masks_at = |x: u32, y: u32| tonality_engine::Masks {
         density: density.as_ref(),
         local: local.as_ref(),
         haze: haze.as_ref().map(|(m, a)| (m, a)),
@@ -926,7 +927,7 @@ fn loupe_png(
     // The depth map across the whole frame's source, before any tile is cut from it.
     let depth = depth::in_frame(kit, &rendering, &req.edit, depth, &source, flip);
     // The detail pass's mask layers, for a region of the source starting at `(x, y)`.
-    let layer_masks = |x: u32, y: u32| sidecar_engine::detail::DetailMasks {
+    let layer_masks = |x: u32, y: u32| tonality_engine::detail::DetailMasks {
         textures: mask_textures.iter().map(Option::as_ref).collect(),
         frame: [x as f32, y as f32, sw as f32, sh as f32],
     };
@@ -940,7 +941,7 @@ fn loupe_png(
                 // tile — the order export uses, on less of the image.
                 Some(frame) => {
                     let (x0, y0, x1, y1) =
-                        sidecar_color::lens::source_bounds(&frame, (ux, uy, uw, uh));
+                        tonality_color::lens::source_bounds(&frame, (ux, uy, uw, uh));
                     let reach = m as f64 + 3.0;
                     let cx = (x0.floor() - reach).clamp(0.0, (sw - 1) as f64) as u32;
                     let cy = (y0.floor() - reach).clamp(0.0, (sh - 1) as f64) as u32;
@@ -987,12 +988,12 @@ fn loupe_png(
             &packed.lut,
             &masks_at(ux, uy),
         )?;
-        Ok(sidecar_engine::read_rgba16(&kit.gpu, &developed)?.data)
+        Ok(tonality_engine::read_rgba16(&kit.gpu, &developed)?.data)
     };
     // A rectangle of the picture (oriented pixels), developed.
-    let region = |ox: u32, oy: u32, tw: u32, th: u32| -> Result<sidecar_engine::RgbaF32> {
+    let region = |ox: u32, oy: u32, tw: u32, th: u32| -> Result<tonality_engine::RgbaF32> {
         // Same rectangle in sensor (unoriented) pixels.
-        let (ux, uy, uw, uh) = sidecar_engine::source_rect(flip, sw, sh, (ox, oy, tw, th));
+        let (ux, uy, uw, uh) = tonality_engine::source_rect(flip, sw, sh, (ox, oy, tw, th));
         let data = depth::with_reach(
             &req.edit,
             depth.as_ref(),
@@ -1000,7 +1001,7 @@ fn loupe_png(
             (ux, uy, uw, uh),
             develop_rect,
         )?;
-        Ok(sidecar_engine::RgbaF32 {
+        Ok(tonality_engine::RgbaF32 {
             width: uw,
             height: uh,
             data,
@@ -1023,16 +1024,16 @@ fn loupe_png(
         // The centre is in the output, as the editor shows it: develop the part of the picture the tile reads,
         // then warp it into the tile as export warps the whole.
         Some(g) => {
-            let frame_out = sidecar_color::geometry::output_size(g, [ow, oh]);
+            let frame_out = tonality_color::geometry::output_size(g, [ow, oh]);
             let tile = tile_at(frame_out);
             let (x0, y0, x1, y1) =
-                sidecar_color::geometry::warp_bounds(g, [ow, oh], 0, frame_out, tile);
+                tonality_color::geometry::warp_bounds(g, [ow, oh], 0, frame_out, tile);
             let rx = (x0.floor() - 2.0).clamp(0.0, (ow - 1) as f64) as u32;
             let ry = (y0.floor() - 2.0).clamp(0.0, (oh - 1) as f64) as u32;
             let rw = ((x1.ceil() + 2.0).clamp(1.0, ow as f64) as u32).max(rx + 1) - rx;
             let rh = ((y1.ceil() + 2.0).clamp(1.0, oh as f64) as u32).max(ry + 1) - ry;
-            let picture = sidecar_engine::upload_rgba16(&kit.gpu, &region(rx, ry, rw, rh)?);
-            let params = sidecar_color::geometry::warp_params(
+            let picture = tonality_engine::upload_rgba16(&kit.gpu, &region(rx, ry, rw, rh)?);
+            let params = tonality_color::geometry::warp_params(
                 g,
                 [ow, oh],
                 0,
@@ -1041,7 +1042,7 @@ fn loupe_png(
                 [tile.2, tile.3],
                 [rx as f64, ry as f64],
             );
-            sidecar_engine::read_rgba16(&kit.gpu, &kit.warp.apply(&kit.gpu, &picture, &params))?
+            tonality_engine::read_rgba16(&kit.gpu, &kit.warp.apply(&kit.gpu, &picture, &params))?
         }
         None => {
             let (ox, oy, tw, th) = tile_at([ow, oh]);
@@ -1060,7 +1061,7 @@ fn loupe_png(
         let mut info = png::Info::with_size(img.width, img.height);
         info.color_type = png::ColorType::Rgb;
         info.bit_depth = png::BitDepth::Eight;
-        if req.color_space != sidecar_color::DisplaySpace::Srgb {
+        if req.color_space != tonality_color::DisplaySpace::Srgb {
             info.icc_profile = Some(std::borrow::Cow::Borrowed(export::icc_for(req.color_space)));
         }
         png::Encoder::with_info(&mut out, info)?
@@ -1279,7 +1280,7 @@ async fn stock_put(Path(id): Path<String>, body: Bytes) -> Response {
     }
 }
 
-/// A colour stock as the packer takes it (`sidecar_color::slide::SlideModel`): 404 for a stock this install
+/// A colour stock as the packer takes it (`tonality_color::slide::SlideModel`): 404 for a stock this install
 /// can't render — not here, black and white, or no standards. The first request for a stock measures its
 /// profile, which takes seconds.
 #[cfg(feature = "film")]
@@ -1336,7 +1337,7 @@ async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
             "software": a.device_type == wgpu::DeviceType::Cpu,
         })
     });
-    // `models`: the model masks can be made here (module `masks`: `sidecar-ml`, its weights, and a GPU).
+    // `models`: the model masks can be made here (module `masks`: `tonality-ml`, its weights, and a GPU).
     #[cfg(feature = "masks")]
     let models = w.gpu.is_some() && w.ml.is_some();
     #[cfg(not(feature = "masks"))]
@@ -1345,7 +1346,7 @@ async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
         .into_response()
 }
 
-/// Each model Sidecar can run and where this server stands with it (`models::status`; module `masks`).
+/// Each model Tonalité can run and where this server stands with it (`models::status`; module `masks`).
 #[cfg(feature = "masks")]
 async fn models_status(State(w): State<Arc<Worker>>) -> Response {
     let image = w.ml.as_ref().map(|m| m.models_dir().to_path_buf());
@@ -1437,7 +1438,7 @@ async fn proxy_handler(
             let mut h = HeaderMap::new();
             h.insert(
                 "content-type",
-                HeaderValue::from_static("application/x-sidecar-rgba16f"),
+                HeaderValue::from_static("application/x-tonality-rgba16f"),
             );
             h.insert("x-width", width.into());
             h.insert("x-height", height.into());
@@ -1492,21 +1493,21 @@ mod tests {
         let roots = [tmp.path().canonicalize().unwrap()];
         let original = tmp.path().join("DSC_1.NEF");
         std::fs::write(&original, b"raw bytes").unwrap();
-        let edit = sidecar_color::EditParams {
-            lut: Some(sidecar_color::lut::LookLut {
+        let edit = tonality_color::EditParams {
+            lut: Some(tonality_color::lut::LookLut {
                 id: "0123456789abcdef".into(),
                 name: "Warm".into(),
                 amount: 60.0,
-                space: sidecar_color::lut::LutSpace::Rec709,
+                space: tonality_color::lut::LutSpace::Rec709,
             }),
             ..Default::default()
         };
-        sidecar_xmp::update(&original, &roots, |d| d.set_edit(&edit, "x")).unwrap();
-        let loaded = sidecar_xmp::SidecarDoc::load(&original).unwrap().edit();
+        tonality_xmp::update(&original, &roots, |d| d.set_edit(&edit, "x")).unwrap();
+        let loaded = tonality_xmp::SidecarDoc::load(&original).unwrap().edit();
         assert_eq!(loaded.lut, edit.lut);
         #[cfg(not(feature = "luts"))]
         assert!(
-            luts::for_edit(&loaded, sidecar_color::DisplaySpace::Srgb)
+            luts::for_edit(&loaded, tonality_color::DisplaySpace::Srgb)
                 .unwrap()
                 .is_none()
         );
@@ -1514,7 +1515,7 @@ mod tests {
         #[cfg(feature = "luts")]
         {
             luts::set_cache_dir(tmp.path()).unwrap();
-            let err = luts::for_edit(&loaded, sidecar_color::DisplaySpace::Srgb)
+            let err = luts::for_edit(&loaded, tonality_color::DisplaySpace::Srgb)
                 .err()
                 .unwrap();
             assert!(format!("{err:#}").contains("Warm"), "{err:#}");
@@ -1528,20 +1529,20 @@ mod tests {
     static GPU_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn develop_developed(
-        edit: &sidecar_color::EditParams,
-        card: &sidecar_engine::RgbaF32,
-    ) -> Option<sidecar_engine::RgbaF32> {
+        edit: &tonality_color::EditParams,
+        card: &tonality_engine::RgbaF32,
+    ) -> Option<tonality_engine::RgbaF32> {
         let _turn = GPU_TURN.blocking_lock();
-        let gpu = sidecar_engine::Gpu::new_headless().ok()?;
-        let pass = sidecar_engine::DevelopPass::new(&gpu).unwrap();
+        let gpu = tonality_engine::Gpu::new_headless().ok()?;
+        let pass = tonality_engine::DevelopPass::new(&gpu).unwrap();
         let rendering =
-            export::Rendering::developed(sidecar_raw::SourceSpace::DisplayP3.camera_color());
-        let packed = rendering.pack(edit, sidecar_color::DisplaySpace::DisplayP3);
+            export::Rendering::developed(tonality_raw::SourceSpace::DisplayP3.camera_color());
+        let packed = rendering.pack(edit, tonality_color::DisplaySpace::DisplayP3);
         Some(pass.run(&gpu, card, &packed.uniform, &packed.lut).unwrap())
     }
 
     /// Greys from black to white, then saturated and muted colours, all inside the file's own gamut.
-    fn test_card() -> sidecar_engine::RgbaF32 {
+    fn test_card() -> tonality_engine::RgbaF32 {
         let mut data = Vec::new();
         for i in 0..64 {
             let v = i as f32 / 63.0;
@@ -1559,7 +1560,7 @@ mod tests {
         ] {
             data.extend([p[0], p[1], p[2], 0.0]);
         }
-        sidecar_engine::RgbaF32 {
+        tonality_engine::RgbaF32 {
             width: 72,
             height: 1,
             data,
@@ -1575,7 +1576,7 @@ mod tests {
     #[test]
     fn a_developed_file_is_shown_as_it_is_at_default_settings() {
         let card = test_card();
-        let Some(out) = develop_developed(&sidecar_color::EditParams::default(), &card) else {
+        let Some(out) = develop_developed(&tonality_color::EditParams::default(), &card) else {
             return eprintln!("skipping: no GPU");
         };
         for (i, (a, b)) in card.data.chunks(4).zip(out.data.chunks(4)).enumerate() {
@@ -1595,11 +1596,11 @@ mod tests {
     #[test]
     fn developed_tone_controls_behave() {
         let card = test_card();
-        let grey = |img: &sidecar_engine::RgbaF32| -> Vec<f32> {
+        let grey = |img: &tonality_engine::RgbaF32| -> Vec<f32> {
             img.data.chunks(4).take(64).map(|p| encode(p[1])).collect()
         };
-        let run = |f: &dyn Fn(&mut sidecar_color::EditParams)| {
-            let mut e = sidecar_color::EditParams::default();
+        let run = |f: &dyn Fn(&mut tonality_color::EditParams)| {
+            let mut e = tonality_color::EditParams::default();
             f(&mut e);
             develop_developed(&e, &card).map(|o| grey(&o))
         };
@@ -1737,7 +1738,7 @@ mod tests {
         };
         std::fs::write(&photo, png(10)).unwrap();
         let first = w.ingest(photo.clone()).await.unwrap().asset_key;
-        assert_eq!(first, sidecar_xmp::sha1_file(&photo).unwrap());
+        assert_eq!(first, tonality_xmp::sha1_file(&photo).unwrap());
 
         let modified = std::fs::metadata(&photo).unwrap().modified().unwrap();
         std::fs::write(&photo, png(200)).unwrap();
@@ -1761,7 +1762,7 @@ mod tests {
             .unwrap();
         let second = w.ingest(photo.clone()).await.unwrap().asset_key;
         assert_ne!(second, first, "a new mtime is a new file");
-        assert_eq!(second, sidecar_xmp::sha1_file(&photo).unwrap());
+        assert_eq!(second, tonality_xmp::sha1_file(&photo).unwrap());
     }
 
     /// An import is read from its staging copy before it is filed, and the same bytes then arrive under their
@@ -1812,7 +1813,7 @@ mod tests {
     fn focus_png_round_trips_and_leaves_no_temp_file() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("f.png");
-        let mono = sidecar_engine::Mono {
+        let mono = tonality_engine::Mono {
             width: 3,
             height: 2,
             data: vec![0.0, 0.5, 1.0, 1.0, 0.5, 0.0],
@@ -1841,7 +1842,7 @@ mod tests {
     fn concurrent_writes_to_the_same_target_never_collide_on_the_tmp_path() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("shared.png");
-        let mono = sidecar_engine::Mono {
+        let mono = tonality_engine::Mono {
             width: 2,
             height: 2,
             data: vec![0.0, 0.5, 1.0, 0.25],

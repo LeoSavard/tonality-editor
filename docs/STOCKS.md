@@ -1,9 +1,9 @@
 # From a datasheet to a stock file
 
-A film stock in Sidecar is a file: what its maker's datasheet says, read into numbers. Sidecar ships no stock and
+A film stock in Tonalité is a file: what its maker's datasheet says, read into numbers. Tonalité ships no stock and
 carries no decoder for any maker's sheet. A stock file is made outside the app — by hand, by a script, or by an
 agent — imported into an install (Black and white → Stock → *Import a stock file…*, `POST /api/stocks`, or
-`sidecar stock import FILE…` against the install's state directory, which `./install` runs on its stock folder), and
+`tonality stock import FILE…` against the install's state directory, which `./install` runs on its stock folder), and
 shared, or not, at its owner's discretion. Adding one never needs a rebuild. How the renderer uses it is in
 [DESIGN.md](DESIGN.md) §7, "Stocks".
 
@@ -25,7 +25,7 @@ JSON, UTF-8. `crates/color/src/stock.rs` is the definition; this is its reading.
 
 ```json
 {
-  "format": "sidecar-stock",
+  "format": "tonality-stock",
   "version": 1,
   "id": "tri-x-400",
   "name": "KODAK PROFESSIONAL TRI-X 400",
@@ -42,7 +42,7 @@ JSON, UTF-8. `crates/color/src/stock.rs` is the definition; this is its reading.
 
 | Field | What it is |
 |---|---|
-| `format`, `version` | Always `"sidecar-stock"` and `1`. A file of another version is refused, never guessed at. |
+| `format`, `version` | Always `"tonality-stock"` and `1`. A file of another version is refused, never guessed at. |
 | `id` | What an edit names the stock by (`Monochrome.film`): lowercase letters, digits and dashes, at most 48. Importing a file with an id already there replaces it — a corrected reading of the same sheet. |
 | `name`, `maker` | As the maker writes them. |
 | `sheet` | `title` and `date` (as the sheet dates itself) are required; `publication` (the maker's number) and `url` when there are any. |
@@ -88,12 +88,12 @@ shoulder above are black and white's; a colour curve is used as its points.
 
 **Rendering a colour stock needs two standards the repository cannot carry** (DESIGN.md §7, "Colour film,
 spectrally"): ISO 5-3's Status A spectral products and ISO 7589's sensitometric daylight. The operator points at
-their own copies — `SIDECAR_STATUS_A` and `SIDECAR_ISO_DAYLIGHT`, each a CSV the worker reads at run time — and the
+their own copies — `TONALITY_STATUS_A` and `TONALITY_ISO_DAYLIGHT`, each a CSV the worker reads at run time — and the
 first render through a stock measures its profile (seconds), kept under `<cache>/stocks/`. Without them a colour
 stock is imported, listed and exported as any other, and an edit naming it is not rendered: the editor says the
 standards are missing and offers to go on without the stock.
 
-`sidecar-dev stock ends <file>` measures, for a colour file whose graphs end short of 380–730 nm, how much those
+`tonality-dev stock ends <file>` measures, for a colour file whose graphs end short of 380–730 nm, how much those
 ends could weigh: each layer's share of its response from them, and how far the rendered slide moves when they
 are filled with nothing, the graph's last value, or its last slope. It is a measurement; an import fills nothing.
 
@@ -125,7 +125,7 @@ The scripts in `tools/stocks/` do exactly this for two kinds of sheet; `tools/st
 ## Checking a file
 
 ```sh
-./dev/run cargo run -q -p sidecar-devtools --features film -- stock check my-stock.json
+./dev/run cargo run -q -p tonality-devtools --features film -- stock check my-stock.json
 ```
 
 It checks the file as an import does — a refusal says which quantity and which range — then prints:

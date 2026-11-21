@@ -27,7 +27,7 @@ fn with_models(test: impl FnOnce(Ml, Picture) + Send + 'static) {
 
 fn setup() -> Option<(Ml, Vec<u8>)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let models = std::env::var_os("SIDECAR_ML_MODELS")
+    let models = std::env::var_os("TONALITY_ML_MODELS")
         .map(PathBuf::from)
         .unwrap_or(root.join("target/ml-models"));
     let photo = std::fs::read(root.join("testdata/cache/img1024.rgb")).ok();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: common/transfer.wgsl common/color.wgsl
 // Module 4 — tone map. Below middle grey, luminance is log-encoded between black and white EV and shaped by a
 // normalized logistic; above it, a straight segment in log-log meets a shoulder that reaches white at the white
@@ -53,13 +53,13 @@ fn tone_display_curve_in(c: vec3f, tone: vec4f) -> f32 {
 
 /// The display's headroom above middle grey, in stops: sRGB's white is 1.0 and grey 0.18, so `log2(1/0.18)`.
 /// Everything between grey and `whiteEv` has to fit in it, so a shape can only choose where the compression
-/// is spent. Mirrors `sidecar_color::tone::HEADROOM_STOPS`.
+/// is spent. Mirrors `tonality_color::tone::HEADROOM_STOPS`.
 const HEADROOM_STOPS = 2.47393119;
 
 /// The candidate curve above middle grey, in stops: a straight segment in log-log — the identity in linear
 /// light, so a stop of scene light is a stop of picture — meeting a shoulder `1 − (1 − t)ⁿ` that reaches
 /// white at `white_ev` with no slope left over. Requiring them to meet without a kink fixes the knee at
-/// `(nH − W)/(n − 1)`, so the order is the whole choice. Mirrors `sidecar_color::tone::straight_stops`.
+/// `(nH − W)/(n − 1)`, so the order is the whole choice. Mirrors `tonality_color::tone::straight_stops`.
 fn straight_stops(u: f32, white_ev: f32, order: f32) -> f32 {
   let w = max(white_ev, 1e-6);
   if (w <= HEADROOM_STOPS) { return u; }
@@ -72,7 +72,7 @@ fn straight_stops(u: f32, white_ev: f32, order: f32) -> f32 {
 }
 
 /// The shoulder's order: 3 holds the straight segment to +1.5 EV at the default white point and pays for it
-/// above +2.5. Mirrors `sidecar_color::params::SHOULDER_ORDER`.
+/// above +2.5. Mirrors `tonality_color::params::SHOULDER_ORDER`.
 const SHOULDER_ORDER = 3.0;
 
 // The base curve for a RAW: the encoded value it gives light `u` stops from middle grey.

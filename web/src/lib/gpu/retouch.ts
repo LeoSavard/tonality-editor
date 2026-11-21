@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Retouch in the browser: `sidecar_engine::retouch::RetouchPass` pass for pass — each spot `client/retouch.wgsl`
+// Retouch in the browser: `tonality_engine::retouch::RetouchPass` pass for pass — each spot `client/retouch.wgsl`
 // over its own box, the box copied back, in order — on the proxy before the lens pass.
 import retouchWgsl from './wgsl/client_retouch.wgsl?raw';
 import { kernel } from './kernel';
@@ -31,7 +31,7 @@ export class RetouchPass {
 
 	/**
 	 * `src` with `spots` applied in order, into `out` (from `target`; `scratch` likewise): positions in `src`'s
-	 * frame as fractions, radius a share of its long edge — `sidecar_engine::retouch::PixelSpot::new` with the
+	 * frame as fractions, radius a share of its long edge — `tonality_engine::retouch::PixelSpot::new` with the
 	 * identity. `wb` is the camera's as-shot multipliers, for red eye.
 	 */
 	apply(src: GPUTexture, out: GPUTexture, scratch: GPUTexture, spots: Spot[], wb: [number, number, number]) {

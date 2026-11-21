@@ -1,4 +1,4 @@
-# Running Sidecar without a server install
+# Running Tonalité without a server install
 
 Two ways, one codebase, no distribution or app store assumed.
 
@@ -14,14 +14,14 @@ Two ways, one codebase, no distribution or app store assumed.
 
 ```sh
 npm --prefix web run build                      # the web app, into web/build
-cargo build --release -p sidecar --features embed-web
+cargo build --release -p tonality --features embed-web
 ./target/release/sidecar                        # serves ~/Pictures, opens the browser
-./target/release/sidecar serve ~/Photos --open  # any folders
+./target/release/tonality serve ~/Photos --open  # any folders
 ```
 
 - The web app is compiled into the executable (`rust-embed`, MIT), served with an `index.html` fallback and
-  long-lived caching for SvelteKit's hashed files (`crates/sidecar/src/main.rs`, `mod embedded`). `--web <dir>`
-  still overrides it; a build without the feature reads `/usr/share/sidecar/web`, as the image does.
+  long-lived caching for SvelteKit's hashed files (`crates/tonality/src/main.rs`, `mod embedded`). `--web <dir>`
+  still overrides it; a build without the feature reads `/usr/share/tonality/web`, as the image does.
 - No arguments means `serve ~/Pictures --open` (`$XDG_PICTURES_DIR` if set). With no `--listen`, it takes the
   first free port from 127.0.0.1:8080, so a second copy or another program on 8080 doesn't stop it.
 - State goes to `$XDG_STATE_HOME/sidecar` (else `~/.local/state/sidecar`, `%LOCALAPPDATA%\sidecar` on Windows),
@@ -36,7 +36,7 @@ cargo build --release -p sidecar --features embed-web
 - **Not done**: macOS and Windows builds (LibRaw's C++ build through `libraw-sys` has to be checked on each),
   signing, and a launcher icon.
 - **ExifTool** copies the camera's metadata into exports when it is installed. Without it an export still
-  succeeds, carrying only Sidecar's own XMP, and the log says so once (it used to fail outright, which would
+  succeeds, carrying only Tonalité's own XMP, and the log says so once (it used to fail outright, which would
   have broken every export from the binary on a desktop without ExifTool; checked with `export-smoke.mjs`).
 
 ## 2. Browser alone
@@ -61,10 +61,10 @@ everywhere and service workers do not.
 | Route | Local answer |
 |---|---|
 | `/api/folders…`, `/open` | The File System Access API's directory picker where it exists (Chromium desktop); elsewhere a file input, the files copied into the origin's private file system (OPFS). |
-| `/api/assets/{key}/meta`, `camera`, `focus` | LibRaw-wasm's metadata and colour (`raw.ts`), through the colour crate's wasm (`sidecar-color-wasm`). The key stays the SHA-1 of the file's bytes. |
+| `/api/assets/{key}/meta`, `camera`, `focus` | LibRaw-wasm's metadata and colour (`raw.ts`), through the colour crate's wasm (`tonality-color-wasm`). The key stays the SHA-1 of the file's bytes. |
 | `proxy`, `thumb` | `developOnDevice` (exists). Thumbs as blob URLs; the `<img>` sources go through a helper instead of a path. |
 | `edit`, `history`, `checkout`, `label` | JSON in OPFS with the server's shapes. The history logic (`crates/xmp/src/history.rs`) is plain Rust: compile it to wasm beside the colour crate rather than rewrite it. |
-| XMP sidecars | `sidecar-xmp` writes through Adobe's XMP Toolkit (C++), which does not build for wasm. A small pure-Rust writer for the `sc:` struct, behind a feature, reading and keeping other namespaces as text, would; then a sidecar is written beside the photo where the directory handle allows it, and offered as a download where not. |
+| XMP sidecars | `tonality-xmp` writes through Adobe's XMP Toolkit (C++), which does not build for wasm. A small pure-Rust writer for the `sc:` struct, behind a feature, reading and keeping other namespaces as text, would; then a sidecar is written beside the photo where the directory handle allows it, and offered as a download where not. |
 | `presets`, `settings`, `recent` | OPFS / IndexedDB. |
 | `loupe`, `preview` | The full-resolution develop on this GPU. A phone holds about 26 MP today (`PHONE_MAX_PIXELS`); tiling (PORTABILITY.md, step 1) is the same work here. |
 | Detail (sharpen, denoise) | Server-only now (`crates/engine/src/detail.rs`, `shaders/detail/`). The shaders are WGSL already: port the pass sequence to TypeScript as `ingest.ts` was, with a parity case. |

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/haze_params.wgsl haze/common.wgsl
 // Dehaze, the dark channel before its patch minimum: each texel's colour and its smallest channel divided by the
 // airlight's — with an airlight of 1 the plain dark channel, which finds the airlight; with the airlight found,

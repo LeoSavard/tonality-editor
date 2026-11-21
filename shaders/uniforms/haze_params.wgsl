@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Generated from `sidecar_engine::haze::HazeParams` by #[derive(Uniform)].
+// Generated from `tonality_engine::haze::HazeParams` by #[derive(Uniform)].
 // Do not edit: change the Rust struct, then run `npm run uniforms` in web/.
 
 struct HazeParams {

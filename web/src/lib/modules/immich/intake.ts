@@ -15,7 +15,7 @@ export function destinations(folder: Folder | null): Destination[] {
 	return [...(folder?.library ? (['immich'] as const) : []), ...(folder?.configured ? (['folder'] as const) : [])];
 }
 
-/** What this Sidecar can import into; `null` where it can't (the core, or the module with nothing configured). */
+/** What this Tonalité can import into; `null` where it can't (the core, or the module with nothing configured). */
 export async function loadFolder(): Promise<Folder | null> {
 	try {
 		const r = await fetch('/api/intake/folder');

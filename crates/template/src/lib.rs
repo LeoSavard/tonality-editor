@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sidecar_raw::formats::{is_editable, is_raw};
+use tonality_raw::formats::{is_editable, is_raw};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Date {
@@ -268,7 +268,7 @@ pub fn parse_capture_date(s: &str) -> Option<Date> {
     (day >= 1 && day <= days_in_month(year, month)).then_some(Date { year, month, day })
 }
 
-/// Render the directory part of a template (everything before `{{filename}}`), for writing: where Sidecar
+/// Render the directory part of a template (everything before `{{filename}}`), for writing: where Tonalité
 /// files an imported photo. Tokens with no value at import (an album, a time of day) are left as written.
 pub fn render_dir(template: &str, date: Date, month_locale: &str) -> String {
     let months = months_for(month_locale);
@@ -761,7 +761,7 @@ mod tests {
 mod date_from_unix_tests {
     use super::*;
 
-    /// The same stamps `sidecar_raw`'s `captured_unix` is tested on, read back as dates.
+    /// The same stamps `tonality_raw`'s `captured_unix` is tested on, read back as dates.
     #[test]
     fn a_timestamp_reads_back_as_the_date_the_camera_wrote() {
         assert_eq!(

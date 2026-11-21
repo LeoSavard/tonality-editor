@@ -7,11 +7,11 @@ match-camera.ts`, glossary entry `match-camera`).
 
 ## What the camera did
 
-Sidecar's defaults against the camera's JPEG, both made 240 px wide and compared pixel for pixel (they line up
+Tonalité's defaults against the camera's JPEG, both made 240 px wide and compared pixel for pixel (they line up
 with no shift). The camera's JPEG is **Adobe RGB** (the worker attaches the profile, `crates/worker/src/camera.rs`);
 read as sRGB it looks paler and differently toned, which misled the first measurement here.
 
-| | Sidecar default | Camera |
+| | Tonalité default | Camera |
 |---|---|---|
 | deep shadows (2nd percentile, encoded luminance) | 0.028 | 0.014 |
 | shadows (10th) | 0.046 | 0.025 |
@@ -24,7 +24,7 @@ read as sRGB it looks paler and differently toned, which misled the first measur
 - **More colour**, and colour that **depends on lightness**: the helmet (bright) close to neutral, the shadows and
   the ground keeping the street light's warmth. A single white balance and a single saturation can't do both — a
   first fit that tried (white balance by Newton's method on temperature and tint) went warm all over (7118 K).
-- **Bright colours run to white**: a camera's curve acts on R, G and B apart; Sidecar's keeps each pixel's colour
+- **Bright colours run to white**: a camera's curve acts on R, G and B apart; Tonalité's keeps each pixel's colour
   (DESIGN.md §7, module 4).
 - Its own sharpening and noise reduction (visible on the lettering and the knit).
 
@@ -67,7 +67,7 @@ On the owner's photo, region by region (OKLab L and C), matched against camera: 
 
 ## What it does not reach
 
-- **Clipped colour turning white** (the helmet's hot spot): a per-channel curve's doing, which Sidecar's
+- **Clipped colour turning white** (the helmet's hot spot): a per-channel curve's doing, which Tonalité's
   luminance curve deliberately isn't.
 - **Hue that turns with hue** (a camera's own colour matrix and "Picture Control"): the Mixer could carry it, a band
   at a time; not fitted yet. The two cameras left furthest (Sony, Apple) are where to look.

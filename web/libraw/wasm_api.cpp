@@ -3,7 +3,7 @@
  * (crates/libraw-sys/shim) over bytes in memory, with what it reads handed back as JSON rather than C structs, so
  * the TypeScript side mirrors no struct layout. One decode at a time per module instance (a Web Worker has one).
  *
- * The JSON names are the ones `sidecar_color::camera::LibrawColor` reads (camelCase), so the colour half of the
+ * The JSON names are the ones `tonality_color::camera::LibrawColor` reads (camelCase), so the colour half of the
  * info goes to the colour wasm as it is. */
 #include "shim.h"
 #include <cstdio>
@@ -65,7 +65,7 @@ int scw_open(const void *data, size_t size) {
 
 const char *scw_strerror(int code) { return sc_strerror(code); }
 
-/* What `sidecar_raw::RawInfo` is built from: size, orientation, the CFA kind, exposure, and the colour data. */
+/* What `tonality_raw::RawInfo` is built from: size, orientation, the CFA kind, exposure, and the colour data. */
 const char *scw_info(void) {
   sc_info i;
   sc_get_info(raw, &i);

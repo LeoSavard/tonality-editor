@@ -58,8 +58,8 @@ Two builds come out of one codebase: the **core** (default features) and **full*
   edit field (for example `lut`) exists in every build and is omitted from JSON at its default.
 - *Gated behind a cargo feature named for the module:* server code — API routes, worker jobs and passes,
   devtools commands, whole crates — and their dependencies. The feature is declared on each crate that holds
-  such code (`sidecar-api`, `sidecar-worker`, `sidecar-devtools`, `sidecar`), and `sidecar`'s feature turns on
-  the others'. `sidecar` and `sidecar-devtools` also get a `full` feature listing every module so far.
+  such code (`tonality-api`, `tonality-worker`, `tonality-devtools`, `tonality`), and `tonality`'s feature turns on
+  the others'. `tonality` and `tonality-devtools` also get a `full` feature listing every module so far.
 - A build **without** a module that meets an edit **using** it keeps the field and skips the effect — the
   rule the core already applies to a mask layer naming a model mask (`crates/worker/src/masks.rs`). Add a test
   for "kept and skipped" with each module: load, save, and the field is still there.
@@ -77,7 +77,7 @@ a control inside an existing section, or a button in the toolbar. A new section 
 `web/scripts/editor-smoke.mjs`'s `GROUP`.
 
 **2.4 Both builds are tested.** CI and the local gate run the Rust tests twice: default features, and with
-`full` on `sidecar` and `sidecar-devtools`. Parity runs on the full build (its cases include the core's 25).
+`full` on `tonality` and `tonality-devtools`. Parity runs on the full build (its cases include the core's 25).
 The smoke scripts for a module run against `./dev/serve` built with `full` (phase 0 adds the switch).
 
 **2.5 Docs.** When a module lands: move its row in `docs/MODULES.md` from "left out" to a new table "Modules
@@ -90,7 +90,7 @@ last commit" and the list of modules in and out).
 ```sh
 cd /home/leosavard/Claude/sidecar-core
 ./dev/run sh -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
-./dev/run sh -c 'cargo clippy --workspace --all-targets --features sidecar/full,sidecar-devtools/full -- -D warnings && cargo test --workspace --features sidecar/full,sidecar-devtools/full'
+./dev/run sh -c 'cargo clippy --workspace --all-targets --features tonality/full,tonality-devtools/full -- -D warnings && cargo test --workspace --features tonality/full,tonality-devtools/full'
 ./dev/run sh -c 'cargo deny check licenses'
 ./dev/run sh -c 'cd web && npm run -s generate && npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json --output machine && npm run -s build'
 git status --short     # generate must leave nothing modified: generated files are committed
@@ -104,11 +104,11 @@ above once in phase 0 and write the working commands into `docs/HANDOFF.md`.)
 Pitfalls already met — save yourself the time:
 
 - `./dev/serve` prints `editor: http://127.0.0.1:<port>` **before** it is ready. Wait until `curl` on that URL
-  answers. Stop it with `docker stop sidecar-core-serve-main` when done. Smoke scripts run with
-  `SIDECAR_DEV_EXTRA="--network host" ./dev/run sh -c "cd web && node scripts/<name>.mjs http://127.0.0.1:<port> …"`.
-- `./dev/run` fails after an NVIDIA driver update: regenerate the CDI spec, or use `SIDECAR_GPU=none`.
+  answers. Stop it with `docker stop tonality-serve-main` when done. Smoke scripts run with
+  `TONALITY_DEV_EXTRA="--network host" ./dev/run sh -c "cd web && node scripts/<name>.mjs http://127.0.0.1:<port> …"`.
+- `./dev/run` fails after an NVIDIA driver update: regenerate the CDI spec, or use `TONALITY_GPU=none`.
 - The container has neither ImageMagick nor PIL; the host has `magick` and `montage`.
-- Render anything about highlights with `sidecar-dev ingest`, never `sidecar-dev develop`.
+- Render anything about highlights with `tonality-dev ingest`, never `tonality-dev develop`.
 - A UI change is not done until it has been seen working in a browser (Playwright against `./dev/serve`).
 - Test photos are git-ignored copies under `testdata/cache/library/`. A smoke script written for one subject can
   fail on another without that being a regression; the full build's `docs/HANDOFF.md` and each script's header
@@ -144,8 +144,8 @@ Pitfalls already met — save yourself the time:
 2. `Cargo.toml`: `repository` still names `sidecar-immich`; point it at `immich-editor-core`. Check
    `README.md`, the workflows `binary.yml` and `image.yml`, and `docs/` for the same stale name. Do **not**
    let `image.yml` publish over the full build's image name; if it would, disable its push and say so.
-3. The `full` feature on `sidecar` and `sidecar-devtools` (empty for now), and CI running tests for both
-   builds (2.4). A switch for `./dev/serve` to build with it (an environment variable, `SIDECAR_FEATURES=full`).
+3. The `full` feature on `tonality` and `tonality-devtools` (empty for now), and CI running tests for both
+   builds (2.4). A switch for `./dev/serve` to build with it (an environment variable, `TONALITY_FEATURES=full`).
 4. `modules` in `/api/capabilities` and `web/src/lib/modules.ts` (2.2), with a unit test on each side: the
    core build answers an empty list.
 5. `docs/MODULES.md`: add the empty "Modules present" table and a paragraph stating section 2's rules.
@@ -200,7 +200,7 @@ out in practice (2.2, 2.3) and anything awkward. Then continue; do not wait for 
 ### Phase 4 — multi-frame merges (feature `merge`; pull requests #67, #68, #69, #70, #71)
 
 - From the full build: the crate `crates/merge` (about 4,000 lines: `align`, `blend`, `hdr`, `hdri`, `pano`,
-  `focus`) as a new workspace member, optional dependency of `sidecar-devtools` (and of the worker only if the
+  `focus`) as a new workspace member, optional dependency of `tonality-devtools` (and of the worker only if the
   full build's worker uses it), and the devtools commands that drive it.
 - The core already has the reader (`crates/raw/src/linear_dng.rs`) and a writer (`crates/raw/src/dng_write.rs`):
   compare the writer with the full build's before bringing anything of it across.

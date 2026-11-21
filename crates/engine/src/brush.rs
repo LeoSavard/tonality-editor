@@ -4,9 +4,9 @@
 //! moves the finished mask through the lens correction. Masks are one channel, `r8unorm`.
 
 use anyhow::Result;
-use sidecar_color::lens::LensParams;
-use sidecar_color::params::Stroke;
-use sidecar_uniform::Uniform;
+use tonality_color::lens::LensParams;
+use tonality_color::params::Stroke;
+use tonality_uniform::Uniform;
 use wgpu::util::DeviceExt;
 
 use crate::Gpu;
@@ -56,7 +56,7 @@ pub fn stroke_px(
 }
 
 /// A brush stroke's uniform (32 bytes). Its WGSL declaration, `shaders/uniforms/brush_params.wgsl`,
-/// is generated from this struct (`sidecar-uniform`); the `uniforms` test checks the file and every
+/// is generated from this struct (`tonality-uniform`); the `uniforms` test checks the file and every
 /// offset.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -73,7 +73,7 @@ pub(crate) struct BrushParams {
 }
 
 /// The brush composite's uniform (32 bytes). Its WGSL declaration,
-/// `shaders/uniforms/composite_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
+/// `shaders/uniforms/composite_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -117,7 +117,7 @@ fn pipeline_to(
     blend: Option<wgpu::BlendState>,
     buffers: &[Option<wgpu::VertexBufferLayout>],
 ) -> Result<wgpu::RenderPipeline> {
-    let src = sidecar_shaders::compose(entry)?;
+    let src = tonality_shaders::compose(entry)?;
     let module = gpu
         .device
         .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -324,7 +324,7 @@ impl Brush {
     pub fn gradient(
         &self,
         gpu: &Gpu,
-        params: &sidecar_color::params::GradientParams,
+        params: &tonality_color::params::GradientParams,
     ) -> wgpu::Texture {
         let size = [params.size[0] as u32, params.size[1] as u32];
         let target = mask_texture(gpu, size);
@@ -430,7 +430,7 @@ impl Brush {
         &self,
         gpu: &Gpu,
         mask: wgpu::Texture,
-        edge: &sidecar_color::params::MaskEdge,
+        edge: &tonality_color::params::MaskEdge,
     ) -> wgpu::Texture {
         let size = [mask.width(), mask.height()];
         let Some(plan) = edge.plan(size) else {
@@ -633,7 +633,7 @@ mod tests {
         };
         let base = crate::upload_rgba16(gpu, &ramp);
         let range =
-            sidecar_color::params::MaskRange::uniform(Some(&sidecar_color::params::MaskRange {
+            tonality_color::params::MaskRange::uniform(Some(&tonality_color::params::MaskRange {
                 from: 40.0,
                 to: 60.0,
                 feather: 10.0,
@@ -686,7 +686,7 @@ mod tests {
     /// grows; with no feather, the edge stays crisp.
     #[test]
     fn an_edge_feathers_and_moves() {
-        use sidecar_color::params::MaskEdge;
+        use tonality_color::params::MaskEdge;
         let Ok(gpu) = crate::test_gpu() else {
             return eprintln!("skipping: no GPU");
         };
@@ -798,19 +798,19 @@ mod tests {
         };
         let brush = Brush::new(gpu).unwrap();
         let lens = crate::lens::LensPass::new(gpu).unwrap();
-        let profile = sidecar_color::lens::LensProfile {
+        let profile = tonality_color::lens::LensProfile {
             id: "t".into(),
             label: "t".into(),
             center: [0.5, 0.5],
-            distortion: Some(sidecar_color::lens::Curve(vec![[0.0, 1.0], [1.0, 0.9]])),
+            distortion: Some(tonality_color::lens::Curve(vec![[0.0, 1.0], [1.0, 0.9]])),
             ca_red: None,
             ca_blue: None,
             vignetting: None,
             required: false,
         };
         let (w, h) = (120u32, 80u32);
-        let e = sidecar_color::lens::effective(&profile, &Default::default(), 1.5);
-        let params = sidecar_color::lens::pack(&e, [0.5, 0.5], [w, h], 0, [0.0; 2], [0.0; 2]);
+        let e = tonality_color::lens::effective(&profile, &Default::default(), 1.5);
+        let params = tonality_color::lens::pack(&e, [0.5, 0.5], [w, h], 0, [0.0; 2], [0.0; 2]);
         let img = crate::RgbaF32 {
             width: w,
             height: h,
@@ -851,11 +851,11 @@ mod tests {
         let brush = Brush::new(gpu).unwrap();
         let size = [320u32, 200u32];
         for g in [
-            sidecar_color::params::Gradient::Linear {
+            tonality_color::params::Gradient::Linear {
                 from: [0.1, 0.2],
                 to: [0.8, 0.9],
             },
-            sidecar_color::params::Gradient::Radial {
+            tonality_color::params::Gradient::Radial {
                 centre: [0.4, 0.6],
                 axes: [0.3, 0.15],
                 angle: -25.0,
@@ -867,7 +867,7 @@ mod tests {
             let mut worst = 0f32;
             for y in 0..size[1] {
                 for x in 0..size[0] {
-                    let want = sidecar_color::params::Gradient::weight(
+                    let want = tonality_color::params::Gradient::weight(
                         &p,
                         [x as f32 + 0.5, y as f32 + 0.5],
                     );

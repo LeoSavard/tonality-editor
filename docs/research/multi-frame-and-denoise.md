@@ -5,14 +5,14 @@ own repositories that day; every algorithm named is from a published paper. Noth
 
 ## The design that ties them together: a merge produces a new original
 
-Lightroom's answer is the right shape for Sidecar too: **an HDR merge, a panorama, a focus stack and a
+Lightroom's answer is the right shape for Tonalité too: **an HDR merge, a panorama, a focus stack and a
 denoised frame each produce a new linear raw file — a DNG — beside the frames it came from**, and that file
 is then edited like any other original. Nothing in the editor, the sidecar, history, masks or export has to
 learn about multi-frame; the merge is a tool that makes an input, not a pipeline mode. Concretely:
 
 - **Output:** a DNG with `PhotometricInterpretation = LinearRaw` (demosaiced, three channels), 16-bit float
   samples, the source camera's colour matrices and as-shot neutral copied across, and an extended white level
-  so an HDR merge keeps its range. LibRaw already opens linear DNGs (Sidecar reads them today, including
+  so an HDR merge keeps its range. LibRaw already opens linear DNGs (Tonalité reads them today, including
   JPEG XL-compressed ones), so the editor needs no new decoder. Writing one needs a small TIFF/DNG writer on
   the `tiff` crate (MIT).
 - **Where it lands:** next to the sources when their root is writable (the same rule as the sidecar), or in
@@ -42,8 +42,8 @@ curve has to be estimated (Debevec–Malik is for JPEGs). Each frame is scaled b
 aperture² × ISO, from EXIF, checked against the overlapping pixels) into one radiance scale, and merged
 per pixel with noise-optimal weights — inverse variance from the noise model, so the cleanest exposure wins
 where it is valid (Granados et al., "Optimal HDR reconstruction with linear digital cameras", CVPR 2010;
-Hasinoff et al. 2010). A sample within a margin of its channel's saturation (the clip threshold Sidecar
-already measures per frame, `sidecar-dev levels`) gets weight zero, which is what keeps clipped highlights
+Hasinoff et al. 2010). A sample within a margin of its channel's saturation (the clip threshold Tonalité
+already measures per frame, `tonality-dev levels`) gets weight zero, which is what keeps clipped highlights
 out without blending tricks.
 
 - **Alignment:** handheld brackets need it; tripod brackets want a check that finds nothing to do. Align on
@@ -62,7 +62,7 @@ out without blending tricks.
 The pipeline is Brown & Lowe's ("Automatic Panoramic Image Stitching using Invariant Features", IJCV 2007),
 which every open stitcher descends from:
 
-1. **Lens correction first** — Sidecar already has it (the file's own profile, or lensfun's).
+1. **Lens correction first** — Tonalité already has it (the file's own profile, or lensfun's).
 2. **Features and matches** on downscaled luminance; RANSAC per image pair; the image-match graph decides
    which frames belong to one panorama (so a folder of frames can be offered as "these 12 make a pano").
 3. **Camera model:** rotation-only (a handheld pano pivots), focal length from EXIF; **bundle adjustment**
@@ -91,7 +91,7 @@ intersection of the two above with stricter rules:
   is better on noise-optimal merged frames, and a moving cloud ghosts once instead of per exposure.
 - **Accuracy over looks:** no tone curve, no local contrast, a neutral fixed white balance, every frame
   developed identically. What a 3D renderer wants is radiance, so the output is **scene-linear** and
-  optionally **absolute** — scaled to real luminance from the exposure metadata, which Sidecar has.
+  optionally **absolute** — scaled to real luminance from the exposure metadata, which Tonalité has.
 - **The sun clips** at any practical shutter speed; the honest options are an ND filter frame, or flagging it
   and letting the user add an analytic sun in their renderer. Worth stating in the UI, not hiding.
 - **Poles:** zenith and nadir need care — local tone mapping makes artefacts there (Hugin's own guide), and
@@ -102,7 +102,7 @@ intersection of the two above with stricter rules:
 ## Focus stacking
 
 Alignment must include **scale**, because focusing changes the field of view (focal breathing) — so a
-similarity transform per frame, not a translation. Then a per-pixel focus measure (Sidecar's focus-peaking
+similarity transform per frame, not a translation. Then a per-pixel focus measure (Tonalité's focus-peaking
 measure already exists), a depth/index map smoothed so the choice doesn't flicker between frames, and a
 pyramid blend of the chosen samples (the same pyramid again).
 

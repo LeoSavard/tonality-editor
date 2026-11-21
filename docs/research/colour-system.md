@@ -2,10 +2,10 @@
 
 The owner, testing the tools: pictures come out dull and lifeless; could there be two modes for tone and
 brightness, and more broadly, colour science that would unify the tools into one system — with the math chosen by
-placing a marker on an XY grid. This note says why Sidecar renders the way it does, what the field offers, and a
+placing a marker on an XY grid. This note says why Tonalité renders the way it does, what the field offers, and a
 proposal. The first step is built as an A/B: `Tone::per_channel` and `Tone::to_white` (0 = today's rendering).
 
-## Why Sidecar looks the way it does
+## Why Tonalité looks the way it does
 
 Module 4 (`shaders/develop/tone.wgsl`) computes one new **luminance** per pixel and scales R, G and B by the same
 ratio, so every pixel keeps its colour ratios through the curve. Exact and principled — and the reason:
@@ -17,7 +17,7 @@ ratio, so every pixel keeps its colour ratios through the curve. Exact and princ
 
 Cameras, Lightroom/ACR and Capture One apply their curves to R, G and B (with some form of hue protection), which
 makes an S-curve raise mid-tone saturation and run bright colours to white. Measured with Match the camera on four
-cameras (docs/research/match-camera.md), the camera's rendering is Sidecar's plus **saturation +8 to +45**,
+cameras (docs/research/match-camera.md), the camera's rendering is Tonalité's plus **saturation +8 to +45**,
 **deeper shadows**, and **bright tones cooled toward white** — the three things a per-channel curve does by itself.
 
 ## The landscape
@@ -27,9 +27,9 @@ colours go* — and whether it may be used (CLAUDE.md, licensing):
 
 | Approach | Curve acts on | Bright colours | Hue | Licence / use |
 |---|---|---|---|---|
-| Sidecar today | luminance Y, ratios kept | keep colour | exact (RGB ratios) | ours |
+| Tonalité today | luminance Y, ratios kept | keep colour | exact (RGB ratios) | ours |
 | DNG "RGB tone curve" (Adobe, DNG spec) | R, G, B; largest and smallest through the curve, middle interpolated | to white | held in the hexcone sense | a published specification: the method may be implemented (done here, `hue_hold`) |
-| Per-channel, no protection (Sidecar's film rendering, most game tone mappers) | R, G, B | to white | drifts: orange→yellow, blue→cyan, red→orange ("the notorious six") | — |
+| Per-channel, no protection (Tonalité's film rendering, most game tone mappers) | R, G, B | to white | drifts: orange→yellow, blue→cyan, red→orange ("the notorious six") | — |
 | darktable filmic / sigmoid | a choice of **norm**: none (per-channel), max RGB, luminance, power norm, RGB euclidean; sigmoid has a "preserve hue" 0–100 % | per norm: max RGB keeps colour, per-channel goes white | sigmoid blends | GPL-3.0: **ideas and documentation only**, no code |
 | ACES 2.0 Output Transform (aces-core) | J in the Hellwig 2022 CAM (JMh), Siragusano's tonescale | **chroma compression** toward achromatic as J nears the top, then gamut compression at constant hue | perceptual hue (JMh) kept | Apache-2.0: may be ported, credited |
 | Khronos PBR Neutral | peak channel, with a shoulder | an explicit **desaturation toward white** past a start point | kept below the start | Apache-2.0: small enough to port outright |
@@ -60,10 +60,10 @@ Three ideas recur in the best of these, and none needs a GPL source:
 - **Hue** (later): held in RGB (today's per-channel) or in a perceptual space (OKLCh, then JMh); "free" gives
   film's unprotected drift on purpose, which is a look people want.
 - **Gamut mapping** (later): today's per-channel soft clip, or compression toward neutral at constant perceptual
-  hue (ACES 2's; Sidecar already pulls negatives in with a distance-based compressor in module 3).
+  hue (ACES 2's; Tonalité already pulls negatives in with a distance-based compressor in module 3).
 
 **The XY pad**: X and Y as a square, a marker to drag, the photo updating live — the math chosen by eye, with the
-numbers shown. Named spots on it are presets of the model, not filters: *Sidecar* (0, 0), *Camera* (about 80, 40),
+numbers shown. Named spots on it are presets of the model, not filters: *Tonalité* (0, 0), *Camera* (about 80, 40),
 *Film* (100, 60, hue free), *Neutral print* (40, 70). A long-press shows the two formulas in the glossary.
 
 **What it unifies:**

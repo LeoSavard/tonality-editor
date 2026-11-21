@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Film stocks as data (DESIGN.md §7, "Stocks"; docs/STOCKS.md). A stock is a file read from its maker's datasheet
 //! and imported into the install: the api keeps it in `<state>/stocks/<id>.json` exactly as it came, so it can be
-//! handed back as it was, and the renderer derives what it needs from it (`sidecar_color::stock`). One set for
+//! handed back as it was, and the renderer derives what it needs from it (`tonality_color::stock`). One set for
 //! the install. The worker renders exports through them, so each is handed to it on import and again whenever the
-//! api starts. Sidecar ships no stock.
+//! api starts. Tonalité ships no stock.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -17,11 +17,11 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
-use sidecar_color::stock::{StockFile, StockModel, valid_id};
+use tonality_color::stock::{StockFile, StockModel, valid_id};
 
 use crate::App;
 
-pub use sidecar_color::stock::FILE_LIMIT;
+pub use tonality_color::stock::FILE_LIMIT;
 
 /// What the list shows of a stock.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -32,7 +32,7 @@ pub struct StockInfo {
     pub maker: String,
     /// `black-and-white` or `colour`.
     pub kind: &'static str,
-    pub sheet: sidecar_color::stock::Sheet,
+    pub sheet: tonality_color::stock::Sheet,
 }
 
 /// `GET /api/stocks/{id}`: what the browser renders with, beside what the list shows.
@@ -45,8 +45,8 @@ struct Stock {
     model: Option<StockModel>,
     /// A colour stock as the packer takes it; `None` for black and white, and for a colour stock this install
     /// can't render: its profile is measured through two standards only the operator can supply, which the
-    /// worker reads (`sidecar_worker::stocks`).
-    slide: Option<sidecar_color::slide::SlideModel>,
+    /// worker reads (`tonality_worker::stocks`).
+    slide: Option<tonality_color::slide::SlideModel>,
 }
 
 fn dir(app: &App) -> PathBuf {
@@ -107,7 +107,7 @@ pub async fn list(State(app): State<Arc<App>>) -> Response {
 #[derive(Debug)]
 pub enum NotStored {
     /// The file doesn't cover what the model needs, or is no stock file: the sentence says which quantity and
-    /// range, as `POST /api/stocks` and `sidecar stock import` both answer it.
+    /// range, as `POST /api/stocks` and `tonality stock import` both answer it.
     Refused(String),
     /// The state directory couldn't be written.
     Io(String),
@@ -142,7 +142,7 @@ pub fn store(
     Ok((file, info))
 }
 
-/// `sidecar stock import FILE…`: each file, or each `.json` in each folder, stored as `POST /api/stocks` stores
+/// `tonality stock import FILE…`: each file, or each `.json` in each folder, stored as `POST /api/stocks` stores
 /// it, with the server stopped or running (a running one hands the worker its stocks when it next starts). One
 /// line per file; `true` when every file was taken.
 pub fn import_files(
@@ -239,7 +239,7 @@ pub async fn get(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respons
     }
 }
 
-/// `GET /api/stocks/{id}/profile`: a colour stock's profile (`sidecar_color::slide::SlideProfile::to_bytes`),
+/// `GET /api/stocks/{id}/profile`: a colour stock's profile (`tonality_color::slide::SlideProfile::to_bytes`),
 /// relayed from the worker: the response table the browser's develop pass reads. It holds the slide's colours,
 /// not the standards they were measured through.
 pub async fn profile(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {

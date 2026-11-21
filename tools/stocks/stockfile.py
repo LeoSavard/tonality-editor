@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# Write a Sidecar stock file (docs/STOCKS.md) from what a tracer read off a datasheet. Shared by the emitters.
-# Nothing here completes a sheet: a wavelength the graph does not show is written as null, and Sidecar refuses a
+# Write a Tonalité stock file (docs/STOCKS.md) from what a tracer read off a datasheet. Shared by the emitters.
+# Nothing here completes a sheet: a wavelength the graph does not show is written as null, and Tonalité refuses a
 # file that does not cover what its model needs.
 import json
 import math
@@ -31,7 +31,7 @@ def spectrum(points, covers, unit="relative", graph=None, floor=None):
     """A spectrum sampled at 380-730 nm every 10 nm from traced (nm, value) points. `covers` is the graph's own
     wavelength axis. Inside it, where the trace has no point: on a log scale, null (the trace has gone below
     `floor`, the graph's bottom); on a linear scale, 0 where the trace's nearest end had come down to the axis,
-    and null where it simply stops short (which Sidecar refuses: the sheet shows no value there). Outside it:
+    and null where it simply stops short (which Tonalité refuses: the sheet shows no value there). Outside it:
     null."""
     read = sorted((x, y) for x, y in points if not math.isnan(y))
     peak = max(y for _, y in read)
@@ -64,7 +64,7 @@ def curve(points, developer, development, exposure, graph=None):
 
 
 def write(path, id, name, maker, sheet, notes, black_and_white=None, colour=None):
-    doc = {"format": "sidecar-stock", "version": 1, "id": id, "name": name, "maker": maker, "sheet": sheet}
+    doc = {"format": "tonality-stock", "version": 1, "id": id, "name": name, "maker": maker, "sheet": sheet}
     if black_and_white:
         doc["blackAndWhite"] = black_and_white
     if colour:
@@ -73,4 +73,4 @@ def write(path, id, name, maker, sheet, notes, black_and_white=None, colour=None
     with open(path, "w") as f:
         json.dump(doc, f, indent=1, ensure_ascii=False)
         f.write("\n")
-    print(f"wrote {path}: check it with `sidecar-dev stock check {path}`")
+    print(f"wrote {path}: check it with `tonality-dev stock check {path}`")

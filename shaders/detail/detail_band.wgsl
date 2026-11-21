@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: detail/common.wgsl
 // |fine − coarse| of the luma channel, for estimating the noise level (median absolute deviation, on the CPU).
 

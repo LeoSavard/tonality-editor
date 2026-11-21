@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: common/color.wgsl
 // Colour grading wheels (DESIGN.md §7, "Colour grading"), after the tone map and the mixer: the picture as it
 // will be seen, in OKLab. Each wheel adds a fixed (a, b) — a push toward its hue, chroma only — and a lightness

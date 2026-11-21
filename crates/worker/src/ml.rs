@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The worker's side of `sidecar-ml` (crates/ml): the program is started when a task needs it, talks over one
+//! The worker's side of `tonality-ml` (crates/ml): the program is started when a task needs it, talks over one
 //! end of a Unix socket pair handed to it as stdin, and exits on its own after a few idle minutes, which is
 //! how its GPU memory comes back. The next request starts it again.
 //!
@@ -16,7 +16,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
 /// Where the `-ml` image puts the weights (Dockerfile, `ml` target).
-const DEFAULT_MODELS: &str = "/usr/share/sidecar/models";
+const DEFAULT_MODELS: &str = "/usr/share/tonality/models";
 const WEIGHTS: [&str; 3] = ["yunet.bpk", "birefnet.bpk", "multiclass.bpk"];
 
 /// An 8-bit sRGB picture, RGB interleaved: what the models read.
@@ -34,7 +34,7 @@ pub struct Planes {
     pub data: Vec<u8>,
 }
 
-/// One face; positions are fractions of the picture (mirrors `sidecar_ml::Face`).
+/// One face; positions are fractions of the picture (mirrors `tonality_ml::Face`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Face {
     pub score: f32,
@@ -44,7 +44,7 @@ pub struct Face {
     pub landmarks: [[f32; 2]; 5],
 }
 
-/// The channels `parts` returns, in order (mirrors `sidecar_ml::PARTS`).
+/// The channels `parts` returns, in order (mirrors `tonality_ml::PARTS`).
 pub const PARTS: [&str; 6] = [
     "background",
     "hair",
@@ -80,13 +80,13 @@ fn on_path(program: &str) -> Option<PathBuf> {
 }
 
 impl Ml {
-    /// The program from `SIDECAR_ML` or the `PATH`, the weights from `SIDECAR_ML_MODELS` or the image's
+    /// The program from `TONALITY_ML` or the `PATH`, the weights from `TONALITY_ML_MODELS` or the image's
     /// default. `None` when either is missing. `cache` is where it keeps tuned kernels and compiled shaders.
     pub fn discover(cache: &Path) -> Option<Self> {
-        let program = std::env::var_os("SIDECAR_ML")
+        let program = std::env::var_os("TONALITY_ML")
             .map(PathBuf::from)
-            .or_else(|| on_path("sidecar-ml"))?;
-        let models = std::env::var_os("SIDECAR_ML_MODELS")
+            .or_else(|| on_path("tonality-ml"))?;
+        let models = std::env::var_os("TONALITY_ML_MODELS")
             .map_or_else(|| PathBuf::from(DEFAULT_MODELS), PathBuf::from);
         if !program.is_file() || !WEIGHTS.iter().all(|w| models.join(w).is_file()) {
             tracing::info!(
@@ -148,7 +148,7 @@ impl Ml {
             match exchange(&mut r.socket, &header, pixels) {
                 Ok(reply) => return Ok(reply),
                 Err(e) if attempt == 0 => {
-                    tracing::info!("sidecar-ml went away ({e:#}); starting it again");
+                    tracing::info!("tonality-ml went away ({e:#}); starting it again");
                     *running = None;
                 }
                 Err(e) => {
@@ -167,7 +167,7 @@ impl Ml {
             reply[k]
                 .as_u64()
                 .map(|v| v as u32)
-                .with_context(|| format!("sidecar-ml sent no {k}"))
+                .with_context(|| format!("tonality-ml sent no {k}"))
         };
         Ok(Planes {
             width: dim("width")?,
@@ -216,7 +216,7 @@ fn exchange(
     let reply: serde_json::Value = serde_json::from_slice(&reply)?;
     if reply["ok"] != true {
         bail!(
-            "sidecar-ml: {}",
+            "tonality-ml: {}",
             reply["error"].as_str().unwrap_or("failed")
         );
     }
@@ -226,7 +226,7 @@ fn exchange(
         .product();
     ensure!(
         size <= 64 << 20,
-        "sidecar-ml sent an implausible {size}-byte reply"
+        "tonality-ml sent an implausible {size}-byte reply"
     );
     let mut payload = vec![0u8; size as usize];
     socket.read_exact(&mut payload)?;

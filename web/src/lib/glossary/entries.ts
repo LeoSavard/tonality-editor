@@ -44,7 +44,7 @@ export const ENTRIES: Entry[] = [
 		term: 'XMP sidecar',
 		short: 'A small file beside the photo that holds its edit and the edit’s history; the photo itself is never written.',
 		body: [
-			'Sidecar keeps an edit in a file of its own next to the photo, in XMP (Adobe’s Extensible Metadata Platform, ISO 16684-1), so the original stays exactly as the camera wrote it and the edit travels with it when the folder is copied or backed up. The file is named after the photo: DSC_1234.NEF.xmp, or DSC_1234.xmp when one by that name is already there.',
+			'Tonalité keeps an edit in a file of its own next to the photo, in XMP (Adobe’s Extensible Metadata Platform, ISO 16684-1), so the original stays exactly as the camera wrote it and the edit travels with it when the folder is copied or backed up. The file is named after the photo: DSC_1234.NEF.xmp, or DSC_1234.xmp when one by that name is already there.',
 			'It holds the edit as it stands, every version saved before it (History), the named snapshots and the virtual copies. Edits are saved there a few seconds after each change.'
 		],
 		code: [{ file: 'crates/xmp/src/lib.rs', symbol: 'pub fn sidecar_path_for' }],
@@ -257,8 +257,8 @@ export const ENTRIES: Entry[] = [
 		short: "The photo's look set to the camera's own rendering — the JPEG inside the RAW — with the editor's tone curve, Saturation and colour grading.",
 		body: [
 			"The camera develops every RAW into a JPEG of its own and keeps it in the file. Match the camera renders the photo on the server with its look at the defaults, compares it pixel for pixel with that JPEG (both made small, so noise and a pixel of misregistration don't count; the JPEG read in the colour space it was written in), and sets three controls so the two agree. White balance stays as shot: that is the camera's own.",
-			"The tone curve first: for each level of the render's luminance, the camera's median at the same pixels, made non-decreasing; the curve's points go where the photo has tones. Then colour, in OKLab: the camera's a and b as Sidecar's scaled, which is Saturation, plus a shift that depends on lightness, which is the three colour grading wheels — so the bright tones can go toward neutral while the shadows keep the light's colour, as a camera's per-channel curve does. That is linear in its seven unknowns and solved directly, then once more on the result. Then the curve again, on the colour as fitted.",
-			"What it can't reach: a camera's curve acts on red, green and blue apart, so a clipped colour turns white; Sidecar's keeps each pixel's colour. And the camera's own sharpening and noise reduction, which are Detail's to set."
+			"The tone curve first: for each level of the render's luminance, the camera's median at the same pixels, made non-decreasing; the curve's points go where the photo has tones. Then colour, in OKLab: the camera's a and b as Tonalité's scaled, which is Saturation, plus a shift that depends on lightness, which is the three colour grading wheels — so the bright tones can go toward neutral while the shadows keep the light's colour, as a camera's per-channel curve does. That is linear in its seven unknowns and solved directly, then once more on the result. Then the curve again, on the colour as fitted.",
+			"What it can't reach: a camera's curve acts on red, green and blue apart, so a clipped colour turns white; Tonalité's keeps each pixel's colour. And the camera's own sharpening and noise reduction, which are Detail's to set."
 		],
 		formulas: [
 			{ tex: '\\begin{pmatrix} a_c \\\\ b_c \\end{pmatrix} \\approx k \\begin{pmatrix} a_r \\\\ b_r \\end{pmatrix} + \\sum_{i \\in \\{s,m,h\\}} w_i(L_r)\\, \\mathbf{g}_i', says: 'c the camera, r the render, in OKLab; k = 1 + Saturation/100; gᵢ the shadows, midtones and highlights wheels, wᵢ their weights (Colour grading). Least squares over the pixels not clipped.' },

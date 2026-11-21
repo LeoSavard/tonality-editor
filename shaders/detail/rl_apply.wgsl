@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: detail/common.wgsl
 // Scale RGB by the sharpened/original luminance ratio, blended by the amount at this pixel — the strength map's
 // green (`detail/strength.wgsl`), 1×1 when the same everywhere — so hue is untouched.

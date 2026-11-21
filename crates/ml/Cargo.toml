@@ -1,5 +1,5 @@
 [package]
-name = "sidecar-ml"
+name = "tonality-ml"
 description = "Subject masks, face and hair/skin segmentation on the GPU, as a separate program the worker starts when needed"
 edition.workspace = true
 license.workspace = true
@@ -7,12 +7,12 @@ version.workspace = true
 publish = false
 
 [[bin]]
-name = "sidecar-ml"
+name = "tonality-ml"
 path = "src/main.rs"
 
 # Regenerates src/models/ and the weights from ONNX; run through `dev/ml-models`.
 [[bin]]
-name = "sidecar-ml-import"
+name = "tonality-ml-import"
 path = "src/bin/import.rs"
 required-features = ["import"]
 

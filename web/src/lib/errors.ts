@@ -11,7 +11,7 @@ export function sentence(e: unknown): string {
 	// LibRaw's own refusal, as the decoder words it.
 	const libraw = msg.match(/^LibRaw:\s*(.+)$/s);
 	if (libraw) return `LibRaw, which reads RAW files, can't read this one: ${libraw[1]}`;
-	if (/^(Failed to fetch|NetworkError|Load failed)/i.test(msg)) return "Sidecar's server didn't answer. Check the connection, then try again.";
+	if (/^(Failed to fetch|NetworkError|Load failed)/i.test(msg)) return "Tonalité's server didn't answer. Check the connection, then try again.";
 	if (f.status === 404) return `Not found: the photo may have been moved or removed (${msg}).`;
 	if (f.status === 413) return `That file is larger than this server accepts (${msg}).`;
 	if (f.status && f.status >= 500) return `The server ran into a problem (${f.status}): ${msg}`;

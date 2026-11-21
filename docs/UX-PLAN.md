@@ -1,7 +1,7 @@
 # UX plan: a modular, phone-first website (2026-11-18)
 
 The website update that answers [UX-REVIEW.md](UX-REVIEW.md). Each finding is judged against standard design
-practice, weighted for how Sidecar is used — **about 70 % on a phone, 30 % on a computer** — and turned into
+practice, weighted for how Tonalité is used — **about 70 % on a phone, 30 % on a computer** — and turned into
 ordered, testable steps. Nothing here changes colour or tone.
 
 **The owner's answers so far (2026-11-18):**
@@ -27,7 +27,7 @@ step is a commit; `./dev/release-check` ran whole at the end (below).
 | Step | What it is now |
 |---|---|
 | 0 | `web/scripts/crawl.mjs` audits a phone as a phone (touch, coarse pointer, 3×), upright and on its side, every tool and tab; photo share, controls over the photo, inputs under 16 px; first picture from `data-picture`. Baseline: `testdata/cache/crawl/baseline/`. |
-| 0b | `sidecar_xmp::WriteAccess` (`ok`, `read-only` from `EROFS`, `denied`), `EditState.write`; the notice says which; muted text on raised surfaces 4.9 : 1; every field 16 px on touch. |
+| 0b | `tonality_xmp::WriteAccess` (`ok`, `read-only` from `EROFS`, `denied`), `EditState.write`; the notice says which; muted text on raised surfaces 4.9 : 1; every field 16 px on touch. |
 | A2.1 | `web/src/lib/ui/kit/`: Button, IconButton, Chip, Tabs, Sheet, Info (ⓘ), Help, More, Icon — each holds its own target (44 touch, 24+ mouse). |
 | A2.2 | `web/src/lib/editor/editor.svelte.ts` (`createEditor`): the page's behaviour, moved verbatim; pure parts beside it with tests (`viewport`, `keys`, `save-status`, `retouch`, `photo-info`). The route is 12 lines. |
 | A2.3 | `web/src/lib/editor/catalog.ts` (data: tools, the owner's groups and order, modules, terms), `web/src/lib/tools/<id>/Panel.svelte` (14, loaded when first opened), `web/src/lib/tools/registry.ts`. `editor-smoke.mjs` reads the catalogue. |
@@ -36,7 +36,7 @@ step is a commit; `./dev/release-check` ran whole at the end (below).
 | B3 | The thumbnail under "Opening…" until the first frame; a failed open says why and offers the way back; shimmering thumbnails on the home page. |
 | B4 | Help is one line, the rest a tap away (25 paragraphs); specialist controls under More, remembered per device. |
 | B5 | `web/src/lib/glossary/entries.ts` (36 entries, formulas from the code, its file and function, sources), MathML by Temml at build (`npm run glossary`), `/help/glossary`; an ⓘ beside 27 controls; `glossary.test.mjs`; server errors as sentences (`web/src/lib/errors.ts`). |
-| A4 | Home: what Sidecar is for first, Glossary and Settings as 44 pt links, "Choose a folder to start" with 56 px folder tiles on a first visit; Settings and the help page on the kit. |
+| A4 | Home: what Tonalité is for first, Glossary and Settings as 44 pt links, "Choose a folder to start" with 56 px folder tiles on a first visit; Settings and the help page on the kit. |
 
 **Changed from the plan, and why:**
 
@@ -105,7 +105,7 @@ time the first picture. Measuring the phone comes first (step 0).
 | Review finding | Verdict against practice | Phone weight | Where |
 |---|---|---|---|
 | **Save model unclear** (P1) | Agree, and cheaper than the review thought: the editor already saves to the sidecar 4 s after each gesture and when the tab hides (DESIGN.md, "Drafts", "Checkpoints"). The Save button misdescribes it. Missing: a save on in-app back. | High | B2 |
-| **Read-only notice wrong** (P1) | Agree (Nielsen 9). `sidecar_xmp::writable_beside` already gets `EROFS` and `EACCES` apart; only the mapping is missing. | Same everywhere | **0b, now** |
+| **Read-only notice wrong** (P1) | Agree (Nielsen 9). `tonality_xmp::writable_beside` already gets `EROFS` and `EACCES` apart; only the mapping is missing. | Same everywhere | **0b, now** |
 | **Photo covered on a phone** (P1) | Agree, the most important for this split, and worse than seen: no landscape layout, the tool row mid-sheet out of thumb reach. | Highest | A3 |
 | **Too much at once** (P1) | Agree with progressive disclosure, **not** a global "Basic view" mode (mode errors; none of the reference apps has one). Order + "More" inside sections + one-line help with ⓘ. | High | B4 |
 | **Jargon** (P1) | **Changed by the owner:** precise terms stay. What remains true: no repository paths in the UI, no raw server errors without a sentence, and no term without a definition one tap away. | Medium | B5 |
@@ -126,7 +126,7 @@ a section on a phone nor emulates touch; in-app back doesn't save explicitly; an
 ## A1. Why, and the shape
 
 The core is modular: a module is a cargo feature, declares once which edit fields it owns
-(`sidecar_color::needs`), plugs in through named hooks, and is announced by `/api/capabilities`. The web is not:
+(`tonality_color::needs`), plugs in through named hooks, and is announced by `/api/capabilities`. The web is not:
 `lib/modules/<name>/` holds components, but `routes/edit/[key]/+page.svelte` imports all fourteen sections and
 every module by hand, and also carries the GPU orchestration, crop maths, brush, retouch, the five pickers,
 gestures, keys, the phone sheet and the desktop panel. Adding one control touches three web files besides its
@@ -255,7 +255,7 @@ Small enough not to wait for the rebuild, and one of them is wrong advice on the
 - **Read-only notice:** the server's `writable: bool` becomes `write: "ok" | "read-only" | "denied"` from the
   errno (`writable` kept one release for old clients). Sentences:
   - read-only: "This folder is mounted read-only, so edits stay on this device as a draft. Export still works."
-  - denied: "Sidecar's account may not write in this folder, so edits stay on this device as a draft."
+  - denied: "Tonalité's account may not write in this folder, so edits stay on this device as a draft."
   - Save disabled with the reason, in both cases.
 - **Contrast:** `--color-muted-raised` on raised surfaces.
 - **iOS zoom:** the slider's value field at 16 px on touch.
@@ -277,7 +277,7 @@ editor meets (`lib/state/edit-session.svelte.ts`), and what covers it:
 | Unsaved changes restored on this device | A note | Saved like any change | Discard this device's changes |
 | Saved elsewhere while open | Both kept (`forked`), a note | Same | See History |
 | A version you want to name | — | — | Take snapshot (exists) |
-| Edited by a newer Sidecar | Read-only | — | None: update Sidecar |
+| Edited by a newer Tonalité | Read-only | — | None: update Tonalité |
 
 The Save button goes; the status line reads Saved, Saving…, Unsaved, Kept on this device, or Couldn't save.
 Tests in `lib/editor/` for every row.
@@ -315,7 +315,7 @@ where something is wrong rather than technical:
 - **One entry per concept**, in `web/src/lib/glossary/<term>.md`: the term and its symbol; a one-line definition
   (what ⓘ shows); what it does to the photo; **the formula(s), with every symbol defined**; the units and the
   slider's mapping to them (e.g. grain size 0–100 → µm on a 35 mm frame); **where it is computed** (the Rust or
-  WGSL function, e.g. `Grain::microns` in `sidecar-color`); its source (paper, datasheet, standard); related
+  WGSL function, e.g. `Grain::microns` in `tonality-color`); its source (paper, datasheet, standard); related
   entries.
 - **Formulas are transcribed from the code that runs**, not from textbooks, so the glossary is the
   specification's plain-language companion; where the code follows a paper, the entry cites it.

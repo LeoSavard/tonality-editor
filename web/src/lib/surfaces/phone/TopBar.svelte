@@ -12,7 +12,7 @@ The phone's top bar: the way back, the photo's name with whether it is saved, an
 </script>
 
 <header class="flex items-center gap-1 bg-panel px-1 pt-[env(safe-area-inset-top)]">
-	<a href="/" class="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full text-fg" aria-label="Back to Sidecar" title="Back to Sidecar"><Icon name="back" /></a>
+	<a href="/" class="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full text-fg" aria-label="Back to Tonalité" title="Back to Tonalité"><Icon name="back" /></a>
 	<div class="min-w-0 flex-1 py-1">
 		<p class="truncate text-sm text-fg" title={ed.meta ? `${ed.meta.fileName} · ${cameraLine(ed.meta.info)}` : undefined}>
 			{ed.meta?.fileName ?? ''}{#if ed.session.copy}<span class="text-fg-2"> — {ed.session.copy.name}</span>{/if}

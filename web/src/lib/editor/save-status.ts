@@ -6,7 +6,7 @@
 export type WriteAccess = 'ok' | 'read-only' | 'denied';
 
 export type SaveFacts = {
-	/** Edited by a newer Sidecar: shown, not changed. */
+	/** Edited by a newer Tonalité: shown, not changed. */
 	readOnly: boolean;
 	write: WriteAccess;
 	/** Changes not yet in the sidecar. */
@@ -33,9 +33,9 @@ export type SaveStatus = {
 };
 
 export function saveStatus(f: SaveFacts): SaveStatus {
-	if (f.readOnly) return { kind: 'read-only', text: 'Read-only', detail: 'This photo was edited with a newer Sidecar. Update Sidecar to change it.', action: null };
+	if (f.readOnly) return { kind: 'read-only', text: 'Read-only', detail: 'This photo was edited with a newer Tonalité. Update Tonalité to change it.', action: null };
 	if (f.write !== 'ok') {
-		const why = f.write === 'read-only' ? 'This folder is mounted read-only' : "Sidecar's account may not write in this folder";
+		const why = f.write === 'read-only' ? 'This folder is mounted read-only' : "Tonalité's account may not write in this folder";
 		return {
 			kind: 'device',
 			text: f.dirty ? 'Kept on this device' : 'Not saved here',
@@ -49,7 +49,7 @@ export function saveStatus(f: SaveFacts): SaveStatus {
 		return {
 			kind: 'failed',
 			text: "Couldn't save",
-			detail: `The last save failed (${f.failed}). The edit is kept on this device${when ? `, and Sidecar tries ${when}` : ''}. Tap to try now.`,
+			detail: `The last save failed (${f.failed}). The edit is kept on this device${when ? `, and Tonalité tries ${when}` : ''}. Tap to try now.`,
 			action: 'retry'
 		};
 	}

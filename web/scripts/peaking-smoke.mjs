@@ -4,7 +4,7 @@
 //
 //   node web/scripts/peaking-smoke.mjs <base-url> <portrait path on the server>
 //
-// Run inside the dev container with --network host, against `./dev/serve` with the models (sidecar-ml).
+// Run inside the dev container with --network host, against `./dev/serve` with the models (tonality-ml).
 import { chromium } from 'playwright';
 
 const [base, photo] = process.argv.slice(2);

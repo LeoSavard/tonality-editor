@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/ingest_params.wgsl
 // What the ingest passes share. Their uniform, IngestParams, is generated from crates/engine/src/ingest.rs.
 
@@ -15,7 +15,7 @@ fn clamp_px(p: vec2i, size: vec2u) -> vec2i {
 // Highlight reconstruction never draws a value more than this many times the clip level, four stops past it,
 // whatever the estimate's ratios say. Unbounded, a coarse estimate with a channel near zero multiplies into
 // the thousands and overflows (D14 in docs/research/pipeline-review-2026-10.md). Measured against ground
-// truth, the result doesn't move from 16 up and gets worse below 4 (`sidecar-dev hilite-truth`).
+// truth, the result doesn't move from 16 up and gets worse below 4 (`tonality-dev hilite-truth`).
 const HILITE_HEADROOM = 16.0;
 
 // How much a measured pixel says about what clipped beside it: what clips is the continuation of the brightest

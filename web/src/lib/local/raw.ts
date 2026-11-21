@@ -4,7 +4,7 @@
 import type { Mosaic } from '$lib/gpu/ingest';
 import { LIBRAW_URL } from './raw-url';
 
-/** What `scw_info` reports (web/libraw/wasm_api.cpp). `color` is `sidecar_color::camera::LibrawColor`. */
+/** What `scw_info` reports (web/libraw/wasm_api.cpp). `color` is `tonality_color::camera::LibrawColor`. */
 export type RawInfo = {
 	width: number;
 	height: number;

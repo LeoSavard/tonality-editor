@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Home: the photos opened lately, and the folders Sidecar is configured for. -->
+Home: the photos opened lately, and the folders Tonalité is configured for. -->
 <script lang="ts">
 	import { api } from '$lib/api';
 	import SelectionBar from '$lib/ui/SelectionBar.svelte';
@@ -40,12 +40,12 @@ Home: the photos opened lately, and the folders Sidecar is configured for. -->
 	const thumb = (assetKey: string) => `/api/assets/${assetKey}/thumb${thumbVersion[assetKey] ? `?v=${thumbVersion[assetKey]}` : ''}`;
 </script>
 
-<svelte:head><title>Sidecar</title></svelte:head>
+<svelte:head><title>Tonalité</title></svelte:head>
 
 <main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
 	<header class="flex items-center justify-between gap-2">
-		<h1 class="text-xl">Sidecar</h1>
-		<nav class="flex gap-1" aria-label="Sidecar">
+		<h1 class="text-xl">Tonalité</h1>
+		<nav class="flex gap-1" aria-label="Tonalité">
 			<a href="/help/glossary" class="inline-flex min-h-11 items-center rounded px-3 text-sm text-fg-2 hover:bg-panel pointer-fine:min-h-8">Glossary</a>
 			<a href="/settings" class="inline-flex min-h-11 items-center rounded px-3 text-sm text-fg-2 hover:bg-panel pointer-fine:min-h-8">Settings</a>
 		</nav>

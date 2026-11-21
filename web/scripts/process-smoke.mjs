@@ -5,7 +5,7 @@
 //
 //   node web/scripts/process-smoke.mjs <base-url> <photo path on the server>
 //
-// Run inside the dev container with --network host, against `SIDECAR_FEATURES=full ./dev/serve`. The photo's edit
+// Run inside the dev container with --network host, against `TONALITY_FEATURES=full ./dev/serve`. The photo's edit
 // is reset first.
 import { chromium } from 'playwright';
 

@@ -57,7 +57,7 @@ jobs:
           tags: ${{ steps.tags.outputs.tags }}
           sbom: true
           provenance: mode=max
-      # Every module (deploy/options.toml), with sidecar-ml and its models: about 4 GB of GPU memory to use them.
+      # Every module (deploy/options.toml), with tonality-ml and its models: about 4 GB of GPU memory to use them.
       - uses: docker/build-push-action@v7
         with:
           context: .

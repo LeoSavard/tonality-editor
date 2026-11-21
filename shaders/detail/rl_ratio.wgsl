@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: detail/common.wgsl
 // Richardson–Lucy (Richardson 1972; Lucy 1974): observed / (estimate ⊗ PSF), damped to [0.25, 4].
 

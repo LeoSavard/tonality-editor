@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/pyramid_params.wgsl pyramid/common.wgsl
 // Pyramid: the coarse level expanded to the fine level's size — each fine texel the binomially weighted sum of
 // the coarse texels whose doubled position lands within two of it, the weights renormalised per parity so a

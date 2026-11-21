@@ -8,7 +8,7 @@ import type { Sheet } from "./Sheet";
  */
 export type StockFile = { 
 /**
- * Always `"sidecar-stock"`.
+ * Always `"tonality-stock"`.
  */
 format: string, 
 /**

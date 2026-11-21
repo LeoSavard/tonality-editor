@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Colour-range layers in the browser (DESIGN.md §15, "Colour ranges"): each layer's selection made by the same
- * Rust the worker runs (`sidecar_color::color_range::select`, through wasm) from the same input — the proxy at
+ * Rust the worker runs (`tonality_color::color_range::select`, through wasm) from the same input — the proxy at
  * `SELECT_SIZE` and the model mask it is limited to — and kept as a texture until its range or the white balance
  * it is judged under changes.
  */

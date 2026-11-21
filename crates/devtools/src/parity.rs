@@ -5,11 +5,11 @@
 use anyhow::{Context, Result, bail};
 use palette::{IntoColor, Lab, LinSrgb, color_difference::Ciede2000};
 use serde::{Deserialize, Serialize};
-use sidecar_color::camera::{Calibration, CameraColor};
-use sidecar_color::params::{EditParams, MaskAdjustment, MixerBand, WhiteBalanceMode};
-use sidecar_color::{DisplaySpace, SourceKind};
-use sidecar_engine::{DevelopPass, Gpu, RgbaF32};
 use std::path::Path;
+use tonality_color::camera::{Calibration, CameraColor};
+use tonality_color::params::{EditParams, MaskAdjustment, MixerBand, WhiteBalanceMode};
+use tonality_color::{DisplaySpace, SourceKind};
+use tonality_engine::{DevelopPass, Gpu, RgbaF32};
 
 pub const MEAN_LIMIT: f32 = 0.5;
 pub const P99_LIMIT: f32 = 2.0;
@@ -52,10 +52,10 @@ struct Case {
 }
 
 /// The parity case's LUT: a warm, contrasty grade that mixes channels, 17 on a side.
-fn parity_lut() -> sidecar_color::lut::CubeLut {
+fn parity_lut() -> tonality_color::lut::CubeLut {
     let n = 17u32;
     let m = (n - 1) as f32;
-    sidecar_color::lut::CubeLut {
+    tonality_color::lut::CubeLut {
         title: Some("parity".into()),
         size: n,
         domain_min: [0.0; 3],
@@ -94,10 +94,10 @@ fn synthetic_masks() -> [Vec<u8>; 2] {
     [disc, ramp]
 }
 
-/// The ZV-1 at 9.4 mm from its own tables (sidecar_raw::lens), with a vignetting curve added so every part
+/// The ZV-1 at 9.4 mm from its own tables (tonality_raw::lens), with a vignetting curve added so every part
 /// of the lens pass — warp, per-channel CA, gain — runs in both renderers.
-fn zv1() -> sidecar_color::lens::LensProfile {
-    use sidecar_color::lens::Curve;
+fn zv1() -> tonality_color::lens::LensProfile {
+    use tonality_color::lens::Curve;
     let knots = |v: &[f64], scale: f64| {
         Curve(
             v.iter()
@@ -106,7 +106,7 @@ fn zv1() -> sidecar_color::lens::LensProfile {
                 .collect(),
         )
     };
-    sidecar_color::lens::LensProfile {
+    tonality_color::lens::LensProfile {
         id: "sony".into(),
         label: "From the file (Sony)".into(),
         center: [0.5, 0.5],
@@ -155,8 +155,8 @@ fn nikon_d850() -> CameraColor {
 
 /// A synthetic camera profile: a forward matrix pair, a HueSatMap that turns hues by an amount that varies round
 /// the circle and with saturation, and a LookTable whose value divisions lift the shadows' saturation.
-fn test_profile() -> sidecar_color::dcp::Profile {
-    use sidecar_color::dcp::{HsvTable, Profile};
+fn test_profile() -> tonality_color::dcp::Profile {
+    use tonality_color::dcp::{HsvTable, Profile};
     let table = |dims: [u32; 3], f: &dyn Fn(u32, u32, u32) -> [f32; 3]| HsvTable {
         dims,
         data: (0..dims[2])
@@ -270,7 +270,7 @@ type Fixture = (
     SourceKind,
     EditParams,
     DisplaySpace,
-    Option<sidecar_color::lens::LensProfile>,
+    Option<tonality_color::lens::LensProfile>,
 );
 
 fn cases() -> Vec<Fixture> {
@@ -315,7 +315,7 @@ fn cases() -> Vec<Fixture> {
         saturation: 20.0,
         luminance: 5.0,
     };
-    let heic = || sidecar_raw::SourceSpace::DisplayP3.camera_color();
+    let heic = || tonality_raw::SourceSpace::DisplayP3.camera_color();
 
     // Two masks, one inverted, every control moved: the mask stage in both renderers.
     let mut masked = graded.clone();
@@ -341,7 +341,7 @@ fn cases() -> Vec<Fixture> {
 
     // Layers reaching the whole edit: their own white and black points, curves and mixer, on a RAW and on a
     // developed file, whose tone path the layer's parameters blend through differently.
-    let layer_mixer = sidecar_color::params::Mixer {
+    let layer_mixer = tonality_color::params::Mixer {
         blue: MixerBand {
             hue: -30.0,
             saturation: 60.0,
@@ -384,7 +384,7 @@ fn cases() -> Vec<Fixture> {
 
     // Black and white: a film type behind a filter, read from the table over the colour cube; with layers too.
     let mono = |e: &EditParams, film: &str, filter: &str| EditParams {
-        monochrome: Some(sidecar_color::params::Monochrome {
+        monochrome: Some(tonality_color::params::Monochrome {
             film: film.into(),
             filter: filter.into(),
             ..Default::default()
@@ -398,7 +398,7 @@ fn cases() -> Vec<Fixture> {
 
     // Grain: the hash and both octaves, in black and white, in colour and on a developed file.
     let grain = |e: &EditParams, amount: f64, size: f64| EditParams {
-        grain: Some(sidecar_color::params::Grain {
+        grain: Some(tonality_color::params::Grain {
             amount,
             size,
             layered: false,
@@ -414,7 +414,7 @@ fn cases() -> Vec<Fixture> {
     // layers on top; its halation, the red layer's exposure blurred over the map each side builds; grain per dye
     // layer, three noises each by its own layer's density.
     let film = |e: &EditParams| EditParams {
-        film: Some(sidecar_color::params::Film {
+        film: Some(tonality_color::params::Film {
             amount: 80.0,
             interlayer: 60.0,
             ..Default::default()
@@ -423,7 +423,7 @@ fn cases() -> Vec<Fixture> {
     };
     let (graded_film, layered_film) = (film(&graded), film(&layered));
     let film_halation = EditParams {
-        film: Some(sidecar_color::params::Film {
+        film: Some(tonality_color::params::Film {
             halation: 100.0,
             ..graded_film.film.clone().unwrap()
         }),
@@ -434,9 +434,9 @@ fn cases() -> Vec<Fixture> {
     grain_film_layers.grain.as_mut().unwrap().layered = true;
     // A colour stock from its file: the synthetic one, through the stand-in standards.
     let slide = |e: &EditParams, amount: f64, light: &str| EditParams {
-        film: Some(sidecar_color::params::Film {
+        film: Some(tonality_color::params::Film {
             amount,
-            stock: "sidecar-synthetic-colour".into(),
+            stock: "tonality-synthetic-colour".into(),
             light: light.into(),
             ..Default::default()
         }),
@@ -468,9 +468,9 @@ fn cases() -> Vec<Fixture> {
     // A stock from its file: the synthetic test stock's sensitivity and curve (`SYNTHETIC_STOCK`), with grain and
     // a developer, and behind a red filter.
     let mut stock_grain = developed_mono(&grain_mono, "staining", 0.0, "daylight");
-    stock_grain.monochrome.as_mut().unwrap().film = "sidecar-synthetic".into();
+    stock_grain.monochrome.as_mut().unwrap().film = "tonality-synthetic".into();
     let mut stock_red = graded_mono.clone();
-    stock_red.monochrome.as_mut().unwrap().film = "sidecar-synthetic".into();
+    stock_red.monochrome.as_mut().unwrap().film = "tonality-synthetic".into();
     // Alternative processes: the black and white printed as a cyanotype, and made as a tintype.
     let process = |name: &str| {
         let mut e = graded_mono.clone();
@@ -479,7 +479,7 @@ fn cases() -> Vec<Fixture> {
     };
     let (cyanotype, tintype) = (process("cyanotype"), process("tintype"));
     let mut lens = EditParams {
-        lens: Some(sidecar_color::params::Lens {
+        lens: Some(tonality_color::params::Lens {
             profile: "sony".into(),
             ..Default::default()
         }),
@@ -489,7 +489,7 @@ fn cases() -> Vec<Fixture> {
 
     // Defringe both bands, wide, so the hue band's purples and greens beside the bands' edges are taken.
     let defringe = EditParams {
-        defringe: Some(sidecar_color::params::Defringe {
+        defringe: Some(tonality_color::params::Defringe {
             purple: 100.0,
             green: 80.0,
             purple_hue: [260.0, 350.0],
@@ -500,8 +500,8 @@ fn cases() -> Vec<Fixture> {
 
     // A colour range's uniformity on the first synthetic mask: hue and saturation pulled toward its centre.
     let mut uniformity = masked.clone();
-    uniformity.masks[0].mask = sidecar_color::color_range::COLOR.into();
-    uniformity.masks[0].color = Some(sidecar_color::color_range::ColorRange {
+    uniformity.masks[0].mask = tonality_color::color_range::COLOR.into();
+    uniformity.masks[0].color = Some(tonality_color::color_range::ColorRange {
         hue: 40.0,
         uniformity_hue: 80.0,
         uniformity_saturation: 60.0,
@@ -604,7 +604,7 @@ fn cases() -> Vec<Fixture> {
             nikon_d850(),
             SourceKind::Raw,
             {
-                use sidecar_color::params::{ColorGrading, GradeWheel};
+                use tonality_color::params::{ColorGrading, GradeWheel};
                 let mut e = graded.clone();
                 e.color_grading = Some(ColorGrading {
                     shadows: GradeWheel {
@@ -643,7 +643,7 @@ fn cases() -> Vec<Fixture> {
             SourceKind::Raw,
             {
                 let mut e = graded.clone();
-                e.presence = Some(sidecar_color::params::Presence {
+                e.presence = Some(tonality_color::params::Presence {
                     texture: 60.0,
                     clarity: 80.0,
                     dehaze: 0.0,
@@ -661,7 +661,7 @@ fn cases() -> Vec<Fixture> {
             SourceKind::Raw,
             {
                 let mut e = graded.clone();
-                e.presence = Some(sidecar_color::params::Presence {
+                e.presence = Some(tonality_color::params::Presence {
                     dehaze: 70.0,
                     ..Default::default()
                 });
@@ -721,7 +721,7 @@ fn cases() -> Vec<Fixture> {
             nikon_d850(),
             SourceKind::Raw,
             {
-                use sidecar_color::params::{Spot, SpotKind};
+                use tonality_color::params::{Spot, SpotKind};
                 let mut e = graded.clone();
                 e.spots = vec![
                     Spot {
@@ -764,7 +764,7 @@ fn cases() -> Vec<Fixture> {
             SourceKind::Raw,
             {
                 let mut e = graded.clone();
-                e.camera_profile = Some(sidecar_color::params::FILE_PROFILE.into());
+                e.camera_profile = Some(tonality_color::params::FILE_PROFILE.into());
                 e
             },
             DisplaySpace::Srgb,
@@ -858,7 +858,7 @@ fn cases() -> Vec<Fixture> {
         nikon_d850(),
         SourceKind::Raw,
         EditParams {
-            negative: Some(sidecar_color::params::Negative {
+            negative: Some(tonality_color::params::Negative {
                 base: [0.9, 0.55, 0.3],
                 gamma: 0.6,
             }),
@@ -874,11 +874,11 @@ fn cases() -> Vec<Fixture> {
         nikon_d850(),
         SourceKind::Raw,
         EditParams {
-            lut: Some(sidecar_color::lut::LookLut {
+            lut: Some(tonality_color::lut::LookLut {
                 id: "0000000000000000".into(),
                 name: "parity".into(),
                 amount: 80.0,
-                space: sidecar_color::lut::LutSpace::Rec709,
+                space: tonality_color::lut::LutSpace::Rec709,
             }),
             ..graded.clone()
         },
@@ -890,8 +890,8 @@ fn cases() -> Vec<Fixture> {
 
 /// The synthetic stock the tests use (`crates/color/testdata/synthetic-stock.json`): made for the purpose, it
 /// describes no product. `pack_with` takes it only for an edit naming it.
-fn synthetic_stock() -> sidecar_color::stock::StockModel {
-    sidecar_color::stock::StockFile::parse(include_bytes!(
+fn synthetic_stock() -> tonality_color::stock::StockModel {
+    tonality_color::stock::StockFile::parse(include_bytes!(
         "../../color/testdata/synthetic-stock.json"
     ))
     .expect("the synthetic stock reads")
@@ -900,18 +900,18 @@ fn synthetic_stock() -> sidecar_color::stock::StockModel {
 }
 
 /// The synthetic colour stock (`crates/color/testdata/synthetic-colour-stock.json`), which describes no product,
-/// profiled through the stand-in standards (`sidecar_color::slide::stand_in_standards`), which are no standard:
+/// profiled through the stand-in standards (`tonality_color::slide::stand_in_standards`), which are no standard:
 /// the chain is what both sides are compared on. A small response table keeps the fixtures small.
 fn synthetic_slide() -> (
-    sidecar_color::slide::SlideModel,
-    sidecar_color::slide::SlideProfile,
+    tonality_color::slide::SlideModel,
+    tonality_color::slide::SlideProfile,
 ) {
-    let file = sidecar_color::stock::StockFile::parse(include_bytes!(
+    let file = tonality_color::stock::StockFile::parse(include_bytes!(
         "../../color/testdata/synthetic-colour-stock.json"
     ))
     .expect("the synthetic colour stock reads");
-    let slide = sidecar_color::slide::Slide::from_stock(&file).expect("it is colour");
-    let (meter, light) = sidecar_color::slide::stand_in_standards();
+    let slide = tonality_color::slide::Slide::from_stock(&file).expect("it is colour");
+    let (meter, light) = tonality_color::slide::stand_in_standards();
     let profile = slide.profile_sized(&meter, &light, 33);
     (slide.model(&file.id, &file.name, &profile), profile)
 }
@@ -924,12 +924,12 @@ pub fn fixtures(dir: &Path) -> Result<()> {
         let src = synthetic(&camera, 512, 256);
         // With the `masks` module the renderers are given the model masks (here, synthetic textures), so a layer
         // on one renders; the core's renderers aren't, and it weighs nothing.
-        let packed = sidecar_color::params::pack_with(
+        let packed = tonality_color::params::pack_with(
             &edit,
             &camera,
             source,
             display,
-            &sidecar_color::params::Provided {
+            &tonality_color::params::Provided {
                 model_masks: cfg!(feature = "masks"),
                 stock: Some(synthetic_stock()),
                 slide: Some(slide_model.clone()),
@@ -943,8 +943,8 @@ pub fn fixtures(dir: &Path) -> Result<()> {
         )?;
         let lens = match (&profile, &edit.lens) {
             (Some(p), Some(l)) => {
-                let e = sidecar_color::lens::effective(p, l, src.width as f64 / src.height as f64);
-                let u = sidecar_color::lens::pack(
+                let e = tonality_color::lens::effective(p, l, src.width as f64 / src.height as f64);
+                let u = tonality_color::lens::pack(
                     &e,
                     p.center,
                     [src.width, src.height],
@@ -1074,8 +1074,8 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
         gpu.adapter_info.name, gpu.adapter_info.backend
     );
     let pass = DevelopPass::new(&gpu)?;
-    let lens_pass = sidecar_engine::lens::LensPass::new(&gpu)?;
-    let retouch = sidecar_engine::retouch::RetouchPass::new(&gpu)?;
+    let lens_pass = tonality_engine::lens::LensPass::new(&gpu)?;
+    let retouch = tonality_engine::retouch::RetouchPass::new(&gpu)?;
     for case in load_index(dir)? {
         let src = RgbaF32::from_f16_bytes(
             case.width,
@@ -1086,35 +1086,35 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
         let lut: Vec<f32> =
             bytemuck::cast_slice(&std::fs::read(dir.join(format!("{}.lut.f32", case.name)))?)
                 .to_vec();
-        let mut tex = sidecar_engine::upload_rgba16(&gpu, &src);
+        let mut tex = tonality_engine::upload_rgba16(&gpu, &src);
         if case.spots {
             let json: serde_json::Value = serde_json::from_slice(&std::fs::read(
                 dir.join(format!("{}.spots.json", case.name)),
             )?)?;
-            let spots: Vec<sidecar_color::params::Spot> =
+            let spots: Vec<tonality_color::params::Spot> =
                 serde_json::from_value(json["spots"].clone())?;
             let wb: [f32; 3] = serde_json::from_value(json["wb"].clone())?;
             let size = [case.width, case.height];
             let px: Vec<_> = spots
                 .iter()
-                .map(|s| sidecar_engine::retouch::PixelSpot::new(s, size, |p| p))
+                .map(|s| tonality_engine::retouch::PixelSpot::new(s, size, |p| p))
                 .collect();
             tex = retouch.apply(&gpu, &tex, &px, wb);
         }
         if case.lens {
             let bytes = std::fs::read(dir.join(format!("{}.lens.bin", case.name)))?;
-            let params: sidecar_color::lens::LensParams = bytemuck::pod_read_unaligned(&bytes);
+            let params: tonality_color::lens::LensParams = bytemuck::pod_read_unaligned(&bytes);
             tex = lens_pass.apply(&gpu, &tex, &params, [case.width, case.height]);
         }
         let profile = case
             .profile
-            .then(|| -> Result<sidecar_color::params::ProfilePass> {
+            .then(|| -> Result<tonality_color::params::ProfilePass> {
                 let f32s = |suffix: &str| -> Result<Vec<f32>> {
                     Ok(bytemuck::pod_collect_to_vec(&std::fs::read(
                         dir.join(format!("{}.{suffix}", case.name)),
                     )?))
                 };
-                Ok(sidecar_color::params::ProfilePass {
+                Ok(tonality_color::params::ProfilePass {
                     uniform: std::fs::read(dir.join(format!("{}.profile.bin", case.name)))?,
                     hue_sat: f32s("profile_hs.f32")?,
                     look: f32s("profile_lt.f32")?,
@@ -1129,7 +1129,7 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
                 height: case.mask_size[1],
                 data: bytes.iter().flat_map(|&v| [v as f32 / 255.0; 4]).collect(),
             };
-            mask_textures.push(Some(sidecar_engine::upload_rgba16(&gpu, &img)));
+            mask_textures.push(Some(tonality_engine::upload_rgba16(&gpu, &img)));
         }
         let curves: Vec<f32> = if case.masks > 0 {
             bytemuck::cast_slice(&std::fs::read(
@@ -1170,16 +1170,16 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
                 )?),
             ),
         };
-        let look = (case.look > 0).then_some(sidecar_engine::develop::Look {
+        let look = (case.look > 0).then_some(tonality_engine::develop::Look {
             uniform: &look_uniform,
             size: case.look,
             table: &look_table,
         });
         let masks = if case.masks > 0 {
-            let params: sidecar_color::params::MaskParams = bytemuck::pod_read_unaligned(
+            let params: tonality_color::params::MaskParams = bytemuck::pod_read_unaligned(
                 &std::fs::read(dir.join(format!("{}.masks.bin", case.name)))?,
             );
-            sidecar_engine::Masks {
+            tonality_engine::Masks {
                 params,
                 textures: mask_textures.iter().map(Option::as_ref).collect(),
                 curves: &curves,
@@ -1194,18 +1194,18 @@ pub fn native(dir: &Path, out: &Path) -> Result<()> {
                 slide_response: &slide_response,
             }
         } else {
-            sidecar_engine::Masks {
+            tonality_engine::Masks {
                 mono: &mono,
                 profile: profile.as_ref(),
                 defringe: defringe.as_deref(),
                 look,
                 slide_exposure: &slide_exposure,
                 slide_response: &slide_response,
-                ..sidecar_engine::Masks::none()
+                ..tonality_engine::Masks::none()
             }
         };
         let img =
-            sidecar_engine::read_rgba16(&gpu, &pass.render(&gpu, &tex, &uniform, &lut, &masks)?)?;
+            tonality_engine::read_rgba16(&gpu, &pass.render(&gpu, &tex, &uniform, &lut, &masks)?)?;
         std::fs::write(
             out.join(format!("{}.native.f16", case.name)),
             img.to_f16_bytes(),

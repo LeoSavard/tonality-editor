@@ -16,7 +16,7 @@
 //! A calibration made on one sensor size applies to another by the ratio of their crop factors: the radii are
 //! physical distances on the sensor.
 //!
-//! Checked against the cameras' own renderings (`sidecar-dev camera-jpeg` with `SIDECAR_LENSFUN`): lensfun's
+//! Checked against the cameras' own renderings (`tonality-dev camera-jpeg` with `TONALITY_LENSFUN`): lensfun's
 //! ZV-1 profile, read this way, aligns a RAW with the camera's corrected JPEG best at exactly the radius scale
 //! computed here (a stretch of 1.00, median of 7 frames at 9.4 mm, where the lens distorts by 10 %) — and
 //! better than no correction in 7 of 7, though Sony's own table does better still (0.979 against 0.963),
@@ -26,7 +26,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use sidecar_color::lens::{Curve, LensProfile, R_MAX};
+use tonality_color::lens::{Curve, LensProfile, R_MAX};
 
 use crate::RawInfo;
 use crate::lens::LensIdentity;
@@ -493,7 +493,7 @@ impl Lens {
     }
 
     /// The correction at this focal length, aperture and distance, for a camera of crop factor `crop`, in
-    /// `sidecar_color::lens` units (radius 1 = the photo's half-diagonal).
+    /// `tonality_color::lens` units (radius 1 = the photo's half-diagonal).
     pub fn profile(
         &self,
         crop: f64,

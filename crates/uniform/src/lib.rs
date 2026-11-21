@@ -3,9 +3,9 @@
 //! declaration, which lives in `shaders/uniforms/<snake_name>.wgsl` — generated, committed, and pulled into a
 //! shader with `//! requires: uniforms/<snake_name>.wgsl` like any module. A crate's `uniforms` test (feature
 //! `check`) fails when a file has drifted from its struct and checks every offset with naga; with
-//! `SIDECAR_WRITE_UNIFORMS=1` it rewrites the files instead (`npm run uniforms` in `web/` does that).
+//! `TONALITY_WRITE_UNIFORMS=1` it rewrites the files instead (`npm run uniforms` in `web/` does that).
 
-pub use sidecar_uniform_derive::Uniform;
+pub use tonality_uniform_derive::Uniform;
 
 /// A member as WGSL declares it, with its offset in the Rust struct.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,9 +97,9 @@ pub mod check {
     }
 
     /// For each uniform: its file under `shaders` matches what the struct generates (or is rewritten, with
-    /// `SIDECAR_WRITE_UNIFORMS` set), and naga lays the declaration out exactly as Rust does.
+    /// `TONALITY_WRITE_UNIFORMS` set), and naga lays the declaration out exactly as Rust does.
     pub fn uniforms(shaders: &Path, list: &[Requirement]) {
-        let write = std::env::var_os("SIDECAR_WRITE_UNIFORMS").is_some();
+        let write = std::env::var_os("TONALITY_WRITE_UNIFORMS").is_some();
         for r in list {
             let path = shaders.join(r.path());
             let want = r.file();

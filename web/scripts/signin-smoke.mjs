@@ -8,7 +8,7 @@
 //   node web/scripts/signin-smoke.mjs <base-url> <photo path on the server>
 //
 // Run inside the dev container with --network host, against a `./dev/serve` with the `immich` module, a fresh
-// SIDECAR_STATE_DIR and a configuration whose `[immich] url` is the stub (see docs/HANDOFF.md, "Testing sign-in").
+// TONALITY_STATE_DIR and a configuration whose `[immich] url` is the stub (see docs/HANDOFF.md, "Testing sign-in").
 import { chromium } from 'playwright';
 
 const [base, photo] = process.argv.slice(2);

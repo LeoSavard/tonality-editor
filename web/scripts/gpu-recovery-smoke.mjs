@@ -24,7 +24,7 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 // Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
-await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
+await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`tonality.more.${k}`, '1'); });
 const complaints = [];
 page.on('console', (m) => {
 	const line = m.text().split('\n')[0];

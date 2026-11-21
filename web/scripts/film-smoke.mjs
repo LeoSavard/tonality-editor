@@ -8,15 +8,15 @@
 //
 //   node web/scripts/film-smoke.mjs <base-url> <photo path on the server> [standards|none]
 //
-// Run inside the dev container with --network host, against `SIDECAR_FEATURES=full ./dev/serve` — for
-// `standards`, one started with SIDECAR_STATUS_A and SIDECAR_ISO_DAYLIGHT naming two stand-in tables (any
+// Run inside the dev container with --network host, against `TONALITY_FEATURES=full ./dev/serve` — for
+// `standards`, one started with TONALITY_STATUS_A and TONALITY_ISO_DAYLIGHT naming two stand-in tables (any
 // densitometer and light: this checks the plumbing, not a film). The photo's edit is reset first.
 import { chromium } from 'playwright';
 
 const [base, photo, mode = 'none'] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: film-smoke.mjs <base-url> <photo path> [standards|none]');
 const STOCK = new URL('../../crates/color/testdata/synthetic-colour-stock.json', import.meta.url).pathname;
-const ID = 'sidecar-synthetic-colour';
+const ID = 'tonality-synthetic-colour';
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
 const steps = [];
 const check = (ok, what) => {
@@ -46,7 +46,7 @@ async function distance(page, a, b) {
 try {
 	const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
 	// Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
-	await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
+	await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`tonality.more.${k}`, '1'); });
 	page.on('pageerror', (e) => console.error('[pageerror]', e.message));
 	const caps = await (await page.request.get(`${base}/api/capabilities`)).json();
 	check(caps.modules?.includes('film'), 'the server has the film module');

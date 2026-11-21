@@ -1,5 +1,5 @@
 [package]
-name = "sidecar-devtools"
+name = "tonality-devtools"
 description = "Developer commands: compose shaders for the web app, WebGPU parity fixtures and comparison"
 edition.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ version.workspace = true
 publish = false
 
 [[bin]]
-name = "sidecar-dev"
+name = "tonality-dev"
 path = "src/main.rs"
 
 [features]
@@ -19,8 +19,8 @@ masks = []
 film = []
 # Look LUTs: the `look` parity case.
 luts = []
-# Multi-frame merges (docs/MODULES.md): `align`, `hdr`, `pano`, `hdri` and `stack`, through sidecar-merge.
-merge = ["dep:sidecar-merge"]
+# Multi-frame merges (docs/MODULES.md): `align`, `hdr`, `pano`, `hdri` and `stack`, through tonality-merge.
+merge = ["dep:tonality-merge"]
 
 [dependencies]
 anyhow.workspace = true
@@ -29,10 +29,10 @@ palette.workspace = true
 png.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sidecar-color.workspace = true
-sidecar-engine.workspace = true
-sidecar-raw = { path = "../raw" }
-sidecar-xmp = { path = "../xmp" }
-sidecar-shaders.workspace = true
-sidecar-merge = { workspace = true, optional = true }
+tonality-color.workspace = true
+tonality-engine.workspace = true
+tonality-raw = { path = "../raw" }
+tonality-xmp = { path = "../xmp" }
+tonality-shaders.workspace = true
+tonality-merge = { workspace = true, optional = true }
 zune-jpeg.workspace = true

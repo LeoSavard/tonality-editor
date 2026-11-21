@@ -8,8 +8,8 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use sidecar_color::EditParams;
-use sidecar_color::needs::Need;
+use tonality_color::EditParams;
+use tonality_color::needs::Need;
 
 /// The modules this worker renders through, by feature name.
 pub const MODULES: &[&str] = &[
@@ -93,7 +93,7 @@ mod tests {
         };
         assert_eq!(missing(&negative).contains(&film), !cfg!(feature = "film"));
         let lut = EditParams {
-            lut: Some(sidecar_color::lut::LookLut {
+            lut: Some(tonality_color::lut::LookLut {
                 id: "0123456789abcdef".into(),
                 ..Default::default()
             }),

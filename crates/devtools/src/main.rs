@@ -1,33 +1,33 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `sidecar-dev parity fixtures <dir>`    write synthetic sources + packed uniforms for each parity case
-//! `sidecar-dev parity native <dir> <out>`  render every case with wgpu
-//! `sidecar-dev parity compare <dir> <out> [browser]`  compare <case>.native.f16 with <case>.browser.f16 (ΔE2000)
-//! `sidecar-dev develop <raw> <out.png> [long_edge]`  decode → proxy → GPU develop (as shot) → PNG; `SIDECAR_EDIT`
-//!                                        carries an edit, and (module `film`) `SIDECAR_STOCK` a stock file, as `ingest`
-//! `sidecar-dev ingest <raw> <out.png> [long_edge]`  the scene-referred proxy alone
-//! `sidecar-dev linear-dng <dng> <out.png> [long_edge]`  a linear DNG developed; `SIDECAR_EDIT` carries an edit
-//! `sidecar-dev png <in.f16> <width> <height> <out.png>`  sRGB-encode a display-linear RGBA16F dump for viewing
-//! `sidecar-dev compare-png <a.png> <b.png>`  ΔE2000 between two renders
-//! `sidecar-dev levels <raw>`             where the sensor data sits against black and white
-//! `sidecar-dev noise <raw>…`             the noise model measured from each file
-//! `sidecar-dev hilite-truth [--full] <raw> <ev>…`  reconstruction against ground truth: an unclipped frame,
+//! `tonality-dev parity fixtures <dir>`    write synthetic sources + packed uniforms for each parity case
+//! `tonality-dev parity native <dir> <out>`  render every case with wgpu
+//! `tonality-dev parity compare <dir> <out> [browser]`  compare <case>.native.f16 with <case>.browser.f16 (ΔE2000)
+//! `tonality-dev develop <raw> <out.png> [long_edge]`  decode → proxy → GPU develop (as shot) → PNG; `TONALITY_EDIT`
+//!                                        carries an edit, and (module `film`) `TONALITY_STOCK` a stock file, as `ingest`
+//! `tonality-dev ingest <raw> <out.png> [long_edge]`  the scene-referred proxy alone
+//! `tonality-dev linear-dng <dng> <out.png> [long_edge]`  a linear DNG developed; `TONALITY_EDIT` carries an edit
+//! `tonality-dev png <in.f16> <width> <height> <out.png>`  sRGB-encode a display-linear RGBA16F dump for viewing
+//! `tonality-dev compare-png <a.png> <b.png>`  ΔE2000 between two renders
+//! `tonality-dev levels <raw>`             where the sensor data sits against black and white
+//! `tonality-dev noise <raw>…`             the noise model measured from each file
+//! `tonality-dev hilite-truth [--full] <raw> <ev>…`  reconstruction against ground truth: an unclipped frame,
 //!                                        clipped by raising its mosaic `ev` stops, compared with itself
-//! `sidecar-dev lens <file>…`             the lens correction and identity each file yields
-//! `sidecar-dev profile <dng|dcp>…`       the camera profile each file carries (`sidecar_color::dcp`)
+//! `tonality-dev lens <file>…`             the lens correction and identity each file yields
+//! `tonality-dev profile <dng|dcp>…`       the camera profile each file carries (`tonality_color::dcp`)
 //! With the `film` module (docs/MODULES.md):
-//! `sidecar-dev stock check <file.json>`  a stock file checked as an import checks it, its fitted curve, and its
+//! `tonality-dev stock check <file.json>`  a stock file checked as an import checks it, its fitted curve, and its
 //!                                        speed point against the sheet's ISO (docs/STOCKS.md)
-//! `sidecar-dev stock ends <file.json>`   a colour stock whose graphs end short of 380–730 nm: how much the
+//! `tonality-dev stock ends <file.json>`   a colour stock whose graphs end short of 380–730 nm: how much the
 //!                                        missing ends could weigh, by rendering it with them filled three ways
 //! With the `merge` module (docs/MODULES.md):
-//! `sidecar-dev align <raw> <raw>…`       each consecutive pair aligned, with inliers, overlap and motion
-//! `sidecar-dev hdr <out.dng> <raw>…`     a bracket merged into one linear DNG
-//! `sidecar-dev pano <out.dng> <raw>… [--projection rectilinear|cylindrical|spherical] [--scale s]
+//! `tonality-dev align <raw> <raw>…`       each consecutive pair aligned, with inliers, overlap and motion
+//! `tonality-dev hdr <out.dng> <raw>…`     a bracket merged into one linear DNG
+//! `tonality-dev pano <out.dng> <raw>… [--projection rectilinear|cylindrical|spherical] [--scale s]
 //!                  [--no-crop] [--lensfun <dir>] [--png <out.png>]`  frames stitched into one linear DNG
-//! `sidecar-dev hdri <out.exr|out.hdr> <raw>… [--brackets n] [--space rec709|rec2020|acescg] [--half]
+//! `tonality-dev hdri <out.exr|out.hdr> <raw>… [--brackets n] [--space rec709|rec2020|acescg] [--half]
 //!                  [--absolute] [--scale s] [--lensfun <dir>] [--png <out.png>]`  brackets merged per
 //!                                        direction, stitched onto the whole sphere
-//! `sidecar-dev stack <out.dng> <raw>… [--depth <out.png>] [--png <out.png>] [--force]`  a focus stack into one DNG
+//! `tonality-dev stack <out.dng> <raw>… [--depth <out.png>] [--png <out.png>] [--force]`  a focus stack into one DNG
 
 #[cfg(feature = "merge")]
 mod merge;
@@ -37,17 +37,17 @@ mod stock;
 
 use anyhow::{Result, bail};
 
-/// `pack` for sRGB, with the stock file `SIDECAR_STOCK` names when the edit's black and white names its id (module
+/// `pack` for sRGB, with the stock file `TONALITY_STOCK` names when the edit's black and white names its id (module
 /// `film`).
 fn pack_for(
-    edit: &sidecar_color::EditParams,
-    color: &sidecar_color::camera::CameraColor,
-    kind: sidecar_color::SourceKind,
-) -> Result<sidecar_color::Packed> {
+    edit: &tonality_color::EditParams,
+    color: &tonality_color::camera::CameraColor,
+    kind: tonality_color::SourceKind,
+) -> Result<tonality_color::Packed> {
     #[cfg(feature = "film")]
-    let stock = match std::env::var("SIDECAR_STOCK") {
+    let stock = match std::env::var("TONALITY_STOCK") {
         Ok(path) => Some(
-            sidecar_color::stock::StockFile::parse(&std::fs::read(&path)?)
+            tonality_color::stock::StockFile::parse(&std::fs::read(&path)?)
                 .map_err(|e| anyhow::anyhow!("{path}: {e}"))?
                 .model()
                 .ok_or_else(|| anyhow::anyhow!("{path}: not a black-and-white stock"))?,
@@ -56,12 +56,12 @@ fn pack_for(
     };
     #[cfg(not(feature = "film"))]
     let stock = None;
-    Ok(sidecar_color::params::pack_with(
+    Ok(tonality_color::params::pack_with(
         edit,
         color,
         kind,
-        sidecar_color::DisplaySpace::Srgb,
-        &sidecar_color::params::Provided {
+        tonality_color::DisplaySpace::Srgb,
+        &tonality_color::params::Provided {
             stock,
             ..Default::default()
         },
@@ -87,7 +87,7 @@ fn main() -> Result<()> {
             rest.first().map_or(Ok(1600), |v| v.parse())?,
         ),
         ["png", input, w, h, out] => {
-            let img = sidecar_engine::RgbaF32::from_f16_bytes(
+            let img = tonality_engine::RgbaF32::from_f16_bytes(
                 w.parse()?,
                 h.parse()?,
                 &std::fs::read(input)?,
@@ -121,26 +121,26 @@ fn main() -> Result<()> {
             let input: &std::path::Path = input.as_ref();
             let edge: u32 = rest.first().map_or(Ok(1600), |v| v.parse())?;
             let t0 = std::time::Instant::now();
-            let info = sidecar_raw::linear_dng::info(input, &sidecar_raw::decoded::exif(input))?;
-            let img = sidecar_raw::linear_dng::decode(input, edge)?;
+            let info = tonality_raw::linear_dng::info(input, &tonality_raw::decoded::exif(input))?;
+            let img = tonality_raw::linear_dng::decode(input, edge)?;
             let t_decode = t0.elapsed();
-            let src = sidecar_engine::RgbaF32 {
+            let src = tonality_engine::RgbaF32 {
                 width: img.width,
                 height: img.height,
                 data: img.rgba,
             }
             .oriented(info.orientation_flip);
-            let gpu = sidecar_engine::Gpu::new_headless()?;
-            let pass = sidecar_engine::DevelopPass::new(&gpu)?;
-            let edit: sidecar_color::EditParams = match std::env::var("SIDECAR_EDIT") {
+            let gpu = tonality_engine::Gpu::new_headless()?;
+            let pass = tonality_engine::DevelopPass::new(&gpu)?;
+            let edit: tonality_color::EditParams = match std::env::var("TONALITY_EDIT") {
                 Ok(json) => serde_json::from_str(&json)?,
                 Err(_) => Default::default(),
             };
-            let packed = sidecar_color::pack(
+            let packed = tonality_color::pack(
                 &edit,
                 &info.color,
                 info.source_kind,
-                sidecar_color::DisplaySpace::Srgb,
+                tonality_color::DisplaySpace::Srgb,
             );
             let out_img = pass.run(&gpu, &src, &packed.uniform, &packed.lut)?;
             write_png(&out_img, out.as_ref())?;
@@ -160,16 +160,16 @@ fn main() -> Result<()> {
         }
         ["lens", files @ ..] => {
             for f in files {
-                let mut info = match sidecar_raw::RawFile::metadata(f.as_ref()) {
+                let mut info = match tonality_raw::RawFile::metadata(f.as_ref()) {
                     Ok(i) => i,
                     Err(e) => {
                         println!("{f}\n  {e}");
                         continue;
                     }
                 };
-                sidecar_raw::read_extras(f.as_ref(), &mut info);
+                tonality_raw::read_extras(f.as_ref(), &mut info);
                 let p = info.lens_profile.as_ref();
-                let has = |c: Option<&sidecar_color::lens::Curve>, r: f64| {
+                let has = |c: Option<&tonality_color::lens::Curve>, r: f64| {
                     c.map_or("-".to_string(), |c| format!("{:.4}", c.eval(r)))
                 };
                 println!(
@@ -193,7 +193,7 @@ fn main() -> Result<()> {
         }
         ["profile", files @ ..] if !files.is_empty() => {
             for f in files {
-                match sidecar_raw::linear_dng::profile_in(f.as_ref()) {
+                match tonality_raw::linear_dng::profile_in(f.as_ref()) {
                     None => println!("{f}: no camera profile"),
                     Some(p) => println!(
                         "{f}: \"{}\" · forward matrices at {:?} K · HueSatMap {:?} · LookTable {:?}",
@@ -219,7 +219,7 @@ fn main() -> Result<()> {
     }
 }
 
-fn write_png(img: &sidecar_engine::RgbaF32, out: &std::path::Path) -> Result<()> {
+fn write_png(img: &tonality_engine::RgbaF32, out: &std::path::Path) -> Result<()> {
     let enc = |v: f32| {
         let v = v.clamp(0.0, 1.0);
         let s = if v <= 0.0031308 {
@@ -248,40 +248,40 @@ fn write_png(img: &sidecar_engine::RgbaF32, out: &std::path::Path) -> Result<()>
 fn develop(input: &std::path::Path, out: &std::path::Path, long_edge: u32) -> Result<()> {
     use std::time::Instant;
     let t0 = Instant::now();
-    let mut raw = sidecar_raw::RawFile::open(input)?;
+    let mut raw = tonality_raw::RawFile::open(input)?;
     let info = raw.info();
     let t_open = t0.elapsed();
     // Half-size demosaic unless more than half the sensor is asked for.
     let linear = raw.develop_linear(long_edge * 2 <= info.width.max(info.height))?;
     let t_demosaic = t0.elapsed();
-    let proxy = sidecar_engine::RgbaF32 {
+    let proxy = tonality_engine::RgbaF32 {
         width: linear.width,
         height: linear.height,
         data: linear.rgba(),
     }
     .downsampled(long_edge);
     let t_proxy = t0.elapsed();
-    let gpu = sidecar_engine::Gpu::new_headless()?;
-    let pass = sidecar_engine::DevelopPass::new(&gpu)?;
-    let edit: sidecar_color::EditParams = match std::env::var("SIDECAR_EDIT") {
+    let gpu = tonality_engine::Gpu::new_headless()?;
+    let pass = tonality_engine::DevelopPass::new(&gpu)?;
+    let edit: tonality_color::EditParams = match std::env::var("TONALITY_EDIT") {
         Ok(json) => serde_json::from_str(&json)?,
         Err(_) => Default::default(),
     };
     let packed = pack_for(&edit, &info.color, info.source_kind)?;
     let src = proxy;
     let t_gpu0 = std::time::Instant::now();
-    let masks = sidecar_engine::Masks {
+    let masks = tonality_engine::Masks {
         mono: &packed.mono_lut,
-        ..sidecar_engine::Masks::none()
+        ..tonality_engine::Masks::none()
     };
     let developed = pass.render(
         &gpu,
-        &sidecar_engine::upload_rgba16(&gpu, &src),
+        &tonality_engine::upload_rgba16(&gpu, &src),
         &packed.uniform,
         &packed.lut,
         &masks,
     )?;
-    let img = sidecar_engine::read_rgba16(&gpu, &developed)?;
+    let img = tonality_engine::read_rgba16(&gpu, &developed)?;
     let t_gpu = t_gpu0.elapsed();
     write_png(&img, out)?;
     println!(
@@ -314,18 +314,18 @@ fn develop(input: &std::path::Path, out: &std::path::Path, long_edge: u32) -> Re
 /// exposure would have, green and red and blue at their own scene luminance. The proxy of that is compared,
 /// pixel for pixel, with the unclipped proxy raised by the same `ev`, which is what reconstruction should have
 /// recovered. Reported by how much of each pixel clipped: the colour error (white-balanced chromaticity, and
-/// its signed bias, which is the cast) and the brightness ratio in stops. `SIDECAR_NO_HILITE=1` gives the
+/// its signed bias, which is the cast) and the brightness ratio in stops. `TONALITY_NO_HILITE=1` gives the
 /// clipped baseline to beat.
 fn hilite_truth(input: &std::path::Path, evs: &[f32]) -> Result<()> {
-    let gpu = sidecar_engine::Gpu::new_headless()?;
-    let ing = sidecar_engine::Ingest::new(&gpu)?;
-    let raw = sidecar_raw::RawFile::open(input)?;
+    let gpu = tonality_engine::Gpu::new_headless()?;
+    let ing = tonality_engine::Ingest::new(&gpu)?;
+    let raw = tonality_raw::RawFile::open(input)?;
     let info = raw.info();
     let m = raw.mosaic()?;
     let mul = info.color.as_shot_mul;
-    let wb = sidecar_color::camera::resolve(&info.color, info.color.as_shot_xy());
+    let wb = tonality_color::camera::resolve(&info.color, info.color.as_shot_xy());
     let run = |data: &[u16]| {
-        let input_m = sidecar_engine::MosaicInput {
+        let input_m = tonality_engine::MosaicInput {
             width: m.width,
             height: m.height,
             data,
@@ -446,16 +446,16 @@ fn hilite_truth(input: &std::path::Path, evs: &[f32]) -> Result<()> {
 /// brightest sample the old heuristics keyed off (D6/D7 in docs/research/pipeline-review-2026-10.md). On a
 /// frame with blown highlights the two should agree; where they don't, the histogram is the one that
 /// survives a stuck pixel.
-/// `noise <raw>…`: each file's measured noise model (`sidecar_engine::noise`) on its full-resolution
+/// `noise <raw>…`: each file's measured noise model (`tonality_engine::noise`) on its full-resolution
 /// demosaic, with the ratio read/gain that decides how far the fixed transform's assumption is from it
 /// (the fixed transform is the model with read/gain = 0.0005 at gain 1), and the level bins it was fitted to.
 fn noise(files: &[&str]) -> Result<()> {
-    let gpu = sidecar_engine::Gpu::new_headless()?;
-    let ingest = sidecar_engine::Ingest::new(&gpu)?;
-    let detail = sidecar_engine::detail::Detail::new(&gpu)?;
+    let gpu = tonality_engine::Gpu::new_headless()?;
+    let ingest = tonality_engine::Ingest::new(&gpu)?;
+    let detail = tonality_engine::detail::Detail::new(&gpu)?;
     for f in files {
         let path: &std::path::Path = f.as_ref();
-        let raw = match sidecar_raw::RawFile::open(path) {
+        let raw = match tonality_raw::RawFile::open(path) {
             Ok(r) => r,
             Err(e) => {
                 println!("{f}: {e}");
@@ -468,7 +468,7 @@ fn noise(files: &[&str]) -> Result<()> {
             continue;
         };
         let mul = info.color.as_shot_mul;
-        let input = sidecar_engine::MosaicInput {
+        let input = tonality_engine::MosaicInput {
             width: m.width,
             height: m.height,
             data: &m.data,
@@ -487,12 +487,12 @@ fn noise(files: &[&str]) -> Result<()> {
             side,
             side,
         );
-        let lum: Vec<f32> = sidecar_engine::read_rgba16(&gpu, &crop)?
+        let lum: Vec<f32> = tonality_engine::read_rgba16(&gpu, &crop)?
             .data
             .chunks(4)
             .map(|p| (p[0] + p[1] + p[2]) / 3.0)
             .collect();
-        match sidecar_engine::noise::estimate(&lum, side as usize, side as usize) {
+        match tonality_engine::noise::estimate(&lum, side as usize, side as usize) {
             Some((model, bins)) => {
                 println!(
                     "{f}: {} {} ISO {} · σ² = {:.3e}·y + {:.3e} · read/gain {:.2e} · {} bins",
@@ -592,8 +592,8 @@ fn compare_png(a: &std::path::Path, b: &std::path::Path) -> Result<()> {
 }
 
 fn levels(input: &std::path::Path) -> Result<()> {
-    use sidecar_raw::levels::TopOfRange;
-    let raw = sidecar_raw::RawFile::open(input)?;
+    use tonality_raw::levels::TopOfRange;
+    let raw = tonality_raw::RawFile::open(input)?;
     let info = raw.info();
     let m = raw.mosaic()?;
     println!(
@@ -612,7 +612,7 @@ fn levels(input: &std::path::Path) -> Result<()> {
             brightest[c] = brightest[c].max(v);
         }
     }
-    let got = sidecar_raw::levels::clip_threshold(&tops);
+    let got = tonality_raw::levels::clip_threshold(&tops);
     // How much of the frame actually reached saturation: what says whether a file can demonstrate anything
     // about highlights at all.
     let mut clipped = [0u64; 4];
@@ -668,17 +668,17 @@ fn levels(input: &std::path::Path) -> Result<()> {
 
 fn ingest(input: &std::path::Path, out: &std::path::Path, long_edge: u32) -> Result<()> {
     use std::time::Instant;
-    let gpu = sidecar_engine::Gpu::new_headless()?;
-    let ingest = sidecar_engine::Ingest::new(&gpu)?;
-    let develop = sidecar_engine::DevelopPass::new(&gpu)?;
+    let gpu = tonality_engine::Gpu::new_headless()?;
+    let ingest = tonality_engine::Ingest::new(&gpu)?;
+    let develop = tonality_engine::DevelopPass::new(&gpu)?;
     let t0 = Instant::now();
-    let raw = sidecar_raw::RawFile::open(input)?;
+    let raw = tonality_raw::RawFile::open(input)?;
     let info = raw.info();
     let t_open = t0.elapsed();
     let m = raw.mosaic()?;
     let t_mosaic = t0.elapsed();
     let mul = info.color.as_shot_mul;
-    let input_m = sidecar_engine::MosaicInput {
+    let input_m = tonality_engine::MosaicInput {
         width: m.width,
         height: m.height,
         data: &m.data,
@@ -696,19 +696,19 @@ fn ingest(input: &std::path::Path, out: &std::path::Path, long_edge: u32) -> Res
         )?
         .oriented(m.flip);
     let t_gpu = t0.elapsed();
-    let edit: sidecar_color::EditParams = std::env::var("SIDECAR_EDIT")
+    let edit: tonality_color::EditParams = std::env::var("TONALITY_EDIT")
         .ok()
         .map(|j| serde_json::from_str(&j))
         .transpose()?
         .unwrap_or_default();
-    // With `"lens": {…}` in SIDECAR_EDIT, the file's own lens correction runs over the proxy first.
+    // With `"lens": {…}` in TONALITY_EDIT, the file's own lens correction runs over the proxy first.
     if let Some(lens) = &edit.lens {
         let mut info = info.clone();
-        sidecar_raw::read_extras(input, &mut info);
+        tonality_raw::read_extras(input, &mut info);
         if let Some(profile) = &info.lens_profile {
             let [sw, sh] = info.sensor_size();
-            let e = sidecar_color::lens::effective(profile, lens, sw as f64 / sh as f64);
-            let params = sidecar_color::lens::pack(
+            let e = tonality_color::lens::effective(profile, lens, sw as f64 / sh as f64);
+            let params = tonality_color::lens::pack(
                 &e,
                 profile.center,
                 [proxy.width, proxy.height],
@@ -716,9 +716,9 @@ fn ingest(input: &std::path::Path, out: &std::path::Path, long_edge: u32) -> Res
                 [0.0; 2],
                 [0.0; 2],
             );
-            let pass = sidecar_engine::lens::LensPass::new(&gpu)?;
-            let src = sidecar_engine::upload_rgba16(&gpu, &proxy);
-            proxy = sidecar_engine::read_rgba16(
+            let pass = tonality_engine::lens::LensPass::new(&gpu)?;
+            let src = tonality_engine::upload_rgba16(&gpu, &proxy);
+            proxy = tonality_engine::read_rgba16(
                 &gpu,
                 &pass.apply(&gpu, &src, &params, [proxy.width, proxy.height]),
             )?;
@@ -732,16 +732,16 @@ fn ingest(input: &std::path::Path, out: &std::path::Path, long_edge: u32) -> Res
     }
     let packed = pack_for(&edit, &info.color, info.source_kind)?;
     // Black and white's table too, which `run` leaves out.
-    let img = sidecar_engine::read_rgba16(
+    let img = tonality_engine::read_rgba16(
         &gpu,
         &develop.render(
             &gpu,
-            &sidecar_engine::upload_rgba16(&gpu, &proxy),
+            &tonality_engine::upload_rgba16(&gpu, &proxy),
             &packed.uniform,
             &packed.lut,
-            &sidecar_engine::Masks {
+            &tonality_engine::Masks {
                 mono: &packed.mono_lut,
-                ..sidecar_engine::Masks::none()
+                ..tonality_engine::Masks::none()
             },
         )?,
     )?;

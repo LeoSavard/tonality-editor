@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# ./install — ask which parts of Sidecar to build, build that image, write its compose file, start it, and
+# ./install — ask which parts of Tonalité to build, build that image, write its compose file, start it, and
 # remember the answers for the next run (docs/INSTALL.md, section 2; docs/INTEGRATION-PLAN-3.md).
 #
 # Needs bash 4, Docker with Compose, and this repository (with its submodule: git submodule update --init).
@@ -8,25 +8,25 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-options_file="${SIDECAR_INSTALL_OPTIONS:-$here/deploy/options.toml}"
+options_file="${TONALITY_INSTALL_OPTIONS:-$here/deploy/options.toml}"
 # For dev/test-install: a command that takes a URL and prints the HTTP status on its first line, then the body.
-fetch_command="${SIDECAR_INSTALL_FETCH:-}"
-health_wait="${SIDECAR_INSTALL_WAIT:-240}"
+fetch_command="${TONALITY_INSTALL_FETCH:-}"
+health_wait="${TONALITY_INSTALL_WAIT:-240}"
 
 usage() {
   cat <<'EOF'
 Usage: ./install [options]
 
-Asks which parts of Sidecar you want, builds that image, writes its compose file and starts it. A later run
-starts from the answers it remembers (sidecar.install, beside the compose file): Enter keeps them.
+Asks which parts of Tonalité you want, builds that image, writes its compose file and starts it. A later run
+starts from the answers it remembers (tonality.install, beside the compose file): Enter keeps them.
 
   --dir DIR          where the compose file and the answers live (default: deploy/installed in this clone)
-  --config FILE      an existing sidecar.toml, used as it is, instead of the folder questions
+  --config FILE      an existing tonality.toml, used as it is, instead of the folder questions
   --yes              keep the current settings without asking (fails on a first install)
   --all              everything: every module, and whatever later versions add
   --core             the core only: the editor, nothing else
   --modules A,B      these modules (ids from deploy/options.toml)
-  --set KEY=VALUE    answer one question ahead (the keys of sidecar.install: port, gpu, photos, …); repeatable
+  --set KEY=VALUE    answer one question ahead (the keys of tonality.install: port, gpu, photos, …); repeatable
   --print            write the files; build and start nothing
   --build            build the image even where a published one could be pulled
   --back             start the image that was installed before, with the settings it was built for
@@ -68,9 +68,9 @@ while (( $# )); do
 done
 mkdir -p "$dir"
 dir="$(cd "$dir" && pwd)"
-state_file="$dir/sidecar.install"
+state_file="$dir/tonality.install"
 compose_file="$dir/compose.yaml"
-toml_file="$dir/sidecar.toml"
+toml_file="$dir/tonality.toml"
 if [[ -n "$config_arg" ]]; then
   [[ -f "$config_arg" ]] || die "--config $config_arg: no such file."
   preset[config]="$(cd "$(dirname "$config_arg")" && pwd)/$(basename "$config_arg")"
@@ -115,7 +115,7 @@ done < <(awk '
 
 is_option() { [[ -n "${opt_title[$1]+x}" ]]; }
 is_switch() { [[ -n "${sw_title[$1]+x}" ]]; }
-key_of() { printf '%s' "${1//-/_}"; }          # a switch's key in sidecar.install
+key_of() { printf '%s' "${1//-/_}"; }          # a switch's key in tonality.install
 in_list() { [[ ",$2," == *",$1,"* ]]; }        # in_list ID A,B,C
 
 # ------------------------------------------------------------------------------------------- what is remembered
@@ -285,7 +285,7 @@ check_modules_flag() {
 choose_mode() {
   local def="${1:-1}"
   say ""
-  say "Which parts of Sidecar do you want?"
+  say "Which parts of Tonalité do you want?"
   say "  1) Everything           all ${#opt_ids[@]} modules, and whatever later versions add"
   say "  2) The core only        the editor, nothing else"
   say "  3) Let me choose        a checklist"
@@ -410,12 +410,12 @@ questions() {
   if in_list film "${S[modules]}"; then
     say ""
     ask stocks "A folder of stock files to import (optional)" \
-      "${S[stocks]-$(first_existing "$HOME/.config/sidecar/stocks")}" check_dir_or_none
+      "${S[stocks]-$(first_existing "$HOME/.config/tonality/stocks" "$HOME/.config/sidecar/stocks")}" check_dir_or_none
     say "Colour stocks are measured through two standards' files; without them a colour stock is listed and not rendered."
     ask status_a "The Status A densitometer file (optional)" \
-      "${S[status_a]-$(first_existing "$HOME/.config/sidecar/standards/status-a.csv")}" check_file_or_none
+      "${S[status_a]-$(first_existing "$HOME/.config/tonality/standards/status-a.csv" "$HOME/.config/sidecar/standards/status-a.csv")}" check_file_or_none
     ask iso_daylight "The ISO sensitometric daylight file (optional)" \
-      "${S[iso_daylight]-$(first_existing "$HOME/.config/sidecar/standards/iso-sensitometric-daylight.csv")}" check_file_or_none
+      "${S[iso_daylight]-$(first_existing "$HOME/.config/tonality/standards/iso-sensitometric-daylight.csv" "$HOME/.config/sidecar/standards/iso-sensitometric-daylight.csv")}" check_file_or_none
   fi
   if [[ -z "${S[project]:-}" ]]; then
     say ""
@@ -446,7 +446,7 @@ root_names() {
 write_settings() {
   local f="$1" k
   {
-    echo "# Sidecar's install: the answers ./install was given, read by its next run. Edit by hand or with ./install."
+    echo "# Tonalité's install: the answers ./install was given, read by its next run. Edit by hand or with ./install."
     echo "# mode: all (everything, and what later versions add) | core | chosen (the modules listed)"
     echo "# seen: every option this install has been offered; one not in it is announced as new"
     for k in mode modules seen version image project; do echo "$k=${S[$k]:-}"; done
@@ -463,7 +463,7 @@ write_toml() {
   IFS=: read -ra ps <<< "${S[photos]}"
   IFS=: read -ra prefixes <<< "${S[immich_paths]:-}"
   {
-    echo "# Generated by ./install from sidecar.install beside it: run ./install again to change it."
+    echo "# Generated by ./install from tonality.install beside it: run ./install again to change it."
     echo "[server]"
     echo "state_dir = \"/state\""
     for p in "${ps[@]}"; do
@@ -497,17 +497,17 @@ write_compose() {
   local f="$1" i=0 p
   local config="${S[config]:-$toml_file}"
   {
-    echo "# Generated by ./install on $(date -u +%Y-%m-%d) from sidecar.install beside it: run ./install again to"
+    echo "# Generated by ./install on $(date -u +%Y-%m-%d) from tonality.install beside it: run ./install again to"
     echo "# change it (an edit here is overwritten). deploy/compose.yaml is the hand-written example."
     echo "# Answers: $(describe); port ${S[port]}, GPU $(gpu_name "${S[gpu]}")."
     echo "name: ${S[project]}"
     echo "services:"
-    echo "  sidecar:"
-    echo "    image: sidecar:installed-${S[project]}"
-    echo "    command: [\"serve\", \"--config\", \"/etc/sidecar/sidecar.toml\", \"--listen\", \"0.0.0.0:8080\", \"--state\", \"/state\", \"--cache\", \"/cache\"]"
+    echo "  tonality:"
+    echo "    image: tonality:installed-${S[project]}"
+    echo "    command: [\"serve\", \"--config\", \"/etc/tonality/tonality.toml\", \"--listen\", \"0.0.0.0:8080\", \"--state\", \"/state\", \"--cache\", \"/cache\"]"
     echo "    user: \"${S[user]}\""
     echo "    volumes:"
-    echo "      - $(quoted "$config:/etc/sidecar/sidecar.toml:ro")"
+    echo "      - $(quoted "$config:/etc/tonality/tonality.toml:ro")"
     if [[ -n "${S[config]:-}" ]]; then
       local mounts; IFS=: read -ra mounts <<< "${S[mounts]}"
       local name mount
@@ -529,12 +529,12 @@ write_compose() {
     local env=()
     if in_list film "${S[modules]}"; then
       if [[ -n "${S[status_a]:-}" ]]; then
-        echo "      - $(quoted "${S[status_a]}:/etc/sidecar/standards/status-a.csv:ro")"
-        env+=("SIDECAR_STATUS_A: /etc/sidecar/standards/status-a.csv")
+        echo "      - $(quoted "${S[status_a]}:/etc/tonality/standards/status-a.csv:ro")"
+        env+=("TONALITY_STATUS_A: /etc/tonality/standards/status-a.csv")
       fi
       if [[ -n "${S[iso_daylight]:-}" ]]; then
-        echo "      - $(quoted "${S[iso_daylight]}:/etc/sidecar/standards/iso-daylight.csv:ro")"
-        env+=("SIDECAR_ISO_DAYLIGHT: /etc/sidecar/standards/iso-daylight.csv")
+        echo "      - $(quoted "${S[iso_daylight]}:/etc/tonality/standards/iso-daylight.csv:ro")"
+        env+=("TONALITY_ISO_DAYLIGHT: /etc/tonality/standards/iso-daylight.csv")
       fi
     fi
     if (( ${#env[@]} )); then
@@ -606,7 +606,7 @@ check_running() {
   [[ "${S[address]}" == 127.* || "${S[address]}" == 0.0.0.0 ]] || base="http://${S[address]}:${S[port]}"
   say "Waiting for $base/api/health …"
   until fetch "$base/api/health" && [[ "$HTTP_STATUS" == 200 ]]; do
-    (( waited < health_wait )) || { compose logs --tail 40 >&2 || true; die "Sidecar didn't answer at $base/api/health in ${health_wait} s; the log is above."; }
+    (( waited < health_wait )) || { compose logs --tail 40 >&2 || true; die "Tonalité didn't answer at $base/api/health in ${health_wait} s; the log is above."; }
     sleep 2; waited=$((waited + 2))
   done
   while :; do
@@ -615,13 +615,13 @@ check_running() {
       200) reported="$(sed -n 's/.*"modules":\[\([^]]*\)\].*/\1/p' <<< "$HTTP_BODY" | tr -d '" ')"; break ;;
       401|403)
         # Sign-in stands in front of the capabilities: ask the binary in the container instead.
-        reported="$(compose exec -T sidecar sidecar modules | tr '\n' , | sed 's/,$//')"; break ;;
+        reported="$(compose exec -T tonality tonality modules | tr '\n' , | sed 's/,$//')"; break ;;
     esac
     (( waited < health_wait )) || die "GET $base/api/capabilities answered ${HTTP_STATUS:-nothing}: the worker may not have started (compose logs)."
     sleep 2; waited=$((waited + 2))
   done
   if ! same_set "$reported" "${S[modules]}"; then
-    die "The server reports the modules [${reported//,/, }], not the ones ticked [${S[modules]//,/, }]: stopped here. The image is sidecar:installed-${S[project]}."
+    die "The server reports the modules [${reported//,/, }], not the ones ticked [${S[modules]//,/, }]: stopped here. The image is tonality:installed-${S[project]}."
   fi
   say "The server reports the modules ticked: ${S[modules]:-none}."
 }
@@ -634,7 +634,7 @@ start() {
   local shown="http://127.0.0.1:${S[port]}"
   [[ "${S[address]}" == 127.* || "${S[address]}" == 0.0.0.0 ]] || shown="http://${S[address]}:${S[port]}"
   say ""
-  say "Sidecar is at $shown — installed with $(describe)."
+  say "Tonalité is at $shown — installed with $(describe)."
   say "The compose file and the answers: $dir"
 }
 
@@ -643,14 +643,14 @@ start() {
 if (( back )); then
   (( ! first )) || die "Nothing is installed in $dir, so there is nothing to go back from."
   prev="$dir/previous"
-  [[ -f "$prev/sidecar.install" && -f "$prev/compose.yaml" ]] || die "No earlier install is kept in $prev: nothing to go back to."
+  [[ -f "$prev/tonality.install" && -f "$prev/compose.yaml" ]] || die "No earlier install is kept in $prev: nothing to go back to."
   project="${S[project]}"
-  a="$(image_id "sidecar:installed-$project")"; b="$(image_id "sidecar:previous-$project")"
-  [[ -n "$b" ]] || die "The image sidecar:previous-$project is gone: nothing to go back to."
-  docker tag "$b" "sidecar:installed-$project"
-  [[ -n "$a" ]] && docker tag "$a" "sidecar:previous-$project"
+  a="$(image_id "tonality:installed-$project")"; b="$(image_id "tonality:previous-$project")"
+  [[ -n "$b" ]] || die "The image tonality:previous-$project is gone: nothing to go back to."
+  docker tag "$b" "tonality:installed-$project"
+  [[ -n "$a" ]] && docker tag "$a" "tonality:previous-$project"
   swap="$(mktemp -d "$dir/.swap.XXXXXX")"
-  for f in sidecar.install compose.yaml sidecar.toml; do
+  for f in tonality.install compose.yaml tonality.toml; do
     [[ -f "$dir/$f" ]] && mv "$dir/$f" "$swap/$f"
     [[ -f "$prev/$f" ]] && mv "$prev/$f" "$dir/$f"
     [[ -f "$swap/$f" ]] && mv "$swap/$f" "$prev/$f"
@@ -724,7 +724,7 @@ else
   if (( yes )) || [[ -n "$mode_flag" ]] || (( ${#preset[@]} )); then
     edit=0
   else
-    say "Sidecar is installed with: $(describe)."
+    say "Tonalité is installed with: $(describe)."
     where="${S[photos]:-}"; [[ -n "$where" ]] || where="${S[config]:-}"
     say "Photos: ${where//:/, }   Port: ${S[port]:-?}   GPU: $(gpu_name "${S[gpu]:-none}")"
     say ""
@@ -786,7 +786,7 @@ done
 version="$(awk -F'"' '/^\[workspace.package\]/ { p = 1 } p && /^version = / { print $2; exit }' "$here/Cargo.toml")"
 revision="$(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 hash="$(printf '%s\n' "${build_args[@]}" | sha256sum | cut -c1-10)"
-tag="sidecar:${version:-dev}-$hash"
+tag="tonality:${version:-dev}-$hash"
 S[seen]="$(every_id)"
 S[version]="$version"
 S[image]="$tag"
@@ -806,8 +806,8 @@ fi
 # (.github/workflows/image.yml).
 published=""
 if (( ! build )); then
-  release="${SIDECAR_INSTALL_RELEASE-$(git -C "$here" describe --tags --exact-match HEAD 2>/dev/null || true)}"
-  registry="${SIDECAR_INSTALL_REGISTRY:-ghcr.io/leosavard/immich-editor-core}"
+  release="${TONALITY_INSTALL_RELEASE-$(git -C "$here" describe --tags --exact-match HEAD 2>/dev/null || true)}"
+  registry="${TONALITY_INSTALL_REGISTRY:-ghcr.io/leosavard/immich-editor-core}"
   plain=1
   for id in "${sw_ids[@]}"; do
     k="$(key_of "$id")"; d=0; [[ "${sw_default[$id]}" == true ]] && d=1
@@ -839,17 +839,17 @@ fi
 
 # The files of the install before this one, and its image, are kept for --back.
 project="${S[project]}"
-old="$(image_id "sidecar:installed-$project")"; new_id="$(image_id "$tag")"
+old="$(image_id "tonality:installed-$project")"; new_id="$(image_id "$tag")"
 if (( ! first )) && [[ -n "$old" && "$old" != "$new_id" ]]; then
   mkdir -p "$dir/previous"
-  for f in sidecar.install compose.yaml sidecar.toml; do
+  for f in tonality.install compose.yaml tonality.toml; do
     if [[ -f "$dir/$f" ]]; then cp "$dir/$f" "$dir/previous/$f"; else rm -f "$dir/previous/$f"; fi
   done
-  docker tag "sidecar:installed-$project" "sidecar:previous-$project"
+  docker tag "tonality:installed-$project" "tonality:previous-$project"
 fi
-docker tag "$tag" "sidecar:installed-$project"
+docker tag "$tag" "tonality:installed-$project"
 
-# With --config, a sidecar.toml written by an earlier run is removed, unless it is the configuration itself.
+# With --config, a tonality.toml written by an earlier run is removed, unless it is the configuration itself.
 if [[ -z "${S[config]:-}" ]]; then write_toml "$toml_file"
 elif [[ "${S[config]}" != "$toml_file" ]] && grep -q '^# Generated by ./install' "$toml_file" 2>/dev/null; then rm -f "$toml_file"; fi
 write_compose "$compose_file"
@@ -860,7 +860,7 @@ write_settings "$state_file"
 if in_list film "${S[modules]}" && [[ -n "${S[stocks]:-}" ]]; then
   say ""
   say "Importing the stocks in ${S[stocks]} …"
-  compose run --rm --no-deps -T -v "${S[stocks]}:/import/stocks:ro" sidecar stock import --state /state /import/stocks \
+  compose run --rm --no-deps -T -v "${S[stocks]}:/import/stocks:ro" tonality stock import --state /state /import/stocks \
     || say "Some stock files were refused (above); the install goes on without them."
 fi
 

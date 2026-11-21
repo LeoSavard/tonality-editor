@@ -8,7 +8,7 @@
 //
 //   node web/scripts/stocks-smoke.mjs <base-url> <photo path on the server>
 //
-// Run inside the dev container with --network host, against `SIDECAR_FEATURES=full ./dev/serve`. The photo's edit
+// Run inside the dev container with --network host, against `TONALITY_FEATURES=full ./dev/serve`. The photo's edit
 // is reset first.
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 const [base, photo] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: stocks-smoke.mjs <base-url> <photo path>');
 const STOCK = new URL('../../crates/color/testdata/synthetic-stock.json', import.meta.url).pathname;
-const ID = 'sidecar-synthetic';
+const ID = 'tonality-synthetic';
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'] });
 const steps = [];
 const check = (ok, what) => {
@@ -88,7 +88,7 @@ try {
 	const exported = await (await page.request.get(`${base}/api/stocks/${ID}/file`)).body();
 	check(Buffer.compare(exported, readFileSync(STOCK)) === 0, 'the file is exported exactly as imported');
 	const short = JSON.parse(readFileSync(STOCK, 'utf8'));
-	short.id = 'sidecar-synthetic-short';
+	short.id = 'tonality-synthetic-short';
 	short.blackAndWhite.sensitivity.covers = [400, 700];
 	const refused = await page.request.post(`${base}/api/stocks`, { data: JSON.stringify(short), headers: { 'content-type': 'application/json' } });
 	const why = await refused.text();

@@ -2,7 +2,7 @@
 resolver = "3"
 members = [
   "crates/shaders", "crates/color", "crates/color-wasm", "crates/engine", "crates/devtools",
-  "crates/libraw-sys", "crates/raw", "crates/xmp", "crates/worker", "crates/api", "crates/sidecar", "crates/merge",
+  "crates/libraw-sys", "crates/raw", "crates/xmp", "crates/worker", "crates/api", "crates/tonality", "crates/merge",
   "crates/uniform", "crates/uniform-derive", "crates/ml", "crates/template",
 ]
 
@@ -49,19 +49,19 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 wgpu = "30"
-sidecar-shaders = { path = "crates/shaders" }
-sidecar-merge = { path = "crates/merge" }
-sidecar-color = { path = "crates/color" }
-sidecar-engine = { path = "crates/engine" }
-sidecar-raw = { path = "crates/raw" }
-sidecar-xmp = { path = "crates/xmp" }
-sidecar-template = { path = "crates/template" }
-sidecar-worker = { path = "crates/worker" }
-sidecar-api = { path = "crates/api" }
-sidecar-uniform = { path = "crates/uniform" }
+tonality-shaders = { path = "crates/shaders" }
+tonality-merge = { path = "crates/merge" }
+tonality-color = { path = "crates/color" }
+tonality-engine = { path = "crates/engine" }
+tonality-raw = { path = "crates/raw" }
+tonality-xmp = { path = "crates/xmp" }
+tonality-template = { path = "crates/template" }
+tonality-worker = { path = "crates/worker" }
+tonality-api = { path = "crates/api" }
+tonality-uniform = { path = "crates/uniform" }
 
 # What `./dev/serve` builds: dependencies fully optimized (they change rarely and hold the hot loops — wgpu,
-# image codecs, jxl-oxide; LibRaw is C and always -O3), Sidecar's own crates lightly optimized and incremental,
+# image codecs, jxl-oxide; LibRaw is C and always -O3), Tonalité's own crates lightly optimized and incremental,
 # so touching one rebuilds in seconds rather than the ~20 s a release build takes. Not for anything shipped.
 [profile.dev-serve]
 inherits = "release"

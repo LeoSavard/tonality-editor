@@ -6,7 +6,7 @@
 // Only a few, and only for a while: a RAW runs to a hundred megabytes, and an editor that finds nothing here
 // simply asks the server, as it always has.
 
-const CACHE = 'sidecar-originals';
+const CACHE = 'tonality-originals';
 const KEEP = 3;
 const MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 

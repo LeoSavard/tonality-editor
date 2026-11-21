@@ -44,7 +44,7 @@ impl Destination {
     }
 }
 
-/// Map an Immich `originalPath` to Sidecar's view of the same file, through the root that holds it.
+/// Map an Immich `originalPath` to Tonalité's view of the same file, through the root that holds it.
 pub fn mount_path(config: &Config, original_path: &str) -> Option<PathBuf> {
     config.roots.iter().find_map(|r| {
         let rest = original_path
@@ -161,11 +161,11 @@ pub(crate) fn from_asset(app: &App, a: &ImmichAsset) -> Option<Candidate> {
 
 /// Compared case-insensitively: Immich's filename search is.
 fn stem(name: &str) -> String {
-    sidecar_template::stem_of(name).to_ascii_lowercase()
+    tonality_template::stem_of(name).to_ascii_lowercase()
 }
 
 async fn sha1_of(path: PathBuf) -> Option<String> {
-    tokio::task::spawn_blocking(move || sidecar_xmp::sha1_file(&path).ok())
+    tokio::task::spawn_blocking(move || tonality_xmp::sha1_file(&path).ok())
         .await
         .ok()?
 }
@@ -193,7 +193,7 @@ const PICKER_LIMIT: usize = 50;
 pub(crate) async fn resolve(app: &App, who: Asking<'_>, q: &OpenQuery) -> Result<Resolved> {
     let elsewhere = |a: &ImmichAsset| {
         anyhow::anyhow!(
-            "Immich has this photo at {}, which isn't inside a folder Sidecar is configured for",
+            "Immich has this photo at {}, which isn't inside a folder Tonalité is configured for",
             a.original_path
         )
     };
@@ -221,7 +221,7 @@ pub(crate) async fn resolve(app: &App, who: Asking<'_>, q: &OpenQuery) -> Result
         q.name.as_deref(),
         q.taken
             .as_deref()
-            .and_then(sidecar_template::parse_capture_date),
+            .and_then(tonality_template::parse_capture_date),
     ) {
         let mut found = Vec::new();
         for root in app.config.roots.iter().filter(|r| !r.template.is_empty()) {
@@ -229,7 +229,7 @@ pub(crate) async fn resolve(app: &App, who: Asking<'_>, q: &OpenQuery) -> Result
             let (template, locale) = (root.template.clone(), root.month_locale.clone());
             let (name, size) = (name.to_string(), q.size_bytes());
             let list = tokio::task::spawn_blocking(move || {
-                sidecar_template::find_by_date_and_name(
+                tonality_template::find_by_date_and_name(
                     &mount, &template, &locale, date, &name, size,
                 )
             })
@@ -250,7 +250,7 @@ pub(crate) async fn resolve(app: &App, who: Asking<'_>, q: &OpenQuery) -> Result
             .filter(|a| stem(&a.original_file_name) == want)
             .filter_map(|a| from_asset(app, a))
             .collect();
-        list.sort_by_key(|c| !sidecar_raw::formats::is_raw(&c.path));
+        list.sort_by_key(|c| !tonality_raw::formats::is_raw(&c.path));
         if let Some(sha1) = q.sha1.as_deref().filter(|s| s.len() == 40)
             && list.len() <= 10
         {
@@ -278,7 +278,7 @@ pub(crate) async fn resolve(app: &App, who: Asking<'_>, q: &OpenQuery) -> Result
         for root in &app.config.roots {
             let (mount, name) = (mount_for(root, who), name.to_string());
             let list = tokio::task::spawn_blocking(move || {
-                sidecar_template::find_by_name(&mount, &name, WALK_LIMIT)
+                tonality_template::find_by_name(&mount, &name, WALK_LIMIT)
             })
             .await?;
             found.extend(list.into_iter().filter(|c| {
@@ -308,7 +308,7 @@ async fn settle(
     app: &App,
     who: Asking<'_>,
     q: &OpenQuery,
-    mut found: Vec<sidecar_template::Candidate>,
+    mut found: Vec<tonality_template::Candidate>,
 ) -> Result<Option<Resolved>> {
     found.sort_by_key(|c| c.rank);
     let Some(best) = found.first().map(|c| c.rank) else {
@@ -384,7 +384,7 @@ pub(crate) async fn search_by_name(
             let (mount, name) = (root.mount.clone(), name.to_string());
             out.extend(
                 tokio::task::spawn_blocking(move || {
-                    sidecar_template::find_by_name(&mount, &name, PICKER_LIMIT)
+                    tonality_template::find_by_name(&mount, &name, PICKER_LIMIT)
                 })
                 .await?,
             );
@@ -451,7 +451,7 @@ pub async fn open_layer(State(app): State<Arc<App>>, req: Request, next: Next) -
         }
     };
     match resolve(&app, who, &q).await {
-        Ok(Resolved::Found(c)) if !sidecar_raw::formats::is_editable(&c.path) => error_page(
+        Ok(Resolved::Found(c)) if !tonality_raw::formats::is_editable(&c.path) => error_page(
             StatusCode::UNPROCESSABLE_ENTITY,
             &crate::cant_open(&c.file_name),
         ),
@@ -471,9 +471,9 @@ fn error_page(status: StatusCode, message: &str) -> Response {
     (
         status,
         Html(format!(
-            "<!doctype html><meta name=viewport content='width=device-width'><title>Sidecar</title>\
+            "<!doctype html><meta name=viewport content='width=device-width'><title>Tonalité</title>\
              <body style='background:#161616;color:#f4f4f4;font:15px system-ui;padding:24px'>\
-             <h1 style='font-size:18px'>Sidecar couldn't open that photo</h1><p style='color:#c6c6c6'>{escaped}</p>"
+             <h1 style='font-size:18px'>Tonalité couldn't open that photo</h1><p style='color:#c6c6c6'>{escaped}</p>"
         )),
     )
         .into_response()
@@ -629,8 +629,8 @@ pub(crate) async fn deliver(
     let captured = meta["info"]["capturedUnix"]
         .as_i64()
         .filter(|&t| t > 0)
-        .map(sidecar_xmp::rfc3339)
-        .unwrap_or_else(sidecar_xmp::utc_now);
+        .map(tonality_xmp::rfc3339)
+        .unwrap_or_else(tonality_xmp::utc_now);
     let id = s
         .immich
         .upload(&p.api_key, file_name, file.to_vec(), &captured)

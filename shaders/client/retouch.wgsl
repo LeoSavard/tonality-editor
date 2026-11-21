@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/retouch_params.wgsl
 // Retouch, one spot (DESIGN.md §15, "Retouch"), over its box: the photo's camera-native linear light, before the
 // lens pass. `src` is the photo as the spots before this one left it; this writes the box into `dst`, which the

@@ -1,5 +1,5 @@
 [package]
-name = "sidecar-merge"
+name = "tonality-merge"
 description = "Multi-frame work: aligning frames, and (to come) HDR merge, panoramas and focus stacks"
 edition.workspace = true
 license.workspace = true

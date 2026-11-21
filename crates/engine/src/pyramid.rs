@@ -9,14 +9,14 @@
 //! pyramid returns the image to within half-float rounding.
 
 use anyhow::Result;
-use sidecar_uniform::Uniform;
+use tonality_uniform::Uniform;
 use wgpu::TextureFormat as F;
 
 use crate::Gpu;
 use crate::compute::{B, Kernel, Res, texture, view};
 
 /// The pyramid passes' uniform (32 bytes). Its WGSL declaration, `shaders/uniforms/pyramid_params.wgsl`, is
-/// generated from this struct (`sidecar-uniform`); the `uniforms` test checks the file and every offset.
+/// generated from this struct (`tonality-uniform`); the `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct PyramidParams {

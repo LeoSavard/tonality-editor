@@ -30,7 +30,7 @@ file to this device. The render runs whether or not this page stays open. -->
 	function load(): Settings {
 		const base: Settings = { format: 'jpeg', quality: 92, longEdge: null, colorSpace };
 		try {
-			const s = JSON.parse(localStorage.getItem('sidecar.export') ?? '');
+			const s = JSON.parse(localStorage.getItem('tonality.export') ?? '');
 			if (s && typeof s === 'object') return { ...base, ...s, colorSpace };
 		} catch {}
 		return base;
@@ -69,7 +69,7 @@ file to this device. The render runs whether or not this page stays open. -->
 	/** Export with the sheet's settings; `save` hands the file over the moment it is made. */
 	async function start(save = true) {
 		try {
-			localStorage.setItem('sidecar.export', JSON.stringify(settings));
+			localStorage.setItem('tonality.export', JSON.stringify(settings));
 		} catch {}
 		thenSave = save;
 		phase = 'running';

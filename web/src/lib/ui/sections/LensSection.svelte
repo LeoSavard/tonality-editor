@@ -20,7 +20,7 @@ Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off
 		oncommit();
 	}
 
-	/** Defringe's controls (`sidecar_color::params::Defringe`): an amount and a hue band for purple and for green. */
+	/** Defringe's controls (`tonality_color::params::Defringe`): an amount and a hue band for purple and for green. */
 	const DEFRINGE = { purple: 0, purpleHue: [280, 345] as [number, number], green: 0, greenHue: [120, 165] as [number, number] };
 	function setFringe(patch: Partial<typeof DEFRINGE>) {
 		onchange((e) => {

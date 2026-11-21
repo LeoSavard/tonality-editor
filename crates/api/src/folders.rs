@@ -113,10 +113,10 @@ pub async fn list(
             let Ok(ft) = entry.file_type() else { continue };
             if ft.is_dir() {
                 folders.push(fname);
-            } else if ft.is_file() && sidecar_raw::formats::is_editable(&entry.path()) {
+            } else if ft.is_file() && tonality_raw::formats::is_editable(&entry.path()) {
                 let md = entry.metadata()?;
                 files.push(FileEntry {
-                    edited: sidecar_xmp::sidecar_path_for(&entry.path()).exists(),
+                    edited: tonality_xmp::sidecar_path_for(&entry.path()).exists(),
                     name: fname,
                     size: md.len(),
                     modified: md
@@ -187,7 +187,7 @@ async fn admit_file(app: &Arc<App>, path: PathBuf) -> Result<String, (StatusCode
         .file_name()
         .map(|f| f.to_string_lossy().into_owned())
         .unwrap_or_default();
-    if !sidecar_raw::formats::is_editable(&path) {
+    if !tonality_raw::formats::is_editable(&path) {
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
             crate::cant_open(&file_name),

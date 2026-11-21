@@ -145,7 +145,7 @@ unchanged before going further. If they are not, STOP.
   import, export (download the file as it was imported) and delete, shaped like `/api/luts` in
   `crates/api/src/luts.rs`; the worker reads the same files. An edit naming a stock the install does not have
   is kept, rendered without it, and the editor says the stock is missing — as a missing LUT is handled.
-- *The browser.* In the full build the packer runs `sidecar_color`'s film code in wasm with the stocks
+- *The browser.* In the full build the packer runs `tonality_color`'s film code in wasm with the stocks
   compiled in. It now takes the stock's data from the server. Keep the packer synchronous: fetch and cache a
   stock when an edit names it, as `web/src/lib/film.ts` does for slide profiles.
 - *The engine*: `crates/color/src/{stock,developer}.rs`, `shaders/develop/{stock,developer}.wgsl`, the
@@ -159,7 +159,7 @@ unchanged before going further. If they are not, STOP.
   made for the purpose, named so nobody mistakes it for a product, committed with the tests.
 - *From a datasheet to a stock file*: `docs/STOCKS.md`. The format, field by field; how to read each graph of
   a sheet into points (calibrating the axes from gridlines or the vector frame, what to do where a trace
-  needs judgement, how to record the range covered); how to check a file (`sidecar-dev stock check <file>`:
+  needs judgement, how to record the range covered); how to check a file (`tonality-dev stock check <file>`:
   validates, prints the fitted curve and the speed point against the sheet's ISO). Written so a person or an
   agent can follow it with whatever tools they have.
 - *The tracing scripts come across, as tools* (decided 2026-11-11): the full build's `crates/color/film-data/`
@@ -168,7 +168,7 @@ unchanged before going further. If they are not, STOP.
   `provia.txt`, `kodak.txt`, `sfx.txt`, `sfx_curve.txt` and `doublex.txt` are named stocks' data. The two
   `emit.py` scripts write Rust tables today; rewrite them to write a stock file. `docs/STOCKS.md` presents
   them as worked examples of the path, not as the path: a sheet they do not cover is traced by whatever means
-  and checked with `sidecar-dev stock check`.
+  and checked with `tonality-dev stock check`.
 
 **STOP after 5b** and report before 5c: the stock format is what everything after it stands on, and the owner
 should see a stock imported, exported and rendered once. Send the format's description and an A/B of one
@@ -250,7 +250,7 @@ folders, no sign-in. Three pull requests.
 across (LUTs, proofs, copies, presets); with the feature on, each is per user or shared as the full build has
 it, and without it nothing changes. Design the seam once — one extractor that is the signed-in user with the
 feature and the single person without — rather than two copies of each handler. Fresh sign-in is tested on a
-new `SIDECAR_STATE_DIR`, never by removing state inside the container.
+new `TONALITY_STATE_DIR`, never by removing state inside the container.
 
 **8b — Immich as a source of photos.** `crates/api/src/{immich,resolve}.rs`, the `[immich]` and per-root
 Immich settings in `config.rs`, the timeline and albums on the home page (404 lines against the core's 76),

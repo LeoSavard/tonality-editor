@@ -18,7 +18,7 @@ const check = (ok, what) => {
 
 const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
 // Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
-await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
+await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`tonality.more.${k}`, '1'); });
 page.on('pageerror', (e) => failures.push(`pageerror: ${e.message}`));
 page.on('console', (m) => (m.type() === 'error' || m.text().includes('WebGPU')) && console.log(`console.${m.type()}: ${m.text()}`));
 // Start from the photo's edit without geometry or masks, saved as a version of its own.

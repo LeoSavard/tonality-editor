@@ -8,9 +8,9 @@
 //! Geometry calls take and return JSON.
 
 use serde::Deserialize;
-use sidecar_color::camera::CameraColor;
-use sidecar_color::{DisplaySpace, EditParams, SourceKind};
 use std::cell::RefCell;
+use tonality_color::camera::CameraColor;
+use tonality_color::{DisplaySpace, EditParams, SourceKind};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -24,7 +24,7 @@ struct Request {
     /// What the browser provides beyond the core (`Provided`): the model masks' textures with module `masks`, the
     /// stock the edit's black and white or its film rendering names with module `film`.
     #[serde(default)]
-    provided: sidecar_color::params::Provided,
+    provided: tonality_color::params::Provided,
 }
 
 thread_local! {
@@ -35,7 +35,7 @@ thread_local! {
 /// The develop uniform's size (`DevelopParams`): the browser checks its own copy of it against this on load.
 #[unsafe(no_mangle)]
 pub extern "C" fn sc_develop_uniform_bytes() -> u32 {
-    std::mem::size_of::<sidecar_color::params::DevelopParams>() as u32
+    std::mem::size_of::<tonality_color::params::DevelopParams>() as u32
 }
 
 #[unsafe(no_mangle)]
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sc_pack(ptr: *const u8, len: usize) -> *const u8 {
         serde_json::from_slice::<Request>(input)
             .map_err(|e| e.to_string())
             .map(|req| {
-                let p = sidecar_color::params::pack_with(
+                let p = tonality_color::params::pack_with(
                     &req.edit,
                     &req.camera,
                     req.source,
@@ -139,12 +139,12 @@ pub unsafe extern "C" fn sc_pack(ptr: *const u8, len: usize) -> *const u8 {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GeometryRequest {
-    geometry: sidecar_color::geometry::Geometry,
+    geometry: tonality_color::geometry::Geometry,
     /// The picture's size in pixels (its proportions are what matter).
     size: [u32; 2],
     /// For `sc_geometry_fit`: the geometry before the change.
     #[serde(default)]
-    before: Option<sidecar_color::geometry::Geometry>,
+    before: Option<tonality_color::geometry::Geometry>,
 }
 
 /// `{ geometry, size }` → `geometry::Frame` as JSON.
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sc_geometry(ptr: *const u8, len: usize) -> *const u8 {
         serde_json::from_slice::<GeometryRequest>(input)
             .map_err(|e| e.to_string())
             .and_then(|req| {
-                serde_json::to_vec(&sidecar_color::geometry::frame(&req.geometry, req.size))
+                serde_json::to_vec(&tonality_color::geometry::frame(&req.geometry, req.size))
                     .map_err(|e| e.to_string())
             }),
     )
@@ -177,7 +177,7 @@ pub unsafe extern "C" fn sc_geometry_fit(ptr: *const u8, len: usize) -> *const u
             .and_then(|req| {
                 let a = req.size[0] as f64 / req.size[1].max(1) as f64;
                 let before = req.before.unwrap_or_default();
-                serde_json::to_vec(&sidecar_color::geometry::fit(&req.geometry, &before, a))
+                serde_json::to_vec(&tonality_color::geometry::fit(&req.geometry, &before, a))
                     .map_err(|e| e.to_string())
             }),
     )
@@ -186,19 +186,19 @@ pub unsafe extern "C" fn sc_geometry_fit(ptr: *const u8, len: usize) -> *const u
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UprightRequest {
-    geometry: sidecar_color::geometry::Geometry,
+    geometry: tonality_color::geometry::Geometry,
     /// The picture's size in pixels (its proportions are what matter).
     size: [u32; 2],
     /// The picture's luminance, row-major, at `lum_size` (any scale).
     lum: Vec<f32>,
     lum_size: [u32; 2],
-    mode: sidecar_color::upright::Mode,
+    mode: tonality_color::upright::Mode,
     /// The lens's focal length in picture diagonals, when the photo says it: for Aspect.
     #[serde(default)]
     focal: Option<f64>,
 }
 
-/// `{ geometry, size, lum, lumSize, mode, focal }` → the geometry stood up (`sidecar_color::upright::solve`), as
+/// `{ geometry, size, lum, lumSize, mode, focal }` → the geometry stood up (`tonality_color::upright::solve`), as
 /// JSON; an error when the picture hasn't the lines the mode needs.
 ///
 /// # Safety
@@ -210,7 +210,7 @@ pub unsafe extern "C" fn sc_upright(ptr: *const u8, len: usize) -> *const u8 {
         serde_json::from_slice::<UprightRequest>(input)
             .map_err(|e| e.to_string())
             .and_then(|req| {
-                use sidecar_color::upright;
+                use tonality_color::upright;
                 let [lw, lh] = req.lum_size.map(|v| v as usize);
                 if req.lum.len() != lw * lh {
                     return Err("lum is not lumSize".into());
@@ -227,8 +227,8 @@ pub unsafe extern "C" fn sc_upright(ptr: *const u8, len: usize) -> *const u8 {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LensRequest {
-    profile: sidecar_color::lens::LensProfile,
-    lens: sidecar_color::params::Lens,
+    profile: tonality_color::lens::LensProfile,
+    lens: tonality_color::params::Lens,
     /// Width ÷ height before orientation.
     sensor_aspect: f64,
     /// The proxy's size, and the orientation it already has.
@@ -248,11 +248,11 @@ pub unsafe extern "C" fn sc_pack_lens(ptr: *const u8, len: usize) -> *const u8 {
         serde_json::from_slice::<LensRequest>(input)
             .map_err(|e| e.to_string())
             .map(|req| {
-                let e = sidecar_color::lens::effective(&req.profile, &req.lens, req.sensor_aspect);
+                let e = tonality_color::lens::effective(&req.profile, &req.lens, req.sensor_aspect);
                 if e.flags == 0 {
                     return Vec::new();
                 }
-                let p = sidecar_color::lens::pack(
+                let p = tonality_color::lens::pack(
                     &e,
                     req.profile.center,
                     req.frame,
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn sc_white_from_neutral(ptr: *const u8, len: usize) -> *c
                     return Err("the patch has a channel at zero".into());
                 }
                 let (t, tint) =
-                    sidecar_color::cct::xy_to_temp_tint(req.camera.neutral_xy(req.neutral));
+                    tonality_color::cct::xy_to_temp_tint(req.camera.neutral_xy(req.neutral));
                 serde_json::to_vec(&serde_json::json!({ "temperatureK": t, "tint": tint }))
                     .map_err(|e| e.to_string())
             }),
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sc_white_from_neutral(ptr: *const u8, len: usize) -> *c
 pub unsafe extern "C" fn sc_source_color(ptr: *const u8, len: usize) -> *const u8 {
     let input = unsafe { std::slice::from_raw_parts(ptr, len) };
     respond(
-        serde_json::from_slice::<sidecar_color::camera::SourceSpace>(input)
+        serde_json::from_slice::<tonality_color::camera::SourceSpace>(input)
             .map_err(|e| e.to_string())
             .and_then(|space| serde_json::to_vec(&space.camera_color()).map_err(|e| e.to_string())),
     )
@@ -321,7 +321,7 @@ pub unsafe extern "C" fn sc_source_color(ptr: *const u8, len: usize) -> *const u
 pub unsafe extern "C" fn sc_camera_color(ptr: *const u8, len: usize) -> *const u8 {
     let input = unsafe { std::slice::from_raw_parts(ptr, len) };
     respond(
-        serde_json::from_slice::<sidecar_color::camera::LibrawColor>(input)
+        serde_json::from_slice::<tonality_color::camera::LibrawColor>(input)
             .map_err(|e| e.to_string())
             .and_then(|c| serde_json::to_vec(&c.camera_color()).map_err(|e| e.to_string())),
     )
@@ -330,9 +330,9 @@ pub unsafe extern "C" fn sc_camera_color(ptr: *const u8, len: usize) -> *const u
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LookRequest {
-    lut: sidecar_color::lut::LookLut,
+    lut: tonality_color::lut::LookLut,
     display: DisplaySpace,
-    header: sidecar_color::lut::CubeHeader,
+    header: tonality_color::lut::CubeHeader,
 }
 
 /// `{ lut, display, header }` → the LUT pass's uniform (`LookLut::uniform`, 128 bytes), or no bytes when the
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sc_pack_look(ptr: *const u8, len: usize) -> *const u8 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProofRequest {
     display: DisplaySpace,
-    header: sidecar_color::lut::CubeHeader,
+    header: tonality_color::lut::CubeHeader,
     warn: bool,
 }
 
@@ -372,14 +372,14 @@ pub unsafe extern "C" fn sc_pack_proof(ptr: *const u8, len: usize) -> *const u8 
     respond(
         serde_json::from_slice::<ProofRequest>(input)
             .map_err(|e| e.to_string())
-            .map(|req| sidecar_color::lut::proof_uniform(req.display, &req.header, req.warn)),
+            .map(|req| tonality_color::lut::proof_uniform(req.display, &req.header, req.warn)),
     )
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct EdgeRequest {
-    edge: sidecar_color::params::MaskEdge,
+    edge: tonality_color::params::MaskEdge,
     size: [u32; 2],
 }
 
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn sc_mask_edge(ptr: *const u8, len: usize) -> *const u8 {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GradientRequest {
-    gradient: sidecar_color::params::Gradient,
+    gradient: tonality_color::params::Gradient,
     size: [u32; 2],
 }
 
@@ -427,7 +427,7 @@ pub unsafe extern "C" fn sc_gradient(ptr: *const u8, len: usize) -> *const u8 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct WithoutRequest {
     edit: EditParams,
-    missing: Vec<sidecar_color::needs::Need>,
+    missing: Vec<tonality_color::needs::Need>,
 }
 
 /// `EditParams` → what it needs beyond the core (`EditParams::needs`), as JSON.
@@ -481,7 +481,7 @@ struct DepthRequest {
     frame: [u32; 2],
 }
 
-/// `{ edit, airlight, frame }` → the depth passes' uniform (`sidecar_color::depth::pack`, 64 bytes), or nothing
+/// `{ edit, airlight, frame }` → the depth passes' uniform (`tonality_color::depth::pack`, 64 bytes), or nothing
 /// when the edit neither blurs nor hazes by distance (module `depth`).
 ///
 /// # Safety
@@ -493,7 +493,7 @@ pub unsafe extern "C" fn sc_pack_depth(ptr: *const u8, len: usize) -> *const u8 
         serde_json::from_slice::<DepthRequest>(input)
             .map_err(|e| e.to_string())
             .map(|req| {
-                sidecar_color::depth::pack(&req.edit, req.airlight, req.frame, [0.0; 2])
+                tonality_color::depth::pack(&req.edit, req.airlight, req.frame, [0.0; 2])
                     .map(|p| bytemuck::bytes_of(&p).to_vec())
                     .unwrap_or_default()
             }),
@@ -531,7 +531,7 @@ mod tests {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SelectRequest {
-    range: sidecar_color::color_range::ColorRange,
+    range: tonality_color::color_range::ColorRange,
     width: u32,
     height: u32,
     #[serde(default)]
@@ -566,13 +566,13 @@ pub unsafe extern "C" fn sc_color_select(
         serde_json::from_slice::<SelectRequest>(req)
             .map_err(|e| e.to_string())
             .and_then(|r| {
-                if uniform.len() != std::mem::size_of::<sidecar_color::DevelopParams>() {
+                if uniform.len() != std::mem::size_of::<tonality_color::DevelopParams>() {
                     return Err("the develop uniform is the wrong size".into());
                 }
                 if pixels.len() != (r.width * r.height * 16) as usize {
                     return Err("the pixels are not width × height RGBA floats".into());
                 }
-                let develop: sidecar_color::DevelopParams = bytemuck::pod_read_unaligned(uniform);
+                let develop: tonality_color::DevelopParams = bytemuck::pod_read_unaligned(uniform);
                 let rgba: Vec<f32> = pixels
                     .as_chunks::<4>()
                     .0
@@ -582,7 +582,7 @@ pub unsafe extern "C" fn sc_color_select(
                 let within = mask
                     .filter(|m| m.len() == (r.mask_width * r.mask_height) as usize && !m.is_empty())
                     .map(|m| (m, r.mask_width, r.mask_height));
-                Ok(sidecar_color::color_range::select(
+                Ok(tonality_color::color_range::select(
                     &r.range, &develop, &rgba, r.width, r.height, within,
                 ))
             }),

@@ -59,9 +59,9 @@ scales sensor saturation to 1.0 and the tone curve reads middle grey at 0.18 of 
 headroom. A correctly exposed capture does not put grey there: cameras meter lower to keep highlight room.
 **Measured against the cameras' own JPEGs: 1.15 stops lower (median), over 196 files sampled at random from
 the library and stratified by body, lens and exposure — 11 bodies, 14 lenses, four brands.** The consequence
-was this page's old "default rendering is darker than the camera's JPEG": Sidecar rendered the camera's
+was this page's old "default rendering is darker than the camera's JPEG": Tonalité rendered the camera's
 middle grey at **−1.31 EV** (IQR −1.53…−1.13). The method is a *ranked* comparison — the rank of middle grey
-in the camera's rendering, read at the same rank in Sidecar's — so crop, scale and orientation cannot
+in the camera's rendering, read at the same rank in Tonalité's — so crop, scale and orientation cannot
 corrupt it.
 
 What it is not: the deficit is flat across scene brightness (darkest third −1.14, middle −1.19, brightest
@@ -174,7 +174,7 @@ grey, the identity at exponent 1, which leaves grey exactly where the segment pu
 the logistic's steepness. Checked on the window frame: band contrast 0.0454 at Contrast −50, 0.0561 at 0,
 0.0640 at +50, and the deep shadows move with it too, so the slider acts over the whole range.
 
-**Focus peaking at full resolution — done**, in `sidecar_engine::focus`. It used to run in the view pass over
+**Focus peaking at full resolution — done**, in `tonality_engine::focus`. It used to run in the view pass over
 the proxy, where downsampling had already averaged the high frequencies away, so it reported edge *contrast*
 rather than sharpness. The worker now measures it on the full-resolution demosaiced luminance: the Laplacian
 of a lightly blurred luminance over the local standard deviation of the unblurred one, so a crisp edge
@@ -187,7 +187,7 @@ view pass with the threshold applied client-side, so the slider stays live. `GET
 relays the worker. Five tests cover it, including the two that matter: sharp beating blurred at equal contrast,
 and max-pooling keeping a pixel that averaging would lose.
 
-**AF points from the RAW — done**, in `sidecar_raw::af`: a complementary overlay, not a driver for that mask.
+**AF points from the RAW — done**, in `tonality_raw::af`: a complementary overlay, not a driver for that mask.
 ExifTool reads them from MakerNotes where LibRaw does not (Sony `FocusLocation`, Canon and Nikon `AFInfo2`,
 Fujifilm `FocusPixel`), the coordinates are brought out of sensor space through the orientation, and the
 editor draws a marker the loupe can jump to for a critical check. The caveats stand and are why it stays a
@@ -219,7 +219,7 @@ climb, the white-balance gains turn that into a magenta drift, and a tone curve 
 into visible range where it reads as a pink patch. Left clipped to white it would never be seen. The develop
 pass's `highlight_blend` is a second net for the hopeless case.
 
-The measurements below stand, and `sidecar-dev hilite <raw> <dir> [--crop]` is how to repeat them: it buckets
+The measurements below stand, and `tonality-dev hilite <raw> <dir> [--crop]` is how to repeat them: it buckets
 the proxy by its alpha — the fraction of source samples that clipped under each output pixel, so 0 is
 untouched picture and 1 the heart of a blown area — and prints the mean chromaticity `r/(r+g+b)`, `b/(r+g+b)` of each bucket in white-balanced
 camera RGB, where a neutral reads 0.333. It also counts, on the mosaic itself, how often each colour actually
@@ -227,7 +227,7 @@ reaches saturation, which is what decides whether a blown area still holds an ho
 
 On `_D5N3075.NEF` (Nikon D5, a blown window, as shot 4,640 K; R clips on 2.3 % of samples, G 12.5 %, B 10.0 %)
 the picture outside blown areas sits at r 0.344, b 0.337, and the fully-clipped core at **r 0.279, b 0.396**.
-Turning reconstruction off (`SIDECAR_NO_HILITE=1`, the diagnostic switch in `ingest.rs`) puts that same core at
+Turning reconstruction off (`TONALITY_NO_HILITE=1`, the diagnostic switch in `ingest.rs`) puts that same core at
 **r 0.353, b 0.400** — so reconstruction lifts green, which is its job, but takes red down with it, and that
 red deficit is the cast. On `DSC01899.ARW` (Sony ZV-1, only green clipping, 0.14 % of samples) it behaves:
 green comes back and red and blue fall proportionally.
@@ -262,7 +262,7 @@ But note what the per-channel census above implies: the fully-blown core is the 
 the band that *does* carry data is the one where the pass already measures correctly. So this is a small
 refinement to a stage that is working, which is why the entry now sits low rather than at the top.
 
-*2026-10-26 — measured against ground truth, and that last conclusion was wrong.* `sidecar-dev hilite-truth`
+*2026-10-26 — measured against ground truth, and that last conclusion was wrong.* `tonality-dev hilite-truth`
 clips an unclipped frame on purpose (its mosaic raised 2 or 4 stops and cut at white) and compares the result
 with the truth. On three frames the old pass was **worse than no reconstruction at all in the partly clipped
 band**, 3–6× on two of them: `doub` replaced every sample of a block once one neared white, measured ones
@@ -282,7 +282,7 @@ appears. Milestone 5 is otherwise complete; this is no longer what is holding it
 
 **iPhone parity: the harness is built; the run is the owner's** (2026-11-06). `/debug/parity?post` renders the
 fixtures in whatever browser opens it and sends the renders to the server (`POST /api/debug/parity`, on only where
-`parity_uploads` is, as in the dev config), which keeps them as a run under `<state>/parity/`; `sidecar-dev parity
+`parity_uploads` is, as in the dev config), which keeps them as a run under `<state>/parity/`; `tonality-dev parity
 compare web/static/parity testdata/parity-out <run>` then checks them against this machine's native renders with the
 same ΔE2000 limits. Safari's WebGPU needs HTTPS, so the phone reaches `./dev/serve` the way the A/Bs are reached,
 through a tunnel, signed in. Safari on Metal has still never been measured: that is one URL on the iPhone.
@@ -300,12 +300,12 @@ written beside the original, so **writing is already layout-independent**. What 
 *finding* the original from a share — hash, name and capture date — which is the step that fails on a
 library laid out any other way, leaving only Immich's own search and the picker.
 
-Worth doing, in order of value: fall back to the name walk (`sidecar_template::find_by_name`) when the date
+Worth doing, in order of value: fall back to the name walk (`tonality_template::find_by_name`) when the date
 path misses, which makes an unrecognised layout degrade instead of failing; more tokens and more month
 locales; a configured layout that need not be Immich's, including the plain case of "everything in one
 folder" and the common `{{yyyy}}/{{event}}/` shape where a folder name is not a date at all. The measure of
 success is that someone whose photos sit in `2019/Holidays/` rather than `2019/05.May/2019-05-02/` can point
-Sidecar at them and have sidecars land correctly. See [`V2.md`](V2.md), Workstream B.
+Tonalité at them and have sidecars land correctly. See [`V2.md`](V2.md), Workstream B.
 
 **Browsers without WebGPU (Firefox, older Safari) — done.** `POST /api/assets/{key}/preview` develops the
 cached proxy with the same shaders and parameters the browser would have used and returns a JPEG, so the
@@ -319,7 +319,7 @@ GPU. The loupe and export already ran on the server and are unaffected.
 **Wide gamut and HDR.** These are separate: Rec.2020 is a gamut, HDR is a transfer function plus headroom.
 
 - *Rec.2020 SDR export — done* (2026-11-06): `DisplaySpace::Rec2020`, offered in the export sheet only, with a
-  profile synthesised from the primaries (`sidecar_color::icc`). The original entry: *Rec.2020 SDR export* is close — the 16-bit TIFF path exists and needs the matrix and an ICC profile. The
+  profile synthesised from the primaries (`tonality_color::icc`). The original entry: *Rec.2020 SDR export* is close — the 16-bit TIFF path exists and needs the matrix and an ICC profile. The
   profile need not be shipped as a third-party binary: it can be synthesised from primaries plus transfer
   function with lcms2 (MIT) or moxcms (Apache-2.0 OR BSD-3, pure Rust).
 - *True HDR.* **The container question is settled; the display question moved to the desktop.** ISO 21496-1
@@ -338,12 +338,12 @@ GPU. The loupe and export already ran on the server and are unaffected.
   swapchain formats is unverified and is on the measurement list in [`V2.md`](V2.md).
 
 **HDR originals keep their gain map.** An iPhone HEIC is an SDR picture plus a gain map — a small auxiliary
-image telling an HDR screen how far past SDR white to lift each area — and Photos shows it HDR. Sidecar reads
+image telling an HDR screen how far past SDR white to lift each area — and Photos shows it HDR. Tonalité reads
 only the SDR picture (ImageMagick and `heif-convert` decode the primary image and drop the auxiliary one) and
 exports SDR, so an edit looks flat beside its original. In order:
 
-1. *Read the gain map* at decode, with its metadata — **done**, in `sidecar_raw::gain_map`, through a shared
-   `sidecar_raw::heif_aux` module: one `heif-convert --with-aux` run per photo, every auxiliary image written
+1. *Read the gain map* at decode, with its metadata — **done**, in `tonality_raw::gain_map`, through a shared
+   `tonality_raw::heif_aux` module: one `heif-convert --with-aux` run per photo, every auxiliary image written
    out, each reader picking the one it wants, so adding a second reader costs no second decode —
    `portrait_depth` is exactly such a reader and shares this module unchanged. Checked against a real
    iPhone 17 Pro HEIC rather than assumed: the aux image (`urn:com:apple:photo:2020:aux:hdrgainmap`) is named
@@ -389,9 +389,9 @@ exports SDR, so an edit looks flat beside its original. In order:
    says the export will be HDR.
 
 **Portrait depth maps (background blur, background replacement).** An iPhone Portrait-mode HEIC carries a
-depth-correlated auxiliary image too, read by `sidecar_raw::portrait_depth` through the same external-decoder
+depth-correlated auxiliary image too, read by `tonality_raw::portrait_depth` through the same external-decoder
 boundary as the gain map above (`heif-convert --with-aux`, no libheif link). This belongs on the standard
-branch, not `sidecar-ml`: the signal is already in the file, not a model's guess from pixels, and needs no
+branch, not `tonality-ml`: the signal is already in the file, not a model's guess from pixels, and needs no
 GPU, weights, or the `-ml` image.
 
 *Confirmed, not assumed, against a stratified sample of this user's own library* (205 of 7,588 HEICs,
@@ -477,21 +477,21 @@ that carry Apple's map. What is left for Apple's own depth is therefore not a fe
   where the mask's values come from, not what can be done with them.
 - **A cheaper, possibly better subject mask for the ~16% of photos that have one.** The raw disparity (or the
   effects matte, where present) is real multi-view geometry, not a single-image model's guess — for exactly
-  the photos that carry it, it could stand in for `sidecar-ml`'s BiRefNet `subject` mask entirely, skipping a
+  the photos that carry it, it could stand in for `tonality-ml`'s BiRefNet `subject` mask entirely, skipping a
   GPU inference pass. It needs the edge-aware upsampling above first, and BiRefNet still has to run for the
   other ~84% of photos, so this is a conditional win, not a replacement.
 - **Weak supervision or a sanity check for the ML masks.** Short of replacing BiRefNet outright, the same
   signal can validate it: where BiRefNet's `subject` mask disagrees sharply with the depth-derived rough split,
   that's a cheap low-confidence flag, cheaper than a second model. The thousands of effects-mattes and semantic
   mattes (sky, skin, hair, teeth, glasses) already sitting in this library are also free, human-unlabelled
-  ground truth if `sidecar-ml`'s own models are ever fine-tuned — Apple's segmentation running for free on
+  ground truth if `tonality-ml`'s own models are ever fine-tuned — Apple's segmentation running for free on
   photos this library already has.
 - **Background blur ("portrait mode" after the fact) — shipped**, and it was indeed new rendering work rather
   than a slot into the mask weights, as this section predicted: `EditParams.lensBlur` (amount, focus, range)
   gathers with a spatially-varying radius from the depth map, weighting each tap by the inverse of its disc's
   area so a bright point becomes a bright disc (DESIGN.md §7). It runs off the model's map, so it is not
   limited to Portrait captures.
-- **Background replacement.** A mask is already most of a green-screen-free cutout; combined with `sidecar-ml`'s
+- **Background replacement.** A mask is already most of a green-screen-free cutout; combined with `tonality-ml`'s
   `subject` mask (on the `-ml` image), the two could cross-check each other — but replacement itself
   (compositing a new background, relighting the cut edge) is also new work.
 - **Haze by distance — shipped**, and it did not need metric depth after all: `EditParams.haze` grades by the
@@ -514,10 +514,10 @@ image goes through the same opt-in external decoder (`HEIF=1`, `heif-convert`), 
 `heif_aux::AUX_DECODER_ENV` is a separate override from `decoded::HEIF_DECODER_ENV` because
 ImageMagick's `magick`/`convert` HEIF delegates have no equivalent of `--with-aux` — only `heif-convert` is
 known to expose auxiliary images at all, so there is exactly one built-in command to try, not a choice of
-three like the main decode. `sidecar_raw::heif_aux` runs it once per photo and hands every auxiliary image to
+three like the main decode. `tonality_raw::heif_aux` runs it once per photo and hands every auxiliary image to
 whichever readers want one (this, and the gain map), so a photo isn't decoded once per reader.
 
-*Status.* `sidecar_raw::portrait_depth::read` extracts and classifies the aux image and decodes it to a plain
+*Status.* `tonality_raw::portrait_depth::read` extracts and classifies the aux image and decodes it to a plain
 0–1 buffer, pinned against both the repo's committed fixture and the real-library numbers above in tests.
 Still open: undoing the per-shot `IntMinValue`/`FloatMinValue` quantization described above, a DNG reader,
 calling any of this from the worker or exposing it over HTTP, and the resize into the proxy's frame. The first
@@ -527,7 +527,7 @@ a map, which is what the dated note below spells out.
 *Decision (2026-10-13): parked behind the HDR gain map work below.* The depth signal only ever appears on
 ~16% of photos and its best-understood use (a depth mask for grading) is a small, well-scoped follow-up
 whenever it's picked back up — but it doesn't unlock the headline ask (a blurred background) by itself, since
-that needs a new spatially-varying blur renderer that would work just as well off `sidecar-ml`'s `subject`
+that needs a new spatially-varying blur renderer that would work just as well off `tonality-ml`'s `subject`
 mask, for all photos, once it exists. The gain map is universal (91% of HEICs) and fixes a visible regression
 (an edited photo looking duller than its original) rather than adding a new capability, so it's the correct
 next step. This section stays as the record of what was verified, for whenever the depth mask or the blur
@@ -548,7 +548,7 @@ mask's source needs a `MASK_REVISION` bump (it does, if a photo's existing layer
 Worth doing with pictures: the honest test is whether an Apple-sourced `depth` mask blurs a Portrait capture's
 background better than the model's does, on the same photo.
 
-**Editing non-RAW images — done, in `sidecar_raw::decoded`.** JPEG, PNG and TIFF decode in-process; HEIC runs
+**Editing non-RAW images — done, in `tonality_raw::decoded`.** JPEG, PNG and TIFF decode in-process; HEIC runs
 an external decoder. They skip the RAW-only ingest stages (hot pixels, demosaic, highlight reconstruction all
 assume a mosaic) and join the pipeline where the RAW path does — linear light, own primaries — so
 downsampling, the focus measure, the develop pass and export are unchanged. The colour model needed no
@@ -575,17 +575,17 @@ aren't. *HEIC* is 8- or 10-bit and usually Display P3, so it has meaningfully mo
 
 *The HEIC licensing trap, checked against LICENSE files rather than recalled.* libheif — the de facto
 decoder — is LGPL-3.0-or-later; linking it, even dynamically, is off limits (CLAUDE.md). HEVC also carries
-patent-pool royalty exposure (MPEG LA, HEVC Advance, …) independent of any copyright licence. So Sidecar
+patent-pool royalty exposure (MPEG LA, HEVC Advance, …) independent of any copyright licence. So Tonalité
 links no HEIF decoder at all: it runs one as a separate program if the operator installed one, the boundary
 NOTICE already documents for ExifTool, and the published image ships none (`--build-arg HEIF=1` opts in).
-For any format Sidecar might one day *write*, **prefer AVIF**: `libavif` and `dav1d` are both BSD-2-Clause
+For any format Tonalité might one day *write*, **prefer AVIF**: `libavif` and `dav1d` are both BSD-2-Clause
 and AV1 is royalty-free, avoiding both problems — but note AVIF decodes AV1, not HEVC, so it is not a way to
 open the HEIC files a phone actually produces.
 
 **Non-NVIDIA GPUs (iGPUs, AMD and Intel dGPUs).** Nothing in the renderer itself is NVIDIA-specific:
-`sidecar_engine::Gpu::new_headless()` opens whatever Vulkan adapter wgpu finds, and no WGSL shader or Rust
+`tonality_engine::Gpu::new_headless()` opens whatever Vulkan adapter wgpu finds, and no WGSL shader or Rust
 pipeline stage reaches for an NVIDIA-only feature — the "cooperative matrix configurations" line wgpu logs on
-startup is naga's own capability enumeration, not something Sidecar's code depends on. What's actually
+startup is naga's own capability enumeration, not something Tonalité's code depends on. What's actually
 NVIDIA-specific today is the container plumbing, not the rendering: `deploy/compose.yaml` and
 `deploy/remote-proxy/compose.yaml` both request `devices: [nvidia.com/gpu=all]` (the NVIDIA Container Toolkit's
 CDI device), the Dockerfile sets `NVIDIA_DRIVER_CAPABILITIES` and installs only the libraries NVIDIA's Vulkan
@@ -616,7 +616,7 @@ remapping buys clarity, texture, local contrast, shadow/highlight recovery and t
 guided filter buys dehaze refinement, mask feathering and better depth upsampling. Everything below is
 implementable from published papers — none of it requires reading GPL code.
 
-**The guided filter — the primitive is built** (2026-11-06, `sidecar_engine::guided`, `client/guided_*.wgsl`):
+**The guided filter — the primitive is built** (2026-11-06, `tonality_engine::guided`, `client/guided_*.wgsl`):
 the fast subsampled form, linear or log₂ luminance guide, checked against an f64 implementation of the paper.
 Its users come next — dehaze, the sky mask, mask edges. The depth refinement stays joint bilateral until an
 A/B on real edges says otherwise; its own comment explains why that was chosen. The original entry:
@@ -637,15 +637,15 @@ allowed reference. Two things to settle first: no licence statement was found fo
 and the transform ID differs between ACES documents.
 
 **Hue-preserving tone mapping.** Applying a curve per channel distorts hue; the fix is to apply it to a
-luminance norm and handle chroma separately. Sidecar's base curve is already a logistic, so this is a change
+luminance norm and handle chroma separately. Tonalité's base curve is already a logistic, so this is a change
 to an existing stage rather than a new one — and it is half of what ROADMAP's "Tone curve above middle grey"
 is really asking for, the other half being the gamut compression above.
 
-**The noise model and its transform — built** (2026-11-06, `PROCESS_VERSION` 8; `sidecar_engine::noise`,
+**The noise model and its transform — built** (2026-11-06, `PROCESS_VERSION` 8; `tonality_engine::noise`,
 `detail/to_opponent.wgsl`/`from_opponent.wgsl`). The denoiser already had a square-root stabilization, with a
 fixed read-noise floor; each photo's noise is now *measured* as σ² = a·y + b (Foi et al. 2008), stabilized
 with the generalized Anscombe transform for that model and brought back with Mäkitalo and Foi's exact
-unbiased inverse. `sidecar-dev noise <raw…>` prints a file's model; `sidecar-dev denoise-truth <clean>
+unbiased inverse. `tonality-dev noise <raw…>` prints a file's model; `tonality-dev denoise-truth <clean>
 <noisy>` puts a measured model's noise on a clean frame and scores both transforms per brightness band. What
 the measurements say: read/gain spans ~100× across the cameras here (D5 4.5e-4…6e-3, ZV-1 4.5e-2); on D5-like
 sensors the two transforms coincide, and on a read-noise-heavy model the fixed one over-smooths highlights.
@@ -661,7 +661,7 @@ noise-profile fitting has had integer-overflow failures, so guard rails are requ
 
 **A highlight-aware demosaic — measured, and closed** (2026-11-06). The mechanism this entry describes doesn't
 occur here: highlight reconstruction replaces every sample near white before RCD runs, so the demosaic never
-sees a clipped sample. What does remain was measured at full resolution with `sidecar-dev hilite-truth --full`
+sees a clipped sample. What does remain was measured at full resolution with `tonality-dev hilite-truth --full`
 (a clean frame raised and clipped on purpose, colour error against the truth by distance from the nearest
 clipped pixel): a fringe exactly one pixel wide — D5 0.0093 chromaticity error there against 0.0010
 background, ZV-1 0.0048 against 0.0003, Canon M3 none — gone at two pixels, and *smaller* with reconstruction
@@ -683,7 +683,7 @@ Then, in rough order of cost: **local Laplacian filters** (Paris, Hasinoff and K
 halo-free clarity and texture at large radius, taking the fast variant's fixed-remap-level discretisation
 because it is the GPU-friendly shape; **single-image exposure fusion** (Mertens et al.) over synthetic
 exposures from one RAW, reusing the same pyramid; **blind dehaze** by dark channel prior with guided-filter
-refinement, for which the 2024 IPOL article is a peer-reviewed implementation target — noting that Sidecar's
+refinement, for which the 2024 IPOL article is a peer-reviewed implementation target — noting that Tonalité's
 existing depth-based haze is the *better-conditioned* problem, since a depth map gives transmission directly
 and skips the fragile estimation step, so the gap is only haze without depth; and **lens-aware
 Richardson-Lucy deconvolution**, which is unusually GPU-friendly (two separable convolutions and two
@@ -706,9 +706,9 @@ Lens correction, crop and straighten (with keystone and turns), and mask layers 
 and every light and colour control per layer — have all shipped, in the order
 [§15 of the design](DESIGN.md#15-after-v1-lens-correction-crop-local-masks) gives.
 
-**What the category expects and Sidecar does not have** (surveyed 2026-10-17 against Lightroom Classic,
+**What the category expects and Tonalité does not have** (surveyed 2026-10-17 against Lightroom Classic,
 Capture One, DxO PhotoLab, ON1, darktable and RawTherapee; sources in
-[`research/desktop-port-survey.md`](research/desktop-port-survey.md)). Sidecar is ahead on the unusual —
+[`research/desktop-port-survey.md`](research/desktop-port-survey.md)). Tonalité is ahead on the unusual —
 nothing else renders film spectrally from manufacturer data sheets — and behind on the boring. In priority
 order:
 
@@ -716,7 +716,7 @@ order:
   different in kind.** All six have it; it is the first thing anyone reaches for on a dust spot; and it is
   not another WGSL stage with a scalar parameter set, because it needs **per-patch records in the XMP
   history** rather than sliders. Build exactly one non-destructive parametric heal/clone — source offset,
-  feathered edge, wavelet or Poisson blend — and stop there. Sidecar already has the hardest prerequisite
+  feathered edge, wavelet or Poisson blend — and stop there. Tonalité already has the hardest prerequisite
   for portrait work, since the skin, hair and face masks can constrain a source region automatically. Red-eye
   is a small adjacent tool. *Generative* fill is a trap for a self-hosted Apache-2.0 project: every
   commercial one is a paid cloud service needing an internet connection.
@@ -732,7 +732,7 @@ order:
   middle grey" at the top of this file — worth noting that the field has converged while that decision waits.
 - **Camera profile selection — a correctness issue, not a feature — the file's own built** (2026-11-06,
   `EditParams::camera_profile`; standalone `.dcp` files and a profile picker still to come). Everyone exposes an input-profile
-  choice; without one, Sidecar's colours differ from every other tool on the same file and users read that
+  choice; without one, Tonalité's colours differ from every other tool on the same file and users read that
   as a bug. The incremental piece is DCP's forward matrix plus HueSatMap/LookTable — data plumbing and a
   small 3D-LUT sampler, not an algorithm, since camera matrices are already interpolated by illuminant.
 - **Colour grading wheels — done** (2026-11-06; DESIGN.md §7, "Colour grading"). The original entry:
@@ -753,7 +753,7 @@ order:
   of the viewer's own display: the image is transformed to the proof profile and back, and the result is
   shown in whatever space the editor already renders. Compose the whole chain into one 3D LUT and compute
   the gamut warning from that same chain, since a parallel path is how gamut warnings end up disagreeing
-  with the preview. *Display calibration is not part of this and is not Sidecar's job* — editors consume a
+  with the preview. *Display calibration is not part of this and is not Tonalité's job* — editors consume a
   profile, they do not measure one.
 - **3D LUT loading**, **defringe** as a post-demosaic tool distinct from raw CA correction, and
   **film-negative inversion** for scans.
@@ -764,7 +764,7 @@ order:
   between slices, so sharpness cannot be compared at fixed coordinates.
 
 One completion bar worth adopting from Adobe: Lens Blur was not considered finished until it worked in
-presets and in batch. For Sidecar that means **ML and depth masks must re-derive deterministically per
+presets and in batch. For Tonalité that means **ML and depth masks must re-derive deterministically per
 image** to survive batch application — a design constraint on features already shipped, not a UI task.
 
 What §15 still lists and hasn't been built:
@@ -808,7 +808,7 @@ statement at all**, and a weights file with no licence grants nothing; it is in 
 non-commercial licence, because there is no permission to point at. The checkpoints are named for their
 training sets (`ESRGAN_SRx4_DF2KOST_official` = DIV2K + Flickr2K + OST), whose terms are unverified and are
 in the NTIRE tradition of research-only. Three ways out: an explicit grant from the author, a checkpoint
-whose card states a permissive licence, or retraining on BasicSR (Apache-2.0) over imagery Sidecar may use.
+whose card states a permissive licence, or retraining on BasicSR (Apache-2.0) over imagery Tonalité may use.
 chaiNNer (GPL-3.0) and Upscayl (AGPL-3.0) remain hard excludes.
 
 This is the general pattern and it is worth stating once: **weights are a dependency with their own licence,
@@ -819,23 +819,23 @@ model card, trained in-house, or not shipped. The dataset underneath is the leas
 **Models on demand — the owner's call, 2026-11-05.** A fourth status, for weights that are none of those:
 *downloaded by the user, never shipped.* The models already cleared and in use (BiRefNet lite, MediaPipe's
 multi-class model, YuNet, Depth Anything V2 Small) keep shipping in the `-ml` image. Anything else is offered
-in a **Models** section of Settings — beside the output space — listing the models Sidecar can run, what each
+in a **Models** section of Settings — beside the output space — listing the models Tonalité can run, what each
 one enables, its licence and what that licence restricts, with a *Download* button. The pattern is the owner's
 from another project (weights as data, not image), adapted:
 
-- Weights live in a models folder in the data volume. Sidecar scans it, so a file copied in by hand (from
+- Weights live in a models folder in the data volume. Tonalité scans it, so a file copied in by hand (from
   another install, or onto a server with no internet) counts the same as a download.
-- Downloads come from the publisher's own URL, pinned by SHA-256 — Sidecar hosting a converted copy would be
-  shipping it again. `sidecar-dev models fetch <name>` does the same from a terminal.
+- Downloads come from the publisher's own URL, pinned by SHA-256 — Tonalité hosting a converted copy would be
+  shipping it again. `tonality-dev models fetch <name>` does the same from a terminal.
 - **Only weights download; the model's structure is compiled in.** burn-onnx generates a model's graph as
-  Rust at build time, so what Sidecar can run is a fixed list each release carries. The generated code takes
+  Rust at build time, so what Tonalité can run is a fixed list each release carries. The generated code takes
   the licence of the *architecture's* code (often permissive where the weights are not — Real-ESRGAN's
   RRDBNet is BSD-3, SegFormer's code Apache-2.0), checked per model rather than copied from the weights.
 - Conversion to `.bpk` happens on the server, in Rust: ONNX or safetensors only. A PyTorch `.pth` is a pickle
   — loading one runs code — so a model published only that way is not offered.
 - Weights are stamped with the model and converter version they were converted for; after an upgrade a stale
   file reads as *needs update* rather than loading into a structure that changed under it.
-- No load/unload controls: `sidecar-ml` already starts per task and exits when idle, which is the only way
+- No load/unload controls: `tonality-ml` already starts per task and exits when idle, which is the only way
   burn hands GPU memory back.
 - The download button changes the server, so it is an administrator's (local accounts or Immich's own
   administrators) and is shown to nobody else.
@@ -857,7 +857,7 @@ permissive raw denoiser with permissive weights to pick up off the shelf. But th
 outright are all verified permissive: MIT noise-synthesis code (Sony Research's CVPR 2025 work, which needs
 only dark-frame capture and cuts preparation from days to hours; and the ICCV 2021 repository), Apache-2.0 or
 MIT architectures (NAFNet, SCUNet, SwinIR, Restormer — the last is MIT, contrary to a widespread belief that
-it is academic-only), and BasicSR (Apache-2.0) for training. Add Sidecar's own measured sensor noise profiles
+it is academic-only), and BasicSR (Apache-2.0) for training. Add Tonalité's own measured sensor noise profiles
 — which it needs anyway — and the result is **Apache-2.0 weights the project owns**. Raw-domain, before
 demosaic, is the published consensus, and the VST above matters here too: networks trained on synthetic
 Gaussian noise do well on real data once the variance is stabilised. Shape it as an explicit, progress-barred,
@@ -874,7 +874,7 @@ all, while WB_sRGB restricts the *dataset* too — so retraining on it is blocke
 mostly dead-but-permissive research code (Google's HDRNet is Apache-2.0 but archived and TensorFlow-1.x) or
 non-commercial licences (Zero-DCE is CC BY-NC 4.0, which blocks redistribution just as firmly as copyleft
 does, for a different reason). **No permissively licensed learned auto-tone model surfaced at all**, so
-auto-tone is better framed as a parametric fit — percentile anchoring into Sidecar's own tone operator, plus
+auto-tone is better framed as a parametric fit — percentile anchoring into Tonalité's own tone operator, plus
 face-aware exposure from the YuNet detections already present — than as a learned regressor.
 
 *On runtimes:* burn (Apache-2.0), candle, tract, ONNX Runtime (MIT) and ncnn (BSD-3) are all permissive, so
@@ -894,7 +894,7 @@ sky, the subject.
   OKLCh like the mixer, so evening out redness doesn't move perceived brightness. Several ranges per photo
   (two people, skin and sky). A live mask overlay shows what's affected. A develop module after the mixer, in
   the shared WGSL; neutral settings are the identity, and an edit that uses it bumps `ProcessVersion`.
-- *Subject and skin masks from a model* — **done**: `sidecar-ml` (BiRefNet lite for the subject, MediaPipe's
+- *Subject and skin masks from a model* — **done**: `tonality-ml` (BiRefNet lite for the subject, MediaPipe's
   multi-class model for hair and skin, YuNet for faces) runs on the worker's GPU on demand; masks are cached
   per photo and served by name, and the editor's Masks section applies exposure, contrast, saturation and
   white balance through any of them, inverted or not, identically in the browser and on export (a parity
@@ -942,7 +942,7 @@ holding hue constant in a perceptual approximation does not hold perceived hue c
 One strategic note: darktable crossed into ML in June 2026 with an optional AI subsystem, an AI object mask
 and a `neural restore` module covering raw denoise and upscale. **"Open source has no AI" is no longer a
 differentiator** — ML masks are matched in kind, though not in breadth. What is still differentiating is that
-Sidecar runs models *locally*, against Adobe's cloud approach.
+Tonalité runs models *locally*, against Adobe's cloud approach.
 
 ## Interface
 

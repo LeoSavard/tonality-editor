@@ -6,7 +6,7 @@ import type { PostTable } from '$lib/gpu/develop';
 import type { DisplaySpace } from '$lib/types';
 import { cachedTable, loadTable, type ProofOptions } from './proofs';
 
-const KEY = 'sidecar.proof';
+const KEY = 'tonality.proof';
 
 function read(): ProofOptions | null {
 	try {

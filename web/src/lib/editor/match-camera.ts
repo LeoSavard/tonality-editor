@@ -3,7 +3,7 @@
 // controls — the tone curve, Saturation and colour grading — so the result stays an ordinary edit, every value
 // visible and changeable (the owner asked for it as one click, 2026-11-20).
 //
-// Measured on one photo first (docs/research/match-camera.md): against Sidecar's defaults the camera drew an
+// Measured on one photo first (docs/research/match-camera.md): against Tonalité's defaults the camera drew an
 // S-curve through the same mid grey, gave more colour, and let colour depend on lightness — its bright tones run
 // toward white (its curve acts on R, G and B apart) while its shadows keep the light's warmth. Those are what this
 // fits, with the tone curve, Saturation and the three colour grading wheels; the white balance stays as shot,
@@ -135,7 +135,7 @@ export const gradeWeights = (l: number): [number, number, number] => {
 /** How far a wheel at 100 pushes, in OKLab chroma (`GRADE_CHROMA`). */
 export const GRADE_CHROMA = 0.06;
 
-/** The camera's colour as Sidecar's scaled, plus an offset that depends on lightness, in OKLab a and b:
+/** The camera's colour as Tonalité's scaled, plus an offset that depends on lightness, in OKLab a and b:
  *  `c ≈ k·r + Σ wᵢ(L)·gᵢ` over shadows, midtones and highlights. The scale is the Saturation slider (applied before
  *  grading), the offsets are the three grading wheels (which add exactly this, `develop/grading.wgsl`). Linear in
  *  its seven unknowns, so solved directly: least squares through the normal equations. A match is k = 1, g = 0. */

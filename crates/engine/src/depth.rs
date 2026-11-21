@@ -5,7 +5,7 @@
 //! before develop.
 
 use anyhow::Result;
-use sidecar_color::depth::DepthParams;
+use tonality_color::depth::DepthParams;
 use wgpu::TextureFormat as F;
 
 use crate::Gpu;
@@ -55,7 +55,7 @@ impl DepthPass {
     /// (`client/depth_refine.wgsl`). Both `depth` and `photo` are sampled across their whole frame, so neither
     /// has to be that size — the model's map is 518², and this is what upsamples it. `None` when `out` is no
     /// larger than the model's own output, where there is nothing to repair and the caller keeps the map it
-    /// has. `sidecar_color::depth::refined_size` is the size to ask for.
+    /// has. `tonality_color::depth::refined_size` is the size to ask for.
     ///
     /// This depends only on the photo and the map, not on any slider, so a caller renders it once and keeps
     /// it — it costs 25 taps a texel.
@@ -66,7 +66,7 @@ impl DepthPass {
         depth: &wgpu::Texture,
         out: [u32; 2],
     ) -> Option<wgpu::Texture> {
-        let params = sidecar_color::depth::DepthRefineParams::for_frame(out);
+        let params = tonality_color::depth::DepthRefineParams::for_frame(out);
         if !params.worth_it() {
             return None;
         }
@@ -159,8 +159,8 @@ impl DepthPass {
 mod tests {
     use super::*;
     use crate::{RgbaF32, read_rgba16, upload_rgba16};
-    use sidecar_color::depth::pack;
-    use sidecar_color::params::{EditParams, LensBlur};
+    use tonality_color::depth::pack;
+    use tonality_color::params::{EditParams, LensBlur};
 
     /// A scene `w` × `h`: the left half near (nearness 1), the right half far (0).
     fn halves(w: u32, h: u32) -> RgbaF32 {

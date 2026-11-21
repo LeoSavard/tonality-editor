@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Lens blur and haze by distance (module `depth`; DESIGN.md §15, "Depth effects"): passes of their own between
 //! the lens pass and develop, on camera-native linear light, reading the depth mask and the airlight the `masks`
-//! module made (`crate::model_masks`). The uniform is `sidecar_color::depth`'s and the passes
-//! `sidecar_engine::depth`'s, the same the browser runs.
+//! module made (`crate::model_masks`). The uniform is `tonality_color::depth`'s and the passes
+//! `tonality_engine::depth`'s, the same the browser runs.
 //!
 //! Every render calls through here. Without the module there is never a map (`Worker::depth_map` is `None`), so
 //! the calls hand back what they were given; an edit that blurs or hazes by distance is refused before it gets
@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use sidecar_color::EditParams;
+use tonality_color::EditParams;
 
 use crate::Worker;
 use crate::export::{Kit, Rendering};
@@ -55,7 +55,7 @@ pub fn with_reach(
 #[cfg(feature = "depth")]
 mod with {
     use super::*;
-    use sidecar_engine::RgbaF32;
+    use tonality_engine::RgbaF32;
 
     /// A photo's depth mask and its airlight, from the cache.
     pub struct DepthMap {
@@ -73,7 +73,7 @@ mod with {
         /// The depth mask and airlight when `edit` blurs or hazes by distance and this worker has them; `None`
         /// otherwise, and the depth passes don't run.
         pub async fn depth_map(self: &Arc<Self>, key: &str, edit: &EditParams) -> Option<DepthMap> {
-            sidecar_color::depth::pack(edit, [0.0; 3], [1, 1], [0.0; 2])?;
+            tonality_color::depth::pack(edit, [0.0; 3], [1, 1], [0.0; 2])?;
             let png = self.mask(key, "depth").await.unwrap_or_else(|e| {
                 tracing::warn!("depth for {key}: {e:#}");
                 None
@@ -102,14 +102,14 @@ mod with {
         if let Some(lens) = &mut geometry.lens {
             lens.vignetting = 0.0;
         }
-        let base = sidecar_engine::upload_rgba16(
+        let base = tonality_engine::upload_rgba16(
             &kit.gpu,
             &map.image
                 .clone()
-                .oriented(sidecar_engine::inverse_flip(flip)),
+                .oriented(tonality_engine::inverse_flip(flip)),
         );
         let texture = rendering.correct(kit, &geometry, base);
-        let out = sidecar_color::depth::refined_size([photo.width(), photo.height()]);
+        let out = tonality_color::depth::refined_size([photo.width(), photo.height()]);
         let texture = kit
             .depth
             .refined(&kit.gpu, photo, &texture, out)
@@ -131,7 +131,7 @@ mod with {
         let Some(d) = depth else {
             return source;
         };
-        match sidecar_color::depth::pack(
+        match tonality_color::depth::pack(
             edit,
             d.map.airlight,
             frame,
@@ -148,7 +148,7 @@ mod with {
         depth: Option<&InFrame>,
         frame: [u32; 2],
     ) -> Option<(u32, u32)> {
-        let p = sidecar_color::depth::pack(edit, depth?.map.airlight, frame, [0.0; 2])?;
+        let p = tonality_color::depth::pack(edit, depth?.map.airlight, frame, [0.0; 2])?;
         p.blurs().then(|| (p.scale(), p.reach()))
     }
 }

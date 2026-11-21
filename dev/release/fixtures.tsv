@@ -1,6 +1,6 @@
 # The files a release check runs on, copied afresh into each server profile's data folder so that no edit, move or
 # upload from an earlier run is left behind. Columns (tab-separated): where the copy goes in the run's data folder;
-# where it comes from, under $SIDECAR_FIXTURES (default testdata/cache, git-ignored: these are the owner's photos and
+# where it comes from, under $TONALITY_FIXTURES (default testdata/cache, git-ignored: these are the owner's photos and
 # are never committed); its SHA-1, so a different file under the same name is refused rather than tested.
 # A line whose destination ends in / makes an empty folder.
 #

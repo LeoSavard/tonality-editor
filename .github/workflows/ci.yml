@@ -24,7 +24,7 @@ jobs:
       # Every module's dependencies too: default features alone would never see them.
       - uses: EmbarkStudios/cargo-deny-action@v2
         with: { command: check licenses, arguments: --all-features }
-      # Dependencies (LibRaw included) come from the cache; only Sidecar's own crates rebuild per push.
+      # Dependencies (LibRaw included) come from the cache; only Tonalité's own crates rebuild per push.
       - uses: Swatinem/rust-cache@v2
       # LibRaw builds against zlib and libjpeg; exiftool is shelled out to when copying export metadata.
       # Three tries: the runner's mirror has failed to resolve on a first run before.
@@ -34,19 +34,19 @@ jobs:
             sleep 20
           done
           exit 1
-      # sidecar-ml (module `masks`) is a program of its own, built and tested in the `ml` job below.
-      - run: cargo clippy --workspace --exclude sidecar-ml --all-targets -- -D warnings
+      # tonality-ml (module `masks`) is a program of its own, built and tested in the `ml` job below.
+      - run: cargo clippy --workspace --exclude tonality-ml --all-targets -- -D warnings
       # GPU tests fall back to lavapipe (software Vulkan) on CI runners.
-      - run: cargo test --workspace --exclude sidecar-ml
+      - run: cargo test --workspace --exclude tonality-ml
       # The full build: every module that has come back onto the core (docs/MODULES.md).
-      - run: cargo clippy --workspace --exclude sidecar-ml --all-targets --features sidecar/full,sidecar-devtools/full -- -D warnings
-      - run: cargo test --workspace --exclude sidecar-ml --features sidecar/full,sidecar-devtools/full
-      # The web app's edit types are generated from sidecar-color and committed; fail if they've drifted.
+      - run: cargo clippy --workspace --exclude tonality-ml --all-targets --features tonality/full,tonality-devtools/full -- -D warnings
+      - run: cargo test --workspace --exclude tonality-ml --features tonality/full,tonality-devtools/full
+      # The web app's edit types are generated from tonality-color and committed; fail if they've drifted.
       - name: Generated TypeScript is current
         run: |
-          TS_RS_EXPORT_DIR="$PWD/web/src/lib/generated" cargo test -q -p sidecar-color --features ts export_bindings
+          TS_RS_EXPORT_DIR="$PWD/web/src/lib/generated" cargo test -q -p tonality-color --features ts export_bindings
           git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)
-  # sidecar-ml (module `masks`) on its own runner: burn's debug build is what filled the disk in the original
+  # tonality-ml (module `masks`) on its own runner: burn's debug build is what filled the disk in the original
   # project (the linker died with a bus error writing its test binary), and nothing else depends on it.
   ml:
     runs-on: ubuntu-24.04
@@ -68,8 +68,8 @@ jobs:
             sleep 20
           done
           exit 1
-      - run: cargo clippy -p sidecar-ml --all-targets -- -D warnings
-      - run: cargo test -p sidecar-ml
+      - run: cargo clippy -p tonality-ml --all-targets -- -D warnings
+      - run: cargo test -p tonality-ml
   # ./install against a stand-in for docker that records its calls (dev/test-install); the runner's own Docker
   # checks the compose files it writes.
   install:
@@ -97,14 +97,14 @@ jobs:
           done
           exit 1
       # The web app imports generated files that are not in git: the composed WGSL and the colour maths as wasm.
-      - run: cargo run -p sidecar-shaders -- web/src/lib/gpu/wgsl
-      - run: cargo build --release -p sidecar-color-wasm --target wasm32-unknown-unknown
-      - run: cp target/wasm32-unknown-unknown/release/sidecar_color_wasm.wasm web/src/lib/color/sidecar_color.wasm
-      - run: cargo run -p sidecar-devtools --features full -- parity fixtures web/static/parity
-      - run: cargo run -p sidecar-devtools --features full -- parity native web/static/parity testdata/parity-out
+      - run: cargo run -p tonality-shaders -- web/src/lib/gpu/wgsl
+      - run: cargo build --release -p tonality-color-wasm --target wasm32-unknown-unknown
+      - run: cp target/wasm32-unknown-unknown/release/tonality_color_wasm.wasm web/src/lib/color/tonality_color.wasm
+      - run: cargo run -p tonality-devtools --features full -- parity fixtures web/static/parity
+      - run: cargo run -p tonality-devtools --features full -- parity native web/static/parity testdata/parity-out
       - working-directory: web
         run: npm ci && npx playwright install --with-deps chromium && npm run build && node scripts/parity-browser.mjs ../testdata/parity-out --swiftshader
-      - run: cargo run -p sidecar-devtools --features full -- parity compare web/static/parity testdata/parity-out
+      - run: cargo run -p tonality-devtools --features full -- parity compare web/static/parity testdata/parity-out
       - working-directory: web
         run: npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json && npm test
       # The browser's clip level against the numbers crates/engine/src/ingest.rs asserts for the same frames.

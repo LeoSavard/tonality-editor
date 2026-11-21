@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/detail_layers.wgsl
 // Detail per layer (DESIGN.md §15, "Detail per layer"): the strength of luminance noise reduction (r) and of
 // sharpening (g) at each pixel, 0…1 — the global settings plus each mask layer's own, weighted by its mask as

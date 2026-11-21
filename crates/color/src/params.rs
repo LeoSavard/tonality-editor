@@ -2,14 +2,14 @@
 //! Edit parameters as stored in `sc:Sidecar`, and their packing into the develop uniform buffer.
 
 use serde::{Deserialize, Serialize};
-use sidecar_uniform::Uniform;
+use tonality_uniform::Uniform;
 
 use crate::camera::{self, CameraColor};
 use crate::mat::{self, M3};
 use crate::spline::{LUT_SIZE, monotone_lut};
 use crate::tone;
 
-/// The rendering an edit was made under. The core started where the full Sidecar stood, at 10. 11: Highlights
+/// The rendering an edit was made under. The core started where the full Tonalité stood, at 10. 11: Highlights
 /// below zero keeps a bright region's texture (`light_uniform`), at the owner's decision for every edit, old
 /// ones included; there are no older renderings to migrate from. Bump it when the same stored edit would render a different picture, and say how an edit
 /// from before keeps its own (docs/DESIGN.md, "Process version").
@@ -323,7 +323,7 @@ impl Negative {
 pub const FILE_PROFILE: &str = "file";
 
 /// The camera profile pass's uniform (`client/profile.wgsl`, 96 bytes). Its WGSL declaration,
-/// `shaders/uniforms/profile_params.wgsl`, is generated from this struct (`sidecar-uniform`).
+/// `shaders/uniforms/profile_params.wgsl`, is generated from this struct (`tonality-uniform`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct ProfileParams {
@@ -388,7 +388,7 @@ pub const FRINGE_REACH: f64 = 0.0008;
 pub const FRINGE_EDGE_STOPS: [f64; 2] = [0.7, 1.5];
 
 /// The defringe pass's uniform (`client/defringe.wgsl`, 144 bytes). Its WGSL declaration,
-/// `shaders/uniforms/defringe_params.wgsl`, is generated from this struct (`sidecar-uniform`).
+/// `shaders/uniforms/defringe_params.wgsl`, is generated from this struct (`tonality-uniform`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct DefringeParams {
@@ -902,7 +902,7 @@ pub struct MaskAdjustment {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<Stroke>>", optional))]
     pub strokes: Vec<Stroke>,
-    /// Fields a newer Sidecar wrote (another kind of mask, a shape), kept as they are so saving here doesn't
+    /// Fields a newer Tonalité wrote (another kind of mask, a shape), kept as they are so saving here doesn't
     /// lose them. An entry this version can't render is carried along and skipped (`renders`).
     #[serde(flatten)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -1086,7 +1086,7 @@ impl MaskEdge {
 }
 
 /// The mask edge passes' uniform (48 bytes). Its WGSL declaration,
-/// `shaders/uniforms/edge_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
+/// `shaders/uniforms/edge_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -1166,7 +1166,7 @@ pub enum Gradient {
 }
 
 /// The gradient pass's uniform (48 bytes, `client/gradient.wgsl`). Its WGSL declaration,
-/// `shaders/uniforms/gradient_params.wgsl`, is generated from this struct (`sidecar-uniform`); the `uniforms`
+/// `shaders/uniforms/gradient_params.wgsl`, is generated from this struct (`tonality-uniform`); the `uniforms`
 /// test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -1352,7 +1352,7 @@ impl MaskAdjustment {
 }
 
 /// One mask layer as the shader takes it, in `MaskParams`. Its WGSL declaration,
-/// `shaders/uniforms/mask_layer.wgsl`, is generated from this struct (`sidecar-uniform`).
+/// `shaders/uniforms/mask_layer.wgsl`, is generated from this struct (`tonality-uniform`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct MaskLayer {
@@ -1373,7 +1373,7 @@ pub struct MaskLayer {
 }
 
 /// The mask layers' uniform (1,696 bytes). Its WGSL declaration,
-/// `shaders/uniforms/mask_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
+/// `shaders/uniforms/mask_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -1436,7 +1436,7 @@ pub enum DisplaySpace {
 }
 
 /// The develop modules' uniform (592 bytes). Its WGSL declaration,
-/// `shaders/uniforms/develop_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
+/// `shaders/uniforms/develop_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -1941,7 +1941,7 @@ pub fn pack_with(
         slide_exposure: slide.map(|(lut, _)| lut).unwrap_or_default(),
         profile: dcp.and_then(|p| {
             // The LookTable applies after the file's own BaselineExposure and the person's exposure (DNG 1.6, chapter
-            // 6) — not after Sidecar's placement of grey, which is a rendering choice of its own.
+            // 6) — not after Tonalité's placement of grey, which is a rendering choice of its own.
             let look_exposure =
                 2f64.powf(edit.exposure.ev + camera.baseline_exposure.unwrap_or(0.0)) as f32;
             profile_pass(p, &params, wb.temperature_k, look_exposure)
@@ -2591,7 +2591,7 @@ mod tests {
         assert_eq!(back, e);
     }
 
-    /// A sidecar written by the full Sidecar carries fields the core has no module for: they are ignored, and
+    /// A sidecar written by the full Tonalité carries fields the core has no module for: they are ignored, and
     /// the controls the core does have keep what they said.
     #[test]
     fn an_edit_with_fields_from_removed_modules_still_opens() {

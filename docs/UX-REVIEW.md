@@ -29,7 +29,7 @@ document changes colour or tone, which stay the owner's to judge by eye.
   is under 12 ms.
 - **Opening a photo:** controls in 0.25–0.5 s; the first picture in 1.3–1.7 s for a RAW, 2.3–2.7 s for a JPEG or
   HEIC (desktop, RTX A4000). Under load the proxy's p95 is 1.4 s. Nothing says "loading" meanwhile.
-- **A file Sidecar can't read** (`File152.cr2`) answers 422 with LibRaw's own words, "Unsupported file format or
+- **A file Tonalité can't read** (`File152.cr2`) answers 422 with LibRaw's own words, "Unsupported file format or
   not RAW file", which the folder browser shows as they are.
 
 ## Findings, most blocking first
@@ -50,8 +50,8 @@ accessibility rule or slows everyone; **P3** is polish.
 
 ### P1 — The read-only notice gives the wrong advice
 
-- **Seen (step E, the owner's install):** on a library mounted read-only, an edit shows "Sidecar can't write in
-  this photo's folder, so edits here can't be saved. Give the account Sidecar runs as write access to it." while
+- **Seen (step E, the owner's install):** on a library mounted read-only, an edit shows "Tonalité can't write in
+  this photo's folder, so edits here can't be saved. Give the account Tonalité runs as write access to it." while
   Save stays offered. With a read-only mount no permission change helps, and Save cannot work.
 - **Proposal:** tell the two causes apart on the server (a read-only file system against a permission refusal) and
   say which; disable Save with the reason; say the edit is kept on this device as a draft.

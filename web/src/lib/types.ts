@@ -33,10 +33,10 @@ export type Band = keyof Mixer;
 /** Mirrors crates/api Settings. The viewport renders in `outputSpace`, and exports start from it. */
 export type Settings = { outputSpace: DisplaySpace; clipHighlights: boolean; clipShadows: boolean; handedness: 'right' | 'left' };
 
-/** Mirrors `sidecar_raw::lens::LensIdentity`. */
+/** Mirrors `tonality_raw::lens::LensIdentity`. */
 export type LensIdentity = { lensId?: string | null; lensModel?: string | null; lensMake?: string | null; cropFactor?: number | null; focusDistanceM?: number | null };
 
-/** Mirrors `sidecar_xmp::history::Node`, plus the full edit and the exports made from it (`GET …/history`). */
+/** Mirrors `tonality_xmp::history::Node`, plus the full edit and the exports made from it (`GET …/history`). */
 export type HistoryNode = {
 	id: string;
 	parent?: string;
@@ -55,7 +55,7 @@ export type HistoryState = { head: string; photoHead?: string; nodes: HistoryNod
 export type CameraColor = {
 	asShotMul: [number, number, number];
 	calibrations: { temperatureK: number; xyzToCamera: number[][] }[];
-	/** The camera profile the file carries (`sidecar_color::dcp::Profile`); only its name is read here. */
+	/** The camera profile the file carries (`tonality_color::dcp::Profile`); only its name is read here. */
 	profile?: { name: string } | null;
 };
 

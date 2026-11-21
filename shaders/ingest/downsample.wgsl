@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: ingest/common.wgsl
 // 2× box reduction in linear light, alpha averaged (clip coverage becomes a fraction).
 

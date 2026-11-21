@@ -1,4 +1,4 @@
-# Sidecar — system design
+# Tonalité — system design
 
 The specification of the core: what each part does and why. Where the code and this text disagree, the code
 wins and this text is the bug. ARCHITECTURE.md says where things live; HANDOFF.md where the work stands. The
@@ -9,7 +9,7 @@ migrations), that part does not apply here.
 
 ## 0. Summary
 
-One program, `sidecar serve`, in one process:
+One program, `tonality serve`, in one process:
 
 - **The web app** — SvelteKit. Opens a photo from a folder or by path, renders a 16-bit linear proxy through a
   WGSL develop pipeline in WebGPU, computes the histogram on the GPU.
@@ -27,13 +27,13 @@ is what gets rendered. It ships as one binary with the web app compiled in, or a
 ## 2. Topology
 
 ```
-browser ──HTTP(S)──▶ sidecar serve ── api ──loopback──▶ worker ──▶ GPU (or lavapipe)
+browser ──HTTP(S)──▶ tonality serve ── api ──loopback──▶ worker ──▶ GPU (or lavapipe)
                                        │ rw, *.xmp only     │ ro
                                        ▼                    ▼
                                   the configured folders (roots)
 ```
 
-Sidecar has no sign-in: it listens on loopback unless told otherwise, and anything reaching it from another
+Tonalité has no sign-in: it listens on loopback unless told otherwise, and anything reaching it from another
 machine goes through something that authenticates (INSTALL.md).
 
 **The XMP writer** is the only code path that writes into a photo folder:
@@ -48,8 +48,8 @@ It still holds write access to directories, so filesystem snapshots of the photo
 
 ## 3. Opening a photo
 
-A photo is opened from a **root** — a folder named on the command line (`sidecar serve ~/Pictures`) or in
-`[[roots]]` of the configuration (`deploy/sidecar.toml.example`). The home page browses the roots
+A photo is opened from a **root** — a folder named on the command line (`tonality serve ~/Pictures`) or in
+`[[roots]]` of the configuration (`deploy/tonality.toml.example`). The home page browses the roots
 (`/api/folders`, `/api/folders/{root}/list`) and lists recent photos; opening one
 (`POST /api/folders/{root}/open`) admits it and the editor loads `/edit/{assetKey}`. `GET /open?path=<absolute
 path>` does the same for a path inside a root, for scripts, a file manager's "Open with", and the smoke tests
@@ -71,7 +71,7 @@ in `sc:Exports` names the Immich asset. A first sidecar beside a photo in Immich
 discover it (at most hourly, with `[immich] admin_api_key_file`).
 
 A share Immich can't place by checksum is looked for on disk: in the folders a root's storage template (`template`,
-as Immich writes it; `sidecar-template`) gives for the capture date, by name; then by Immich's filename search;
+as Immich writes it; `tonality-template`) gives for the capture date, by name; then by Immich's filename search;
 then by a walk of every root for the name. Given a checksum, files are hashed and the one whose bytes match wins —
 files with the same bytes are one photo. One answer opens; several, or none, go to the pick page (`/pick/<token>`),
 which lists them by name (never by path), searches by name, and — when the share came from this device — offers
@@ -83,28 +83,28 @@ the editing folder — the root with `intake = true`, which Immich knows nothing
 gives for the capture date; the same bytes twice are one file. The editing folder is bounded (`intake_limit`,
 4 by default): when it is full the oldest photo that has been exported goes, original and sidecar, and when
 nothing in it has been exported the import is refused — a photo never rendered elsewhere is the only copy of its
-work. The home page asks before the file picker opens. `DELETE /api/intake/folder/{key}` is the one place Sidecar
+work. The home page asks before the file picker opens. `DELETE /api/intake/folder/{key}` is the one place Tonalité
 deletes a photo, and only one inside the editing folder.
 
 ## 4. Edit state on disk
 
 - **File.** Reuse whichever sidecar exists (`DSC_1234.NEF.xmp`, then `DSC_1234.xmp`); otherwise create `DSC_1234.NEF.xmp` — the name Immich and darktable both look for.
-- **How Immich 3.1.0 finds sidecars.** Discovery checks `<original>.xmp`, then `<stem>.xmp`. It runs when a library scan imports or changes an external asset, and for every asset without a known sidecar when an admin starts the Sidecar job's *Missing* run. The `refresh-metadata` asset job only re-reads a sidecar Immich already knows about — it never discovers a new one.
+- **How Immich 3.1.0 finds sidecars.** Discovery checks `<original>.xmp`, then `<stem>.xmp`. It runs when a library scan imports or changes an external asset, and for every asset without a known sidecar when an admin starts the Tonalité job's *Missing* run. The `refresh-metadata` asset job only re-reads a sidecar Immich already knows about — it never discovers a new one.
 - **External library.** Immich never moves these originals, so a sidecar stays beside its RAW for good, whether or not Immich knows about it. Adding a sidecar doesn't change the RAW, so a library scan won't discover it; only a *Missing* run would.
-- **Internal library** (an iPhone ProRAW DNG, say). The storage template moves a sidecar with its original only if Immich knows about it. After creating a sidecar there, the api starts the Sidecar job's *Missing* run with an admin API key holding only `job.create`, read from a Docker secret. Runs are batched to at most one an hour and happen only after an internal-library sidecar was created. In 3.1.0 the only way to start that run is `PUT /api/jobs/sidecar { "command": "start", "force": false }`, which is marked deprecated. The api logs a failure and the setup page shows a warning, so an Immich upgrade that removes it doesn't go unnoticed. Each run queues a check for every asset Immich knows no sidecar for, in both libraries — a couple of file lookups each, but many queue jobs on a large library, hence the batching. It also makes Immich aware of Sidecar's external-library sidecars, which the `sc:Sidecar` wrapper makes harmless.
-- **Internal-library integrity report.** In 3.1.0 the untracked-files check walks the internal library and only counts originals and encoded videos as tracked, so `.xmp` files there — Sidecar's and Immich's own — can appear in that report, which offers deletion. Don't bulk-delete from it. The external library isn't scanned.
-- **One wrapper element.** Everything Sidecar writes sits inside a single `sc:Sidecar` struct. Once Immich knows about a sidecar, metadata extraction merges every tag read from it over the RAW's own tags, and prefers its dates. Top-level `sc:ModifyDate` or `sc:WhiteBalance` would surface as the standard `ModifyDate` and `WhiteBalance` tags; inside the wrapper, exiftool reports them as `SidecarModified`, `SidecarWhiteBalanceTemperature` and so on, which collide with nothing. Every `sc:` name elsewhere in this document lives inside the wrapper.
-- **Namespace.** Sidecar's own (`sc:`). Never Adobe `crs:` — the math differs, and Lightroom would misrender those values.
-- **Read–modify–write**, through Adobe's `xmp_toolkit` crate (MIT OR Apache-2.0, built on the BSD-3-Clause XMP Toolkit SDK), which already preserves unknown namespaces. Parse the whole packet, replace only the `sc:` elements Sidecar knows, keep everything else — other namespaces (Immich ratings and descriptions, darktable history) and any `sc:` elements written by a newer Sidecar.
+- **Internal library** (an iPhone ProRAW DNG, say). The storage template moves a sidecar with its original only if Immich knows about it. After creating a sidecar there, the api starts the Tonalité job's *Missing* run with an admin API key holding only `job.create`, read from a Docker secret. Runs are batched to at most one an hour and happen only after an internal-library sidecar was created. In 3.1.0 the only way to start that run is `PUT /api/jobs/sidecar { "command": "start", "force": false }`, which is marked deprecated. The api logs a failure and the setup page shows a warning, so an Immich upgrade that removes it doesn't go unnoticed. Each run queues a check for every asset Immich knows no sidecar for, in both libraries — a couple of file lookups each, but many queue jobs on a large library, hence the batching. It also makes Immich aware of Tonalité's external-library sidecars, which the `sc:Sidecar` wrapper makes harmless.
+- **Internal-library integrity report.** In 3.1.0 the untracked-files check walks the internal library and only counts originals and encoded videos as tracked, so `.xmp` files there — Tonalité's and Immich's own — can appear in that report, which offers deletion. Don't bulk-delete from it. The external library isn't scanned.
+- **One wrapper element.** Everything Tonalité writes sits inside a single `sc:Sidecar` struct. Once Immich knows about a sidecar, metadata extraction merges every tag read from it over the RAW's own tags, and prefers its dates. Top-level `sc:ModifyDate` or `sc:WhiteBalance` would surface as the standard `ModifyDate` and `WhiteBalance` tags; inside the wrapper, exiftool reports them as `TonalityModified`, `TonalityWhiteBalanceTemperature` and so on, which collide with nothing. Every `sc:` name elsewhere in this document lives inside the wrapper.
+- **Namespace.** Tonalité's own (`sc:`). Never Adobe `crs:` — the math differs, and Lightroom would misrender those values.
+- **Read–modify–write**, through Adobe's `xmp_toolkit` crate (MIT OR Apache-2.0, built on the BSD-3-Clause XMP Toolkit SDK), which already preserves unknown namespaces. Parse the whole packet, replace only the `sc:` elements Tonalité knows, keep everything else — other namespaces (Immich ratings and descriptions, darktable history) and any `sc:` elements written by a newer Tonalité.
 - **Concurrency.** ETag = SHA-256 of the canonicalized edit parameters. It excludes `sc:Exports`, so a finishing export never makes the editor's next save conflict. A save names the history node it was edited from (`base`); when that is no longer the head — another device saved in between — the save forks instead of failing, and the editor says both were kept (see *Edit history*). A bare edit without `base`, from a client that predates history, still needs `If-Match` and gets `412` with the current state.
-- **`sc:ProcessVersion`** pins the math. A pipeline change that alters output bumps it; older sidecars keep rendering with the older path until the user updates them. A sidecar with a newer ProcessVersion than the running app opens read-only with "Update Sidecar to edit this photo" — a phone can hold an old cached copy of the app.
+- **`sc:ProcessVersion`** pins the math. A pipeline change that alters output bumps it; older sidecars keep rendering with the older path until the user updates them. A sidecar with a newer ProcessVersion than the running app opens read-only with "Update Tonalité to edit this photo" — a phone can hold an old cached copy of the app.
 - **`sc:SourceSHA1`** ties the sidecar to its original and catches a sidecar left behind by a rename.
-- **Immich writes too.** When a description, date, location, rating or tag changes in Immich, it writes those fields into `<original>.xmp` — the same file — through exiftool, which preserves unknown namespaces. Tagging alone creates the file, so many RAWs will already have one. Sidecar's writer re-checks the file's size and modification time just before its rename and starts over if Immich wrote in between. A test edits a rating in Immich and asserts `sc:Sidecar` survives.
+- **Immich writes too.** When a description, date, location, rating or tag changes in Immich, it writes those fields into `<original>.xmp` — the same file — through exiftool, which preserves unknown namespaces. Tagging alone creates the file, so many RAWs will already have one. Tonalité's writer re-checks the file's size and modification time just before its rename and starts over if Immich wrote in between. A test edits a rating in Immich and asserts `sc:Sidecar` survives.
 - **Drafts.** Slider state autosaves to IndexedDB (per device, 500 ms debounce). It commits to XMP four seconds after a gesture ends (a checkpoint), on *Save*, on *Export*, and on `visibilitychange → hidden` via `fetch(…, { keepalive: true })`. Drafts also cover Safari's edge-swipe back gesture: swiping forward returns to the edit intact.
 
 ### Edit history
 
-Every save is a version of the photo's edit, kept as a tree in `sc:Sidecar/sc:History` (`sidecar_xmp::history`),
+Every save is a version of the photo's edit, kept as a tree in `sc:Sidecar/sc:History` (`tonality_xmp::history`),
 so it travels with the file, survives a reinstall, moves with it under Immich's storage template, and is the
 same on every device. `sc:Edit` stays the full current edit — the history's head — so anything that reads
 only it is unaffected.
@@ -130,7 +130,7 @@ only it is unaffected.
 - **Other operations.** `GET …/history` returns every node with its full edit and the exports made from it;
   `POST …/history/checkout { node }` makes a version (or the original) current; `PUT …/history/{node}/label`
   names one. Opening another version saves unsaved changes first.
-- **What an edit needs** (`sidecar_color::needs`; decided by the owner, 2026-11-12). The core renders an edit
+- **What an edit needs** (`tonality_color::needs`; decided by the owner, 2026-11-12). The core renders an edit
   completely or not at all. `EditParams::needs` lists what it needs beyond the core: a module (`film` for a
   negative or a stock, `luts` for a LUT, `masks` for a model mask's layer), and a stock's file or a LUT that this
   install must have. The worker refuses to preview, export or render a loupe of an edit missing any of them (`409`,
@@ -223,7 +223,7 @@ only it is unaffected.
 
 (`sc:MixerHue` and `sc:MixerSaturation` follow the same 8-entry order: red, orange, yellow, green, aqua, blue, purple, magenta. ETags are shortened here. The namespace URI, `https://sidecar.ls-tech.ca/ns/1.0/`, must never change.)
 
-## 5. Ingest and proxy (sidecar-worker)
+## 5. Ingest and proxy (tonality-worker)
 
 On first open, cached by `assetKey + ProcessVersion + IngestGeneration`:
 
@@ -235,7 +235,7 @@ On first open, cached by `assetKey + ProcessVersion + IngestGeneration`:
 6. **Pre-WB** — multiply by as-shot `cam_mul`; demosaic algorithms assume roughly neutral input.
 7. **Demosaic** — RCD for Bayer, ported from vkdt's compute shaders; Markesteijn 3-pass for X-Trans, ported from LibRaw. Both WGSL compute (§12).
 8. **Highlight reconstruction** — rebuild clipped channels from unclipped neighbours using the mask (multi-scale inpainting, after vkdt's `hilite` module), at as-shot WB.
-   A sample counts as clipped at one level, `IngestParams::clip` (`sidecar_color::levels::ingest_clip`; the
+   A sample counts as clipped at one level, `IngestParams::clip` (`tonality_color::levels::ingest_clip`; the
    browser's copy is `web/src/lib/gpu/levels.ts`, held to the same numbers by `web/scripts/levels-check.mjs`):
    98 % of the brightest sample, lowered to 98 % of any CFA colour whose samples pile up short of declared
    (`TopOfRange`, a histogram of the top of the range). A Nikon D7000's greens stop at 0.963 while its red and
@@ -255,7 +255,7 @@ GET /api/assets/{key}/proxy?long_edge=2560
 Accept-Encoding: gzip, deflate, br
 
 200 OK
-Content-Type: application/x-sidecar-rgba16f
+Content-Type: application/x-tonality-rgba16f
 Content-Encoding: br
 X-Width: 2560
 X-Height: 1707
@@ -271,7 +271,7 @@ The client calls `queue.writeTexture({ texture }, bytes, { bytesPerRow: width * 
 **Progressive.** A 768 px proxy arrives first (≈ 3 MB before compression); the full proxy swaps in when ready.
 
 **Cache generation.** `ProcessVersion` versions the develop parameters in a sidecar, and raising it marks
-every sidecar read-only to an older Sidecar — so it cannot also stand for what the pixels were decoded by.
+every sidecar read-only to an older Tonalité — so it cannot also stand for what the pixels were decoded by.
 `INGEST_GENERATION` does that, and is bumped by any change to what ingest produces from the same original:
 demosaic, hot pixels, highlight reconstruction, orientation, the downsample. Both are in the file name.
 Without the second one, 0.2.1's fix for a HEIC being rotated 180° twice never reached a photo whose proxy had
@@ -391,7 +391,7 @@ point alone, exactly as it did.
 5. **Color mixer.** Linear → OKLab → LCh. Bands: red, orange, yellow, green, aqua, blue, purple, magenta. Raised-cosine weights span neighbouring band centres and sum to 1. `h += Σ wᵢ·hueᵢ`, `C ×= 1 + Σ wᵢ·satᵢ`, `L += Σ wᵢ·lumᵢ · smoothstep(0.02, 0.08, C)` so neutrals stay put. Back to linear.
 
 **Light, per pixel** (`PROCESS_VERSION` 10, `Tone::per_pixel_light`; `develop/light.wgsl`, mirrored by
-`sidecar_color::params::light_stops`). Highlights, Shadows and Contrast act on each pixel's luminance alone, in
+`tonality_color::params::light_stops`). Highlights, Shadows and Contrast act on each pixel's luminance alone, in
 stops from middle grey, u = log₂(Y / 0.18), on the scene's light after Clarity and Dehaze and before film, black and
 white and the tone map — one function for a RAW and a developed file, which differ only in the rendering that
 follows. A pixel is its light Y times its colour (R/Y, G/Y, B/Y): the controls choose a new Y and keep the ratios,
@@ -459,7 +459,7 @@ sky under Highlights −100: the fade above, and a fill that did nothing while o
   joins the fit at that value, and afterwards every channel is at least what was recorded. With nothing
   measured, the surrounding colour plus as much source light as meets every floor. The result is bounded at
   `HILITE_HEADROOM` (16) times the clip level.
-- **Measured** (`sidecar-dev hilite-truth`: clip a well-exposed frame artificially and compare with what was
+- **Measured** (`tonality-dev hilite-truth`: clip a well-exposed frame artificially and compare with what was
   there; mean relative error over the pixels at ≥ 0.9 of the clip, two exposures of four files, before → now):
   0.0188 → 0.0142, 0.0765 → 0.0798, 0.0229 → 0.0308, 0.0143 → 0.0171, 0.0071 → 0.0063, 0.0199 → 0.0184,
   0.0298 → 0.0435, 0.0310 → 0.0384. Mixed, and the test favours a pure ratio by construction (it scales a
@@ -531,9 +531,9 @@ orange-red); the user chose 45 as the default. Halation, grain and monochrome fi
 
 **Black and white.** `EditParams.monochrome { film, filter }` renders the light as a black-and-white film type
 would see it, instead of taking a weighted sum of RGB. Three numbers can't say which spectrum a colour came
-from; Sidecar picks the one of Jakob and Hanika's family (2019: a sigmoid of a quadratic in wavelength) whose
+from; Tonalité picks the one of Jakob and Hanika's family (2019: a sigmoid of a quadratic in wavelength) whose
 colour under D65 is the pixel's — always a valid reflectance, smooth as surfaces are, and exactly the colour
-it came from — implemented from the paper in `sidecar_color::spectral` (Newton's method on the CIELAB
+it came from — implemented from the paper in `tonality_color::spectral` (Newton's method on the CIELAB
 difference, from grey out in steps), with CIE 1931 colour matching functions and D65 at 10 nm taken from
 colour-science (BSD-3). colour-science's own implementation was too slow for this (minutes for a coarse table);
 ours fits a 17³ table in about 0.16 s, once per process, and matches its spectra within 0.01.
@@ -568,7 +568,7 @@ of 100.
 **Developers.** `Monochrome.developer` (`standard`, `fine-grain`, `acutance`, `compensating`, `staining`; the
 default left out of the edit) and `Monochrome.development` (−2 … 2, the zone system's N−2 … N+2) act on the film's
 exposure right after `mono_exposure`, before grain and the tone map (`develop/developer.wgsl`,
-`sidecar_color::developer`). In log exposure `x`, stops from middle grey:
+`tonality_color::developer`). In log exposure `x`, stops from middle grey:
 
 - *Adjacency:* `x + a·(x − local)`, where `local` is the exposure around the pixel, blurred over the developer's
   reach on a 35 mm negative — developer exhausts in dense areas and stays fresh in thin ones, and diffusion
@@ -598,7 +598,7 @@ the loupe builds one from the whole session source, lens-corrected at the map's 
 tile, so a tile's edges are the whole picture's (engine test: within 0.001). Depth effects and the detail
 filters are not in the loupe's map; at a fraction of a millimetre's reach this doesn't show.
 
-**Stocks** (module `film`; `sidecar_color::stock`; how to make one: [STOCKS.md](STOCKS.md)). A stock is data,
+**Stocks** (module `film`; `tonality_color::stock`; how to make one: [STOCKS.md](STOCKS.md)). A stock is data,
 never code: a file read from its maker's datasheet, imported into an install (`POST /api/stocks`, kept as it
 came in `<state>/stocks/<id>.json`, handed to the worker), exported as it came (`GET /api/stocks/{id}/file`) and
 shared at its owner's discretion. The repository ships none; tests and parity use a synthetic stock made for the
@@ -646,7 +646,7 @@ as the stock's file carries them (docs/STOCKS.md; the repository ships no stock,
 use the synthetic one in `crates/color/testdata/`). It was built on FUJICHROME PROVIA 100F's sheet (AF3-036E):
 
 1. The scene's spectrum: each colour's reflectance (Jakob and Hanika) under the scene's light, at the exposure a
-   reflected-light meter gives ISO 100 for Sidecar's middle grey (ISO 2720: q·K/S = 0.65 × 12.5 / 100 lux·s).
+   reflected-light meter gives ISO 100 for Tonalité's middle grey (ISO 2720: q·K/S = 0.65 × 12.5 / 100 lux·s).
 2. Each layer's exposure through its sensitivity. FUJIFILM's sensitivities are relative (read as absolute, density
    1.0 would take ~0.1 J/cm², 10⁸ times what an ISO 100 film needs), so each layer is placed on its curve through the
    light the curves were exposed with — the sheet's "Daylight", **ISO 7589's sensitometric daylight**.
@@ -661,7 +661,7 @@ listed range; ISO 5-3:2009 keeps the same 10 nm values), and ISO sensitometric d
 a lux) — the current edition is ISO 7589:2002; its daylight table is still to be compared. With both: a metered
 middle grey in ISO daylight renders [0.074, 0.080, 0.089] — equal Status A densities of about 1.1, slightly cool
 on the D50 light table. They are
-read at run time from the operator's own files, named by `SIDECAR_STATUS_A` and `SIDECAR_ISO_DAYLIGHT`
+read at run time from the operator's own files, named by `TONALITY_STATUS_A` and `TONALITY_ISO_DAYLIGHT`
 (`Densitometer::parse`, `parse_spectrum`). Tests run the mechanics through a stand-in densitometer and D55
 (`slide::stand_in_standards`), which render no real slide.
 
@@ -686,7 +686,7 @@ curve did nothing at all while still moving. Exposure worked throughout, since i
 *Which side holds what, and why.* `pack` is compiled to wasm so the browser packs the same uniforms, and the
 browser must hold no ISO table. So a stock splits in two. The **profile** — the response table and the three
 offsets, all a standard touches — is measured on the server from the operator's files, cached per stock
-(`sidecar_worker::stocks`, in memory and under `cache/stocks`; about four seconds, a quarter of a million dye
+(`tonality_worker::stocks`, in memory and under `cache/stocks`; about four seconds, a quarter of a million dye
 solves; `PROFILE_VERSION` in its name, so a changed chain measures again) and served by
 `GET /api/stocks/{id}/profile`, the numbers beside it in `GET /api/stocks/{id}` (`slide`); the browser fetches the
 table once per stock and uploads it straight to the GPU (bindings 6 and 7 of the develop pass). Neither standard can be recovered from it: it is a table of colours and three numbers. Everything else
@@ -699,11 +699,11 @@ the stock is an edit missing it ("What an edit needs") — not shown, with the p
 Edges, stated: a spectrum is what its sheet shows and nothing more. A graph that has reached zero inside its own
 range is zero past it ("zero stays zero", decided 2026-11-14); one still above zero where it ends short of
 380–730 nm is refused, not completed. Whether to use only what such a sheet covers waits on the owner
-(`sidecar-dev stock ends` measures what the missing ends weigh; docs/HANDOFF.md). Viewing places the light
-table at the display's white, so the slide keeps its density: a slide's middle grey is darker than Sidecar's
+(`tonality-dev stock ends` measures what the missing ends weigh; docs/HANDOFF.md). Viewing places the light
+table at the display's white, so the slide keeps its density: a slide's middle grey is darker than Tonalité's
 neutral rendering of the same exposure, as it is on a light table.
 
-**Alternative processes** (`Monochrome.process`, Black and white → Print, `sidecar_color::process`, `develop/process.wgsl`; module `film`). Black and white printed
+**Alternative processes** (`Monochrome.process`, Black and white → Print, `tonality_color::process`, `develop/process.wgsl`; module `film`). Black and white printed
 as a **cyanotype** or made as a **tintype**, each in colours computed from a model of its materials under D65, not
 picked. A cyanotype is Prussian blue formed in cotton-rag paper (reflectance 0.80 → 0.86 across the spectrum); its
 absorbance is a broad band centred at 700 nm (σ 110 nm) over a weak 15 % everywhere, and its peak density is solved
@@ -876,7 +876,7 @@ consequences nobody chose.
 **The original is not an edit.** A history begun under an older version stored *its* defaults in the root,
 and `version_of` migrated them like any other node — so "open the original" handed back a rendering no one
 had ever asked for, on a node that stands for the absence of an edit. It now returns `EditParams::default()`
-outright: the original means this file as Sidecar renders it today. Only what is *handed out* changes;
+outright: the original means this file as Tonalité renders it today. Only what is *handed out* changes;
 `edit_of` still rebuilds the stored root as written, because every child's delta was taken against that and
 replaying one onto a different base would move versions somebody did approve.
 
@@ -909,7 +909,7 @@ no baseline, and `pack` holds its shoulder and bleach at zero anyway. That is al
 `behind_current_rendering` worth asking: nothing is offered, and nothing happens on an edit, unless
 something would visibly change.
 
-The rule lives in `sidecar-color` and reaches the browser through `sc_adopt_rendering`, so the two cannot
+The rule lives in `tonality-color` and reaches the browser through `sc_adopt_rendering`, so the two cannot
 drift on what "today's rendering" means.
 
 ## 9. Export
@@ -1008,7 +1008,7 @@ Full-resolution render, in 4,096² tiles with overlap ≥ the largest filter sup
    | Not stacked | `[export, raw]` | `[raw, export]` |
    | Stacked | `[export, currentPrimary]` | `[currentPrimary, export]` |
 
-   Every merge creates a new stack ID, so Sidecar never stores one. No separate call to change the primary is needed.
+   Every merge creates a new stack ID, so Tonalité never stores one. No separate call to change the primary is needed.
 4. Record the version in `sc:Exports` in the RAW's sidecar — as a new entry, or by filling in the one this
    render already has (the same edit and the same settings, so the same file) with where it has now reached.
 5. Delete the outbox entry, unless the device asked for the file too. On restart the api retries leftover outbox entries with backoff, so an Immich outage never loses a finished render.
@@ -1024,7 +1024,7 @@ misses an entry, and the file the person asked for still arrives.
 
 The api's routes (`router` in `crates/api/src/lib.rs`):
 
-**Who is asking** (`sidecar_api::person`). The core is one person, `LOCAL`: no sign-in, and Recent, settings and
+**Who is asking** (`tonality_api::person`). The core is one person, `LOCAL`: no sign-in, and Recent, settings and
 presets are one record each. With the `immich` module and `[immich] url` set, a request is signed in with an Immich
 API key (`POST /api/session { apiKey }`, checked by `GET /api/users/me`, the key sealed with ChaCha20-Poly1305
 under a per-install secret, the browser holding only an HttpOnly session cookie). A layer around every route
@@ -1114,8 +1114,8 @@ web/src/
 LICENSE, NOTICE, THIRD_PARTY_NOTICES.md   Apache-2.0; credits; every dependency and ported file
 CLAUDE.md                source rules for implementing agents
 deny.toml, about.toml    cargo-deny licence allowlist; cargo-about notice generation
-Dockerfile               the image: `sidecar serve` over /photos
-deploy/                  compose.yaml, sidecar.toml.example
+Dockerfile               the image: `tonality serve` over /photos
+deploy/                  compose.yaml, tonality.toml.example
 dev/                     the dev container (`run`, `serve`, `bootstrap`, `bench-ingest`)
 .github/workflows/       CI (tests, clippy, parity), the image, the single binary
 third_party/libraw/      pinned LibRaw source (CDDL-1.0), git submodule
@@ -1127,15 +1127,15 @@ docs/                    this specification, HANDOFF, ARCHITECTURE, and the rest
 
 ### Publishing and licences
 
-Sidecar is published as an Apache-2.0 Docker image on GitHub Container Registry, and reuses existing code wherever it fits, with credit. Apache-2.0 is as permissive as MIT and adds an explicit patent grant and the `NOTICE`-file convention for credits; MIT would also work. This is the common reading of these licences, not legal advice.
+Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registry, and reuses existing code wherever it fits, with credit. Apache-2.0 is as permissive as MIT and adds an explicit patent grant and the `NOTICE`-file convention for credits; MIT would also work. This is the common reading of these licences, not legal advice.
 
 **What publishing changes.** A published image is distribution, so every licence of every component inside it applies. Everything below allows that under Apache-2.0; the obligations are notices, credit, and pointing to source for the two file-level copyleft pieces (LibRaw, and the X-Trans port derived from it). NVIDIA's driver libraries are never in the image — the container toolkit mounts them from the host at run time.
 
 **Reused code**
 
-| Stage | Project | Licence | How Sidecar uses it |
+| Stage | Project | Licence | How Tonalité uses it |
 |---|---|---|---|
-| RAW decoding | LibRaw (LibRaw LLC; builds on Dave Coffin's dcraw) | LGPL-2.1 or CDDL-1.0 — Sidecar takes CDDL-1.0 | Pinned source in `third_party/libraw`, statically linked through bindings adapted from `libraw-rs`. CDDL is file-level: LibRaw's files stay CDDL and their source is linked from the notices; Sidecar's own code is unaffected. LGPL-2.1 would oblige letting users relink a static binary |
+| RAW decoding | LibRaw (LibRaw LLC; builds on Dave Coffin's dcraw) | LGPL-2.1 or CDDL-1.0 — Tonalité takes CDDL-1.0 | Pinned source in `third_party/libraw`, statically linked through bindings adapted from `libraw-rs`. CDDL is file-level: LibRaw's files stay CDDL and their source is linked from the notices; Tonalité's own code is unaffected. LGPL-2.1 would oblige letting users relink a static binary |
 | Bayer demosaic (RCD) | vkdt `demosaic/rcd_conv.comp`, `rcd_fill.comp` (Johannes Hanika) | BSD-2-Clause | Ported GLSL → WGSL. None of the vkdt files in `demosaic`, `hilite`, `denoise`, `deconv` or `filmcurv` carries a GPL marking |
 | X-Trans demosaic (Markesteijn) | LibRaw `xtrans_demosaic.cpp` | CDDL-1.0 | Ported to WGSL; the ported file stays CDDL-1.0 with LibRaw's notice |
 | Highlight reconstruction | vkdt `hilite` | BSD-2-Clause | Ported; the fill's arithmetic since rewritten (build log) |
@@ -1159,19 +1159,19 @@ Sidecar is published as an Apache-2.0 Docker image on GitHub Container Registry,
 
 - darktable, RawTherapee and the original RCD repository — GPL-3.0. Reading their documentation is fine; copying or translating their code is not.
 - `rawler` and `rawloader` — LGPL-2.1 Rust crates. Statically linked Rust makes LGPL's relinking requirement impractical.
-- Immich's source — AGPL-3.0. Sidecar talks to its HTTP API and copies none of its code.
+- Immich's source — AGPL-3.0. Tonalité talks to its HTTP API and copies none of its code.
 - AMaZE — only available as GPL-3.0 code, and left out.
 
 **Credit.**
 
-- `NOTICE` names the projects Sidecar builds on — vkdt, LibRaw and dcraw, Adobe's XMP Toolkit, ExifTool, mozjpeg and the IJG, ACES, Christoph Peters, Clinton Ingram, lensfun.
-- `THIRD_PARTY_NOTICES.md` is generated in CI by `cargo-about` for Rust crates and a licence report for npm packages, plus a hand-kept section for ported shaders and data files. It's copied into the image at `/usr/share/doc/sidecar/` and shown in the app under *Settings → About → Credits*.
+- `NOTICE` names the projects Tonalité builds on — vkdt, LibRaw and dcraw, Adobe's XMP Toolkit, ExifTool, mozjpeg and the IJG, ACES, Christoph Peters, Clinton Ingram, lensfun.
+- `THIRD_PARTY_NOTICES.md` is generated in CI by `cargo-about` for Rust crates and a licence report for npm packages, plus a hand-kept section for ported shaders and data files. It's copied into the image at `/usr/share/doc/tonality/` and shown in the app under *Settings → About → Credits*.
 - Every ported file starts with its origin:
 
   ```wgsl
   // SPDX-License-Identifier: BSD-2-Clause
   // Ported from vkdt src/pipe/modules/demosaic/rcd_fill.comp @ <commit>
-  // Copyright 2019 Johannes Hanika. WGSL port copyright Sidecar contributors.
+  // Copyright 2019 Johannes Hanika. WGSL port copyright Tonalité contributors.
   ```
 
 - The README's *Built on* section links each project.
@@ -1193,7 +1193,7 @@ Sidecar is published as an Apache-2.0 Docker image on GitHub Container Registry,
 | Re-export? | Keep every version | Version numbers, `-vN` file names, `sc:Exports` history, identical re-exports return the existing version |
 | Stack primary? | The edited JPEG | The newest JPEG export becomes primary; TIFF versions join without taking it |
 | Crop, lens correction, local masks? | Yes, after V1 | V1 ships the hooks in §15 so each arrives without migrating stored edits |
-| Admin API key for internal-library sidecars? | Yes, provided | `job.create`-only key as a Docker secret; batched Sidecar *Missing* runs; a warning if the deprecated endpoint disappears |
+| Admin API key for internal-library sidecars? | Yes, provided | `job.create`-only key as a Docker secret; batched Tonalité *Missing* runs; a warning if the deprecated endpoint disappears |
 | Publish? | Yes — Docker image on GitHub, permissive licence, reuse and credit existing code | Apache-2.0; one image for api and worker; vkdt, LibRaw, `xmp_toolkit` and others reused with notices; GPL and LGPL sources excluded and checked in CI |
 | Immich version? | 3.1.0 | API calls taken from its source: hex checksum search, no `deviceAssetId` on upload, primary-based stack merging, the `sc:Sidecar` wrapper, internal-library sidecar discovery |
 
@@ -1230,7 +1230,7 @@ Sidecar is published as an Apache-2.0 Docker image on GitHub Container Registry,
 - **Where it applies:** last, over develop's display-linear output (`client/look.wgsl`, a compute pass after develop in the engine and the browser alike), so everything the LUT's maker saw is upstream of it. The colour goes into the LUT's primaries, is held to that gamut — as the tool that built the table held it — encoded, normalised to the file's `DOMAIN_MIN`/`DOMAIN_MAX`, and looked up by tetrahedral interpolation (Kasson, Nin, Plouffe and Hafner, 1995), which keeps greys on the table's own greys where trilinear drifts.
 - **Amount** mixes in the LUT's encoding, as a grading tool's opacity does. What the gamut held back is returned in proportion to what the LUT leaves, so 0 % is the picture exactly, out-of-gamut colour included.
 - **Storage:** uploaded files live on the api, in `<state>/luts/`, named by the first 16 hex digits of their SHA-256: an edit names the very table it was made with, and the same file uploaded twice is one LUT. The api hands each to the worker on upload and on every start (`PUT /v1/luts/{id}`, kept in the worker's cache), and serves the browser the parsed table (`GET /api/luts/{id}`, immutable). An edit naming a LUT the server doesn't have renders without it in the editor, with a warning, and its export fails, saying which LUT is missing, rather than leaving the look out quietly. 1D LUTs, and 3D tables over 129³, are refused at upload.
-- **Checks:** `sidecar_color::lut::sample` is the CPU reference; the engine test holds the GPU pass to it within f16 rounding, at full amount, half, and none. The parity case `look` (a Rec.709 LUT over a P3 display) is ΔE 0. `web/scripts/lut-smoke.mjs` uploads a red↔blue swap and checks the editor, the worker, Amount 0 and None.
+- **Checks:** `tonality_color::lut::sample` is the CPU reference; the engine test holds the GPU pass to it within f16 rounding, at full amount, half, and none. The parity case `look` (a Rec.709 LUT over a P3 display) is ΔE 0. `web/scripts/lut-smoke.mjs` uploads a red↔blue swap and checks the editor, the worker, Amount 0 and None.
 - **Still to come:** LUTs for log footage (LogC, S-Log3), which would take scene-linear light in place of the tone map, not follow it.
 
 **Soft proofing.** How the picture will look printed through an output profile, and which of its colours the print can't hold — a view, never part of the edit or the export. Proof beside the photo's toggles opens it: a printer profile (one of the server's, or an `.icc` uploaded now), the intent into it (perceptual, relative colorimetric, saturation), black point compensation, Paper and ink, and the gamut warning.
@@ -1238,13 +1238,13 @@ Sidecar is published as an Apache-2.0 Docker image on GitHub Container Registry,
 - **One chain, one table.** The api composes display → print → display with LittleCMS (`crates/api/src/proof.rs`): the editor's own display space (sRGB or Display P3) into the profile by the chosen intent, with black point compensation if asked, and back relative colorimetric — or absolute, for Paper and ink, so the paper's white and the ink's black show as themselves. The result is one 33³ table over the display's encoded colour (`GET /api/proofs/{id}/table`), applied by the LUT pass after develop and the edit's own LUT (`client/look.wgsl`, `lut::proof_uniform`). No knowledge of the viewer's monitor is needed: the proof is shown in the space the editor already renders.
 - **The gamut warning comes from the same chain.** LittleCMS's gamut check, run twice with different alarm colours so a node that comes back as the alarm both times is out; its verdict is the table's alpha, so the warning and the proof beside it cannot disagree (the failure documented for a parallel GPU path). Out of gamut is colorimetric — whether the print can match the colour at all, before any intent decides what to do with it — so a display black deeper than the ink's is out, and a dark photo through a newsprint-like profile is mostly grey. Warned colours show as mid grey (red and blue stay the clipping warnings').
 - **Why LittleCMS:** it is the reference implementation of ICC transforms, intents and black point compensation (MIT, compiled in through `lcms2-sys`). moxcms, pure Rust, was tried first: it has no black point compensation, treats absolute colorimetric as relative, and mis-transformed one of the two CMYK profiles tested.
-- **Profiles** are uploaded like LUTs and kept in `<state>/proofs/` under their SHA-256's first 16 hex digits. Real printer profiles are licensed, so none is in the repository: the tests build a small-gamut output profile with LittleCMS itself, and `a_real_profile` (ignored; `SIDECAR_PROOF_ICC=…`) and `web/scripts/proof-smoke.mjs` run one from disk.
+- **Profiles** are uploaded like LUTs and kept in `<state>/proofs/` under their SHA-256's first 16 hex digits. Real printer profiles are licensed, so none is in the repository: the tests build a small-gamut output profile with LittleCMS itself, and `a_real_profile` (ignored; `TONALITY_PROOF_ICC=…`) and `web/scripts/proof-smoke.mjs` run one from disk.
 - **Not yet:** the fallback preview without WebGPU shows no proof; ink limits and the output sharpening a print wants are a print module's, not a proof's.
 
 **Presets, copy and paste, sync.** "Apply this to the other 200 frames" is the gap that bites after a shoot, so a look travels three ways, all built on one definition of what a section carries: `PICKS` in `web/src/lib/state/edit-view.ts`, the History tool's "use its …" sections. A control added to a section travels with copies and presets without either changing.
 
 - **Copy and paste** (History → Look): Copy… chooses the sections — the look's by default (white balance, light, film, curve, colour, detail; lens correction, crop and masks belong to their own photo) — and remembers the choice; Paste takes them into this photo as one undoable change. The clipboard is the browser's (`look-clipboard.ts`).
-- **Presets** (History → Presets): named sets of sections and their values, kept per person on the server (`sidecar_api::presets`, `GET/POST /api/presets`, `DELETE /api/presets/{id}`). Only the chosen sections' values are stored, taken onto a fresh photo's edit, so a preset carries nothing else of the photo it was made from. Export writes a `.sidecar-preset.json` file (`format`, `version`, `name`, `sections`, `edit`) and Import reads one, keeping the sections this build knows: presets are a distribution channel as much as a convenience.
+- **Presets** (History → Presets): named sets of sections and their values, kept per person on the server (`tonality_api::presets`, `GET/POST /api/presets`, `DELETE /api/presets/{id}`). Only the chosen sections' values are stored, taken onto a fresh photo's edit, so a preset carries nothing else of the photo it was made from. Export writes a `.sidecar-preset.json` file (`format`, `version`, `name`, `sections`, `edit`) and Import reads one, keeping the sections this build knows: presets are a distribution channel as much as a convenience.
 - **Sync across a selection** (home page → Select): the copied look or a preset applied to every photo chosen, each saved through the same `PUT /api/assets/{key}/edit` the editor uses, on top of its own head, so every photo's history shows the change and can step back from it. A photo whose sidecar is read-only or whose folder can't take one is reported, not skipped silently (`batch.ts`). Light keeps each photo's own rendering references (`baselineEv`, `whiteZeroEv`), as the History tool's pick does. Masks re-derive per photo from their names, so a pasted subject mask is that photo's subject.
 - Checked end to end by `web/scripts/presets-smoke.mjs`: copy, paste, a preset saved, applied to a selection of two and in the editor, exported and imported.
 
@@ -1254,7 +1254,7 @@ Sidecar is published as an Apache-2.0 Docker image on GitHub Container Registry,
 - Checked by `web/scripts/snapshots-smoke.mjs`: two snapshots at ±1 EV, each band of the split matched against renders of each, before and after the line is dragged.
 - Virtual copies — a second entry sharing one RAW — are the other half of this item and come separately.
 
-**Virtual copies** (module `copies`; docs/MODULES.md). A second entry for one photo — two deliverable looks from one file — with its own edit, history and exports. A copy is another head in the photo's own history (`sidecar_xmp::VirtualCopy` in `sc:History.copies`): it starts at any version, its saves move only its head, and its versions are nodes of the same tree, so the History tool shows where it branched. Nothing is written beside the photo but its one sidecar, and `sc:Edit` — the photo's own edit, which other programs read — never changes for a copy.
+**Virtual copies** (module `copies`; docs/MODULES.md). A second entry for one photo — two deliverable looks from one file — with its own edit, history and exports. A copy is another head in the photo's own history (`tonality_xmp::VirtualCopy` in `sc:History.copies`): it starts at any version, its saves move only its head, and its versions are nodes of the same tree, so the History tool shows where it branched. Nothing is written beside the photo but its one sidecar, and `sc:Edit` — the photo's own edit, which other programs read — never changes for a copy.
 
 - **Keys.** A copy's key is the photo's and `~c` with six hex digits. The edit routes (`…/edit`, `…/history`, checkout, labels, thumbnails, exports) take it as they take the photo's own; everything about the file itself — proxy, masks, metadata, the loupe and previews — stays keyed on the photo's, so a copy costs no decode, cache or mask of its own. Any other `~` suffix is not a key.
 - **Saving** goes through `SidecarDoc::commit_to`: `History::with_copy` swaps the copy's head into place for the commit, the photo's own head waiting in the copy's slot, so pruning sees every head while it runs and never squashes one.
@@ -1265,12 +1265,12 @@ Sidecar is published as an Apache-2.0 Docker image on GitHub Container Registry,
 
 **Colour ranges.** A mask layer that selects by colour (`mask` = `color`, `MaskAdjustment.color`; Capture One's colour editor and Skin Tone tool are the reference): a hue sector — centre and width — with a saturation band and a soft edge, optionally only within a model mask (On skin, which is the skin preset: a range of skin hues times the skin mask, so wood and sand of the same hue are left alone). Every layer adjustment then works through it — exposure, contrast, white balance, the mixer, a curve, strokes and edges.
 
-- **Colour as the edit sees it.** Camera RGB through the edit's own white balance and camera matrix, then OKLab (`sidecar_color::color_range`): hue is perceptual, and saturation is OKLab chroma over lightness, which a change of exposure leaves alone — a face selected stays selected when it is brightened. Pixels below about 0.8 % linear (hue there is noise) and clipped pixels (no colour left) are not selected. The selection follows the white balance: change it and the range is judged again.
+- **Colour as the edit sees it.** Camera RGB through the edit's own white balance and camera matrix, then OKLab (`tonality_color::color_range`): hue is perceptual, and saturation is OKLab chroma over lightness, which a change of exposure leaves alone — a face selected stays selected when it is brightened. Pixels below about 0.8 % linear (hue there is noise) and clipped pixels (no colour left) are not selected. The selection follows the white balance: change it and the range is judged again.
 - **One function, both sides.** The worker (`Worker::color_selection`, beside the model masks it would otherwise load) and the browser (`$lib/color-range`, through wasm's `sc_color_select`) run the same Rust on the same input — the proxy at 1,024 px and the model mask — so the selection is the same where the picture is developed. It is a mask, so it then goes through the same composite, lens correction and edge as any other layer.
 - **Uniformity** (`ColorRange.uniformity_hue`, `uniformity_saturation`, Masks → Uniformity): after the mixer, each colour range pulls the hue — the short way round — and the saturation (OKLab chroma over lightness) of what it selected toward its centre (its hue; the middle of its saturation band), by the pull times the layer's weight (`mask_uniformity`, `MaskLayer.uniformity`, which grows the mask uniform to 1,696 bytes). Lightness is kept, so evening out redness doesn't move brightness. Lightness uniformity — smoothing blotches of light and dark — is a local operation, not a per-pixel one, and is still to come, as is an eyedropper that centres the range on a tapped patch. Checked: `uniformity_pulls_hue_and_saturation_to_the_centre` (four patches from 7° to 83° all to 45.0° ± 0.03, their saturations together, lightness kept to 0.0001) and parity case `uniformity` (ΔE ≤ 0.002 mean; it moves 46,101 of the fixture's 131,072 pixels).
 - Checked by `color_range` tests (OKLab hues of the primaries, skin selected at two exposures and sky, grey, black and clipped not, a sector across 0°) and `web/scripts/color-range-smoke.mjs`: with the layer's exposure raised, 91 % of what brightens was a warm hue under the default range and 99–100 % was blue once moved to 240°, in the canvas and the worker's preview alike.
 
-**Hair-accurate edges.** The part masks — hair, skin, face and body skin, clothes — come from MediaPipe's 256² model: right about *what* is hair, blocky about *where* it ends. The worker now serves them refined against the photo (`sidecar_color::mask_refine`, used by `Worker::mask` and so by every layer, overlay and colour range's On skin, in the browser and on export alike): joint bilateral upsampling (Kopf et al. 2007) to the proxy at 1,024 px, its taps the coarse texels themselves, weighted by distance in texels and by the photo's OKLab colour difference at their centres (σ = 0.04) — colour rather than luminance, because hair against a sky of the same brightness differs in colour. The guide is the photo as shot, so a refined mask depends on the photo alone and is made once and kept beside the model's (`<name>-refined.png`). BiRefNet's subject mask is already 1,024² and is served as it was. Measured with `sidecar-dev maskedge` (the photo's luminance gradient along the mask's half-way contour; higher is an edge sitting on the photo's): skin 0.975 → 1.100, clothes 1.197 → 1.281 on a portrait; hair 2.313 → 2.336 and 2.316 → 2.496 on two others. Better on every mask measured and never worse, but modestly: the model's soft transitions stay soft (the share of the mask in transition doesn't drop), since that softness is the model's own uncertainty. A matting model would be the next step if pictures ask for crisper strands.
+**Hair-accurate edges.** The part masks — hair, skin, face and body skin, clothes — come from MediaPipe's 256² model: right about *what* is hair, blocky about *where* it ends. The worker now serves them refined against the photo (`tonality_color::mask_refine`, used by `Worker::mask` and so by every layer, overlay and colour range's On skin, in the browser and on export alike): joint bilateral upsampling (Kopf et al. 2007) to the proxy at 1,024 px, its taps the coarse texels themselves, weighted by distance in texels and by the photo's OKLab colour difference at their centres (σ = 0.04) — colour rather than luminance, because hair against a sky of the same brightness differs in colour. The guide is the photo as shot, so a refined mask depends on the photo alone and is made once and kept beside the model's (`<name>-refined.png`). BiRefNet's subject mask is already 1,024² and is served as it was. Measured with `tonality-dev maskedge` (the photo's luminance gradient along the mask's half-way contour; higher is an edge sitting on the photo's): skin 0.975 → 1.100, clothes 1.197 → 1.281 on a portrait; hair 2.313 → 2.336 and 2.316 → 2.496 on two others. Better on every mask measured and never worse, but modestly: the model's soft transitions stay soft (the share of the mask in transition doesn't drop), since that softness is the model's own uncertainty. A matting model would be the next step if pictures ask for crisper strands.
 
 **3D LUTs** (module `luts`; docs/MODULES.md). A creative LUT is a table from display-encoded colour to display-encoded colour, built in one particular space; the `.cube` file (Adobe's Cube LUT Specification 1.0, which Resolve and most grading tools write) doesn't say which. So the edit does: `EditParams.lut` names the table, its amount and the space it was built for — sRGB (photo tools; the default), Rec.709 with BT.1886's γ 2.4 (video tools) or Display P3. Colour → LUT holds the controls.
 
@@ -1278,10 +1278,10 @@ Sidecar is published as an Apache-2.0 Docker image on GitHub Container Registry,
 - **Amount** mixes in the LUT's encoding, as a grading tool's opacity does. What the gamut held back is returned in proportion to what the LUT leaves, so 0 % is the picture exactly, out-of-gamut colour included.
 - **Storage:** uploaded files live on the api, in `<state>/luts/`, named by the first 16 hex digits of their SHA-256: an edit names the very table it was made with, and the same file uploaded twice is one LUT. The api hands each to the worker on upload and on every start (`PUT /v1/luts/{id}`, kept in the worker's cache), and serves the browser the parsed table (`GET /api/luts/{id}`, immutable). An edit naming a LUT the server doesn't have renders without it in the editor, with a warning, and its export fails, saying which LUT is missing, rather than leaving the look out quietly. 1D LUTs, and 3D tables over 129³, are refused at upload.
 - **Without the module** the edit keeps `lut` through every save and renders without it, editor and export alike; the editor shows no LUT section.
-- **Checks:** `sidecar_color::lut::sample` is the CPU reference; the engine test holds the GPU pass to it within f16 rounding, at full amount, half, and none. The parity case `look` (a Rec.709 LUT over a P3 display, full build) is ΔE 0. `web/scripts/lut-smoke.mjs` uploads a red↔blue swap and checks the editor, the worker, Amount 0 and None.
+- **Checks:** `tonality_color::lut::sample` is the CPU reference; the engine test holds the GPU pass to it within f16 rounding, at full amount, half, and none. The parity case `look` (a Rec.709 LUT over a P3 display, full build) is ΔE 0. `web/scripts/lut-smoke.mjs` uploads a red↔blue swap and checks the editor, the worker, Amount 0 and None.
 - **Still to come:** LUTs for log footage (LogC, S-Log3), which would take scene-linear light in place of the tone map, not follow it.
 
-**Multi-frame merges** (module `merge`; docs/MODULES.md). Aligning frames, HDR merge of raw brackets, panoramas, HDRIs and focus stacks, in `crates/merge` (`sidecar_merge`), each written as a linear DNG the core opens like any other (`crates/raw/src/linear_dng.rs`), or as OpenEXR / Radiance for an HDRI. They are tools for now — `sidecar-dev align | hdr | pano | hdri | stack`, built with the devtools' `merge` feature — and the editor has no merge yet. The method of each, from the papers, is in [research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md); how each was built and checked is in history/BUILD-LOG.md ("Aligning frames", "HDR merge", "Panoramas", "HDRIs", "Focus stacking").
+**Multi-frame merges** (module `merge`; docs/MODULES.md). Aligning frames, HDR merge of raw brackets, panoramas, HDRIs and focus stacks, in `crates/merge` (`tonality_merge`), each written as a linear DNG the core opens like any other (`crates/raw/src/linear_dng.rs`), or as OpenEXR / Radiance for an HDRI. They are tools for now — `tonality-dev align | hdr | pano | hdri | stack`, built with the devtools' `merge` feature — and the editor has no merge yet. The method of each, from the papers, is in [research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md); how each was built and checked is in history/BUILD-LOG.md ("Aligning frames", "HDR merge", "Panoramas", "HDRIs", "Focus stacking").
 
 - **Tested end to end:** alignment and the panorama, on the library's D3 panorama (2024-08-16, LSP_1020–1023): LSP_1020 is left out (10 of 54 matches agree), the other three stitch to 6,864 × 4,144, and the core develops the DNG. HDR merge on a real bracket was checked in the full build (a 9-frame ZV-1 bracket); in the core only by its synthetic tests.
 - **Never tested end to end** (no data from the owner): an HDRI from a 360° set, and a focus stack. Both rest on their unit tests (synthetic rigs and stacks, the EXR and RGBE writers' round trips).
@@ -1291,15 +1291,15 @@ Sidecar is published as an Apache-2.0 Docker image on GitHub Container Registry,
 - **One chain, one table.** The api composes display → print → display with LittleCMS (`crates/api/src/proof.rs`): the editor's own display space (sRGB or Display P3) into the profile by the chosen intent, with black point compensation if asked, and back relative colorimetric — or absolute, for Paper and ink, so the paper's white and the ink's black show as themselves. The result is one 33³ table over the display's encoded colour (`GET /api/proofs/{id}/table`), applied by the LUT pass after develop and the edit's own LUT (`client/look.wgsl`, `lut::proof_uniform`). No knowledge of the viewer's monitor is needed: the proof is shown in the space the editor already renders.
 - **The gamut warning comes from the same chain.** LittleCMS's gamut check, run twice with different alarm colours so a node that comes back as the alarm both times is out; its verdict is the table's alpha, so the warning and the proof beside it cannot disagree (the failure documented for a parallel GPU path). Out of gamut is colorimetric — whether the print can match the colour at all, before any intent decides what to do with it — so a display black deeper than the ink's is out, and a dark photo through a newsprint-like profile is mostly grey. Warned colours show as mid grey (red and blue stay the clipping warnings').
 - **Why LittleCMS:** it is the reference implementation of ICC transforms, intents and black point compensation (MIT, compiled in through `lcms2-sys`). moxcms, pure Rust, was tried first: it has no black point compensation, treats absolute colorimetric as relative, and mis-transformed one of the two CMYK profiles tested.
-- **Profiles** are uploaded like LUTs and kept in `<state>/proofs/` under their SHA-256's first 16 hex digits. Real printer profiles are licensed, so none is in the repository: the tests build a small-gamut output profile with LittleCMS itself, and `a_real_profile` (ignored; `SIDECAR_PROOF_ICC=…`) and `web/scripts/proof-smoke.mjs` run one from disk.
+- **Profiles** are uploaded like LUTs and kept in `<state>/proofs/` under their SHA-256's first 16 hex digits. Real printer profiles are licensed, so none is in the repository: the tests build a small-gamut output profile with LittleCMS itself, and `a_real_profile` (ignored; `TONALITY_PROOF_ICC=…`) and `web/scripts/proof-smoke.mjs` run one from disk.
 - **Without the module** there is no Proof button and no `/api/proofs`; nothing in an edit names a proof, so nothing else changes.
 - **Not yet:** the fallback preview without WebGPU shows no proof; ink limits and the output sharpening a print wants are a print module's, not a proof's.
 
 **Masks.**
 
 - Weights: gradients (still to come) are analytic in the shader. Brush strokes — normalized points, radius, feather, flow — are rasterized by shared WGSL render passes into `r8unorm` masks, at proxy size on the phone and up to 4,096 px on the server (see the build log).
-- Model masks (module `masks`: subject, skin, hair, clothes, depth and sky) run on the worker's GPU through `sidecar-ml`, a program of its own the worker starts for a task. The packer gives a layer on one its weight only where the caller provides the masks (`Provided::model_masks`): the core never does, and without the module an edit with one is not rendered (§4, "What an edit needs"). A layer's `range` keeps a band of its mask's values — on depth, a band of distance. The sidecar stores only the mask's name; the raster lives in `/cache` and is recomputed if the cache is gone, so nothing binary lands beside the RAW. See the build log.
-- Depth effects (module `depth`, which needs `masks`: `EditParams.lensBlur` and `haze`, Processing → Depth): lens blur and haze by distance, a pass between the lens pass and develop on camera-native linear light, so a blurred highlight spreads as the light it is and haze is light in the scene before white balance sees it (`shaders/depth/effects.wgsl` and four `client/depth_*.wgsl` entries, the same WGSL in the browser and the worker; uniform packed by `sidecar_color::depth::pack`, 64 bytes). *Haze*: transmittance `t = exp(−τ·(1 − nearness))`, τ up to 3 at ±100; adding mixes toward the airlight, removing inverts that with t floored at 0.2. The airlight is the mean camera RGB of the farthest 3 % of the photo, estimated by the worker with the depth mask. *Lens blur*: the circle of confusion is linear in the difference in nearness from the focus (the model gives inverse depth, which a thin lens's blur follows), minus half the depth of field, up to 2.5 % of the long edge; gathered at a scale where the largest disc is ≤ 16 texels (a 160-sample golden-angle gather, composed at full resolution). A sample counts if its own disc reaches the texel, a farther one only as far as the texel's own disc, so a sharp subject doesn't take in the blurred background behind it while a nearer blurred one spreads over what is behind it; samples weigh by the inverse of their disc's area, so a bright point becomes a bright disc. The depth map's edges are the photo's: the model's 518² map is upsampled against the photo (joint bilateral upsampling, Kopf et al. 2007, from the paper; `client/depth_refine.wgsl`), once per photo, capped at 2,048 on the long edge. A loupe tile is developed with the blur's reach of margin and matches the whole (engine test). Tap to focus reads the depth mask under the tap. Both fields are left out when off; an edit with either needs the module, the depth model with it, and is not rendered without (§4, "What an edit needs"). Checked in the browser with `web/scripts/depth-edges.mjs`.
+- Model masks (module `masks`: subject, skin, hair, clothes, depth and sky) run on the worker's GPU through `tonality-ml`, a program of its own the worker starts for a task. The packer gives a layer on one its weight only where the caller provides the masks (`Provided::model_masks`): the core never does, and without the module an edit with one is not rendered (§4, "What an edit needs"). A layer's `range` keeps a band of its mask's values — on depth, a band of distance. The sidecar stores only the mask's name; the raster lives in `/cache` and is recomputed if the cache is gone, so nothing binary lands beside the RAW. See the build log.
+- Depth effects (module `depth`, which needs `masks`: `EditParams.lensBlur` and `haze`, Processing → Depth): lens blur and haze by distance, a pass between the lens pass and develop on camera-native linear light, so a blurred highlight spreads as the light it is and haze is light in the scene before white balance sees it (`shaders/depth/effects.wgsl` and four `client/depth_*.wgsl` entries, the same WGSL in the browser and the worker; uniform packed by `tonality_color::depth::pack`, 64 bytes). *Haze*: transmittance `t = exp(−τ·(1 − nearness))`, τ up to 3 at ±100; adding mixes toward the airlight, removing inverts that with t floored at 0.2. The airlight is the mean camera RGB of the farthest 3 % of the photo, estimated by the worker with the depth mask. *Lens blur*: the circle of confusion is linear in the difference in nearness from the focus (the model gives inverse depth, which a thin lens's blur follows), minus half the depth of field, up to 2.5 % of the long edge; gathered at a scale where the largest disc is ≤ 16 texels (a 160-sample golden-angle gather, composed at full resolution). A sample counts if its own disc reaches the texel, a farther one only as far as the texel's own disc, so a sharp subject doesn't take in the blurred background behind it while a nearer blurred one spreads over what is behind it; samples weigh by the inverse of their disc's area, so a bright point becomes a bright disc. The depth map's edges are the photo's: the model's 518² map is upsampled against the photo (joint bilateral upsampling, Kopf et al. 2007, from the paper; `client/depth_refine.wgsl`), once per photo, capped at 2,048 on the long edge. A loupe tile is developed with the blur's reach of margin and matches the whole (engine test). Tap to focus reads the depth mask under the tap. Both fields are left out when off; an edit with either needs the module, the depth model with it, and is not rendered without (§4, "What an edit needs"). Checked in the browser with `web/scripts/depth-edges.mjs`.
 - Blending: `ev = global.ev + Σ wₖ · maskₖ.ev`, and likewise for WB multipliers, contrast, saturation and mixer values; the tone map's parameters blend toward the layer's, and each layer's curve applies after the global one by its weight. Up to 8 layers per photo, in a fixed-size uniform array.
 - Display: the selected mask shows as desaturation outside it, which keeps red and blue reserved for clipping.
 

@@ -52,7 +52,7 @@ let proofId;
 try {
 	const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
 	page.on('pageerror', (e) => console.error('[pageerror]', e.message));
-	await page.addInitScript(() => localStorage.removeItem('sidecar.proof'));
+	await page.addInitScript(() => localStorage.removeItem('tonality.proof'));
 	const open = async () => {
 		await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });
 		await page.getByRole('slider', { name: 'Exposure' }).first().waitFor({ state: 'attached', timeout: 60000 });

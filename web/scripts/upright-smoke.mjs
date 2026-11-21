@@ -49,7 +49,7 @@ async function lean(page, bytes) {
 try {
 	const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
 	// Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
-	await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`sidecar.more.${k}`, '1'); });
+	await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`tonality.more.${k}`, '1'); });
 	page.on('pageerror', (e) => console.error('[pageerror]', e.message));
 	const open = async () => {
 		await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });

@@ -9,6 +9,6 @@ node_modules
 /testdata/cache
 /testdata/parity-out
 /testdata/release-check
-/web/src/lib/color/sidecar_color.wasm
+/web/src/lib/color/tonality_color.wasm
 __pycache__/
 /deploy/installed

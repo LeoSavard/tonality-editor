@@ -8,7 +8,7 @@
 //! its edge on the way in, as the tool that made the table would have held it.
 
 use serde::{Deserialize, Serialize};
-use sidecar_uniform::Uniform;
+use tonality_uniform::Uniform;
 
 use crate::mat::{self, M3};
 use crate::params::{DisplaySpace, to_mat3};
@@ -173,7 +173,7 @@ impl Default for LookLut {
 }
 
 /// The LUT pass's uniform (`client/look.wgsl`, 128 bytes). Its WGSL declaration, `shaders/uniforms/look_params.wgsl`,
-/// is generated from this struct (`sidecar-uniform`).
+/// is generated from this struct (`tonality-uniform`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct LookParams {

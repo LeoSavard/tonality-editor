@@ -32,13 +32,13 @@ pub use params::{DevelopParams, DisplaySpace, EditParams, Packed, SourceKind, pa
 
 #[cfg(test)]
 mod uniforms {
-    use sidecar_uniform::Requirement as R;
+    use tonality_uniform::Requirement as R;
 
     /// `shaders/uniforms/` holds this crate's uniform structs as WGSL, generated from them, and naga lays
     /// each one out as Rust does. `npm run uniforms` in `web/` rewrites the files after a change.
     #[test]
     fn uniforms() {
-        sidecar_uniform::check::uniforms(
+        tonality_uniform::check::uniforms(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders"),
             &[
                 R::of::<crate::params::DevelopParams>(),

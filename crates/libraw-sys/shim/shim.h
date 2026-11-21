@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Flat C interface over the parts of LibRaw that Sidecar uses. Keeps Rust free of LibRaw's struct layout. */
+ * Flat C interface over the parts of LibRaw that Tonalité uses. Keeps Rust free of LibRaw's struct layout. */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

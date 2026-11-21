@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: detail/common.wgsl
 // Detail band d = fine − coarse, soft-thresholded per channel and added to the accumulated details.
 // a = luma threshold at full strength, b = chroma threshold (both already scaled by this band's noise level);

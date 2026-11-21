@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/composite_params.wgsl
 // Composite one stroke's coverage onto a mask: paint (b + (1 − b)·c) or erase (b·(1 − c)), or copy the base
 // alone to start a mask from the one the models made — through the layer's range when it has one, so a depth

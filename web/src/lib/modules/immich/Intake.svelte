@@ -166,7 +166,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 					</div>
 				{:else}
 					<p class="mt-1 text-fg-2">
-						Nothing in it has been exported yet, so there is no photo Sidecar is willing to remove for you — each one is the only copy of its
+						Nothing in it has been exported yet, so there is no photo Tonalité is willing to remove for you — each one is the only copy of its
 						own work. Export what you want to keep, or remove one below.
 					</p>
 					<div class="mt-2">

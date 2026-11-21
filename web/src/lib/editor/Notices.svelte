@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-What the editor has to say about this photo's edit, above its tools: no WebGPU here, a newer Sidecar's edit, a folder it
+What the editor has to say about this photo's edit, above its tools: no WebGPU here, a newer Tonalité's edit, a folder it
 can't write in, changes restored from this device or left from before another device saved, a sidecar saved for
 another file, a save that branched. Each says what happened and what can be done about it. -->
 <script lang="ts">
@@ -14,10 +14,10 @@ another file, a save that branched. Each says what happened and what can be done
 	{#if ed.fallback}
 		<p class={box}>This browser has no WebGPU, so the server develops the photo — the same result, but it updates when you let go of a slider rather than as you drag. Safari 26 or a current Chromium edits live.</p>
 	{/if}
-	{#if ed.readOnly}<p class={box}>This photo was edited with a newer Sidecar. Update Sidecar to change it.</p>{/if}
+	{#if ed.readOnly}<p class={box}>This photo was edited with a newer Tonalité. Update Tonalité to change it.</p>{/if}
 	{#if !ed.readOnly && ed.session.write !== 'ok'}
 		<div class="{box} grid gap-2">
-			<p class="text-warning">{ed.session.write === 'read-only' ? 'This folder is mounted read-only' : "Sidecar's account may not write in this folder"}, so edits stay on this device as a draft. Export still works.</p>
+			<p class="text-warning">{ed.session.write === 'read-only' ? 'This folder is mounted read-only' : "Tonalité's account may not write in this folder"}, so edits stay on this device as a draft. Export still works.</p>
 			{#if ed.session.dirty}<div><Button onclick={() => ed.session.discardDraft()}>Discard this device's changes</Button></div>{/if}
 		</div>
 	{/if}

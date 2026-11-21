@@ -1,5 +1,5 @@
 name: binary
-# One file that is the whole program: `sidecar` with the web app compiled in (docs/SERVERLESS.md). Linux x86-64
+# One file that is the whole program: `tonality` with the web app compiled in (docs/SERVERLESS.md). Linux x86-64
 # only so far; macOS and Windows need LibRaw's build checked there first.
 on:
   push:
@@ -20,16 +20,16 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: sudo apt-get update && sudo apt-get install -y libjpeg-dev zlib1g-dev pkg-config
       # The web app imports generated files that are not in git: the composed WGSL and the colour maths as wasm.
-      - run: cargo run -p sidecar-shaders -- web/src/lib/gpu/wgsl
-      - run: cargo build --release -p sidecar-color-wasm --target wasm32-unknown-unknown
-      - run: cp target/wasm32-unknown-unknown/release/sidecar_color_wasm.wasm web/src/lib/color/sidecar_color.wasm
+      - run: cargo run -p tonality-shaders -- web/src/lib/gpu/wgsl
+      - run: cargo build --release -p tonality-color-wasm --target wasm32-unknown-unknown
+      - run: cp target/wasm32-unknown-unknown/release/tonality_color_wasm.wasm web/src/lib/color/tonality_color.wasm
       - working-directory: web
         run: npm ci && npm run build
-      - run: cargo build --release -p sidecar --features embed-web
+      - run: cargo build --release -p tonality --features embed-web
       - run: |
-          mkdir dist && cp target/release/sidecar dist/ && cp LICENSE NOTICE THIRD_PARTY_NOTICES.md dist/
-          tar -C dist -czf sidecar-${GITHUB_REF_NAME}-linux-x86_64.tar.gz .
+          mkdir dist && cp target/release/tonality dist/ && cp LICENSE NOTICE THIRD_PARTY_NOTICES.md dist/
+          tar -C dist -czf tonality-${GITHUB_REF_NAME}-linux-x86_64.tar.gz .
       - uses: actions/upload-artifact@v4
         with:
-          name: sidecar-linux-x86_64
-          path: sidecar-*-linux-x86_64.tar.gz
+          name: tonality-linux-x86_64
+          path: tonality-*-linux-x86_64.tar.gz

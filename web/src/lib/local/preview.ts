@@ -3,7 +3,7 @@
 // shown before anything is decoded. Shown the moment a RAW is chosen on the device (docs/SERVERLESS.md),
 // with nothing uploaded and no RAW decoder involved.
 //
-// Every RAW format Sidecar opens stores it as a plain JPEG somewhere in the file — in a TIFF IFD (NEF, CR2,
+// Every RAW format Tonalité opens stores it as a plain JPEG somewhere in the file — in a TIFF IFD (NEF, CR2,
 // ARW, DNG, PEF), as a tag's value (RW2), behind a fixed header (RAF), in an ISO BMFF box (CR3) — so instead of
 // one parser per format this finds JPEG streams by their own structure. Each candidate is walked marker
 // segment by marker segment, which steps over the thumbnail nested inside a preview's EXIF, and is kept only if

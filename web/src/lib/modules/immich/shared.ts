@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// A photo shared to Sidecar from the phone, kept on the phone until it is either found or imported.
+// A photo shared to Tonalité from the phone, kept on the phone until it is either found or imported.
 //
 // The share target opens a photo by its checksum, which only finds one the server can already see. A photo
 // that isn't in the library yet, or any photo in a deployment with no Immich, matches nothing; without this
@@ -9,7 +9,7 @@
 //
 // Used from the service worker and from pages, so it touches neither the DOM nor SvelteKit.
 
-const CACHE = 'sidecar-shared';
+const CACHE = 'tonality-shared';
 /** RAW files run to a hundred megabytes: keep the last few shares, and none for longer than a day. */
 const KEEP = 3;
 const MAX_AGE_MS = 24 * 3600 * 1000;

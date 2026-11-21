@@ -26,7 +26,10 @@ use crate::App;
 use crate::immich::{Immich, ImmichConfig};
 use crate::person::Person;
 
-pub const COOKIE: &str = "sidecar_session";
+pub const COOKIE: &str = "tonality_session";
+/// The cookie's name before Tonalité (2026-11-21): still read, so nobody is signed out by the rename; a new
+/// sign-in sets `COOKIE`.
+const COOKIE_BEFORE: &str = "sidecar_session";
 
 /// What sign-in needs: the Immich it signs in to, the install's secret, and whether the cookie is `Secure`.
 pub struct SignIn {
@@ -107,7 +110,7 @@ fn seal(secret: &[u8; 32], plain: &str) -> String {
     getrandom::fill(&mut nonce).expect("system randomness");
     let mut buf = plain.as_bytes().to_vec();
     cipher
-        .encrypt_in_place(&nonce.into(), b"sidecar-api-key", &mut buf)
+        .encrypt_in_place(&nonce.into(), b"tonality-api-key", &mut buf)
         .expect("encryption");
     let mut out = nonce.to_vec();
     out.extend(buf);
@@ -120,7 +123,7 @@ fn open(secret: &[u8; 32], sealed: &str) -> Option<String> {
     let cipher = ChaCha20Poly1305::new(secret.into());
     let mut buf = ct.to_vec();
     cipher
-        .decrypt_in_place(nonce.into(), b"sidecar-api-key", &mut buf)
+        .decrypt_in_place(nonce.into(), b"tonality-api-key", &mut buf)
         .ok()?;
     String::from_utf8(buf).ok()
 }
@@ -145,7 +148,7 @@ fn cookie_value<'a>(parts: &'a Parts, name: &str) -> Option<&'a str> {
 }
 
 async fn person_from(parts: &Parts, app: &App, s: &SignIn) -> Option<Person> {
-    let sid = cookie_value(parts, COOKIE)?;
+    let sid = cookie_value(parts, COOKIE).or_else(|| cookie_value(parts, COOKIE_BEFORE))?;
     let rec: SessionRecord = app.store.get("sessions", sid).await?;
     Some(Person {
         id: rec.user_id,
@@ -196,7 +199,7 @@ pub async fn layer(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
                 .collect();
             Redirect::to(&format!("/signin?next={encoded}")).into_response()
         }
-        None => (StatusCode::UNAUTHORIZED, "Sign in to Sidecar first.").into_response(),
+        None => (StatusCode::UNAUTHORIZED, "Sign in to Tonalité first.").into_response(),
     }
 }
 
@@ -258,7 +261,7 @@ pub struct SignInBody {
 pub struct SessionInfo {
     name: String,
     email: String,
-    /// Whether this Sidecar has sign-in at all.
+    /// Whether this Tonalité has sign-in at all.
     auth_required: bool,
 }
 
@@ -266,7 +269,7 @@ pub struct SessionInfo {
 pub async fn sign_in(State(app): State<Arc<App>>, Json(body): Json<SignInBody>) -> Response {
     let key = body.api_key.trim();
     let Some(s) = app.signin.as_ref() else {
-        return (StatusCode::NOT_FOUND, "This Sidecar has no sign-in.").into_response();
+        return (StatusCode::NOT_FOUND, "This Tonalité has no sign-in.").into_response();
     };
     let me = match s.immich.me(key).await {
         Ok(me) => me,
@@ -280,7 +283,7 @@ pub async fn sign_in(State(app): State<Arc<App>>, Json(body): Json<SignInBody>) 
         is_admin: me.is_admin,
         storage_label: me.storage_label,
         api_key_sealed: seal(&s.secret, key),
-        created_at: sidecar_xmp::utc_now(),
+        created_at: tonality_xmp::utc_now(),
     };
     if let Err(e) = app.store.put("sessions", &sid, &rec).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")).into_response();
@@ -323,7 +326,8 @@ pub async fn session(State(app): State<Arc<App>>, parts: Parts) -> Response {
 
 /// `DELETE /api/session` — sign out.
 pub async fn sign_out(State(app): State<Arc<App>>, parts: Parts) -> Response {
-    if let Some(sid) = cookie_value(&parts, COOKIE) {
+    if let Some(sid) = cookie_value(&parts, COOKIE).or_else(|| cookie_value(&parts, COOKIE_BEFORE))
+    {
         app.store.delete("sessions", sid).await;
     }
     (

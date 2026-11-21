@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # LibRaw and the native shim, built for the browser with Emscripten (docs/SERVERLESS.md). Writes
-# web/static/libraw/sidecar_libraw.{js,wasm}, which are build products and not committed. The web app serves them
+# web/static/libraw/tonality_libraw.{js,wasm}, which are build products and not committed. The web app serves them
 # at /libraw/, and the editor's RAW worker (web/src/lib/local/raw.worker.ts) loads them from there at run time.
 #
 # The object list is LibRaw's own (LIB_OBJECTS in third_party/libraw/Makefile.dist), as crates/libraw-sys/build.rs
@@ -13,7 +13,7 @@ root="$(cd "$here/../.." && pwd)"
 libraw="$root/third_party/libraw"
 shim="$root/crates/libraw-sys/shim"
 out="$root/web/static/libraw"
-obj="${SIDECAR_LIBRAW_WASM_OBJ:-$root/web/libraw/.obj}"
+obj="${TONALITY_LIBRAW_WASM_OBJ:-$root/web/libraw/.obj}"
 mkdir -p "$out" "$obj"
 
 objects=$(sed -n '/^LIB_OBJECTS=/,/^$/p' "$libraw/Makefile.dist" | tr ' \\' '\n\n' | sed -n 's#^object/\(.*\)\.o$#\1#p')
@@ -32,9 +32,9 @@ printf '%s\n' "${sources[@]}" | xargs -P "$(nproc)" -I{} sh -c \
   'f="$1"; shift; o="'"$obj"'/$(basename "$f" .cpp).o"; [ "$o" -nt "$f" ] || em++ "$@" -c "$f" -o "$o"' _ {} "${cflags[@]}"
 
 exports='["_scw_open","_scw_strerror","_scw_info","_scw_mosaic","_scw_mosaic_data","_scw_close","_malloc","_free"]'
-em++ -O3 -fwasm-exceptions "$obj"/*.o -o "$out/sidecar_libraw.js" \
+em++ -O3 -fwasm-exceptions "$obj"/*.o -o "$out/tonality_libraw.js" \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createLibRaw -sENVIRONMENT=web,worker \
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=4GB -sFILESYSTEM=0 \
   -sEXPORTED_FUNCTIONS="$exports" -sEXPORTED_RUNTIME_METHODS='["HEAPU8","HEAPU16","UTF8ToString"]'
-# Its types are web/src/lib/local/sidecar_libraw.d.ts; the file itself is served as it is, never bundled.
+# Its types are web/src/lib/local/tonality_libraw.d.ts; the file itself is served as it is, never bundled.
 ls -l "$out"

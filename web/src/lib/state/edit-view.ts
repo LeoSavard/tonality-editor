@@ -66,7 +66,7 @@ export function project(m: number[][], [x, y]: [number, number]): [number, numbe
 	return [(m[0][0] * x + m[0][1] * y + m[0][2]) / w, (m[1][0] * x + m[1][1] * y + m[1][2]) / w];
 }
 
-/** Where the Whites slider reads 0: `sidecar_color::params::DEFAULT_WHITE_EV`, which a test there holds this to. */
+/** Where the Whites slider reads 0: `tonality_color::params::DEFAULT_WHITE_EV`, which a test there holds this to. */
 export const WHITE_ZERO_EV = 3.63;
 
 /** Slider positions, from the stored parameters. */
@@ -94,7 +94,7 @@ const FILM_NAMES: Record<string, string> = {
 /** Black and white's lights, as History names them. */
 const LIGHT_NAMES: Record<string, string> = { daylight: 'Daylight', tungsten: 'Tungsten light', 'white-balance': 'Light from white balance' };
 
-/** A grain's size on a 35 mm frame, in µm, from its 0–100 slider: `Grain::microns` in sidecar-color. */
+/** A grain's size on a 35 mm frame, in µm, from its 0–100 slider: `Grain::microns` in tonality-color. */
 export const grainMicrons = (size: number) => 5 * 8 ** (Math.min(Math.max(size, 0), 100) / 100);
 
 const CONTROLS: Control[] = [

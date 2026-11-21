@@ -5,13 +5,13 @@
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use sidecar_color::camera::CameraColor;
-use sidecar_color::lens::{LensParams, LensProfile};
-use sidecar_color::{DisplaySpace, EditParams, Packed, SourceKind};
-use sidecar_engine::{MosaicInput, RgbaF32};
-use sidecar_raw::RawFile;
 use std::path::{Path, PathBuf};
 use tokio::sync::mpsc::UnboundedSender as Sender;
+use tonality_color::camera::CameraColor;
+use tonality_color::lens::{LensParams, LensProfile};
+use tonality_color::{DisplaySpace, EditParams, Packed, SourceKind};
+use tonality_engine::{MosaicInput, RgbaF32};
+use tonality_raw::RawFile;
 
 const SRGB_ICC: &[u8] = include_bytes!("../../../assets/icc/sRGB-v4.icc");
 const P3_ICC: &[u8] = include_bytes!("../../../assets/icc/DisplayP3-v4.icc");
@@ -68,17 +68,17 @@ pub enum Progress {
 }
 
 pub struct Kit {
-    pub gpu: sidecar_engine::Gpu,
-    pub ingest: sidecar_engine::Ingest,
-    pub develop: sidecar_engine::DevelopPass,
-    pub detail: sidecar_engine::detail::Detail,
-    pub lens: sidecar_engine::lens::LensPass,
-    pub warp: sidecar_engine::warp::WarpPass,
-    pub brush: sidecar_engine::brush::Brush,
-    pub retouch: sidecar_engine::retouch::RetouchPass,
+    pub gpu: tonality_engine::Gpu,
+    pub ingest: tonality_engine::Ingest,
+    pub develop: tonality_engine::DevelopPass,
+    pub detail: tonality_engine::detail::Detail,
+    pub lens: tonality_engine::lens::LensPass,
+    pub warp: tonality_engine::warp::WarpPass,
+    pub brush: tonality_engine::brush::Brush,
+    pub retouch: tonality_engine::retouch::RetouchPass,
     /// Lens blur and haze by distance (module `depth`).
     #[cfg(feature = "depth")]
-    pub depth: sidecar_engine::depth::DepthPass,
+    pub depth: tonality_engine::depth::DepthPass,
     pub lensfun: std::sync::Arc<crate::lensfun::Lensfun>,
 }
 
@@ -94,14 +94,14 @@ pub fn retouch(
     if edit.spots.is_empty() {
         return None;
     }
-    let m = sidecar_color::geometry::sensor_from_oriented(flip);
+    let m = tonality_color::geometry::sensor_from_oriented(flip);
     let size = [source.width(), source.height()];
     let spots: Vec<_> = edit
         .spots
         .iter()
         .map(|s| {
-            sidecar_engine::retouch::PixelSpot::new(s, size, |p| {
-                sidecar_color::geometry::map(&m, p)
+            tonality_engine::retouch::PixelSpot::new(s, size, |p| {
+                tonality_color::geometry::map(&m, p)
             })
         })
         .collect();
@@ -111,9 +111,9 @@ pub fn retouch(
     Some(kit.retouch.apply(&kit.gpu, source, &spots, wb))
 }
 
-pub fn detail_settings(edit: &EditParams) -> sidecar_engine::detail::DetailSettings {
+pub fn detail_settings(edit: &EditParams) -> tonality_engine::detail::DetailSettings {
     let d = &edit.detail;
-    sidecar_engine::detail::DetailSettings {
+    tonality_engine::detail::DetailSettings {
         denoise_luminance: d.denoise_luminance as f32,
         denoise_chroma: d.denoise_chroma as f32,
         sharpen_amount: d.sharpen_amount as f32,
@@ -127,7 +127,7 @@ pub fn detail_settings(edit: &EditParams) -> sidecar_engine::detail::DetailSetti
             .filter(|(_, m)| {
                 m.renders_with(&crate::PROVIDED) && (m.noise != 0.0 || m.sharpness != 0.0)
             })
-            .map(|(slot, m)| sidecar_engine::detail::LayerDetail {
+            .map(|(slot, m)| tonality_engine::detail::LayerDetail {
                 slot,
                 noise: m.noise as f32,
                 sharpness: m.sharpness as f32,
@@ -155,7 +155,7 @@ pub struct Rendering {
 
 impl Rendering {
     /// For a texture oriented as the file says — a proxy.
-    pub fn of(info: &sidecar_raw::RawInfo) -> Self {
+    pub fn of(info: &tonality_raw::RawInfo) -> Self {
         let [w, h] = info.sensor_size();
         Self {
             color: info.color.clone(),
@@ -178,12 +178,12 @@ impl Rendering {
     }
 
     pub fn pack(&self, edit: &EditParams, display: DisplaySpace) -> Packed {
-        let with = sidecar_color::params::Provided {
+        let with = tonality_color::params::Provided {
             stock: crate::stocks::for_edit(edit).map(|s| (*s).clone()),
             slide: crate::stocks::slide_for_edit(edit).map(|s| s.model),
             ..crate::PROVIDED
         };
-        sidecar_color::params::pack_with(edit, &self.color, self.kind, display, &with)
+        tonality_color::params::pack_with(edit, &self.color, self.kind, display, &with)
     }
 
     /// The lens pass's uniforms for this edit over a texture holding the whole frame at `frame` pixels, with
@@ -197,9 +197,9 @@ impl Rendering {
         in_offset: [f64; 2],
     ) -> Option<LensParams> {
         let (profile, lens) = (self.lens.as_ref()?, edit.lens.as_ref()?);
-        let e = sidecar_color::lens::effective(profile, lens, self.sensor_aspect);
+        let e = tonality_color::lens::effective(profile, lens, self.sensor_aspect);
         (e.flags != 0).then(|| {
-            sidecar_color::lens::pack(
+            tonality_color::lens::pack(
                 &e,
                 profile.center,
                 frame,
@@ -237,10 +237,10 @@ impl Rendering {
         if let Some(lens) = &mut geometry.lens {
             lens.vignetting = 0.0;
         }
-        let to_source = sidecar_color::geometry::sensor_from_oriented(flip);
+        let to_source = tonality_color::geometry::sensor_from_oriented(flip);
         edit.masks
             .iter()
-            .take(sidecar_color::params::MAX_MASKS)
+            .take(tonality_color::params::MAX_MASKS)
             .enumerate()
             .map(|(i, layer)| {
                 if !layer.renders_with(&crate::PROVIDED) {
@@ -252,7 +252,7 @@ impl Rendering {
                 let size = frame.map(|v| ((v as f64 * scale).round() as u32).max(1));
                 let base = match (
                     &layer.gradient,
-                    layer.mask == sidecar_color::params::GRADIENT,
+                    layer.mask == tonality_color::params::GRADIENT,
                 ) {
                     // A gradient is drawn, in the source's orientation, from where it sits in the photo as
                     // shown.
@@ -265,15 +265,15 @@ impl Rendering {
                         Some(kit.brush.gradient(
                             &kit.gpu,
                             &g.uniform(shown, size, |p| {
-                                sidecar_color::geometry::map(&to_source, p)
+                                tonality_color::geometry::map(&to_source, p)
                             }),
                         ))
                     }
                     // A colour range's selection comes in the proxy's frame, oriented as the photo is shown.
                     _ => masks.get(i).cloned().flatten().map(|m| {
-                        sidecar_engine::upload_rgba16(
+                        tonality_engine::upload_rgba16(
                             &kit.gpu,
-                            &m.oriented(sidecar_engine::inverse_flip(flip)),
+                            &m.oriented(tonality_engine::inverse_flip(flip)),
                         )
                     }),
                 };
@@ -285,8 +285,8 @@ impl Rendering {
                     .strokes
                     .iter()
                     .map(|s| {
-                        sidecar_engine::brush::stroke_px(s, size, |p| {
-                            sidecar_color::geometry::map(&to_source, p)
+                        tonality_engine::brush::stroke_px(s, size, |p| {
+                            tonality_color::geometry::map(&to_source, p)
                         })
                     })
                     .collect();
@@ -294,7 +294,7 @@ impl Rendering {
                     &kit.gpu,
                     base.as_ref(),
                     size,
-                    sidecar_color::params::MaskRange::uniform(layer.range.as_ref()),
+                    tonality_color::params::MaskRange::uniform(layer.range.as_ref()),
                     &strokes,
                 );
                 let painted = match &layer.edge {
@@ -323,11 +323,11 @@ impl Rendering {
     ) -> Option<wgpu::Texture> {
         let g = edit.geometry.as_ref().filter(|g| !g.is_identity())?;
         let picture = oriented_size([developed.width(), developed.height()], flip);
-        let out = sidecar_color::geometry::output_size(g, picture);
+        let out = tonality_color::geometry::output_size(g, picture);
         Some(kit.warp.apply(
             &kit.gpu,
             developed,
-            &sidecar_color::geometry::warp_params(g, picture, flip, out, [0.0; 2], out, [0.0; 2]),
+            &tonality_color::geometry::warp_params(g, picture, flip, out, [0.0; 2], out, [0.0; 2]),
         ))
     }
 }
@@ -351,10 +351,10 @@ pub fn masks_for<'a>(
     frame: [f32; 4],
     look: Option<&'a crate::luts::Loaded>,
     slide: Option<&'a crate::stocks::Ready>,
-) -> sidecar_engine::Masks<'a> {
+) -> tonality_engine::Masks<'a> {
     let mut params = packed.masks;
     params.frame = frame;
-    sidecar_engine::Masks {
+    tonality_engine::Masks {
         params,
         textures: textures.iter().map(Option::as_ref).collect(),
         curves: &packed.mask_curves,
@@ -375,9 +375,9 @@ pub fn masks_for<'a>(
 /// from LibRaw and the demosaic; a JPEG, HEIC or TIFF was developed by whatever wrote it, so it is decoded
 /// straight to display-linear light, with a colour model standing for its own primaries.
 pub fn full_source_for(kit: &Kit, path: &Path) -> Result<(wgpu::Texture, i32, Rendering)> {
-    if sidecar_raw::decoded::is_supported(path) {
-        let exif = sidecar_raw::decoded::exif(path);
-        let decoded = sidecar_raw::decoded::decode(path, exif.orientation_flip, exif.space)?;
+    if tonality_raw::decoded::is_supported(path) {
+        let exif = tonality_raw::decoded::exif(path);
+        let decoded = tonality_raw::decoded::decode(path, exif.orientation_flip, exif.space)?;
         let img = RgbaF32 {
             width: decoded.width,
             height: decoded.height,
@@ -385,20 +385,20 @@ pub fn full_source_for(kit: &Kit, path: &Path) -> Result<(wgpu::Texture, i32, Re
         };
         let rendering = Rendering::developed(decoded.space.camera_color());
         return Ok((
-            sidecar_engine::upload_rgba16(&kit.gpu, &img),
+            tonality_engine::upload_rgba16(&kit.gpu, &img),
             decoded.pending_flip,
             rendering,
         ));
     }
-    if sidecar_raw::linear_dng::is_supported(path) {
+    if tonality_raw::linear_dng::is_supported(path) {
         // Held to the largest texture the GPU takes: a merged panorama can be several times wider.
         let info = kit.lensfun.described(
             path,
-            sidecar_raw::linear_dng::info(path, &sidecar_raw::decoded::exif(path))?,
+            tonality_raw::linear_dng::info(path, &tonality_raw::decoded::exif(path))?,
         );
         let mut rendering = Rendering::of(&info);
         rendering.lens_flip = 0;
-        let d = sidecar_raw::linear_dng::decode(
+        let d = tonality_raw::linear_dng::decode(
             path,
             kit.gpu.device.limits().max_texture_dimension_2d,
         )?;
@@ -408,7 +408,7 @@ pub fn full_source_for(kit: &Kit, path: &Path) -> Result<(wgpu::Texture, i32, Re
             data: d.rgba,
         };
         return Ok((
-            sidecar_engine::upload_rgba16(&kit.gpu, &img),
+            tonality_engine::upload_rgba16(&kit.gpu, &img),
             info.orientation_flip,
             rendering,
         ));
@@ -445,7 +445,7 @@ pub fn full_source(kit: &Kit, raw: &mut RawFile) -> Result<(wgpu::Texture, i32)>
             // applied. Clipping is flagged as the proxy flags it, so the two agree on what was clipped.
             let linear = raw.develop_linear(false)?;
             (
-                sidecar_engine::upload_rgba16(
+                tonality_engine::upload_rgba16(
                     &kit.gpu,
                     &RgbaF32 {
                         width: linear.width,
@@ -491,7 +491,7 @@ pub fn icc_for(space: DisplaySpace) -> &'static [u8] {
     match space {
         DisplaySpace::Srgb => SRGB_ICC,
         DisplaySpace::DisplayP3 => P3_ICC,
-        DisplaySpace::Rec2020 => REC2020.get_or_init(sidecar_color::icc::rec2020),
+        DisplaySpace::Rec2020 => REC2020.get_or_init(tonality_color::icc::rec2020),
     }
 }
 
@@ -568,7 +568,7 @@ fn copy_metadata(raw: &Path, out: &Path, width: u32, height: u32) -> Result<()> 
         ])
         .arg(format!("-ExifImageWidth={width}"))
         .arg(format!("-ExifImageHeight={height}"))
-        .arg(format!("-Software=Sidecar {}", env!("CARGO_PKG_VERSION")))
+        .arg(format!("-Software=Tonality {}", env!("CARGO_PKG_VERSION")))
         .arg(out)
         .status()
     {
@@ -616,7 +616,7 @@ pub fn render(
         stage(tx, "detail", 0.35);
         let noise = kit.detail.noise(&kit.gpu, &source)?;
         let frame = [0.0, 0.0, source.width() as f32, source.height() as f32];
-        let layer_masks = sidecar_engine::detail::DetailMasks {
+        let layer_masks = tonality_engine::detail::DetailMasks {
             textures: mask_textures.iter().map(Option::as_ref).collect(),
             frame,
         };
@@ -657,10 +657,10 @@ pub fn render(
         Some(warped) => {
             stage(tx, "geometry", 0.55);
             drop(developed);
-            sidecar_engine::read_rgba16(&kit.gpu, &warped)?
+            tonality_engine::read_rgba16(&kit.gpu, &warped)?
         }
         None => {
-            let img = sidecar_engine::read_rgba16(&kit.gpu, &developed)?;
+            let img = tonality_engine::read_rgba16(&kit.gpu, &developed)?;
             drop(developed);
             img.oriented(flip)
         }
@@ -679,9 +679,9 @@ pub fn render(
 
     stage(tx, "metadata", 0.88);
     copy_metadata(&req.path, &tmp, img.width, img.height)?;
-    sidecar_xmp::embed_in_image(&tmp, &req.sidecar)?;
+    tonality_xmp::embed_in_image(&tmp, &req.sidecar)?;
     std::fs::rename(&tmp, &out)?;
-    let sha1 = sidecar_xmp::sha1_file(&out)?;
+    let sha1 = tonality_xmp::sha1_file(&out)?;
     let bytes = std::fs::metadata(&out)?.len();
     Ok(Progress::Done {
         file: req.file_name.clone(),

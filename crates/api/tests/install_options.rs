@@ -51,9 +51,9 @@ fn options() -> Options {
     toml::from_str(&read("deploy/options.toml")).expect("deploy/options.toml")
 }
 
-/// `crates/sidecar/Cargo.toml`'s features, each with what it turns on.
+/// `crates/tonality/Cargo.toml`'s features, each with what it turns on.
 fn features() -> BTreeMap<String, Vec<String>> {
-    let manifest: toml::Value = toml::from_str(&read("crates/sidecar/Cargo.toml")).unwrap();
+    let manifest: toml::Value = toml::from_str(&read("crates/tonality/Cargo.toml")).unwrap();
     manifest["features"]
         .as_table()
         .unwrap()
@@ -114,7 +114,7 @@ fn the_options_are_the_full_builds_modules() {
     let offered: BTreeSet<&str> = opts.option.iter().map(|o| o.feature.as_str()).collect();
     assert_eq!(
         offered, full,
-        "deploy/options.toml's features against crates/sidecar/Cargo.toml's `full`"
+        "deploy/options.toml's features against crates/tonality/Cargo.toml's `full`"
     );
 
     let mut ids = BTreeSet::new();
@@ -157,7 +157,7 @@ fn the_options_are_the_full_builds_modules() {
 fn the_options_are_what_capabilities_report() {
     let opts = options();
     let ids: BTreeSet<&str> = opts.option.iter().map(|o| o.id.as_str()).collect();
-    let built: BTreeSet<&str> = sidecar_api::MODULES.iter().copied().collect();
+    let built: BTreeSet<&str> = tonality_api::MODULES.iter().copied().collect();
     assert!(
         built.is_subset(&ids),
         "MODULES {built:?} against the options {ids:?}"
@@ -187,7 +187,7 @@ fn the_options_are_the_modules_documented() {
     let mut documented = BTreeSet::new();
     for row in table.lines().filter(|l| l.starts_with("| **")) {
         let cell = row.split(" | ").nth(1).expect("a Feature column");
-        if cell.contains("sidecar-devtools") {
+        if cell.contains("tonality-devtools") {
             continue;
         }
         let feature = cell.split('`').nth(1).expect("the feature in backticks");

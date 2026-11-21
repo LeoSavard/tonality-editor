@@ -7,9 +7,9 @@ original API, the original repository layout and models, and the build order.
 
 Three services beside an existing Immich install, shipped as one Apache-2.0 Docker image on GitHub Container Registry:
 
-- **sidecar-web** — SvelteKit web app. Opens from an iOS Shortcut in Safari (primary) or the Android share sheet, renders a 16-bit linear proxy through a WGSL develop pipeline in WebGPU, computes the histogram on the GPU.
-- **sidecar-api** — Rust (axum). Resolves a shared photo to its original on disk, reads and writes XMP sidecars (the only process that can write into the libraries), schedules jobs, streams export progress over SSE, uploads versions to Immich and stacks them.
-- **sidecar-worker** — Rust. LibRaw decode plus wgpu on Vulkan on the RTX card: ingest (demosaic, highlight reconstruction, proxy), 1:1 loupe tiles, full-resolution export. Mounts the libraries read-only.
+- **tonality-web** — SvelteKit web app. Opens from an iOS Shortcut in Safari (primary) or the Android share sheet, renders a 16-bit linear proxy through a WGSL develop pipeline in WebGPU, computes the histogram on the GPU.
+- **tonality-api** — Rust (axum). Resolves a shared photo to its original on disk, reads and writes XMP sidecars (the only process that can write into the libraries), schedules jobs, streams export progress over SSE, uploads versions to Immich and stacks them.
+- **tonality-worker** — Rust. LibRaw decode plus wgpu on Vulkan on the RTX card: ingest (demosaic, highlight reconstruction, proxy), 1:1 loupe tiles, full-resolution export. Mounts the libraries read-only.
 
 One rule holds the design together: **every develop module is written once in WGSL** and runs both in the browser (WebGPU — Metal underneath on iPhone) and on the server (wgpu → Vulkan). Preview and export are the same code, so what the user approved on the phone is what gets rendered.
 
@@ -26,7 +26,7 @@ Everything the plan selected stays. These points either can't work as written or
 | Breaks | Proxy as "16-bit half-float OpenEXR or PNG" | PNG has no half-float type; browsers decode 16-bit PNG to 8 bits and can't decode EXR natively. | Raw little-endian RGBA16F bytes with HTTP compression, handed to `writeTexture` into an `rgba16float` texture unchanged. | 5 |
 | Breaks | Highlight recovery kicks in when exposure pushes values above 1.0 | In a float pipeline ×2^EV loses nothing; clipping happened at the sensor. Clamping at 1.0 before tone mapping throws away the range that recovery needs. | No clamp in linear stages. Reconstruction runs on the server against the sensor saturation mask; per-pixel clip coverage ships in the proxy's alpha channel for a cheap client-side blend. | 5, 7 |
 | Breaks | Client WebGPU shaders; server "headless compute shaders" | Two implementations of the same math drift; the export stops matching the preview. | WGSL single source, wgpu on the server, parity checks in CI and on the iPhone itself. | 7, 12 |
-| Refine | AMaZE on the GPU via LibRaw | LibRaw demosaics on the CPU only; AMaZE has no production GPU implementation (darktable runs it on CPU). | RCD on the GPU for Bayer (close to AMaZE, GPU-friendly); Markesteijn 3-pass on the GPU for X-Trans. Port from vkdt's GLSL compute shaders (BSD-2-Clause) and LibRaw's X-Trans code (LGPL-2.1 or CDDL-1.0): both sit closer to WGSL than darktable's OpenCL and fit Sidecar's Apache-2.0 image (§12). AMaZE exists only as GPL-3.0 code and is left out. | 5, 12 |
+| Refine | AMaZE on the GPU via LibRaw | LibRaw demosaics on the CPU only; AMaZE has no production GPU implementation (darktable runs it on CPU). | RCD on the GPU for Bayer (close to AMaZE, GPU-friendly); Markesteijn 3-pass on the GPU for X-Trans. Port from vkdt's GLSL compute shaders (BSD-2-Clause) and LibRaw's X-Trans code (LGPL-2.1 or CDDL-1.0): both sit closer to WGSL than darktable's OpenCL and fit Tonalité's Apache-2.0 image (§12). AMaZE exists only as GPL-3.0 code and is left out. | 5, 12 |
 | Refine | Static camera → Rec.2020 matrix; temperature-only WB | DNG dual-illuminant matrices are interpolated by white balance. Temperature alone can't neutralize green/magenta casts. | CPU recomputes the matrix on every WB change; add a Tint control. | 7 |
 | Refine | HSL with piecewise-linear bands | HSL isn't perceptual (lightness moves with hue); piecewise bands tear at band edges. | Same 8-band Hue/Saturation/Luminance controls, evaluated in OKLCh with overlapping raised-cosine weights that sum to 1. | 7 |
 | Refine | Cubic splines for curves | Natural cubic splines overshoot and can invert tones between control points. | Monotone cubic (Fritsch–Carlson), baked to a 4,096-entry LUT on each edit. | 7 |
@@ -38,7 +38,7 @@ Everything the plan selected stays. These points either can't work as written or
 ## 2. Topology
 
 ```
-iPhone: Immich app ──share──▶ Shortcut (hash · name · date) ──Open URL──▶ Safari editor ──HTTPS──▶ Caddy ──▶ sidecar-api ──jobs──▶ sidecar-worker
+iPhone: Immich app ──share──▶ Shortcut (hash · name · date) ──Open URL──▶ Safari editor ──HTTPS──▶ Caddy ──▶ tonality-api ──jobs──▶ tonality-worker
                                                                                                              │   ▲ lookup/upload/stack   │
                                                                                                              │   └──── immich-server     │
                                                                                                rw, *.xmp only▼                           ▼ ro
@@ -47,8 +47,8 @@ iPhone: Immich app ──share──▶ Shortcut (hash · name · date) ──Op
 
 | Container | Runs | Library mounts | Other mounts | Network |
 |---|---|---|---|---|
-| sidecar-api | HTTP, auth, `/open` and resolve, XMP read/write, job scheduler, SSE, Immich client, static web build | `/library/external`, `/library/internal` rw — writes `*.xmp` only | `/cache` ro, `/state` rw (sessions, recent list, outbox manifests), `sidecar.toml` ro | Caddy, immich-server, worker |
-| sidecar-worker | LibRaw + wgpu (Vulkan): ingest, loupe, export | `/library/external`, `/library/internal` ro | `/cache` rw | internal only |
+| tonality-api | HTTP, auth, `/open` and resolve, XMP read/write, job scheduler, SSE, Immich client, static web build | `/library/external`, `/library/internal` rw — writes `*.xmp` only | `/cache` ro, `/state` rw (sessions, recent list, outbox manifests), `tonality.toml` ro | Caddy, immich-server, worker |
+| tonality-worker | LibRaw + wgpu (Vulkan): ingest, loupe, export | `/library/external`, `/library/internal` ro | `/cache` rw | internal only |
 | caddy (existing) | TLS, reverse proxy | — | — | public |
 | immich-server (existing) | unchanged — pinned at 3.1.0 | — | — | — |
 
@@ -68,14 +68,14 @@ It still holds write access to directories, so btrfs/ZFS snapshots of both libra
 
 | Platform | User action | Mechanism |
 |---|---|---|
-| iPhone / iPad — primary | Share → *Edit in Sidecar*, from the Immich app | Shortcut → Safari `GET /open?…` |
-| Android | Share → Sidecar, from the Immich app | Web Share Target → service worker → `/open` |
+| iPhone / iPad — primary | Share → *Edit in Tonalité*, from the Immich app | Shortcut → Safari `GET /open?…` |
+| Android | Share → Tonalité, from the Immich app | Web Share Target → service worker → `/open` |
 | Desktop | Paste an Immich photo link | `/photos/<uuid>` → Immich API → checksum → `/open` |
 | Any | Choose or drag a file on the device being edited on | `POST /api/intake` → Immich upload → `/edit/{assetKey}` |
 
 ### The iOS Shortcut
 
-*Edit in Sidecar* — shown in the share sheet, accepts Images and Files:
+*Edit in Tonalité* — shown in the share sheet, accepts Images and Files:
 
 1. **Get Details of Images** → Date Taken → **Format Date** (Date Format: ISO 8601, Include ISO 8601 Time on) → `taken`, e.g. `2018-03-27T13:11:29-04:00`
 2. **Get Details of Files** → Name → **URL Encode** → `name`
@@ -111,7 +111,7 @@ knows it arrived this way.
 
 The one wrinkle is timing. `POST /api/assets` returns as soon as the bytes land, but the capture date the
 storage template is keyed on comes from metadata extraction, which runs after — so for a moment the asset's
-`originalPath` names somewhere Sidecar either can't see or would open only to have the file move out from
+`originalPath` names somewhere Tonalité either can't see or would open only to have the file move out from
 under it. Intake polls the asset until its path maps to a file under a configured root, for up to 20 seconds,
 and otherwise says the photo is safely in the library but not openable from here yet. An exact duplicate is
 already filed and resolves on the first try.
@@ -132,7 +132,7 @@ write takes the staged file away again.
 A name already taken in that folder is stepped past — `IMG_1768-1.CR2`, `-2` — unless the file already there
 holds *exactly* these bytes, in which case that is the same photo and its path is what comes back: importing
 one twice gives one file and one asset key, as it would in a library. From there it is opened, edited and
-sidecar-written exactly like anything else; the XMP lands beside the original in the editing folder.
+tonality-written exactly like anything else; the XMP lands beside the original in the editing folder.
 
 **The folder is bounded, and that is the point.** A library is a disk someone chose; the editing folder is
 usually a volume inside the image, so left alone it grows until the host fills up — one 30 MB original at a
@@ -154,7 +154,7 @@ you were only reopening.
 
 `DELETE /api/intake/folder/{key}` takes one out by hand: the original, both spellings of its sidecar, and the
 record it was ever opened, after which the template's now-empty directories are pruned back to the root. This
-is the one place Sidecar deletes a photograph, so it is confined to the intake root, keyed by content hash
+is the one place Tonalité deletes a photograph, so it is confined to the intake root, keyed by content hash
 rather than path — a key is not a path, and nothing outside the folder is nameable through it. In the
 interface it takes **two taps**: the first arms the button and says `Remove?`, the second does it, and an
 armed button disarms itself after four seconds.
@@ -166,7 +166,7 @@ without an editing folder; with no `?to=` at all the destination is the library,
 ### Library roots
 
 ```toml
-# sidecar.toml
+# tonality.toml
 [immich]
 admin_api_key_file = "/run/secrets/immich_admin_key"   # job.create only; internal-library sidecar discovery (§4)
 
@@ -204,7 +204,7 @@ Immich in it at all. At most one root is the intake; the first one marked wins.
 
 ### Resolution cascade
 
-sidecar-api tries each in turn and stops at the first hit:
+tonality-api tries each in turn and stops at the first hit:
 
 1. **Checksum** (when `sha1` is present) — `POST /api/search/metadata { checksum }` with the requesting user's API key. Immich 3.1.0 accepts the checksum as 40-character hex or 28-character base64, so the Shortcut's hex goes through unchanged → `originalPath` → matching root by prefix → mount path. This also proves the user may open the photo.
 2. **Date and name through the template** (when `taken` and `name` are present) — take the calendar date exactly as written in `taken`, in the phone's time zone and never converted to UTC (`13:11:29-04:00` on 27 March stays 27 March). Render each root's template for that date, e.g. `2026/09.September/2026-09-14/`, and look for `DSC_1234.*` and `DSC_1234+N.*` there, then in the previous and next day's folders (captures near midnight, time zones). Among stem matches prefer RAW extensions over a camera JPEG, then an exact name, then matching size, then matching SHA-1. Confirm Immich lists an asset at that path for this user with `POST /api/search/metadata { originalPath }` — a case-insensitive substring match in 3.1.0, so compare the returned path exactly. Works without the hash, and even if a share delivers a converted file, because only the stem has to match.
@@ -219,7 +219,7 @@ Draft 1's local hash index is gone: the strict layout makes step 2 two or three 
 
 **Also confirmed:** folder month names are English (`09.September`), matching `month_locale = "en"`.
 
-**Immich's own edits.** Immich 3.x can crop, rotate and mirror an asset itself. Those edits live in Immich's database and change its thumbnails, not the file. Sidecar develops the untouched original and ignores them; when the RAW's asset reports `isEdited`, the editor says so. If a share ever delivers Immich's edited rendering instead of the original, the hash won't match and step 2 still finds the RAW by its stem.
+**Immich's own edits.** Immich 3.x can crop, rotate and mirror an asset itself. Those edits live in Immich's database and change its thumbnails, not the file. Tonalité develops the untouched original and ignores them; when the RAW's asset reports `isEdited`, the editor says so. If a share ever delivers Immich's edited rendering instead of the original, the hash won't match and step 2 still finds the RAW by its stem.
 
 **Browsing folders.** Without Immich there is no library to share from, and the editing folder lists only what was imported; a photo already on disk could be opened only by knowing its path (`/open?path=`, off by default). The home page's **Folders** section is a file browser over the folders Immich doesn't stand in front of: the editing folder, and every root when no Immich is configured. A library Immich serves is never listed — Immich decides who sees which of its photos, and listing its folders would step round that. `GET /api/folders`, `GET /api/folders/{root}/list?dir=` (one level: subfolders, dated ones newest first, and the editable files with their size and whether a sidecar sits beside them; at most 5,000 entries) and `POST /api/folders/{root}/open { path }`, which admits the file as `/open` does and answers with its key. Paths are plain names below the root for this user (`per_user` included), checked again after links are resolved, so `..`, an absolute path or a link out of the root lead nowhere. A browser, not a catalogue: nothing is indexed, decoded or written by looking — the darktable warning about XMPs written on import applies. Thumbnails would need a decode per file and are left out. Checked by `folders_smoke` (`web/scripts/folders-smoke.mjs`) and `paths_stay_inside_the_root`.
 
@@ -229,7 +229,7 @@ Draft 1's local hash index is gone: the strict layout makes step 2 two or three 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/open` | `?sha1&name&taken&size` → resolve, record in Recent, start ingest, `303` to the editor or picker |
-| POST | `/api/resolve` | `{ sha1?, name?, taken?, size?, immichAssetId? }` → `{ assetKey, filename, camera, hasSidecar }` or `{ candidates }` |
+| POST | `/api/resolve` | `{ sha1?, name?, taken?, size?, immichAssetId? }` → `{ assetKey, filename, camera, hasTonality }` or `{ candidates }` |
 | GET | `/api/recent` | Last 50 photos opened by this user, any device |
 | GET | `/api/assets/{key}/meta` | Dimensions, orientation, as-shot WB (K, tint), multipliers, matrices, EXIF, export versions |
 | GET | `/api/assets/{key}/proxy?long_edge=` | RGBA16F bytes (§5) |
@@ -271,7 +271,7 @@ sidecar/
   CLAUDE.md               source rules for implementing agents (§12)
   deny.toml               cargo-deny licence allowlist
   about.toml              cargo-about notice generation
-  Dockerfile              one image, two commands: sidecar api · sidecar worker
+  Dockerfile              one image, two commands: tonality api · tonality worker
   .github/workflows/      CI, licence checks, image build → ghcr.io
   third_party/libraw/     pinned LibRaw source (CDDL-1.0), git submodule
   shaders/            single WGSL source for browser and worker
@@ -281,7 +281,7 @@ sidecar/
     detail/           atrous_denoise · rl_deconvolve
     client/           develop · view · histogram
   crates/
-    sidecar/          the one binary: `sidecar api`, `sidecar worker`, `sidecar dev`
+    sidecar/          the one binary: `tonality api`, `tonality worker`, `sidecar dev`
     api/              axum · open/resolve · XMP writer · history · jobs · SSE · Immich client · lensfun sync
     worker/           caches · ingest · loupe · export · preview · outbox
     engine/           wgpu device and passes: ingest, develop, detail, lens, focus
@@ -292,11 +292,11 @@ sidecar/
     color-wasm/       `color` for the browser, as wasm32
     xmp/              sc:Sidecar schema on top of xmp_toolkit, and the edit history
     template/         storage-template rendering and date/name lookup
-    ml/               sidecar-ml: subject, face and hair/skin models on burn (the `-ml` image)
-    devtools/         sidecar-dev: shader composition, parity fixtures, lens checks
+    ml/               tonality-ml: subject, face and hair/skin models on burn (the `-ml` image)
+    devtools/         tonality-dev: shader composition, parity fixtures, lens checks
   web/                SvelteKit app
-  ios/                Edit in Sidecar.shortcut + setup notes
-  deploy/             compose.yaml · Caddyfile · sidecar.toml
+  ios/                Edit in Tonalité.shortcut + setup notes
+  deploy/             compose.yaml · Caddyfile · tonality.toml
   testdata/           one RAW per sensor family + reference renders
 ```
 
@@ -308,24 +308,24 @@ sidecar/
 
 ```yaml
 services:
-  sidecar-api:
-    image: ghcr.io/<you>/sidecar:1.0.0
+  tonality-api:
+    image: ghcr.io/<you>/tonality:1.0.0
     command: ["sidecar", "api"]
     user: "1000:1000"                                  # owner of the library files
     environment:
       IMMICH_URL: http://immich-server:2283
-      WORKER_URL: http://sidecar-worker:8081
+      WORKER_URL: http://tonality-worker:8081
     volumes:
-      - ./sidecar.toml:/etc/sidecar.toml:ro
+      - ./tonality.toml:/etc/tonality.toml:ro
       - /srv/nvme/photos:/library/external:rw          # XMP writer only
       - /srv/nvme/immich/library/<storage label>:/library/internal:rw
-      - sidecar-cache:/cache:ro
-      - sidecar-state:/state
+      - tonality-cache:/cache:ro
+      - tonality-state:/state
     secrets: [immich_admin_key]                        # job.create only
     networks: [immich, sidecar]
 
-  sidecar-worker:
-    image: ghcr.io/<you>/sidecar:1.0.0                  # same image, so api and worker versions can't drift
+  tonality-worker:
+    image: ghcr.io/<you>/tonality:1.0.0                  # same image, so api and worker versions can't drift
     command: ["sidecar", "worker"]
     read_only: true
     cap_drop: [ALL]
@@ -335,7 +335,7 @@ services:
     volumes:
       - /srv/nvme/photos:/library/external:ro
       - /srv/nvme/immich/library/<storage label>:/library/internal:ro
-      - sidecar-cache:/cache
+      - tonality-cache:/cache
     tmpfs: [/tmp]
     deploy:
       resources:
@@ -344,8 +344,8 @@ services:
     networks: [sidecar]                                # no route to Immich or the internet
 
 volumes:
-  sidecar-cache: {}
-  sidecar-state: {}
+  tonality-cache: {}
+  tonality-state: {}
 
 secrets:
   immich_admin_key: { file: ./immich_admin_key }
@@ -357,7 +357,7 @@ networks:
 
 ```caddyfile
 edit.example.com {
-    reverse_proxy sidecar-api:8080
+    reverse_proxy tonality-api:8080
     # text/event-stream responses are flushed immediately.
     # Proxies arrive already compressed, so no `encode` directive.
 }
@@ -365,14 +365,14 @@ edit.example.com {
 
 ### Models
 
-Settings → **Models** lists the machine-learning models Sidecar can run (`sidecar_worker::models::MODELS`), what
+Settings → **Models** lists the machine-learning models Tonalité can run (`tonality_worker::models::MODELS`), what
 each enables, its weights' licence and what that restricts, and whether this server has it: *on this server*, *not
-in this image* (the plain image has no `sidecar-ml`), *not downloaded*, or *needs updating*. Weights arrive two
+in this image* (the plain image has no `tonality-ml`), *not downloaded*, or *needs updating*. Weights arrive two
 ways. **Shipped**: cleared for distribution and baked into the `-ml` image — BiRefNet lite, MediaPipe's
 multi-class model, YuNet and Depth Anything V2 Small. **On demand** (ROADMAP, "Models on demand"): fetched by an
 administrator from the publisher's own URL, pinned by SHA-256, converted on the server, never shipped. Only
-weights travel; a model's graph is compiled into `sidecar-ml`, so what can run is this list, fixed per release.
-The models folder (`SIDECAR_MODELS_DIR`, `models/` in the cache by default) is scanned rather than recorded, so
+weights travel; a model's graph is compiled into `tonality-ml`, so what can run is this list, fixed per release.
+The models folder (`TONALITY_MODELS_DIR`, `models/` in the cache by default) is scanned rather than recorded, so
 a file copied in by hand counts like a download, and a file stamped for another converter (`<file>.json`) reads
 as needing an update rather than loading into a structure that changed under it. No model is on demand yet:
 the download and its conversion come with the first feature that needs one, so that they are built against

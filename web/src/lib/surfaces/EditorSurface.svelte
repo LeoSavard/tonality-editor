@@ -25,7 +25,7 @@ canvas for the editor's whole life, so turning a phone moves the chrome around i
 	);
 </script>
 
-<svelte:head><title>{ed.meta?.fileName ?? 'Sidecar'}{ed.session.copy ? ` — ${ed.session.copy.name}` : ''}</title></svelte:head>
+<svelte:head><title>{ed.meta?.fileName ?? 'Tonalité'}{ed.session.copy ? ` — ${ed.session.copy.name}` : ''}</title></svelte:head>
 <svelte:window onkeydown={ed.keydown} />
 
 <div class="grid h-dvh overflow-hidden bg-ground text-fg select-none [-webkit-touch-callout:none] {grid}" data-layout={ed.layout}>

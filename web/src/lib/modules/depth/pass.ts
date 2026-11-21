@@ -12,12 +12,12 @@ import { kernel } from '$lib/gpu/kernel';
 const DEPTH_UNIFORM_BYTES = 64;
 /** `DepthRefineParams` in shaders/client/depth_refine.wgsl: spacing, sigma, two of padding. */
 const REFINE_UNIFORM_BYTES = 16;
-/** Mirrored from `sidecar_color::depth`: the model's own edge, the cap on a refined map, and its sigma. */
+/** Mirrored from `tonality_color::depth`: the model's own edge, the cap on a refined map, and its sigma. */
 const DEPTH_MODEL_EDGE = 518;
 const REFINE_MAX_EDGE = 2048;
 const REFINE_SIGMA = 0.08;
 
-/** `sidecar_color::depth::refined_size`: the frame, its long edge capped, its proportions kept. */
+/** `tonality_color::depth::refined_size`: the frame, its long edge capped, its proportions kept. */
 export function refinedSize(frame: [number, number]): [number, number] {
 	const long = Math.max(frame[0], frame[1]);
 	if (long <= REFINE_MAX_EDGE || long === 0) return frame;

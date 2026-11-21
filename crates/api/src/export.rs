@@ -17,10 +17,10 @@ use axum::{
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sidecar_color::{DisplaySpace, EditParams};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tonality_color::{DisplaySpace, EditParams};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -118,7 +118,7 @@ fn file_stem(name: &str) -> &str {
 }
 
 /// The render a request asks for, in the shape `sc:Exports` records it, so one definition of "the same
-/// render" (`sidecar_xmp::same_render`) serves both looking an export up and recording it.
+/// render" (`tonality_xmp::same_render`) serves both looking an export up and recording it.
 fn render_of(req: &ExportRequest) -> Value {
     json!({
         "editEtag": req.edit_etag, "format": req.format, "colorSpace": req.color_space,
@@ -212,7 +212,7 @@ pub async fn create(
     }
 
     let path = rec.path.clone();
-    let doc = match tokio::task::spawn_blocking(move || sidecar_xmp::SidecarDoc::load(&path)).await
+    let doc = match tokio::task::spawn_blocking(move || tonality_xmp::SidecarDoc::load(&path)).await
     {
         Ok(Ok(d)) => d,
         Ok(Err(e)) => return crate::internal(e),
@@ -222,7 +222,7 @@ pub async fn create(
         Ok(e) => e,
         Err(e) => return (StatusCode::NOT_FOUND, format!("{e}")).into_response(),
     };
-    let etag = sidecar_xmp::etag_of(&edit);
+    let etag = tonality_xmp::etag_of(&edit);
     let copy_name = copy
         .as_deref()
         .and_then(|id| doc.history().copy(id).map(|c| c.name.clone()));
@@ -239,7 +239,7 @@ pub async fn create(
     let render = render_of(&req);
     let already = exports
         .iter()
-        .find(|e| sidecar_xmp::same_render(e, &render))
+        .find(|e| tonality_xmp::same_render(e, &render))
         .cloned();
     if !app
         .jobs
@@ -321,7 +321,7 @@ async fn run(
     recorded: Option<Value>,
 ) -> Result<()> {
     let sidecar = json!({
-        "processVersion": sidecar_color::params::PROCESS_VERSION,
+        "processVersion": tonality_color::params::PROCESS_VERSION,
         "sourceSha1": req.asset_key,
         "version": version,
         "editEtag": req.edit_etag,
@@ -372,7 +372,7 @@ async fn run(
             "version": version, "editEtag": req.edit_etag, "file": file_name, "format": req.format,
             "colorSpace": req.color_space, "quality": req.quality, "longEdge": req.long_edge,
             "fileSha1": done["sha1"],
-            "exported": recorded.as_ref().map_or_else(|| Value::from(sidecar_xmp::utc_now()), |e| e["exported"].clone()),
+            "exported": recorded.as_ref().map_or_else(|| Value::from(tonality_xmp::utc_now()), |e| e["exported"].clone()),
         });
         if let Some(id) = &delivered.immich_asset_id {
             entry["immichAssetId"] = json!(id);
@@ -383,7 +383,7 @@ async fn run(
         // over rather than failing the job: the photo's version history misses an entry, and the file the
         // person asked for still arrives.
         let saved = tokio::task::spawn_blocking(move || {
-            sidecar_xmp::update(&path, &roots, |d| {
+            tonality_xmp::update(&path, &roots, |d| {
                 d.record_export(entry.clone());
                 Ok(())
             })

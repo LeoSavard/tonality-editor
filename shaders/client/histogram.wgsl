@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: common/transfer.wgsl
 // Histogram of the developed image as the screen shows it (sRGB-encoded), computed in VRAM: the output's
 // pixels — inside the crop, through the same geometry the view applies — read from the developed texture.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/film.wgsl develop/slide.wgsl develop/process.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
 // Develop pass: full-screen triangle into developedTex (rgba16float, proxy size). Output is display-linear.
 
@@ -13,7 +13,7 @@
 // bands' guided-filter coefficients (`develop/local.wgsl`), layer 1 Dehaze's transmission coefficients, and the
 // airlight in texel (0, 0) of layer 2 (`develop/haze.wgsl`, working space before exposure). 1×1 when unused.
 @group(0) @binding(4) var maps: texture_2d_array<f32>;
-// Black and white's adjacency map (`sidecar_color::developer`): the film's log exposure around each place, over
+// Black and white's adjacency map (`tonality_color::developer`): the film's log exposure around each place, over
 // the whole frame at the maps' size; 1×1 when there is none.
 @group(0) @binding(5) var density_map: texture_2d<f32>;
 // A colour stock's two tables (module `film`; `develop/slide.wgsl`): each colour's layer responses over the colour
@@ -22,7 +22,7 @@
 @group(0) @binding(7) var slide_responses: texture_3d<f32>;
 
 // Layer `layer` of the whole-frame maps at frame position `at` of a frame `frame` pixels across: the maps cover the
-// whole frame, one texel per `ceil(long edge / 1024)` pixels square (`sidecar_engine::maps::map_scale`).
+// whole frame, one texel per `ceil(long edge / 1024)` pixels square (`tonality_engine::maps::map_scale`).
 fn map_texel(layer: i32, at: vec2f, frame: vec2f) -> vec4f {
   let k = max(ceil(max(frame.x, frame.y) / 1024.0), 1.0);
   let size = vec2i(textureDimensions(maps));
@@ -116,7 +116,7 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     var adjacency = 0.0;
     let map = vec2f(textureDimensions(density_map));
     if (P.developer.x != 0.0 && map.x > 1.0) {
-      // The map averages `k` × `k` of the frame's pixels per texel (`sidecar_color::maps::map_scale`).
+      // The map averages `k` × `k` of the frame's pixels per texel (`tonality_color::maps::map_scale`).
       let k = max(ceil(max(frame.x, frame.y) / 1024.0), 1.0);
       around = textureSampleLevel(density_map, mask_sampler, (vec2f(at) + 0.5) / k / map, 0.0).r;
       adjacency = P.developer.x;

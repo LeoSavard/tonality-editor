@@ -23,13 +23,13 @@ server's own address in the link. -->
 {/snippet}
 
 <p class="mt-2 text-sm text-fg-2">
-	The shortcut reads the photo you share from Immich, sends its fingerprint, name and date to Sidecar, and opens it here. The photo itself isn't uploaded.
+	The shortcut reads the photo you share from Immich, sends its fingerprint, name and date to Tonalité, and opens it here. The photo itself isn't uploaded.
 	Build it once in the Shortcuts app; it takes about five minutes.
 </p>
 
 <ol class="mt-6 grid gap-5 text-sm [counter-reset:step]">
 	<li class="grid gap-2">
-		<p><strong>New shortcut.</strong> In Shortcuts, tap <strong>+</strong>. Name it <em>Edit in Sidecar</em>. Tap the <strong>ⓘ</strong> (Details) button, turn on <strong>Show in Share Sheet</strong>, and set <strong>Receive</strong> to <em>Images</em> and <em>Files</em> only.</p>
+		<p><strong>New shortcut.</strong> In Shortcuts, tap <strong>+</strong>. Name it <em>Edit in Tonalité</em>. Tap the <strong>ⓘ</strong> (Details) button, turn on <strong>Show in Share Sheet</strong>, and set <strong>Receive</strong> to <em>Images</em> and <em>Files</em> only.</p>
 	</li>
 	<li class="grid gap-2">
 		<p><strong>Date.</strong> Add <em>Get Details of Images</em> → choose <em>Date Taken</em> from <em>Shortcut Input</em>. Add <em>Format Date</em>: Date Format <em>ISO 8601</em>, turn on <em>Include ISO 8601 Time</em>.</p>
@@ -56,10 +56,10 @@ server's own address in the link. -->
 		<p><strong>Open.</strong> Add <em>Open URLs</em> with the <em>URL</em> from the previous step. Tap <strong>Done</strong>.</p>
 	</li>
 	<li class="grid gap-2">
-		<p><strong>Try it.</strong> In Immich, open a RAW photo → Share → <em>Edit in Sidecar</em>. The first time, Shortcuts asks to allow sharing and opening the link; allow both. Sidecar opens in Safari, so stay signed in there.</p>
+		<p><strong>Try it.</strong> In Immich, open a RAW photo → Share → <em>Edit in Tonalité</em>. The first time, Shortcuts asks to allow sharing and opening the link; allow both. Tonalité opens in Safari, so stay signed in there.</p>
 	</li>
 </ol>
 
 <p class="mt-6 rounded bg-panel p-3 text-xs text-fg-2">
-	If Sidecar is only reachable over a VPN such as Tailscale, that VPN has to be connected on the iPhone. If the date can't be read, Sidecar still finds the photo by its name and fingerprint.
+	If Tonalité is only reachable over a VPN such as Tailscale, that VPN has to be connected on the iPhone. If the date can't be read, Tonalité still finds the photo by its name and fingerprint.
 </p>

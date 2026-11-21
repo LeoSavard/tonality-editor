@@ -36,7 +36,7 @@ use crate::blend::{self, Bands, Plane};
 use crate::linalg::{self, M3, V3};
 use rayon::prelude::*;
 
-/// Curves are sampled evenly over `0 ..= R_MAX` half-diagonals (as `sidecar_color::lens` samples them).
+/// Curves are sampled evenly over `0 ..= R_MAX` half-diagonals (as `tonality_color::lens` samples them).
 pub const R_MAX: f64 = 1.5;
 
 /// What is known about the lens before stitching: from the file's own correction or lensfun's.

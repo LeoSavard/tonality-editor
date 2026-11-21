@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
-// Black and white's developer (DESIGN.md §7, "Developers"; `sidecar_color::developer`): adjacency, development
+// Copyright Tonalité contributors
+// Black and white's developer (DESIGN.md §7, "Developers"; `tonality_color::developer`): adjacency, development
 // and compensation, on the film's exposure before the tone map. Works in log exposure, stops from middle grey.
 
 /// Where development starts to tell, in stops from middle grey: the shadows a negative's speed is read at.

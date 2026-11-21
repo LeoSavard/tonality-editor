@@ -83,7 +83,7 @@ import the shared file, which the share target kept on this device. -->
 	});
 </script>
 
-<svelte:head><title>Choose a photo · Sidecar</title></svelte:head>
+<svelte:head><title>Choose a photo · Tonalité</title></svelte:head>
 
 {#snippet importOffer(file: File)}
 	<!-- The share sheet's own file, still on this phone. Offered first when nothing matched, and under the
@@ -109,14 +109,14 @@ import the shared file, which the share target kept on this device. -->
 			</fieldset>
 		{/if}
 		{#if !into}
-			<p class="mt-2 text-[#c6c6c6]">This Sidecar has no library and no editing folder to put a photo into, so it can only open photos already on the server.</p>
+			<p class="mt-2 text-[#c6c6c6]">This Tonalité has no library and no editing folder to put a photo into, so it can only open photos already on the server.</p>
 		{:else if full && consented}
 			<p role="alert" class="mt-2 text-[#c6c6c6]">
 				{#if folder?.nextOut}
 					{folder.name ?? 'The editing folder'} is full. Importing removes <span class="font-mono">{folder.nextOut}</span>, the oldest one you have
 					already exported, and its edits; the exported file is unaffected.
 				{:else}
-					{folder?.name ?? 'The editing folder'} is full and nothing in it has been exported, so there is nothing Sidecar will remove for you.
+					{folder?.name ?? 'The editing folder'} is full and nothing in it has been exported, so there is nothing Tonalité will remove for you.
 					Export or remove a photo from the <a href="/" class="underline underline-offset-4">home page</a> first.
 				{/if}
 			</p>
@@ -130,7 +130,7 @@ import the shared file, which the share target kept on this device. -->
 {/snippet}
 
 <main class="mx-auto min-h-dvh max-w-3xl bg-[#161616] px-4 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-[#f4f4f4]">
-	<h1 class="text-lg">{candidates?.length ? 'Which photo did you mean?' : "Sidecar couldn't find that photo"}</h1>
+	<h1 class="text-lg">{candidates?.length ? 'Which photo did you mean?' : "Tonalité couldn't find that photo"}</h1>
 	<form class="mt-4 flex gap-2" onsubmit={(e) => { e.preventDefault(); load(query); }}>
 		<label class="sr-only" for="pick-search">File name</label>
 		<input id="pick-search" bind:value={query} placeholder="File name, e.g. DSC_1234" class="h-11 flex-1 rounded bg-[#262626] px-3 outline-none focus:ring-2 focus:ring-[#f4f4f4]" />

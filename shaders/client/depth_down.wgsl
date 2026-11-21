@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: depth/effects.wgsl
 // Depth pass 1 of 3, when blurring: the picture averaged down by `scale.x` in each direction, with the haze
 // applied, into the low-resolution texture the blur gathers from. Gathering at this scale keeps the number of

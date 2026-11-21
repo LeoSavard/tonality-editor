@@ -5,7 +5,7 @@ ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2
 
 ## What this repository is
 
-The **core** of Sidecar, cut from the original project (`/home/leosavard/Claude/sidecar`, branch `light-model`
+The **core** of Tonalité, cut from the original project (`/home/leosavard/Claude/sidecar`, branch `light-model`
 at 57cc893, left untouched): the raw developer, one person, folders, one process. Everything else the original
 had — Immich, sign-in, model masks, depth, colour film, merges, soft proofing, migrations, the phone app — is
 listed in MODULES.md with where it lives and where it would plug back in. The repository is
@@ -32,13 +32,13 @@ the default; start E once the core has the full build's features — it does not
   feature disagree, when an option's `requires` is not what its feature turns on, when `MODULES` (in the full
   build) or docs/MODULES.md's "Modules present" names other modules, when a switch's argument is not the
   Dockerfile's, or when a line leaves the plain form the installer's awk reads.
-- **B, `sidecar stock import [--state DIR | --config FILE] FILE|FOLDER…`** (film build): the api's check and store
+- **B, `tonality stock import [--state DIR | --config FILE] FILE|FOLDER…`** (film build): the api's check and store
   are one function, `stocks::store`; a refusal is the api's sentence; exit 1 if any file was refused. Also new:
-  `sidecar modules`, the build's modules one per line, which the installer asks when sign-in stands in front of
+  `tonality modules`, the build's modules one per line, which the installer asks when sign-in stands in front of
   `/api/capabilities`.
 - **D, the full image:** the image workflow publishes `:<tag>-full` and `:full` (target `ml`, `FEATURES=full`,
   no HEIF) beside the core, which now names its target: without one it built the Dockerfile's last stage, `ml`,
-  so the core image carried `sidecar-ml` and the models. `./install` pulls when the clone is at the release tag
+  so the core image carried `tonality-ml` and the models. `./install` pulls when the clone is at the release tag
   and the choices are exactly one image's; otherwise, with `--build`, or when the pull fails, it builds. Not run:
   the workflow itself (it runs on a tag push).
 - **C, `./install`:** as the plan describes; `dev/test-install` (in CI, job `install`) runs it against a stand-in
@@ -46,9 +46,9 @@ the default; start E once the core has the full build's features — it does not
 
 **Adapted, and why:**
 
-- **Image tags are per install: `sidecar:installed-<project>` and `sidecar:previous-<project>`**, not the plan's
-  `sidecar:installed`/`sidecar:previous`. Two installs on one machine (step C's own check) would otherwise retag
-  each other's image, and this machine already has a `sidecar:previous` from the original project, which the
+- **Image tags are per install: `tonality:installed-<project>` and `tonality:previous-<project>`**, not the plan's
+  `tonality:installed`/`tonality:previous`. Two installs on one machine (step C's own check) would otherwise retag
+  each other's image, and this machine already has a `tonality:previous` from the original project, which the
   plan's name would have overwritten. The compose file names the `installed-` tag; `sidecar:<version>-<hash>`
   is the build itself.
 - **The stocks are imported before the start, not after:** the api hands the worker its stored stocks when it
@@ -65,7 +65,7 @@ the default; start E once the core has the full build's features — it does not
   `--print`: without a terminal an unanswered question fails, naming it, rather than taking a default. On a
   later run, any of these flags means "keep, with these changes", without the Enter/e prompt.
 - **A project name that another compose file already uses is refused** (`docker compose ls`): its volumes would
-  be shared. `sidecar` is production's here.
+  be shared. `tonality` is production's here.
 - **`security_opt: label=disable`** in the compose file, as production has: on SELinux the photo folders would
   otherwise have to be relabelled, which is a write to them.
 
@@ -78,7 +78,7 @@ the default; start E once the core has the full build's features — it does not
   - *Core*: project `sidecar-core-install-core`, port 18480; built and started in 5 min 36 s; the server
     reports no modules.
   - *Everything, HEIC on*: project `sidecar-core-install-all`, port 18481, 12 min 32 s. The four black and white
-    stocks were imported by `sidecar stock import`, HP5 Plus among them, and the standards were mounted read-only
+    stocks were imported by `tonality stock import`, HP5 Plus among them, and the standards were mounted read-only
     from `~/.config/sidecar/standards/`. The server reports all seven modules, the models are installed and
     `heif-dec` is in the image.
   - `editor-smoke.mjs` exits 0 on both (WebGPU). Screenshots: `testdata/cache/shots/install-{core,all}.png`; the
@@ -150,7 +150,7 @@ white and Film to be merged and for an overall look at the logic and UI/UX with 
 ## Production is the core, UX build (2026-11-19)
 
 At the owner's request, **sidecar.ls-tech.ca is served by this build**: install `~/sidecar-live` (project
-`sidecar-live`, `./install` answers in its `sidecar.install`), image `sidecar:installed-sidecar-live` from `ux-build`,
+`sidecar-live`, `./install` answers in its `tonality.install`), image `tonality:installed-sidecar-live` from `ux-build`,
 port 8090 on every address (the VPS's Caddy dials this machine's tailnet name, over IPv6), the libraries
 **writable** as production had them, the editing folder `~/sidecar-live/editing` (production's four files, copied).
 
@@ -161,7 +161,7 @@ port 8090 on every address (the VPS's Caddy dials this machine's tailnet name, o
   **Going back:** `docker compose -f ~/sidecar-live/compose.yaml stop`, then
   `docker compose -f ~/Claude/sidecar/deploy/local/compose.yaml start`. An edit saved by the new build is process
   version 11, which the old build opens read-only.
-- **Backups:** `~/sidecar-backups/2026-11-19/` (both production volumes, step E's state and files).
+- **Backups:** `~/tonality-backups/2026-11-19/` (both production volumes, step E's state and files).
 - **Found on the way:** the installer wrote `0.0.0.0:` for "every address", which Docker binds on IPv4 only; the
   first swap gave the public site a 502 and was rolled back within minutes. It now writes no address (both
   families); `dev/test-install` checks it.
@@ -169,15 +169,15 @@ port 8090 on every address (the VPS's Caddy dials this machine's tailnet name, o
 
 ## Step E: the owner's install, beside production (2026-11-16) — STOP, for the owner to look
 
-Running: project `sidecar-core`, `~/sidecar-core/` (`compose.yaml`, `sidecar.install`, `sidecar.toml`),
-**http://127.0.0.1:8082**, image `sidecar:installed-sidecar-core` (everything, HEIC on, built here).
+Running: project `sidecar-core`, `~/sidecar-core/` (`compose.yaml`, `tonality.install`, `tonality.toml`),
+**http://127.0.0.1:8082**, image `tonality:installed-sidecar-core` (everything, HEIC on, built here).
 
-- `sidecar.toml` is a copy of production's `deploy/local/sidecar.toml` with `worker_url` removed and
+- `tonality.toml` is a copy of production's `deploy/local/tonality.toml` with `worker_url` removed and
   `secure_cookies` moved under `[immich]` (true, as production); `allow_path_open = false` and the roots'
   `moves_files` now mean what they meant there.
 - The two libraries mounted **read-only** at production's paths (`/mnt/storage/Photography/Library`,
   `/mnt/storage/immich_library/library` at `/data/library`); the editing folder is a new, empty, writable
-  `~/sidecar-core/editing` (production's is its `sidecar-photos` volume, not touched).
+  `~/sidecar-core/editing` (production's is its `tonality-photos` volume, not touched).
 - A fresh state volume (`sidecar-core_state`); the NVIDIA GPU; the admin key and the standards mounted read-only
   from `~/.config/sidecar/`; the stocks imported from `~/.config/sidecar/stocks/` (HP5 Plus, Tri-X 400, Tri-X
   320, SFX 200, copied from `testdata/cache/stocks/`; Provia waits on question C). On Immich's network
@@ -189,14 +189,14 @@ Running: project `sidecar-core`, `~/sidecar-core/` (`compose.yaml`, `sidecar.ins
   on localhost. From another device: `ssh -L 8082:127.0.0.1:8082 <server>`, then http://localhost:8082 (WebGPU
   works there too).
 - **Read-only, checked on a copy first** (the step C test install re-run with `read_only=1`): an edit shows
-  "Sidecar can't write in this photo's folder, so edits here can't be saved. Give the account Sidecar runs as write
+  "Tonalité can't write in this photo's folder, so edits here can't be saved. Give the account Tonalité runs as write
   access to it." and nothing is written (`testdata/cache/shots/install-readonly.png`).
 - **Not done, on purpose:** no export to Immich and no import into Immich (both would write to the real library).
 - **Going back:** `docker compose -f ~/sidecar-core/compose.yaml down` stops it (add `-v` to drop its volumes);
   production is unchanged. The swap itself is the owner's to do or to ask for.
 - **Upgraded to the UX build on 2026-11-19, at the owner's request:** `./install --dir ~/sidecar-core --yes --build`
-  from `ux-build` at 5330869, every answer kept (`sidecar.install` and `sidecar.toml` unchanged, same volumes); the
-  image before is `sidecar:previous-sidecar-core`, so `./install --dir ~/sidecar-core --back` returns to it.
+  from `ux-build` at 5330869, every answer kept (`tonality.install` and `tonality.toml` unchanged, same volumes); the
+  image before is `tonality:previous-sidecar-core`, so `./install --dir ~/sidecar-core --back` returns to it.
 
 **GitHub Actions minutes ran out on 2026-11-16, until 2026-12-01.** Until then every check runs locally and
 commits stay local, pushed in bulk afterwards. The image workflow dispatched on `install-plan` (run 43927692656)
@@ -224,7 +224,7 @@ since): `clip-histogram` (15 %, superseded here by the clip-level fix), `local-s
 never merged) and `clarity` (89 %). None is in production.
 
 **Compared, beyond phase 9's file inventory:** the HTTP routes of the api and the worker, every field of the edit
-format, every Svelte component and page, `sidecar-dev`'s commands, the configuration's keys and the environment
+format, every Svelte component and page, `tonality-dev`'s commands, the configuration's keys and the environment
 variables read.
 
 **Diverging, and not decided** (as found; all three since brought back):
@@ -248,7 +248,7 @@ pins that served them (`baselineEv`, `highlightBlend`, `highlightBleach`, `highl
 `shoulderOrder`, `perPixelLight`, `gamutAp1`, `noiseModel`), whence the ten brighter RAW edits; clipped
 highlights keep their colour instead of `highlightBleach`'s neutral; the phone app (production does not serve
 it: no `mobile` directory in `sidecar:local`); named stocks as code (now files: four to import); the research
-commands; the unused readers, with `SIDECAR_HEIF_AUX_DECODER`; `/api/film/stocks` renamed `/api/stocks`; the
+commands; the unused readers, with `TONALITY_HEIF_AUX_DECODER`; `/api/film/stocks` renamed `/api/stocks`; the
 keys `mobile_root`, `allow_path_open` (see 1), `moves_files` (see 3) and `server.secure_cookies` (now under
 `[immich]`); two processes (`api`, `worker`) become one (`serve`).
 
@@ -281,7 +281,7 @@ where the sheet has no data — "zero stays zero" — and using only what a shee
 per-channel curves with interlayer effects and halation, or a colour reversal stock imported as a file, under the
 scene's light; Grain → Dye layers grains each layer on its own. All of it is the `film` module's: the core's
 `MonoSection` takes the two controls as snippets and knows nothing of them. A colour stock renders only where
-the operator has configured the two standards (`SIDECAR_STATUS_A`, `SIDECAR_ISO_DAYLIGHT`; STOCKS.md); elsewhere
+the operator has configured the two standards (`TONALITY_STATUS_A`, `TONALITY_ISO_DAYLIGHT`; STOCKS.md); elsewhere
 an edit naming one is not shown, the panel offers to edit without it, and the section says why.
 
 - **Tested:** parity 39/39 (new: `film`, `film-layers`, `film-halation`, `grain-film`, `grain-film-layers`,
@@ -291,7 +291,7 @@ an edit naming one is not shown, the panel offers to edit without it, and the se
   render no real slide); an export through a colour stock end to end (the worker's preview is checked).
 - **With a stock,** Halation and Interlayer effects are not offered (the stock's chain is its sheet's), and a
   scene's light the build doesn't know renders the per-channel curves.
-- **Measured for the owner's question C** (use only what a sheet covers?), with `sidecar-dev stock ends` on the
+- **Measured for the owner's question C** (use only what a sheet covers?), with `tonality-dev stock ends` on the
   Provia 100F file through the stand-in standards, 124 colours, ΔE2000 against filling the ends with nothing:
   - *Sensitivities (400–700 nm on the sheet).* Red and green: nothing in the missing ends. Blue: holding its last
     value adds 2.3 % to its response in D65 (0.03 stop; 1.6 % in tungsten), following its last slope 0.3 %.
@@ -326,7 +326,7 @@ an edit naming one is not shown, the panel offers to edit without it, and the se
 - **Import, export, render:** `stocks-smoke.mjs` 9/9, with the synthetic stock on `IMG_1768.CR2`. Import chooses
   the stock; the canvas and the worker's preview render it; export is byte-identical; a refusal names its quantity
   and range; removal leaves the edit naming a missing stock, and the editor says so.
-- **Tri-X 400 against the full build**, same edit, both builds' `sidecar-dev develop`: ΔE2000 mean 0.002, max 1.2
+- **Tri-X 400 against the full build**, same edit, both builds' `tonality-dev develop`: ΔE2000 mean 0.002, max 1.2
   on `cm_5639.NEF`, `hilite-d5-overcast-10pc.NEF` and `IMG_1768.CR2`. Sheet:
   `testdata/cache/ab-5b-trix400-sheet.jpg` (columns: core panchromatic class | core Tri-X 400 from its file |
   full build's Tri-X 400).
@@ -363,7 +363,7 @@ an edit naming one is not shown, the panel offers to edit without it, and the se
   without it". The old rule rendered it in colour, with a test pinning it.
 - **The fog points stay out of SFX 200's file.** The full build's `fit.py` prepended them; adding them would hold a
   value. Its fit differs a little from the full build's constant (fog 0.253 against 0.276).
-- **The core's `sidecar-dev ingest` left black and white's table out.** So does the full build's. Fixed here; the
+- **The core's `tonality-dev ingest` left black and white's table out.** So does the full build's. Fixed here; the
   A/B used `develop` in both.
 
 **Not tested, said plainly:**
@@ -411,14 +411,14 @@ Modules back: **look LUTs**, **soft proofing**, **virtual copies**, **multi-fram
 depth, model masks, Immich, migrations (MODULES.md) — the STOP list, waiting on the owner.
 
 **The gate's last results** (local, dev container, RTX A4000, on #5's head): fmt; clippy `-D warnings` and
-`cargo test --workspace` pass for the core and for `--features sidecar/full,sidecar-devtools/full`;
+`cargo test --workspace` pass for the core and for `--features tonality/full,tonality-devtools/full`;
 `cargo deny --all-features check licenses` ok; svelte-check 0/0; `npm run build`; `npm test` 3/3.
 **Parity: 25 of 25 in the core build, 26 of 26 in the full one** (`look` ΔE 0).
 
 **Smoke scripts run**, all on `testdata/cache/library/2026/10.October/2026-10-27/cm_5639.NEF`:
 `editor-smoke.mjs` on both builds after each phase (exit 0); `lut-smoke.mjs` 7/7; `proof-smoke.mjs` 8/8 with
 ghostscript's SWOP (`testdata/cache/icc/default_cmyk.icc`); `copies-smoke.mjs` 10/10. Merges have no smoke
-script: `sidecar-dev align` and `pano` were run on copies of the library's D3 panorama
+script: `tonality-dev align` and `pano` were run on copies of the library's D3 panorama
 (`testdata/cache/merge/pano/`, LSP_1020–1023). Screenshots of each module in the full build and of its
 absence in the core: `testdata/cache/shots/phase{0,1,2,3}-*`, `phase4-pano-d3.jpg`.
 
@@ -457,10 +457,10 @@ left-out modules (depth, model masks), not film alone.
 At the last commit:
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings` and `cargo test --workspace` pass,
-  on the GPU and on the software renderer (`SIDECAR_GPU=none`).
+  on the GPU and on the software renderer (`TONALITY_GPU=none`).
 - svelte-check: 0 errors; `npm run build` succeeds; `cargo deny --all-features check licenses` passes.
 - Parity: 25 of 25 cases in the core build, 26 of 26 in the full one, within the gate (mean ΔE2000 ≤ 0.5, p99 ≤ 2).
-- Renders match the original bit for bit on NEF, ARW and CR2 under four edits (`sidecar-dev develop`, at the cut); since then the rendering
+- Renders match the original bit for bit on NEF, ARW and CR2 under four edits (`tonality-dev develop`, at the cut); since then the rendering
   moved on purpose: Highlights below 0 works by region, clipped highlights keep their colour (`PROCESS_VERSION` 11,
   `INGEST_GENERATION` 6), and the clip-level fix (one test file of 14 changes).
 - Browser end-to-end, this round: `editor-smoke.mjs` (all 14 steps, WebGPU) against the single binary run on
@@ -473,19 +473,19 @@ At the last commit:
 ```sh
 cd /home/leosavard/Claude/sidecar-core
 # the core build, then the full build (every module back so far; docs/MODULES.md)
-./dev/run sh -c 'cargo fmt --all --check && cargo clippy --workspace --exclude sidecar-ml --all-targets -- -D warnings && cargo test --workspace --exclude sidecar-ml'
-./dev/run sh -c 'cargo clippy --workspace --exclude sidecar-ml --all-targets --features sidecar/full,sidecar-devtools/full -- -D warnings && cargo test --workspace --exclude sidecar-ml --features sidecar/full,sidecar-devtools/full'
-# sidecar-ml (module `masks`) on its own: burn is slow to build and nothing else depends on it
-./dev/run sh -c 'cargo clippy -p sidecar-ml --all-targets -- -D warnings && cargo test -p sidecar-ml'
+./dev/run sh -c 'cargo fmt --all --check && cargo clippy --workspace --exclude tonality-ml --all-targets -- -D warnings && cargo test --workspace --exclude tonality-ml'
+./dev/run sh -c 'cargo clippy --workspace --exclude tonality-ml --all-targets --features tonality/full,tonality-devtools/full -- -D warnings && cargo test --workspace --exclude tonality-ml --features tonality/full,tonality-devtools/full'
+# tonality-ml (module `masks`) on its own: burn is slow to build and nothing else depends on it
+./dev/run sh -c 'cargo clippy -p tonality-ml --all-targets -- -D warnings && cargo test -p tonality-ml'
 ./dev/run sh -c 'cargo deny --all-features check licenses'
 ./dev/run sh -c 'cd web && npm run -s generate && npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json --output machine && npm run -s build && npm test'
 git status --short   # generate must leave nothing modified
 # parity, on the full build (its cases include the core's):
 # (the browser serves web/build, which copies the fixtures when it is built: build after making them)
-./dev/run sh -c 'cargo run -q -p sidecar-devtools --features full -- parity fixtures web/static/parity && cargo run -q -p sidecar-devtools --features full -- parity native web/static/parity testdata/parity-out && cd web && npm run -s build && node scripts/parity-browser.mjs ../testdata/parity-out && cd .. && cargo run -q -p sidecar-devtools --features full -- parity compare web/static/parity testdata/parity-out'
-./dev/serve      # prints its port (first free from 8091); container sidecar-core-serve-main
-SIDECAR_FEATURES=full ./dev/serve   # the same, with every module
-SIDECAR_DEV_EXTRA="--network host" ./dev/run sh -c "cd web && node scripts/editor-smoke.mjs http://127.0.0.1:<port> /src/testdata/cache/library/2026/10.October/2026-10-27/cm_5639.NEF"
+./dev/run sh -c 'cargo run -q -p tonality-devtools --features full -- parity fixtures web/static/parity && cargo run -q -p tonality-devtools --features full -- parity native web/static/parity testdata/parity-out && cd web && npm run -s build && node scripts/parity-browser.mjs ../testdata/parity-out && cd .. && cargo run -q -p tonality-devtools --features full -- parity compare web/static/parity testdata/parity-out'
+./dev/serve      # prints its port (first free from 8091); container tonality-serve-main
+TONALITY_FEATURES=full ./dev/serve   # the same, with every module
+TONALITY_DEV_EXTRA="--network host" ./dev/run sh -c "cd web && node scripts/editor-smoke.mjs http://127.0.0.1:<port> /src/testdata/cache/library/2026/10.October/2026-10-27/cm_5639.NEF"
 ```
 
 Test photos are git-ignored copies under `testdata/cache/` (`library/` is what `./dev/serve` serves). Smoke
@@ -501,9 +501,9 @@ made-up keys (`stub-key-a`, `stub-key-b`). A fresh state directory each time (ne
 container):
 
 ```sh
-SIDECAR_DEV_EXTRA="--network host --name sidecar-core-immich-stub" ./dev/run node web/scripts/immich-stub.mjs 18283 &
-SIDECAR_STATE_DIR=/cache/core/state-signin-$(date +%s) SIDECAR_CONFIG=testdata/cache/immich/stub.toml \
-  SIDECAR_FEATURES=full SIDECAR_DEV_EXTRA="--add-host=host.docker.internal:host-gateway" ./dev/serve
+TONALITY_DEV_EXTRA="--network host --name sidecar-core-immich-stub" ./dev/run node web/scripts/immich-stub.mjs 18283 &
+TONALITY_STATE_DIR=/cache/core/state-signin-$(date +%s) TONALITY_CONFIG=testdata/cache/immich/stub.toml \
+  TONALITY_FEATURES=full TONALITY_DEV_EXTRA="--add-host=host.docker.internal:host-gateway" ./dev/serve
 ```
 
 with `testdata/cache/immich/stub.toml` holding `[immich] url = "http://host.docker.internal:18283"` and
@@ -541,12 +541,12 @@ Colour and tone are decided by eye.
 
 ## Findings worth keeping
 
-- **`sidecar-dev develop` is not the server's path.** It decodes with LibRaw's own demosaic; the server uses the
-  GPU ingest and the vkdt-derived highlight reconstruction. Use `sidecar-dev ingest` for anything about
+- **`tonality-dev develop` is not the server's path.** It decodes with LibRaw's own demosaic; the server uses the
+  GPU ingest and the vkdt-derived highlight reconstruction. Use `tonality-dev ingest` for anything about
   highlights or decoding. (`develop` is also not repeatable on X-Trans files, in the original too.)
 - **The magenta sun** (Nikon D7000): its greens saturate at 0.963 of declared, red and blue at 1.0; the clip
   level came from the single brightest sample, so stuck greens read as measured. Fixed with the histogram
-  detector that was already in the code but used only by `sidecar-dev levels` (the original's research notes
+  detector that was already in the code but used only by `tonality-dev levels` (the original's research notes
   D6/D7 had called for it).
 - **Without ExifTool every export failed.** Now the export goes out without the camera metadata and the log
   says so once — necessary for the single binary on ordinary desktops.
@@ -612,7 +612,7 @@ only the switch between it and the old transform is gone, which was a process-ve
 process-version migrations and everything that served them (`adopt_current_rendering`, `tone_curve_lut`,
 `highlight_weight`, `contrast_above_grey`, `highlight_bleach`, `baselineEv`, their tests, and
 `rendering-update-smoke.mjs`); `mobile/`, `ios/` and the mobile root; named stocks as code; five research commands
-of `sidecar-dev`; the readers `heif_aux`, `gain_map`, `portrait_depth` (nothing in either build calls them);
+of `tonality-dev`; the readers `heif_aux`, `gain_map`, `portrait_depth` (nothing in either build calls them);
 the other deployment examples and the `-ml`/`-mobile` image jobs; research notes.
 
 *The 34 edited photos.* Copies of each original and its sidecar (`testdata/cache/library/audit34`, a second copy
@@ -658,8 +658,8 @@ render. Three things are not, and are the switch's own work:
 
 1. No image of the full build has been built from this repository (`docker build --build-arg FEATURES=full
    --target ml`), and the image workflow publishes the core only.
-2. The core is one process (`sidecar serve`), production is two containers: it needs its own compose file. The
-   deployed `sidecar.toml` should load as it is (read against `config.rs`, not run): `server.secure_cookies` is now
+2. The core is one process (`tonality serve`), production is two containers: it needs its own compose file. The
+   deployed `tonality.toml` should load as it is (read against `config.rs`, not run): `server.secure_cookies` is now
    `[immich] secure_cookies` with the same default; `allow_path_open` and `moves_files` are gone and ignored.
 3. Stocks are files now: the install needs `hp5-plus` imported (and any stock the owner wants) and the two
    standards configured, or that edit is not shown.
@@ -692,15 +692,15 @@ shape do (the ones used here are `testdata/cache/standins/{densitometer,light}.c
 real slide):
 
 ```sh
-SIDECAR_STATE_DIR=/cache/core/state-film-$(date +%s) SIDECAR_FEATURES=full \
-  SIDECAR_DEV_EXTRA="-e SIDECAR_STATUS_A=/src/testdata/cache/standins/densitometer.csv -e SIDECAR_ISO_DAYLIGHT=/src/testdata/cache/standins/light.csv" \
+TONALITY_STATE_DIR=/cache/core/state-film-$(date +%s) TONALITY_FEATURES=full \
+  TONALITY_DEV_EXTRA="-e TONALITY_STATUS_A=/src/testdata/cache/standins/densitometer.csv -e TONALITY_ISO_DAYLIGHT=/src/testdata/cache/standins/light.csv" \
   ./dev/serve
-SIDECAR_DEV_EXTRA="--network host" ./dev/run node web/scripts/film-smoke.mjs http://127.0.0.1:<port> \
+TONALITY_DEV_EXTRA="--network host" ./dev/run node web/scripts/film-smoke.mjs http://127.0.0.1:<port> \
   /src/testdata/cache/library/smoke/film/IMG_1768.CR2 standards
 ```
 
 and the same without the two `-e`, with `none`. The parity cases `slide-synthetic*` build their profile from
-stand-ins inside `sidecar-dev parity fixtures`, so they need no files.
+stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 
 ## Next, in order
 
@@ -715,7 +715,7 @@ stand-ins inside `sidecar-dev parity fixtures`, so they need no files.
 
 | | |
 |---|---|
-| ASSESSMENT.md | Sidecar against Lightroom, feature by feature and by method |
+| ASSESSMENT.md | Tonalité against Lightroom, feature by feature and by method |
 | ARCHITECTURE.md | Where things live; adding a develop control; testing pitfalls |
 | DESIGN.md | The specification |
 | INSTALL.md | One binary, the container, from source |

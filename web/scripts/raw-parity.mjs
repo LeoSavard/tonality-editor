@@ -6,7 +6,7 @@
 //
 // Usage: node scripts/raw-parity.mjs <sidecar url> <RAW file>… [--swiftshader] [--dump <dir>]   (CHROMIUM_PATH to pick a browser)
 // --dump writes both proxies as raw RGBA16F, <name>.phone.f16 and <name>.server.f16, for a closer look.
-// Needs a running Sidecar with the module and an editing folder to import into, and a worker with a GPU (the
+// Needs a running Tonalité with the module and an editing folder to import into, and a worker with a GPU (the
 // server's proxy must come from its GPU ingest, as the phone's does).
 import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';

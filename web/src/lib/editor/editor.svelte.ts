@@ -158,7 +158,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[]; models?: boolean } | null>(null);
 	let softwareNoticeDismissed = $state(false);
 	/** The editing tools put away so the photo has the screen: only the section tabs stay. Kept per device. */
-	let toolsHidden = $state(typeof localStorage !== 'undefined' && localStorage.getItem('sidecar.toolsHidden') === '1');
+	let toolsHidden = $state(typeof localStorage !== 'undefined' && localStorage.getItem('tonality.toolsHidden') === '1');
 	/**
 	 * Which screen this is (docs/UX-PLAN.md, A3): a desktop (wide and tall enough), a phone on its side (short and
 	 * landscape), or a phone. `wide` is the desktop, where every tool is in the panel at once.
@@ -214,7 +214,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	};
 
 	// ---------- the before/after hint: how to compare, said once and quietly (owner's call: no button for it)
-	const BEFORE_HINT_KEY = 'sidecar.beforeHintSeen';
+	const BEFORE_HINT_KEY = 'tonality.beforeHintSeen';
 	let beforeHint = $state(false);
 	let beforeHintDone = (() => {
 		try {
@@ -261,7 +261,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	let focusGrey: Grey | null = null;
 	let eyes = $state<Eye[]>([]);
 	let eyeMarks = $state<{ x: number; y: number; sharp: boolean; label: string }[]>([]);
-	/** The model masks can be had here: the module, and the worker's `sidecar-ml` with its weights and a GPU. */
+	/** The model masks can be had here: the module, and the worker's `tonality-ml` with its weights and a GPU. */
 	const modelMasks = $derived(hasModule(capabilities, 'masks') && capabilities?.models !== false);
 	/**
 	 * Lens blur and haze by distance (module `depth`): the module, and the depth model with it. The pass is made
@@ -381,7 +381,7 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	function setToolsHidden(hidden: boolean, open?: Section) {
 		toolsHidden = hidden;
-		localStorage.setItem('sidecar.toolsHidden', hidden ? '1' : '0');
+		localStorage.setItem('tonality.toolsHidden', hidden ? '1' : '0');
 		if (hidden) pickingWhite = pickingFocus = probing = false;
 		if (!open) return;
 		section = open;
@@ -551,7 +551,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		return () => pane.removeEventListener('wheel', wheel);
 	});
 
-	// ---------- geometry: crop, straighten, keystone, turns (sidecar_color::geometry, through wasm)
+	// ---------- geometry: crop, straighten, keystone, turns (tonality_color::geometry, through wasm)
 
 	/** The picture's size: the proxy's, or without WebGPU the photo's as the metadata gives it (oriented). */
 	function pictureSize(): [number, number] | null {
@@ -651,7 +651,7 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	/**
 	 * Upright: the picture as developed, its lines found and the geometry solved so they stand true
-	 * (`sidecar_color::upright`). The lens's focal length, in picture diagonals, sets Aspect when the photo
+	 * (`tonality_color::upright`). The lens's focal length, in picture diagonals, sets Aspect when the photo
 	 * gives it with a crop factor. False when the photo hasn't the lines for the mode.
 	 */
 	async function upright(mode: 'level' | 'vertical' | 'full'): Promise<boolean> {
@@ -1707,7 +1707,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	}
 
 	// ---------- the phone's panel: its height, set by holding its handle and then dragging
-	const SHEET_KEY = 'sidecar.sheetVh';
+	const SHEET_KEY = 'tonality.sheetVh';
 	const SHEET_MIN = 22;
 	/** The panel's height on a phone at first: a third of the screen, so the photo keeps more than half of it. */
 	const SHEET_DEFAULT = 34;
@@ -1724,7 +1724,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	let sheetHold: ReturnType<typeof setTimeout> | undefined;
 
 	// ---------- the desktop sidebar: which sections are open, as each person last left them
-	const OPEN_KEY = 'sidecar.openSections';
+	const OPEN_KEY = 'tonality.openSections';
 	const openSections = (() => {
 		try {
 			const v = JSON.parse(localStorage.getItem(OPEN_KEY) ?? 'null');

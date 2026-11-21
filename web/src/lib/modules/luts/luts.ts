@@ -5,10 +5,10 @@
  * and kept.
  */
 
-/** Mirrors `sidecar_api::luts::LutInfo`. */
+/** Mirrors `tonality_api::luts::LutInfo`. */
 export type LutInfo = { id: string; name: string; title?: string | null; size: number };
 
-/** Mirrors `sidecar_color::lut::CubeHeader`, and the table as RGBA floats, red fastest. */
+/** Mirrors `tonality_color::lut::CubeHeader`, and the table as RGBA floats, red fastest. */
 export type LutTable = { header: { size: number; domainMin: [number, number, number]; domainMax: [number, number, number] }; rgba: Float32Array };
 
 const tables = new Map<string, LutTable | 'loading' | 'missing'>();

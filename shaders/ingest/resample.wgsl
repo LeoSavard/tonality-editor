@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: ingest/common.wgsl
 // Final bilinear resample to the exact proxy size (the input is at most 2× larger after box reduction).
 

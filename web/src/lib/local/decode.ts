@@ -4,7 +4,7 @@
 // edge bounded. This is stage 0 of the plan in docs/research/pipeline-review-2026-10.md §7.
 //
 // The browser's own decoder does the work, which is why HEIC is fine here: on an iPhone it is the system's
-// decoder, not a library Sidecar ships (the server's licence boundary, CLAUDE.md, never comes into it). The
+// decoder, not a library Tonalité ships (the server's licence boundary, CLAUDE.md, never comes into it). The
 // browser also applies the file's orientation and converts whatever profile it carries — Adobe RGB, ProPhoto —
 // into the canvas's colour space, which the server's decoder doesn't yet do (the review's D10). What it can't
 // convert is a camera's Adobe RGB JPEG, which has no profile and says so only in EXIF: that one is read here
@@ -12,7 +12,7 @@
 import { srgbDecode, toHalf } from '$lib/color/transfer';
 import { isExifAdobeRgb } from './exif-space';
 
-/** The colour spaces a developed photo's proxy can be in (`sidecar_color::camera::SourceSpace`). */
+/** The colour spaces a developed photo's proxy can be in (`tonality_color::camera::SourceSpace`). */
 export type SourceSpace = 'srgb' | 'display-p3' | 'adobe-rgb';
 
 export type LocalPhoto = {

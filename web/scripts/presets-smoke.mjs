@@ -122,7 +122,7 @@ try {
 	const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export Smoke bright' }).click()]);
 	const file = await download.path();
 	const parsed = JSON.parse(readFileSync(file, 'utf8'));
-	check(parsed.format === 'sidecar-preset' && parsed.sections.join() === 'light' && parsed.edit.exposure.ev === 0.8, 'Export writes a preset file');
+	check(parsed.format === 'tonality-preset' && parsed.sections.join() === 'light' && parsed.edit.exposure.ev === 0.8, 'Export writes a preset file');
 	await page.locator('input[type=file][aria-label="Import a preset file"]').setInputFiles({ name: 'Smoke bright.sidecar-preset.json', mimeType: 'application/json', buffer: readFileSync(file) });
 	await page.waitForTimeout(1000);
 	presets = await (await page.request.get(`${base}/api/presets`)).json();

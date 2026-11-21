@@ -10,12 +10,12 @@ import { UndoStack } from '$lib/state/undo';
 import type { EditParams, HistoryState, LensProfile } from '$lib/types';
 
 /** What `GET`/`PUT …/edit` and a checkout answer. */
-/** Whether a sidecar can be written beside the photo, and why not (`sidecar_xmp::WriteAccess`). */
+/** Whether a sidecar can be written beside the photo, and why not (`tonality_xmp::WriteAccess`). */
 export type WriteAccess = 'ok' | 'read-only' | 'denied';
 
 export type EditState = { edit: EditParams; etag: string; head: string; readOnly: boolean; writable?: boolean; write?: WriteAccess; exports: unknown[]; forked?: boolean; savedFor?: string; copy?: VirtualCopy; copies?: VirtualCopy[] };
 
-/** Mirrors `sidecar_xmp::VirtualCopy`: another entry for the same photo, a head of its own in its history (module `copies`). */
+/** Mirrors `tonality_xmp::VirtualCopy`: another entry for the same photo, a head of its own in its history (module `copies`). */
 export type VirtualCopy = { id: string; name: string; head: string };
 
 export type SessionHooks = {

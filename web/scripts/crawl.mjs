@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// A crawler that stress-tests a running Sidecar and audits what a person meets on the way.
+// A crawler that stress-tests a running Tonalité and audits what a person meets on the way.
 //
 //   node scripts/crawl.mjs <base-url> <out-dir> [--under FOLDER] [--photos N] [--workers N] [--seconds N] [--seed N]
 //

@@ -8,7 +8,7 @@
 //   node web/scripts/immich-source-smoke.mjs <base-url> <stub-url>
 //
 // Run inside the dev container with --network host, against a `./dev/serve` with the `immich` module, a fresh
-// SIDECAR_STATE_DIR and `testdata/cache/immich/source.toml` (docs/HANDOFF.md, "Testing sign-in").
+// TONALITY_STATE_DIR and `testdata/cache/immich/source.toml` (docs/HANDOFF.md, "Testing sign-in").
 import { chromium } from 'playwright';
 
 const [base, stub] = process.argv.slice(2);
@@ -61,7 +61,7 @@ try {
 	const saved = await (await page.request.put(`${base}/api/assets/${key}/edit`, { data: { edit, base: state.head } })).json();
 	await page.waitForTimeout(1000);
 	let log = await (await fetch(`${stub}/stub/log`)).json();
-	check(log.some((l) => l.call === 'sidecar-discovery'), 'a new sidecar has Immich asked to discover it (with the admin key)');
+	check(log.some((l) => l.call === 'tonality-discovery'), 'a new sidecar has Immich asked to discover it (with the admin key)');
 
 	const job = await (await page.request.post(`${base}/api/exports`, { data: { assetKey: key, editEtag: saved.etag, format: 'jpeg', longEdge: 800, destination: 'immich' } })).json();
 	const done = await page.evaluate(

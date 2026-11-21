@@ -4,13 +4,13 @@
 //!
 //! A stock file carries the sheet's own data and nothing derived from it: the spectral sensitivity sampled at
 //! `SAMPLES` wavelengths, the characteristic curve as the points read off its graph, and which sheet, developer
-//! and time they came from. Sidecar ships no stock: a file is imported into an install and stays there.
+//! and time they came from. Tonalité ships no stock: a file is imported into an install and stays there.
 //!
 //! A characteristic curve is density over log exposure: fog, a toe, a straight line and, for some stocks, a
 //! shoulder. It is fitted here as `D = fog + G·(w·sp((E − e₀)/w) − c·v·sp((E − e₁)/v))`, `sp(u) = ln(1 + eᵘ)`: a
 //! toe that becomes the straight line, then a shoulder taking `c` of its gradient away. Middle grey sits 1.2 log E
 //! (Zone V four stops over Zone I) above the speed point at fog + 0.1 — where Kodak's Tri-X 400 curve puts it, its
-//! speed point falling on ISO 400's 0.8 / 400 lux·s. Sidecar keeps the curve's shape, not its gradient, which is
+//! speed point falling on ISO 400's 0.8 / 400 lux·s. Tonalité keeps the curve's shape, not its gradient, which is
 //! the print's to set (Contrast): the curve in stops from grey, scaled to slope 1 at grey.
 
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 use crate::spectral::SAMPLES;
 
 /// What a stock file's `format` says.
-pub const FORMAT: &str = "sidecar-stock";
+pub const FORMAT: &str = "tonality-stock";
+/// What a stock file said before Tonalité (2026-11-21): still read, so imported stocks keep working.
+pub const FORMAT_BEFORE: &str = "sidecar-stock";
 /// The format version this build reads. A file of another version is refused, never guessed at.
 pub const FORMAT_VERSION: u32 = 1;
 /// The first wavelength sampled, in nm; the others follow every `STEP_NM`.
@@ -34,7 +36,7 @@ pub const FILE_LIMIT: usize = 256 * 1024;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "stock/"))]
 pub struct StockFile {
-    /// Always `"sidecar-stock"`.
+    /// Always `"tonality-stock"`.
     pub format: String,
     /// `FORMAT_VERSION`.
     pub version: u32,
@@ -81,7 +83,7 @@ pub struct Sheet {
 pub struct BlackAndWhite {
     pub sensitivity: Spectrum,
     pub curve: CharacteristicCurve,
-    /// The sheet's ISO speed, for `sidecar-dev stock check` to compare the curve's speed point with.
+    /// The sheet's ISO speed, for `tonality-dev stock check` to compare the curve's speed point with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub iso: Option<f64>,
@@ -607,7 +609,7 @@ fn check_colour_curve(quantity: &str, c: &CharacteristicCurve) -> Result<(), Ref
     if first[1] <= last[1] {
         return refuse(
             quantity,
-            "density rises with exposure: a colour negative, and Sidecar renders reversal stocks only",
+            "density rises with exposure: a colour negative, and Tonalité renders reversal stocks only",
         );
     }
     if let Some(w) = p.windows(2).find(|w| w[1][1] > w[0][1] + TRACE_NOISE) {
@@ -721,10 +723,13 @@ impl StockFile {
                 format!("larger than {} KB: not a stock file", FILE_LIMIT / 1024),
             );
         }
-        // The format and version first, so a file from a later Sidecar says so rather than failing on a field.
+        // The format and version first, so a file from a later Tonalité says so rather than failing on a field.
         let head: serde_json::Value =
             serde_json::from_slice(bytes).or_else(|e| refuse("", format!("not JSON: {e}")))?;
-        if head.get("format").and_then(|v| v.as_str()) != Some(FORMAT) {
+        if !matches!(
+            head.get("format").and_then(|v| v.as_str()),
+            Some(FORMAT) | Some(FORMAT_BEFORE)
+        ) {
             return refuse(
                 "format",
                 format!("not a stock file (format must be \"{FORMAT}\")"),
@@ -735,7 +740,7 @@ impl StockFile {
             Some(v) => {
                 return refuse(
                     "version",
-                    format!("format version {v}; this Sidecar reads version {FORMAT_VERSION}"),
+                    format!("format version {v}; this Tonalité reads version {FORMAT_VERSION}"),
                 );
             }
             None => return refuse("version", "missing"),

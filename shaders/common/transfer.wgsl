@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 // sRGB transfer function (IEC 61966-2-1), shared by sRGB and Display P3 output.
 
 fn srgb_encode1(x: f32) -> f32 {

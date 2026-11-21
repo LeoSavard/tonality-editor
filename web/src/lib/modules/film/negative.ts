@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// A film negative (`sidecar_color::params::Negative`), as the editor needs it outside develop: inverting a
+// A film negative (`tonality_color::params::Negative`), as the editor needs it outside develop: inverting a
 // sampled camera colour the way develop does, and the starting base and balance when one is turned on.
 import type { Negative } from '$lib/generated/edit/Negative';
 
-/** `sidecar_color::params::NEGATIVE_SCALE`. */
+/** `tonality_color::params::NEGATIVE_SCALE`. */
 const NEGATIVE_SCALE = 0.0018;
 
 /** A camera colour of the negative as develop inverts it (`Negative::invert`). */

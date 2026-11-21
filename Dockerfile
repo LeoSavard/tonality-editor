@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
-# Sidecar — one image, one process: `sidecar serve` (the web app, the sidecar writer, RAW decoding and the
+# Tonalité — one image, one process: `tonality serve` (the web app, the sidecar writer, RAW decoding and the
 # GPU renderer). The same binary runs outside a container; see docs/INSTALL.md.
 # `--build-arg FEATURES=…` picks the modules compiled in (docs/MODULES.md): none is the core, `full` all of them.
-# `--target ml` adds `sidecar-ml` and the models' weights for the `masks` module (build it with that module).
-# The models sidecar-ml runs, pinned by SHA-256, converted to ONNX that burn-onnx imports. Two need a Python
+# `--target ml` adds `tonality-ml` and the models' weights for the `masks` module (build it with that module).
+# The models tonality-ml runs, pinned by SHA-256, converted to ONNX that burn-onnx imports. Two need a Python
 # tool each; `dev/ml-models` builds `ml-onnx` from here too, so there is one list of what the models are.
 # The conversions are pinned by hash as well: the code in crates/ml/src/models/ is generated from exactly
 # these files, and a converter that starts writing something else must stop the build, not ship weights the
@@ -60,11 +60,11 @@ WORKDIR /src
 COPY . .
 ARG FEATURES=
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
-    cargo build --release -p sidecar ${FEATURES:+--features "$FEATURES"} -p sidecar-shaders \
- && cargo build --release -p sidecar-color-wasm --target wasm32-unknown-unknown \
- && cp target/release/sidecar /usr/local/bin/sidecar \
- && ./target/release/sidecar-shaders web/src/lib/gpu/wgsl \
- && cp target/wasm32-unknown-unknown/release/sidecar_color_wasm.wasm web/src/lib/color/sidecar_color.wasm
+    cargo build --release -p tonality ${FEATURES:+--features "$FEATURES"} -p tonality-shaders \
+ && cargo build --release -p tonality-color-wasm --target wasm32-unknown-unknown \
+ && cp target/release/tonality /usr/local/bin/tonality \
+ && ./target/release/tonality-shaders web/src/lib/gpu/wgsl \
+ && cp target/wasm32-unknown-unknown/release/tonality_color_wasm.wasm web/src/lib/color/tonality_color.wasm
 
 # LibRaw for the browser (docs/SERVERLESS.md): the server's own LibRaw and shim compiled to WebAssembly with
 # Emscripten, pinned to the version it was built and checked with. `--build-arg BROWSER_RAW=0` leaves it out;
@@ -79,41 +79,41 @@ RUN if [ "$BROWSER_RAW" = "1" ]; then \
     fi
 RUN --mount=type=cache,target=/root/.npm cd web && npm ci --no-audit --no-fund && npm run build
 
-# sidecar-ml and its weights. The import runs first and sidecar-ml is compiled after it, so the program is
+# tonality-ml and its weights. The import runs first and tonality-ml is compiled after it, so the program is
 # always built from the same conversion as the weights it ships with: weights are looked up by the names the
 # generated code gives them. (Compiled the other way round, a conversion that numbered its constants
 # differently from the committed code shipped weights that failed to load.)
 FROM build AS build-ml
 COPY --from=ml-onnx / /models/src/
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
-    cargo build --release -p sidecar-ml --features import --bin sidecar-ml-import \
- && ./target/release/sidecar-ml-import /models \
- && cargo build --release -p sidecar-ml --features import --bin sidecar-ml \
- && cp target/release/sidecar-ml /usr/local/bin/sidecar-ml \
+    cargo build --release -p tonality-ml --features import --bin tonality-ml-import \
+ && ./target/release/tonality-ml-import /models \
+ && cargo build --release -p tonality-ml --features import --bin tonality-ml \
+ && cp target/release/tonality-ml /usr/local/bin/tonality-ml \
  && rm -r /models/src
 
 FROM debian:trixie-slim AS runtime
 ARG VERSION=dev
 ARG REVISION=unknown
-LABEL org.opencontainers.image.title="Sidecar" \
+LABEL org.opencontainers.image.title="Tonalité" \
       org.opencontainers.image.description="A RAW photo editor that keeps its edits in XMP sidecars" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.version="${VERSION}"
 # libEGL, libXext and libX11 are needed by NVIDIA's Vulkan driver inside containers; mesa-vulkan-drivers is
 # the open driver for Intel and AMD GPUs (pass /dev/dri) and the software renderer when there is no GPU.
-# /cache, /state and /photos exist in the image, owned by the user Sidecar runs as: Docker takes a fresh
+# /cache, /state and /photos exist in the image, owned by the user Tonalité runs as: Docker takes a fresh
 # volume's ownership from the image's directory at that path, and a root-owned one could not be written.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libvulkan1 mesa-vulkan-drivers libegl1 libxext6 libx11-6 libgomp1 libjpeg62-turbo zlib1g \
       libimage-exiftool-perl ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --uid 1000 --create-home sidecar \
- && mkdir -p /cache /state /photos && chown sidecar:sidecar /cache /state /photos
+ && useradd --uid 1000 --create-home tonality \
+ && mkdir -p /cache /state /photos && chown tonality:tonality /cache /state /photos
 
 # Opt-in HEIC support, off in the published image. Every HEIF decoder worth having is LGPL (libheif), which
 # an Apache-2.0 image can't link, and HEVC carries patent-pool royalties regardless of the decoder's copyright
-# licence. So Sidecar never links one: it runs whatever decoder it finds as a separate program, the boundary
+# licence. So Tonalité never links one: it runs whatever decoder it finds as a separate program, the boundary
 # NOTICE already documents for ExifTool. Building with `--build-arg HEIF=1` installs one and accepts both
 # consequences for that build.
 ARG HEIF=0
@@ -121,21 +121,21 @@ RUN if [ "$HEIF" = "1" ]; then \
       apt-get update && apt-get install -y --no-install-recommends libheif-examples \
    && rm -rf /var/lib/apt/lists/*; \
     fi
-COPY --from=build /usr/local/bin/sidecar /usr/local/bin/sidecar
-COPY --from=build /src/web/build /usr/share/sidecar/web
-COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/doc/sidecar/
-COPY third_party/libraw/LICENSE.CDDL /usr/share/doc/sidecar/LibRaw-LICENSE.CDDL
-COPY assets/icc/LICENSE /usr/share/doc/sidecar/Compact-ICC-Profiles-LICENSE
+COPY --from=build /usr/local/bin/tonality /usr/local/bin/tonality
+COPY --from=build /src/web/build /usr/share/tonality/web
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/doc/tonality/
+COPY third_party/libraw/LICENSE.CDDL /usr/share/doc/tonality/LibRaw-LICENSE.CDDL
+COPY assets/icc/LICENSE /usr/share/doc/tonality/Compact-ICC-Profiles-LICENSE
 ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
-USER sidecar
-ENTRYPOINT ["sidecar"]
+USER tonality
+ENTRYPOINT ["tonality"]
 # There is no sign-in: publish the port to loopback, or put your own authenticating proxy in front.
 CMD ["serve", "--listen", "0.0.0.0:8080", "--state", "/state", "--cache", "/cache", "/photos"]
 
 # The same image with the models (module `masks`: build with `--build-arg FEATURES=masks` or `full`), for subject,
-# sky, skin, hair, clothes and depth masks, on a GPU with the memory for them (about 4 GB). sidecar-ml runs as its
+# sky, skin, hair, clothes and depth masks, on a GPU with the memory for them (about 4 GB). tonality-ml runs as its
 # own process, started for a task and gone when idle.
 FROM runtime AS ml
-COPY --from=build-ml /usr/local/bin/sidecar-ml /usr/local/bin/sidecar-ml
-COPY --from=build-ml /models /usr/share/sidecar/models
+COPY --from=build-ml /usr/local/bin/tonality-ml /usr/local/bin/tonality-ml
+COPY --from=build-ml /models /usr/share/tonality/models
 LABEL org.opencontainers.image.description="A RAW photo editor that keeps its edits in XMP sidecars, with its machine-learning models"

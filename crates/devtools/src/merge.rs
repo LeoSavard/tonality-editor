@@ -1,26 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The `merge` module's commands (docs/MODULES.md): `align`, `hdr`, `pano`, `hdri` and `stack`, through
-//! `sidecar_merge`. Tools for now; the editor has no merge yet.
+//! `tonality_merge`. Tools for now; the editor has no merge yet.
 
 use anyhow::{Result, bail};
 
 use crate::write_png;
 
-/// `align <raw> <raw>…`: each consecutive pair aligned (`sidecar_merge::align`) on 1600 px proxies of log
+/// `align <raw> <raw>…`: each consecutive pair aligned (`tonality_merge::align`) on 1600 px proxies of log
 /// luminance — so brackets align as well as panning frames — with the inliers, their error, how much of the
 /// first frame lands in the second, and the shift, turn and scale the homography amounts to.
 pub fn align(files: &[&str]) -> Result<()> {
-    let gpu = sidecar_engine::Gpu::new_headless()?;
-    let ingest = sidecar_engine::Ingest::new(&gpu)?;
-    let grey = |f: &str| -> Result<sidecar_merge::align::Grey> {
-        let raw = sidecar_raw::RawFile::open(f.as_ref())?;
+    let gpu = tonality_engine::Gpu::new_headless()?;
+    let ingest = tonality_engine::Ingest::new(&gpu)?;
+    let grey = |f: &str| -> Result<tonality_merge::align::Grey> {
+        let raw = tonality_raw::RawFile::open(f.as_ref())?;
         let info = raw.info();
         let m = raw.mosaic()?;
         let mul = info.color.as_shot_mul;
         let p = ingest
             .proxy(
                 &gpu,
-                &sidecar_engine::MosaicInput {
+                &tonality_engine::MosaicInput {
                     width: m.width,
                     height: m.height,
                     data: &m.data,
@@ -33,7 +33,7 @@ pub fn align(files: &[&str]) -> Result<()> {
                 1600,
             )?
             .oriented(m.flip);
-        Ok(sidecar_merge::align::Grey::log_luminance(
+        Ok(tonality_merge::align::Grey::log_luminance(
             p.width as usize,
             p.height as usize,
             p.data.chunks(4).map(|c| (c[0] + c[1] + c[2]) / 3.0),
@@ -48,11 +48,12 @@ pub fn align(files: &[&str]) -> Result<()> {
                 .file_name()
                 .map_or(f.to_string(), |n| n.to_string_lossy().into_owned())
         };
-        match sidecar_merge::align::align(&prev, &next) {
+        match tonality_merge::align::align(&prev, &next) {
             Some(a) => {
                 let h = a.h;
-                let o = sidecar_merge::align::overlap(&h, prev.w, prev.h, next.w, next.h);
-                let c = sidecar_merge::align::apply(&h, [prev.w as f64 / 2.0, prev.h as f64 / 2.0]);
+                let o = tonality_merge::align::overlap(&h, prev.w, prev.h, next.w, next.h);
+                let c =
+                    tonality_merge::align::apply(&h, [prev.w as f64 / 2.0, prev.h as f64 / 2.0]);
                 let rot = h[1][0].atan2(h[0][0]).to_degrees();
                 let scale = (h[0][0] * h[1][1] - h[0][1] * h[1][0]).sqrt();
                 println!(
@@ -77,30 +78,30 @@ pub fn align(files: &[&str]) -> Result<()> {
     Ok(())
 }
 
-/// `hdr <out.dng> <raw>…`: a bracket merged into one linear DNG (`sidecar_merge::hdr`). The reference is the
+/// `hdr <out.dng> <raw>…`: a bracket merged into one linear DNG (`tonality_merge::hdr`). The reference is the
 /// median exposure; every frame is aligned to it on proxies, its exposure step measured against it, its noise
 /// measured, and it is merged in two streaming passes — the second dropping samples that disagree beyond their
-/// noise — then written by `sidecar_raw::dng_write`.
+/// noise — then written by `tonality_raw::dng_write`.
 pub fn hdr(out: &std::path::Path, files: &[&str]) -> Result<()> {
     let t0 = std::time::Instant::now();
-    let gpu = sidecar_engine::Gpu::new_headless()?;
-    let ingest = sidecar_engine::Ingest::new(&gpu)?;
-    let detail = sidecar_engine::detail::Detail::new(&gpu)?;
+    let gpu = tonality_engine::Gpu::new_headless()?;
+    let ingest = tonality_engine::Ingest::new(&gpu)?;
+    let detail = tonality_engine::detail::Detail::new(&gpu)?;
     let m = merge_bracket(&gpu, &ingest, &detail, files)?;
-    let raw = sidecar_raw::RawFile::open(files[m.reference].as_ref())?;
+    let raw = tonality_raw::RawFile::open(files[m.reference].as_ref())?;
     let info = raw.info();
     let mosaic = raw.mosaic()?;
-    sidecar_raw::dng_write::write(
+    tonality_raw::dng_write::write(
         out,
         m.w as u32,
         m.h as u32,
         &m.rgb,
-        &sidecar_raw::dng_write::DngMeta {
+        &tonality_raw::dng_write::DngMeta {
             make: &info.make,
             model: &info.model,
-            software: "Sidecar (sidecar-dev hdr)",
+            software: "Tonality (tonality-dev hdr)",
             color: &info.color,
-            orientation: sidecar_raw::decoded::orientation_from_flip(mosaic.flip),
+            orientation: tonality_raw::decoded::orientation_from_flip(mosaic.flip),
             noise: None,
             // Where no frame measured the light, the darkest frame's saturation is all there is.
             linear_response_limit: (m.fell > 0).then_some(m.darkest * 0.95),
@@ -131,20 +132,20 @@ struct Merged {
     darkest: f64,
 }
 
-/// Merge one bracket (`sidecar_merge::hdr`): the reference is the median exposure; every frame is aligned to
+/// Merge one bracket (`tonality_merge::hdr`): the reference is the median exposure; every frame is aligned to
 /// it on proxies, its exposure step measured against it, its noise measured, and it is merged in two
 /// streaming passes — the second dropping samples that disagree beyond their noise.
 fn merge_bracket(
-    gpu: &sidecar_engine::Gpu,
-    ingest: &sidecar_engine::Ingest,
-    detail: &sidecar_engine::detail::Detail,
+    gpu: &tonality_engine::Gpu,
+    ingest: &tonality_engine::Ingest,
+    detail: &tonality_engine::detail::Detail,
     files: &[&str],
 ) -> Result<Merged> {
-    use sidecar_merge::align::{Grey, H};
-    use sidecar_merge::hdr::{Accum, Frame};
-    let raws: Vec<sidecar_raw::RawFile> = files
+    use tonality_merge::align::{Grey, H};
+    use tonality_merge::hdr::{Accum, Frame};
+    let raws: Vec<tonality_raw::RawFile> = files
         .iter()
-        .map(|f| sidecar_raw::RawFile::open(f.as_ref()))
+        .map(|f| tonality_raw::RawFile::open(f.as_ref()))
         .collect::<Result<_, _>>()?;
     // What each frame let in, by its EXIF: shutter × ISO / f².
     let light: Vec<f64> = raws
@@ -157,13 +158,13 @@ fn merge_bracket(
     let mut order: Vec<usize> = (0..raws.len()).collect();
     order.sort_by(|&a, &b| light[a].total_cmp(&light[b]));
     let reference = order[order.len() / 2];
-    let input = |r: &sidecar_raw::RawFile| -> Result<(sidecar_raw::Mosaic, [f32; 3])> {
+    let input = |r: &tonality_raw::RawFile| -> Result<(tonality_raw::Mosaic, [f32; 3])> {
         let m = r.mosaic()?;
         let mul = r.info().color.as_shot_mul;
         Ok((m, [mul[0] as f32, 1.0, mul[2] as f32]))
     };
-    fn mosaic(m: &sidecar_raw::Mosaic) -> sidecar_engine::MosaicInput<'_> {
-        sidecar_engine::MosaicInput {
+    fn mosaic(m: &tonality_raw::Mosaic) -> tonality_engine::MosaicInput<'_> {
+        tonality_engine::MosaicInput {
             width: m.width,
             height: m.height,
             data: &m.data,
@@ -174,7 +175,7 @@ fn merge_bracket(
         }
     }
     // Alignment on proxies of log luminance, in the sensor's own orientation.
-    let proxy = |r: &sidecar_raw::RawFile| -> Result<Grey> {
+    let proxy = |r: &tonality_raw::RawFile| -> Result<Grey> {
         let (m, wb) = input(r)?;
         let p = ingest.proxy(gpu, &mosaic(&m), wb, 1600)?;
         Ok(Grey::log_luminance(
@@ -191,13 +192,13 @@ fn merge_bracket(
         usize,
         Vec<f32>,
         Vec<bool>,
-        sidecar_engine::detail::Noise,
+        tonality_engine::detail::Noise,
     );
-    let full = |r: &sidecar_raw::RawFile| -> Result<FullFrame> {
+    let full = |r: &tonality_raw::RawFile| -> Result<FullFrame> {
         let (m, wb) = input(r)?;
         let tex = ingest.demosaic(gpu, &mosaic(&m), wb, true)?;
         let noise = detail.noise(gpu, &tex)?;
-        let img = sidecar_engine::read_rgba16(gpu, &tex)?;
+        let img = tonality_engine::read_rgba16(gpu, &tex)?;
         let rgb = img
             .data
             .chunks(4)
@@ -208,7 +209,7 @@ fn merge_bracket(
     };
     let (rw, rh, ref_rgb, ref_clipped, ref_noise) = full(&raws[reference])?;
     let id: H = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    let per_channel = |n: &sidecar_engine::detail::Noise| {
+    let per_channel = |n: &tonality_engine::detail::Noise| {
         n.model.map_or((3e-4, 3e-6), |(m, _)| {
             (3.0 * m.gain as f64, 3.0 * m.read as f64)
         })
@@ -236,7 +237,7 @@ fn merge_bracket(
         for i in chain {
             let p = proxy(&raws[i])?;
             let s = rw as f64 / ref_proxy.w as f64;
-            let h = match sidecar_merge::align::align(&ref_proxy, &p) {
+            let h = match tonality_merge::align::align(&ref_proxy, &p) {
                 Some(a) => {
                     let hp = a.h;
                     // Proxy → full: conjugate by the scale (pixel centres at +0.5).
@@ -278,7 +279,7 @@ fn merge_bracket(
                 read: 0.0,
                 from_ref,
             };
-            let measured = sidecar_merge::hdr::measured_ratio(
+            let measured = tonality_merge::hdr::measured_ratio(
                 &frame(nb_w, nb_hh, &nb_rgb, &nb_clipped, nb_h),
                 &frame(w, hh, &rgb, &clipped, h),
                 rw,
@@ -343,15 +344,15 @@ fn merge_bracket(
 /// The lens as the panorama solve wants it: the file's own profile (`info` after `read_extras`), else
 /// lensfun's from `lensfun`, else nothing — and the solve fits distortion and vignetting itself.
 fn pano_optics(
-    info: &sidecar_raw::RawInfo,
+    info: &tonality_raw::RawInfo,
     lensfun: Option<&std::path::Path>,
-) -> (sidecar_merge::pano::Optics, String) {
-    use sidecar_merge::pano::{self, Optics};
+) -> (tonality_merge::pano::Optics, String) {
+    use tonality_merge::pano::{self, Optics};
     let profile = info.lens_profile.clone().or_else(|| {
-        let db = sidecar_raw::lensfun::Database::load(lensfun?);
+        let db = tonality_raw::lensfun::Database::load(lensfun?);
         db.profile(info, info.lens_identity.as_ref()?)
     });
-    let sample = |c: &Option<sidecar_color::lens::Curve>| -> Vec<f64> {
+    let sample = |c: &Option<tonality_color::lens::Curve>| -> Vec<f64> {
         c.as_ref().map_or(vec![], |c| {
             (0..=96)
                 .map(|k| c.eval(k as f64 / 96.0 * pano::R_MAX))
@@ -390,7 +391,7 @@ fn sensor_up(flip: i32) -> [f64; 2] {
 
 /// Log₂ luminance of camera RGB (three floats a pixel), box-averaged down to at most `edge` on the long side:
 /// a stitch's proxy from a frame already at full resolution.
-fn grey_proxy(w: usize, h: usize, rgb: &[f32], edge: usize) -> sidecar_merge::align::Grey {
+fn grey_proxy(w: usize, h: usize, rgb: &[f32], edge: usize) -> tonality_merge::align::Grey {
     let f = w.max(h).div_ceil(edge).max(1);
     let (ow, oh) = (w / f, h / f);
     let lum: Vec<f32> = (0..ow * oh)
@@ -406,15 +407,15 @@ fn grey_proxy(w: usize, h: usize, rgb: &[f32], edge: usize) -> sidecar_merge::al
             s / (f * f) as f32
         })
         .collect();
-    sidecar_merge::align::Grey::log_luminance(ow, oh, lum.into_iter())
+    tonality_merge::align::Grey::log_luminance(ow, oh, lum.into_iter())
 }
 
 /// `pano <out.dng> <raw>… [options]`: frames turned about one point, stitched into one linear DNG
-/// (`sidecar_merge::pano`). The lens profile is the first file's own, or lensfun's from `--lensfun <dir>`;
+/// (`tonality_merge::pano`). The lens profile is the first file's own, or lensfun's from `--lensfun <dir>`;
 /// without either the solve fits distortion and vignetting itself. Frames are solved on proxies, then each
 /// is demosaiced at full resolution, warped and blended in turn, so only one full frame is held at a time.
 pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
-    use sidecar_merge::pano::{self, Canvas, Input, Projection};
+    use tonality_merge::pano::{self, Canvas, Input, Projection};
     let t0 = std::time::Instant::now();
     let mut files = vec![];
     let (mut projection, mut scale, mut crop, mut lensfun, mut png) = (None, 1.0, true, None, None);
@@ -439,14 +440,14 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         }
     }
     anyhow::ensure!(files.len() >= 2, "a panorama needs two frames");
-    let gpu = sidecar_engine::Gpu::new_headless()?;
-    let ingest = sidecar_engine::Ingest::new(&gpu)?;
-    let raws: Vec<sidecar_raw::RawFile> = files
+    let gpu = tonality_engine::Gpu::new_headless()?;
+    let ingest = tonality_engine::Ingest::new(&gpu)?;
+    let raws: Vec<tonality_raw::RawFile> = files
         .iter()
-        .map(|f| sidecar_raw::RawFile::open(f.as_ref()))
+        .map(|f| tonality_raw::RawFile::open(f.as_ref()))
         .collect::<Result<_, _>>()?;
     let mut info = raws[0].info().clone();
-    sidecar_raw::read_extras(files[0].as_ref(), &mut info);
+    tonality_raw::read_extras(files[0].as_ref(), &mut info);
     let focal = info.focal_length_mm;
     for (r, f) in raws.iter().zip(&files) {
         let fl = r.info().focal_length_mm;
@@ -464,8 +465,8 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
     // One white balance for every frame (the middle one's), so the proxies compare alike.
     let mul = raws[raws.len() / 2].info().color.as_shot_mul;
     let wb = [mul[0] as f32, 1.0, mul[2] as f32];
-    fn mosaic(m: &sidecar_raw::Mosaic) -> sidecar_engine::MosaicInput<'_> {
-        sidecar_engine::MosaicInput {
+    fn mosaic(m: &tonality_raw::Mosaic) -> tonality_engine::MosaicInput<'_> {
+        tonality_engine::MosaicInput {
             width: m.width,
             height: m.height,
             data: &m.data,
@@ -485,7 +486,7 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         inputs.push(Input {
             w: sw as usize,
             h: sh as usize,
-            proxy: sidecar_merge::align::Grey::log_luminance(
+            proxy: tonality_merge::align::Grey::log_luminance(
                 p.width as usize,
                 p.height as usize,
                 p.data.chunks(4).map(|c| (c[0] + c[1] + c[2]) / 3.0),
@@ -552,7 +553,7 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         }
         let m = r.mosaic()?;
         let tex = ingest.demosaic(&gpu, &mosaic(&m), wb, true)?;
-        let img = sidecar_engine::read_rgba16(&gpu, &tex)?;
+        let img = tonality_engine::read_rgba16(&gpu, &tex)?;
         anyhow::ensure!(
             (img.width as usize, img.height as usize) == sizes[i],
             "{}: demosaiced to {}×{}, expected {:?}",
@@ -597,15 +598,15 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         .filter(|(r, _)| r.is_some())
         .map(|(_, g)| *g)
         .fold(f64::MAX, f64::min);
-    sidecar_raw::dng_write::write(
+    tonality_raw::dng_write::write(
         out,
         w as u32,
         h as u32,
         &rgb,
-        &sidecar_raw::dng_write::DngMeta {
+        &tonality_raw::dng_write::DngMeta {
             make: &ri.make,
             model: &ri.model,
-            software: "Sidecar (sidecar-dev pano)",
+            software: "Tonality (tonality-dev pano)",
             color: &raws[raws.len() / 2].info().color,
             orientation: 1,
             noise: None,
@@ -639,31 +640,31 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         for (p, k) in sum.chunks_mut(4).zip(&n) {
             p.iter_mut().for_each(|v| *v /= k);
         }
-        let small = sidecar_engine::RgbaF32 {
+        let small = tonality_engine::RgbaF32 {
             width: ow as u32,
             height: oh as u32,
             data: sum,
         };
-        let packed = sidecar_color::pack(
+        let packed = tonality_color::pack(
             &Default::default(),
             &raws[raws.len() / 2].info().color,
-            sidecar_raw::SourceKind::Raw,
-            sidecar_color::DisplaySpace::Srgb,
+            tonality_raw::SourceKind::Raw,
+            tonality_color::DisplaySpace::Srgb,
         );
-        let pass = sidecar_engine::DevelopPass::new(&gpu)?;
+        let pass = tonality_engine::DevelopPass::new(&gpu)?;
         write_png(&pass.run(&gpu, &small, &packed.uniform, &packed.lut)?, &png)?;
     }
     Ok(())
 }
 
 /// `hdri <out.exr|.hdr> <raw>… [options]`: an HDRI — brackets merged per direction (`merge_bracket`), the
-/// merged frames stitched onto the whole sphere (`sidecar_merge::pano`), converted to a renderer's colour space
-/// and written as OpenEXR or Radiance RGBE (`sidecar_merge::hdri`). No tone curve and no local contrast: the
+/// merged frames stitched onto the whole sphere (`tonality_merge::pano`), converted to a renderer's colour space
+/// and written as OpenEXR or Radiance RGBE (`tonality_merge::hdri`). No tone curve and no local contrast: the
 /// result is scene-linear light, relative to the reference frame's saturation, with the absolute scale in the
 /// file's header (or applied to the pixels with `--absolute`).
 pub fn hdri(out: &std::path::Path, args: &[&str]) -> Result<()> {
-    use sidecar_merge::hdri::{self, Space};
-    use sidecar_merge::pano::{self, Canvas, Input};
+    use tonality_merge::hdri::{self, Space};
+    use tonality_merge::pano::{self, Canvas, Input};
     let t0 = std::time::Instant::now();
     let mut files = vec![];
     let (mut period, mut space, mut half, mut absolute, mut scale, mut lensfun, mut png) =
@@ -689,9 +690,9 @@ pub fn hdri(out: &std::path::Path, args: &[&str]) -> Result<()> {
             f => files.push(f),
         }
     }
-    let raws: Vec<sidecar_raw::RawFile> = files
+    let raws: Vec<tonality_raw::RawFile> = files
         .iter()
-        .map(|f| sidecar_raw::RawFile::open(f.as_ref()))
+        .map(|f| tonality_raw::RawFile::open(f.as_ref()))
         .collect::<Result<_, _>>()?;
     let light: Vec<f64> = raws
         .iter()
@@ -714,21 +715,21 @@ pub fn hdri(out: &std::path::Path, args: &[&str]) -> Result<()> {
         if p == 1 { "" } else { "s" }
     );
     let mut info = raws[0].info().clone();
-    sidecar_raw::read_extras(files[0].as_ref(), &mut info);
+    tonality_raw::read_extras(files[0].as_ref(), &mut info);
     let (optics, lens_label) = pano_optics(&info, lensfun.as_deref());
     println!(
         "{} {} · {} · lens: {lens_label}",
         info.make, info.model, info.lens
     );
-    let gpu = sidecar_engine::Gpu::new_headless()?;
-    let ingest = sidecar_engine::Ingest::new(&gpu)?;
-    let detail = sidecar_engine::detail::Detail::new(&gpu)?;
+    let gpu = tonality_engine::Gpu::new_headless()?;
+    let ingest = tonality_engine::Ingest::new(&gpu)?;
+    let detail = tonality_engine::detail::Detail::new(&gpu)?;
     // Merge every direction; each merged frame is kept (one per direction) for the stitch.
     let mut merged = vec![];
     let mut inputs = vec![];
     for g in &groups {
         let m = merge_bracket(&gpu, &ingest, &detail, g)?;
-        let r = sidecar_raw::RawFile::open(g[m.reference].as_ref())?;
+        let r = tonality_raw::RawFile::open(g[m.reference].as_ref())?;
         let ri = r.info();
         inputs.push(Input {
             w: m.w,
@@ -777,10 +778,10 @@ pub fn hdri(out: &std::path::Path, args: &[&str]) -> Result<()> {
     let covered = seen.iter().filter(|&&s| s).count() as f64 / seen.len() as f64;
     // Camera RGB → white-balanced linear Rec.2020 (the as-shot white of the reference) → the asked space.
     let reference = &groups[sol.reference];
-    let rr = sidecar_raw::RawFile::open(reference[reference.len() / 2].as_ref())?;
+    let rr = tonality_raw::RawFile::open(reference[reference.len() / 2].as_ref())?;
     let ri = rr.info();
-    let wb = sidecar_color::camera::resolve(&ri.color, ri.color.as_shot_xy());
-    use sidecar_color::mat;
+    let wb = tonality_color::camera::resolve(&ri.color, ri.color.as_shot_xy());
+    use tonality_color::mat;
     let to_space = match space {
         Space::Rec2020 => mat::diag([1.0, 1.0, 1.0]),
         Space::Rec709 => mat::REC2020_TO_SRGB,
@@ -855,7 +856,7 @@ pub fn hdri(out: &std::path::Path, args: &[&str]) -> Result<()> {
             d[3] = 1.0;
         }
         write_png(
-            &sidecar_engine::RgbaF32 {
+            &tonality_engine::RgbaF32 {
                 width: ow as u32,
                 height: oh as u32,
                 data,
@@ -867,14 +868,14 @@ pub fn hdri(out: &std::path::Path, args: &[&str]) -> Result<()> {
 }
 
 /// `stack <out.dng> <raw>… [--depth <out.png>] [--png <out.png>] [--force]`: a focus stack joined into one linear DNG
-/// (`sidecar_merge::focus`). Frames are aligned as a chain, each to its neighbour on proxies (neighbours differ
+/// (`tonality_merge::focus`). Frames are aligned as a chain, each to its neighbour on proxies (neighbours differ
 /// least in focus), the homographies composed onto the middle frame and carried to full resolution. Two
 /// streaming passes: the first measures focus into a depth map, the second blends each frame by its share of
 /// it; the result is cropped to what every frame saw.
 pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
-    use sidecar_merge::align::{self, Grey, H};
-    use sidecar_merge::blend::{self, Bands};
-    use sidecar_merge::focus::{self, Focus};
+    use tonality_merge::align::{self, Grey, H};
+    use tonality_merge::blend::{self, Bands};
+    use tonality_merge::focus::{self, Focus};
     let t0 = std::time::Instant::now();
     let (mut files, mut depth_png, mut png, mut force) = (vec![], None, None, false);
     let mut it = args.iter();
@@ -887,18 +888,18 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
         }
     }
     anyhow::ensure!(files.len() >= 2, "a stack needs two frames");
-    let gpu = sidecar_engine::Gpu::new_headless()?;
-    let ingest = sidecar_engine::Ingest::new(&gpu)?;
-    let raws: Vec<sidecar_raw::RawFile> = files
+    let gpu = tonality_engine::Gpu::new_headless()?;
+    let ingest = tonality_engine::Ingest::new(&gpu)?;
+    let raws: Vec<tonality_raw::RawFile> = files
         .iter()
-        .map(|f| sidecar_raw::RawFile::open(f.as_ref()))
+        .map(|f| tonality_raw::RawFile::open(f.as_ref()))
         .collect::<Result<_, _>>()?;
     let n = raws.len();
     let reference = n / 2;
     let mul = raws[reference].info().color.as_shot_mul;
     let wb = [mul[0] as f32, 1.0, mul[2] as f32];
-    fn mosaic(m: &sidecar_raw::Mosaic) -> sidecar_engine::MosaicInput<'_> {
-        sidecar_engine::MosaicInput {
+    fn mosaic(m: &tonality_raw::Mosaic) -> tonality_engine::MosaicInput<'_> {
+        tonality_engine::MosaicInput {
             width: m.width,
             height: m.height,
             data: &m.data,
@@ -938,7 +939,7 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
             // What changes between frames of a stack is focus: the alignment must be trustworthy (Brown and
             // Lowe's test), the scale no more than focus breathing, and the coarse picture — what defocus
             // leaves alone — the same. Otherwise the subject moved, and no stack can be made of it.
-            let moved = sidecar_merge::focus::coarse_difference(&proxies[nb], &proxies[i], &a.h);
+            let moved = tonality_merge::focus::coarse_difference(&proxies[nb], &proxies[i], &a.h);
             println!(
                 "  {} → {}: {} inliers, rms {:.2} px, scale {:.4}, coarse difference {:.3} stops",
                 files[nb], files[i], a.inliers, a.rms, scale, moved
@@ -947,7 +948,7 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
             if !force
                 && (!trusted
                     || !(0.9..=1.1).contains(&scale)
-                    || moved > sidecar_merge::focus::MOVED)
+                    || moved > tonality_merge::focus::MOVED)
             {
                 bail!(
                     "{} and {} don't look like one focus stack ({}); --force stacks them anyway",
@@ -965,10 +966,10 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
             from_ref[i] = mul3(&a.h, &from_ref[nb]);
         }
     }
-    let full = |r: &sidecar_raw::RawFile| -> Result<(usize, usize, Vec<f32>)> {
+    let full = |r: &tonality_raw::RawFile| -> Result<(usize, usize, Vec<f32>)> {
         let m = r.mosaic()?;
         let tex = ingest.demosaic(&gpu, &mosaic(&m), wb, true)?;
-        let img = sidecar_engine::read_rgba16(&gpu, &tex)?;
+        let img = tonality_engine::read_rgba16(&gpu, &tex)?;
         let rgb = img
             .data
             .chunks(4)
@@ -1018,7 +1019,7 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
             })
             .collect();
         write_png(
-            &sidecar_engine::RgbaF32 {
+            &tonality_engine::RgbaF32 {
                 width: ow as u32,
                 height: oh as u32,
                 data,
@@ -1056,7 +1057,7 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
         );
     }
     let img = bands.finish();
-    let (x0, y0, x1, y1) = sidecar_merge::pano::largest_rectangle(&focus.covered, rw, rh, 8);
+    let (x0, y0, x1, y1) = tonality_merge::pano::largest_rectangle(&focus.covered, rw, rh, 8);
     let (w, h) = (x1 - x0, y1 - y0);
     let rgb: Vec<f32> = (y0..y1)
         .flat_map(|y| {
@@ -1067,17 +1068,17 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
         .collect();
     let info = raws[reference].info();
     let m = raws[reference].mosaic()?;
-    sidecar_raw::dng_write::write(
+    tonality_raw::dng_write::write(
         out,
         w as u32,
         h as u32,
         &rgb,
-        &sidecar_raw::dng_write::DngMeta {
+        &tonality_raw::dng_write::DngMeta {
             make: &info.make,
             model: &info.model,
-            software: "Sidecar (sidecar-dev stack)",
+            software: "Tonality (tonality-dev stack)",
             color: &info.color,
-            orientation: sidecar_raw::decoded::orientation_from_flip(m.flip),
+            orientation: tonality_raw::decoded::orientation_from_flip(m.flip),
             noise: None,
             linear_response_limit: Some(1.0),
         },
@@ -1091,7 +1092,7 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
     if let Some(p) = png {
         let f = w.max(h).div_ceil(1600);
         let (ow, oh) = (w / f, h / f);
-        let small = sidecar_engine::RgbaF32 {
+        let small = tonality_engine::RgbaF32 {
             width: ow as u32,
             height: oh as u32,
             data: (0..ow * oh)
@@ -1107,13 +1108,13 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
                 .collect(),
         }
         .oriented(m.flip);
-        let packed = sidecar_color::pack(
+        let packed = tonality_color::pack(
             &Default::default(),
             &info.color,
-            sidecar_raw::SourceKind::Raw,
-            sidecar_color::DisplaySpace::Srgb,
+            tonality_raw::SourceKind::Raw,
+            tonality_color::DisplaySpace::Srgb,
         );
-        let pass = sidecar_engine::DevelopPass::new(&gpu)?;
+        let pass = tonality_engine::DevelopPass::new(&gpu)?;
         write_png(&pass.run(&gpu, &small, &packed.uniform, &packed.lut)?, &p)?;
     }
     Ok(())

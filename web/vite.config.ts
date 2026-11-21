@@ -4,7 +4,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
 // `dev/serve --web` sets this: Vite serves the app with live reload and hands the api's routes to the server.
-const api = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.SIDECAR_API;
+const api = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.TONALITY_API;
 
 export default defineConfig({
 	plugins: [

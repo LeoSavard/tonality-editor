@@ -9,7 +9,7 @@
 //   node web/scripts/immich-intake-smoke.mjs <base-url> <stub-url> <dir of photos to import>
 //
 // Run inside the dev container with --network host, against a `./dev/serve` with the `immich` module, a fresh
-// SIDECAR_STATE_DIR and `testdata/cache/immich/intake.toml` (docs/HANDOFF.md, "Testing sign-in"). The photo
+// TONALITY_STATE_DIR and `testdata/cache/immich/intake.toml` (docs/HANDOFF.md, "Testing sign-in"). The photo
 // directory, outside every configured folder, holds IMG_1768.CR2, d5test_3085.RAF and survey_5285.NEF.
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
@@ -102,10 +102,10 @@ try {
 		},
 		[jpeg.toString('base64'), sharedName]
 	);
-	check(/\/pick\/[0-9a-f]{32}$/.test(landed), `a photo shared to Sidecar that it can't find goes to the pick page (${landed.replace(base, '')})`);
+	check(/\/pick\/[0-9a-f]{32}$/.test(landed), `a photo shared to Tonalité that it can't find goes to the pick page (${landed.replace(base, '')})`);
 	await page.goto(landed);
 	await page.getByRole('heading', { name: 'Import the photo you shared' }).waitFor({ timeout: 30000 });
-	check(await page.getByRole('heading', { name: "Sidecar couldn't find that photo" }).isVisible(), 'which says it found nothing, and offers the file still on this device');
+	check(await page.getByRole('heading', { name: "Tonalité couldn't find that photo" }).isVisible(), 'which says it found nothing, and offers the file still on this device');
 	await page.getByText('Into my library').click();
 	await page.getByRole('button', { name: 'Import this photo' }).click();
 	await page.waitForURL(/\/edit\//, { timeout: 120000 });

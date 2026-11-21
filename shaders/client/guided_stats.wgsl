@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/guided_params.wgsl guided/common.wgsl
 // Guided filter, pass 1 of 4: the per-texel statistics on the low-resolution grid — guide I, input p, I·p and
 // I·I — each the mean over the texel's footprint, so a subsampled grid is the fast guided filter (He and Sun,

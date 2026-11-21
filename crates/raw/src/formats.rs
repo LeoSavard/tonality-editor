@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The files Sidecar opens, by extension. `web/src/lib/formats.ts` keeps a copy for file pickers, checked here.
+//! The files Tonalité opens, by extension. `web/src/lib/formats.ts` keeps a copy for file pickers, checked here.
 
 use std::path::Path;
 
@@ -12,7 +12,7 @@ pub fn is_raw(path: &Path) -> bool {
     has_extension(path, RAW_EXTENSIONS)
 }
 
-/// Already-developed formats Sidecar can also open, decoded by `crate::decoded` rather than LibRaw. HEIC is
+/// Already-developed formats Tonalité can also open, decoded by `crate::decoded` rather than LibRaw. HEIC is
 /// listed although the published image ships no HEIF decoder: whether a given build can decode one is the
 /// decoder's business, and it explains itself better than a refusal by extension.
 pub const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "tif", "tiff", "heic", "heif"];
@@ -21,7 +21,7 @@ pub fn is_image(path: &Path) -> bool {
     has_extension(path, IMAGE_EXTENSIONS)
 }
 
-/// Anything Sidecar will try to open, RAW or not.
+/// Anything Tonalité will try to open, RAW or not.
 pub fn is_editable(path: &Path) -> bool {
     is_raw(path) || is_image(path)
 }

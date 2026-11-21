@@ -28,7 +28,7 @@ negative's inversion at the top, and colour film as a third look beside colour a
 	/** The look: colour, colour film (an edit's film rendering, module `film`), or black and white. */
 	const look = $derived(edit.monochrome ? 'mono' : edit.film ? 'film' : 'colour');
 
-	/** The film types `sidecar_color::spectral` knows, and what each does to colours. */
+	/** The film types `tonality_color::spectral` knows, and what each does to colours. */
 	const FILMS = [
 		{ id: 'panchromatic', label: 'Panchromatic', note: 'Classic black-and-white film, as a class: sees every colour, a little more of blue, reds somewhat darker than the eye sees them.' },
 		{ id: 'panchromatic-extended', label: 'Extended red', note: 'Modern flat-grain film, as a class: flatter, sees further into the red, so skin and reds come out lighter.' },
@@ -42,7 +42,7 @@ negative's inversion at the top, and colour film as a third look beside colour a
 		{ id: 'red', label: 'Red' },
 		{ id: 'green', label: 'Green' }
 	];
-	/** The scene's light, as `sidecar_color::spectral::light` knows it. */
+	/** The scene's light, as `tonality_color::spectral::light` knows it. */
 	const LIGHTS = [
 		{ id: 'daylight', label: 'Daylight' },
 		{ id: 'tungsten', label: 'Tungsten' },

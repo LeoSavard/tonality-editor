@@ -12,7 +12,7 @@ buttons pick one. -->
 
 	const SCALES = [1, 1.5, 2] as const;
 	type Scale = (typeof SCALES)[number];
-	const STORED = 'sidecar.loupeScale';
+	const STORED = 'tonality.loupeScale';
 	const stored = (): Scale => {
 		try {
 			const v = Number(localStorage.getItem(STORED));

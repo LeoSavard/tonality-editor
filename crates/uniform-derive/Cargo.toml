@@ -1,5 +1,5 @@
 [package]
-name = "sidecar-uniform-derive"
+name = "tonality-uniform-derive"
 description = "#[derive(Uniform)]: a uniform struct's WGSL declaration, written from its Rust definition"
 edition.workspace = true
 license.workspace = true

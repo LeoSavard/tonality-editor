@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Run a command inside the Sidecar dev container with the GPU, repo and build caches mounted.
+# Run a command inside the Tonalité dev container with the GPU, repo and build caches mounted.
+# The build cache keeps its name from before Tonalité (sidecar-dev-cache): about 490 GB of compiled dependencies
+# that the original project shares; a renamed volume would start cold.
 # The container runs as root (toolchains and caches live there); files it creates in the repo are handed
 # back to the invoking user afterwards.
 #
@@ -10,32 +12,32 @@
 # CARGO_TARGET_DIR (sccache hashes every CARGO_* variable, so a per-worktree value meant 0 % Rust hits), and
 # SCCACHE_BASEDIRS strips it from the paths in rustc's arguments. With both, a fresh worktree builds the server in
 # 91 s instead of 170 s (90 % of Rust compiles from cache). Scripts that need the
-# directory read SIDECAR_TARGET_DIR.
+# directory read TONALITY_TARGET_DIR.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 uid="$(id -u)"; gid="$(id -g)"
 tty=""; [ -t 0 ] && tty="-t"
 . "$here/dev/worktree.sh"
-# SIDECAR_GPU=none leaves the GPU out, and wgpu then finds Mesa's software Vulkan (lavapipe): how the
+# TONALITY_GPU=none leaves the GPU out, and wgpu then finds Mesa's software Vulkan (lavapipe): how the
 # renderer is checked on a machine with no NVIDIA card (docs/PORTABILITY.md).
 gpu="--device nvidia.com/gpu=all -e NVIDIA_DRIVER_CAPABILITIES=all"
-[ "${SIDECAR_GPU:-}" = none ] && gpu=""
+[ "${TONALITY_GPU:-}" = none ] && gpu=""
 # A worktree may reach testdata/cache through a link to another checkout's: the container then needs the link's
 # target at the same path, or /src/testdata/cache leads nowhere ("opening testdata/cache/library").
 cache=""
 if [ -L "$here/testdata/cache" ]; then
   c="$(readlink -f "$here/testdata/cache")"
-  case " ${SIDECAR_DEV_EXTRA:-} " in *" $c:$c "*) ;; *) cache="-v $c:$c" ;; esac
+  case " ${TONALITY_DEV_EXTRA:-} " in *" $c:$c "*) ;; *) cache="-v $c:$c" ;; esac
 fi
 exec docker run --rm -i $tty \
   $gpu \
   --security-opt label=disable \
   -v "$here":/src -v sidecar-dev-cache:/cache $cache \
-  -e SIDECAR_TARGET_DIR="$SIDECAR_TARGET_DIR" -e SCCACHE_BASEDIRS="$SIDECAR_TARGET_DIR" \
-  ${SIDECAR_DEV_EXTRA:-} \
-  -w /src sidecar-dev bash -c '
+  -e TONALITY_TARGET_DIR="$TONALITY_TARGET_DIR" -e SCCACHE_BASEDIRS="$TONALITY_TARGET_DIR" \
+  ${TONALITY_DEV_EXTRA:-} \
+  -w /src tonality-dev bash -c '
     unset CARGO_TARGET_DIR
-    mkdir -p /.cargo && printf "[build]\ntarget-dir = \"%s\"\n" "$SIDECAR_TARGET_DIR" > /.cargo/config.toml
+    mkdir -p /.cargo && printf "[build]\ntarget-dir = \"%s\"\n" "$TONALITY_TARGET_DIR" > /.cargo/config.toml
     "$@"; rc=$?
     find /src -xdev -user 0 -not -path "/src/.git/*" -exec chown '"$uid:$gid"' {} + 2>/dev/null
     exit $rc' _ "$@"

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: depth/effects.wgsl
 // Depth pass 2 of 3: the lens blur, at low resolution, as a gather that stands in for scattering. Each sample
 // on a golden-angle spiral over the largest blur disc counts if its own disc reaches this texel. A sample

@@ -1,26 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Sidecar's state inside an XMP sidecar: one `sc:Sidecar` struct holding `ProcessVersion`, `SourceSha1`,
+//! Tonalité's state inside an XMP sidecar: one `sc:Sidecar` struct holding `ProcessVersion`, `SourceSha1`,
 //! `Modified`, `Edit` (the current develop parameters), `History` (every version of the edit, `history.rs`)
 //! and `Exports` (the files made from it).
 //!
-//! Everything else in the file — other namespaces, and `sc:` fields written by a newer Sidecar — is kept.
+//! Everything else in the file — other namespaces, and `sc:` fields written by a newer Tonalité — is kept.
 //! Writes go through a guarded, atomic path: temp file beside the target, fsync, re-check that nobody else (another
-//! program, another Sidecar) wrote the sidecar in the meantime, rename, fsync the directory.
+//! program, another Tonalité) wrote the sidecar in the meantime, rename, fsync the directory.
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
-use sidecar_color::params::{EditParams, PROCESS_VERSION};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+use tonality_color::params::{EditParams, PROCESS_VERSION};
 use xmp_toolkit::{IterOptions, OpenFileOptions, ToStringOptions, XmpFile, XmpMeta, XmpValue};
 
 pub mod history;
 pub use history::{Commit, Committed, Deleted, History, Node, NodeKind, VirtualCopy};
 
-/// Sidecar's XMP namespace. Never change it once sidecars exist.
+/// Tonalité's XMP namespace. Never change it once sidecars exist.
 pub const NS: &str = "https://sidecar.ls-tech.ca/ns/1.0/";
 pub const PREFIX: &str = "sc";
+// The XMP struct every sidecar holds (`sc:Sidecar`): part of the file format, kept through the rename to
+// Tonalité (2026-11-21) like the namespace above.
 const ROOT: &str = "Sidecar";
 
 /// Fields that stay strings even when they look numeric. The history's ids and ETags are hex, which a number
@@ -31,7 +33,7 @@ const STRING_FIELDS: &[&str] = &[
     "modified",
     "editEtag",
     "file",
-    // Written by a Sidecar that sent exports to Immich; the core writes none but keeps what it finds.
+    // Written by a Tonalité that sent exports to Immich; the core writes none but keeps what it finds.
     "immichAssetId",
     "exported",
     "format",
@@ -51,17 +53,17 @@ const STRING_FIELDS: &[&str] = &[
 #[derive(Debug, thiserror::Error)]
 pub enum SidecarError {
     #[error(
-        "this sidecar was written by a newer Sidecar (process version {found}); update Sidecar to edit this photo"
+        "this sidecar was written by a newer Tonalité (process version {found}); update Tonalité to edit this photo"
     )]
     NewerProcessVersion { found: u64 },
-    #[error("the sidecar changed on disk while Sidecar was writing it")]
+    #[error("the sidecar changed on disk while Tonalité was writing it")]
     ChangedOnDisk,
     #[error("this photo's history has no version {id}")]
     UnknownVersion { id: String },
     #[error("this photo has no virtual copy {id}")]
     UnknownCopy { id: String },
     #[error(
-        "Sidecar can't write in {}, so this edit can't be saved. That folder belongs to another user — give the account Sidecar runs as write access to it (in Docker, the `user:` of the api container).",
+        "Tonalité can't write in {}, so this edit can't be saved. That folder belongs to another user — give the account Tonalité runs as write access to it (in Docker, the `user:` of the api container).",
         .dir.display()
     )]
     NotWritable { dir: PathBuf },
@@ -78,7 +80,7 @@ pub fn sidecar_path_for(original: &Path) -> PathBuf {
 }
 
 /// Can a sidecar be written beside `original`? The editor asks when it opens, so a photo whose folder
-/// Sidecar has no write access to says so before the edit is made rather than after five minutes of work.
+/// Tonalité has no write access to says so before the edit is made rather than after five minutes of work.
 ///
 /// Advisory only. The directory is what has to be writable — an existing sidecar is replaced through a temp
 /// file beside it, never opened for writing in place — but ACLs, read-only remounts and a full disk all
@@ -97,7 +99,7 @@ pub enum WriteAccess {
     Ok,
     /// The file system is mounted read-only (`EROFS`).
     ReadOnly,
-    /// Anything else: the account Sidecar runs as may not write there, or the folder is gone.
+    /// Anything else: the account Tonalité runs as may not write there, or the folder is gone.
     Denied,
 }
 
@@ -444,7 +446,7 @@ impl SidecarDoc {
         self.sidecar.get("sourceSha1").and_then(Value::as_str)
     }
 
-    /// True when a newer Sidecar wrote this file; the editor opens it read-only.
+    /// True when a newer Tonalité wrote this file; the editor opens it read-only.
     pub fn is_read_only(&self) -> bool {
         self.process_version()
             .is_some_and(|v| v > PROCESS_VERSION as u64)
@@ -503,7 +505,7 @@ impl SidecarDoc {
         obj.insert("processVersion".into(), Value::from(PROCESS_VERSION));
         obj.insert("sourceSha1".into(), Value::from(source_sha1));
         obj.insert("modified".into(), Value::from(utc_now()));
-        // The edit as it is now, plus whatever a newer Sidecar wrote that this version doesn't know. Not a merge
+        // The edit as it is now, plus whatever a newer Tonalité wrote that this version doesn't know. Not a merge
         // into what was stored: a field left out at its default (no masks, no geometry, saturation 0, film off)
         // must leave the file, or turning something off would never be saved.
         let stored = obj.get("edit").cloned().unwrap_or(Value::Null);

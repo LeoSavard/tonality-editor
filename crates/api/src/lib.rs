@@ -41,11 +41,11 @@ use axum::{
 };
 use config::Config;
 use serde::{Deserialize, Serialize};
-use sidecar_color::EditParams;
-use sidecar_xmp::{Commit, SidecarDoc};
 use std::sync::Arc;
 use std::time::Duration;
 use store::Store;
+use tonality_color::EditParams;
+use tonality_xmp::{Commit, SidecarDoc};
 use tower_http::compression::Predicate;
 use tower_http::{
     compression::CompressionLayer,
@@ -135,7 +135,7 @@ pub(crate) struct Desk {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    pub output_space: sidecar_color::DisplaySpace,
+    pub output_space: tonality_color::DisplaySpace,
     pub clip_highlights: bool,
     pub clip_shadows: bool,
     /// The hand that holds the phone: its tool sheet keeps a strip on that side where a touch always scrolls.
@@ -154,7 +154,7 @@ pub enum Handedness {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            output_space: sidecar_color::DisplaySpace::Srgb,
+            output_space: tonality_color::DisplaySpace::Srgb,
             clip_highlights: false,
             clip_shadows: false,
             handedness: Handedness::Right,
@@ -171,7 +171,7 @@ pub(crate) struct RecentItem {
 }
 
 pub(crate) fn cant_open(file_name: &str) -> String {
-    format!("Sidecar can't open {file_name} — it edits RAW files, JPEG, HEIC, PNG and TIFF.")
+    format!("Tonalité can't open {file_name} — it edits RAW files, JPEG, HEIC, PNG and TIFF.")
 }
 
 pub(crate) fn internal(e: anyhow::Error) -> Response {
@@ -197,7 +197,7 @@ pub(crate) async fn admit(
     let item = RecentItem {
         asset_key: key.clone(),
         file_name: rec.file_name,
-        opened_at: sidecar_xmp::utc_now(),
+        opened_at: tonality_xmp::utc_now(),
     };
     app.store
         .update("desk", &crate::person::id(), |found: Option<Desk>| {
@@ -518,7 +518,7 @@ struct ParityUpload {
 }
 
 /// `POST /api/debug/parity` — a browser's parity renders (`/debug/parity?post`), kept as a run under
-/// `<state>/parity/` for `sidecar-dev parity compare <fixtures> <native> <run>`: how a phone's WebGPU checks against
+/// `<state>/parity/` for `tonality-dev parity compare <fixtures> <native> <run>`: how a phone's WebGPU checks against
 /// the server's when no automation can drive its browser. Only where `parity_uploads` is on.
 async fn parity_upload(State(app): State<Arc<App>>, Json(up): Json<ParityUpload>) -> Response {
     use base64::Engine;
@@ -527,7 +527,7 @@ async fn parity_upload(State(app): State<Arc<App>>, Json(up): Json<ParityUpload>
     }
     let run = format!(
         "{}-{}",
-        sidecar_xmp::utc_now().replace([':', '.'], "-"),
+        tonality_xmp::utc_now().replace([':', '.'], "-"),
         up.user_agent
             .split_whitespace()
             .find(|w| w.contains("iPhone")
@@ -576,12 +576,12 @@ struct EditState {
     head: String,
     read_only: bool,
     /// False when the photo's folder can't take a sidecar, so the editor can say so before the edit is made
-    /// rather than at the first save. Advisory — see `sidecar_xmp::writable_beside`. Kept for clients that
+    /// rather than at the first save. Advisory — see `tonality_xmp::writable_beside`. Kept for clients that
     /// predate `write`.
     writable: bool,
     /// Why a sidecar can't be written, when it can't: `read-only` (the file system is mounted read-only, which
     /// no permission change helps) or `denied`; `ok` otherwise.
-    write: sidecar_xmp::WriteAccess,
+    write: tonality_xmp::WriteAccess,
     exports: Vec<serde_json::Value>,
     /// This save branched: another device had saved since the version it was made from. Both are kept.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -593,10 +593,10 @@ struct EditState {
     saved_for: Option<String>,
     /// The virtual copy this is, when it is one (module `copies`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    copy: Option<sidecar_xmp::VirtualCopy>,
+    copy: Option<tonality_xmp::VirtualCopy>,
     /// The photo's virtual copies, so the editor can list them and move between them. A build without the
     /// module still reads them from the sidecar, and keeps them there.
-    copies: Vec<sidecar_xmp::VirtualCopy>,
+    copies: Vec<tonality_xmp::VirtualCopy>,
 }
 
 impl EditState {
@@ -605,7 +605,7 @@ impl EditState {
         doc: &SidecarDoc,
         key: &str,
         copy: Option<&str>,
-        write: sidecar_xmp::WriteAccess,
+        write: tonality_xmp::WriteAccess,
         forked: bool,
     ) -> anyhow::Result<Self> {
         let saved_for = doc
@@ -618,18 +618,18 @@ impl EditState {
                 history
                     .copy(id)
                     .cloned()
-                    .ok_or_else(|| sidecar_xmp::SidecarError::UnknownCopy { id: id.into() })
+                    .ok_or_else(|| tonality_xmp::SidecarError::UnknownCopy { id: id.into() })
             })
             .transpose()?;
         let edit = doc.edit_for(copy)?;
         Ok(Self {
-            etag: sidecar_xmp::etag_of(&edit),
+            etag: tonality_xmp::etag_of(&edit),
             edit,
             head: this
                 .as_ref()
                 .map_or(history.head.clone(), |c| c.head.clone()),
             read_only: doc.is_read_only(),
-            writable: write == sidecar_xmp::WriteAccess::Ok,
+            writable: write == tonality_xmp::WriteAccess::Ok,
             write,
             exports: doc.exports(),
             forked,
@@ -653,7 +653,7 @@ async fn get_edit(State(app): State<Arc<App>>, Path(key): Path<String>) -> Respo
         return StatusCode::NOT_FOUND.into_response();
     };
     let loaded = tokio::task::spawn_blocking(move || {
-        let write = sidecar_xmp::write_access_beside(&rec.path);
+        let write = tonality_xmp::write_access_beside(&rec.path);
         SidecarDoc::load(&rec.path)
             .and_then(|d| EditState::of(&d, &key, copy.as_deref(), write, false))
     })
@@ -663,7 +663,7 @@ async fn get_edit(State(app): State<Arc<App>>, Path(key): Path<String>) -> Respo
         Ok(Err(e))
             if matches!(
                 e.downcast_ref(),
-                Some(sidecar_xmp::SidecarError::UnknownCopy { .. })
+                Some(tonality_xmp::SidecarError::UnknownCopy { .. })
             ) =>
         {
             (StatusCode::NOT_FOUND, format!("{e}")).into_response()
@@ -691,11 +691,11 @@ async fn write_sidecar(
     let roots = app.config.canonical_mounts();
     let path = rec.path.clone();
     let key = key.to_string();
-    let existed = sidecar_xmp::sidecar_path_for(&path).exists();
+    let existed = tonality_xmp::sidecar_path_for(&path).exists();
     let result = tokio::task::spawn_blocking(move || {
-        let write = sidecar_xmp::write_access_beside(&path);
+        let write = tonality_xmp::write_access_beside(&path);
         let mut state = None;
-        let saved = sidecar_xmp::update(&path, &roots, |doc| {
+        let saved = tonality_xmp::update(&path, &roots, |doc| {
             let forked = change(doc)?;
             state = Some(EditState::of(doc, &key, copy.as_deref(), write, forked)?);
             Ok(())
@@ -715,15 +715,15 @@ async fn write_sidecar(
                     .into_response()
             }))),
             Err(e) => Err(Box::new(
-                match e.downcast_ref::<sidecar_xmp::SidecarError>() {
-                    Some(sidecar_xmp::SidecarError::NewerProcessVersion { .. }) => {
+                match e.downcast_ref::<tonality_xmp::SidecarError>() {
+                    Some(tonality_xmp::SidecarError::NewerProcessVersion { .. }) => {
                         (StatusCode::CONFLICT, format!("{e}")).into_response()
                     }
                     Some(
-                        sidecar_xmp::SidecarError::UnknownVersion { .. }
-                        | sidecar_xmp::SidecarError::UnknownCopy { .. },
+                        tonality_xmp::SidecarError::UnknownVersion { .. }
+                        | tonality_xmp::SidecarError::UnknownCopy { .. },
                     ) => (StatusCode::NOT_FOUND, format!("{e}")).into_response(),
-                    Some(sidecar_xmp::SidecarError::NotWritable { .. }) => {
+                    Some(tonality_xmp::SidecarError::NotWritable { .. }) => {
                         tracing::error!("{e:#}");
                         (StatusCode::FORBIDDEN, format!("{e}")).into_response()
                     }
@@ -841,7 +841,7 @@ async fn put_edit(
 #[serde(rename_all = "camelCase")]
 struct HistoryNode {
     #[serde(flatten)]
-    node: sidecar_xmp::Node,
+    node: tonality_xmp::Node,
     /// The full edit this node stands for, so the client can compare and render any two without a round trip.
     edit: EditParams,
     /// `sc:Exports` entries made from this node's edit.
@@ -864,7 +864,7 @@ async fn get_history(State(app): State<Arc<App>>, Path(key): Path<String>) -> Re
         let head = match &copy {
             Some(id) => history
                 .copy(id)
-                .ok_or_else(|| sidecar_xmp::SidecarError::UnknownCopy { id: id.clone() })?
+                .ok_or_else(|| tonality_xmp::SidecarError::UnknownCopy { id: id.clone() })?
                 .head
                 .clone(),
             None => history.head.clone(),
@@ -983,7 +983,7 @@ struct LoupeBody {
     size: [u32; 2],
     edit: EditParams,
     #[serde(default)]
-    color_space: sidecar_color::DisplaySpace,
+    color_space: tonality_color::DisplaySpace,
 }
 
 /// `POST /api/assets/{key}/loupe` — a 1:1 tile with denoise and sharpening applied, as PNG.
@@ -1011,9 +1011,9 @@ async fn loupe(
 struct PreviewBody {
     edit: EditParams,
     #[serde(default)]
-    color_space: sidecar_color::DisplaySpace,
+    color_space: tonality_color::DisplaySpace,
     long_edge: Option<u32>,
-    /// Overlays the worker paints in, as the view would draw them (`sidecar_worker::overlays`).
+    /// Overlays the worker paints in, as the view would draw them (`tonality_worker::overlays`).
     #[serde(default)]
     overlays: u32,
 }
@@ -1039,7 +1039,7 @@ async fn preview(
     .await
 }
 
-/// The web app from a folder: a built `web/` (`--web`, or the image's `/usr/share/sidecar/web`), every path
+/// The web app from a folder: a built `web/` (`--web`, or the image's `/usr/share/tonality/web`), every path
 /// it does not hold answered with its `index.html`, as a single-page app wants.
 pub fn web_dir(web: &std::path::Path) -> Router<()> {
     Router::new()
@@ -1286,14 +1286,14 @@ mod tests {
         let original = dir.join("DSC_1.NEF");
         std::fs::write(&original, b"raw").unwrap();
         let roots = std::slice::from_ref(&dir);
-        sidecar_xmp::update(&original, roots, |d| {
+        tonality_xmp::update(&original, roots, |d| {
             d.set_edit(&EditParams::default(), "aaaa")?;
             d.add_copy("Mono", None).map(|_| ())
         })
         .unwrap();
         let mut edit = EditParams::default();
         edit.exposure.ev = 0.7;
-        sidecar_xmp::update(&original, roots, |d| {
+        tonality_xmp::update(&original, roots, |d| {
             let base = d.history().head;
             let c = Commit {
                 edit: &edit,
@@ -1306,7 +1306,8 @@ mod tests {
         })
         .unwrap();
         let doc = SidecarDoc::load(&original).unwrap();
-        let state = EditState::of(&doc, "aaaa", None, sidecar_xmp::WriteAccess::Ok, false).unwrap();
+        let state =
+            EditState::of(&doc, "aaaa", None, tonality_xmp::WriteAccess::Ok, false).unwrap();
         assert_eq!(state.edit.exposure.ev, 0.7);
         assert_eq!(state.copies.len(), 1);
         assert_eq!(state.copies[0].name, "Mono");
@@ -1320,20 +1321,20 @@ mod tests {
         let dir = tmp.path().canonicalize().unwrap();
         let original = dir.join("DSC_1.NEF");
         std::fs::write(&original, b"raw").unwrap();
-        sidecar_xmp::update(&original, std::slice::from_ref(&dir), |d| {
+        tonality_xmp::update(&original, std::slice::from_ref(&dir), |d| {
             d.set_edit(&EditParams::default(), "aaaa")
         })
         .unwrap();
         let doc = SidecarDoc::load(&original).unwrap();
         assert_eq!(
-            EditState::of(&doc, "bbbb", None, sidecar_xmp::WriteAccess::Ok, false)
+            EditState::of(&doc, "bbbb", None, tonality_xmp::WriteAccess::Ok, false)
                 .unwrap()
                 .saved_for
                 .as_deref(),
             Some("aaaa")
         );
         assert_eq!(
-            EditState::of(&doc, "AAAA", None, sidecar_xmp::WriteAccess::Ok, false)
+            EditState::of(&doc, "AAAA", None, tonality_xmp::WriteAccess::Ok, false)
                 .unwrap()
                 .saved_for,
             None
@@ -1345,7 +1346,7 @@ mod tests {
                 &SidecarDoc::load(&other).unwrap(),
                 "bbbb",
                 None,
-                sidecar_xmp::WriteAccess::Ok,
+                tonality_xmp::WriteAccess::Ok,
                 false
             )
             .unwrap()

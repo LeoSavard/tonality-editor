@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Virtual copies (DESIGN.md §15, "Virtual copies"): further entries for one photo, each a head of its own in
-//! the photo's history (`sidecar_xmp::VirtualCopy`). A copy's key is `<key>~<copy id>`; the edit routes take it
+//! the photo's history (`tonality_xmp::VirtualCopy`). A copy's key is `<key>~<copy id>`; the edit routes take it
 //! as they take the photo's own, and everything about the file itself — proxy, masks, metadata — stays keyed on
 //! the photo's.
 
@@ -35,11 +35,11 @@ fn copy_name(name: &str) -> Option<String> {
 }
 
 /// Recent lists a copy as its own entry, by its own key, so it opens as itself from the home page.
-async fn remember(app: &App, key: &str, file_name: &str, copy: &sidecar_xmp::VirtualCopy) {
+async fn remember(app: &App, key: &str, file_name: &str, copy: &tonality_xmp::VirtualCopy) {
     let item = RecentItem {
         asset_key: format!("{key}~{}", copy.id),
         file_name: format!("{file_name} — {}", copy.name),
-        opened_at: sidecar_xmp::utc_now(),
+        opened_at: tonality_xmp::utc_now(),
     };
     let _ = app
         .store
@@ -104,7 +104,7 @@ pub async fn rename(
     })
     .await;
     if resp.status().is_success() {
-        let copy = sidecar_xmp::VirtualCopy {
+        let copy = tonality_xmp::VirtualCopy {
             id,
             name,
             head: String::new(),

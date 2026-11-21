@@ -6,7 +6,7 @@ screen; `name` keeps each fold's memory apart. -->
 	import type { Snippet } from 'svelte';
 
 	let { name, label = 'More', children }: { name: string; label?: string; children: Snippet } = $props();
-	const key = () => `sidecar.more.${name}`;
+	const key = () => `tonality.more.${name}`;
 	let open = $state(
 		(() => {
 			try {

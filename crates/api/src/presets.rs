@@ -13,7 +13,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
-use sidecar_color::EditParams;
+use tonality_color::EditParams;
 
 use crate::App;
 use crate::store::random_hex;

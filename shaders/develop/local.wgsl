@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: guided/common.wgsl
 // Texture and Clarity (DESIGN.md §7, "Local contrast"): detail in log luminance at two scales, raised or
 // lowered. Each band is the difference between edge-preserving bases — self-guided filters of the source's log

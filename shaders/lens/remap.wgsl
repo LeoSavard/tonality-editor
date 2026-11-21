@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 // Where a corrected pixel reads from, per channel. The radial model is described in crates/color/src/lens.rs;
 // the entry file looks the curves up in its uniform knots and hands the values in.
 

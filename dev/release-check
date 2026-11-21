@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The release check: everything that tests Sidecar, run locally before a major release, with one report.
+# The release check: everything that tests Tonalité, run locally before a major release, with one report.
 #
 #   ./dev/release-check                      every stage: gates, parity, install, smoke, crawl
 #   ./dev/release-check --stages smoke,crawl only those stages
@@ -8,8 +8,8 @@
 #   ./dev/release-check --list               the steps and smoke cases it would run, and stop
 #
 # Stages, in order:
-#   gates    what CI runs (fmt; clippy and tests, core and full; sidecar-ml; the generated TypeScript), plus the
-#            workspace tests on the software renderer (SIDECAR_GPU=none), `npm run check` and `npm test`, and
+#   gates    what CI runs (fmt; clippy and tests, core and full; tonality-ml; the generated TypeScript), plus the
+#            workspace tests on the software renderer (TONALITY_GPU=none), `npm run check` and `npm test`, and
 #            `cargo deny check licenses` when the dev image has cargo-deny
 #   parity   fixtures, native renders, the browser's renders on this GPU and on SwiftShader, both compared;
 #            levels-check
@@ -22,7 +22,7 @@
 #
 # Everything lands in testdata/release-check/<time>/: report.md (the summary), logs/ (one per step), out/ (what
 # the scripts write), and each profile's data folder. Exit 0 only if nothing failed. Fixtures come from
-# $SIDECAR_FIXTURES (default testdata/cache), the owner's photos, never committed; a missing or different file is
+# $TONALITY_FIXTURES (default testdata/cache), the owner's photos, never committed; a missing or different file is
 # reported before anything runs. The server profiles:
 #   none       no server (checks that read files only)
 #   full       every module, the model masks when their weights are in testdata/cache/ml-models
@@ -71,11 +71,11 @@ stamp="$(date +%Y%m%d-%H%M%S)"
 run="testdata/release-check/$stamp"
 mkdir -p "$run/logs" "$run/out"
 results="$run/results.tsv"; : > "$results"
-fixtures="${SIDECAR_FIXTURES:-testdata/cache}"
+fixtures="${TONALITY_FIXTURES:-testdata/cache}"
 # A worktree may reach testdata/cache through a link; the container then needs the target at the same path.
 extra=""
 if [ -L testdata/cache ]; then c="$(readlink -f testdata/cache)"; extra="-v $c:$c"; fi
-dev() { SIDECAR_DEV_EXTRA="$extra ${DEV_EXTRA:-}" ./dev/run "$@"; }
+dev() { TONALITY_DEV_EXTRA="$extra ${DEV_EXTRA:-}" ./dev/run "$@"; }
 
 say() { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*"; }
 record() { # stage name status seconds log [note]
@@ -106,16 +106,16 @@ fi
 
 # ---------- gates
 if has "$stages" gates; then
-  full="--features sidecar/full,sidecar-devtools/full"
+  full="--features tonality/full,tonality-devtools/full"
   step gates fmt dev cargo fmt --all --check
-  step gates clippy-core dev cargo clippy --workspace --exclude sidecar-ml --all-targets -- -D warnings
-  step gates test-core dev cargo test --workspace --exclude sidecar-ml
-  step gates clippy-full dev cargo clippy --workspace --exclude sidecar-ml --all-targets $full -- -D warnings
-  step gates test-full dev cargo test --workspace --exclude sidecar-ml $full
-  step gates clippy-ml dev cargo clippy -p sidecar-ml --all-targets -- -D warnings
-  step gates test-ml dev cargo test -p sidecar-ml
-  step gates generated-ts bash -c 'SIDECAR_DEV_EXTRA="'"$extra"'" ./dev/run bash -c "TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p sidecar-color --features ts export_bindings" && git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)'
-  step gates software-renderer env SIDECAR_GPU=none SIDECAR_DEV_EXTRA="$extra" ./dev/run cargo test --workspace --exclude sidecar-ml
+  step gates clippy-core dev cargo clippy --workspace --exclude tonality-ml --all-targets -- -D warnings
+  step gates test-core dev cargo test --workspace --exclude tonality-ml
+  step gates clippy-full dev cargo clippy --workspace --exclude tonality-ml --all-targets $full -- -D warnings
+  step gates test-full dev cargo test --workspace --exclude tonality-ml $full
+  step gates clippy-ml dev cargo clippy -p tonality-ml --all-targets -- -D warnings
+  step gates test-ml dev cargo test -p tonality-ml
+  step gates generated-ts bash -c 'TONALITY_DEV_EXTRA="'"$extra"'" ./dev/run bash -c "TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p tonality-color --features ts export_bindings" && git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)'
+  step gates software-renderer env TONALITY_GPU=none TONALITY_DEV_EXTRA="$extra" ./dev/run cargo test --workspace --exclude tonality-ml
   step gates web-check dev bash -c 'cd web && npm run check'
   step gates web-test dev bash -c 'cd web && npm test'
   if dev cargo deny --version > /dev/null 2>&1; then
@@ -127,7 +127,7 @@ fi
 
 # ---------- parity
 if has "$stages" parity; then
-  P="cargo run -q -p sidecar-devtools --features full --"
+  P="cargo run -q -p tonality-devtools --features full --"
   step parity fixtures dev bash -c "$P parity fixtures web/static/parity"
   step parity native dev bash -c "$P parity native web/static/parity testdata/parity-out"
   step parity web-build dev bash -c 'cd web && npm run -s build'
@@ -151,8 +151,8 @@ stage_data() { # profile → fresh copies of the fixtures under $run/<profile>
   done < dev/release/fixtures.tsv
   mkdir -p "$d/immich"; printf 'stub-key-a' > "$d/immich/admin.key"
 }
-serve_name="sidecar-core-serve-$SIDECAR_WORKTREE"
-stub_name="sidecar-core-release-stub-$SIDECAR_WORKTREE"
+serve_name="tonality-serve-$TONALITY_WORKTREE"
+stub_name="sidecar-core-release-stub-$TONALITY_WORKTREE"
 stop_all() {
   docker stop "$serve_name" "$stub_name" > /dev/null 2>&1
   [ -n "${serve_pid:-}" ] && wait "$serve_pid" 2> /dev/null
@@ -169,10 +169,10 @@ for profile in $PROFILE_ORDER; do
   say "profile $profile: $(echo $todo)"
   # The browser's own LibRaw (web/static/libraw) is built with Emscripten, which only the image's `build` stage has:
   # build that stage and take the two files out, so a RAW can be decoded in the browser as on a phone.
-  if [ "$profile" = rawimport ] && [ ! -f web/static/libraw/sidecar_libraw.wasm ]; then
-    step smoke browser-libraw bash -c 'docker build --target build -t "sidecar-release-libraw:$1" . \
-      && id=$(docker create "sidecar-release-libraw:$1") && mkdir -p web/static \
-      && docker cp "$id:/src/web/static/libraw" web/static/ ; rc=$?; docker rm "$id" > /dev/null; exit $rc' _ "$SIDECAR_WORKTREE"
+  if [ "$profile" = rawimport ] && [ ! -f web/static/libraw/tonality_libraw.wasm ]; then
+    step smoke browser-libraw bash -c 'docker build --target build -t "tonality-release-libraw:$1" . \
+      && id=$(docker create "tonality-release-libraw:$1") && mkdir -p web/static \
+      && docker cp "$id:/src/web/static/libraw" web/static/ ; rc=$?; docker rm "$id" > /dev/null; exit $rc' _ "$TONALITY_WORKTREE"
   fi
   stage_data "$profile"
   DATA="/src/$run/$profile"; LIB="$DATA/library"; BASE=""; STUB=""; serve_pid=""; stub_pid=""
@@ -180,28 +180,28 @@ for profile in $PROFILE_ORDER; do
 
   if [ "$profile" != none ]; then
     port="$(free_port 18491)"; BASE="http://127.0.0.1:$port"
-    serve_env=(SIDECAR_PORT="$port" SIDECAR_LIBRARY="$run/$profile/library"
-      SIDECAR_STATE_DIR="/cache/core-wt/$SIDECAR_WORKTREE/release/$stamp-$profile/state"
-      SIDECAR_RENDER_CACHE="/cache/core-wt/$SIDECAR_WORKTREE/release/$stamp-$profile/render")
-    [ "$profile" = core ] || serve_env+=(SIDECAR_FEATURES=full)
-    [ -n "$gpu_env" ] && serve_env+=(SIDECAR_GPU=none)
+    serve_env=(TONALITY_PORT="$port" TONALITY_LIBRARY="$run/$profile/library"
+      TONALITY_STATE_DIR="/cache/core-wt/$TONALITY_WORKTREE/release/$stamp-$profile/state"
+      TONALITY_RENDER_CACHE="/cache/core-wt/$TONALITY_WORKTREE/release/$stamp-$profile/render")
+    [ "$profile" = core ] || serve_env+=(TONALITY_FEATURES=full)
+    [ -n "$gpu_env" ] && serve_env+=(TONALITY_GPU=none)
     serve_extra="$extra"
     if [ "$profile" = standards ]; then
-      serve_extra="$serve_extra -e SIDECAR_STATUS_A=$DATA/standins/densitometer.csv -e SIDECAR_ISO_DAYLIGHT=$DATA/standins/light.csv"
+      serve_extra="$serve_extra -e TONALITY_STATUS_A=$DATA/standins/densitometer.csv -e TONALITY_ISO_DAYLIGHT=$DATA/standins/light.csv"
     fi
     case "$profile" in signin|source|intake)
       stub_port="$(free_port 18283)"; STUB="http://127.0.0.1:$stub_port"
       stub_lib=""; [ "$profile" = source ] && stub_lib="$LIB/smoke/immich"; [ "$profile" = intake ] && stub_lib="$LIB/smoke/immich-intake"
-      SIDECAR_DEV_EXTRA="--network host --name $stub_name" ./dev/run node web/scripts/immich-stub.mjs "$stub_port" $stub_lib \
+      TONALITY_DEV_EXTRA="--network host --name $stub_name" ./dev/run node web/scripts/immich-stub.mjs "$stub_port" $stub_lib \
         > "$run/logs/stub-$profile.log" 2>&1 < /dev/null &
       stub_pid=$!
       serve_extra="$serve_extra --add-host=host.docker.internal:host-gateway" ;;
     esac
     if [ -f "dev/release/config/$profile.toml" ]; then
       sed -e "s#@STUB@#http://host.docker.internal:${stub_port:-0}#g" -e "s#@DATA@#$DATA#g" "dev/release/config/$profile.toml" > "$run/$profile/config.toml"
-      serve_env+=(SIDECAR_CONFIG="$run/$profile/config.toml")
+      serve_env+=(TONALITY_CONFIG="$run/$profile/config.toml")
     fi
-    env "${serve_env[@]}" SIDECAR_DEV_EXTRA="$serve_extra" ./dev/serve > "$run/logs/serve-$profile.log" 2>&1 < /dev/null &
+    env "${serve_env[@]}" TONALITY_DEV_EXTRA="$serve_extra" ./dev/serve > "$run/logs/serve-$profile.log" 2>&1 < /dev/null &
     serve_pid=$!
     start=$SECONDS; up=0
     while [ $((SECONDS - start)) -lt 3600 ] && kill -0 "$serve_pid" 2> /dev/null; do
@@ -218,7 +218,7 @@ for profile in $PROFILE_ORDER; do
   fi
 
   key() { curl -s -o /dev/null -w '%{redirect_url}' "$BASE/open?path=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1")" | sed 's#.*/edit/##'; }
-  # The model masks' first computation on a fresh server compiles sidecar-ml's GPU kernels: about four minutes,
+  # The model masks' first computation on a fresh server compiles tonality-ml's GPU kernels: about four minutes,
   # then under two seconds a photo. Paid here, once, so no case meets it inside its own timeout.
   if [ "$profile" = full ] && [ -f testdata/cache/ml-models/birefnet.bpk ]; then
     k="$(key "$LIB/smoke/masks/IMG_1768.CR2")"
@@ -228,11 +228,11 @@ for profile in $PROFILE_ORDER; do
     [ "$p" = "$profile" ] && selected "$name" "$p" || continue
     OUT="/src/$run/out/$name"; mkdir -p "$run/out/$name"
     eval "argv=\"$args\""
-    step smoke "$name" timeout 1800 env SIDECAR_GPU="$gpu_env" SIDECAR_DEV_EXTRA="--network host $extra" ./dev/run bash -c "cd web && node scripts/$script $argv"
+    step smoke "$name" timeout 1800 env TONALITY_GPU="$gpu_env" TONALITY_DEV_EXTRA="--network host $extra" ./dev/run bash -c "cd web && node scripts/$script $argv"
   done < <(cases)
   if [ "$profile" = full ] && [ "$crawl_wanted" = 1 ]; then
     mkdir -p "$run/out/crawl"
-    step crawl crawl timeout 3600 env SIDECAR_DEV_EXTRA="--network host $extra" ./dev/run bash -c \
+    step crawl crawl timeout 3600 env TONALITY_DEV_EXTRA="--network host $extra" ./dev/run bash -c \
       "cd web && node scripts/crawl.mjs $BASE /src/$run/out/crawl --under crawl --photos 8 --workers 4 --seconds 120"
   fi
   stop_all

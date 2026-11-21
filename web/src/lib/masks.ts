@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Mask layers as the editor names and paints them: the kinds the core renders (brush, gradient, colour range),
 // a layer's range as the composite takes it, and the brush's settings. Masks made by models are a module
-// (`$lib/modules/masks`); without it an edit with a layer on one is not rendered (`sidecar_color::needs`).
+// (`$lib/modules/masks`); without it an edit with a layer on one is not rendered (`tonality_color::needs`).
 import type { MaskRange } from '$lib/types';
 
 export const MASK_LABELS: Record<string, string> = {
@@ -18,7 +18,7 @@ export const MASK_LABELS: Record<string, string> = {
 	color: 'Colour range'
 };
 
-/** A colour-range layer: selected by colour (`sidecar_color::color_range`). */
+/** A colour-range layer: selected by colour (`tonality_color::color_range`). */
 export const COLOR = 'color';
 
 /** A layer's range as the brush composite takes it — mirrors `MaskRange::uniform` in crates/color. */

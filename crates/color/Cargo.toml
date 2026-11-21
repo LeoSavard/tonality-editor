@@ -1,5 +1,5 @@
 [package]
-name = "sidecar-color"
+name = "tonality-color"
 description = "White balance, camera matrices, tone curve LUTs and develop-uniform packing (native and wasm32)"
 edition.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ version.workspace = true
 
 [dependencies]
 bytemuck.workspace = true
-sidecar-uniform.workspace = true
+tonality-uniform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -18,4 +18,4 @@ ts-rs = { version = "12", optional = true, default-features = false, features = 
 ts = ["dep:ts-rs"]
 
 [dev-dependencies]
-sidecar-uniform = { workspace = true, features = ["check"] }
+tonality-uniform = { workspace = true, features = ["check"] }

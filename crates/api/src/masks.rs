@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Model masks (module `masks`; DESIGN.md §15): the masks the worker's `sidecar-ml` makes for a photo, and the
+//! Model masks (module `masks`; DESIGN.md §15): the masks the worker's `tonality-ml` makes for a photo, and the
 //! models this server has. Relayed to the worker, which makes and caches them.
 
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use axum::{
 
 use crate::{App, asset_for, pixels, relay};
 
-/// `GET /api/models` — each model Sidecar can run and where this server stands with it (Settings → Models).
+/// `GET /api/models` — each model Tonalité can run and where this server stands with it (Settings → Models).
 pub async fn models(State(app): State<Arc<App>>) -> Response {
     relay(app.http.get(app.worker("/v1/models")).send().await).await
 }

@@ -18,7 +18,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use crate::{CAMERA_GENERATION, Worker, unique_tmp};
-use sidecar_color::camera::SourceSpace;
+use tonality_color::camera::SourceSpace;
 
 /// Adobe RGB (1998)-compatible, for a camera JPEG that is in that space and never said so in the file
 /// itself. Compact-ICC-Profiles (CC0-1.0); the same project the output profiles come from.
@@ -43,7 +43,7 @@ impl Worker {
             .get(key)
             .cloned()
             .context("unknown asset; ingest it first")?;
-        if sidecar_raw::decoded::is_supported(&path) {
+        if tonality_raw::decoded::is_supported(&path) {
             return Ok(None);
         }
         tokio::task::spawn_blocking(move || -> Result<Option<Vec<u8>>> {
@@ -62,7 +62,8 @@ impl Worker {
                 .arg(&tmp)
                 .status();
             // What space the camera wrote it in, when the JPEG does not carry a profile saying so itself.
-            if !has_icc(&jpeg) && sidecar_raw::decoded::exif(&path).space == SourceSpace::AdobeRgb {
+            if !has_icc(&jpeg) && tonality_raw::decoded::exif(&path).space == SourceSpace::AdobeRgb
+            {
                 let icc = unique_tmp(&target.with_extension("icc"));
                 if std::fs::write(&icc, ADOBE_ICC).is_ok() {
                     let _ = Command::new("exiftool")

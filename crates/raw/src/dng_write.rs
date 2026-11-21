@@ -17,7 +17,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use sidecar_color::camera::CameraColor;
+use tonality_color::camera::CameraColor;
 
 /// What a linear DNG says about itself beyond its pixels.
 pub struct DngMeta<'a> {
@@ -333,7 +333,7 @@ pub fn write(path: &Path, w: u32, h: u32, rgb: &[f32], meta: &DngMeta) -> std::i
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sidecar_color::camera::Calibration;
+    use tonality_color::camera::Calibration;
 
     #[test]
     fn the_float_predictor_round_trips() {
@@ -390,7 +390,7 @@ mod tests {
             &DngMeta {
                 make: "Nikon",
                 model: "D5",
-                software: "Sidecar test",
+                software: "Tonality test",
                 color: &c,
                 orientation: 6,
                 noise: Some((4e-4, 2.5e-6)),
@@ -427,7 +427,7 @@ mod tests {
     /// LibRaw, an independent DNG decoder, opens what this writes and reads the same picture: its linear output
     /// tracks ours up to one overall scale (LibRaw normalises a float file to its own range). LibRaw takes a
     /// file as tiled only when a tile fits inside the image both ways, so an image under 256 pixels on an edge
-    /// is misread there; nothing Sidecar merges is that small.
+    /// is misread there; nothing Tonalité merges is that small.
     #[test]
     fn libraw_reads_it_too() {
         let dir = tempfile::tempdir().unwrap();
@@ -449,7 +449,7 @@ mod tests {
             &DngMeta {
                 make: "Nikon",
                 model: "D5",
-                software: "Sidecar test",
+                software: "Tonality test",
                 color: &c,
                 orientation: 1,
                 noise: None,

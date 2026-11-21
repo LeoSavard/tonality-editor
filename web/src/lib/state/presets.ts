@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Presets (DESIGN.md §15, "Presets, copy and paste, sync"): named sets of sections and their values, kept per
- * person on the server (`sidecar_api::presets`), applied like a pasted look, and passed around as files.
+ * person on the server (`tonality_api::presets`), applied like a pasted look, and passed around as files.
  */
 import { api } from '$lib/api';
 import type { EditParams } from '$lib/types';
 import { applySections, SECTIONS } from '$lib/state/look-clipboard';
 
-/** Mirrors `sidecar_api::presets::Preset`. */
+/** Mirrors `tonality_api::presets::Preset`. */
 export type Preset = { id: string; name: string; sections: string[]; edit: EditParams; created: number };
 
 /** A preset as a file: what Export writes and Import reads. */
-const FORMAT = 'sidecar-preset';
+const FORMAT = 'tonality-preset';
+/** What a preset file said before Tonalité (2026-11-21): still read. */
+const FORMAT_BEFORE = 'sidecar-preset';
 const VERSION = 1;
 
 export async function list(): Promise<Preset[]> {
@@ -56,11 +58,11 @@ export async function importFile(file: File, defaults: EditParams): Promise<Pres
 	} catch {
 		throw new Error(`${file.name} isn't a preset file.`);
 	}
-	if (parsed.format !== FORMAT || typeof parsed.version !== 'number' || !parsed.edit || !Array.isArray(parsed.sections)) throw new Error(`${file.name} isn't a Sidecar preset.`);
-	if (parsed.version > VERSION) throw new Error(`${file.name} was written by a newer Sidecar.`);
+	if ((parsed.format !== FORMAT && parsed.format !== FORMAT_BEFORE) || typeof parsed.version !== 'number' || !parsed.edit || !Array.isArray(parsed.sections)) throw new Error(`${file.name} isn't a Tonalité preset.`);
+	if (parsed.version > VERSION) throw new Error(`${file.name} was written by a newer Tonalité.`);
 	const known = new Set(SECTIONS.map((s) => s.id));
 	const sections = (parsed.sections as unknown[]).filter((s): s is string => typeof s === 'string' && known.has(s));
-	if (!sections.length) throw new Error(`${file.name} carries no section this Sidecar knows.`);
+	if (!sections.length) throw new Error(`${file.name} carries no section this Tonalité knows.`);
 	// Through `create`, so the stored edit is the file's sections over this server's defaults.
 	return create(parsed.name || file.name.replace(/\.sidecar-preset\.json$|\.json$/, ''), sections, { ...structuredClone(defaults), ...parsed.edit }, defaults);
 }

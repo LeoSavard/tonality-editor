@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! WGSL composition. A file declares its dependencies with `//! requires: a.wgsl b.wgsl` lines; composing an
 //! entry file emits every dependency once, depth-first, before the file that needs it. The browser loads the
-//! composed output written by `sidecar-dev shaders`, so both sides compile byte-identical WGSL.
+//! composed output written by `tonality-dev shaders`, so both sides compile byte-identical WGSL.
 
 use anyhow::{Context, Result, bail};
 

@@ -4,7 +4,7 @@
 //! the preview is about to encode — the same bins, thresholds and colours, so a browser without WebGPU reads the
 //! same numbers and sees the same warnings, only when a slider is let go rather than while it moves.
 
-use sidecar_engine::RgbaF32;
+use tonality_engine::RgbaF32;
 
 /// R, G, B and luma, 256 bins each, then the pixels at white and at black: `histogram.wgsl`'s layout.
 pub const HIST_BINS: usize = 1026;
@@ -91,7 +91,7 @@ pub fn paint(img: &mut RgbaF32, flags: u32, focus: Option<&RgbaF32>) {
 }
 
 /// An 8-bit grey PNG as a picture, 0…1 in every channel: how the cached focus mask is read back.
-pub(crate) fn decode_grey(png_bytes: &[u8]) -> anyhow::Result<sidecar_engine::RgbaF32> {
+pub(crate) fn decode_grey(png_bytes: &[u8]) -> anyhow::Result<tonality_engine::RgbaF32> {
     use anyhow::Context;
     let mut reader = png::Decoder::new(std::io::Cursor::new(png_bytes)).read_info()?;
     let mut buf = vec![0; reader.output_buffer_size().context("mask too large")?];
@@ -100,7 +100,7 @@ pub(crate) fn decode_grey(png_bytes: &[u8]) -> anyhow::Result<sidecar_engine::Rg
         .iter()
         .flat_map(|&v| [v as f32 / 255.0; 4])
         .collect();
-    Ok(sidecar_engine::RgbaF32 {
+    Ok(tonality_engine::RgbaF32 {
         width: info.width,
         height: info.height,
         data,

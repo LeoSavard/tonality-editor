@@ -13,7 +13,7 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 
 	let { edit, onchange, oncommit, developed }: SectionProps & { developed: boolean } = $props();
 
-	/** The scene's light, as `sidecar_color::spectral::light` knows it. */
+	/** The scene's light, as `tonality_color::spectral::light` knows it. */
 	const LIGHTS = [
 		{ id: 'daylight', label: 'Daylight' },
 		{ id: 'tungsten', label: 'Tungsten' },
@@ -116,7 +116,7 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 				<button type="button" class="underline disabled:opacity-40" disabled={busy} onclick={() => remove(chosen.id)}>Remove from this install</button>
 			</Help>
 		{:else}
-			<Help>Without a stock, film's way with light and not any one film: each channel through its own curve. A stock is read from its maker's datasheet into a stock file and imported here; Sidecar ships none (<a class="underline" href="/help/stocks">how to make one</a>).</Help>
+			<Help>Without a stock, film's way with light and not any one film: each channel through its own curve. A stock is read from its maker's datasheet into a stock file and imported here; Tonalité ships none (<a class="underline" href="/help/stocks">how to make one</a>).</Help>
 		{/if}
 		<div class="flex items-center gap-2 text-xs">
 			<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-raised px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import a stock file…</button>

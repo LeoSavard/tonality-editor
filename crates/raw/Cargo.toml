@@ -1,5 +1,5 @@
 [package]
-name = "sidecar-raw"
+name = "tonality-raw"
 description = "Safe RAW decoding over LibRaw: metadata, camera colour, linear camera-RGB proxies"
 edition.workspace = true
 license.workspace = true
@@ -21,5 +21,5 @@ thiserror.workspace = true
 tracing.workspace = true
 tiff.workspace = true
 zune-jpeg.workspace = true
-sidecar-color.workspace = true
-sidecar-libraw-sys = { path = "../libraw-sys" }
+tonality-color.workspace = true
+tonality-libraw-sys = { path = "../libraw-sys" }

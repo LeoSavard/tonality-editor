@@ -1,6 +1,6 @@
 # Portability — rendering without an NVIDIA card
 
-Sidecar renders on the GPU through wgpu: Vulkan, Metal or Direct3D 12 on the server, WebGPU in the browser. No
+Tonalité renders on the GPU through wgpu: Vulkan, Metal or Direct3D 12 on the server, WebGPU in the browser. No
 CUDA, no vendor runtime, no optional GPU feature. Mesa's software Vulkan (lavapipe) counts as an adapter, so a
 machine with no GPU at all still renders the same pixels, more slowly. This page is what was measured, what the
 code does about it, and what is left.
@@ -19,7 +19,7 @@ code does about it, and what is left.
 ## Measured (2026-11-10)
 
 Host: Intel Xeon E5-2697 v2 (12 threads, 2013, **no AVX2**), RTX-class NVIDIA card; lavapipe is Mesa's llvmpipe
-(LLVM 19, 256-bit). Nikon D5, 20.8 MP, `sidecar-dev ingest` (the server's GPU ingest + develop).
+(LLVM 19, 256-bit). Nikon D5, 20.8 MP, `tonality-dev ingest` (the server's GPU ingest + develop).
 
 | | GPU | lavapipe | ratio |
 |---|---|---|---|
@@ -27,9 +27,9 @@ Host: Intel Xeon E5-2697 v2 (12 threads, 2013, **no AVX2**), RTX-class NVIDIA ca
 | Proxy, 4000 px | 0.50 s | 2.35 s | ×5 |
 | Full resolution, 5584 px | 0.59 s | 2.4–3.3 s | ×4–6 |
 | First open in the editor (server log, includes the file read) | — | 3.6 s | |
-| Whole test suite (`SIDECAR_GPU=none ./dev/run cargo test --workspace`) | passes | passes, no GPU test skipped | |
+| Whole test suite (`TONALITY_GPU=none ./dev/run cargo test --workspace`) | passes | passes, no GPU test skipped | |
 
-Run them again with `./dev/run sh dev/bench-ingest` and `SIDECAR_GPU=none ./dev/run sh dev/bench-ingest`. The small
+Run them again with `./dev/run sh dev/bench-ingest` and `TONALITY_GPU=none ./dev/run sh dev/bench-ingest`. The small
 proxy is slower in proportion because lavapipe's fixed costs (dispatch, readback) dominate it.
 
 A machine with an integrated GPU (Intel Iris Xe, AMD Radeon 680M, Apple M-series) sits between these two. None
@@ -40,7 +40,7 @@ was available to measure; do so before promising numbers.
 1. **Tile the full-resolution develop.** Export develops the whole frame at once: a 45 MP frame in RGBA32F is
    720 MB per texture, and the chain keeps several alive. A GPU with 2–4 GB of its own memory, or an integrated
    one in a small machine, can run out. The whole-frame maps (local contrast, dehaze, masks) are already built
-   at a fixed small size (`sidecar_color::maps`), so the develop pass itself can run in tiles that read them;
+   at a fixed small size (`tonality_color::maps`), so the develop pass itself can run in tiles that read them;
    the detail filters (sharpen, denoise) need an overlap of their largest radius. The loupe already develops a
    tile this way (`crates/worker/src/lib.rs`, loupe), so the pattern exists. Test: a tiled export matches the
    whole-frame one bit for bit, as `a_tile_from_a_crop_matches_the_whole_image` does for the lens.

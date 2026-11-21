@@ -4,6 +4,7 @@ import type { EditParams } from '$lib/types';
 
 export type Draft = { edit: EditParams; baseEtag: string; savedAt: number };
 
+// The name from before Tonalité, kept: renaming it would drop every unsaved draft on every device.
 const DB = 'sidecar';
 const STORE = 'drafts';
 

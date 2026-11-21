@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 // Dehaze without depth (DESIGN.md §7, "Dehaze"), applied: Koschmieder's I = J·t + A·(1 − t) with the
 // transmission t refined from the dark channel prior, and the amount as a change of the air's extinction — the
 // transmission raised to a power e (t = e^(−βd), so t^e is e times the optical depth). e = 1 is the picture as

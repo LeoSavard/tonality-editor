@@ -26,7 +26,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	let { ed }: { ed: Editor } = $props();
 
 	// ---------- the groups that are open, remembered per device
-	const GROUPS_KEY = 'sidecar.openGroups';
+	const GROUPS_KEY = 'tonality.openGroups';
 	const openGroups = $state(
 		(() => {
 			try {
@@ -49,7 +49,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	}
 
 	// ---------- the panel's width, dragged by its left edge
-	const WIDTH_KEY = 'sidecar.panelWidth';
+	const WIDTH_KEY = 'tonality.panelWidth';
 	const MIN = 280;
 	const max = () => Math.max(MIN, Math.min(720, Math.round(innerWidth * 0.6)));
 	let width = $state(
@@ -140,7 +140,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	></div>
 	<header class="grid gap-2 px-4 pt-3 pb-2">
 		<div class="flex items-start gap-2">
-			<a href="/" class="-ml-2 grid min-h-8 min-w-8 shrink-0 place-items-center rounded-full text-fg hover:bg-raised" aria-label="Back to Sidecar" title="Back to Sidecar"><Icon name="back" /></a>
+			<a href="/" class="-ml-2 grid min-h-8 min-w-8 shrink-0 place-items-center rounded-full text-fg hover:bg-raised" aria-label="Back to Tonalité" title="Back to Tonalité"><Icon name="back" /></a>
 			<div class="min-w-0 flex-1">
 				<p class="truncate text-sm text-fg">{ed.meta?.fileName ?? ''}{#if ed.session.copy}<span class="text-fg-2"> — {ed.session.copy.name}</span>{/if}</p>
 				{#if ed.meta}<p class="truncate text-xs text-fg-2">{cameraLine(ed.meta.info)}</p>{/if}
@@ -159,7 +159,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	<!-- The histogram and how the photo is viewed: fixed, the tools scroll below. -->
 	<div class="shrink-0 border-b border-line px-4 pb-2">
 		<!-- Without WebGPU the server counts the histogram and paints the overlays into its preview
-		     (`sidecar_worker::overlays`); the measuring tools still need the picture here. -->
+		     (`tonality_worker::overlays`); the measuring tools still need the picture here. -->
 		<div class="transition-opacity {ed.painting ? 'opacity-30' : ''}" title={ed.painting ? 'Paused while painting' : undefined}>
 			<Histogram data={ed.histogram} clipHigh={ed.clipHigh} clipLow={ed.clipLow} ontoggle={(w) => { if (w === 'high') ed.clipHigh = !ed.clipHigh; else ed.clipLow = !ed.clipLow; ed.schedule(); }} />
 		</div>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `sidecar.toml`.
+//! `tonality.toml`.
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -47,10 +47,10 @@ impl Default for Lensfun {
 pub struct Server {
     /// Loopback by default: there is no sign-in, so whoever reaches this address edits the photos.
     pub listen: String,
-    /// Where the worker listens. `sidecar serve` sets it to the loopback port its own worker took.
+    /// Where the worker listens. `tonality serve` sets it to the loopback port its own worker took.
     pub worker_url: String,
     /// The built web app. Unset: the one compiled into the binary (`--features embed-web`), else
-    /// `/usr/share/sidecar/web`, where the image puts it.
+    /// `/usr/share/tonality/web`, where the image puts it.
     pub web_root: Option<PathBuf>,
     pub state_dir: PathBuf,
     /// Accept parity renders from a browser (`POST /api/debug/parity`), for checking a phone's WebGPU against the
@@ -180,9 +180,9 @@ impl Config {
 mod tests {
     use super::*;
 
-    /// A configuration written for the full Sidecar still loads: what the core has no use for is ignored.
+    /// A configuration written for the full Tonalité still loads: what the core has no use for is ignored.
     #[test]
-    /// An older Sidecar's configuration — its `[immich]` table, a root's `immich_prefix` — still loads; the
+    /// An older Tonalité's configuration — its `[immich]` table, a root's `immich_prefix` — still loads; the
     /// keys the core has no use for are ignored.
     fn a_fuller_configuration_still_loads() {
         let c: Config = toml::from_str(
@@ -210,7 +210,7 @@ mod tests {
     #[test]
     fn the_example_configuration_loads() {
         let c = Config::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/sidecar.toml.example"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/tonality.toml.example"),
         )
         .unwrap();
         assert_eq!(c.server.listen, "127.0.0.1:8080");

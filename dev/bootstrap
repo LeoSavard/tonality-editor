@@ -4,6 +4,6 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 git -C "$here" submodule update --init
-docker image inspect sidecar-dev >/dev/null 2>&1 || docker build -t sidecar-dev "$here/dev"
+docker image inspect tonality-dev >/dev/null 2>&1 || docker build -t tonality-dev "$here/dev"
 "$here/dev/run" bash -c 'cd web && npm ci && npm run -s generate'
 echo "ready: ./dev/serve (or ./dev/serve --web for live reload), ./dev/run cargo test --workspace"

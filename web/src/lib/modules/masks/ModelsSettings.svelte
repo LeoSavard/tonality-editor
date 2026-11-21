@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Settings → Models (module `masks`): the machine-learning models Sidecar can run, what each makes possible, the
+Settings → Models (module `masks`): the machine-learning models Tonalité can run, what each makes possible, the
 licence its weights come under, and whether this server has them. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 
-	/** Mirrors `sidecar_worker::models::Status`. */
+	/** Mirrors `tonality_worker::models::Status`. */
 	type ModelStatus = { id: string; name: string; enables: string; licence: string; restrictions: string | null; delivery: 'shipped' | 'on-demand'; state: 'installed' | 'not-in-this-image' | 'not-downloaded' | 'needs-update' };
 	let models = $state<ModelStatus[] | null>(null);
 	const STATE_LABELS: Record<ModelStatus['state'], string> = {
@@ -23,7 +23,7 @@ licence its weights come under, and whether this server has them. -->
 
 <section class="mt-8" aria-labelledby="models-heading">
 	<h2 id="models-heading" class="text-sm font-medium">Models</h2>
-	<p class="mt-1 text-sm text-fg-2">The machine-learning models Sidecar can run, what each makes possible, and the licence its weights come under. They run on this server's GPU; nothing is sent elsewhere.</p>
+	<p class="mt-1 text-sm text-fg-2">The machine-learning models Tonalité can run, what each makes possible, and the licence its weights come under. They run on this server's GPU; nothing is sent elsewhere.</p>
 	{#if models}
 		<ul class="mt-3 grid gap-2">
 			{#each models as m (m.id)}

@@ -18,7 +18,7 @@ export async function applyToPhotos(keys: string[], change: (edit: EditParams) =
 		let result: BatchResult;
 		try {
 			const state: EditState = await (await api(`/api/assets/${key}/edit`)).json();
-			if (state.readOnly) result = { key, ok: false, reason: 'made by a newer Sidecar, so read-only here' };
+			if (state.readOnly) result = { key, ok: false, reason: 'made by a newer Tonalité, so read-only here' };
 			else if (!state.writable) result = { key, ok: false, reason: "its folder can't take an edit" };
 			else {
 				const edit = structuredClone(state.edit);

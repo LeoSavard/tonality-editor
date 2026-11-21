@@ -1,22 +1,22 @@
 # Example deployment: the editor over one photo folder.
 #
-# Sidecar has no sign-in. The port below is published to this machine only; to reach it from elsewhere put
+# Tonalité has no sign-in. The port below is published to this machine only; to reach it from elsewhere put
 # something that authenticates in front (a reverse proxy with a login, a Cloudflare Tunnel with Access,
 # `tailscale serve`).
 
 # Pinned, because the default is the directory's name and the named volumes below are prefixed with it:
 # renaming or moving this directory would otherwise start a second stack on empty volumes.
-name: sidecar
+name: tonality
 services:
-  sidecar:
-    image: sidecar:latest          # build it: docker build -t sidecar .
+  tonality:
+    image: tonality:latest          # build it: docker build -t tonality .
     # The owner of your photo files: an edit is saved as an XMP beside the original, so this account needs
     # write access to the folder below. Nothing but *.xmp files is ever created or changed there.
     user: "1000:1000"
     volumes:
       - /path/to/photos:/photos
-      - sidecar-cache:/cache       # decoded photos, proxies, finished exports; safe to delete
-      - sidecar-state:/state       # recent photos, settings, presets
+      - tonality-cache:/cache       # decoded photos, proxies, finished exports; safe to delete
+      - tonality-state:/state       # recent photos, settings, presets
     ports: ["127.0.0.1:8080:8080"]
     # One of the two GPU blocks, or neither (the software renderer: correct, and slow).
     # Intel and AMD, through Mesa:
@@ -29,5 +29,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  sidecar-cache: {}
-  sidecar-state: {}
+  tonality-cache: {}
+  tonality-state: {}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 // Output transform: working space to display primaries, then the display's own ceiling.
 
 // A detector saturates: past the brightest value a display can show there is nothing left to say, and the
