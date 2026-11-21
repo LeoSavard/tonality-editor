@@ -12,6 +12,7 @@ export type PanelModule = { default: Component<{ ed: Editor }> };
 
 const PANELS: Record<ToolId, () => Promise<PanelModule>> = {
 	crop: () => import('./crop/Panel.svelte'),
+	rendering: () => import('./rendering/Panel.svelte'),
 	light: () => import('./light/Panel.svelte'),
 	presence: () => import('./presence/Panel.svelte'),
 	curve: () => import('./curve/Panel.svelte'),

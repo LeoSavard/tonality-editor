@@ -21,6 +21,8 @@ is the column beside the photo. -->
 	// Upright, the curve takes the whole sheet, its own way back in its corner (the owner, 2026-11-20): a square as
 	// wide as the screen never fitted under the tabs.
 	const whole = $derived(!side && ed.section === 'curve');
+	// The pad (Tone rendering) is square and takes what the sheet has, without scrolling: a swipe on it moves the marker.
+	const fill = $derived(!side && ed.section === 'rendering');
 </script>
 
 <section
@@ -46,6 +48,12 @@ is the column beside the photo. -->
 		</div>
 	{/if}
 	{#if !ed.toolsHidden && whole}
+		<div class="flex min-h-0 flex-1 flex-col px-4 pb-3">
+			<Notices {ed} />
+			{#key ed.section}<ToolPanel {ed} id={ed.section as ToolId} />{/key}
+		</div>
+	{:else if !ed.toolsHidden && fill}
+		<div class="grid gap-1 px-4 pb-2"><h2 class="text-sm font-medium">{group.label}</h2></div>
 		<div class="flex min-h-0 flex-1 flex-col px-4 pb-3">
 			<Notices {ed} />
 			{#key ed.section}<ToolPanel {ed} id={ed.section as ToolId} />{/key}

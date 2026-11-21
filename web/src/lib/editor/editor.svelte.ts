@@ -41,7 +41,7 @@ import type { CameraColor, Crop, DisplaySpace, EditParams, Frame, Geometry, Mask
 import { originalFile } from '$lib/local/originals';
 import { developOnDevice } from '$lib/local/develop';
 
-export type Section = 'lens' | 'crop' | 'wb' | 'light' | 'presence' | 'mono' | 'curve' | 'color' | 'grading' | 'lut' | 'depth' | 'masks' | 'retouch' | 'detail' | 'history';
+export type Section = 'lens' | 'crop' | 'rendering' | 'wb' | 'light' | 'presence' | 'mono' | 'curve' | 'color' | 'grading' | 'lut' | 'depth' | 'masks' | 'retouch' | 'detail' | 'history';
 
 export function createEditor(editKey: string, url: () => URL) {
 	const SPACES: DisplaySpace[] = ['srgb', 'display-p3'];

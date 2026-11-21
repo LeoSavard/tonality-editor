@@ -3,7 +3,7 @@ The kit's icons, drawn here (16 × 16, a 1.5 stroke, round caps) so none comes f
 <script lang="ts">
 	export type IconName =
 		| 'back' | 'undo' | 'redo' | 'export' | 'view' | 'histogram' | 'loupe' | 'info' | 'close' | 'more' | 'panel'
-		| 'crop' | 'light' | 'colour' | 'effects' | 'detail' | 'lens' | 'masks' | 'history' | 'check' | 'alert';
+		| 'crop' | 'rendering' | 'light' | 'colour' | 'effects' | 'detail' | 'lens' | 'masks' | 'history' | 'check' | 'alert';
 	let { name, class: extra = 'size-4' }: { name: IconName; class?: string } = $props();
 </script>
 
@@ -26,6 +26,7 @@ The kit's icons, drawn here (16 × 16, a 1.5 stroke, round caps) so none comes f
 	{:else if name === 'detail'}<path d="M2 14 14 2M5 14l9-9M2 11l9-9M8 14l6-6M2 8l6-6" stroke-width="1" />
 	{:else if name === 'lens'}<circle cx="8" cy="8" r="6.5" /><circle cx="8" cy="8" r="3" />
 	{:else if name === 'masks'}<rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2" /><path d="M8 1.75v12.5" /><path d="M8 4h6M8 7h6M8 10h6" stroke-width="1" />
+	{:else if name === 'rendering'}<rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2" /><path d="M8 1.75v12.5M1.75 8h12.5" stroke-width="1" /><circle cx="11" cy="5" r="1.75" fill="currentColor" />
 	{:else if name === 'history'}<circle cx="8" cy="8" r="6.5" /><path d="M8 4.5V8l2.5 1.5" />
 	{:else if name === 'check'}<path d="m3 8.5 3 3 7-7" />
 	{:else if name === 'alert'}<path d="M8 2 15 14H1Z" /><path d="M8 6.5V10M8 12v.01" />

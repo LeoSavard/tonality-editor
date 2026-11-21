@@ -157,7 +157,7 @@ test('every tool is in exactly one group, and a group of several has a subtitle 
 });
 
 test('the groups are in the owner’s order: crop, light, colour first', () => {
-	assert.deepEqual(GROUPS.map((g) => g.id), ['crop', 'light', 'colour', 'effects', 'detail', 'lens', 'masks', 'history']);
+	assert.deepEqual(GROUPS.map((g) => g.id), ['crop', 'rendering', 'light', 'colour', 'effects', 'detail', 'lens', 'masks', 'history']);
 });
 
 // ---- Match the camera (src/lib/editor/match-camera.ts), on images made to a known answer

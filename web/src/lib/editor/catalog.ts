@@ -5,10 +5,10 @@
 // `$lib/tools/<id>/Panel.svelte`; `$lib/tools/registry.ts` pairs the two and filters by what the server offers.
 
 /** A tool of the editor: one section of controls. */
-export type ToolId = 'crop' | 'light' | 'presence' | 'curve' | 'wb' | 'color' | 'grading' | 'lut' | 'mono' | 'depth' | 'detail' | 'retouch' | 'lens' | 'masks' | 'history';
+export type ToolId = 'crop' | 'rendering' | 'light' | 'presence' | 'curve' | 'wb' | 'color' | 'grading' | 'lut' | 'mono' | 'depth' | 'detail' | 'retouch' | 'lens' | 'masks' | 'history';
 
 /** A group of tools: one entry of the phone's tool strip, one heading of the desktop panel. */
-export type GroupId = 'crop' | 'light' | 'colour' | 'effects' | 'detail' | 'lens' | 'masks' | 'history';
+export type GroupId = 'crop' | 'rendering' | 'light' | 'colour' | 'effects' | 'detail' | 'lens' | 'masks' | 'history';
 
 export type Tool = {
 	id: ToolId;
@@ -26,6 +26,8 @@ export type Tool = {
 export type Group = {
 	id: GroupId;
 	label: string;
+	/** A shorter name for the phone's tool strip, where nine share the width. */
+	short?: string;
 	/** Its tools, in order. */
 	tools: ToolId[];
 };
@@ -36,6 +38,8 @@ export type Group = {
  */
 export const GROUPS: Group[] = [
 	{ id: 'crop', label: 'Crop', tools: ['crop'] },
+	// The math of the tone stage, chosen on a pad (the owner's call, 2026-11-21): the base every other tool grades.
+	{ id: 'rendering', label: 'Rendering', short: 'Render', tools: ['rendering'] },
 	{ id: 'light', label: 'Light', tools: ['light', 'presence', 'curve'] },
 	{ id: 'colour', label: 'Colour', tools: ['wb', 'color', 'grading', 'lut'] },
 	{ id: 'effects', label: 'Effects', tools: ['mono', 'depth'] },
@@ -47,6 +51,7 @@ export const GROUPS: Group[] = [
 
 export const TOOLS: Tool[] = [
 	{ id: 'crop', label: 'Crop and straighten', short: 'Crop', group: 'crop', terms: ['crop', 'keystone'] },
+	{ id: 'rendering', label: 'Tone rendering', short: 'Rendering', group: 'rendering', terms: ['tone-rendering'] },
 	{ id: 'light', label: 'Light', short: 'Light', group: 'light', terms: ['exposure', 'contrast', 'highlights-shadows', 'whites-blacks'] },
 	// Local contrast and haze: their own tool beside Light (the owner's call, 2026-11-19), not a fold inside it.
 	{ id: 'presence', label: 'Texture, Clarity, Dehaze', short: 'Texture, Clarity, Dehaze', group: 'light', terms: ['texture', 'clarity', 'dehaze'] },

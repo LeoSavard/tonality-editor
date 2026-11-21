@@ -252,6 +252,26 @@ export const ENTRIES: Entry[] = [
 		related: ['hue-chroma-luminance']
 	},
 	{
+		id: 'tone-rendering',
+		term: 'Tone rendering (the pad)',
+		short: 'The math of the tone stage, chosen on a square: X where the curves act, Y where bright colours go.',
+		body: [
+			"X = 0 is the rendering every photo starts with: the tone map and your curve act on each pixel's luminance, and red, green and blue are scaled by the same ratio, so a pixel keeps its colour exactly; contrast never adds colour and a bright colour never turns white. X = 100 runs the same curves on red, green and blue apart, the hue held: the largest and smallest channel go through the curves and the middle one is placed between them where it was (the method the DNG specification gives for its RGB tone curve). Contrast then adds colour, and a bright colour runs to white as its channels reach the top, as a camera's or most raw developers' curves do. Between, a blend of the two.",
+			"Y takes the bright tones' colour toward the neutral of the same luminance — toward white — the more the nearer white they are, from the middle of the encoded range up. Both act on a RAW only: a developed file keeps the tones it was given."
+		],
+		formulas: [
+			{ tex: 'c_{\\text{out}} = (1 - x)\\, c\\, \\frac{T(Y)}{Y} \;+\; x\\, H\\big(c,\\, T(c)\\big)', says: 'c the pixel (linear Rec.2020), Y its luminance, T the tone map with your curve, x = X/100; T(c) is T on each channel, H holds the hue.' },
+			{ tex: 'H(c, o)_i = o_{\\min} + (o_{\\max} - o_{\\min})\\, \\frac{c_i - c_{\\min}}{c_{\\max} - c_{\\min}}', says: 'The outer channels as the curve put them, each channel placed between them where it was.' },
+			{ tex: 'c \\leftarrow \\operatorname{mix}\\!\\big(c,\\, (Y, Y, Y),\; y\\, \\operatorname{smoothstep}(0.5, 1, E(Y))\\big)', says: 'y = Y/100 on the pad, E the sRGB encoding: bright colours toward the neutral of their luminance.' }
+		],
+		code: [
+			{ file: 'shaders/develop/tone.wgsl', symbol: 'fn hue_hold' },
+			{ file: 'shaders/develop/tone.wgsl', symbol: 'fn tone_to_white' },
+			{ file: 'crates/color/src/params.rs', symbol: 'pub per_channel' }
+		],
+		related: ['tone-curve', 'contrast', 'match-camera']
+	},
+	{
 		id: 'match-camera',
 		term: 'Match the camera',
 		short: "The photo's look set to the camera's own rendering — the JPEG inside the RAW — with the editor's tone curve, Saturation and colour grading.",

@@ -22,11 +22,11 @@ row; on its side, a column at the screen's edge. -->
 			aria-pressed={on}
 			aria-label={g.label}
 			title={subtitle(g, ed.sections) || g.label}
-			class="flex min-h-14 min-w-12 shrink-0 flex-col items-center justify-center gap-0.5 px-1 text-xs {on ? 'text-fg' : 'text-fg-2'}"
+			class="flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 text-[0.6875rem] {on ? 'text-fg' : 'text-fg-2'}"
 			onclick={() => (on ? ed.setToolsHidden(true) : ed.setToolsHidden(false, current.id === g.id ? ed.section : g.tools[0]))}
 		>
 			<span class="grid h-7 w-10 place-items-center rounded-full {on ? 'bg-fg text-ground' : ''}"><Icon name={g.id as IconName} /></span>
-			<span>{g.label}</span>
+			<span class="max-w-full truncate tracking-tight">{g.short ?? g.label}</span>
 		</button>
 	{/each}
 </nav>
