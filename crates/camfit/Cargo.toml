@@ -1,0 +1,20 @@
+[package]
+name = "tonality-camfit"
+description = "Camera colour fitting: each camera's own rendering, measured from the JPEG it embeds in its RAWs, as 3D tables Tonalité's LUT tool applies, and how the camera's settings move them"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[[bin]]
+name = "tonality-camfit"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tonality-color.workspace = true
+tonality-engine.workspace = true
+tonality-raw = { path = "../raw" }
+zune-jpeg.workspace = true

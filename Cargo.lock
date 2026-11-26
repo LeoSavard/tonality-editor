@@ -7158,6 +7158,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tonality-camfit"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tonality-color",
+ "tonality-engine",
+ "tonality-raw",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "tonality-color"
 version = "0.5.0"
 dependencies = [
