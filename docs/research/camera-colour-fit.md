@@ -58,6 +58,46 @@ writes each photo's outcome as it happens (`images.jsonl`, `failed.jsonl`) and r
   sRGB. The space is now read with Tonalité's own ungrouped query.
 - Apple's ProRAW DNGs are linear (already demosaicked): no mosaic for the GPU path, recorded as not measured.
 
-## Results
+## Results (2026-11-27)
 
-(Filled in when the 2021–2026 run is done.)
+The owner's library, 2021–2026: 40,060 RAWs copied to the scratch disk (1,146 GB, none failed), **39,770 measured
+(99.3 %)** at 3.4 photos a second; 39,456 rendered with the editor's lens correction. Not measured: 246 whose JPEG
+and render don't line up (multiple exposures, in-camera crops), 31 nearly black or blown, 13 Apple DNGs with no
+mosaic. The first run, without lens correction, failed 931 at alignment (759 of them Sony ARWs, whose JPEG has the
+camera's distortion correction); kept as `out-v1` for comparison.
+
+Mean OKLab ΔE ×100 per photo, on held-out photos (one in five):
+
+| Camera | Style | Photos | Held out | Defaults → camera | With the table |
+|---|---|---|---|---|---|
+| Nikon D3 | Neutral | 22,680 | 4,527 | 2.55 | 1.45 |
+| Nikon D5 | Neutral | 10,087 | 2,008 | 4.28 | 2.22 |
+| Nikon D5 | Portrait | 143 | 38 | 4.85 | 1.28 |
+| Nikon D5 | Standard | 20 | 4 | 3.98 | 1.15 |
+| Sony ZV-1 | Standard | 6,351 | 1,184 | 5.06 | 2.53 |
+| Sony A7R IV | Standard | 426 | 77 | 4.20 | 3.23 (1.95 following Saturation) |
+
+What the settings do (effect between the values' tables, against the measure's noise):
+
+- **Sony's Dynamic Range Optimizer** (ZV-1: 4.87 against 0.07) — local tone mapping, which one table can only
+  average: Sony photos with DRO on keep the largest residual.
+- **Nikon's Vignette Control** (D3 1.47, D5 2.82 against ≤ 0.07): Tonalité's lens correction removes all the
+  vignetting lensfun knows; the camera's Normal removes part of it.
+- **A7R IV: DRO and Saturation changed together** (Auto with 0, Off with +32 on every photo): inseparable here; a
+  table following Saturation brings the held-out error from 3.23 to 1.95.
+- **White balance mode** (D5 4.04) and **high-ISO noise reduction** (D3 1.13): large, but confounded with the
+  scene — the mode follows the light (Incandescent indoors, Cloudy out), and each value's table is fitted on
+  different colours. The noise measure (two halves of one value) does not control for that. Candidates, not
+  findings.
+
+Where the tables and report are: `/mnt/scratch/camfit/out/` (`report.md`, `fit.json`, `luts/<camera>/<style>.cube`,
+Display P3). They are derived from the owner's photos and stay off the repository.
+
+## Next
+
+- A settings analysis that controls for scene content: per-photo regression with the settings as factors over the
+  same colours, rather than tables fitted on different photos.
+- Nikon's `ContrastCurve` (the Picture Control's tone curve, stored in each NEF) decoded and compared with the
+  fitted tables' neutral axis.
+- In Tonalité: a fitted table offered for the camera and style a photo was taken with (Match the camera, or the
+  LUT tool's list).
