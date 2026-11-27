@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Each photo, measured: Tonalité's render of the RAW at the editor's defaults beside the JPEG the camera embedded
-//! in it, both in Display P3, paired pixel for pixel. What is kept per photo is the camera's settings, how well
+//! Each photo, measured: Tonalité's render of the RAW at the editor's defaults — lens correction included, at 100 %
+//! with the file's own profile or lensfun's, as a photo never edited opens (`edit-session.svelte.ts`) — beside the
+//! JPEG the camera embedded in it, both in Display P3, paired pixel for pixel. What is kept per photo is the camera's settings, how well
 //! the two lined up, and up to `MAX_SAMPLES` colour pairs (Tonalité's colour → the camera's) away from edges and
 //! clipping — enough to fit tables by any grouping of the settings later, without rendering again.
 //!
-//! The work is a pipeline: CPU workers (as many as asked) read the settings and the embedded JPEG through their
-//! own ExifTool and decode the RAW's mosaic; one GPU thread renders with the engine, on this machine's GPU, and
-//! compares. Every photo's outcome is a line in `images.jsonl` or `failed.jsonl`, written as it happens, so a run
+//! The work is a pipeline. One reader takes the RAWs off the disk whole, one after another in path order: on a
+//! hard drive (the scratch disk is one), ten workers each reading their own file in pieces made it seek without
+//! end — 9 MB/s at 100 % busy, 0.8 photos a second, found on the first full run. The reader's bytes go to a staged
+//! copy on fast local storage (`--stage`), where the CPU workers (as many as asked) read the settings and the
+//! embedded JPEG through their own ExifTool and decode the RAW's mosaic; one GPU thread renders with the engine,
+//! on this machine's GPU, and compares. Every photo's outcome is a line in `images.jsonl` or `failed.jsonl`, written as it happens, so a run
 //! stopped at any point resumes where it was; one photo's failure is recorded and the run goes on.
 
 use crate::colour;
@@ -55,6 +59,9 @@ pub struct Record {
     /// Mean OKLab ΔE ×100 between Tonalité's defaults and the camera, over the samples.
     pub delta_e: f32,
     pub ms: u32,
+    /// The lens correction the render had: the profile's id, or empty for none.
+    #[serde(default)]
+    pub lens: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -347,6 +354,9 @@ struct Prepared {
     jpeg: Image,
     preview: [u32; 2],
     mosaic: tonality_raw::Mosaic,
+    /// The correction the editor would start this photo with, and the sensor's size for it.
+    lens: Option<tonality_color::lens::LensProfile>,
+    sensor: [u32; 2],
     color: tonality_color::camera::CameraColor,
     kind: tonality_color::SourceKind,
     started: Instant,
@@ -363,6 +373,11 @@ pub struct Options {
     pub jobs: usize,
     pub limit: Option<usize>,
     pub retry: bool,
+    /// Where each RAW is staged for ExifTool and LibRaw to read: fast local storage, not the disk read from.
+    pub stage: PathBuf,
+    /// The lensfun database (its XML files), for lenses whose files carry no correction; none leaves those
+    /// uncorrected, as an install without the database does.
+    pub lensfun: Option<PathBuf>,
 }
 
 /// The ids already measured or already failed under `out`.
@@ -407,7 +422,13 @@ fn settings_of(tags: &serde_json::Map<String, serde_json::Value>) -> BTreeMap<St
 }
 
 /// One photo, CPU side.
-fn prepare(et: &mut ExifTool, root: &Path, rel: &str, tmp: &Path) -> Result<Prepared, Failure> {
+fn prepare(
+    et: &mut ExifTool,
+    path: &Path,
+    rel: &str,
+    tmp: &Path,
+    lensfun: &tonality_raw::lensfun::Database,
+) -> Result<Prepared, Failure> {
     let id = id_of(rel);
     let fail = |stage: &str, e: anyhow::Error| Failure {
         id: id.clone(),
@@ -416,7 +437,7 @@ fn prepare(et: &mut ExifTool, root: &Path, rel: &str, tmp: &Path) -> Result<Prep
         error: format!("{e:#}"),
     };
     let started = Instant::now();
-    let path = root.join(rel);
+    let path = path.to_path_buf();
     let tags = et.settings(&path).map_err(|e| fail("settings", e))?;
     let space = et.space(&path).map_err(|e| fail("settings", e))?;
     let bytes = et
@@ -434,6 +455,19 @@ fn prepare(et: &mut ExifTool, root: &Path, rel: &str, tmp: &Path) -> Result<Prep
     let raw = tonality_raw::RawFile::open(&path).map_err(|e| fail("raw", e.into()))?;
     let info = raw.info().clone();
     let mosaic = raw.mosaic().map_err(|e| fail("raw", e.into()))?;
+    // The correction a photo never edited starts with (`Lensfun::profile_for` in the worker): the file's own,
+    // else lensfun's — and lensfun's only for sensor data.
+    let lens_tags = et.lens_tags(&path).map_err(|e| fail("settings", e))?;
+    let sensor = info.sensor_size();
+    let lens = tonality_raw::lens::from_tags(&lens_tags, sensor).or_else(|| {
+        if !matches!(
+            info.sensor,
+            tonality_raw::SensorKind::Bayer | tonality_raw::SensorKind::XTrans
+        ) {
+            return None;
+        }
+        lensfun.profile(&info, &tonality_raw::lens::identity(&lens_tags))
+    });
     Ok(Prepared {
         id: id.clone(),
         rel: rel.to_string(),
@@ -442,6 +476,8 @@ fn prepare(et: &mut ExifTool, root: &Path, rel: &str, tmp: &Path) -> Result<Prep
         jpeg,
         preview,
         mosaic,
+        lens,
+        sensor,
         color: info.color.clone(),
         kind: info.source_kind,
         started,
@@ -470,14 +506,53 @@ pub fn run(opt: &Options) -> Result<()> {
     if total == 0 {
         return Ok(());
     }
-    let queue = Arc::new(Mutex::new(todo.into_iter()));
     let (tx, rx) = mpsc::sync_channel::<Job>(3);
+    // The reader: each RAW whole, in path order (the order the copy wrote them), handed on as bytes.
+    let (ftx, frx) = mpsc::sync_channel::<(String, Vec<u8>)>(opt.jobs + 2);
+    let reader = {
+        let (root, tx) = (opt.raw.clone(), tx.clone());
+        std::thread::spawn(move || {
+            for rel in todo {
+                match std::fs::read(root.join(&rel)) {
+                    Ok(bytes) => {
+                        if ftx.send((rel, bytes)).is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        let f = Failure {
+                            id: id_of(&rel),
+                            rel,
+                            stage: "read".into(),
+                            error: e.to_string(),
+                        };
+                        if tx.send(Job::Failed(f)).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+    };
+    let queue = Arc::new(Mutex::new(frx));
+    let lensfun = Arc::new(
+        opt.lensfun
+            .as_deref()
+            .map(tonality_raw::lensfun::Database::load)
+            .unwrap_or_default(),
+    );
+    println!(
+        "analyse: lensfun {} lenses, {} cameras",
+        lensfun.lenses.len(),
+        lensfun.cameras.len()
+    );
     let mut workers = Vec::new();
     for w in 0..opt.jobs {
-        let (queue, tx, root, tmp) = (
+        let lensfun = lensfun.clone();
+        let (queue, tx, stage, tmp) = (
             queue.clone(),
             tx.clone(),
-            opt.raw.clone(),
+            opt.stage.join(format!("w{w}")),
             opt.out.join("tmp").join(format!("w{w}")),
         );
         workers.push(std::thread::spawn(move || {
@@ -488,12 +563,28 @@ pub fn run(opt: &Options) -> Result<()> {
                     return;
                 }
             };
+            let _ = std::fs::create_dir_all(&stage);
             loop {
-                let Some(rel) = queue.lock().unwrap().next() else {
+                let Ok((rel, bytes)) = queue.lock().unwrap().recv() else {
                     break;
                 };
+                // Staged under its own name, so ExifTool and LibRaw know the format by its extension.
+                let staged = stage.join(Path::new(&rel).file_name().unwrap_or_default());
+                if let Err(e) = std::fs::write(&staged, &bytes) {
+                    let f = Failure {
+                        id: id_of(&rel),
+                        rel: rel.clone(),
+                        stage: "stage".into(),
+                        error: e.to_string(),
+                    };
+                    if tx.send(Job::Failed(f)).is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                drop(bytes);
                 let job = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    prepare(&mut et, &root, &rel, &tmp)
+                    prepare(&mut et, &staged, &rel, &tmp, &lensfun)
                 })) {
                     Ok(Ok(p)) => Job::Done(Box::new(p)),
                     Ok(Err(f)) => {
@@ -518,6 +609,8 @@ pub fn run(opt: &Options) -> Result<()> {
                         })
                     }
                 };
+                // The mosaic and the preview are in memory now: the staged copy can go.
+                let _ = std::fs::remove_file(&staged);
                 if tx.send(job).is_err() {
                     break;
                 }
@@ -602,9 +695,11 @@ pub fn run(opt: &Options) -> Result<()> {
             );
         }
     }
+    let _ = reader.join();
     for w in workers {
         let _ = w.join();
     }
+    let _ = std::fs::remove_dir_all(&opt.stage);
     let _ = std::fs::remove_dir_all(opt.out.join("tmp"));
     println!("analyse: done, {ok} measured, {bad} failed");
     Ok(())
@@ -662,6 +757,38 @@ fn measure(
         )
         .map_err(|e| fail("gpu", e))?
         .oriented(m.flip);
+    // The editor's starting correction, at 100 %, over the oriented proxy (as `tonality-dev ingest` applies it).
+    let proxy = match &p.lens {
+        Some(profile) => {
+            let lens = tonality_color::params::Lens {
+                profile: profile.id.clone(),
+                distortion: 100.0,
+                lateral_ca: 100.0,
+                vignetting: 100.0,
+            };
+            let e = tonality_color::lens::effective(
+                profile,
+                &lens,
+                p.sensor[0] as f64 / p.sensor[1] as f64,
+            );
+            let params = tonality_color::lens::pack(
+                &e,
+                profile.center,
+                [proxy.width, proxy.height],
+                m.flip,
+                [0.0; 2],
+                [0.0; 2],
+            );
+            let pass = tonality_engine::lens::LensPass::new(gpu).map_err(|e| fail("gpu", e))?;
+            let src = tonality_engine::upload_rgba16(gpu, &proxy);
+            tonality_engine::read_rgba16(
+                gpu,
+                &pass.apply(gpu, &src, &params, [proxy.width, proxy.height]),
+            )
+            .map_err(|e| fail("gpu", e))?
+        }
+        None => proxy,
+    };
     let packed = tonality_color::params::pack_with(
         edit,
         &p.color,
@@ -748,6 +875,7 @@ fn measure(
         clipped,
         delta_e,
         ms: p.started.elapsed().as_millis() as u32,
+        lens: p.lens.as_ref().map(|l| l.id.clone()).unwrap_or_default(),
     })
 }
 

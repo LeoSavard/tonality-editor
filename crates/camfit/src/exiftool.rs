@@ -211,6 +211,19 @@ impl ExifTool {
         ))
     }
 
+    /// The lens tags of `path`, as `tonality_raw::read_extras` reads them (ungrouped), for the file's own lens
+    /// correction or lensfun's.
+    pub fn lens_tags(&mut self, path: &Path) -> Result<serde_json::Value> {
+        let mut args: Vec<String> = vec!["-j".into()];
+        args.extend(tonality_raw::lens::TAGS.iter().map(|t| t.to_string()));
+        args.push(path.display().to_string());
+        let text = self.run(&args)?;
+        let text = text.find('[').map(|i| &text[i..]).unwrap_or(&text);
+        let json: serde_json::Value =
+            serde_json::from_str(text).context("exiftool JSON for the lens")?;
+        json.get(0).cloned().context("exiftool returned no object")
+    }
+
     /// The largest embedded JPEG of `path`, written by ExifTool into `dir` and read back; none when the file has
     /// none. The files are removed after.
     pub fn largest_preview(&mut self, path: &Path, dir: &Path) -> Result<Option<Vec<u8>>> {

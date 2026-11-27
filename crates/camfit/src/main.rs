@@ -91,6 +91,11 @@ fn main() -> Result<()> {
                 jobs: a.number("--jobs", cores.saturating_sub(2).max(1))?,
                 limit: a.value("--limit").map(|v| v.parse()).transpose()?,
                 retry: a.flag("--retry"),
+                lensfun: a.value("--lensfun").map(PathBuf::from),
+                stage: a
+                    .value("--stage")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| std::env::temp_dir().join("camfit-stage")),
             })?;
         }
         "fit" => fit::run(&fit::Options {
