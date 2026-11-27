@@ -15,6 +15,7 @@ mod analyse;
 mod colour;
 mod exiftool;
 mod fit;
+mod floor;
 mod grid;
 mod library;
 
@@ -98,6 +99,7 @@ fn main() -> Result<()> {
                     .unwrap_or_else(|| std::env::temp_dir().join("camfit-stage")),
             })?;
         }
+        "floor" => floor::run(&a.path("--out")?, a.number("--sample", 200)?)?,
         "fit" => fit::run(&fit::Options {
             out: a.path("--out")?,
             min_photos: a.number("--min-photos", 20)?,
