@@ -35,19 +35,27 @@ JPEG itself.
 
 ### 1. One permanent record per photo — the RAW no longer needed
 
-Kept per photo (`tonality-camfit extract`), about 0.3 MB:
+Kept per photo (`tonality-camfit analyse --records`; the format is `crates/camfit/src/record.rs`), about 0.58 MB:
+half-float planes on one grid, 192 px on the long side, oriented and aligned to each other.
 
-- **The scene**, as Tonalité sees it before any look: linear Rec.2020, white balance as shot, lens corrected,
-  baseline exposure applied, 256 px on the long side, half floats, with the RAW's clipping as a mask. Not
-  Tonalité's rendering: a model of the camera fitted to this stays valid whatever Tonalité's defaults become (the
-  tone rendering pad has already moved them once).
-- **The camera's rendering**: its embedded JPEG, decoded from the space it was written in to linear Rec.2020,
-  aligned to the scene (turn and shift found), on the same grid, half floats.
-- **Everything the file says**: every tag ExifTool reads (text), the binary ones that describe rendering (Nikon's
-  `ContrastCurve`, a DNG's profile), the lens profile used, and the alignment's quality.
+- **`scene`**: the sensor's own linear RGB with the as-shot white balance multiplied in (the multipliers are in
+  the header, so it can be undone), distortion and lateral CA corrected. Not Rec.2020, not Tonalité's rendering:
+  a body's own matrix can be fitted from it, and a model fitted to it stays valid whatever Tonalité's defaults
+  become (the tone rendering pad has already moved them once).
+- **`vignetting`**: the gain the lens profile would apply, kept apart: the scene keeps the lens's falloff. A
+  body's profile is fitted with the lens's effect taken out, and a lens's own effect (falloff, and colour cast
+  once enough photos share it) measured against it.
+- **`clip`**: the share of each cell's sensor pixels at the clip level.
+- **`camera`**: the camera's embedded JPEG, linear Display P3 (negative where Adobe RGB leaves P3), turned and
+  shifted onto the grid.
+- **`render`**: Tonalité's defaults, as the first study compared.
+- **The header**: every tag ExifTool reads (`-G1 -a -u`, binary ones base64 — Sony's tone curve, Nikon's
+  maker-note blocks, a DNG's profile), the camera's colour data as Tonalité reads it, the lens profile, the
+  orientation and the alignment.
 
-At 0.3 MB, the 98,000 RAWs of 2010–2026 take about 30 GB, against 2.4 TB as files. Sharpening and noise reduction
-need full resolution and are not kept: they are Detail's, not colour's.
+The 98,000 RAWs of 2010–2026 take about 57 GB, against 2.4 TB as files. Sharpening and noise reduction need full
+resolution and are not kept: they are Detail's, not colour's. `tonality-camfit verify` reads every record back
+and checks it against its measurement.
 
 ### 2. A model in stages, as cameras render
 
@@ -84,8 +92,18 @@ the prediction where the photo says little, the photo where it says much.
 
 ### 5. The run
 
-1. Extract the 2021–2026 records from the copies on the scratch disk; check every one (count, sizes, a sample
-   re-measured against the first run).
-2. Delete those copies.
-3. Copy and extract 2010–2020 (57,700 RAWs, 1.27 TB), year by year.
+1. Extract the 2021–2026 records from the copies on the scratch disk.
+2. Extract 2010–2020 (57,700 RAWs, 1.27 TB) reading the library in place, mounted read-only: the analysis reads
+   each RAW whole, once, in path order — what a copy does — and writing 1.27 TB to the shingled scratch drive
+   would have taken longer than the extraction (the first copy ended at 34 MB/s). Photo ids depend only on the
+   path under the year folders, so both runs fill one record set. There are no RAWs before 2010.
+3. `verify` every record; then delete the 2021–2026 copies (1.15 TB).
 4. Fit the stages per photo, then the hierarchy; validate as above.
+
+## After the model
+
+- **A standard profile per body**: from the levels above, the body's own matrix, tone and colour per style, with
+  each lens's effect (falloff from the profile; any residual cast shared across bodies) taken out first.
+- **JPEG-only cameras**: for photos with no RAW, the fitted models run backwards — from a camera's JPEG to an
+  estimate of its scene — to recover range the JPEG's tone curve compressed (shadows and highlights), with the
+  model's uncertainty saying how far that can be trusted.
