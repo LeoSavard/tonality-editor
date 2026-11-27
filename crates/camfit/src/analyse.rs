@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+//! With `--records`, each photo measured also leaves its permanent record (`crate::record`): the scene, the
+//! lens's effect, the camera's rendering and every tag, on one grid — what is needed once the RAW is gone.
+//!
 //! Each photo, measured: Tonalité's render of the RAW at the editor's defaults — lens correction included, at 100 %
 //! with the file's own profile or lensfun's, as a photo never edited opens (`edit-session.svelte.ts`) — beside the
 //! JPEG the camera embedded in it, both in Display P3, paired pixel for pixel. What is kept per photo is the camera's settings, how well
@@ -15,6 +18,7 @@
 
 use crate::colour;
 use crate::exiftool::{self, ExifTool};
+use crate::record;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -360,6 +364,8 @@ struct Prepared {
     color: tonality_color::camera::CameraColor,
     kind: tonality_color::SourceKind,
     started: Instant,
+    /// Every tag, when a record is to be written.
+    everything: Option<serde_json::Value>,
 }
 
 enum Job {
@@ -378,6 +384,8 @@ pub struct Options {
     /// The lensfun database (its XML files), for lenses whose files carry no correction; none leaves those
     /// uncorrected, as an install without the database does.
     pub lensfun: Option<PathBuf>,
+    /// Write each measured photo's permanent record under `out/records`.
+    pub records: bool,
 }
 
 /// The ids already measured or already failed under `out`.
@@ -428,6 +436,7 @@ fn prepare(
     rel: &str,
     tmp: &Path,
     lensfun: &tonality_raw::lensfun::Database,
+    records: bool,
 ) -> Result<Prepared, Failure> {
     let id = id_of(rel);
     let fail = |stage: &str, e: anyhow::Error| Failure {
@@ -468,6 +477,11 @@ fn prepare(
         }
         lensfun.profile(&info, &tonality_raw::lens::identity(&lens_tags))
     });
+    let everything = if records {
+        Some(et.everything(&path).map_err(|e| fail("settings", e))?)
+    } else {
+        None
+    };
     Ok(Prepared {
         id: id.clone(),
         rel: rel.to_string(),
@@ -481,6 +495,7 @@ fn prepare(
         color: info.color.clone(),
         kind: info.source_kind,
         started,
+        everything,
     })
 }
 
@@ -549,6 +564,7 @@ pub fn run(opt: &Options) -> Result<()> {
     let mut workers = Vec::new();
     for w in 0..opt.jobs {
         let lensfun = lensfun.clone();
+        let records = opt.records;
         let (queue, tx, stage, tmp) = (
             queue.clone(),
             tx.clone(),
@@ -584,7 +600,7 @@ pub fn run(opt: &Options) -> Result<()> {
                 }
                 drop(bytes);
                 let job = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    prepare(&mut et, &staged, &rel, &tmp, &lensfun)
+                    prepare(&mut et, &staged, &rel, &tmp, &lensfun, records)
                 })) {
                     Ok(Ok(p)) => Job::Done(Box::new(p)),
                     Ok(Err(f)) => {
@@ -639,7 +655,7 @@ pub fn run(opt: &Options) -> Result<()> {
             Job::Done(p) => {
                 let (id, rel) = (p.id.clone(), p.rel.clone());
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    measure(&gpu, &ingest, &develop, &edit, &p, &opt.out)
+                    measure(&gpu, &ingest, &develop, &edit, &p, &opt.out, opt.records)
                 })) {
                     Ok(Ok(r)) => {
                         gpu_errors_in_a_row = 0;
@@ -730,6 +746,7 @@ fn measure(
     edit: &tonality_color::EditParams,
     p: &Prepared,
     out: &Path,
+    records: bool,
 ) -> Result<Record, Failure> {
     let fail = |stage: &str, e: anyhow::Error| Failure {
         id: p.id.clone(),
@@ -757,38 +774,48 @@ fn measure(
         )
         .map_err(|e| fail("gpu", e))?
         .oriented(m.flip);
-    // The editor's starting correction, at 100 %, over the oriented proxy (as `tonality-dev ingest` applies it).
-    let proxy = match &p.lens {
-        Some(profile) => {
-            let lens = tonality_color::params::Lens {
-                profile: profile.id.clone(),
-                distortion: 100.0,
-                lateral_ca: 100.0,
-                vignetting: 100.0,
-            };
-            let e = tonality_color::lens::effective(
-                profile,
-                &lens,
-                p.sensor[0] as f64 / p.sensor[1] as f64,
-            );
-            let params = tonality_color::lens::pack(
-                &e,
-                profile.center,
-                [proxy.width, proxy.height],
-                m.flip,
-                [0.0; 2],
-                [0.0; 2],
-            );
-            let pass = tonality_engine::lens::LensPass::new(gpu).map_err(|e| fail("gpu", e))?;
-            let src = tonality_engine::upload_rgba16(gpu, &proxy);
-            tonality_engine::read_rgba16(
-                gpu,
-                &pass.apply(gpu, &src, &params, [proxy.width, proxy.height]),
-            )
-            .map_err(|e| fail("gpu", e))?
-        }
-        None => proxy,
+    // The lens profile over the oriented proxy, at the given strengths (distortion always full), as `tonality-dev
+    // ingest` applies it.
+    let pass = match &p.lens {
+        Some(_) => Some(tonality_engine::lens::LensPass::new(gpu).map_err(|e| fail("gpu", e))?),
+        None => None,
     };
+    let corrected = |img: &tonality_engine::RgbaF32,
+                     lateral_ca: f64,
+                     vignetting: f64|
+     -> Result<tonality_engine::RgbaF32, Failure> {
+        let (Some(profile), Some(pass)) = (&p.lens, &pass) else {
+            return Ok(img.clone());
+        };
+        let lens = tonality_color::params::Lens {
+            profile: profile.id.clone(),
+            distortion: 100.0,
+            lateral_ca,
+            vignetting,
+        };
+        let e = tonality_color::lens::effective(
+            profile,
+            &lens,
+            p.sensor[0] as f64 / p.sensor[1] as f64,
+        );
+        let params = tonality_color::lens::pack(
+            &e,
+            profile.center,
+            [img.width, img.height],
+            m.flip,
+            [0.0; 2],
+            [0.0; 2],
+        );
+        let src = tonality_engine::upload_rgba16(gpu, img);
+        tonality_engine::read_rgba16(
+            gpu,
+            &pass.apply(gpu, &src, &params, [img.width, img.height]),
+        )
+        .map_err(|e| fail("gpu", e))
+    };
+    // The editor's starting correction, everything at 100 %.
+    let oriented = proxy;
+    let proxy = corrected(&oriented, 100.0, 100.0)?;
     let packed = tonality_color::params::pack_with(
         edit,
         &p.color,
@@ -853,6 +880,91 @@ fn measure(
         .sum::<f32>()
         / samples.len() as f32;
     write_samples(out, &p.id, &samples).map_err(|e| fail("write", e))?;
+    let space = match p.space {
+        SourceSpace::AdobeRgb => "adobe-rgb",
+        SourceSpace::DisplayP3 => "display-p3",
+        SourceSpace::Srgb => "srgb",
+    };
+    if records {
+        // The scene with the lens's falloff left in, and the falloff on its own: the gain a profile applies, read
+        // off a flat field through the same pass (so at exactly the editor's coordinates).
+        let scene = corrected(&oriented, 100.0, 0.0)?;
+        let flat = tonality_engine::RgbaF32 {
+            width: oriented.width,
+            height: oriented.height,
+            data: vec![1.0; oriented.data.len()],
+        };
+        let gain = corrected(&flat, 0.0, 100.0)?;
+        let rgb = |img: &tonality_engine::RgbaF32, k: [usize; 3]| Image {
+            w: img.width,
+            h: img.height,
+            px: img
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| [c[k[0]], c[k[1]], c[k[2]]])
+                .collect(),
+        };
+        let on_grid = |img: Image| img.resized(gw, gh);
+        let scene_g = on_grid(rgb(&scene, [0, 1, 2]));
+        let clip_g = on_grid(rgb(&scene, [3, 3, 3]));
+        let gain_g = on_grid(rgb(&gain, [0, 0, 0]));
+        let (w, h) = (gw as i32, gh as i32);
+        let mut camera = Vec::with_capacity((gw * gh * 3) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let (bx, by) = (x + shift[0], y + shift[1]);
+                if bx < 0 || by < 0 || bx >= w || by >= h {
+                    camera.extend_from_slice(&[f32::NAN; 3]);
+                } else {
+                    camera.extend_from_slice(&jpeg.px[(by * w + bx) as usize]);
+                }
+            }
+        }
+        let flat3 = |img: &Image| img.px.iter().flatten().copied().collect::<Vec<f32>>();
+        let flat1 = |img: &Image| img.px.iter().map(|p| p[0]).collect::<Vec<f32>>();
+        let plane = |name: &str, channels: u32| record::Plane {
+            name: name.into(),
+            channels,
+        };
+        let header = record::Header {
+            version: 1,
+            id: p.id.clone(),
+            rel: p.rel.clone(),
+            w: gw,
+            h: gh,
+            planes: vec![
+                plane("scene", 3),
+                plane("clip", 1),
+                plane("vignetting", 1),
+                plane("camera", 3),
+                plane("render", 3),
+            ],
+            flip: m.flip,
+            turns,
+            shift,
+            correlation: corr,
+            preview: p.preview,
+            space: space.into(),
+            sensor: p.sensor,
+            camera: serde_json::to_value(&p.color).unwrap_or_default(),
+            lens: serde_json::to_value(&p.lens).unwrap_or_default(),
+            tags: p.everything.clone().unwrap_or_default(),
+        };
+        record::write(
+            out,
+            &header,
+            &[
+                &flat3(&scene_g),
+                &flat1(&clip_g),
+                &flat1(&gain_g),
+                &camera,
+                &flat3(&render),
+            ],
+        )
+        .map_err(|e| fail("write", e))?;
+    }
     let text = |k: &str| exiftool::setting(&p.tags, k).unwrap_or_default();
     Ok(Record {
         id: p.id.clone(),
@@ -860,11 +972,7 @@ fn measure(
         make: text("Make"),
         model: text("Model"),
         settings: settings_of(&p.tags),
-        space: match p.space {
-            SourceSpace::AdobeRgb => "adobe-rgb".into(),
-            SourceSpace::DisplayP3 => "display-p3".into(),
-            SourceSpace::Srgb => "srgb".into(),
-        },
+        space: space.into(),
         preview: p.preview,
         grid: [gw, gh],
         turns,

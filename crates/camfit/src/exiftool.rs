@@ -224,6 +224,39 @@ impl ExifTool {
         json.get(0).cloned().context("exiftool returned no object")
     }
 
+    /// Every tag of `path` ExifTool reads, by group (`-G1 -a -u`), binary values base64 (`-b`) so rendering
+    /// tables (Nikon's `ContrastCurve`, a DNG's profile) come whole; the embedded images are left out here, and
+    /// anything else too long is dropped by `record::trim_tags`.
+    pub fn everything(&mut self, path: &Path) -> Result<serde_json::Value> {
+        let mut args: Vec<String> = ["-j", "-G1", "-a", "-u", "-b"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        for t in [
+            "PreviewImage",
+            "JpgFromRaw",
+            "OtherImage",
+            "ThumbnailImage",
+            "PreviewTIFF",
+            "ThumbnailTIFF",
+            "OriginalRawFileData",
+        ] {
+            args.push("-x".into());
+            args.push(t.into());
+        }
+        args.push(path.display().to_string());
+        let text = self.run(&args)?;
+        let text = text.find('[').map(|i| &text[i..]).unwrap_or(&text);
+        let json: serde_json::Value =
+            serde_json::from_str(text).context("exiftool JSON for every tag")?;
+        let mut tags = json
+            .get(0)
+            .cloned()
+            .context("exiftool returned no object")?;
+        crate::record::trim_tags(&mut tags);
+        Ok(tags)
+    }
+
     /// The largest embedded JPEG of `path`, written by ExifTool into `dir` and read back; none when the file has
     /// none. The files are removed after.
     pub fn largest_preview(&mut self, path: &Path, dir: &Path) -> Result<Option<Vec<u8>>> {

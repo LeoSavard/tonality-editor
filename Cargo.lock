@@ -7162,6 +7162,7 @@ name = "tonality-camfit"
 version = "0.5.0"
 dependencies = [
  "anyhow",
+ "half",
  "serde",
  "serde_json",
  "tonality-color",

@@ -18,6 +18,7 @@ mod fit;
 mod floor;
 mod grid;
 mod library;
+mod record;
 
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
@@ -93,12 +94,14 @@ fn main() -> Result<()> {
                 limit: a.value("--limit").map(|v| v.parse()).transpose()?,
                 retry: a.flag("--retry"),
                 lensfun: a.value("--lensfun").map(PathBuf::from),
+                records: a.flag("--records"),
                 stage: a
                     .value("--stage")
                     .map(PathBuf::from)
                     .unwrap_or_else(|| std::env::temp_dir().join("camfit-stage")),
             })?;
         }
+        "verify" => record::verify(&a.path("--out")?)?,
         "floor" => floor::run(&a.path("--out")?, a.number("--sample", 200)?)?,
         "fit" => fit::run(&fit::Options {
             out: a.path("--out")?,
