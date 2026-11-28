@@ -57,6 +57,19 @@ writes each photo's outcome as it happens (`images.jsonl`, `failed.jsonl`) and r
 - A Nikon may state Adobe RGB only in its maker note (`Nikon:ColorSpace`); reading EXIF's group alone took it as
   sRGB. The space is now read with Tonalité's own ungrouped query.
 - Apple's ProRAW DNGs are linear (already demosaicked): no mosaic for the GPU path, recorded as not measured.
+- **Lens geometry (2026-11-28).** The whole-library extraction failed to line up 1,683 photos, mostly Nikon D7000
+  NEFs (6 % of that body) in runs of consecutive frames. The owner suspected the older bodies' 12-bit encoding; the
+  tags said otherwise (encoding identical between failed and measured photos of each body; ISO no different). The
+  cause was the analysis: lensfun's profile describes the bare lens, and a camera's JPEG keeps the distortion
+  unless the camera corrected it (Nikon's Auto Distortion Control is off by default). Correcting the render warped
+  it away from the JPEG — the AF-S DX 18-140 mm most of all — and the photos that passed carried the same error at
+  their corners. Now, with a lensfun profile both geometries are tried and the better kept (a file's own profile is
+  what the camera applied, and is kept); placement is judged without the vignetting correction (Nikon's Vignette
+  Control corrects only part of it), on pixels neither picture crushed or clipped, with a rank correlation as a
+  second way to pass. Of the 1,683: 1,047 then lined up (the D7000's 744 at a median dE of 3.50, against 3.36 for
+  its photos that always measured; 666 of them as shot). The rest show something else in their JPEG (multiple
+  exposures, in-camera crops: median rank correlation 0.59). The library was extracted again with the fix
+  (`library-v2`).
 
 ## Results (2026-11-27)
 
