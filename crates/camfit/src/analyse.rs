@@ -55,6 +55,10 @@ pub struct Record {
     pub turns: u8,
     pub shift: [i32; 2],
     pub correlation: f32,
+    /// The rank correlation of the same, at the same placement: blind to any tone curve the camera applied. Asked
+    /// only when `correlation` falls short (else 0).
+    #[serde(default)]
+    pub rank_correlation: f32,
     pub samples: u32,
     /// Share of the grid usable (not an edge, not clipped, not black).
     pub usable: f32,
@@ -66,6 +70,10 @@ pub struct Record {
     /// The lens correction the render had: the profile's id, or empty for none.
     #[serde(default)]
     pub lens: String,
+    /// The distortion correction the comparison used, 0 or 100 %: 100 when the camera's JPEG is corrected (the
+    /// file's own profile, or a lensfun profile whose correction matched better), 0 when it is as shot.
+    #[serde(default)]
+    pub distortion: f32,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -209,7 +217,16 @@ fn luma(p: [f32; 3]) -> f32 {
     0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
 }
 
-/// Pearson correlation of log luminance between `a` and `b` shifted by `(dx, dy)`, over the overlap less a border.
+/// Whether a linear luminance carries detail in both pictures: not crushed to black, not clipped to white. Where a
+/// camera's JPEG crushes shadows or clips highlights, thousands of its pixels tie at one value while the RAW keeps
+/// detail there, and both correlations fall though the two line up exactly — found on runs of consecutive frames
+/// (one scene) failing together, 2026-11-28. Alignment is judged where both pictures have something to say.
+fn informative(l: f32) -> bool {
+    (0.003..0.9).contains(&l)
+}
+
+/// Pearson correlation of log luminance between `a` and `b` shifted by `(dx, dy)`, over the overlap less a border,
+/// where both are `informative`.
 fn correlation(a: &Image, b: &Image, dx: i32, dy: i32) -> f32 {
     let (w, h) = (a.w as i32, a.h as i32);
     let border = 4;
@@ -220,8 +237,14 @@ fn correlation(a: &Image, b: &Image, dx: i32, dy: i32) -> f32 {
             if bx < 0 || by < 0 || bx >= w || by >= h {
                 continue;
             }
-            let va = (luma(a.px[(y * w + x) as usize]).max(1e-4) as f64).ln();
-            let vb = (luma(b.px[(by * w + bx) as usize]).max(1e-4) as f64).ln();
+            let (la, lb) = (
+                luma(a.px[(y * w + x) as usize]),
+                luma(b.px[(by * w + bx) as usize]),
+            );
+            if !informative(la) || !informative(lb) {
+                continue;
+            }
+            let (va, vb) = ((la as f64).ln(), (lb as f64).ln());
             sa += va;
             sb += vb;
             saa += va * va;
@@ -241,10 +264,73 @@ fn correlation(a: &Image, b: &Image, dx: i32, dy: i32) -> f32 {
     (cov / (va * vb).sqrt()) as f32
 }
 
+/// Spearman's rank correlation of log luminance between `a` and `b` shifted by `(dx, dy)`, over the overlap less a
+/// border. A camera's strong tone curve (Active D-Lighting, an S-curve in a picture style) bends the relation between
+/// the two pictures' brightness, which lowers Pearson's correlation though they line up; ranks don't see the curve.
+pub fn rank_correlation(a: &Image, b: &Image, dx: i32, dy: i32) -> f32 {
+    let (w, h) = (a.w as i32, a.h as i32);
+    let border = 4;
+    let (mut va, mut vb) = (Vec::new(), Vec::new());
+    for y in border..h - border {
+        for x in border..w - border {
+            let (bx, by) = (x + dx, y + dy);
+            if bx < 0 || by < 0 || bx >= w || by >= h {
+                continue;
+            }
+            let (la, lb) = (
+                luma(a.px[(y * w + x) as usize]),
+                luma(b.px[(by * w + bx) as usize]),
+            );
+            if informative(la) && informative(lb) {
+                va.push(la);
+                vb.push(lb);
+            }
+        }
+    }
+    if va.len() < 16 {
+        return 0.0;
+    }
+    // Ranks, ties sharing their mean rank.
+    fn ranks(v: &[f32]) -> Vec<f64> {
+        let mut idx: Vec<usize> = (0..v.len()).collect();
+        idx.sort_by(|&i, &j| v[i].total_cmp(&v[j]));
+        let mut r = vec![0f64; v.len()];
+        let mut k = 0;
+        while k < idx.len() {
+            let mut e = k;
+            while e + 1 < idx.len() && v[idx[e + 1]] == v[idx[k]] {
+                e += 1;
+            }
+            let mean = (k + e) as f64 / 2.0;
+            for &i in &idx[k..=e] {
+                r[i] = mean;
+            }
+            k = e + 1;
+        }
+        r
+    }
+    let (ra, rb) = (ranks(&va), ranks(&vb));
+    let n = ra.len() as f64;
+    let (ma, mb) = (ra.iter().sum::<f64>() / n, rb.iter().sum::<f64>() / n);
+    let (mut cov, mut sa, mut sb) = (0f64, 0f64, 0f64);
+    for (x, y) in ra.iter().zip(&rb) {
+        cov += (x - ma) * (y - mb);
+        sa += (x - ma).powi(2);
+        sb += (y - mb).powi(2);
+    }
+    if sa <= 0.0 || sb <= 0.0 {
+        return 0.0;
+    }
+    (cov / (sa * sb).sqrt()) as f32
+}
+
+/// Quarter turns, shift, correlation and the JPEG turned and resized onto the grid.
+pub type Aligned = (u8, [i32; 2], f32, Image);
+
 /// The camera JPEG `jpeg`, turned and placed to match `render` on the grid: (turns, shift, correlation, image).
-pub fn align(render: &Image, jpeg: &Image) -> Option<(u8, [i32; 2], f32, Image)> {
+pub fn align(render: &Image, jpeg: &Image) -> Option<Aligned> {
     let aspect = render.w as f32 / render.h as f32;
-    let mut best: Option<(u8, [i32; 2], f32, Image)> = None;
+    let mut best: Option<Aligned> = None;
     for turns in 0..4u8 {
         let t = jpeg.turned(turns);
         let a = t.w as f32 / t.h as f32;
@@ -781,6 +867,7 @@ fn measure(
         None => None,
     };
     let corrected = |img: &tonality_engine::RgbaF32,
+                     distortion: f64,
                      lateral_ca: f64,
                      vignetting: f64|
      -> Result<tonality_engine::RgbaF32, Failure> {
@@ -789,7 +876,7 @@ fn measure(
         };
         let lens = tonality_color::params::Lens {
             profile: profile.id.clone(),
-            distortion: 100.0,
+            distortion,
             lateral_ca,
             vignetting,
         };
@@ -813,9 +900,17 @@ fn measure(
         )
         .map_err(|e| fail("gpu", e))
     };
-    // The editor's starting correction, everything at 100 %.
+    // The editor's starting correction, at 100 % — except perhaps distortion. A file's own profile (Sony's,
+    // Fujifilm's, a DNG's opcodes) is what the camera applied to its JPEG. lensfun's describes the bare lens, and a
+    // camera's JPEG keeps the distortion unless the camera corrected it (Nikon's Auto Distortion Control is off by
+    // default): correcting the render then warps it away from the JPEG — 1,037 of the 1,683 photos that failed to
+    // line up did line up without it (2026-11-28). With a lensfun profile both are tried, and the better kept.
+    // Lateral CA stays corrected: cameras correct it in their JPEGs.
     let oriented = proxy;
-    let proxy = corrected(&oriented, 100.0, 100.0)?;
+    let candidates: &[f64] = match &p.lens {
+        Some(l) if l.id.starts_with("lensfun:") => &[100.0, 0.0],
+        _ => &[100.0],
+    };
     let packed = tonality_color::params::pack_with(
         edit,
         &p.color,
@@ -823,50 +918,81 @@ fn measure(
         tonality_color::DisplaySpace::DisplayP3,
         &tonality_color::params::Provided::default(),
     );
-    let rendered = develop
-        .render(
-            gpu,
-            &tonality_engine::upload_rgba16(gpu, &proxy),
-            &packed.uniform,
-            &packed.lut,
-            &tonality_engine::Masks {
-                mono: &packed.mono_lut,
-                ..tonality_engine::Masks::none()
-            },
-        )
-        .map_err(|e| fail("gpu", e))?;
-    let img = tonality_engine::read_rgba16(gpu, &rendered).map_err(|e| fail("gpu", e))?;
-    let render = Image {
-        w: img.width,
-        h: img.height,
-        px: img
-            .data
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|c| [c[0], c[1], c[2]])
-            .collect(),
+    let render_with = |distortion: f64, vignetting: f64| -> Result<Image, Failure> {
+        let proxy = corrected(&oriented, distortion, 100.0, vignetting)?;
+        let rendered = develop
+            .render(
+                gpu,
+                &tonality_engine::upload_rgba16(gpu, &proxy),
+                &packed.uniform,
+                &packed.lut,
+                &tonality_engine::Masks {
+                    mono: &packed.mono_lut,
+                    ..tonality_engine::Masks::none()
+                },
+            )
+            .map_err(|e| fail("gpu", e))?;
+        let img = tonality_engine::read_rgba16(gpu, &rendered).map_err(|e| fail("gpu", e))?;
+        let render = Image {
+            w: img.width,
+            h: img.height,
+            px: img
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| [c[0], c[1], c[2]])
+                .collect(),
+        };
+        let (gw, gh) = grid_for(render.w, render.h);
+        Ok(render.resized(gw, gh))
     };
-    let (gw, gh) = grid_for(render.w, render.h);
-    let render = render.resized(gw, gh);
-    let (turns, shift, corr, jpeg) = align(&render, &p.jpeg).ok_or_else(|| {
+    let mut best: Option<(f64, Image, Aligned)> = None;
+    let mut shape = (0, 0);
+    for &distortion in candidates {
+        // Placement is judged without the vignetting correction: it changes brightness across the frame, not
+        // position, and a camera that corrects its falloff only in part (Nikon's Vignette Control) would otherwise
+        // score lower for it.
+        let render = render_with(distortion, 0.0)?;
+        shape = (render.w, render.h);
+        if let Some(a) = align(&render, &p.jpeg)
+            && best.as_ref().is_none_or(|b| a.2 > b.2.2)
+        {
+            best = Some((distortion, render, a));
+        }
+    }
+    let (distortion, render, (turns, shift, corr, jpeg)) = best.ok_or_else(|| {
         fail(
             "align",
             anyhow::anyhow!(
                 "the camera's JPEG has another shape ({}×{} against {}×{})",
                 p.jpeg.w,
                 p.jpeg.h,
-                render.w,
-                render.h
+                shape.0,
+                shape.1
             ),
         )
     })?;
-    if corr < MIN_CORRELATION {
+    let (gw, gh) = (render.w, render.h);
+    // Pearson's correlation first; where it falls short, the rank correlation at the same placement, which a
+    // camera's tone curve can't lower (found on the D7000 with Active D-Lighting, 2026-11-28).
+    let rank = if corr < MIN_CORRELATION {
+        rank_correlation(&render, &jpeg, shift[0], shift[1])
+    } else {
+        0.0
+    };
+    if corr < MIN_CORRELATION && rank < MIN_CORRELATION {
         return Err(fail(
             "align",
-            anyhow::anyhow!("the two don't line up (correlation {corr:.3})"),
+            anyhow::anyhow!("the two don't line up (correlation {corr:.3}, by rank {rank:.3})"),
         ));
     }
+    // The comparison itself is with the editor's defaults: vignetting corrected, at the placement found.
+    let render = if p.lens.is_some() {
+        render_with(distortion, 100.0)?
+    } else {
+        render
+    };
     let (samples, usable, clipped) = pairs(&render, &jpeg, shift);
     if samples.len() < 200 {
         return Err(fail(
@@ -888,13 +1014,13 @@ fn measure(
     if records {
         // The scene with the lens's falloff left in, and the falloff on its own: the gain a profile applies, read
         // off a flat field through the same pass (so at exactly the editor's coordinates).
-        let scene = corrected(&oriented, 100.0, 0.0)?;
+        let scene = corrected(&oriented, distortion, 100.0, 0.0)?;
         let flat = tonality_engine::RgbaF32 {
             width: oriented.width,
             height: oriented.height,
             data: vec![1.0; oriented.data.len()],
         };
-        let gain = corrected(&flat, 0.0, 100.0)?;
+        let gain = corrected(&flat, distortion, 0.0, 100.0)?;
         let rgb = |img: &tonality_engine::RgbaF32, k: [usize; 3]| Image {
             w: img.width,
             h: img.height,
@@ -945,6 +1071,11 @@ fn measure(
             turns,
             shift,
             correlation: corr,
+            distortion: if p.lens.is_some() {
+                distortion as f32
+            } else {
+                0.0
+            },
             preview: p.preview,
             space: space.into(),
             sensor: p.sensor,
@@ -978,12 +1109,18 @@ fn measure(
         turns,
         shift,
         correlation: corr,
+        rank_correlation: rank,
         samples: samples.len() as u32,
         usable,
         clipped,
         delta_e,
         ms: p.started.elapsed().as_millis() as u32,
         lens: p.lens.as_ref().map(|l| l.id.clone()).unwrap_or_default(),
+        distortion: if p.lens.is_some() {
+            distortion as f32
+        } else {
+            0.0
+        },
     })
 }
 
@@ -1023,6 +1160,26 @@ mod tests {
         assert_eq!(turns, 1);
         assert_eq!(shift, [0, 0]);
         assert!(corr > 0.99, "{corr}");
+    }
+
+    #[test]
+    fn ranks_see_through_a_tone_curve() {
+        let a = test_image(96, 64);
+        // A steep curve on luminance (each pixel scaled to luminance⁴): the same picture, brightness bent.
+        let b = Image {
+            w: a.w,
+            h: a.h,
+            px: a
+                .px
+                .iter()
+                .map(|p| {
+                    let s = luma(*p).powi(3) * 50.0;
+                    p.map(|v| v * s)
+                })
+                .collect(),
+        };
+        assert!(rank_correlation(&a, &b, 0, 0) > 0.999);
+        assert!(rank_correlation(&a, &a.turned(2), 0, 0) < 0.9);
     }
 
     #[test]

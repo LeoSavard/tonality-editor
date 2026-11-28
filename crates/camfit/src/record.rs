@@ -42,6 +42,9 @@ pub struct Header {
     pub turns: u8,
     pub shift: [i32; 2],
     pub correlation: f32,
+    /// The distortion correction `scene` and `vignetting` were made with, 0 or 100 % (`analyse::Record::distortion`).
+    #[serde(default)]
+    pub distortion: f32,
     /// The JPEG's own size and the space it was written in.
     pub preview: [u32; 2],
     pub space: String,
@@ -239,6 +242,7 @@ mod tests {
             turns: 0,
             shift: [0, 0],
             correlation: 1.0,
+            distortion: 0.0,
             preview: [6, 4],
             space: "srgb".into(),
             sensor: [6, 4],
