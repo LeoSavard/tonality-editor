@@ -228,6 +228,17 @@ fn informative(l: f32) -> bool {
 /// Pearson correlation of log luminance between `a` and `b` shifted by `(dx, dy)`, over the overlap less a border,
 /// where both are `informative`.
 fn correlation(a: &Image, b: &Image, dx: i32, dy: i32) -> f32 {
+    correlation_over(a, b, dx, dy, true)
+}
+
+/// The same over every pixel, crushed and clipped ones included: where both pictures clip the same sky or crush the
+/// same shadow, the shapes of those areas agreeing is evidence too, and a dark scene may have little else. 314
+/// photos that line up (ordinary dE, next to no clipping) passed this and not the `informative` one (2026-11-28).
+fn correlation_whole(a: &Image, b: &Image, dx: i32, dy: i32) -> f32 {
+    correlation_over(a, b, dx, dy, false)
+}
+
+fn correlation_over(a: &Image, b: &Image, dx: i32, dy: i32, only_informative: bool) -> f32 {
     let (w, h) = (a.w as i32, a.h as i32);
     let border = 4;
     let (mut sa, mut sb, mut saa, mut sbb, mut sab, mut n) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
@@ -241,10 +252,10 @@ fn correlation(a: &Image, b: &Image, dx: i32, dy: i32) -> f32 {
                 luma(a.px[(y * w + x) as usize]),
                 luma(b.px[(by * w + bx) as usize]),
             );
-            if !informative(la) || !informative(lb) {
+            if only_informative && (!informative(la) || !informative(lb)) {
                 continue;
             }
-            let (va, vb) = ((la as f64).ln(), (lb as f64).ln());
+            let (va, vb) = ((la.max(1e-4) as f64).ln(), (lb.max(1e-4) as f64).ln());
             sa += va;
             sb += vb;
             saa += va * va;
@@ -976,15 +987,21 @@ fn measure(
     let (gw, gh) = (render.w, render.h);
     // Pearson's correlation first; where it falls short, the rank correlation at the same placement, which a
     // camera's tone curve can't lower (found on the D7000 with Active D-Lighting, 2026-11-28).
-    let rank = if corr < MIN_CORRELATION {
-        rank_correlation(&render, &jpeg, shift[0], shift[1])
+    // Then the whole frame's, crushed and clipped pixels included (`correlation_whole`). Any of the three passes.
+    let (rank, whole) = if corr < MIN_CORRELATION {
+        (
+            rank_correlation(&render, &jpeg, shift[0], shift[1]),
+            correlation_whole(&render, &jpeg, shift[0], shift[1]),
+        )
     } else {
-        0.0
+        (0.0, 0.0)
     };
-    if corr < MIN_CORRELATION && rank < MIN_CORRELATION {
+    if corr < MIN_CORRELATION && rank < MIN_CORRELATION && whole < MIN_CORRELATION {
         return Err(fail(
             "align",
-            anyhow::anyhow!("the two don't line up (correlation {corr:.3}, by rank {rank:.3})"),
+            anyhow::anyhow!(
+                "the two don't line up (correlation {corr:.3}, by rank {rank:.3}, whole frame {whole:.3})"
+            ),
         ));
     }
     // The comparison itself is with the editor's defaults: vignetting corrected, at the placement found.

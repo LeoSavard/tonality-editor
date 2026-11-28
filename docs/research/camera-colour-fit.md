@@ -69,7 +69,8 @@ writes each photo's outcome as it happens (`images.jsonl`, `failed.jsonl`) and r
   second way to pass. Of the 1,683: 1,047 then lined up (the D7000's 744 at a median dE of 3.50, against 3.36 for
   its photos that always measured; 666 of them as shot). The rest show something else in their JPEG (multiple
   exposures, in-camera crops: median rank correlation 0.59). The library was extracted again with the fix
-  (`library-v2`).
+  (`library-v2`), and a whole-frame score (crushed and clipped pixels included) added as a third way to pass,
+  which brought back 240 of 314 photos the stricter score had dropped. Final: 96,551 photos measured, 1,188 not.
 
 ## Results (2026-11-27)
 
