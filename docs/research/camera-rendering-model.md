@@ -125,8 +125,43 @@ the sensor's RGB before white balance, as the ingest divides the balance out aft
 - **A body never seen**, fitted on the other bodies of its maker and style: Nikon 1.3–2.5 against 0.8–1.8 for its
   own fit (0.1–1.4 more); Sony A7R IV from the ZV-1 2.24 against 1.84.
 
-Not yet separated: how much of `T` is the style and how much the body (curves compared per style across bodies),
-and the hue-dependent stage (colour as a function of hue, chroma and lightness), where styles should differ.
+## The tone curves (2026-11-29)
+
+`tonality-camfit curves` (`crates/camfit/src/curves.rs`) fits the same model per body and style (at most 3,000
+photos a fit), and Tonalité's own default curve from the render each record keeps, at the same pixels. Each curve is
+read anchored at mid-grey (the input that comes out at 18 %). Output sRGB-encoded; grey is 0.46. Groups of 200 or
+more photos, Monochrome aside:
+
+| Stops from grey | −3 | −2 | −1 | +1 | +2 | +3 |
+|---|---|---|---|---|---|---|
+| Tonalité's default curve | 0.12 | 0.20 | 0.31 | 0.64 | 0.86 | 0.99 |
+| Cameras, mean | 0.09 | 0.17 | 0.29 | 0.65 | 0.82 | 0.95 |
+| Cameras, range | 0.05–0.15 | 0.12–0.23 | 0.26–0.34 | 0.60–0.69 | 0.74–0.87 | 0.88–0.98 |
+
+- **Cameras put shadows deeper and roll highlights off later than Tonalité.** Tonalité lifts the shadows (0.12
+  against 0.09 three stops under grey) and reaches near-white (0.97) 2.7 stops over grey, where the cameras' median
+  is 3.3 (2.8–5.7). Contrast at grey is about the same (Tonalité 0.160; cameras 0.125–0.223). A lifted shadow and an
+  early shoulder read as a flatter, duller picture — what the owner noticed.
+- **Distance from Tonalité's curve** (mean encoded difference, −6 to +3 stops, ×100): 1.5 (D3 Neutral) to 5.0 (Canon
+  User Def. 1); Nikon Neutral and Fujifilm Pro Neg. Std closest, Nikon Vivid and Canon Standard furthest.
+- **Curves are where styles differ.** Between Nikon's curves, the same style across bodies is 1.66 apart and different
+  styles on one body 2.41: the style sets the curve more than the body does (the reverse of the matrices). Fujifilm's
+  film simulations share nearly one curve (0.63 apart): they differ in colour, not tone.
+- **Settings, against the measure's noise** (two halves of one value):
+  - Active D-Lighting Auto: contrast at grey down by 0.02–0.07 and 0.2–0.5 stop more highlight room (D7000 Neutral
+    2.54 apart against 0.04; Standard 2.09 against 0.09; D3000 Landscape 4.45 against 0.16).
+  - Fujifilm's DR100/200/400: no change to the curve's shape (0.13–0.19 against 0.11–0.26). The setting works by
+    exposure (the sensor kept under its clip), not by a different curve.
+  - Fujifilm Highlight Tone −2: a small softening (0.46 against 0.09).
+  - Canon Contrast −4: very flat, near-white 5.7 stops over grey.
+  - Sony's DRO is confounded: the ZV-1's "DRO Off" photos (Dec 2024–Jun 2025) carry a different colour matrix and
+    white-balance tables in their files than its "DRO Auto" ones, with the same firmware: another unit, or another
+    calibration. Not separable from the files.
+- How deep the shadows go below 0.05 is not measured: pixels under 4 % in the JPEG are left out, so the curve below
+  that is extrapolated.
+
+Not yet done: the hue-dependent stage (colour as a function of hue, chroma and lightness), where the film
+simulations should come apart.
 
 ## After the model
 

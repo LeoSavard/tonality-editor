@@ -32,19 +32,19 @@ const PER_PHOTO: usize = 200;
 const CENTRE: f32 = 0.55;
 pub const MIN_PHOTOS: usize = 40;
 const ITERATIONS: usize = 10;
-const KNOTS: usize = 64;
+pub(crate) const KNOTS: usize = 64;
 const LO: f32 = -14.0;
 const HI: f32 = 4.0;
 
 /// A colour pair: Tonalité's colorimetric linear P3 (`C · scene`), the camera's linear P3.
-type Pair = [f32; 6];
+pub(crate) type Pair = [f32; 6];
 
-struct Photo {
-    make: String,
-    model: String,
-    style: String,
-    test: bool,
-    pairs: Vec<Pair>,
+pub(crate) struct Photo {
+    pub make: String,
+    pub model: String,
+    pub style: String,
+    pub test: bool,
+    pub pairs: Vec<Pair>,
 }
 
 /// Tonalité's camera → linear Display P3 matrix for a scene plane made with the as-shot multipliers.
@@ -63,22 +63,36 @@ fn luma(p: [f32; 3]) -> f32 {
     0.2290 * p[0] + 0.6917 * p[1] + 0.0793 * p[2]
 }
 
-/// One record's pairs from the frame's centre.
-fn pairs_of(out: &Path, r: &Record) -> Option<Vec<Pair>> {
+/// The settings that shape a camera's tone, read from a record's tags (any group).
+pub(crate) const TONE_TAGS: &[&str] = &[
+    "ActiveD-Lighting",
+    "Contrast",
+    "Brightness",
+    "PictureControlAdjust",
+    "DynamicRangeOptimizer",
+    "DynamicRangeSetting",
+    "DevelopmentDynamicRange",
+    "DynamicRange",
+    "HighlightTone",
+    "ShadowTone",
+];
+
+/// A record's centre: the camera's pairs, Tonalité's default render at the same pixels, and its tone settings.
+pub(crate) struct Centre {
+    pub camera: Vec<Pair>,
+    pub render: Vec<Pair>,
+    pub tone: BTreeMap<String, String>,
+}
+
+pub(crate) fn centre_of(out: &Path, r: &Record) -> Option<Centre> {
     let (h, planes) = record::read(&record::path(out, &r.id)).ok()?;
     let at = |n: &str| h.planes.iter().position(|p| p.name == n);
-    let (scene, clip, gain, cam) = (
+    let (scene, clip, gain, cam, ren) = (
         &planes[at("scene")?],
         &planes[at("clip")?],
         &planes[at("vignetting")?],
-        // CAMFIT_TARGET=render fits Tonalité's own default render instead: a check of the colorimetric side.
-        &planes[at(
-            if std::env::var("CAMFIT_TARGET").is_ok_and(|v| v == "render") {
-                "render"
-            } else {
-                "camera"
-            },
-        )?],
+        &planes[at("camera")?],
+        &planes[at("render")?],
     );
     let c: CameraColor = serde_json::from_value(h.camera.clone()).ok()?;
     let m = colorimetric(&c).map(|r| r.map(|v| v as f32));
@@ -87,7 +101,7 @@ fn pairs_of(out: &Path, r: &Record) -> Option<Vec<Pair>> {
     let half = ((w * w + hh * hh) as f32).sqrt() / 2.0;
     let rgb = |p: &[f32], i: usize| [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
     let enc_luma = |x: i32, y: i32| luma(rgb(cam, (y * w + x) as usize).map(colour::encode));
-    let mut out = Vec::new();
+    let (mut camera, mut render) = (Vec::new(), Vec::new());
     for y in 1..hh - 1 {
         for x in 1..w - 1 {
             let (dx, dy) = (x as f32 - cx, y as f32 - cy);
@@ -123,20 +137,56 @@ fn pairs_of(out: &Path, r: &Record) -> Option<Vec<Pair>> {
             }
             let s = rgb(scene, i).map(|v| v * g);
             let cp = colour::apply(&m, s);
-            if cp.iter().any(|v| !v.is_finite()) || luma(cp) <= 0.0 {
+            let rr = rgb(ren, i);
+            if cp.iter().any(|v| !v.is_finite())
+                || luma(cp) <= 0.0
+                || rr.iter().any(|v| !v.is_finite())
+            {
                 continue;
             }
-            out.push([cp[0], cp[1], cp[2], t[0], t[1], t[2]]);
+            camera.push([cp[0], cp[1], cp[2], t[0], t[1], t[2]]);
+            render.push([cp[0], cp[1], cp[2], rr[0], rr[1], rr[2]]);
         }
     }
-    if out.len() < 50 {
+    if camera.len() < 50 {
         return None;
     }
-    let step = (out.len() as f64 / PER_PHOTO as f64).max(1.0);
+    let step = (camera.len() as f64 / PER_PHOTO as f64).max(1.0);
+    let pick = |v: &[Pair]| -> Vec<Pair> {
+        (0..v.len().min(PER_PHOTO))
+            .map(|k| v[(k as f64 * step) as usize])
+            .collect()
+    };
+    let mut tone = BTreeMap::new();
+    if let Some(o) = h.tags.as_object() {
+        for (k, v) in o {
+            let name = k.rsplit(':').next().unwrap_or(k);
+            if TONE_TAGS.contains(&name) {
+                let v = match v {
+                    serde_json::Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                tone.entry(name.to_string()).or_insert(v);
+            }
+        }
+    }
+    Some(Centre {
+        camera: pick(&camera),
+        render: pick(&render),
+        tone,
+    })
+}
+
+/// One record's pairs from the frame's centre: the camera's, or with `CAMFIT_TARGET=render` Tonalité's own default
+/// render (a check of the colorimetric side).
+fn pairs_of(out: &Path, r: &Record) -> Option<Vec<Pair>> {
+    let c = centre_of(out, r)?;
     Some(
-        (0..out.len().min(PER_PHOTO))
-            .map(|k| out[(k as f64 * step) as usize])
-            .collect(),
+        if std::env::var("CAMFIT_TARGET").is_ok_and(|v| v == "render") {
+            c.render
+        } else {
+            c.camera
+        },
     )
 }
 
@@ -146,7 +196,7 @@ pub struct Curve {
     pub y: Vec<f32>,
 }
 
-fn knot_x(k: usize) -> f32 {
+pub(crate) fn knot_x(k: usize) -> f32 {
     LO + k as f32 * (HI - LO) / (KNOTS - 1) as f32
 }
 
@@ -157,7 +207,7 @@ impl Curve {
         }
     }
 
-    fn eval(&self, v: f32) -> f32 {
+    pub fn eval(&self, v: f32) -> f32 {
         if v <= 0.0 {
             return 0.0;
         }
@@ -233,9 +283,9 @@ impl Curve {
 }
 
 #[derive(Clone)]
-struct Model {
-    d: mat::M3,
-    curve: Curve,
+pub(crate) struct Model {
+    pub d: mat::M3,
+    pub curve: Curve,
 }
 
 fn apply64(m: &mat::M3, p: &Pair) -> [f32; 3] {
@@ -349,7 +399,7 @@ fn fit_d(model: &Model, photos: &[&Photo], e: &[f32]) -> mat::M3 {
 }
 
 /// The model of a set of photos: `T`, and `D` unless held at the identity.
-fn fit_model(photos: &[&Photo], with_d: bool) -> (Model, Vec<f32>) {
+pub(crate) fn fit_model(photos: &[&Photo], with_d: bool) -> (Model, Vec<f32>) {
     fit_model_n(photos, with_d, ITERATIONS)
 }
 
@@ -382,7 +432,7 @@ fn fit_model_n(photos: &[&Photo], with_d: bool, iterations: usize) -> (Model, Ve
 }
 
 /// Mean OKLab ΔE ×100 per photo, each photo at its own best exposure under `model`.
-fn error(model: &Model, photos: &[&Photo]) -> f64 {
+pub(crate) fn error(model: &Model, photos: &[&Photo]) -> f64 {
     if photos.is_empty() {
         return f64::NAN;
     }
