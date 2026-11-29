@@ -5,8 +5,9 @@
 //! header lists, each `w × h × channels` half floats, row-major, channels interleaved. All planes are on one grid
 //! (`GRID_EDGE` on the long side), oriented as the photo stands, and aligned to each other:
 //!
-//! - `scene` (3): the sensor's own linear RGB with the as-shot white balance multiplied in (`Header::camera`'s
-//!   `asShotMul` undoes it), demosaicked by Tonalité's GPU ingest, distortion and lateral CA corrected by the lens
+//! - `scene` (3): the sensor's own linear RGB, **before** white balance (the ingest balances for its demosaic and
+//!   divides the balance out again; `Header::camera` has the as-shot multipliers and the calibration to apply it,
+//!   as the develop shader does), demosaicked by Tonalité's GPU ingest, distortion and lateral CA corrected by the lens
 //!   profile the editor would start with — vignetting **not** corrected: a lens's falloff stays the lens's.
 //! - `clip` (1): the share of each cell's sensor pixels at the clip level.
 //! - `vignetting` (1): the gain the profile would apply to `scene` (1 everywhere when there is no profile), so a

@@ -43,7 +43,7 @@ pub fn style_of(r: &Record) -> String {
         .unwrap_or_else(|| "default".into())
 }
 
-fn is_test(id: &str) -> bool {
+pub fn is_test(id: &str) -> bool {
     u64::from_str_radix(id, 16)
         .map(|v| v % 5 == 0)
         .unwrap_or(false)

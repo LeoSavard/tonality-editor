@@ -38,8 +38,8 @@ JPEG itself.
 Kept per photo (`tonality-camfit analyse --records`; the format is `crates/camfit/src/record.rs`), about 0.58 MB:
 half-float planes on one grid, 192 px on the long side, oriented and aligned to each other.
 
-- **`scene`**: the sensor's own linear RGB with the as-shot white balance multiplied in (the multipliers are in
-  the header, so it can be undone), distortion and lateral CA corrected. Not Rec.2020, not Tonalité's rendering:
+- **`scene`**: the sensor's own linear RGB before white balance (the as-shot multipliers and the calibration are
+  in the header, to apply it as the develop shader does), distortion and lateral CA corrected. Not Rec.2020, not Tonalité's rendering:
   a body's own matrix can be fitted from it, and a model fitted to it stays valid whatever Tonalité's defaults
   become (the tone rendering pad has already moved them once).
 - **`vignetting`**: the gain the lens profile would apply, kept apart: the scene keeps the lens's falloff. A
@@ -99,6 +99,34 @@ the prediction where the photo says little, the photo where it says much.
    path under the year folders, so both runs fill one record set. There are no RAWs before 2010.
 3. `verify` every record; then delete the 2021–2026 copies (1.15 TB).
 4. Fit the stages per photo, then the hierarchy; validate as above.
+
+## First results: the colour matrices (2026-11-29)
+
+`tonality-camfit matrices` (`crates/camfit/src/matrix.rs`) fits, per body and picture style, `camera ≈ T(e · D ·
+C · scene)` on the centre of the frame (radius < 0.55 of the half-diagonal): `C` is Tonalité's colorimetric matrix
+for the photo (its calibration at its white balance), `D` a white-preserving 3×3 — the camera's look relative to
+colorimetric, comparable across sensors — `T` one tone curve on R, G and B, `e` one exposure per photo. 96,551
+records, 31 groups of 40 or more photos; one photo in five held out.
+
+Checked first against Tonalité's own default render (`CAMFIT_TARGET=render`): `D` comes out the identity within 0.03
+and the error is 0.8, so the colorimetric side is right. (A first run read the scene plane as white-balanced; it is
+the sensor's RGB before white balance, as the ingest divides the balance out after its demosaic.)
+
+- **The camera's tone curve and an exposure carry nearly all of it.** With `D` held at the identity — Tonalité's
+  colours, the camera's curve, one exposure per photo — the held-out error at the centre is 0.9–2.1 for every group
+  (Tonalité's defaults over the whole frame: 2.5–5). Fitting `D` takes off only 0.02–0.3 more (Monochrome aside).
+- **Looks are close to colorimetric** as 3×3 matrices: 0.3–1.1 ΔE from the identity. Chroma of `D` alone: Nikon
+  ×1.0–1.24 (Landscape, Portrait and the D5's Portrait the most), Fujifilm ×0.80–0.97 (Pro Neg. Std ×0.84, Classic
+  Chrome ×0.85), Canon ×0.87–0.96, Sony ×1.0–1.07. Saturation also lives in the curve: an RGB curve with more
+  contrast saturates on its own, so Vivid's ×1.01 understates it.
+- **Groupings are weak at this level.** Mean distance between looks: Fujifilm's styles among themselves 0.48, Nikon's
+  0.6–0.74, Nikon to Fujifilm 1.09. One Nikon style across bodies (0.74) is no closer than styles on one body (0.62).
+  What tells styles and makers apart is not a 3×3 matrix but the curve and hue-dependent changes — the next stage.
+- **A body never seen**, fitted on the other bodies of its maker and style: Nikon 1.3–2.5 against 0.8–1.8 for its
+  own fit (0.1–1.4 more); Sony A7R IV from the ZV-1 2.24 against 1.84.
+
+Not yet separated: how much of `T` is the style and how much the body (curves compared per style across bodies),
+and the hue-dependent stage (colour as a function of hue, chroma and lightness), where styles should differ.
 
 ## After the model
 
