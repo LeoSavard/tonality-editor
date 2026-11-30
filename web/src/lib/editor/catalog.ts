@@ -51,7 +51,7 @@ export const GROUPS: Group[] = [
 
 export const TOOLS: Tool[] = [
 	{ id: 'crop', label: 'Crop and straighten', short: 'Crop', group: 'crop', terms: ['crop', 'keystone'] },
-	{ id: 'rendering', label: 'Tone rendering', short: 'Rendering', group: 'rendering', terms: ['tone-rendering'] },
+	{ id: 'rendering', label: 'Tone rendering', short: 'Rendering', group: 'rendering', terms: ['tone-rendering', 'gamut-mapping'] },
 	{ id: 'light', label: 'Light', short: 'Light', group: 'light', terms: ['exposure', 'contrast', 'highlights-shadows', 'whites-blacks'] },
 	// Local contrast and haze: their own tool beside Light (the owner's call, 2026-11-19), not a fold inside it.
 	{ id: 'presence', label: 'Texture, Clarity, Dehaze', short: 'Texture, Clarity, Dehaze', group: 'light', terms: ['texture', 'clarity', 'dehaze'] },

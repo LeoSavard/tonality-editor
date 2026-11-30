@@ -252,6 +252,24 @@ export const ENTRIES: Entry[] = [
 		related: ['hue-chroma-luminance']
 	},
 	{
+		id: 'gamut-mapping',
+		term: 'Out-of-gamut colour (gamut mapping)',
+		short: 'How colours beyond what the display can show meet its edge: clipped, or compressed at constant lightness and hue.',
+		body: [
+			"A saturated light or flower can be more colourful than the display can show. At 0 (Clip), the rendering every photo starts with, each of red, green and blue is cut at the display's ceiling on its own; as one channel stops and the others go on, the colour's hue turns (a deep blue toward purple, an orange toward yellow).",
+			"Above 0, the colour keeps its lightness and hue, and only its colourfulness is brought in toward the display's edge, gently: nothing moves below a knee, and above it colourfulness is compressed so the most saturated colours land just inside the edge. At 100 the knee sits at three quarters of the way to the edge; lower values start it later. Lightness, colourfulness and hue are J, M and h of CAM16. A colour lighter than the display's white goes to white. A RAW only."
+		],
+		formulas: [
+			{ tex: "M' = E\\, f\\!\\left(\\frac{M}{E}\\right), \\quad f(r) = \\begin{cases} r & r \\le k \\\\ k + (1-k)\\tanh\\!\\frac{r-k}{1-k} & r > k \\end{cases}", says: 'M the colour’s colourfulness, E the most it can have at its lightness and hue inside the display, k = 1 − 0.25 × amount/100; J and h unchanged.' }
+		],
+		code: [
+			{ file: 'shaders/develop/output.wgsl', symbol: 'fn gamut_map_jmh' },
+			{ file: 'crates/color/src/jmh.rs', symbol: 'pub fn gamut_map' },
+			{ file: 'crates/color/src/params.rs', symbol: 'pub gamut_map' }
+		],
+		related: ['tone-rendering', 'hue-chroma-luminance']
+	},
+	{
 		id: 'tone-rendering',
 		term: 'Tone rendering (the pad)',
 		short: 'The math of the tone stage, chosen on a square: X where the curves act, Y where bright colours go.',

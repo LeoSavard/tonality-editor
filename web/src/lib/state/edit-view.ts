@@ -108,6 +108,9 @@ const CONTROLS: Control[] = [
 	{ label: 'Clarity', get: (e) => e.presence?.clarity ?? 0, show: (v) => signed(v) },
 	{ label: 'Dehaze', get: (e) => e.presence?.dehaze ?? 0, show: (v) => signed(v) },
 	{ label: 'Saturation', get: (e) => e.saturation ?? 0, show: (v) => signed(v) },
+	{ label: 'Rendering X', get: (e) => e.tone.perChannel ?? 0, show: (v) => decimals(v) },
+	{ label: 'Rendering Y', get: (e) => e.tone.toWhite ?? 0, show: (v) => decimals(v) },
+	{ label: 'Gamut mapping', get: (e) => e.tone.gamutMap ?? 0, show: (v) => decimals(v) },
 	...BANDS.flatMap((b) => FIELDS.map((f): Control => ({ label: `${cap(b)} ${f}`, get: (e) => e.mixer[b][f], show: (v) => signed(v) }))),
 	{ label: 'Grain', get: (e) => e.grain?.amount ?? 0, show: (v) => decimals(v) },
 	{ label: 'Grain size', get: (e) => e.grain?.size ?? 50, show: (v) => `${Math.round(grainMicrons(v))} µm` },
@@ -304,6 +307,15 @@ export const PICKS: { id: string; label: string; module?: string; take: (into: E
 		}
 	},
 	{ id: 'curve', label: 'Curve', take: (e, f) => (e.tone.curve = structuredClone(f.tone.curve)) },
+	{
+		id: 'rendering',
+		label: 'Tone rendering',
+		take: (e, f) => {
+			e.tone.perChannel = f.tone.perChannel ?? 0;
+			e.tone.toWhite = f.tone.toWhite ?? 0;
+			e.tone.gamutMap = f.tone.gamutMap ?? 0;
+		}
+	},
 	{
 		id: 'depth',
 		label: 'Depth',

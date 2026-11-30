@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Tone rendering: the pad that chooses the math of the tone stage (`Tone::per_channel`, `Tone::to_white`), wired to the
-editor (`$lib/editor`). Which group it sits in, what it is called and what it needs are in `$lib/editor/catalog.ts`.
+Tone rendering: the pad that chooses the math of the tone stage (`Tone::per_channel`, `Tone::to_white`) and how colour
+beyond the display meets its edge (`Tone::gamut_map`), wired to the editor (`$lib/editor`). Which group it sits in, what it is called and what it needs are in `$lib/editor/catalog.ts`.
 On an upright phone the pad fills the tool sheet. -->
 <script lang="ts">
 	import TonePad from '$lib/ui/TonePad.svelte';
+	import Slider from '$lib/ui/Slider.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
 	import type { Editor } from '$lib/editor/editor.svelte';
 
@@ -12,6 +13,14 @@ On an upright phone the pad fills the tool sheet. -->
 	const developed = $derived(ed.meta?.info.sourceKind === 'developed');
 	const x = $derived(Math.round(ed.edit?.tone.perChannel ?? 0));
 	const y = $derived(Math.round(ed.edit?.tone.toWhite ?? 0));
+
+	const gamut = $derived(Math.round(ed.edit?.tone.gamutMap ?? 0));
+
+	function setGamut(v: number) {
+		ed.update((e) => {
+			e.tone.gamutMap = v;
+		});
+	}
 
 	function set(nx: number, ny: number) {
 		ed.update((e) => {
@@ -23,7 +32,7 @@ On an upright phone the pad fills the tool sheet. -->
 
 {#if ed.edit}
 	<!-- On a phone the explanation is the ⓘ's, in the pad's corner: the pad takes the sheet's height. -->
-	<div class="grid gap-2 {fill ? 'h-full min-h-0' : ''} {fill && developed ? 'grid-rows-[auto_minmax(0,1fr)]' : ''}">
+	<div class="grid gap-2 {fill ? 'h-full min-h-0' : ''} {fill ? (developed ? 'grid-rows-[auto_minmax(0,1fr)_auto]' : 'grid-rows-[minmax(0,1fr)_auto]') : ''}">
 		{#if developed || !fill}
 			<p class="text-xs leading-snug text-fg-2">
 				{#if developed}
@@ -36,5 +45,18 @@ On an upright phone the pad fills the tool sheet. -->
 		<TonePad {x} {y} {fill} disabled={developed || ed.readOnly} onchange={set} oncommit={ed.committed}>
 			{#snippet corner()}<Info term="tone-rendering" label="Tone rendering" />{/snippet}
 		</TonePad>
+		<Slider
+			id="gamut-map"
+			term="gamut-mapping"
+			label="Out-of-gamut colour"
+			value={gamut}
+			min={0}
+			max={100}
+			defaultValue={0}
+			disabled={developed || ed.readOnly}
+			format={(v) => (v === 0 ? 'Clip' : `${Math.round(v)}`)}
+			onchange={setGamut}
+			oncommit={ed.committed}
+		/>
 	</div>
 {/if}
