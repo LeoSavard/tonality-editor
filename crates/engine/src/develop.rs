@@ -1240,6 +1240,71 @@ mod tests {
         );
     }
 
+    /// The pad's Y on the GPU is `tonality_color::jmh::to_white`: the colours at Y 100 are those at Y 0 taken toward
+    /// white in J, M, h, the dark ones untouched.
+    #[test]
+    fn to_white_matches_the_cpu_in_jmh() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let camera = tonality_color::camera::SourceSpace::Srgb.camera_color();
+        let colours: [[f32; 3]; 6] = [
+            [0.30, 0.22, 0.12],
+            [0.12, 0.25, 0.30],
+            [0.32, 0.30, 0.20],
+            [0.28, 0.12, 0.26],
+            [0.02, 0.01, 0.01],
+            [0.18, 0.18, 0.18],
+        ];
+        let src = RgbaF32 {
+            width: colours.len() as u32,
+            height: 1,
+            data: colours
+                .iter()
+                .flat_map(|c| [c[0], c[1], c[2], 0.0])
+                .collect(),
+        };
+        let develop = |to_white: f64| {
+            let mut edit = tonality_color::params::EditParams::default();
+            edit.tone.to_white = to_white;
+            let p = tonality_color::params::pack(
+                &edit,
+                &camera,
+                tonality_color::SourceKind::Raw,
+                tonality_color::DisplaySpace::Srgb,
+            );
+            pass.run(gpu, &src, &p.uniform, &p.lut).unwrap()
+        };
+        let (off, on) = (develop(0.0), develop(100.0));
+        let to_2020 = tonality_color::mat::inverse(&tonality_color::mat::REC2020_TO_SRGB);
+        let mut bleached = 0;
+        for i in 0..colours.len() {
+            let o: [f64; 3] = std::array::from_fn(|k| off.data[i * 4 + k] as f64);
+            if o.iter().any(|v| *v <= 1e-3 || *v >= 0.97) {
+                continue; // clipped at the output: not comparable through the matrix
+            }
+            let want = tonality_color::mat::apply(
+                &tonality_color::mat::REC2020_TO_SRGB,
+                &tonality_color::jmh::to_white(tonality_color::mat::apply(&to_2020, &o), 1.0),
+            );
+            let got: [f64; 3] = std::array::from_fn(|k| on.data[i * 4 + k] as f64);
+            for k in 0..3 {
+                assert!(
+                    (got[k] - want[k]).abs() < 3e-3,
+                    "colour {i}: {got:?} against {want:?}"
+                );
+            }
+            if (got[0] - o[0]).abs() + (got[2] - o[2]).abs() > 0.01 {
+                bleached += 1;
+            }
+        }
+        assert!(
+            bleached >= 2,
+            "only {bleached} colours were bright enough to bleach"
+        );
+    }
+
     /// Clarity raises middle-scale detail in stops and leaves a hard edge with little halo; at rest the pass is the
     /// one before, bit for bit; a tile given the whole frame's map develops as that part of the whole does.
     #[test]

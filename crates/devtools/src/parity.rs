@@ -575,6 +575,21 @@ fn cases() -> Vec<Fixture> {
             None,
         ),
         (
+            // The tone pad: X past halfway to per channel, Y full — the path to white in J, M, h
+            // (`shaders/common/jmh.wgsl`), on a bright graded frame so most of it bleaches.
+            "tone-pad".into(),
+            nikon_d850(),
+            SourceKind::Raw,
+            {
+                let mut e = graded.clone();
+                e.tone.per_channel = 60.0;
+                e.tone.to_white = 100.0;
+                e
+            },
+            DisplaySpace::DisplayP3,
+            None,
+        ),
+        (
             "masks".into(),
             nikon_d850(),
             SourceKind::Raw,

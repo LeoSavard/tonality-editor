@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-//! requires: common/transfer.wgsl common/color.wgsl
+//! requires: common/transfer.wgsl common/color.wgsl common/jmh.wgsl
 // Module 4 — tone map. Below middle grey, luminance is log-encoded between black and white EV and shaped by a
 // normalized logistic; above it, a straight segment in log-log meets a shoulder that reaches white at the white
 // point. Then the user's monotone curve (a 4,096-entry LUT over display-encoded values). RGB is scaled by the
@@ -124,13 +124,15 @@ fn hue_hold(c: vec3f, o: vec3f) -> vec3f {
   return vec3f(olo) + (ohi - olo) * (c - vec3f(lo)) / (hi - lo);
 }
 
-// Bright colours toward white (`Tone::to_white`): toward the neutral of the same luminance, by `amount` times how
-// far up the encoded range this pixel is from its middle.
+// Bright colours toward white (`Tone::to_white`): colourfulness M falling as lightness J nears white, at constant J
+// and hue, by `amount` — the path to white in CAM16's J, M, h, chosen over OKLab by the owner in a blind A/B
+// (docs/research/rendering-pipeline.md). `tonality_color::jmh::to_white` is the reference.
 fn tone_to_white(c: vec3f, amount: f32) -> vec3f {
   if (amount <= 0.0) { return c; }
-  let y = max(dot(c, LUMA_2020), 0.0);
-  let up = smoothstep(0.5, 1.0, srgb_encode1(min(y, 1.0)));
-  return mix(c, vec3f(y), amount * up);
+  let jmh = rec2020_to_jmh(c);
+  let up = smoothstep(JMH_TO_WHITE_FROM, JMH_TO_WHITE_TO, jmh.x / 100.0);
+  if (up <= 0.0) { return c; }
+  return jmh_to_rec2020(vec3f(jmh.x, jmh.y * (1.0 - amount * up), jmh.z));
 }
 
 fn tone_display(c: vec3f, tone: vec4f, lut: texture_1d<f32>) -> vec3f {

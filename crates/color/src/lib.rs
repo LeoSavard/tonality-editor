@@ -11,6 +11,7 @@ pub mod depth;
 pub mod developer;
 pub mod geometry;
 pub mod icc;
+pub mod jmh;
 pub mod lens;
 pub mod levels;
 pub mod lut;
