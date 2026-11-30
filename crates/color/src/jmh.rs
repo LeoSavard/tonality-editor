@@ -212,6 +212,111 @@ pub fn gamut_map(c: V3, work_to_disp: &M3, amount: f64) -> V3 {
     at(j, r2 * edge, h)
 }
 
+/// OKLab's hue centres of the mixer's eight bands (`develop/mixer.wgsl`'s `MIX_CENTERS`), radians.
+const OKLAB_MIX_CENTRES: [f64; 8] = [0.436, 0.960, 1.745, 2.443, 3.403, 4.538, 5.149, 5.760];
+
+const XYZ_TO_OKLMS: M3 = [
+    [0.818_933_010_1, 0.361_866_742_4, -0.128_859_713_7],
+    [0.032_984_543_6, 0.929_311_871_5, 0.036_145_638_7],
+    [0.048_200_301_2, 0.264_366_269_1, 0.633_851_707_0],
+];
+const OKLMS_TO_LAB: M3 = [
+    [0.210_454_255_3, 0.793_617_785_0, -0.004_072_046_8],
+    [1.977_998_495_1, -2.428_592_205_0, 0.450_593_709_9],
+    [0.025_904_037_1, 0.782_771_766_2, -0.808_675_766_0],
+];
+
+/// The mixer's band centres in h: the colours at OKLab's centres (lightness 0.7, chroma 0.12) taken to J, M, h, so a
+/// band names the same colours in both spaces. Radians, rising.
+pub fn mix_centres() -> [f64; 8] {
+    let to_2020 = mat::mul(&mat::XYZ_TO_REC2020, &mat::inverse(&XYZ_TO_OKLMS));
+    let from_lab = mat::inverse(&OKLMS_TO_LAB);
+    OKLAB_MIX_CENTRES.map(|h| {
+        let lms = mat::apply(&from_lab, &[0.7, 0.12 * h.cos(), 0.12 * h.sin()]).map(|v| v * v * v);
+        let c = mat::apply(&to_2020, &lms);
+        display().forward(c)[2].rem_euclid(std::f64::consts::TAU)
+    })
+}
+
+/// How far Vibrance reaches: colours below this colourfulness are lifted (or lowered) the most, those above it
+/// not at all; and the gain at ±100.
+pub const VIBRANCE_REACH: f64 = 40.0;
+pub const VIBRANCE_GAIN: f64 = 0.6;
+/// The mixer's guard in M: a neutral has no hue to move.
+pub const MIX_GUARD: [f64; 2] = [3.0, 12.0];
+
+fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The look stage on the scene's light (`develop/look.wgsl`'s `scene_look`): the mixer's bands in J, M, h when
+/// `bands_on` (each band as packed: hue shift in radians, chroma gain − 1, lightness shift in OKLab units ×100 in J),
+/// then Vibrance (−1…1).
+pub fn scene_look(c: V3, bands: &[[f64; 4]; 8], bands_on: bool, vibrance: f64) -> V3 {
+    let v = display();
+    let [j, m, h0] = v.forward(c);
+    if m < 1e-4 {
+        return c;
+    }
+    let tau = std::f64::consts::TAU;
+    let h = h0.rem_euclid(tau);
+    let (mut j2, mut m2, mut h2) = (j, m, h);
+    if bands_on {
+        let centres = mix_centres();
+        let mut adj = [0.0; 3];
+        for i in 0..8 {
+            let k = (i + 1) % 8;
+            let (c0, mut c1) = (centres[i], centres[k]);
+            let mut hh = h;
+            if k == 0 {
+                c1 += tau;
+                if hh < c0 {
+                    hh += tau;
+                }
+            }
+            if hh >= c0 && hh < c1 {
+                let t = (hh - c0) / (c1 - c0);
+                let w0 = 0.5 + 0.5 * (std::f64::consts::PI * t).cos();
+                adj = [0, 1, 2].map(|q| w0 * bands[i][q] + (1.0 - w0) * bands[k][q]);
+                break;
+            }
+        }
+        let guard = smoothstep(MIX_GUARD[0], MIX_GUARD[1], m);
+        h2 = h + adj[0] * guard;
+        m2 = m * (1.0 + adj[1] * guard).max(0.0);
+        j2 = (j + adj[2] * 100.0 * guard).max(0.0);
+    }
+    if vibrance != 0.0 {
+        let weak = 1.0 - smoothstep(0.0, VIBRANCE_REACH, m2);
+        m2 *= (1.0 + VIBRANCE_GAIN * vibrance * weak).max(0.0);
+    }
+    v.inverse([j2, m2, h2])
+}
+
+/// Primaries as a white-keeping 3×3 on linear Rec.2020: each of the working space's primaries turned in h and
+/// scaled in M (`params::Primaries`), the columns then scaled so white maps to white.
+pub fn primaries_matrix(p: &crate::params::Primaries) -> M3 {
+    use crate::params::{PRIMARY_HUE_DEGREES, PRIMARY_STRENGTH};
+    let v = display();
+    let turn = |i: usize, hue: f64, strength: f64| -> V3 {
+        let mut e = [0.0; 3];
+        e[i] = 1.0;
+        let [j, m, h] = v.forward(e);
+        let dh = (hue.clamp(-100.0, 100.0) / 100.0 * PRIMARY_HUE_DEGREES).to_radians();
+        let gain = (1.0 + strength.clamp(-100.0, 100.0) / 100.0 * PRIMARY_STRENGTH).max(0.0);
+        v.inverse([j, m * gain, h + dh])
+    };
+    let cols = [
+        turn(0, p.red_hue, p.red_saturation),
+        turn(1, p.green_hue, p.green_saturation),
+        turn(2, p.blue_hue, p.blue_saturation),
+    ];
+    let a: M3 = std::array::from_fn(|r| std::array::from_fn(|c| cols[c][r]));
+    let k = mat::apply(&mat::inverse(&a), &[1.0, 1.0, 1.0]);
+    std::array::from_fn(|r| std::array::from_fn(|c| a[r][c] * k[c]))
+}
+
 /// The gamut mapping's search: doublings of the first guess, then halvings of the bracket (2⁻¹⁴ of it).
 pub const GAMUT_GROW: usize = 6;
 pub const GAMUT_STEPS: usize = 14;
@@ -238,6 +343,20 @@ pub fn wgsl_constants() -> String {
     s += &format!("const JMH_CZ = {:.9};\n", v.cz);
     s += &format!("const JMH_NC = {:.9};\n", v.nc);
     s += &format!("const JMH_TK = {:.9};\n", v.t_k);
+    let mc = mix_centres();
+    s += &format!(
+        "const JMH_MIX_CENTRES = array<f32, 8>({});\n",
+        mc.iter()
+            .map(|v| format!("{v:.6}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    s += &format!(
+        "const JMH_MIX_GUARD = vec2f({:.6}, {:.6});\n",
+        MIX_GUARD[0], MIX_GUARD[1]
+    );
+    s += &format!("const JMH_VIBRANCE_REACH = {:.6};\n", VIBRANCE_REACH);
+    s += &format!("const JMH_VIBRANCE_GAIN = {:.6};\n", VIBRANCE_GAIN);
     s += &format!("const JMH_TO_WHITE_FROM = {:.9};\n", TO_WHITE_FROM);
     s += &format!("const JMH_TO_WHITE_TO = {:.9};\n", TO_WHITE_TO);
     s
@@ -341,6 +460,81 @@ mod tests {
         }
         // At 0 nothing happens.
         assert_eq!(gamut_map(c, &to_srgb, 0.0), mat::apply(&to_srgb, &c));
+    }
+
+    #[test]
+    fn band_centres_rise_and_the_look_stage_is_the_identity_at_rest() {
+        let c = mix_centres();
+        for i in 1..8 {
+            assert!(c[i] > c[i - 1], "{c:?}");
+        }
+        let zero = [[0.0; 4]; 8];
+        for colour in [[0.3, 0.1, 0.05], [0.05, 0.2, 0.4], [0.18, 0.18, 0.18]] {
+            let out = scene_look(colour, &zero, true, 0.0);
+            for i in 0..3 {
+                assert!((out[i] - colour[i]).abs() < 1e-7, "{colour:?} → {out:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn vibrance_lifts_muted_colours_more_than_strong_ones() {
+        let zero = [[0.0; 4]; 8];
+        let gain = |c: V3| {
+            let before = display().forward(c)[1];
+            display().forward(scene_look(c, &zero, false, 1.0))[1] / before
+        };
+        let muted = gain([0.20, 0.18, 0.16]);
+        let strong = gain([0.40, 0.04, 0.02]);
+        assert!(
+            muted > 1.4 && strong < 1.1,
+            "muted ×{muted}, strong ×{strong}"
+        );
+    }
+
+    #[test]
+    fn a_band_turns_its_own_hue_and_leaves_neutrals() {
+        // The blue band (index 5) a quarter of the way round: blues turn, a red and a grey stay.
+        let mut bands = [[0.0; 4]; 8];
+        bands[5] = [0.3, 0.0, 0.0, 0.0];
+        let turned = |c: V3| {
+            let (a, b) = (
+                display().forward(c)[2],
+                display().forward(scene_look(c, &bands, true, 0.0))[2],
+            );
+            (b - a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
+        };
+        assert!(turned([0.04, 0.08, 0.35]) > 0.15);
+        assert!(turned([0.35, 0.05, 0.03]).abs() < 1e-6);
+        let grey = scene_look([0.2, 0.2, 0.2], &bands, true, 0.0);
+        assert!(grey.iter().all(|v| (v - 0.2).abs() < 1e-6), "{grey:?}");
+    }
+
+    #[test]
+    fn primaries_keep_white_and_turn_their_primary() {
+        use crate::params::Primaries;
+        let id = primaries_matrix(&Primaries::default());
+        for r in 0..3 {
+            for c in 0..3 {
+                assert!(
+                    (id[r][c] - if r == c { 1.0 } else { 0.0 }).abs() < 1e-6,
+                    "{id:?}"
+                );
+            }
+        }
+        let m = primaries_matrix(&Primaries {
+            red_hue: 100.0,
+            blue_saturation: -100.0,
+            ..Default::default()
+        });
+        let white = mat::apply(&m, &[1.0, 1.0, 1.0]);
+        assert!(white.iter().all(|v| (v - 1.0).abs() < 1e-9), "{white:?}");
+        let red = mat::apply(&m, &[1.0, 0.0, 0.0]);
+        let (h0, h1) = (
+            display().forward([1.0, 0.0, 0.0])[2],
+            display().forward(red)[2],
+        );
+        assert!((h1 - h0).abs() > 0.1, "red's hue {h0} → {h1}");
     }
 
     #[test]

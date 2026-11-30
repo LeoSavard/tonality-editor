@@ -1305,6 +1305,56 @@ mod tests {
         );
     }
 
+    /// The look stage on the GPU (`develop/look.wgsl`'s `scene_look`) is `tonality_color::jmh::scene_look`: the
+    /// mixer's bands in J, M, h and Vibrance, on scene-referred colours dark to bright.
+    #[test]
+    fn the_look_stage_matches_the_cpu() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let colours: Vec<[f32; 4]> = [
+            [0.30, 0.10, 0.05],
+            [0.04, 0.08, 0.35],
+            [0.20, 0.18, 0.16],
+            [0.05, 0.25, 0.06],
+            [1.60, 0.90, 0.30],
+            [0.02, 0.015, 0.03],
+            [0.18, 0.18, 0.18],
+            [0.25, 0.22, 0.02],
+        ]
+        .map(|c| [c[0], c[1], c[2], 0.0])
+        .to_vec();
+        let mut bands = [[0.0f64; 4]; 8];
+        bands[0] = [0.1, 0.3, -0.05, 0.0];
+        bands[5] = [0.3, -0.4, 0.08, 0.0];
+        bands[3] = [-0.2, 0.2, 0.0, 0.0];
+        let wgsl_bands = bands
+            .iter()
+            .map(|b| format!("vec4f({}, {}, {}, 0.0)", b[0], b[1], b[2]))
+            .collect::<Vec<_>>()
+            .join(", ");
+        for (on, vibrance) in [(true, 0.0), (false, 0.7), (true, -0.5)] {
+            let body = format!(
+                "let mixer = array<vec4f, 8>({wgsl_bands});\n  out = vec4f(scene_look(v.xyz, mixer, {on}, {vibrance:.3}), 1.0);"
+            );
+            let got = crate::run_function(gpu, "develop/look.wgsl", &body, &colours).unwrap();
+            for (c, g) in colours.iter().zip(&got) {
+                let want = tonality_color::jmh::scene_look(
+                    [c[0] as f64, c[1] as f64, c[2] as f64],
+                    &bands,
+                    on,
+                    vibrance,
+                );
+                for k in 0..3 {
+                    assert!(
+                        (g[k] as f64 - want[k]).abs() < 2e-3 * want[k].abs().max(0.05),
+                        "{c:?} ({on}, {vibrance}): {g:?} against {want:?}"
+                    );
+                }
+            }
+        }
+    }
+
     /// Gamut mapping on the GPU is `tonality_color::jmh::gamut_map`: Display P3 colours beyond sRGB, developed for an
     /// sRGB display, land where the reference puts them; at 0 the output is the per-channel clip, bit for bit as before.
     #[test]

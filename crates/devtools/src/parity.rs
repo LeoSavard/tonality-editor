@@ -590,6 +590,26 @@ fn cases() -> Vec<Fixture> {
             None,
         ),
         (
+            // The look stage before the tones in J, M, h (`develop/look.wgsl`): the graded frame's mixer bands moved
+            // to the scene, Vibrance, and Primaries folded into the camera's matrix.
+            "look".into(),
+            nikon_d850(),
+            SourceKind::Raw,
+            {
+                let mut e = graded.clone();
+                e.mixer.scene = true;
+                e.vibrance = 45.0;
+                e.primaries = Some(tonality_color::params::Primaries {
+                    red_hue: -40.0,
+                    blue_saturation: 30.0,
+                    ..Default::default()
+                });
+                e
+            },
+            DisplaySpace::DisplayP3,
+            None,
+        ),
+        (
             // Gamut mapping in J, M, h (`develop/output.wgsl`) for an sRGB display, on the bright graded frame.
             "gamut-map".into(),
             nikon_d850(),

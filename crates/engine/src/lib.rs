@@ -400,6 +400,94 @@ pub(crate) fn test_gpu() -> Result<&'static Gpu, String> {
         .map_err(Clone::clone)
 }
 
+/// A shader module's function run on the GPU over a list of values, for a test against its Rust reference: `module`
+/// is composed (`tonality_shaders::compose`), `body` is WGSL computing `out: vec4f` from `v: vec4f`. Full 32-bit
+/// floats in and out, through storage buffers.
+#[cfg(test)]
+pub(crate) fn run_function(
+    gpu: &Gpu,
+    module: &str,
+    body: &str,
+    input: &[[f32; 4]],
+) -> Result<Vec<[f32; 4]>> {
+    use wgpu::util::DeviceExt;
+    let src = format!(
+        "{}\n@group(0) @binding(0) var<storage, read> fn_in: array<vec4f>;\n\
+         @group(0) @binding(1) var<storage, read_write> fn_out: array<vec4f>;\n\
+         @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {{\n\
+           if (id.x >= arrayLength(&fn_in)) {{ return; }}\n\
+           let v = fn_in[id.x];\n  var out = vec4f(0.0);\n  {body}\n  fn_out[id.x] = out;\n}}\n",
+        tonality_shaders::compose(module)?
+    );
+    let shader = gpu
+        .device
+        .create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("run_function"),
+            source: wgpu::ShaderSource::Wgsl(src.into()),
+        });
+    let pipeline = gpu
+        .device
+        .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("run_function"),
+            layout: None,
+            module: &shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+    let size = (input.len() * 16) as u64;
+    let inb = gpu
+        .device
+        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: bytemuck::cast_slice(input),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+    let outb = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let readb = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: inb.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: outb.as_entire_binding(),
+            },
+        ],
+    });
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    {
+        let mut pass = enc.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.dispatch_workgroups((input.len() as u32).div_ceil(64), 1, 1);
+    }
+    enc.copy_buffer_to_buffer(&outb, 0, &readb, 0, size);
+    gpu.queue.submit([enc.finish()]);
+    let slice = readb.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
+    gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
+    rx.recv()??;
+    let out = bytemuck::cast_slice::<u8, [f32; 4]>(&slice.get_mapped_range()?).to_vec();
+    readb.unmap();
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

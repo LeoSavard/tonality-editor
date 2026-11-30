@@ -79,7 +79,8 @@ struct DevelopParams {
   process: vec4f,
   process_dark: vec4f,
   process_light: vec4f,
-  // The output stage: x the gamut mapping's amount (`Tone::gamut_map`, 0…1; 0 clips each channel, a developed
-  // file always), y–w unused.
-  output: vec4f,
+  // The rendering pipeline's switches (docs/research/rendering-pipeline.md): x the gamut mapping's amount
+  // (`Tone::gamut_map`, 0…1; 0 clips each channel, a developed file always); y 1 when the mixer acts in J, M, h on
+  // the scene's light before the tone curve (`Mixer::scene`, a RAW only); z Vibrance, −1…1; w unused.
+  pipeline: vec4f,
 }

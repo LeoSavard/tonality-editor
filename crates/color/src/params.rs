@@ -31,6 +31,17 @@ pub struct EditParams {
     #[serde(skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub saturation: f64,
+    /// Vibrance, −100…100: colourfulness raised (or lowered) the more, the less colourful a colour already is, in
+    /// J, M, h on the scene's light before the tone curve (`develop/look.wgsl`, `jmh::scene_look`) — the look stage
+    /// (docs/research/rendering-pipeline.md). Left out of the serialized edit at 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
+    pub vibrance: f64,
+    /// The working space's red, green and blue turned in hue and made stronger or weaker: one white-keeping 3×3
+    /// folded into the camera's matrix (`jmh::primaries_matrix`), so it costs the GPU nothing. Absent is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub primaries: Option<Primaries>,
     /// Film rendering instead of the neutral one (DESIGN.md §7, "Colour film"; module `film`), for a RAW. Absent
     /// means neutral, and is left out of the serialized edit.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -470,6 +481,8 @@ impl Default for EditParams {
             tone: Tone::default(),
             mixer: Mixer::default(),
             saturation: 0.0,
+            vibrance: 0.0,
+            primaries: None,
             film: None,
             monochrome: None,
             grain: None,
@@ -650,7 +663,32 @@ pub struct Mixer {
     pub blue: MixerBand,
     pub purple: MixerBand,
     pub magenta: MixerBand,
+    /// Where the edit's bands act (the global mixer's; a mask layer's follows it). Absent (false), the mixer since
+    /// the start: in OKLab, after the tone curve. True: in J, M, h on the scene's light, before the tone curve — the
+    /// look stage (docs/research/rendering-pipeline.md), so a band's change holds through exposure and contrast.
+    /// The editor sets it when a photo's mixer is first moved from nothing; an edit that already had mixer values
+    /// keeps them as they were. A RAW only: a developed file's mixer is always the first.
+    #[serde(skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub scene: bool,
 }
+
+/// Primaries, −100…100 each: a primary's hue turned up to `PRIMARY_HUE_DEGREES` either way, its strength scaled
+/// from ×(1 − `PRIMARY_STRENGTH`) to ×(1 + `PRIMARY_STRENGTH`).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
+pub struct Primaries {
+    pub red_hue: f64,
+    pub red_saturation: f64,
+    pub green_hue: f64,
+    pub green_saturation: f64,
+    pub blue_hue: f64,
+    pub blue_saturation: f64,
+}
+
+pub const PRIMARY_HUE_DEGREES: f64 = 20.0;
+pub const PRIMARY_STRENGTH: f64 = 0.5;
 
 impl Mixer {
     pub fn bands(&self) -> [MixerBand; 8] {
@@ -920,6 +958,10 @@ pub struct MaskAdjustment {
 
 pub(crate) fn is_zero(v: &f64) -> bool {
     *v == 0.0
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 fn is_default_mixer(m: &Mixer) -> bool {
@@ -1528,9 +1570,10 @@ pub struct DevelopParams {
     pub process: [f32; 4],
     pub process_dark: [f32; 4],
     pub process_light: [f32; 4],
-    /// The output stage: x the gamut mapping's amount (`Tone::gamut_map`, 0…1; 0 clips each channel, a developed
-    /// file always), y–w unused.
-    pub output: [f32; 4],
+    /// The rendering pipeline's switches (docs/research/rendering-pipeline.md): x the gamut mapping's amount
+    /// (`Tone::gamut_map`, 0…1; 0 clips each channel, a developed file always); y 1 when the mixer acts in J, M, h on
+    /// the scene's light before the tone curve (`Mixer::scene`, a RAW only); z Vibrance, −1…1; w unused.
+    pub pipeline: [f32; 4],
 }
 
 /// Contrast slider value → logistic steepness.
@@ -1784,7 +1827,10 @@ pub fn pack_with(
         // A developed file is already a picture — its own maker placed its grey — so the baseline is a RAW's
         // alone. `edit.exposure.ev` is the person's, on top.
         exposure: 2f64.powf(edit.exposure.ev + baseline_for(camera, developed)) as f32,
-        cam_to_work: to_mat3(&wb.cam_to_rec2020),
+        cam_to_work: to_mat3(&match &edit.primaries {
+            Some(p) => mat::mul(&crate::jmh::primaries_matrix(p), &wb.cam_to_rec2020),
+            None => wb.cam_to_rec2020,
+        }),
         work_to_disp: to_mat3(match display {
             DisplaySpace::Srgb => &mat::REC2020_TO_SRGB,
             DisplaySpace::DisplayP3 => &mat::REC2020_TO_P3,
@@ -1871,14 +1917,18 @@ pub fn pack_with(
         process: [0.0; 4],
         process_dark: [0.0; 4],
         process_light: [0.0; 4],
-        output: [
+        pipeline: [
             if developed {
                 0.0
             } else {
                 (edit.tone.gamut_map.clamp(0.0, 100.0) / 100.0) as f32
             },
-            0.0,
-            0.0,
+            if edit.mixer.scene && !developed {
+                1.0
+            } else {
+                0.0
+            },
+            (edit.vibrance.clamp(-100.0, 100.0) / 100.0) as f32,
             0.0,
         ],
     };
@@ -2168,12 +2218,46 @@ mod tests {
     }
 
     #[test]
+    fn the_look_stage_packs_and_is_absent_at_rest() {
+        let camera = crate::camera::nikon_d850();
+        let packed = |e: &EditParams, kind| {
+            let p = pack(e, &camera, kind, DisplaySpace::Srgb);
+            *bytemuck::from_bytes::<DevelopParams>(&p.uniform)
+        };
+        let mut e = EditParams::default();
+        let rest = packed(&e, SourceKind::Raw);
+        assert_eq!(rest.pipeline, [0.0; 4]);
+        e.vibrance = 50.0;
+        e.mixer.scene = true;
+        let raw = packed(&e, SourceKind::Raw);
+        assert_eq!(raw.pipeline[1], 1.0);
+        assert!((raw.pipeline[2] - 0.5).abs() < 1e-6);
+        // A developed file keeps the mixer after its tones; its Vibrance still counts.
+        let dev = packed(&e, SourceKind::Developed);
+        assert_eq!(dev.pipeline[1], 0.0);
+        assert!((dev.pipeline[2] - 0.5).abs() < 1e-6);
+        // Primaries fold into the camera's matrix: white still lands on white.
+        e.primaries = Some(Primaries {
+            red_hue: 60.0,
+            green_saturation: -40.0,
+            ..Default::default()
+        });
+        let with = packed(&e, SourceKind::Raw);
+        assert_ne!(with.cam_to_work, rest.cam_to_work);
+        // Absent from the sidecar at rest.
+        let json = serde_json::to_string(&EditParams::default()).unwrap();
+        for word in ["vibrance", "primaries", "scene"] {
+            assert!(!json.contains(word), "{word} in {json}");
+        }
+    }
+
+    #[test]
     fn gamut_mapping_packs_for_a_raw_only_and_is_absent_at_zero() {
         let camera = crate::camera::nikon_d850();
         let amount = |e: &EditParams, kind| {
             let p = pack(e, &camera, kind, DisplaySpace::Srgb);
             let u: &DevelopParams = bytemuck::from_bytes(&p.uniform);
-            u.output[0]
+            u.pipeline[0]
         };
         let mut e = EditParams::default();
         assert_eq!(amount(&e, SourceKind::Raw), 0.0);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-//! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/film.wgsl develop/slide.wgsl develop/process.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
+//! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/look.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/film.wgsl develop/slide.wgsl develop/process.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
 // Develop pass: full-screen triangle into developedTex (rgba16float, proxy size). Output is display-linear.
 
 @group(0) @binding(0) var<uniform> P: DevelopParams;
@@ -123,6 +123,12 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     }
     c = vec3f(developer_apply(e, around, adjacency, P.developer));
   }
+  // The look stage on the scene's light, before the tone curve, in J, M, h (`develop/look.wgsl`): the mixer's bands
+  // when the edit puts them here (`Mixer::scene`), and Vibrance. A RAW in colour only; a developed file's look acts
+  // after its tones, below.
+  if (!developed && P.mono.x < 0.5 && (P.pipeline.y > 0.5 || P.pipeline.z != 0.0)) {
+    c = scene_look(c, local.mixer, P.pipeline.y > 0.5, P.pipeline.z);
+  }
   // Halation (module `film`), colour film's: the red layer's exposure around this place, from the map, as light
   // before the grain. The map pass reads the red layer itself.
   if (P.mono.x < 0.5 && P.film.z > 0.0) {
@@ -198,10 +204,12 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   // gave it. It was once faded to neutral here, which turned a blown sky into a flat grey patch as soon as
   // Highlights brought it below white (DESIGN.md §7, "Clipped highlights keep their colour").
   c = mask_saturation(mask_contrast(c, local.contrast), local.saturation);
-  c = color_mixer(c, local.mixer);                             // 5
+  // The mixer in OKLab after the tones: every edit's from before the look stage, and a developed file's.
+  if (P.pipeline.y < 0.5) { c = color_mixer(c, local.mixer); } // 5
+  if (developed && P.pipeline.z != 0.0) { c = scene_look(c, local.mixer, false, P.pipeline.z); }
   if (P.grade_split.x > 0.5) { c = color_grade(c, P.grade, P.grade_split); }
   c = mask_uniformity(c, local.pull, M.count);
   if (P.process.x > 0.5) { c = process_tones(c, P.process, P.process_dark, P.process_light); }
-  c = output_transform(c, P.work_to_disp, developed, P.output.x);
+  c = output_transform(c, P.work_to_disp, developed, P.pipeline.x);
   return vec4f(c, 1.0);
 }
