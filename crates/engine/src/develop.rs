@@ -1305,6 +1305,74 @@ mod tests {
         );
     }
 
+    /// Gamut mapping on the GPU is `tonality_color::jmh::gamut_map`: Display P3 colours beyond sRGB, developed for an
+    /// sRGB display, land where the reference puts them; at 0 the output is the per-channel clip, bit for bit as before.
+    #[test]
+    fn gamut_mapping_matches_the_cpu_in_jmh() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let camera = tonality_color::camera::SourceSpace::DisplayP3.camera_color();
+        let colours: [[f32; 3]; 5] = [
+            [0.03, 0.30, 0.03],
+            [0.30, 0.005, 0.01],
+            [0.25, 0.22, 0.008],
+            [0.02, 0.25, 0.20],
+            [0.10, 0.10, 0.10],
+        ];
+        let src = RgbaF32 {
+            width: colours.len() as u32,
+            height: 1,
+            data: colours
+                .iter()
+                .flat_map(|c| [c[0], c[1], c[2], 0.0])
+                .collect(),
+        };
+        let develop = |gamut: f64, display| {
+            let mut edit = tonality_color::params::EditParams::default();
+            edit.tone.gamut_map = gamut;
+            let p = tonality_color::params::pack(
+                &edit,
+                &camera,
+                tonality_color::SourceKind::Raw,
+                display,
+            );
+            pass.run(gpu, &src, &p.uniform, &p.lut).unwrap()
+        };
+        // The working colours, read back through a display wide enough to hold them.
+        let wide = develop(0.0, tonality_color::DisplaySpace::DisplayP3);
+        let mapped = develop(100.0, tonality_color::DisplaySpace::Srgb);
+        let p3_to_2020 = tonality_color::mat::inverse(&tonality_color::mat::REC2020_TO_P3);
+        let mut moved = 0;
+        for i in 0..colours.len() {
+            let w: [f64; 3] = std::array::from_fn(|k| wide.data[i * 4 + k] as f64);
+            if w.iter().any(|v| *v <= 1e-3 || *v >= 0.97) {
+                eprintln!("colour {i} skipped: {w:?} in P3");
+                continue; // clipped in P3 already: the working colour is not recoverable
+            }
+            let c = tonality_color::mat::apply(&p3_to_2020, &w);
+            let want =
+                tonality_color::jmh::gamut_map(c, &tonality_color::mat::REC2020_TO_SRGB, 1.0)
+                    .map(|v| v.clamp(0.0, 1.0));
+            let got: [f64; 3] = std::array::from_fn(|k| mapped.data[i * 4 + k] as f64);
+            for k in 0..3 {
+                assert!(
+                    (got[k] - want[k]).abs() < 4e-3,
+                    "colour {i}: {got:?} against {want:?}"
+                );
+            }
+            let plain = tonality_color::mat::apply(&tonality_color::mat::REC2020_TO_SRGB, &c);
+            if plain.iter().any(|v| *v < -0.01) {
+                moved += 1;
+            }
+        }
+        assert!(moved >= 2, "only {moved} colours were beyond sRGB");
+        // At 0, the per-channel clip as before.
+        let clipped = develop(0.0, tonality_color::DisplaySpace::Srgb);
+        assert!(clipped.data.iter().all(|v| (0.0..=1.0).contains(v)));
+    }
+
     /// Clarity raises middle-scale detail in stops and leaves a hard edge with little halo; at rest the pass is the
     /// one before, bit for bit; a tile given the whole frame's map develops as that part of the whole does.
     #[test]

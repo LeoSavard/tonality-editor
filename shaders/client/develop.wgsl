@@ -202,6 +202,6 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   if (P.grade_split.x > 0.5) { c = color_grade(c, P.grade, P.grade_split); }
   c = mask_uniformity(c, local.pull, M.count);
   if (P.process.x > 0.5) { c = process_tones(c, P.process, P.process_dark, P.process_light); }
-  c = output_transform(c, P.work_to_disp, developed);
+  c = output_transform(c, P.work_to_disp, developed, P.output.x);
   return vec4f(c, 1.0);
 }

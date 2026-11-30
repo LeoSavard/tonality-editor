@@ -590,6 +590,20 @@ fn cases() -> Vec<Fixture> {
             None,
         ),
         (
+            // Gamut mapping in J, M, h (`develop/output.wgsl`) for an sRGB display, on the bright graded frame.
+            "gamut-map".into(),
+            nikon_d850(),
+            SourceKind::Raw,
+            {
+                let mut e = graded.clone();
+                e.saturation = 40.0;
+                e.tone.gamut_map = 100.0;
+                e
+            },
+            DisplaySpace::Srgb,
+            None,
+        ),
+        (
             "masks".into(),
             nikon_d850(),
             SourceKind::Raw,

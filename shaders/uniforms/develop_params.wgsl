@@ -79,4 +79,7 @@ struct DevelopParams {
   process: vec4f,
   process_dark: vec4f,
   process_light: vec4f,
+  // The output stage: x the gamut mapping's amount (`Tone::gamut_map`, 0…1; 0 clips each channel, a developed
+  // file always), y–w unused.
+  output: vec4f,
 }

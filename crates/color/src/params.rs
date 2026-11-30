@@ -588,6 +588,14 @@ pub struct Tone {
     #[serde(skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub to_white: f64,
+    /// 0–100: how colours beyond the display meet its edge. 0, the rendering since the start, clips each channel at
+    /// the display's ceiling. Above 0, colourfulness is compressed toward the display's edge at constant lightness
+    /// and hue in J, M, h (`jmh::gamut_map`): a soft knee from `1 − 0.25 × amount` of the way to the edge, so at 100
+    /// from three quarters of it, as in the owner's A/B (docs/research/rendering-pipeline.md). A saturated light
+    /// keeps its hue instead of turning as one channel clips. A RAW only. Absent is 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
+    pub gamut_map: f64,
 }
 
 /// Where the default tone curve puts black and white, in stops from middle grey. The Blacks and Whites sliders
@@ -616,6 +624,7 @@ impl Default for Tone {
             shadows: 0.0,
             per_channel: 0.0,
             to_white: 0.0,
+            gamut_map: 0.0,
         }
     }
 }
@@ -1519,6 +1528,9 @@ pub struct DevelopParams {
     pub process: [f32; 4],
     pub process_dark: [f32; 4],
     pub process_light: [f32; 4],
+    /// The output stage: x the gamut mapping's amount (`Tone::gamut_map`, 0…1; 0 clips each channel, a developed
+    /// file always), y–w unused.
+    pub output: [f32; 4],
 }
 
 /// Contrast slider value → logistic steepness.
@@ -1859,6 +1871,16 @@ pub fn pack_with(
         process: [0.0; 4],
         process_dark: [0.0; 4],
         process_light: [0.0; 4],
+        output: [
+            if developed {
+                0.0
+            } else {
+                (edit.tone.gamut_map.clamp(0.0, 100.0) / 100.0) as f32
+            },
+            0.0,
+            0.0,
+            0.0,
+        ],
     };
     // Halation's reach goes where the map's blur reads it: the developer's reach lane, which colour never uses.
     if params.film[2] > 0.0 {
@@ -2146,6 +2168,27 @@ mod tests {
     }
 
     #[test]
+    fn gamut_mapping_packs_for_a_raw_only_and_is_absent_at_zero() {
+        let camera = crate::camera::nikon_d850();
+        let amount = |e: &EditParams, kind| {
+            let p = pack(e, &camera, kind, DisplaySpace::Srgb);
+            let u: &DevelopParams = bytemuck::from_bytes(&p.uniform);
+            u.output[0]
+        };
+        let mut e = EditParams::default();
+        assert_eq!(amount(&e, SourceKind::Raw), 0.0);
+        e.tone.gamut_map = 100.0;
+        assert_eq!(amount(&e, SourceKind::Raw), 1.0);
+        e.tone.gamut_map = 40.0;
+        assert!((amount(&e, SourceKind::Raw) - 0.4).abs() < 1e-6);
+        // A developed file's colours were placed by what wrote it.
+        assert_eq!(amount(&e, SourceKind::Developed), 0.0);
+        // Absent from the sidecar at 0, so existing edits keep their ETag.
+        let json = serde_json::to_string(&EditParams::default()).unwrap();
+        assert!(!json.to_lowercase().contains("gamut"), "{json}");
+    }
+
+    #[test]
     fn a_raw_packs_the_baseline_into_exposure_and_a_developed_file_does_not() {
         let p = pack(
             &EditParams::default(),
@@ -2153,7 +2196,7 @@ mod tests {
             SourceKind::Raw,
             DisplaySpace::Srgb,
         );
-        assert_eq!(p.uniform.len(), 592);
+        assert_eq!(p.uniform.len(), 608);
         assert_eq!(p.lut.len(), LUT_SIZE);
         // exposure sits at byte 12, and for a RAW at default it is the baseline, not 1.0
         let gain = |p: &Packed| f32::from_le_bytes(p.uniform[12..16].try_into().unwrap());

@@ -168,6 +168,54 @@ pub fn to_white(c: V3, amount: f64) -> V3 {
     v.inverse([j, m * (1.0 - amount * up), h])
 }
 
+/// `Tone::gamut_map`: a working colour `c` (linear Rec.2020) taken to a display through `work_to_disp`, its
+/// colourfulness compressed toward the display's edge at constant J and h — identity below `1 − 0.25 × amount` of
+/// the way to the edge, a tanh knee above it — instead of each channel clipped. A colour lighter than the display's
+/// white at any colourfulness goes to that white's grey. Returns the display's linear values, before the per-channel
+/// clamp every output ends with. `develop/output.wgsl`'s `gamut_map_jmh` mirrors it.
+pub fn gamut_map(c: V3, work_to_disp: &M3, amount: f64) -> V3 {
+    let v = display();
+    let fits = |d: V3| d.iter().all(|x| (-1e-4..=1.0 + 1e-4).contains(x));
+    let at = |j: f64, m: f64, h: f64| mat::apply(work_to_disp, &v.inverse([j, m, h]));
+    let [j, m, h] = v.forward(c);
+    if amount <= 0.0 || m <= 1e-4 {
+        return mat::apply(work_to_disp, &c);
+    }
+    let grey = at(j, 0.0, h);
+    if !fits(grey) {
+        return grey;
+    }
+    let mut hi = (m * 2.0).max(1.0);
+    for _ in 0..GAMUT_GROW {
+        if !fits(at(j, hi, h)) {
+            break;
+        }
+        hi *= 2.0;
+    }
+    let mut lo = 0.0;
+    for _ in 0..GAMUT_STEPS {
+        let mid = 0.5 * (lo + hi);
+        if fits(at(j, mid, h)) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let edge = lo.max(1e-6);
+    let r = m / edge;
+    let k = 1.0 - 0.25 * amount.min(1.0);
+    let r2 = if r <= k {
+        r
+    } else {
+        k + (1.0 - k) * ((r - k) / (1.0 - k)).min(10.0).tanh()
+    };
+    at(j, r2 * edge, h)
+}
+
+/// The gamut mapping's search: doublings of the first guess, then halvings of the bracket (2⁻¹⁴ of it).
+pub const GAMUT_GROW: usize = 6;
+pub const GAMUT_STEPS: usize = 14;
+
 /// Where the path to white starts and ends, in J/100: the A/B's bleach.
 pub const TO_WHITE_FROM: f64 = 0.62;
 pub const TO_WHITE_TO: f64 = 0.98;
@@ -255,6 +303,44 @@ mod tests {
         // Lightness and hue held.
         let before = display().forward(bright);
         assert!((jmh[0] - before[0]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn gamut_mapping_lands_inside_and_holds_lightness_and_hue() {
+        let to_srgb = mat::REC2020_TO_SRGB;
+        // A saturated Rec.2020 green, far outside sRGB.
+        let c = [0.05, 0.6, 0.05];
+        let d = gamut_map(c, &to_srgb, 1.0);
+        assert!(d.iter().all(|x| (-1e-3..=1.0 + 1e-3).contains(x)), "{d:?}");
+        let (before, after) = (
+            display().forward(c),
+            display().forward(mat::apply(&mat::inverse(&to_srgb), &d)),
+        );
+        assert!(
+            (before[0] - after[0]).abs() < 0.05,
+            "J {} → {}",
+            before[0],
+            after[0]
+        );
+        assert!(
+            (before[2] - after[2]).abs() < 1e-3,
+            "h {} → {}",
+            before[2],
+            after[2]
+        );
+        // An sRGB grey and an sRGB colour well inside are left as they were.
+        for c in [[0.2, 0.2, 0.2], [0.2, 0.15, 0.1]] {
+            let d = gamut_map(c, &to_srgb, 1.0);
+            let plain = mat::apply(&to_srgb, &c);
+            for i in 0..3 {
+                assert!(
+                    (d[i] - plain[i]).abs() < 1e-6,
+                    "{c:?}: {d:?} against {plain:?}"
+                );
+            }
+        }
+        // At 0 nothing happens.
+        assert_eq!(gamut_map(c, &to_srgb, 0.0), mat::apply(&to_srgb, &c));
     }
 
     #[test]

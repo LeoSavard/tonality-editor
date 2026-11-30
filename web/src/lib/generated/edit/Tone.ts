@@ -23,4 +23,12 @@ perChannel?: number,
  * 0–100: the bright tones' colour taken toward neutral at their own luminance — so toward white — the more
  * the nearer white they are (from the middle of the encoded range up). A RAW only. Absent is 0.
  */
-toWhite?: number, };
+toWhite?: number, 
+/**
+ * 0–100: how colours beyond the display meet its edge. 0, the rendering since the start, clips each channel at
+ * the display's ceiling. Above 0, colourfulness is compressed toward the display's edge at constant lightness
+ * and hue in J, M, h (`jmh::gamut_map`): a soft knee from `1 − 0.25 × amount` of the way to the edge, so at 100
+ * from three quarters of it, as in the owner's A/B (docs/research/rendering-pipeline.md). A saturated light
+ * keeps its hue instead of turning as one channel clips. A RAW only. Absent is 0.
+ */
+gamutMap?: number, };
