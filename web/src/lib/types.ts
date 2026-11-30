@@ -25,10 +25,12 @@ export type { MaskEdge } from './generated/edit/MaskEdge';
 export type { MaskRange } from './generated/edit/MaskRange';
 export type { Mixer } from './generated/edit/Mixer';
 export type { MixerBand } from './generated/edit/MixerBand';
+export type { Primaries } from './generated/edit/Primaries';
 export type { Stroke } from './generated/edit/Stroke';
 export type { Tone } from './generated/edit/Tone';
 
-export type Band = keyof Mixer;
+/** A mixer band's name; `scene` is where the bands act, not a band. */
+export type Band = Exclude<keyof Mixer, 'scene'>;
 
 /** Mirrors crates/api Settings. The viewport renders in `outputSpace`, and exports start from it. */
 export type Settings = { outputSpace: DisplaySpace; clipHighlights: boolean; clipShadows: boolean; handedness: 'right' | 'left' };

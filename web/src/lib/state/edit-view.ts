@@ -108,6 +108,11 @@ const CONTROLS: Control[] = [
 	{ label: 'Clarity', get: (e) => e.presence?.clarity ?? 0, show: (v) => signed(v) },
 	{ label: 'Dehaze', get: (e) => e.presence?.dehaze ?? 0, show: (v) => signed(v) },
 	{ label: 'Saturation', get: (e) => e.saturation ?? 0, show: (v) => signed(v) },
+	{ label: 'Vibrance', get: (e) => e.vibrance ?? 0, show: (v) => signed(v) },
+	...(['red', 'green', 'blue'] as const).flatMap((c): Control[] => [
+		{ label: `${cap(c)} primary hue`, get: (e) => e.primaries?.[`${c}Hue`] ?? 0, show: (v) => signed(v) },
+		{ label: `${cap(c)} primary strength`, get: (e) => e.primaries?.[`${c}Saturation`] ?? 0, show: (v) => signed(v) }
+	]),
 	{ label: 'Rendering X', get: (e) => e.tone.perChannel ?? 0, show: (v) => decimals(v) },
 	{ label: 'Rendering Y', get: (e) => e.tone.toWhite ?? 0, show: (v) => decimals(v) },
 	{ label: 'Gamut mapping', get: (e) => e.tone.gamutMap ?? 0, show: (v) => decimals(v) },
@@ -333,6 +338,9 @@ export const PICKS: { id: string; label: string; module?: string; take: (into: E
 		take: (e, f) => {
 			e.mixer = structuredClone(f.mixer);
 			e.saturation = f.saturation ?? 0;
+			e.vibrance = f.vibrance ?? 0;
+			if (f.primaries) e.primaries = structuredClone(f.primaries);
+			else delete e.primaries;
 		}
 	},
 	{ id: 'detail', label: 'Detail', take: (e, f) => (e.detail = structuredClone(f.detail)) },

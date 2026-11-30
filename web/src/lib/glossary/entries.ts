@@ -238,7 +238,8 @@ export const ENTRIES: Entry[] = [
 		term: 'Mixer',
 		short: 'Eight hue bands, each moved in hue, chroma and lightness on its own; greys left alone.',
 		body: [
-			'Each of the eight bands is centred on a hue of OKLCh’s circle. A colour between two centres takes both bands’ changes, weighted by a raised cosine, so there are no seams; colours near grey are spared by a guard that fades in with chroma.'
+			'Each of the eight bands is centred on a hue of OKLCh’s circle. A colour between two centres takes both bands’ changes, weighted by a raised cosine, so there are no seams; colours near grey are spared by a guard that fades in with chroma.',
+			'Where the bands act depends on when the photo’s mixer was first used. A photo whose mixer is first moved now has its bands act on the scene’s light, before the tone curve, in J, M and h of CAM16 (the bands’ centres taken to the same colours there): a change holds through exposure and contrast, as part of the look. An edit that already had mixer values keeps the mixer it was made with: in OKLab, after the tone curve, as above. A developed file’s mixer is always the second.'
 		],
 		formulas: [
 			{ tex: 'w = \\tfrac12 + \\tfrac12\\cos(\\pi t)', says: 'The weight of the band below a hue that lies a fraction t of the way to the next band’s centre; the next gets 1 − w.' },
@@ -247,9 +248,43 @@ export const ENTRIES: Entry[] = [
 		units: '−100…100 per band and slider.',
 		code: [
 			{ file: 'shaders/develop/mixer.wgsl', symbol: 'fn color_mixer' },
+			{ file: 'shaders/develop/look.wgsl', symbol: 'fn scene_look' },
 			{ file: 'crates/color/src/params.rs', symbol: 'fn mixer_params' }
 		],
-		related: ['hue-chroma-luminance']
+		related: ['hue-chroma-luminance', 'vibrance', 'primaries']
+	},
+	{
+		id: 'vibrance',
+		term: 'Vibrance',
+		short: 'Saturation that favours muted colours: it lifts the least colourful the most and leaves the strongest alone.',
+		body: [
+			'Saturation scales every colour’s colourfulness by the same factor, so already strong colours can go garish first. Vibrance scales each colour by a factor that shrinks as the colour gets more colourful: muted colours gain the most, strong ones next to nothing. Negative values take colour out of muted colours first.',
+			'It acts on the scene’s light before the tone curve (on a RAW; after the tones on a developed file), in J, M and h of CAM16, keeping lightness and hue.'
+		],
+		formulas: [
+			{ tex: "M' = M\\,\\big(1 + 0.6\\, v\\, (1 - \\operatorname{smoothstep}(0, 40, M))\\big)", says: 'M the colour’s colourfulness, v = Vibrance/100; J and h unchanged.' }
+		],
+		units: '−100…100.',
+		code: [
+			{ file: 'shaders/develop/look.wgsl', symbol: 'fn scene_look' },
+			{ file: 'crates/color/src/jmh.rs', symbol: 'pub fn scene_look' }
+		],
+		related: ['hue-chroma-luminance', 'mixer']
+	},
+	{
+		id: 'primaries',
+		term: 'Primaries',
+		short: 'The red, green and blue every colour is mixed from, each turned in hue and made stronger or weaker.',
+		body: [
+			'Every colour in the working space is a mix of three primaries. Turning a primary’s hue or changing its strength moves every colour that contains it, smoothly and all at once: the broad strokes of a look, under what the mixer does band by band. White and greys stay where they were, because the three are rebalanced so that equal parts still make white.',
+			'Each primary is turned in hue (up to 20° either way) and scaled in colourfulness (×0.5 to ×1.5) in J, M and h of CAM16; the result is one 3×3 matrix folded into the camera’s own, so it costs nothing to apply.'
+		],
+		formulas: [
+			{ tex: "P = \\big[\\,p'_r\\; p'_g\\; p'_b\\,\\big]\\operatorname{diag}(k), \\quad k = \\big[\\,p'_r\\; p'_g\\; p'_b\\,\\big]^{-1}\\mathbf{1}", says: 'p′ each primary after its turn and scale; k rebalances them so P maps white (1, 1, 1) to white.' }
+		],
+		units: '−100…100 per slider.',
+		code: [{ file: 'crates/color/src/jmh.rs', symbol: 'pub fn primaries_matrix' }],
+		related: ['mixer', 'hue-chroma-luminance']
 	},
 	{
 		id: 'gamut-mapping',

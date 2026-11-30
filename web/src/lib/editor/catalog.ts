@@ -58,7 +58,7 @@ export const TOOLS: Tool[] = [
 	{ id: 'curve', label: 'Curve', short: 'Curve', group: 'light', terms: ['tone-curve'] },
 	{ id: 'wb', label: 'White balance', short: 'White balance', group: 'colour', terms: ['white-balance'] },
 	// Not "Colour": that is the group it sits in, and a tool named after its group reads as the same thing.
-	{ id: 'color', label: 'Mixer', short: 'Mixer', group: 'colour', terms: ['mixer', 'hue-chroma-luminance'] },
+	{ id: 'color', label: 'Mixer', short: 'Mixer', group: 'colour', terms: ['mixer', 'hue-chroma-luminance', 'vibrance', 'primaries'] },
 	{ id: 'grading', label: 'Colour grading', short: 'Grading', group: 'colour', terms: ['colour-grading'] },
 	{ id: 'lut', label: 'LUT', short: 'LUT', group: 'colour', module: 'luts', terms: ['lut'] },
 	{ id: 'mono', label: 'Black and white', short: 'Black and white', group: 'effects', terms: ['black-and-white', 'spectral-sensitivity', 'grain'] },
