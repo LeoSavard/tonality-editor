@@ -1747,7 +1747,7 @@ export function createEditor(editKey: string, url: () => URL) {
 			defaults = packer.defaultEdit();
 			const asShot = packer.pack(defaults, meta!.info.color, meta!.info.sourceKind ?? 'raw', display);
 			asShotWb = { temperatureK: asShot.temperatureK, tint: asShot.tint };
-			await session.begin(state, meta!.info.lensProfile);
+			await session.begin(state, meta!.info.lensProfile, meta!.info.exposureIntent);
 			const prefs = await settings();
 			display = prefs.outputSpace;
 			displaySpace = display;

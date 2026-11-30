@@ -12,6 +12,7 @@ pub mod af;
 pub mod decoded;
 pub mod dng_write;
 pub mod formats;
+pub mod intent;
 pub mod lens;
 pub mod lensfun;
 /// Where a sensor channel saturates: in `tonality-color` so the GPU ingest can ask it too.
@@ -81,6 +82,11 @@ pub struct RawInfo {
     /// `None` for RAW, and in metadata cached before this field existed.
     #[serde(default)]
     pub source_space: Option<SourceSpace>,
+    /// How much the camera brightened its own picture over the exposure it gave the sensor, in stops, where the
+    /// file says (`intent`: Fujifilm's DR200 and DR400, 1 and 2). A photo never edited starts at this exposure.
+    /// From `read_extras`; `None` otherwise, and in metadata cached before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exposure_intent: Option<f64>,
 }
 
 impl RawInfo {
@@ -187,6 +193,7 @@ pub fn read_extras(path: &Path, info: &mut RawInfo) {
         .arg("-j")
         .args(lens::TAGS)
         .args(af::TAGS)
+        .args(intent::TAGS)
         .arg(path)
         .output();
     let Some(tags) = out
@@ -197,6 +204,7 @@ pub fn read_extras(path: &Path, info: &mut RawInfo) {
         return;
     };
     info.af_point = af::from_tags(&lens::ungrouped(&tags), info.orientation_flip);
+    info.exposure_intent = intent::from_tags(&lens::ungrouped(&tags));
     // A DNG carries the camera profile it was made with ("Adobe Standard" from Adobe's converter); LibRaw reads its
     // matrices but not its tables.
     if info.color.profile.is_none()
@@ -264,6 +272,7 @@ impl RawFile {
             af_point: None,
             lens_profile: None,
             lens_identity: None,
+            exposure_intent: None,
             source_kind: SourceKind::Raw,
             source_space: None,
         }

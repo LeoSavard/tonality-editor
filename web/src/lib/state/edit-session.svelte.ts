@@ -84,14 +84,19 @@ export class EditSession {
 	 * photo must not write a sidecar. It is saved with the first real change, or before an export.
 	 */
 	private lensDefaulted = false;
+	/** The same for the exposure the camera intended (`info.exposureIntent`, Fujifilm's DR modes). */
+	private exposureDefaulted = false;
 
 	constructor(
 		private readonly key: string,
 		private readonly hooks: SessionHooks
 	) {}
 
-	/** Take the edit the server holds, or this device's unsaved draft of it, and the file's own lens correction. */
-	async begin(state: EditState, lensProfile: LensProfile | null | undefined) {
+	/**
+	 * Take the edit the server holds, or this device's unsaved draft of it, the file's own lens correction, and the
+	 * exposure the camera intended.
+	 */
+	async begin(state: EditState, lensProfile: LensProfile | null | undefined, exposureIntent?: number | null) {
 		this.edit = state.edit;
 		this.etag = state.etag;
 		this.head = state.head;
@@ -116,6 +121,19 @@ export class EditSession {
 		if (lensProfile && !this.edit!.lens && this.head === 'original' && !this.restoredDraft && !this.readOnly) {
 			this.edit!.lens = { profile: lensProfile.id, distortion: 100, lateralCa: 100, vignetting: 100 };
 			this.lensDefaulted = true;
+		}
+		// A photo never edited opens at the brightness the camera gave its own picture: Fujifilm's DR200 and DR400
+		// expose the sensor one or two stops under and brighten the JPEG by as much. Shown as the Exposure value,
+		// so the person sees where it came from.
+		if (
+			exposureIntent &&
+			this.edit!.exposure.ev === 0 &&
+			this.head === 'original' &&
+			!this.restoredDraft &&
+			!this.readOnly
+		) {
+			this.edit!.exposure = { ...this.edit!.exposure, ev: Math.round(exposureIntent * 100) / 100 };
+			this.exposureDefaulted = true;
 		}
 		this.undoStack = new UndoStack($state.snapshot(this.edit));
 	}
@@ -207,6 +225,7 @@ export class EditSession {
 			this.forked ||= !!state.forked;
 			this.savedFor = state.savedFor ?? null;
 			this.lensDefaulted = false;
+			this.exposureDefaulted = false;
 			// Only what was sent is saved. A slider moved while the request was out used to be marked saved
 			// here, and its draft cleared, so the change was lost without a word.
 			if (JSON.stringify($state.snapshot(this.edit)) === sent) {
@@ -301,6 +320,7 @@ export class EditSession {
 		if (this.readOnly) return this.etag;
 		// What's on screen is what gets exported: a correction switched on by default is saved first.
 		if (this.lensDefaulted && this.edit?.lens) this.dirty = true;
+		if (this.exposureDefaulted) this.dirty = true;
 		// Always through the queue: a save already out has to land before its ETag is the one to pin.
 		await this.commit();
 		return this.dirty ? null : this.etag;

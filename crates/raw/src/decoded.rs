@@ -510,6 +510,7 @@ pub fn info(exif: &Exif) -> RawInfo {
         af_point: exif.af_point,
         lens_profile: None,
         lens_identity: None,
+        exposure_intent: None,
         source_kind: SourceKind::Developed,
         source_space: Some(exif.space),
     }

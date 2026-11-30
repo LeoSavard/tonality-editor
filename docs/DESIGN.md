@@ -360,6 +360,15 @@ Module functions take their values as arguments and never read the uniform buffe
    pixels across there, leaves out pixels the ingest flagged as clipped, and sets the temperature and tint under
    which that average is grey. Needs WebGPU (the source lives on the GPU); without it the button is hidden.
 2. **Exposure.** `2^EV`, computed on the CPU. Values above 1.0 pass through untouched.
+   **The camera's exposure intent.** Fujifilm's dynamic-range modes expose the sensor one stop (DR200) or two
+   (DR400) under what the photographer set and brighten the JPEG by as much; developed as it stands, such a RAW
+   opens that much darker than the camera showed it (measured: 2.37 stops at DR400, 1.08 at DR200, 0.14 at DR100,
+   docs/research/rendering-pipeline.md). `tonality_raw::intent` reads the setting from the maker note
+   (`DevelopmentDynamicRange`, or `AutoDynamicRange` when the camera chose) into `RawInfo.exposure_intent`, and a
+   photo never edited starts at that Exposure, shown as the slider's value and saved with the first change or
+   before an export — as the file's lens correction is (§15). Existing edits keep their exposure. Lightroom's DNGs
+   of the same files carry `BaselineExposure` 0.15 + the same 1 or 2 stops, which confirms the values; Tonalité
+   reads the maker note rather than that tag, whose scale is Adobe's own.
    **Highlight blend.** Where alpha > 0, blend toward the pixel's luminance-preserving neutral by `alpha × strength`, suppressing the magenta cast WB multipliers put on reconstructed highlights. Since the bounded highlight fill (build log) there is no such cast to suppress and the blend only adds colour error, so strength is 0 and **no control sets it** (build log, 2026-10-30); an existing edit keeps the 0.5 it stored and renders as it did.
 3. **Color space.** Camera → XYZ (inverse of the interpolated XYZ → camera matrix, normalized so camera white lands on D65) then XYZ → Rec.2020, recomputed whenever WB changes. Gamut compression (distance-based, in the style of the ACES reference gamut compression) keeps saturated lights from producing negative channels.
 #### Highlights, and what it can reach

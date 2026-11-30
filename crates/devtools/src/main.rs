@@ -188,6 +188,9 @@ fn main() -> Result<()> {
                         ""
                     },
                 );
+                if let Some(ev) = info.exposure_intent {
+                    println!("  exposure intent {ev:+.2} stops");
+                }
             }
             Ok(())
         }

@@ -84,6 +84,11 @@ export type Meta = {
 		lensProfile?: LensProfile | null;
 		lensIdentity?: LensIdentity | null;
 		/**
+		 * How much the camera brightened its own picture over the exposure it gave the sensor, in stops (Fujifilm's
+		 * DR200 and DR400: 1 and 2). A photo never edited starts at this exposure. Absent when the file says nothing.
+		 */
+		exposureIntent?: number | null;
+		/**
 		 * `developed` means a JPEG, HEIC, PNG or TIFF: already tone-mapped by something else, so it is developed
 		 * display-referred (identity at default settings), there is no clipped sensor data to recover, and white
 		 * balance is a relative shift, not a measured illuminant. Absent in metadata cached before this existed,
