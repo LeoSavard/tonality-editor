@@ -41,12 +41,17 @@ Built, each with Rust reference, GPU test and parity case (all 43 cases pass in 
 | — | J, M, h: `tonality_color::jmh`, `shaders/common/jmh.wgsl` (constants checked by a test) | `3c9b408` |
 | 8 | The pad's Y takes bright colours to white in J, M, h (edits with Y > 0 render a little differently) | `3c9b408` |
 | 9 | `Tone::gamut_map`: colour beyond the display compressed at constant J and h; the Out-of-gamut colour slider under the pad (0 = Clip, today's rendering) | `d8398a0`, `59551dd` |
+| 4–5 | The look stage before the tones: `Mixer::scene` (a photo's mixer first moved from nothing acts on the scene in J, M, h; older edits keep theirs), Vibrance, Primaries (one white-keeping 3×3 folded into the camera's matrix) | `02b3589`, `8aa0fab` |
 
-Next, in order: (4–6) the look stage before tone in J, M, h — primaries, per-hue hue/chroma/lightness, a vibrance
-curve — with Mixer and Grading moved in behind a version field; Match the camera fitting the pad's X and Y, the
-gamut mapping and the look stage; then the defaults for new photos (tone scale, X, Y, gamut) chosen by the owner by
-eye in an A/B. Stage 7 needs no new code: Contrast, Blacks and Whites already are the tone scale's parameters; what
-differs from the cameras is their defaults.
+Grading stays after the tones, as planned. Next, in order: Match the camera fitting the pad's X and Y, the gamut
+mapping and the look stage (Primaries, the mixer on the scene, Vibrance); then the defaults for new photos (tone
+scale, X, Y, gamut mapping) chosen by the owner by eye in an A/B. Stage 7 needs no new code: Contrast, Blacks and
+Whites already are the tone scale's parameters; what differs from the cameras is their defaults.
+
+**The live install was not rebuilt with these** (2026-11-30): the host's NVIDIA driver was updated under it (kernel
+module 615.78.08, userspace 620.73), so no new container gets the GPU until the machine reboots — a rebuild would
+have recreated production's container and failed to start it. The running container is untouched. After the reboot:
+`./install --dir ~/tonality-live --yes --build`. Until then the dev container works with `TONALITY_GPU=none`.
 
 ## Integration plan, part 3: the installer (2026-11-15)
 
