@@ -72,3 +72,25 @@ On the owner's photo, region by region (OKLab L and C), matched against camera: 
 - **Hue that turns with hue** (a camera's own colour matrix and "Picture Control"): the Mixer could carry it, a band
   at a time; not fitted yet. The two cameras left furthest (Sony, Apple) are where to look.
 - **Sharpening and noise reduction**: Detail's, judged at full resolution, not fitted.
+
+## The new controls (2026-11-30)
+
+Match the camera now also sets the tone pad (X and Y, a small search judged after each spot's curve and colour are
+fitted), the mixer's eight bands on the scene (`Mixer::scene`, measured per band and set twice), Vibrance and
+Out-of-gamut colour (each kept only where it helps). Compared with the previous fit on eight of the owner's photos
+(`web/scripts/match-camera-compare.mjs`, the same server renders; mean OKLab ΔE ×100 after the match):
+
+| Photo | Before | Previous fit | Now | Chosen |
+|---|---|---|---|---|
+| Nikon D5 | 5.86 | 1.42 | 1.38 | pad 0/100, 3 bands |
+| Nikon D5 | 6.06 | 2.04 | 1.84 | pad 50/50, 6 bands |
+| Nikon D5 | 4.50 | 2.00 | 1.88 | pad 100/50, gamut 100, 4 bands |
+| Sony ZV-1 | 5.06 | 3.99 | 3.68 | pad 100/0, 6 bands |
+| Sony ZV-1 | 7.12 | 2.83 | 2.62 | pad 100/50, 5 bands |
+| Sony ZV-1 | 6.39 | 2.90 | 2.69 | pad 50/50, 5 bands |
+| Fujifilm X100F | 5.31 | 2.73 | 2.63 | pad 50/0, 4 bands |
+| iPhone (DNG) | 8.41 | 3.54 | 3.39 | pad 0/0, 4 bands |
+
+Better on all eight, by 0.04 to 0.31. A first version that chose the pad's spot on the curve alone was worse on one
+(1.70 against 1.42): a spot is now judged after its colour is fitted. 22 renders, about 75 ms each on the server.
+Vibrance was never kept on these: the cameras' colourfulness follows their curve, which the pad already carries.

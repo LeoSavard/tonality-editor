@@ -202,7 +202,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		</div>
 		{#if ed.cameraOffered}
 			<div class="mt-1 flex flex-wrap items-center gap-1.5">
-				<Chip disabled={ed.matching || ed.readOnly} title="Set this photo's look — tone curve, saturation and colour grading — to match the camera's own rendering; crop, lens, detail and masks are kept" onclick={() => ed.matchToCamera()}>{ed.matching ? 'Matching…' : 'Match the camera'}</Chip>
+				<Chip disabled={ed.matching || ed.readOnly} title="Set this photo's look — tone rendering, tone curve, saturation, colour grading and the mixer — to match the camera's own rendering; crop, lens, detail and masks are kept" onclick={() => ed.matchToCamera()}>{ed.matching ? 'Matching…' : 'Match the camera'}</Chip>
 				<Info term="match-camera" label="Match the camera" />
 				{#if ed.matchNote}<span class="text-xs text-fg-2" role="status">{ed.matchNote}</span>{/if}
 			</div>

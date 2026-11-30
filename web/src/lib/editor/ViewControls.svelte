@@ -38,7 +38,7 @@ call, 2026-11-18). -->
 	{#if ed.cameraOffered}
 		<div class="grid gap-1">
 			<div class="flex flex-wrap items-center gap-2 pointer-fine:gap-1.5">
-				<Chip disabled={ed.matching || ed.readOnly} title="Set this photo's look — tone curve, saturation and colour grading — to match the camera's own rendering; crop, lens, detail and masks are kept" onclick={() => ed.matchToCamera()}>{ed.matching ? 'Matching…' : 'Match the camera'}</Chip>
+				<Chip disabled={ed.matching || ed.readOnly} title="Set this photo's look — tone rendering, tone curve, saturation, colour grading and the mixer — to match the camera's own rendering; crop, lens, detail and masks are kept" onclick={() => ed.matchToCamera()}>{ed.matching ? 'Matching…' : 'Match the camera'}</Chip>
 				<Info term="match-camera" label="Match the camera" />
 			</div>
 			{#if ed.matchNote}<p class="text-xs text-fg-2" role="status">{ed.matchNote}</p>{/if}

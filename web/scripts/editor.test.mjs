@@ -10,7 +10,7 @@ import { cameraLine, histogramFromHeader, middleEllipsis } from '../src/lib/edit
 import { GROUPS, TOOLS, groupOf, subtitle, toolById } from '../src/lib/editor/catalog.ts';
 import { sentence } from '../src/lib/errors.ts';
 import { tiles, bandThresholds, BAND_NOISE, CHROMA_NOISE, TILE, MARGIN } from '../src/lib/gpu/denoise-plan.ts';
-import { samples, colourFit, curveFrom, gradeWeights, oklab, withDefaultLook, withLookOf, forComparing, putLook, GRADE_CHROMA } from '../src/lib/editor/match-camera.ts';
+import { samples, colourFit, curveFrom, gradeWeights, oklab, withDefaultLook, withLookOf, forComparing, putLook, GRADE_CHROMA, bandStats, bandUpdate, bandWeights, BAND_NAMES, matchCamera } from '../src/lib/editor/match-camera.ts';
 
 // ---------- errors as sentences
 
@@ -196,6 +196,54 @@ test('match the camera: the colour fit finds a known saturation and three known 
 	const f = colourFit(samples(render, camera));
 	assert.ok(Math.abs(f.k - k) < 0.03, `k ${f.k}`);
 	f.g.forEach((gi, i) => assert.ok(Math.hypot(gi[0] - g[i][0], gi[1] - g[i][1]) < GRADE_CHROMA * 0.05, `wheel ${i}: ${gi} for ${g[i]}`));
+});
+
+/** A render of stronger colours than `pair`'s (chroma 0.05–0.10), every hue, mid lightness: what the bands measure. */
+function pairStrong(f, w = 120, h = 90) {
+	const r = new Uint8ClampedArray(w * h * 4), c = new Uint8ClampedArray(w * h * 4);
+	for (let y = 0; y < h; y++)
+		for (let x = 0; x < w; x++) {
+			const L = 0.45 + (0.3 * x) / w, hue = (2 * Math.PI * y) / h, C = 0.05 + (0.05 * ((x * 5 + y) % 9)) / 9;
+			const lab = [L, C * Math.cos(hue), C * Math.sin(hue)];
+			const i = (y * w + x) * 4;
+			fromOklab(lab).forEach((v, k) => (r[i + k] = enc(v)));
+			fromOklab(f(lab)).forEach((v, k) => (c[i + k] = enc(v)));
+			r[i + 3] = c[i + 3] = 255;
+		}
+	return [{ w, h, data: r }, { w, h, data: c }];
+}
+
+test('match the camera: the bands find a turn and a boost given to blues alone', () => {
+	// The camera turns blues by up to 0.12 rad and gives them up to 30 % more chroma, by the blue band's own weight.
+	const blue = (h) => {
+		const [i, wi, j, wj] = bandWeights(h);
+		return (i === 5 ? wi : 0) + (j === 5 ? wj : 0);
+	};
+	const [render, camera] = pairStrong(([L, a, b]) => {
+		const h = Math.atan2(b, a), C = Math.hypot(a, b), w = blue(h);
+		const h2 = h + 0.12 * w, C2 = C * (1 + 0.3 * w);
+		return [L, C2 * Math.cos(h2), C2 * Math.sin(h2)];
+	});
+	const st = bandStats(samples(render, camera));
+	assert.ok(st[5].dh > 0.05 && st[5].ratio > 1.1, `blue ${JSON.stringify(st[5])}`);
+	assert.ok(Math.abs(st[0].dh) < 0.01 && Math.abs(st[0].ratio - 1) < 0.03, `red ${JSON.stringify(st[0])}`);
+	const zero = { hue: 0, saturation: 0, luminance: 0 };
+	const mixer = Object.fromEntries(BAND_NAMES.map((n) => [n, { ...zero }]));
+	const m = bandUpdate(mixer, st);
+	assert.equal(m.scene, true);
+	assert.ok(m.blue.hue > 5 && m.blue.saturation > 5, JSON.stringify(m.blue));
+	assert.ok(Math.abs(m.red.hue) <= 1 && Math.abs(m.red.saturation) <= 2, JSON.stringify(m.red));
+});
+
+test('match the camera: the whole fit runs to its end in a bounded number of renders', async () => {
+	// A stand-in renderer that always returns the camera's own picture: nothing can be closer, so nothing is changed
+	// beyond what the fit always writes, and the search still visits every step.
+	const [, camera] = pairStrong((lab) => lab, 60, 40);
+	const start = { whiteBalance: { mode: 'asShot' }, exposure: { ev: 0 }, tone: { curve: [[0, 0], [1, 1]], contrast: 1 }, saturation: 0, mixer: Object.fromEntries(BAND_NAMES.map((n) => [n, { hue: 0, saturation: 0, luminance: 0 }])) };
+	const res = await matchCamera(start, camera, async () => camera);
+	assert.ok(res.renders <= 32, `renders ${res.renders}`);
+	assert.ok(res.after <= res.before + 1e-9, `${res.before} → ${res.after}`);
+	assert.ok(!res.edit.vibrance && !res.edit.tone.gamutMap, JSON.stringify(res.edit.tone));
 });
 
 test('match the camera: nothing to fit is found as nothing', () => {

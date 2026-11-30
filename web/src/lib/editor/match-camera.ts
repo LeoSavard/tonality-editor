@@ -167,6 +167,92 @@ export function colourFit(s: Sample[]): { k: number; g: [number, number][]; n: n
 	return { k: x[0], g: [[x[1], x[2]], [x[3], x[4]], [x[5], x[6]]], n };
 }
 
+// ---- the mixer's bands -------------------------------------------------------------------------------------------
+
+/** The mixer's band centres on OKLab's hue circle (`develop/mixer.wgsl`'s `MIX_CENTERS`, radians), and the order of
+ *  the bands in an edit. On the scene the same bands are centred on the same colours in J, M, h
+ *  (`tonality_color::jmh::mix_centres`), so measuring them on the display in OKLab names the same colours. */
+export const MIX_CENTRES = [0.436, 0.96, 1.745, 2.443, 3.403, 4.538, 5.149, 5.76];
+export const BAND_NAMES = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'] as const;
+type BandName = (typeof BAND_NAMES)[number];
+
+/** A hue's two neighbouring bands and their raised-cosine weights, as the mixer blends them. */
+export function bandWeights(h: number): [number, number, number, number] {
+	const TAU = 2 * Math.PI;
+	h = ((h % TAU) + TAU) % TAU;
+	for (let i = 0; i < 8; i++) {
+		const j = (i + 1) % 8;
+		const c0 = MIX_CENTRES[i];
+		let c1 = MIX_CENTRES[j], hh = h;
+		if (j === 0) {
+			c1 += TAU;
+			if (hh < c0) hh += TAU;
+		}
+		if (hh >= c0 && hh < c1) {
+			const w0 = 0.5 + 0.5 * Math.cos((Math.PI * (hh - c0)) / (c1 - c0));
+			return [i, w0, j, 1 - w0];
+		}
+	}
+	return [0, 1, 1, 0];
+}
+
+/** Per band, what the camera did to the colours the band holds: the hue it turned them by (radians), the factor
+ *  their chroma took, and the lightness it added (OKLab), each weighted by how much of the band a pixel is and by
+ *  its chroma, so greys don't count. `weight` is the band's share of the coloured pixels. */
+export type BandStat = { weight: number; dh: number; ratio: number; dl: number };
+
+export function bandStats(s: Sample[]): BandStat[] {
+	const acc = Array.from({ length: 8 }, () => ({ w: 0, sin: 0, cos: 0, cr: 0, cc: 0, dl: 0 }));
+	let total = 0;
+	for (const p of s) {
+		if (p.clipped) continue;
+		const r = oklab(...p.r), c = oklab(...p.c);
+		if (r[0] < 0.12 || r[0] > 0.95) continue;
+		const cr = Math.hypot(r[1], r[2]), cc = Math.hypot(c[1], c[2]);
+		if (cr < 0.03) continue;
+		const g = Math.min(1, (cr - 0.03) / 0.05);
+		const [i, wi, j, wj] = bandWeights(Math.atan2(r[2], r[1]));
+		const dh = Math.atan2(c[2], c[1]) - Math.atan2(r[2], r[1]);
+		for (const [b, wb] of [[i, wi], [j, wj]] as const) {
+			const w = wb * g;
+			if (w <= 0) continue;
+			const a = acc[b];
+			a.w += w;
+			a.sin += w * Math.sin(dh);
+			a.cos += w * Math.cos(dh);
+			a.cr += w * cr;
+			a.cc += w * cc;
+			a.dl += w * (c[0] - r[0]);
+		}
+		total += g;
+	}
+	return acc.map((a) => ({
+		weight: total > 0 ? a.w / total : 0,
+		dh: a.w > 0 ? Math.atan2(a.sin, a.cos) : 0,
+		ratio: a.cr > 0 ? a.cc / a.cr : 1,
+		dl: a.w > 0 ? a.dl / a.w : 0
+	}));
+}
+
+/** A band's mixer values moved toward the camera by what `bandStats` measured: Hue by its turn (30° per 100),
+ *  Saturation by its chroma factor, Luminance by its lightness (0.15 per 100) — `damp` of the way, as the mixer on the
+ *  scene acts before the tones and the next round measures what is left. A band the photo hardly has is left as it
+ *  was. */
+export function bandUpdate(mixer: EditParams['mixer'], stats: BandStat[], damp = 0.8): EditParams['mixer'] {
+	const m = structuredClone(mixer);
+	const clamp = (v: number) => Math.max(-100, Math.min(100, Math.round(v)));
+	BAND_NAMES.forEach((name: BandName, i) => {
+		const st = stats[i];
+		if (st.weight < 0.02) return;
+		const b = m[name];
+		b.hue = clamp(b.hue + ((damp * st.dh * 180) / Math.PI / 30) * 100);
+		b.saturation = clamp(((1 + b.saturation / 100) * (1 + damp * (st.ratio - 1)) - 1) * 100);
+		b.luminance = clamp(b.luminance + ((damp * st.dl) / 0.15) * 100);
+	});
+	m.scene = true;
+	return m;
+}
+
 /** Gaussian elimination with partial pivoting. */
 function solveLinear(A: number[][], y: number[]): number[] | null {
 	const n = y.length;
@@ -238,7 +324,7 @@ export type MatchResult = { edit: EditParams; before: number; after: number; ren
 
 /** The parts of an edit that make its look, which matching the camera replaces; everything else (crop, lens,
  *  detail, retouch, masks, depth effects) is the photographer's and stays. */
-export const LOOK = ['whiteBalance', 'exposure', 'tone', 'mixer', 'saturation', 'colorGrading', 'presence', 'film', 'monochrome', 'grain', 'cameraProfile'] as const;
+export const LOOK = ['whiteBalance', 'exposure', 'tone', 'mixer', 'saturation', 'vibrance', 'primaries', 'colorGrading', 'presence', 'film', 'monochrome', 'grain', 'cameraProfile'] as const;
 
 /** `edit` with its look put back to the photo's defaults: where the fit starts. */
 export function withDefaultLook(edit: EditParams, defaults: EditParams): EditParams {
@@ -287,10 +373,25 @@ export function putLook(target: EditParams, fitted: EditParams): void {
 /** How wide the images compared are: small, so noise and a pixel's misregistration don't count, and quick. */
 export const COMPARE_WIDTH = 240;
 
+/** Where the search for the tone pad looks: X and Y (`Tone::per_channel`, `Tone::to_white`), each from 0 to 100. */
+export const PAD_GRID = [0, 50, 100];
+/** Vibrance tried, then halved or taken half again further where one helps. */
+export const VIBRANCE_STEPS = [-30, 30];
+
+const withPad = (e: EditParams, x: number, y: number): EditParams => {
+	const n = structuredClone(e);
+	n.tone = { ...n.tone, perChannel: x, toWhite: y };
+	return n;
+};
+
 /**
- * Fit `start`'s saturation, colour grading and tone curve so its render matches `camera`, the white balance left as
- * the camera set it. `start` should be the look to begin from (the photo's defaults, white balance as shot) with
- * nothing that moves pixels about (no crop): the two are compared pixel for pixel.
+ * Fit `start`'s look so its render matches `camera`, the white balance left as the camera set it: where the curves
+ * act (the tone pad's X and Y, a small search), the tone curve, Saturation and colour grading, the mixer's eight bands
+ * on the scene (`Mixer::scene`), Vibrance, and whether colour beyond the display is compressed or clipped
+ * (`Tone::gamut_map`). Each choice is kept only where it brings the render closer. Primaries are left to the
+ * photographer: the bands already carry what a camera does colour by colour. `start` should be the look to begin
+ * from (the photo's defaults, white balance as shot) with nothing that moves pixels about (no crop): the two are
+ * compared pixel for pixel.
  */
 export async function matchCamera(start: EditParams, camera: Img, render: Render, progress?: (step: string) => void): Promise<MatchResult> {
 	let renders = 0;
@@ -300,26 +401,84 @@ export async function matchCamera(start: EditParams, camera: Img, render: Render
 	};
 	let col: Colour = { k: 1, g: [[0, 0], [0, 0], [0, 0]] };
 	const identity: [number, number][] = [[0, 0], [1, 1]];
+	let base = structuredClone(start);
 
 	progress?.('Comparing with the camera…');
-	let s = await look(withLook(start, col, identity));
+	let s = await look(withLook(base, col, identity));
 	const before = distance(s);
-	// 1. Light: the curve from the render as it is, so the colour is fitted on the camera's tones.
-	let curve = curveFrom(s);
-	// 2. Colour: solved directly, then once more on the result, which takes up what rounding and clipping left.
+	// 1–2. Where the curves act, the tone curve and the colour, together: a spot of the pad is judged only once its
+	// curve and colour are fitted on it, since a spot that looks closest before them can end further away (found on a
+	// D5 photo: 100/0 led the curve-only comparison and finished 0.3 behind 0/0). X is tried along the bottom of the
+	// pad, then Y above the best X.
+	const fitAt = async (x: number, y: number, first?: Sample[]) => {
+		const e = withPad(base, x, y);
+		let c0: Colour = { k: 1, g: [[0, 0], [0, 0], [0, 0]] };
+		const c = curveFrom(first ?? (await look(withLook(e, c0, identity))));
+		let si = await look(withLook(e, c0, c));
+		const f = colourFit(si);
+		c0 = heldBy(withLook(e, { k: f.k, g: f.g }, c));
+		si = await look(withLook(e, c0, c));
+		return { d: distance(si), x, y, curve: c, col: c0, s: si };
+	};
+	progress?.('Finding where the curves act…');
+	const plain = !base.tone.perChannel && !base.tone.toWhite;
+	let best = await fitAt(0, 0, plain ? s : undefined);
+	for (const x of PAD_GRID.slice(1)) {
+		const r = await fitAt(x, 0);
+		if (r.d < best.d) best = r;
+	}
+	for (const y of PAD_GRID.slice(1)) {
+		const r = await fitAt(best.x, y);
+		if (r.d < best.d) best = r;
+	}
+	base = withPad(base, best.x, best.y);
+	let curve = best.curve;
+	col = best.col;
+	s = best.s;
+	// The colour once more on the chosen spot, which takes up what rounding and clipping left.
 	progress?.('Matching the colour…');
-	s = await look(withLook(start, col, curve));
-	for (let round = 0; round < 2; round++) {
+	{
 		const f = colourFit(s);
 		// The render is already k·r + Σw·g; the camera is k₂ times that plus Σw·g₂.
-		col = { k: col.k * f.k, g: col.g.map(([a, b], i) => [f.k * a + f.g[i][0], f.k * b + f.g[i][1]]) };
-		col = heldBy(withLook(start, col, curve));
-		s = await look(withLook(start, col, curve));
+		const next = heldBy(withLook(base, { k: col.k * f.k, g: col.g.map(([a, b], i) => [f.k * a + f.g[i][0], f.k * b + f.g[i][1]]) }, curve));
+		const sn = await look(withLook(base, next, curve));
+		if (distance(sn) < distance(s)) {
+			col = next;
+			s = sn;
+		}
 	}
-	// 3. Light again, on the colour as fitted: the curve's points moved to where the camera has them.
+	// 3. Colour by colour: the mixer's bands on the scene, measured and moved twice.
+	progress?.('Matching each colour…');
+	for (let round = 0; round < 2; round++) {
+		const e = structuredClone(base);
+		e.mixer = bandUpdate(base.mixer, bandStats(s));
+		const se = await look(withLook(e, col, curve));
+		if (distance(se) < distance(s)) {
+			base = e;
+			s = se;
+		}
+	}
+	// 4. Vibrance, and 5. compressed or clipped colour: each kept only where it helps.
+	progress?.('Matching the colourfulness…');
+	let d = distance(s);
+	const keep = async (e: EditParams) => {
+		const se = await look(withLook(e, col, curve));
+		const de = distance(se);
+		if (de < d) {
+			base = e;
+			s = se;
+			d = de;
+		}
+	};
+	for (const v of VIBRANCE_STEPS) await keep({ ...structuredClone(base), vibrance: v });
+	if (base.vibrance) for (const v of [base.vibrance / 2, base.vibrance * 1.5]) await keep({ ...structuredClone(base), vibrance: Math.round(v) });
+	const g = structuredClone(base);
+	g.tone = { ...g.tone, gamutMap: 100 };
+	await keep(g);
+	// 6. Light again, on the colour as fitted: the curve's points moved to where the camera has them.
 	progress?.('Matching the light…');
 	curve = curveFrom(s, curve);
-	const edit = withLook(start, col, curve);
+	const edit = withLook(base, col, curve);
 	const after = distance(await look(edit));
 	return { edit, before, after, renders };
 }
