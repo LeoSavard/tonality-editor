@@ -21,6 +21,33 @@ back"). Where it stands is the next section.
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
 
+## The rendering pipeline, being built (2026-11-30), branch `ux-build`
+
+The owner's goal: replicate a camera's rendering 1:1 when wanted, go well past it (dramatic or subdued) otherwise,
+film-simulation-like looks made in-house, no maker profiles inside Tonalité. The study behind it is
+`docs/research/{camera-colour-fit,camera-rendering-model,rendering-pipeline}.md` (the `tonality-camfit` tool, run on
+the owner's whole library; records on `/mnt/scratch/camfit/library`) and the Claude Doc "A unified rendering pipeline
+for Tonalité". The plan is nine stages in three bands (scene, look, display).
+
+Owner's decisions (2026-11-30): colour independent of contrast **stays in the tone pad** (X, Y); the perceptual
+space is **CAM16 J, M, h** (blind A/B: preferred 10 to 4, 8 to 1 where bright colours bleach); the Pi is not a
+priority.
+
+Built, each with Rust reference, GPU test and parity case (all 43 cases pass in Chromium on the GPU and SwiftShader):
+
+| Stage | What | Commit |
+|---|---|---|
+| 2 | A never-edited Fujifilm DR200/DR400 photo opens at the camera's brightness (`tonality_raw::intent`, shown as Exposure) | `333cb49` |
+| — | J, M, h: `tonality_color::jmh`, `shaders/common/jmh.wgsl` (constants checked by a test) | `3c9b408` |
+| 8 | The pad's Y takes bright colours to white in J, M, h (edits with Y > 0 render a little differently) | `3c9b408` |
+| 9 | `Tone::gamut_map`: colour beyond the display compressed at constant J and h; the Out-of-gamut colour slider under the pad (0 = Clip, today's rendering) | `d8398a0`, `59551dd` |
+
+Next, in order: (4–6) the look stage before tone in J, M, h — primaries, per-hue hue/chroma/lightness, a vibrance
+curve — with Mixer and Grading moved in behind a version field; Match the camera fitting the pad's X and Y, the
+gamut mapping and the look stage; then the defaults for new photos (tone scale, X, Y, gamut) chosen by the owner by
+eye in an A/B. Stage 7 needs no new code: Contrast, Blacks and Whites already are the tone scale's parameters; what
+differs from the cameras is their defaults.
+
 ## Integration plan, part 3: the installer (2026-11-15)
 
 [INTEGRATION-PLAN-3.md](INTEGRATION-PLAN-3.md). Steps A–D are built, on branch `install-plan` (#22), one commit
