@@ -835,6 +835,95 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
+/// A photo rendered at the editor's defaults (lens correction at 100 %), `edge` on its long side, linear Display P3:
+/// for comparisons made on whole pictures (`crate::abspace`).
+pub(crate) fn render_default(
+    path: &Path,
+    rel: &str,
+    edge: u32,
+    lensfun: &tonality_raw::lensfun::Database,
+) -> Result<Image> {
+    let tmp = std::env::temp_dir().join(format!("camfit-render-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp)?;
+    let mut et = ExifTool::start()?;
+    let p = prepare(&mut et, path, rel, &tmp, lensfun, false)
+        .map_err(|f| anyhow::anyhow!("{}: {}", f.stage, f.error))?;
+    let _ = std::fs::remove_dir_all(&tmp);
+    let gpu = tonality_engine::Gpu::new_headless()?;
+    let ingest = tonality_engine::Ingest::new(&gpu)?;
+    let develop = tonality_engine::DevelopPass::new(&gpu)?;
+    let m = &p.mosaic;
+    let mul = p.color.as_shot_mul;
+    let input = tonality_engine::MosaicInput {
+        width: m.width,
+        height: m.height,
+        data: &m.data,
+        black: m.black,
+        white: m.white,
+        pattern: m.pattern,
+        period: m.period,
+    };
+    let mut proxy = ingest
+        .proxy(&gpu, &input, [mul[0] as f32, 1.0, mul[2] as f32], edge)?
+        .oriented(m.flip);
+    if let Some(profile) = &p.lens {
+        let lens = tonality_color::params::Lens {
+            profile: profile.id.clone(),
+            distortion: 100.0,
+            lateral_ca: 100.0,
+            vignetting: 100.0,
+        };
+        let e = tonality_color::lens::effective(
+            profile,
+            &lens,
+            p.sensor[0] as f64 / p.sensor[1] as f64,
+        );
+        let params = tonality_color::lens::pack(
+            &e,
+            profile.center,
+            [proxy.width, proxy.height],
+            m.flip,
+            [0.0; 2],
+            [0.0; 2],
+        );
+        let pass = tonality_engine::lens::LensPass::new(&gpu)?;
+        let src = tonality_engine::upload_rgba16(&gpu, &proxy);
+        proxy = tonality_engine::read_rgba16(
+            &gpu,
+            &pass.apply(&gpu, &src, &params, [proxy.width, proxy.height]),
+        )?;
+    }
+    let packed = tonality_color::params::pack_with(
+        &tonality_color::EditParams::default(),
+        &p.color,
+        p.kind,
+        tonality_color::DisplaySpace::DisplayP3,
+        &tonality_color::params::Provided::default(),
+    );
+    let rendered = develop.render(
+        &gpu,
+        &tonality_engine::upload_rgba16(&gpu, &proxy),
+        &packed.uniform,
+        &packed.lut,
+        &tonality_engine::Masks {
+            mono: &packed.mono_lut,
+            ..tonality_engine::Masks::none()
+        },
+    )?;
+    let img = tonality_engine::read_rgba16(&gpu, &rendered)?;
+    Ok(Image {
+        w: img.width,
+        h: img.height,
+        px: img
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| [c[0], c[1], c[2]])
+            .collect(),
+    })
+}
+
 /// One photo, GPU side: Tonalité's render at the editor's defaults, then the comparison.
 fn measure(
     gpu: &tonality_engine::Gpu,

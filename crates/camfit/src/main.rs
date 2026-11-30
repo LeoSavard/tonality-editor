@@ -11,6 +11,7 @@
 //! `scan` lists a library's RAWs in the years given; `copy` copies them (the library is only read); `analyse`
 //! measures each photo, resumably; `fit` makes the tables and the report (`report.md`, `fit.json`, `luts/`).
 
+mod abspace;
 mod analyse;
 mod colour;
 mod curves;
@@ -105,6 +106,13 @@ fn main() -> Result<()> {
             })?;
         }
         "curves" => curves::run(&a.path("--out")?)?,
+        "ab-space" => abspace::run(
+            &a.path("--photos")?,
+            &a.path("--library")?,
+            &a.path("--out")?,
+            &a.path("--key")?,
+            a.value("--lensfun").map(PathBuf::from).as_deref(),
+        )?,
         "pipelines" => pipelines::run(&a.path("--out")?)?,
         "matrices" => matrix::run(&a.path("--out")?)?,
         "verify" => record::verify(&a.path("--out")?)?,

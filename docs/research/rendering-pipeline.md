@@ -57,6 +57,16 @@ every hue paler, warm colours lighter) are small on held-out photos (0–0.05) a
 Scene (1 sensor to scene colour; 2 exposure from the camera's intent; 3 scene light) → Look, in a perceptual space,
 before tone (4 primaries, a white-keeping 3×3; 5 per-hue hue, chroma and lightness with a vibrance curve; 6 grading)
 → Display (7 tone scale: grey, contrast, toe, shoulder; 8 colour through tone: chroma by lightness and how much
-contrast adds colour, replacing the pad; 9 gamut compression at constant hue, then output). Match the camera fits 2,
+contrast adds colour — the tone pad's X and Y, kept as they are (owner, 2026-11-30); 9 gamut compression at constant hue, then output). Match the camera fits 2,
 4, 5, 7, 8 from the photo's own JPEG, with an optional residual table for an exact match. Order of work and the
 choices left to the owner by eye: the Claude Doc's last section.
+
+## Decisions and the A/B (2026-11-30)
+
+- **Colour independent of contrast stays in the tone pad** (owner): stage 8 is the pad's X and Y; the rendering
+  system is not overhauled for it.
+- **The perceptual space** is chosen by a blind A/B: `tonality-camfit ab-space` renders twelve of the owner's
+  photos (picked by statistics: most colour outside sRGB, most blue, most chroma) at the editor's defaults, then
+  three operations — chroma ×1.5, highlights bleached toward white, Display P3 into sRGB at constant hue with a soft
+  knee — in OKLab and in CAM16-UCS's J, M, h (written from Li et al. 2017; checked against colour-science's
+  documented example). Served on the home server's tailnet address only; the photos stay on the owner's network.
