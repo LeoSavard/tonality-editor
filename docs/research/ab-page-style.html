@@ -1,0 +1,89 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- The colour-space A/B page (2026-11-30), kept as the owner's reference for restyling the editor: squircle cards
+     and a neutral mid-grey palette. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colour space A/B</title>
+<style>
+  :root { --bg: #3a3a3a; --card: #444; --ink: #eee; --quiet: #bbb; --line: #5a5a5a; --pick: #8fb3e8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, sans-serif; }
+  header, main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 4px 0 8px; }
+  p { margin: 6px 0; color: var(--quiet); }
+  .progress { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 8px 16px; border-bottom: 1px solid var(--line); font-weight: 600; }
+  .row { background: var(--card); border-radius: 10px; margin: 16px 0; padding: 12px; }
+  .row h2 { font-size: 16px; margin: 0 0 4px; }
+  .hint { font-size: 13px; }
+  .frame { position: relative; margin: 10px 0; cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .frame img { width: 100%; height: auto; display: block; border-radius: 6px; }
+  .tag { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,.65); color: #fff; font-weight: 700; padding: 2px 10px; border-radius: 12px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { flex: 1 1 auto; min-height: 44px; border: 1px solid var(--line); background: #333; color: var(--ink); border-radius: 8px; font: inherit; padding: 6px 12px; }
+  button.on { border-color: var(--pick); background: #2f3f55; }
+  .flip button { flex: 0 1 120px; }
+  .saved { font-size: 13px; color: var(--pick); min-height: 18px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Colour space A/B</h1>
+  <p>Each row is one of your photos with one colour operation, made in two perceptual spaces. Which is which is hidden. Tap the picture (or A and B) to flip between them, then choose.</p>
+  <p><b>What to look for.</b> Vivid: when colours are boosted, do they keep their hue (skies stay blue rather than turning purple or cyan, skin stays skin, reds stay red)? Highlights bleached: do bright colours fade to white naturally, keeping their hue as they fade? Into sRGB: are the most saturated colours (lights, flowers, skies) still believable, without hue shifts or flat patches?</p>
+  <p>Some rows differ only slightly; “same” is a good answer there. Your choices are saved on the home server as you go.</p>
+</header>
+<div class="progress" id="progress">Loading…</div>
+<main id="rows"></main>
+<script>
+const store = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+const saved = (() => { try { return JSON.parse((store && store.getItem('ab-choices')) || '{}'); } catch (e) { return {}; } })();
+function remember() { try { store && store.setItem('ab-choices', JSON.stringify(saved)); } catch (e) {} }
+function progress(total) {
+  document.getElementById('progress').textContent = `${Object.keys(saved).length} of ${total} rows chosen`;
+}
+fetch('manifest.json', {cache: 'no-store'}).then(r => r.json()).then(rows => {
+  const main = document.getElementById('rows');
+  for (const r of rows) {
+    const el = document.createElement('section');
+    el.className = 'row';
+    el.innerHTML = `<h2></h2><div class="hint"></div>
+      <div class="frame"><img alt="" loading="lazy"><span class="tag">A</span></div>
+      <div class="bar flip"><button data-side="a" class="on">A</button><button data-side="b">B</button></div>
+      <div class="bar" style="margin-top:8px"><button data-choice="a">A is better</button><button data-choice="same">Same</button><button data-choice="b">B is better</button></div>
+      <div class="saved"></div>`;
+    el.querySelector('h2').textContent = r.title;
+    const img = el.querySelector('img'), tag = el.querySelector('.tag');
+    let side = 'a';
+    const show = s => {
+      side = s; img.src = s === 'a' ? r.a : r.b; tag.textContent = s.toUpperCase();
+      el.querySelectorAll('[data-side]').forEach(b => b.classList.toggle('on', b.dataset.side === s));
+    };
+    // Load B once so flipping is instant.
+    new Image().src = r.b;
+    show('a');
+    el.querySelector('.frame').addEventListener('click', () => show(side === 'a' ? 'b' : 'a'));
+    el.querySelectorAll('[data-side]').forEach(b => b.addEventListener('click', () => show(b.dataset.side)));
+    const mark = c => {
+      el.querySelectorAll('[data-choice]').forEach(b => b.classList.toggle('on', b.dataset.choice === c));
+      el.querySelector('.saved').textContent = c ? 'Saved' : '';
+    };
+    if (saved[r.id]) mark(saved[r.id]);
+    el.querySelectorAll('[data-choice]').forEach(b => b.addEventListener('click', () => {
+      const c = b.dataset.choice;
+      fetch('choice', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({row: r.id, choice: c})})
+        .then(res => {
+          if (!res.ok) throw new Error(res.status);
+          saved[r.id] = c; remember(); mark(c); progress(rows.length);
+        })
+        .catch(() => { el.querySelector('.saved').textContent = 'Not saved: the server did not answer. Try again.'; });
+    }));
+    main.appendChild(el);
+  }
+  progress(rows.length);
+}).catch(() => { document.getElementById('progress').textContent = 'Could not load the rows.'; });
+</script>
+</body>
+</html>

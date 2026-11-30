@@ -70,3 +70,13 @@ choices left to the owner by eye: the Claude Doc's last section.
   three operations — chroma ×1.5, highlights bleached toward white, Display P3 into sRGB at constant hue with a soft
   knee — in OKLab and in CAM16-UCS's J, M, h (written from Li et al. 2017; checked against colour-science's
   documented example). Served on the home server's tailnet address only; the photos stay on the owner's network.
+
+**Result (owner, 2026-11-30, 36 rows, blind):** CAM16 JMh preferred on 10 rows, OKLab on 4, the same on 22.
+Highlights bleached toward white: JMh 8, OKLab 1, same 3. Vivid: JMh 2, OKLab 3, same 7. Into sRGB: the same on all
+12. JMh wins where colour approaches white and loses nowhere that matters; the two are indistinguishable for chroma
+boosts and gamut mapping. Recommendation: one space, JMh, for the look stages, the path to white and gamut mapping,
+at some extra GPU arithmetic per pixel, to be measured on the Pi. The bleach rows also differ in where the fade
+starts (each space's own lightness), so part of the preference may be for J as the lightness that drives it.
+
+The A/B page's look (squircle cards, a neutral mid-grey palette) pleased the owner as a direction for the editor:
+`ab-page-style.html`.
