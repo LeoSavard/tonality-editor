@@ -161,6 +161,12 @@ pub(crate) fn centre_of(out: &Path, r: &Record) -> Option<Centre> {
     if let Some(o) = h.tags.as_object() {
         for (k, v) in o {
             let name = k.rsplit(':').next().unwrap_or(k);
+            // Sony's own colour matrix: it tells a ZV-1 before its service from after (another calibration).
+            if k == "SR2SubIFD:ColorMatrix"
+                && let Some(s) = v.as_str()
+            {
+                tone.insert("Calibration".into(), s.chars().take(16).collect());
+            }
             if TONE_TAGS.contains(&name) {
                 let v = match v {
                     serde_json::Value::String(s) => s.clone(),

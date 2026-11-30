@@ -20,6 +20,7 @@ mod floor;
 mod grid;
 mod library;
 mod matrix;
+mod pipelines;
 mod record;
 
 use anyhow::{Context, Result, bail};
@@ -104,6 +105,7 @@ fn main() -> Result<()> {
             })?;
         }
         "curves" => curves::run(&a.path("--out")?)?,
+        "pipelines" => pipelines::run(&a.path("--out")?)?,
         "matrices" => matrix::run(&a.path("--out")?)?,
         "verify" => record::verify(&a.path("--out")?)?,
         "floor" => floor::run(&a.path("--out")?, a.number("--sample", 200)?)?,
