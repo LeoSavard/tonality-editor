@@ -2474,6 +2474,15 @@ mod tests {
                     halation,
                     ..Film::default()
                 }),
+                // The glow as the film puts it, through the rendering that keeps each pixel's colour: a new
+                // edit's compresses a red beyond the display at its lightness, which lifts green with it.
+                tone: tonality_color::params::Tone {
+                    per_channel: 0.0,
+                    to_white: 0.0,
+                    gamut_map: 0.0,
+                    camera_points: false,
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             let p = tonality_color::pack(

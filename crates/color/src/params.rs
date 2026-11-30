@@ -592,23 +592,34 @@ pub struct Tone {
     /// pixel's luminance: its colour ratios kept, so contrast never adds colour and a bright colour never turns
     /// white. 100 is R, G and B apart with the hue held — the largest and smallest channel through the curves,
     /// the middle one placed between them where it was — so contrast adds colour and bright colours run to
-    /// white, as a camera's or most raw developers' curves do. Between, a blend. A RAW only. Absent is 0.
-    #[serde(skip_serializing_if = "is_zero")]
+    /// white, as a camera's or most raw developers' curves do. Between, a blend. A RAW only. Absent is 0 (an edit
+    /// saved before it existed); a new edit starts at `NEW_PER_CHANNEL`.
+    #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub per_channel: f64,
     /// 0–100: the bright tones' colour taken toward neutral at their own luminance — so toward white — the more
-    /// the nearer white they are (from the middle of the encoded range up). A RAW only. Absent is 0.
-    #[serde(skip_serializing_if = "is_zero")]
+    /// the nearer white they are (from the middle of the encoded range up). A RAW only. Absent is 0; a new edit
+    /// starts at `NEW_TO_WHITE`.
+    #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub to_white: f64,
     /// 0–100: how colours beyond the display meet its edge. 0, the rendering since the start, clips each channel at
     /// the display's ceiling. Above 0, colourfulness is compressed toward the display's edge at constant lightness
     /// and hue in J, M, h (`jmh::gamut_map`): a soft knee from `1 − 0.25 × amount` of the way to the edge, so at 100
     /// from three quarters of it, as in the owner's A/B (docs/research/rendering-pipeline.md). A saturated light
-    /// keeps its hue instead of turning as one channel clips. A RAW only. Absent is 0.
-    #[serde(skip_serializing_if = "is_zero")]
+    /// keeps its hue instead of turning as one channel clips. A RAW only. Absent is 0; a new edit starts at 100.
+    #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub gamut_map: f64,
+    /// Where Blacks and Whites at 0 put black and white. Absent (false), the rendering since the start:
+    /// `DEFAULT_BLACK_EV` and `DEFAULT_WHITE_EV`. True, the cameras' points, `CAMERA_BLACK_EV` and
+    /// `CAMERA_WHITE_EV`: a deeper toe and a later shoulder. The sliders move both from wherever they sit, by the
+    /// same stops (`black_ev` and `white_ev` keep their meaning as slider positions), so an edit saved before keeps
+    /// its look and a new one reads 0 at its start. A new edit starts with it. A RAW only: a developed file's
+    /// tones are its own (`display_tone`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub camera_points: bool,
 }
 
 /// Where the default tone curve puts black and white, in stops from middle grey. The Blacks and Whites sliders
@@ -620,6 +631,20 @@ pub const DEFAULT_BLACK_EV: f64 = -8.0;
 /// 4.5 — `0.18 × 2^4.5`, four times saturation — and the measured consequence was that **nothing in a render
 /// reached white at all**: 0 of 196 frames held a single pixel there (`docs/history/ROADMAP.md`).
 pub const DEFAULT_WHITE_EV: f64 = 3.63;
+
+/// Where black and white sit with `Tone::camera_points`, in stops from middle grey: the tone curve the cameras
+/// draw, fitted to their median curve over the owner's library with a blown highlight kept at white (black −5.8,
+/// white 4.65: as sliders on the old points, Blacks −73 and Whites −51). Chosen with the tone pad at
+/// `NEW_PER_CHANNEL`, `NEW_TO_WHITE` and Out-of-gamut colour at 100, by the owner's blind A/B of the defaults a
+/// new photo starts with (2026-11-30, 11 photos, 33 pairs): that start against the rendering before, 8 to 3; against
+/// the same points with the pad at its corner, 6 to 3, 2 the same (docs/research/rendering-pipeline.md).
+pub const CAMERA_BLACK_EV: f64 = -5.8;
+/// See `CAMERA_BLACK_EV`.
+pub const CAMERA_WHITE_EV: f64 = 4.65;
+/// The tone pad's X and Y a new edit starts at: the cameras' average (docs/research/rendering-pipeline.md).
+pub const NEW_PER_CHANNEL: f64 = 50.0;
+/// See `NEW_PER_CHANNEL`.
+pub const NEW_TO_WHITE: f64 = 25.0;
 
 /// The shoulder the rendering has above middle grey (`develop/tone.wgsl` mirrors it), chosen from pictures against orders 2 and 4
 /// (`docs/history/ROADMAP.md`, "Tone curve above middle grey"): 2 gives most of the straight segment away, 4 buys
@@ -635,9 +660,27 @@ impl Default for Tone {
             curve: vec![[0.0, 0.0], [1.0, 1.0]],
             highlights: 0.0,
             shadows: 0.0,
-            per_channel: 0.0,
-            to_white: 0.0,
-            gamut_map: 0.0,
+            // A new edit's start (`CAMERA_BLACK_EV`); a field absent from a saved edit is 0, so the edits saved
+            // before keep the rendering they had.
+            per_channel: NEW_PER_CHANNEL,
+            to_white: NEW_TO_WHITE,
+            gamut_map: 100.0,
+            camera_points: true,
+        }
+    }
+}
+
+impl Tone {
+    /// Black and white in stops from middle grey, before a stock moves black: the sliders' positions
+    /// (`black_ev`, `white_ev`) from the points they sit on (`camera_points`).
+    pub fn points(&self) -> (f64, f64) {
+        if self.camera_points {
+            (
+                self.black_ev - DEFAULT_BLACK_EV + CAMERA_BLACK_EV,
+                self.white_ev - DEFAULT_WHITE_EV + CAMERA_WHITE_EV,
+            )
+        } else {
+            (self.black_ev, self.white_ev)
         }
     }
 }
@@ -1673,19 +1716,20 @@ fn tone_params(
         // where white went, and `display_tone` grades what is there.
         return display_tone(edit);
     }
-    let (mut black, mut k) = (t.black_ev, CONTRAST_SCALE);
+    let (points_black, white) = t.points();
+    let (mut black, mut k) = (points_black, CONTRAST_SCALE);
     // A stock's print puts its fog just above paper black, half a stop under the floor its toe flattens the
     // shadows into, as a printer chooses exposure and grade for a negative; Blacks still moves it from there. The
     // steepness follows the narrower range, so the midtones keep the contrast they have without a stock.
     if let Some(curve) = stock {
-        black = (black - DEFAULT_BLACK_EV + curve.floor() - 0.5).min(t.white_ev - 1.0);
-        k *= (t.white_ev - black) / (t.white_ev - t.black_ev);
+        black = (t.black_ev - DEFAULT_BLACK_EV + curve.floor() - 0.5).min(white - 1.0);
+        k *= (white - black) / (white - points_black);
     }
     [
         black as f32,
-        t.white_ev as f32,
+        white as f32,
         k as f32,
-        tone::pivot_for(black, t.white_ev, k) as f32,
+        tone::pivot_for(black, white, k) as f32,
     ]
 }
 
@@ -2225,6 +2269,7 @@ mod tests {
             *bytemuck::from_bytes::<DevelopParams>(&p.uniform)
         };
         let mut e = EditParams::default();
+        e.tone.gamut_map = 0.0;
         let rest = packed(&e, SourceKind::Raw);
         assert_eq!(rest.pipeline, [0.0; 4]);
         e.vibrance = 50.0;
@@ -2260,6 +2305,12 @@ mod tests {
             u.pipeline[0]
         };
         let mut e = EditParams::default();
+        assert_eq!(
+            amount(&e, SourceKind::Raw),
+            1.0,
+            "a new edit starts compressed"
+        );
+        e.tone.gamut_map = 0.0;
         assert_eq!(amount(&e, SourceKind::Raw), 0.0);
         e.tone.gamut_map = 100.0;
         assert_eq!(amount(&e, SourceKind::Raw), 1.0);
@@ -2268,7 +2319,8 @@ mod tests {
         // A developed file's colours were placed by what wrote it.
         assert_eq!(amount(&e, SourceKind::Developed), 0.0);
         // Absent from the sidecar at 0, so existing edits keep their ETag.
-        let json = serde_json::to_string(&EditParams::default()).unwrap();
+        e.tone.gamut_map = 0.0;
+        let json = serde_json::to_string(&e).unwrap();
         assert!(!json.to_lowercase().contains("gamut"), "{json}");
     }
 
@@ -2588,8 +2640,8 @@ mod tests {
         assert_eq!(
             (l.tone_map[0], l.tone_map[1]),
             (
-                (DEFAULT_BLACK_EV + 0.9) as f32,
-                (DEFAULT_WHITE_EV - 1.0) as f32
+                (CAMERA_BLACK_EV + 0.9) as f32,
+                (CAMERA_WHITE_EV - 1.0) as f32
             )
         );
         assert_eq!(l.mixer[5][1], 0.5);
@@ -3048,5 +3100,60 @@ mod tests {
             let (d, table) = at(&e, source, &with);
             assert!(table.is_empty() && d.slide == [0.0; 4] && d.slide_tone == [0.0; 4]);
         }
+    }
+
+    /// A new edit starts at the owner's choice of defaults; an edit saved before, which has none of the new fields,
+    /// keeps the rendering it had; Blacks and Whites move both points alike; a developed file is untouched.
+    #[test]
+    fn new_edits_start_at_the_cameras_points_and_old_ones_keep_theirs() {
+        let camera = crate::camera::nikon_d850();
+        let tone_of = |e: &EditParams, kind| {
+            let p = pack(e, &camera, kind, DisplaySpace::Srgb);
+            bytemuck::from_bytes::<DevelopParams>(&p.uniform).tone
+        };
+        let new = EditParams::default();
+        let t = tone_of(&new, SourceKind::Raw);
+        assert_eq!(
+            (t[0], t[1]),
+            (CAMERA_BLACK_EV as f32, CAMERA_WHITE_EV as f32)
+        );
+        let saved = serde_json::to_value(&new).unwrap();
+        assert_eq!(serde_json::from_value::<EditParams>(saved).unwrap(), new);
+
+        // An edit as saved before: every field the tone had then, none of the new ones.
+        let mut old_json = serde_json::to_value(&new).unwrap();
+        let tone = old_json["tone"].as_object_mut().unwrap();
+        for k in ["perChannel", "toWhite", "gamutMap", "cameraPoints"] {
+            tone.remove(k);
+        }
+        let old: EditParams = serde_json::from_value(old_json).unwrap();
+        assert_eq!(
+            (
+                old.tone.per_channel,
+                old.tone.to_white,
+                old.tone.gamut_map,
+                old.tone.camera_points
+            ),
+            (0.0, 0.0, 0.0, false)
+        );
+        let t = tone_of(&old, SourceKind::Raw);
+        assert_eq!(
+            (t[0], t[1]),
+            (DEFAULT_BLACK_EV as f32, DEFAULT_WHITE_EV as f32)
+        );
+
+        let mut moved = new.clone();
+        moved.tone.black_ev -= 1.5;
+        moved.tone.white_ev += 0.5;
+        let t = tone_of(&moved, SourceKind::Raw);
+        assert!(
+            (t[0] - (CAMERA_BLACK_EV - 1.5) as f32).abs() < 1e-6
+                && (t[1] - (CAMERA_WHITE_EV + 0.5) as f32).abs() < 1e-6
+        );
+
+        assert_eq!(
+            tone_of(&new, SourceKind::Developed),
+            tone_of(&old, SourceKind::Developed)
+        );
     }
 }

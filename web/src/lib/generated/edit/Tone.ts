@@ -16,12 +16,14 @@ highlights?: number, shadows?: number,
  * pixel's luminance: its colour ratios kept, so contrast never adds colour and a bright colour never turns
  * white. 100 is R, G and B apart with the hue held — the largest and smallest channel through the curves,
  * the middle one placed between them where it was — so contrast adds colour and bright colours run to
- * white, as a camera's or most raw developers' curves do. Between, a blend. A RAW only. Absent is 0.
+ * white, as a camera's or most raw developers' curves do. Between, a blend. A RAW only. Absent is 0 (an edit
+ * saved before it existed); a new edit starts at `NEW_PER_CHANNEL`.
  */
 perChannel?: number, 
 /**
  * 0–100: the bright tones' colour taken toward neutral at their own luminance — so toward white — the more
- * the nearer white they are (from the middle of the encoded range up). A RAW only. Absent is 0.
+ * the nearer white they are (from the middle of the encoded range up). A RAW only. Absent is 0; a new edit
+ * starts at `NEW_TO_WHITE`.
  */
 toWhite?: number, 
 /**
@@ -29,6 +31,15 @@ toWhite?: number,
  * the display's ceiling. Above 0, colourfulness is compressed toward the display's edge at constant lightness
  * and hue in J, M, h (`jmh::gamut_map`): a soft knee from `1 − 0.25 × amount` of the way to the edge, so at 100
  * from three quarters of it, as in the owner's A/B (docs/research/rendering-pipeline.md). A saturated light
- * keeps its hue instead of turning as one channel clips. A RAW only. Absent is 0.
+ * keeps its hue instead of turning as one channel clips. A RAW only. Absent is 0; a new edit starts at 100.
  */
-gamutMap?: number, };
+gamutMap?: number, 
+/**
+ * Where Blacks and Whites at 0 put black and white. Absent (false), the rendering since the start:
+ * `DEFAULT_BLACK_EV` and `DEFAULT_WHITE_EV`. True, the cameras' points, `CAMERA_BLACK_EV` and
+ * `CAMERA_WHITE_EV`: a deeper toe and a later shoulder. The sliders move both from wherever they sit, by the
+ * same stops (`black_ev` and `white_ev` keep their meaning as slider positions), so an edit saved before keeps
+ * its look and a new one reads 0 at its start. A new edit starts with it. A RAW only: a developed file's
+ * tones are its own (`display_tone`).
+ */
+cameraPoints?: boolean, };

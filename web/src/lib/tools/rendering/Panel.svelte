@@ -38,7 +38,7 @@ On an upright phone the pad fills the tool sheet. -->
 				{#if developed}
 					A JPEG, HEIC or other developed file keeps the tones it was given; the pad acts on RAW files.
 				{:else}
-					Drag the marker. Right: the curves act on red, green and blue apart, so contrast adds colour. Up: bright colours run to white. The corner bottom left is the rendering every photo starts with.
+					Drag the marker. Right: the curves act on red, green and blue apart, so contrast adds colour. Up: bright colours run to white. A new photo starts at X 50, Y 25, the cameras' average.
 				{/if}
 			</p>
 		{/if}
@@ -52,7 +52,7 @@ On an upright phone the pad fills the tool sheet. -->
 			value={gamut}
 			min={0}
 			max={100}
-			defaultValue={0}
+			defaultValue={100}
 			disabled={developed || ed.readOnly}
 			format={(v) => (v === 0 ? 'Clip' : `${Math.round(v)}`)}
 			onchange={setGamut}

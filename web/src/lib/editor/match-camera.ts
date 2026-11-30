@@ -472,8 +472,9 @@ export async function matchCamera(start: EditParams, camera: Img, render: Render
 	};
 	for (const v of VIBRANCE_STEPS) await keep({ ...structuredClone(base), vibrance: v });
 	if (base.vibrance) for (const v of [base.vibrance / 2, base.vibrance * 1.5]) await keep({ ...structuredClone(base), vibrance: Math.round(v) });
+	// The other choice from the start's: a new photo starts compressed (100), an older edit clipped (0).
 	const g = structuredClone(base);
-	g.tone = { ...g.tone, gamutMap: 100 };
+	g.tone = { ...g.tone, gamutMap: base.tone.gamutMap ? 0 : 100 };
 	await keep(g);
 	// 6. Light again, on the colour as fitted: the curve's points moved to where the camera has them.
 	progress?.('Matching the light…');

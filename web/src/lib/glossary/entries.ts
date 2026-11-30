@@ -113,10 +113,11 @@ export const ENTRIES: Entry[] = [
 		term: 'Whites and Blacks',
 		short: 'Where the tone map puts white and black: how many stops above and below middle grey reach them.',
 		body: [
-			'The tone map takes scene light, which has no top, to the screen’s 0…1. Above middle grey it is straight up to a shoulder that rolls the remaining range into white at the white point; below grey a smooth S takes the shadows down to the black point. Whites moves the white point (positive brings white closer, so more clips), Blacks the black point.'
+			'The tone map takes scene light, which has no top, to the screen’s 0…1. Above middle grey it is straight up to a shoulder that rolls the remaining range into white at the white point; below grey a smooth S takes the shadows down to the black point. Whites moves the white point (positive brings white closer, so more clips), Blacks the black point.',
+			'At 0, a RAW edited since December 2026 has the points the cameras draw their curve with: black 5.8 stops under middle grey, white 4.65 over it, where a blown highlight still reaches white. Chosen in a blind comparison on real photos, together with the tone rendering at X 50, Y 25 and Out-of-gamut colour at 100. An edit made before keeps the points it had at 0, 8 under and 3.63 over: its look does not change.'
 		],
 		formulas: [
-			{ tex: 'W = 3.63 - 2\\,\\frac{\\text{Whites}}{100}, \\qquad B = -8 - 3\\,\\frac{\\text{Blacks}}{100}', says: 'The white and black points, in stops from middle grey.' },
+			{ tex: 'W = W_0 - 2\\,\\frac{\\text{Whites}}{100}, \\qquad B = B_0 - 3\\,\\frac{\\text{Blacks}}{100}', says: 'The white and black points, in stops from middle grey. W₀ = 4.65 and B₀ = −5.8 for an edit begun since December 2026; 3.63 and −8 for one made before.' },
 			{ tex: 's(u) = \\begin{cases} u & u \\le k \\\\ k + (h - k)\\left(1 - (1 - t)^{n}\\right) & k < u < W, \\quad t = \\frac{u - k}{W - k} \\end{cases}', says: 'Above grey: straight to the knee k, then a shoulder of order n = 3 reaching h = 2.474 stops (log₂(1/0.18), white) at the white point W; k = (n·h − W)/(n − 1), held within 0…h. The display value is the sRGB encoding of 0.18·2^s(u).' },
 			{ tex: 'f(u) = \\frac{\\sigma(x) - \\sigma(0)}{\\sigma(1) - \\sigma(0)}, \\qquad x = \\frac{u - B}{W - B}, \\quad \\sigma(x) = \\frac{1}{1 + e^{-q(x - p)}}', says: 'Below grey: a logistic curve of the tone’s place x between the black and white points, its steepness q and pivot p set by the tone settings, normalised to run from 0 at the black point.' }
 		],
@@ -124,9 +125,10 @@ export const ENTRIES: Entry[] = [
 		code: [
 			{ file: 'shaders/develop/tone.wgsl', symbol: 'fn straight_stops' },
 			{ file: 'shaders/develop/tone.wgsl', symbol: 'fn tone_curve_stops' },
-			{ file: 'crates/color/src/params.rs', symbol: 'DEFAULT_WHITE_EV' }
+			{ file: 'crates/color/src/params.rs', symbol: 'DEFAULT_WHITE_EV' },
+			{ file: 'crates/color/src/params.rs', symbol: 'CAMERA_WHITE_EV' }
 		],
-		related: ['exposure', 'tone-curve']
+		related: ['exposure', 'tone-curve', 'tone-rendering']
 	},
 	{
 		id: 'clarity',
@@ -291,7 +293,7 @@ export const ENTRIES: Entry[] = [
 		term: 'Out-of-gamut colour (gamut mapping)',
 		short: 'How colours beyond what the display can show meet its edge: clipped, or compressed at constant lightness and hue.',
 		body: [
-			"A saturated light or flower can be more colourful than the display can show. At 0 (Clip), the rendering every photo starts with, each of red, green and blue is cut at the display's ceiling on its own; as one channel stops and the others go on, the colour's hue turns (a deep blue toward purple, an orange toward yellow).",
+			"A saturated light or flower can be more colourful than the display can show. A new photo starts at 100. At 0 (Clip), the rendering of edits made before December 2026, each of red, green and blue is cut at the display's ceiling on its own; as one channel stops and the others go on, the colour's hue turns (a deep blue toward purple, an orange toward yellow).",
 			"Above 0, the colour keeps its lightness and hue, and only its colourfulness is brought in toward the display's edge, gently: nothing moves below a knee, and above it colourfulness is compressed so the most saturated colours land just inside the edge. At 100 the knee sits at three quarters of the way to the edge; lower values start it later. Lightness, colourfulness and hue are J, M and h of CAM16. A colour lighter than the display's white goes to white. A RAW only."
 		],
 		formulas: [
@@ -309,7 +311,7 @@ export const ENTRIES: Entry[] = [
 		term: 'Tone rendering (the pad)',
 		short: 'The math of the tone stage, chosen on a square: X where the curves act, Y where bright colours go.',
 		body: [
-			"X = 0 is the rendering every photo starts with: the tone map and your curve act on each pixel's luminance, and red, green and blue are scaled by the same ratio, so a pixel keeps its colour exactly; contrast never adds colour and a bright colour never turns white. X = 100 runs the same curves on red, green and blue apart, the hue held: the largest and smallest channel go through the curves and the middle one is placed between them where it was (the method the DNG specification gives for its RGB tone curve). Contrast then adds colour, and a bright colour runs to white as its channels reach the top, as a camera's or most raw developers' curves do. Between, a blend of the two.",
+			"A new photo starts at X 50, Y 25, the cameras' average, chosen in a blind comparison on real photos; an edit made before December 2026 stays where it was, most at the corner. X = 0: the tone map and your curve act on each pixel's luminance, and red, green and blue are scaled by the same ratio, so a pixel keeps its colour exactly; contrast never adds colour and a bright colour never turns white. X = 100 runs the same curves on red, green and blue apart, the hue held: the largest and smallest channel go through the curves and the middle one is placed between them where it was (the method the DNG specification gives for its RGB tone curve). Contrast then adds colour, and a bright colour runs to white as its channels reach the top, as a camera's or most raw developers' curves do. Between, a blend of the two.",
 			"Y takes the bright tones toward white: their colourfulness falls as their lightness nears white, while lightness and hue stay as they were. Lightness, colourfulness and hue are J, M and h of CAM16, a colour appearance model, chosen over OKLab in a blind comparison on real photos because bright colours keep their hue better as they fade. Both act on a RAW only: a developed file keeps the tones it was given."
 		],
 		formulas: [

@@ -412,9 +412,15 @@ pub fn run(
 pub fn default_variant(name: &str, intent: f64) -> tonality_color::EditParams {
     let mut e = tonality_color::EditParams::default();
     e.exposure.ev = intent;
+    // Named outright: the defaults are C's since the owner chose it.
+    (
+        e.tone.per_channel,
+        e.tone.to_white,
+        e.tone.gamut_map,
+        e.tone.camera_points,
+    ) = (0.0, 0.0, 0.0, false);
     if name != "T" {
-        e.tone.black_ev = -5.8;
-        e.tone.white_ev = 4.65;
+        e.tone.camera_points = true;
         e.tone.gamut_map = 100.0;
     }
     if name == "C" {
