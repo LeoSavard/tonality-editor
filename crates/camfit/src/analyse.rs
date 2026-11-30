@@ -843,6 +843,26 @@ pub(crate) fn render_default(
     edge: u32,
     lensfun: &tonality_raw::lensfun::Database,
 ) -> Result<Image> {
+    render_edit(
+        path,
+        rel,
+        edge,
+        lensfun,
+        &tonality_color::EditParams::default(),
+        tonality_color::DisplaySpace::DisplayP3,
+    )
+}
+
+/// A photo rendered with `edit` (lens correction at 100 % added), `edge` on its long side, linear in `display`'s
+/// primaries.
+pub(crate) fn render_edit(
+    path: &Path,
+    rel: &str,
+    edge: u32,
+    lensfun: &tonality_raw::lensfun::Database,
+    edit: &tonality_color::EditParams,
+    display: tonality_color::DisplaySpace,
+) -> Result<Image> {
     let tmp = std::env::temp_dir().join(format!("camfit-render-{}", std::process::id()));
     std::fs::create_dir_all(&tmp)?;
     let mut et = ExifTool::start()?;
@@ -894,10 +914,10 @@ pub(crate) fn render_default(
         )?;
     }
     let packed = tonality_color::params::pack_with(
-        &tonality_color::EditParams::default(),
+        edit,
         &p.color,
         p.kind,
-        tonality_color::DisplaySpace::DisplayP3,
+        display,
         &tonality_color::params::Provided::default(),
     );
     let rendered = develop.render(

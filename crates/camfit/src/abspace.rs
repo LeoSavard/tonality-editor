@@ -397,6 +397,119 @@ pub fn run(
     Ok(())
 }
 
+// ------------------------------------------------------------------------------------- the defaults' A/B
+
+/// The defaults a new photo could start with, each a whole rendering (docs/research/rendering-pipeline.md):
+///
+/// - `T`: Tonalité's today.
+/// - `R`: the tone curve the cameras draw — black point −5.8 stops and white point 4.65 (Blacks −73, Whites −51 on
+///   the sliders), fitted to the cameras' median curve with sensor saturation kept at white — and Out-of-gamut
+///   colour at 100.
+/// - `C`: `R`, with the tone pad at the cameras' average (X 50, Y 25): contrast adds colour, bright colours lean to
+///   white.
+///
+/// Each starts at the exposure the camera intended (`tonality_raw::intent`), as a new photo does in the editor.
+pub fn default_variant(name: &str, intent: f64) -> tonality_color::EditParams {
+    let mut e = tonality_color::EditParams::default();
+    e.exposure.ev = intent;
+    if name != "T" {
+        e.tone.black_ev = -5.8;
+        e.tone.white_ev = 4.65;
+        e.tone.gamut_map = 100.0;
+    }
+    if name == "C" {
+        e.tone.per_channel = 50.0;
+        e.tone.to_white = 25.0;
+    }
+    e
+}
+
+#[derive(Serialize)]
+struct PageRow {
+    id: usize,
+    title: String,
+    a: String,
+    b: String,
+}
+
+/// The defaults' A/B: each photo in the three variants, as sRGB JPEGs, and its three pairs blind; the page's rows in
+/// `out/manifest.json`, which side is which in `key`.
+pub fn run_defaults(
+    photos: &Path,
+    library: &Path,
+    out: &Path,
+    key: &Path,
+    lensfun: Option<&Path>,
+) -> Result<()> {
+    let picks: Vec<Pick> =
+        serde_json::from_slice(&std::fs::read(photos).context("the photo list")?)?;
+    let db = lensfun
+        .map(tonality_raw::lensfun::Database::load)
+        .unwrap_or_default();
+    std::fs::create_dir_all(out)?;
+    let (mut rows, mut answers) = (Vec::new(), Vec::new());
+    for (i, pick) in picks.iter().enumerate() {
+        let path = library.join(&pick.rel);
+        let intent = tonality_raw::RawFile::metadata(&path)
+            .map(|mut info| {
+                tonality_raw::read_extras(&path, &mut info);
+                info.exposure_intent.unwrap_or(0.0)
+            })
+            .unwrap_or(0.0);
+        let mut files = std::collections::BTreeMap::new();
+        for name in ["T", "R", "C"] {
+            let edit = default_variant(name, intent);
+            match crate::analyse::render_edit(
+                &path,
+                &pick.rel,
+                1600,
+                &db,
+                &edit,
+                tonality_color::DisplaySpace::Srgb,
+            ) {
+                Ok(img) => {
+                    let file = format!("p{}-{}.jpg", i + 1, name);
+                    let px: Vec<V3> = img
+                        .px
+                        .iter()
+                        .map(|p| p.map(|v| (v as f64).clamp(0.0, 1.0)))
+                        .collect();
+                    write_jpeg(&out.join(&file), img.w, img.h, &px)?;
+                    files.insert(name, file);
+                }
+                Err(e) => println!("ab-defaults: photo {} ({}): {e:#}", i + 1, pick.why),
+            }
+        }
+        if files.len() < 3 {
+            continue;
+        }
+        for (x, y) in [("T", "R"), ("R", "C"), ("T", "C")] {
+            let id = rows.len();
+            let mut hsh: u64 = 0xcbf2_9ce4_8422_2325;
+            for b in format!("{}-{x}{y}-{id}", pick.rel).bytes() {
+                hsh ^= b as u64;
+                hsh = hsh.wrapping_mul(0x0100_0000_01b3);
+            }
+            let (a, b) = if hsh & 1 == 0 { (x, y) } else { (y, x) };
+            rows.push(PageRow {
+                id,
+                title: format!("Photo {}", i + 1),
+                a: files[a].clone(),
+                b: files[b].clone(),
+            });
+            answers.push(serde_json::json!({"row": id, "a": a, "b": b, "photo": pick.rel, "why": pick.why, "intent": intent}));
+        }
+        println!(
+            "ab-defaults: photo {} rendered (exposure intent {intent:+.1})",
+            i + 1
+        );
+    }
+    std::fs::write(out.join("manifest.json"), serde_json::to_vec_pretty(&rows)?)?;
+    std::fs::write(key, serde_json::to_vec_pretty(&answers)?)?;
+    println!("ab-defaults: {} rows", rows.len());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -106,6 +106,13 @@ fn main() -> Result<()> {
             })?;
         }
         "curves" => curves::run(&a.path("--out")?)?,
+        "ab-defaults" => abspace::run_defaults(
+            &a.path("--photos")?,
+            &a.path("--library")?,
+            &a.path("--out")?,
+            &a.path("--key")?,
+            a.value("--lensfun").map(PathBuf::from).as_deref(),
+        )?,
         "ab-space" => abspace::run(
             &a.path("--photos")?,
             &a.path("--library")?,
