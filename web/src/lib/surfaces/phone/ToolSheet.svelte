@@ -23,11 +23,14 @@ is the column beside the photo. -->
 	const whole = $derived(!side && ed.section === 'curve');
 	// The pad (Tone rendering) is square and takes what the sheet has, without scrolling: a swipe on it moves the marker.
 	const fill = $derived(!side && ed.section === 'rendering');
+	// The pad needs height the sliders don't: at the default 30 % it shrank to 120 px and its words ran together. Its
+	// sheet is at least this tall (about 240 px of pad on a 390 × 844 phone); the height chosen for the rest is kept.
+	const PAD_SHEET = 44;
 </script>
 
 <section
 	class="flex min-h-0 flex-col bg-panel {side ? 'h-full' : ''}"
-	style={side || ed.toolsHidden ? undefined : `height: ${ed.sheet.vh ?? ed.SHEET_DEFAULT}dvh`}
+	style={side || ed.toolsHidden ? undefined : `height: ${fill ? Math.max(ed.sheet.vh ?? ed.SHEET_DEFAULT, PAD_SHEET) : (ed.sheet.vh ?? ed.SHEET_DEFAULT)}dvh`}
 	aria-label={group.label}
 >
 	{@render top?.()}

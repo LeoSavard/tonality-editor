@@ -18,7 +18,7 @@ has it; the control height (docs/STYLE.md). The row scrolls rather than squeezes
 	}
 </script>
 
-<div bind:this={list} class="flex gap-1 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label={label} tabindex="-1" onkeydown={key} {@attach fade}>
+<div bind:this={list} class="-my-1 flex gap-1 overflow-x-auto overflow-y-hidden overscroll-contain py-1 [scrollbar-width:none]" role="tablist" aria-label={label} tabindex="-1" onkeydown={key} {@attach fade}>
 	{#each items as t (t.id)}
 		<button
 			type="button"

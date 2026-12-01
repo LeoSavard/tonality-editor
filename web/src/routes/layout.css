@@ -58,13 +58,13 @@
 /* A row that scrolls rather than squeezes fades out at an edge where more is hidden, on that edge only. The row sets
    `data-more` to "start", "end" or "both" (`$lib/ui/kit/fade.ts`). */
 [data-more='end'] {
-	mask-image: linear-gradient(to var(--fade-to, right), black calc(100% - 24px), transparent);
+	mask-image: linear-gradient(to var(--fade-to, right), black calc(100% - 72px), transparent);
 }
 [data-more='start'] {
-	mask-image: linear-gradient(to var(--fade-from, left), black calc(100% - 24px), transparent);
+	mask-image: linear-gradient(to var(--fade-from, left), black calc(100% - 72px), transparent);
 }
 [data-more='both'] {
-	mask-image: linear-gradient(to var(--fade-to, right), transparent, black 24px, black calc(100% - 24px), transparent);
+	mask-image: linear-gradient(to var(--fade-to, right), transparent, black 72px, black calc(100% - 72px), transparent);
 }
 [data-fade='vertical'] {
 	--fade-to: bottom;

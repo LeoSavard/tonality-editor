@@ -82,10 +82,11 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
   one 20 px line, the track under it. In a narrow column the label's words are cut short, never the ⓘ or the value.
   Fine mode's range shows inside the track's area. Gestures as before (no jump on touch, gain by moving up, detent,
   hold for fine).
-- **Tone pad** (`lib/ui/TonePad.svelte`): on a phone, the pad takes the sheet's height and its fields sit beside it.
+- **Tone pad** (`lib/ui/TonePad.svelte`): on a phone, the pad as large as the sheet allows, X and Y stacked beside it,
+  Out-of-gamut colour under both; the pad's side is the smaller of the row's height and its width less the fields.
 - **Sheet**: `panel`, `rounded-card` on its top corners, a 16 px title.
-- **Scrolling rows** (the tool strip, tabs, chip rows): they scroll rather than squeeze, and fade out over 24 px at an
-  edge where more is hidden, on that edge only.
+- **Scrolling rows** (the tool strip, tabs, chip rows): they scroll rather than squeeze, along their length only, and
+  fade out over 72 px at an edge where more is hidden, on that edge only.
 
 ## The phone, upright (390 × 844)
 

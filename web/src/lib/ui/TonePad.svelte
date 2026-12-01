@@ -74,13 +74,26 @@ letting go is one change in History. Arrow keys move it by 1, with Shift by 10. 
 	const lines = Array.from({ length: 9 }, (_, i) => (i + 1) * 10);
 </script>
 
-<!-- On a phone the pad takes the sheet's height and its fields sit beside it, so a short sheet still gives it room
-     (the owner, 2026-12-01: under them, the pad shrank to a stamp). -->
-<div class="grid min-w-0 gap-3 {fill ? 'h-full min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]'}">
-	<div class="grid min-h-0 min-w-0 place-items-center">
+{#snippet fields()}
+	<label class="flex items-center gap-1.5">
+		<span>{fill ? 'X' : 'X, where the curves act'}</span>
+		<input type="number" min="0" max="100" step="1" value={x} {disabled} class="h-control w-16 rounded-control border border-line bg-raised px-2 text-base text-fg tabular-nums pointer-fine:text-xs" onchange={(e) => typed('x', e.currentTarget.value)} />
+	</label>
+	<label class="flex items-center gap-1.5">
+		<span>{fill ? 'Y' : 'Y, toward white'}</span>
+		<input type="number" min="0" max="100" step="1" value={y} {disabled} class="h-control w-16 rounded-control border border-line bg-raised px-2 text-base text-fg tabular-nums pointer-fine:text-xs" onchange={(e) => typed('y', e.currentTarget.value)} />
+	</label>
+{/snippet}
+
+<!-- On a phone (the owner, 2026-12-01): the pad as large as the sheet allows, X and Y stacked beside it, and what goes
+     with them (Out-of-gamut colour) under both. The row measures itself (a size container), and the pad's side is the
+     smaller of its height and its width less the fields' column, so the pad never covers them, in any browser. -->
+<div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 {fill ? 'h-full min-h-0 grid-rows-[minmax(0,1fr)_auto]' : ''}">
+	<div class={fill ? 'flex min-h-0 min-w-0 items-start gap-3 [container-type:size]' : 'grid place-items-center'}>
 		<div
 			bind:this={pad}
-			class="relative aspect-square touch-none rounded-card bg-ground outline-none select-none focus-visible:ring-2 focus-visible:ring-pick {fill ? 'max-h-full w-full' : 'w-full'} {disabled ? 'opacity-50' : 'cursor-crosshair'}"
+			class="relative aspect-square shrink-0 touch-none rounded-card bg-ground outline-none select-none focus-visible:ring-2 focus-visible:ring-pick {fill ? '' : 'w-full'} {disabled ? 'opacity-50' : 'cursor-crosshair'}"
+			style:width={fill ? 'min(100cqh, calc(100cqw - 5.75rem))' : undefined}
 			role="slider"
 			tabindex={disabled ? -1 : 0}
 			aria-label="Tone rendering: X where the curves act, Y where bright colours go"
@@ -116,17 +129,8 @@ letting go is one change in History. Arrow keys move it by 1, with Shift by 10. 
 				style:bottom="{y}%"
 			></span>
 		</div>
+		{#if fill}<div class="grid w-20 shrink-0 content-start gap-2 text-sm text-fg-2">{@render fields()}</div>{/if}
 	</div>
-	<div class="{fill ? 'grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2' : 'flex flex-wrap items-center gap-x-4 gap-y-1'} text-sm text-fg-2">
-		<label class="flex items-center gap-1.5">
-			<span>{fill ? 'X' : 'X, where the curves act'}</span>
-			<input type="number" min="0" max="100" step="1" value={x} {disabled} class="h-control w-16 rounded-control border border-line bg-raised px-2 text-base text-fg tabular-nums pointer-fine:text-xs" onchange={(e) => typed('x', e.currentTarget.value)} />
-		</label>
-		<label class="flex items-center gap-1.5">
-			<span>{fill ? 'Y' : 'Y, toward white'}</span>
-			<input type="number" min="0" max="100" step="1" value={y} {disabled} class="h-control w-16 rounded-control border border-line bg-raised px-2 text-base text-fg tabular-nums pointer-fine:text-xs" onchange={(e) => typed('y', e.currentTarget.value)} />
-		</label>
-		{#if fill}{@render aside?.()}{/if}
-	</div>
-	{#if !fill}{@render aside?.()}{/if}
+	{#if !fill}<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-2">{@render fields()}</div>{/if}
+	{@render aside?.()}
 </div>

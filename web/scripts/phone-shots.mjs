@@ -13,6 +13,8 @@ const browser = await chromium.launch({
 	args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist']
 });
 const ctx = await browser.newContext({ viewport: { width: Number(width), height: Number(height) }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
+// SHEET=50 opens with the tool sheet at that height, as a phone that remembered one does.
+if (process.env.SHEET) await ctx.addInitScript((v) => localStorage.setItem('tonality.sheetVh', v), process.env.SHEET);
 const page = await ctx.newPage();
 page.on('pageerror', (e) => console.log(`[pageerror] ${e.message}`));
 const r = await page.request.post(`${base}/api/folders/0/open`, { data: { path } });

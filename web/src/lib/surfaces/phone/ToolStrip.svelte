@@ -14,7 +14,7 @@ the photo the screen. Upright it is a row; on its side, a column at the screen's
 </script>
 
 <nav
-	class="flex shrink-0 bg-panel [scrollbar-width:none] {vertical ? 'flex-col overflow-y-auto pr-[env(safe-area-inset-right)]' : 'overflow-x-auto pb-[env(safe-area-inset-bottom)]'}"
+	class="flex shrink-0 bg-panel [scrollbar-width:none] {vertical ? 'flex-col touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain pr-[env(safe-area-inset-right)]' : 'touch-pan-x overflow-x-auto overflow-y-hidden overscroll-contain pb-[env(safe-area-inset-bottom)]'}"
 	aria-label="Tools"
 	data-fade={vertical ? 'vertical' : undefined}
 	{@attach fade}
@@ -26,7 +26,7 @@ the photo the screen. Upright it is a row; on its side, a column at the screen's
 			aria-pressed={on}
 			aria-label={g.label}
 			title={subtitle(g, ed.sections) || g.label}
-			class="flex h-[60px] w-16 shrink-0 flex-col items-center justify-center gap-1 text-[13px] leading-4 {on ? 'text-fg' : 'text-fg-2'}"
+			class="flex h-[60px] w-16 shrink-0 flex-col items-center justify-center gap-1 text-[13px] leading-4 after:content-none {on ? 'text-fg' : 'text-fg-2'}"
 			onclick={() => (on ? ed.setToolsHidden(true) : ed.setToolsHidden(false, current.id === g.id ? ed.section : g.tools[0]))}
 		>
 			<span class="grid h-8 w-12 place-items-center rounded-control border {on ? 'border-pick bg-pick-ground' : 'border-transparent'}"><Icon name={g.id as IconName} class="size-[22px]" /></span>
