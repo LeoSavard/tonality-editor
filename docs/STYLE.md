@@ -111,6 +111,10 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
   histogram, the loupe, the zoom readout and the tools' sheet in one tap, and shows the photo as it will be exported
   (no clip warnings); a single faint button in the same corner brings it all back. The histogram opens to the left of
   the column, the loupe in the top-left corner.
+- **Processing:** when work on the photo (a server render, a proxy, the masks, a loupe tile, a long GPU pass) has run
+  for more than 500 ms, a small chip at the bottom's middle — a 12 px spinning ring and "Processing", on the
+  over-photo grey — fades in, and goes when the work is done (`$lib/activity`). Never for less: a slider's frames
+  don't flicker it. Shown in the photo-alone view too.
 - **The loupe:** a square, 45 % of the photo's width (at most 220 px), its scale one button in its corner (100, 150,
   200 % in turn, as a double tap on it does); a tap on the photo moves where it looks.
 - **The tool strip:** every group at 64 px wide with a 22 px icon and its word; the row scrolls sideways and fades at

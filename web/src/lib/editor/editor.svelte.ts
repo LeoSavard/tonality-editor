@@ -41,6 +41,7 @@ import { NO_GEOMETRY, isNoGeometry, project, twist, untwist } from '$lib/state/e
 import type { CameraColor, Crop, DisplaySpace, EditParams, Frame, Geometry, MaskAdjustment, Meta } from '$lib/types';
 import { originalFile } from '$lib/local/originals';
 import { developOnDevice } from '$lib/local/develop';
+import { track } from '$lib/activity.svelte';
 
 export type Section = 'lens' | 'crop' | 'rendering' | 'wb' | 'light' | 'presence' | 'mono' | 'curve' | 'color' | 'grading' | 'lut' | 'depth' | 'masks' | 'retouch' | 'detail' | 'history';
 
@@ -504,6 +505,9 @@ export function createEditor(editKey: string, url: () => URL) {
 		}
 		if (developDirty) {
 			developShown();
+			// Counted until the GPU has done it: a pass that takes long (denoise, a big photo on a phone) makes the
+			// photo say "processing"; an ordinary frame never does ($lib/activity).
+			void track(develop.device.queue.onSubmittedWorkDone());
 			developDirty = false;
 			histogramStale = true;
 		}

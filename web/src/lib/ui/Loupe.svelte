@@ -6,6 +6,7 @@ so what is judged is still the full-resolution render. A double tap (or double c
 buttons pick one. -->
 <script lang="ts">
 	import type { DisplaySpace, EditParams } from '$lib/types';
+	import { track } from '$lib/activity.svelte';
 
 	/** `square` on the photo, where it is a corner of it; a 2:1 strip on a phone's tool sheet otherwise. */
 	type Props = { assetKey: string; edit: EditParams; center: [number, number]; colorSpace: DisplaySpace; square?: boolean };
@@ -65,7 +66,7 @@ buttons pick one. -->
 		delete body.scale;
 		loading = true;
 		try {
-			const r = await fetch(`/api/assets/${assetKey}/loupe`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+			const r = await track(fetch(`/api/assets/${assetKey}/loupe`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
 			if (!r.ok) throw new Error(await r.text());
 			const blob = await r.blob();
 			if (mine !== seq) return;
