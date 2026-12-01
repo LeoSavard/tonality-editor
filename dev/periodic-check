@@ -14,20 +14,23 @@
 # worktree's testdata/release-check/, a copy as $TONALITY_CHECKS/latest.md, and one line per run in history.tsv
 # (time, mode, commit, PASSED or FAILED, the counts). Exits non-zero when anything failed.
 set -uo pipefail
-here="$(cd "$(dirname "$0")/.." && pwd)"
-main="$(cd "$(git -C "$here" rev-parse --git-common-dir)/.." && pwd)"
+# The repository's main checkout: given by the crontab line (the installed copy lives outside any checkout), else the
+# one this script is in.
+main="${TONALITY_MAIN:-$(cd "$(git -C "$(dirname "$0")" rev-parse --git-common-dir)/.." && pwd)}"
 checks="${TONALITY_CHECKS:-$HOME/tonality-checks}"
 tree="$checks/tree"
 mode="${1:-nightly}"; branch="${2:-ux-build}"
 
 if [ "$mode" = --install ]; then
-  self="$main/dev/periodic-check"
-  log="$checks/cron.log"
+  # A copy beside the results, so the schedule doesn't depend on which branch a checkout is on.
   mkdir -p "$checks"
+  cp "$0" "$checks/periodic-check" && chmod +x "$checks/periodic-check"
+  self="$checks/periodic-check"
+  log="$checks/cron.log"
   # Sundays get the weekly run instead of the nightly one.
-  lines="30 3 * * 1-6 $self nightly $branch >> $log 2>&1
-0 2 * * 0 $self weekly $branch >> $log 2>&1"
-  ( crontab -l 2>/dev/null | grep -vF "$self"; echo "$lines" ) | crontab -
+  lines="30 3 * * 1-6 TONALITY_MAIN=$main $self nightly $branch >> $log 2>&1
+0 2 * * 0 TONALITY_MAIN=$main $self weekly $branch >> $log 2>&1"
+  ( crontab -l 2>/dev/null | grep -vF "periodic-check"; echo "$lines" ) | crontab -
   echo "installed:"; crontab -l | grep -F "$self"
   exit 0
 fi
