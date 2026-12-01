@@ -227,7 +227,8 @@ Thumb-first slider:
 <div bind:this={root} class="grid h-slider min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[20px_1fr] select-none {disabled ? 'opacity-40' : ''}">
 	<div class="flex h-5 items-center justify-between text-sm leading-5 pointer-fine:text-xs">
 		<!-- In a narrow column the words give way, never the ⓘ or the value. -->
-		<span class="flex min-w-0 items-center text-fg-2"><span id="{id}-label" class="truncate">{label}</span>{#if term}<Info {term} {label} />{/if}{#if fine}<span class="ml-1.5 shrink-0 rounded-control bg-raised px-1 text-xs tracking-wide text-fg uppercase">Fine</span>{/if}</span>
+		<!-- The id on the line's left part, so the value stays its next sibling (the smoke scripts find it so). -->
+		<span id="{id}-label" class="flex min-w-0 items-center text-fg-2"><span class="truncate">{label}</span>{#if term}<Info {term} {label} />{/if}{#if fine}<span class="ml-1.5 shrink-0 rounded-control bg-raised px-1 text-xs tracking-wide text-fg uppercase">Fine</span>{/if}</span>
 		{#if editing}
 			<input
 				class="h-5 w-20 rounded-control bg-raised px-1 text-right text-fg tabular-nums outline-none pointer-coarse:text-base"
