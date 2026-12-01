@@ -2,23 +2,39 @@
 //! Edit parameters as stored in `sc:Sidecar`, and their packing into the develop uniform buffer.
 
 use serde::{Deserialize, Serialize};
-use sidecar_uniform::Uniform;
+use tonality_uniform::Uniform;
 
 use crate::camera::{self, CameraColor};
 use crate::mat::{self, M3};
 use crate::spline::{LUT_SIZE, monotone_lut};
 use crate::tone;
 
-/// The rendering an edit was made under. The core started where the full Sidecar stood, at 10. 11: Highlights
+/// The rendering an edit was made under. The core started where the full Tonalité stood, at 10. 11: Highlights
 /// below zero keeps a bright region's texture (`light_uniform`), at the owner's decision for every edit, old
-/// ones included; there are no older renderings to migrate from. Bump it when the same stored edit would render a different picture, and say how an edit
-/// from before keeps its own (docs/DESIGN.md, "Process version").
-pub const PROCESS_VERSION: u32 = 11;
+/// ones included; there are no older renderings to migrate from. 12: a RAW's Blacks and Whites at 0 sit on the
+/// cameras' points (`CAMERA_POINTS_VERSION`); an edit from before keeps its version, and with it its points.
+/// Bump it when the same stored edit would render a different picture, and say how an edit from before keeps its
+/// own (docs/DESIGN.md, "Process version").
+pub const PROCESS_VERSION: u32 = 12;
+
+/// From this process version, a RAW's Blacks and Whites at 0 put black and white on `CAMERA_BLACK_EV` and
+/// `CAMERA_WHITE_EV`; before it, on `DEFAULT_BLACK_EV` and `DEFAULT_WHITE_EV`. The sliders move both alike from
+/// wherever they sit (`black_ev` and `white_ev` are slider positions), so an edit keeps its look under its own
+/// version and a new one reads 0 at its start. A developed file's tones are its own (`display_tone`).
+pub const CAMERA_POINTS_VERSION: u32 = 12;
+
+/// An edit stored without a process version is from before there were two sets of points.
+fn unversioned() -> u32 {
+    CAMERA_POINTS_VERSION - 1
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
 pub struct EditParams {
+    /// The rendering this edit was made under, kept as it was saved (`PROCESS_VERSION`). A new edit is at the
+    /// current one.
+    #[serde(default = "unversioned")]
     pub process_version: u32,
     pub white_balance: WhiteBalance,
     pub exposure: Exposure,
@@ -31,6 +47,17 @@ pub struct EditParams {
     #[serde(skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub saturation: f64,
+    /// Vibrance, −100…100: colourfulness raised (or lowered) the more, the less colourful a colour already is, in
+    /// J, M, h on the scene's light before the tone curve (`develop/look.wgsl`, `jmh::scene_look`) — the look stage
+    /// (docs/research/rendering-pipeline.md). Left out of the serialized edit at 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
+    pub vibrance: f64,
+    /// The working space's red, green and blue turned in hue and made stronger or weaker: one white-keeping 3×3
+    /// folded into the camera's matrix (`jmh::primaries_matrix`), so it costs the GPU nothing. Absent is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub primaries: Option<Primaries>,
     /// Film rendering instead of the neutral one (DESIGN.md §7, "Colour film"; module `film`), for a RAW. Absent
     /// means neutral, and is left out of the serialized edit.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -323,7 +350,7 @@ impl Negative {
 pub const FILE_PROFILE: &str = "file";
 
 /// The camera profile pass's uniform (`client/profile.wgsl`, 96 bytes). Its WGSL declaration,
-/// `shaders/uniforms/profile_params.wgsl`, is generated from this struct (`sidecar-uniform`).
+/// `shaders/uniforms/profile_params.wgsl`, is generated from this struct (`tonality-uniform`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct ProfileParams {
@@ -388,7 +415,7 @@ pub const FRINGE_REACH: f64 = 0.0008;
 pub const FRINGE_EDGE_STOPS: [f64; 2] = [0.7, 1.5];
 
 /// The defringe pass's uniform (`client/defringe.wgsl`, 144 bytes). Its WGSL declaration,
-/// `shaders/uniforms/defringe_params.wgsl`, is generated from this struct (`sidecar-uniform`).
+/// `shaders/uniforms/defringe_params.wgsl`, is generated from this struct (`tonality-uniform`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct DefringeParams {
@@ -470,6 +497,8 @@ impl Default for EditParams {
             tone: Tone::default(),
             mixer: Mixer::default(),
             saturation: 0.0,
+            vibrance: 0.0,
+            primaries: None,
             film: None,
             monochrome: None,
             grain: None,
@@ -575,6 +604,29 @@ pub struct Tone {
     #[serde(skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub shadows: f64,
+    /// 0–100: where the curves act (docs/research/colour-system.md). 0, the rendering since the start, is each
+    /// pixel's luminance: its colour ratios kept, so contrast never adds colour and a bright colour never turns
+    /// white. 100 is R, G and B apart with the hue held — the largest and smallest channel through the curves,
+    /// the middle one placed between them where it was — so contrast adds colour and bright colours run to
+    /// white, as a camera's or most raw developers' curves do. Between, a blend. A RAW only. Absent is 0 (an edit
+    /// saved before it existed); a new edit starts at `NEW_PER_CHANNEL`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
+    pub per_channel: f64,
+    /// 0–100: the bright tones' colour taken toward neutral at their own luminance — so toward white — the more
+    /// the nearer white they are (from the middle of the encoded range up). A RAW only. Absent is 0; a new edit
+    /// starts at `NEW_TO_WHITE`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
+    pub to_white: f64,
+    /// 0–100: how colours beyond the display meet its edge. 0, the rendering since the start, clips each channel at
+    /// the display's ceiling. Above 0, colourfulness is compressed toward the display's edge at constant lightness
+    /// and hue in J, M, h (`jmh::gamut_map`): a soft knee from `1 − 0.25 × amount` of the way to the edge, so at 100
+    /// from three quarters of it, as in the owner's A/B (docs/research/rendering-pipeline.md). A saturated light
+    /// keeps its hue instead of turning as one channel clips. A RAW only. Absent is 0; a new edit starts at 100.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
+    pub gamut_map: f64,
 }
 
 /// Where the default tone curve puts black and white, in stops from middle grey. The Blacks and Whites sliders
@@ -586,6 +638,20 @@ pub const DEFAULT_BLACK_EV: f64 = -8.0;
 /// 4.5 — `0.18 × 2^4.5`, four times saturation — and the measured consequence was that **nothing in a render
 /// reached white at all**: 0 of 196 frames held a single pixel there (`docs/history/ROADMAP.md`).
 pub const DEFAULT_WHITE_EV: f64 = 3.63;
+
+/// Where a RAW's black and white sit at Blacks and Whites 0 from `CAMERA_POINTS_VERSION`, in stops from middle grey: the tone curve the cameras
+/// draw, fitted to their median curve over the owner's library with a blown highlight kept at white (black −5.8,
+/// white 4.65: as sliders on the old points, Blacks −73 and Whites −51). Chosen with the tone pad at
+/// `NEW_PER_CHANNEL`, `NEW_TO_WHITE` and Out-of-gamut colour at 100, by the owner's blind A/B of the defaults a
+/// new photo starts with (2026-11-30, 11 photos, 33 pairs): that start against the rendering before, 8 to 3; against
+/// the same points with the pad at its corner, 6 to 3, 2 the same (docs/research/rendering-pipeline.md).
+pub const CAMERA_BLACK_EV: f64 = -5.8;
+/// See `CAMERA_BLACK_EV`.
+pub const CAMERA_WHITE_EV: f64 = 4.65;
+/// The tone pad's X and Y a new edit starts at: the cameras' average (docs/research/rendering-pipeline.md).
+pub const NEW_PER_CHANNEL: f64 = 50.0;
+/// See `NEW_PER_CHANNEL`.
+pub const NEW_TO_WHITE: f64 = 25.0;
 
 /// The shoulder the rendering has above middle grey (`develop/tone.wgsl` mirrors it), chosen from pictures against orders 2 and 4
 /// (`docs/history/ROADMAP.md`, "Tone curve above middle grey"): 2 gives most of the straight segment away, 4 buys
@@ -601,6 +667,26 @@ impl Default for Tone {
             curve: vec![[0.0, 0.0], [1.0, 1.0]],
             highlights: 0.0,
             shadows: 0.0,
+            // A new edit's start (`CAMERA_BLACK_EV`); a field absent from a saved edit is 0, so the edits saved
+            // before keep the rendering they had.
+            per_channel: NEW_PER_CHANNEL,
+            to_white: NEW_TO_WHITE,
+            gamut_map: 100.0,
+        }
+    }
+}
+
+impl Tone {
+    /// A RAW's black and white in stops from middle grey, before a stock moves black: the sliders' positions
+    /// (`black_ev`, `white_ev`) from the points the edit's process version puts at 0 (`CAMERA_POINTS_VERSION`).
+    pub fn points(&self, process_version: u32) -> (f64, f64) {
+        if process_version >= CAMERA_POINTS_VERSION {
+            (
+                self.black_ev - DEFAULT_BLACK_EV + CAMERA_BLACK_EV,
+                self.white_ev - DEFAULT_WHITE_EV + CAMERA_WHITE_EV,
+            )
+        } else {
+            (self.black_ev, self.white_ev)
         }
     }
 }
@@ -626,7 +712,32 @@ pub struct Mixer {
     pub blue: MixerBand,
     pub purple: MixerBand,
     pub magenta: MixerBand,
+    /// Where the edit's bands act (the global mixer's; a mask layer's follows it). Absent (false), the mixer since
+    /// the start: in OKLab, after the tone curve. True: in J, M, h on the scene's light, before the tone curve — the
+    /// look stage (docs/research/rendering-pipeline.md), so a band's change holds through exposure and contrast.
+    /// The editor sets it when a photo's mixer is first moved from nothing; an edit that already had mixer values
+    /// keeps them as they were. A RAW only: a developed file's mixer is always the first.
+    #[serde(skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub scene: bool,
 }
+
+/// Primaries, −100…100 each: a primary's hue turned up to `PRIMARY_HUE_DEGREES` either way, its strength scaled
+/// from ×(1 − `PRIMARY_STRENGTH`) to ×(1 + `PRIMARY_STRENGTH`).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
+pub struct Primaries {
+    pub red_hue: f64,
+    pub red_saturation: f64,
+    pub green_hue: f64,
+    pub green_saturation: f64,
+    pub blue_hue: f64,
+    pub blue_saturation: f64,
+}
+
+pub const PRIMARY_HUE_DEGREES: f64 = 20.0;
+pub const PRIMARY_STRENGTH: f64 = 0.5;
 
 impl Mixer {
     pub fn bands(&self) -> [MixerBand; 8] {
@@ -887,7 +998,7 @@ pub struct MaskAdjustment {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<Stroke>>", optional))]
     pub strokes: Vec<Stroke>,
-    /// Fields a newer Sidecar wrote (another kind of mask, a shape), kept as they are so saving here doesn't
+    /// Fields a newer Tonalité wrote (another kind of mask, a shape), kept as they are so saving here doesn't
     /// lose them. An entry this version can't render is carried along and skipped (`renders`).
     #[serde(flatten)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -896,6 +1007,10 @@ pub struct MaskAdjustment {
 
 pub(crate) fn is_zero(v: &f64) -> bool {
     *v == 0.0
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 fn is_default_mixer(m: &Mixer) -> bool {
@@ -1071,7 +1186,7 @@ impl MaskEdge {
 }
 
 /// The mask edge passes' uniform (48 bytes). Its WGSL declaration,
-/// `shaders/uniforms/edge_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
+/// `shaders/uniforms/edge_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -1151,7 +1266,7 @@ pub enum Gradient {
 }
 
 /// The gradient pass's uniform (48 bytes, `client/gradient.wgsl`). Its WGSL declaration,
-/// `shaders/uniforms/gradient_params.wgsl`, is generated from this struct (`sidecar-uniform`); the `uniforms`
+/// `shaders/uniforms/gradient_params.wgsl`, is generated from this struct (`tonality-uniform`); the `uniforms`
 /// test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -1337,7 +1452,7 @@ impl MaskAdjustment {
 }
 
 /// One mask layer as the shader takes it, in `MaskParams`. Its WGSL declaration,
-/// `shaders/uniforms/mask_layer.wgsl`, is generated from this struct (`sidecar-uniform`).
+/// `shaders/uniforms/mask_layer.wgsl`, is generated from this struct (`tonality-uniform`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct MaskLayer {
@@ -1358,7 +1473,7 @@ pub struct MaskLayer {
 }
 
 /// The mask layers' uniform (1,696 bytes). Its WGSL declaration,
-/// `shaders/uniforms/mask_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
+/// `shaders/uniforms/mask_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -1421,7 +1536,7 @@ pub enum DisplaySpace {
 }
 
 /// The develop modules' uniform (592 bytes). Its WGSL declaration,
-/// `shaders/uniforms/develop_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
+/// `shaders/uniforms/develop_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -1443,7 +1558,9 @@ pub struct DevelopParams {
     pub display_referred: f32,
     /// Global chroma gain − 1 (OKLCh) — the mask-saturation baseline every layer's own saturation adds to.
     pub saturation: f32,
-    pub _pad: [f32; 2],
+    /// Where the curves act and how far bright colours go to white (`Tone::per_channel`, `Tone::to_white`), 0…1;
+    /// both 0 for a developed file, whose tones are its own.
+    pub tone_mix: [f32; 2],
     /// Per band: hue shift (radians), chroma gain − 1, lightness shift, unused.
     pub mixer: [[f32; 4]; 8],
     /// Black and white: x 1 when on, y the side of `Packed::mono_lut`'s cube, z 1 to output the film's exposure
@@ -1502,6 +1619,10 @@ pub struct DevelopParams {
     pub process: [f32; 4],
     pub process_dark: [f32; 4],
     pub process_light: [f32; 4],
+    /// The rendering pipeline's switches (docs/research/rendering-pipeline.md): x the gamut mapping's amount
+    /// (`Tone::gamut_map`, 0…1; 0 clips each channel, a developed file always); y 1 when the mixer acts in J, M, h on
+    /// the scene's light before the tone curve (`Mixer::scene`, a RAW only); z Vibrance, −1…1; w unused.
+    pub pipeline: [f32; 4],
 }
 
 /// Contrast slider value → logistic steepness.
@@ -1601,19 +1722,20 @@ fn tone_params(
         // where white went, and `display_tone` grades what is there.
         return display_tone(edit);
     }
-    let (mut black, mut k) = (t.black_ev, CONTRAST_SCALE);
+    let (points_black, white) = t.points(edit.process_version);
+    let (mut black, mut k) = (points_black, CONTRAST_SCALE);
     // A stock's print puts its fog just above paper black, half a stop under the floor its toe flattens the
     // shadows into, as a printer chooses exposure and grade for a negative; Blacks still moves it from there. The
     // steepness follows the narrower range, so the midtones keep the contrast they have without a stock.
     if let Some(curve) = stock {
-        black = (black - DEFAULT_BLACK_EV + curve.floor() - 0.5).min(t.white_ev - 1.0);
-        k *= (t.white_ev - black) / (t.white_ev - t.black_ev);
+        black = (t.black_ev - DEFAULT_BLACK_EV + curve.floor() - 0.5).min(white - 1.0);
+        k *= (white - black) / (white - points_black);
     }
     [
         black as f32,
-        t.white_ev as f32,
+        white as f32,
         k as f32,
-        tone::pivot_for(black, t.white_ev, k) as f32,
+        tone::pivot_for(black, white, k) as f32,
     ]
 }
 
@@ -1755,7 +1877,10 @@ pub fn pack_with(
         // A developed file is already a picture — its own maker placed its grey — so the baseline is a RAW's
         // alone. `edit.exposure.ev` is the person's, on top.
         exposure: 2f64.powf(edit.exposure.ev + baseline_for(camera, developed)) as f32,
-        cam_to_work: to_mat3(&wb.cam_to_rec2020),
+        cam_to_work: to_mat3(&match &edit.primaries {
+            Some(p) => mat::mul(&crate::jmh::primaries_matrix(p), &wb.cam_to_rec2020),
+            None => wb.cam_to_rec2020,
+        }),
         work_to_disp: to_mat3(match display {
             DisplaySpace::Srgb => &mat::REC2020_TO_SRGB,
             DisplaySpace::DisplayP3 => &mat::REC2020_TO_P3,
@@ -1764,7 +1889,14 @@ pub fn pack_with(
         tone,
         display_referred: if developed { 1.0 } else { 0.0 },
         saturation: (edit.saturation.clamp(-100.0, 100.0) / 100.0) as f32,
-        _pad: [0.0; 2],
+        tone_mix: if developed {
+            [0.0; 2]
+        } else {
+            [
+                (edit.tone.per_channel.clamp(0.0, 100.0) / 100.0) as f32,
+                (edit.tone.to_white.clamp(0.0, 100.0) / 100.0) as f32,
+            ]
+        },
         mixer: mixer_params(&edit.mixer),
         mono: if mono_lut.is_empty() {
             [0.0; 4]
@@ -1835,6 +1967,20 @@ pub fn pack_with(
         process: [0.0; 4],
         process_dark: [0.0; 4],
         process_light: [0.0; 4],
+        pipeline: [
+            if developed {
+                0.0
+            } else {
+                (edit.tone.gamut_map.clamp(0.0, 100.0) / 100.0) as f32
+            },
+            if edit.mixer.scene && !developed {
+                1.0
+            } else {
+                0.0
+            },
+            (edit.vibrance.clamp(-100.0, 100.0) / 100.0) as f32,
+            0.0,
+        ],
     };
     // Halation's reach goes where the map's blur reads it: the developer's reach lane, which colour never uses.
     if params.film[2] > 0.0 {
@@ -1917,7 +2063,7 @@ pub fn pack_with(
         slide_exposure: slide.map(|(lut, _)| lut).unwrap_or_default(),
         profile: dcp.and_then(|p| {
             // The LookTable applies after the file's own BaselineExposure and the person's exposure (DNG 1.6, chapter
-            // 6) — not after Sidecar's placement of grey, which is a rendering choice of its own.
+            // 6) — not after Tonalité's placement of grey, which is a rendering choice of its own.
             let look_exposure =
                 2f64.powf(edit.exposure.ev + camera.baseline_exposure.unwrap_or(0.0)) as f32;
             profile_pass(p, &params, wb.temperature_k, look_exposure)
@@ -2122,6 +2268,69 @@ mod tests {
     }
 
     #[test]
+    fn the_look_stage_packs_and_is_absent_at_rest() {
+        let camera = crate::camera::nikon_d850();
+        let packed = |e: &EditParams, kind| {
+            let p = pack(e, &camera, kind, DisplaySpace::Srgb);
+            *bytemuck::from_bytes::<DevelopParams>(&p.uniform)
+        };
+        let mut e = EditParams::default();
+        e.tone.gamut_map = 0.0;
+        let rest = packed(&e, SourceKind::Raw);
+        assert_eq!(rest.pipeline, [0.0; 4]);
+        e.vibrance = 50.0;
+        e.mixer.scene = true;
+        let raw = packed(&e, SourceKind::Raw);
+        assert_eq!(raw.pipeline[1], 1.0);
+        assert!((raw.pipeline[2] - 0.5).abs() < 1e-6);
+        // A developed file keeps the mixer after its tones; its Vibrance still counts.
+        let dev = packed(&e, SourceKind::Developed);
+        assert_eq!(dev.pipeline[1], 0.0);
+        assert!((dev.pipeline[2] - 0.5).abs() < 1e-6);
+        // Primaries fold into the camera's matrix: white still lands on white.
+        e.primaries = Some(Primaries {
+            red_hue: 60.0,
+            green_saturation: -40.0,
+            ..Default::default()
+        });
+        let with = packed(&e, SourceKind::Raw);
+        assert_ne!(with.cam_to_work, rest.cam_to_work);
+        // Absent from the sidecar at rest.
+        let json = serde_json::to_string(&EditParams::default()).unwrap();
+        for word in ["vibrance", "primaries", "scene"] {
+            assert!(!json.contains(word), "{word} in {json}");
+        }
+    }
+
+    #[test]
+    fn gamut_mapping_packs_for_a_raw_only_and_is_absent_at_zero() {
+        let camera = crate::camera::nikon_d850();
+        let amount = |e: &EditParams, kind| {
+            let p = pack(e, &camera, kind, DisplaySpace::Srgb);
+            let u: &DevelopParams = bytemuck::from_bytes(&p.uniform);
+            u.pipeline[0]
+        };
+        let mut e = EditParams::default();
+        assert_eq!(
+            amount(&e, SourceKind::Raw),
+            1.0,
+            "a new edit starts compressed"
+        );
+        e.tone.gamut_map = 0.0;
+        assert_eq!(amount(&e, SourceKind::Raw), 0.0);
+        e.tone.gamut_map = 100.0;
+        assert_eq!(amount(&e, SourceKind::Raw), 1.0);
+        e.tone.gamut_map = 40.0;
+        assert!((amount(&e, SourceKind::Raw) - 0.4).abs() < 1e-6);
+        // A developed file's colours were placed by what wrote it.
+        assert_eq!(amount(&e, SourceKind::Developed), 0.0);
+        // Absent from the sidecar at 0, so existing edits keep their ETag.
+        e.tone.gamut_map = 0.0;
+        let json = serde_json::to_string(&e).unwrap();
+        assert!(!json.to_lowercase().contains("gamut"), "{json}");
+    }
+
+    #[test]
     fn a_raw_packs_the_baseline_into_exposure_and_a_developed_file_does_not() {
         let p = pack(
             &EditParams::default(),
@@ -2129,7 +2338,7 @@ mod tests {
             SourceKind::Raw,
             DisplaySpace::Srgb,
         );
-        assert_eq!(p.uniform.len(), 592);
+        assert_eq!(p.uniform.len(), 608);
         assert_eq!(p.lut.len(), LUT_SIZE);
         // exposure sits at byte 12, and for a RAW at default it is the baseline, not 1.0
         let gain = |p: &Packed| f32::from_le_bytes(p.uniform[12..16].try_into().unwrap());
@@ -2437,8 +2646,8 @@ mod tests {
         assert_eq!(
             (l.tone_map[0], l.tone_map[1]),
             (
-                (DEFAULT_BLACK_EV + 0.9) as f32,
-                (DEFAULT_WHITE_EV - 1.0) as f32
+                (CAMERA_BLACK_EV + 0.9) as f32,
+                (CAMERA_WHITE_EV - 1.0) as f32
             )
         );
         assert_eq!(l.mixer[5][1], 0.5);
@@ -2567,7 +2776,7 @@ mod tests {
         assert_eq!(back, e);
     }
 
-    /// A sidecar written by the full Sidecar carries fields the core has no module for: they are ignored, and
+    /// A sidecar written by the full Tonalité carries fields the core has no module for: they are ignored, and
     /// the controls the core does have keep what they said.
     #[test]
     fn an_edit_with_fields_from_removed_modules_still_opens() {
@@ -2897,5 +3106,64 @@ mod tests {
             let (d, table) = at(&e, source, &with);
             assert!(table.is_empty() && d.slide == [0.0; 4] && d.slide_tone == [0.0; 4]);
         }
+    }
+
+    /// A new edit starts at the owner's choice of defaults; an edit saved before, which has none of the new fields,
+    /// keeps the rendering it had; Blacks and Whites move both points alike; a developed file is untouched.
+    #[test]
+    fn new_edits_start_at_the_cameras_points_and_old_ones_keep_theirs() {
+        let camera = crate::camera::nikon_d850();
+        let tone_of = |e: &EditParams, kind| {
+            let p = pack(e, &camera, kind, DisplaySpace::Srgb);
+            bytemuck::from_bytes::<DevelopParams>(&p.uniform).tone
+        };
+        let new = EditParams::default();
+        let t = tone_of(&new, SourceKind::Raw);
+        assert_eq!(
+            (t[0], t[1]),
+            (CAMERA_BLACK_EV as f32, CAMERA_WHITE_EV as f32)
+        );
+        let saved = serde_json::to_value(&new).unwrap();
+        assert_eq!(serde_json::from_value::<EditParams>(saved).unwrap(), new);
+
+        // An edit as saved before: process version 11, every field the tone had then, none of the new ones.
+        let mut old_json = serde_json::to_value(&new).unwrap();
+        old_json["processVersion"] = 11.into();
+        let tone = old_json["tone"].as_object_mut().unwrap();
+        for k in ["perChannel", "toWhite", "gamutMap"] {
+            tone.remove(k);
+        }
+        let old: EditParams = serde_json::from_value(old_json.clone()).unwrap();
+        assert_eq!(
+            (
+                old.process_version,
+                old.tone.per_channel,
+                old.tone.to_white,
+                old.tone.gamut_map
+            ),
+            (11, 0.0, 0.0, 0.0)
+        );
+        // One stored without a version at all is from before too.
+        old_json.as_object_mut().unwrap().remove("processVersion");
+        assert_eq!(serde_json::from_value::<EditParams>(old_json).unwrap(), old);
+        let t = tone_of(&old, SourceKind::Raw);
+        assert_eq!(
+            (t[0], t[1]),
+            (DEFAULT_BLACK_EV as f32, DEFAULT_WHITE_EV as f32)
+        );
+
+        let mut moved = new.clone();
+        moved.tone.black_ev -= 1.5;
+        moved.tone.white_ev += 0.5;
+        let t = tone_of(&moved, SourceKind::Raw);
+        assert!(
+            (t[0] - (CAMERA_BLACK_EV - 1.5) as f32).abs() < 1e-6
+                && (t[1] - (CAMERA_WHITE_EV + 0.5) as f32).abs() < 1e-6
+        );
+
+        assert_eq!(
+            tone_of(&new, SourceKind::Developed),
+            tone_of(&old, SourceKind::Developed)
+        );
     }
 }

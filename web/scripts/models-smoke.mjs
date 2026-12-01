@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Settings → Models (DESIGN.md §12, "Models"): the models Sidecar can run, each with what it enables, its licence
+// Settings → Models (DESIGN.md §12, "Models"): the models Tonalité can run, each with what it enables, its licence
 // and whether this server has it — from the API, and as Settings shows them.
 //
 //   node web/scripts/models-smoke.mjs <base-url> [--expect-installed]
 //
 // Run inside the dev container with --network host, against `./dev/serve`; pass --expect-installed where the
-// server runs `sidecar-ml` with its weights (the dev server does).
+// server runs `tonality-ml` with its weights (the dev server does).
 import { chromium } from 'playwright';
 
 const base = process.argv[2];

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/haze_params.wgsl
 // Dehaze: the airlight, by one workgroup over the whole map — the colour of the haziest place, where the
 // patch-minimum dark channel is greatest (He et al. §4.4; ties go to the brighter), into a 1×1 texture. Kept on

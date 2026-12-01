@@ -49,10 +49,10 @@ pub struct Listing {
     truncated: bool,
 }
 
-/// `rel` under the root's folder, or `None` if it would leave it: only plain names, and the
-/// result, links resolved, still inside.
-fn inside(root: &Root, rel: &str) -> Option<PathBuf> {
-    let base = root.mount.canonicalize().ok()?;
+/// `rel` under `folder` (the part of a root whoever is asking may browse: `person::folder`), or `None` if it
+/// would leave it: only plain names, and the result, links resolved, still inside.
+fn inside(folder: &FsPath, rel: &str) -> Option<PathBuf> {
+    let base = folder.canonicalize().ok()?;
     let rel = FsPath::new(rel.trim_matches('/'));
     if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
         return None;
@@ -61,13 +61,14 @@ fn inside(root: &Root, rel: &str) -> Option<PathBuf> {
     real.starts_with(&base).then_some(real)
 }
 
-/// `GET /api/folders` — the configured roots.
+/// `GET /api/folders` — the configured roots whoever is asking may browse (all of them without sign-in).
 pub async fn roots(State(app): State<Arc<App>>) -> Response {
     let out: Vec<FolderRoot> = app
         .config
         .roots
         .iter()
         .enumerate()
+        .filter(|(_, r)| crate::person::folder(r).is_some())
         .map(|(index, r)| FolderRoot {
             index,
             name: r.name.clone(),
@@ -88,10 +89,10 @@ pub async fn list(
     Path(index): Path<usize>,
     Query(q): Query<ListQuery>,
 ) -> Response {
-    let Some(root) = app.config.roots.get(index) else {
+    let Some((root, folder)) = browsable(&app, index) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Some(dir) = inside(root, &q.dir).filter(|d| d.is_dir()) else {
+    let Some(dir) = inside(&folder, &q.dir).filter(|d| d.is_dir()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let name = root.name.clone();
@@ -112,10 +113,10 @@ pub async fn list(
             let Ok(ft) = entry.file_type() else { continue };
             if ft.is_dir() {
                 folders.push(fname);
-            } else if ft.is_file() && sidecar_raw::formats::is_editable(&entry.path()) {
+            } else if ft.is_file() && tonality_raw::formats::is_editable(&entry.path()) {
                 let md = entry.metadata()?;
                 files.push(FileEntry {
-                    edited: sidecar_xmp::sidecar_path_for(&entry.path()).exists(),
+                    edited: tonality_xmp::sidecar_path_for(&entry.path()).exists(),
                     name: fname,
                     size: md.len(),
                     modified: md
@@ -162,10 +163,10 @@ pub async fn open(
     Path(index): Path<usize>,
     Json(body): Json<OpenBody>,
 ) -> Response {
-    let Some(root) = app.config.roots.get(index) else {
+    let Some((_, folder)) = browsable(&app, index) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Some(path) = inside(root, &body.path).filter(|p| p.is_file()) else {
+    let Some(path) = inside(&folder, &body.path).filter(|p| p.is_file()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     match admit_file(&app, path).await {
@@ -174,13 +175,19 @@ pub async fn open(
     }
 }
 
+/// Root `index` and the part of it whoever is asking may browse, if they may.
+fn browsable(app: &App, index: usize) -> Option<(&Root, PathBuf)> {
+    let root = app.config.roots.get(index)?;
+    Some((root, crate::person::folder(root)?))
+}
+
 /// The asset key of a photo inside a root, or why it can't be opened.
 async fn admit_file(app: &Arc<App>, path: PathBuf) -> Result<String, (StatusCode, String)> {
     let file_name = path
         .file_name()
         .map(|f| f.to_string_lossy().into_owned())
         .unwrap_or_default();
-    if !sidecar_raw::formats::is_editable(&path) {
+    if !tonality_raw::formats::is_editable(&path) {
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
             crate::cant_open(&file_name),
@@ -199,13 +206,20 @@ pub struct OpenQuery {
 /// `GET /open?path=…` — the editor on a photo named by its path on this machine: what a file manager's
 /// "Open with", a script or a bookmark uses. The path must lie inside one of the roots, like any other.
 pub async fn open_path(State(app): State<Arc<App>>, Query(q): Query<OpenQuery>) -> Response {
+    if !crate::person::may_open_paths(&app) {
+        return (
+            StatusCode::FORBIDDEN,
+            "Opening a photo by its path is turned off on this server: open it from Immich or from its folder.",
+        )
+            .into_response();
+    }
     let Some(path) = q.path.canonicalize().ok().filter(|p| {
         p.is_file()
-            && app
-                .config
-                .roots
-                .iter()
-                .any(|r| r.mount.canonicalize().is_ok_and(|m| p.starts_with(m)))
+            && app.config.roots.iter().any(|r| {
+                crate::person::folder(r)
+                    .and_then(|f| f.canonicalize().ok())
+                    .is_some_and(|m| p.starts_with(m))
+            })
     }) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -230,18 +244,106 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(tmp.path(), lib.join("out")).unwrap();
         let root = Root::new("Lib", lib.clone());
-        assert!(inside(&root, "").is_some());
-        assert!(inside(&root, "2019/Holidays").is_some());
+        assert!(inside(&root.mount, "").is_some());
+        assert!(inside(&root.mount, "2019/Holidays").is_some());
         assert!(
-            inside(&root, "/2019/").is_some(),
+            inside(&root.mount, "/2019/").is_some(),
             "slashes around a path are trimmed"
         );
-        assert!(inside(&root, "../secret.NEF").is_none());
-        assert!(inside(&root, "2019/../../secret.NEF").is_none());
+        assert!(inside(&root.mount, "../secret.NEF").is_none());
+        assert!(inside(&root.mount, "2019/../../secret.NEF").is_none());
         assert!(
-            inside(&root, "out/secret.NEF").is_none(),
+            inside(&root.mount, "out/secret.NEF").is_none(),
             "a link out of the root"
         );
-        assert!(inside(&root, "missing").is_none());
+        assert!(inside(&root.mount, "missing").is_none());
+    }
+
+    /// With sign-in (module `immich`): a folder Immich holds is not browsable, a per-person one is narrowed to the
+    /// person's own subfolder, and a path is opened only where the configuration allows it. Without sign-in all
+    /// of it is the one person's.
+    #[cfg(feature = "immich")]
+    #[tokio::test]
+    async fn a_signed_in_person_browses_only_their_folders() {
+        use crate::person::{Person, run_as};
+        let tmp = tempfile::tempdir().unwrap();
+        let (plain, immich, people) = (
+            tmp.path().join("plain"),
+            tmp.path().join("immich"),
+            tmp.path().join("people"),
+        );
+        for d in [
+            plain.join("2026"),
+            immich.join("2026"),
+            people.join("ann/2026"),
+            people.join("bob/2026"),
+        ] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(people.join("bob/2026/b.NEF"), b"raw").unwrap();
+        let mut held = Root::new("Immich", immich.clone());
+        held.immich_prefix = Some("/data/library".into());
+        let mut per = Root::new("People", people.clone());
+        per.per_user = true;
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.roots = vec![Root::new("Plain", plain.clone()), held, per];
+        let app = App::new(config).unwrap();
+        let ann = Person {
+            id: "u-ann".into(),
+            name: "Ann".into(),
+            email: String::new(),
+            api_key: "k".into(),
+            storage_label: Some("ann".into()),
+        };
+        async fn body(r: Response) -> (StatusCode, String) {
+            let status = r.status();
+            let b = axum::body::to_bytes(r.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (status, String::from_utf8_lossy(&b).into_owned())
+        }
+        let list = |i: usize, dir: &str| {
+            list(
+                State(app.clone()),
+                Path(i),
+                Query(ListQuery { dir: dir.into() }),
+            )
+        };
+
+        // Without sign-in: every root, every folder.
+        let (_, all) = body(roots(State(app.clone())).await).await;
+        assert!(
+            all.contains("Plain") && all.contains("Immich") && all.contains("People"),
+            "{all}"
+        );
+        assert_eq!(body(list(2, "bob").await).await.0, StatusCode::OK);
+
+        // Signed in as Ann.
+        let (_, hers) = run_as(ann.clone(), async {
+            body(roots(State(app.clone())).await).await
+        })
+        .await;
+        assert!(
+            hers.contains("Plain") && hers.contains("People") && !hers.contains("Immich"),
+            "{hers}"
+        );
+        let (status, _) = run_as(ann.clone(), async { body(list(1, "").await).await }).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "a folder Immich holds");
+        let (status, listed) = run_as(ann.clone(), async { body(list(2, "").await).await }).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            listed.contains("2026") && !listed.contains("bob"),
+            "her own subfolder: {listed}"
+        );
+        let (status, _) = run_as(ann.clone(), async { body(list(2, "../bob").await).await }).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let opened = |p: PathBuf| open_path(State(app.clone()), Query(OpenQuery { path: p }));
+        let (status, said) = run_as(ann.clone(), async {
+            body(opened(people.join("bob/2026/b.NEF")).await).await
+        })
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{said}");
+        assert!(said.contains("turned off"), "{said}");
     }
 }

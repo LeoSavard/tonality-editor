@@ -4,7 +4,7 @@
 //!
 //! 1. The scene: each colour's reflectance (`crate::spectral`, Jakob and Hanika) lit by the scene's light, at the
 //!    exposure a reflected-light meter gives the stock's ISO speed (ISO 2720: H = q·K / S, K = 12.5, q = 0.65) for
-//!    a surface at Sidecar's middle grey (0.18).
+//!    a surface at Tonalité's middle grey (0.18).
 //! 2. Each layer's exposure: the spectral exposure through the sheet's spectral sensitivity. Sheets draw it as
 //!    log sensitivity on a relative scale — the three layers against each other, not in absolute units — so each
 //!    layer is placed on its characteristic curve through the light the curves were exposed with ("Daylight":
@@ -16,7 +16,7 @@
 //! 5. Viewing, as the sheet says to: on an ISO 3664 light table (CIE D50), the eye adapted to it (Bradford), seen
 //!    on the display (D65); the light table itself is white.
 //!
-//! ISO 5-3's spectral products and ISO 7589's sensitometric daylight are licensed and not part of Sidecar: the
+//! ISO 5-3's spectral products and ISO 7589's sensitometric daylight are licensed and not part of Tonalité: the
 //! owner's copies are read at run time (`Densitometer::parse`, `parse_spectrum`).
 
 use crate::spectral::{SAMPLES, grid, reflectance};
@@ -30,7 +30,7 @@ const STEP_NM: f64 = 10.0;
 /// exposure at the film: a metered middle grey gets `Q_LENS · K_METER / S` lux·s at speed S.
 const K_METER: f64 = 12.5;
 const Q_LENS: f64 = 0.65;
-/// Sidecar's middle grey, the reflectance the meter is taken to read.
+/// Tonalité's middle grey, the reflectance the meter is taken to read.
 const GREY: f64 = 0.18;
 /// Luminous efficacy, lm/W.
 const KM: f64 = 683.0;
@@ -73,7 +73,7 @@ fn table(text: &str, columns: usize) -> Result<Vec<Vec<f64>>, String> {
     Ok(rows)
 }
 
-/// Column `c` of `rows` on Sidecar's 380–730 nm grid: linear between rows, 0 outside the table.
+/// Column `c` of `rows` on Tonalité's 380–730 nm grid: linear between rows, 0 outside the table.
 fn resample(rows: &[Vec<f64>], c: usize) -> [f64; SAMPLES] {
     std::array::from_fn(|i| {
         let l = crate::spectral::wavelength(i);
@@ -95,7 +95,7 @@ pub fn parse_spectrum(text: &str) -> Result<[f64; SAMPLES], String> {
 }
 
 /// A densitometer's spectral products (the product of its light source, filters and detector), red, green, blue,
-/// linear, on Sidecar's 380–730 nm grid.
+/// linear, on Tonalité's 380–730 nm grid.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Densitometer {
     response: [[f64; SAMPLES]; 3],
@@ -491,7 +491,7 @@ pub struct SlideProfile {
 
 /// A densitometer and a reference light for testing the plumbing, anywhere, without a standard: narrow bands at
 /// 610, 540 and 440 nm, and CIE D55. They are **not** ISO 5-3's Status A or ISO 7589's sensitometric daylight,
-/// which Sidecar does not carry and cannot stand in for, so nothing they render is any named stock's slide — they
+/// which Tonalité does not carry and cannot stand in for, so nothing they render is any named stock's slide — they
 /// exist so the tables, the shader and the pass can be checked against the same chain on the CPU.
 pub fn stand_in_standards() -> (Densitometer, [f64; SAMPLES]) {
     let rows: String = (38..=73)
@@ -621,14 +621,14 @@ mod tests {
         stand_in_standards().1
     }
 
-    /// The owner's ISO 5-3 Status A table and ISO 7589 sensitometric daylight, if `SIDECAR_STATUS_A` and
-    /// `SIDECAR_ISO_DAYLIGHT` point to them.
+    /// The owner's ISO 5-3 Status A table and ISO 7589 sensitometric daylight, if `TONALITY_STATUS_A` and
+    /// `TONALITY_ISO_DAYLIGHT` point to them.
     fn standards() -> Option<(Densitometer, [f64; SAMPLES])> {
         let read = |var: &str| std::fs::read_to_string(std::env::var(var).ok()?).ok();
         let meter =
-            Densitometer::parse(&read("SIDECAR_STATUS_A")?).expect("the Status A table parses");
+            Densitometer::parse(&read("TONALITY_STATUS_A")?).expect("the Status A table parses");
         let daylight =
-            parse_spectrum(&read("SIDECAR_ISO_DAYLIGHT")?).expect("the daylight table parses");
+            parse_spectrum(&read("TONALITY_ISO_DAYLIGHT")?).expect("the daylight table parses");
         Some((meter, daylight))
     }
 
@@ -789,18 +789,18 @@ mod tests {
         assert_eq!(lut.len(), RESPONSE_SIDE.pow(3) * 4);
     }
 
-    /// With the owner's standards and a stock file of theirs (`SIDECAR_TEST_COLOUR_STOCK`): a metered middle grey
+    /// With the owner's standards and a stock file of theirs (`TONALITY_TEST_COLOUR_STOCK`): a metered middle grey
     /// in the film's own daylight comes out near neutral. Skipped without them.
     #[test]
     fn with_the_standards_grey_is_neutral() {
         let Some((meter, daylight)) = standards() else {
-            return eprintln!("skipping: SIDECAR_STATUS_A or SIDECAR_ISO_DAYLIGHT not set");
+            return eprintln!("skipping: TONALITY_STATUS_A or TONALITY_ISO_DAYLIGHT not set");
         };
-        let Some(bytes) = std::env::var("SIDECAR_TEST_COLOUR_STOCK")
+        let Some(bytes) = std::env::var("TONALITY_TEST_COLOUR_STOCK")
             .ok()
             .and_then(|p| std::fs::read(p).ok())
         else {
-            return eprintln!("skipping: SIDECAR_TEST_COLOUR_STOCK not set");
+            return eprintln!("skipping: TONALITY_TEST_COLOUR_STOCK not set");
         };
         let file = StockFile::parse(&bytes).expect("the stock file passes");
         let s = Slide::from_stock(&file).expect("a colour stock");

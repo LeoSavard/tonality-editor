@@ -2,6 +2,7 @@
 Lens blur and haze by distance (module `depth`; DESIGN.md §15, "Depth effects"), from the depth mask the models
 make (module `masks`). -->
 <script lang="ts">
+	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals, signed } from '$lib/ui/format';
 	import type { SectionProps } from '$lib/ui/sections/section';
@@ -34,23 +35,23 @@ make (module `masks`). -->
 	<p class="text-xs text-fg-2">Lens blur and haze by distance need the depth model, which this server doesn't have. Settings lists the models and how to add them.</p>
 {:else}
 	<div class="grid gap-2">
-		<p class="pt-1 text-[11px] font-medium tracking-wide text-muted uppercase">Lens blur</p>
-		<Slider id="blur-amount" label="Amount" value={blur.amount} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setBlur({ amount: v })} {oncommit} />
+		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Lens blur</p>
+		<Slider id="blur-amount" term="depth-effects" label="Amount" value={blur.amount} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setBlur({ amount: v })} {oncommit} />
 		{#if blur.amount > 0}
 			<div class="flex items-center gap-1 text-xs">
 				<span class="text-fg-2">Focus</span>
 				<span class="flex-1"></span>
 				{#if picking !== undefined}
-					<button type="button" class="rounded px-2 py-1 {picking ? 'bg-fg text-ground' : 'text-fg-2 hover:bg-raised'}" aria-pressed={picking} onclick={() => onpick?.(!picking)}>Tap to focus</button>
+					<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-1 {picking ? 'bg-fg text-ground' : 'text-fg-2 hover:bg-raised'}" aria-pressed={picking} onclick={() => onpick?.(!picking)}>Tap to focus</button>
 				{/if}
 			</div>
 			{#if picking}<p class="text-xs text-fg-2">Tap what should be sharp. Esc cancels.</p>{/if}
 			<Slider id="blur-focus" label="Focus distance" value={blur.focus} min={0} max={100} defaultValue={100} format={(v) => decimals(v)} onchange={(v) => setBlur({ focus: v })} {oncommit} />
 			<Slider id="blur-range" label="Depth of field" value={blur.range} min={0} max={100} defaultValue={10} format={(v) => decimals(v)} onchange={(v) => setBlur({ range: v })} {oncommit} />
-			<p class="text-xs text-muted">Focus distance runs from the farthest part of the photo (0) to the nearest (100). Depth of field is how much around it stays sharp.</p>
+			<Help>Focus distance runs from the farthest part of the photo (0) to the nearest (100). Depth of field is how much around it stays sharp.</Help>
 		{/if}
-		<p class="pt-2 text-[11px] font-medium tracking-wide text-muted uppercase">Atmosphere</p>
+		<p class="pt-2 text-xs font-medium tracking-wide text-muted uppercase">Atmosphere</p>
 		<Slider id="haze" label="Haze" value={edit.haze ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { if (v) e.haze = v; else delete e.haze; })} {oncommit} />
-		<p class="text-xs text-muted">More haze the farther things are, toward the colour of the distance; below 0 it is taken away.</p>
+		<Help>More haze the farther things are, toward the colour of the distance; below 0 it is taken away.</Help>
 	</div>
 {/if}

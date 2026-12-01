@@ -4,7 +4,7 @@
 //! purpose; and the pick page's routes, for a share that several photos match or none does.
 //!
 //! An import is filed the way Immich files its own: by the capture date, through the root's storage template
-//! (`sidecar-template`). Either way it is then admitted as any photo is — by its file, under its SHA-1 — and
+//! (`tonality-template`). Either way it is then admitted as any photo is — by its file, under its SHA-1 — and
 //! nothing downstream knows how it arrived.
 
 use std::path::{Path, PathBuf};
@@ -21,8 +21,8 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sidecar_raw::formats::is_editable;
-use sidecar_xmp::SidecarDoc;
+use tonality_raw::formats::is_editable;
+use tonality_xmp::SidecarDoc;
 
 use crate::config::Root;
 use crate::immich_source::{self, Candidate};
@@ -35,7 +35,7 @@ pub const INTAKE_LIMIT: usize = 1 << 30;
 
 /// How long to wait for Immich to put an uploaded photo where its storage template says it goes. Upload returns
 /// as soon as the bytes land, and metadata extraction — which reads the capture date the template is keyed on —
-/// runs after. Until it has, the asset's `originalPath` points somewhere Sidecar can't see, or would open only to
+/// runs after. Until it has, the asset's `originalPath` points somewhere Tonalité can't see, or would open only to
 /// have the file move out from under it.
 const INTAKE_SETTLE: Duration = Duration::from_secs(20);
 
@@ -75,16 +75,16 @@ pub async fn intake(
     let signed = signed_in(&app);
     if q.to == IntakeTo::Immich && signed.is_none() {
         let detail = if folder.is_some() {
-            "This Sidecar has no Immich library. Import the photo into the editing folder instead."
+            "This Tonalité has no Immich library. Import the photo into the editing folder instead."
         } else {
-            "This Sidecar has no Immich library to put a photo into, so it can only open photos already in its folders."
+            "This Tonalité has no Immich library to put a photo into, so it can only open photos already in its folders."
         };
         return (StatusCode::NOT_IMPLEMENTED, detail).into_response();
     }
     if q.to == IntakeTo::Folder && folder.is_none() {
         return (
             StatusCode::NOT_IMPLEMENTED,
-            "This Sidecar has no editing folder configured.",
+            "This Tonalité has no editing folder configured.",
         )
             .into_response();
     }
@@ -93,7 +93,7 @@ pub async fn intake(
     if file_name.is_empty() || file_name.starts_with('.') || bytes.is_empty() {
         return (StatusCode::BAD_REQUEST, "No photo in the request.").into_response();
     }
-    // Before anything is uploaded: a file Sidecar can't edit shouldn't be put into someone's library by an
+    // Before anything is uploaded: a file Tonalité can't edit shouldn't be put into someone's library by an
     // editor that then refuses to open it.
     if !is_editable(Path::new(file_name)) {
         return (
@@ -121,7 +121,7 @@ pub async fn intake(
             &p.api_key,
             file_name,
             bytes.to_vec(),
-            &sidecar_xmp::utc_now(),
+            &tonality_xmp::utc_now(),
         )
         .await
     {
@@ -155,13 +155,13 @@ pub async fn intake(
         "Immich hasn't finished filing it yet.".to_string()
     } else {
         format!(
-            "Immich put it at {last_path}, which isn't inside a folder Sidecar is configured for."
+            "Immich put it at {last_path}, which isn't inside a folder Tonalité is configured for."
         )
     };
     (
         StatusCode::BAD_GATEWAY,
         format!(
-            "{file_name} is in your library, but Sidecar can't open it yet. {detail} Try opening it from Immich in a moment."
+            "{file_name} is in your library, but Tonalité can't open it yet. {detail} Try opening it from Immich in a moment."
         ),
     )
         .into_response()
@@ -228,7 +228,7 @@ async fn folder_items(root: &Root) -> Result<Vec<FolderItem>> {
         };
         let hashed = path.clone();
         let Some(asset_key) =
-            tokio::task::spawn_blocking(move || sidecar_xmp::sha1_file(&hashed).ok()).await?
+            tokio::task::spawn_blocking(move || tonality_xmp::sha1_file(&hashed).ok()).await?
         else {
             continue;
         };
@@ -282,14 +282,14 @@ pub async fn folder(State(app): State<Arc<App>>) -> Response {
 }
 
 /// `DELETE /api/intake/folder/{key}` — take one photo out of the editing folder: the original, its sidecar, and
-/// the record that it was opened. The one place Sidecar deletes a photo, so it is confined to the editing folder
+/// the record that it was opened. The one place Tonalité deletes a photo, so it is confined to the editing folder
 /// by `remove_original`, and the key has to match a file actually in it: a key is not a path, so nothing outside
 /// the folder is nameable here.
 pub async fn forget(State(app): State<Arc<App>>, UrlPath(key): UrlPath<String>) -> Response {
     let Some(root) = app.config.intake_root() else {
         return (
             StatusCode::NOT_IMPLEMENTED,
-            "This Sidecar has no editing folder.",
+            "This Tonalité has no editing folder.",
         )
             .into_response();
     };
@@ -410,14 +410,14 @@ async fn place(
     // 0 is "no DateTimeOriginal": a photo with no date is filed under the day it was imported, as a library with
     // nothing else to go on would file it.
     let captured = meta["info"]["capturedUnix"].as_i64().unwrap_or_default();
-    let date = sidecar_template::Date::from_unix(if captured > 0 {
+    let date = tonality_template::Date::from_unix(if captured > 0 {
         captured
     } else {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64)
     });
-    let dir = root.mount.join(sidecar_template::render_dir(
+    let dir = root.mount.join(tonality_template::render_dir(
         &root.template,
         date,
         &root.month_locale,
@@ -468,7 +468,7 @@ async fn make_room(app: &App, root: &Root) -> Result<()> {
 /// `dir/file_name`, or the same name with `-1`, `-2` … before the extension if something is already there. A
 /// file of that name holding exactly these bytes is the same photo: its path comes back as it stands.
 async fn free_name(dir: &Path, file_name: &str, bytes: &[u8]) -> Result<PathBuf> {
-    let stem = sidecar_template::stem_of(file_name);
+    let stem = tonality_template::stem_of(file_name);
     let ext = Path::new(file_name)
         .extension()
         .map(|e| format!(".{}", e.to_string_lossy()))
@@ -599,20 +599,20 @@ pub async fn choose_pick(
 }
 
 /// `GET /manifest.webmanifest` — the web app's manifest with a share target added, so a phone can share a photo
-/// to Sidecar. The static manifest is the core's, which opens nothing from a share.
+/// to Tonalité. The static manifest is the core's, which opens nothing from a share.
 pub async fn manifest() -> Response {
     let accept: Vec<String> = ["image/*", "application/octet-stream"]
         .iter()
         .map(|s| s.to_string())
         .chain(
-            sidecar_raw::formats::RAW_EXTENSIONS
+            tonality_raw::formats::RAW_EXTENSIONS
                 .iter()
                 .map(|e| format!(".{e}")),
         )
         .collect();
     let manifest = json!({
-        "name": "Sidecar",
-        "short_name": "Sidecar",
+        "name": "Tonalité",
+        "short_name": "Tonalité",
         "description": "A RAW photo editor",
         "start_url": "/",
         "display": "standalone",
@@ -716,7 +716,7 @@ mod tests {
             .unwrap();
         let m: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let accept = &m["share_target"]["params"]["files"][0]["accept"];
-        for e in sidecar_raw::formats::RAW_EXTENSIONS {
+        for e in tonality_raw::formats::RAW_EXTENSIONS {
             assert!(accept.as_array().unwrap().contains(&json!(format!(".{e}"))));
         }
     }

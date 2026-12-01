@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Immich endpoints Sidecar calls (module `immich`), through its HTTP API only: Immich's source is AGPL-3.0
+//! The Immich endpoints Tonalité calls (module `immich`), through its HTTP API only: Immich's source is AGPL-3.0
 //! and nothing of it is copied here. Checked against Immich 3.2.0's OpenAPI spec.
 
 use anyhow::{Context, Result, bail};
@@ -28,7 +28,7 @@ impl Default for ImmichConfig {
     }
 }
 
-/// The Immich library behind this Sidecar.
+/// The Immich library behind this Tonalité.
 #[derive(Clone)]
 pub struct Immich {
     pub base: String,
@@ -66,7 +66,7 @@ pub struct ImmichAsset {
     pub stack: Option<AssetStack>,
 }
 
-/// Content type for an upload. Everything Sidecar can open that has no registered image type — every RAW —
+/// Content type for an upload. Everything Tonalité can open that has no registered image type — every RAW —
 /// goes up as bytes, which Immich accepts: it types an asset from the extension, not this header.
 fn mime_for(file_name: &str) -> &'static str {
     match file_name
@@ -96,7 +96,7 @@ impl Immich {
         let body = resp.text().await.unwrap_or_default();
         match status.as_u16() {
             401 => bail!("Immich rejected the API key"),
-            403 => bail!("the API key is missing a permission Sidecar needs: {body}"),
+            403 => bail!("the API key is missing a permission Tonalité needs: {body}"),
             _ => bail!("Immich answered {status}: {body}"),
         }
     }
@@ -156,7 +156,7 @@ impl Immich {
             .part("assetData", part)
             .text("filename", file_name.to_string())
             .text("fileCreatedAt", captured_at.to_string())
-            .text("fileModifiedAt", sidecar_xmp::utc_now());
+            .text("fileModifiedAt", tonality_xmp::utc_now());
         let r = self
             .http
             .post(self.url("/assets"))

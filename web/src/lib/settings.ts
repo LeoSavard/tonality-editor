@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Settings, kept with Sidecar's state so every device agrees. Loaded once per page.
+// Settings, kept with Tonalité's state so every device agrees. Loaded once per page.
 import { api } from '$lib/api';
 import type { Settings } from '$lib/types';
 
-export const DEFAULTS: Settings = { outputSpace: 'srgb', clipHighlights: false, clipShadows: false };
+export const DEFAULTS: Settings = { outputSpace: 'srgb', clipHighlights: false, clipShadows: false, handedness: 'right' };
 
 export const SPACE_LABELS: Record<Settings['outputSpace'], string> = { srgb: 'sRGB', 'display-p3': 'Display P3', rec2020: 'Rec.2020' };
 

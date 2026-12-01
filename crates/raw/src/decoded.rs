@@ -25,11 +25,11 @@ use std::path::Path;
 
 /// Environment override for the HEIC decode command, with `%i` and `%o` standing for the input and output
 /// paths, e.g. `magick %i png48:%o`. Unset means "look for a decoder we know how to drive".
-pub const HEIF_DECODER_ENV: &str = "SIDECAR_HEIF_DECODER";
+pub const HEIF_DECODER_ENV: &str = "TONALITY_HEIF_DECODER";
 
 #[derive(Debug, thiserror::Error)]
 pub enum DecodeError {
-    #[error("{0} is not an image Sidecar can open")]
+    #[error("{0} is not an image Tonalité can open")]
     Unsupported(String),
     #[error(
         "HEIC needs an external decoder, and none is installed. Set {HEIF_DECODER_ENV}, or install one \
@@ -43,9 +43,9 @@ pub enum DecodeError {
     Decode(String),
 }
 
-/// The colour space a decoded non-RAW image already lives in. Defined in `sidecar_color`, beside the camera
+/// The colour space a decoded non-RAW image already lives in. Defined in `tonality_color`, beside the camera
 /// model it stands in for, so the browser's wasm can build the same colour model for a photo it decoded itself.
-pub use sidecar_color::camera::SourceSpace;
+pub use tonality_color::camera::SourceSpace;
 
 /// Linear RGBA in the source's own primaries, orientation not yet applied — the same shape the RAW path
 /// hands the worker, so downsampling, the focus measure and the develop pass are all unchanged.
@@ -60,7 +60,7 @@ pub struct Decoded {
     pub space: SourceSpace,
 }
 
-/// Extensions handled here. RAW extensions are LibRaw's business; the list lives in `sidecar_template` so
+/// Extensions handled here. RAW extensions are LibRaw's business; the list lives in `tonality_template` so
 /// the api can answer "will this open?" without depending on LibRaw.
 pub fn is_supported(path: &Path) -> bool {
     crate::formats::is_image(path)
@@ -186,7 +186,7 @@ fn decode_pnm(bytes: &[u8], space: SourceSpace) -> Result<(u32, u32, Vec<f32>), 
     let [width, height, maxval] = fields[..] else {
         return Err(bad("truncated header"));
     };
-    // The header's own maximum, which the samples are scaled against. 255 and 65535 are what Sidecar's own
+    // The header's own maximum, which the samples are scaled against. 255 and 65535 are what Tonalité's own
     // HEIF conversion writes; anything else was read against the full width of the sample type instead, so a
     // 10-bit PGM came out 64× dark with no error (D12).
     if maxval == 0 || maxval > 65535 {
@@ -377,7 +377,7 @@ fn heif_command() -> Option<String> {
         .map(|c| c.to_string())
 }
 
-/// What the command will write, read back off the template so a custom `SIDECAR_HEIF_DECODER` naming `ppm:`
+/// What the command will write, read back off the template so a custom `TONALITY_HEIF_DECODER` naming `ppm:`
 /// or `.tif` is handled without a second setting to keep in step. `heif-convert` picks its output format
 /// from the output filename's extension with no format flag to grep for in the template text, so it's
 /// matched on the program name explicitly rather than joining the fall-through "else" this got wrong before.
@@ -510,6 +510,7 @@ pub fn info(exif: &Exif) -> RawInfo {
         af_point: exif.af_point,
         lens_profile: None,
         lens_identity: None,
+        exposure_intent: None,
         source_kind: SourceKind::Developed,
         source_space: Some(exif.space),
     }
@@ -634,7 +635,7 @@ fn captured_unix(stamp: &str) -> i64 {
     else {
         return 0;
     };
-    // Days from civil (H. Hinnant), the inverse of the formatting in sidecar_xmp::utc_now.
+    // Days from civil (H. Hinnant), the inverse of the formatting in tonality_xmp::utc_now.
     let y = year - i64::from(month <= 2);
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -648,7 +649,7 @@ fn captured_unix(stamp: &str) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sidecar_color::mat;
+    use tonality_color::mat;
 
     /// The whole point of the colour model: unity multipliers, and a matrix that lands the source's own
     /// white on Rec.2020 neutral. If this holds, temperature and tint behave as relative shifts and nothing
@@ -658,7 +659,7 @@ mod tests {
         for space in [SourceSpace::Srgb, SourceSpace::DisplayP3] {
             let camera = space.camera_color();
             let xy = camera.as_shot_xy();
-            let wb = sidecar_color::camera::resolve(&camera, xy);
+            let wb = tonality_color::camera::resolve(&camera, xy);
             assert!(
                 wb.mul.iter().all(|m| (m - 1.0).abs() < 1e-3),
                 "{space:?} multipliers {:?}",
@@ -682,7 +683,7 @@ mod tests {
     fn display_p3_is_wider_than_srgb() {
         let red = |space: SourceSpace| {
             let camera = space.camera_color();
-            let wb = sidecar_color::camera::resolve(&camera, camera.as_shot_xy());
+            let wb = tonality_color::camera::resolve(&camera, camera.as_shot_xy());
             mat::apply(&wb.cam_to_rec2020, &[1.0, 0.0, 0.0])
         };
         assert!(red(SourceSpace::DisplayP3)[0] > red(SourceSpace::Srgb)[0]);
@@ -743,7 +744,7 @@ mod tests {
         );
         assert!(against_full_width[0] < 0.002);
 
-        // 255 and 65535 are unchanged, which is what Sidecar's own HEIF conversion writes.
+        // 255 and 65535 are unchanged, which is what Tonalité's own HEIF conversion writes.
         for (max, samples) in [
             (255usize, vec![128u16, 128, 128]),
             (65535, vec![32896, 32896, 32896]),

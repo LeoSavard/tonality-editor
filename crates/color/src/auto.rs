@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Parametric auto-edit (DESIGN.md §7, "Auto"): the light's colour estimated from the picture's statistics, and
 //! the exposure and the ends of the tone curve fitted to its luminance — the textbook methods, implemented from
-//! the papers, mapped into Sidecar's own controls so the result is an ordinary edit to adjust.
+//! the papers, mapped into Tonalité's own controls so the result is an ordinary edit to adjust.
 //!
 //! Illuminant estimators, all in camera RGB before white balance, on pixels that neither clipped nor sit in the
 //! noise: grey-world (Buchsbaum 1980), white-patch (Land's retinex; the 99th percentile rather than the maximum),

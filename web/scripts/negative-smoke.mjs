@@ -53,7 +53,7 @@ try {
 	await page.waitForTimeout(1500);
 	const canvas = page.locator('canvas').first();
 	const before = await canvas.screenshot();
-	const summary = page.locator('summary').filter({ hasText: /^Film$/ }).last();
+	const summary = page.locator('summary').filter({ hasText: /^Black & white and film$/ }).last();
 	await summary.evaluate((s) => {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});

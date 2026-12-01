@@ -17,10 +17,10 @@ use axum::{
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sidecar_color::{DisplaySpace, EditParams};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tonality_color::{DisplaySpace, EditParams};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +57,8 @@ struct JobEvent {
 
 pub(crate) struct Job {
     pub id: String,
+    /// Who started it (`person::id()`): the only one it answers.
+    person: String,
     created: std::time::Instant,
     events: Mutex<Vec<JobEvent>>,
     notify: tokio::sync::Notify,
@@ -116,7 +118,7 @@ fn file_stem(name: &str) -> &str {
 }
 
 /// The render a request asks for, in the shape `sc:Exports` records it, so one definition of "the same
-/// render" (`sidecar_xmp::same_render`) serves both looking an export up and recording it.
+/// render" (`tonality_xmp::same_render`) serves both looking an export up and recording it.
 fn render_of(req: &ExportRequest) -> Value {
     json!({
         "editEtag": req.edit_etag, "format": req.format, "colorSpace": req.color_space,
@@ -201,7 +203,8 @@ pub async fn create(
     let idem = headers
         .get("idempotency-key")
         .and_then(|v| v.to_str().ok())
-        .map(String::from);
+        // Per person: two people's keys never name one job.
+        .map(|k| format!("{}:{k}", crate::person::id()));
     if let Some(k) = &idem
         && let Some(id) = app.jobs.by_idempotency.lock().unwrap().get(k).cloned()
     {
@@ -209,7 +212,7 @@ pub async fn create(
     }
 
     let path = rec.path.clone();
-    let doc = match tokio::task::spawn_blocking(move || sidecar_xmp::SidecarDoc::load(&path)).await
+    let doc = match tokio::task::spawn_blocking(move || tonality_xmp::SidecarDoc::load(&path)).await
     {
         Ok(Ok(d)) => d,
         Ok(Err(e)) => return crate::internal(e),
@@ -219,7 +222,7 @@ pub async fn create(
         Ok(e) => e,
         Err(e) => return (StatusCode::NOT_FOUND, format!("{e}")).into_response(),
     };
-    let etag = sidecar_xmp::etag_of(&edit);
+    let etag = tonality_xmp::etag_of(&edit);
     let copy_name = copy
         .as_deref()
         .and_then(|id| doc.history().copy(id).map(|c| c.name.clone()));
@@ -236,7 +239,7 @@ pub async fn create(
     let render = render_of(&req);
     let already = exports
         .iter()
-        .find(|e| sidecar_xmp::same_render(e, &render))
+        .find(|e| tonality_xmp::same_render(e, &render))
         .cloned();
     if !app
         .jobs
@@ -268,6 +271,7 @@ pub async fn create(
 
     let job = Arc::new(Job {
         id: random_hex(16),
+        person: crate::person::id(),
         created: std::time::Instant::now(),
         events: Mutex::new(Vec::new()),
         notify: tokio::sync::Notify::new(),
@@ -317,7 +321,7 @@ async fn run(
     recorded: Option<Value>,
 ) -> Result<()> {
     let sidecar = json!({
-        "processVersion": sidecar_color::params::PROCESS_VERSION,
+        "processVersion": tonality_color::params::PROCESS_VERSION,
         "sourceSha1": req.asset_key,
         "version": version,
         "editEtag": req.edit_etag,
@@ -368,7 +372,7 @@ async fn run(
             "version": version, "editEtag": req.edit_etag, "file": file_name, "format": req.format,
             "colorSpace": req.color_space, "quality": req.quality, "longEdge": req.long_edge,
             "fileSha1": done["sha1"],
-            "exported": recorded.as_ref().map_or_else(|| Value::from(sidecar_xmp::utc_now()), |e| e["exported"].clone()),
+            "exported": recorded.as_ref().map_or_else(|| Value::from(tonality_xmp::utc_now()), |e| e["exported"].clone()),
         });
         if let Some(id) = &delivered.immich_asset_id {
             entry["immichAssetId"] = json!(id);
@@ -379,7 +383,7 @@ async fn run(
         // over rather than failing the job: the photo's version history misses an entry, and the file the
         // person asked for still arrives.
         let saved = tokio::task::spawn_blocking(move || {
-            sidecar_xmp::update(&path, &roots, |d| {
+            tonality_xmp::update(&path, &roots, |d| {
                 d.record_export(entry.clone());
                 Ok(())
             })
@@ -414,8 +418,10 @@ async fn run(
     Ok(())
 }
 
+/// Job `id`, if whoever is asking started it.
 fn job_for(app: &App, id: &str) -> Option<Arc<Job>> {
-    app.jobs.by_id.lock().unwrap().get(id).cloned()
+    let job = app.jobs.by_id.lock().unwrap().get(id).cloned()?;
+    (job.person == crate::person::id()).then_some(job)
 }
 
 pub async fn status(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
@@ -559,6 +565,7 @@ mod tests {
         let job = |id: &str, age: Duration, kind: &str| {
             let j = Arc::new(Job {
                 id: id.into(),
+                person: crate::person::LOCAL.into(),
                 created: std::time::Instant::now() - age,
                 events: Mutex::default(),
                 notify: Default::default(),
@@ -657,5 +664,42 @@ mod tests {
             name(r#"{"assetKey":"a","editEtag":"b","format":"tiff","quality":80}"#),
             "DSC_1234-v1.tif"
         );
+    }
+
+    /// A job answers only the person who started it.
+    #[tokio::test]
+    async fn a_job_answers_only_who_started_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        let app = crate::App::new(config).unwrap();
+        let job = Arc::new(Job {
+            id: "j1".into(),
+            person: "u1".into(),
+            created: std::time::Instant::now(),
+            events: Mutex::default(),
+            notify: Default::default(),
+        });
+        app.jobs.by_id.lock().unwrap().insert("j1".into(), job);
+        let as_ = |id: &str| crate::person::Person {
+            id: id.into(),
+            name: String::new(),
+            email: String::new(),
+            api_key: String::new(),
+            storage_label: None,
+        };
+        let app2 = app.clone();
+        assert!(
+            crate::person::run_as(as_("u1"), async move { job_for(&app2, "j1") })
+                .await
+                .is_some()
+        );
+        let app2 = app.clone();
+        assert!(
+            crate::person::run_as(as_("u2"), async move { job_for(&app2, "j1") })
+                .await
+                .is_none()
+        );
+        assert!(job_for(&app, "j1").is_none(), "nor the core's one person");
     }
 }

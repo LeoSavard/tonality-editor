@@ -65,21 +65,33 @@ their own source, which can be dragged elsewhere. The spots are applied before e
 <div class="grid gap-2">
 	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Retouch tool">
 		{#each TOOLS as t (t.id)}
-			<button type="button" disabled={readOnly} aria-pressed={tool === t.id} class="rounded-full px-2.5 py-1 {tool === t.id ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => ontool(tool === t.id ? 'off' : t.id)}>{t.label}</button>
+			<button type="button" disabled={readOnly} aria-pressed={tool === t.id} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {tool === t.id ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => ontool(tool === t.id ? 'off' : t.id)}>{t.label}</button>
 		{/each}
 	</div>
-	<p class="text-xs text-muted">
-		{#if tool === 'off'}Pick a tool, then tap the photo where something should go.{:else if tool === 'redEye'}Tap each red pupil.{:else}Tap a blemish; the source is found nearby — drag its dashed circle to take from somewhere else.{/if}
-	</p>
-	<Slider id="spot-size" label="Size" value={toSize(shown.radius)} min={0} max={100} defaultValue={toSize(0.02)} disabled={readOnly} format={(v) => `${decimals(fromSize(v) * 100, 1)} %`} onchange={(v) => set({ radius: fromSize(v) })} {oncommit} />
+	<!-- Said in full, not folded: what the tool does to the pixels, and the steps (the owner found the one-liner too
+	     vague, 2026-11-19). -->
+	<div class="grid gap-1.5 text-xs leading-snug text-fg-2">
+		{#if tool === 'off'}
+			<p>Removes small things from the photo — dust, a blemish, a stray hair — or red eye. Choose a tool above, then tap the photo where the fix should go; each tap adds a spot.</p>
+			<p><span class="text-fg">Heal</span> covers the spot with texture from nearby and matches its light and colour to the edge, so it blends in. <span class="text-fg">Clone</span> copies nearby pixels exactly, for a hard edge or a pattern that blending would smear. <span class="text-fg">Red eye</span> turns a red pupil dark.</p>
+		{:else if tool === 'redEye'}
+			<p>Tap the middle of each red pupil. Inside the circle, red is brought down to the level of green and blue, so the pupil turns dark and the rest of the eye is left as it is.</p>
+			<p>Set Size to about the pupil before tapping; for the selected spot, Size changes it.</p>
+		{:else}
+			<p>Tap the thing to remove. A solid circle marks it; a dashed circle marks where the replacement comes from — chosen for you, two to four times the circle's radius away, where the surroundings look most alike.{' '}{#if tool === 'heal'}The texture is taken from there and its light and colour matched to the solid circle's edge.{:else}The pixels are copied from there as they are, light and colour included.{/if}</p>
+			<p>Drag the dashed circle to take from somewhere else, or the solid one to move the spot. Tap the tool again when you are done.</p>
+		{/if}
+		<p><span class="text-fg">Size</span>: the circle, as a share of the photo's long side. <span class="text-fg">Feather</span>: how gradually the fix fades out at its edge. <span class="text-fg">Opacity</span>: how much of it shows. They set the next spot, or the one selected in the list below{#if spots.length}, where × removes one{/if}.</p>
+	</div>
+	<Slider id="spot-size" term="retouch" label="Size" value={toSize(shown.radius)} min={0} max={100} defaultValue={toSize(0.02)} disabled={readOnly} format={(v) => `${decimals(fromSize(v) * 100, 1)} %`} onchange={(v) => set({ radius: fromSize(v) })} {oncommit} />
 	<Slider id="spot-feather" label="Feather" value={shown.feather} min={0} max={100} defaultValue={0} disabled={readOnly} format={(v) => decimals(v)} onchange={(v) => set({ feather: v })} {oncommit} />
 	<Slider id="spot-opacity" label="Opacity" value={shown.opacity} min={0} max={100} defaultValue={100} disabled={readOnly} format={(v) => `${decimals(v)} %`} onchange={(v) => set({ opacity: v })} {oncommit} />
 	{#if spots.length}
 		<ul class="grid gap-1 text-xs" aria-label="Spots">
 			{#each spots as s, i (i)}
 				<li class="flex items-center gap-2">
-					<button type="button" class="flex-1 rounded px-2 py-1 text-left {selected === i ? 'bg-raised text-fg' : 'text-fg-2'}" aria-pressed={selected === i} onclick={() => onselect(selected === i ? null : i)}>{NAMES[s.kind]} {i + 1}</button>
-					<button type="button" disabled={readOnly} class="rounded px-2 py-1 text-fg-2 hover:bg-raised" aria-label="Remove {NAMES[s.kind]} {i + 1}" onclick={() => remove(i)}>×</button>
+					<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center flex-1 rounded-control px-2 py-1 text-left {selected === i ? 'bg-raised text-fg' : 'text-fg-2'}" aria-pressed={selected === i} onclick={() => onselect(selected === i ? null : i)}>{NAMES[s.kind]} {i + 1}</button>
+					<button type="button" disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-1 text-fg-2 hover:bg-raised" aria-label="Remove {NAMES[s.kind]} {i + 1}" onclick={() => remove(i)}>×</button>
 				</li>
 			{/each}
 		</ul>

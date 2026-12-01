@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Lens corrections a RAW file carries itself, read through ExifTool and converted to the one radial model in
-//! `sidecar_color::lens`. What the file says wins over any database: it was measured for this lens, often for
+//! `tonality_color::lens`. What the file says wins over any database: it was measured for this lens, often for
 //! this focal length and aperture, by the people who made it.
 //!
 //! Sources, and how each reading was checked rather than assumed (the numbers are in the tests below):
@@ -13,7 +13,7 @@
 //!   ARW and as a Lightroom-made DNG): distortion is `1 + v / 2^14` on knots evenly spaced from the centre to
 //!   the corner, agreeing to within Lightroom's own polynomial fit (within a pixel on a 20 MP frame); red
 //!   and blue CA are `1 + v / 2^21` relative to green on the same knots, agreeing in shape and size. The
-//!   camera's own JPEG confirms the distortion reading a second way (`sidecar-dev camera-jpeg`): aligned to
+//!   camera's own JPEG confirms the distortion reading a second way (`tonality-dev camera-jpeg`): aligned to
 //!   the RAW through the table, 36 of 36 ZV-1 frames correlate better than without it (median 0.979 against
 //!   0.848), at a zoom of 0.995 — the table maps straight onto the frame the camera renders.
 //!
@@ -37,7 +37,7 @@
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sidecar_color::lens::{Curve, LensProfile};
+use tonality_color::lens::{Curve, LensProfile};
 
 /// ExifTool arguments for everything this module reads, for a caller running ExifTool anyway. `-G1` names
 /// the IFD each tag came from, which picks the RAW's own opcodes over a preview's; `-b` hands binary opcode
@@ -247,7 +247,7 @@ pub fn from_opcodes(list2: &[Opcode], list3: &[Opcode], size: [u32; 2]) -> Optio
         return None;
     }
     const N: usize = 97;
-    let r_max = sidecar_color::lens::R_MAX;
+    let r_max = tonality_color::lens::R_MAX;
     let radial =
         |c: &[f64; 6], r: f64| c[0] + c[1] * r.powi(2) + c[2] * r.powi(4) + c[3] * r.powi(6);
     let mut p = LensProfile {

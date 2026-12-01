@@ -8,6 +8,7 @@
 // WebGPU off, as in a browser without it. Run from web/ inside the dev container with --network host, against
 // `./dev/serve`. The photo's edit is reset to the original first.
 import { chromium } from 'playwright';
+import { GROUPS, TOOLS } from '../src/lib/editor/catalog.ts';
 
 const [base, photo] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const narrow = process.argv.includes('--narrow');
@@ -29,6 +30,8 @@ const visible = async (locator) => {
 
 try {
 	const page = await browser.newPage({ viewport: narrow ? { width: 390, height: 844 } : { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
+	// Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
+	await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`tonality.more.${k}`, '1'); });
 	page.on('pageerror', (e) => log('[pageerror]', e.message));
 	page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !m.text().includes('WebGPU unavailable') && log(`[console ${m.type()}]`, m.text()));
 
@@ -46,17 +49,25 @@ try {
 	if (mode === 'webgpu' && fallback) throw new Error('expected the fallback');
 	if (mode === 'fallback' && !fallback) throw new Error('no WebGPU adapter: run on the GPU host, or pass --fallback');
 
-	/** The group each section sits in (the editor's `groups`). */
-	// Keyed by the section's label in `allSections`, not by its id: 'Mixer' is the section the panel calls
-	// 'color'. An unknown label used to click an arbitrary button and then wait out the timeout on a tab that
-	// was never coming, so a renamed section cost thirty silent seconds; say so instead.
-	const GROUP = { 'White balance': 'Colour', 'Black and white': 'Colour', Film: 'Colour', Mixer: 'Colour', 'Colour grading': 'Colour', LUT: 'Colour', Light: 'Light', Curve: 'Light', 'Crop and straighten': 'Crop and straighten', Masks: 'Processing', Retouch: 'Processing', Detail: 'Processing', Lens: 'Processing', History: 'History' };
+	/**
+	 * The tool named `label` and its group, from the editor's own catalogue (`$lib/editor/catalog.ts`): a renamed
+	 * tool fails here, by name, instead of waiting out a timeout on a tab that never comes.
+	 */
+	const toolOf = (label) => {
+		const t = TOOLS.find((x) => x.label === label);
+		if (!t) throw new Error(`no tool "${label}" in the catalogue — has it been renamed?`);
+		return { tool: t, group: GROUPS.find((g) => g.tools.includes(t.id)) };
+	};
 	async function section(label) {
+		const { tool, group } = toolOf(label);
+		// Black and white is named for film too where the film module is built in.
+		if (!narrow && tool.id === 'mono' && (await page.locator('summary').filter({ hasText: /^Black & white and film$/ }).count())) label = 'Black & white and film';
 		if (narrow) {
-			if (!GROUP[label]) throw new Error(`no group for section "${label}" — has it been renamed?`);
-			// The group's tab, then — in a group of several — the section's tab in the row below.
-			await page.getByRole('button', { name: GROUP[label], exact: true }).first().click();
-			if (GROUP[label] !== label || label === 'Light') await page.getByRole('tab', { name: label, exact: true }).click();
+			// The group in the tool strip (unless it is open already: tapping the open one puts the tools away), then
+			// — in a group of several — the tool's tab.
+			const strip = page.locator('nav[aria-label="Tools"]').getByRole('button', { name: group.label, exact: true });
+			if ((await strip.getAttribute('aria-pressed')) !== 'true') await strip.click();
+			if (group.tools.length > 1) await page.getByRole('tab', tool.id === 'mono' ? { name: /^(Black and white|B&W and film)$/ } : { name: tool.short, exact: true }).click();
 			return;
 		}
 		// The section's own header (a group can share its name, as Light does), opened with the group around it.
@@ -153,12 +164,14 @@ try {
 		await set('mix-sat', -40);
 	});
 	await step('detail', async () => {
-		await section('Detail');
+		await section('Sharpening and noise');
 		await set('sharpen', 20);
 		await set('denoise-luma', 10);
 	});
 	await step('crop', async () => {
 		await section('Crop and straighten');
+		// The proportions are folded into one pill: open it, then choose.
+		await (await visible(page.locator('[aria-controls="crop-proportions"]'))).click();
 		await (await visible(page.getByRole('radio', { name: '1:1' }))).click();
 		await set('geo-angle', 2);
 	});
@@ -172,9 +185,9 @@ try {
 		await click('Redo');
 	});
 	await step('save', async () => {
-		const saveButton = await visible(page.getByRole('button', { name: 'Save' }));
-		if (saveButton) await saveButton.click();
-		await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Saved'), null, { timeout: 15000 });
+		// Edits save themselves a few seconds after a change; ⌘S / Ctrl+S saves now. The status line says when.
+		await page.keyboard.press('ControlOrMeta+s');
+		await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some((b) => b.textContent?.trim() === 'Saved'), null, { timeout: 15000 });
 	});
 	await step('history', async () => {
 		await section('History');
@@ -202,7 +215,7 @@ try {
 	/** What the Exposure slider shows once it reads `want` (the Light section is opened to see it). */
 	const shownExposure = async (want) => {
 		await section('Light');
-		await page.waitForFunction((w) => document.querySelector('[role=slider][aria-labelledby="exposure-label"]')?.getAttribute('aria-valuenow') === w, want, { timeout: 5000 });
+		await page.waitForFunction((w) => document.querySelector('[role=slider]#exposure')?.getAttribute('aria-valuenow') === w, want, { timeout: 5000 });
 		return Number(await (await visible(page.getByRole('slider', { name: 'Exposure' }))).getAttribute('aria-valuenow'));
 	};
 	await step('back to original', async () => {

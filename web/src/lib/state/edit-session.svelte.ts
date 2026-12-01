@@ -3,15 +3,19 @@
 // (DESIGN.md §4, "Edit history"), the per-device draft, in-session undo, and the version tools. Nothing here
 // draws: the page passes hooks for what follows a change on screen.
 import { api, HttpError } from '$lib/api';
-import { clearDraft, loadDraft, saveDraft } from '$lib/state/drafts';
+import { clearDraft, loadDraft, saveDraft, type Draft } from '$lib/state/drafts';
+import { mayKeepAlive, retryDelay } from '$lib/editor/save-status';
 import { PICKS } from '$lib/state/edit-view';
 import { UndoStack } from '$lib/state/undo';
 import type { EditParams, HistoryState, LensProfile } from '$lib/types';
 
 /** What `GET`/`PUT …/edit` and a checkout answer. */
-export type EditState = { edit: EditParams; etag: string; head: string; readOnly: boolean; writable?: boolean; exports: unknown[]; forked?: boolean; savedFor?: string; copy?: VirtualCopy; copies?: VirtualCopy[] };
+/** Whether a sidecar can be written beside the photo, and why not (`tonality_xmp::WriteAccess`). */
+export type WriteAccess = 'ok' | 'read-only' | 'denied';
 
-/** Mirrors `sidecar_xmp::VirtualCopy`: another entry for the same photo, a head of its own in its history (module `copies`). */
+export type EditState = { edit: EditParams; etag: string; head: string; readOnly: boolean; writable?: boolean; write?: WriteAccess; exports: unknown[]; forked?: boolean; savedFor?: string; copy?: VirtualCopy; copies?: VirtualCopy[] };
+
+/** Mirrors `tonality_xmp::VirtualCopy`: another entry for the same photo, a head of its own in its history (module `copies`). */
 export type VirtualCopy = { id: string; name: string; head: string };
 
 export type SessionHooks = {
@@ -32,9 +36,23 @@ export class EditSession {
 	readOnly = $state(false);
 	/** False when the photo's folder can't take a sidecar: said up front rather than at the first save. */
 	writable = $state(true);
+	/** Why it can't: a read-only mount, which no permission helps, or a refused permission. */
+	write = $state<WriteAccess>('ok');
 	dirty = $state(false);
 	saving = $state(false);
 	restoredDraft = $state(false);
+	/** The last save failed, and why; cleared by the next that works. A retry is planned meanwhile. */
+	saveFailed = $state<string | null>(null);
+	/** Seconds until that retry. */
+	retryIn = $state<number | null>(null);
+	/** The browser says there is no network: saves wait for it. */
+	offline = $state(typeof navigator !== 'undefined' && navigator.onLine === false);
+	/**
+	 * Changes this device kept as a draft of a version that is no longer current — another device saved the photo
+	 * meanwhile. Not applied, not dropped: the person keeps them (on top of the other version, which stays in
+	 * History) or discards them.
+	 */
+	staleDraft = $state<Draft | null>(null);
 	/** Another device saved since this one loaded: both versions were kept, as branches. */
 	forked = $state(false);
 	/** The sidecar was last saved for a different file (its `sourceSha1`); cleared by the next save. */
@@ -57,6 +75,8 @@ export class EditSession {
 	private saveQueue: Promise<void> = Promise.resolve();
 	private draftTimer: ReturnType<typeof setTimeout> | undefined;
 	private checkpointTimer: ReturnType<typeof setTimeout> | undefined;
+	private retryTimer: ReturnType<typeof setInterval> | undefined;
+	private failures = 0;
 	/** In-session undo: every gesture. The saved history is coarser — saves and checkpoints. */
 	private undoStack = new UndoStack<EditParams | null>(null);
 	/**
@@ -64,32 +84,56 @@ export class EditSession {
 	 * photo must not write a sidecar. It is saved with the first real change, or before an export.
 	 */
 	private lensDefaulted = false;
+	/** The same for the exposure the camera intended (`info.exposureIntent`, Fujifilm's DR modes). */
+	private exposureDefaulted = false;
 
 	constructor(
 		private readonly key: string,
 		private readonly hooks: SessionHooks
 	) {}
 
-	/** Take the edit the server holds, or this device's unsaved draft of it, and the file's own lens correction. */
-	async begin(state: EditState, lensProfile: LensProfile | null | undefined) {
+	/**
+	 * Take the edit the server holds, or this device's unsaved draft of it, the file's own lens correction, and the
+	 * exposure the camera intended.
+	 */
+	async begin(state: EditState, lensProfile: LensProfile | null | undefined, exposureIntent?: number | null) {
 		this.edit = state.edit;
 		this.etag = state.etag;
 		this.head = state.head;
 		this.readOnly = state.readOnly;
 		this.savedFor = state.savedFor ?? null;
-		this.writable = state.writable !== false;
+		this.write = state.write ?? (state.writable === false ? 'denied' : 'ok');
+		this.writable = this.write === 'ok';
 		this.copy = state.copy ?? null;
 		this.copies = state.copies ?? [];
 		const draft = await loadDraft(this.key);
-		if (draft && draft.baseEtag === state.etag && JSON.stringify(draft.edit) !== JSON.stringify(state.edit)) {
-			this.edit = draft.edit;
-			this.dirty = true;
-			this.restoredDraft = true;
+		if (draft && JSON.stringify(draft.edit) !== JSON.stringify(state.edit)) {
+			if (draft.baseEtag === state.etag) {
+				this.edit = draft.edit;
+				this.dirty = true;
+				this.restoredDraft = true;
+			} else if (!this.readOnly) {
+				// Made on a version that has moved on: asked about, never dropped without a word.
+				this.staleDraft = draft;
+			}
 		}
 		// A photo never edited starts with the correction its file (or lensfun) provides (DESIGN.md §15).
 		if (lensProfile && !this.edit!.lens && this.head === 'original' && !this.restoredDraft && !this.readOnly) {
 			this.edit!.lens = { profile: lensProfile.id, distortion: 100, lateralCa: 100, vignetting: 100 };
 			this.lensDefaulted = true;
+		}
+		// A photo never edited opens at the brightness the camera gave its own picture: Fujifilm's DR200 and DR400
+		// expose the sensor one or two stops under and brighten the JPEG by as much. Shown as the Exposure value,
+		// so the person sees where it came from.
+		if (
+			exposureIntent &&
+			this.edit!.exposure.ev === 0 &&
+			this.head === 'original' &&
+			!this.restoredDraft &&
+			!this.readOnly
+		) {
+			this.edit!.exposure = { ...this.edit!.exposure, ev: Math.round(exposureIntent * 100) / 100 };
+			this.exposureDefaulted = true;
 		}
 		this.undoStack = new UndoStack($state.snapshot(this.edit));
 	}
@@ -151,17 +195,16 @@ export class EditSession {
 	}
 
 	private async save(keepalive: boolean, checkpoint: boolean) {
-		if (!this.edit || !this.dirty || this.readOnly) return;
+		if (!this.edit || !this.dirty || this.readOnly || !this.writable) return;
 		this.saving = true;
 		try {
 			const sent = JSON.stringify($state.snapshot(this.edit));
-			const put = (base: string) =>
-				api(`/api/assets/${this.key}/edit`, {
-					method: 'PUT',
-					keepalive,
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ edit: JSON.parse(sent), base, checkpoint, session: this.session })
-				});
+			const put = (base: string) => {
+				const body = JSON.stringify({ edit: JSON.parse(sent), base, checkpoint, session: this.session });
+				// Browsers refuse a keepalive request over 64 KiB: a larger edit goes as an ordinary one, which usually
+				// still finishes as the page hides, and the draft holds it either way.
+				return api(`/api/assets/${this.key}/edit`, { method: 'PUT', keepalive: keepalive && mayKeepAlive(new Blob([body]).size), headers: { 'content-type': 'application/json' }, body });
+			};
 			let r: Response;
 			try {
 				r = await put(this.head);
@@ -182,6 +225,7 @@ export class EditSession {
 			this.forked ||= !!state.forked;
 			this.savedFor = state.savedFor ?? null;
 			this.lensDefaulted = false;
+			this.exposureDefaulted = false;
 			// Only what was sent is saved. A slider moved while the request was out used to be marked saved
 			// here, and its draft cleared, so the change was lost without a word.
 			if (JSON.stringify($state.snapshot(this.edit)) === sent) {
@@ -192,11 +236,83 @@ export class EditSession {
 				await saveDraft(this.key, { edit: $state.snapshot(this.edit), baseEtag: this.etag, savedAt: Date.now() });
 			}
 			if (this.versions) this.loadVersions();
+			this.saveFailed = null;
+			this.failures = 0;
+			this.stopRetry();
 		} catch (e) {
-			this.hooks.error(e instanceof Error ? e.message : String(e));
+			// Said on the status line, and tried again: no banner over the photo for a save that will happen.
+			this.saveFailed = e instanceof Error ? e.message : String(e);
+			this.planRetry();
 		} finally {
 			this.saving = false;
 		}
+	}
+
+	/** Try a failed save again after 2, 4, 8… seconds (at most a minute), counting down on the status line. */
+	private planRetry() {
+		this.stopRetry();
+		if (this.offline) return;
+		let left = retryDelay(++this.failures);
+		this.retryIn = left;
+		this.retryTimer = setInterval(() => {
+			left -= 1;
+			this.retryIn = left;
+			if (left > 0) return;
+			this.stopRetry();
+			this.commit();
+		}, 1000);
+	}
+
+	private stopRetry() {
+		clearInterval(this.retryTimer);
+		this.retryTimer = undefined;
+		this.retryIn = null;
+	}
+
+	/** The network came and went (`online`/`offline`): a save waiting for it goes as soon as it is back. */
+	network(online: boolean) {
+		this.offline = !online;
+		if (!online) return this.stopRetry();
+		if (this.dirty && this.saveFailed) this.commit();
+	}
+
+	/** Back to the edit as saved: this device's unsaved changes go, its draft with them. */
+	async discardDraft() {
+		try {
+			const state: EditState = await (await api(`/api/assets/${this.key}/edit`)).json();
+			this.edit = state.edit;
+			this.etag = state.etag;
+			this.head = state.head;
+		} catch (e) {
+			this.hooks.error(e instanceof Error ? e.message : String(e));
+			return;
+		}
+		this.dirty = false;
+		this.restoredDraft = false;
+		this.saveFailed = null;
+		this.stopRetry();
+		clearTimeout(this.checkpointTimer);
+		await clearDraft(this.key);
+		this.undoStack.reset($state.snapshot(this.edit));
+		this.syncUndo();
+		this.hooks.redraw();
+		this.hooks.settled();
+	}
+
+	/** Keep the changes left from before another device saved: on top of its version, which stays in History. */
+	async keepStaleDraft() {
+		const d = this.staleDraft;
+		if (!d || !this.edit) return;
+		this.staleDraft = null;
+		this.edit = d.edit;
+		this.changed();
+		this.committed();
+		await this.commit();
+	}
+
+	async dropStaleDraft() {
+		this.staleDraft = null;
+		await clearDraft(this.key);
 	}
 
 	/** Save if needed and return the ETag an export should pin, or null when saving failed. */
@@ -204,6 +320,7 @@ export class EditSession {
 		if (this.readOnly) return this.etag;
 		// What's on screen is what gets exported: a correction switched on by default is saved first.
 		if (this.lensDefaulted && this.edit?.lens) this.dirty = true;
+		if (this.exposureDefaulted) this.dirty = true;
 		// Always through the queue: a save already out has to land before its ETag is the one to pin.
 		await this.commit();
 		return this.dirty ? null : this.etag;

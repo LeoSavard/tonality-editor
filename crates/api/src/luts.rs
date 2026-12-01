@@ -73,7 +73,7 @@ pub async fn upload(
     Query(q): Query<UploadQuery>,
     body: String,
 ) -> Response {
-    let lut = match sidecar_color::lut::parse_cube(&body) {
+    let lut = match tonality_color::lut::parse_cube(&body) {
         Ok(l) => l,
         Err(e) => {
             return (
@@ -132,7 +132,7 @@ pub async fn table(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respo
     let Ok(text) = std::fs::read_to_string(dir(&app).join(format!("{id}.cube"))) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let lut = match sidecar_color::lut::parse_cube(&text) {
+    let lut = match tonality_color::lut::parse_cube(&text) {
         Ok(l) => l,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     };

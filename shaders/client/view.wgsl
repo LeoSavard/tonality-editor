@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: common/transfer.wgsl common/hash.wgsl
 // View pass: developedTex (display-linear) → canvas. Pan/zoom, the geometry (crop, straighten, keystone,
 // turns — the same projective map the worker's warp pass applies to an export), clip overlays, sRGB encoding
@@ -8,7 +8,7 @@
 
 struct ViewParams {
   out_from_px: mat3x3f,  // canvas pixel → output (0…1): fit, zoom and pan
-  geometry: mat3x3f,     // output (0…1) → developed texture uv, projective (sidecar_color::geometry)
+  geometry: mat3x3f,     // output (0…1) → developed texture uv, projective (tonality_color::geometry)
   flags: u32,            // bit 0 clip highlights, bit 1 clip shadows, bit 2 focus peaking, bit 3 show a mask,
                          // bit 4 it is inverted
   hi_t: f32,             // display-linear threshold for "at white"

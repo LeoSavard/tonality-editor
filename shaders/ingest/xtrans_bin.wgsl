@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: ingest/common.wgsl
 // Proxy-resolution X-Trans demosaic: each 3×3 block (five greens, two reds, two blues on the vkdt block phase)
 // becomes one RGB pixel. Full-resolution X-Trans demosaicing is a separate path.

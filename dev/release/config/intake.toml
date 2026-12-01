@@ -1,0 +1,18 @@
+# Sharing, picking and importing against the stand-in, for immich-intake-smoke.mjs: Immich's library, and an
+# editing folder filed by the template and bounded to two photos. Filled in by dev/release-check.
+[immich]
+url = "@STUB@"
+secure_cookies = false
+admin_api_key_file = "@DATA@/immich/admin.key"
+
+[[roots]]
+name = "immich"
+mount = "@DATA@/library/smoke/immich-intake"
+immich_prefix = "/data/library"
+
+[[roots]]
+name = "Editing"
+mount = "@DATA@/library/smoke/editing"
+template = "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+intake = true
+intake_limit = 2

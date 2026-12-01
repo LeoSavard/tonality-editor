@@ -6,7 +6,7 @@
 // bundled: the app then builds without Emscripten, and a build without it simply has no RAW decoding on the
 // device (`rawOnDevice` in ./raw.ts). See docs/SERVERLESS.md.
 /// <reference lib="webworker" />
-import type createLibRaw from './sidecar_libraw';
+import type createLibRaw from './tonality_libraw';
 import type { RawInfo, RawResult } from './raw';
 import { LIBRAW_URL } from './raw-url';
 

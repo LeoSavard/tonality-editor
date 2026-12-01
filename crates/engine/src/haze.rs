@@ -11,7 +11,7 @@
 //!    each pixel against its own: the transmission's edges at full resolution.
 
 use anyhow::Result;
-use sidecar_uniform::Uniform;
+use tonality_uniform::Uniform;
 use wgpu::TextureFormat as F;
 use wgpu::util::DeviceExt;
 
@@ -20,7 +20,7 @@ use crate::compute::{B, Kernel, Res, texture, view};
 use crate::guided::{Guided, GuidedFilter};
 
 /// The dehaze passes' uniform (80 bytes). Its WGSL declaration, `shaders/uniforms/haze_params.wgsl`, is generated
-/// from this struct (`sidecar-uniform`); the `uniforms` test checks the file and every offset.
+/// from this struct (`tonality-uniform`); the `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct HazeParams {
@@ -86,7 +86,7 @@ impl Haze {
         wb: [f32; 3],
     ) -> (wgpu::Texture, wgpu::Texture) {
         let size = [small.width(), small.height()];
-        let texels = frame[0].max(frame[1]) as f64 / sidecar_color::maps::map_scale(frame) as f64;
+        let texels = frame[0].max(frame[1]) as f64 / tonality_color::maps::map_scale(frame) as f64;
         let p = HazeParams {
             cam_to_work,
             wb: [wb[0], wb[1], wb[2], 0.0],

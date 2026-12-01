@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 // The local-contrast map (`develop/local.wgsl`): the texture band's guided-filter coefficients (mean a, mean b)
 // and the clarity band's, both on the same grid, side by side in one texel for develop to read.
 

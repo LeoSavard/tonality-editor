@@ -3,7 +3,7 @@
 //! image for export or over a crop of one for a loupe tile.
 
 use anyhow::Result;
-use sidecar_color::lens::LensParams;
+use tonality_color::lens::LensParams;
 use wgpu::TextureFormat as F;
 
 use crate::Gpu;
@@ -25,7 +25,7 @@ impl LensPass {
     }
 
     /// Correct `src` into a new RGBA16F texture of `size`. `params` places both textures in the frame (see
-    /// `sidecar_color::lens::pack`).
+    /// `tonality_color::lens::pack`).
     pub fn apply(
         &self,
         gpu: &Gpu,
@@ -51,8 +51,8 @@ impl LensPass {
 mod tests {
     use super::*;
     use crate::{RgbaF32, read_rgba16, upload_rgba16};
-    use sidecar_color::lens::{Curve, LensProfile, effective, pack, source_bounds};
-    use sidecar_color::params::Lens;
+    use tonality_color::lens::{Curve, LensProfile, effective, pack, source_bounds};
+    use tonality_color::params::Lens;
 
     fn profile() -> LensProfile {
         LensProfile {

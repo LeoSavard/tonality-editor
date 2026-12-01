@@ -1,0 +1,95 @@
+# What `./install` offers. The installer learns of an option here and nowhere else (docs/INTEGRATION-PLAN-3.md).
+#
+# `[[option]]` is a module (docs/MODULES.md): ticking it builds the image with its cargo feature of `tonality`.
+#   id        the module's name, as `GET /api/capabilities` reports it
+#   title     the checklist's line
+#   about     one sentence, shown beside the title and when a later version adds the option
+#   feature   the cargo feature it turns on (crates/tonality/Cargo.toml)
+#   requires  the options ticking it ticks too: the modules its feature turns on
+#   ml        true: the image is built with `--target ml` (the models, about 4 GB of GPU memory)
+#
+# `[[switch]]` is a build switch that is not a module. Each carries a consequence a person accepts on its own, so
+# none is part of "everything".
+#   build_arg  the Dockerfile's argument, set to `on` or `off`
+#   default    what a first install proposes, and what a later version's new switch starts as
+#   alone      true: asked on every first install and edit, whatever was chosen; false: only in the checklist
+#
+# `cargo test -p tonality-api` checks this file against the `full` feature, `MODULES` and docs/MODULES.md, and
+# that it stays in the plain form the installer reads: one `key = value` per line; values are a "string" without
+# quotes or # inside, true or false, or a list of strings on one line.
+
+[[option]]
+id = "luts"
+title = "Look LUTs"
+about = "A .cube file as a look after develop."
+feature = "luts"
+requires = []
+ml = false
+
+[[option]]
+id = "proof"
+title = "Soft proofing"
+about = "A printer profile's proof of the picture, with a gamut warning."
+feature = "proof"
+requires = []
+ml = false
+
+[[option]]
+id = "copies"
+title = "Virtual copies"
+about = "Further entries for one photo, each with a history of its own."
+feature = "copies"
+requires = []
+ml = false
+
+[[option]]
+id = "film"
+title = "Film"
+about = "Negatives, imported black and white stocks and developers, colour film, cyanotype and tintype."
+feature = "film"
+requires = []
+ml = false
+
+[[option]]
+id = "immich"
+title = "Immich"
+about = "Sign in with Immich, open its photos, send exports back to it, share from a phone."
+feature = "immich"
+requires = []
+ml = false
+
+[[option]]
+id = "masks"
+title = "Model masks"
+about = "Subject, skin, hair, clothes, depth and sky masks from four models (about 4 GB of GPU memory)."
+feature = "masks"
+requires = []
+ml = true
+
+[[option]]
+id = "depth"
+title = "Depth effects"
+about = "Lens blur and haze by distance."
+feature = "depth"
+requires = ["masks"]
+ml = false
+
+[[switch]]
+id = "heif"
+title = "HEIC"
+about = "HEIC photos through libheif, run as a separate program: LGPL, and HEVC is under patent pools."
+build_arg = "HEIF"
+on = "1"
+off = "0"
+default = false
+alone = true
+
+[[switch]]
+id = "browser-raw"
+title = "RAW decoding in the browser"
+about = "LibRaw compiled to WebAssembly, so the browser can decode without the server (needs Emscripten to build)."
+build_arg = "BROWSER_RAW"
+on = "1"
+off = "0"
+default = true
+alone = false

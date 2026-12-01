@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 // Colour reversal film, spectrally (DESIGN.md §7, "Colour film"; module `film`): a stock rendered through its
-// own file, from the two tables `sidecar_color::slide` builds. One holds each colour's three layer
+// own file, from the two tables `tonality_color::slide` builds. One holds each colour's three layer
 // responses over the colour cube (`exposure_lut`: the sheet's spectral sensitivities, under the scene's light,
 // at the exposure a meter gives the stock's ISO speed); the other holds the slide's colour over the three
 // layers' log H (`response_lut`: the characteristic curves, the dyes they call for, and the light table,

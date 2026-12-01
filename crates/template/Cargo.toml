@@ -1,13 +1,13 @@
 [package]
-name = "sidecar-template"
+name = "tonality-template"
 description = "Immich-style storage templates (module `immich`): render a folder for a capture date and find an original by stem"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
 
 [dependencies]
-# The files Sidecar opens, by extension: one list, the core's.
-sidecar-raw.workspace = true
+# The files Tonalité opens, by extension: one list, the core's.
+tonality-raw.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

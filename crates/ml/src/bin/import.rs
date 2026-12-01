@@ -2,7 +2,7 @@
 //! Generates the Rust for each model's graph into `src/models/` and writes its weights beside the sources.
 //! Run through `dev/ml-models`, which fetches and converts the ONNX files first.
 //!
-//!     sidecar-ml-import <dir>     reads <dir>/src/<model>.onnx, writes <dir>/<model>.bpk
+//!     tonality-ml-import <dir>     reads <dir>/src/<model>.onnx, writes <dir>/<model>.bpk
 
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
@@ -33,7 +33,7 @@ const MODELS: [(&str, &str, &str); 4] = [
 fn main() -> Result<()> {
     let dir = std::env::args()
         .nth(1)
-        .context("usage: sidecar-ml-import <dir>")?;
+        .context("usage: tonality-ml-import <dir>")?;
     let dir = Path::new(&dir);
     let generated = dir.join("generated");
     let mut model_gen = burn_onnx::ModelGen::new();

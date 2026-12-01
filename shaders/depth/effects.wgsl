@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/depth_params.wgsl
 // Lens blur and haze by distance (DESIGN.md §15, "Depth effects"): the maths the three
 // depth passes share. They run on camera-native linear light after the lens pass and before develop, so a

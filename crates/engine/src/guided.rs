@@ -11,14 +11,14 @@
 //! them at full resolution against the full-resolution guide, which is where the edges come from.
 
 use anyhow::Result;
-use sidecar_uniform::Uniform;
+use tonality_uniform::Uniform;
 use wgpu::TextureFormat as F;
 
 use crate::Gpu;
 use crate::compute::{B, Kernel, Res, texture, view};
 
 /// The guided filter's passes' uniform (32 bytes). Its WGSL declaration, `shaders/uniforms/guided_params.wgsl`,
-/// is generated from this struct (`sidecar-uniform`); the `uniforms` test checks the file and every offset.
+/// is generated from this struct (`tonality-uniform`); the `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct GuidedParams {

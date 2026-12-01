@@ -1,5 +1,5 @@
 [package]
-name = "sidecar-xmp"
+name = "tonality-xmp"
 description = "The sc:Sidecar schema inside XMP sidecars, read-modify-write through Adobe's XMP Toolkit"
 edition.workspace = true
 license.workspace = true
@@ -16,7 +16,7 @@ hex.workspace = true
 rustix = { version = "1", features = ["fs"] }
 thiserror.workspace = true
 xmp_toolkit = "1.12"
-sidecar-color.workspace = true
+tonality-color.workspace = true
 
 [dev-dependencies]
 jpeg-encoder.workspace = true

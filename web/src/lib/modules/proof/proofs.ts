@@ -7,10 +7,10 @@
 import type { DisplaySpace } from '$lib/types';
 import { parse, type LutTable } from '$lib/modules/luts/luts';
 
-/** Mirrors `sidecar_api::proof::ProofInfo`. */
+/** Mirrors `tonality_api::proof::ProofInfo`. */
 export type ProofInfo = { id: string; name: string; description?: string | null };
 
-/** Mirrors `sidecar_api::proof::ProofIntent`. */
+/** Mirrors `tonality_api::proof::ProofIntent`. */
 export type ProofIntent = 'perceptual' | 'relative' | 'saturation';
 
 export type ProofOptions = { id: string; intent: ProofIntent; bpc: boolean; paper: boolean; warn: boolean };

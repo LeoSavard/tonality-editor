@@ -2,6 +2,7 @@
 // Importing a photo from this device (module `immich`, `POST /api/intake`): from the home page's picker, a drop,
 // or a photo shared from the phone that the server couldn't find.
 import { api } from '$lib/api';
+import { keepOriginal } from '$lib/local/originals';
 
 export type FolderItem = { assetKey: string; fileName: string; at: string; bytes: number; modifiedUnix: number; exported: boolean; edited: boolean };
 /** What `GET /api/intake/folder` says: where an import can go here, and what the editing folder holds. */
@@ -14,7 +15,7 @@ export function destinations(folder: Folder | null): Destination[] {
 	return [...(folder?.library ? (['immich'] as const) : []), ...(folder?.configured ? (['folder'] as const) : [])];
 }
 
-/** What this Sidecar can import into; `null` where it can't (the core, or the module with nothing configured). */
+/** What this Tonalité can import into; `null` where it can't (the core, or the module with nothing configured). */
 export async function loadFolder(): Promise<Folder | null> {
 	try {
 		const r = await fetch('/api/intake/folder');
@@ -28,5 +29,9 @@ export async function loadFolder(): Promise<Folder | null> {
 export async function importPhoto(file: File, to: Destination): Promise<string> {
 	const q = new URLSearchParams({ to, name: file.name });
 	const r = await api(`/api/intake?${q}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file });
-	return (await r.json()).assetKey;
+	const key: string = (await r.json()).assetKey;
+	// On a phone the file stays on the device too, so the editor develops it here rather than downloading the
+	// server's proxy (docs/SERVERLESS.md). Lost in the core refactor (eafa43f); raw-parity.mjs is what noticed.
+	if (matchMedia('(pointer: coarse)').matches) await keepOriginal(file, key).catch((e) => console.warn('not kept on this device:', e));
+	return key;
 }

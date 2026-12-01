@@ -8,5 +8,7 @@ node_modules
 /web/src/lib/gpu/wgsl/*.wgsl
 /testdata/cache
 /testdata/parity-out
-/web/src/lib/color/sidecar_color.wasm
+/testdata/release-check
+/web/src/lib/color/tonality_color.wasm
 __pycache__/
+/deploy/installed

@@ -1,6 +1,6 @@
 [package]
-name = "sidecar-worker"
-description = "Sidecar worker: RAW decoding, proxies and GPU rendering. Mounts the libraries read-only."
+name = "tonality-worker"
+description = "Tonalité worker: RAW decoding, proxies and GPU rendering. Mounts the libraries read-only."
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -11,7 +11,7 @@ luts = []
 # Film (docs/MODULES.md): the worker renders a negative, and keeps the api's stock files and renders black and white
 # through them.
 film = []
-# Model masks (docs/MODULES.md): subject, skin, hair, clothes, depth and sky, made by `sidecar-ml` (crates/ml, a
+# Model masks (docs/MODULES.md): subject, skin, hair, clothes, depth and sky, made by `tonality-ml` (crates/ml, a
 # program of its own the worker starts) and refined against the photo.
 masks = []
 # Depth effects (docs/MODULES.md): lens blur and haze by distance, passes of their own before develop, from the
@@ -28,7 +28,7 @@ jpeg-encoder.workspace = true
 tiff.workspace = true
 tokio-stream.workspace = true
 tokio-util.workspace = true
-sidecar-xmp.workspace = true
+tonality-xmp.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 half.workspace = true
@@ -36,9 +36,9 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-sidecar-color.workspace = true
-sidecar-raw.workspace = true
-sidecar-engine.workspace = true
+tonality-color.workspace = true
+tonality-raw.workspace = true
+tonality-engine.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

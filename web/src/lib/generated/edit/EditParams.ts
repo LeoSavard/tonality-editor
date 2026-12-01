@@ -14,11 +14,17 @@ import type { Mixer } from "./Mixer";
 import type { Monochrome } from "./Monochrome";
 import type { Negative } from "./Negative";
 import type { Presence } from "./Presence";
+import type { Primaries } from "./Primaries";
 import type { Spot } from "./Spot";
 import type { Tone } from "./Tone";
 import type { WhiteBalance } from "./WhiteBalance";
 
-export type EditParams = { processVersion: number, whiteBalance: WhiteBalance, exposure: Exposure, tone: Tone, mixer: Mixer, 
+export type EditParams = { 
+/**
+ * The rendering this edit was made under, kept as it was saved (`PROCESS_VERSION`). A new edit is at the
+ * current one.
+ */
+processVersion: number, whiteBalance: WhiteBalance, exposure: Exposure, tone: Tone, mixer: Mixer, 
 /**
  * Global chroma gain, −100…100, 0 at default — the same OKLCh scale `MaskAdjustment.saturation` uses, as
  * the baseline every mask's own saturation adds to (`DevelopParams.saturation`,
@@ -26,6 +32,17 @@ export type EditParams = { processVersion: number, whiteBalance: WhiteBalance, e
  * never touches it keeps the ETag it already had.
  */
 saturation?: number, 
+/**
+ * Vibrance, −100…100: colourfulness raised (or lowered) the more, the less colourful a colour already is, in
+ * J, M, h on the scene's light before the tone curve (`develop/look.wgsl`, `jmh::scene_look`) — the look stage
+ * (docs/research/rendering-pipeline.md). Left out of the serialized edit at 0.
+ */
+vibrance?: number, 
+/**
+ * The working space's red, green and blue turned in hue and made stronger or weaker: one white-keeping 3×3
+ * folded into the camera's matrix (`jmh::primaries_matrix`), so it costs the GPU nothing. Absent is none.
+ */
+primaries?: Primaries, 
 /**
  * Film rendering instead of the neutral one (DESIGN.md §7, "Colour film"; module `film`), for a RAW. Absent
  * means neutral, and is left out of the serialized edit.

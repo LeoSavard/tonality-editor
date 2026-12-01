@@ -105,7 +105,7 @@ pub fn write_exr(
     let v = |p: [f64; 2]| Vec2(p[0] as f32, p[1] as f32);
     let attrs = LayerAttributes {
         white_luminance: white_luminance.map(|l| l as f32),
-        software_name: Some(Text::from("Sidecar")),
+        software_name: Some(Text::from("Tonality")),
         ..Default::default()
     };
     let err = |e: exr::error::Error| std::io::Error::other(e.to_string());
@@ -210,7 +210,7 @@ pub fn write_hdr(
     let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
     let c = space.chromaticities();
     writeln!(f, "#?RADIANCE")?;
-    writeln!(f, "SOFTWARE=Sidecar")?;
+    writeln!(f, "SOFTWARE=Tonality")?;
     writeln!(f, "FORMAT=32-bit_rle_rgbe")?;
     writeln!(
         f,
@@ -304,7 +304,7 @@ mod tests {
                 [v, v * 0.5, v * 0.25]
             })
             .collect();
-        let dir = std::env::temp_dir().join(format!("sidecar-hdr-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tonality-hdr-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.hdr");
         write_hdr(&path, w, h, &rgb, Space::Rec709, Some(1000.0)).unwrap();
@@ -333,7 +333,7 @@ mod tests {
         let rgb: Vec<f32> = (0..w * h * 3)
             .map(|k| (k as f32 * 0.37).sin().abs() * 5000.0)
             .collect();
-        let dir = std::env::temp_dir().join(format!("sidecar-exr-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tonality-exr-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.exr");
         write_exr(&path, w, h, &rgb, Space::AcesCg, Some(812.5), false).unwrap();

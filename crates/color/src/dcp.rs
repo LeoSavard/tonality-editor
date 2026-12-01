@@ -14,7 +14,7 @@
 //!   before exposure.
 //! - **LookTable**: the same kind of table, applied after exposure: the profile's look.
 //!
-//! The profile's tone curve is the maker's look of contrast, and Sidecar's own tone curve stays in charge.
+//! The profile's tone curve is the maker's look of contrast, and Tonalité's own tone curve stays in charge.
 
 use serde::{Deserialize, Serialize};
 

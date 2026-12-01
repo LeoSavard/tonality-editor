@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Film stocks as data (module `film`; DESIGN.md §7, "Stocks"; docs/STOCKS.md): the stock files this install has
- * imported, importing another, and each one's model for the packer. Sidecar ships no stock. A stock's model —
+ * imported, importing another, and each one's model for the packer. Tonalité ships no stock. A stock's model —
  * its sensitivity and fitted curve — is derived on the server from its file and fetched once per page.
  *
- * A colour stock's chain is its file's too, but it is measured through two standards Sidecar doesn't carry and
+ * A colour stock's chain is its file's too, but it is measured through two standards Tonalité doesn't carry and
  * the browser never sees: the server, where its operator has supplied them, reduces them to a profile (the slide's
  * colours over its layers' log H) and serves that. An install without them renders no colour stock.
  */
@@ -12,10 +12,10 @@ import type { SlideModel } from '$lib/generated/stock/SlideModel';
 import type { StockModel } from '$lib/generated/stock/StockModel';
 import type { Sheet } from '$lib/generated/stock/Sheet';
 
-/** Mirrors `sidecar_api::stocks::StockInfo`. */
+/** Mirrors `tonality_api::stocks::StockInfo`. */
 export type StockInfo = { id: string; name: string; maker: string; kind: 'black-and-white' | 'colour'; sheet: Sheet };
 
-/** Black and white's film classes (`sidecar_color::spectral::film_sensitivity`): built in, never a stock. */
+/** Black and white's film classes (`tonality_color::spectral::film_sensitivity`): built in, never a stock. */
 export const CLASSES = ['panchromatic', 'panchromatic-extended', 'orthochromatic', 'blue-sensitive'];
 
 /** A colour stock ready to render: its model for the packer, its profile's response table for the GPU. */
@@ -26,7 +26,7 @@ export type Slide = { model: SlideModel; response: Float32Array };
 type Kept = { mono: StockModel } | { slide: Slide } | 'colour-unmeasured' | 'loading' | 'missing';
 const models = new Map<string, Kept>();
 
-/** `SCSL`, little-endian, and the format `sidecar_color::slide::SlideProfile::to_bytes` writes. */
+/** `SCSL`, little-endian, and the format `tonality_color::slide::SlideProfile::to_bytes` writes. */
 const PROFILE_MAGIC = 0x4c534353;
 const PROFILE_VERSION = 1;
 

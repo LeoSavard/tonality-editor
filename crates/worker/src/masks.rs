@@ -13,11 +13,11 @@ impl Worker {
     pub async fn mask_images(
         self: &Arc<Self>,
         key: &str,
-        edit: &sidecar_color::EditParams,
-    ) -> Vec<Option<sidecar_engine::RgbaF32>> {
+        edit: &tonality_color::EditParams,
+    ) -> Vec<Option<tonality_engine::RgbaF32>> {
         let mut out = Vec::new();
-        for m in edit.masks.iter().take(sidecar_color::params::MAX_MASKS) {
-            if m.mask == sidecar_color::color_range::COLOR && m.renders_with(&crate::PROVIDED) {
+        for m in edit.masks.iter().take(tonality_color::params::MAX_MASKS) {
+            if m.mask == tonality_color::color_range::COLOR && m.renders_with(&crate::PROVIDED) {
                 out.push(
                     self.color_selection(key, edit, m)
                         .await
@@ -33,22 +33,22 @@ impl Worker {
         out
     }
 
-    /// A colour-range layer's mask (`sidecar_color::color_range::select`): the proxy at the selection's size,
+    /// A colour-range layer's mask (`tonality_color::color_range::select`): the proxy at the selection's size,
     /// judged through the edit's own white balance and camera matrix.
     async fn color_selection(
         self: &Arc<Self>,
         key: &str,
-        edit: &sidecar_color::EditParams,
-        layer: &sidecar_color::params::MaskAdjustment,
-    ) -> Result<Option<sidecar_engine::RgbaF32>> {
-        use sidecar_color::color_range::{SIZE, select};
+        edit: &tonality_color::EditParams,
+        layer: &tonality_color::params::MaskAdjustment,
+    ) -> Result<Option<tonality_engine::RgbaF32>> {
+        use tonality_color::color_range::{SIZE, select};
         let range = layer.color.clone().unwrap_or_default();
         let (width, height, bytes) = self.proxy(key, SIZE).await?;
-        let proxy = sidecar_engine::RgbaF32::from_f16_bytes(width, height, &bytes);
+        let proxy = tonality_engine::RgbaF32::from_f16_bytes(width, height, &bytes);
         let meta = self.cached_meta(key).await?;
         let packed =
-            crate::export::Rendering::of(&meta.info).pack(edit, sidecar_color::DisplaySpace::Srgb);
-        let develop: sidecar_color::DevelopParams = bytemuck::pod_read_unaligned(&packed.uniform);
+            crate::export::Rendering::of(&meta.info).pack(edit, tonality_color::DisplaySpace::Srgb);
+        let develop: tonality_color::DevelopParams = bytemuck::pod_read_unaligned(&packed.uniform);
         let within = match range.within.as_deref() {
             Some(name) => match self.model_mask_bytes(key, name).await {
                 Some(m) => Some(m),
@@ -65,7 +65,7 @@ impl Worker {
             height,
             within.as_ref().map(|(b, w, h)| (b.as_slice(), *w, *h)),
         );
-        Ok(Some(sidecar_engine::RgbaF32 {
+        Ok(Some(tonality_engine::RgbaF32 {
             width,
             height,
             data: sel.iter().flat_map(|&v| [v as f32 / 255.0; 4]).collect(),
@@ -79,8 +79,8 @@ impl Worker {
     async fn model_mask(
         self: &Arc<Self>,
         key: &str,
-        layer: &sidecar_color::params::MaskAdjustment,
-    ) -> Option<sidecar_engine::RgbaF32> {
+        layer: &tonality_color::params::MaskAdjustment,
+    ) -> Option<tonality_engine::RgbaF32> {
         #[cfg(feature = "masks")]
         if layer.renders_with(&crate::PROVIDED) && layer.uses_model() {
             let png = self.mask(key, &layer.mask).await.unwrap_or_else(|e| {

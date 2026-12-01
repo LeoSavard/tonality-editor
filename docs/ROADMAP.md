@@ -1,6 +1,6 @@
 # Roadmap
 
-The longer view, in the order that brings Sidecar closest to "a Lightroom user could switch" while keeping the
+The longer view, in the order that brings Tonalité closest to "a Lightroom user could switch" while keeping the
 rendering physically based (ASSESSMENT.md has the reasoning). What is being worked on now, and what waits on the
 owner, is in HANDOFF.md. The original project's roadmap, with the research behind many current choices, is
 `history/ROADMAP.md`; code comments cite it by heading.
@@ -10,10 +10,10 @@ owner, is in HANDOFF.md. The original project's roadmap, with the research behin
 1. **Inside a clip** — the fill gives a clip its rim's colour plus source light (DESIGN.md §7, "Clipped
    highlights keep their colour"); a wholly clipped core still ends in a hard-edged white. Propagating inward
    in stages is the next step, if the owner's eye asks for it.
-2. **A scan of the owner's camera bodies** with `sidecar-dev levels` (read-only) for channels that saturate early,
+2. **A scan of the owner's camera bodies** with `tonality-dev levels` (read-only) for channels that saturate early,
    as the D7000's greens do; one blown frame per body.
 3. **Camera-matching looks built from measurements**: each body's own JPEGs against its raws, fitted into
-   Sidecar's controls — no Adobe profile, nothing copied.
+   Tonalité's controls — no Adobe profile, nothing copied.
 4. **Vibrance**, defined on chroma in a perceptual space so skin and already-saturated colours move least.
 
 ## Running anywhere

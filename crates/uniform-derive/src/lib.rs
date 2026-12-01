@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `#[derive(Uniform)]` for a `#[repr(C)]` struct the GPU reads as a uniform. See `sidecar-uniform`.
+//! `#[derive(Uniform)]` for a `#[repr(C)]` struct the GPU reads as a uniform. See `tonality-uniform`.
 //!
 //! Each field's WGSL type follows from its Rust type: `f32`/`u32`/`i32` as themselves, `[S; 2…4]` as a vector,
 //! `[[S; 4]; N]` as `array<vec4…, N>`, another `Uniform` struct (or an array of one) by its name. A field whose
@@ -83,7 +83,7 @@ fn wgsl_type(ty: &Type) -> syn::Result<(TokenStream, Vec<Type>)> {
     }
     match ty {
         Type::Path(_) => Ok((
-            quote!(String::from(<#ty as ::sidecar_uniform::Uniform>::NAME)),
+            quote!(String::from(<#ty as ::tonality_uniform::Uniform>::NAME)),
             vec![ty.clone()],
         )),
         Type::Array(a) => {
@@ -144,7 +144,7 @@ fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             });
             members.push(quote! {
                 for i in 0..(#len) as usize {
-                    v.push(::sidecar_uniform::Field {
+                    v.push(::tonality_uniform::Field {
                         name: format!("{}{i}", #field),
                         offset: ::core::mem::offset_of!(#name, #ident) + i * ::core::mem::size_of::<#elem>(),
                     });
@@ -165,7 +165,7 @@ fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             out.push_str(&format!("  {}: {},\n", #field, #ty));
         });
         members.push(quote! {
-            v.push(::sidecar_uniform::Field {
+            v.push(::tonality_uniform::Field {
                 name: String::from(#field),
                 offset: ::core::mem::offset_of!(#name, #ident),
             });
@@ -174,11 +174,11 @@ fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let name_str = name.to_string();
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     Ok(quote! {
-        impl #impl_generics ::sidecar_uniform::Uniform for #name #ty_generics #where_clause {
+        impl #impl_generics ::tonality_uniform::Uniform for #name #ty_generics #where_clause {
             const NAME: &'static str = #name_str;
             const SOURCE: &'static str = concat!(module_path!(), "::", #name_str);
             const SIZE: usize = ::core::mem::size_of::<Self>();
-            fn fields() -> Vec<::sidecar_uniform::Field> {
+            fn fields() -> Vec<::tonality_uniform::Field> {
                 let mut v = Vec::new();
                 #(#members)*
                 v
@@ -189,8 +189,8 @@ fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
                 out.push_str("}\n");
                 out
             }
-            fn requires() -> Vec<::sidecar_uniform::Requirement> {
-                vec![#(::sidecar_uniform::Requirement::of::<#nested>()),*]
+            fn requires() -> Vec<::tonality_uniform::Requirement> {
+                vec![#(::tonality_uniform::Requirement::of::<#nested>()),*]
             }
         }
     })

@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# Build the web app and run `sidecar serve` in the dev container.
+# Build the web app and run `tonality serve` in the dev container.
 #   ./dev/serve                  the editor over testdata/cache/library (copies; edits are written there)
 #   ./dev/serve --web            the same, plus Vite's dev server: Svelte and TypeScript edits apply in the
 #                                browser as you save, without a rebuild (shaders and wasm: `npm run generate`)
-#   SIDECAR_FOLDERS="/a /b"      more folders, mounted read-only: they can be browsed and developed, and an
+#   TONALITY_FOLDERS="/a /b"      more folders, mounted read-only: they can be browsed and developed, and an
 #                                edit made there is refused rather than written
-#   SIDECAR_GPU=none             no GPU device: the worker falls back to Mesa's software Vulkan (lavapipe)
-#   SIDECAR_CONFIG=path.toml     a configuration file (a module's settings: `[immich]` for sign-in), inside the
+#   TONALITY_LIBRARY=dir          the editable folder instead of testdata/cache/library, inside the checkout
+#   TONALITY_RENDER_CACHE=dir     the render cache inside the container instead of /cache/core/render-cache
+#   TONALITY_GPU=none             no GPU device: the worker falls back to Mesa's software Vulkan (lavapipe)
+#   TONALITY_CONFIG=path.toml     a configuration file (a module's settings: `[immich]` for sign-in), inside the
 #                                checkout so the container sees it
-#   SIDECAR_FEATURES=full        build the server with every module (docs/MODULES.md), or name modules'
+#   TONALITY_FEATURES=full        build the server with every module (docs/MODULES.md), or name modules'
 #                                features, comma-separated; unset is the core. With `masks` (or `full`) and the
-#                                weights from ./dev/ml-models, sidecar-ml is built and the model masks work.
+#                                weights from ./dev/ml-models, tonality-ml is built and the model masks work.
 #
-# Each checkout gets its own container (sidecar-core-serve-<worktree>), port and state, so several can run at
-# once. The port is SIDECAR_PORT, or the first free one from 8091 — 8090 is left to a real deployment.
+# Each checkout gets its own container (tonality-serve-<worktree>), port and state, so several can run at
+# once. The port is TONALITY_PORT, or the first free one from 8091 — 8090 is left to a real deployment.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/dev/worktree.sh"
@@ -31,40 +33,41 @@ free_port() {
   echo "$p"
 }
 
-name="sidecar-core-serve-$SIDECAR_WORKTREE"
+name="tonality-serve-$TONALITY_WORKTREE"
 if docker ps -q --filter "name=^${name}$" | grep -q .; then
   echo "$name is already running; stop it with: docker stop $name" >&2
   exit 1
 fi
 
-port="${SIDECAR_PORT:-$(free_port 8091)}"
+port="${TONALITY_PORT:-$(free_port 8091)}"
 webport="$(free_port $((port + 1)))"
-mkdir -p "$here/testdata/cache/library"
-folders="testdata/cache/library"
+library="${TONALITY_LIBRARY:-testdata/cache/library}"
+mkdir -p "$here/$library"
+folders="$library"
 mounts=""
-for f in ${SIDECAR_FOLDERS:-}; do
+for f in ${TONALITY_FOLDERS:-}; do
   mounts="$mounts -v $f:$f:ro"
   folders="$folders $f"
 done
 
-features="${SIDECAR_FEATURES:+--features $SIDECAR_FEATURES}"
+features="${TONALITY_FEATURES:+--features $TONALITY_FEATURES}"
 # The model masks (module `masks`), as in the -ml image, once ./dev/ml-models has written the weights.
 ml=""
-case ",${SIDECAR_FEATURES:-}," in
+case ",${TONALITY_FEATURES:-}," in
   *,full,*|*,masks,*|*,depth,*)
     if [ -f "$here/testdata/cache/ml-models/birefnet.bpk" ]; then
-      ml='cargo build -q --profile dev-serve -p sidecar-ml && export SIDECAR_ML=$SIDECAR_TARGET_DIR/dev-serve/sidecar-ml SIDECAR_ML_MODELS=/src/testdata/cache/ml-models &&'
+      ml='cargo build -q --profile dev-serve -p tonality-ml && export TONALITY_ML=$TONALITY_TARGET_DIR/dev-serve/tonality-ml TONALITY_ML_MODELS=/src/testdata/cache/ml-models &&'
     else
       echo "no model weights in testdata/cache/ml-models: masks are unavailable (./dev/ml-models fetches them)" >&2
     fi ;;
 esac
 setup='cd web && { [ -d node_modules ] || npm ci; } && npm run -s generate'
-server="$ml cargo run -q --profile dev-serve -p sidecar $features -- serve ${SIDECAR_CONFIG:+--config $SIDECAR_CONFIG} --listen 0.0.0.0:8080 --web web/build --state $SIDECAR_STATE_DIR --cache /cache/core/render-cache $folders"
+server="$ml cargo run -q --profile dev-serve -p tonality $features -- serve ${TONALITY_CONFIG:+--config $TONALITY_CONFIG} --listen 0.0.0.0:8080 --web web/build --state $TONALITY_STATE_DIR --cache ${TONALITY_RENDER_CACHE:-/cache/core/render-cache} $folders"
 if [ "$web" = 1 ]; then
-  run="$setup && cd .. && cargo build -q --profile dev-serve -p sidecar $features && { $server & } && cd web && SIDECAR_API=http://127.0.0.1:8080 exec npx vite dev --host 0.0.0.0 --port 5173 --strictPort"
+  run="$setup && cd .. && cargo build -q --profile dev-serve -p tonality $features && { $server & } && cd web && TONALITY_API=http://127.0.0.1:8080 exec npx vite dev --host 0.0.0.0 --port 5173 --strictPort"
   echo "editor (live reload): http://127.0.0.1:$webport   api: http://127.0.0.1:$port   container: $name"
 else
   run="$setup && npm run -s build && cd .. && $server"
   echo "editor: http://127.0.0.1:$port   container: $name"
 fi
-SIDECAR_DEV_EXTRA="--name $name -p 127.0.0.1:$port:8080 -p 127.0.0.1:$webport:5173 $mounts ${SIDECAR_DEV_EXTRA:-}" "$here/dev/run" bash -c "$run"
+TONALITY_DEV_EXTRA="--name $name -p 127.0.0.1:$port:8080 -p 127.0.0.1:$webport:5173 $mounts ${TONALITY_DEV_EXTRA:-}" "$here/dev/run" bash -c "$run"

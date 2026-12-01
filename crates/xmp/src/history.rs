@@ -5,13 +5,13 @@
 //! other node holds only what differs from its parent. Saving from an older node starts a branch instead of
 //! discarding what came after it, and two devices saving from the same node fork rather than one overwriting
 //! the other. `head` is the node `sc:Edit` currently holds — `sc:Edit` stays the full, current edit, so
-//! anything that reads only it (an older Sidecar, an export) is unaffected. See DESIGN.md §4, "Edit history".
+//! anything that reads only it (an older Tonalité, an export) is unaffected. See DESIGN.md §4, "Edit history".
 
 use crate::{SidecarDoc, SidecarError, etag_of, merge, utc_now};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use sidecar_color::params::EditParams;
+use tonality_color::params::EditParams;
 
 /// The root's id. There is one root, and it is always the original.
 pub const ORIGINAL: &str = "original";
@@ -84,7 +84,7 @@ pub struct Node {
     pub kind: NodeKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    /// Who saved it: the user's name in a Sidecar that had sign-in. The core, for one person, leaves it empty.
+    /// Who saved it: the user's name in a Tonalité that had sign-in. The core, for one person, leaves it empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
     /// The editor tab that saved it, so its own checkpoints fold together and another device's never do.
@@ -380,9 +380,8 @@ impl History {
         if id == ORIGINAL {
             return Ok(EditParams::default());
         }
-        let mut edit = self.edit_of(id)?;
-        edit.process_version = sidecar_color::params::PROCESS_VERSION;
-        Ok(edit)
+        // Under the process version it was saved under, as `SidecarDoc::edit`.
+        self.edit_of(id)
     }
 
     /// The full edit a node stands for, rebuilt from the root down its ancestry, exactly as stored. Deltas are

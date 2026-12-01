@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: detail/common.wgsl
 // Inverse of to_opponent: coarse residual plus shrunk details, back to linear RGB. With the generalized
 // Anscombe transform (`P.c` 1) the luminance comes back through Mäkitalo and Foi's closed-form approximation of
 // the exact unbiased inverse (IEEE TIP 2013): the denoised value estimates the *mean* of the transformed noise,
 // and inverting it algebraically would darken the shadows, where that mean sits above the transform of the
-// mean. `sidecar_engine::noise::inverse` is the same arithmetic.
+// mean. `tonality_engine::noise::inverse` is the same arithmetic.
 
 @group(0) @binding(0) var<uniform> P: DetailParams;
 @group(0) @binding(1) var coarse: texture_2d<f32>;

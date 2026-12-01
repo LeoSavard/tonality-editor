@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: ingest/common.wgsl
 // Black level subtraction and scaling to [0, 1] at sensor saturation, with hot-pixel suppression on Bayer
 // sensors: a sample far above all four same-colour neighbours two pixels away is replaced by their mean.

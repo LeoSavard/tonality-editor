@@ -83,16 +83,16 @@ import the shared file, which the share target kept on this device. -->
 	});
 </script>
 
-<svelte:head><title>Choose a photo · Sidecar</title></svelte:head>
+<svelte:head><title>Choose a photo · Tonalité</title></svelte:head>
 
 {#snippet importOffer(file: File)}
 	<!-- The share sheet's own file, still on this phone. Offered first when nothing matched, and under the
 	     matches otherwise, since a match by name alone may be a different photo. -->
-	<section class="mt-4 rounded bg-[#262626] p-3 text-sm" aria-labelledby="import-title">
+	<section class="mt-4 rounded bg-panel p-3 text-sm" aria-labelledby="import-title">
 		<h2 id="import-title" class="font-medium">
 			{candidates?.length ? 'None of these? Import the one you shared' : 'Import the photo you shared'}
 		</h2>
-		<p class="mt-1 text-[#c6c6c6]">
+		<p class="mt-1 text-fg-2">
 			<span class="font-mono">{file.name}</span>, {(file.size / 1e6).toFixed(1)} MB, is still on this phone.
 			{#if into === 'immich'}Importing uploads it to your Immich library and opens it here.
 			{:else if into === 'folder'}Importing writes it to <span class="font-mono">{folder?.name}</span> and opens it here. Immich never sees it.{/if}
@@ -101,7 +101,7 @@ import the shared file, which the share target kept on this device. -->
 			<fieldset class="mt-2 flex gap-1 text-xs">
 				<legend class="sr-only">Where the photo goes</legend>
 				{#each [{ v: 'immich', label: 'Into my library' }, { v: 'folder', label: folder?.name ?? 'Editing folder' }] as o (o.v)}
-					<label class="cursor-pointer rounded-full px-2.5 py-1 {into === o.v ? 'bg-[#f4f4f4] text-[#161616]' : 'bg-[#393939] text-[#c6c6c6]'}">
+					<label class="cursor-pointer rounded-full px-2.5 py-1 {into === o.v ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}">
 						<input type="radio" class="sr-only" name="import-to" value={o.v} checked={into === o.v} onchange={() => ((to = o.v as Destination), (consented = false))} />
 						{o.label}
 					</label>
@@ -109,47 +109,47 @@ import the shared file, which the share target kept on this device. -->
 			</fieldset>
 		{/if}
 		{#if !into}
-			<p class="mt-2 text-[#c6c6c6]">This Sidecar has no library and no editing folder to put a photo into, so it can only open photos already on the server.</p>
+			<p class="mt-2 text-fg-2">This Tonalité has no library and no editing folder to put a photo into, so it can only open photos already on the server.</p>
 		{:else if full && consented}
-			<p role="alert" class="mt-2 text-[#c6c6c6]">
+			<p role="alert" class="mt-2 text-fg-2">
 				{#if folder?.nextOut}
 					{folder.name ?? 'The editing folder'} is full. Importing removes <span class="font-mono">{folder.nextOut}</span>, the oldest one you have
 					already exported, and its edits; the exported file is unaffected.
 				{:else}
-					{folder?.name ?? 'The editing folder'} is full and nothing in it has been exported, so there is nothing Sidecar will remove for you.
+					{folder?.name ?? 'The editing folder'} is full and nothing in it has been exported, so there is nothing Tonalité will remove for you.
 					Export or remove a photo from the <a href="/" class="underline underline-offset-4">home page</a> first.
 				{/if}
 			</p>
 		{/if}
 		{#if into && !(full && consented && !folder?.nextOut)}
-			<button class="mt-3 h-11 rounded bg-[#393939] px-4 disabled:opacity-50" disabled={importing} onclick={importShared}>
+			<button class="mt-3 h-control rounded-control bg-raised px-4 disabled:opacity-50" disabled={importing} onclick={importShared}>
 				{importing ? 'Importing…' : full && consented ? 'Remove it and import' : 'Import this photo'}
 			</button>
 		{/if}
 	</section>
 {/snippet}
 
-<main class="mx-auto min-h-dvh max-w-3xl bg-[#161616] px-4 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-[#f4f4f4]">
-	<h1 class="text-lg">{candidates?.length ? 'Which photo did you mean?' : "Sidecar couldn't find that photo"}</h1>
+<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
+	<h1 class="text-lg">{candidates?.length ? 'Which photo did you mean?' : "Tonalité couldn't find that photo"}</h1>
 	<form class="mt-4 flex gap-2" onsubmit={(e) => { e.preventDefault(); load(query); }}>
 		<label class="sr-only" for="pick-search">File name</label>
-		<input id="pick-search" bind:value={query} placeholder="File name, e.g. DSC_1234" class="h-11 flex-1 rounded bg-[#262626] px-3 outline-none focus:ring-2 focus:ring-[#f4f4f4]" />
-		<button class="h-11 rounded bg-[#393939] px-4">Search</button>
+		<input id="pick-search" bind:value={query} placeholder="File name, e.g. DSC_1234" class="h-control flex-1 rounded-control bg-panel px-3 outline-none focus:ring-2 focus:ring-fg" />
+		<button class="h-control rounded-control bg-raised px-4">Search</button>
 	</form>
 	{#if shared && !candidates?.length}{@render importOffer(shared)}{/if}
-	{#if error}<p class="mt-3 text-sm text-[#ff8389]">{error}</p>{/if}
+	{#if error}<p class="mt-3 text-sm text-danger">{error}</p>{/if}
 	{#if candidates}
 		<ul class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
 			{#each candidates as c, i (i)}
 				<li>
-					<button class="w-full overflow-hidden rounded bg-[#262626] text-left hover:bg-[#393939]" onclick={() => choose(i)}>
+					<button class="w-full overflow-hidden rounded bg-panel text-left hover:bg-raised" onclick={() => choose(i)}>
 						{#if c.immichAssetId}<img src={thumbnailUrl(c.immichAssetId)} alt="" class="aspect-[3/2] w-full object-cover" loading="lazy" />{/if}
 						<span class="block truncate px-2 pt-2 text-sm">{c.fileName}</span>
-						<span class="block truncate px-2 pb-2 text-xs text-[#c6c6c6]">{c.taken?.slice(0, 10) ?? ''}</span>
+						<span class="block truncate px-2 pb-2 text-xs text-fg-2">{c.taken?.slice(0, 10) ?? ''}</span>
 					</button>
 				</li>
 			{:else}
-				<li class="col-span-full text-sm text-[#c6c6c6]">No matches. Try the file name without its extension.</li>
+				<li class="col-span-full text-sm text-fg-2">No matches. Try the file name without its extension.</li>
 			{/each}
 		</ul>
 	{/if}

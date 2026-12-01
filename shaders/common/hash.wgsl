@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 // PCG hash, from Jarzynski & Olano, "Hash Functions for GPU Rendering", JCGT 9(3), 2020.
 
 fn pcg_hash(v: u32) -> u32 {

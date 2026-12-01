@@ -25,18 +25,20 @@ export type { MaskEdge } from './generated/edit/MaskEdge';
 export type { MaskRange } from './generated/edit/MaskRange';
 export type { Mixer } from './generated/edit/Mixer';
 export type { MixerBand } from './generated/edit/MixerBand';
+export type { Primaries } from './generated/edit/Primaries';
 export type { Stroke } from './generated/edit/Stroke';
 export type { Tone } from './generated/edit/Tone';
 
-export type Band = keyof Mixer;
+/** A mixer band's name; `scene` is where the bands act, not a band. */
+export type Band = Exclude<keyof Mixer, 'scene'>;
 
 /** Mirrors crates/api Settings. The viewport renders in `outputSpace`, and exports start from it. */
-export type Settings = { outputSpace: DisplaySpace; clipHighlights: boolean; clipShadows: boolean };
+export type Settings = { outputSpace: DisplaySpace; clipHighlights: boolean; clipShadows: boolean; handedness: 'right' | 'left' };
 
-/** Mirrors `sidecar_raw::lens::LensIdentity`. */
+/** Mirrors `tonality_raw::lens::LensIdentity`. */
 export type LensIdentity = { lensId?: string | null; lensModel?: string | null; lensMake?: string | null; cropFactor?: number | null; focusDistanceM?: number | null };
 
-/** Mirrors `sidecar_xmp::history::Node`, plus the full edit and the exports made from it (`GET …/history`). */
+/** Mirrors `tonality_xmp::history::Node`, plus the full edit and the exports made from it (`GET …/history`). */
 export type HistoryNode = {
 	id: string;
 	parent?: string;
@@ -55,7 +57,7 @@ export type HistoryState = { head: string; photoHead?: string; nodes: HistoryNod
 export type CameraColor = {
 	asShotMul: [number, number, number];
 	calibrations: { temperatureK: number; xyzToCamera: number[][] }[];
-	/** The camera profile the file carries (`sidecar_color::dcp::Profile`); only its name is read here. */
+	/** The camera profile the file carries (`tonality_color::dcp::Profile`); only its name is read here. */
 	profile?: { name: string } | null;
 };
 
@@ -83,6 +85,11 @@ export type Meta = {
 		/** The lens correction the file carries itself, or the matched lensfun profile. */
 		lensProfile?: LensProfile | null;
 		lensIdentity?: LensIdentity | null;
+		/**
+		 * How much the camera brightened its own picture over the exposure it gave the sensor, in stops (Fujifilm's
+		 * DR200 and DR400: 1 and 2). A photo never edited starts at this exposure. Absent when the file says nothing.
+		 */
+		exposureIntent?: number | null;
 		/**
 		 * `developed` means a JPEG, HEIC, PNG or TIFF: already tone-mapped by something else, so it is developed
 		 * display-referred (identity at default settings), there is no clipped sensor data to recover, and white

@@ -20,7 +20,7 @@ const MASK_UNIFORM_BYTES = 1696;
 const MAX_MASKS = 8;
 /** Each layer's curve: a row of this many entries. */
 const LUT = 4096;
-/** The whole-frame maps' long edge, at most: `sidecar_engine`'s `MAP_LONG`. */
+/** The whole-frame maps' long edge, at most: `tonality_engine`'s `MAP_LONG`. */
 const MAP_LONG = 1024;
 /** Float offsets in `DevelopParams` (crates/color/src/params.rs): `mono`; `local` (Texture, Clarity, on,
  *  Dehaze); `developer`. */
@@ -71,7 +71,7 @@ export class DevelopPass {
 	private local?: { small: GPUTexture; map: GPUTexture; haze: GPUTexture; air: GPUTexture; maps: GPUTexture; params: GPUBuffer };
 	private noMaps: GPUTexture;
 	private boundMaps?: GPUTexture;
-	/** Black and white's adjacency map and what it is made in (`sidecar_color::developer`): the averaged-down picture,
+	/** Black and white's adjacency map and what it is made in (`tonality_color::developer`): the averaged-down picture,
 	 *  developed to the film's log exposure, blurred across and down. */
 	private densityBlur: GPUComputePipeline;
 	private density?: { small: GPUTexture; exposure: GPUTexture; across: GPUTexture; map: GPUTexture; ubo: GPUBuffer; params: GPUBuffer[] };
@@ -186,7 +186,7 @@ export class DevelopPass {
 	}
 
 	/**
-	 * The edit's retouch spots (`sidecar_color::params::Spot`), in the proxy's frame; `wb` the camera's as-shot
+	 * The edit's retouch spots (`tonality_color::params::Spot`), in the proxy's frame; `wb` the camera's as-shot
 	 * multipliers. Applied to the proxy only when they or the proxy changed; returns whether `proxy` changed, so
 	 * the passes that read it run again.
 	 */
@@ -844,7 +844,7 @@ export class DevelopPass {
 }
 
 export async function requestDevice(): Promise<GPUDevice> {
-	if (!('gpu' in navigator)) throw new Error('This browser has no WebGPU. Sidecar needs Safari 26 or a current Chromium.');
+	if (!('gpu' in navigator)) throw new Error('This browser has no WebGPU. Tonalité needs Safari 26 or a current Chromium.');
 	const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
 	if (!adapter) throw new Error('WebGPU found no GPU adapter.');
 	// The adapter's own limits rather than WebGPU's defaults, for a RAW decoded in the browser (`$lib/local`,

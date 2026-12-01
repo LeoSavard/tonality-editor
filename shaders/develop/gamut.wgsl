@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 // Module 3b — gamut compression. Implements the published formulas of the ACES Reference Gamut
 // Compression (Academy Software Foundation, aces-core, Apache-2.0): distance from the achromatic axis is
 // compressed beyond a threshold toward a limit, so saturated lights don't produce negative channels. The
@@ -11,7 +11,7 @@ const GC_LIMIT = vec3f(1.147, 1.264, 1.312);
 const GC_POWER = 1.2;
 
 // Linear Rec.2020 (D65) → ACEScg, with Bradford from D65 to the ACES white so neutrals stay neutral, and back:
-// `sidecar_color::mat::rec2020_to_ap1`, which a test checks these against.
+// `tonality_color::mat::rec2020_to_ap1`, which a test checks these against.
 const REC2020_TO_AP1 = mat3x3f(
   vec3f(0.9748949779, 0.0021795628, 0.0047972397),
   vec3f(0.0195991086, 0.9955354689, 0.0245320167),

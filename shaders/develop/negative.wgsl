@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
-// Module 0 — a film negative (`sidecar_color::params::Negative`): the scene's light from the film's density above
+// Copyright Tonalité contributors
+// Module 0 — a film negative (`tonality_color::params::Negative`): the scene's light from the film's density above
 // its base, before anything else, so the stages after it treat it as any photo's light.
 
-// `sidecar_color::params::NEGATIVE_SCALE`: an inverted negative's grey to about 0.18.
+// `tonality_color::params::NEGATIVE_SCALE`: an inverted negative's grey to about 0.18.
 const NEGATIVE_SCALE = 0.0018;
 
 // `n`: the base's camera RGB and 1/γ; w 0 for a positive, which passes through untouched. The clip flag (alpha)

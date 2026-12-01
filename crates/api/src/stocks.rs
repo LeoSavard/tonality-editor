@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Film stocks as data (DESIGN.md §7, "Stocks"; docs/STOCKS.md). A stock is a file read from its maker's datasheet
 //! and imported into the install: the api keeps it in `<state>/stocks/<id>.json` exactly as it came, so it can be
-//! handed back as it was, and the renderer derives what it needs from it (`sidecar_color::stock`). One set for
+//! handed back as it was, and the renderer derives what it needs from it (`tonality_color::stock`). One set for
 //! the install. The worker renders exports through them, so each is handed to it on import and again whenever the
-//! api starts. Sidecar ships no stock.
+//! api starts. Tonalité ships no stock.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -17,11 +17,11 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
-use sidecar_color::stock::{StockFile, StockModel, valid_id};
+use tonality_color::stock::{StockFile, StockModel, valid_id};
 
 use crate::App;
 
-pub use sidecar_color::stock::FILE_LIMIT;
+pub use tonality_color::stock::FILE_LIMIT;
 
 /// What the list shows of a stock.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -32,7 +32,7 @@ pub struct StockInfo {
     pub maker: String,
     /// `black-and-white` or `colour`.
     pub kind: &'static str,
-    pub sheet: sidecar_color::stock::Sheet,
+    pub sheet: tonality_color::stock::Sheet,
 }
 
 /// `GET /api/stocks/{id}`: what the browser renders with, beside what the list shows.
@@ -45,8 +45,8 @@ struct Stock {
     model: Option<StockModel>,
     /// A colour stock as the packer takes it; `None` for black and white, and for a colour stock this install
     /// can't render: its profile is measured through two standards only the operator can supply, which the
-    /// worker reads (`sidecar_worker::stocks`).
-    slide: Option<sidecar_color::slide::SlideModel>,
+    /// worker reads (`tonality_worker::stocks`).
+    slide: Option<tonality_color::slide::SlideModel>,
 }
 
 fn dir(app: &App) -> PathBuf {
@@ -72,53 +72,132 @@ fn read(app: &App, id: &str) -> Option<(Vec<u8>, StockFile)> {
         return None;
     }
     let bytes = std::fs::read(dir(app).join(format!("{id}.json"))).ok()?;
-    let file = StockFile::parse(&bytes).ok()?;
+    // Checked when it was imported; read, not checked again (`list`).
+    let file: StockFile = serde_json::from_slice(&bytes).ok()?;
     Some((bytes, file))
 }
 
-/// `GET /api/stocks`: every stock the install has, by name.
+/// `GET /api/stocks`: every stock the install has, by name. The files were checked when they were imported, so
+/// they are only read here, not checked again (the check fits each curve: about 0.3 s a stock), and off the async
+/// runtime, which a slow disk would otherwise hold up for every request.
 pub async fn list(State(app): State<Arc<App>>) -> Response {
-    let mut out: Vec<StockInfo> = std::fs::read_dir(dir(&app))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .filter_map(|e| StockFile::parse(&std::fs::read(e.path()).ok()?).ok())
-        .map(|f| info(&f))
-        .collect();
-    out.sort_by_key(|s| (s.maker.to_lowercase(), s.name.to_lowercase()));
-    Json(out).into_response()
+    let d = dir(&app);
+    let listed = tokio::task::spawn_blocking(move || {
+        let mut out: Vec<StockInfo> = std::fs::read_dir(d)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .filter_map(|e| {
+                serde_json::from_slice::<StockFile>(&std::fs::read(e.path()).ok()?).ok()
+            })
+            .map(|f| info(&f))
+            .collect();
+        out.sort_by_key(|s| (s.maker.to_lowercase(), s.name.to_lowercase()));
+        out
+    })
+    .await;
+    match listed {
+        Ok(out) => Json(out).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// Why a stock file was not stored.
+#[derive(Debug)]
+pub enum NotStored {
+    /// The file doesn't cover what the model needs, or is no stock file: the sentence says which quantity and
+    /// range, as `POST /api/stocks` and `tonality stock import` both answer it.
+    Refused(String),
+    /// The state directory couldn't be written.
+    Io(String),
+}
+
+impl std::fmt::Display for NotStored {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotStored::Refused(s) | NotStored::Io(s) => f.write_str(s),
+        }
+    }
+}
+
+/// Check a stock file and keep it in `<state_dir>/stocks/<id>.json` exactly as it came. A file with the id of
+/// one already there replaces it: a corrected reading of the same sheet. The worker is not told; `import` and
+/// the api's start do that.
+pub fn store(
+    state_dir: &std::path::Path,
+    bytes: &[u8],
+) -> Result<(StockFile, StockInfo), NotStored> {
+    let file = StockFile::parse(bytes)
+        .map_err(|e| NotStored::Refused(format!("Not a usable stock file. {e}")))?;
+    let d = state_dir.join("stocks");
+    (|| -> std::io::Result<()> {
+        std::fs::create_dir_all(&d)?;
+        let tmp = d.join(format!(".{}.json.tmp", file.id));
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, d.join(format!("{}.json", file.id)))
+    })()
+    .map_err(|e| NotStored::Io(format!("Couldn't store the stock: {e}")))?;
+    let info = info(&file);
+    Ok((file, info))
+}
+
+/// `tonality stock import FILE…`: each file, or each `.json` in each folder, stored as `POST /api/stocks` stores
+/// it, with the server stopped or running (a running one hands the worker its stocks when it next starts). One
+/// line per file; `true` when every file was taken.
+pub fn import_files(
+    state_dir: &std::path::Path,
+    paths: &[PathBuf],
+    out: &mut impl std::io::Write,
+) -> std::io::Result<bool> {
+    let mut files = Vec::new();
+    for p in paths {
+        if p.is_dir() {
+            let mut inside: Vec<PathBuf> = std::fs::read_dir(p)?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|f| f.extension().is_some_and(|x| x == "json") && f.is_file())
+                .collect();
+            inside.sort();
+            if inside.is_empty() {
+                writeln!(out, "{}: no .json files in this folder", p.display())?;
+            }
+            files.extend(inside);
+        } else {
+            files.push(p.clone());
+        }
+    }
+    let mut all = true;
+    for f in files {
+        let result = std::fs::read(&f)
+            .map_err(|e| NotStored::Io(format!("Couldn't read it: {e}")))
+            .and_then(|bytes| store(state_dir, &bytes));
+        match result {
+            Ok((_, i)) => writeln!(
+                out,
+                "{}: imported {} ({} {})",
+                f.display(),
+                i.id,
+                i.maker,
+                i.name
+            )?,
+            Err(e) => {
+                all = false;
+                writeln!(out, "{}: refused. {e}", f.display())?;
+            }
+        }
+    }
+    Ok(all)
 }
 
 /// `POST /api/stocks`, the stock file as the body: checked (a file that doesn't cover what the model needs is
-/// refused, saying which quantity and range), stored as it came, handed to the worker. A file with the id of one
-/// already there replaces it: a corrected reading of the same sheet.
+/// refused, saying which quantity and range), stored as it came (`store`), handed to the worker.
 pub async fn import(State(app): State<Arc<App>>, body: Bytes) -> Response {
-    let file = match StockFile::parse(&body) {
-        Ok(f) => f,
-        Err(e) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                format!("Not a usable stock file. {e}"),
-            )
-                .into_response();
-        }
+    let file = match store(&app.config.server.state_dir, &body) {
+        Ok((file, _)) => file,
+        Err(NotStored::Refused(e)) => return (StatusCode::UNPROCESSABLE_ENTITY, e).into_response(),
+        Err(NotStored::Io(e)) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     };
-    let stored = (|| -> Result<()> {
-        let d = dir(&app);
-        std::fs::create_dir_all(&d)?;
-        let tmp = d.join(format!(".{}.json.tmp", file.id));
-        std::fs::write(&tmp, &body)?;
-        std::fs::rename(&tmp, d.join(format!("{}.json", file.id)))?;
-        Ok(())
-    })();
-    if let Err(e) = stored {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Couldn't store the stock: {e:#}"),
-        )
-            .into_response();
-    }
     if let Err(e) = push(&app, &file.id, body.to_vec()).await {
         return (
             StatusCode::BAD_GATEWAY,
@@ -160,7 +239,7 @@ pub async fn get(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respons
     }
 }
 
-/// `GET /api/stocks/{id}/profile`: a colour stock's profile (`sidecar_color::slide::SlideProfile::to_bytes`),
+/// `GET /api/stocks/{id}/profile`: a colour stock's profile (`tonality_color::slide::SlideProfile::to_bytes`),
 /// relayed from the worker: the response table the browser's develop pass reads. It holds the slide's colours,
 /// not the standards they were measured through.
 pub async fn profile(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
@@ -274,5 +353,58 @@ impl App {
                 "stocks: the worker wouldn't take the stored stocks; exports through them will fail"
             );
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SYNTHETIC: &str = include_str!("../../color/testdata/synthetic-stock.json");
+
+    /// The command imports what the api would, and refuses a file whose sheet stops short with the api's own
+    /// sentence; the other files still go in.
+    #[test]
+    fn the_command_imports_a_stock_and_refuses_a_short_one_as_the_api_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let src = dir.path().join("stocks");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("a-synthetic.json"), SYNTHETIC).unwrap();
+        let mut short: serde_json::Value = serde_json::from_str(SYNTHETIC).unwrap();
+        short["id"] = "short-one".into();
+        short["blackAndWhite"]["sensitivity"]["covers"] = serde_json::json!([400, 700]);
+        let short = serde_json::to_vec(&short).unwrap();
+        std::fs::write(src.join("b-short.json"), &short).unwrap();
+        std::fs::write(src.join("notes.txt"), "not a stock").unwrap();
+
+        let mut out = Vec::new();
+        let all = import_files(&state, std::slice::from_ref(&src), &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(!all, "{out}");
+
+        let id = StockFile::parse(SYNTHETIC.as_bytes()).unwrap().id;
+        let stored = std::fs::read(state.join("stocks").join(format!("{id}.json"))).unwrap();
+        assert_eq!(stored, SYNTHETIC.as_bytes(), "stored exactly as it came");
+        assert!(
+            out.contains(&format!("a-synthetic.json: imported {id}")),
+            "{out}"
+        );
+
+        // The sentence `POST /api/stocks` answers with 422.
+        let api = match store(&dir.path().join("elsewhere"), &short) {
+            Err(NotStored::Refused(e)) => e,
+            other => panic!("{other:?}"),
+        };
+        assert!(
+            api.starts_with("Not a usable stock file. ") && api.contains("400–700 nm"),
+            "{api}"
+        );
+        assert!(
+            out.contains(&format!("b-short.json: refused. {api}")),
+            "{out}"
+        );
+        assert!(!state.join("stocks/short-one.json").exists());
+        assert_eq!(out.lines().count(), 2, "the .txt is not read: {out}");
     }
 }

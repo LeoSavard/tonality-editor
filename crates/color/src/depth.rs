@@ -2,7 +2,7 @@
 //! Lens blur and haze by distance (DESIGN.md §15, "Depth effects"): the uniform the depth passes take
 //! (`shaders/depth/effects.wgsl`), from the edit, the photo's airlight, and where the texture being processed
 //! sits in the frame the depth map covers. One packing for the browser (through wasm) and the worker.
-use sidecar_uniform::Uniform;
+use tonality_uniform::Uniform;
 
 use crate::params::EditParams;
 
@@ -15,7 +15,7 @@ pub const MAX_HAZE: f64 = 3.0;
 pub const GATHER_RADIUS: f64 = 16.0;
 
 /// The depth effects' uniform (64 bytes). Its WGSL declaration,
-/// `shaders/uniforms/depth_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
+/// `shaders/uniforms/depth_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -32,7 +32,7 @@ pub struct DepthParams {
 }
 
 /// The model's output, one edge: what the depth map's own resolution is, whatever size it is stretched to
-/// (`sidecar_worker::masks::DEPTH_EDGE`).
+/// (`tonality_worker::masks::DEPTH_EDGE`).
 pub const DEPTH_MODEL_EDGE: f64 = 518.0;
 
 /// The longest edge a refined depth map is rendered at. The map's detail comes from the guide, so a larger one
@@ -62,7 +62,7 @@ pub fn refined_size(frame: [u32; 2]) -> [u32; 2] {
 pub const REFINE_SIGMA: f64 = 0.08;
 
 /// The depth map refinement's uniform (16 bytes). Its WGSL declaration,
-/// `shaders/uniforms/depth_refine_params.wgsl`, is generated from this struct (`sidecar-uniform`);
+/// `shaders/uniforms/depth_refine_params.wgsl`, is generated from this struct (`tonality-uniform`);
 /// the `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]

@@ -3,14 +3,14 @@
 //! 3×3 binning for X-Trans proxies) → clip coverage → downsampled RGBA16F proxy, camera-native linear RGB.
 
 use anyhow::{Context, Result, bail};
-use sidecar_uniform::Uniform;
+use tonality_uniform::Uniform;
 use wgpu::util::DeviceExt;
 
 use crate::compute::{B, Kernel, Res, texture, view};
 use crate::{Gpu, RgbaF32};
 
 /// The ingest passes' uniform (224 bytes). Its WGSL declaration,
-/// `shaders/uniforms/ingest_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
+/// `shaders/uniforms/ingest_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -38,7 +38,7 @@ pub struct IngestParams {
     pub pattern: [[u32; 4]; 9],
 }
 
-/// A raw mosaic as the engine needs it (see `sidecar_raw::Mosaic`).
+/// A raw mosaic as the engine needs it (see `tonality_raw::Mosaic`).
 pub struct MosaicInput<'a> {
     pub width: u32,
     pub height: u32,
@@ -69,10 +69,10 @@ pub struct Ingest {
 }
 
 /// Crop offsets that put the mosaic on the phase the shaders expect, and the resulting crop size.
-/// `IngestParams::clip` for a mosaic: `sidecar_color::levels::ingest_clip` from the brightest sample and each
+/// `IngestParams::clip` for a mosaic: `tonality_color::levels::ingest_clip` from the brightest sample and each
 /// CFA colour's top of range. `web/src/lib/gpu/levels.ts` is the browser's copy.
 fn clip_level(m: &MosaicInput) -> f32 {
-    use sidecar_color::levels::{TopOfRange, clip_threshold, ingest_clip};
+    use tonality_color::levels::{TopOfRange, clip_threshold, ingest_clip};
     let mut tops: [TopOfRange; 4] = std::array::from_fn(|c| TopOfRange::new(m.white, m.black[c]));
     // Most samples lie below the histogram's floor and `add` would drop them; an integer test a little under
     // it skips them first (`add` still decides), which keeps this scan to a fraction of the ingest's time.
@@ -391,10 +391,10 @@ impl Ingest {
                 Res::View(&view(&cfa)),
             ],
         );
-        // Diagnostic only, for `sidecar-dev hilite` (docs/history/ROADMAP.md, "Highlight reconstruction"): keep the clipped
+        // Diagnostic only, for `tonality-dev hilite` (docs/history/ROADMAP.md, "Highlight reconstruction"): keep the clipped
         // mosaic instead of the reconstructed one, which is the A/B that says whether something in a blown
         // area was invented here or was already in the picture. Never set in a deployment.
-        let cfa = if std::env::var_os("SIDECAR_NO_HILITE").is_some() {
+        let cfa = if std::env::var_os("TONALITY_NO_HILITE").is_some() {
             norm.clone()
         } else {
             cfa

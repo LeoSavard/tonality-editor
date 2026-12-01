@@ -30,7 +30,7 @@ way to make one if nobody has it. A file for another stock is imported but not t
 </script>
 
 <div class="flex flex-wrap items-center gap-2">
-	<button type="button" class="rounded bg-panel px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import its file…</button>
+	<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-panel px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import its file…</button>
 	<input bind:this={input} type="file" accept=".json,application/json" class="hidden" aria-label="Stock file for this edit" onchange={picked} />
 	<a href="/help/stocks" class="text-fg-2 underline">How to get a stock file</a>
 </div>

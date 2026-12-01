@@ -39,6 +39,9 @@ fn main() {
         .collect();
     assert!(objects.len() > 50, "unexpected LibRaw object list");
 
+    // Apple's clang has no OpenMP (and there is no libgomp to link): on macOS LibRaw is built without it, which
+    // only makes Fuji, Canon CR3 and Panasonic decompression single-threaded.
+    let macos = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos");
     let mut build = cc::Build::new();
     build
         .cpp(true)
@@ -46,8 +49,19 @@ fn main() {
         .warnings(false)
         .opt_level(3)
         .define("USE_ZLIB", None)
-        .define("USE_JPEG", None)
-        .flag("-fopenmp");
+        .define("USE_JPEG", None);
+    if !macos {
+        build.flag("-fopenmp");
+    }
+    // libjpeg on a Mac comes from Homebrew's jpeg-turbo: under /opt/homebrew on Apple silicon, /usr/local on Intel.
+    if macos {
+        for prefix in ["/opt/homebrew/opt/jpeg-turbo", "/usr/local/opt/jpeg-turbo"] {
+            if Path::new(prefix).exists() {
+                build.include(format!("{prefix}/include"));
+                println!("cargo:rustc-link-search=native={prefix}/lib");
+            }
+        }
+    }
     for obj in &objects {
         let src = find(&root.join("src"), &format!("{obj}.cpp"))
             .unwrap_or_else(|| panic!("no source for {obj}"));
@@ -58,7 +72,9 @@ fn main() {
     println!("cargo:rustc-link-lib=z");
     println!("cargo:rustc-link-lib=jpeg");
     // OpenMP parallelizes Fuji, Canon CR3 and Panasonic decompression (libgomp: GPL with the GCC Runtime Library Exception).
-    println!("cargo:rustc-link-lib=gomp");
+    if !macos {
+        println!("cargo:rustc-link-lib=gomp");
+    }
     println!("cargo:rerun-if-changed=shim/shim.cpp");
     println!("cargo:rerun-if-changed=shim/shim.h");
     println!("cargo:rerun-if-changed={}", root.join("libraw").display());

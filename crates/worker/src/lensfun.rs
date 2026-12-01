@@ -10,9 +10,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use serde::Serialize;
-use sidecar_color::lens::LensProfile;
-use sidecar_raw::RawInfo;
-use sidecar_raw::lensfun::Database;
+use tonality_color::lens::LensProfile;
+use tonality_raw::RawInfo;
+use tonality_raw::lensfun::Database;
 
 pub struct Lensfun {
     dir: PathBuf,
@@ -107,7 +107,7 @@ impl Lensfun {
     /// `info` completed with what only ExifTool reads — the AF point, the file's own lens correction, what the
     /// lens is — and the lens profile to use.
     pub fn described(&self, path: &std::path::Path, mut info: RawInfo) -> RawInfo {
-        sidecar_raw::read_extras(path, &mut info);
+        tonality_raw::read_extras(path, &mut info);
         info.lens_profile = self.profile_for(&info);
         info
     }
@@ -121,7 +121,7 @@ impl Lensfun {
         }
         if !matches!(
             info.sensor,
-            sidecar_raw::SensorKind::Bayer | sidecar_raw::SensorKind::XTrans
+            tonality_raw::SensorKind::Bayer | tonality_raw::SensorKind::XTrans
         ) {
             return None;
         }

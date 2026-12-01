@@ -32,6 +32,9 @@ async function bands(page, bytes, type) {
 				for (let y = Math.floor(y0 * bmp.height); y < Math.floor(y1 * bmp.height); y++)
 					for (let x = 0; x < bmp.width; x += 2) {
 						const i = (y * bmp.width + x) * 4;
+						// The margins around the photo are the surround grey, exactly #3a3a3a (docs/STYLE.md): left out, so
+						// they don't dilute the photo's drop (a mid-grey margin diluted it below the 20 % asked).
+						if (d[i] === 0x3a && d[i + 1] === 0x3a && d[i + 2] === 0x3a) continue;
 						s += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
 						n++;
 					}
@@ -83,7 +86,7 @@ try {
 	await page.waitForTimeout(1500);
 	const after = await bands(page, await canvas.screenshot(), 'image/png');
 	console.log('browser', JSON.stringify({ before, after }));
-	// The canvas holds the photo with margins around it, so the browser's drop is diluted; the worker's below is exact.
+	// The canvas holds the photo with margins around it, which `bands` leaves out; the worker's below is the photo alone.
 	check(after.top < before.top * 0.8, `the browser darkens the top (${before.top.toFixed(1)} → ${after.top.toFixed(1)})`);
 	check(Math.abs(after.bottom - before.bottom) < 2, `and leaves the bottom (${before.bottom.toFixed(1)} → ${after.bottom.toFixed(1)})`);
 
@@ -94,9 +97,8 @@ try {
 	await page.mouse.down();
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 120, { steps: 8 });
 	await page.mouse.up();
-	const saveButton = page.getByRole('button', { name: 'Save' }).first();
-	if (await saveButton.isVisible()) await saveButton.click();
-	await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Saved'), null, { timeout: 15000 });
+	await page.keyboard.press('ControlOrMeta+s');
+	await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some((b) => b.textContent?.trim() === 'Saved'), null, { timeout: 15000 });
 	const saved = (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
 	const g = saved.masks?.[0]?.gradient;
 	console.log('saved', JSON.stringify(saved.masks?.[0]));

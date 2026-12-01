@@ -5,15 +5,15 @@
 //! photo's. The browser runs the same pass (`web/src/lib/gpu/retouch.ts`).
 
 use anyhow::Result;
-use sidecar_color::params::{Spot, SpotKind};
-use sidecar_uniform::Uniform;
+use tonality_color::params::{Spot, SpotKind};
+use tonality_uniform::Uniform;
 use wgpu::TextureFormat as F;
 
 use crate::Gpu;
 use crate::compute::{B, Kernel, Res, texture, view};
 
 /// One spot's uniform (64 bytes). Its WGSL declaration, `shaders/uniforms/retouch_params.wgsl`, is generated from
-/// this struct (`sidecar-uniform`); the `uniforms` test checks the file and every offset.
+/// this struct (`tonality-uniform`); the `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct RetouchParams {

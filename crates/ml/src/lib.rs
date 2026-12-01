@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The machine-learning models behind Sidecar's subject-aware tools, run on the GPU through burn over Vulkan (or
+//! The machine-learning models behind Tonalité's subject-aware tools, run on the GPU through burn over Vulkan (or
 //! Metal): no vendor runtime, and nothing proprietary in the image.
 //!
 //! - **Faces** — YuNet: boxes and five landmarks per face.
@@ -7,7 +7,7 @@
 //! - **Parts** — MediaPipe multi-class: hair, face skin, body skin, clothes, other, background, at 256².
 //! - **Depth** — Depth Anything V2 Small: relative depth, near white, at 518².
 //!
-//! It runs as its own program (`sidecar-ml`), which the worker starts when a task needs it and which exits after
+//! It runs as its own program (`tonality-ml`), which the worker starts when a task needs it and which exits after
 //! a while idle, since burn only hands GPU memory back when the process ends. A machine without the GPU for it
 //! simply never starts it. Models load on first use; weights come from `dev/ml-models`.
 //!

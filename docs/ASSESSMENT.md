@@ -1,10 +1,10 @@
-# Sidecar against Lightroom Classic — where it stands (2026-11-10)
+# Tonalité against Lightroom Classic — where it stands (2026-11-10)
 
-The question: how close is Sidecar to being a free, open alternative to Lightroom for editing and rendering raw
+The question: how close is Tonalité to being a free, open alternative to Lightroom for editing and rendering raw
 files, on features and on how it gets them. Every row below was checked against this copy's code; "smoke"
 means an end-to-end browser test in `web/scripts/` exercised it against a running server this week.
 
-## How Sidecar does it — where the method is sounder
+## How Tonalité does it — where the method is sounder
 
 - **Scene-referred light end to end.** The working space is linear Rec.2020; exposure is a gain in stops; the
   tone map comes last. Nothing clamps before the tone map, so a highlight pushed past white is still there to
@@ -16,7 +16,7 @@ means an end-to-end browser test in `web/scripts/` exercised it against a runnin
   White balance runs in camera space from the camera's own matrices; DNG camera profiles are applied from the
   public specification when the file carries one (`crates/color/src/dcp.rs`).
 - **One renderer, two places.** The same WGSL runs in the browser (WebGPU) and on the server (wgpu), and a
-  gate holds them to mean ΔE2000 ≤ 0.5, p99 ≤ 2 (`sidecar-dev parity`; 25 cases pass). What you see while
+  gate holds them to mean ΔE2000 ≤ 0.5, p99 ≤ 2 (`tonality-dev parity`; 25 cases pass). What you see while
   editing is what exports.
 - **Open edit storage.** Edits live in XMP sidecars beside the photos, with the full branching history
   (`crates/xmp`). No catalogue file to lose or migrate.
@@ -28,7 +28,7 @@ means an end-to-end browser test in `web/scripts/` exercised it against a runnin
 
 ## At parity or close
 
-| Lightroom | Sidecar | Checked |
+| Lightroom | Tonalité | Checked |
 |---|---|---|
 | Basic: WB, exposure, contrast, highlights, shadows, whites, blacks | Yes; Highlights down keeps a region's detail | smoke |
 | Presence: texture, clarity, dehaze, saturation | Yes (vibrance: no separate control) | code; parity cases `local`, `dehaze` |
@@ -51,7 +51,7 @@ means an end-to-end browser test in `web/scripts/` exercised it against a runnin
 ## Missing for a Lightroom user
 
 1. **A library.** Lightroom's catalogue: keywords, ratings and flags, collections, search, filters, map, faces.
-   Sidecar browses folders and lists recent photos. The original project delegated this to Immich; the core has
+   Tonalité browses folders and lists recent photos. The original project delegated this to Immich; the core has
    nothing. The XMP sidecars are the natural place for ratings and keywords (`xmp:Rating`, `dc:subject`), which
    other programs read too.
 2. **AI masks** (subject, sky, people, objects) and **AI denoise**. The original had model masks through burn on
@@ -82,7 +82,7 @@ means an end-to-end browser test in `web/scripts/` exercised it against a runnin
 
 ## Verdict
 
-As a raw *developer* — the Develop module — Sidecar is close: the controls a Lightroom user reaches for are
+As a raw *developer* — the Develop module — Tonalité is close: the controls a Lightroom user reaches for are
 there, mostly built on more transparent and physically defined methods, with a measurable guarantee that the
 preview is the export. As a Lightroom *replacement* it is not: there is no library, no AI masking or denoise in
 the core, and no merges. The shortest path to "a Lightroom user could switch" is, in order: ratings, flags and

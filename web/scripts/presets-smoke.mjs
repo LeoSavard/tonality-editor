@@ -107,8 +107,14 @@ try {
 	await open(photos[2]);
 	await openSection('History');
 	await page.getByRole('button', { name: 'Smoke bright', exact: true }).click();
-	await page.waitForTimeout(5500);
-	check((await edit(c)).exposure.ev === 0.8, 'the preset applies in the editor too');
+	// Saved by the checkpoint four seconds after the change; a busy server takes longer, so wait for it rather than
+	// for a fixed time (a 5.5 s sleep failed one release check in two).
+	let appliedEv;
+	for (const until = Date.now() + 20_000; Date.now() < until; await page.waitForTimeout(500)) {
+		appliedEv = (await edit(c)).exposure?.ev;
+		if (appliedEv === 0.8) break;
+	}
+	check(appliedEv === 0.8, `the preset applies in the editor too (${appliedEv})`);
 
 	// Export the preset and import it back.
 	await open(photos[0]);
@@ -116,7 +122,7 @@ try {
 	const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export Smoke bright' }).click()]);
 	const file = await download.path();
 	const parsed = JSON.parse(readFileSync(file, 'utf8'));
-	check(parsed.format === 'sidecar-preset' && parsed.sections.join() === 'light' && parsed.edit.exposure.ev === 0.8, 'Export writes a preset file');
+	check(parsed.format === 'tonality-preset' && parsed.sections.join() === 'light' && parsed.edit.exposure.ev === 0.8, 'Export writes a preset file');
 	await page.locator('input[type=file][aria-label="Import a preset file"]').setInputFiles({ name: 'Smoke bright.sidecar-preset.json', mimeType: 'application/json', buffer: readFileSync(file) });
 	await page.waitForTimeout(1000);
 	presets = await (await page.request.get(`${base}/api/presets`)).json();

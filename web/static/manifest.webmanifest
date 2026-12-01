@@ -1,6 +1,6 @@
 {
-	"name": "Sidecar",
-	"short_name": "Sidecar",
+	"name": "Tonalité",
+	"short_name": "Tonalité",
 	"description": "A RAW photo editor",
 	"start_url": "/",
 	"display": "standalone",

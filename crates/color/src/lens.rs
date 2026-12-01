@@ -11,7 +11,7 @@
 //! - vignetting: the gain that flattens the falloff; 1 at the centre, above 1 towards the corners.
 
 use serde::{Deserialize, Serialize};
-use sidecar_uniform::Uniform;
+use tonality_uniform::Uniform;
 
 use crate::params::Lens;
 
@@ -209,7 +209,7 @@ fn fill_zoom(e: &Effective, center: [f64; 2], aspect: f64) -> f64 {
 }
 
 /// The lens correction's uniform (1,072 bytes). Its WGSL declaration,
-/// `shaders/uniforms/lens_params.wgsl`, is generated from this struct (`sidecar-uniform`); the
+/// `shaders/uniforms/lens_params.wgsl`, is generated from this struct (`tonality-uniform`); the
 /// `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -313,7 +313,7 @@ mod tests {
             id: "test".into(),
             label: "test".into(),
             center: [0.5, 0.5],
-            // A ZV-1 at 9.4 mm, from its own table (see sidecar_raw::lens).
+            // A ZV-1 at 9.4 mm, from its own table (see tonality_raw::lens).
             distortion: Some(Curve(
                 [
                     1265, 1218, 1083, 860, 562, 209, -179, -580, -972, -1353, -1725,

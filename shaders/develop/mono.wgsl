@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 // Black and white (DESIGN.md §7, "Black and white"): the exposure a film type gets from a colour, read from the
-// table `sidecar_color::spectral::mono_lut` makes over the colour cube (each colour's spectrum, lit by D65, seen
+// table `tonality_color::spectral::mono_lut` makes over the colour cube (each colour's spectrum, lit by D65, seen
 // through the filter and the film's spectral sensitivity). A colour is scaled into the cube by its largest
 // channel, which scales the exposure back: light is linear. r32float isn't filterable, so the eight corners are
 // read and blended here.

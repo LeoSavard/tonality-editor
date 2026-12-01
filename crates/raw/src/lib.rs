@@ -1,25 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Safe wrapper over LibRaw (through `sidecar-libraw-sys`).
+//! Safe wrapper over LibRaw (through `tonality-libraw-sys`).
 
 use serde::{Deserialize, Serialize};
-pub(crate) use sidecar_color::camera::illuminant_temperature;
-use sidecar_color::camera::{CameraColor, LibrawColor};
-use sidecar_libraw_sys as sys;
 use std::ffi::{CStr, CString, c_char};
 use std::path::Path;
+pub(crate) use tonality_color::camera::illuminant_temperature;
+use tonality_color::camera::{CameraColor, LibrawColor};
+use tonality_libraw_sys as sys;
 
 pub mod af;
 pub mod decoded;
 pub mod dng_write;
 pub mod formats;
+pub mod intent;
 pub mod lens;
 pub mod lensfun;
-/// Where a sensor channel saturates: in `sidecar-color` so the GPU ingest can ask it too.
-pub use sidecar_color::levels;
+/// Where a sensor channel saturates: in `tonality-color` so the GPU ingest can ask it too.
+pub use tonality_color::levels;
 pub mod linear_dng;
 pub use af::AfPoint;
 pub use decoded::SourceSpace;
-pub use sidecar_color::SourceKind;
+pub use tonality_color::SourceKind;
 
 #[derive(Debug, thiserror::Error)]
 #[error("LibRaw: {0}")]
@@ -68,12 +69,12 @@ pub struct RawInfo {
     pub af_point: Option<AfPoint>,
     /// The lens correction the file carries itself (DNG opcodes, the maker's tables), from `read_extras`.
     #[serde(default)]
-    pub lens_profile: Option<sidecar_color::lens::LensProfile>,
+    pub lens_profile: Option<tonality_color::lens::LensProfile>,
     /// What ExifTool identifies the lens as, from `read_extras`: the key into lensfun.
     #[serde(default)]
     pub lens_identity: Option<lens::LensIdentity>,
     /// Scene-referred sensor data or an already-developed picture: decides how the develop pass renders it
-    /// (`sidecar_color::SourceKind`) and which controls the editor offers. Distinct from `SensorKind`, which
+    /// (`tonality_color::SourceKind`) and which controls the editor offers. Distinct from `SensorKind`, which
     /// also says `Other` for real RAW files with no colour-filter mosaic.
     #[serde(default)]
     pub source_kind: SourceKind,
@@ -81,6 +82,11 @@ pub struct RawInfo {
     /// `None` for RAW, and in metadata cached before this field existed.
     #[serde(default)]
     pub source_space: Option<SourceSpace>,
+    /// How much the camera brightened its own picture over the exposure it gave the sensor, in stops, where the
+    /// file says (`intent`: Fujifilm's DR200 and DR400, 1 and 2). A photo never edited starts at this exposure.
+    /// From `read_extras`; `None` otherwise, and in metadata cached before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exposure_intent: Option<f64>,
 }
 
 impl RawInfo {
@@ -102,7 +108,7 @@ pub enum SensorKind {
     Other,
 }
 
-/// The colour data LibRaw read, in the shape `sidecar_color` maps to a `CameraColor` — the same mapping the
+/// The colour data LibRaw read, in the shape `tonality_color` maps to a `CameraColor` — the same mapping the
 /// browser's LibRaw build goes through, by way of the colour wasm.
 fn camera_color(i: &sys::sc_info) -> CameraColor {
     LibrawColor {
@@ -187,6 +193,7 @@ pub fn read_extras(path: &Path, info: &mut RawInfo) {
         .arg("-j")
         .args(lens::TAGS)
         .args(af::TAGS)
+        .args(intent::TAGS)
         .arg(path)
         .output();
     let Some(tags) = out
@@ -197,6 +204,7 @@ pub fn read_extras(path: &Path, info: &mut RawInfo) {
         return;
     };
     info.af_point = af::from_tags(&lens::ungrouped(&tags), info.orientation_flip);
+    info.exposure_intent = intent::from_tags(&lens::ungrouped(&tags));
     // A DNG carries the camera profile it was made with ("Adobe Standard" from Adobe's converter); LibRaw reads its
     // matrices but not its tables.
     if info.color.profile.is_none()
@@ -264,6 +272,7 @@ impl RawFile {
             af_point: None,
             lens_profile: None,
             lens_identity: None,
+            exposure_intent: None,
             source_kind: SourceKind::Raw,
             source_space: None,
         }

@@ -1,6 +1,6 @@
 [package]
-name = "sidecar-api"
-description = "Sidecar api: HTTP, folders, XMP sidecars, export jobs, the web app"
+name = "tonality-api"
+description = "Tonalité api: HTTP, folders, XMP sidecars, export jobs, the web app"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -16,9 +16,9 @@ copies = []
 # The develop stages are in every build.
 film = []
 # Immich (docs/MODULES.md): sign-in with an Immich API key, each request run as its person; photos opened from
-# Immich, shared from a phone or imported from a device, filed by the storage template (`sidecar-template`).
-immich = ["dep:chacha20poly1305", "dep:sidecar-template"]
-# Model masks (docs/MODULES.md): `/api/models` and `/api/assets/{key}/masks`, relayed to the worker's `sidecar-ml`.
+# Immich, shared from a phone or imported from a device, filed by the storage template (`tonality-template`).
+immich = ["dep:chacha20poly1305", "dep:tonality-template"]
+# Model masks (docs/MODULES.md): `/api/models` and `/api/assets/{key}/masks`, relayed to the worker's `tonality-ml`.
 masks = []
 # Depth effects (docs/MODULES.md): lens blur and haze by distance. The api only says the module is here; the masks
 # module's routes carry the depth mask and the airlight.
@@ -28,7 +28,7 @@ depth = ["masks"]
 # Sealing the Immich API keys kept for sessions (module `immich`).
 chacha20poly1305 = { workspace = true, optional = true }
 # Storage templates (module `immich`): where an imported photo is filed, and finding a shared one by date and name.
-sidecar-template = { workspace = true, optional = true }
+tonality-template = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
 # LittleCMS (MIT), for soft proofing: the reference CMS, with intents, black point compensation and a gamut check.
 lcms2 = { version = "6", optional = true }
@@ -38,9 +38,9 @@ futures-util.workspace = true
 base64.workspace = true
 getrandom.workspace = true
 hex.workspace = true
-sidecar-color.workspace = true
-sidecar-raw.workspace = true
-sidecar-xmp.workspace = true
+tonality-color.workspace = true
+tonality-raw.workspace = true
+tonality-xmp.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 reqwest.workspace = true

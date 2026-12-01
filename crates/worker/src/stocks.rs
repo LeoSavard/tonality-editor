@@ -3,11 +3,11 @@
 //! the files were imported, and in memory as the model the renderer takes once read. The api holds the originals
 //! and gives them again whenever it starts, so losing the cache loses nothing.
 //!
-//! A colour stock needs one thing more than its file: its *profile* (`sidecar_color::slide::SlideProfile`), the
+//! A colour stock needs one thing more than its file: its *profile* (`tonality_color::slide::SlideProfile`), the
 //! slide's colour over the three layers' log H read through ISO 5-3's Status A, and where ISO 7589's
-//! sensitometric daylight puts each layer on its curve. Sidecar carries neither standard and neither is
-//! redistributable, so the operator points at their own copies with `SIDECAR_STATUS_A` and
-//! `SIDECAR_ISO_DAYLIGHT` and they are read here, at run time, and nowhere else. What is kept — in memory, and in
+//! sensitometric daylight puts each layer on its curve. Tonalité carries neither standard and neither is
+//! redistributable, so the operator points at their own copies with `TONALITY_STATUS_A` and
+//! `TONALITY_ISO_DAYLIGHT` and they are read here, at run time, and nowhere else. What is kept — in memory, and in
 //! the cache directory between runs — is the profile: a table of the slide's colours and three numbers, from
 //! which no standard can be recovered. Without both files this install renders no colour stock, and an edit
 //! naming one is refused like any other it can't render completely (`crate::needs`).
@@ -16,17 +16,17 @@
 //! stock file and written to the cache; the first render through a stock pays for it.
 
 use anyhow::{Context, Result, bail};
-use sidecar_color::EditParams;
-use sidecar_color::slide::{Densitometer, Slide, SlideModel, SlideProfile};
-use sidecar_color::spectral::SAMPLES;
-use sidecar_color::stock::{StockFile, StockModel, valid_id};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use tonality_color::EditParams;
+use tonality_color::slide::{Densitometer, Slide, SlideModel, SlideProfile};
+use tonality_color::spectral::SAMPLES;
+use tonality_color::stock::{StockFile, StockModel, valid_id};
 
 /// The environment variables naming the operator's copies of the two standards.
-const STATUS_A: &str = "SIDECAR_STATUS_A";
-const ISO_DAYLIGHT: &str = "SIDECAR_ISO_DAYLIGHT";
+const STATUS_A: &str = "TONALITY_STATUS_A";
+const ISO_DAYLIGHT: &str = "TONALITY_ISO_DAYLIGHT";
 
 /// Bumped when anything in the chain would change a profile's numbers, so a stale cache file is ignored rather
 /// than rendering something this code would not have produced.
@@ -152,7 +152,7 @@ pub fn renders(id: &str) -> bool {
 /// The stock the edit's black and white names, when this install has it.
 pub fn for_edit(edit: &EditParams) -> Option<Arc<StockModel>> {
     let film = &edit.monochrome.as_ref()?.film;
-    if sidecar_color::spectral::film_sensitivity(film).is_some() {
+    if tonality_color::spectral::film_sensitivity(film).is_some() {
         return None;
     }
     get(film)
@@ -190,7 +190,7 @@ fn standards() -> Option<&'static (Densitometer, [f64; SAMPLES], u64)> {
                     tracing::warn!("colour stocks are off: {STATUS_A} does not parse: {e}")
                 })
                 .ok()?;
-            let daylight = sidecar_color::slide::parse_spectrum(&d)
+            let daylight = tonality_color::slide::parse_spectrum(&d)
                 .inspect_err(|e| {
                     tracing::warn!("colour stocks are off: {ISO_DAYLIGHT} does not parse: {e}")
                 })
@@ -287,22 +287,22 @@ mod tests {
     #[test]
     fn a_stock_handed_over_is_found_by_the_edit_naming_it() {
         let edit = |film: &str| EditParams {
-            monochrome: Some(sidecar_color::params::Monochrome {
+            monochrome: Some(tonality_color::params::Monochrome {
                 film: film.into(),
                 ..Default::default()
             }),
             ..Default::default()
         };
-        assert!(for_edit(&edit("sidecar-never-handed")).is_none());
-        let m = kept_of("sidecar-synthetic", SYNTHETIC.as_bytes()).unwrap();
+        assert!(for_edit(&edit("tonality-never-handed")).is_none());
+        let m = kept_of("tonality-synthetic", SYNTHETIC.as_bytes()).unwrap();
         assert!(kept_of("other-id", SYNTHETIC.as_bytes()).is_err());
         loaded()
             .lock()
             .unwrap()
-            .insert("sidecar-synthetic".into(), m);
+            .insert("tonality-synthetic".into(), m);
         assert_eq!(
-            for_edit(&edit("sidecar-synthetic")).unwrap().id,
-            "sidecar-synthetic"
+            for_edit(&edit("tonality-synthetic")).unwrap().id,
+            "tonality-synthetic"
         );
         assert!(
             for_edit(&edit("panchromatic")).is_none(),
@@ -311,21 +311,21 @@ mod tests {
     }
 
     /// A colour stock's file is kept as one, and black and white never takes it for its own. (Rendering it takes
-    /// the operator's standards, which the tests have none of: `sidecar_color::slide` and the engine's tests go
+    /// the operator's standards, which the tests have none of: `tonality_color::slide` and the engine's tests go
     /// through stand-ins.)
     #[test]
     fn a_colour_stock_is_kept_as_colour() {
         const COLOUR: &str = include_str!("../../color/testdata/synthetic-colour-stock.json");
-        let kept = kept_of("sidecar-synthetic-colour", COLOUR.as_bytes()).unwrap();
+        let kept = kept_of("tonality-synthetic-colour", COLOUR.as_bytes()).unwrap();
         assert!(matches!(kept, Kept::Colour(_)));
         loaded()
             .lock()
             .unwrap()
-            .insert("sidecar-synthetic-colour".into(), kept);
-        assert!(get("sidecar-synthetic-colour").is_err());
+            .insert("tonality-synthetic-colour".into(), kept);
+        assert!(get("tonality-synthetic-colour").is_err());
         if standards().is_none() {
-            assert!(!renders("sidecar-synthetic-colour"));
-            assert!(slide("sidecar-synthetic-colour").is_none());
+            assert!(!renders("tonality-synthetic-colour"));
+            assert!(slide("tonality-synthetic-colour").is_none());
         }
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Where the camera aimed autofocus, read from MakerNotes ExifTool decodes but LibRaw does not. See
 //! docs/history/ROADMAP.md, "AF points from the RAW" — a separate, complementary overlay, not a driver for the
-//! focus-peaking mask (`sidecar_engine::focus_energy`), which keeps measuring actual pixels.
+//! focus-peaking mask (`tonality_engine::focus_energy`), which keeps measuring actual pixels.
 //!
 //! Coverage: Sony `FocusLocation` and Fujifilm `FocusPixel`, the two makers whose tags resolve to plain
 //! pixel coordinates. Canon `AFPointsInFocus` and Nikon `AFInfo2` exist but decode to named zones or
@@ -93,7 +93,7 @@ mod tests {
         assert!(fujifilm_focus_pixel(&tags).is_none());
     }
 
-    /// Matches `RgbaF32::oriented` in sidecar-engine pixel-for-pixel: a point at a given fraction of the
+    /// Matches `RgbaF32::oriented` in tonality-engine pixel-for-pixel: a point at a given fraction of the
     /// unrotated image must land at the same fraction of the rotated one.
     #[test]
     fn oriented_point_matches_rgbaf32_oriented() {

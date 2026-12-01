@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `sidecar-dev stock ends <file>`: what the ends a colour stock's graphs do not show could weigh (below).
-//! `sidecar-dev stock check <file>`: a stock file as an import would take it (docs/STOCKS.md) — refused with the
+//! `tonality-dev stock ends <file>`: what the ends a colour stock's graphs do not show could weigh (below).
+//! `tonality-dev stock check <file>`: a stock file as an import would take it (docs/STOCKS.md) — refused with the
 //! quantity and range, or its fitted curve, how closely the fit follows the sheet's points, and, for a curve in
 //! lux·seconds with the sheet's ISO, where its speed point falls against that ISO.
 
 use anyhow::{Result, bail};
-use sidecar_color::stock::{ExposureUnit, Fit, StockFile};
 use std::path::Path;
+use tonality_color::stock::{ExposureUnit, Fit, StockFile};
 
 pub fn check(path: &Path) -> Result<()> {
     let file = match StockFile::parse(&std::fs::read(path)?) {
@@ -49,7 +49,7 @@ pub fn check(path: &Path) -> Result<()> {
         .normalised()
         .iter()
         .enumerate()
-        .map(|(i, v)| format!("{:.0} {v:.3}", sidecar_color::stock::nm(i)))
+        .map(|(i, v)| format!("{:.0} {v:.3}", tonality_color::stock::nm(i)))
         .collect();
     println!(
         "spectral sensitivity ({:?}, the sheet covers {}–{} nm), largest 1:\n  {}",
@@ -126,8 +126,8 @@ enum Fill {
 }
 
 /// `s` on the model's grid, linear, filled past its graph's ends by `fill`; and which samples those are.
-fn filled(s: &sidecar_color::stock::Spectrum, fill: Fill) -> ([f64; 36], [bool; 36]) {
-    use sidecar_color::stock::{SpectrumUnit, nm};
+fn filled(s: &tonality_color::stock::Spectrum, fill: Fill) -> ([f64; 36], [bool; 36]) {
+    use tonality_color::stock::{SpectrumUnit, nm};
     let log = s.unit == SpectrumUnit::Log10;
     let lin = |v: Option<f64>| match v {
         None => 0.0,
@@ -168,17 +168,17 @@ fn filled(s: &sidecar_color::stock::Spectrum, fill: Fill) -> ([f64; 36], [bool; 
     (out, missing)
 }
 
-/// `sidecar-dev stock ends <file>`: a colour stock's file read without the import's check, and what the
+/// `tonality-dev stock ends <file>`: a colour stock's file read without the import's check, and what the
 /// wavelengths its graphs do not show could weigh — each layer's share of its response from them, the share of
 /// the viewing light there, and how far the rendered slide moves between filling them with nothing, with the
 /// graph's last value, and with its last slope. A measurement for deciding what an import should do; an import
 /// itself fills nothing (docs/STOCKS.md).
 pub fn ends(path: &Path) -> Result<()> {
     use palette::color_difference::Ciede2000;
-    use sidecar_color::slide::{
+    use tonality_color::slide::{
         Densitometer, Slide, light_table_share, parse_spectrum, stand_in_standards,
     };
-    use sidecar_color::stock::nm;
+    use tonality_color::stock::nm;
 
     let file: StockFile = serde_json::from_slice(&std::fs::read(path)?)?;
     let Some(c) = &file.colour else {
@@ -189,10 +189,10 @@ pub fn ends(path: &Path) -> Result<()> {
             .ok()
             .and_then(|p| std::fs::read_to_string(p).ok())
     };
-    let (meter, reference) = match (read("SIDECAR_STATUS_A"), read("SIDECAR_ISO_DAYLIGHT")) {
+    let (meter, reference) = match (read("TONALITY_STATUS_A"), read("TONALITY_ISO_DAYLIGHT")) {
         (Some(a), Some(d)) => {
             println!(
-                "measured through the standards SIDECAR_STATUS_A and SIDECAR_ISO_DAYLIGHT name"
+                "measured through the standards TONALITY_STATUS_A and TONALITY_ISO_DAYLIGHT name"
             );
             (
                 Densitometer::parse(&a).map_err(anyhow::Error::msg)?,
@@ -202,7 +202,7 @@ pub fn ends(path: &Path) -> Result<()> {
         _ => {
             println!(
                 "measured through the stand-in densitometer and D55, NOT ISO 5-3 Status A and ISO 7589 daylight: \
-                 set SIDECAR_STATUS_A and SIDECAR_ISO_DAYLIGHT for the real ones"
+                 set TONALITY_STATUS_A and TONALITY_ISO_DAYLIGHT for the real ones"
             );
             stand_in_standards()
         }
@@ -216,11 +216,11 @@ pub fn ends(path: &Path) -> Result<()> {
     let lights = [
         (
             "daylight (D65)",
-            sidecar_color::spectral::light("daylight", 6500.0).unwrap(),
+            tonality_color::spectral::light("daylight", 6500.0).unwrap(),
         ),
         (
             "tungsten (2,848 K)",
-            sidecar_color::spectral::light("tungsten", 2848.0).unwrap(),
+            tonality_color::spectral::light("tungsten", 2848.0).unwrap(),
         ),
     ];
     let names = |m: &[bool; 36]| {
@@ -317,7 +317,7 @@ pub fn ends(path: &Path) -> Result<()> {
         }
     }
     let lab = |rgb: [f64; 3]| {
-        let s = sidecar_color::mat::apply(&sidecar_color::mat::REC2020_TO_SRGB, &rgb);
+        let s = tonality_color::mat::apply(&tonality_color::mat::REC2020_TO_SRGB, &rgb);
         crate::parity::lab(&[s[0] as f32, s[1] as f32, s[2] as f32])
     };
     println!(

@@ -6502,239 +6502,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sidecar"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "axum",
- "clap",
- "rust-embed",
- "sidecar-api",
- "sidecar-worker",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "sidecar-api"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.22.1",
- "chacha20poly1305",
- "futures-util",
- "getrandom 0.3.4",
- "hex",
- "lcms2",
- "lcms2-sys",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sidecar-color",
- "sidecar-raw",
- "sidecar-template",
- "sidecar-xmp",
- "tempfile",
- "thiserror 2.0.20",
- "tokio",
- "toml 0.8.23",
- "tower-http",
- "tracing",
-]
-
-[[package]]
-name = "sidecar-color"
-version = "0.5.0"
-dependencies = [
- "bytemuck",
- "serde",
- "serde_json",
- "sidecar-uniform",
- "thiserror 2.0.20",
- "ts-rs",
-]
-
-[[package]]
-name = "sidecar-color-wasm"
-version = "0.5.0"
-dependencies = [
- "bytemuck",
- "serde",
- "serde_json",
- "sidecar-color",
-]
-
-[[package]]
-name = "sidecar-devtools"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "bytemuck",
- "palette",
- "png",
- "serde",
- "serde_json",
- "sidecar-color",
- "sidecar-engine",
- "sidecar-merge",
- "sidecar-raw",
- "sidecar-shaders",
- "sidecar-xmp",
- "zune-jpeg",
-]
-
-[[package]]
-name = "sidecar-engine"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "bytemuck",
- "half",
- "pollster",
- "sidecar-color",
- "sidecar-shaders",
- "sidecar-uniform",
- "wgpu",
-]
-
-[[package]]
-name = "sidecar-libraw-sys"
-version = "0.5.0"
-dependencies = [
- "cc",
-]
-
-[[package]]
-name = "sidecar-merge"
-version = "0.5.0"
-dependencies = [
- "exr",
- "rayon",
-]
-
-[[package]]
-name = "sidecar-ml"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "burn",
- "burn-onnx",
- "burn-pack",
- "burn-store",
- "clap",
- "cubecl-runtime",
- "libc",
- "png",
- "serde",
- "serde_json",
- "zune-jpeg",
-]
-
-[[package]]
-name = "sidecar-raw"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "flate2",
- "half",
- "jxl-oxide",
- "png",
- "rayon",
- "roxmltree",
- "serde",
- "serde_json",
- "sidecar-color",
- "sidecar-libraw-sys",
- "tempfile",
- "thiserror 2.0.20",
- "tiff",
- "tracing",
- "zune-jpeg",
-]
-
-[[package]]
-name = "sidecar-shaders"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "naga",
-]
-
-[[package]]
-name = "sidecar-template"
-version = "0.5.0"
-dependencies = [
- "sidecar-raw",
- "tempfile",
-]
-
-[[package]]
-name = "sidecar-uniform"
-version = "0.5.0"
-dependencies = [
- "naga",
- "sidecar-uniform-derive",
-]
-
-[[package]]
-name = "sidecar-uniform-derive"
-version = "0.5.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "sidecar-worker"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.22.1",
- "bytemuck",
- "futures-util",
- "half",
- "jpeg-encoder",
- "png",
- "serde",
- "serde_json",
- "sidecar-color",
- "sidecar-engine",
- "sidecar-raw",
- "sidecar-xmp",
- "tempfile",
- "tiff",
- "tokio",
- "tokio-stream",
- "tokio-util",
- "tracing",
- "wgpu",
-]
-
-[[package]]
-name = "sidecar-xmp"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "hex",
- "jpeg-encoder",
- "rustix 1.1.4",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.10.9",
- "sidecar-color",
- "tempfile",
- "thiserror 2.0.20",
- "xmp_toolkit",
-]
-
-[[package]]
 name = "signal-hook-registry"
 version = "1.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7345,6 +7112,254 @@ name = "toml_writer"
 version = "1.1.2+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d56353a2a665ad0f41a421187180aab746c8c325620617ad883a99a1cbe66d2"
+
+[[package]]
+name = "tonality"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "rust-embed",
+ "tokio",
+ "tonality-api",
+ "tonality-worker",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "tonality-api"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "chacha20poly1305",
+ "futures-util",
+ "getrandom 0.3.4",
+ "hex",
+ "lcms2",
+ "lcms2-sys",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+ "toml 0.8.23",
+ "tonality-color",
+ "tonality-raw",
+ "tonality-template",
+ "tonality-xmp",
+ "tower-http",
+ "tracing",
+]
+
+[[package]]
+name = "tonality-camfit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "half",
+ "jpeg-encoder",
+ "serde",
+ "serde_json",
+ "tonality-color",
+ "tonality-engine",
+ "tonality-raw",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "tonality-color"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "tonality-uniform",
+ "ts-rs",
+]
+
+[[package]]
+name = "tonality-color-wasm"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "serde",
+ "serde_json",
+ "tonality-color",
+]
+
+[[package]]
+name = "tonality-devtools"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "palette",
+ "png",
+ "serde",
+ "serde_json",
+ "tonality-color",
+ "tonality-engine",
+ "tonality-merge",
+ "tonality-raw",
+ "tonality-shaders",
+ "tonality-xmp",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "tonality-engine"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "half",
+ "pollster",
+ "tonality-color",
+ "tonality-shaders",
+ "tonality-uniform",
+ "wgpu",
+]
+
+[[package]]
+name = "tonality-libraw-sys"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "tonality-merge"
+version = "0.1.0"
+dependencies = [
+ "exr",
+ "rayon",
+]
+
+[[package]]
+name = "tonality-ml"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "burn",
+ "burn-onnx",
+ "burn-pack",
+ "burn-store",
+ "clap",
+ "cubecl-runtime",
+ "libc",
+ "png",
+ "serde",
+ "serde_json",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "tonality-raw"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "flate2",
+ "half",
+ "jxl-oxide",
+ "png",
+ "rayon",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tiff",
+ "tonality-color",
+ "tonality-libraw-sys",
+ "tracing",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "tonality-shaders"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "naga",
+]
+
+[[package]]
+name = "tonality-template"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "tonality-raw",
+]
+
+[[package]]
+name = "tonality-uniform"
+version = "0.1.0"
+dependencies = [
+ "naga",
+ "tonality-uniform-derive",
+]
+
+[[package]]
+name = "tonality-uniform-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "tonality-worker"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "bytemuck",
+ "futures-util",
+ "half",
+ "jpeg-encoder",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tiff",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "tonality-color",
+ "tonality-engine",
+ "tonality-raw",
+ "tonality-xmp",
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
+name = "tonality-xmp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "jpeg-encoder",
+ "rustix 1.1.4",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tonality-color",
+ "xmp_toolkit",
+]
 
 [[package]]
 name = "torch-sys"

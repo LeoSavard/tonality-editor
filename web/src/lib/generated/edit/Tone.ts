@@ -10,4 +10,27 @@ curve: Array<[number, number]>,
  * −100…100 each: a smooth additive bump on top of `curve` (`spline::tone_curve_lut`), not a point in it,
  * so drawing a custom curve can never have a slider silently steal or move one of its points.
  */
-highlights?: number, shadows?: number, };
+highlights?: number, shadows?: number, 
+/**
+ * 0–100: where the curves act (docs/research/colour-system.md). 0, the rendering since the start, is each
+ * pixel's luminance: its colour ratios kept, so contrast never adds colour and a bright colour never turns
+ * white. 100 is R, G and B apart with the hue held — the largest and smallest channel through the curves,
+ * the middle one placed between them where it was — so contrast adds colour and bright colours run to
+ * white, as a camera's or most raw developers' curves do. Between, a blend. A RAW only. Absent is 0 (an edit
+ * saved before it existed); a new edit starts at `NEW_PER_CHANNEL`.
+ */
+perChannel?: number, 
+/**
+ * 0–100: the bright tones' colour taken toward neutral at their own luminance — so toward white — the more
+ * the nearer white they are (from the middle of the encoded range up). A RAW only. Absent is 0; a new edit
+ * starts at `NEW_TO_WHITE`.
+ */
+toWhite?: number, 
+/**
+ * 0–100: how colours beyond the display meet its edge. 0, the rendering since the start, clips each channel at
+ * the display's ceiling. Above 0, colourfulness is compressed toward the display's edge at constant lightness
+ * and hue in J, M, h (`jmh::gamut_map`): a soft knee from `1 − 0.25 × amount` of the way to the edge, so at 100
+ * from three quarters of it, as in the owner's A/B (docs/research/rendering-pipeline.md). A saturated light
+ * keeps its hue instead of turning as one channel clips. A RAW only. Absent is 0; a new edit starts at 100.
+ */
+gamutMap?: number, };

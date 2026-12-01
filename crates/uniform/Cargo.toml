@@ -1,5 +1,5 @@
 [package]
-name = "sidecar-uniform"
+name = "tonality-uniform"
 description = "Uniform structs written once, in Rust: their WGSL declarations are generated from them"
 edition.workspace = true
 license.workspace = true
@@ -12,4 +12,4 @@ check = ["dep:naga"]
 
 [dependencies]
 naga = { workspace = true, optional = true }
-sidecar-uniform-derive = { path = "../uniform-derive" }
+tonality-uniform-derive = { path = "../uniform-derive" }

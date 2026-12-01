@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Masks from the models (module `masks`; `sidecar-ml`): computed once per photo and cached beside its proxies, never
+//! Masks from the models (module `masks`; `tonality-ml`): computed once per photo and cached beside its proxies, never
 //! written next to the original (DESIGN.md §15). They are made from the proxy developed at default settings
 //! — a normal-looking photo, which is what the models were trained on — so they don't depend on the edit and
 //! never need recomputing when a slider moves.
@@ -11,7 +11,7 @@
 //! `GET /v1/assets/{key}/masks/{name}`  one mask as an 8-bit greyscale PNG
 //!
 //! The core's `masks.rs` asks `model_mask` for a layer naming one of these, and for a colour range kept within
-//! one; without the module those layers are never rendered (`sidecar_color::needs`).
+//! one; without the module those layers are never rendered (`tonality_color::needs`).
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -51,19 +51,19 @@ pub struct MaskSet {
     pub names: Vec<String>,
     pub faces: Vec<Face>,
     /// The light haze tends to: the farthest part of the photo's colour, camera RGB as the proxy holds it.
-    /// What haze by distance adds toward or takes away (`sidecar_color::depth`).
+    /// What haze by distance adds toward or takes away (`tonality_color::depth`).
     #[serde(default)]
     pub airlight: Option<[f32; 3]>,
 }
 
-/// The sky mask's long edge: its edges come from the photo (`sidecar_engine::sky`), so it is kept as fine as
+/// The sky mask's long edge: its edges come from the photo (`tonality_engine::sky`), so it is kept as fine as
 /// the subject's.
 const SKY_EDGE: u32 = 1024;
 
-/// The sky (`sidecar_engine::sky`): found in the depth map — the far plane, from the top edge, not the subject,
+/// The sky (`tonality_engine::sky`): found in the depth map — the far plane, from the top edge, not the subject,
 /// light — and drawn by the proxy, box-averaged to `SKY_EDGE`. Empty when there is none.
 fn sky(
-    proxy: &sidecar_engine::RgbaF32,
+    proxy: &tonality_engine::RgbaF32,
     depth: &[u8],
     dw: u32,
     dh: u32,
@@ -72,7 +72,7 @@ fn sky(
 ) -> (u32, u32, Vec<u8>) {
     let k = proxy.width.max(proxy.height).div_ceil(SKY_EDGE).max(1);
     let (w, h) = (proxy.width / k, proxy.height / k);
-    let photo = sidecar_engine::RgbaF32 {
+    let photo = tonality_engine::RgbaF32 {
         width: w,
         height: h,
         data: (0..w * h)
@@ -115,8 +115,8 @@ fn sky(
         })
         .collect();
     let mask =
-        match sidecar_engine::sky::coarse(depth, dw as usize, dh as usize, &rgb, Some(&subject)) {
-            Some(c) => sidecar_engine::sky::refine(&photo, &c, dw as usize, dh as usize),
+        match tonality_engine::sky::coarse(depth, dw as usize, dh as usize, &rgb, Some(&subject)) {
+            Some(c) => tonality_engine::sky::refine(&photo, &c, dw as usize, dh as usize),
             None => vec![0; (w * h) as usize],
         };
     (w, h, mask)
@@ -127,7 +127,7 @@ const AIRLIGHT_SHARE: f64 = 0.03;
 
 /// The mean camera RGB of the proxy over the farthest `AIRLIGHT_SHARE` of the depth map (both in the same
 /// frame, at their own sizes).
-fn airlight(proxy: &sidecar_engine::RgbaF32, depth: &[u8], dw: u32, dh: u32) -> [f32; 3] {
+fn airlight(proxy: &tonality_engine::RgbaF32, depth: &[u8], dw: u32, dh: u32) -> [f32; 3] {
     let mut sorted = depth.to_vec();
     sorted.sort_unstable();
     let cut = sorted[((sorted.len() - 1) as f64 * AIRLIGHT_SHARE) as usize];
@@ -219,13 +219,13 @@ impl Worker {
                     let parts = ml.parts(&picture, PARTS_EDGE)?;
                     let depth = ml.depth(&picture, DEPTH_EDGE)?;
                     let air = airlight(
-                        &sidecar_engine::RgbaF32::from_f16_bytes(w, h, &bytes),
+                        &tonality_engine::RgbaF32::from_f16_bytes(w, h, &bytes),
                         &depth.data,
                         depth.width,
                         depth.height,
                     );
                     let sky = sky(
-                        &sidecar_engine::RgbaF32::from_f16_bytes(w, h, &bytes),
+                        &tonality_engine::RgbaF32::from_f16_bytes(w, h, &bytes),
                         &depth.data,
                         depth.width,
                         depth.height,
@@ -332,21 +332,21 @@ impl Worker {
 const REFINED: [&str; 5] = ["hair", "skin", "face-skin", "body-skin", "clothes"];
 
 impl Worker {
-    /// `coarse` with its edges put where the photo's are (`sidecar_color::mask_refine`), at the proxy's
+    /// `coarse` with its edges put where the photo's are (`tonality_color::mask_refine`), at the proxy's
     /// `color_range::SIZE`, the colour guide judged as shot — so a refined mask depends on the photo alone. Kept
     /// as it came when the proxy can't be had.
     async fn refined(
         self: &Arc<Self>,
         key: &str,
-        coarse: sidecar_engine::RgbaF32,
-    ) -> sidecar_engine::RgbaF32 {
+        coarse: tonality_engine::RgbaF32,
+    ) -> tonality_engine::RgbaF32 {
         let made = async {
-            let (width, height, bytes) = self.proxy(key, sidecar_color::color_range::SIZE).await?;
-            let proxy = sidecar_engine::RgbaF32::from_f16_bytes(width, height, &bytes);
+            let (width, height, bytes) = self.proxy(key, tonality_color::color_range::SIZE).await?;
+            let proxy = tonality_engine::RgbaF32::from_f16_bytes(width, height, &bytes);
             let meta = self.cached_meta(key).await?;
             let packed = crate::export::Rendering::of(&meta.info)
-                .pack(&Default::default(), sidecar_color::DisplaySpace::Srgb);
-            let develop: sidecar_color::DevelopParams =
+                .pack(&Default::default(), tonality_color::DisplaySpace::Srgb);
+            let develop: tonality_color::DevelopParams =
                 bytemuck::pod_read_unaligned(&packed.uniform);
             let mask: Vec<u8> = coarse
                 .data
@@ -357,7 +357,7 @@ impl Worker {
                 .collect();
             let (mw, mh) = (coarse.width, coarse.height);
             let out = tokio::task::spawn_blocking(move || {
-                sidecar_color::mask_refine::refine(
+                tonality_color::mask_refine::refine(
                     &mask,
                     mw,
                     mh,
@@ -368,7 +368,7 @@ impl Worker {
                 )
             })
             .await?;
-            anyhow::Ok(sidecar_engine::RgbaF32 {
+            anyhow::Ok(tonality_engine::RgbaF32 {
                 width,
                 height,
                 data: out.iter().flat_map(|&v| [v as f32 / 255.0; 4]).collect(),
@@ -384,7 +384,7 @@ impl Worker {
     }
 }
 
-pub(crate) fn decode_grey(png_bytes: &[u8]) -> Result<sidecar_engine::RgbaF32> {
+pub(crate) fn decode_grey(png_bytes: &[u8]) -> Result<tonality_engine::RgbaF32> {
     let mut reader = png::Decoder::new(std::io::Cursor::new(png_bytes)).read_info()?;
     let mut buf = vec![0; reader.output_buffer_size().context("mask too large")?];
     let info = reader.next_frame(&mut buf)?;
@@ -392,7 +392,7 @@ pub(crate) fn decode_grey(png_bytes: &[u8]) -> Result<sidecar_engine::RgbaF32> {
         .iter()
         .flat_map(|&v| [v as f32 / 255.0; 4])
         .collect();
-    Ok(sidecar_engine::RgbaF32 {
+    Ok(tonality_engine::RgbaF32 {
         width: info.width,
         height: info.height,
         data,
@@ -402,23 +402,23 @@ pub(crate) fn decode_grey(png_bytes: &[u8]) -> Result<sidecar_engine::RgbaF32> {
 /// The proxy developed at default settings, as the 8-bit sRGB picture the models read.
 fn default_rendering(
     kit: &export::Kit,
-    info: &sidecar_raw::RawInfo,
+    info: &tonality_raw::RawInfo,
     w: u32,
     h: u32,
     proxy: &[u8],
 ) -> Result<Picture> {
-    let img = sidecar_engine::RgbaF32::from_f16_bytes(w, h, proxy).downsampled(INPUT_EDGE);
-    let source = sidecar_engine::upload_rgba16(&kit.gpu, &img);
+    let img = tonality_engine::RgbaF32::from_f16_bytes(w, h, proxy).downsampled(INPUT_EDGE);
+    let source = tonality_engine::upload_rgba16(&kit.gpu, &img);
     let packed =
-        export::Rendering::of(info).pack(&Default::default(), sidecar_color::DisplaySpace::Srgb);
+        export::Rendering::of(info).pack(&Default::default(), tonality_color::DisplaySpace::Srgb);
     let developed = kit.develop.render(
         &kit.gpu,
         &source,
         &packed.uniform,
         &packed.lut,
-        &sidecar_engine::Masks::none(),
+        &tonality_engine::Masks::none(),
     )?;
-    let out = sidecar_engine::read_rgba16(&kit.gpu, &developed)?;
+    let out = tonality_engine::read_rgba16(&kit.gpu, &developed)?;
     let rgb = out
         .data
         .as_chunks::<4>()

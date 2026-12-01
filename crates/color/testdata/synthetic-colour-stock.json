@@ -1,11 +1,11 @@
 {
- "format": "sidecar-stock",
+ "format": "tonality-stock",
  "version": 1,
- "id": "sidecar-synthetic-colour",
+ "id": "tonality-synthetic-colour",
  "name": "Synthetic colour test stock (not a product)",
- "maker": "Sidecar's tests",
+ "maker": "Tonalité's tests",
  "sheet": {
-  "title": "Made for Sidecar's tests: no datasheet, no product",
+  "title": "Made for Tonalité's tests: no datasheet, no product",
   "date": "2026-11"
  },
  "colour": {

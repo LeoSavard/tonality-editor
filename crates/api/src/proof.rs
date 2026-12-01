@@ -29,7 +29,7 @@ use lcms2::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sidecar_color::DisplaySpace;
+use tonality_color::DisplaySpace;
 
 use crate::App;
 
@@ -449,12 +449,12 @@ mod tests {
         );
     }
 
-    /// A real printer profile from disk (`SIDECAR_PROOF_ICC`), which the repository can't carry: what it does to
+    /// A real printer profile from disk (`TONALITY_PROOF_ICC`), which the repository can't carry: what it does to
     /// white, black and the primaries, and how much of the display's colour it can't print.
     #[test]
     #[ignore]
     fn a_real_profile() {
-        let path = std::env::var("SIDECAR_PROOF_ICC").expect("SIDECAR_PROOF_ICC names a profile");
+        let path = std::env::var("TONALITY_PROOF_ICC").expect("TONALITY_PROOF_ICC names a profile");
         let icc = std::fs::read(&path).unwrap();
         println!("{path}: {:?}", check_profile(&icc).unwrap());
         let m = PROOF_SIZE - 1;

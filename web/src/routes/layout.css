@@ -1,20 +1,74 @@
 @import 'tailwindcss';
 
-/* Neutral surfaces from Carbon's Gray 100 theme. A tinted UI shifts how the eye reads white balance, so the only
-   saturated colours on screen are the clip overlays. */
+/* The style guide's tokens (docs/STYLE.md): change them there first. Neutral greys with no tint, a mid-grey around the
+   photo (a tinted or very dark surround changes how the eye reads white balance and contrast), and one soft blue that
+   marks what is selected. */
 @theme {
-	--color-ground: #161616;
-	--color-panel: #262626;
-	--color-raised: #393939;
-	--color-line: #393939;
-	--color-fg: #f4f4f4;
-	--color-fg-2: #c6c6c6;
-	--color-muted: #8d8d8d;
-	--color-danger: #ff8389;
+	--color-ground: #3a3a3a;
+	--color-panel: #444444;
+	--color-raised: #333333;
+	--color-line: #5a5a5a;
+	--color-fg: #eeeeee;
+	--color-fg-2: #c8c8c8;
+	--color-muted: #b4b4b4;
+	--color-muted-raised: #b4b4b4;
+	--color-pick: #8fb3e8;
+	--color-pick-ground: #2f3f55;
+	--color-danger: #ff9da2;
 	/* Carbon's Yellow 30: something completed but not entirely — not a failure, so not danger's red. */
 	--color-warning: #f1c21b;
 	--font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
 	--font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+	--radius-control: 8px;
+	--radius-card: 10px;
+	--radius-photo: 6px;
+}
+
+/* One height for every control and one for every slider row, by pointer (docs/STYLE.md, "Size"). */
+:root {
+	--control: 36px;
+	--slider: 56px;
+}
+@media (pointer: fine) {
+	:root {
+		--control: 32px;
+		--slider: 44px;
+	}
+}
+@theme inline {
+	--spacing-control: var(--control);
+	--spacing-slider: var(--slider);
+}
+
+/* A touch control is drawn at the control height and answers 4 px beyond it on every side: Apple's 44 pt target
+   without a 44 pt button (docs/STYLE.md). In the base layer, so a utility's `absolute` still wins over `relative`. */
+@layer base {
+	@media (pointer: coarse) {
+		:where(button, a[href], [role='tab'], [role='radio'], summary) {
+			position: relative;
+		}
+		:where(button, a[href], [role='tab'], [role='radio'], summary)::after {
+			content: '';
+			position: absolute;
+			inset: -4px;
+		}
+	}
+}
+
+/* A row that scrolls rather than squeezes fades out at an edge where more is hidden, on that edge only. The row sets
+   `data-more` to "start", "end" or "both" (`$lib/ui/kit/fade.ts`). */
+[data-more='end'] {
+	mask-image: linear-gradient(to var(--fade-to, right), black calc(100% - 72px), transparent);
+}
+[data-more='start'] {
+	mask-image: linear-gradient(to var(--fade-from, left), black calc(100% - 72px), transparent);
+}
+[data-more='both'] {
+	mask-image: linear-gradient(to var(--fade-to, right), transparent, black 72px, black calc(100% - 72px), transparent);
+}
+[data-fade='vertical'] {
+	--fade-to: bottom;
+	--fade-from: top;
 }
 
 html,
@@ -31,8 +85,18 @@ html {
 	touch-action: pan-x pan-y;
 }
 
+/* iOS Safari zooms the page into a focused field whose text is under 16 px, and the page's own zoom is off, so it
+   would stay zoomed. Every field, on a touch screen, is at least 16 px. */
+@media (pointer: coarse) {
+	input:not([type='range']):not([type='checkbox']):not([type='radio']),
+	select,
+	textarea {
+		font-size: max(16px, 1em);
+	}
+}
+
 :focus-visible {
-	outline: 2px solid var(--color-fg);
+	outline: 2px solid var(--color-pick);
 	outline-offset: 2px;
 }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/guided_params.wgsl guided/common.wgsl
 // Guided filter, the last pass: q = mean(a)·I + mean(b) at the output's own resolution. The coefficients are
 // smooth by construction — box means of box means — so upsampling them bilinearly loses nothing, and the

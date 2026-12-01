@@ -75,6 +75,27 @@ pub(crate) async fn admitted(app: &App, key: &str) {
     let _ = (app, key);
 }
 
+/// The part of `root` whoever is asking may browse, and open photos in by path: all of it without sign-in; with
+/// it, the module's to say (`signin::browsable_folder`). `None`: the folder is not theirs to browse.
+pub(crate) fn folder(root: &crate::config::Root) -> Option<std::path::PathBuf> {
+    #[cfg(feature = "immich")]
+    if let Some(p) = current() {
+        return crate::signin::browsable_folder(root, &p);
+    }
+    Some(root.mount.clone())
+}
+
+/// Whether whoever is asking may open a photo by its path (`/open?path=…`): always without sign-in; with it, only
+/// where the configuration allows it (`[server] allow_path_open`).
+pub(crate) fn may_open_paths(app: &App) -> bool {
+    #[cfg(feature = "immich")]
+    if current().is_some() {
+        return app.config.server.allow_path_open;
+    }
+    let _ = app;
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

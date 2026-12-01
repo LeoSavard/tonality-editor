@@ -7,12 +7,13 @@ buttons pick one. -->
 <script lang="ts">
 	import type { DisplaySpace, EditParams } from '$lib/types';
 
-	type Props = { assetKey: string; edit: EditParams; center: [number, number]; colorSpace: DisplaySpace };
-	let { assetKey, edit, center, colorSpace }: Props = $props();
+	/** `square` on the photo, where it is a corner of it; a 2:1 strip on a phone's tool sheet otherwise. */
+	type Props = { assetKey: string; edit: EditParams; center: [number, number]; colorSpace: DisplaySpace; square?: boolean };
+	let { assetKey, edit, center, colorSpace, square = false }: Props = $props();
 
 	const SCALES = [1, 1.5, 2] as const;
 	type Scale = (typeof SCALES)[number];
-	const STORED = 'sidecar.loupeScale';
+	const STORED = 'tonality.loupeScale';
 	const stored = (): Scale => {
 		try {
 			const v = Number(localStorage.getItem(STORED));
@@ -80,20 +81,22 @@ buttons pick one. -->
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div bind:this={box} class="relative aspect-square w-full touch-manipulation overflow-hidden rounded bg-ground select-none" onpointerup={tapped}>
+<!-- Square where there is room; a 2:1 strip on a phone, where a square as wide as the screen would fill the tool
+     sheet on its own (the owner, 2026-11-19). -->
+<div bind:this={box} class="relative w-full touch-manipulation overflow-hidden rounded-card bg-ground select-none {square ? 'aspect-square' : 'aspect-[2/1] sm:aspect-square'}" onpointerup={tapped}>
 	{#if url}<img src={url} alt="Detail at {scale * 100} %" class="h-full w-full object-cover [image-rendering:pixelated]" draggable="false" />{/if}
-	<div class="absolute bottom-1 left-1 flex items-center gap-0.5 rounded bg-ground/80 p-0.5 text-[10px] text-fg-2">
-		{#each SCALES as s (s)}
-			<button
-				type="button"
-				class="rounded px-1.5 py-0.5 {scale === s ? 'bg-fg text-ground' : ''}"
-				aria-pressed={scale === s}
-				title="Show the detail at {s * 100} % (double tap the loupe to step through)"
-				onpointerup={(e) => e.stopPropagation()}
-				onclick={() => setScale(s)}>{s * 100} %</button
-			>
-		{/each}
-		{#if loading}<span class="px-1">rendering…</span>{/if}
+	<!-- The scale is one button in the corner, 100 → 150 → 200 % in turn, so the detail itself stays in view (the owner,
+	     2026-12-01: three buttons covered a phone's loupe whole). -->
+	<div class="absolute bottom-1 left-1 flex items-center gap-1 text-xs">
+		<button
+			type="button"
+			class="inline-flex min-h-control min-w-14 items-center justify-center rounded-control bg-ground/55 px-2 text-fg tabular-nums backdrop-blur-sm"
+			title="Show the detail at {SCALES[(SCALES.indexOf(scale) + 1) % SCALES.length] * 100} % (or double tap the loupe)"
+			aria-label="Loupe scale {scale * 100} %: change"
+			onpointerup={(e) => e.stopPropagation()}
+			onclick={() => setScale(SCALES[(SCALES.indexOf(scale) + 1) % SCALES.length])}>{scale * 100} %</button
+		>
+		{#if loading}<span class="rounded-control bg-ground/55 px-1.5 py-0.5 text-fg-2 backdrop-blur-sm">rendering…</span>{/if}
 	</div>
 	{#if error}<p class="absolute inset-x-2 top-2 text-xs text-danger">{error}</p>{/if}
 	{#if !url && !error}<p class="pointer-events-none absolute inset-0 grid place-items-center text-xs text-muted">Rendering detail…</p>{/if}

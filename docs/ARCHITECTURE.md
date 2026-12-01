@@ -1,4 +1,4 @@
-# Architecture — a map for working on Sidecar
+# Architecture — a map for working on Tonalité
 
 [`DESIGN.md`](DESIGN.md) is the specification and says *why*; this page says *where*. Read it before your
 first change, whether you're a person or an agent picking the work up cold.
@@ -12,29 +12,29 @@ machine (wgpu on Vulkan, Metal or Direct3D 12). What the browser previews is wha
 ## Crates
 
 ```
-sidecar (the binary: `sidecar serve`, or `sidecar` alone; the web app optionally compiled in, `embed-web`)
-├── sidecar-api      HTTP: folders and /open, assets, the XMP writer, history, presets, exports + SSE
-│   ├── sidecar-xmp      sc:Sidecar inside XMP, the edit history tree
-│   └── sidecar-color
-└── sidecar-worker   decode, proxies, loupe, preview, export, colour-range masks; on a loopback port
-    ├── sidecar-engine   wgpu device and passes: ingest, develop, detail, lens, warp, brush, focus, haze, retouch
-    ├── sidecar-raw      LibRaw wrapper (sidecar-libraw-sys), JPEG/PNG/TIFF/HEIC, linear DNGs, lens tables
-    ├── sidecar-xmp
-    └── sidecar-color
+sidecar (the binary: `tonality serve`, or `tonality` alone; the web app optionally compiled in, `embed-web`)
+├── tonality-api      HTTP: folders and /open, assets, the XMP writer, history, presets, exports + SSE
+│   ├── tonality-xmp      sc:Sidecar inside XMP, the edit history tree
+│   └── tonality-color
+└── tonality-worker   decode, proxies, loupe, preview, export, colour-range masks; on a loopback port
+    ├── tonality-engine   wgpu device and passes: ingest, develop, detail, lens, warp, brush, focus, haze, retouch
+    ├── tonality-raw      LibRaw wrapper (tonality-libraw-sys), JPEG/PNG/TIFF/HEIC, linear DNGs, lens tables
+    ├── tonality-xmp
+    └── tonality-color
 
-sidecar-color        the hub: EditParams, white balance, camera matrices and DNG profiles, curve LUTs, lens model,
+tonality-color        the hub: EditParams, white balance, camera matrices and DNG profiles, curve LUTs, lens model,
                      geometry and Upright, spectra for black and white, clip levels (`levels`), auto, and
-                     `pack()` — EditParams → the develop uniform. Also compiled to wasm (sidecar-color-wasm) so
+                     `pack()` — EditParams → the develop uniform. Also compiled to wasm (tonality-color-wasm) so
                      the browser packs uniforms with the same code.
-sidecar-shaders      embeds shaders/ and composes `//! requires:`; its binary writes the browser's WGSL
-sidecar-uniform      `#[derive(Uniform)]` (sidecar-uniform-derive): a uniform struct's WGSL, written from Rust
-                     into shaders/uniforms/; used by sidecar-color and sidecar-engine
-sidecar-template     Immich's storage template (module `immich` only): the folder for a capture date, an original
-                     found by date and name; used by sidecar-api's resolver and the editing folder
-sidecar-devtools     sidecar-dev: parity fixtures, ingest/develop of one file, levels, lens and profile checks
+tonality-shaders      embeds shaders/ and composes `//! requires:`; its binary writes the browser's WGSL
+tonality-uniform      `#[derive(Uniform)]` (tonality-uniform-derive): a uniform struct's WGSL, written from Rust
+                     into shaders/uniforms/; used by tonality-color and tonality-engine
+tonality-template     Immich's storage template (module `immich` only): the folder for a capture date, an original
+                     found by date and name; used by tonality-api's resolver and the editing folder
+tonality-devtools     tonality-dev: parity fixtures, ingest/develop of one file, levels, lens and profile checks
 ```
 
-`sidecar-color` feeds most crates, so a change there rebuilds most of the workspace — about 2 s under
+`tonality-color` feeds most crates, so a change there rebuilds most of the workspace — about 2 s under
 `./dev/serve`'s profile, 20 s in release. What the core left out, and where it lives in the original, is
 [`MODULES.md`](MODULES.md).
 
@@ -44,7 +44,7 @@ sidecar-devtools     sidecar-dev: parity fixtures, ingest/develop of one file, l
 browser ──/api/folders/{root}/open or /open?path=…──▶ api: admit (inside a root) → 303 /edit/{assetKey}
 browser ──/api/assets/{key}/meta, proxy, focus──▶ api ──/v1/…──▶ worker (decode once, cache in the cache dir)
 browser: develop.wgsl on the proxy, every slider move; view.wgsl draws it; histogram.wgsl counts it
-browser ──PUT …/edit {edit, base, checkpoint, session}──▶ api → sidecar-xmp → <original>.xmp (history node)
+browser ──PUT …/edit {edit, base, checkpoint, session}──▶ api → tonality-xmp → <original>.xmp (history node)
 browser ──POST /api/exports──▶ api ──/v1/render──▶ worker (full res, same WGSL) → outbox → download
 no WebGPU: POST …/preview → worker develops the proxy with the same shaders → JPEG
 ```
@@ -68,7 +68,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | Crop, straighten, keystone | `crates/color/src/geometry.rs`, `shaders/server/warp.wgsl`, `web/src/lib/ui/CropOverlay.svelte` |
 | Lens correction | `crates/color/src/lens.rs`, `crates/raw/src/{lens,lensfun}.rs`, `shaders/lens/` |
 | Masks | `shaders/develop/masks.wgsl`, `crates/worker/src/masks.rs` (colour range), `web/src/lib/masks.ts` |
-| Model masks (module `masks`): subject, skin, hair, clothes, depth, sky | `crates/ml` (`sidecar-ml`, its own program; weights by `dev/ml-models`), `crates/worker/src/{ml,models,model_masks}.rs`, `crates/color/src/mask_refine.rs`, `crates/engine/src/sky.rs`, `crates/api/src/masks.rs`, `web/src/lib/modules/masks/` |
+| Model masks (module `masks`): subject, skin, hair, clothes, depth, sky | `crates/ml` (`tonality-ml`, its own program; weights by `dev/ml-models`), `crates/worker/src/{ml,models,model_masks}.rs`, `crates/color/src/mask_refine.rs`, `crates/engine/src/sky.rs`, `crates/api/src/masks.rs`, `web/src/lib/modules/masks/` |
 | Depth effects (module `depth`): lens blur and haze by distance | `crates/color/src/depth.rs`, `crates/engine/src/depth.rs`, `shaders/depth/effects.wgsl`, `shaders/client/depth_{down,gather,refine,compose}.wgsl`, `crates/worker/src/depth.rs`, `web/src/lib/modules/depth/` |
 | A mask's range, strokes and edge | `shaders/client/{brush_composite,brush,mask_edge}.wgsl`, `crates/engine/src/brush.rs`, `web/src/lib/gpu/brush.ts` |
 | Black and white: spectra, film types, filters | `crates/color/src/spectral.rs` (+ `spectral_data.rs`), `shaders/develop/mono.wgsl` |
@@ -77,18 +77,22 @@ ranged, painted and edged by the brush passes before develop samples them.
 | Film stocks as data, developers (module `film`) | `crates/color/src/{stock,developer}.rs`, `shaders/develop/{stock,developer}.wgsl`, `client/density_blur.wgsl`, `crates/{api,worker}/src/stocks.rs`, `web/src/lib/modules/film/`; [`STOCKS.md`](STOCKS.md), `tools/stocks/` |
 | Colour film (module `film`): per-channel curves, halation, grain per dye layer, colour reversal stocks | `crates/color/src/slide.rs`, `Film` and `Grain.layered` in `params.rs`, `shaders/develop/{film,slide,grain}.wgsl`, the worker's profiles in `crates/worker/src/stocks.rs`, `web/src/lib/modules/film/{FilmRendering,LayeredGrain}.svelte` (handed to `MonoSection` as snippets) |
 | Alternative processes (module `film`): cyanotype, tintype | `crates/color/src/process.rs`, `shaders/develop/process.wgsl`, the Print choice in `web/src/lib/modules/film/StockControls.svelte` |
-| The camera's own rendering beside the edit | `crates/worker/src/camera.rs`, the Camera toggle in the editor page |
+| The camera's own rendering beside the edit | `crates/worker/src/camera.rs`, the toggle in `web/src/lib/editor/ViewControls.svelte` |
 | What's stored in the sidecar | `crates/xmp` — it serializes `EditParams` generically, field names in PascalCase |
 | Edit history and versions | `crates/xmp/src/history.rs`, `web/src/lib/ui/HistoryPanel.svelte` |
 | Export and versions | `crates/api/src/export.rs`, `crates/worker/src/export.rs` |
-| The editor's sections (sliders, buttons) | `web/src/lib/ui/sections/*` — one component per section; grouped by the page's `groups` |
-| Loading, saving, drafts, undo, versions | `web/src/lib/state/edit-session.svelte.ts` |
-| Drawing: develop, view, geometry, brush, gestures | `web/src/routes/edit/[key]/+page.svelte` (the next thing worth splitting out) |
+| The editor's tools: names, groups, order, module, glossary terms | `web/src/lib/editor/catalog.ts` (plain data: the app, the smoke scripts and the tests read it) |
+| A tool's controls | `web/src/lib/tools/<id>/Panel.svelte`, which wires `web/src/lib/ui/sections/*` (and a module's components) to the editor; `web/src/lib/tools/registry.ts` loads them and filters by what the server offers |
+| The editor's behaviour: develop, view, geometry, brush, pickers, gestures, keys | `web/src/lib/editor/editor.svelte.ts` (`createEditor`), with its pure parts beside it, each tested in `web/scripts/editor.test.mjs`: `viewport.ts`, `keys.ts`, `save-status.ts`, `retouch.ts`, `photo-info.ts` |
+| The editor's layouts: a phone upright, on its side, a desktop | `web/src/lib/surfaces/` (`EditorSurface.svelte` chooses; `phone/`, `desktop/`), around one `web/src/lib/editor/PhotoView.svelte`; the route `web/src/routes/edit/[key]/+page.svelte` only creates the editor |
+| The design kit: buttons, chips, tabs, sheets, ⓘ, help, More | `web/src/lib/ui/kit/` — each holds its own minimum target (44 on touch, 24+ with a mouse) |
+| Loading, saving, drafts, undo, versions; the save status | `web/src/lib/state/edit-session.svelte.ts`; `web/src/lib/editor/save-status.ts`, `StatusLine.svelte` |
+| The glossary: every term, its formulas, the code that computes it | `web/src/lib/glossary/entries.ts`, `mathml.json` (`npm run glossary`, Temml), the pages in `web/src/routes/help/glossary/`; `web/scripts/glossary.test.mjs` keeps it true |
 | What a section offers History and a copied look | `web/src/lib/state/edit-view.ts` (`CONTROLS`, `PICKS`) |
 | Developing on the device: a proxy made in the browser from the device's copy of the original | `web/src/lib/local/` (`develop.ts`, `originals.ts`, the decoders); [`SERVERLESS.md`](SERVERLESS.md) |
-| The web app compiled into the binary, the free port, `--open` | `crates/sidecar/src/main.rs`; [`SERVERLESS.md`](SERVERLESS.md) |
+| The web app compiled into the binary, the free port, `--open` | `crates/tonality/src/main.rs`; [`SERVERLESS.md`](SERVERLESS.md) |
 | Which GPU the server uses, the software-renderer note | `Gpu::new_headless` in `crates/engine/src/lib.rs`, `capabilities` in `crates/worker/src/lib.rs`; [`PORTABILITY.md`](PORTABILITY.md) |
-| File extensions the web app offers | `web/src/lib/formats.ts` — checked against `sidecar_raw::formats::RAW_EXTENSIONS` by a test |
+| File extensions the web app offers | `web/src/lib/formats.ts` — checked against `tonality_raw::formats::RAW_EXTENSIONS` by a test |
 
 ### Adding a develop control
 
@@ -113,9 +117,12 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
 6. `web/src/lib/state/edit-view.ts` — a `CONTROLS` entry (history summaries) and the right `PICKS` section
    ("use its …" in History, and what a copied look carries).
 7. The slider in its section component (`web/src/lib/ui/sections/`), changing the edit through
-   `onchange((e) => { … })` — never by mutating `edit` directly. A new section also goes in the page's
-   `sections` and in one of its `groups` (Colour, Light, Crop and straighten, Processing, History), and in
-   `editor-smoke.mjs`'s `GROUP`.
+   `onchange((e) => { … })` — never by mutating `edit` directly; `term="…"` names its glossary entry, which
+   `web/src/lib/glossary/entries.ts` must have (with the formula the code computes, `npm run glossary` after).
+   A specialist control goes inside the section's `<More>`. A new tool is a line in
+   `web/src/lib/editor/catalog.ts` (its group, its terms) and a `web/src/lib/tools/<id>/Panel.svelte`, listed in
+   `registry.ts`; the editor, the smoke scripts and the tests take it from there. A new smoke script goes in
+   `dev/release/smoke.tsv` (the release check).
 8. Keep old edits rendering as they did: a new field defaults to "off" and leaves the pixels bit-identical
    (Defringe is the example). The core has one rendering and no migrations — an edit saved under an older
    `PROCESS_VERSION` keeps its values and renders as today's — so a change to what existing values mean is
@@ -127,10 +134,10 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
 - **Build and test inside the dev container**: `./dev/run <command>`. `./dev/bootstrap` makes a fresh clone or
   worktree buildable (submodule, dev image, npm packages, generated WGSL and wasm).
 - **Run it**: `./dev/serve` picks a free port from 8091 and prints the URL; `./dev/serve --web` adds Vite's dev
-  server, so Svelte and TypeScript edits show as you save. Shader or `sidecar-color` changes need
+  server, so Svelte and TypeScript edits show as you save. Shader or `tonality-color` changes need
   `./dev/run bash -c 'cd web && npm run generate'` (a second or two), then a reload.
 - **Worktrees are isolated**: each gets its own cargo target directory, server state and container
-  (`sidecar-core-serve-<worktree>`). sccache shares compiled dependencies between them.
+  (`tonality-serve-<worktree>`). sccache shares compiled dependencies between them.
 - **Formatting is rustfmt's, not yours**: `rustfmt.toml` sets `max_width = 100`, which is rustfmt's own
   default, stated so it cannot drift with a future toolchain. `cargo fmt --all` before you push; CI checks it.
   The width is deliberately narrow for a codebase this wide, and the reason is mechanical rather than
@@ -146,34 +153,45 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
 - **Parity on a phone.** CI's parity drives headless Chromium; a phone's browser can't be driven, so it sends its
   renders instead. With `parity_uploads = true` (the dev config has it), open `/debug/parity?post` on the phone —
   through a tunnel to `./dev/serve`, since Safari's WebGPU needs HTTPS — and the page posts its renders as a run
-  under `<state>/parity/<run>/`. Then `sidecar-dev parity compare web/static/parity testdata/parity-out <run dir>`
+  under `<state>/parity/<run>/`. Then `tonality-dev parity compare web/static/parity testdata/parity-out <run dir>`
   checks them against this machine's native renders (`parity native` first, if the fixtures changed).
-- **Before pushing, run what CI runs** (`.github/workflows/ci.yml`), or the branch goes red and so does every
-  branch above it. `check` and `test` passing is *not* the gate; clippy is, with warnings denied:
+- **Before pushing, run what CI runs** (`.github/workflows/ci.yml`). CI itself runs only on a release tag (`v*`) or
+  by hand, so Actions minutes go to major releases (the owner, 2026-12-01): an ordinary push is checked here or not
+  at all. `check` and `test` passing is *not* the gate; clippy is, with warnings denied:
 
   ```bash
   ./dev/run cargo fmt --all --check
-  ./dev/run cargo clippy --workspace --exclude sidecar-ml --all-targets -- -D warnings
-  ./dev/run cargo test --workspace --exclude sidecar-ml    # sidecar-ml (module `masks`) is checked on its own
-  # the full build too (docs/MODULES.md): the same two with --features sidecar/full,sidecar-devtools/full
-  ./dev/run bash -c 'cd /src && TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p sidecar-color --features ts export_bindings'
+  ./dev/run cargo clippy --workspace --exclude tonality-ml --all-targets -- -D warnings
+  ./dev/run cargo test --workspace --exclude tonality-ml    # tonality-ml (module `masks`) is checked on its own
+  # the full build too (docs/MODULES.md): the same two with --features tonality/full,tonality-devtools/full
+  ./dev/run bash -c 'cd /src && TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p tonality-color --features ts export_bindings'
   git status --porcelain -- web/src/lib/generated   # must be empty: CI fails on drift
   ```
 
   CI's other job is parity, which builds the fixtures, renders them natively and in Chromium's WebGPU under
-  SwiftShader, compares, and checks the browser's clip level (`levels-check.mjs`). `SIDECAR_GPU=none ./dev/run
+  SwiftShader, compares, and checks the browser's clip level (`levels-check.mjs`). `TONALITY_GPU=none ./dev/run
   cargo test --workspace` runs everything on the software renderer, as a machine without NVIDIA would.
+- **Before a major release: `./dev/release-check`.** Everything above and every browser test, locally, with one
+  report: the gates (CI's, plus the workspace tests on the software renderer, `npm run check`, `npm test`), parity
+  on this GPU and on SwiftShader, the installer test, every smoke script against a fresh server per profile (full,
+  core, film standards, no GPU at all, and the three Immich set-ups against the stand-in), and the crawler. Hours,
+  not minutes. Its manifests are `dev/release/`: `smoke.tsv` (each case: profile, module, script, arguments),
+  `not-run.tsv` (scripts it deliberately doesn't run, and why), `fixtures.tsv` (the photos, copied afresh from
+  `testdata/cache` per profile and checked by SHA-1) and `config/` (the Immich profiles' configurations).
+  **A new test script or module must get a line in `smoke.tsv`**: `npm test` (`release-suite.test.mjs`) fails
+  until it does. `--list`, `--stages`, `--profiles` and `--only` narrow a run; the report and logs land in
+  `testdata/release-check/<time>/`.
 - **Editor smoke test**: `web/scripts/editor-smoke.mjs <url> <photo path>` (`--narrow`, `--fallback`) drives
   every section, saves, opens versions, and prints the saved edit. Run it before and after an editor refactor
   and diff the output: the same edit means the same behaviour. From `web/` with
-  `SIDECAR_DEV_EXTRA="--network host" ./dev/run …` against `./dev/serve`.
+  `TONALITY_DEV_EXTRA="--network host" ./dev/run …` against `./dev/serve`.
 
 ### Traps that cost a session
 
 - **Three traps that used to be silent are now loud** (V2's A3, 2026-11-05), recorded so nobody undoes them:
   every file in `shaders/client/` is a browser entry because it is in that directory (`build.rs` lists it;
   only the ingest passes the browser also runs are kept by hand, in `WEB_INGEST`); every wasm request struct
-  carries `#[serde(rename_all = "camelCase", deny_unknown_fields)]`, and a test in `sidecar-color-wasm`
+  carries `#[serde(rename_all = "camelCase", deny_unknown_fields)]`, and a test in `tonality-color-wasm`
   fails on one that doesn't — without it a two-word field silently reads as absent; and `npm run check`
   runs `npm run generate` first, so it can no longer pass against a stale wasm or stale WGSL. `npm run build`
   and `npm run dev` still don't regenerate (the image builds the artefacts in Rust first); `./dev/serve` does.

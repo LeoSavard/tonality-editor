@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: common/color.wgsl
-// Alternative processes (DESIGN.md §7, "Alternative processes"; module `film`; `sidecar_color::process`), black
+// Alternative processes (DESIGN.md §7, "Alternative processes"; module `film`; `tonality_color::process`), black
 // and white only.
 
 // The picture's luminance as the process's own tones. `process`: x 1 cyanotype, 2 tintype; z the cyanotype's

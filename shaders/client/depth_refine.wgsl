@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/depth_refine_params.wgsl
 // Depth pass 0 of 3: make the depth map's edges the photo's edges (ROADMAP, "Depth, beyond what shipped").
 //

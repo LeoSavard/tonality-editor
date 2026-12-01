@@ -66,7 +66,7 @@ export function project(m: number[][], [x, y]: [number, number]): [number, numbe
 	return [(m[0][0] * x + m[0][1] * y + m[0][2]) / w, (m[1][0] * x + m[1][1] * y + m[1][2]) / w];
 }
 
-/** Where the Whites slider reads 0: `sidecar_color::params::DEFAULT_WHITE_EV`, which a test there holds this to. */
+/** Where the Whites slider reads 0: `tonality_color::params::DEFAULT_WHITE_EV`, which a test there holds this to. */
 export const WHITE_ZERO_EV = 3.63;
 
 /** Slider positions, from the stored parameters. */
@@ -94,7 +94,7 @@ const FILM_NAMES: Record<string, string> = {
 /** Black and white's lights, as History names them. */
 const LIGHT_NAMES: Record<string, string> = { daylight: 'Daylight', tungsten: 'Tungsten light', 'white-balance': 'Light from white balance' };
 
-/** A grain's size on a 35 mm frame, in µm, from its 0–100 slider: `Grain::microns` in sidecar-color. */
+/** A grain's size on a 35 mm frame, in µm, from its 0–100 slider: `Grain::microns` in tonality-color. */
 export const grainMicrons = (size: number) => 5 * 8 ** (Math.min(Math.max(size, 0), 100) / 100);
 
 const CONTROLS: Control[] = [
@@ -108,6 +108,15 @@ const CONTROLS: Control[] = [
 	{ label: 'Clarity', get: (e) => e.presence?.clarity ?? 0, show: (v) => signed(v) },
 	{ label: 'Dehaze', get: (e) => e.presence?.dehaze ?? 0, show: (v) => signed(v) },
 	{ label: 'Saturation', get: (e) => e.saturation ?? 0, show: (v) => signed(v) },
+	{ label: 'Vibrance', get: (e) => e.vibrance ?? 0, show: (v) => signed(v) },
+	...(['red', 'green', 'blue'] as const).flatMap((c): Control[] => [
+		{ label: `${cap(c)} primary hue`, get: (e) => e.primaries?.[`${c}Hue`] ?? 0, show: (v) => signed(v) },
+		{ label: `${cap(c)} primary strength`, get: (e) => e.primaries?.[`${c}Saturation`] ?? 0, show: (v) => signed(v) }
+	]),
+	{ label: 'Rendering X', get: (e) => e.tone.perChannel ?? 0, show: (v) => decimals(v) },
+	{ label: 'Rendering Y', get: (e) => e.tone.toWhite ?? 0, show: (v) => decimals(v) },
+	{ label: 'Gamut mapping', get: (e) => e.tone.gamutMap ?? 0, show: (v) => decimals(v) },
+	{ label: 'Process version', get: (e) => e.processVersion, show: (v) => decimals(v) },
 	...BANDS.flatMap((b) => FIELDS.map((f): Control => ({ label: `${cap(b)} ${f}`, get: (e) => e.mixer[b][f], show: (v) => signed(v) }))),
 	{ label: 'Grain', get: (e) => e.grain?.amount ?? 0, show: (v) => decimals(v) },
 	{ label: 'Grain size', get: (e) => e.grain?.size ?? 50, show: (v) => `${Math.round(grainMicrons(v))} µm` },
@@ -290,7 +299,7 @@ export const PICKS: { id: string; label: string; module?: string; take: (into: E
 	},
 	{
 		id: 'film',
-		label: 'Black and white, grain',
+		label: 'Black & white, film, grain',
 		take: (e, f) => {
 			if (f.monochrome) e.monochrome = structuredClone(f.monochrome);
 			else delete e.monochrome;
@@ -304,6 +313,18 @@ export const PICKS: { id: string; label: string; module?: string; take: (into: E
 		}
 	},
 	{ id: 'curve', label: 'Curve', take: (e, f) => (e.tone.curve = structuredClone(f.tone.curve)) },
+	{
+		id: 'rendering',
+		label: 'Tone rendering',
+		take: (e, f) => {
+			e.tone.perChannel = f.tone.perChannel ?? 0;
+			e.tone.toWhite = f.tone.toWhite ?? 0;
+			e.tone.gamutMap = f.tone.gamutMap ?? 0;
+			// The process version goes with the rendering — it decides where Blacks and Whites at 0 sit — so the
+			// tones come across as they look.
+			e.processVersion = f.processVersion;
+		}
+	},
 	{
 		id: 'depth',
 		label: 'Depth',
@@ -321,6 +342,9 @@ export const PICKS: { id: string; label: string; module?: string; take: (into: E
 		take: (e, f) => {
 			e.mixer = structuredClone(f.mixer);
 			e.saturation = f.saturation ?? 0;
+			e.vibrance = f.vibrance ?? 0;
+			if (f.primaries) e.primaries = structuredClone(f.primaries);
+			else delete e.primaries;
 		}
 	},
 	{ id: 'detail', label: 'Detail', take: (e, f) => (e.detail = structuredClone(f.detail)) },

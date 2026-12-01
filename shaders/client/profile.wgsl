@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/profile_params.wgsl
-// Camera profile pass (DESIGN.md §7, "Camera profiles"; `sidecar_color::dcp`): a DCP's HueSatMap and LookTable on
+// Camera profile pass (DESIGN.md §7, "Camera profiles"; `tonality_color::dcp`): a DCP's HueSatMap and LookTable on
 // develop's input, so develop itself is unchanged. The input is white-balanced as develop will, taken into linear
 // ProPhoto RGB through the profile's forward matrix, the HueSatMap applied, then the LookTable at develop's
 // exposure the profile expects — the DNG specification's order — and the result brought back to the camera RGB
@@ -18,7 +18,7 @@ fn srgb_encode(v: f32) -> f32 {
 }
 
 // One table (hue, saturation, value divisions in `dims.xyz`; sRGB-spaced values when `dims.w` is 1) applied to a
-// linear ProPhoto colour: `sidecar_color::dcp::apply`.
+// linear ProPhoto colour: `tonality_color::dcp::apply`.
 fn apply_table(t: texture_3d<f32>, dims: vec4u, rgb: vec3f) -> vec3f {
   let mx = max(rgb.r, max(rgb.g, rgb.b));
   let mn = min(rgb.r, min(rgb.g, rgb.b));

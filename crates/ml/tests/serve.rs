@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `sidecar-ml serve` driven the way the worker drives it: one end of a socket pair as its stdin.
+//! `tonality-ml serve` driven the way the worker drives it: one end of a socket pair as its stdin.
 //! Needs the weights (`dev/ml-models`) and `testdata/cache/img1024.rgb`; skipped without them.
 
 use std::io::{Read, Write};
@@ -44,7 +44,7 @@ fn answers_on_its_socket_and_exits_when_it_closes() {
         return eprintln!("skipped: no weights");
     }
     let (mut ours, theirs) = UnixStream::pair().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sidecar-ml"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tonality-ml"))
         .args(["serve", "--idle", "60", "--models"])
         .arg(&models)
         .stdin(Stdio::from(OwnedFd::from(theirs)))

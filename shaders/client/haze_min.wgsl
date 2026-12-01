@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/haze_params.wgsl
 // Dehaze: the dark channel's minimum over a square patch, one axis per pass (`H.axis`), `H.radius` texels each
 // way; the colour rides along unchanged.

@@ -1,5 +1,5 @@
 [package]
-name = "sidecar-shaders"
+name = "tonality-shaders"
 description = "WGSL sources shared by the browser and the worker, with `//! requires:` composition"
 edition.workspace = true
 license.workspace = true

@@ -41,7 +41,12 @@ for (const file of files) {
 		ok = !found;
 		why = found ? 'ExifTool finds no preview' : 'no preview, as ExifTool says';
 	} else {
-		ok = !!ours && ours.equals(largest.jpeg);
+		// A multi-picture JPEG (MPF: Canon's CR2 preview carries a "large thumbnail" after the main image) comes from
+		// ExifTool whole; the browser keeps the main image, complete up to its end-of-image marker. That is the same
+		// picture, so ours may be ExifTool's up to the end of the first image.
+		const mpf = largest.jpeg.subarray(0, 64).includes(Buffer.from('MPF'));
+		const firstOfMpf = mpf && !!ours && ours.length < largest.jpeg.length && ours.subarray(-2).equals(Buffer.from([0xff, 0xd9])) && largest.jpeg.subarray(0, ours.length).equals(ours);
+		ok = !!ours && (ours.equals(largest.jpeg) || firstOfMpf);
 		why = ok ? `= ExifTool's ${largest.tag} ${largest.size}` : `ExifTool's largest is ${largest.tag} ${largest.size}`;
 	}
 	const ourOrientation = found?.orientation ?? rawOrientation(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));

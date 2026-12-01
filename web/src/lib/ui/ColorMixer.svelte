@@ -22,17 +22,18 @@
 </script>
 
 <div class="grid gap-3">
-	<div class="flex justify-between" role="radiogroup" aria-label="Colour band">
+	<!-- Eight equal columns: the swatches fit any panel width, never under 24 px. -->
+	<div class="grid grid-cols-8 justify-items-center gap-1" role="radiogroup" aria-label="Colour band">
 		{#each bands as b (b.band)}
 			<button
 				type="button"
 				role="radio"
 				aria-checked={selected === b.band}
 				aria-label={b.label}
-				class="grid size-9 place-items-center rounded-full {selected === b.band ? 'ring-2 ring-fg' : ''}"
+				class="grid aspect-square w-full max-w-11 min-w-6 place-items-center rounded-full {selected === b.band ? 'ring-2 ring-fg' : ''}"
 				onclick={() => (selected = b.band)}
 			>
-				<span class="relative block size-6 rounded-full" style:background={b.swatch}>
+				<span class="relative block size-[70%] rounded-full" style:background={b.swatch}>
 					{#if edited(b.band)}<span class="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-fg"></span>{/if}
 				</span>
 			</button>

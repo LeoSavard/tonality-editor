@@ -2,6 +2,7 @@
 Crop and straighten (DESIGN.md §15). The geometry is fitted by the page — it needs the picture's size and the
 colour packer — so this section only asks for changes; the crop itself is drawn on the photo (CropOverlay). -->
 <script lang="ts">
+	import Help from '$lib/ui/kit/Help.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { signed } from '$lib/ui/format';
 	import { NO_GEOMETRY } from '$lib/state/edit-view';
@@ -29,38 +30,61 @@ colour packer — so this section only asks for changes; the crop itself is draw
 
 	const g = $derived(edit.geometry ?? NO_GEOMETRY);
 	const ratios = $derived([{ label: 'Free', value: 0 }, { label: 'Original', value: originalRatio }, { label: '1:1', value: 1 }, { label: '4:5', value: 4 / 5 }, { label: '3:2', value: 3 / 2 }, { label: '16:9', value: 16 / 9 }]);
+	const isOn = (r: { label: string; value: number }) =>
+		r.value === 0 ? !g.ratio : Math.abs(g.ratio - r.value) < 1e-3 || (r.label !== 'Original' && Math.abs(g.ratio - 1 / r.value) < 1e-3 && r.value !== 1);
+	/** What the folded pill says: the proportions chosen, the way round they are now (3:2 or 2:3). */
+	const current = $derived.by(() => {
+		const r = ratios.find(isOn);
+		if (!r || r.value === 0 || r.label === 'Original' || r.value === 1) return r?.label ?? 'Custom';
+		const [a, b] = r.label.split(':');
+		return g.ratio > 1 === r.value > 1 ? r.label : `${b}:${a}`;
+	});
+	// The proportions fold into one pill (the owner, 2026-11-19): they are chosen once, and six pills took two rows.
+	let choosing = $state(false);
 	const once = (patch: Partial<Geometry>) => {
 		ongeometry(patch);
 		oncommit();
 	};
 </script>
 
+{#snippet resetButton()}
+	<button type="button" disabled={readOnly || !edit.geometry} class="ml-auto inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg-2 disabled:opacity-40" onclick={onreset}>Reset</button>
+{/snippet}
+
 <div class="grid gap-2">
-	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Crop proportions">
-		{#each ratios as r (r.label)}
-			{@const on = r.value === 0 ? !g.ratio : Math.abs(g.ratio - r.value) < 1e-3 || (r.label !== 'Original' && Math.abs(g.ratio - 1 / r.value) < 1e-3 && r.value !== 1)}
-			<button type="button" role="radio" aria-checked={on} disabled={readOnly} class="rounded-full px-2.5 py-1 {on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => once({ ratio: r.value })}>{r.label}</button>
-		{/each}
-		<button type="button" disabled={readOnly || !g.ratio || g.ratio === 1} class="rounded-full bg-raised px-2.5 py-1 text-fg-2 disabled:opacity-40" aria-label="Swap portrait and landscape" onclick={() => once({ ratio: 1 / g.ratio })}>⇄</button>
-	</div>
 	<div class="flex flex-wrap gap-1.5 text-xs">
-		<button type="button" disabled={readOnly} class="rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => onturn(-1)}>⟲ Left</button>
-		<button type="button" disabled={readOnly} class="rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => onturn(1)}>⟳ Right</button>
-		<button type="button" disabled={readOnly} aria-pressed={g.flip} class="rounded-full px-2.5 py-1 {g.flip ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => once({ flip: !g.flip })}>Mirror</button>
-		<button type="button" disabled={readOnly || !edit.geometry} class="ml-auto rounded-full bg-raised px-2.5 py-1 text-fg-2 disabled:opacity-40" onclick={onreset}>Reset</button>
+		<button type="button" disabled={readOnly} aria-expanded={choosing} aria-controls="crop-proportions" class="inline-flex min-h-control min-w-control items-center justify-center gap-1.5 rounded-control px-2.5 py-1 {choosing ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => (choosing = !choosing)}>
+			<svg viewBox="0 0 16 16" class="size-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M4 1.5v10.5h10.5M1.5 4H12v10.5" /></svg>
+			<span class="sr-only">Proportions:</span><span class="text-[0.6875rem] {choosing ? '' : 'text-fg-2'}">{current}</span>
+		</button>
+		<button type="button" disabled={readOnly || !g.ratio || g.ratio === 1} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg-2 disabled:opacity-40" aria-label="Swap portrait and landscape" title="Swap portrait and landscape" onclick={() => once({ ratio: 1 / g.ratio })}>⇄</button>
+		<button type="button" disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg" onclick={() => onturn(-1)}>⟲ Left</button>
+		<button type="button" disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg" onclick={() => onturn(1)}>⟳ Right</button>
+		<button type="button" disabled={readOnly} aria-pressed={g.flip} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {g.flip ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => once({ flip: !g.flip })}>Mirror</button>
+		{#if !onupright}{@render resetButton()}{/if}
 	</div>
+	{#if choosing}
+		<div id="crop-proportions" class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Crop proportions">
+			{#each ratios as r (r.label)}
+				{@const on = isOn(r)}
+				<button type="button" role="radio" aria-checked={on} disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => { once({ ratio: r.value }); choosing = false; }}>{r.label}</button>
+			{/each}
+		</div>
+	{/if}
 	{#if onupright}
 		<div class="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Upright">
 			<span class="text-fg-2">Upright</span>
-			<button type="button" disabled={readOnly} class="rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => upright('level')}>Level</button>
-			<button type="button" disabled={readOnly} class="rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => upright('vertical')}>Vertical</button>
-			<button type="button" disabled={readOnly} class="rounded-full bg-raised px-2.5 py-1 text-fg" onclick={() => upright('full')}>Full</button>
+			<button type="button" disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg" onclick={() => upright('level')}>Level</button>
+			<button type="button" disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg" onclick={() => upright('vertical')}>Vertical</button>
+			<button type="button" disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg" onclick={() => upright('full')}>Full</button>
+			<!-- At the end of this row, which has room for it: on a phone the row above is full (the owner, 2026-11-19). -->
+			{@render resetButton()}
 		</div>
 		{#if uprightNote}<p class="text-xs text-muted">{uprightNote}</p>{/if}
 	{/if}
-	<Slider id="geo-angle" label="Straighten" value={g.angle} min={-45} max={45} step={0.1} defaultValue={0} bipolar disabled={readOnly} format={(v) => `${signed(v, 1)}°`} onchange={(v) => ongeometry({ angle: v })} {oncommit} />
-	<Slider id="geo-vertical" label="Vertical" value={g.vertical} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ vertical: v })} {oncommit} />
+	<Slider id="geo-angle" term="crop" label="Straighten" value={g.angle} min={-45} max={45} step={0.1} defaultValue={0} bipolar disabled={readOnly} format={(v) => `${signed(v, 1)}°`} onchange={(v) => ongeometry({ angle: v })} {oncommit} />
+	<Slider id="geo-vertical" term="keystone" label="Vertical" value={g.vertical} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ vertical: v })} {oncommit} />
 	<Slider id="geo-horizontal" label="Horizontal" value={g.horizontal} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ horizontal: v })} {oncommit} />
 	<Slider id="geo-aspect" label="Aspect" value={g.aspect} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ aspect: v })} {oncommit} />
-	<p class="text-xs text-muted">Drag the frame's corners and edges to crop, or inside it to move it. Straighten and keystone keep the crop inside the photo.</p>
+	<Help>Drag the frame's corners and edges to crop, or inside it to move it. Straighten and keystone keep the crop inside the photo.</Help>
 </div>

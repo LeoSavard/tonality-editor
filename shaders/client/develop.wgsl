@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
-//! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/film.wgsl develop/slide.wgsl develop/process.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
+// Copyright Tonalité contributors
+//! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/look.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/film.wgsl develop/slide.wgsl develop/process.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
 // Develop pass: full-screen triangle into developedTex (rgba16float, proxy size). Output is display-linear.
 
 @group(0) @binding(0) var<uniform> P: DevelopParams;
@@ -13,7 +13,7 @@
 // bands' guided-filter coefficients (`develop/local.wgsl`), layer 1 Dehaze's transmission coefficients, and the
 // airlight in texel (0, 0) of layer 2 (`develop/haze.wgsl`, working space before exposure). 1×1 when unused.
 @group(0) @binding(4) var maps: texture_2d_array<f32>;
-// Black and white's adjacency map (`sidecar_color::developer`): the film's log exposure around each place, over
+// Black and white's adjacency map (`tonality_color::developer`): the film's log exposure around each place, over
 // the whole frame at the maps' size; 1×1 when there is none.
 @group(0) @binding(5) var density_map: texture_2d<f32>;
 // A colour stock's two tables (module `film`; `develop/slide.wgsl`): each colour's layer responses over the colour
@@ -22,7 +22,7 @@
 @group(0) @binding(7) var slide_responses: texture_3d<f32>;
 
 // Layer `layer` of the whole-frame maps at frame position `at` of a frame `frame` pixels across: the maps cover the
-// whole frame, one texel per `ceil(long edge / 1024)` pixels square (`sidecar_engine::maps::map_scale`).
+// whole frame, one texel per `ceil(long edge / 1024)` pixels square (`tonality_engine::maps::map_scale`).
 fn map_texel(layer: i32, at: vec2f, frame: vec2f) -> vec4f {
   let k = max(ceil(max(frame.x, frame.y) / 1024.0), 1.0);
   let size = vec2i(textureDimensions(maps));
@@ -116,12 +116,18 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     var adjacency = 0.0;
     let map = vec2f(textureDimensions(density_map));
     if (P.developer.x != 0.0 && map.x > 1.0) {
-      // The map averages `k` × `k` of the frame's pixels per texel (`sidecar_color::maps::map_scale`).
+      // The map averages `k` × `k` of the frame's pixels per texel (`tonality_color::maps::map_scale`).
       let k = max(ceil(max(frame.x, frame.y) / 1024.0), 1.0);
       around = textureSampleLevel(density_map, mask_sampler, (vec2f(at) + 0.5) / k / map, 0.0).r;
       adjacency = P.developer.x;
     }
     c = vec3f(developer_apply(e, around, adjacency, P.developer));
+  }
+  // The look stage on the scene's light, before the tone curve, in J, M, h (`develop/look.wgsl`): the mixer's bands
+  // when the edit puts them here (`Mixer::scene`), and Vibrance. A RAW in colour only; a developed file's look acts
+  // after its tones, below.
+  if (!developed && P.mono.x < 0.5 && (P.pipeline.y > 0.5 || P.pipeline.z != 0.0)) {
+    c = scene_look(c, local.mixer, P.pipeline.y > 0.5, P.pipeline.z);
   }
   // Halation (module `film`), colour film's: the red layer's exposure around this place, from the map, as light
   // before the grain. The map pass reads the red layer itself.
@@ -163,7 +169,20 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     if (film) { ef = film_curve_in(c, local.tone, P.film.y); }
   }
   e = layer_curves(lut_sample(tone_lut, e), layer_curves_tex, local.curves, M.count);
+  // Where the curves act (`Tone::per_channel`, RAW only; 0 for a developed file): R, G and B each through the
+  // same curves, the hue held, blended with the luminance rendering. At 0 none of it runs.
+  let before_tone = c;
   c = tone_apply(c, e, developed);
+  if (P.tone_mix.x > 0.0) {
+    let ec = tone_channels_in(before_tone, local.tone);
+    let o = vec3f(
+      srgb_decode1(layer_curves(lut_sample(tone_lut, ec.r), layer_curves_tex, local.curves, M.count)),
+      srgb_decode1(layer_curves(lut_sample(tone_lut, ec.g), layer_curves_tex, local.curves, M.count)),
+      srgb_decode1(layer_curves(lut_sample(tone_lut, ec.b), layer_curves_tex, local.curves, M.count)),
+    );
+    c = mix(c, hue_hold(before_tone, o), P.tone_mix.x);
+  }
+  c = tone_to_white(c, P.tone_mix.y);
   if (film) {
     let user = vec3f(
       layer_curves(lut_sample(tone_lut, ef.r), layer_curves_tex, local.curves, M.count),
@@ -185,10 +204,12 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   // gave it. It was once faded to neutral here, which turned a blown sky into a flat grey patch as soon as
   // Highlights brought it below white (DESIGN.md §7, "Clipped highlights keep their colour").
   c = mask_saturation(mask_contrast(c, local.contrast), local.saturation);
-  c = color_mixer(c, local.mixer);                             // 5
+  // The mixer in OKLab after the tones: every edit's from before the look stage, and a developed file's.
+  if (P.pipeline.y < 0.5) { c = color_mixer(c, local.mixer); } // 5
+  if (developed && P.pipeline.z != 0.0) { c = scene_look(c, local.mixer, false, P.pipeline.z); }
   if (P.grade_split.x > 0.5) { c = color_grade(c, P.grade, P.grade_split); }
   c = mask_uniformity(c, local.pull, M.count);
   if (P.process.x > 0.5) { c = process_tones(c, P.process, P.process_dark, P.process_light); }
-  c = output_transform(c, P.work_to_disp, developed);
+  c = output_transform(c, P.work_to_disp, developed, P.pipeline.x);
   return vec4f(c, 1.0);
 }

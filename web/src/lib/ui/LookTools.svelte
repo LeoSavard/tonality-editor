@@ -143,7 +143,7 @@ onto another photo, and kept as presets — applied here, exported as files, imp
 		<ul class="grid gap-1">
 			{#each list as p (p.id)}
 				<li class="flex items-center gap-1.5">
-					<button type="button" class="min-w-0 flex-1 truncate rounded-md bg-raised px-2 py-1 text-left text-fg disabled:opacity-40" disabled={readOnly} title="Apply: {describeSections(p.sections)}" onclick={() => applyPreset(p)}>{p.name}</button>
+					<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center min-w-0 flex-1 truncate rounded-control bg-raised px-2 py-1 text-left text-fg disabled:opacity-40" disabled={readOnly} title="Apply: {describeSections(p.sections)}" onclick={() => applyPreset(p)}>{p.name}</button>
 					<button type="button" class="px-1.5 text-fg-2" title="Download as a file" aria-label="Export {p.name}" onclick={() => presets.exportFile(p)}>Export</button>
 					<button type="button" class="px-1.5 {armed === p.id ? 'text-danger' : 'text-fg-2'}" aria-label={armed === p.id ? `Confirm deleting ${p.name}` : `Delete ${p.name}`} onclick={() => removePreset(p)}>{armed === p.id ? 'Delete?' : 'Delete'}</button>
 				</li>

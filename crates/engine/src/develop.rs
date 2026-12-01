@@ -7,8 +7,8 @@ use wgpu::util::DeviceExt;
 
 use crate::compute::{B, Kernel, Res, texture, view};
 use crate::{Gpu, RgbaF32};
-use sidecar_color::params::{DevelopParams, MAX_MASKS};
-use sidecar_color::spline::LUT_SIZE;
+use tonality_color::params::{DevelopParams, MAX_MASKS};
+use tonality_color::spline::LUT_SIZE;
 
 /// Layers of develop's whole-frame maps: local contrast, Dehaze's transmission, the airlight.
 pub const MAP_LAYERS: u32 = 3;
@@ -56,7 +56,7 @@ pub struct Look<'a> {
 /// layers' curves (`Packed::mask_curves`; empty for none) and black and white's table (`Packed::mono_lut`; empty
 /// in colour).
 pub struct Masks<'a> {
-    pub params: sidecar_color::params::MaskParams,
+    pub params: tonality_color::params::MaskParams,
     pub textures: Vec<Option<&'a wgpu::Texture>>,
     pub curves: &'a [f32],
     pub mono: &'a [f32],
@@ -73,7 +73,7 @@ pub struct Masks<'a> {
     pub slide_response: &'a [f32],
     /// The camera profile pass (`Packed::profile`), run over the source first: per pixel, so a tile needs nothing
     /// of the whole frame for it.
-    pub profile: Option<&'a sidecar_color::params::ProfilePass>,
+    pub profile: Option<&'a tonality_color::params::ProfilePass>,
     /// The defringe pass's uniform (`Packed::defringe`), run over the source first.
     pub defringe: Option<&'a [u8]>,
     /// A 3D LUT, run over develop's output last.
@@ -194,7 +194,7 @@ fn curves_texture(gpu: &Gpu, data: &[f32]) -> wgpu::Texture {
 
 impl DevelopPass {
     pub fn new(gpu: &Gpu) -> Result<Self> {
-        let source = sidecar_shaders::compose("client/develop.wgsl")?;
+        let source = tonality_shaders::compose("client/develop.wgsl")?;
         let module = gpu
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -481,14 +481,14 @@ impl DevelopPass {
         crate::read_rgba16(gpu, &out)
     }
 
-    /// The whole frame `whole` averaged down to the maps' size (`sidecar_color::maps::map_size`): what `local_map`
+    /// The whole frame `whole` averaged down to the maps' size (`tonality_color::maps::map_size`): what `local_map`
     /// and `haze_map` are made from. The loupe lens-corrects it before.
     pub fn map_source(&self, gpu: &Gpu, whole: &wgpu::Texture) -> wgpu::Texture {
         let frame = [whole.width(), whole.height()];
-        let [w, h] = sidecar_color::maps::map_size(frame);
+        let [w, h] = tonality_color::maps::map_size(frame);
         let small = texture(gpu, w, h, wgpu::TextureFormat::Rgba16Float);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        let k = sidecar_color::maps::map_scale(frame) as f32;
+        let k = tonality_color::maps::map_scale(frame) as f32;
         self.map_down.run(
             gpu,
             &mut enc,
@@ -531,7 +531,7 @@ impl DevelopPass {
             texture(gpu, w, h, wgpu::TextureFormat::Rgba16Float),
             texture(gpu, w, h, wgpu::TextureFormat::Rgba16Float),
         );
-        let sigma = sidecar_color::developer::map_sigma(own.developer[1], frame);
+        let sigma = tonality_color::developer::map_sigma(own.developer[1], frame);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         self.density_blur.run(
             gpu,
@@ -553,15 +553,15 @@ impl DevelopPass {
 
     /// Texture and Clarity's map for a frame `frame` pixels across, from `small` (`map_source`'s: the whole
     /// frame averaged down to at most 1,024 on the long edge): two self-guided filters of its log luminance, the
-    /// texture band's and the clarity band's (`sidecar_color::params::TEXTURE_RADIUS` and the rest, shares of
+    /// texture band's and the clarity band's (`tonality_color::params::TEXTURE_RADIUS` and the rest, shares of
     /// the long edge), their coefficients side by side in one RGBA32F texel. It depends on the photo alone, not
     /// on the edit, so a caller may keep it while the sliders move.
     pub fn local_map(&self, gpu: &Gpu, small: &wgpu::Texture, frame: [u32; 2]) -> wgpu::Texture {
         use crate::guided::{GUIDE, Guided};
-        use sidecar_color::params::{CLARITY_EPS, CLARITY_RADIUS, TEXTURE_EPS, TEXTURE_RADIUS};
+        use tonality_color::params::{CLARITY_EPS, CLARITY_RADIUS, TEXTURE_EPS, TEXTURE_RADIUS};
         let size = [small.width(), small.height()];
         // Radii in the map's own texels.
-        let texels = frame[0].max(frame[1]) as f64 / sidecar_color::maps::map_scale(frame) as f64;
+        let texels = frame[0].max(frame[1]) as f64 / tonality_color::maps::map_scale(frame) as f64;
         let band = |radius: f64, eps: f64| {
             self.guided
                 .coefficients(
@@ -674,9 +674,9 @@ impl DevelopPass {
         &self,
         gpu: &Gpu,
         src: &wgpu::Texture,
-        p: &sidecar_color::params::ProfilePass,
+        p: &tonality_color::params::ProfilePass,
     ) -> wgpu::Texture {
-        let u: &sidecar_color::params::ProfileParams = bytemuck::from_bytes(&p.uniform);
+        let u: &tonality_color::params::ProfileParams = bytemuck::from_bytes(&p.uniform);
         // A table as a 3D texture: saturation across, hue down, value deep; a single zero texel when absent.
         let table = |dims: [u32; 4], data: &[f32]| {
             let (size, data) =
@@ -731,7 +731,7 @@ impl DevelopPass {
 
     /// `src`, developed, through a 3D LUT (`client/look.wgsl`), as a new texture.
     pub fn apply_look(&self, gpu: &Gpu, src: &wgpu::Texture, look: &Look) -> wgpu::Texture {
-        let u: sidecar_color::lut::LookParams = bytemuck::pod_read_unaligned(look.uniform);
+        let u: tonality_color::lut::LookParams = bytemuck::pod_read_unaligned(look.uniform);
         let n = look.size;
         let table = gpu.device.create_texture_with_data(
             &gpu.queue,
@@ -783,7 +783,7 @@ impl DevelopPass {
         uniform: &[u8],
         frame_long: f32,
     ) -> wgpu::Texture {
-        let mut u: sidecar_color::params::DefringeParams = bytemuck::pod_read_unaligned(uniform);
+        let mut u: tonality_color::params::DefringeParams = bytemuck::pod_read_unaligned(uniform);
         u.reach[3] = frame_long;
         let out = texture(
             gpu,
@@ -1053,10 +1053,10 @@ impl DevelopPass {
 mod tests {
     use super::*;
 
-    /// The default tone uniform of a RAW, as `sidecar_color::params::pack` writes it.
+    /// The default tone uniform of a RAW, as `tonality_color::params::pack` writes it.
     fn default_tone() -> [f32; 4] {
-        use sidecar_color::params::CONTRAST_SCALE;
-        let pivot = sidecar_color::tone::pivot_for(-10.0, 6.5, CONTRAST_SCALE);
+        use tonality_color::params::CONTRAST_SCALE;
+        let pivot = tonality_color::tone::pivot_for(-10.0, 6.5, CONTRAST_SCALE);
         [-10.0, 6.5, CONTRAST_SCALE as f32, pivot as f32]
     }
 
@@ -1072,7 +1072,7 @@ mod tests {
         ];
         p.work_to_disp = p.cam_to_work;
         p.tone = default_tone();
-        p.mono = [1.0, sidecar_color::spectral::GRID as f32, 0.0, 0.0];
+        p.mono = [1.0, tonality_color::spectral::GRID as f32, 0.0, 0.0];
         p.developer = developer;
         bytemuck::bytes_of(&p).to_vec()
     }
@@ -1098,10 +1098,10 @@ mod tests {
                 .collect(),
         };
         let lut: Vec<f32> = (0..4096).map(|i| i as f32 / 4095.0).collect();
-        let table = sidecar_color::spectral::mono_lut(
+        let table = tonality_color::spectral::mono_lut(
             "panchromatic",
             "none",
-            &sidecar_color::spectral::light("daylight", 6500.0).unwrap(),
+            &tonality_color::spectral::light("daylight", 6500.0).unwrap(),
         )
         .unwrap();
         let tex = crate::upload_rgba16(gpu, &src);
@@ -1209,7 +1209,7 @@ mod tests {
         );
         let pass = DevelopPass::new(gpu).unwrap();
         // Identity-ish uniforms: unit WB, unit matrices, default tone.
-        let mut u = vec![0u8; std::mem::size_of::<sidecar_color::params::DevelopParams>()];
+        let mut u = vec![0u8; std::mem::size_of::<tonality_color::params::DevelopParams>()];
         let put = |u: &mut Vec<u8>, off: usize, v: &[f32]| {
             u[off..off + v.len() * 4].copy_from_slice(bytemuck::cast_slice(v))
         };
@@ -1238,6 +1238,189 @@ mod tests {
             "{:?}",
             &out.data[..4]
         );
+    }
+
+    /// The pad's Y on the GPU is `tonality_color::jmh::to_white`: the colours at Y 100 are those at Y 0 taken toward
+    /// white in J, M, h, the dark ones untouched.
+    #[test]
+    fn to_white_matches_the_cpu_in_jmh() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let camera = tonality_color::camera::SourceSpace::Srgb.camera_color();
+        let colours: [[f32; 3]; 6] = [
+            [0.30, 0.22, 0.12],
+            [0.12, 0.25, 0.30],
+            [0.32, 0.30, 0.20],
+            [0.28, 0.12, 0.26],
+            [0.02, 0.01, 0.01],
+            [0.18, 0.18, 0.18],
+        ];
+        let src = RgbaF32 {
+            width: colours.len() as u32,
+            height: 1,
+            data: colours
+                .iter()
+                .flat_map(|c| [c[0], c[1], c[2], 0.0])
+                .collect(),
+        };
+        let develop = |to_white: f64| {
+            let mut edit = tonality_color::params::EditParams::default();
+            edit.tone.to_white = to_white;
+            let p = tonality_color::params::pack(
+                &edit,
+                &camera,
+                tonality_color::SourceKind::Raw,
+                tonality_color::DisplaySpace::Srgb,
+            );
+            pass.run(gpu, &src, &p.uniform, &p.lut).unwrap()
+        };
+        let (off, on) = (develop(0.0), develop(100.0));
+        let to_2020 = tonality_color::mat::inverse(&tonality_color::mat::REC2020_TO_SRGB);
+        let mut bleached = 0;
+        for i in 0..colours.len() {
+            let o: [f64; 3] = std::array::from_fn(|k| off.data[i * 4 + k] as f64);
+            if o.iter().any(|v| *v <= 1e-3 || *v >= 0.97) {
+                continue; // clipped at the output: not comparable through the matrix
+            }
+            let want = tonality_color::mat::apply(
+                &tonality_color::mat::REC2020_TO_SRGB,
+                &tonality_color::jmh::to_white(tonality_color::mat::apply(&to_2020, &o), 1.0),
+            );
+            let got: [f64; 3] = std::array::from_fn(|k| on.data[i * 4 + k] as f64);
+            for k in 0..3 {
+                assert!(
+                    (got[k] - want[k]).abs() < 3e-3,
+                    "colour {i}: {got:?} against {want:?}"
+                );
+            }
+            if (got[0] - o[0]).abs() + (got[2] - o[2]).abs() > 0.01 {
+                bleached += 1;
+            }
+        }
+        assert!(
+            bleached >= 2,
+            "only {bleached} colours were bright enough to bleach"
+        );
+    }
+
+    /// The look stage on the GPU (`develop/look.wgsl`'s `scene_look`) is `tonality_color::jmh::scene_look`: the
+    /// mixer's bands in J, M, h and Vibrance, on scene-referred colours dark to bright.
+    #[test]
+    fn the_look_stage_matches_the_cpu() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let colours: Vec<[f32; 4]> = [
+            [0.30, 0.10, 0.05],
+            [0.04, 0.08, 0.35],
+            [0.20, 0.18, 0.16],
+            [0.05, 0.25, 0.06],
+            [1.60, 0.90, 0.30],
+            [0.02, 0.015, 0.03],
+            [0.18, 0.18, 0.18],
+            [0.25, 0.22, 0.02],
+        ]
+        .map(|c| [c[0], c[1], c[2], 0.0])
+        .to_vec();
+        let mut bands = [[0.0f64; 4]; 8];
+        bands[0] = [0.1, 0.3, -0.05, 0.0];
+        bands[5] = [0.3, -0.4, 0.08, 0.0];
+        bands[3] = [-0.2, 0.2, 0.0, 0.0];
+        let wgsl_bands = bands
+            .iter()
+            .map(|b| format!("vec4f({}, {}, {}, 0.0)", b[0], b[1], b[2]))
+            .collect::<Vec<_>>()
+            .join(", ");
+        for (on, vibrance) in [(true, 0.0), (false, 0.7), (true, -0.5)] {
+            let body = format!(
+                "let mixer = array<vec4f, 8>({wgsl_bands});\n  out = vec4f(scene_look(v.xyz, mixer, {on}, {vibrance:.3}), 1.0);"
+            );
+            let got = crate::run_function(gpu, "develop/look.wgsl", &body, &colours).unwrap();
+            for (c, g) in colours.iter().zip(&got) {
+                let want = tonality_color::jmh::scene_look(
+                    [c[0] as f64, c[1] as f64, c[2] as f64],
+                    &bands,
+                    on,
+                    vibrance,
+                );
+                for k in 0..3 {
+                    assert!(
+                        (g[k] as f64 - want[k]).abs() < 2e-3 * want[k].abs().max(0.05),
+                        "{c:?} ({on}, {vibrance}): {g:?} against {want:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Gamut mapping on the GPU is `tonality_color::jmh::gamut_map`: Display P3 colours beyond sRGB, developed for an
+    /// sRGB display, land where the reference puts them; at 0 the output is the per-channel clip, bit for bit as before.
+    #[test]
+    fn gamut_mapping_matches_the_cpu_in_jmh() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let camera = tonality_color::camera::SourceSpace::DisplayP3.camera_color();
+        let colours: [[f32; 3]; 5] = [
+            [0.03, 0.30, 0.03],
+            [0.30, 0.005, 0.01],
+            [0.25, 0.22, 0.008],
+            [0.02, 0.25, 0.20],
+            [0.10, 0.10, 0.10],
+        ];
+        let src = RgbaF32 {
+            width: colours.len() as u32,
+            height: 1,
+            data: colours
+                .iter()
+                .flat_map(|c| [c[0], c[1], c[2], 0.0])
+                .collect(),
+        };
+        let develop = |gamut: f64, display| {
+            let mut edit = tonality_color::params::EditParams::default();
+            edit.tone.gamut_map = gamut;
+            let p = tonality_color::params::pack(
+                &edit,
+                &camera,
+                tonality_color::SourceKind::Raw,
+                display,
+            );
+            pass.run(gpu, &src, &p.uniform, &p.lut).unwrap()
+        };
+        // The working colours, read back through a display wide enough to hold them.
+        let wide = develop(0.0, tonality_color::DisplaySpace::DisplayP3);
+        let mapped = develop(100.0, tonality_color::DisplaySpace::Srgb);
+        let p3_to_2020 = tonality_color::mat::inverse(&tonality_color::mat::REC2020_TO_P3);
+        let mut moved = 0;
+        for i in 0..colours.len() {
+            let w: [f64; 3] = std::array::from_fn(|k| wide.data[i * 4 + k] as f64);
+            if w.iter().any(|v| *v <= 1e-3 || *v >= 0.97) {
+                eprintln!("colour {i} skipped: {w:?} in P3");
+                continue; // clipped in P3 already: the working colour is not recoverable
+            }
+            let c = tonality_color::mat::apply(&p3_to_2020, &w);
+            let want =
+                tonality_color::jmh::gamut_map(c, &tonality_color::mat::REC2020_TO_SRGB, 1.0)
+                    .map(|v| v.clamp(0.0, 1.0));
+            let got: [f64; 3] = std::array::from_fn(|k| mapped.data[i * 4 + k] as f64);
+            for k in 0..3 {
+                assert!(
+                    (got[k] - want[k]).abs() < 4e-3,
+                    "colour {i}: {got:?} against {want:?}"
+                );
+            }
+            let plain = tonality_color::mat::apply(&tonality_color::mat::REC2020_TO_SRGB, &c);
+            if plain.iter().any(|v| *v < -0.01) {
+                moved += 1;
+            }
+        }
+        assert!(moved >= 2, "only {moved} colours were beyond sRGB");
+        // At 0, the per-channel clip as before.
+        let clipped = develop(0.0, tonality_color::DisplaySpace::Srgb);
+        assert!(clipped.data.iter().all(|v| (0.0..=1.0).contains(v)));
     }
 
     /// Clarity raises middle-scale detail in stops and leaves a hard edge with little halo; at rest the pass is the
@@ -1347,7 +1530,7 @@ mod tests {
                 })
                 .collect(),
         };
-        let mut params: sidecar_color::params::MaskParams = bytemuck::Zeroable::zeroed();
+        let mut params: tonality_color::params::MaskParams = bytemuck::Zeroable::zeroed();
         params.frame = [1300.0, 0.0, w as f32, h as f32];
         let tile = crate::read_rgba16(
             gpu,
@@ -1591,7 +1774,7 @@ mod tests {
                 })
                 .collect(),
         };
-        let mut params: sidecar_color::params::MaskParams = bytemuck::Zeroable::zeroed();
+        let mut params: tonality_color::params::MaskParams = bytemuck::Zeroable::zeroed();
         params.frame = [600.0, 0.0, w as f32, h as f32];
         let found_tex =
             crate::haze::one_texel(gpu, [found.data[0], found.data[1], found.data[2], 1.0]);
@@ -1619,11 +1802,11 @@ mod tests {
         assert!(worst < 1e-3, "worst difference {worst}");
     }
 
-    /// The camera profile pass does what `sidecar_color::dcp::apply` does on the CPU: a table that turns hues 30°
+    /// The camera profile pass does what `tonality_color::dcp::apply` does on the CPU: a table that turns hues 30°
     /// and halves saturation, through the matrices `pack` makes from a forward matrix, on a few camera colours.
     #[test]
     fn the_profile_pass_matches_the_cpu() {
-        use sidecar_color::dcp::{HsvTable, Profile};
+        use tonality_color::dcp::{HsvTable, Profile};
         let Ok(gpu) = crate::test_gpu() else {
             return eprintln!("skipping: no GPU");
         };
@@ -1636,7 +1819,7 @@ mod tests {
                 .collect(),
             srgb: false,
         };
-        let mut camera = sidecar_color::camera::SourceSpace::Srgb.camera_color();
+        let mut camera = tonality_color::camera::SourceSpace::Srgb.camera_color();
         camera.as_shot_mul = [2.0, 1.0, 1.5];
         camera.profile = Some(Box::new(Profile {
             name: "test".into(),
@@ -1647,18 +1830,18 @@ mod tests {
             hue_sat: vec![(6504.0, table.clone())],
             look: None,
         }));
-        let edit = sidecar_color::params::EditParams {
-            camera_profile: Some(sidecar_color::params::FILE_PROFILE.into()),
+        let edit = tonality_color::params::EditParams {
+            camera_profile: Some(tonality_color::params::FILE_PROFILE.into()),
             ..Default::default()
         };
-        let packed = sidecar_color::params::pack(
+        let packed = tonality_color::params::pack(
             &edit,
             &camera,
-            sidecar_color::SourceKind::Raw,
-            sidecar_color::DisplaySpace::Srgb,
+            tonality_color::SourceKind::Raw,
+            tonality_color::DisplaySpace::Srgb,
         );
         let p = packed.profile.expect("a profile pass");
-        let u: &sidecar_color::params::ProfileParams = bytemuck::from_bytes(&p.uniform);
+        let u: &tonality_color::params::ProfileParams = bytemuck::from_bytes(&p.uniform);
         // The last is neutral once white-balanced by [2, 1, 1.5].
         let colours = [
             [0.2f32, 0.3, 0.1],
@@ -1685,8 +1868,8 @@ mod tests {
         let (to, from) = (m(&u.to_prophoto), m(&u.from_prophoto));
         for (i, c) in colours.iter().enumerate() {
             let w = [0, 1, 2].map(|k| c[k] as f64 * u.wb[k] as f64);
-            let pp = sidecar_color::mat::apply(&to, &w);
-            let back = sidecar_color::mat::apply(&from, &sidecar_color::dcp::apply(&table, pp));
+            let pp = tonality_color::mat::apply(&to, &w);
+            let back = tonality_color::mat::apply(&from, &tonality_color::dcp::apply(&table, pp));
             let want = [0, 1, 2].map(|k| back[k] / u.wb[k] as f64);
             for (k, want) in want.iter().enumerate() {
                 let got = out.data[i * 4 + k] as f64;
@@ -1750,8 +1933,8 @@ mod tests {
             [0.0, 1.0, 0.0, 0.0],
             [0.0, 0.0, 1.0, 0.0],
         ];
-        let u = sidecar_color::params::Defringe::uniform(
-            Some(&sidecar_color::params::Defringe {
+        let u = tonality_color::params::Defringe::uniform(
+            Some(&tonality_color::params::Defringe {
                 purple: 100.0,
                 ..Default::default()
             }),
@@ -1784,8 +1967,8 @@ mod tests {
     /// hues all come out at the range's centre hue, their saturations closer together, their lightness kept.
     #[test]
     fn uniformity_pulls_hue_and_saturation_to_the_centre() {
-        use sidecar_color::color_range::{COLOR, ColorRange, oklch};
-        use sidecar_color::params::MaskAdjustment;
+        use tonality_color::color_range::{COLOR, ColorRange, oklch};
+        use tonality_color::params::MaskAdjustment;
         let Ok(gpu) = crate::test_gpu() else {
             return eprintln!("skipping: no GPU");
         };
@@ -1807,7 +1990,7 @@ mod tests {
                 })
                 .collect(),
         };
-        let cam = sidecar_color::camera::SourceSpace::Srgb.camera_color();
+        let cam = tonality_color::camera::SourceSpace::Srgb.camera_color();
         let render = |uniform: f64| {
             let layer = MaskAdjustment {
                 mask: COLOR.into(),
@@ -1820,15 +2003,15 @@ mod tests {
                 }),
                 ..Default::default()
             };
-            let edit = sidecar_color::EditParams {
+            let edit = tonality_color::EditParams {
                 masks: vec![layer],
                 ..Default::default()
             };
-            let p = sidecar_color::pack(
+            let p = tonality_color::pack(
                 &edit,
                 &cam,
-                sidecar_color::SourceKind::Raw,
-                sidecar_color::DisplaySpace::Srgb,
+                tonality_color::SourceKind::Raw,
+                tonality_color::DisplaySpace::Srgb,
             );
             let white = crate::upload_rgba16(
                 gpu,
@@ -1894,11 +2077,11 @@ mod tests {
         assert!(spread(&before, 2) > 10.0, "the patches did differ in hue");
     }
 
-    /// The look pass is `sidecar_color::lut::sample` on the GPU: a graded table through the sRGB curve matches
+    /// The look pass is `tonality_color::lut::sample` on the GPU: a graded table through the sRGB curve matches
     /// the CPU's tetrahedral sample, half the amount sits between, and none leaves even out-of-gamut colour be.
     #[test]
     fn look_matches_the_cpu_lut() {
-        use sidecar_color::lut::{CubeLut, LookLut, LutSpace, sample};
+        use tonality_color::lut::{CubeLut, LookLut, LutSpace, sample};
         let Ok(gpu) = crate::test_gpu() else {
             return eprintln!("skipping: no GPU");
         };
@@ -1947,7 +2130,7 @@ mod tests {
                 ..Default::default()
             };
             let u = look
-                .uniform(sidecar_color::DisplaySpace::Srgb, &lut.header())
+                .uniform(tonality_color::DisplaySpace::Srgb, &lut.header())
                 .unwrap_or_else(|| vec![0; 1]);
             if u.len() == 1 {
                 return src.clone();
@@ -1964,8 +2147,8 @@ mod tests {
             crate::read_rgba16(gpu, &out).unwrap()
         };
         let (enc, dec) = (
-            sidecar_color::lut::srgb_encode,
-            sidecar_color::lut::srgb_decode,
+            tonality_color::lut::srgb_encode,
+            tonality_color::lut::srgb_decode,
         );
         let full = run(100.0);
         let half = run(50.0);
@@ -2005,7 +2188,7 @@ mod tests {
     /// with the warning off the proof is the table's colour alone.
     #[test]
     fn proof_warning_paints_what_the_table_marks() {
-        use sidecar_color::lut::{CubeHeader, proof_uniform, srgb_decode};
+        use tonality_color::lut::{CubeHeader, proof_uniform, srgb_decode};
         let Ok(gpu) = crate::test_gpu() else {
             return eprintln!("skipping: no GPU");
         };
@@ -2035,7 +2218,7 @@ mod tests {
         };
         let tex = crate::upload_rgba16(gpu, &src);
         let run = |warn: bool| {
-            let u = proof_uniform(sidecar_color::DisplaySpace::Srgb, &header, warn);
+            let u = proof_uniform(tonality_color::DisplaySpace::Srgb, &header, warn);
             let look = Look {
                 uniform: &u,
                 size: n,
@@ -2056,17 +2239,17 @@ mod tests {
     /// the pass is the neutral rendering, bit for bit.
     #[test]
     fn a_spectral_stock_develops_as_its_chain_does() {
-        use sidecar_color::params::DevelopParams;
+        use tonality_color::params::DevelopParams;
         let Ok(gpu) = crate::test_gpu() else {
             return eprintln!("skipping: no GPU");
         };
         let pass = DevelopPass::new(gpu).unwrap();
-        let file = sidecar_color::stock::StockFile::parse(include_bytes!(
+        let file = tonality_color::stock::StockFile::parse(include_bytes!(
             "../../color/testdata/synthetic-colour-stock.json"
         ))
         .unwrap();
-        let stock = sidecar_color::slide::Slide::from_stock(&file).unwrap();
-        let (meter, light) = sidecar_color::slide::stand_in_standards();
+        let stock = tonality_color::slide::Slide::from_stock(&file).unwrap();
+        let (meter, light) = tonality_color::slide::stand_in_standards();
         // 33³ rather than the full 65³, which costs a debug build most of a minute: the coarser lattice is most of
         // the margin below (at 65³ every colour here is within 0.06 stop).
         let profile = stock.profile_sized(&meter, &light, 33);
@@ -2098,7 +2281,7 @@ mod tests {
         p.tone = [-10.0, 6.5, 7.0, 0.5];
         p.slide = [
             1.0,
-            sidecar_color::spectral::GRID as f32,
+            tonality_color::spectral::GRID as f32,
             profile.side as f32,
             0.0,
         ];
@@ -2192,7 +2375,7 @@ mod tests {
     /// keeps the mean exposure; the tone curve then bends it the same way for both).
     #[test]
     fn grain_per_dye_layer_decorrelates_the_channels() {
-        use sidecar_color::params::{Film, Grain};
+        use tonality_color::params::{Film, Grain};
         let Ok(gpu) = crate::test_gpu() else {
             return eprintln!("skipping: no GPU");
         };
@@ -2203,9 +2386,9 @@ mod tests {
             height: h,
             data: [0.12f32, 0.12, 0.12, 0.0].repeat((w * h) as usize),
         };
-        let cam = sidecar_color::camera::SourceSpace::Srgb.camera_color();
+        let cam = tonality_color::camera::SourceSpace::Srgb.camera_color();
         let render = |layered: bool, amount: f64| {
-            let edit = sidecar_color::EditParams {
+            let edit = tonality_color::EditParams {
                 film: Some(Film {
                     interlayer: 0.0,
                     ..Film::default()
@@ -2217,11 +2400,11 @@ mod tests {
                 }),
                 ..Default::default()
             };
-            let p = sidecar_color::pack(
+            let p = tonality_color::pack(
                 &edit,
                 &cam,
-                sidecar_color::SourceKind::Raw,
-                sidecar_color::DisplaySpace::Srgb,
+                tonality_color::SourceKind::Raw,
+                tonality_color::DisplaySpace::Srgb,
             );
             pass.run(gpu, &src, &p.uniform, &p.lut).unwrap()
         };
@@ -2261,7 +2444,7 @@ mod tests {
     /// a little green, no blue — while far from it the picture is what it was without.
     #[test]
     fn halation_glows_red_beside_bright_things() {
-        use sidecar_color::params::Film;
+        use tonality_color::params::Film;
         let Ok(gpu) = crate::test_gpu() else {
             return eprintln!("skipping: no GPU");
         };
@@ -2282,22 +2465,30 @@ mod tests {
                 })
                 .collect(),
         };
-        let cam = sidecar_color::camera::SourceSpace::Srgb.camera_color();
+        let cam = tonality_color::camera::SourceSpace::Srgb.camera_color();
         let tex = crate::upload_rgba16(gpu, &src);
         let render = |halation: f64| {
-            let edit = sidecar_color::EditParams {
+            let edit = tonality_color::EditParams {
                 film: Some(Film {
                     interlayer: 0.0,
                     halation,
                     ..Film::default()
                 }),
+                // The glow as the film puts it, through the rendering that keeps each pixel's colour: a new
+                // edit's compresses a red beyond the display at its lightness, which lifts green with it.
+                tone: tonality_color::params::Tone {
+                    per_channel: 0.0,
+                    to_white: 0.0,
+                    gamut_map: 0.0,
+                    ..Default::default()
+                },
                 ..Default::default()
             };
-            let p = sidecar_color::pack(
+            let p = tonality_color::pack(
                 &edit,
                 &cam,
-                sidecar_color::SourceKind::Raw,
-                sidecar_color::DisplaySpace::Srgb,
+                tonality_color::SourceKind::Raw,
+                tonality_color::DisplaySpace::Srgb,
             );
             let out = pass
                 .render(gpu, &tex, &p.uniform, &p.lut, &Masks::none())

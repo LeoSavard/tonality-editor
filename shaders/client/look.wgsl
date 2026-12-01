@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/look_params.wgsl common/transfer.wgsl common/lut3d.wgsl
-// A 3D LUT as a look (DESIGN.md §15, "3D LUTs"; `sidecar_color::lut`), after develop: display-linear colour into
+// A 3D LUT as a look (DESIGN.md §15, "3D LUTs"; `tonality_color::lut`), after develop: display-linear colour into
 // the LUT's own space and encoding, held to that space's gamut as the tool that built the table held it, through
 // the table, and back. The amount mixes in the LUT's encoding, where a grading tool's opacity does; what the
 // gamut held back is returned in proportion to what the LUT left, so an amount of 0 changes nothing. A soft proof

@@ -38,6 +38,6 @@ moves where the shadows give way to the highlights. Everything at rest is no gra
 			<ColorWheel id="grade-{w.key}" label={w.label} wheel={g[w.key]} onchange={(next) => set({ [w.key]: next })} {oncommit} />
 		{/each}
 	</div>
-	<Slider id="grade-blending" label="Blending" value={g.blending} min={0} max={100} defaultValue={50} format={(v) => decimals(v)} onchange={(v) => set({ blending: v })} {oncommit} />
+	<Slider id="grade-blending" term="colour-grading" label="Blending" value={g.blending} min={0} max={100} defaultValue={50} format={(v) => decimals(v)} onchange={(v) => set({ blending: v })} {oncommit} />
 	<Slider id="grade-balance" label="Balance" value={g.balance} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => set({ balance: v })} {oncommit} />
 </div>

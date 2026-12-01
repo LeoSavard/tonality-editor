@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `sidecar-ml`: the models, as a program the worker starts when a task needs one.
+//! `tonality-ml`: the models, as a program the worker starts when a task needs one.
 //!
-//!     sidecar-ml serve --models DIR --cache DIR [--idle 300]
-//!     sidecar-ml run --models DIR faces|subject|parts|depth PICTURE [OUT.png]
+//!     tonality-ml serve --models DIR --cache DIR [--idle 300]
+//!     tonality-ml run --models DIR faces|subject|parts|depth PICTURE [OUT.png]
 //!
 //! **serve** answers requests on stdin, which the worker makes one end of a Unix socket pair, so replies go back
 //! on the same descriptor and stdout and stderr stay free for logs. It exits when stdin closes or after
@@ -21,19 +21,19 @@
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
-use sidecar_ml::{Face, Ml, PARTS, Picture, Planes, Precision};
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
+use tonality_ml::{Face, Ml, PARTS, Picture, Planes, Precision};
 
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
     /// Where the weights are (`dev/ml-models` writes them).
-    #[arg(long, global = true, default_value = "/usr/share/sidecar/models")]
+    #[arg(long, global = true, default_value = "/usr/share/tonality/models")]
     models: PathBuf,
     /// Writable directory for what is learnt about this GPU: tuned kernels and the driver's shader cache.
     #[arg(long, global = true)]
@@ -117,7 +117,7 @@ fn main() -> Result<()> {
     }
     // BiRefNet's forward pass is one very long generated function; the main thread's stack isn't enough.
     std::thread::Builder::new()
-        .stack_size(sidecar_ml::STACK)
+        .stack_size(tonality_ml::STACK)
         .spawn(move || {
             let result = (|| {
                 let precision = if cli.f32 {
@@ -127,7 +127,7 @@ fn main() -> Result<()> {
                 };
                 let mut ml = Ml::new(&cli.models, precision)?;
                 eprintln!(
-                    "sidecar-ml: GPU ready, {}",
+                    "tonality-ml: GPU ready, {}",
                     if ml.half() { "f16" } else { "f32" }
                 );
                 match cli.command {
@@ -169,7 +169,7 @@ fn leave(result: Result<()>) -> ! {
 fn keep_caches_in(dir: &Path) -> Result<()> {
     let shaders = dir.join("shaders");
     std::fs::create_dir_all(&shaders).with_context(|| format!("creating {}", shaders.display()))?;
-    sidecar_ml::keep_tuning_in(&dir.join("tuning"));
+    tonality_ml::keep_tuning_in(&dir.join("tuning"));
     // SAFETY: single-threaded here, before the GPU driver is loaded and reads them.
     unsafe {
         std::env::set_var("__GL_SHADER_DISK_CACHE_PATH", &shaders); // NVIDIA
@@ -225,7 +225,7 @@ fn serve(ml: &mut Ml, idle: Duration) -> Result<()> {
                 continue;
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                eprintln!("sidecar-ml: idle for {} s, exiting", idle.as_secs());
+                eprintln!("tonality-ml: idle for {} s, exiting", idle.as_secs());
                 return Ok(());
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
@@ -336,7 +336,7 @@ fn run(ml: &mut Ml, task: Task, path: &Path, out: Option<&Path>, long_edge: u32)
     let started = std::time::Instant::now();
     let answer = answer(ml, &request, &rgb)?;
     eprintln!(
-        "sidecar-ml: {task:?} in {:.0} ms",
+        "tonality-ml: {task:?} in {:.0} ms",
         started.elapsed().as_secs_f64() * 1e3
     );
     match answer {

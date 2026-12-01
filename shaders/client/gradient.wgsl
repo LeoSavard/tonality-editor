@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/gradient_params.wgsl
 // A gradient layer's mask (DESIGN.md §15, "Gradients"), drawn analytically into an r8unorm target — the base
 // the layer's range, strokes and edge then apply to, as a model's mask is for other layers. The weight falls
 // linearly with position across the transition: a layer adds stops weighted by its mask, so a linear weight is
 // a density linear in position, which is what a soft graduated neutral-density filter is.
-// `sidecar_color::params::Gradient::weight` is the same arithmetic.
+// `tonality_color::params::Gradient::weight` is the same arithmetic.
 //
 // Linear (kind 0): full at and before `a.xy`, none at and beyond `a.zw`, along the line between them.
 // Radial (kind 1): centre `a.xy`, semi-axes `b.xy` and `b.zw` as vectors; full inside `inner` of the radius,

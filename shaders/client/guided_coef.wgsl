@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: uniforms/guided_params.wgsl
 // Guided filter, pass 3 of 4: the local linear model q = a·I + b for each window, from the window means of I,
 // p, I·p and I·I (He, Sun and Tang, eq. 5–6): a = cov(I, p) / (var(I) + ε), b = mean(p) − a·mean(I). Where the

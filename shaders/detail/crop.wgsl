@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: detail/common.wgsl
 // Copy a rectangle (origin in a, b as pixels) of an RGBA16F texture into a new texture.
 

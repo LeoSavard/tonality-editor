@@ -8,7 +8,7 @@
 //   node web/scripts/depth-edges.mjs <base-url> <photo path on the server> <out dir>
 //
 // Run inside the dev container with --network host, against a `./dev/serve` with the `depth` module and
-// `sidecar-ml` with its weights (the depth map comes from it; without it the photo has no depth and this says
+// `tonality-ml` with its weights (the depth map comes from it; without it the photo has no depth and this says
 // so). The photo's edit is reset to the original first.
 import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
@@ -57,6 +57,8 @@ const visible = async (locator) => {
 
 try {
 	const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
+	// Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
+	await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`tonality.more.${k}`, '1'); });
 	const problems = [];
 	page.on('pageerror', (e) => problems.push(`[pageerror] ${e.message}`));
 	page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !m.text().includes('WebGPU unavailable') && problems.push(`[console ${m.type()}] ${m.text()}`));
@@ -73,7 +75,7 @@ try {
 
 	const masks = await (await page.request.get(`${base}/api/assets/${key}/masks`)).json();
 	log('masks:', JSON.stringify(masks).slice(0, 200));
-	if (!masks?.available) throw new Error('this server has no model masks, so no depth map: it needs sidecar-ml and its weights');
+	if (!masks?.available) throw new Error('this server has no model masks, so no depth map: it needs tonality-ml and its weights');
 	check(masks.names.includes('depth') && Array.isArray(masks.airlight), "the photo has a depth map and its airlight");
 
 	// Open Depth (in Processing) and put a strong blur on, focused on the nearest subject.

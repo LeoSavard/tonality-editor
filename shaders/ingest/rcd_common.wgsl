@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// Copyright 2019 Johannes Hanika (vkdt). WGSL port copyright Sidecar contributors.
+// Copyright 2019 Johannes Hanika (vkdt). WGSL port copyright Tonalité contributors.
 // Redistribution and use in source and binary forms, with or without modification, are permitted provided that
 // the conditions of the BSD 2-Clause licence are met; see NOTICE and THIRD_PARTY_NOTICES.md for the full text.
 // Ratio Corrected Demosaicing as implemented in vkdt src/pipe/modules/demosaic/rcd_conv.comp and rcd_fill.comp

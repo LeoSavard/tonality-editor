@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
+// Copyright Tonalité contributors
 //! requires: common/color.wgsl
-// Module 2b — the light controls (DESIGN.md §7, "Light, per pixel"; `sidecar_color::params::light_stops` mirrors
+// Module 2b — the light controls (DESIGN.md §7, "Light, per pixel"; `tonality_color::params::light_stops` mirrors
 // it): Highlights,
 // Shadows and Contrast as functions of each pixel's luminance alone, in stops from middle grey, the same for a
 // RAW and a developed file. A pixel is light times colour: its luminance Y and its ratios R/Y, G/Y, B/Y. The

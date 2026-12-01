@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The whole-frame maps develop reads, in the browser, pass for pass as on the server:
-// - Texture and Clarity's (`DevelopPass::local_map`): two self-guided filters (`sidecar_engine::guided`, the same
+// - Texture and Clarity's (`DevelopPass::local_map`): two self-guided filters (`tonality_engine::guided`, the same
 //   `client/guided_*.wgsl`) of the averaged-down picture's log luminance, their coefficients packed side by side
 //   (`client/local_pack.wgsl`).
-// - Dehaze's (`sidecar_engine::haze`): the dark channel, the airlight, the transmission (`client/haze_*.wgsl`), and
+// - Dehaze's (`tonality_engine::haze`): the dark channel, the airlight, the transmission (`client/haze_*.wgsl`), and
 //   the guided filter's coefficients for it.
 import statsWgsl from './wgsl/client_guided_stats.wgsl?raw';
 import boxWgsl from './wgsl/client_guided_box.wgsl?raw';
@@ -15,18 +15,18 @@ import hazeAirWgsl from './wgsl/client_haze_air.wgsl?raw';
 import hazeTransWgsl from './wgsl/client_haze_trans.wgsl?raw';
 import { kernel } from './kernel';
 
-/** `sidecar_color::params`: each band's radius as a share of the long edge, and ε in log₂ units squared. */
+/** `tonality_color::params`: each band's radius as a share of the long edge, and ε in log₂ units squared. */
 const TEXTURE_RADIUS = 0.003;
 const TEXTURE_EPS = 0.04;
 const CLARITY_RADIUS = 0.025;
 const CLARITY_EPS = 0.25;
-/** `sidecar_engine::haze`: the dark channel's patch and the refinement's radius (shares of the long edge), its ε,
+/** `tonality_engine::haze`: the dark channel's patch and the refinement's radius (shares of the long edge), its ε,
  * and ω. */
 const HAZE_PATCH = 0.012;
 const HAZE_REFINE_RADIUS = 0.04;
 const HAZE_REFINE_EPS = 0.01;
 const HAZE_OMEGA = 0.95;
-/** `sidecar_engine::guided::GUIDE`: filter the guide's own value. */
+/** `tonality_engine::guided::GUIDE`: filter the guide's own value. */
 const GUIDE = 4;
 const WIDE = { storage: 'rgba32float' as GPUTextureFormat };
 
@@ -139,7 +139,7 @@ export class LocalMap {
 	/**
 	 * Dehaze's map for a frame `frame` pixels across from `small` (averaged down by `k`), under the develop uniform's
 	 * white balance and camera matrix (`uniform`, as floats): the transmission's coefficients into `map` and the
-	 * airlight into `air` (1×1), as `sidecar_engine::haze::Haze::map` makes them.
+	 * airlight into `air` (1×1), as `tonality_engine::haze::Haze::map` makes them.
 	 */
 	haze(small: GPUTexture, frame: [number, number], k: number, uniform: Float32Array, map: GPUTexture, air: GPUTexture) {
 		const texels = Math.max(frame[0], frame[1]) / k;

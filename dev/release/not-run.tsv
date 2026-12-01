@@ -1,0 +1,14 @@
+# Scripts in web/scripts/ that the release check does not run as a smoke test, and why (tab-separated). Every script
+# there is either in smoke.tsv or here; `npm test` checks it.
+#
+# script	why
+crawl.mjs	run by the `crawl` stage (usability audit and load), not as a smoke test
+parity-browser.mjs	run by the `parity` stage
+levels-check.mjs	run by the `parity` stage
+immich-stub.mjs	the Immich stand-in the signin, source and intake profiles start
+mask-dump.mjs	a tool: writes a mask beside its photo for looking at
+preview-check.mjs	a tool: compares embedded previews of RAW files, by eye
+screenshot.mjs	a tool: one screenshot of a page
+glossary.mjs	a generator: writes the glossary's MathML (npm run glossary); glossary.test.mjs checks it is current
+match-camera-compare.mjs	a measurement, not a check: two versions of Match the camera fitted on real photos side by side, run by hand when the fit changes (docs/research/match-camera.md)
+phone-shots.mjs	screenshots for checking the style guide by eye (docs/STYLE.md), run by hand after a layout change; nothing to assert

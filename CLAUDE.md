@@ -1,10 +1,10 @@
-# Sidecar — working rules
+# Tonalité — working rules
 
 Start with `docs/HANDOFF.md`: where the work stands, the open questions waiting on the owner, and the next
 steps in order. Read `docs/DESIGN.md` before changing behaviour; it is the specification. `docs/ARCHITECTURE.md`
 maps the code: where things live, the checklist for adding a develop control, and the testing pitfalls. Build
 and test only inside the dev container: `./dev/run <command>` (GPU, Rust, Node and Chromium are there; nothing
-is installed on the host); `SIDECAR_GPU=none ./dev/run …` runs on the software renderer. In a fresh clone or
+is installed on the host); `TONALITY_GPU=none ./dev/run …` runs on the software renderer. In a fresh clone or
 worktree, run `./dev/bootstrap` first. `./dev/serve` prints the port it chose; never assume 8090, which a real
 deployment may hold.
 
@@ -13,7 +13,7 @@ they live in the original project, are in `docs/MODULES.md`; don't bring one bac
 
 ## Licensing — non-negotiable
 
-Sidecar is published as an Apache-2.0 image. Every file you add must keep that possible.
+Tonalité is published as an Apache-2.0 image. Every file you add must keep that possible.
 
 - **Allowed to port or copy, with credit:** vkdt (BSD-2-Clause; check each file's header — a few vkdt files
   are GPL-3.0 and are off limits), LibRaw (CDDL-1.0; a port keeps the CDDL-1.0 header), aces-core
@@ -23,7 +23,7 @@ Sidecar is published as an Apache-2.0 image. Every file you add must keep that p
   RCD-Demosaicing repository, rawler, rawloader, Immich's source (AGPL-3.0), or any GPL/LGPL/AGPL project.
   Reading their documentation is fine; reproducing their code from memory is not.
 - Every WGSL file starts with `// SPDX-License-Identifier: <id>`; a ported file also names its origin, the
-  upstream path and commit, and the original copyright. `cargo test -p sidecar-shaders` enforces the header.
+  upstream path and commit, and the original copyright. `cargo test -p tonality-shaders` enforces the header.
 - New Rust crates must pass `cargo deny check licenses` (see `deny.toml`). New npm packages must be MIT,
   Apache-2.0, BSD, ISC or similar.
 - Add every new third-party project to `NOTICE` and the hand-kept section of `THIRD_PARTY_NOTICES.md`.
@@ -33,7 +33,7 @@ Sidecar is published as an Apache-2.0 image. Every file you add must keep that p
 - The photo libraries under `/mnt/storage/` are the user's. Read them freely; never write, rename or delete
   there during development. Tests use copies under `testdata/cache/`.
 - Don't touch the running Immich containers or their data, nor the original project's dev servers
-  (`sidecar-serve-*`, `sidecar-sidecar-*`); this copy's are `sidecar-core-serve-*`.
+  (`sidecar-serve-*`, `sidecar-sidecar-*`); this copy's are `tonality-serve-*`.
 
 ## Conventions
 
@@ -41,9 +41,9 @@ Sidecar is published as an Apache-2.0 image. Every file you add must keep that p
   bindings. Declare dependencies with `//! requires:`.
 - Uniform structs are written once, in Rust, with `#[derive(Uniform)]`; their WGSL in `shaders/uniforms/` is
   generated (`npm run uniforms`), committed, and checked against the struct and by naga in tests.
-- Parity: `web/scripts/parity-browser.mjs` + `sidecar-dev parity …`; mean ΔE2000 ≤ 0.5, p99 ≤ 2.
-- Anything about highlights or the RAW decode: render with `sidecar-dev ingest` (the server's GPU path), not
-  `sidecar-dev develop` (LibRaw's own demosaic, for comparisons only).
+- Parity: `web/scripts/parity-browser.mjs` + `tonality-dev parity …`; mean ΔE2000 ≤ 0.5, p99 ≤ 2.
+- Anything about highlights or the RAW decode: render with `tonality-dev ingest` (the server's GPU path), not
+  `tonality-dev develop` (LibRaw's own demosaic, for comparisons only).
 - A change to the browser's ingest (`web/src/lib/gpu/ingest.ts`, `levels.ts`) is a change to
   `crates/engine/src/ingest.rs` too, and the other way round.
 - Colour and tone are the owner's call by eye: build an A/B, propose the photos, and wait for the choice.

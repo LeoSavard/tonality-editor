@@ -171,7 +171,7 @@ pub fn inverse(model: &NoiseModel, d: f32) -> f32 {
     a * x.max(0.0)
 }
 
-/// Poisson-Gaussian noise with `model`'s statistics, for tests and `sidecar-dev denoise-truth`: shot noise
+/// Poisson-Gaussian noise with `model`'s statistics, for tests and `tonality-dev denoise-truth`: shot noise
 /// drawn as a Poisson count of `y / gain` photo-electrons, read noise as a Gaussian of variance `read`. A
 /// small deterministic generator, so a measurement can be repeated exactly.
 pub struct Synth {

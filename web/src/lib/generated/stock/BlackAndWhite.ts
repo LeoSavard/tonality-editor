@@ -4,6 +4,6 @@ import type { Spectrum } from "./Spectrum";
 
 export type BlackAndWhite = { sensitivity: Spectrum, curve: CharacteristicCurve, 
 /**
- * The sheet's ISO speed, for `sidecar-dev stock check` to compare the curve's speed point with.
+ * The sheet's ISO speed, for `tonality-dev stock check` to compare the curve's speed point with.
  */
 iso?: number, };

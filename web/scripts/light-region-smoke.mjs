@@ -20,6 +20,8 @@ const check = (ok, what) => {
 	steps.push(what);
 };
 const page = await (await browser.newContext({ viewport: { width: 1400, height: 1000 } })).newPage();
+// Every "More" fold open (`$lib/ui/kit/More.svelte`, remembered per device), so folded controls can be reached.
+await page.addInitScript(() => { for (const k of ['film', 'lens']) localStorage.setItem(`tonality.more.${k}`, '1'); });
 page.on('pageerror', (e) => console.error('[pageerror]', e.message));
 try {
 	await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });

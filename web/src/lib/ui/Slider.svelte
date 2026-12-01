@@ -22,8 +22,11 @@ Thumb-first slider:
 		format?: (v: number) => string;
 		onchange: (v: number) => void;
 		oncommit?: () => void;
+		/** The glossary entry its ⓘ opens (`$lib/glossary`): precise terms stay, each explained a tap away. */
+		term?: string;
 	};
-	let { id, label, value, min, max, step = 1, defaultValue = min, bipolar = false, trackGradient, disabled = false, format = (v) => String(v), onchange, oncommit }: Props = $props();
+	let { id, label, value, min, max, step = 1, defaultValue = min, bipolar = false, trackGradient, disabled = false, format = (v) => String(v), onchange, oncommit, term }: Props = $props();
+	import Info from '$lib/ui/kit/Info.svelte';
 
 	let row: HTMLDivElement;
 	let root: HTMLDivElement;
@@ -219,12 +222,16 @@ Thumb-first slider:
 	const showDefaultTick = $derived(defaultValue > lo && defaultValue < lo + span);
 </script>
 
-<div bind:this={root} class="grid gap-0.5 select-none {disabled ? 'opacity-40' : ''}">
-	<div class="flex items-baseline justify-between text-xs">
-		<span id="{id}-label" class="text-fg-2">{label}{#if fine}<span class="ml-1.5 rounded bg-raised px-1 text-[10px] tracking-wide text-fg uppercase">Fine</span>{/if}</span>
+<!-- One height for every row, whatever it holds (docs/STYLE.md, "slider"): a 20 px line for the label, its ⓘ and the
+     value, and the track under it. -->
+<div bind:this={root} class="grid h-slider min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[20px_1fr] select-none {disabled ? 'opacity-40' : ''}">
+	<div class="flex h-5 items-center justify-between text-sm leading-5 pointer-fine:text-xs">
+		<!-- In a narrow column the words give way, never the ⓘ or the value. -->
+		<!-- The id on the line's left part, so the value stays its next sibling (the smoke scripts find it so). -->
+		<span id="{id}-label" class="flex min-w-0 items-center text-fg-2"><span class="truncate">{label}</span>{#if term}<Info {term} {label} />{/if}{#if fine}<span class="ml-1.5 shrink-0 rounded-control bg-raised px-1 text-xs tracking-wide text-fg uppercase">Fine</span>{/if}</span>
 		{#if editing}
 			<input
-				class="w-20 rounded bg-raised px-1 text-right text-fg tabular-nums outline-none"
+				class="h-5 w-20 rounded-control bg-raised px-1 text-right text-fg tabular-nums outline-none pointer-coarse:text-base"
 				value={value}
 				inputmode="decimal"
 				aria-label="{label} value"
@@ -233,16 +240,16 @@ Thumb-first slider:
 				{@attach (el) => el.focus()}
 			/>
 		{:else}
-			<button type="button" class="text-fg tabular-nums transition-colors {flash ? 'text-white underline' : ''}" disabled={disabled} onclick={() => (editing = true)}>{format(value)}</button>
+			<button type="button" class="relative inline-flex h-5 min-w-10 shrink-0 items-center justify-end text-fg tabular-nums transition-colors after:absolute after:-inset-1 after:content-[''] pointer-coarse:after:-inset-3 {flash ? 'text-white underline' : ''}" aria-label="{label}: {format(value)}. Type a value" disabled={disabled} onclick={() => (editing = true)}>{format(value)}</button>
 		{/if}
 	</div>
 	<div
 		bind:this={row}
 		{id}
-		class="relative h-11 cursor-ew-resize touch-pan-y outline-none pointer-fine:h-8"
+		class="relative h-full cursor-ew-resize touch-pan-y outline-none"
 		role="slider"
 		tabindex={disabled ? -1 : 0}
-		aria-labelledby="{id}-label"
+		aria-label={label}
 		aria-valuemin={min}
 		aria-valuemax={max}
 		aria-valuenow={value}
@@ -259,14 +266,15 @@ Thumb-first slider:
 			{#if showDefaultTick}<div class="absolute top-1/2 h-3 w-px -translate-y-1/2 bg-muted" style:left="{pct(defaultValue)}%"></div>{/if}
 		</div>
 		<div
-			class="absolute top-1/2 size-7 -translate-x-1/2 -translate-y-1/2 rounded-full border border-ground bg-fg shadow transition-transform pointer-fine:size-4 {active ? 'scale-110' : ''}"
+			class="absolute top-1/2 size-6 -translate-x-1/2 -translate-y-1/2 rounded-full border border-ground bg-fg shadow transition-transform pointer-fine:size-4 {active ? 'scale-110' : ''}"
 			style:left="{pct(value)}%"
 		></div>
+		{#if fine}
+			<!-- The window's ends, inside the track's area so fine mode never makes the row taller. -->
+			<div class="pointer-events-none absolute inset-x-0 bottom-0 flex justify-between text-xs leading-3 text-muted tabular-nums" aria-hidden="true">
+				<span>{format(snap(lo, unit))}</span>
+				<span>{format(snap(lo + span, unit))}</span>
+			</div>
+		{/if}
 	</div>
-	{#if fine}
-		<div class="flex justify-between text-[10px] text-muted tabular-nums" aria-hidden="true">
-			<span>{format(snap(lo, unit))}</span>
-			<span>{format(snap(lo + span, unit))}</span>
-		</div>
-	{/if}
 </div>

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The warp pass: crop, straighten, keystone and quarter turns on the worker (`server/warp.wgsl`), with the
-//! map `sidecar_color::geometry` computes — the one the editor's view pass shows.
+//! map `tonality_color::geometry` computes — the one the editor's view pass shows.
 
 use anyhow::Result;
-use sidecar_color::geometry::WarpParams;
+use tonality_color::geometry::WarpParams;
 use wgpu::TextureFormat as F;
 
 use crate::Gpu;
@@ -44,7 +44,7 @@ impl WarpPass {
 mod tests {
     use super::*;
     use crate::{RgbaF32, read_rgba16, upload_rgba16};
-    use sidecar_color::geometry::{Crop, Geometry, output_size, warp_params};
+    use tonality_color::geometry::{Crop, Geometry, output_size, warp_params};
 
     fn ramp(w: u32, h: u32) -> RgbaF32 {
         RgbaF32 {

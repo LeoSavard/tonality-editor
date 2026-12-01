@@ -3,11 +3,11 @@
 //! The api holds the originals and gives them again whenever it starts, so losing the cache loses nothing.
 
 use anyhow::{Context, Result, bail};
-use sidecar_color::lut::{CubeHeader, parse_cube};
-use sidecar_color::{DisplaySpace, EditParams};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use tonality_color::lut::{CubeHeader, parse_cube};
+use tonality_color::{DisplaySpace, EditParams};
 
 /// A LUT as the GPU takes it: its header and its table as RGBA floats.
 pub struct Table {
@@ -93,8 +93,8 @@ pub struct Loaded {
 }
 
 impl Loaded {
-    pub fn look(&self) -> sidecar_engine::develop::Look<'_> {
-        sidecar_engine::develop::Look {
+    pub fn look(&self) -> tonality_engine::develop::Look<'_> {
+        tonality_engine::develop::Look {
             uniform: &self.uniform,
             size: self.table.header.size,
             table: &self.table.rgba,

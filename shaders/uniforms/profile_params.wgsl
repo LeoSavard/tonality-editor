@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Generated from `sidecar_color::params::ProfileParams` by #[derive(Uniform)].
+// Generated from `tonality_color::params::ProfileParams` by #[derive(Uniform)].
 // Do not edit: change the Rust struct, then run `npm run uniforms` in web/.
 
 struct ProfileParams {

@@ -1,0 +1,59 @@
+# Every browser test the release check runs (dev/release-check, stage `smoke`), against a fresh server per profile.
+# Columns (tab-separated): name; profile (the server it needs, see dev/release-check); the module it covers (`core`
+# or a module of deploy/options.toml); the script in web/scripts/; its arguments. In the arguments $BASE is the
+# server, $LIB its library (photos under it as fixtures.tsv places them), $DATA the run's data folder, $OUT a folder
+# for the script's own output, $STUB the Immich stand-in, and $(key <path>) a photo's asset key.
+#
+# `npm test` (web/scripts/release-suite.test.mjs) fails when a script in web/scripts/ is neither here nor in
+# not-run.tsv, or when a module has no line here: a new feature's test can't be left out of a release by accident.
+#
+# Photos: each test runs on one that has what it measures — sky and highlights for gradient, local contrast and
+# blues, a dark photo would dilute them below their thresholds; IMG_1768.CR2 for the film module (MODULES.md).
+#
+# name	profile	module	script	arguments
+editor-wide	full	core	editor-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
+editor-narrow	full	core	editor-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF --narrow
+color-range	full	core	color-range-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
+defringe	full	core	defringe-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
+detail-layer	full	core	detail-layer-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
+detail	full	core	detail-smoke.mjs	$BASE $(key $LIB/2026/10.October/2026-10-27/cm_5639.NEF) $OUT/detail.png
+export	full	core	export-smoke.mjs	$BASE $(key $LIB/2026/10.October/2026-10-27/cm_5639.NEF) $OUT
+tools	full	core	tools-smoke.mjs	$BASE $(key $LIB/2026/10.October/2026-10-27/cm_5639.NEF) $OUT
+folders	full	core	folders-smoke.mjs	$BASE library 2026/10.October/2026-10-27 cm_5639.NEF
+gpu-recovery	full	core	gpu-recovery-smoke.mjs	$BASE/edit/$(key $LIB/2026/10.October/2026-10-27/cm_5639.NEF)
+gradient	full	core	gradient-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
+highlight-recovery	full	core	highlight-recovery-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF $OUT
+history-delete	full	core	history-delete-smoke.mjs	$BASE $LIB/smoke/history-delete/cm_5639.NEF
+incomplete-full	full	luts	incomplete-smoke.mjs	$BASE $LIB/smoke/incomplete/cm_5639.NEF
+light-region	full	core	light-region-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
+local	full	core	local-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
+measure	full	core	measure-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF $OUT
+presets	full	core	presets-smoke.mjs	$BASE $LIB/smoke/presets/IMG_1768.CR2 $LIB/smoke/presets/d5test_3085.RAF $LIB/smoke/presets/survey_5285.NEF
+retouch	full	core	retouch-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
+snapshots	full	core	snapshots-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
+upright	full	core	upright-smoke.mjs	$BASE $LIB/2025/10.October/2025-10-19/hilite-d5-overcast-10pc.NEF
+raw-parity	rawimport	core	raw-parity.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF $LIB/2018/06.June/2018-06-25/d5test_3085.RAF $LIB/2019/03.March/2019-03-12/IMG_1768.CR2 $LIB/2017/08.August/2017-08-26/xtrans-blown.dng
+lut	full	luts	lut-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
+proof	full	proof	proof-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF $DATA/icc/default_cmyk.icc
+copies	full	copies	copies-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
+negative	full	film	negative-smoke.mjs	$BASE $LIB/smoke/negative/cm_5639.NEF
+stocks	full	film	stocks-smoke.mjs	$BASE $LIB/smoke/stocks/IMG_1768.CR2
+process	full	film	process-smoke.mjs	$BASE $LIB/2019/03.March/2019-03-12/IMG_1768.CR2
+film-none	full	film	film-smoke.mjs	$BASE $LIB/smoke/film/IMG_1768.CR2 none
+models	full	masks	models-smoke.mjs	$BASE --expect-installed
+mask-edges	full	masks	mask-edges-smoke.mjs	$BASE $LIB/smoke/masks/IMG_1768.CR2
+peaking	full	masks	peaking-smoke.mjs	$BASE $LIB/smoke/masks/IMG_1768.CR2
+depth-edges	full	depth	depth-edges.mjs	$BASE $LIB/smoke/depth/IMG_1768.CR2 $OUT
+film-standards	standards	film	film-smoke.mjs	$BASE $LIB/smoke/film/IMG_1768.CR2 standards
+core-editor	core	core	editor-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
+core-incomplete	core	core	incomplete-smoke.mjs	$BASE $LIB/smoke/incomplete/cm_5639.NEF
+software-editor	software	core	editor-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF --fallback
+software-overlays	software	core	fallback-overlays-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
+software-export	software	core	export-smoke.mjs	$BASE $(key $LIB/2026/10.October/2026-10-27/cm_5639.NEF) $OUT
+signin	signin	immich	signin-smoke.mjs	$BASE $LIB/smoke/signin/cm_5639.NEF
+immich-source	source	immich	immich-source-smoke.mjs	$BASE $STUB
+immich-intake	intake	immich	immich-intake-smoke.mjs	$BASE $STUB $DATA/intake-src
+tone-audit	full	core	tone-audit.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
+# preview-check leaves out File152.cr2: LibRaw refuses it and even ExifTool's preview of it is cut short (no
+# end-of-image marker), so the file is damaged; the crawler opens it to check the refusal reads as a sentence.
+preview-check	none	core	preview-check.mjs	$LIB/crawl/2026/raw/cm_5639.NEF $LIB/crawl/2026/raw/_D5N3075.NEF $LIB/crawl/2026/raw/DSC01899.ARW $LIB/crawl/2026/raw/DSCF5152.RAF $LIB/crawl/2026/raw/interop.dng $LIB/2018/06.June/2018-06-25/d5test_3085.RAF $LIB/2019/03.March/2019-03-12/IMG_1768.CR2 $LIB/2017/08.August/2017-08-26/xtrans-blown.dng

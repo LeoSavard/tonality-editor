@@ -1,4 +1,4 @@
-# Sidecar
+# Tonalité
 
 A free, open-source raw developer. Physically based rendering on the GPU, edits kept as XMP sidecars beside your
 photos, and the same shaders for the preview and the export.
@@ -19,7 +19,7 @@ One file, nothing to install:
 
 ```sh
 ./sidecar                          # edits ~/Pictures and opens the browser
-./sidecar serve ~/Photos --open    # any folders
+./tonality serve ~/Photos --open    # any folders
 ```
 
 Build that file, run it in a container, or serve it to other devices: [docs/INSTALL.md](docs/INSTALL.md).

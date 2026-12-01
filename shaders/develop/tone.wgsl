@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright Sidecar contributors
-//! requires: common/transfer.wgsl common/color.wgsl
+// Copyright Tonalité contributors
+//! requires: common/transfer.wgsl common/color.wgsl common/jmh.wgsl
 // Module 4 — tone map. Below middle grey, luminance is log-encoded between black and white EV and shaped by a
 // normalized logistic; above it, a straight segment in log-log meets a shoulder that reaches white at the white
 // point. Then the user's monotone curve (a 4,096-entry LUT over display-encoded values). RGB is scaled by the
@@ -53,13 +53,13 @@ fn tone_display_curve_in(c: vec3f, tone: vec4f) -> f32 {
 
 /// The display's headroom above middle grey, in stops: sRGB's white is 1.0 and grey 0.18, so `log2(1/0.18)`.
 /// Everything between grey and `whiteEv` has to fit in it, so a shape can only choose where the compression
-/// is spent. Mirrors `sidecar_color::tone::HEADROOM_STOPS`.
+/// is spent. Mirrors `tonality_color::tone::HEADROOM_STOPS`.
 const HEADROOM_STOPS = 2.47393119;
 
 /// The candidate curve above middle grey, in stops: a straight segment in log-log — the identity in linear
 /// light, so a stop of scene light is a stop of picture — meeting a shoulder `1 − (1 − t)ⁿ` that reaches
 /// white at `white_ev` with no slope left over. Requiring them to meet without a kink fixes the knee at
-/// `(nH − W)/(n − 1)`, so the order is the whole choice. Mirrors `sidecar_color::tone::straight_stops`.
+/// `(nH − W)/(n − 1)`, so the order is the whole choice. Mirrors `tonality_color::tone::straight_stops`.
 fn straight_stops(u: f32, white_ev: f32, order: f32) -> f32 {
   let w = max(white_ev, 1e-6);
   if (w <= HEADROOM_STOPS) { return u; }
@@ -72,7 +72,7 @@ fn straight_stops(u: f32, white_ev: f32, order: f32) -> f32 {
 }
 
 /// The shoulder's order: 3 holds the straight segment to +1.5 EV at the default white point and pays for it
-/// above +2.5. Mirrors `sidecar_color::params::SHOULDER_ORDER`.
+/// above +2.5. Mirrors `tonality_color::params::SHOULDER_ORDER`.
 const SHOULDER_ORDER = 3.0;
 
 // The base curve for a RAW: the encoded value it gives light `u` stops from middle grey.
@@ -100,6 +100,39 @@ fn tone_apply(c: vec3f, e: f32, developed: bool) -> vec3f {
     return select(vec3f(0.0), vec3f(y_out), developed);
   }
   return c * (y_out / y);
+}
+
+// Module 4 per channel (`Tone::per_channel`): the encoded value the base curve gives each of R, G and B on its own,
+// as `tone_map_curve_in` gives it the luminance. A channel at zero has no log: it is held four stops under the
+// black point, where the curve is flat anyway.
+fn tone_channels_in(c: vec3f, tone: vec4f) -> vec3f {
+  let lowest = 0.18 * exp2(tone.x - 4.0);
+  let x = log2(max(c, vec3f(lowest)) / 0.18);
+  return vec3f(tone_curve_stops(x.r, tone), tone_curve_stops(x.g, tone), tone_curve_stops(x.b, tone));
+}
+
+// The hue held through a per-channel curve: `o` is each channel of `c` through the same rising curve, so their
+// order is kept; the largest and smallest stay as the curve put them and the middle one is placed between them
+// where it was between `c`'s. The method the DNG specification gives for its RGB tone curve (Adobe, DNG 1.4,
+// "ProfileToneCurve"), written from that description.
+fn hue_hold(c: vec3f, o: vec3f) -> vec3f {
+  let hi = max(c.r, max(c.g, c.b));
+  let lo = min(c.r, min(c.g, c.b));
+  if (hi - lo < 1e-7) { return o; }
+  let ohi = max(o.r, max(o.g, o.b));
+  let olo = min(o.r, min(o.g, o.b));
+  return vec3f(olo) + (ohi - olo) * (c - vec3f(lo)) / (hi - lo);
+}
+
+// Bright colours toward white (`Tone::to_white`): colourfulness M falling as lightness J nears white, at constant J
+// and hue, by `amount` — the path to white in CAM16's J, M, h, chosen over OKLab by the owner in a blind A/B
+// (docs/research/rendering-pipeline.md). `tonality_color::jmh::to_white` is the reference.
+fn tone_to_white(c: vec3f, amount: f32) -> vec3f {
+  if (amount <= 0.0) { return c; }
+  let jmh = rec2020_to_jmh(c);
+  let up = smoothstep(JMH_TO_WHITE_FROM, JMH_TO_WHITE_TO, jmh.x / 100.0);
+  if (up <= 0.0) { return c; }
+  return jmh_to_rec2020(vec3f(jmh.x, jmh.y * (1.0 - amount * up), jmh.z));
 }
 
 fn tone_display(c: vec3f, tone: vec4f, lut: texture_1d<f32>) -> vec3f {

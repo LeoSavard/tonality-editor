@@ -1,0 +1,43 @@
+# The files a release check runs on, copied afresh into each server profile's data folder so that no edit, move or
+# upload from an earlier run is left behind. Columns (tab-separated): where the copy goes in the run's data folder;
+# where it comes from, under $TONALITY_FIXTURES (default testdata/cache, git-ignored: these are the owner's photos and
+# are never committed); its SHA-1, so a different file under the same name is refused rather than tested.
+# A line whose destination ends in / makes an empty folder.
+#
+# dest	source	sha1
+library/2026/10.October/2026-10-27/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
+library/2019/03.March/2019-03-12/IMG_1768.CR2	library/2019/03.March/2019-03-12/IMG_1768.CR2	5a7bb4d789bab523814f292e53edafcd8b583e67
+library/2018/06.June/2018-06-25/d5test_3085.RAF	library/2018/06.June/2018-06-25/d5test_3085.RAF	f39b444b61988eb54d77d67d6b336d97edd7fd85
+library/2017/02.February/2017-02-01/survey_5285.NEF	library/2017/02.February/2017-02-01/survey_5285.NEF	e517dd05b9a90135aba86cd9e64665f61b97d8ba
+library/2017/08.August/2017-08-26/xtrans-blown.dng	library/2017/08.August/2017-08-26/xtrans-blown.dng	78955d3ec0d279f049214208b8a315111026a1ef
+library/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF	library/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF	f63c8ec6d5c98976fe9f5c685e925bbf34e83d32
+library/2025/10.October/2025-10-19/hilite-d5-overcast-10pc.NEF	library/2025/10.October/2025-10-19/hilite-d5-overcast-10pc.NEF	cc03e17a373fbad2a35ebc3196dd852cab73e10d
+library/smoke/history-delete/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
+library/smoke/incomplete/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
+library/smoke/negative/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
+library/smoke/signin/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
+library/smoke/masks/IMG_1768.CR2	library/2019/03.March/2019-03-12/IMG_1768.CR2	5a7bb4d789bab523814f292e53edafcd8b583e67
+library/smoke/stocks/IMG_1768.CR2	library/2019/03.March/2019-03-12/IMG_1768.CR2	5a7bb4d789bab523814f292e53edafcd8b583e67
+library/smoke/film/IMG_1768.CR2	library/2019/03.March/2019-03-12/IMG_1768.CR2	5a7bb4d789bab523814f292e53edafcd8b583e67
+library/smoke/depth/IMG_1768.CR2	library/2019/03.March/2019-03-12/IMG_1768.CR2	5a7bb4d789bab523814f292e53edafcd8b583e67
+library/smoke/presets/IMG_1768.CR2	library/2019/03.March/2019-03-12/IMG_1768.CR2	5a7bb4d789bab523814f292e53edafcd8b583e67
+library/smoke/presets/d5test_3085.RAF	library/2018/06.June/2018-06-25/d5test_3085.RAF	f39b444b61988eb54d77d67d6b336d97edd7fd85
+library/smoke/presets/survey_5285.NEF	library/2017/02.February/2017-02-01/survey_5285.NEF	e517dd05b9a90135aba86cd9e64665f61b97d8ba
+library/smoke/immich/alice/2026/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
+library/smoke/immich-intake/alice/a/pair.NEF	library/2017/02.February/2017-02-01/survey_5285.NEF	e517dd05b9a90135aba86cd9e64665f61b97d8ba
+library/smoke/immich-intake/alice/b/pair.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
+library/smoke/editing/
+library/crawl/2026/raw/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
+library/crawl/2026/raw/_D5N3075.NEF	library/crawl/2026/raw/_D5N3075.NEF	312e5b57410cfa618dc125b5d5044e6374343fd3
+library/crawl/2026/raw/DSC01899.ARW	library/crawl/2026/raw/DSC01899.ARW	c222c3f91b525b9a8fd0439ef35c02ec55323593
+library/crawl/2026/raw/DSCF5152.RAF	library/crawl/2026/raw/DSCF5152.RAF	27daa15789ac4d43bdfa0ee8cfb5427cf154e833
+library/crawl/2026/raw/File152.cr2	library/crawl/2026/raw/File152.cr2	fca9e3a471665282598e88faa877bdaf2be56a5f
+library/crawl/2026/raw/interop.dng	library/crawl/2026/raw/interop.dng	5a52e750574fbdbfe55b72ec94cef6e765cc6888
+library/crawl/2026/phone/DSC_0094.JPG	library/crawl/2026/phone/DSC_0094.JPG	e987f738a6d449148ec077f4c50552c34dea8932
+library/crawl/2026/phone/IMG_2917.heic	library/crawl/2026/phone/IMG_2917.heic	349ce1cecb135108af208344afb0774a19bcb53a
+intake-src/IMG_1768.CR2	library/2019/03.March/2019-03-12/IMG_1768.CR2	5a7bb4d789bab523814f292e53edafcd8b583e67
+intake-src/d5test_3085.RAF	library/2018/06.June/2018-06-25/d5test_3085.RAF	f39b444b61988eb54d77d67d6b336d97edd7fd85
+intake-src/survey_5285.NEF	library/2017/02.February/2017-02-01/survey_5285.NEF	e517dd05b9a90135aba86cd9e64665f61b97d8ba
+icc/default_cmyk.icc	icc/default_cmyk.icc	50a6650aca4a5451753e91f4b3895a670ab43f36
+standins/densitometer.csv	standins/densitometer.csv	95dd874e35cc32cb77940061ca7753e9890c0973
+standins/light.csv	standins/light.csv	c46214bbc9ef6c28129e9fd9ef637c92f7040acf

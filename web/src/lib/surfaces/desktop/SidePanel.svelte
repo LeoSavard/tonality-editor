@@ -1,0 +1,240 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+The desktop's panel beside the photo: the photo's name and whether it is saved, undo, redo and export, and every tool in
+the groups' order. Two levels (the owner's call, 2026-11-19): a group is a menu with a clear title and what it holds
+under it, and folds when clicked; its tools are submenus, indented under it, each folding on its own. Which are open is
+remembered per device, and so is the panel's width, which its left edge drags (the arrow keys move it too). The
+histogram, Measure and the viewing aids are a fixed block under the header, as the original build has them: the tools
+scroll beneath it, so no open tool pushes them out of reach. -->
+<script lang="ts">
+	import Button from '$lib/ui/kit/Button.svelte';
+	import IconButton from '$lib/ui/kit/IconButton.svelte';
+	import Icon from '$lib/ui/kit/Icon.svelte';
+	import Notices from '$lib/editor/Notices.svelte';
+	import Chip from '$lib/ui/kit/Chip.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
+	import Histogram from '$lib/ui/Histogram.svelte';
+	import Readout from '$lib/ui/Readout.svelte';
+	import ProofControls from '$lib/modules/proof/ProofControls.svelte';
+	import { hasModule } from '$lib/modules';
+	import { SPACE_LABELS } from '$lib/settings';
+	import StatusLine from '$lib/editor/StatusLine.svelte';
+	import ToolPanel from '$lib/editor/ToolPanel.svelte';
+	import { cameraLine } from '$lib/editor/photo-info';
+	import { subtitle, type GroupId, type Tool, type ToolId } from '$lib/editor/catalog';
+	import type { Editor } from '$lib/editor/editor.svelte';
+
+	let { ed }: { ed: Editor } = $props();
+
+	// ---------- the groups that are open, remembered per device
+	const GROUPS_KEY = 'tonality.openGroups';
+	const openGroups = $state(
+		(() => {
+			try {
+				const v = JSON.parse(localStorage.getItem(GROUPS_KEY) ?? 'null');
+				if (Array.isArray(v)) return new Set<string>(v);
+			} catch {
+				// Nothing remembered: the defaults.
+			}
+			return new Set<string>(['light', 'colour']);
+		})()
+	);
+	function rememberGroup(id: GroupId, open: boolean) {
+		if (open) openGroups.add(id);
+		else openGroups.delete(id);
+		try {
+			localStorage.setItem(GROUPS_KEY, JSON.stringify([...openGroups]));
+		} catch {
+			// Remembered for this page only.
+		}
+	}
+
+	// ---------- the panel's width, dragged by its left edge
+	const WIDTH_KEY = 'tonality.panelWidth';
+	const MIN = 280;
+	const max = () => Math.max(MIN, Math.min(720, Math.round(innerWidth * 0.6)));
+	let width = $state(
+		(() => {
+			try {
+				const v = Number(localStorage.getItem(WIDTH_KEY));
+				if (v >= MIN) return v;
+			} catch {
+				// The usual width.
+			}
+			return 320;
+		})()
+	);
+	const shown = $derived(Math.min(width, max()));
+	let dragging = $state(false);
+	function keep() {
+		try {
+			localStorage.setItem(WIDTH_KEY, String(Math.round(width)));
+		} catch {
+			// The width lasts as long as the page.
+		}
+	}
+	function down(e: PointerEvent) {
+		(e.currentTarget as Element).setPointerCapture(e.pointerId);
+		dragging = true;
+	}
+	function move(e: PointerEvent) {
+		if (!dragging) return;
+		width = Math.min(max(), Math.max(MIN, innerWidth - e.clientX));
+	}
+	function up() {
+		if (!dragging) return;
+		dragging = false;
+		keep();
+	}
+	function key(e: KeyboardEvent) {
+		const step = e.shiftKey ? 64 : 16;
+		if (e.key === 'ArrowLeft') width = Math.min(max(), shown + step);
+		else if (e.key === 'ArrowRight') width = Math.max(MIN, shown - step);
+		else if (e.key === 'Home') width = 320;
+		else return;
+		e.preventDefault();
+		keep();
+	}
+</script>
+
+{#snippet tool(t: Tool, nested: boolean)}
+	<details
+		id="section-{t.id}"
+		class="group/t {nested ? 'border-t border-line/60 py-0.5 first:border-t-0' : 'border-t border-line py-1'}"
+		open={ed.openSections.has(t.id) || (t.id === 'crop' && ed.cropOpen)}
+		ontoggle={(e) => {
+			const open = (e.currentTarget as HTMLDetailsElement).open;
+			if (t.id === 'detail') ed.detailOpen = open;
+			if (t.id === 'crop') ed.cropOpen = open;
+			ed.rememberOpen(t.id, open);
+		}}
+	>
+		<!-- The chevron is drawn (\`before:\`), so the summary's text is the tool's name alone. -->
+		<summary class="flex min-h-8 cursor-pointer list-none items-center gap-1.5 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] group-open/t:before:rotate-90 {nested ? 'text-sm font-medium text-fg' : 'text-base font-semibold text-fg'}">{t.label}</summary>
+		<div class="pt-1 pb-2 pl-1.5">
+			<!-- Sharpening and noise renders its loupe at full resolution: only while open. -->
+			{#if t.id !== 'detail' || ed.detailOpen}<ToolPanel {ed} id={t.id as ToolId} />{/if}
+		</div>
+	</details>
+{/snippet}
+
+<aside class="relative flex min-h-0 shrink-0 flex-col bg-panel" style="width: {shown}px" aria-label="Editing tools">
+	<!-- The left edge: drag it, or focus it and use the arrow keys, to make the panel wider or narrower. -->
+	<!-- WAI-ARIA's window splitter: a focusable separator with a value is a widget, which Svelte's check doesn't know. -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+	<div
+		class="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none outline-none hover:bg-line focus-visible:bg-fg/40 {dragging ? 'bg-fg/40' : ''}"
+		role="separator"
+		aria-orientation="vertical"
+		aria-label="Width of the tools panel: drag, or use the arrow keys"
+		aria-valuemin={MIN}
+		aria-valuemax={max()}
+		aria-valuenow={shown}
+		tabindex="0"
+		title="Drag to change the panel's width"
+		onpointerdown={down}
+		onpointermove={move}
+		onpointerup={up}
+		onpointercancel={up}
+		onkeydown={key}
+		ondblclick={() => ((width = 320), keep())}
+	></div>
+	<header class="grid gap-2 px-4 pt-3 pb-2">
+		<div class="flex items-start gap-2">
+			<a href="/" class="-ml-2 grid min-h-8 min-w-8 shrink-0 place-items-center rounded-full text-fg hover:bg-raised" aria-label="Back to Tonalité" title="Back to Tonalité"><Icon name="back" /></a>
+			<div class="min-w-0 flex-1">
+				<p class="truncate text-sm text-fg">{ed.meta?.fileName ?? ''}{#if ed.session.copy}<span class="text-fg-2"> — {ed.session.copy.name}</span>{/if}</p>
+				{#if ed.meta}<p class="truncate text-xs text-fg-2">{cameraLine(ed.meta.info)}</p>{/if}
+				{#if ed.edit}<StatusLine {ed} />{/if}
+			</div>
+			<IconButton icon="panel" label="Hide the editing tools (H)" onclick={() => ed.setToolsHidden(true)} />
+		</div>
+		<div class="flex gap-2">
+			<IconButton icon="undo" label="Undo" title="Undo (⌘Z)" disabled={!ed.session.canUndo || ed.readOnly} onclick={() => ed.session.undo()} />
+			<IconButton icon="redo" label="Redo" title="Redo (⇧⌘Z)" disabled={!ed.session.canRedo || ed.readOnly} onclick={() => ed.session.redo()} />
+			<Button class="ml-auto" disabled={!ed.edit} title="Export (E)" onclick={() => (ed.exporting = true)}>Export</Button>
+		</div>
+		<Notices {ed} />
+	</header>
+
+	<!-- The histogram and how the photo is viewed: fixed, the tools scroll below. -->
+	<div class="shrink-0 border-b border-line px-4 pb-2">
+		<!-- Without WebGPU the server counts the histogram and paints the overlays into its preview
+		     (`tonality_worker::overlays`); the measuring tools still need the picture here. -->
+		<div class="transition-opacity {ed.painting ? 'opacity-30' : ''}" title={ed.painting ? 'Paused while painting' : undefined}>
+			<Histogram data={ed.histogram} clipHigh={ed.clipHigh} clipLow={ed.clipLow} ontoggle={(w) => { if (w === 'high') ed.clipHigh = !ed.clipHigh; else ed.clipLow = !ed.clipLow; ed.schedule(); }} />
+		</div>
+		{#if !ed.fallback}
+			<details class="mt-1">
+				<summary class="flex min-h-6 cursor-pointer items-center text-xs text-fg-2">Measure</summary>
+				<div class="mt-1">
+					<Readout readings={ed.readings} probing={ed.probing} onprobe={(on) => (ed.probing = on)} probed={!!ed.probePoint} onclear={ed.clearProbe} title="{ed.meta?.fileName ?? 'photo'} · {SPACE_LABELS[ed.displaySpace]}" />
+				</div>
+			</details>
+		{/if}
+		<div class="mt-1 flex flex-wrap items-center justify-between gap-2">
+			<div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Viewing aids">
+				<Chip pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }}>Focus peaking</Chip>
+				{#if !ed.fallback}
+					{#if ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
+						<Chip pressed={ed.peakSubject} title="Peak only on the subject: is the subject sharp?" onclick={() => { ed.peakSubject = !ed.peakSubject; ed.applyPeaking(); }}>Subject</Chip>
+					{/if}
+					<Chip pressed={ed.loupeOver} title="The detail at full resolution, over the photo (Z opens Sharpening and noise's own)" onclick={() => (ed.loupeOver = !ed.loupeOver)}>Loupe</Chip>
+					{#if hasModule(ed.capabilities, 'proof')}
+						<Chip pressed={ed.proofView.on} title="Soft proof: how the photo will look printed through a printer profile, and what the print can't hold" onclick={() => { ed.proofView.on = !ed.proofView.on; ed.schedule(true); }}>Soft proof</Chip>
+					{/if}
+					<Chip pressed={ed.split} title="The compared version — as shot until you choose one in History — left of a line you can drag, the edit right of it" onclick={() => ed.setSplit(!ed.split)}>Split</Chip>
+					{#if ed.cameraOffered}
+						<Chip pressed={ed.showCamera} title="The camera's own rendering beside the edit" onclick={() => { ed.showCamera = !ed.showCamera; if (ed.showCamera) ed.split = false; ed.schedule(); }}>Camera's rendering</Chip>
+					{/if}
+					{#if ed.meta?.info.afPoint}
+						<Chip pressed={ed.showAfPoint} onclick={() => (ed.showAfPoint = !ed.showAfPoint)}>AF point</Chip>
+					{/if}
+				{/if}
+			</div>
+			<!-- "Output", not "Display": the space decides the export as well as the screen. -->
+			<div class="flex items-center gap-1" role="radiogroup" aria-label="Viewing and exporting in" title="The colour space the photo is shown and exported in">
+				<span class="pr-0.5 text-xs text-muted">Output</span>
+				{#each ['srgb', 'display-p3'] as const as sp (sp)}
+					<Chip checked={ed.displaySpace === sp} title="View and export in {SPACE_LABELS[sp]}" onclick={() => ed.setOutputSpace(sp)}>{sp === 'srgb' ? 'sRGB' : 'P3'}</Chip>
+				{/each}
+				<Info term="colour-space" label="sRGB and Display P3" />
+			</div>
+		</div>
+		{#if ed.cameraOffered}
+			<div class="mt-1 flex flex-wrap items-center gap-1.5">
+				<Chip disabled={ed.matching || ed.readOnly} title="Set this photo's look — tone rendering, tone curve, saturation, colour grading and the mixer — to match the camera's own rendering; crop, lens, detail and masks are kept" onclick={() => ed.matchToCamera()}>{ed.matching ? 'Matching…' : 'Match the camera'}</Chip>
+				<Info term="match-camera" label="Match the camera" />
+				{#if ed.matchNote}<span class="text-xs text-fg-2" role="status">{ed.matchNote}</span>{/if}
+			</div>
+		{/if}
+		{#if ed.proofView.on && !ed.fallback && hasModule(ed.capabilities, 'proof')}<div class="mt-1"><ProofControls value={ed.proofView.options} onchange={ed.setProof} /></div>{/if}
+	</div>
+
+	<div class="min-h-0 flex-1 overflow-y-auto pr-4 pb-3 pl-3">
+		{#each ed.groups as g (g.id)}
+			{#if g.tools.length === 1}
+				<!-- A group of one tool is that tool: a menu with nothing under it to tell apart. -->
+				{@render tool(ed.sectionById(g.tools[0]), false)}
+			{:else}
+				<details
+					id="group-{g.id}"
+					class="group/g border-t border-line py-1"
+					open={openGroups.has(g.id) || g.tools.some((id) => ed.openSections.has(id))}
+					ontoggle={(e) => rememberGroup(g.id, (e.currentTarget as HTMLDetailsElement).open)}
+				>
+					<summary class="flex min-h-10 cursor-pointer list-none items-start gap-1.5 py-1 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] before:mt-0.5 group-open/g:before:rotate-90">
+						<span class="grid">
+							<span class="text-base font-semibold text-fg">{g.label}</span>
+							<span class="text-xs text-fg-2">{subtitle(g, ed.sections)}</span>
+						</span>
+					</summary>
+					<!-- The group's tools, set in under it: a rule and an indent say whose they are. -->
+					<div class="mt-0.5 ml-1 border-l border-line pl-2">
+						{#each g.tools as id (id)}{@render tool(ed.sectionById(id), true)}{/each}
+					</div>
+				</details>
+			{/if}
+		{/each}
+		<button type="button" class="mt-3 min-h-8 text-xs text-fg-2 underline underline-offset-2" onclick={() => (ed.showShortcuts = true)}>Keyboard shortcuts (?)</button>
+	</div>
+</aside>
