@@ -1,5 +1,10 @@
 name: ci
-on: [push, pull_request]
+# On a release tag and by hand only (the owner, 2026-12-01): Actions minutes are kept for major releases. Every other
+# push is checked locally first (docs/ARCHITECTURE.md, "Before pushing"; `./dev/release-check` before a release).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: {}
 # Pinned to 24.04: since ubuntu-latest moved to 26.04 its runners have failed to reach Ubuntu's mirror at all
 # (every apt-get on 2026-11-11, three tries each). Try ubuntu-latest again before relying on it.
 jobs:
