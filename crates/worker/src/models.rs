@@ -83,10 +83,11 @@ pub const MODELS: &[Model] = &[
 ];
 
 /// An add-on: a model no image ships, which each server builds for itself from its recipe in the repository's
-/// `addons/` (`./install --add-on <id>`; docs/MODULES.md, "Add-ons"). The build downloads the weights from their
-/// publisher, exports them, generates the graph's code and compiles a `tonality-ml` with it; what it leaves is a
-/// folder `<add-ons>/<id>/` with that program, the weights and a stamp. The program answers every task the stock
-/// `tonality-ml` does, so the worker simply runs it in the stock one's place (`ml::Ml::discover`).
+/// `addons/` (`./install --add-on <id>,…`; docs/MODULES.md, "Add-ons"). Each recipe downloads its weights from their
+/// publisher and exports them; one build then compiles a single `tonality-ml` with every chosen add-on in it
+/// (`addons/Dockerfile`). What it leaves in `<add-ons>/` is that program, each add-on's weights and a stamp listing
+/// them. The program answers every task the stock `tonality-ml` does, so the worker simply runs it in the stock
+/// one's place (`ml::Ml::discover`).
 pub struct AddOn {
     pub id: &'static str,
     pub name: &'static str,
@@ -97,26 +98,38 @@ pub struct AddOn {
     pub cost: &'static str,
 }
 
-pub const ADD_ONS: &[AddOn] = &[AddOn {
-    id: "depth-da3",
-    name: "Depth Anything 3 Metric-Large",
-    enables: "Finer depth, in metres, and its own sky mask, in place of the built-in depth: the depth mask, lens blur and haze by distance",
-    licence: "Apache-2.0 (ByteDance Seed); built on this server from the publisher's weights",
-    restrictions: None,
-    cost: "1.3 GB download; about 0.6 s a photo and 3 GB of GPU memory on a recent GPU",
-}];
+pub const ADD_ONS: &[AddOn] = &[
+    AddOn {
+        id: "depth-da3",
+        name: "Depth Anything 3 Metric-Large",
+        enables: "Finer depth, in metres, and its own sky mask, in place of the built-in depth: the depth mask, lens blur and haze by distance",
+        licence: "Apache-2.0 (ByteDance Seed); built on this server from the publisher's weights",
+        restrictions: None,
+        cost: "1.3 GB download; about 0.6 s a photo and 3 GB of GPU memory on a recent GPU",
+    },
+    AddOn {
+        id: "matte-vitmatte",
+        name: "ViTMatte",
+        enables: "The subject mask's edge refined by a matting model: hair and soft edges kept, not cut",
+        licence: "MIT code, weights marked Apache-2.0 (Hust Vision Lab); built on this server from the publisher's weights",
+        restrictions: Some(
+            "Trained on Adobe's Composition-1k, whose terms are understood to limit models trained on it to non-commercial use",
+        ),
+        cost: "0.4 GB download; about 2 s a photo on a recent GPU (run in full precision)",
+    },
+];
 
-/// The stamp an add-on's build writes beside its program: which add-on, for which Tonalité and converter. The
-/// program is a whole `tonality-ml`, so it must be the same version as the worker that starts it: the installer
-/// rebuilds add-ons whenever it rebuilds the image.
+/// The stamp the add-ons' build writes beside the program: which add-ons are in it, for which Tonalité and converter.
+/// The program is a whole `tonality-ml`, so it must be the same version as the worker that starts it: the installer
+/// rebuilds the add-ons whenever it rebuilds the image.
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct AddOnStamp {
-    pub add_on: String,
+    pub add_ons: Vec<String>,
     pub version: String,
     pub converter: String,
 }
 
-/// The file names inside an add-on's folder.
+/// The file names in the add-ons' folder.
 pub const ADD_ON_PROGRAM: &str = "tonality-ml";
 pub const ADD_ON_STAMP: &str = "add-on.json";
 
@@ -125,25 +138,32 @@ pub fn add_ons_dir() -> PathBuf {
     std::env::var_os("TONALITY_ADD_ONS").map_or_else(|| PathBuf::from("/addons"), PathBuf::from)
 }
 
-/// Where an add-on stands in `dir`: built for this version (its program's path), built for another, or absent.
-pub fn add_on(dir: &Path, id: &str) -> (State, Option<PathBuf>) {
-    let folder = dir.join(id);
-    let program = folder.join(ADD_ON_PROGRAM);
-    if !program.is_file() {
-        return (State::NotBuilt, None);
-    }
-    let stamp: Option<AddOnStamp> = std::fs::read(folder.join(ADD_ON_STAMP))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok());
-    match stamp {
-        Some(s)
-            if s.add_on == id
-                && s.version == env!("CARGO_PKG_VERSION")
-                && s.converter == CONVERTER =>
-        {
-            (State::Installed, Some(program))
+/// The add-ons' program in `dir`, when one was built there for this version and converter, with the add-ons in it.
+pub fn add_on_program(dir: &Path) -> Option<(PathBuf, Vec<String>)> {
+    let program = dir.join(ADD_ON_PROGRAM);
+    let stamp: AddOnStamp =
+        serde_json::from_slice(&std::fs::read(dir.join(ADD_ON_STAMP)).ok()?).ok()?;
+    (program.is_file()
+        && stamp.version == env!("CARGO_PKG_VERSION")
+        && stamp.converter == CONVERTER)
+        .then_some((program, stamp.add_ons))
+}
+
+/// Where an add-on stands in `dir`: in a program built for this version, in one built for another, or absent.
+pub fn add_on(dir: &Path, id: &str) -> State {
+    let listed = |s: &AddOnStamp| s.add_ons.iter().any(|a| a == id);
+    match add_on_program(dir) {
+        Some((_, ids)) if ids.iter().any(|a| a == id) => State::Installed,
+        _ => {
+            let stamp: Option<AddOnStamp> = std::fs::read(dir.join(ADD_ON_STAMP))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok());
+            if stamp.as_ref().is_some_and(listed) {
+                State::NeedsUpdate
+            } else {
+                State::NotBuilt
+            }
         }
-        _ => (State::NeedsUpdate, None),
     }
 }
 
@@ -233,7 +253,7 @@ pub fn status(image: Option<&Path>, user: &Path, add_ons: &Path) -> Vec<Status> 
         })
         .collect();
     list.extend(ADD_ONS.iter().map(|a| {
-        let (state, _) = add_on(add_ons, a.id);
+        let state = add_on(add_ons, a.id);
         Status {
             id: a.id,
             name: a.name,
@@ -302,50 +322,70 @@ mod tests {
         );
     }
 
-    /// An add-on counts only when its program is there with a stamp for this add-on, this version and this
-    /// converter; otherwise the list says how to build it, and the worker keeps the stock program.
+    /// One program holds the add-ons built; each counts only when the stamp beside it lists it, for this version and
+    /// converter. Otherwise the list says how to build it, and the worker keeps the stock program.
     #[test]
-    fn finds_an_add_on_built_for_this_version() {
+    fn finds_the_add_ons_built_for_this_version() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
-        let id = ADD_ONS[0].id;
-        let stamp = |version: &str| {
+        let (da3, vitmatte) = ("depth-da3", "matte-vitmatte");
+        let stamp = |ids: &[&str], version: &str| {
             serde_json::to_vec(&AddOnStamp {
-                add_on: id.into(),
+                add_ons: ids.iter().map(|s| s.to_string()).collect(),
                 version: version.into(),
                 converter: CONVERTER.into(),
             })
             .unwrap()
         };
-        let listed = |dir: &Path| {
+        let listed = |id: &str| {
             status(None, dir, dir)
                 .into_iter()
                 .find(|s| s.id == id)
                 .map(|s| (s.state, s.command))
                 .unwrap()
         };
-        assert_eq!(add_on(dir, id), (State::NotBuilt, None));
+        assert_eq!(add_on(dir, da3), State::NotBuilt);
         assert_eq!(
-            listed(dir),
-            (State::NotBuilt, Some(format!("./install --add-on {id}")))
+            listed(da3),
+            (State::NotBuilt, Some(format!("./install --add-on {da3}")))
         );
 
-        std::fs::create_dir_all(dir.join(id)).unwrap();
-        std::fs::write(dir.join(id).join(ADD_ON_PROGRAM), b"#!").unwrap();
-        assert_eq!(add_on(dir, id).0, State::NeedsUpdate, "no stamp");
-        std::fs::write(dir.join(id).join(ADD_ON_STAMP), stamp("0.0.0")).unwrap();
-        assert_eq!(add_on(dir, id).0, State::NeedsUpdate, "another version");
+        std::fs::write(dir.join(ADD_ON_PROGRAM), b"#!").unwrap();
+        assert_eq!(add_on(dir, da3), State::NotBuilt, "a program, no stamp");
+        std::fs::write(dir.join(ADD_ON_STAMP), stamp(&[da3], "0.0.0")).unwrap();
+        assert_eq!(
+            add_on(dir, da3),
+            State::NeedsUpdate,
+            "built for another version"
+        );
+        assert_eq!(add_on_program(dir), None);
 
         std::fs::write(
-            dir.join(id).join(ADD_ON_STAMP),
-            stamp(env!("CARGO_PKG_VERSION")),
+            dir.join(ADD_ON_STAMP),
+            stamp(&[da3], env!("CARGO_PKG_VERSION")),
+        )
+        .unwrap();
+        assert_eq!(add_on(dir, da3), State::Installed);
+        assert_eq!(
+            add_on(dir, vitmatte),
+            State::NotBuilt,
+            "not in this program"
+        );
+        assert_eq!(listed(da3), (State::Installed, None));
+        assert_eq!(
+            add_on_program(dir),
+            Some((dir.join(ADD_ON_PROGRAM), vec![da3.to_string()]))
+        );
+
+        std::fs::write(
+            dir.join(ADD_ON_STAMP),
+            stamp(&[da3, vitmatte], env!("CARGO_PKG_VERSION")),
         )
         .unwrap();
         assert_eq!(
-            add_on(dir, id),
-            (State::Installed, Some(dir.join(id).join(ADD_ON_PROGRAM)))
+            (add_on(dir, da3), add_on(dir, vitmatte)),
+            (State::Installed, State::Installed)
         );
-        assert_eq!(listed(dir), (State::Installed, None));
     }
 
     /// Every model names a licence, and no weights without one are listed: downloading does not create a

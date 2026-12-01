@@ -865,22 +865,31 @@ if (( ! first )) && [[ -n "$old" && "$old" != "$new_id" ]]; then
 fi
 docker tag "$tag" "tonality:installed-$project"
 
-# The add-ons, after the image and from the same clone: each is a tonality-ml with a stronger model in it, so it
-# must match the server it runs beside (crates/worker/src/models.rs checks its stamp). Built into a fresh folder
-# that replaces the old one only once the build has worked.
+# The add-ons, after the image and from the same clone (addons/README.md): each recipe exports its model to ONNX,
+# then one build compiles a single tonality-ml with all of them in it, which must match the server it runs beside
+# (crates/worker/src/models.rs checks its stamp). Built into a fresh folder that replaces the old one only once the
+# build has worked; the exports are deleted after.
 if (( ${#add_ons[@]} )); then
   [[ "$target" == ml ]] || die "Add-ons take over from the models: they need the masks module (--modules …,masks)."
+  exports="$dir/.addons-export"
+  rm -rf "$exports" "$dir/addons.new"
+  mkdir -p "$exports"
   for id in "${add_ons[@]}"; do
     say ""
-    say "Building the add-on $id (addons/$id): the first time, it downloads the model and converts it, which takes a while …"
-    rm -rf "$dir/addons/$id.new"
-    docker build -f "$here/addons/$id/Dockerfile" --output "type=local,dest=$dir/addons/$id.new" "$here" \
-      || die "The add-on $id didn't build (above). The image is installed; run ./install again to retry the add-on."
-    # Readable by the server's user, whoever it is (the build writes the folder for the one who ran it).
-    chmod -R a+rX "$dir/addons/$id.new"
-    rm -rf "$dir/addons/$id"
-    mv "$dir/addons/$id.new" "$dir/addons/$id"
+    say "Exporting the add-on $id (addons/$id): the first time, it downloads the model and converts it, which takes a while …"
+    docker build -f "$here/addons/$id/Dockerfile" --output "type=local,dest=$exports/$id" "$here" \
+      || die "The add-on $id didn't export (above). The image is installed; run ./install again to retry the add-ons."
+    mv "$exports/$id/$id.onnx" "$exports/$id.onnx" && rmdir "$exports/$id"
   done
+  say ""
+  say "Compiling tonality-ml with the add-ons ${S[add_ons]} …"
+  docker build -f "$here/addons/Dockerfile" --build-context "onnx=$exports" --build-arg "ADD_ONS=${S[add_ons]}" \
+    --output "type=local,dest=$dir/addons.new" "$here" \
+    || die "The add-ons didn't compile (above). The image is installed; run ./install again to retry the add-ons."
+  # Readable by the server's user, whoever it is (the build writes the folder for the one who ran it).
+  chmod -R a+rX "$dir/addons.new"
+  rm -rf "$dir/addons" "$exports"
+  mv "$dir/addons.new" "$dir/addons"
 fi
 
 # With --config, a tonality.toml written by an earlier run is removed, unless it is the configuration itself.

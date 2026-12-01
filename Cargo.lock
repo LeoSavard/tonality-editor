@@ -7261,6 +7261,7 @@ dependencies = [
  "tonality-ml-da3",
  "tonality-ml-depth",
  "tonality-ml-multiclass",
+ "tonality-ml-vitmatte",
  "tonality-ml-yunet",
  "zune-jpeg",
 ]
@@ -7295,6 +7296,15 @@ name = "tonality-ml-multiclass"
 version = "0.1.0"
 dependencies = [
  "burn",
+ "burn-store",
+]
+
+[[package]]
+name = "tonality-ml-vitmatte"
+version = "0.1.0"
+dependencies = [
+ "burn",
+ "burn-onnx",
  "burn-store",
 ]
 

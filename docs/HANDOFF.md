@@ -21,6 +21,19 @@ back"). Where it stands is the next section.
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
 
+## Add-ons: one program, DA3 and ViTMatte (2026-12-01), branch `ux-build`
+
+Models Tonalité can't redistribute come in as add-ons a server builds for itself (addons/README.md). Each recipe now
+only exports its model to ONNX; `addons/Dockerfile` compiles one `tonality-ml` with every add-on chosen, stamped with
+their ids, the version and the converter; the worker runs it in the stock one's place (`models::add_on_program`).
+Two exist: `depth-da3` (Depth Anything 3 Metric-Large) and `matte-vitmatte` (the subject mask's edge refined by
+ViTMatte in a 20 px band around BiRefNet's edge, in f32 on the f16 device: f16 drifted by up to 0.07 on soft edges).
+On three local photos ViTMatte changed 0.7–2.7 % of pixels: a bench's slats resolved, a rock's edge more natural,
+and the out-of-focus edges of a child's arms and the table soft where BiRefNet cut them hard. Waiting on the owner:
+whether that reads better in edits, on live (both add-ons there); the band width (`BAND` in `crates/ml/src/lib.rs`)
+is the knob if not. The warm-up (`ml::warm_in_background`) runs every model once when the program or weights change.
+Next: BiRefNet HR (2048²) as an add-on, if its export fits in memory with the low-memory exporter.
+
 ## The style guide (2026-12-01), branch `ux-build`
 
 The owner asked for a strong style guide so the look stops drifting between updates, and for the phone's photo to

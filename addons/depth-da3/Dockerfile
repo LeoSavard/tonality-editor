@@ -1,15 +1,9 @@
 # syntax=docker/dockerfile:1
 # SPDX-License-Identifier: Apache-2.0
-# The add-on depth-da3 (addons/README.md): Depth Anything 3 Metric-Large in place of the built-in depth. Built on
-# the server that asks for it, never published: `./install --add-on depth-da3` runs
-#
-#   docker build -f addons/depth-da3/Dockerfile --output type=local,dest=<install>/addons/depth-da3 .
-#
-# from the repository's root. It downloads the publisher's code and weights (pinned below), exports the network to
-# ONNX, has burn-onnx generate its graph's Rust and compiles a tonality-ml with it (feature `depth-da3`). The output
-# is three files: that tonality-ml, the weights (depth-da3.bpk) and a stamp (add-on.json) naming the version and the
-# converter, which the worker checks before running it (crates/worker/src/models.rs, `add_on`). Python, PyTorch and
-# the Rust toolchain stay in the build's layers.
+# The add-on depth-da3 (addons/README.md): Depth Anything 3 Metric-Large in place of the built-in depth. This recipe
+# downloads the publisher's code and weights (pinned below) and exports the network to ONNX (/depth-da3.onnx);
+# addons/Dockerfile then compiles it into tonality-ml with the other add-ons chosen. Run by ./install --add-on
+# depth-da3, never published. Python and PyTorch stay in the build's layers.
 
 # The publisher's code (ByteDance-Seed/Depth-Anything-3, Apache-2.0) and the model's weights
 # (depth-anything/DA3METRIC-LARGE, Apache-2.0), both pinned.
@@ -26,27 +20,13 @@ RUN pip install --no-cache-dir --root-user-action=ignore --index-url https://dow
       "numpy<2" einops==0.8.1 omegaconf==2.3.0 safetensors==0.6.2 packaging pillow addict==2.4.0 onnx==1.23.0 onnxsim==0.7.3
 COPY --from=sources /da3 /da3
 COPY --from=sources /w/model.safetensors /w/
-COPY addons/depth-da3/export.py /w/
+COPY addons/depth-da3/export.py addons/simplify.py /w/
 # Simplified at its fixed input, as the Dockerfile does for the shipped models: it resolves the shapes burn-onnx
 # can't import.
 RUN cd /w && python export.py model.safetensors /da3 raw.onnx 504 \
- && onnxsim raw.onnx da3.onnx --overwrite-input-shape 1,3,504,504 \
+ && python simplify.py raw.onnx da3.onnx image 1,3,504,504 \
  && rm raw.onnx model.safetensors
 
-# tonality-ml with the add-on's graph, from this checkout, so it matches the server it runs beside.
-FROM rust:1-trixie AS build
-WORKDIR /src
-COPY . .
-COPY --from=export /w/da3.onnx /w/da3.onnx
-RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target/addon-depth-da3 \
-    export CARGO_TARGET_DIR=/src/target/addon-depth-da3 TONALITY_DA3_ONNX=/w/da3.onnx \
- && cargo build --release -p tonality-ml --features depth-da3 --bin tonality-ml \
- && mkdir /out && cp "$CARGO_TARGET_DIR/release/tonality-ml" /out/tonality-ml \
- && cp "$(find "$CARGO_TARGET_DIR/release/build" -path '*/out/da3/da3.bpk' -newer /w/da3.onnx | head -1)" /out/depth-da3.bpk \
- && version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" \
- && converter="$(sed -n 's/^pub const CONVERTER: &str = "\(.*\)";/\1/p' crates/worker/src/models.rs)" \
- && printf '{"add_on":"depth-da3","version":"%s","converter":"%s"}\n' "$version" "$converter" > /out/add-on.json \
- && cat /out/add-on.json
 
 FROM scratch
-COPY --from=build /out/ /
+COPY --from=export /w/da3.onnx /depth-da3.onnx

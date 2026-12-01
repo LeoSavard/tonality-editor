@@ -96,13 +96,9 @@ impl Ml {
         }
         // A built add-on is a whole `tonality-ml` with a stronger model in it: it runs in the stock one's place,
         // with the same shipped weights (`models::AddOn`). One built for another version is left alone.
-        let program = match crate::models::ADD_ONS.iter().find_map(|a| {
-            crate::models::add_on(&crate::models::add_ons_dir(), a.id)
-                .1
-                .map(|p| (a, p))
-        }) {
-            Some((a, p)) => {
-                tracing::info!("the add-on {} ({}) runs the models", a.id, a.name);
+        let program = match crate::models::add_on_program(&crate::models::add_ons_dir()) {
+            Some((p, ids)) => {
+                tracing::info!("the add-ons [{}] run the models", ids.join(", "));
                 p
             }
             None => program,

@@ -135,6 +135,12 @@ models they fetch:
   weights https://huggingface.co/depth-anything/DA3METRIC-LARGE (revision `4010e39`). The DA3 Large, Giant and
   Nested weights are CC BY-NC 4.0 and not used. Paper: Lin et al., "Depth Anything 3: Recovering the Visual Space
   from Any Views", arXiv 2511.10647, 2025.
+- **ViTMatte** (add-on `matte-vitmatte`) — code MIT, Copyright (c) 2023 Hust Vision Lab. Source:
+  https://github.com/hustvl/ViTMatte; weights https://huggingface.co/hustvl/vitmatte-base-composition-1k (revision
+  `bf486d0`, card metadata apache-2.0), loaded and exported through Hugging Face transformers (Apache-2.0). Trained on
+  Adobe's Composition-1k, whose dataset terms are understood to limit models trained on it to non-commercial use:
+  the reason it is an add-on, built by each server for its own use. Paper: Yao et al., "ViTMatte: Boosting Image
+  Matting with Pretrained Plain Vision Transformers", Information Fusion, 2024.
 
 ## exrs (`exr` crate) — BSD-3-Clause
 Copyright (c) 2020 Johannes Vollmer and contributors. Used unmodified from crates.io to write OpenEXR files

@@ -15,7 +15,7 @@
 #   parity   fixtures, native renders, the browser's renders on this GPU and on SwiftShader, both compared;
 #            levels-check
 #   install  dev/test-install, the installer against a stand-in docker
-#   addons   every recipe in addons/ built from this checkout, its stamp naming this version and converter
+#   addons   every recipe in addons/ exported from this checkout, and one tonality-ml compiled with all of them
 #   smoke    every case of dev/release/smoke.tsv, each profile against a fresh server: a fresh state, a fresh
 #            render cache and fresh copies of the fixtures (dev/release/fixtures.tsv); the Immich profiles also
 #            start the stand-in (web/scripts/immich-stub.mjs)
@@ -146,16 +146,22 @@ fi
 # ---------- install
 has "$stages" install && step install test-install ./dev/test-install
 
-# ---------- add-ons: every recipe still builds from this checkout, and stamps itself for this version and converter
-# (addons/README.md). The first build of one downloads and converts its model; later ones reuse Docker's cache.
+# ---------- add-ons: every recipe still exports from this checkout, and one tonality-ml compiles with all of them in
+# it, its stamp naming them, this version and the converter (addons/README.md). The first export of one downloads and
+# converts its model; later ones reuse Docker's cache.
 if has "$stages" addons; then
   version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
   converter="$(sed -n 's/^pub const CONVERTER: &str = "\(.*\)";/\1/p' crates/worker/src/models.rs)"
+  exports="$run/addons/onnx"; ids=""; listed=""
+  mkdir -p "$exports"
   for recipe in addons/*/Dockerfile; do
     id="$(basename "$(dirname "$recipe")")"
-    step addons "$id" bash -c 'docker build -q -f "$1" --output "type=local,dest=$2" . && grep -qF "\"add_on\":\"$3\",\"version\":\"$4\",\"converter\":\"$5\"" "$2/add-on.json" && cat "$2/add-on.json"' _ \
-      "$recipe" "$run/addons/$id" "$id" "$version" "$converter"
+    step addons "export-$id" bash -c 'docker build -q -f "$1" --output "type=local,dest=$2/$3" . && mv "$2/$3/$3.onnx" "$2/" && ls -la "$2/$3.onnx"' _ \
+      "$recipe" "$exports" "$id"
+    ids="$ids${ids:+,}$id"; listed="$listed${listed:+,}\"$id\""
   done
+  step addons program bash -c 'docker build -q -f addons/Dockerfile --build-context "onnx=$1" --build-arg "ADD_ONS=$2" --output "type=local,dest=$3" . && grep -qF "{\"add_ons\":[$4],\"version\":\"$5\",\"converter\":\"$6\"}" "$3/add-on.json" && cat "$3/add-on.json" && ls -la "$3"' _ \
+    "$exports" "$ids" "$run/addons/program" "$listed" "$version" "$converter"
 fi
 
 # ---------- smoke and crawl, one server profile at a time

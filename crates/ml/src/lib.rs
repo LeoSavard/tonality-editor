@@ -24,6 +24,8 @@ mod models {
     pub use tonality_ml_da3 as da3;
     pub use tonality_ml_depth as depth;
     pub use tonality_ml_multiclass as multiclass;
+    #[cfg(feature = "matte-vitmatte")]
+    pub use tonality_ml_vitmatte as vitmatte;
     pub use tonality_ml_yunet as yunet;
 }
 pub mod resample;
@@ -119,6 +121,8 @@ pub struct Ml {
     multiclass: Option<multiclass::Model>,
     #[cfg(feature = "depth-da3")]
     da3: Option<models::da3::Model>,
+    #[cfg(feature = "matte-vitmatte")]
+    vitmatte: Option<models::vitmatte::Model>,
 }
 
 impl Ml {
@@ -146,6 +150,8 @@ impl Ml {
             multiclass: None,
             #[cfg(feature = "depth-da3")]
             da3: None,
+            #[cfg(feature = "matte-vitmatte")]
+            vitmatte: None,
         })
     }
 
@@ -210,7 +216,67 @@ impl Ml {
         let input = self.tensor(input, [1, 3, SIZE, SIZE]);
         let logits = read(self.birefnet()?.forward(input))?;
         let alpha: Vec<f32> = logits.iter().map(|l| 1.0 / (1.0 + (-l).exp())).collect();
+        #[cfg(feature = "matte-vitmatte")]
+        let alpha = self.matte_vitmatte(&small, &alpha, SIZE)?;
         Ok(planes(&alpha, SIZE, 1, (w, h), long_edge))
+    }
+
+    /// The add-on `matte-vitmatte`: the subject mask's edge refined by ViTMatte (docs/research/matting.md). A trimap
+    /// from the mask — its two sides eroded by `BAND` as sure subject and sure background, the band between them
+    /// unknown — and ViTMatte decides the band from the photo: hair and soft edges kept, not cut. Run in full
+    /// precision even on an f16 device (its weights left f32): in f16 its soft edges drifted by up to a third.
+    #[cfg(feature = "matte-vitmatte")]
+    fn matte_vitmatte(&mut self, small: &[f32], alpha: &[f32], size: usize) -> Result<Vec<f32>> {
+        /// Half the unknown band's width, in pixels of the 1024² mask.
+        const BAND: usize = 10;
+        let subject: Vec<bool> = alpha.iter().map(|a| *a >= 0.5).collect();
+        let background: Vec<bool> = subject.iter().map(|s| !s).collect();
+        let (sure, never) = (erode(&subject, size, BAND), erode(&background, size, BAND));
+        if sure.iter().zip(&never).all(|(s, n)| *s || *n) {
+            return Ok(alpha.to_vec()); // no edge to refine
+        }
+        // RGB at mean and std 0.5, as its preprocessor does, and the trimap at 0, 128/255, 1.
+        let plane = size * size;
+        let mut input = vec![0f32; 4 * plane];
+        for (i, px) in small.as_chunks::<3>().0.iter().enumerate() {
+            for c in 0..3 {
+                input[c * plane + i] = (px[c] / 255.0 - 0.5) / 0.5;
+            }
+            input[3 * plane + i] = if sure[i] {
+                1.0
+            } else if never[i] {
+                0.0
+            } else {
+                128.0 / 255.0
+            };
+        }
+        let x = self.tensor(input, [1, 4, size, size]).cast(DType::F32);
+        let refined = read(self.vitmatte_model()?.forward(x))?;
+        Ok((0..plane)
+            .map(|i| {
+                if sure[i] {
+                    1.0
+                } else if never[i] {
+                    0.0
+                } else {
+                    refined[i].clamp(0.0, 1.0)
+                }
+            })
+            .collect())
+    }
+
+    #[cfg(feature = "matte-vitmatte")]
+    fn vitmatte_model(&mut self) -> Result<&models::vitmatte::Model> {
+        if self.vitmatte.is_none() {
+            let path = std::env::current_exe()?.with_file_name("matte-vitmatte.bpk");
+            // Its weights stay f32 whatever the device: see `matte_vitmatte`.
+            self.vitmatte = Some(self.load_file_as(
+                models::vitmatte::Model::new(&self.device),
+                &path,
+                false,
+            )?);
+        }
+        Ok(self.vitmatte.as_ref().expect("just loaded"))
     }
 
     /// Hair, skin and clothing: one channel per [`PARTS`] entry, summing to 255, `long_edge` at most.
@@ -319,14 +385,20 @@ impl Ml {
         self.load_file(model, &self.dir.join(format!("{name}.bpk")))
     }
 
-    fn load_file<M: ModuleSnapshot>(&self, mut model: M, path: &Path) -> Result<M> {
+    fn load_file<M: ModuleSnapshot>(&self, model: M, path: &Path) -> Result<M> {
+        self.load_file_as(model, path, self.half)
+    }
+
+    /// `load_file`, with the weights cast to f16 or left as stored: a model that needs full precision on an f16
+    /// device is loaded with `half` false and fed f32 inputs.
+    fn load_file_as<M: ModuleSnapshot>(&self, mut model: M, path: &Path, half: bool) -> Result<M> {
         ensure!(
             path.is_file(),
             "{} is missing: run dev/ml-models",
             path.display()
         );
         let mut store = BurnpackStore::from_file(path);
-        if self.half {
+        if half {
             store = store.with_from_adapter(HalfExceptLayerNorm);
         }
         model
@@ -376,6 +448,41 @@ fn imagenet(picture: &Picture, (w, h): (usize, usize), size: usize) -> Vec<f32> 
         }
     }
     input
+}
+
+/// `mask` with every pixel within `r` (a square) of one that isn't set cleared.
+#[cfg_attr(not(feature = "matte-vitmatte"), allow(dead_code))]
+fn erode(mask: &[bool], size: usize, r: usize) -> Vec<bool> {
+    let not: Vec<bool> = mask.iter().map(|m| !m).collect();
+    dilate(&not, size, r).iter().map(|d| !d).collect()
+}
+
+/// `mask` with every pixel within `r` (a square) of a set one set: separable, by running counts along rows, then
+/// along columns.
+#[cfg_attr(not(feature = "matte-vitmatte"), allow(dead_code))]
+fn dilate(mask: &[bool], size: usize, r: usize) -> Vec<bool> {
+    let pass = |src: &[bool], step: usize, stride: usize| {
+        let mut out = vec![false; src.len()];
+        for line in 0..size {
+            let at = |i: usize| line * stride + i * step;
+            let mut count = 0usize;
+            for i in 0..size.min(r + 1) {
+                count += src[at(i)] as usize;
+            }
+            for i in 0..size {
+                out[at(i)] = count > 0;
+                if i + r + 1 < size {
+                    count += src[at(i + r + 1)] as usize;
+                }
+                if i >= r {
+                    count -= src[at(i - r)] as usize;
+                }
+            }
+        }
+        out
+    };
+    let rows = pass(mask, 1, size);
+    pass(&rows, size, 1)
 }
 
 fn read<const D: usize>(t: Tensor<D>) -> Result<Vec<f32>> {
