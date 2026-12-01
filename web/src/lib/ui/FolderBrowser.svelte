@@ -68,19 +68,19 @@ Names only: nothing is decoded or written by looking. -->
 		</div>
 		{#if listing && root !== null}
 			<nav class="mt-4 mb-2 flex flex-wrap items-center gap-x-1 text-sm text-fg-2" aria-label="Folder">
-				<button type="button" class="min-h-11 underline underline-offset-4 pointer-fine:min-h-8" onclick={() => show(root!)}>{listing.root}</button>
+				<button type="button" class="min-h-control underline underline-offset-4" onclick={() => show(root!)}>{listing.root}</button>
 				{#each crumbs as c, i (i)}
 					<span aria-hidden="true">/</span>
-					<button type="button" class="min-h-11 underline underline-offset-4 pointer-fine:min-h-8" onclick={() => show(root!, crumbs.slice(0, i + 1).join('/'))}>{c}</button>
+					<button type="button" class="min-h-control underline underline-offset-4" onclick={() => show(root!, crumbs.slice(0, i + 1).join('/'))}>{c}</button>
 				{/each}
 			</nav>
 			<ul class="grid gap-1 text-sm">
 				{#each listing.folders as f (f)}
-					<li><button type="button" class="flex min-h-11 w-full items-center truncate rounded bg-panel px-3 text-left hover:bg-raised" onclick={() => show(root!, listing!.dir ? `${listing!.dir}/${f}` : f)}>📁 {f}</button></li>
+					<li><button type="button" class="flex min-h-control w-full items-center truncate rounded-control bg-panel px-3 text-left hover:bg-raised" onclick={() => show(root!, listing!.dir ? `${listing!.dir}/${f}` : f)}>📁 {f}</button></li>
 				{/each}
 				{#each listing.files as f (f.name)}
 					<li>
-						<button type="button" class="flex min-h-11 w-full items-center gap-2 rounded bg-[#1f1f1f] px-3 text-left hover:bg-raised disabled:opacity-50" disabled={!!busy} onclick={() => open(f.name)}>
+						<button type="button" class="flex min-h-control w-full items-center gap-2 rounded-control bg-raised px-3 text-left hover:bg-raised disabled:opacity-50" disabled={!!busy} onclick={() => open(f.name)}>
 							<span class="min-w-0 flex-1 truncate">{f.name}</span>
 							{#if f.edited}<span class="rounded-full bg-raised px-2 py-0.5 text-xs text-fg-2" title="Its edit is in an XMP sidecar beside it">edited</span>{/if}
 							<span class="text-xs text-fg-2">{busy === f.name ? 'Opening…' : mb(f.size)}</span>

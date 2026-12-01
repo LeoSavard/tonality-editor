@@ -46,8 +46,8 @@ Home: the photos opened lately, and the folders Tonalité is configured for. -->
 	<header class="flex items-center justify-between gap-2">
 		<h1 class="text-xl">Tonalité</h1>
 		<nav class="flex gap-1" aria-label="Tonalité">
-			<a href="/help/glossary" class="inline-flex min-h-11 items-center rounded px-3 text-sm text-fg-2 hover:bg-panel pointer-fine:min-h-8">Glossary</a>
-			<a href="/settings" class="inline-flex min-h-11 items-center rounded px-3 text-sm text-fg-2 hover:bg-panel pointer-fine:min-h-8">Settings</a>
+			<a href="/help/glossary" class="inline-flex min-h-control items-center rounded-control px-3 text-sm text-fg-2 hover:bg-panel">Glossary</a>
+			<a href="/settings" class="inline-flex min-h-control items-center rounded-control px-3 text-sm text-fg-2 hover:bg-panel">Settings</a>
 		</nav>
 	</header>
 	<p class="mt-2 text-sm text-fg-2">
@@ -65,7 +65,7 @@ Home: the photos opened lately, and the folders Tonalité is configured for. -->
 	{#if recent?.length}
 		<div class="mt-8 mb-3 flex items-center gap-2">
 			<h2 class="text-sm font-medium text-fg-2">Recent</h2>
-			<button type="button" aria-pressed={selecting} class="ml-auto inline-flex min-h-11 items-center px-2 text-sm text-fg-2 underline underline-offset-4 pointer-fine:min-h-8" onclick={() => (selecting ? stopSelecting() : (selecting = true))}>{selecting ? 'Cancel' : 'Select'}</button>
+			<button type="button" aria-pressed={selecting} class="ml-auto inline-flex min-h-control items-center px-2 text-sm text-fg-2 underline underline-offset-4" onclick={() => (selecting ? stopSelecting() : (selecting = true))}>{selecting ? 'Cancel' : 'Select'}</button>
 		</div>
 		<ul class="grid grid-cols-2 gap-3 sm:grid-cols-4">
 			{#each recent as r (r.assetKey)}
@@ -75,7 +75,7 @@ Home: the photos opened lately, and the folders Tonalité is configured for. -->
 							<span class="absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full text-xs {selected.includes(r.assetKey) ? 'bg-fg text-ground' : 'bg-ground text-transparent ring-1 ring-fg-2'}" aria-hidden="true">✓</span>
 							<span class="sr-only">{selected.includes(r.assetKey) ? 'Selected:' : 'Not selected:'}</span>
 						{/if}
-						<img src={thumb(r.assetKey)} alt="" class="aspect-[3/2] w-full object-cover {shown[r.assetKey] ? 'bg-[#1f1f1f]' : 'animate-pulse bg-raised'}" loading="lazy" onload={() => (shown = { ...shown, [r.assetKey]: true })} />
+						<img src={thumb(r.assetKey)} alt="" class="aspect-[3/2] w-full object-cover {shown[r.assetKey] ? 'bg-raised' : 'animate-pulse bg-raised'}" loading="lazy" onload={() => (shown = { ...shown, [r.assetKey]: true })} />
 						<span class="block truncate p-2 text-sm">{r.fileName}</span>
 					</a>
 				</li>

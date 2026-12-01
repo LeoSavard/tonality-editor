@@ -56,13 +56,13 @@ both renderings' numbers on screen (DESIGN.md §8). -->
 		<button
 			type="button"
 			aria-pressed={probing}
-			class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2 py-0.5 {probing ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}"
+			class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-0.5 {probing ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}"
 			title="Read one place in the picture: tap it on the photo"
 			onclick={() => onprobe(!probing)}>Probe</button
 		>
 		{#if probed}
-			<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2 py-0.5 text-fg-2" onclick={onclear}>Clear</button>
+			<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2 py-0.5 text-fg-2" onclick={onclear}>Clear</button>
 		{/if}
-		<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 ml-auto rounded-full bg-raised px-2 py-0.5 text-fg-2" onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+		<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center ml-auto rounded-control bg-raised px-2 py-0.5 text-fg-2" onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
 	</div>
 </div>

@@ -86,7 +86,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 		{ id: 'cyanotype', label: 'Cyanotype', note: 'Prussian blue on cotton paper: the iron process, its blue and its short range of tones computed from the pigment and the paper.' },
 		{ id: 'tintype', label: 'Tintype', note: 'Collodion silver on black-japanned iron, a direct positive: warm grey on black, three and a half stops. Collodion saw only blue — pair it with the Blue-sensitive film type.' }
 	];
-	const choice = (on: boolean) => `inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
 </script>
 
 {#if mono}
@@ -109,7 +109,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 		<Help>A stock is read from its maker's datasheet into a stock file and imported here; Tonalité ships none (<a class="underline" href="/help/stocks">how to make one</a>).</Help>
 	{/if}
 	<div class="flex items-center gap-2 text-xs">
-		<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-raised px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import a stock file…</button>
+		<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import a stock file…</button>
 		<input bind:this={input} type="file" accept=".json,application/json" class="hidden" aria-label="Stock file" onchange={pick} />
 	</div>
 	{#if error}<p class="text-xs text-danger" role="alert">{error}</p>{/if}
@@ -117,7 +117,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 	<div class="grid gap-1 text-xs" role="radiogroup" aria-label="Developer">
 		{#each DEVELOPERS as d (d.id)}
 			{@const on = (mono.developer ?? 'standard') === d.id}
-			<button type="button" role="radio" aria-checked={on} class="flex min-h-11 flex-col items-start justify-center pointer-fine:min-h-7 rounded px-2 py-1.5 text-left {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setDeveloper(d.id)}>
+			<button type="button" role="radio" aria-checked={on} class="flex min-h-control flex-col items-start justify-center rounded-control px-2 py-1.5 text-left {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setDeveloper(d.id)}>
 				<span class="font-medium">{d.label}</span>
 				{#if on}<span class="mt-1.5 block w-full border-t border-line pt-1.5 leading-snug text-muted-raised">{d.note}</span>{/if}
 			</button>

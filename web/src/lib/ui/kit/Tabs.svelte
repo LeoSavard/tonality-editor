@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Tabs: one of a few views of the same place (a group's tools). Arrow keys move between them, as WAI-ARIA's tabs pattern
-has it; 44 tall on touch, 32 with a mouse. -->
+has it; the control height (docs/STYLE.md). The row scrolls rather than squeezes, and fades where tabs are hidden. -->
 <script lang="ts" generics="T extends string">
+	import { fade } from './fade';
 	type Props = { label: string; items: { id: T; label: string }[]; selected: T; onselect: (id: T) => void };
 	let { label, items, selected, onselect }: Props = $props();
 	let list: HTMLDivElement;
@@ -17,7 +18,7 @@ has it; 44 tall on touch, 32 with a mouse. -->
 	}
 </script>
 
-<div bind:this={list} class="flex gap-1 overflow-x-auto" role="tablist" aria-label={label} tabindex="-1" onkeydown={key}>
+<div bind:this={list} class="flex gap-1 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label={label} tabindex="-1" onkeydown={key} {@attach fade}>
 	{#each items as t (t.id)}
 		<button
 			type="button"
@@ -25,7 +26,7 @@ has it; 44 tall on touch, 32 with a mouse. -->
 			data-tab={t.id}
 			aria-selected={selected === t.id}
 			tabindex={selected === t.id ? 0 : -1}
-			class="min-h-11 shrink-0 rounded-full px-3 text-sm pointer-fine:min-h-8 {selected === t.id ? 'bg-raised text-fg' : 'text-fg-2'}"
+			class="min-h-control shrink-0 rounded-control border px-3 text-sm {selected === t.id ? 'border-pick bg-pick-ground text-fg' : 'border-transparent text-fg-2'}"
 			onclick={() => onselect(t.id)}>{t.label}</button
 		>
 	{/each}

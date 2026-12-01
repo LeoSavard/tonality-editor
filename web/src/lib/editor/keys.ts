@@ -11,6 +11,7 @@ export type KeyAction =
 	| 'save'
 	| 'before'
 	| 'hide-tools'
+	| 'clean'
 	| 'export'
 	| 'detail'
 	| 'crop'
@@ -28,6 +29,7 @@ export const SHORTCUTS: [string, string][] = [
 	['R', 'Crop and straighten'],
 	['J', 'Show clipped highlights and shadows'],
 	['H', 'Hide or show the editing tools'],
+	['F', 'The photo alone: everything on it and the tools hidden, no clip warnings; F again brings them back'],
 	['Double click or double tap', 'Zoom to 100 % and back; in the loupe, 100 → 150 → 200 %'],
 	['Esc', 'Stop picking (white balance, measure), or close a sheet'],
 	['?', 'This list']
@@ -49,6 +51,7 @@ export function actionFor(e: KeyLike, state: { sheetOpen: boolean; picking: bool
 	if (mod || e.altKey) return null;
 	if (e.key === '\\') return 'before';
 	if (k === 'h') return 'hide-tools';
+	if (k === 'f') return 'clean';
 	if (k === 'e') return 'export';
 	if (k === 'z') return 'detail';
 	if (k === 'r') return 'crop';

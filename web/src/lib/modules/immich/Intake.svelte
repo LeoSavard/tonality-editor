@@ -115,11 +115,11 @@ Renders nothing where there is neither a library nor an editing folder. -->
 
 {#if where.length}
 	<section class="mt-6" aria-labelledby="intake-heading">
-		<h2 id="intake-heading" class="text-sm font-medium text-[#c6c6c6]">From this device</h2>
+		<h2 id="intake-heading" class="text-sm font-medium text-fg-2">From this device</h2>
 		<div
 			role="group"
 			aria-label="Import a photo"
-			class="mt-2 rounded border border-dashed p-4 text-sm {dragging ? 'border-fg bg-panel' : 'border-[#525252]'}"
+			class="mt-2 rounded border border-dashed p-4 text-sm {dragging ? 'border-fg bg-panel' : 'border-line'}"
 			ondragover={(e) => (e.preventDefault(), (dragging = true))}
 			ondragleave={() => (dragging = false)}
 			ondrop={dropped}
@@ -131,7 +131,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 				</p>
 			{:else}
 				<input bind:this={picker} id="intake-file" type="file" class="sr-only" tabindex="-1" aria-hidden="true" onchange={chosen} />
-				<button type="button" class="h-11 rounded bg-raised px-4" onclick={choose}>Import a photo</button>
+				<button type="button" class="h-control rounded-control bg-raised px-4" onclick={choose}>Import a photo</button>
 				<span class="ml-2 text-fg-2">or drop one here</span>
 				{#if where.length > 1}
 					<fieldset class="mt-3 flex gap-1 text-xs">
@@ -153,7 +153,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 		{#if blocked && folder?.configured}
 			<!-- The folder is full. Nothing is chosen, uploaded or deleted until this is answered: the point of
 			     saying it here is that the photo hasn't been picked yet, so backing out costs nothing. -->
-			<div role="alertdialog" aria-labelledby="full-title" class="mt-2 rounded border border-[#8d8d8d] bg-panel p-3 text-sm">
+			<div role="alertdialog" aria-labelledby="full-title" class="mt-2 rounded border border-muted bg-panel p-3 text-sm">
 				<p id="full-title" class="font-medium">{folder.name ?? 'The editing folder'} is full — {folder.items?.length ?? 0} of {folder.limit}.</p>
 				{#if folder.nextOut}
 					<p class="mt-1 text-fg-2">
@@ -181,7 +181,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 			<!-- The imported photos, one row of thumbnails high. The folder is bounded, so this is also the only place
 			     a photo can be taken out of it — behind More info, which is off by default. -->
 			<div class="mt-6 mb-3 flex items-baseline gap-2">
-				<h3 class="text-sm font-medium text-[#c6c6c6]">Imported</h3>
+				<h3 class="text-sm font-medium text-fg-2">Imported</h3>
 				<span class="text-xs text-fg-2">{folder.items?.length ?? 0} of {folder.limit}{folder.full ? ', full' : ''}</span>
 				{#if folder.items?.length}
 					<button type="button" aria-pressed={moreInfo} class="ml-auto text-xs text-fg-2 underline underline-offset-4" onclick={() => (moreInfo = !moreInfo)}>
@@ -192,20 +192,20 @@ Renders nothing where there is neither a library nor an editing folder. -->
 			{#if folder.items?.length}
 				<ul class="flex gap-3 overflow-x-auto pb-1">
 					{#each folder.items as f (f.assetKey)}
-						<li class="w-40 shrink-0 overflow-hidden rounded bg-[#262626] sm:w-[calc((100%-2.25rem)/4)]">
-							<a href="/edit/{f.assetKey}" class="block hover:bg-[#393939]">
-								<img src="/api/assets/{f.assetKey}/thumb" alt="" class="aspect-[3/2] w-full bg-[#1f1f1f] object-cover" loading="lazy" />
+						<li class="w-40 shrink-0 overflow-hidden rounded bg-panel sm:w-[calc((100%-2.25rem)/4)]">
+							<a href="/edit/{f.assetKey}" class="block hover:bg-raised">
+								<img src="/api/assets/{f.assetKey}/thumb" alt="" class="aspect-[3/2] w-full bg-raised object-cover" loading="lazy" />
 								<span class="block truncate p-2 text-sm">{f.fileName}</span>
 							</a>
 							{#if moreInfo}
 								<div class="flex items-center gap-2 px-2 pb-2 text-xs">
 									<span class="text-fg-2">{mb(f.bytes)}</span>
 									{#if f.exported}
-										<span class="rounded-full bg-[#393939] px-1.5 py-0.5 text-fg-2" title="A render of this photo exists elsewhere, so it is the first one removed when room is needed">exported</span>
+										<span class="rounded-full bg-raised px-1.5 py-0.5 text-fg-2" title="A render of this photo exists elsewhere, so it is the first one removed when room is needed">exported</span>
 									{/if}
 									<button
 										type="button"
-										class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 ml-auto rounded-full px-2 py-0.5 {armed === f.assetKey ? 'bg-danger text-ground' : 'bg-[#393939] text-fg-2'}"
+										class="inline-flex min-h-control min-w-control items-center justify-center ml-auto rounded-control px-2 py-0.5 {armed === f.assetKey ? 'bg-danger text-ground' : 'bg-raised text-fg-2'}"
 										disabled={folderBusy === f.assetKey}
 										aria-label={armed === f.assetKey ? `Confirm removing ${f.fileName} from the folder` : `Remove ${f.fileName} from the folder`}
 										onclick={() => (armed === f.assetKey ? remove(f) : arm(f.assetKey))}>{folderBusy === f.assetKey ? 'Removing…' : armed === f.assetKey ? 'Remove?' : 'Remove'}</button
@@ -222,7 +222,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 					</p>
 				{/if}
 			{:else}
-				<p class="text-sm text-[#8d8d8d]">A photo imported into this folder appears here.</p>
+				<p class="text-sm text-muted">A photo imported into this folder appears here.</p>
 			{/if}
 		{/if}
 	</section>

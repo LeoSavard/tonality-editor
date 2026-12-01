@@ -31,7 +31,7 @@ to every photo chosen, each saved as a version of its own. -->
 	const pill = 'rounded-full bg-raised px-3 py-1.5 text-fg disabled:opacity-40';
 </script>
 
-<div class="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] mt-4 grid gap-2 rounded-lg bg-[#262626] p-3 text-sm shadow-lg" role="region" aria-label="Selected photos">
+<div class="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] mt-4 grid gap-2 rounded-lg bg-panel p-3 text-sm shadow-lg" role="region" aria-label="Selected photos">
 	<div class="flex flex-wrap items-center gap-2">
 		<span class="text-fg-2">{keys.length} selected</span>
 		<button type="button" class={pill} disabled={busy || !clipboard} title={clipboard ? `${describeSections(clipboard.sections)}, from ${clipboard.from}` : 'Copy a look in the editor first'} onclick={() => run((e) => pasteLook(e))}>Paste look</button>

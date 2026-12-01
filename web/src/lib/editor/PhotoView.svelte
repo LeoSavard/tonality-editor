@@ -168,7 +168,7 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 	{#if ed.error}
 		<div class="absolute inset-x-4 top-3 mx-auto grid max-w-md justify-items-center gap-2 rounded bg-ground p-3 text-center text-sm" role="alert">
 			<p class="text-danger">{ed.error}</p>
-			{#if opening}<a href="/" class="inline-flex min-h-11 items-center text-fg underline underline-offset-4 pointer-fine:min-h-8">Back to the folders</a>{/if}
+			{#if opening}<a href="/" class="inline-flex min-h-control items-center text-fg underline underline-offset-4">Back to the folders</a>{/if}
 		</div>
 	{:else if ed.status}
 		<p class="absolute inset-x-4 top-3 mx-auto flex w-fit items-center gap-2 rounded bg-ground px-3 py-1.5 text-sm text-fg" role="status">
@@ -181,25 +181,27 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 				Developed on this device, so some advanced features might be missing.
 				<a href="?server" data-sveltekit-reload class="underline underline-offset-2">Develop it on the server</a>
 			</p>
-			<button type="button" class="-my-2 min-h-11 min-w-11 text-fg-2 pointer-fine:min-h-6 pointer-fine:min-w-6" aria-label="Dismiss" onclick={() => (ed.onDeviceNoticeDismissed = true)}>×</button>
+			<button type="button" class="-my-2 min-h-control min-w-control text-fg-2" aria-label="Dismiss" onclick={() => (ed.onDeviceNoticeDismissed = true)}>×</button>
 		</div>
 	{:else if ed.capabilities?.adapter?.software && !ed.softwareNoticeDismissed}
 		<!-- The server found no GPU and renders on the CPU (docs/PORTABILITY.md): right, but slow. -->
 		<div role="note" class="absolute inset-x-4 bottom-3 mx-auto flex max-w-md items-start gap-2 rounded bg-ground px-3 py-2 text-sm text-fg-2">
 			<p class="flex-1">The server has no GPU and renders on its processor ({ed.capabilities.adapter.name}): the result is the same, but opening and exporting take longer.</p>
-			<button type="button" class="-my-2 min-h-11 min-w-11 text-fg-2 pointer-fine:min-h-6 pointer-fine:min-w-6" aria-label="Dismiss" onclick={() => (ed.softwareNoticeDismissed = true)}>×</button>
+			<button type="button" class="-my-2 min-h-control min-w-control text-fg-2" aria-label="Dismiss" onclick={() => (ed.softwareNoticeDismissed = true)}>×</button>
 		</div>
 	{/if}
 	{#if ed.before}<span class="absolute top-3 left-1/2 -translate-x-1/2 rounded bg-ground px-2 py-1 text-sm">{asShot}</span>{/if}
 	<!-- The loupe over a corner of the photo. A tap on the photo moves it, as it does for Sharpening and noise's. -->
-	{#if ed.loupeOver && ed.edit && !ed.cropping && !ed.fallback}
-		<div class="absolute bottom-3 left-3 w-40 lg:w-56">
-			<Loupe assetKey={ed.key} edit={$state.snapshot(ed.edit)} center={ed.loupeCenter} colorSpace={ed.displaySpace} />
+	<!-- On a phone, a square in the top-left corner, 45 % of the photo's width (docs/STYLE.md, "The loupe"); the column
+	     of buttons is on the other side. -->
+	{#if ed.loupeOver && ed.edit && !ed.cropping && !ed.fallback && !ed.clean}
+		<div class={ed.layout === 'desktop' ? 'absolute bottom-3 left-3 w-56' : 'absolute top-2 left-2 w-[min(45%,220px)]'}>
+			<Loupe assetKey={ed.key} edit={$state.snapshot(ed.edit)} center={ed.loupeCenter} colorSpace={ed.displaySpace} square />
 		</div>
 	{/if}
 	<!-- How far in, and the way back out: only while zoomed. On a desktop it is the button that fits, since a wheel is
 	     easy to overshoot with; a phone pinches back and only reads the number (the owner's call). -->
-	{#if ed.zoomPercent && !ed.cropping && !ed.fallback}
+	{#if ed.zoomPercent && !ed.cropping && !ed.fallback && !ed.clean}
 		{#if ed.wide}
 			<button type="button" class="absolute right-3 bottom-3 min-h-8 rounded-full bg-ground px-3 text-xs text-fg hover:bg-raised" title="Fit the photo (double click it for 100 %)" onclick={() => { ed.viewport = { zoom: 1, panX: 0, panY: 0 }; ed.schedule(); }}>Fit · {ed.zoomPercent} %</button>
 		{:else}

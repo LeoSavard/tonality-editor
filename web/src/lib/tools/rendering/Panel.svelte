@@ -32,7 +32,7 @@ On an upright phone the pad fills the tool sheet. -->
 
 {#if ed.edit}
 	<!-- On a phone the explanation is the ⓘ's, in the pad's corner: the pad takes the sheet's height. -->
-	<div class="grid gap-2 {fill ? 'h-full min-h-0' : ''} {fill ? (developed ? 'grid-rows-[auto_minmax(0,1fr)_auto]' : 'grid-rows-[minmax(0,1fr)_auto]') : ''}">
+	<div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 {fill ? 'h-full min-h-0' : ''} {fill ? (developed ? 'grid-rows-[auto_minmax(0,1fr)]' : 'grid-rows-[minmax(0,1fr)]') : ''}">
 		{#if developed || !fill}
 			<p class="text-xs leading-snug text-fg-2">
 				{#if developed}
@@ -44,19 +44,21 @@ On an upright phone the pad fills the tool sheet. -->
 		{/if}
 		<TonePad {x} {y} {fill} disabled={developed || ed.readOnly} onchange={set} oncommit={ed.committed}>
 			{#snippet corner()}<Info term="tone-rendering" label="Tone rendering" />{/snippet}
+			{#snippet aside()}
+				<Slider
+					id="gamut-map"
+					term="gamut-mapping"
+					label="Out-of-gamut colour"
+					value={gamut}
+					min={0}
+					max={100}
+					defaultValue={100}
+					disabled={developed || ed.readOnly}
+					format={(v) => (v === 0 ? 'Clip' : `${Math.round(v)}`)}
+					onchange={setGamut}
+					oncommit={ed.committed}
+				/>
+			{/snippet}
 		</TonePad>
-		<Slider
-			id="gamut-map"
-			term="gamut-mapping"
-			label="Out-of-gamut colour"
-			value={gamut}
-			min={0}
-			max={100}
-			defaultValue={100}
-			disabled={developed || ed.readOnly}
-			format={(v) => (v === 0 ? 'Clip' : `${Math.round(v)}`)}
-			onchange={setGamut}
-			oncommit={ed.committed}
-		/>
 	</div>
 {/if}

@@ -91,7 +91,7 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 		busy = false;
 	}
 
-	const choice = (on: boolean) => `inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
 </script>
 
 {#if developed}
@@ -119,7 +119,7 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 			<Help>Without a stock, film's way with light and not any one film: each channel through its own curve. A stock is read from its maker's datasheet into a stock file and imported here; Tonalité ships none (<a class="underline" href="/help/stocks">how to make one</a>).</Help>
 		{/if}
 		<div class="flex items-center gap-2 text-xs">
-			<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-raised px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import a stock file…</button>
+			<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import a stock file…</button>
 			<input bind:this={input} type="file" accept=".json,application/json" class="hidden" aria-label="Colour stock file" onchange={pick} />
 		</div>
 		{#if error}<p class="text-xs text-danger" role="alert">{error}</p>{/if}

@@ -20,8 +20,9 @@ canvas for the editor's whole life, so turning a phone moves the chrome around i
 		ed.layout === 'desktop'
 			? 'grid-cols-[1fr_auto] grid-rows-[1fr] [grid-template-areas:"photo_side"]'
 			: ed.layout === 'landscape'
-				? 'grid-cols-[1fr_17rem_auto] grid-rows-[1fr] [grid-template-areas:"photo_side_strip"]'
-				: 'grid-cols-[1fr] grid-rows-[auto_1fr_auto_auto] [grid-template-areas:"top""photo""side""strip"]'
+				? 'grid-cols-[minmax(0,1fr)_17rem_auto] grid-rows-[minmax(0,1fr)] [grid-template-areas:"photo_side_strip"]'
+				: // minmax(0, …): a row that scrolls (the tool strip, tabs) must not widen the page to its full length.
+					'grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto_auto] [grid-template-areas:"top""photo""side""strip"]'
 	);
 </script>
 

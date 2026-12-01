@@ -28,13 +28,13 @@ The tone curve (DESIGN.md §7, module 4): the hand-drawn curve. -->
 	<div class="relative min-h-0 flex-1">
 		<CurveEditor points={edit.tone.curve} {lut} fill onchange={(p) => onchange((e) => { e.tone.curve = p; })} {oncommit} />
 		{#if onback}
-			<button type="button" class="absolute top-1 left-1 grid size-11 place-items-center rounded-full bg-raised/80 text-fg backdrop-blur-sm" aria-label="Back" title="Back" onclick={onback}><Icon name="back" /></button>
+			<button type="button" class="absolute top-1 left-1 grid size-control place-items-center rounded-control bg-raised/80 text-fg backdrop-blur-sm" aria-label="Back" title="Back" onclick={onback}><Icon name="back" /></button>
 		{/if}
-		<button type="button" class="absolute right-1 bottom-1 min-h-11 rounded-full bg-raised/80 px-3 text-xs text-fg-2 backdrop-blur-sm" onclick={reset}>Reset curve</button>
+		<button type="button" class="absolute right-1 bottom-1 min-h-control rounded-control bg-raised/80 px-3 text-xs text-fg-2 backdrop-blur-sm" onclick={reset}>Reset curve</button>
 	</div>
 {:else}
 	<div class="grid gap-2">
 		<CurveEditor points={edit.tone.curve} {lut} onchange={(p) => onchange((e) => { e.tone.curve = p; })} {oncommit} />
-		<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 justify-self-end rounded px-2 py-1 text-xs text-fg-2 hover:bg-raised" onclick={reset}>Reset curve</button>
+		<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center justify-self-end rounded-control px-2 py-1 text-xs text-fg-2 hover:bg-raised" onclick={reset}>Reset curve</button>
 	</div>
 {/if}

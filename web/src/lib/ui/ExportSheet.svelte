@@ -142,7 +142,7 @@ file to this device. The render runs whether or not this page stays open. -->
 	<div class="w-full max-w-md rounded-t-xl bg-panel p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:rounded-xl" role="dialog" aria-modal="true" aria-labelledby="export-title">
 		<div class="mb-4 flex items-center justify-between">
 			<h2 id="export-title" class="text-base font-medium">Export</h2>
-			<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded px-2 py-1 text-sm text-fg-2 hover:bg-raised" onclick={onclose}>{phase === 'running' ? 'Hide' : 'Close'}</button>
+			<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-1 text-sm text-fg-2 hover:bg-raised" onclick={onclose}>{phase === 'running' ? 'Hide' : 'Close'}</button>
 		</div>
 
 		{#if phase === 'idle' || phase === 'failed'}
@@ -158,7 +158,7 @@ file to this device. The render runs whether or not this page stays open. -->
 				{#if settings.format === 'jpeg'}
 					<label class="grid gap-1" for="export-quality">
 						<span class="flex justify-between text-xs text-fg-2"><span>Quality</span><span class="text-fg tabular-nums">{settings.quality}</span></span>
-						<input id="export-quality" type="range" min="60" max="100" bind:value={settings.quality} class="h-8 accent-[#c6c6c6]" />
+						<input id="export-quality" type="range" min="60" max="100" bind:value={settings.quality} class="h-8 accent-fg-2" />
 					</label>
 				{/if}
 				<fieldset class="grid gap-2">
@@ -182,7 +182,7 @@ file to this device. The render runs whether or not this page stays open. -->
 				</fieldset>
 				<ExportDestination bind:value={destination} />
 				{#if phase === 'failed'}<p class="text-danger">{error}</p>{/if}
-				<button type="button" class="h-11 rounded bg-fg font-medium text-ground" onclick={() => start()}>{phase === 'failed' ? 'Try again' : 'Export'}</button>
+				<button type="button" class="h-control rounded-control bg-fg font-medium text-ground" onclick={() => start()}>{phase === 'failed' ? 'Try again' : 'Export'}</button>
 			</div>
 		{:else if phase === 'running'}
 			<div class="grid gap-2 text-sm" aria-live="polite">
@@ -198,7 +198,7 @@ file to this device. The render runs whether or not this page stays open. -->
 				{#if warning}<p class="text-warning">{warning}</p>{/if}
 				{#if error}<p class="text-danger">{error}</p>{/if}
 				{#if result.download}
-					<button type="button" class="h-11 rounded bg-fg font-medium text-ground disabled:opacity-60" disabled={saving} onclick={saveToDevice}>
+					<button type="button" class="h-control rounded-control bg-fg font-medium text-ground disabled:opacity-60" disabled={saving} onclick={saveToDevice}>
 						{saving ? 'Preparing…' : 'Save to this device'}
 					</button>
 				{/if}

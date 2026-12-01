@@ -4,6 +4,10 @@ import viewWgsl from './wgsl/client_view.wgsl?raw';
 import { greyTexture } from '$lib/masks';
 import { srgbDecode } from '$lib/color/transfer';
 
+/** Around the photo: the style guide's `ground`, #3a3a3a, a neutral mid-grey (docs/STYLE.md), as an encoded value. A
+ *  neutral is the same in sRGB and Display P3. */
+const SURROUND = 0x3a / 255;
+
 export const CLIP_HIGHS = 1;
 export const CLIP_LOWS = 2;
 export const PEAKING = 4;
@@ -157,7 +161,7 @@ export class ViewPass {
 		dv.setUint32(96, flags, true);
 		dv.setFloat32(100, srgbDecode(254.5 / 255), true);
 		dv.setFloat32(104, srgbDecode(0.5 / 255), true);
-		dv.setFloat32(108, 0x16 / 255, true);
+		dv.setFloat32(108, SURROUND, true);
 		dv.setFloat32(112, PEAK_THRESHOLD, true);
 		dv.setFloat32(116, this.format === 'rgba16float' ? 1 / 1023 : 1 / 255, true);
 		this.device.queue.writeBuffer(this.ubo, 0, this.params);
@@ -178,7 +182,9 @@ export class ViewPass {
 		}
 		const encoder = this.device.createCommandEncoder();
 		const pass = encoder.beginRenderPass({
-			colorAttachments: [{ view: this.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0.086, 0.086, 0.086, 1] }]
+			// Around the photo: the style guide's `ground`, #3a3a3a, a neutral mid-grey (docs/STYLE.md), as encoded values —
+			// the canvas is an 8-bit, non-sRGB format, and a neutral is the same in sRGB and Display P3.
+			colorAttachments: [{ view: this.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [SURROUND, SURROUND, SURROUND, 1] }]
 		});
 		pass.setPipeline(this.pipeline);
 		if (split) {

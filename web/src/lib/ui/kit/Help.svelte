@@ -18,6 +18,6 @@ the ⓘ beside the control; this is how to use the tool. -->
 <div class="grid justify-items-start text-xs text-muted pointer-coarse:text-sm">
 	<p bind:this={text} class={open ? '' : 'line-clamp-1'}>{@render children()}</p>
 	{#if clipped || open}
-		<button type="button" class="-my-1 min-h-11 text-fg-2 underline underline-offset-2 pointer-fine:min-h-6" aria-expanded={open} onclick={() => (open = !open)}>{open ? 'Less' : 'More about this'}</button>
+		<button type="button" class="-my-1 min-h-control text-fg-2 underline underline-offset-2" aria-expanded={open} onclick={() => (open = !open)}>{open ? 'Less' : 'More about this'}</button>
 	{/if}
 </div>

@@ -65,7 +65,7 @@ their own source, which can be dragged elsewhere. The spots are applied before e
 <div class="grid gap-2">
 	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Retouch tool">
 		{#each TOOLS as t (t.id)}
-			<button type="button" disabled={readOnly} aria-pressed={tool === t.id} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 {tool === t.id ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => ontool(tool === t.id ? 'off' : t.id)}>{t.label}</button>
+			<button type="button" disabled={readOnly} aria-pressed={tool === t.id} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {tool === t.id ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => ontool(tool === t.id ? 'off' : t.id)}>{t.label}</button>
 		{/each}
 	</div>
 	<!-- Said in full, not folded: what the tool does to the pixels, and the steps (the owner found the one-liner too
@@ -90,8 +90,8 @@ their own source, which can be dragged elsewhere. The spots are applied before e
 		<ul class="grid gap-1 text-xs" aria-label="Spots">
 			{#each spots as s, i (i)}
 				<li class="flex items-center gap-2">
-					<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 flex-1 rounded px-2 py-1 text-left {selected === i ? 'bg-raised text-fg' : 'text-fg-2'}" aria-pressed={selected === i} onclick={() => onselect(selected === i ? null : i)}>{NAMES[s.kind]} {i + 1}</button>
-					<button type="button" disabled={readOnly} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded px-2 py-1 text-fg-2 hover:bg-raised" aria-label="Remove {NAMES[s.kind]} {i + 1}" onclick={() => remove(i)}>×</button>
+					<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center flex-1 rounded-control px-2 py-1 text-left {selected === i ? 'bg-raised text-fg' : 'text-fg-2'}" aria-pressed={selected === i} onclick={() => onselect(selected === i ? null : i)}>{NAMES[s.kind]} {i + 1}</button>
+					<button type="button" disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-1 text-fg-2 hover:bg-raised" aria-label="Remove {NAMES[s.kind]} {i + 1}" onclick={() => remove(i)}>×</button>
 				</li>
 			{/each}
 		</ul>

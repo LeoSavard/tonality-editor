@@ -32,10 +32,10 @@ file. -->
 		{#if edit.negative}<p class="text-xs text-muted">Inverted as a scanned film negative.</p>{/if}
 	{:else}
 		<div class="flex flex-wrap items-center gap-1.5 text-xs">
-			<button type="button" aria-pressed={!!edit.negative} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 {edit.negative ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => onnegative(!edit.negative)}>Film negative</button>
+			<button type="button" aria-pressed={!!edit.negative} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {edit.negative ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => onnegative(!edit.negative)}>Film negative</button>
 			{#if !edit.negative}<span class="text-muted">This photo is a scan of a negative</span>{/if}
 			{#if edit.negative && pickingBase !== undefined}
-				<button type="button" aria-pressed={pickingBase} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 {pickingBase ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => onpickbase?.(!pickingBase)}>Pick the film base</button>
+				<button type="button" aria-pressed={pickingBase} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {pickingBase ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => onpickbase?.(!pickingBase)}>Pick the film base</button>
 			{/if}
 		</div>
 		{#if edit.negative}

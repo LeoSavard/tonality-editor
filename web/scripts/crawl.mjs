@@ -88,7 +88,12 @@ function auditInPage() {
 	for (const el of controls) {
 		if (el.tagName === 'A' && getComputedStyle(el).display === 'inline') continue; // a link in a sentence is exempt
 		if (el.type === 'range' || el.getAttribute('role') === 'slider') continue;
-		const r = el.getBoundingClientRect();
+		// The target is what answers to a touch: the drawn box and the hit extension its ::after adds past it
+		// (docs/STYLE.md, "Size": controls are drawn at 36 px and answer to 44).
+		const box = el.getBoundingClientRect();
+		const after = getComputedStyle(el, '::after');
+		const grow = (side) => (after.content !== 'none' && after.position === 'absolute' ? Math.max(0, -parseFloat(after[side]) || 0) : 0);
+		const r = { width: box.width + grow('left') + grow('right'), height: box.height + grow('top') + grow('bottom') };
 		if (r.width < 24 || r.height < 24) small.push(`${describe(el)} ${Math.round(r.width)}×${Math.round(r.height)}`);
 		else if (r.width < 44 || r.height < 44) under44.push(describe(el));
 	}

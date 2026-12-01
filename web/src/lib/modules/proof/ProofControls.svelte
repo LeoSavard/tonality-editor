@@ -40,7 +40,7 @@ uploaded now — the intent into it, black point compensation, the paper and ink
 		}
 	}
 
-	const choice = (on: boolean) => `inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2 py-0.5 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-0.5 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
 	const intent = $derived(INTENTS.find((i) => i.id === current.intent)!);
 </script>
 
@@ -51,7 +51,7 @@ uploaded now — the intent into it, black point compensation, the paper and ink
 			<option value="">Choose a printer profile…</option>
 			{#each profiles as p (p.id)}<option value={p.id} title={p.description ?? undefined}>{p.name}</option>{/each}
 		</select>
-		<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg-2" disabled={busy} onclick={() => input?.click()}>{busy ? 'Uploading…' : 'Upload .icc'}</button>
+		<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg-2" disabled={busy} onclick={() => input?.click()}>{busy ? 'Uploading…' : 'Upload .icc'}</button>
 		<input bind:this={input} type="file" accept=".icc,.icm" class="hidden" aria-label="Upload an ICC profile" onchange={picked} />
 	</div>
 	{#if error}<p class="text-warning">{error}</p>{/if}

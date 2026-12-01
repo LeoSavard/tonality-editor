@@ -39,13 +39,13 @@ button and a tap outside close it; focus moves into it on opening and back where
 		aria-modal="true"
 		aria-labelledby={id}
 		tabindex="-1"
-		class="max-h-[85dvh] w-full overflow-y-auto rounded-t-xl bg-panel p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm pointer-fine:rounded-xl {wide ? 'pointer-fine:max-w-2xl' : 'pointer-fine:max-w-md'}"
+		class="max-h-[85dvh] w-full overflow-y-auto rounded-t-card bg-panel p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm pointer-fine:rounded-card {wide ? 'pointer-fine:max-w-2xl' : 'pointer-fine:max-w-md'}"
 		onclick={(e) => e.stopPropagation()}
 		onkeydown={key}
 	>
 		<div class="mb-3 flex items-center justify-between gap-3">
 			<h2 {id} class="text-base font-medium">{title}</h2>
-			<button type="button" class="grid min-h-11 min-w-11 place-items-center rounded-full text-fg-2 hover:bg-raised pointer-fine:min-h-8 pointer-fine:min-w-8" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
+			<button type="button" class="grid min-h-control min-w-control place-items-center rounded-control text-fg-2 hover:bg-raised" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
 		</div>
 		{@render children()}
 	</div>

@@ -18,8 +18,10 @@ letting go is one change in History. Arrow keys move it by 1, with Shift by 10. 
 		disabled?: boolean;
 		/** Something for the pad's top-right corner (the ⓘ), out of the drag's way. */
 		corner?: Snippet;
+		/** What goes with the fields (Out-of-gamut colour): beside the pad when it fills a phone's sheet, under it otherwise. */
+		aside?: Snippet;
 	};
-	let { x, y, onchange, oncommit, fill = false, disabled = false, corner }: Props = $props();
+	let { x, y, onchange, oncommit, fill = false, disabled = false, corner, aside }: Props = $props();
 
 	let pad: HTMLDivElement;
 	let dragging = false;
@@ -72,11 +74,13 @@ letting go is one change in History. Arrow keys move it by 1, with Shift by 10. 
 	const lines = Array.from({ length: 9 }, (_, i) => (i + 1) * 10);
 </script>
 
-<div class="grid gap-2 {fill ? 'h-full min-h-0 grid-rows-[minmax(0,1fr)_auto]' : ''}">
-	<div class="grid min-h-0 place-items-center">
+<!-- On a phone the pad takes the sheet's height and its fields sit beside it, so a short sheet still gives it room
+     (the owner, 2026-12-01: under them, the pad shrank to a stamp). -->
+<div class="grid min-w-0 gap-3 {fill ? 'h-full min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]'}">
+	<div class="grid min-h-0 min-w-0 place-items-center">
 		<div
 			bind:this={pad}
-			class="relative aspect-square touch-none rounded bg-ground outline-none select-none focus-visible:ring-2 focus-visible:ring-fg {fill ? 'h-full max-w-full' : 'w-full'} {disabled ? 'opacity-50' : 'cursor-crosshair'}"
+			class="relative aspect-square touch-none rounded-card bg-ground outline-none select-none focus-visible:ring-2 focus-visible:ring-pick {fill ? 'max-h-full w-full' : 'w-full'} {disabled ? 'opacity-50' : 'cursor-crosshair'}"
 			role="slider"
 			tabindex={disabled ? -1 : 0}
 			aria-label="Tone rendering: X where the curves act, Y where bright colours go"
@@ -96,12 +100,12 @@ letting go is one change in History. Arrow keys move it by 1, with Shift by 10. 
 					<line x1={v} x2={v} y1="0" y2="100" stroke="currentColor" class="text-line" stroke-width={v === 50 ? 0.35 : 0.2} vector-effect="non-scaling-stroke" />
 					<line y1={v} y2={v} x1="0" x2="100" stroke="currentColor" class="text-line" stroke-width={v === 50 ? 0.35 : 0.2} vector-effect="non-scaling-stroke" />
 				{/each}
-				<!-- Today's rendering, where every photo starts. -->
-				<circle cx="0" cy="100" r="2.2" fill="none" stroke="currentColor" class="text-fg-2" stroke-width="0.6" />
+				<!-- Where a new photo starts (`NEW_PER_CHANNEL`, `NEW_TO_WHITE`: the owner's A/B, 2026-11-30). -->
+				<circle cx="50" cy="75" r="2.2" fill="none" stroke="currentColor" class="text-fg-2" stroke-width="0.6" />
 			</svg>
-			<span class="pointer-events-none absolute bottom-1.5 left-2 text-[0.625rem] text-fg-2">Brightness</span>
-			<span class="pointer-events-none absolute right-2 bottom-1.5 text-[0.625rem] text-fg-2">Channels →</span>
-			<span class="pointer-events-none absolute top-1.5 left-2 text-[0.625rem] text-fg-2">↑ To white</span>
+			<span class="pointer-events-none absolute bottom-1.5 left-2 text-xs text-fg-2">Brightness</span>
+			<span class="pointer-events-none absolute right-2 bottom-1.5 text-xs text-fg-2">Channels →</span>
+			<span class="pointer-events-none absolute top-1.5 left-2 text-xs text-fg-2">↑ To white</span>
 			{#if corner}
 				<!-- A tap here opens it, and never moves the marker. -->
 				<div class="absolute top-0.5 right-0.5" role="presentation" onpointerdown={(e) => e.stopPropagation()}>{@render corner()}</div>
@@ -113,14 +117,16 @@ letting go is one change in History. Arrow keys move it by 1, with Shift by 10. 
 			></span>
 		</div>
 	</div>
-	<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-2">
+	<div class="{fill ? 'grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2' : 'flex flex-wrap items-center gap-x-4 gap-y-1'} text-sm text-fg-2">
 		<label class="flex items-center gap-1.5">
 			<span>{fill ? 'X' : 'X, where the curves act'}</span>
-			<input type="number" min="0" max="100" step="1" value={x} {disabled} class="w-14 rounded bg-raised px-1.5 py-1 text-base text-fg tabular-nums pointer-fine:text-xs" onchange={(e) => typed('x', e.currentTarget.value)} />
+			<input type="number" min="0" max="100" step="1" value={x} {disabled} class="h-control w-16 rounded-control border border-line bg-raised px-2 text-base text-fg tabular-nums pointer-fine:text-xs" onchange={(e) => typed('x', e.currentTarget.value)} />
 		</label>
 		<label class="flex items-center gap-1.5">
 			<span>{fill ? 'Y' : 'Y, toward white'}</span>
-			<input type="number" min="0" max="100" step="1" value={y} {disabled} class="w-14 rounded bg-raised px-1.5 py-1 text-base text-fg tabular-nums pointer-fine:text-xs" onchange={(e) => typed('y', e.currentTarget.value)} />
+			<input type="number" min="0" max="100" step="1" value={y} {disabled} class="h-control w-16 rounded-control border border-line bg-raised px-2 text-base text-fg tabular-nums pointer-fine:text-xs" onchange={(e) => typed('y', e.currentTarget.value)} />
 		</label>
+		{#if fill}{@render aside?.()}{/if}
 	</div>
+	{#if !fill}{@render aside?.()}{/if}
 </div>

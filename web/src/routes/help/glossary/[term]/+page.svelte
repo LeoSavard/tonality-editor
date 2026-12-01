@@ -14,7 +14,7 @@ code computes it, and where the method comes from. -->
 <svelte:head><title>{e?.term ?? 'Glossary'} — Tonalité</title></svelte:head>
 
 <main class="mx-auto min-h-dvh max-w-2xl bg-ground px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-fg">
-	<a href="/help/glossary" class="inline-flex min-h-11 items-center text-sm text-fg-2 pointer-fine:min-h-8">← Glossary</a>
+	<a href="/help/glossary" class="inline-flex min-h-control items-center text-sm text-fg-2">← Glossary</a>
 	{#if e}
 		<article class="mt-2 grid gap-4 text-base leading-relaxed">
 			<header>

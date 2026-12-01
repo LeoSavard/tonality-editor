@@ -78,7 +78,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		onchange(selected, { mixer: unused ? undefined : mixer });
 	}
 
-	const chip = (on: boolean) => `inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const chip = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
 </script>
 
 {#snippet group(title: string)}
@@ -97,12 +97,12 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	{#if masks.length < MAX}
 		<div class="flex flex-wrap items-center gap-1.5 text-xs">
 			<span class="text-fg-2">Add</span>
-			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(BRUSH)}>{MASK_LABELS[BRUSH]}</button>
-			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-linear')}>Linear gradient</button>
-			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-radial')}>Radial gradient</button>
-			<button type="button" {disabled} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(COLOR)}>{MASK_LABELS[COLOR]}</button>
+			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(BRUSH)}>{MASK_LABELS[BRUSH]}</button>
+			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-linear')}>Linear gradient</button>
+			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-radial')}>Radial gradient</button>
+			<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(COLOR)}>{MASK_LABELS[COLOR]}</button>
 			{#each models as name (name)}
-				<button type="button" {disabled} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(name)}>{MASK_LABELS[name] ?? name}</button>
+				<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(name)}>{MASK_LABELS[name] ?? name}</button>
 			{/each}
 		</div>
 	{/if}
@@ -117,7 +117,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 				<div class="flex shrink-0 gap-1">
 					<button type="button" aria-pressed={shown} class={chip(shown)} onclick={() => onshow(!shown)}>Show</button>
 					<button type="button" aria-pressed={layer.invert} {disabled} class={chip(layer.invert)} onclick={() => { onchange(i, { invert: !layer.invert }); oncommit(); }}>Invert</button>
-					<button type="button" {disabled} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-2.5 py-1 text-fg-2" aria-label="Remove {label(i)}" onclick={() => onremove(i)}>✕</button>
+					<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg-2" aria-label="Remove {label(i)}" onclick={() => onremove(i)}>✕</button>
 				</div>
 			</div>
 			<Slider id="mask-amount" term="masks" label="Amount" value={layer.amount} min={0} max={100} defaultValue={100} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange(i, { amount: v })} {oncommit} />
@@ -165,7 +165,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 					<button type="button" role="radio" aria-checked={brush.mode === mode} disabled={disabled || (!canPaint && mode !== 'off')} class="{chip(brush.mode === mode)} disabled:opacity-40" onclick={() => onbrush({ mode: mode as BrushMode })}>{text}</button>
 				{/each}
 				{#if layer.strokes?.length}
-					<button type="button" {disabled} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 ml-auto rounded-full bg-raised px-2.5 py-1 text-fg-2" onclick={() => { onchange(i, { strokes: undefined }); oncommit(); }}>Clear strokes</button>
+					<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center ml-auto rounded-control bg-raised px-2.5 py-1 text-fg-2" onclick={() => { onchange(i, { strokes: undefined }); oncommit(); }}>Clear strokes</button>
 				{/if}
 			</div>
 			{#if brush.mode !== 'off'}
@@ -195,7 +195,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 				<summary class="cursor-pointer py-1 text-fg-2">Curve{isIdentityCurve(layer.curve) ? '' : ' · edited'}</summary>
 				<div class="grid gap-2 pt-2">
 					<CurveEditor points={layer.curve ?? [[0, 0], [1, 1]]} lut={curveLut} onchange={setCurve} {oncommit} />
-					<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 justify-self-end rounded px-2 py-1 text-fg-2 hover:bg-raised" onclick={() => { setCurve([[0, 0], [1, 1]]); oncommit(); }}>Reset curve</button>
+					<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center justify-self-end rounded-control px-2 py-1 text-fg-2 hover:bg-raised" onclick={() => { setCurve([[0, 0], [1, 1]]); oncommit(); }}>Reset curve</button>
 				</div>
 			</details>
 

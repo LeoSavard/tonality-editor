@@ -51,7 +51,7 @@ judge on screen is what the exported file holds. -->
 <svelte:head><title>Settings · Tonalité</title></svelte:head>
 
 <main class="mx-auto min-h-dvh max-w-xl bg-ground px-5 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-fg">
-	<a href="/" class="inline-flex min-h-11 items-center text-sm text-fg-2 pointer-fine:min-h-8">← Tonalité</a>
+	<a href="/" class="inline-flex min-h-control items-center text-sm text-fg-2">← Tonalité</a>
 	<h1 class="mt-3 text-xl">Settings</h1>
 
 	<section class="mt-6">

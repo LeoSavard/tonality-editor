@@ -47,7 +47,7 @@ Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off
 	{:else}
 		<div class="flex items-center justify-between text-xs">
 			<span class="text-fg-2">{profile.label}</span>
-			<button type="button" aria-pressed={!!edit.lens} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-3 py-1 {edit.lens ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => setOn(!edit.lens)}>{edit.lens ? 'On' : 'Off'}</button>
+			<button type="button" aria-pressed={!!edit.lens} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-3 py-1 {edit.lens ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => setOn(!edit.lens)}>{edit.lens ? 'On' : 'Off'}</button>
 		</div>
 		{#if profile.required && !edit.lens}
 			<p class="text-xs text-warning">This lens is designed to be corrected in software. Without it the frame shows distortion the camera never showed.</p>

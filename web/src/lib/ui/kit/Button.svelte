@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-A button of the design kit (docs/UX-PLAN.md, A2.1). Its size is its own business: at least 44 × 44 on a touch screen
-(Apple's HIG; Material's 48 dp is the same in CSS pixels at 1×), 32 tall with a mouse, so no screen can make it
-smaller than WCAG 2.2's 24. `primary` is the one strong action on a screen; `quiet` sits in a toolbar. -->
+A button of the design kit (docs/STYLE.md): the control height (36 on touch, answering to 44 with layout.css's hit
+extension; 32 with a mouse), a squircle. `primary` is the one strong action on a screen; `quiet` sits in a bar. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
@@ -9,12 +8,12 @@ smaller than WCAG 2.2's 24. `primary` is the one strong action on a screen; `qui
 	type Props = HTMLButtonAttributes & { variant?: 'primary' | 'secondary' | 'quiet'; children: Snippet };
 	let { variant = 'secondary', children, class: extra = '', type = 'button', ...rest }: Props = $props();
 	const look = {
-		primary: 'bg-fg text-ground font-medium disabled:bg-raised disabled:text-muted-raised',
-		secondary: 'bg-raised text-fg disabled:opacity-40',
+		primary: 'border border-pick bg-pick-ground text-fg font-medium disabled:opacity-40',
+		secondary: 'border border-line bg-raised text-fg disabled:opacity-40',
 		quiet: 'text-fg-2 hover:bg-raised disabled:opacity-40'
 	};
 </script>
 
-<button {type} class="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded px-3 text-sm pointer-fine:min-h-8 pointer-fine:min-w-8 {look[variant]} {extra}" {...rest}>
+<button {type} class="inline-flex min-h-control min-w-control items-center justify-center gap-1.5 rounded-control px-3 text-sm active:scale-[0.97] {look[variant]} {extra}" {...rest}>
 	{@render children()}
 </button>

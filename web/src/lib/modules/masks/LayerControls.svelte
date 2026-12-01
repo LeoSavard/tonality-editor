@@ -19,7 +19,7 @@ distance. -->
 	};
 	let { layer, i, set, disabled = false, onchange, oncommit }: Props = $props();
 
-	const chip = (on: boolean) => `inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const chip = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
 </script>
 
 {#if layer.mask === COLOR && layer.color && set?.names.includes('skin')}

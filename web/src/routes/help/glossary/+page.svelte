@@ -10,13 +10,13 @@ computes it by. -->
 <svelte:head><title>Glossary — Tonalité</title></svelte:head>
 
 <main class="mx-auto min-h-dvh max-w-2xl bg-ground px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-fg">
-	<a href="/" class="inline-flex min-h-11 items-center text-sm text-fg-2 pointer-fine:min-h-8">← Tonalité</a>
+	<a href="/" class="inline-flex min-h-control items-center text-sm text-fg-2">← Tonalité</a>
 	<h1 class="mt-2 text-2xl">Glossary</h1>
 	<p class="mt-2 text-sm text-fg-2">What each control does to the photo, in the editor’s own terms, with the formulas it is computed by.</p>
 	<ul class="mt-6 grid gap-1">
 		{#each sorted as e (e.id)}
 			<li>
-				<a href="/help/glossary/{e.id}" class="block min-h-11 rounded px-3 py-2 hover:bg-panel">
+				<a href="/help/glossary/{e.id}" class="block min-h-control rounded-control px-3 py-2 hover:bg-panel">
 					<span class="text-base text-fg">{e.term}</span>
 					<span class="block text-sm text-fg-2">{e.short}</span>
 				</a>

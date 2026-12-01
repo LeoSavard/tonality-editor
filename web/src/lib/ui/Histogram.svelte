@@ -32,7 +32,7 @@
 </script>
 
 <!-- Compact, it sits over the photo on a phone: see-through, as the buttons beside it are. -->
-<div class="relative {compact ? 'h-12 w-24 bg-ground/45 backdrop-blur-sm' : 'h-20 w-full bg-ground'} overflow-hidden rounded">
+<div class="relative {compact ? 'h-14 w-28 bg-ground/55 backdrop-blur-sm' : 'h-20 w-full bg-ground'} overflow-hidden rounded-card">
 	<canvas bind:this={canvas} class="h-full w-full" aria-hidden="true"></canvas>
 	<button
 		type="button"

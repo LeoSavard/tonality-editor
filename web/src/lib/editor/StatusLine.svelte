@@ -21,7 +21,7 @@ device, Couldn't save. Edits save themselves; tapping the line saves now, or tri
 </script>
 
 {#if s.action}
-	<button type="button" class="-my-2 inline-flex min-h-11 items-center gap-1 text-left text-xs underline decoration-dotted underline-offset-4 pointer-fine:-my-1 pointer-fine:min-h-6 {tone}" title={s.detail} aria-label="{s.text}. {s.detail}" onclick={() => ed.session.commit()}>{s.text}</button>
+	<button type="button" class="-my-2 inline-flex min-h-control items-center gap-1 text-left text-xs underline decoration-dotted underline-offset-4 pointer-fine:-my-1 {tone}" title={s.detail} aria-label="{s.text}. {s.detail}" onclick={() => ed.session.commit()}>{s.text}</button>
 {:else}
 	<span class="text-xs {tone}" role="status" title={s.detail} aria-label="{s.text}. {s.detail}">{s.text}</span>
 {/if}

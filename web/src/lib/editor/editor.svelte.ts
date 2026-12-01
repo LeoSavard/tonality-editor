@@ -389,7 +389,26 @@ export function createEditor(editKey: string, url: () => URL) {
 		}
 	}
 
+	/**
+	 * The photo alone (docs/STYLE.md, "On the photo"): every overlay on it and the tools' sheet hidden in one action, and
+	 * the photo drawn as it exports — no clip warnings, focus peaking, mask or markers. Not remembered: a photo always
+	 * opens with its tools. Leaving it puts the tools back as they were.
+	 */
+	let clean = $state(false);
+	let toolsBeforeClean = false;
+	function setClean(on: boolean) {
+		if (on === clean) return;
+		if (on) {
+			toolsBeforeClean = !toolsHidden;
+			toolsHidden = true;
+			pickingWhite = pickingFocus = probing = false;
+		} else if (toolsBeforeClean) toolsHidden = false;
+		clean = on;
+		schedule();
+	}
+
 	function setToolsHidden(hidden: boolean, open?: Section) {
+		if (clean && !hidden) clean = false;
 		toolsHidden = hidden;
 		localStorage.setItem('tonality.toolsHidden', hidden ? '1' : '0');
 		if (hidden) pickingWhite = pickingFocus = probing = false;
@@ -498,18 +517,18 @@ export function createEditor(editKey: string, url: () => URL) {
 			if (probePoint) readProbe(side, probePoint);
 			histogramStale = false;
 		}
-		const showing = maskSelected !== null && (maskShown || brush.mode !== 'off') && !before ? edit.masks?.[maskSelected] : undefined;
+		const showing = maskSelected !== null && (maskShown || brush.mode !== 'off') && !before && !clean ? edit.masks?.[maskSelected] : undefined;
 		const overlay = showing && layerTexture(maskSelected!, showing);
 		view.useOverlay(overlay);
 		const maskFlags = overlay ? SHOW_MASK | (showing.invert ? MASK_INVERTED : 0) : 0;
 		const shown = displayFrame();
 		const geometry: ViewGeometry | undefined = shown ? { toPicture: shown.frame.toPicture, size: shown.frame.size } : undefined;
-		view.render(develop.output, canvas, viewport, (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0) | maskFlags, geometry, split && !before && splitTexture ? { texture: splitTexture, at: splitAt } : undefined);
+		view.render(develop.output, canvas, viewport, clean ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0) | maskFlags, geometry, split && !before && !clean && splitTexture ? { texture: splitTexture, at: splitAt } : undefined);
 		// The first picture is on screen: said on the page, for the crawler and the smoke tests to time it by.
 		if (document.documentElement.dataset.picture !== 'shown') document.documentElement.dataset.picture = 'shown';
-		markerPos = cropping ? null : imageToScreen(afPoint());
-		spotMarks = !cropping && (section === 'retouch' || retouchTool !== 'off') ? markSpots() : [];
-		eyeMarks = peaking && !cropping
+		markerPos = cropping || clean ? null : imageToScreen(afPoint());
+		spotMarks = !cropping && !clean && (section === 'retouch' || retouchTool !== 'off') ? markSpots() : [];
+		eyeMarks = peaking && !cropping && !clean
 			? eyes.flatMap((e) => {
 					const p = imageToScreen({ x: e.at[0], y: e.at[1] });
 					return p ? [{ ...p, sharp: e.sharp, label: `${e.side === 'right' ? 'Right' : 'Left'} eye of face ${e.face + 1}: ${e.sharp ? 'sharp' : 'soft'} (${Math.round(e.score * 100)} %)` }] : [];
@@ -1489,7 +1508,7 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	// Without WebGPU, an overlay switched on or off is a new preview from the server.
 	$effect(() => {
-		void [clipHigh, clipLow, peaking];
+		void [clipHigh, clipLow, peaking, clean];
 		if (fallback) untrack(() => renderPreview());
 	});
 
@@ -1512,7 +1531,7 @@ export function createEditor(editKey: string, url: () => URL) {
 					colorSpace: display,
 					longEdge: Math.round(Math.min(Math.max(innerWidth, innerHeight) * devicePixelRatio, 2560)),
 					// Painted in by the server, as the view pass would draw them; none while cropping.
-					overlays: cropping ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0)
+					overlays: cropping || clean ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0)
 				});
 				const r = await api(`/api/assets/${key}/preview`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
 				const counted = histogramFromHeader(r.headers.get('x-histogram'));
@@ -1777,10 +1796,12 @@ export function createEditor(editKey: string, url: () => URL) {
 	// ---------- the phone's panel: its height, set by holding its handle and then dragging
 	const SHEET_KEY = 'tonality.sheetVh';
 	const SHEET_MIN = 22;
-	/** The panel's height on a phone at first: a third of the screen, so the photo keeps more than half of it. */
-	const SHEET_DEFAULT = 34;
+	/** The panel's height on a phone at first: under a third of the screen, so the photo keeps well over half of it
+	 *  (the owner, 2026-12-01: the photo felt cramped). Four slider rows at 56 px fit (docs/STYLE.md). A height the
+	 *  person chose is remembered on the device. */
+	const SHEET_DEFAULT = 30;
 	/** What a tap on the handle steps through. */
-	const SHEET_STEPS = [34, 50, 70];
+	const SHEET_STEPS = [30, 50, 70];
 	const SHEET_MAX = 85;
 	let sheet = $state<{ vh: number | null; armed: boolean }>({ vh: null, armed: false });
 	try {
@@ -2016,6 +2037,9 @@ export function createEditor(editKey: string, url: () => URL) {
 				break;
 			case 'hide-tools':
 				setToolsHidden(!toolsHidden);
+				break;
+			case 'clean':
+				setClean(!clean);
 				break;
 			case 'export':
 				exporting = true;
@@ -2271,6 +2295,8 @@ export function createEditor(editKey: string, url: () => URL) {
 		get softwareNoticeDismissed() { return softwareNoticeDismissed; },
 		set softwareNoticeDismissed(v) { softwareNoticeDismissed = v; },
 		get toolsHidden() { return toolsHidden; },
+		get clean() { return clean; },
+		setClean,
 		set toolsHidden(v) { toolsHidden = v; },
 		get wide() { return wide; },
 		set wide(v) { wide = v; },

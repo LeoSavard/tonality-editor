@@ -18,6 +18,6 @@ own. Shown under the grain sliders while the rendering is colour film. -->
 </script>
 
 {#if edit.grain && edit.film && !edit.monochrome}
-	<button type="button" aria-pressed={!!edit.grain.layered} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 w-fit rounded-full px-2.5 py-1 text-xs {edit.grain.layered ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={toggle}>Dye layers</button>
+	<button type="button" aria-pressed={!!edit.grain.layered} class="inline-flex min-h-control min-w-control items-center justify-center w-fit rounded-control px-2.5 py-1 text-xs {edit.grain.layered ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={toggle}>Dye layers</button>
 	<Help>Colour film has three emulsions, each grained on its own: with Dye layers each colour flickers by its own layer's density, as on film; off, one grain for all three.</Help>
 {/if}

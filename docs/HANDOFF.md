@@ -21,6 +21,19 @@ back"). Where it stands is the next section.
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
 
+## The style guide (2026-12-01), branch `ux-build`
+
+The owner asked for a strong style guide so the look stops drifting between updates, and for the phone's photo to
+come first. **[STYLE.md](STYLE.md)** is it: the A/B pages' neutral mid-grey palette and squircles, one control height
+(36 px drawn, answering to 44 on touch; 32 with a mouse), one slider-row height (56 / 44), tokens in
+`web/src/routes/layout.css`, and `web/scripts/style.test.mjs` failing on a raw size, a pill or a hex colour in a
+component. Built with it: the photo's buttons in one column down its right edge; "the photo alone" (four-corner
+button, or F) hides everything on it and the tools, with no clip warnings; the loupe a square in the top-left with one
+scale button; the tool strip scrolls and fades where groups are hidden; the tone pad's fields beside it on a phone;
+the sheet at 30 % by default. Checked with `web/scripts/phone-shots.mjs` (upright, on its side, desktop) and the
+crawler: no phone control under 24 px, 2 under 44 on most screens, the photo 57 % of the screen. Waiting on the
+owner: a look on the phone itself; whether to mark where the loupe looks with a ring on the photo.
+
 ## The rendering pipeline, being built (2026-11-30), branch `ux-build`
 
 The owner's goal: replicate a camera's rendering 1:1 when wanted, go well past it (dramatic or subdued) otherwise,

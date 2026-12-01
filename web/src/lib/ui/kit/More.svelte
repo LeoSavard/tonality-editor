@@ -28,6 +28,6 @@ screen; `name` keeps each fold's memory apart. -->
 
 <!-- Looks like a submenu (a tool's name in the side panel): the same size, colour and drawn chevron. -->
 <details class="group/m border-t border-line/60 pt-1" {open} ontoggle={toggle}>
-	<summary class="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-fg before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] group-open/m:before:rotate-90 pointer-fine:min-h-8">{label}</summary>
+	<summary class="flex min-h-control cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-fg before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] group-open/m:before:rotate-90">{label}</summary>
 	<div class="grid gap-2 pt-1">{@render children()}</div>
 </details>

@@ -127,7 +127,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 <div class="grid gap-2">
 	<div class="flex items-center justify-between gap-2 text-xs">
 		<span class="text-fg-2">{history.nodes.length} {history.nodes.length === 1 ? 'version' : 'versions'}</span>
-		<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded px-2 py-1 text-fg-2 hover:bg-raised disabled:opacity-40" disabled={busy || history.head === 'original'} onclick={() => onopen('original')}>Back to original</button>
+		<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-1 text-fg-2 hover:bg-raised disabled:opacity-40" disabled={busy || history.head === 'original'} onclick={() => onopen('original')}>Back to original</button>
 	</div>
 
 	{#if sel}
@@ -149,11 +149,11 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 				<button type="button" class="shrink-0 text-fg-2" aria-label="Close" onclick={() => { selected = null; confirming = false; }}>✕</button>
 			</div>
 			<div class="flex flex-wrap gap-1.5">
-				<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-fg px-2.5 py-1 text-ground disabled:opacity-40" disabled={busy || sel.id === history.head} onclick={() => onopen(sel.id)}>{sel.id === history.head ? 'Current' : 'Open'}</button>
-				<button type="button" aria-pressed={compareId === sel.id} class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded px-2.5 py-1 {compareId === sel.id ? 'bg-fg text-ground' : 'bg-panel'}" onclick={() => oncompare(compareId === sel.id ? null : sel.id)}>Compare</button>
-				<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-panel px-2.5 py-1" onclick={() => (renaming = true)}>{sel.label ? 'Rename' : 'Name'}</button>
+				<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-fg px-2.5 py-1 text-ground disabled:opacity-40" disabled={busy || sel.id === history.head} onclick={() => onopen(sel.id)}>{sel.id === history.head ? 'Current' : 'Open'}</button>
+				<button type="button" aria-pressed={compareId === sel.id} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {compareId === sel.id ? 'bg-fg text-ground' : 'bg-panel'}" onclick={() => oncompare(compareId === sel.id ? null : sel.id)}>Compare</button>
+				<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-panel px-2.5 py-1" onclick={() => (renaming = true)}>{sel.label ? 'Rename' : 'Name'}</button>
 				{#if ondelete && doomed && doomed.count > 0}
-					<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-panel px-2.5 py-1 text-danger disabled:opacity-40" disabled={busy} onclick={() => (confirming = true)}>Delete later versions</button>
+					<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-panel px-2.5 py-1 text-danger disabled:opacity-40" disabled={busy} onclick={() => (confirming = true)}>Delete later versions</button>
 				{/if}
 			</div>
 			{#if confirming && ondelete && doomed && doomed.count > 0}
@@ -164,8 +164,8 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 					</p>
 					<p class="font-medium text-fg">This cannot be undone.</p>
 					<div class="flex gap-1.5">
-						<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-danger px-2.5 py-1 text-ground disabled:opacity-40" disabled={busy} onclick={() => { ondelete(sel.id); confirming = false; }}>Delete {doomed.count === 1 ? '1 version' : `${doomed.count} versions`}</button>
-						<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-panel px-2.5 py-1" onclick={() => (confirming = false)}>Cancel</button>
+						<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-danger px-2.5 py-1 text-ground disabled:opacity-40" disabled={busy} onclick={() => { ondelete(sel.id); confirming = false; }}>Delete {doomed.count === 1 ? '1 version' : `${doomed.count} versions`}</button>
+						<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-panel px-2.5 py-1" onclick={() => (confirming = false)}>Cancel</button>
 					</div>
 				</div>
 			{/if}
@@ -173,7 +173,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 				<div class="flex flex-wrap items-center gap-1.5">
 					<span class="text-fg-2">Use its</span>
 					{#each PICKS.filter((p) => !p.module || offers(p.module)) as p (p.id)}
-						<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded bg-panel px-2 py-1 disabled:opacity-40" disabled={busy} onclick={() => onpick(sel.id, p.id)}>{p.label}</button>
+						<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-panel px-2 py-1 disabled:opacity-40" disabled={busy} onclick={() => onpick(sel.id, p.id)}>{p.label}</button>
 					{/each}
 				</div>
 			{/if}

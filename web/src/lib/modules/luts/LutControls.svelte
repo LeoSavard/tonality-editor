@@ -50,7 +50,7 @@ and the space it was built in, which the file itself doesn't say. -->
 		}
 	}
 
-	const choice = (on: boolean) => `inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full px-3 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
+	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-3 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
 	const space = $derived(SPACES.find((s) => s.id === (edit.lut?.space ?? 'srgb'))!);
 </script>
 
@@ -61,7 +61,7 @@ and the space it was built in, which the file itself doesn't say. -->
 		{#each luts as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
 		{#if edit.lut && !luts.some((l) => l.id === edit.lut?.id)}<option value={edit.lut.id}>{edit.lut.name} (not on this server)</option>{/if}
 	</select>
-	<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded-full bg-raised px-3 py-1 text-fg-2" disabled={busy} onclick={() => input?.click()}>{busy ? 'Uploading…' : 'Upload .cube'}</button>
+	<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-3 py-1 text-fg-2" disabled={busy} onclick={() => input?.click()}>{busy ? 'Uploading…' : 'Upload .cube'}</button>
 	<input bind:this={input} type="file" accept=".cube" class="hidden" aria-label="Upload a .cube LUT" onchange={picked} />
 </div>
 {#if error}<p class="text-xs text-warning">{error}</p>{/if}

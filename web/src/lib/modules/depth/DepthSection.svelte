@@ -42,7 +42,7 @@ make (module `masks`). -->
 				<span class="text-fg-2">Focus</span>
 				<span class="flex-1"></span>
 				{#if picking !== undefined}
-					<button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center pointer-fine:min-h-7 pointer-fine:min-w-7 rounded px-2 py-1 {picking ? 'bg-fg text-ground' : 'text-fg-2 hover:bg-raised'}" aria-pressed={picking} onclick={() => onpick?.(!picking)}>Tap to focus</button>
+					<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-1 {picking ? 'bg-fg text-ground' : 'text-fg-2 hover:bg-raised'}" aria-pressed={picking} onclick={() => onpick?.(!picking)}>Tap to focus</button>
 				{/if}
 			</div>
 			{#if picking}<p class="text-xs text-fg-2">Tap what should be sharp. Esc cancels.</p>{/if}
