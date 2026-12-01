@@ -286,7 +286,8 @@ impl Worker {
             sessions: Mutex::new(Vec::new()),
             lensfun,
             #[cfg(feature = "masks")]
-            ml: ml::Ml::discover(&cache_for_ml).map(Arc::new),
+            // Warmed in the background when the models changed since the last start (`Ml::warm_in_background`).
+            ml: ml::Ml::discover(&cache_for_ml).map(Arc::new).inspect(|ml| ml.warm_in_background()),
         }))
     }
 

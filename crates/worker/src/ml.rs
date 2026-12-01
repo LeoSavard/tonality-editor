@@ -200,6 +200,86 @@ impl Ml {
         self.planes("parts", picture, long_edge)
     }
 
+    /// What has to be warmed again when it changes: the program and the weights (an add-on's sit beside its program),
+    /// by name, size and modification time.
+    fn warm_key(&self) -> String {
+        let stat = |p: &Path| {
+            std::fs::metadata(p).map_or_else(
+                |_| format!("{} missing", p.display()),
+                |m| {
+                    let t = m
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                    format!(
+                        "{} {} {}",
+                        p.display(),
+                        m.len(),
+                        t.map_or(0, |d| d.as_secs())
+                    )
+                },
+            )
+        };
+        let mut files: Vec<PathBuf> = [
+            &self.models,
+            self.program.parent().unwrap_or(Path::new("/")),
+        ]
+        .iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "bpk"))
+        .collect();
+        files.sort();
+        files.dedup();
+        std::iter::once(stat(&self.program))
+            .chain(files.iter().map(|f| stat(f)))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn warm_marker(&self) -> PathBuf {
+        self.cache.join("warmed.txt")
+    }
+
+    /// Whether the program or the weights changed since the last warm-up recorded in the cache.
+    fn needs_warming(&self) -> bool {
+        std::fs::read_to_string(self.warm_marker()).map_or(true, |k| k != self.warm_key())
+    }
+
+    /// The warm-up (the owner, 2026-12-01). A model's first run on a GPU compiles and tunes its kernels — minutes for
+    /// all of them, more with add-ons — and `tonality-ml` keeps what it learns in its cache. So when the program or
+    /// the weights changed since the last warm-up, the worker asks for one in the background as it starts; the
+    /// process then exits after its idle time as always, and the GPU memory comes back. Later starts only load
+    /// weights. A marker in the cache (`warmed.txt`) names what was warmed.
+    pub fn warm_in_background(self: &std::sync::Arc<Self>) {
+        let (marker, key) = (self.warm_marker(), self.warm_key());
+        if !self.needs_warming() {
+            return;
+        }
+        let ml = self.clone();
+        std::thread::spawn(move || {
+            let t = std::time::Instant::now();
+            tracing::info!("warming the models: their first run on this GPU, in the background");
+            match ml.call(serde_json::json!({ "task": "warm" }), &[]) {
+                Ok(_) => {
+                    tracing::info!("models warm in {:.0} s", t.elapsed().as_secs_f64());
+                    if let Err(e) = std::fs::create_dir_all(&ml.cache)
+                        .and_then(|()| std::fs::write(&marker, key))
+                    {
+                        tracing::warn!(
+                            "couldn't record the warm-up ({e}); it will run again next start"
+                        );
+                    }
+                }
+                Err(e) => tracing::warn!(
+                    "warming the models failed ({e:#}); the first photo will pay for it"
+                ),
+            }
+        });
+    }
+
     /// How near each point is, one channel, 255 the nearest, at `long_edge` at most.
     pub fn depth(&self, picture: &Picture, long_edge: u32) -> Result<Planes> {
         self.planes("depth", picture, long_edge)
@@ -244,4 +324,42 @@ fn exchange(
     let mut payload = vec![0u8; size as usize];
     socket.read_exact(&mut payload)?;
     Ok((reply, payload))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Warmed once per program and weights: again when either changes, an add-on's weights beside its program too.
+    #[test]
+    fn warms_again_only_when_the_program_or_the_weights_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (bin, models, cache) = (
+            tmp.path().join("bin"),
+            tmp.path().join("models"),
+            tmp.path().join("cache"),
+        );
+        for d in [&bin, &models, &cache] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(bin.join("tonality-ml"), b"program").unwrap();
+        std::fs::write(models.join("birefnet.bpk"), b"weights").unwrap();
+        let ml = Ml {
+            program: bin.join("tonality-ml"),
+            models: models.clone(),
+            cache: cache.clone(),
+            running: Mutex::new(None),
+        };
+        assert!(ml.needs_warming(), "never warmed");
+        std::fs::write(ml.warm_marker(), ml.warm_key()).unwrap();
+        assert!(!ml.needs_warming(), "warmed, nothing changed");
+        std::fs::write(models.join("birefnet.bpk"), b"new weights").unwrap();
+        assert!(ml.needs_warming(), "the weights changed");
+        std::fs::write(ml.warm_marker(), ml.warm_key()).unwrap();
+        std::fs::write(bin.join("depth-da3.bpk"), b"an add-on's").unwrap();
+        assert!(
+            ml.needs_warming(),
+            "an add-on's weights appeared beside the program"
+        );
+    }
 }
