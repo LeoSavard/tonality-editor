@@ -34,5 +34,7 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
 - BiRefNet — Peng Zheng and contributors (MIT), as exported to ONNX by onnx-community.
 - MediaPipe multi-class selfie segmentation — Google (Apache-2.0).
 - Depth Anything V2 Small — the Depth Anything V2 authors (Apache-2.0), as exported to ONNX by onnx-community.
+- Depth Anything 3 Metric-Large — the Depth Anything 3 Team, ByteDance Seed (Apache-2.0): fetched and built by the
+  add-on recipe addons/depth-da3 on the server that asks for it; not distributed with Tonalité.
 - ts-rs — Aleph Alpha GmbH and contributors (MIT): generates the web app's TypeScript for the edit types.
 - Temml — Ron Kok and contributors (MIT): turns the glossary's formulas into MathML when the web app is built.

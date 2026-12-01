@@ -34,8 +34,17 @@ case "$1" in
     [[ "$2" == *"$STUB_PULLABLE"* && -n "$STUB_PULLABLE" ]] || exit 1
     echo "sha256:pulled-$RANDOM" > "$(file_of "$2")" ;;
   build)
-    tag=""; prev=""
-    for a in "$@"; do [[ "$prev" == -t ]] && tag="$a"; prev="$a"; done
+    tag=""; prev=""; out=""
+    for a in "$@"; do
+      [[ "$prev" == -t ]] && tag="$a"
+      [[ "$prev" == --output && "$a" == type=local,dest=* ]] && out="${a#type=local,dest=}"
+      prev="$a"
+    done
+    # An add-on's build (addons/): its three files in the folder asked for.
+    if [[ -n "$out" ]]; then
+      mkdir -p "$out" && : > "$out/tonality-ml" && : > "$out/depth-da3.bpk" && echo '{}' > "$out/add-on.json"
+      exit 0
+    fi
     n=$(( $(ls "$STUB_IMAGES" | wc -l) + 1 ))
     echo "sha256:built$n-$RANDOM" > "$(file_of "$tag")" ;;
   tag)
@@ -217,6 +226,33 @@ check "pull: a refused pull builds instead" bash -c 'grep -q "^docker pull" "$1"
 release="" run "$work/pull-nonrelease" '' --all "${answers[@]}" --set heif=0 --set project=t-pull-nonrelease
 check "pull: not at a release, built" lacks "$STUB_LOG" "docker pull"
 release=""
+
+# Add-ons (addons/README.md): checked before the image is built, built after it from their recipe, mounted.
+: > "$STUB_LOG"
+if run "$work/addon-unknown" '' --all "${answers[@]}" --set heif=0 --set project=t-addon-unknown --add-on nope; then
+  check "add-on: an unknown one fails" false
+else
+  check "add-on: an unknown one fails, naming the ones there are" has "$work/err" "No add-on nope. The add-ons: depth-da3"
+  check "add-on: and before any build" lacks "$STUB_LOG" "docker build"
+fi
+if run "$work/addon-core" '' --core "${answers[@]}" --set heif=0 --set project=t-addon-core --add-on depth-da3; then
+  check "add-on: without the masks module it fails" false
+else check "add-on: without the masks module it fails, saying so" has "$work/err" "they need the masks module"; fi
+: > "$STUB_LOG"
+addon="$work/addon"
+run "$addon" '' --all "${answers[@]}" --set heif=0 --set project=t-addon --add-on depth-da3 || cat "$work/err"
+check "add-on: built from its recipe, into the install's addons/" \
+  grep -q -- "docker build -f $here/addons/depth-da3/Dockerfile --output type=local,dest=$addon/addons/depth-da3.new $here" "$STUB_LOG"
+check "add-on: after the image" bash -c '[ "$(grep "^docker build" "$1" | tail -1 | grep -c addons/)" = 1 ]' _ "$STUB_LOG"
+check "add-on: its files in place" [ -f "$addon/addons/depth-da3/tonality-ml" ]
+check "add-on: and no build folder left" [ ! -e "$addon/addons/depth-da3.new" ]
+check "add-on: mounted read-only at /addons" grep -q "\"$addon/addons:/addons:ro\"" "$addon/compose.yaml"
+check "add-on: remembered" [ "$(setting "$addon" add_ons)" = depth-da3 ]
+: > "$STUB_LOG"
+run "$addon" '' --yes || cat "$work/err"
+check "add-on: rebuilt with the image on the next run" grep -q -- "addons/depth-da3/Dockerfile" "$STUB_LOG"
+run "$addon" '' --yes --add-on none || cat "$work/err"
+check "add-on: none stops mounting it" lacks "$addon/compose.yaml" "/addons"
 
 # Without a terminal, a question without its answer fails rather than taking a default.
 if run "$work/no-answers" '' --core; then check "a missing answer fails" false

@@ -1352,7 +1352,12 @@ async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
 async fn models_status(State(w): State<Arc<Worker>>) -> Response {
     let image = w.ml.as_ref().map(|m| m.models_dir().to_path_buf());
     let user = models::user_dir(&w.cache);
-    Json(models::status(image.as_deref(), &user)).into_response()
+    Json(models::status(
+        image.as_deref(),
+        &user,
+        &models::add_ons_dir(),
+    ))
+    .into_response()
 }
 
 #[cfg(feature = "masks")]

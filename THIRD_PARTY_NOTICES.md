@@ -127,6 +127,15 @@ converted by the Dockerfile's `ml-onnx` stages, for that image and for `dev/ml-m
   (Apache-2.0). Only the Small model is Apache-2.0: the Base and Large weights are CC-BY-NC-4.0 and not used.
   Paper: Yang et al., "Depth Anything V2", NeurIPS 2024.
 
+Add-ons (`addons/`) are built by each server for itself and never distributed by Tonalité; their recipes name the
+models they fetch:
+
+- **Depth Anything 3 Metric-Large** (add-on `depth-da3`) — code and weights Apache-2.0. Copyright 2025 The Depth
+  Anything 3 Team (ByteDance Seed). Source: https://github.com/ByteDance-Seed/Depth-Anything-3 (commit `3d835ec`);
+  weights https://huggingface.co/depth-anything/DA3METRIC-LARGE (revision `4010e39`). The DA3 Large, Giant and
+  Nested weights are CC BY-NC 4.0 and not used. Paper: Lin et al., "Depth Anything 3: Recovering the Visual Space
+  from Any Views", arXiv 2511.10647, 2025.
+
 ## exrs (`exr` crate) — BSD-3-Clause
 Copyright (c) 2020 Johannes Vollmer and contributors. Used unmodified from crates.io to write OpenEXR files
 (`tonality_merge::hdri`). Redistributions in binary form reproduce this notice; neither the name of the

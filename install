@@ -26,6 +26,8 @@ starts from the answers it remembers (tonality.install, beside the compose file)
   --all              everything: every module, and whatever later versions add
   --core             the core only: the editor, nothing else
   --modules A,B      these modules (ids from deploy/options.toml)
+  --add-on A,B       build these add-ons too (folders of addons/): models no image ships, which this server
+                     downloads from their publisher and builds for itself; rebuilt with the image. none: no add-ons
   --set KEY=VALUE    answer one question ahead (the keys of tonality.install: port, gpu, photos, …); repeatable
   --print            write the files; build and start nothing
   --build            build the image even where a published one could be pulled
@@ -44,7 +46,7 @@ die() { printf '\n%s\n' "$*" >&2; exit 1; }
 # ---------------------------------------------------------------------------------------------------- arguments
 
 dir="$here/deploy/installed"
-config_arg="" yes=0 print=0 back=0 build=0 mode_flag="" modules_flag=""
+config_arg="" yes=0 print=0 back=0 build=0 mode_flag="" modules_flag="" add_ons_flag=""
 declare -A preset=()
 while (( $# )); do
   case "$1" in
@@ -54,6 +56,7 @@ while (( $# )); do
     --all) mode_flag=all ;;
     --core) mode_flag=core ;;
     --modules) mode_flag=chosen; modules_flag="${2?--modules needs a list}"; shift ;;
+    --add-on) add_ons_flag="${2:?--add-on needs an add-on (a folder of addons/) or none}"; shift ;;
     --set)
       kv="${2:?--set needs KEY=VALUE}"; shift
       [[ "$kv" == *=* ]] || die "--set $kv: write it KEY=VALUE."
@@ -521,6 +524,9 @@ write_compose() {
     fi
     echo "      - cache:/cache                 # decoded photos, proxies, finished exports; safe to delete"
     echo "      - state:/state                 # recent photos, settings, presets, stocks"
+    if [[ -n "${S[add_ons]:-}" ]]; then
+      echo "      - $(quoted "$dir/addons:/addons:ro")    # the add-ons this server built (./install --add-on)"
+    fi
     if in_list immich "${S[modules]}" && [[ -n "${S[immich_key]:-}" ]]; then
       local at="/run/secrets/immich_admin_key"
       [[ -n "${S[config]:-}" ]] && at="$(config_key_file "${S[config]}")"
@@ -768,6 +774,16 @@ fi
 for k in project port gpu user address; do [[ -n "${S[$k]:-}" ]] || { questions; break; }; done
 [[ -n "${S[photos]:-}${S[mounts]:-}" ]] || questions
 
+# Add-ons (addons/README.md), checked before anything is built: each a folder of addons/ with its recipe.
+if [[ -n "$add_ons_flag" ]]; then
+  if [[ "$add_ons_flag" == none ]]; then S[add_ons]=""; else S[add_ons]="$add_ons_flag"; fi
+fi
+IFS=, read -ra add_ons <<< "${S[add_ons]:-}"
+for id in "${add_ons[@]}"; do
+  [[ -f "$here/addons/$id/Dockerfile" ]] \
+    || die "No add-on $id. The add-ons: $(for d in "$here"/addons/*/Dockerfile; do basename "$(dirname "$d")"; done | tr '\n' ' ')"
+done
+
 # The build.
 features=""; target=runtime
 if [[ "${S[mode]}" == all ]]; then features=full; fi
@@ -848,6 +864,24 @@ if (( ! first )) && [[ -n "$old" && "$old" != "$new_id" ]]; then
   docker tag "tonality:installed-$project" "tonality:previous-$project"
 fi
 docker tag "$tag" "tonality:installed-$project"
+
+# The add-ons, after the image and from the same clone: each is a tonality-ml with a stronger model in it, so it
+# must match the server it runs beside (crates/worker/src/models.rs checks its stamp). Built into a fresh folder
+# that replaces the old one only once the build has worked.
+if (( ${#add_ons[@]} )); then
+  [[ "$target" == ml ]] || die "Add-ons take over from the models: they need the masks module (--modules …,masks)."
+  for id in "${add_ons[@]}"; do
+    say ""
+    say "Building the add-on $id (addons/$id): the first time, it downloads the model and converts it, which takes a while …"
+    rm -rf "$dir/addons/$id.new"
+    docker build -f "$here/addons/$id/Dockerfile" --output "type=local,dest=$dir/addons/$id.new" "$here" \
+      || die "The add-on $id didn't build (above). The image is installed; run ./install again to retry the add-on."
+    # Readable by the server's user, whoever it is (the build writes the folder for the one who ran it).
+    chmod -R a+rX "$dir/addons/$id.new"
+    rm -rf "$dir/addons/$id"
+    mv "$dir/addons/$id.new" "$dir/addons/$id"
+  done
+fi
 
 # With --config, a tonality.toml written by an earlier run is removed, unless it is the configuration itself.
 if [[ -z "${S[config]:-}" ]]; then write_toml "$toml_file"
