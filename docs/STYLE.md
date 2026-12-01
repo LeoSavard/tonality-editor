@@ -25,6 +25,7 @@ the A/B pages the owner found easy to read on the phone (docs/research/ab-page-s
 |---|---|---|
 | `ground` | `#3a3a3a` | around the photo; pages |
 | `panel` | `#444444` | bars, sheets, cards |
+| `strip` | `#262626` | the tool strip (the scrolling menu of groups), darker than the rest (the owner, 2026-12-01) |
 | `raised` | `#333333` | a control's fill, a slider's track |
 | `line` | `#5a5a5a` | a control's border, separators |
 | `fg` | `#eeeeee` | text, icons |
