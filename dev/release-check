@@ -10,10 +10,12 @@
 # Stages, in order:
 #   gates    what CI runs (fmt; clippy and tests, core and full; tonality-ml; the generated TypeScript), plus the
 #            workspace tests on the software renderer (TONALITY_GPU=none), `npm run check` and `npm test`, and
-#            `cargo deny check licenses` when the dev image has cargo-deny
+#            `cargo deny check licenses` when the dev image has cargo-deny, and Clippy on the newest stable Rust
+#            (GitHub's runners move before the dev image does)
 #   parity   fixtures, native renders, the browser's renders on this GPU and on SwiftShader, both compared;
 #            levels-check
 #   install  dev/test-install, the installer against a stand-in docker
+#   addons   every recipe in addons/ built from this checkout, its stamp naming this version and converter
 #   smoke    every case of dev/release/smoke.tsv, each profile against a fresh server: a fresh state, a fresh
 #            render cache and fresh copies of the fixtures (dev/release/fixtures.tsv); the Immich profiles also
 #            start the stand-in (web/scripts/immich-stub.mjs)
@@ -38,7 +40,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/dev/worktree.sh"
 cd "$here"
 
-stages="gates,parity,install,smoke,crawl"; profiles=""; only=""; list=0
+stages="gates,parity,install,addons,smoke,crawl"; profiles=""; only=""; list=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --stages) stages="$2"; shift 2 ;;
@@ -60,7 +62,7 @@ selected() { # name profile → 0 when the case runs
 }
 
 if [ "$list" = 1 ]; then
-  for s in gates parity install crawl; do has "$stages" "$s" && echo "stage $s"; done
+  for s in gates parity install addons crawl; do has "$stages" "$s" && echo "stage $s"; done
   cases | while IFS=$'\t' read -r name profile module script args; do
     selected "$name" "$profile" && printf 'smoke  %-20s %-10s %-7s %s\n' "$name" "$profile" "$module" "$script"
   done
@@ -118,6 +120,9 @@ if has "$stages" gates; then
   step gates software-renderer env TONALITY_GPU=none TONALITY_DEV_EXTRA="$extra" ./dev/run cargo test --workspace --exclude tonality-ml
   step gates web-check dev bash -c 'cd web && npm run check'
   step gates web-test dev bash -c 'cd web && npm test'
+  # The newest stable Rust, beside the dev image's pinned one: GitHub's runners move first, and a lint only the newer
+  # Clippy knows failed v0.1.0's CI (2026-12-01). Its own target folder, so the pinned build's stays warm.
+  step gates clippy-newest-rust dev bash -c 'rustup toolchain install stable --profile minimal -c clippy > /dev/null 2>&1 && rustup run stable rustc --version && for f in "" "--features tonality/full,tonality-devtools/full"; do CARGO_TARGET_DIR="$TONALITY_TARGET_DIR-stable" rustup run stable cargo clippy -q --workspace --exclude tonality-ml --all-targets $f -- -D warnings || exit 1; done'
   if dev cargo deny --version > /dev/null 2>&1; then
     step gates licenses dev cargo deny --all-features check licenses
   else
@@ -140,6 +145,18 @@ fi
 
 # ---------- install
 has "$stages" install && step install test-install ./dev/test-install
+
+# ---------- add-ons: every recipe still builds from this checkout, and stamps itself for this version and converter
+# (addons/README.md). The first build of one downloads and converts its model; later ones reuse Docker's cache.
+if has "$stages" addons; then
+  version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+  converter="$(sed -n 's/^pub const CONVERTER: &str = "\(.*\)";/\1/p' crates/worker/src/models.rs)"
+  for recipe in addons/*/Dockerfile; do
+    id="$(basename "$(dirname "$recipe")")"
+    step addons "$id" bash -c 'docker build -q -f "$1" --output "type=local,dest=$2" . && grep -qF "\"add_on\":\"$3\",\"version\":\"$4\",\"converter\":\"$5\"" "$2/add-on.json" && cat "$2/add-on.json"' _ \
+      "$recipe" "$run/addons/$id" "$id" "$version" "$converter"
+  done
+fi
 
 # ---------- smoke and crawl, one server profile at a time
 free_port() { local p=$1; while ss -ltnH "sport = :$p" | grep -q .; do p=$((p + 1)); done; echo "$p"; }

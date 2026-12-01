@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# dev/periodic-check — the release check on a timer, so a part that falls out of step with the rest is caught within a
+# day rather than at the next release (the owner, 2026-12-01).
+#
+#   dev/periodic-check nightly [BRANCH]    gates (with Clippy on the newest stable Rust), parity, the installer test
+#                                          and every add-on recipe
+#   dev/periodic-check weekly [BRANCH]     everything: also every smoke case against fresh servers, and the crawl
+#   dev/periodic-check --install [BRANCH]  the crontab lines: nightly at 03:30, weekly on Sundays at 02:00
+#
+# It never touches a checkout someone works in: it keeps its own detached worktree ($TONALITY_CHECKS, by default
+# ~/tonality-checks/tree), moved to origin/BRANCH (default ux-build) before each run, with the main checkout's
+# testdata/cache (the owner's fixtures, never committed) linked in. Results: the release check's own report in the
+# worktree's testdata/release-check/, a copy as $TONALITY_CHECKS/latest.md, and one line per run in history.tsv
+# (time, mode, commit, PASSED or FAILED, the counts). Exits non-zero when anything failed.
+set -uo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+main="$(cd "$(git -C "$here" rev-parse --git-common-dir)/.." && pwd)"
+checks="${TONALITY_CHECKS:-$HOME/tonality-checks}"
+tree="$checks/tree"
+mode="${1:-nightly}"; branch="${2:-ux-build}"
+
+if [ "$mode" = --install ]; then
+  self="$main/dev/periodic-check"
+  log="$checks/cron.log"
+  mkdir -p "$checks"
+  # Sundays get the weekly run instead of the nightly one.
+  lines="30 3 * * 1-6 $self nightly $branch >> $log 2>&1
+0 2 * * 0 $self weekly $branch >> $log 2>&1"
+  ( crontab -l 2>/dev/null | grep -vF "$self"; echo "$lines" ) | crontab -
+  echo "installed:"; crontab -l | grep -F "$self"
+  exit 0
+fi
+case "$mode" in
+  nightly) stages="gates,parity,install,addons" ;;
+  weekly) stages="gates,parity,install,addons,smoke,crawl" ;;
+  *) echo "usage: dev/periodic-check nightly|weekly|--install [BRANCH]" >&2; exit 2 ;;
+esac
+
+# One run at a time: a weekly run can outlast the night.
+mkdir -p "$checks"
+exec 9> "$checks/lock"
+flock -n 9 || { echo "$(date -Is) another check is still running; skipped" >&2; exit 0; }
+
+# Cron starts with a bare PATH.
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
+git -C "$main" fetch -q origin || { echo "fetch failed" >&2; exit 1; }
+if [ ! -d "$tree/.git" ] && [ ! -f "$tree/.git" ]; then
+  git -C "$main" worktree add -q --detach "$tree" "origin/$branch" || exit 1
+fi
+cd "$tree" || exit 1
+git checkout -q --detach "origin/$branch" && git submodule update -q --init --recursive || exit 1
+[ -e testdata/cache ] || ln -s "$main/testdata/cache" testdata/cache
+./dev/bootstrap > "$checks/bootstrap.log" 2>&1 || { echo "bootstrap failed: $checks/bootstrap.log" >&2; exit 1; }
+
+started="$(date -Is)"
+./dev/release-check --stages "$stages"
+status=$?
+report="$(ls -td testdata/release-check/*/ 2> /dev/null | head -1)report.md"
+commit="$(git rev-parse --short HEAD)"
+summary="$(grep -m1 -oE '(PASSED|FAILED): [0-9]+ passed, [0-9]+ failed, [0-9]+ skipped' "$report" 2> /dev/null || echo 'no report')"
+{
+  echo "<!-- dev/periodic-check $mode, $started, origin/$branch at $commit -->"
+  cat "$report" 2> /dev/null || echo "No report: the release check stopped before writing one (exit $status)."
+} > "$checks/latest.md"
+printf '%s\t%s\t%s\t%s\n' "$started" "$mode" "$commit" "$summary" >> "$checks/history.tsv"
+echo "$started $mode $commit: $summary — $checks/latest.md"
+exit "$status"
