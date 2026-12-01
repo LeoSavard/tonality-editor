@@ -1315,15 +1315,43 @@ fn the_original_is_todays_rendering_however_old_the_history_is() {
     );
 }
 
-/// There is one rendering. A version saved under an older process version keeps its values and is rendered
-/// as today's; nothing is migrated (docs/MODULES.md, "Older renderings").
+/// A version saved under an older process version keeps its values and that process version, which is what
+/// renders it as it was where a later version changed the picture (docs/DESIGN.md, "Process version"). Nothing
+/// is migrated.
 #[test]
-fn an_older_version_keeps_its_values_and_renders_as_todays() {
+fn an_older_version_keeps_its_values_and_its_process_version() {
     let mut edit = EditParams::default();
     edit.exposure.ev = 0.7;
     let mut as_json = serde_json::to_value(History::begin(&edit)).unwrap();
     as_json["nodes"][0]["delta"]["processVersion"] = serde_json::json!(4);
     let old: History = serde_json::from_value(as_json).unwrap();
     let head = old.nodes.last().unwrap().id.clone();
-    assert_eq!(old.version_of(&head).unwrap(), edit);
+    let back = old.version_of(&head).unwrap();
+    assert_eq!(back.process_version, 4);
+    assert_eq!(
+        EditParams {
+            process_version: edit.process_version,
+            ..back
+        },
+        edit
+    );
+}
+
+/// A sidecar's edit comes back under the process version it was saved under; a photo never edited is at the
+/// current one.
+#[test]
+fn a_stored_edit_keeps_its_process_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    let roots = [tmp.path().canonicalize().unwrap()];
+    let original = fixture(tmp.path(), "DSC_3.NEF");
+    assert_eq!(
+        SidecarDoc::load(&original).unwrap().edit().process_version,
+        PROCESS_VERSION
+    );
+    let old = EditParams {
+        process_version: 11,
+        ..Default::default()
+    };
+    update(&original, &roots, |d| d.set_edit(&old, "x")).unwrap();
+    assert_eq!(SidecarDoc::load(&original).unwrap().edit(), old);
 }

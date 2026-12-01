@@ -33,13 +33,4 @@ toWhite?: number,
  * from three quarters of it, as in the owner's A/B (docs/research/rendering-pipeline.md). A saturated light
  * keeps its hue instead of turning as one channel clips. A RAW only. Absent is 0; a new edit starts at 100.
  */
-gamutMap?: number, 
-/**
- * Where Blacks and Whites at 0 put black and white. Absent (false), the rendering since the start:
- * `DEFAULT_BLACK_EV` and `DEFAULT_WHITE_EV`. True, the cameras' points, `CAMERA_BLACK_EV` and
- * `CAMERA_WHITE_EV`: a deeper toe and a later shoulder. The sliders move both from wherever they sit, by the
- * same stops (`black_ev` and `white_ev` keep their meaning as slider positions), so an edit saved before keeps
- * its look and a new one reads 0 at its start. A new edit starts with it. A RAW only: a developed file's
- * tones are its own (`display_tone`).
- */
-cameraPoints?: boolean, };
+gamutMap?: number, };

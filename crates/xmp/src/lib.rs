@@ -456,11 +456,9 @@ impl SidecarDoc {
         let Some(stored_edit) = self.sidecar.get("edit").cloned() else {
             return EditParams::default();
         };
-        // The core has one rendering: an edit saved under an older process version keeps its values and is
-        // rendered as this build renders them (docs/MODULES.md, "Older renderings").
-        let mut edit: EditParams = serde_json::from_value(stored_edit).unwrap_or_default();
-        edit.process_version = PROCESS_VERSION;
-        edit
+        // An edit keeps the process version it was saved under, which is what keeps its look where a later
+        // version renders the same values differently (`PROCESS_VERSION`; docs/DESIGN.md, "Process version").
+        serde_json::from_value(stored_edit).unwrap_or_default()
     }
 
     pub fn etag(&self) -> String {

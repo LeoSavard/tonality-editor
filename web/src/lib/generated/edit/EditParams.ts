@@ -19,7 +19,12 @@ import type { Spot } from "./Spot";
 import type { Tone } from "./Tone";
 import type { WhiteBalance } from "./WhiteBalance";
 
-export type EditParams = { processVersion: number, whiteBalance: WhiteBalance, exposure: Exposure, tone: Tone, mixer: Mixer, 
+export type EditParams = { 
+/**
+ * The rendering this edit was made under, kept as it was saved (`PROCESS_VERSION`). A new edit is at the
+ * current one.
+ */
+processVersion: number, whiteBalance: WhiteBalance, exposure: Exposure, tone: Tone, mixer: Mixer, 
 /**
  * Global chroma gain, −100…100, 0 at default — the same OKLCh scale `MaskAdjustment.saturation` uses, as
  * the baseline every mask's own saturation adds to (`DevelopParams.saturation`,

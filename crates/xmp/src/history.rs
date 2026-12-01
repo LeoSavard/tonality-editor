@@ -380,9 +380,8 @@ impl History {
         if id == ORIGINAL {
             return Ok(EditParams::default());
         }
-        let mut edit = self.edit_of(id)?;
-        edit.process_version = tonality_color::params::PROCESS_VERSION;
-        Ok(edit)
+        // Under the process version it was saved under, as `SidecarDoc::edit`.
+        self.edit_of(id)
     }
 
     /// The full edit a node stands for, rebuilt from the root down its ancestry, exactly as stored. Deltas are

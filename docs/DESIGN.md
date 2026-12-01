@@ -877,6 +877,21 @@ if (focus_energy(uv, step) >= V.peak_t) { return vec4f(PEAK_COLOUR, 1.0); }   //
 
 ### An edit and the rendering it was made under
 
+**Process version, in the core.** Every edit keeps the `PROCESS_VERSION` it was saved under (`SidecarDoc::edit`,
+`History::version_of`; an edit stored without one counts as 11); a photo never edited, and Reset, are at the
+current one. One thing depends on it: from **12** (`CAMERA_POINTS_VERSION`, 2026-12), a RAW's Blacks and Whites at
+0 put black and white on the cameras' points, −5.8 and +4.65 stops from middle grey, instead of −8 and +3.63. The
+sliders are stored as positions (`black_ev`, `white_ev` from the old points) and move both alike, so an edit from
+before keeps its picture and its slider values, and a new one reads 0 at its start. A new edit also starts with
+the tone pad at X 50, Y 25 and Out-of-gamut colour at 100; those three fields read 0 when absent from a saved
+edit, so no version is needed for them. Pasting "Tone rendering" carries the version, since it decides where the
+points sit. The choice was the owner's, by a blind A/B (docs/research/rendering-pipeline.md, "The defaults").
+There is no update of an old edit to the current version yet: Reset takes a photo to it. Bumping the version
+drops the worker's cached proxies (`cache_generation`), which are rebuilt as each photo is next opened.
+
+What follows is the original project's mechanism (`migrate`, `adopt_current_rendering`), left out of the core
+(docs/MODULES.md); kept for when updating an old edit is wanted.
+
 Stored references keep an old edit's picture: `migrate` pins `baseline_ev`, `white_zero_ev`,
 `shoulder_order` and `highlight_bleach` to what the edit was approved with, so the person gets back the
 photograph they chose. That is right, and it is not the whole story, because left alone it has two

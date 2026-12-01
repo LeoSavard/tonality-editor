@@ -2480,7 +2480,6 @@ mod tests {
                     per_channel: 0.0,
                     to_white: 0.0,
                     gamut_map: 0.0,
-                    camera_points: false,
                     ..Default::default()
                 },
                 ..Default::default()

@@ -412,15 +412,12 @@ pub fn run(
 pub fn default_variant(name: &str, intent: f64) -> tonality_color::EditParams {
     let mut e = tonality_color::EditParams::default();
     e.exposure.ev = intent;
-    // Named outright: the defaults are C's since the owner chose it.
-    (
-        e.tone.per_channel,
-        e.tone.to_white,
-        e.tone.gamut_map,
-        e.tone.camera_points,
-    ) = (0.0, 0.0, 0.0, false);
-    if name != "T" {
-        e.tone.camera_points = true;
+    // Named outright: the defaults are C's since the owner chose it. T is the rendering before (process version
+    // 11, today's points); R and C have the cameras' points.
+    (e.tone.per_channel, e.tone.to_white, e.tone.gamut_map) = (0.0, 0.0, 0.0);
+    if name == "T" {
+        e.process_version = tonality_color::params::CAMERA_POINTS_VERSION - 1;
+    } else {
         e.tone.gamut_map = 100.0;
     }
     if name == "C" {

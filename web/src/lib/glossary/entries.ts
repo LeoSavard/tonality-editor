@@ -114,10 +114,10 @@ export const ENTRIES: Entry[] = [
 		short: 'Where the tone map puts white and black: how many stops above and below middle grey reach them.',
 		body: [
 			'The tone map takes scene light, which has no top, to the screen’s 0…1. Above middle grey it is straight up to a shoulder that rolls the remaining range into white at the white point; below grey a smooth S takes the shadows down to the black point. Whites moves the white point (positive brings white closer, so more clips), Blacks the black point.',
-			'At 0, a RAW edited since December 2026 has the points the cameras draw their curve with: black 5.8 stops under middle grey, white 4.65 over it, where a blown highlight still reaches white. Chosen in a blind comparison on real photos, together with the tone rendering at X 50, Y 25 and Out-of-gamut colour at 100. An edit made before keeps the points it had at 0, 8 under and 3.63 over: its look does not change.'
+			'At 0, a RAW edit at process version 12 (every edit begun since December 2026) has the points the cameras draw their curve with: black 5.8 stops under middle grey, white 4.65 over it, where a blown highlight still reaches white. Chosen in a blind comparison on real photos, together with the tone rendering at X 50, Y 25 and Out-of-gamut colour at 100. An edit made before keeps its process version, and with it the points it had at 0, 8 under and 3.63 over: its look does not change.'
 		],
 		formulas: [
-			{ tex: 'W = W_0 - 2\\,\\frac{\\text{Whites}}{100}, \\qquad B = B_0 - 3\\,\\frac{\\text{Blacks}}{100}', says: 'The white and black points, in stops from middle grey. W₀ = 4.65 and B₀ = −5.8 for an edit begun since December 2026; 3.63 and −8 for one made before.' },
+			{ tex: 'W = W_0 - 2\\,\\frac{\\text{Whites}}{100}, \\qquad B = B_0 - 3\\,\\frac{\\text{Blacks}}{100}', says: 'The white and black points, in stops from middle grey. W₀ = 4.65 and B₀ = −5.8 at process version 12 and later; 3.63 and −8 before.' },
 			{ tex: 's(u) = \\begin{cases} u & u \\le k \\\\ k + (h - k)\\left(1 - (1 - t)^{n}\\right) & k < u < W, \\quad t = \\frac{u - k}{W - k} \\end{cases}', says: 'Above grey: straight to the knee k, then a shoulder of order n = 3 reaching h = 2.474 stops (log₂(1/0.18), white) at the white point W; k = (n·h − W)/(n − 1), held within 0…h. The display value is the sRGB encoding of 0.18·2^s(u).' },
 			{ tex: 'f(u) = \\frac{\\sigma(x) - \\sigma(0)}{\\sigma(1) - \\sigma(0)}, \\qquad x = \\frac{u - B}{W - B}, \\quad \\sigma(x) = \\frac{1}{1 + e^{-q(x - p)}}', says: 'Below grey: a logistic curve of the tone’s place x between the black and white points, its steepness q and pivot p set by the tone settings, normalised to run from 0 at the black point.' }
 		],
@@ -126,7 +126,7 @@ export const ENTRIES: Entry[] = [
 			{ file: 'shaders/develop/tone.wgsl', symbol: 'fn straight_stops' },
 			{ file: 'shaders/develop/tone.wgsl', symbol: 'fn tone_curve_stops' },
 			{ file: 'crates/color/src/params.rs', symbol: 'DEFAULT_WHITE_EV' },
-			{ file: 'crates/color/src/params.rs', symbol: 'CAMERA_WHITE_EV' }
+			{ file: 'crates/color/src/params.rs', symbol: 'CAMERA_POINTS_VERSION' }
 		],
 		related: ['exposure', 'tone-curve', 'tone-rendering']
 	},

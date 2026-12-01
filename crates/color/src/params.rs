@@ -11,14 +11,30 @@ use crate::tone;
 
 /// The rendering an edit was made under. The core started where the full Tonalité stood, at 10. 11: Highlights
 /// below zero keeps a bright region's texture (`light_uniform`), at the owner's decision for every edit, old
-/// ones included; there are no older renderings to migrate from. Bump it when the same stored edit would render a different picture, and say how an edit
-/// from before keeps its own (docs/DESIGN.md, "Process version").
-pub const PROCESS_VERSION: u32 = 11;
+/// ones included; there are no older renderings to migrate from. 12: a RAW's Blacks and Whites at 0 sit on the
+/// cameras' points (`CAMERA_POINTS_VERSION`); an edit from before keeps its version, and with it its points.
+/// Bump it when the same stored edit would render a different picture, and say how an edit from before keeps its
+/// own (docs/DESIGN.md, "Process version").
+pub const PROCESS_VERSION: u32 = 12;
+
+/// From this process version, a RAW's Blacks and Whites at 0 put black and white on `CAMERA_BLACK_EV` and
+/// `CAMERA_WHITE_EV`; before it, on `DEFAULT_BLACK_EV` and `DEFAULT_WHITE_EV`. The sliders move both alike from
+/// wherever they sit (`black_ev` and `white_ev` are slider positions), so an edit keeps its look under its own
+/// version and a new one reads 0 at its start. A developed file's tones are its own (`display_tone`).
+pub const CAMERA_POINTS_VERSION: u32 = 12;
+
+/// An edit stored without a process version is from before there were two sets of points.
+fn unversioned() -> u32 {
+    CAMERA_POINTS_VERSION - 1
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
 pub struct EditParams {
+    /// The rendering this edit was made under, kept as it was saved (`PROCESS_VERSION`). A new edit is at the
+    /// current one.
+    #[serde(default = "unversioned")]
     pub process_version: u32,
     pub white_balance: WhiteBalance,
     pub exposure: Exposure,
@@ -611,15 +627,6 @@ pub struct Tone {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub gamut_map: f64,
-    /// Where Blacks and Whites at 0 put black and white. Absent (false), the rendering since the start:
-    /// `DEFAULT_BLACK_EV` and `DEFAULT_WHITE_EV`. True, the cameras' points, `CAMERA_BLACK_EV` and
-    /// `CAMERA_WHITE_EV`: a deeper toe and a later shoulder. The sliders move both from wherever they sit, by the
-    /// same stops (`black_ev` and `white_ev` keep their meaning as slider positions), so an edit saved before keeps
-    /// its look and a new one reads 0 at its start. A new edit starts with it. A RAW only: a developed file's
-    /// tones are its own (`display_tone`).
-    #[serde(default, skip_serializing_if = "is_false")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
-    pub camera_points: bool,
 }
 
 /// Where the default tone curve puts black and white, in stops from middle grey. The Blacks and Whites sliders
@@ -632,7 +639,7 @@ pub const DEFAULT_BLACK_EV: f64 = -8.0;
 /// reached white at all**: 0 of 196 frames held a single pixel there (`docs/history/ROADMAP.md`).
 pub const DEFAULT_WHITE_EV: f64 = 3.63;
 
-/// Where black and white sit with `Tone::camera_points`, in stops from middle grey: the tone curve the cameras
+/// Where a RAW's black and white sit at Blacks and Whites 0 from `CAMERA_POINTS_VERSION`, in stops from middle grey: the tone curve the cameras
 /// draw, fitted to their median curve over the owner's library with a blown highlight kept at white (black −5.8,
 /// white 4.65: as sliders on the old points, Blacks −73 and Whites −51). Chosen with the tone pad at
 /// `NEW_PER_CHANNEL`, `NEW_TO_WHITE` and Out-of-gamut colour at 100, by the owner's blind A/B of the defaults a
@@ -665,16 +672,15 @@ impl Default for Tone {
             per_channel: NEW_PER_CHANNEL,
             to_white: NEW_TO_WHITE,
             gamut_map: 100.0,
-            camera_points: true,
         }
     }
 }
 
 impl Tone {
-    /// Black and white in stops from middle grey, before a stock moves black: the sliders' positions
-    /// (`black_ev`, `white_ev`) from the points they sit on (`camera_points`).
-    pub fn points(&self) -> (f64, f64) {
-        if self.camera_points {
+    /// A RAW's black and white in stops from middle grey, before a stock moves black: the sliders' positions
+    /// (`black_ev`, `white_ev`) from the points the edit's process version puts at 0 (`CAMERA_POINTS_VERSION`).
+    pub fn points(&self, process_version: u32) -> (f64, f64) {
+        if process_version >= CAMERA_POINTS_VERSION {
             (
                 self.black_ev - DEFAULT_BLACK_EV + CAMERA_BLACK_EV,
                 self.white_ev - DEFAULT_WHITE_EV + CAMERA_WHITE_EV,
@@ -1716,7 +1722,7 @@ fn tone_params(
         // where white went, and `display_tone` grades what is there.
         return display_tone(edit);
     }
-    let (points_black, white) = t.points();
+    let (points_black, white) = t.points(edit.process_version);
     let (mut black, mut k) = (points_black, CONTRAST_SCALE);
     // A stock's print puts its fog just above paper black, half a stop under the floor its toe flattens the
     // shadows into, as a printer chooses exposure and grade for a negative; Blacks still moves it from there. The
@@ -3120,22 +3126,26 @@ mod tests {
         let saved = serde_json::to_value(&new).unwrap();
         assert_eq!(serde_json::from_value::<EditParams>(saved).unwrap(), new);
 
-        // An edit as saved before: every field the tone had then, none of the new ones.
+        // An edit as saved before: process version 11, every field the tone had then, none of the new ones.
         let mut old_json = serde_json::to_value(&new).unwrap();
+        old_json["processVersion"] = 11.into();
         let tone = old_json["tone"].as_object_mut().unwrap();
-        for k in ["perChannel", "toWhite", "gamutMap", "cameraPoints"] {
+        for k in ["perChannel", "toWhite", "gamutMap"] {
             tone.remove(k);
         }
-        let old: EditParams = serde_json::from_value(old_json).unwrap();
+        let old: EditParams = serde_json::from_value(old_json.clone()).unwrap();
         assert_eq!(
             (
+                old.process_version,
                 old.tone.per_channel,
                 old.tone.to_white,
-                old.tone.gamut_map,
-                old.tone.camera_points
+                old.tone.gamut_map
             ),
-            (0.0, 0.0, 0.0, false)
+            (11, 0.0, 0.0, 0.0)
         );
+        // One stored without a version at all is from before too.
+        old_json.as_object_mut().unwrap().remove("processVersion");
+        assert_eq!(serde_json::from_value::<EditParams>(old_json).unwrap(), old);
         let t = tone_of(&old, SourceKind::Raw);
         assert_eq!(
             (t[0], t[1]),

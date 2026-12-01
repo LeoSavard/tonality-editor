@@ -116,7 +116,7 @@ const CONTROLS: Control[] = [
 	{ label: 'Rendering X', get: (e) => e.tone.perChannel ?? 0, show: (v) => decimals(v) },
 	{ label: 'Rendering Y', get: (e) => e.tone.toWhite ?? 0, show: (v) => decimals(v) },
 	{ label: 'Gamut mapping', get: (e) => e.tone.gamutMap ?? 0, show: (v) => decimals(v) },
-	{ label: 'Black and white points', get: (e) => (e.tone.cameraPoints ? 1 : 0), show: (v) => (v ? '−5.8 / +4.65 EV' : '−8 / +3.63 EV') },
+	{ label: 'Process version', get: (e) => e.processVersion, show: (v) => decimals(v) },
 	...BANDS.flatMap((b) => FIELDS.map((f): Control => ({ label: `${cap(b)} ${f}`, get: (e) => e.mixer[b][f], show: (v) => signed(v) }))),
 	{ label: 'Grain', get: (e) => e.grain?.amount ?? 0, show: (v) => decimals(v) },
 	{ label: 'Grain size', get: (e) => e.grain?.size ?? 50, show: (v) => `${Math.round(grainMicrons(v))} µm` },
@@ -320,8 +320,9 @@ export const PICKS: { id: string; label: string; module?: string; take: (into: E
 			e.tone.perChannel = f.tone.perChannel ?? 0;
 			e.tone.toWhite = f.tone.toWhite ?? 0;
 			e.tone.gamutMap = f.tone.gamutMap ?? 0;
-			// Where Blacks and Whites at 0 sit goes with the rendering, so the tones come across as they look.
-			e.tone.cameraPoints = f.tone.cameraPoints ?? false;
+			// The process version goes with the rendering — it decides where Blacks and Whites at 0 sit — so the
+			// tones come across as they look.
+			e.processVersion = f.processVersion;
 		}
 	},
 	{

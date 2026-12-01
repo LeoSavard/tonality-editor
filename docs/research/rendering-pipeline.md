@@ -80,3 +80,16 @@ starts (each space's own lightness), so part of the preference may be for J as t
 
 The A/B page's look (squircle cards, a neutral mid-grey palette) pleased the owner as a direction for the editor:
 `ab-page-style.html`.
+
+## The defaults (2026-11-30)
+
+`tonality-camfit ab-defaults` rendered eleven of the owner's photos (picked by statistics: widest range, darkest,
+brightest, most colourful, most typical; five bodies; each at the exposure the camera intended) three ways, every
+pair blind: **T**, the rendering before; **R**, the cameras' tone curve (black −5.8, white +4.65 stops from grey,
+fitted to their median curve with a blown highlight kept at white) with Out-of-gamut colour at 100; **C**, R with
+the tone pad at the cameras' average (X 50, Y 25).
+
+**Result (owner, 33 rows):** C over T 8 to 3; C over R 6 to 3, 2 the same; R against T 6 to 5. The curve alone
+made no difference to the owner; with colour through contrast it did. On both bright photos the owner preferred T's
+curve to R's. **C is a new edit's start** at `PROCESS_VERSION` 12 (docs/DESIGN.md, "Process version"); edits made
+before keep their rendering.
