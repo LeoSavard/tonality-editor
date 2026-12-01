@@ -110,19 +110,19 @@ fi
 if has "$stages" gates; then
   full="--features tonality/full,tonality-devtools/full"
   step gates fmt dev cargo fmt --all --check
-  step gates clippy-core dev cargo clippy --workspace --exclude tonality-ml --all-targets -- -D warnings
-  step gates test-core dev cargo test --workspace --exclude tonality-ml
-  step gates clippy-full dev cargo clippy --workspace --exclude tonality-ml --all-targets $full -- -D warnings
-  step gates test-full dev cargo test --workspace --exclude tonality-ml $full
-  step gates clippy-ml dev cargo clippy -p tonality-ml --all-targets -- -D warnings
-  step gates test-ml dev cargo test -p tonality-ml
+  step gates clippy-core dev cargo clippy --workspace --exclude 'tonality-ml*' --all-targets -- -D warnings
+  step gates test-core dev cargo test --workspace --exclude 'tonality-ml*'
+  step gates clippy-full dev cargo clippy --workspace --exclude 'tonality-ml*' --all-targets $full -- -D warnings
+  step gates test-full dev cargo test --workspace --exclude 'tonality-ml*' $full
+  step gates clippy-ml dev cargo clippy -p 'tonality-ml*' --all-targets -- -D warnings
+  step gates test-ml dev cargo test -p 'tonality-ml*'
   step gates generated-ts bash -c 'TONALITY_DEV_EXTRA="'"$extra"'" ./dev/run bash -c "TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p tonality-color --features ts export_bindings" && git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)'
-  step gates software-renderer env TONALITY_GPU=none TONALITY_DEV_EXTRA="$extra" ./dev/run cargo test --workspace --exclude tonality-ml
+  step gates software-renderer env TONALITY_GPU=none TONALITY_DEV_EXTRA="$extra" ./dev/run cargo test --workspace --exclude 'tonality-ml*'
   step gates web-check dev bash -c 'cd web && npm run check'
   step gates web-test dev bash -c 'cd web && npm test'
   # The newest stable Rust, beside the dev image's pinned one: GitHub's runners move first, and a lint only the newer
   # Clippy knows failed v0.1.0's CI (2026-12-01). Its own target folder, so the pinned build's stays warm.
-  step gates clippy-newest-rust dev bash -c 'rustup toolchain install stable --profile minimal -c clippy > /dev/null 2>&1 && rustup run stable rustc --version && for f in "" "--features tonality/full,tonality-devtools/full"; do CARGO_TARGET_DIR="$TONALITY_TARGET_DIR-stable" rustup run stable cargo clippy -q --workspace --exclude tonality-ml --all-targets $f -- -D warnings || exit 1; done'
+  step gates clippy-newest-rust dev bash -c 'rustup toolchain install stable --profile minimal -c clippy > /dev/null 2>&1; rustup run stable rustc --version && for f in "" "--features tonality/full,tonality-devtools/full"; do CARGO_TARGET_DIR="$TONALITY_TARGET_DIR-stable" rustup run stable cargo clippy -q --workspace --exclude "tonality-ml*" --all-targets $f -- -D warnings || exit 1; done'
   if dev cargo deny --version > /dev/null 2>&1; then
     step gates licenses dev cargo deny --all-features check licenses
   else

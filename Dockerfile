@@ -5,7 +5,7 @@
 # `--target ml` adds `tonality-ml` and the models' weights for the `masks` module (build it with that module).
 # The models tonality-ml runs, pinned by SHA-256, converted to ONNX that burn-onnx imports. Two need a Python
 # tool each; `dev/ml-models` builds `ml-onnx` from here too, so there is one list of what the models are.
-# The conversions are pinned by hash as well: the code in crates/ml/src/models/ is generated from exactly
+# The conversions are pinned by hash as well: the code in crates/ml-models/ is generated from exactly
 # these files, and a converter that starts writing something else must stop the build, not ship weights the
 # code can't load.
 FROM scratch AS ml-sources

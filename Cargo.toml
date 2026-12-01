@@ -4,6 +4,8 @@ members = [
   "crates/shaders", "crates/color", "crates/color-wasm", "crates/engine", "crates/devtools",
   "crates/libraw-sys", "crates/raw", "crates/xmp", "crates/worker", "crates/api", "crates/tonality", "crates/merge",
   "crates/uniform", "crates/uniform-derive", "crates/ml", "crates/template", "crates/camfit",
+  "crates/ml-models/birefnet", "crates/ml-models/depth", "crates/ml-models/multiclass", "crates/ml-models/yunet",
+  "crates/ml-models/da3",
 ]
 
 [workspace.package]

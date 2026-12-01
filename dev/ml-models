@@ -4,7 +4,7 @@
 #
 # The downloads (pinned by SHA-256) and the two conversions that need Python are the Dockerfile's `ml-onnx`
 # stages, the same ones the `-ml` image is built from. Then `tonality-ml-import` generates the Rust for each
-# graph into crates/ml/src/models/ (committed, so builds never need Python) and writes the weights, which are
+# graph into crates/ml-models/<model>/src/model.rs (committed, so builds never need Python) and writes the weights, which are
 # not committed, as <dir>/<model>.bpk. Rerun after bumping burn.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"

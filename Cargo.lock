@@ -7257,7 +7257,53 @@ dependencies = [
  "png",
  "serde",
  "serde_json",
+ "tonality-ml-birefnet",
+ "tonality-ml-da3",
+ "tonality-ml-depth",
+ "tonality-ml-multiclass",
+ "tonality-ml-yunet",
  "zune-jpeg",
+]
+
+[[package]]
+name = "tonality-ml-birefnet"
+version = "0.1.0"
+dependencies = [
+ "burn",
+ "burn-store",
+]
+
+[[package]]
+name = "tonality-ml-da3"
+version = "0.1.0"
+dependencies = [
+ "burn",
+ "burn-onnx",
+ "burn-store",
+]
+
+[[package]]
+name = "tonality-ml-depth"
+version = "0.1.0"
+dependencies = [
+ "burn",
+ "burn-store",
+]
+
+[[package]]
+name = "tonality-ml-multiclass"
+version = "0.1.0"
+dependencies = [
+ "burn",
+ "burn-store",
+]
+
+[[package]]
+name = "tonality-ml-yunet"
+version = "0.1.0"
+dependencies = [
+ "burn",
+ "burn-store",
 ]
 
 [[package]]

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Generates the Rust for each model's graph into `src/models/` and writes its weights beside the sources.
+//! Generates the Rust for each model's graph into its crate (`crates/ml-models/<model>/src/model.rs`) and writes its
+//! weights beside the sources.
 //! Run through `dev/ml-models`, which fetches and converts the ONNX files first.
 //!
 //!     tonality-ml-import <dir>     reads <dir>/src/<model>.onnx, writes <dir>/<model>.bpk
@@ -50,7 +51,7 @@ fn main() -> Result<()> {
         .out_dir(generated.to_str().context("output path is not UTF-8")?)
         .run_from_cli();
 
-    let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/models");
+    let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ml-models");
     for (name, licence, origin) in MODELS {
         let code = std::fs::read_to_string(generated.join(format!("{name}.rs")))?;
         let header = format!(
@@ -58,7 +59,7 @@ fn main() -> Result<()> {
         );
         // Only when it changed: rewriting identical code would still make cargo recompile it (minutes, for
         // BiRefNet) in the image build.
-        let path = models.join(format!("{name}.rs"));
+        let path = models.join(format!("{name}/src/model.rs"));
         let code = header + &code;
         if std::fs::read_to_string(&path).ok().as_deref() != Some(code.as_str()) {
             std::fs::write(&path, code)?;
@@ -68,7 +69,7 @@ fn main() -> Result<()> {
             &dir.join(format!("{name}.bpk")),
         )?;
         println!(
-            "{name}: src/models/{name}.rs, {}",
+            "{name}: crates/ml-models/{name}/src/model.rs, {}",
             dir.join(format!("{name}.bpk")).display()
         );
     }

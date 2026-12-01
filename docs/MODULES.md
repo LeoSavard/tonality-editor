@@ -73,4 +73,4 @@ redistribution can come in this way; the default build keeps Depth Anything V2 S
 
 | Add-on | Needs | Code | What it changes |
 |---|---|---|---|
-| `depth-da3` — Depth Anything 3 Metric-Large | the `masks` module (`-ml` image) | `addons/depth-da3/` (recipe: export, Dockerfile); `tonality-ml` feature `depth-da3` (`build.rs` generates the graph, `depth_da3` in `crates/ml/src/lib.rs`); the worker's `models::{ADD_ONS, add_on, add_ons_dir}` and `ml::Ml::discover`; Settings → Models; `install --add-on` | depth from DA3 in place of V2 Small for the depth mask, lens blur and haze; its sky map put at the far plane, so the sky mask follows it |
+| `depth-da3` — Depth Anything 3 Metric-Large | the `masks` module (`-ml` image) | `addons/depth-da3/` (recipe: export, Dockerfile); `crates/ml-models/da3` (its `build.rs` generates the graph), `tonality-ml` feature `depth-da3` (`depth_da3` in `crates/ml/src/lib.rs`); the worker's `models::{ADD_ONS, add_on, add_ons_dir}` and `ml::Ml::discover`; Settings → Models; `install --add-on` | depth from DA3 in place of V2 Small for the depth mask, lens blur and haze; its sky map put at the far plane, so the sky mask follows it |
