@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `tonality-ml`: the models, as a program the worker starts when a task needs one.
 //!
-//!     tonality-ml serve --models DIR --cache DIR [--idle 300]
+//!     tonality-ml serve --models DIR --cache DIR [--idle 300] [--rest-after 5]
 //!     tonality-ml run --models DIR faces|subject|parts|depth PICTURE [OUT.png]
 //!
 //! **serve** answers requests on stdin, which the worker makes one end of a Unix socket pair, so replies go back
 //! on the same descriptor and stdout and stderr stay free for logs. It exits when stdin closes or after
-//! `--idle` seconds without a request: burn keeps GPU memory until its process ends.
+//! `--idle` seconds without a request: burn keeps GPU memory until its process ends. With `--rest-after`, what it
+//! keeps beyond the models' weights is given back after that many seconds without a request, and asked for again
+//! by the next one.
 //!
 //! A frame is a little-endian u32 length, that many bytes of JSON, then the pixels the JSON describes.
 //!
@@ -55,6 +57,10 @@ enum Command {
         /// Seconds without a request before exiting.
         #[arg(long, default_value_t = 300)]
         idle: u64,
+        /// Seconds without a request before giving back the GPU memory kept from the tasks run, the models' weights
+        /// apart. Not given back when absent.
+        #[arg(long)]
+        rest_after: Option<u64>,
     },
     Run {
         task: Task,
@@ -167,7 +173,11 @@ fn main() -> Result<()> {
                     if ml.half() { "f16" } else { "f32" }
                 );
                 match cli.command {
-                    Command::Serve { idle } => serve(&mut ml, Duration::from_secs(idle)),
+                    Command::Serve { idle, rest_after } => serve(
+                        &mut ml,
+                        Duration::from_secs(idle),
+                        rest_after.map(Duration::from_secs),
+                    ),
                     Command::Run {
                         task,
                         picture,
@@ -337,7 +347,7 @@ fn answer(ml: &mut Ml, request: &Request, pixels: &[u8]) -> Result<Answer> {
     })
 }
 
-fn serve(ml: &mut Ml, idle: Duration) -> Result<()> {
+fn serve(ml: &mut Ml, idle: Duration, rest_after: Option<Duration>) -> Result<()> {
     let socket = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned()?);
     let mut replies = socket.try_clone()?;
     // Requests are read on their own thread so waiting for one can time out.
@@ -350,9 +360,21 @@ fn serve(ml: &mut Ml, idle: Duration) -> Result<()> {
             }
         }
     });
+    // Whether the memory kept from the tasks run was given back since the last request.
+    let mut rested = false;
     loop {
-        let (request, pixels) = match rx.recv_timeout(idle) {
-            Ok(Ok(frame)) => frame,
+        // Waits in two parts when there is memory to give back in between: until then, and from then to the exit.
+        let rest = rest_after.filter(|after| !rested && *after < idle);
+        let wait = match (rest, rested) {
+            (Some(after), _) => after,
+            (None, true) => idle.saturating_sub(rest_after.unwrap_or_default()),
+            (None, false) => idle,
+        };
+        let (request, pixels) = match rx.recv_timeout(wait) {
+            Ok(Ok(frame)) => {
+                rested = false;
+                frame
+            }
             Ok(Err(e)) => {
                 write_frame(
                     &mut replies,
@@ -362,6 +384,11 @@ fn serve(ml: &mut Ml, idle: Duration) -> Result<()> {
                     },
                     &[],
                 )?;
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) if rest.is_some() => {
+                ml.rest();
+                rested = true;
                 continue;
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {

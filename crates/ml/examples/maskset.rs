@@ -41,6 +41,13 @@ struct Cli {
     /// Fresh processes to time.
     #[arg(long, default_value_t = 3)]
     runs: usize,
+    /// Seconds to wait between a process's two sets: the second is then the set after a pause, not a set straight
+    /// after another.
+    #[arg(long, default_value_t = 0)]
+    pause: u64,
+    /// Passed on to `serve`: seconds without a request before it gives back the GPU memory it keeps.
+    #[arg(long)]
+    rest_after: Option<u64>,
     /// A PNG or JPEG.
     photo: PathBuf,
 }
@@ -125,12 +132,19 @@ fn one(
     if let Some(cache) = &cli.cache {
         command.arg("--cache").arg(cache);
     }
+    if let Some(seconds) = cli.rest_after {
+        command.arg("--rest-after").arg(seconds.to_string());
+    }
     let mut child = command
         .stdin(Stdio::from(OwnedFd::from(theirs)))
         .spawn()
         .with_context(|| format!("starting {}", program.display()))?;
     let mut sets = [Vec::new(), Vec::new()];
-    for set in &mut sets {
+    for (n, set) in sets.iter_mut().enumerate() {
+        if n > 0 && cli.pause > 0 {
+            std::thread::sleep(std::time::Duration::from_secs(cli.pause));
+            clock = Instant::now();
+        }
         for (task, long_edge) in SET {
             let header = serde_json::json!({ "task": task, "width": width, "height": height, "longEdge": long_edge });
             exchange(&mut ours, &header, rgb).context(task)?;

@@ -698,6 +698,14 @@ impl Ml {
         Ok(())
     }
 
+    /// Gives back the GPU memory burn keeps from the tasks run so far. burn keeps what each task's worst moment
+    /// asked for, to use again: about 7 GB after a mask set, where the models' weights are 1.2 GB. What it holds
+    /// after this is the weights and little more; the next task asks for its memory again.
+    pub fn rest(&self) {
+        self.device.memory_cleanup();
+        profile::memory("rest", &self.device);
+    }
+
     /// The models this build runs, by id.
     pub fn models() -> Vec<&'static str> {
         [
