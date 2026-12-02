@@ -23,6 +23,9 @@ import = ["dep:burn-onnx"]
 depth-da3 = ["dep:tonality-ml-da3"]
 # The add-on `matte-vitmatte` (addons/matte-vitmatte/): the subject mask's edge refined by ViTMatte, in full precision.
 matte-vitmatte = ["dep:tonality-ml-vitmatte"]
+# For the conversion's tests and for trying a model: `tonality-ml probe` runs the graphs crates/ml-models/probe's
+# build.rs generates from the folder TONALITY_PROBE_ONNX names, against ONNX Runtime's recorded answers. In no release.
+probe = ["dep:tonality-ml-probe"]
 
 # burn is a pre-release: pinned exactly, because the code burn-onnx generates in crates/ml-models/ is written against
 # one version's API. Bump all four together and rerun `dev/ml-models`.
@@ -34,6 +37,7 @@ tonality-ml-multiclass = { path = "../ml-models/multiclass" }
 tonality-ml-yunet = { path = "../ml-models/yunet" }
 tonality-ml-da3 = { path = "../ml-models/da3", optional = true }
 tonality-ml-vitmatte = { path = "../ml-models/vitmatte", optional = true }
+tonality-ml-probe = { path = "../ml-models/probe", optional = true }
 anyhow.workspace = true
 burn = { version = "=0.22.0-pre.4", default-features = false, features = ["std", "vulkan", "flex", "store", "autotune"] }
 burn-pack = "=0.22.0-pre.4"

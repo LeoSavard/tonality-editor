@@ -24,10 +24,13 @@ mod models {
     pub use tonality_ml_da3 as da3;
     pub use tonality_ml_depth as depth;
     pub use tonality_ml_multiclass as multiclass;
+    #[cfg(feature = "probe")]
+    pub use tonality_ml_probe as probe;
     #[cfg(feature = "matte-vitmatte")]
     pub use tonality_ml_vitmatte as vitmatte;
     pub use tonality_ml_yunet as yunet;
 }
+pub mod parity;
 pub mod profile;
 pub mod resample;
 
@@ -543,6 +546,46 @@ impl Ml {
             self.matte_vitmatte(&small, &half, SIZE)?;
         }
         Ok(())
+    }
+
+    /// The graphs built in from `TONALITY_PROBE_ONNX` (crates/ml-models/probe), by name.
+    #[cfg(feature = "probe")]
+    pub fn probed() -> &'static [&'static str] {
+        models::probe::CASES
+    }
+
+    /// One of those graphs on `inputs`, as a model is run here: its weights cast to f16 on an f16 GPU, or, with
+    /// `full`, left as stored and its inputs made f32 (how ViTMatte runs). Its outputs, in the graph's order.
+    #[cfg(feature = "probe")]
+    pub fn probe(
+        &self,
+        graph: &str,
+        full: bool,
+        inputs: &[parity::Values],
+    ) -> Result<Vec<Vec<f32>>> {
+        let half = self.half && !full;
+        let open = |path: &Path| {
+            let store = BurnpackStore::from_file(path);
+            if half {
+                store.with_from_adapter(HalfExceptLayerNorm)
+            } else {
+                store
+            }
+        };
+        let floats = (self.half && full).then_some(DType::F32);
+        let inputs = inputs
+            .iter()
+            .map(|v| TensorData::new(v.values.clone(), v.shape.clone()))
+            .collect();
+        models::probe::run(graph, &self.device, &open, floats, inputs)
+            .map_err(|e| anyhow!("{graph}: {e}"))?
+            .into_iter()
+            .map(|data| {
+                data.convert::<f32>()
+                    .try_to_vec::<f32>()
+                    .map_err(|e| anyhow!("reading a result back: {e:?}"))
+            })
+            .collect()
     }
 
     fn tensor<const D: usize>(&self, data: Vec<f32>, shape: [usize; D]) -> Tensor<D> {

@@ -64,6 +64,22 @@ enum Command {
         #[arg(long, default_value_t = 1024)]
         long_edge: u32,
     },
+    /// The graphs built in from TONALITY_PROBE_ONNX, each on the inputs recorded for it, against ONNX Runtime's
+    /// recorded answers: in f16 as models run here, and in f32 as one kept in full precision does.
+    #[cfg(feature = "probe")]
+    Probe {
+        /// Where the `<name>.parity.json` files are (addons/reference.py writes them).
+        references: PathBuf,
+        /// Only these, by name.
+        names: Vec<String>,
+        /// Write burn's outputs there too, as `<name>.<f16|f32>.out<n>.f32`.
+        #[arg(long)]
+        save: Option<PathBuf>,
+        /// Only this precision, `f16` or `f32`: for a graph too large for the GPU in one of them, since burn
+        /// doesn't recover from running out of memory and the runs after it would fail too.
+        #[arg(long)]
+        only: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -158,6 +174,13 @@ fn main() -> Result<()> {
                         out,
                         long_edge,
                     } => run(&mut ml, task, &picture, out.as_deref(), long_edge),
+                    #[cfg(feature = "probe")]
+                    Command::Probe {
+                        references,
+                        names,
+                        save,
+                        only,
+                    } => probe(&ml, &references, &names, save.as_deref(), only.as_deref()),
                 }
             })();
             leave(result)
@@ -197,6 +220,102 @@ fn keep_caches_in(dir: &Path) -> Result<()> {
         std::env::set_var("__GL_SHADER_DISK_CACHE_SIZE", "1073741824");
         std::env::set_var("MESA_SHADER_CACHE_DIR", &shaders); // AMD, Intel
     }
+    Ok(())
+}
+
+/// Each reference in `references` (all, or those in `names`) through the graph it names, and how far burn's outputs
+/// are from the recorded ones. A line an output and a precision; fails when a graph couldn't be run at all, since
+/// what distance is acceptable is the model's own limit, not known here.
+#[cfg(feature = "probe")]
+fn probe(
+    ml: &Ml,
+    references: &Path,
+    names: &[String],
+    save: Option<&Path>,
+    only: Option<&str>,
+) -> Result<()> {
+    use tonality_ml::parity::{Difference, Reference};
+    // As models run here, then as one kept in full precision does; without f16 on the GPU they are the same.
+    let precisions: &[(&str, bool)] = if ml.half() {
+        &[("f16", false), ("f32", true)]
+    } else {
+        &[("f32", false)]
+    };
+    let precisions: Vec<(&str, bool)> = precisions
+        .iter()
+        .copied()
+        .filter(|(precision, _)| only.is_none_or(|o| o == *precision))
+        .collect();
+    ensure!(
+        !precisions.is_empty(),
+        "--only {}: this GPU runs {}",
+        only.unwrap_or_default(),
+        if ml.half() { "f16 and f32" } else { "f32" }
+    );
+    let (mut ran, mut failed) = (0, 0);
+    for json in Reference::all(references)? {
+        let reference = Reference::read(&json)?;
+        let name = &reference.name;
+        if !names.is_empty() && !names.contains(name) {
+            continue;
+        }
+        if !Ml::probed().contains(&reference.graph.as_str()) {
+            println!("{name}: its graph, {}, isn't built in", reference.graph);
+            continue;
+        }
+        for (precision, full) in &precisions {
+            ran += 1;
+            let timed = || {
+                let started = std::time::Instant::now();
+                // A panic inside burn is the answer for this graph, not the end of the others'.
+                let outputs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    ml.probe(&reference.graph, *full, &reference.inputs)
+                }));
+                (outputs, started.elapsed().as_secs_f64() * 1e3)
+            };
+            let (outputs, first) = timed();
+            let outputs = match outputs {
+                Ok(Ok(outputs)) => outputs,
+                Ok(Err(e)) => {
+                    failed += 1;
+                    println!("{name} {precision}: failed: {e:#}");
+                    continue;
+                }
+                Err(_) => {
+                    failed += 1;
+                    println!("{name} {precision}: burn panicked (its message is above)");
+                    continue;
+                }
+            };
+            let (_, again) = timed();
+            if outputs.len() != reference.outputs.len() {
+                failed += 1;
+                println!(
+                    "{name} {precision}: {} outputs here, {} recorded",
+                    outputs.len(),
+                    reference.outputs.len()
+                );
+                continue;
+            }
+            for (n, (ours, theirs)) in outputs.iter().zip(&reference.outputs).enumerate() {
+                match Difference::between(ours, &theirs.values) {
+                    Ok(d) => println!(
+                        "{name} {precision} output {n}: {d} ({first:.0} ms, then {again:.0} ms)"
+                    ),
+                    Err(e) => {
+                        failed += 1;
+                        println!("{name} {precision} output {n}: {e:#}");
+                    }
+                }
+                if let Some(dir) = save {
+                    let bytes: Vec<u8> = ours.iter().flat_map(|v| v.to_le_bytes()).collect();
+                    std::fs::write(dir.join(format!("{name}.{precision}.out{n}.f32")), bytes)?;
+                }
+            }
+        }
+    }
+    ensure!(ran > 0, "no reference in {} to run", references.display());
+    ensure!(failed == 0, "{failed} of {ran} couldn't be run or compared");
     Ok(())
 }
 

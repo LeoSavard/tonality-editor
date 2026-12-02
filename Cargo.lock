@@ -7263,6 +7263,7 @@ dependencies = [
  "tonality-ml-da3",
  "tonality-ml-depth",
  "tonality-ml-multiclass",
+ "tonality-ml-probe",
  "tonality-ml-vitmatte",
  "tonality-ml-yunet",
  "wgpu",
@@ -7299,6 +7300,15 @@ name = "tonality-ml-multiclass"
 version = "0.1.1"
 dependencies = [
  "burn",
+ "burn-store",
+]
+
+[[package]]
+name = "tonality-ml-probe"
+version = "0.1.0"
+dependencies = [
+ "burn",
+ "burn-onnx",
  "burn-store",
 ]
 
