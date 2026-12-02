@@ -24,9 +24,19 @@ COPY addons/depth-da3/export.py addons/simplify.py /w/
 # Simplified at its fixed input, as the Dockerfile does for the shipped models: it resolves the shapes burn-onnx
 # can't import.
 RUN cd /w && python export.py model.safetensors /da3 raw.onnx 504 \
- && python simplify.py raw.onnx da3.onnx image 1,3,504,504 \
+ && python simplify.py raw.onnx simplified.onnx image 1,3,504,504 \
  && rm raw.onnx model.safetensors
+# Then what ONNX Runtime answers for a fixed picture, which the parity test compares burn's output with, and the
+# check against what burn-onnx imports (addons/README.md, "Adding a model"); nothing in this graph needs fixing,
+# and it comes out of the check byte for byte. ONNX Runtime is installed only now: with it there, onnxsim folds
+# some constants to other last digits (2026-12-02), and the graph is to stay the one exported so far.
+RUN pip install --no-cache-dir --root-user-action=ignore onnxruntime==1.23.2
+COPY addons/reference.py addons/onnxfix.py addons/burn-onnx-support.json /w/
+RUN cd /w && mkdir /out \
+ && python reference.py simplified.onnx /out --graph depth-da3 --like imagenet \
+ && python onnxfix.py simplified.onnx /out/depth-da3.onnx \
+ && rm simplified.onnx
 
 
 FROM scratch
-COPY --from=export /w/da3.onnx /depth-da3.onnx
+COPY --from=export /out/ /

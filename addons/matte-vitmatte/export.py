@@ -10,28 +10,23 @@ import torch
 import transformers.models.vitdet.modeling_vitdet as vitdet
 from transformers import VitMatteForImageMatting
 
+import patterns
+
 model_dir, out = sys.argv[1:3]
 S = int(sys.argv[3]) if len(sys.argv) > 3 else 1024
 
-
-# The library's own get_rel_pos without its @torch.jit.script_if_tracing: scripted, it puts an If into the graph that
-# onnxsim can't resolve; traced as plain Python at a fixed size, it is constants.
-def get_rel_pos(q_size, k_size, rel_pos):
-    max_rel_dist = int(2 * max(q_size, k_size) - 1)
-    if rel_pos.shape[0] != max_rel_dist:
-        rel_pos_resized = torch.nn.functional.interpolate(
-            rel_pos.reshape(1, rel_pos.shape[0], -1).permute(0, 2, 1), size=max_rel_dist, mode="linear")
-        rel_pos_resized = rel_pos_resized.reshape(-1, max_rel_dist).permute(1, 0)
-    else:
-        rel_pos_resized = rel_pos
-    q_coords = torch.arange(q_size)[:, None] * max(k_size / q_size, 1.0)
-    k_coords = torch.arange(k_size)[None, :] * max(q_size / k_size, 1.0)
-    relative_coords = (q_coords - k_coords) + (k_size - 1) * max(q_size / k_size, 1.0)
-    return rel_pos_resized[relative_coords.long()]
-
-
-vitdet.get_rel_pos = get_rel_pos
 net = VitMatteForImageMatting.from_pretrained(model_dir).float().eval()
+
+# The library's own get_rel_pos without its @torch.jit.script_if_tracing (addons/patterns.py): scripted, it puts an
+# If into the graph that onnxsim can't resolve; traced as plain Python at a fixed size, it is constants. Checked
+# first against the library's on this model's own tables, at the size each was trained for and at this export's.
+tables = [t for m in net.modules() if hasattr(m, "rel_pos_h") for t in (m.rel_pos_h, m.rel_pos_w)]
+if not tables:
+    sys.exit("no relative-position table in the model: the library changed")
+sizes = [((t.shape[0] + 1) // 2,) * 2 for t in tables] + [(S // 16,) * 2 for _ in tables]
+worst = patterns.check_get_rel_pos(vitdet.get_rel_pos, tables + tables, sizes)
+print(f"{len(tables)} relative-position tables; the plain get_rel_pos against the library's: {worst:.1e}")
+vitdet.get_rel_pos = patterns.get_rel_pos
 
 
 class Alpha(torch.nn.Module):
