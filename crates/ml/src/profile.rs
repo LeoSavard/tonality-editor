@@ -38,7 +38,24 @@ pub(crate) fn phase<T>(name: &str, device: &Device, work: impl FnOnce() -> T) ->
     let out = work();
     let _ = device.sync();
     report(name, started.elapsed());
+    memory(name, device);
     out
+}
+
+/// One line for what burn holds on the GPU after `phase`, when profiling: the bytes its tensors use now, and the
+/// bytes it keeps reserved, which is what the process weighs on the GPU (burn keeps what a phase's worst moment
+/// asked for, to use again).
+pub(crate) fn memory(phase: &str, device: &Device) {
+    if !on() {
+        return;
+    }
+    if let Some(usage) = device.memory_pool_usage() {
+        eprintln!(
+            "tonality-ml: profile {phase}: GPU memory {:.0} MB in use, {:.0} MB held",
+            usage.bytes_in_use as f64 / (1 << 20) as f64,
+            usage.bytes_reserved as f64 / (1 << 20) as f64
+        );
+    }
 }
 
 /// Time spent in the adapter that casts weights as they load, since the last [`take_cast`].

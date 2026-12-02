@@ -23,6 +23,8 @@ mod models {
     #[cfg(feature = "depth-da3")]
     pub use tonality_ml_da3 as da3;
     pub use tonality_ml_depth as depth;
+    #[cfg(feature = "subject-hr")]
+    pub use tonality_ml_hr as birefnet_hr;
     pub use tonality_ml_multiclass as multiclass;
     #[cfg(feature = "probe")]
     pub use tonality_ml_probe as probe;
@@ -178,6 +180,12 @@ pub const POLICIES: &[Policy] = &[
             Limits::new(0.009, 0.03, 0.997),
             Limits::new(0.0002, 0.001, 0.0),
         ],
+    },
+    // The alpha, 0 to 1, at 2048 x 2048.
+    Policy {
+        model: "subject-hr",
+        floats: Floats::Half,
+        limits: &[Limits::new(0.00015, 0.003, 0.9999)],
     },
     // In f16 its soft edges drift: over the band it is kept for, 3 % of the pixels by more than 4/255, where in
     // f32 the largest difference anywhere is 0.00001. At 0.93 s against 2.1 s, the owner's choice to make by eye
@@ -335,6 +343,8 @@ pub struct Ml {
     da3: Option<models::da3::Model>,
     #[cfg(feature = "matte-vitmatte")]
     vitmatte: Option<models::vitmatte::Model>,
+    #[cfg(feature = "subject-hr")]
+    birefnet_hr: Option<models::birefnet_hr::Model>,
 }
 
 impl Ml {
@@ -376,6 +386,8 @@ impl Ml {
             da3: None,
             #[cfg(feature = "matte-vitmatte")]
             vitmatte: None,
+            #[cfg(feature = "subject-hr")]
+            birefnet_hr: None,
         })
     }
 
@@ -435,6 +447,50 @@ impl Ml {
 
     /// The main subject as a soft mask, `long_edge` at most (never larger than the picture).
     pub fn subject(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
+        #[cfg(feature = "subject-hr")]
+        return self.subject_hr(picture, long_edge);
+        #[cfg(not(feature = "subject-hr"))]
+        self.subject_lite(picture, long_edge)
+    }
+
+    /// The add-on `subject-hr`: BiRefNet HR-matting at 2048² (docs/research/matting.md), four times BiRefNet lite's
+    /// pixels and trained for matting, so the alpha it gives is the mask, soft where hair and fur are. In f16 like
+    /// the others ([`POLICIES`]). ViTMatte, when it is built in too, isn't run on top of it: it would decide again
+    /// at 1024² an edge this model has drawn at 2048².
+    #[cfg(feature = "subject-hr")]
+    fn subject_hr(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
+        const SIZE: usize = 2048;
+        let (w, h) = picture.size()?;
+        let input = self.input(
+            "subject-hr",
+            imagenet(&picture, (w, h), SIZE),
+            [1, 3, SIZE, SIZE],
+        );
+        let device = self.device.clone();
+        let model = self.birefnet_hr_model()?;
+        let alpha = profile::phase("subject-hr: forward", &device, || {
+            read(model.forward(input))
+        })?;
+        // burn keeps what a model's worst moment asked for, to use again: here 11 GB at 2048², and what the other
+        // models ask for comes on top (with 13.8 GB free, Depth Anything 3 then ran out). Given back at once, the
+        // process holds 1 GB after this model instead; the next task pays about 0.2 s for it.
+        device.memory_cleanup();
+        profile::memory("subject-hr: given back", &device);
+        Ok(planes(&alpha, SIZE, 1, (w, h), long_edge))
+    }
+
+    #[cfg(feature = "subject-hr")]
+    fn birefnet_hr_model(&mut self) -> Result<&models::birefnet_hr::Model> {
+        if self.birefnet_hr.is_none() {
+            self.birefnet_hr =
+                Some(self.load_add_on("subject-hr", models::birefnet_hr::Model::new)?);
+        }
+        Ok(self.birefnet_hr.as_ref().expect("just loaded"))
+    }
+
+    /// The built-in subject mask: BiRefNet lite at 1024², its edge refined by ViTMatte where that add-on is built in.
+    #[cfg_attr(feature = "subject-hr", allow(dead_code))]
+    fn subject_lite(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
         const SIZE: usize = 1024;
         let (w, h) = picture.size()?;
         let small = resample::resize(&picture.samples(), (w, h), 3, (SIZE, SIZE));
@@ -630,7 +686,7 @@ impl Ml {
         self.depth(picture, 64)?;
         // The add-on's ViTMatte runs only where the subject has an edge, and the grey picture has none: a mask with
         // one, so its kernels are compiled here (13 s of every start, 2026-12-01) and not on the first photo.
-        #[cfg(feature = "matte-vitmatte")]
+        #[cfg(all(feature = "matte-vitmatte", not(feature = "subject-hr")))]
         {
             const SIZE: usize = 1024;
             let small = vec![128.0f32; SIZE * SIZE * 3];
@@ -651,6 +707,7 @@ impl Ml {
             Some("depth"),
             cfg!(feature = "depth-da3").then_some("depth-da3"),
             cfg!(feature = "matte-vitmatte").then_some("matte-vitmatte"),
+            cfg!(feature = "subject-hr").then_some("subject-hr"),
         ]
         .into_iter()
         .flatten()
@@ -687,6 +744,8 @@ impl Ml {
             }
             #[cfg(feature = "matte-vitmatte")]
             "matte-vitmatte" => Ok(vec![read(self.vitmatte_model()?.forward(x))?]),
+            #[cfg(feature = "subject-hr")]
+            "subject-hr" => Ok(vec![read(self.birefnet_hr_model()?.forward(x))?]),
             _ => unreachable!("every model of `models` is run above"),
         }
     }
@@ -754,7 +813,11 @@ impl Ml {
 
     /// An add-on's model: its weights sit beside its program, not with the shipped ones (or, for the tests, in the
     /// folder `TONALITY_ML_ADD_ONS` names).
-    #[cfg(any(feature = "depth-da3", feature = "matte-vitmatte"))]
+    #[cfg(any(
+        feature = "depth-da3",
+        feature = "matte-vitmatte",
+        feature = "subject-hr"
+    ))]
     fn load_add_on<M: ModuleSnapshot>(
         &self,
         name: &str,

@@ -38,12 +38,14 @@ nightly too (`dev/periodic-check`).
 |---|---|---|---|
 | `depth-da3` | Depth Anything 3 Metric-Large (ByteDance Seed), code at `3d835ec`, weights at revision `4010e39` | Apache-2.0, code and weights | Depth from DA3 in place of V2 Small, its own sky mask taken as the far plane; docs/research/depth-anything-3.md |
 | `matte-vitmatte` | ViTMatte-B, Composition-1k (Hust Vision Lab), weights at revision `bf486d0` | Code MIT; weights marked Apache-2.0, but trained on Adobe's Composition-1k, whose terms are understood to limit models trained on it to non-commercial use | The subject mask's edge refined: a trimap from BiRefNet's mask (10 px either side of its edge, at 1024²) and ViTMatte's alpha in the band, in full precision; docs/research/matting.md |
+| `subject-hr` | BiRefNet HR-matting (Zheng Peng et al.), code and weights at revision `5d6b6f8` | MIT, code and weights (the model card; its training data isn't stated there) | The subject mask from this model at 2048², in f16, in place of BiRefNet lite at 1024²: hair, fur and whiskers followed to their tips. ViTMatte isn't run on top of it. About 2.6 s a photo and, while it runs, 12 GB of GPU memory, given back after; docs/research/matting.md |
 
 ## Adding a model
 
 A model goes from its publisher's weights to a task in `tonality-ml` through the same steps whether it ships or is
 an add-on. Each has a tool, and each stops the build when it fails, so what a model needs is found in minutes, by
-the step that knows, not by the first photo that looks wrong. `addons/template/` is a recipe to copy.
+the step that knows, not by the first photo that looks wrong. `addons/template/` is a recipe to copy;
+`addons/subject-hr/` is one filled in.
 
 | Step | With | It stops when |
 |---|---|---|
