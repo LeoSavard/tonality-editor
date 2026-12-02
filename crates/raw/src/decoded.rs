@@ -60,10 +60,24 @@ pub struct Decoded {
     pub space: SourceSpace,
 }
 
-/// Extensions handled here. RAW extensions are LibRaw's business; the list lives in `tonality_template` so
-/// the api can answer "will this open?" without depending on LibRaw.
+/// Files handled here rather than by LibRaw: an already-developed image, told by its content
+/// (`formats::is_developed`), whatever it is called. The extension lists live in `formats` so the api can answer
+/// "will this open?" without depending on LibRaw.
 pub fn is_supported(path: &Path) -> bool {
-    crate::formats::is_image(path)
+    crate::formats::is_developed(path)
+}
+
+/// The decoder for `path`: by its content, then by its extension where the content says nothing more (a file
+/// that can't be read: the decoder then reports why).
+fn kind(path: &Path) -> String {
+    use crate::formats::Content;
+    match crate::formats::sniff(path) {
+        Some(Content::Jpeg) => "jpeg".into(),
+        Some(Content::Png) => "png".into(),
+        Some(Content::Heif) => "heif".into(),
+        Some(Content::Tiff) => "tiff".into(),
+        _ => extension(path),
+    }
 }
 
 fn extension(path: &Path) -> String {
@@ -463,7 +477,7 @@ pub fn decode(
     orientation_flip: i32,
     space: SourceSpace,
 ) -> Result<Decoded, DecodeError> {
-    let ext = extension(path);
+    let ext = kind(path);
     let (width, height, rgba) = match ext.as_str() {
         "heic" | "heif" => decode_heif(path, space)?,
         _ => {
