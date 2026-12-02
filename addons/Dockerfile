@@ -10,7 +10,7 @@
 # Out: tonality-ml, each add-on's weights as <id>.bpk beside it, and add-on.json naming the add-ons, the version
 # and the converter, which the worker checks before running it (crates/worker/src/models.rs, `add_on_program`).
 # An add-on's id is its tonality-ml feature, and its graph's crate is the package tonality-ml-<the id after its first
-# dash> in crates/ml-models/ (da3, vitmatte, and tonality-ml-hr in birefnet-hr).
+# dash> in crates/ml-models/ (da3, vitmatte, tonality-ml-hr in birefnet-hr, tonality-ml-small in birefnet-small).
 FROM rust:1-trixie AS build
 WORKDIR /src
 COPY . .

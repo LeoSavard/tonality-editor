@@ -26,6 +26,9 @@ matte-vitmatte = ["dep:tonality-ml-vitmatte"]
 # The add-on `subject-hr` (addons/subject-hr/): the subject mask from BiRefNet HR-matting at 2048 x 2048, in place of
 # BiRefNet lite at 1024 x 1024 (and of ViTMatte's refinement of it).
 subject-hr = ["dep:tonality-ml-hr"]
+# The add-on `subject-small` (addons/subject-small/): the subject mask from BiRefNet lite at 768 x 768, for a GPU
+# without the 3.1 GB the built-in graph holds at 1024 x 1024. It answers only where that one doesn't fit.
+subject-small = ["dep:tonality-ml-small"]
 # For the conversion's tests and for trying a model: `tonality-ml probe` runs the graphs crates/ml-models/probe's
 # build.rs generates from the folder TONALITY_PROBE_ONNX names, against ONNX Runtime's recorded answers. In no release.
 probe = ["dep:tonality-ml-probe"]
@@ -41,6 +44,7 @@ tonality-ml-yunet = { path = "../ml-models/yunet" }
 tonality-ml-da3 = { path = "../ml-models/da3", optional = true }
 tonality-ml-vitmatte = { path = "../ml-models/vitmatte", optional = true }
 tonality-ml-hr = { path = "../ml-models/birefnet-hr", optional = true }
+tonality-ml-small = { path = "../ml-models/birefnet-small", optional = true }
 tonality-ml-probe = { path = "../ml-models/probe", optional = true }
 anyhow.workspace = true
 burn = { version = "=0.22.0-pre.4", default-features = false, features = ["std", "vulkan", "flex", "store", "autotune"] }

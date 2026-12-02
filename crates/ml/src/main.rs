@@ -20,10 +20,10 @@
 //!
 //! `longEdge` bounds a mask's size (default 1024); masks are never larger than the picture.
 //!
-//! `madeBy` names the models that made a mask (`subject-hr`, `birefnet+matte-vitmatte`, `birefnet`, `depth-da3`,
-//! `depth`, `multiclass`): which ones answer a task depends on the room the GPU has when it is asked
-//! (`tonality_ml::memory`). `--gpu-memory GB` puts a ceiling on what the models may take; without it, it is what
-//! the GPU has free.
+//! `madeBy` names the models that made a mask (`subject-hr`, `birefnet+matte-vitmatte`, `birefnet`,
+//! `subject-small`, `depth-da3`, `depth`, `multiclass`): which ones answer a task depends on the room the GPU has
+//! when it is asked (`tonality_ml::memory`). `--gpu-memory GB` puts a ceiling on what the models may take; without
+//! it, it is what the GPU has free.
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand, ValueEnum};

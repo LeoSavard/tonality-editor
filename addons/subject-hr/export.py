@@ -2,7 +2,7 @@
 # The add-on subject-hr: BiRefNet HR-matting (Zheng Peng et al., MIT; ZhengPeng7/BiRefNet_HR-matting) exported to
 # ONNX for burn-onnx at a fixed square input (docs/research/matting.md). One picture in, (1, 3, S, S),
 # ImageNet-normalised; the alpha out, (1, 1, S, S): the sigmoid of the last prediction.
-#
+# Also what addons/subject-small exports BiRefNet lite with (the same publisher's code), at 768.
 # torchvision's deform_conv2d has no ONNX operator: addons/patterns.py's version takes its place, checked against
 # torchvision's on this model's own layers first.
 #

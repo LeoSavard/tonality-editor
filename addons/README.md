@@ -39,6 +39,7 @@ nightly too (`dev/periodic-check`).
 | `depth-da3` | Depth Anything 3 Metric-Large (ByteDance Seed), code at `3d835ec`, weights at revision `4010e39` | Apache-2.0, code and weights | Depth from DA3 in place of V2 Small, its own sky mask taken as the far plane; docs/research/depth-anything-3.md |
 | `matte-vitmatte` | ViTMatte-B, Composition-1k (Hust Vision Lab), weights at revision `bf486d0` | Code MIT; weights marked Apache-2.0, but trained on Adobe's Composition-1k, whose terms are understood to limit models trained on it to non-commercial use | The subject mask's edge refined: a trimap from BiRefNet's mask (10 px either side of its edge, at 1024²) and ViTMatte's alpha in the band, in full precision; docs/research/matting.md |
 | `subject-hr` | BiRefNet HR-matting (Zheng Peng et al.), code and weights at revision `5d6b6f8` | MIT, code and weights (the model card; its training data isn't stated there) | The subject mask from this model at 2048², in f16, in place of BiRefNet lite at 1024²: hair, fur and whiskers followed to their tips. ViTMatte isn't run on top of it. About 2.6 s a photo. It needs 7.1 GB of GPU memory free; where there is less, the built-in model answers ("Which model answers", below); docs/research/matting.md |
+| `subject-small` | BiRefNet lite (Zheng Peng et al.), the built-in model's own network, code and weights at revision `aa62cd8` | MIT, code and weights | The subject mask at 768² on a GPU without the 3.3 GB free the built-in graph needs at 1024²: this one needs 1.2 GB. It answers only there; where the built-in one fits, nothing changes. The same subject within 1 % of the 1024² mask on three pictures (IoU 0.989 to 0.995), its edge less fine. About 0.25 s a photo |
 
 ## Which model answers
 
@@ -54,6 +55,7 @@ it doesn't fit`.
 |---|---|---|
 | Subject | `subject-hr`, 2048² | 6.9 GB |
 | | BiRefNet lite, 1024², its edge refined by `matte-vitmatte` when that fits after it | 3.1 GB, then 3.2 GB |
+| | `subject-small`, 768² | 0.9 GB |
 | Depth | `depth-da3` | 1.3 GB |
 | | Depth Anything V2 Small | 0.2 GB |
 | Parts | MediaPipe multi-class | 0.2 GB |
@@ -64,18 +66,22 @@ When it doesn't fit beside what earlier tasks left, that is given back; when it 
 are unloaded, and load again when asked for; when it doesn't fit alone, the next model answers. A task is refused
 only when its last model doesn't fit, and says what it needs.
 
-A full mask set with the three add-ons, under ceilings on one GPU (RTX 4000 Ada, 20 GB of which 12.8 GB free,
+A full mask set with the four add-ons, under ceilings on one GPU (RTX 4000 Ada, 20 GB of which 12.8 GB free,
 2026-12-02). "Most taken" is the most the process had of the GPU, on a new cache and then on that cache tuned:
 
 | Ceiling | Subject by | Depth by | Most taken, new cache | Tuned | Warm set |
 |---|---|---|---|---|---|
-| none | `subject-hr` | `depth-da3` | 7.5 GB | 7.2 GB | 3.5 s |
+| none | `subject-hr` | `depth-da3` | 7.4 GB | 7.2 GB | 3.4 s |
 | 8 GB | `subject-hr` | `depth-da3` | 7.3 GB | 7.2 GB | 3.4 s |
 | 6 GB | BiRefNet lite and `matte-vitmatte` | `depth-da3` | 4.3 GB | 4.3 GB | 4.3 s |
-| 4 GB | BiRefNet lite and `matte-vitmatte` | `depth-da3` | 3.5 GB | 3.5 GB | 4.9 s |
-| 3 GB | refused: BiRefNet lite needs 3.1 GB and the process 0.26 GB | | | | |
+| 4 GB | BiRefNet lite and `matte-vitmatte` | `depth-da3` | 3.5 GB | 3.4 GB | 5.0 s |
+| 3 GB | `subject-small` | `depth-da3` | 1.7 GB | 1.7 GB | 0.85 s |
+| 2 GB | `subject-small` | `depth-da3` | 1.7 GB | 1.7 GB | 0.98 s |
+| 1.5 GB | `subject-small` | Depth Anything V2 Small | 1.2 GB | 1.1 GB | 0.32 s |
+| 1 GB | refused: `subject-small` needs 0.9 GB and the process 0.26 GB | | | | |
 
-At 4 GB the models take turns (BiRefNet lite and ViTMatte don't fit together), which is the 0.6 s more a set.
+Without `subject-small`, the subject is refused under 3.3 GB free, and the error names the add-on. At 4 GB the
+models take turns (BiRefNet lite and ViTMatte don't fit together), which is the 0.7 s more a set.
 
 A ceiling on a large GPU is not a small GPU: none was at hand. What a small one adds is an allocation that
 fails, which burn doesn't recover from, and the plan is there so that none is asked for.
@@ -143,6 +149,11 @@ again:
 - burn keeps the GPU memory a model's worst moment asked for, and its own pools give each allocation over 256 MB
   a page of exactly its size: BiRefNet HR held 11.1 GB. With those allocations sharing 2 GB pages
   (`memory::pools`) it holds 6.4 GB, at the same speed and with the same masks to the byte.
+- What a graph holds takes a step where one of its tensors passes 256 MB, since it then needs a 2 GB page:
+  BiRefNet lite takes 1.1 GB at 768² and 3.2 GB at 896². A smaller size for a small GPU is chosen under the step,
+  not by its pixels.
+- A download called dynamic may not be: onnx-community's BiRefNet lite declares 1024² and has that size folded
+  into its constants. Another size is an export from PyTorch (`addons/subject-small/`).
 - When CubeCL first tunes, it measures the device, with 2 GB reserved outside burn's pools at moments nobody
   chooses. A cache made by this program tunes at the level that doesn't (`tunes_every_candidate` in
   `crates/ml/src/lib.rs`). A cache keeps one tuning level for life: the two mixed gave a wrong parts mask here.

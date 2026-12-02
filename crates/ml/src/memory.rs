@@ -12,8 +12,9 @@
 //!   When it doesn't fit beside what earlier tasks left, that is given back; when it still doesn't, the other
 //!   models are unloaded, to be loaded again when asked for. On a GPU with room for everything, neither happens.
 //! - **Scale.** When a model doesn't fit even alone, the task is answered by the next one down: the subject by
-//!   BiRefNet HR, then by BiRefNet lite with ViTMatte, then without; depth by Depth Anything 3, then V2. A task
-//!   is refused only when its smallest model doesn't fit, and says how much it would take.
+//!   BiRefNet HR, then by BiRefNet lite with ViTMatte, then without, then at 768² (the add-on `subject-small`);
+//!   depth by Depth Anything 3, then V2. A task is refused only when its smallest model doesn't fit, and says how
+//!   much it would take.
 //!
 //! What is free is asked of the driver where it can say (Vulkan's `VK_EXT_memory_budget`: what this process may
 //! still take, other programs counted), and otherwise taken as three quarters of the GPU's memory less what is

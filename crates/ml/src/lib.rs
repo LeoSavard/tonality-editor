@@ -7,7 +7,7 @@
 //! - **Parts** — MediaPipe multi-class: hair, face skin, body skin, clothes, other, background, at 256².
 //! - **Depth** — Depth Anything V2 Small: relative depth, near white, at 518².
 //!
-//! Add-ons (addons/README.md) put a larger model in a task's place. Which model answers is
+//! Add-ons (addons/README.md) put a larger model in a task's place, or a smaller one. Which model answers is
 //! decided when the task is asked, by the room the GPU has then ([`memory`]): every task answers on a small GPU,
 //! at the scale it can afford.
 //!
@@ -32,6 +32,8 @@ mod models {
     pub use tonality_ml_multiclass as multiclass;
     #[cfg(feature = "probe")]
     pub use tonality_ml_probe as probe;
+    #[cfg(feature = "subject-small")]
+    pub use tonality_ml_small as birefnet_small;
     #[cfg(feature = "matte-vitmatte")]
     pub use tonality_ml_vitmatte as vitmatte;
     pub use tonality_ml_yunet as yunet;
@@ -206,6 +208,13 @@ pub const POLICIES: &[Policy] = &[
         needs: Needs::mb(580, 6450),
         floats: Floats::Half,
         limits: &[Limits::new(0.00015, 0.003, 0.9999)],
+    },
+    // The alpha, 0 to 1, at 768 x 768: the largest size under the step in what the graph holds (3.2 GB from 896).
+    Policy {
+        model: "subject-small",
+        needs: Needs::mb(100, 850),
+        floats: Floats::Half,
+        limits: &[Limits::new(0.0001, 0.003, 0.9999)],
     },
     // In f16 its soft edges drift: over the band it is kept for, 3 % of the pixels by more than 4/255, where in
     // f32 the largest difference anywhere is 0.00001. At 0.93 s against 2.1 s, the owner's choice to make by eye
@@ -406,6 +415,8 @@ pub struct Ml {
     vitmatte: Option<models::vitmatte::Model>,
     #[cfg(feature = "subject-hr")]
     birefnet_hr: Option<models::birefnet_hr::Model>,
+    #[cfg(feature = "subject-small")]
+    birefnet_small: Option<models::birefnet_small::Model>,
 }
 
 impl Ml {
@@ -483,6 +494,8 @@ impl Ml {
             vitmatte: None,
             #[cfg(feature = "subject-hr")]
             birefnet_hr: None,
+            #[cfg(feature = "subject-small")]
+            birefnet_small: None,
         })
     }
 
@@ -613,6 +626,8 @@ impl Ml {
             "matte-vitmatte" => self.vitmatte.is_some(),
             #[cfg(feature = "subject-hr")]
             "subject-hr" => self.birefnet_hr.is_some(),
+            #[cfg(feature = "subject-small")]
+            "subject-small" => self.birefnet_small.is_some(),
             _ => false,
         }
     }
@@ -642,6 +657,10 @@ impl Ml {
         #[cfg(feature = "subject-hr")]
         if keep != "subject-hr" {
             self.birefnet_hr = None;
+        }
+        #[cfg(feature = "subject-small")]
+        if keep != "subject-small" {
+            self.birefnet_small = None;
         }
         self.rest();
     }
@@ -694,13 +713,48 @@ impl Ml {
 
     /// The main subject as a soft mask, `long_edge` at most (never larger than the picture). By the best model
     /// the GPU has room for: BiRefNet HR where that add-on is built in, else BiRefNet lite, its edge refined by
-    /// ViTMatte where that one is.
+    /// ViTMatte where that one is, else BiRefNet lite at 768² where that add-on is.
     pub fn subject(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
         #[cfg(feature = "subject-hr")]
         if self.room("subject-hr") {
             return self.subject_hr(picture, long_edge);
         }
+        #[cfg(feature = "subject-small")]
+        if !self.room("birefnet") {
+            return self.subject_small(picture, long_edge);
+        }
         self.subject_lite(picture, long_edge)
+    }
+
+    /// The add-on `subject-small`: BiRefNet lite at 768², where the GPU hasn't the 3.1 GB the built-in graph holds
+    /// at 1024². The same network and weights at just over half the pixels, in 1 GB: the same subject within 1 %
+    /// of the 1024² mask on the pictures measured (addons/subject-small/Dockerfile), its edge less fine. It gives
+    /// the alpha itself, as BiRefNet HR does.
+    #[cfg(feature = "subject-small")]
+    fn subject_small(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
+        const SIZE: usize = 768;
+        let (w, h) = picture.size()?;
+        self.must_have_room("subject-small")?;
+        let input = self.input(
+            "subject-small",
+            imagenet(&picture, (w, h), SIZE),
+            [1, 3, SIZE, SIZE],
+        );
+        let device = self.device.clone();
+        let model = self.birefnet_small_model()?;
+        let alpha = profile::phase("subject-small: forward", &device, || {
+            read(model.forward(input))
+        })?;
+        Ok(planes(&alpha, SIZE, 1, (w, h), long_edge, "subject-small"))
+    }
+
+    #[cfg(feature = "subject-small")]
+    fn birefnet_small_model(&mut self) -> Result<&models::birefnet_small::Model> {
+        if self.birefnet_small.is_none() {
+            self.birefnet_small =
+                Some(self.load_add_on("subject-small", models::birefnet_small::Model::new)?);
+        }
+        Ok(self.birefnet_small.as_ref().expect("just loaded"))
     }
 
     /// The add-on `subject-hr`: BiRefNet HR-matting at 2048² (docs/research/matting.md), four times BiRefNet lite's
@@ -738,7 +792,13 @@ impl Ml {
     fn subject_lite(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
         const SIZE: usize = 1024;
         let (w, h) = picture.size()?;
-        self.must_have_room("birefnet")?;
+        self.must_have_room("birefnet").map_err(|e| {
+            if cfg!(feature = "subject-small") {
+                e
+            } else {
+                anyhow!("{e}; the add-on subject-small does it at 768 x 768 in 1 GB")
+            }
+        })?;
         let small = resample::resize(&picture.samples(), (w, h), 3, (SIZE, SIZE));
         // RGB with ImageNet's normalisation.
         let (mean, std) = ([0.485f32, 0.456, 0.406], [0.229f32, 0.224, 0.225]);
@@ -995,6 +1055,7 @@ impl Ml {
             cfg!(feature = "depth-da3").then_some("depth-da3"),
             cfg!(feature = "matte-vitmatte").then_some("matte-vitmatte"),
             cfg!(feature = "subject-hr").then_some("subject-hr"),
+            cfg!(feature = "subject-small").then_some("subject-small"),
         ]
         .into_iter()
         .flatten()
@@ -1038,6 +1099,8 @@ impl Ml {
             "matte-vitmatte" => vec![read(self.vitmatte_model()?.forward(x))?],
             #[cfg(feature = "subject-hr")]
             "subject-hr" => vec![read(self.birefnet_hr_model()?.forward(x))?],
+            #[cfg(feature = "subject-small")]
+            "subject-small" => vec![read(self.birefnet_small_model()?.forward(x))?],
             _ => unreachable!("every model of `models` is run above"),
         };
         Ok(outputs)
@@ -1109,7 +1172,8 @@ impl Ml {
     #[cfg(any(
         feature = "depth-da3",
         feature = "matte-vitmatte",
-        feature = "subject-hr"
+        feature = "subject-hr",
+        feature = "subject-small"
     ))]
     fn load_add_on<M: ModuleSnapshot>(
         &self,
