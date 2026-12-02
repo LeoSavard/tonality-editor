@@ -34,6 +34,16 @@ whether that reads better in edits, on live (both add-ons there); the band width
 is the knob if not. The warm-up (`ml::warm_in_background`) runs every model once when the program or weights change.
 Next: BiRefNet HR (2048²) as an add-on, if its export fits in memory with the low-memory exporter.
 
+Later the same night (2026-12-01, the owner on live): the models now run only when asked — "ML-assisted masks" in
+Masks, "ML-assisted depth" in Depth, or an edit that already has a layer on a model's mask or depth effects; a brush
+or a gradient never starts them (checked by `web/scripts/masks-on-request.mjs`). Only the masks a photo has are
+offered (`present`, 0.2 % of it at least half selected), and the panel credits the models behind each
+(`Ml::made_by`, `madeBy` in the mask set; the add-ons are in the masks' cache key). The photo's processing note names
+the model and step with its seconds (`/api/activity`). A cold start of the add-ons' program is ~30 s, 13 s of it
+ViTMatte compiling its f32 kernels in every new process; the warm-up now runs it too. BiRefNet HR converts (dynamo
+exporter at 45 GB, Min/Max → Clip and constant biases folded) and runs in 2.2 s at 2048², but in f16 its alpha is off
+(mean 0.067, correlation 0.92) and f32 didn't fit in 16 GB: parked.
+
 ## The style guide (2026-12-01), branch `ux-build`
 
 The owner asked for a strong style guide so the look stops drifting between updates, and for the phone's photo to

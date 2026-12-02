@@ -27,8 +27,9 @@ it needs are in `$lib/editor/catalog.ts`. -->
 		onshow={(on) => { ed.maskShown = on; ed.schedule(); }}
 		onbrush={(patch) => { Object.assign(ed.brush, patch); ed.schedule(); }}
 		models={ed.modelMasks && ed.maskSet?.available ? ed.maskSet.names : []}
+		madeBy={ed.maskSet?.madeBy}
 		>
-		{#snippet notice()}{#if ed.modelMasks}<MaskNotice set={ed.maskSet} />{/if}{/snippet}
+		{#snippet notice()}{#if ed.modelMasks}<MaskNotice set={ed.maskSet} asked={ed.maskSetAsked} onask={ed.askMaskSet} disabled={ed.readOnly} />{/if}{/snippet}
 		{#snippet layerExtra(layer, i)}{#if ed.modelMasks}<MaskLayerControls {layer} {i} set={ed.maskSet} disabled={ed.readOnly} onchange={ed.setMask} oncommit={ed.committed} />{/if}{/snippet}
 	</MasksPanel>
 {/if}

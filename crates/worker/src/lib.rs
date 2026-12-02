@@ -1430,11 +1430,6 @@ async fn ingest(State(w): State<Arc<Worker>>, Json(req): Json<IngestRequest>) ->
 }
 
 async fn meta(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {
-    // Only the editor asks for it, as it opens a photo: the models start meanwhile, so its masks don't wait.
-    #[cfg(feature = "masks")]
-    if let Some(ml) = &w.ml {
-        ml.prepare_in_background();
-    }
     match tokio::fs::read(w.meta_path(&key)).await {
         Ok(bytes) => ([("content-type", "application/json")], bytes).into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),

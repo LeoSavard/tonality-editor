@@ -7,7 +7,7 @@ import { tick, untrack } from 'svelte';
 import { DevelopPass, requestDevice } from '$lib/gpu/develop';
 import { CLIP_HIGHS, CLIP_LOWS, MASK_INVERTED, PEAKING, SHOW_MASK, ViewPass, type ViewGeometry, type Viewport } from '$lib/gpu/view';
 import { ColorSelections } from '$lib/color-range';
-import { BRUSH, COLOR, GRADIENT, brushStroke, rangeUniform, type BrushSettings } from '$lib/masks';
+import { BRUSH, COLOR, GRADIENT, brushStroke, rangeUniform, usesModelMasks, type BrushSettings } from '$lib/masks';
 import { MaskPainter, simplify } from '$lib/gpu/brush';
 import { HistogramPass, type HistogramData } from '$lib/gpu/histogram';
 import { LensPass, correctedPoint, sourcePoint } from '$lib/gpu/lens';
@@ -266,6 +266,8 @@ export function createEditor(editKey: string, url: () => URL) {
 	/** The models' masks for this photo (module `masks`), and which there are: `null` until the worker says. */
 	let maskLibrary: MaskLibrary | undefined;
 	let maskSet = $state<MaskSet | null>(null);
+	/** The person pressed "ML-assisted masks" for this photo: until then the models make nothing for it. */
+	let maskSetAsked = $state(false);
 	let maskLibraryReady = $state(false);
 	/** Focus peaking on the subject alone, and each face's eyes rated for sharpness (module `masks`). */
 	let peakSubject = $state(false);
@@ -983,11 +985,17 @@ export function createEditor(editKey: string, url: () => URL) {
 		return t;
 	}
 
-	// Which masks the photo has, once they can be offered or are needed: the Masks or Depth section open (always
-	// on a wide screen), or an edit with layers.
+	// Which masks the photo has, once asked for ("ML-assisted masks") or needed to render the edit: a layer on a
+	// model's mask, or a colour range kept to skin. A brush or a gradient never starts the models (the owner,
+	// 2026-12-01: "no extra work wasted on a simple gradient mask"); depth effects ask for theirs (`depthEffects`).
 	$effect(() => {
-		if (maskLibraryReady && modelMasks && (section === 'masks' || section === 'depth' || wide || (edit?.masks?.length ?? 0) > 0)) loadMaskSet();
+		if (maskLibraryReady && modelMasks && (maskSetAsked || usesModelMasks(edit?.masks))) loadMaskSet();
 	});
+
+	/** Asks the models for this photo's masks: the panel's "ML-assisted masks". */
+	function askMaskSet() {
+		maskSetAsked = true;
+	}
 
 	/** Ask the worker which masks this photo has — the first time for a photo, that computes them. */
 	function loadMaskSet() {
@@ -2370,6 +2378,8 @@ export function createEditor(editKey: string, url: () => URL) {
 		get maskLibrary() { return maskLibrary; },
 		set maskLibrary(v) { maskLibrary = v; },
 		get maskSet() { return maskSet; },
+		get maskSetAsked() { return maskSetAsked; },
+		get askMaskSet() { return askMaskSet; },
 		set maskSet(v) { maskSet = v; },
 		get maskLibraryReady() { return maskLibraryReady; },
 		set maskLibraryReady(v) { maskLibraryReady = v; },

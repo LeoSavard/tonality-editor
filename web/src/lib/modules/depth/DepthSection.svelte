@@ -8,13 +8,18 @@ make (module `masks`). -->
 	import type { SectionProps } from '$lib/ui/sections/section';
 
 	type Props = SectionProps & {
-		/** Whether this photo has a depth mask: null while the masks are being made. */
+		/** Whether this photo has a depth mask: null until the masks are made. */
 		available: boolean | null;
+		/** Whether the models were asked for this photo's masks: nothing runs before (the owner, 2026-12-01). */
+		asked: boolean;
+		onask: () => void;
+		/** The model the depth came from. */
+		madeBy?: string;
 		/** Tap-to-focus waiting for a tap on the photo; undefined where it can't work (no WebGPU, read-only). */
 		picking?: boolean;
 		onpick?: (on: boolean) => void;
 	};
-	let { edit, onchange, oncommit, available, picking, onpick }: Props = $props();
+	let { edit, onchange, oncommit, available, asked, onask, madeBy, picking, onpick }: Props = $props();
 
 	const BLUR = { amount: 0, focus: 100, range: 10 };
 	const blur = $derived(edit.lensBlur ?? BLUR);
@@ -29,12 +34,18 @@ make (module `masks`). -->
 	}
 </script>
 
-{#if available === null}
+{#if available === null && !asked}
+	<div class="grid gap-1">
+		<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center justify-self-start rounded-control bg-raised px-2.5 py-1 text-xs text-fg" onclick={onask}>ML-assisted depth</button>
+		<p class="text-xs text-fg-2">Lens blur and haze by distance need to know how far everything is: the models find it, with the photo's other masks.</p>
+	</div>
+{:else if available === null}
 	<p class="text-xs text-fg-2">Finding how far everything in this photo is… The first time on a new server takes a few minutes while the models tune themselves to its GPU.</p>
 {:else if !available}
 	<p class="text-xs text-fg-2">Lens blur and haze by distance need the depth model, which this server doesn't have. Settings lists the models and how to add them.</p>
 {:else}
 	<div class="grid gap-2">
+		{#if madeBy}<p class="text-xs text-fg-2">Depth from {madeBy}.</p>{/if}
 		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Lens blur</p>
 		<Slider id="blur-amount" term="depth-effects" label="Amount" value={blur.amount} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => setBlur({ amount: v })} {oncommit} />
 		{#if blur.amount > 0}

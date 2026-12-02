@@ -22,7 +22,8 @@ use crate::ml::{Face, PARTS, Picture};
 use crate::{DEFAULT_EDGE, Worker, cache_generation, export, unique_tmp};
 
 /// Bump when the models, or how masks are made from them, change: every cached mask is then made again.
-pub const MASK_REVISION: u32 = 6;
+/// 7: the masks a photo has (`present`) and the models that made each (`made_by`) kept beside them.
+pub const MASK_REVISION: u32 = 7;
 
 /// The masks an edit can name, in the order the editor lists them.
 pub const NAMES: [&str; 8] = [
@@ -68,6 +69,9 @@ pub struct MaskSet {
     /// What haze by distance adds toward or takes away (`tonality_color::depth`).
     #[serde(default)]
     pub airlight: Option<[f32; 3]>,
+    /// The models that made each mask, as the editor credits them (`ml::Ml::made_by`).
+    #[serde(default, rename = "madeBy")]
+    pub made_by: std::collections::BTreeMap<String, String>,
 }
 
 /// The sky mask's long edge: its edges come from the photo (`tonality_engine::sky`), so it is kept as fine as
@@ -184,9 +188,17 @@ fn grey_png(width: u32, height: u32, data: &[u8]) -> Result<Vec<u8>> {
 
 impl Worker {
     /// `file` is a mask name with `.png`, `depth.json` or `faces.json` (written last: the set is done).
+    /// Keyed by the photo, the revision and the add-ons that ran the models: masks made before an add-on was built
+    /// (or after it was removed) are made again with the models there now.
     fn mask_path(&self, key: &str, file: &str) -> PathBuf {
+        let add_ons = self
+            .ml
+            .as_ref()
+            .map(|m| m.add_ons().join("+"))
+            .filter(|a| !a.is_empty())
+            .map_or_else(String::new, |a| format!("-{a}"));
         self.cache.join("masks").join(format!(
-            "{key}-{}-m{MASK_REVISION}-{file}",
+            "{key}-{}-m{MASK_REVISION}{add_ons}-{file}",
             cache_generation()
         ))
     }
@@ -215,6 +227,7 @@ impl Worker {
                     .map(|n| (*n, self.mask_path(key, &format!("{n}.png"))))
                     .collect();
                 paths.push(("depth.json", self.mask_path(key, "depth.json")));
+                paths.push(("models.json", self.mask_path(key, "models.json")));
                 paths.push(("faces.json", self.mask_path(key, "faces.json")));
                 let path = self
                     .paths
@@ -276,6 +289,7 @@ impl Worker {
                                 serde_json::to_vec(&serde_json::json!({ "airlight": air }))?
                             }
                             "faces.json" => serde_json::to_vec(&faces)?,
+                            "models.json" => serde_json::to_vec(&ml.made_by())?,
                             part => grey_png(parts.width, parts.height, &channel(part))?,
                         };
                         write_atomic(target, &bytes)?;
@@ -293,11 +307,17 @@ impl Worker {
         let faces =
             serde_json::from_slice(&tokio::fs::read(self.mask_path(key, "faces.json")).await?)?;
         let airlight = self.airlight(key).await;
+        let made_by = tokio::fs::read(self.mask_path(key, "models.json"))
+            .await
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         Ok(MaskSet {
             available: true,
             names: self.present(key).await,
             faces,
             airlight,
+            made_by,
         })
     }
 

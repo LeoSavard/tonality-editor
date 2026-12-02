@@ -8,4 +8,4 @@ it needs are in `$lib/editor/catalog.ts`. -->
 	let { ed }: { ed: Editor } = $props();
 </script>
 
-{#if ed.edit}<DepthSection edit={ed.edit} onchange={ed.update} oncommit={ed.committed} available={ed.fallback ? true : ed.maskSet ? ed.maskSet.available && !!ed.maskSet.airlight : null} picking={ed.fallback || ed.readOnly ? undefined : ed.pickingFocus} onpick={(on) => (ed.pickingFocus = on)} />{/if}
+{#if ed.edit}<DepthSection edit={ed.edit} onchange={ed.update} oncommit={ed.committed} available={ed.fallback ? true : ed.maskSet ? ed.maskSet.available && !!ed.maskSet.airlight : null} asked={ed.fallback || ed.maskSetAsked || !!ed.edit.haze || !!ed.edit.lensBlur} onask={ed.askMaskSet} madeBy={ed.maskSet?.madeBy?.depth} picking={ed.fallback || ed.readOnly ? undefined : ed.pickingFocus} onpick={(on) => (ed.pickingFocus = on)} />{/if}

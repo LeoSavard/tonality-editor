@@ -63,8 +63,6 @@ pub struct Ml {
     add_ons: Vec<String>,
     /// What the models are doing now, for the photo's processing note (`/v1/activity`).
     stage: Mutex<Option<Stage>>,
-    /// A `prepare_in_background` under way.
-    preparing: std::sync::atomic::AtomicBool,
 }
 
 struct Running {
@@ -164,8 +162,45 @@ impl Ml {
             running: Mutex::new(None),
             add_ons,
             stage: Mutex::new(None),
-            preparing: Default::default(),
         })
+    }
+
+    /// The add-ons running the models, by id.
+    pub fn add_ons(&self) -> &[String] {
+        &self.add_ons
+    }
+
+    /// The models behind each mask, in the editor's words: what its panel credits them with.
+    pub fn made_by(&self) -> std::collections::BTreeMap<String, String> {
+        let has = |id: &str| self.add_ons.iter().any(|a| a == id);
+        let depth = if has("depth-da3") {
+            "Depth Anything 3 Metric-Large"
+        } else {
+            "Depth Anything V2 Small"
+        };
+        let subject = if has("matte-vitmatte") {
+            "BiRefNet, its edges refined by ViTMatte".to_string()
+        } else {
+            "BiRefNet".to_string()
+        };
+        let parts = "MediaPipe multi-class segmentation".to_string();
+        [
+            ("subject", subject),
+            ("skin", parts.clone()),
+            ("face-skin", parts.clone()),
+            ("body-skin", parts.clone()),
+            ("hair", parts.clone()),
+            ("clothes", parts),
+            ("depth", depth.to_string()),
+            (
+                "sky",
+                format!("{depth}'s farthest plane, its edges from the photo"),
+            ),
+            ("faces", "YuNet".to_string()),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect()
     }
 
     /// The request the models are running now, if any.
@@ -359,40 +394,6 @@ impl Ml {
         });
     }
 
-    /// Starts the models in the background when they aren't running, and runs each once, so a photo's first masks
-    /// don't wait for every model to load and compile: each `tonality-ml` start costs that again, half a minute with
-    /// the add-ons (the owner, 2026-12-01: "30-45 seconds" for the first mask after a while). Called when the editor
-    /// opens a photo, a few seconds late so the photo itself is developed and shown first; the process still exits
-    /// after its idle time, so nothing stays in memory between sessions.
-    pub fn prepare_in_background(self: &std::sync::Arc<Self>) {
-        use std::sync::atomic::Ordering;
-        if self.preparing.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let ml = self.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(3));
-            // A request holds it, or it is running: nothing to prepare.
-            let idle = ml.running.try_lock().is_ok_and(|mut r| {
-                !r.as_mut()
-                    .is_some_and(|r| matches!(r.child.try_wait(), Ok(None)))
-            });
-            if !idle {
-                ml.preparing.store(false, Ordering::Release);
-                return;
-            }
-            let t = std::time::Instant::now();
-            match ml.call(serde_json::json!({ "task": "warm" }), &[]) {
-                Ok(_) => tracing::info!(
-                    "models ready in {:.0} s, for the photo just opened",
-                    t.elapsed().as_secs_f64()
-                ),
-                Err(e) => tracing::warn!("starting the models for a photo failed ({e:#})"),
-            }
-            ml.preparing.store(false, Ordering::Release);
-        });
-    }
-
     /// How near each point is, one channel, 255 the nearest, at `long_edge` at most.
     pub fn depth(&self, picture: &Picture, long_edge: u32) -> Result<Planes> {
         self.planes("depth", picture, long_edge)
@@ -464,7 +465,6 @@ mod tests {
             running: Mutex::new(None),
             add_ons: Vec::new(),
             stage: Mutex::new(None),
-            preparing: Default::default(),
         };
         assert!(ml.needs_warming(), "never warmed");
         std::fs::write(ml.warm_marker(), ml.warm_key()).unwrap();

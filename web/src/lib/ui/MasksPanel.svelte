@@ -35,12 +35,14 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		onbrush: (patch: Partial<BrushSettings>) => void;
 		/** Masks a module makes from the photo (module `masks`), offered beside the core's kinds. */
 		models?: string[];
+		/** The models that made each of those masks, credited under the layer. */
+		madeBy?: Record<string, string>;
 		/** What the module has to say under Add: that it is still making the masks, the faces it found. */
 		notice?: Snippet;
 		/** A module's own controls for layer `i`, after the colour range's. */
 		layerExtra?: Snippet<[MaskAdjustment, number]>;
 	};
-	let { masks, selected, shown, brush, canPaint, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush, models = [], notice, layerExtra }: Props = $props();
+	let { masks, selected, shown, brush, canPaint, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush, models = [], madeBy, notice, layerExtra }: Props = $props();
 
 	const MAX = 8;
 	const TEMP_TRACK = 'linear-gradient(90deg,#5f7fb6,#9aa0a6 50%,#c9a15f)';
@@ -120,6 +122,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 					<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg-2" aria-label="Remove {label(i)}" onclick={() => onremove(i)}>✕</button>
 				</div>
 			</div>
+			{#if madeBy?.[layer.mask]}<p class="-mt-1 text-xs text-fg-2">By {madeBy[layer.mask]}</p>{/if}
 			<Slider id="mask-amount" term="masks" label="Amount" value={layer.amount} min={0} max={100} defaultValue={100} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange(i, { amount: v })} {oncommit} />
 			{@render group('Edge')}
 			<Slider id="mask-edge-width" label="Edge width" value={layer.edge?.width ?? 0} min={0} max={100} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => setEdge(i, { width: v })} {oncommit} />
