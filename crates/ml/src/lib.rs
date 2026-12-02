@@ -106,22 +106,76 @@ pub enum Precision {
 /// Where burn keeps what it learns about this GPU, on the cache volume: its autotune results, so the tuning at
 /// first run happens once per install, and the kernels it compiles (SPIR-V), so a later start loads them instead
 /// of generating each again, which was most of what a start cost. CubeCL keeps compiled kernels only when asked
-/// (`compilation.cache`, off by default), under this program's build: a new build compiles them once more.
-/// CubeCL's own `CUBECL_*` variables still apply (`CUBECL_AUTOTUNE_LEVEL`, `CUBECL_DEBUG_LOG`…): setting the
-/// configuration replaces the one CubeCL would have read from them, so they are read here, as its own loader does.
-/// Must be called before [`Ml::new`].
+/// (`compilation.cache`, off by default), under this program's build: a new build compiles them once more, and the
+/// kernels another build left are dropped then ([`forget_other_builds`]). CubeCL's own `CUBECL_*` variables still
+/// apply (`CUBECL_AUTOTUNE_LEVEL`, `CUBECL_DEBUG_LOG`…): setting the configuration replaces the one CubeCL would
+/// have read from them, so they are read here, as its own loader does. Must be called before [`Ml::new`].
 pub fn keep_tuning_in(dir: &Path) {
     use cubecl_runtime::config::{CubeClRuntimeConfig, RuntimeConfig, cache::CacheConfig};
     let mut config = CubeClRuntimeConfig::default().override_from_env();
     config.environment.path = CacheConfig::Directory(dir.to_path_buf());
     config.compilation.cache = true;
+    // CubeCL also notes what each start that changed the cache did (every kernel a new build compiled): the notes
+    // of the last few are enough to look into a slow start, and without a bound they are never removed.
+    config.environment.records.keep_sessions = Some(8);
     if profile::on() {
         config.compilation.logger.level =
             cubecl_runtime::config::compilation::CompilationLogLevel::Basic;
         config.compilation.logger.stderr = true;
         config.autotune.logger.stderr = true;
     }
-    CubeClRuntimeConfig::try_set(config);
+    // Refused when CubeCL was configured before: then this cache isn't the one in use, and is left alone.
+    if CubeClRuntimeConfig::try_set(config) {
+        forget_other_builds(dir);
+    }
+}
+
+/// The namespaces CubeCL's Vulkan backend keeps compiled kernels under (`vulkan/<its version>/spirv_<GPU>`).
+const COMPILED_KERNELS: &str = "vulkan/";
+
+/// Drops the compiled kernels in `dir` when another build of this program compiled them. CubeCL files a kernel
+/// under the build that compiled it, so a new build never reads an older one's, and nothing ever removes them:
+/// each update would leave its few megabytes in the cache for good. The tuning, which every build shares, stays.
+/// A file beside the cache names the program whose kernels it holds, so this costs a start one small read.
+fn forget_other_builds(dir: &Path) {
+    let Some(this) = this_program() else {
+        return;
+    };
+    let marker = dir.join("compiled-by.txt");
+    if std::fs::read_to_string(&marker).is_ok_and(|by| by == this) {
+        return;
+    }
+    let started = std::time::Instant::now();
+    let mut dropped = 0;
+    // `None` where the cache can't be written (a read-only mount): nothing can be dropped there, or added.
+    if std::fs::create_dir_all(dir).is_ok()
+        && let Some(database) = cubecl_environment::persistence::Database::open_active()
+    {
+        for namespace in database.namespaces() {
+            if namespace.starts_with(COMPILED_KERNELS) {
+                database.purge(&namespace);
+                dropped += 1;
+            }
+        }
+    }
+    // Written even when nothing could be dropped: without it the next start would drop what this one compiles.
+    let _ = std::fs::write(&marker, this);
+    profile::report(
+        &format!("cache: kernels of another build dropped from {dropped} namespaces"),
+        started.elapsed(),
+    );
+}
+
+/// This program as the worker tells one from another when it decides to warm up again (`warm_key`): its size and
+/// when it was written.
+fn this_program() -> Option<String> {
+    let meta = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
+    let written = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(format!("{} {}", meta.len(), written.as_nanos()))
 }
 
 /// Where the models run.

@@ -4,6 +4,9 @@
 //! one picture. The clock starts before the process does, so the cold set pays for the GPU device, the weights and
 //! the kernels; a second set in the same process is the warm one.
 //!
+//! One process is run first and not counted: a program's first start on a cache compiles its kernels (they are kept
+//! per build of the program), and its second is what every later one is like. Its time is shown as `first`.
+//!
 //!     cargo run --release -p tonality-ml --example maskset -- --models weights --cache cache [--runs 5] photo.png
 //!
 //! `tools/coldstart.sh` starts one process per task instead: each task's cost alone, device included every time.
@@ -59,6 +62,8 @@ fn main() -> Result<()> {
         program.display()
     );
     let (width, height, rgb) = decode(&cli.photo)?;
+    let [c, w] = one(&cli, &program, (width, height, &rgb))?;
+    println!("first, not counted: cold {}; warm {}", line(&c), line(&w));
     let (mut cold, mut warm) = (Vec::new(), Vec::new());
     for run in 1..=cli.runs {
         let [c, w] = one(&cli, &program, (width, height, &rgb))?;

@@ -44,6 +44,9 @@ clap = { workspace = true, features = ["env"] }
 # wgpu backend has no store for the kernels it compiles, and `compilation.cache` (src/lib.rs, `keep_tuning_in`) is
 # ignored without a word. Already in the tree through burn, at this version.
 cubecl = { version = "=0.11.0-pre.4", default-features = false, features = ["persistence"] }
+# For its `persistence::Database`: the compiled kernels another build of this program left in the cache are dropped
+# through it (src/lib.rs, `forget_other_builds`). Already in the tree, with this feature, through cubecl-runtime.
+cubecl-environment = { version = "=0.11.0-pre.4", features = ["persistence"] }
 cubecl-runtime = "=0.11.0-pre.4"
 libc = "0.2"
 png.workspace = true
