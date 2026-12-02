@@ -1,0 +1,1938 @@
+{
+ "burn_onnx": "0.22.0-pre.4",
+ "read_by": "dev/ml/burn_onnx_support.py, from the crates' source",
+ "ops": {
+  "Abs": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Acos": {
+   "min_opset": 7,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Acosh": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Add": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "AffineGrid": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "And": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ArgMax": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ArgMin": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Asin": {
+   "min_opset": 7,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Asinh": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Atan": {
+   "min_opset": 7,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Atanh": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Attention": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 0
+   },
+   "outputs": {
+    "at_least": 0
+   }
+  },
+  "AveragePool": {
+   "by_kernel_rank": {
+    "1": {
+     "min_opset": 1,
+     "inputs": {
+      "exact": 1
+     },
+     "outputs": {
+      "exact": 1
+     }
+    },
+    "2": {
+     "min_opset": 1,
+     "inputs": {
+      "exact": 1
+     },
+     "outputs": {
+      "exact": 1
+     }
+    },
+    "3": {
+     "min_opset": 1,
+     "inputs": {
+      "exact": 1
+     },
+     "outputs": {
+      "exact": 1
+     }
+    }
+   }
+  },
+  "BatchNormalization": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 5
+   },
+   "outputs": {
+    "range": [
+     1,
+     5
+    ]
+   }
+  },
+  "Bernoulli": {
+   "min_opset": 15,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "BitShift": {
+   "min_opset": 11,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "BitwiseAnd": {
+   "min_opset": 18,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "BitwiseNot": {
+   "min_opset": 18,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "BitwiseOr": {
+   "min_opset": 18,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "BitwiseXor": {
+   "min_opset": 18,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "BlackmanWindow": {
+   "min_opset": 17,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Cast": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "CastLike": {
+   "min_opset": 15,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Ceil": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Celu": {
+   "min_opset": 12,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "CenterCropPad": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Clip": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Col2Im": {
+   "min_opset": 18,
+   "inputs": {
+    "exact": 3
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Compress": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Concat": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ConcatFromSequence": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Constant": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 0
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ConstantOfShape": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Conv": {
+   "by_kernel_rank": {
+    "1": {
+     "min_opset": 1,
+     "inputs": {
+      "range": [
+       2,
+       3
+      ]
+     },
+     "outputs": {
+      "exact": 1
+     }
+    },
+    "2": {
+     "min_opset": 1,
+     "inputs": {
+      "range": [
+       2,
+       3
+      ]
+     },
+     "outputs": {
+      "exact": 1
+     }
+    },
+    "3": {
+     "min_opset": 1,
+     "inputs": {
+      "range": [
+       2,
+       3
+      ]
+     },
+     "outputs": {
+      "exact": 1
+     }
+    }
+   }
+  },
+  "ConvInteger": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "ConvTranspose": {
+   "by_kernel_rank": {
+    "1": {
+     "min_opset": 1,
+     "inputs": {
+      "range": [
+       2,
+       3
+      ]
+     },
+     "outputs": {
+      "exact": 1
+     }
+    },
+    "2": {
+     "min_opset": 1,
+     "inputs": {
+      "range": [
+       2,
+       3
+      ]
+     },
+     "outputs": {
+      "exact": 1
+     }
+    },
+    "3": {
+     "min_opset": 1,
+     "inputs": {
+      "range": [
+       2,
+       3
+      ]
+     },
+     "outputs": {
+      "exact": 1
+     }
+    }
+   }
+  },
+  "Cos": {
+   "min_opset": 7,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Cosh": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "CumSum": {
+   "min_opset": 11,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "DeformConv": {
+   "min_opset": 19,
+   "inputs": {
+    "range": [
+     3,
+     5
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "DepthToSpace": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "DequantizeLinear": {
+   "min_opset": 10,
+   "inputs": {
+    "range": [
+     2,
+     3
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Det": {
+   "min_opset": 11,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Dft": {
+   "min_opset": 17,
+   "inputs": {
+    "range": [
+     1,
+     3
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Div": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Dropout": {
+   "min_opset": 1,
+   "inputs": {
+    "by_opset": [
+     [
+      1,
+      {
+       "exact": 1
+      }
+     ],
+     [
+      12,
+      {
+       "range": [
+        1,
+        3
+       ]
+      }
+     ]
+    ]
+   },
+   "outputs": {
+    "range": [
+     1,
+     2
+    ]
+   }
+  },
+  "DynamicQuantizeLinear": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Einsum": {
+   "min_opset": 12,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Elu": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Equal": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Erf": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Exp": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Expand": {
+   "min_opset": 8,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "EyeLike": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Flatten": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Floor": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Gather": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "GatherElements": {
+   "min_opset": 11,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "GatherND": {
+   "min_opset": 11,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Gelu": {
+   "min_opset": 20,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Gemm": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "GlobalAveragePool": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "GlobalLpPool": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "GlobalMaxPool": {
+   "unsupported": "a placeholder (onnx-ir/src/node/unsupported.rs)"
+  },
+  "Greater": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "GreaterOrEqual": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "GridSample": {
+   "min_opset": 16,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "GroupNormalization": {
+   "min_opset": 18,
+   "inputs": {
+    "exact": 3
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Gru": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     3,
+     6
+    ]
+   },
+   "outputs": {
+    "range": [
+     0,
+     2
+    ]
+   }
+  },
+  "HammingWindow": {
+   "min_opset": 17,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "HannWindow": {
+   "min_opset": 17,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "HardSigmoid": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "HardSwish": {
+   "min_opset": 14,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Hardmax": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Identity": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "If": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "at_least": 1
+   }
+  },
+  "Im": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "ImageDecoder": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Imputer": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "InstanceNormalization": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 3
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "IsInf": {
+   "min_opset": 10,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "IsNaN": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "LayerNormalization": {
+   "min_opset": 17,
+   "inputs": {
+    "at_least": 2
+   },
+   "outputs": {
+    "range": [
+     1,
+     3
+    ]
+   }
+  },
+  "LeakyRelu": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Less": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "LessOrEqual": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Log": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "LogSoftmax": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Loop": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 0
+   },
+   "outputs": {
+    "at_least": 0
+   }
+  },
+  "LpNormalization": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "LpPool": {
+   "by_kernel_rank": {
+    "1": {
+     "min_opset": 1,
+     "inputs": {
+      "exact": 1
+     },
+     "outputs": {
+      "exact": 1
+     }
+    },
+    "2": {
+     "min_opset": 1,
+     "inputs": {
+      "exact": 1
+     },
+     "outputs": {
+      "exact": 1
+     }
+    }
+   }
+  },
+  "Lrn": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Lstm": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     3,
+     8
+    ]
+   },
+   "outputs": {
+    "range": [
+     0,
+     3
+    ]
+   }
+  },
+  "MatMul": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "MatMulInteger": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 0
+   },
+   "outputs": {
+    "at_least": 0
+   }
+  },
+  "Max": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "MaxPool": {
+   "by_kernel_rank": {
+    "1": {
+     "min_opset": 1,
+     "inputs": {
+      "at_least": 1
+     },
+     "outputs": {
+      "range": [
+       1,
+       2
+      ]
+     }
+    },
+    "2": {
+     "min_opset": 1,
+     "inputs": {
+      "at_least": 1
+     },
+     "outputs": {
+      "range": [
+       1,
+       2
+      ]
+     }
+    },
+    "3": {
+     "min_opset": 1,
+     "inputs": {
+      "at_least": 1
+     },
+     "outputs": {
+      "range": [
+       1,
+       2
+      ]
+     }
+    }
+   }
+  },
+  "MaxRoiPool": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "MaxUnpool": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Mean": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "MeanVarianceNormalization": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "MelWeightMatrix": {
+   "min_opset": 17,
+   "inputs": {
+    "exact": 5
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Min": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Mish": {
+   "min_opset": 18,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Mod": {
+   "min_opset": 10,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Mul": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Multinomial": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Neg": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "NegativeLogLikelihoodLoss": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "NonMaxSuppression": {
+   "min_opset": 10,
+   "inputs": {
+    "range": [
+     2,
+     5
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "NonZero": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Not": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "OneHot": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 3
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "OneHotEncoder": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Optional": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "OptionalGetElement": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "OptionalHasElement": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Or": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "PRelu": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Pad": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     4
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Pow": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "QLinearConv": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "QLinearMatMul": {
+   "min_opset": 10,
+   "inputs": {
+    "exact": 8
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "QuantizeLinear": {
+   "min_opset": 10,
+   "inputs": {
+    "range": [
+     2,
+     3
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "RMSNormalization": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "RandomNormal": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 0
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "RandomNormalLike": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "RandomUniform": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 0
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "RandomUniformLike": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Range": {
+   "min_opset": 11,
+   "inputs": {
+    "exact": 3
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Reciprocal": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ReduceL1": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ReduceL2": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ReduceLogSum": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ReduceLogSumExp": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ReduceMax": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ReduceMean": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ReduceMin": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ReduceProd": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ReduceSum": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ReduceSumSquare": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "RegexFullMatch": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Relu": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Reshape": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Resize": {
+   "min_opset": 10,
+   "inputs": {
+    "range": [
+     1,
+     4
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ReverseSequence": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Rnn": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     3,
+     6
+    ]
+   },
+   "outputs": {
+    "range": [
+     0,
+     2
+    ]
+   }
+  },
+  "RoiAlign": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "RotaryEmbedding": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Round": {
+   "min_opset": 11,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "SVMRegressor": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Scaler": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Scan": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 0
+   },
+   "outputs": {
+    "at_least": 0
+   }
+  },
+  "Scatter": {
+   "unsupported": "a placeholder (onnx-ir/src/node/unsupported.rs)"
+  },
+  "ScatterElements": {
+   "min_opset": 11,
+   "inputs": {
+    "exact": 3
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "ScatterND": {
+   "min_opset": 11,
+   "inputs": {
+    "exact": 3
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Selu": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "SequenceAt": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "SequenceConstruct": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "SequenceEmpty": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "SequenceErase": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "SequenceInsert": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "SequenceLength": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "SequenceMap": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Shape": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Shrink": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Sigmoid": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Sign": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Sin": {
+   "min_opset": 7,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Sinh": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Size": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Slice": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Softmax": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "SoftmaxCrossEntropyLoss": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Softplus": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Softsign": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "SpaceToDepth": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Split": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 1
+   },
+   "outputs": {
+    "at_least": 1
+   }
+  },
+  "SplitToSequence": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Sqrt": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Squeeze": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Stft": {
+   "min_opset": 17,
+   "inputs": {
+    "range": [
+     2,
+     4
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "StringConcat": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "StringNormalizer": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "StringSplit": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "Sub": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Sum": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Swish": {
+   "min_opset": 24,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Tan": {
+   "min_opset": 7,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Tanh": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "TensorScatter": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "TfIdfVectorizer": {
+   "unsupported": "no processor (onnx-ir/src/registry.rs)"
+  },
+  "ThresholdedRelu": {
+   "min_opset": 10,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Tile": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "TopK": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 2
+   }
+  },
+  "Transpose": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Trilu": {
+   "min_opset": 14,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Unique": {
+   "unsupported": "a placeholder (onnx-ir/src/node/unsupported.rs)"
+  },
+  "Unsqueeze": {
+   "min_opset": 1,
+   "inputs": {
+    "at_least": 1
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Upsample": {
+   "min_opset": 1,
+   "inputs": {
+    "range": [
+     1,
+     2
+    ]
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Where": {
+   "min_opset": 9,
+   "inputs": {
+    "exact": 3
+   },
+   "outputs": {
+    "exact": 1
+   }
+  },
+  "Xor": {
+   "min_opset": 1,
+   "inputs": {
+    "exact": 2
+   },
+   "outputs": {
+    "exact": 1
+   }
+  }
+ },
+ "parameters": {
+  "BatchNormalization": {
+   "1": "gamma",
+   "2": "beta",
+   "3": "running_mean",
+   "4": "running_var"
+  },
+  "Conv": {
+   "1": "weight",
+   "2": "bias"
+  },
+  "ConvTranspose": {
+   "1": "weight",
+   "2": "bias"
+  },
+  "DeformConv": {
+   "1": "weight",
+   "3": "bias"
+  },
+  "GroupNormalization": {
+   "1": "gamma",
+   "2": "beta"
+  },
+  "InstanceNormalization": {
+   "1": "gamma",
+   "2": "beta"
+  },
+  "LayerNormalization": {
+   "1": "gamma",
+   "2": "beta"
+  },
+  "PRelu": {
+   "1": "alpha"
+  }
+ },
+ "names_float_type": {
+  "Attention": [
+   "converts to a float type by name"
+  ],
+  "Bernoulli": [
+   "converts to a float type by name"
+  ],
+  "Cast": [
+   "converts to a float type by name",
+   "makes a tensor of a float type by name"
+  ],
+  "CastLike": [
+   "converts to a float type by name",
+   "makes a tensor of a float type by name"
+  ],
+  "Concat": [
+   "makes a tensor of a float type by name"
+  ],
+  "ConstantOfShape": [
+   "makes a tensor of a float type by name"
+  ],
+  "DequantizeLinear": [
+   "converts to a float type by name"
+  ],
+  "Einsum": [
+   "makes a tensor of a float type by name"
+  ],
+  "Expand": [
+   "makes a tensor of a float type by name"
+  ],
+  "EyeLike": [
+   "converts to a float type by name"
+  ],
+  "Imputer": [
+   "makes a tensor of a float type by name"
+  ],
+  "Loop": [
+   "makes a tensor of a float type by name"
+  ],
+  "Mod": [
+   "makes a tensor of a float type by name"
+  ],
+  "OneHot": [
+   "converts to a float type by name"
+  ],
+  "Pow": [
+   "makes a tensor of a float type by name"
+  ],
+  "QLinearMatMul": [
+   "converts to a float type by name"
+  ],
+  "Range": [
+   "casts to a FloatDType by name"
+  ],
+  "Reshape": [
+   "makes a tensor of a float type by name"
+  ],
+  "Unsqueeze": [
+   "makes a tensor of a float type by name"
+  ],
+  "Where": [
+   "makes a tensor of a float type by name"
+  ]
+ }
+}
