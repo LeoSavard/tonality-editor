@@ -275,6 +275,18 @@ impl Worker {
         };
         #[cfg(feature = "masks")]
         let cache_for_ml = cache.join("ml");
+        #[cfg(feature = "masks")]
+        let ml = if models_run_on(gpu.as_deref().map(|k| &k.gpu.adapter_info)) {
+            // Warmed in the background when the models changed since the last start (`Ml::warm_in_background`).
+            ml::Ml::discover(&cache_for_ml)
+                .map(Arc::new)
+                .inspect(|ml| ml.warm_in_background())
+        } else {
+            tracing::info!(
+                "model masks are off: no hardware GPU (TONALITY_ML_SOFTWARE=1 tries them on a software renderer)"
+            );
+            None
+        };
         Ok(Arc::new(Self {
             cache,
             paths: Mutex::new(HashMap::new()),
@@ -286,8 +298,7 @@ impl Worker {
             sessions: Mutex::new(Vec::new()),
             lensfun,
             #[cfg(feature = "masks")]
-            // Warmed in the background when the models changed since the last start (`Ml::warm_in_background`).
-            ml: ml::Ml::discover(&cache_for_ml).map(Arc::new).inspect(|ml| ml.warm_in_background()),
+            ml,
         }))
     }
 
@@ -1327,6 +1338,22 @@ async fn lut_delete(Path(id): Path<String>) -> Response {
     }
 }
 
+/// Whether the model masks run here: on a hardware GPU, not on a software renderer, unless
+/// `TONALITY_ML_SOFTWARE=1` asks for them anyway. `tonality-ml` takes the same adapter the renderer does, and on
+/// Mesa's lavapipe it never gives a mask: Debian 13's Mesa 25.0 crashes in `libvulkan_lvp.so` on BiRefNet's first
+/// kernels (a segfault, f16 and f32 alike), and Mesa 26.2's runs it for over a quarter of an hour on 12 cores. The
+/// editor offered the masks all the same and each failed at once ("failed to fill whole buffer").
+#[cfg(feature = "masks")]
+fn models_run_on(adapter: Option<&wgpu::AdapterInfo>) -> bool {
+    let forced = std::env::var("TONALITY_ML_SOFTWARE").is_ok_and(|v| v == "1");
+    models_run_on_forced(adapter, forced)
+}
+
+#[cfg(feature = "masks")]
+fn models_run_on_forced(adapter: Option<&wgpu::AdapterInfo>, forced: bool) -> bool {
+    adapter.is_some_and(|a| a.device_type != wgpu::DeviceType::Cpu || forced)
+}
+
 /// What this worker can do beyond decoding: the loupe and full-resolution renders need a GPU.
 /// `gpu`: whether the GPU ingest and server-side develop run at all. `adapter`: which device they run on, and
 /// `software` when that is a CPU rasterizer (Mesa's lavapipe, about seven times slower here than a GPU), so a
@@ -1498,6 +1525,38 @@ async fn focus_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Model masks on a hardware GPU, integrated included; not on a software renderer unless asked; never
+    /// without a GPU at all.
+    #[cfg(feature = "masks")]
+    #[test]
+    fn model_masks_need_a_hardware_gpu() {
+        let adapter = |device_type| wgpu::AdapterInfo {
+            name: "test".into(),
+            vendor: 0,
+            device: 0,
+            device_type,
+            device_pci_bus_id: String::new(),
+            driver: String::new(),
+            driver_info: String::new(),
+            backend: wgpu::Backend::Vulkan,
+            subgroup_min_size: 32,
+            subgroup_max_size: 64,
+            transient_saves_memory: None,
+            limit_bucket: None,
+        };
+        let integrated = adapter(wgpu::DeviceType::IntegratedGpu);
+        let discrete = adapter(wgpu::DeviceType::DiscreteGpu);
+        let lavapipe = adapter(wgpu::DeviceType::Cpu);
+        assert!(models_run_on_forced(Some(&integrated), false));
+        assert!(models_run_on_forced(Some(&discrete), false));
+        assert!(!models_run_on_forced(Some(&lavapipe), false));
+        assert!(
+            models_run_on_forced(Some(&lavapipe), true),
+            "TONALITY_ML_SOFTWARE=1"
+        );
+        assert!(!models_run_on_forced(None, true), "no GPU at all");
+    }
 
     /// A LUT in an edit outlives a build without the `luts` module: saved and loaded back, it is still there,
     /// and that build renders without it rather than failing.
