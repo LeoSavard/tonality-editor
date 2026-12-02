@@ -184,8 +184,9 @@ fn leave(result: Result<()>) -> ! {
     unsafe { libc::_exit(code) }
 }
 
-/// Tuned kernels and the GPU driver's compiled shaders both live under `dir`. Without the second, every start
-/// recompiles every kernel: 30–90 s before the first mask instead of 1–6 s.
+/// What burn learnt about this GPU (its tuning and the kernels it compiled) and the GPU driver's compiled shaders
+/// both live under `dir`. Without the driver's, every start recompiles every kernel: 30–90 s before the first mask
+/// instead of 1–6 s.
 fn keep_caches_in(dir: &Path) -> Result<()> {
     let shaders = dir.join("shaders");
     std::fs::create_dir_all(&shaders).with_context(|| format!("creating {}", shaders.display()))?;

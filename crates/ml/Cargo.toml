@@ -40,6 +40,10 @@ burn-pack = "=0.22.0-pre.4"
 burn-store = "=0.22.0-pre.4"
 burn-onnx = { version = "=0.22.0-pre.4", optional = true }
 clap = { workspace = true, features = ["env"] }
+# Not used in code: named for its `persistence` feature, which burn's `vulkan` doesn't pass on. Without it CubeCL's
+# wgpu backend has no store for the kernels it compiles, and `compilation.cache` (src/lib.rs, `keep_tuning_in`) is
+# ignored without a word. Already in the tree through burn, at this version.
+cubecl = { version = "=0.11.0-pre.4", default-features = false, features = ["persistence"] }
 cubecl-runtime = "=0.11.0-pre.4"
 libc = "0.2"
 png.workspace = true

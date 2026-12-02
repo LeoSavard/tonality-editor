@@ -7251,6 +7251,7 @@ dependencies = [
  "burn-pack",
  "burn-store",
  "clap",
+ "cubecl",
  "cubecl-runtime",
  "libc",
  "png",

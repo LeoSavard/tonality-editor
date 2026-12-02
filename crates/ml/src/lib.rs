@@ -103,14 +103,18 @@ pub enum Precision {
     F32,
 }
 
-/// Where burn keeps what it learns about this GPU (autotune results): on the cache volume, so the tuning at
-/// first run happens once per install. Must be called before [`Ml::new`]. CubeCL's own `CUBECL_*` variables still
-/// apply (`CUBECL_AUTOTUNE_LEVEL`, `CUBECL_DEBUG_LOG`…): setting the configuration replaces the one CubeCL would
-/// have read from them, so they are read here, as its own loader does.
+/// Where burn keeps what it learns about this GPU, on the cache volume: its autotune results, so the tuning at
+/// first run happens once per install, and the kernels it compiles (SPIR-V), so a later start loads them instead
+/// of generating each again, which was most of what a start cost. CubeCL keeps compiled kernels only when asked
+/// (`compilation.cache`, off by default), under this program's build: a new build compiles them once more.
+/// CubeCL's own `CUBECL_*` variables still apply (`CUBECL_AUTOTUNE_LEVEL`, `CUBECL_DEBUG_LOG`…): setting the
+/// configuration replaces the one CubeCL would have read from them, so they are read here, as its own loader does.
+/// Must be called before [`Ml::new`].
 pub fn keep_tuning_in(dir: &Path) {
     use cubecl_runtime::config::{CubeClRuntimeConfig, RuntimeConfig, cache::CacheConfig};
     let mut config = CubeClRuntimeConfig::default().override_from_env();
     config.environment.path = CacheConfig::Directory(dir.to_path_buf());
+    config.compilation.cache = true;
     if profile::on() {
         config.compilation.logger.level =
             cubecl_runtime::config::compilation::CompilationLogLevel::Basic;
