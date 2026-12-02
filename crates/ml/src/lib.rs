@@ -103,10 +103,12 @@ pub enum Precision {
 }
 
 /// Where burn keeps what it learns about this GPU (autotune results): on the cache volume, so the tuning at
-/// first run happens once per install. Must be called before [`Ml::new`].
+/// first run happens once per install. Must be called before [`Ml::new`]. CubeCL's own `CUBECL_*` variables still
+/// apply (`CUBECL_AUTOTUNE_LEVEL`, `CUBECL_DEBUG_LOG`…): setting the configuration replaces the one CubeCL would
+/// have read from them, so they are read here, as its own loader does.
 pub fn keep_tuning_in(dir: &Path) {
     use cubecl_runtime::config::{CubeClRuntimeConfig, RuntimeConfig, cache::CacheConfig};
-    let mut config = CubeClRuntimeConfig::default();
+    let mut config = CubeClRuntimeConfig::default().override_from_env();
     config.environment.path = CacheConfig::Directory(dir.to_path_buf());
     CubeClRuntimeConfig::try_set(config);
 }
