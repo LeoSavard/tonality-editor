@@ -38,7 +38,47 @@ nightly too (`dev/periodic-check`).
 |---|---|---|---|
 | `depth-da3` | Depth Anything 3 Metric-Large (ByteDance Seed), code at `3d835ec`, weights at revision `4010e39` | Apache-2.0, code and weights | Depth from DA3 in place of V2 Small, its own sky mask taken as the far plane; docs/research/depth-anything-3.md |
 | `matte-vitmatte` | ViTMatte-B, Composition-1k (Hust Vision Lab), weights at revision `bf486d0` | Code MIT; weights marked Apache-2.0, but trained on Adobe's Composition-1k, whose terms are understood to limit models trained on it to non-commercial use | The subject mask's edge refined: a trimap from BiRefNet's mask (10 px either side of its edge, at 1024²) and ViTMatte's alpha in the band, in full precision; docs/research/matting.md |
-| `subject-hr` | BiRefNet HR-matting (Zheng Peng et al.), code and weights at revision `5d6b6f8` | MIT, code and weights (the model card; its training data isn't stated there) | The subject mask from this model at 2048², in f16, in place of BiRefNet lite at 1024²: hair, fur and whiskers followed to their tips. ViTMatte isn't run on top of it. About 2.6 s a photo and, while it runs, 12 GB of GPU memory, given back after; docs/research/matting.md |
+| `subject-hr` | BiRefNet HR-matting (Zheng Peng et al.), code and weights at revision `5d6b6f8` | MIT, code and weights (the model card; its training data isn't stated there) | The subject mask from this model at 2048², in f16, in place of BiRefNet lite at 1024²: hair, fur and whiskers followed to their tips. ViTMatte isn't run on top of it. About 2.6 s a photo. It needs 7.1 GB of GPU memory free; where there is less, the built-in model answers ("Which model answers", below); docs/research/matting.md |
+
+## Which model answers
+
+A task is answered by the best of its models that the GPU has room for when it is asked
+(`crates/ml/src/memory.rs`), so a server works on a small GPU, or on one shared with other work, at the scale it
+can afford. Nothing is set: the program asks the driver what is free (Vulkan's `VK_EXT_memory_budget`, which
+counts other programs) and, where the driver can't say, takes three quarters of the GPU's memory.
+`tonality-ml --gpu-memory GB` puts a ceiling on top. Each reply names the models that made it (`madeBy`), and the
+log says when one was passed over: `tonality-ml: memory: subject-hr needs 6.9 GB, 5.8 GB is free and 0.2 GB held:
+it doesn't fit`.
+
+| Task | Its models, best first | Needs, alone on the GPU |
+|---|---|---|
+| Subject | `subject-hr`, 2048² | 6.9 GB |
+| | BiRefNet lite, 1024², its edge refined by `matte-vitmatte` when that fits after it | 3.1 GB, then 3.2 GB |
+| Depth | `depth-da3` | 1.3 GB |
+| | Depth Anything V2 Small | 0.2 GB |
+| Parts | MediaPipe multi-class | 0.2 GB |
+| Faces | YuNet | 0.04 GB |
+
+The process takes up to 0.26 GB beside them. Before a model runs, what it needs is compared with what is free.
+When it doesn't fit beside what earlier tasks left, that is given back; when it still doesn't, the other models
+are unloaded, and load again when asked for; when it doesn't fit alone, the next model answers. A task is refused
+only when its last model doesn't fit, and says what it needs.
+
+A full mask set with the three add-ons, under ceilings on one GPU (RTX 4000 Ada, 20 GB of which 12.8 GB free,
+2026-12-02). "Most taken" is the most the process had of the GPU, on a new cache and then on that cache tuned:
+
+| Ceiling | Subject by | Depth by | Most taken, new cache | Tuned | Warm set |
+|---|---|---|---|---|---|
+| none | `subject-hr` | `depth-da3` | 7.5 GB | 7.2 GB | 3.5 s |
+| 8 GB | `subject-hr` | `depth-da3` | 7.3 GB | 7.2 GB | 3.4 s |
+| 6 GB | BiRefNet lite and `matte-vitmatte` | `depth-da3` | 4.3 GB | 4.3 GB | 4.3 s |
+| 4 GB | BiRefNet lite and `matte-vitmatte` | `depth-da3` | 3.5 GB | 3.5 GB | 4.9 s |
+| 3 GB | refused: BiRefNet lite needs 3.1 GB and the process 0.26 GB | | | | |
+
+At 4 GB the models take turns (BiRefNet lite and ViTMatte don't fit together), which is the 0.6 s more a set.
+
+A ceiling on a large GPU is not a small GPU: none was at hand. What a small one adds is an allocation that
+fails, which burn doesn't recover from, and the plan is there so that none is asked for.
 
 ## Adding a model
 
@@ -71,8 +111,10 @@ is where to look.
 
 **Then, in code:** the model's crate in `crates/ml-models/` (copy `vitmatte`'s three files; an add-on's package is
 named `tonality-ml-<its id after the first dash>`), its feature and dependency in `crates/ml/Cargo.toml`, its entry
-in `POLICIES` (its precision, and limits about twice what the probe measured), its task in `crates/ml/src/lib.rs`
-(what `depth_da3` or `subject_hr` are), and its line in `Ml::models` and `Ml::graph` for the parity test. For an
+in `POLICIES` (its precision, limits about twice what the probe measured, and what it needs on the GPU: put a
+guess, and `cargo test -p tonality-ml needs -- --test-threads=1 --nocapture` prints what it holds and fails until
+the figure is near it), its task in `crates/ml/src/lib.rs` (what `depth_da3` or `subject_hr` are, after `room`
+has said it fits), and its line in `Ml::models`, `Ml::graph`, `Ml::loaded` and `Ml::unload`. For an
 add-on, the worker's side: an entry in `ADD_ONS` (`crates/worker/src/models.rs`) with its licence and cost, the
 credit in `made_by` (`crates/worker/src/ml.rs`), and whatever size the worker asks for and sends
 (`crates/worker/src/model_masks.rs`: `subject-hr` sees nothing more than BiRefNet lite unless the picture sent is
@@ -98,7 +140,11 @@ again:
 - onnxsim folds constants with the `onnxruntime` package when the image has one: installing it before the
   simplification changed the last digits of ViTMatte's resized position tables (by 0.000002 at most). A recipe pins
   it; one whose graph must stay the same bytes installs it after simplifying, as `depth-da3` and `matte-vitmatte` do.
-- burn keeps the GPU memory a model's worst moment asked for. After a model that asks for much
-  (`subject_hr`: 11 GB), `device.memory_cleanup()` gives it back, at about 0.2 s for the next task.
+- burn keeps the GPU memory a model's worst moment asked for, and its own pools give each allocation over 256 MB
+  a page of exactly its size: BiRefNet HR held 11.1 GB. With those allocations sharing 2 GB pages
+  (`memory::pools`) it holds 6.4 GB, at the same speed and with the same masks to the byte.
+- When CubeCL first tunes, it measures the device, with 2 GB reserved outside burn's pools at moments nobody
+  chooses. A cache made by this program tunes at the level that doesn't (`tunes_every_candidate` in
+  `crates/ml/src/lib.rs`). A cache keeps one tuning level for life: the two mixed gave a wrong parts mask here.
 - Two installs don't give the same masks to the last digit: what burn's autotune picks decides the order f16 sums
   are made in. A mask comparison between two programs is made on a copy of the same cache.

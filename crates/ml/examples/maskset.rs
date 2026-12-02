@@ -48,6 +48,9 @@ struct Cli {
     /// Passed on to `serve`: seconds without a request before it gives back the GPU memory it keeps.
     #[arg(long)]
     rest_after: Option<u64>,
+    /// Passed on to `serve`: the most GPU memory the models may take, in GB.
+    #[arg(long)]
+    gpu_memory: Option<f64>,
     /// A PNG or JPEG.
     photo: PathBuf,
 }
@@ -69,11 +72,13 @@ fn main() -> Result<()> {
         program.display()
     );
     let (width, height, rgb) = decode(&cli.photo)?;
-    let [c, w] = one(&cli, &program, (width, height, &rgb))?;
+    let ([c, w], made_by) = one(&cli, &program, (width, height, &rgb))?;
     println!("first, not counted: cold {}; warm {}", line(&c), line(&w));
+    // Which models answer depends on the room the GPU has: said once, as the first process had it.
+    println!("made by: {}", made_by.join(", "));
     let (mut cold, mut warm) = (Vec::new(), Vec::new());
     for run in 1..=cli.runs {
-        let [c, w] = one(&cli, &program, (width, height, &rgb))?;
+        let ([c, w], _) = one(&cli, &program, (width, height, &rgb))?;
         println!("run {run}: cold {}; warm {}", line(&c), line(&w));
         cold.push(c);
         warm.push(w);
@@ -118,13 +123,13 @@ fn line(set: &[f64]) -> String {
     format!("{:.0} ms ({})", set.iter().sum::<f64>(), tasks.join(", "))
 }
 
-/// One process: a cold set, then a warm one; milliseconds per task. The first task's time includes starting the
-/// process.
+/// One process: a cold set, then a warm one; milliseconds per task, and the models that made each mask of the
+/// warm set. The first task's time includes starting the process.
 fn one(
     cli: &Cli,
     program: &Path,
     (width, height, rgb): (u32, u32, &[u8]),
-) -> Result<[Vec<f64>; 2]> {
+) -> Result<([Vec<f64>; 2], Vec<String>)> {
     let (mut ours, theirs) = UnixStream::pair()?;
     let mut clock = Instant::now();
     let mut command = Command::new(program);
@@ -135,11 +140,15 @@ fn one(
     if let Some(seconds) = cli.rest_after {
         command.arg("--rest-after").arg(seconds.to_string());
     }
+    if let Some(gb) = cli.gpu_memory {
+        command.arg("--gpu-memory").arg(gb.to_string());
+    }
     let mut child = command
         .stdin(Stdio::from(OwnedFd::from(theirs)))
         .spawn()
         .with_context(|| format!("starting {}", program.display()))?;
     let mut sets = [Vec::new(), Vec::new()];
+    let mut made_by = Vec::new();
     for (n, set) in sets.iter_mut().enumerate() {
         if n > 0 && cli.pause > 0 {
             std::thread::sleep(std::time::Duration::from_secs(cli.pause));
@@ -147,7 +156,10 @@ fn one(
         }
         for (task, long_edge) in SET {
             let header = serde_json::json!({ "task": task, "width": width, "height": height, "longEdge": long_edge });
-            exchange(&mut ours, &header, rgb).context(task)?;
+            let by = exchange(&mut ours, &header, rgb).context(task)?;
+            if let (1, Some(by)) = (n, by) {
+                made_by.push(format!("{task} {by}"));
+            }
             set.push(clock.elapsed().as_secs_f64() * 1e3);
             clock = Instant::now();
         }
@@ -155,11 +167,16 @@ fn one(
     // Its stdin closing is how it is told to exit.
     drop(ours);
     ensure!(child.wait()?.success(), "tonality-ml failed");
-    Ok(sets)
+    Ok((sets, made_by))
 }
 
-/// One framed request and its reply (the format is in src/main.rs); the reply's pixels are read and dropped.
-fn exchange(socket: &mut UnixStream, header: &serde_json::Value, pixels: &[u8]) -> Result<()> {
+/// One framed request and its reply (the format is in src/main.rs); the reply's pixels are read and dropped. The
+/// models the reply credits, when it does.
+fn exchange(
+    socket: &mut UnixStream,
+    header: &serde_json::Value,
+    pixels: &[u8],
+) -> Result<Option<String>> {
     let header = serde_json::to_vec(header)?;
     socket.write_all(&(header.len() as u32).to_le_bytes())?;
     socket.write_all(&header)?;
@@ -175,7 +192,7 @@ fn exchange(socket: &mut UnixStream, header: &serde_json::Value, pixels: &[u8]) 
         .map(|k| reply[k].as_u64().unwrap_or(0))
         .product();
     std::io::copy(&mut Read::take(&mut *socket, size), &mut std::io::sink())?;
-    Ok(())
+    Ok(reply["madeBy"].as_str().map(str::to_string))
 }
 
 /// A PNG or JPEG as 8-bit RGB (as `tonality-ml run` reads one).

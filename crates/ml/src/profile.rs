@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Where a start goes. With `TONALITY_ML_PROFILE` set, loading and running each model is timed by phase and reported
-//! on stderr (`tonality-ml: profile <phase>: <ms> ms`), CubeCL names each kernel it compiles (`[Compiling kernel] …`)
-//! and what it tunes, and its own environment switches (`CUBECL_…`) apply even with `--cache`. Unset, a phase costs
-//! one check.
+//! on stderr (`tonality-ml: profile <phase>: <ms> ms`), with what burn then has in use and holds on the GPU; CubeCL
+//! names each kernel it compiles (`[Compiling kernel] …`) and what it tunes, and its own environment switches
+//! (`CUBECL_…`) apply even with `--cache`. `TONALITY_ML_PROFILE=pools` adds burn's pools after each phase: their
+//! page size, how many pages they hold and held at most, and the largest allocation each served, which is what a
+//! pool layout is chosen from (src/memory.rs). Unset, a phase costs one check.
 //!
 //! The GPU works behind a queue, so what one phase asks for could finish inside a later one. When profiling, the
 //! device is synchronised at the end of each phase so the time lands where it was caused. A profiled run is therefore
@@ -55,6 +57,25 @@ pub(crate) fn memory(phase: &str, device: &Device) {
             usage.bytes_in_use as f64 / (1 << 20) as f64,
             usage.bytes_reserved as f64 / (1 << 20) as f64
         );
+    }
+    if std::env::var("TONALITY_ML_PROFILE").is_ok_and(|v| v == "pools")
+        && let Some(pools) = device.memory_pool_report()
+    {
+        let mb = |bytes: u64| bytes as f64 / (1 << 20) as f64;
+        let pools: Vec<String> = pools
+            .iter()
+            .filter(|p| p.pages_peak > 0)
+            .map(|p| {
+                format!(
+                    "{:.0} MB x {} (at most {}, largest {:.0} MB)",
+                    mb(p.page_size),
+                    p.pages,
+                    p.pages_peak,
+                    mb(p.largest_alloc)
+                )
+            })
+            .collect();
+        eprintln!("tonality-ml: profile {phase}: pools {}", pools.join("; "));
     }
 }
 

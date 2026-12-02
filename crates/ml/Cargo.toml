@@ -56,6 +56,9 @@ cubecl = { version = "=0.11.0-pre.4", default-features = false, features = ["per
 # through it (src/lib.rs, `forget_other_builds`). Already in the tree, with this feature, through cubecl-runtime.
 cubecl-environment = { version = "=0.11.0-pre.4", features = ["persistence"] }
 cubecl-runtime = "=0.11.0-pre.4"
+# For Vulkan's VK_EXT_memory_budget, which says what the GPU has free with other programs counted
+# (src/memory.rs): neither wgpu nor CubeCL passes it on. Already in the tree, at this version, through cubecl-wgpu.
+ash = "0.38"
 libc = "0.2"
 png.workspace = true
 pollster.workspace = true

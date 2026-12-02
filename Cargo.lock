@@ -7246,6 +7246,7 @@ name = "tonality-ml"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "ash",
  "burn",
  "burn-onnx",
  "burn-pack",

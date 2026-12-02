@@ -199,11 +199,145 @@ fn parity_with_onnx_runtime() {
         .unwrap_or_else(|e| std::panic::resume_unwind(e));
 }
 
+/// A cache is tuned at one level for its whole life: every candidate when this build made it, CubeCL's own when
+/// it holds tuning from before ([`tunes_every_candidate`]).
+#[test]
+fn a_cache_keeps_the_tuning_level_it_was_made_with() {
+    let dir = std::env::temp_dir().join(format!("tonality-ml-level-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // Not there yet, then there and empty: new both times.
+    let new = dir.join("new");
+    assert!(tunes_every_candidate(&new) && tunes_every_candidate(&new));
+    let empty = dir.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(tunes_every_candidate(&empty));
+    // With something of CubeCL's in it and no note: made before, left as it was, however often it is asked.
+    let old = dir.join("old");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("default.db"), b"tuning").unwrap();
+    assert!(!tunes_every_candidate(&old) && !tunes_every_candidate(&old));
+    assert!(!old.join("tuning-level.txt").exists());
+    // A new one stays what it is once CubeCL has written to it.
+    std::fs::write(new.join("default.db"), b"tuning").unwrap();
+    assert!(tunes_every_candidate(&new));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn every_model_has_a_policy() {
     for model in Ml::models() {
         policy(model);
     }
+}
+
+/// Each model, alone on the GPU, takes what its policy says it needs. What burn holds once it has run: no more
+/// than a tenth above (the plan would let it run where it doesn't fit) and no less than three quarters (it would
+/// be kept from GPUs it fits). And what the process takes of the GPU while it runs, by the driver's count: no
+/// more than the policy and the process's overhead, on its first run too, which tunes its kernels (the test has
+/// a new cache of its own). The driver also sees what is taken outside burn's pools and given back before the
+/// run ends: CubeCL's device probe was that, 2 GB of it ([`keep_tuning_in`]). With the references of the parity
+/// test, for their inputs; skipped without them. Alone on the GPU means alone: run it with `--test-threads=1`.
+#[test]
+fn needs_the_gpu_memory_its_policy_says() {
+    let Some(references) = std::env::var_os("TONALITY_ML_PARITY").map(PathBuf::from) else {
+        eprintln!("skipped: TONALITY_ML_PARITY doesn't name the references");
+        return;
+    };
+    std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(move || {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let models = std::env::var_os("TONALITY_ML_MODELS")
+                .map(PathBuf::from)
+                .unwrap_or(root.join("target/ml-models"));
+            let cache =
+                std::env::temp_dir().join(format!("tonality-ml-needs-{}", std::process::id()));
+            keep_tuning_in(&cache);
+            let mut ml = Ml::new(&models, Precision::Auto).expect("GPU");
+            let total = ml.gpu.total;
+            let recorded: Vec<parity::Reference> = parity::Reference::all(&references)
+                .expect("the references")
+                .iter()
+                .map(|json| parity::Reference::read(json).expect("a reference"))
+                .collect();
+            let (mut measured, mut off) = (0, Vec::new());
+            for model in Ml::models() {
+                let Some(reference) = recorded.iter().find(|r| r.graph == model) else {
+                    continue;
+                };
+                const SLACK: u64 = 64 << 20;
+                let (mut taken, mut held) = ([None, None], 0);
+                for most in &mut taken {
+                    ml.unload("");
+                    *most = most_taken_while(total, || {
+                        ml.graph(model, &reference.inputs[0])
+                            .unwrap_or_else(|e| panic!("{model}: {e:#}"));
+                    });
+                    held = ml.held().0;
+                }
+                let needs = ml.needs(model);
+                let mb = |bytes: Option<u64>| bytes.map_or("?".to_string(), |b| (b >> 20).to_string());
+                eprintln!(
+                    "{model}: holds {} MB; the process took {} MB of the GPU in its first run, {} MB in its second; its policy: {} MB of weights and {} MB to run",
+                    held >> 20,
+                    mb(taken[0]),
+                    mb(taken[1]),
+                    needs.weights >> 20,
+                    needs.scratch >> 20
+                );
+                if held > needs.alone() / 10 * 11 + SLACK || held + SLACK < needs.alone() / 4 * 3 {
+                    off.push(format!(
+                        "{model} holds {} MB, its policy says {} MB",
+                        held >> 20,
+                        needs.alone() >> 20
+                    ));
+                }
+                let most = needs.alone() + memory::OVERHEAD;
+                for (run, took) in taken.iter().enumerate() {
+                    if let Some(took) = took.filter(|t| *t > most) {
+                        off.push(format!(
+                            "{model}'s run {} took {} MB of the GPU, its policy and the overhead allow {} MB",
+                            run + 1,
+                            took >> 20,
+                            most >> 20
+                        ));
+                    }
+                }
+                measured += 1;
+            }
+            let _ = std::fs::remove_dir_all(&cache);
+            assert!(
+                measured > 0,
+                "no reference in {} is for a model of this build",
+                references.display()
+            );
+            assert!(off.is_empty(), "{}", off.join("\n"));
+        })
+        .unwrap()
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e));
+}
+
+/// The most the driver counts for this process on the GPU while `run` runs, sampled every few milliseconds by a
+/// thread with its own view of the GPU; `None` where the driver doesn't say.
+fn most_taken_while(total: Option<u64>, run: impl FnOnce()) -> Option<u64> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let done = std::sync::Arc::new(AtomicBool::new(false));
+    let watcher = {
+        let done = done.clone();
+        std::thread::spawn(move || {
+            let gpu = memory::Gpu::new(total);
+            let mut most = gpu.used();
+            while !done.load(Ordering::Relaxed) {
+                most = most.max(gpu.used());
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            most
+        })
+    };
+    run();
+    done.store(true, Ordering::Relaxed);
+    watcher.join().expect("the watcher")
 }
 
 #[test]

@@ -15,10 +15,15 @@
 //!     → {"task": "faces" | "subject" | "parts" | "depth", "width": W, "height": H, "longEdge": N}   W × H × 3 bytes, sRGB
 //!     → {"task": "warm"}                                                                 no pixels
 //!     ← {"ok": true, "faces": [...]}                                                     no pixels
-//!     ← {"ok": true, "width": W, "height": H, "channels": C}                              W × H × C bytes
+//!     ← {"ok": true, "width": W, "height": H, "channels": C, "madeBy": "..."}             W × H × C bytes
 //!     ← {"ok": false, "error": "..."}                                                    no pixels
 //!
 //! `longEdge` bounds a mask's size (default 1024); masks are never larger than the picture.
+//!
+//! `madeBy` names the models that made a mask (`subject-hr`, `birefnet+matte-vitmatte`, `birefnet`, `depth-da3`,
+//! `depth`, `multiclass`): which ones answer a task depends on the room the GPU has when it is asked
+//! (`tonality_ml::memory`). `--gpu-memory GB` puts a ceiling on what the models may take; without it, it is what
+//! the GPU has free.
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -47,6 +52,10 @@ struct Cli {
     /// convolutions trip the operating system's GPU watchdog); `gpu` or `cpu` to choose.
     #[arg(long, global = true, env = "TONALITY_ML_DEVICE", value_enum, default_value_t = Device::Auto)]
     device: Device,
+    /// The most GPU memory the models may take, in GB. Without it: what the GPU has free, asked before each
+    /// task. Whichever is less applies. With less than a task's best model needs, a smaller one answers.
+    #[arg(long, global = true)]
+    gpu_memory: Option<f64>,
     #[command(subcommand)]
     command: Command,
 }
@@ -135,6 +144,8 @@ struct Reply {
     height: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     channels: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    made_by: Option<&'static str>,
 }
 
 enum Answer {
@@ -166,11 +177,13 @@ fn main() -> Result<()> {
                 }
                 .resolve();
                 let mut ml = Ml::new(&cli.models, precision, compute)?;
+                ml.set_gpu_memory(cli.gpu_memory.map(|gb| (gb * (1u64 << 30) as f64) as u64));
                 tonality_ml::profile::report("start: main to device ready", started.elapsed());
                 eprintln!(
-                    "tonality-ml: {} ready ({why}), {}",
+                    "tonality-ml: {} ready ({why}), {}; GPU memory: {}",
                     if ml.on_cpu() { "CPU" } else { "GPU" },
-                    if ml.half() { "f16" } else { "f32" }
+                    if ml.half() { "f16" } else { "f32" },
+                    ml.gpu_memory()
                 );
                 match cli.command {
                     Command::Serve { idle, rest_after } => serve(
@@ -417,6 +430,7 @@ fn serve(ml: &mut Ml, idle: Duration, rest_after: Option<Duration>) -> Result<()
                     width: Some(p.width),
                     height: Some(p.height),
                     channels: Some(p.channels),
+                    made_by: Some(p.made_by),
                     ..Reply::default()
                 },
                 p.data,
@@ -517,6 +531,7 @@ fn run(ml: &mut Ml, task: Task, path: &Path, out: Option<&Path>, long_edge: u32)
         Answer::Planes(planes) => {
             let out = out.context("give a path for the mask")?;
             write_png(out, &planes)?;
+            eprintln!("tonality-ml: made by {}", planes.made_by);
         }
         Answer::Done => {}
     }
