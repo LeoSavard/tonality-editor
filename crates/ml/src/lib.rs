@@ -28,6 +28,7 @@ mod models {
     pub use tonality_ml_vitmatte as vitmatte;
     pub use tonality_ml_yunet as yunet;
 }
+pub mod profile;
 pub mod resample;
 
 use anyhow::{Result, anyhow, ensure};
@@ -110,6 +111,12 @@ pub fn keep_tuning_in(dir: &Path) {
     use cubecl_runtime::config::{CubeClRuntimeConfig, RuntimeConfig, cache::CacheConfig};
     let mut config = CubeClRuntimeConfig::default().override_from_env();
     config.environment.path = CacheConfig::Directory(dir.to_path_buf());
+    if profile::on() {
+        config.compilation.logger.level =
+            cubecl_runtime::config::compilation::CompilationLogLevel::Basic;
+        config.compilation.logger.stderr = true;
+        config.autotune.logger.stderr = true;
+    }
     CubeClRuntimeConfig::try_set(config);
 }
 
@@ -177,6 +184,7 @@ impl Ml {
     /// Opens the GPU, or the CPU (`compute` already resolved: `Gpu` or `Cpu`); models load from `dir` when first
     /// used.
     pub fn new(dir: &Path, precision: Precision, compute: Compute) -> Result<Self> {
+        let started = std::time::Instant::now();
         let cpu = compute == Compute::Cpu;
         let mut device: Device = if cpu {
             burn::backend::flex::FlexDevice.into()
@@ -194,6 +202,9 @@ impl Ml {
         let probe = device.clone();
         let dtype = std::panic::catch_unwind(move || Tensor::<1>::zeros([1], &probe).dtype())
             .map_err(|_| anyhow!("no GPU burn can use (Vulkan or Metal)"))?;
+        profile::phase("device: queue emptied", &device, || {
+            profile::report("device: opened, first tensor made", started.elapsed())
+        });
         let half = dtype == DType::F16;
         Ok(Self {
             device,
@@ -242,8 +253,12 @@ impl Ml {
             }
         }
         let input = self.tensor(input, [1, 3, SIZE, SIZE]);
-        let o = self.yunet()?.forward(input);
-        let outs = [o.0, o.1, o.2, o.3, o.4, o.5, o.6, o.7, o.8, o.9, o.10, o.11].map(read);
+        let device = self.device.clone();
+        let model = self.yunet()?;
+        let outs = profile::phase("yunet: forward", &device, || {
+            let o = model.forward(input);
+            [o.0, o.1, o.2, o.3, o.4, o.5, o.6, o.7, o.8, o.9, o.10, o.11].map(read)
+        });
         let outs: Vec<Vec<f32>> = outs.into_iter().collect::<Result<_>>()?;
         let faces = decode_yunet(&outs, SIZE, 0.6);
         Ok(faces
@@ -275,7 +290,9 @@ impl Ml {
             }
         }
         let input = self.tensor(input, [1, 3, SIZE, SIZE]);
-        let logits = read(self.birefnet()?.forward(input))?;
+        let device = self.device.clone();
+        let model = self.birefnet()?;
+        let logits = profile::phase("birefnet: forward", &device, || read(model.forward(input)))?;
         let alpha: Vec<f32> = logits.iter().map(|l| 1.0 / (1.0 + (-l).exp())).collect();
         #[cfg(feature = "matte-vitmatte")]
         let alpha = self.matte_vitmatte(&small, &alpha, SIZE)?;
@@ -312,7 +329,11 @@ impl Ml {
             };
         }
         let x = self.tensor(input, [1, 4, size, size]).cast(DType::F32);
-        let refined = read(self.vitmatte_model()?.forward(x))?;
+        let device = self.device.clone();
+        let model = self.vitmatte_model()?;
+        let refined = profile::phase("matte-vitmatte: forward", &device, || {
+            read(model.forward(x))
+        })?;
         Ok((0..plane)
             .map(|i| {
                 if sure[i] {
@@ -331,8 +352,9 @@ impl Ml {
         if self.vitmatte.is_none() {
             let path = std::env::current_exe()?.with_file_name("matte-vitmatte.bpk");
             // Its weights stay f32 whatever the device: see `matte_vitmatte`.
-            self.vitmatte = Some(self.load_file_as(
-                models::vitmatte::Model::new(&self.device),
+            self.vitmatte = Some(self.load_file(
+                "matte-vitmatte",
+                models::vitmatte::Model::new,
                 &path,
                 false,
             )?);
@@ -350,7 +372,11 @@ impl Ml {
             .map(|v| v / 127.5 - 1.0)
             .collect();
         let input = self.tensor(input, [1, SIZE, SIZE, 3]);
-        let mut scores = read(self.multiclass()?.forward(input))?;
+        let device = self.device.clone();
+        let model = self.multiclass()?;
+        let mut scores = profile::phase("multiclass: forward", &device, || {
+            read(model.forward(input))
+        })?;
         for px in scores.as_chunks_mut::<{ PARTS.len() }>().0 {
             let max = px.iter().copied().fold(f32::MIN, f32::max);
             px.iter_mut().for_each(|v| *v = (*v - max).exp());
@@ -382,8 +408,13 @@ impl Ml {
         const SKY: f32 = 0.3;
         let (w, h) = picture.size()?;
         let input = self.tensor(imagenet(&picture, (w, h), SIZE), [1, 3, SIZE, SIZE]);
-        let (depth, sky) = self.da3_model()?.forward(input);
-        let (mut depth, sky) = (read(depth)?, read(sky)?);
+        let device = self.device.clone();
+        let model = self.da3_model()?;
+        let (depth, sky) = profile::phase("depth-da3: forward", &device, || {
+            let (depth, sky) = model.forward(input);
+            (read(depth), read(sky))
+        });
+        let (mut depth, sky) = (depth?, sky?);
         let mut ground: Vec<f32> = depth
             .iter()
             .zip(&sky)
@@ -409,7 +440,8 @@ impl Ml {
         if self.da3.is_none() {
             // The add-on's weights sit beside its program, not with the shipped ones.
             let path = std::env::current_exe()?.with_file_name("depth-da3.bpk");
-            self.da3 = Some(self.load_file(models::da3::Model::new(&self.device), &path)?);
+            self.da3 =
+                Some(self.load_file("depth-da3", models::da3::Model::new, &path, self.half)?);
         }
         Ok(self.da3.as_ref().expect("just loaded"))
     }
@@ -419,7 +451,9 @@ impl Ml {
         const SIZE: usize = 518;
         let (w, h) = picture.size()?;
         let input = self.tensor(imagenet(&picture, (w, h), SIZE), [1, 3, SIZE, SIZE]);
-        let disparity = read(self.depth_model()?.forward(input))?;
+        let device = self.device.clone();
+        let model = self.depth_model()?;
+        let disparity = profile::phase("depth: forward", &device, || read(model.forward(input)))?;
         Ok(planes(&normalized(&disparity), SIZE, 1, (w, h), long_edge))
     }
 
@@ -457,56 +491,72 @@ impl Ml {
         Tensor::from_data(TensorData::new(data, shape), &self.device)
     }
 
-    fn load<M: ModuleSnapshot>(&self, model: M, name: &str) -> Result<M> {
-        self.load_file(model, &self.dir.join(format!("{name}.bpk")))
+    /// A shipped model: built by `build`, its weights from `name`.bpk with the others.
+    fn load<M: ModuleSnapshot>(&self, name: &str, build: impl FnOnce(&Device) -> M) -> Result<M> {
+        self.load_file(
+            name,
+            build,
+            &self.dir.join(format!("{name}.bpk")),
+            self.half,
+        )
     }
 
-    fn load_file<M: ModuleSnapshot>(&self, model: M, path: &Path) -> Result<M> {
-        self.load_file_as(model, path, self.half)
-    }
-
-    /// `load_file`, with the weights cast to f16 or left as stored: a model that needs full precision on an f16
-    /// device is loaded with `half` false and fed f32 inputs.
-    fn load_file_as<M: ModuleSnapshot>(&self, mut model: M, path: &Path, half: bool) -> Result<M> {
+    /// The model `build` makes with the weights at `path`, cast to f16 (`half`) or left as stored: a model that needs
+    /// full precision on an f16 device is loaded with `half` false and fed f32 inputs. `name` is for the profile.
+    fn load_file<M: ModuleSnapshot>(
+        &self,
+        name: &str,
+        build: impl FnOnce(&Device) -> M,
+        path: &Path,
+        half: bool,
+    ) -> Result<M> {
         ensure!(
             path.is_file(),
             "{} is missing: run dev/ml-models",
             path.display()
         );
+        let mut model = profile::phase(&format!("{name}: build"), &self.device, || {
+            build(&self.device)
+        });
         let mut store = BurnpackStore::from_file(path);
         if half {
             store = store.with_from_adapter(HalfExceptLayerNorm);
         }
-        model
-            .load_from(&mut store)
-            .map_err(|e| anyhow!("loading {}: {e:?}", path.display()))?;
+        profile::phase(&format!("{name}: weights"), &self.device, || {
+            model.load_from(&mut store)
+        })
+        .map_err(|e| anyhow!("loading {}: {e:?}", path.display()))?;
+        profile::report(
+            &format!("{name}: weights, in the f16 adapter"),
+            profile::take_cast(),
+        );
         Ok(model)
     }
 
     fn yunet(&mut self) -> Result<&yunet::Model> {
         if self.yunet.is_none() {
-            self.yunet = Some(self.load(yunet::Model::new(&self.device), "yunet")?);
+            self.yunet = Some(self.load("yunet", yunet::Model::new)?);
         }
         Ok(self.yunet.as_ref().expect("just loaded"))
     }
 
     fn birefnet(&mut self) -> Result<&birefnet::Model> {
         if self.birefnet.is_none() {
-            self.birefnet = Some(self.load(birefnet::Model::new(&self.device), "birefnet")?);
+            self.birefnet = Some(self.load("birefnet", birefnet::Model::new)?);
         }
         Ok(self.birefnet.as_ref().expect("just loaded"))
     }
 
     fn depth_model(&mut self) -> Result<&depth::Model> {
         if self.depth.is_none() {
-            self.depth = Some(self.load(depth::Model::new(&self.device), "depth")?);
+            self.depth = Some(self.load("depth", depth::Model::new)?);
         }
         Ok(self.depth.as_ref().expect("just loaded"))
     }
 
     fn multiclass(&mut self) -> Result<&multiclass::Model> {
         if self.multiclass.is_none() {
-            self.multiclass = Some(self.load(multiclass::Model::new(&self.device), "multiclass")?);
+            self.multiclass = Some(self.load("multiclass", multiclass::Model::new)?);
         }
         Ok(self.multiclass.as_ref().expect("just loaded"))
     }
@@ -669,7 +719,10 @@ impl burn_store::ModuleAdapter for HalfExceptLayerNorm {
         if ctx.module_type() == Some("Struct:LayerNorm") {
             return tensor;
         }
-        burn_store::FloatCastAdapter::to(DType::F16).adapt(tensor, ctx)
+        let started = std::time::Instant::now();
+        let cast = burn_store::FloatCastAdapter::to(DType::F16).adapt(tensor, ctx);
+        profile::add_cast(started.elapsed());
+        cast
     }
 
     fn clone_box(&self) -> Box<dyn burn_store::ModuleAdapter> {

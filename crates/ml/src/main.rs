@@ -122,6 +122,7 @@ enum Answer {
 }
 
 fn main() -> Result<()> {
+    let started = std::time::Instant::now();
     let cli = Cli::parse();
     if let Some(cache) = &cli.cache {
         keep_caches_in(cache)?;
@@ -143,6 +144,7 @@ fn main() -> Result<()> {
                 }
                 .resolve();
                 let mut ml = Ml::new(&cli.models, precision, compute)?;
+                tonality_ml::profile::report("start: main to device ready", started.elapsed());
                 eprintln!(
                     "tonality-ml: {} ready ({why}), {}",
                     if ml.on_cpu() { "CPU" } else { "GPU" },
@@ -357,6 +359,12 @@ fn run(ml: &mut Ml, task: Task, path: &Path, out: Option<&Path>, long_edge: u32)
         "tonality-ml: {task:?} in {:.0} ms",
         started.elapsed().as_secs_f64() * 1e3
     );
+    // The same task once more in this process: what it costs with nothing left to load or compile.
+    if tonality_ml::profile::on() {
+        let again = std::time::Instant::now();
+        self::answer(ml, &request, &rgb)?;
+        tonality_ml::profile::report(&format!("{task:?}: again"), again.elapsed());
+    }
     match answer {
         Answer::Faces(faces) => println!("{}", serde_json::to_string_pretty(&faces)?),
         Answer::Planes(planes) => {
