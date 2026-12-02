@@ -4,9 +4,14 @@
 //! Run through `dev/ml-models`, which fetches and converts the ONNX files first.
 //!
 //!     tonality-ml-import <dir>     reads <dir>/src/<model>.onnx, writes <dir>/<model>.bpk
+//!
+//! And, for a model being added (addons/README.md, "Adding a model"):
+//!
+//!     tonality-ml-import check <model.onnx>...     each graph through burn-onnx's import, nothing kept
 
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 /// The version pinned in Cargo.toml, named in each generated file's header.
 const BURN_ONNX: &str = "0.22.0-pre.4";
@@ -32,9 +37,13 @@ const MODELS: [(&str, &str, &str); 4] = [
 ];
 
 fn main() -> Result<()> {
-    let dir = std::env::args()
-        .nth(1)
-        .context("usage: tonality-ml-import <dir>")?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.len() > 1 && args[0] == "check" {
+        return check(&args[1..]);
+    }
+    let dir = args
+        .first()
+        .context("usage: tonality-ml-import <dir> | tonality-ml-import check <model.onnx>...")?;
     let dir = Path::new(&dir);
     let generated = dir.join("generated");
     let mut model_gen = burn_onnx::ModelGen::new();
@@ -75,6 +84,98 @@ fn main() -> Result<()> {
     }
     std::fs::remove_dir_all(generated)?;
     Ok(())
+}
+
+/// Each graph through burn-onnx's import (its parse, simplification and code generation) into a scratch folder that
+/// is removed: what a build of the graph's crate would stop on, without the build, and every graph's answer
+/// rather than the first one's. burn-onnx reports what it can't import by panicking: the message and where it was
+/// raised are given, one line a graph. Code that imports can still fail to compile or to load its weights; the
+/// parity test finds those.
+fn check(files: &[String]) -> Result<()> {
+    let scratch = std::env::temp_dir().join(format!("tonality-ml-import-{}", std::process::id()));
+    let raised: Arc<Mutex<Option<String>>> = Arc::default();
+    let note = raised.clone();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "no message".into());
+        let at = info
+            .location()
+            .map(|l| format!(" [{}:{}]", l.file(), l.line()))
+            .unwrap_or_default();
+        // The first one is the cause; what unwinding raises after it is not.
+        note.lock().unwrap().get_or_insert(message + &at);
+    }));
+    // burn-onnx writes every step of an import to stdout, thousands of lines a graph: sent nowhere while it works.
+    let quiet = Quiet::start();
+    let mut answers = Vec::new();
+    let mut refused = 0;
+    for (i, file) in files.iter().enumerate() {
+        if !Path::new(file).is_file() {
+            refused += 1;
+            answers.push(format!("{file}: is missing"));
+            continue;
+        }
+        let out = scratch.join(i.to_string());
+        let imported = std::panic::catch_unwind(|| {
+            burn_onnx::ModelGen::new()
+                .input(file)
+                .out_dir(out.to_str().expect("an UTF-8 path"))
+                .run_from_cli();
+        });
+        match (imported, raised.lock().unwrap().take()) {
+            (Ok(()), _) => answers.push(format!("{file}: imports")),
+            (Err(_), why) => {
+                refused += 1;
+                let why = why.unwrap_or_else(|| "no message".into());
+                answers.push(format!(
+                    "{file}: burn-onnx {BURN_ONNX} can't import it: {why}"
+                ));
+            }
+        }
+    }
+    drop(quiet);
+    let _ = std::panic::take_hook();
+    let _ = std::fs::remove_dir_all(&scratch);
+    answers.iter().for_each(|a| println!("{a}"));
+    ensure!(
+        refused == 0,
+        "{refused} of {} can't be imported",
+        files.len()
+    );
+    Ok(())
+}
+
+/// Stdout pointed at nothing until dropped.
+struct Quiet(Option<std::os::fd::OwnedFd>);
+
+impl Quiet {
+    fn start() -> Self {
+        use std::io::Write;
+        use std::os::fd::{AsFd, AsRawFd};
+        let _ = std::io::stdout().flush();
+        let saved = std::io::stdout().as_fd().try_clone_to_owned().ok();
+        if let (Some(_), Ok(null)) = (&saved, std::fs::File::create("/dev/null")) {
+            // SAFETY: both descriptors are open; `dup2` only makes 1 name the same file as `null`.
+            unsafe { libc::dup2(null.as_raw_fd(), 1) };
+        }
+        Self(saved)
+    }
+}
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        use std::io::Write;
+        use std::os::fd::AsRawFd;
+        let _ = std::io::stdout().flush();
+        if let Some(saved) = &self.0 {
+            // SAFETY: `saved` is the descriptor stdout was, still open.
+            unsafe { libc::dup2(saved.as_raw_fd(), 1) };
+        }
+    }
 }
 
 /// Copies weights from `from` to `to` without the random `param_id` burn gives each parameter when a model is
