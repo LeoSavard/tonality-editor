@@ -77,11 +77,12 @@ files with the same bytes are one photo. One answer opens; several, or none, go 
 which lists them by name (never by path), searches by name, and — when the share came from this device — offers
 to import the shared file, which the service worker kept on the device under its checksum.
 
-**From this device** (module `immich`). `POST /api/intake?to=immich|folder&name=…`, the file as the body. `immich`
-uploads it to the signed-in person's library and opens what Immich filed, once it is filed. `folder` writes it to
-the editing folder — the root with `intake = true`, which Immich knows nothing about — under the path its template
-gives for the capture date; the same bytes twice are one file. The editing folder is bounded (`intake_limit`,
-4 by default): when it is full the oldest photo that has been exported goes, original and sidecar, and when
+**From this device** (module `intake`, with or without `immich`, which turns it on). `POST
+/api/intake?to=folder|immich&name=…`, the file as the body. `folder` writes it to the editing folder — the root with
+`intake = true`, which Immich knows nothing about — under the path its template gives for the capture date; the same
+bytes twice are one file. `immich` (module `immich` only) uploads it to the signed-in person's library and opens what
+Immich filed, once it is filed. The editing folder is bounded by `intake_limit` (4 by default in a configuration
+written by hand; `./install` asks, proposing 100; 0 for no limit, for a server whose uploads are its library): when it is full the oldest photo that has been exported goes, original and sidecar, and when
 nothing in it has been exported the import is refused — a photo never rendered elsewhere is the only copy of its
 work. The home page asks before the file picker opens. `DELETE /api/intake/folder/{key}` is the one place Tonalité
 deletes a photo, and only one inside the editing folder.

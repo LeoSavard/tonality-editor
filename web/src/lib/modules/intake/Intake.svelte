@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Home → a photo from this device (module `immich`): imported into the Immich library or into the editing folder, then
-opened like any other; and the editing folder's own photos, which is the one place a photo can be taken out of it.
+Home → a photo from this device (module `intake`): uploaded into the editing folder, or with the module `immich` into
+the Immich library, then opened like any other; and the editing folder's own photos, which is the one place a photo can be taken out of it.
 Renders nothing where there is neither a library nor an editing folder. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
@@ -182,7 +182,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 			     a photo can be taken out of it — behind More info, which is off by default. -->
 			<div class="mt-6 mb-3 flex items-baseline gap-2">
 				<h3 class="text-sm font-medium text-fg-2">Imported</h3>
-				<span class="text-xs text-fg-2">{folder.items?.length ?? 0} of {folder.limit}{folder.full ? ', full' : ''}</span>
+				<span class="text-xs text-fg-2">{#if folder.limit}{folder.items?.length ?? 0} of {folder.limit}{folder.full ? ', full' : ''}{:else}{folder.items?.length ?? 0} {folder.items?.length === 1 ? 'photo' : 'photos'}{/if}</span>
 				{#if folder.items?.length}
 					<button type="button" aria-pressed={moreInfo} class="ml-auto text-xs text-fg-2 underline underline-offset-4" onclick={() => (moreInfo = !moreInfo)}>
 						{moreInfo ? 'Less' : 'More'} info

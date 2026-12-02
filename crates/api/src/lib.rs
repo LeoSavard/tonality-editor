@@ -13,7 +13,7 @@ pub(crate) mod hooks;
 pub mod immich;
 #[cfg(feature = "immich")]
 pub(crate) mod immich_source;
-#[cfg(feature = "immich")]
+#[cfg(feature = "intake")]
 mod intake;
 mod lensfun;
 #[cfg(feature = "luts")]
@@ -21,6 +21,8 @@ pub mod luts;
 #[cfg(feature = "masks")]
 mod masks;
 pub mod person;
+#[cfg(feature = "immich")]
+mod picks;
 pub mod presets;
 #[cfg(feature = "proof")]
 pub mod proof;
@@ -475,6 +477,8 @@ pub const MODULES: &[&str] = &[
     "copies",
     #[cfg(feature = "film")]
     "film",
+    #[cfg(feature = "intake")]
+    "intake",
     #[cfg(feature = "immich")]
     "immich",
     #[cfg(feature = "masks")]
@@ -1086,6 +1090,13 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             get(immich_source::thumbnail),
         )
         .route(
+            "/api/picks/{token}",
+            get(picks::get_pick).post(picks::choose_pick),
+        )
+        .route("/manifest.webmanifest", get(picks::manifest));
+    #[cfg(feature = "intake")]
+    let api = api
+        .route(
             "/api/intake",
             axum::routing::post(intake::intake)
                 .layer(axum::extract::DefaultBodyLimit::max(intake::INTAKE_LIMIT)),
@@ -1094,12 +1105,7 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         .route(
             "/api/intake/folder/{key}",
             axum::routing::delete(intake::forget),
-        )
-        .route(
-            "/api/picks/{token}",
-            get(intake::get_pick).post(intake::choose_pick),
-        )
-        .route("/manifest.webmanifest", get(intake::manifest));
+        );
     #[cfg(feature = "masks")]
     let api = api
         .route("/api/models", get(masks::models))
@@ -1281,6 +1287,7 @@ mod tests {
             feature = "proof",
             feature = "copies",
             feature = "film",
+            feature = "intake",
             feature = "immich",
             feature = "masks"
         )))]

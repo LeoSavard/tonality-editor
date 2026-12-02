@@ -54,6 +54,7 @@ software-export	software	core	export-smoke.mjs	$BASE $(key $LIB/2026/10.October/
 signin	signin	immich	signin-smoke.mjs	$BASE $LIB/smoke/signin/cm_5639.NEF
 immich-source	source	immich	immich-source-smoke.mjs	$BASE $STUB
 immich-intake	intake	immich	immich-intake-smoke.mjs	$BASE $STUB $DATA/intake-src
+uploads	uploads	intake	intake-smoke.mjs	$BASE $DATA/intake-src
 tone-audit	full	core	tone-audit.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
 # preview-check leaves out File152.cr2: LibRaw refuses it and even ExifTool's preview of it is cut short (no
 # end-of-image marker), so the file is damaged; the crawler opens it to check the refusal reads as a sentence.

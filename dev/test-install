@@ -87,7 +87,8 @@ run() {
 }
 answers=(--set "photos=$work/photos/a" --set port=18080 --set gpu=none --set user=1000:1000
   --set address=127.0.0.1 --set read_only=0 --set stocks=- --set status_a=- --set iso_daylight=-
-  --set immich_url=- --set immich_key=- --set immich_secure=0 --set immich_network=- --set immich_path_0=-)
+  --set immich_url=- --set immich_key=- --set immich_secure=0 --set immich_network=- --set immich_path_0=-
+  --set intake_folder=-)
 
 # 1. A first run, "everything".
 all="$work/all"
@@ -164,6 +165,22 @@ run "$work/ro" '' --core "${answers[@]}" --set "photos=$work/photos/a:$work/phot
   --set "writable=$work/photos/b" --set heif=0 --set browser_raw=1 --set project=t-ro --print || { cat "$work/err"; exit 1; }
 check "read-only: the folder mounted :ro" has "$work/ro/compose.yaml" "$work/photos/a:/photos/a:ro\""
 check "read-only: but the one listed writable, not" has "$work/ro/compose.yaml" "$work/photos/b:/photos/b\""
+
+# Uploads (module intake): the folder they go into, marked in the configuration with its limit (0: none), and
+# writable even among read-only folders; a folder that isn't one of the photo folders is refused.
+run "$work/up" '' --modules intake "${answers[@]}" --set "photos=$work/photos/a:$work/photos/b" --set read_only=1 \
+  --set "intake_folder=$work/photos/b" --set intake_limit=0 --set heif=0 --set browser_raw=1 --set project=t-up --print \
+  || { cat "$work/err"; exit 1; }
+check "uploads: the folder marked" bash -c 'awk "/^\[\[roots\]\]/{r++} r==2" "$1" | grep -q "^intake = true$"' _ "$work/up/tonality.toml"
+check "uploads: only that one" bash -c '[ "$(grep -c "^intake = true" "$1")" = 1 ]' _ "$work/up/tonality.toml"
+check "uploads: its limit, 0 for none" grep -q "^intake_limit = 0$" "$work/up/tonality.toml"
+check "uploads: writable among read-only folders" has "$work/up/compose.yaml" "$work/photos/b:/photos/b\""
+check "uploads: the others still read-only" has "$work/up/compose.yaml" "$work/photos/a:/photos/a:ro\""
+check "uploads: remembered" [ "$(setting "$work/up" intake_folder)" = "$work/photos/b" ]
+if run "$work/up-bad" '' --modules intake "${answers[@]}" --set intake_folder=/elsewhere --set heif=0 \
+  --set browser_raw=1 --set project=t-up-bad --print; then
+  check "uploads: a folder that isn't a photo folder is refused" false
+else check "uploads: a folder that isn't a photo folder is refused" has "$work/err" "intake_folder=/elsewhere: not an answer"; fi
 
 # --config with the configuration where a generated tonality.toml would go: kept, used as it is.
 mkdir -p "$work/cfg"

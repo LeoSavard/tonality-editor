@@ -15,9 +15,12 @@ copies = []
 # Film (docs/MODULES.md): `/api/stocks`, the install's stock files in the state directory, handed to the worker.
 # The develop stages are in every build.
 film = []
+# Uploads (docs/MODULES.md): `/api/intake`, a photo uploaded from the device into the editing folder (a root
+# marked `intake`, bounded by `intake_limit`, 0 for none), filed by the storage template (`tonality-template`).
+intake = ["dep:tonality-template"]
 # Immich (docs/MODULES.md): sign-in with an Immich API key, each request run as its person; photos opened from
-# Immich, shared from a phone or imported from a device, filed by the storage template (`tonality-template`).
-immich = ["dep:chacha20poly1305", "dep:tonality-template"]
+# Immich or shared from a phone; uploads into the library as well as the editing folder (so `intake` with it).
+immich = ["intake", "dep:chacha20poly1305", "dep:tonality-template"]
 # Model masks (docs/MODULES.md): `/api/models` and `/api/assets/{key}/masks`, relayed to the worker's `tonality-ml`.
 masks = []
 # Depth effects (docs/MODULES.md): lens blur and haze by distance. The api only says the module is here; the masks
@@ -27,7 +30,7 @@ depth = ["masks"]
 [dependencies]
 # Sealing the Immich API keys kept for sessions (module `immich`).
 chacha20poly1305 = { workspace = true, optional = true }
-# Storage templates (module `immich`): where an imported photo is filed, and finding a shared one by date and name.
+# Storage templates (modules `intake`, `immich`): where an uploaded photo is filed; finding a shared one by date.
 tonality-template = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
 # LittleCMS (MIT), for soft proofing: the reference CMS, with intents, black point compensation and a gamut check.

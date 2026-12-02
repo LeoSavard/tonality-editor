@@ -199,6 +199,11 @@ check_dirs() {
   done
 }
 check_dir_or_none() { [[ -z "$1" ]] || check_dirs "$1"; }
+# One of the photo folders just given, or none (module `intake`: the folder uploads go into).
+check_photo_folder_or_none() {
+  [[ -z "$1" || ":${S[photos]}:" == *":$1:"* ]] || { say "  One of the photo folders above, as given: ${S[photos]//:/, }."; return 1; }
+}
+check_count() { [[ "$1" =~ ^[0-9]+$ ]] || { say "  A number of photos, 0 for no limit."; return 1; }; }
 check_file_or_none() {
   [[ -z "$1" ]] && return 0
   [[ "$1" == /* ]] || { say "  $1: give the whole path, from /."; return 1; }
@@ -383,6 +388,14 @@ questions() {
       done
       S[immich_paths]="$prefixes"
     fi
+    if in_list intake "${S[modules]}"; then
+      ask intake_folder "The folder photos uploaded from a phone or computer go into, one of those above (none: no uploads)" \
+        "${S[intake_folder]:-}" check_photo_folder_or_none
+      if [[ -n "${S[intake_folder]}" ]]; then
+        ask intake_limit "How many photos it may hold (0: no limit; when full, the oldest exported one makes room)" \
+          "${S[intake_limit]:-100}" check_count
+      fi
+    fi
   fi
   local first_photo="${S[photos]%%:*}"; [[ -n "$first_photo" ]] || first_photo="${S[mounts]%%:*}"
   yes_no read_only "Mount the photo folders read-only? Edits then can't be saved beside the photos" "${S[read_only]:-0}"
@@ -475,6 +488,10 @@ write_toml() {
       echo "name = $(quoted "${names[$i]}")"
       echo "mount = $(quoted "/photos/${names[$i]}")"
       [[ -n "${prefixes[$i]:-}" ]] && echo "immich_prefix = $(quoted "${prefixes[$i]}")"
+      if in_list intake "${S[modules]}" && [[ -n "${S[intake_folder]:-}" && "$p" == "${S[intake_folder]}" ]]; then
+        echo "intake = true"
+        echo "intake_limit = ${S[intake_limit]:-100}"
+      fi
       i=$((i + 1))
     done
     if in_list immich "${S[modules]}"; then
@@ -489,10 +506,11 @@ write_toml() {
 }
 
 # ":ro" for a photo folder when the folders are read-only, unless it is one listed in `writable` (set with
-# --set writable=/a:/b: an editing folder beside read-only libraries).
+# --set writable=/a:/b: an editing folder beside read-only libraries) or the folder uploads go into.
 ro_for() {
   [[ "${S[read_only]:-0}" == 1 ]] || return 0
   [[ ":${S[writable]:-}:" == *":$1:"* ]] && return 0
+  in_list intake "${S[modules]}" && [[ -n "${S[intake_folder]:-}" && "$1" == "${S[intake_folder]}" ]] && return 0
   printf ':ro'
 }
 

@@ -35,6 +35,7 @@
 #   source     full, Immich as a source of photos (stand-in with Alice's library)
 #   intake     full, sharing, picks and importing (stand-in with two photos of one name)
 #   rawimport  full, an editing folder that takes imports and no sign-in: a RAW decoded in the browser
+#   uploads    the module intake alone (no Immich code): an editing folder with no limit
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/dev/worktree.sh"
@@ -53,7 +54,7 @@ while [ $# -gt 0 ]; do
 done
 has() { case ",$1," in *",$2,"*) return 0 ;; *) return 1 ;; esac; }
 
-PROFILE_ORDER="none full standards core software signin source intake rawimport"
+PROFILE_ORDER="none full standards core software signin source intake rawimport uploads"
 cases() { grep -v '^#' dev/release/smoke.tsv | grep -v '^\s*$'; }
 selected() { # name profile → 0 when the case runs
   has "$stages" smoke || return 1
@@ -206,7 +207,7 @@ for profile in $PROFILE_ORDER; do
     serve_env=(TONALITY_PORT="$port" TONALITY_LIBRARY="$run/$profile/library"
       TONALITY_STATE_DIR="/cache/core-wt/$TONALITY_WORKTREE/release/$stamp-$profile/state"
       TONALITY_RENDER_CACHE="/cache/core-wt/$TONALITY_WORKTREE/release/$stamp-$profile/render")
-    [ "$profile" = core ] || serve_env+=(TONALITY_FEATURES=full)
+    case "$profile" in core) ;; uploads) serve_env+=(TONALITY_FEATURES=intake) ;; *) serve_env+=(TONALITY_FEATURES=full) ;; esac
     [ -n "$gpu_env" ] && serve_env+=(TONALITY_GPU=none)
     serve_extra="$extra"
     if [ "$profile" = standards ]; then

@@ -21,6 +21,18 @@ back"). Where it stands is the next section.
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
 
+## Uploads, their own module (2026-12-02), branch `ux-build`
+
+The owner is installing a server on a small headless machine with uploads and no Immich. Uploads were part of the
+module `immich` (8c); they are now the module **`intake`** ("Uploads"), which `immich` turns on: `/api/intake`
+(`?to=folder`; `?to=immich` only with `immich`), the editing folder and its list (`intake.rs`), the storage template.
+The pick page and the share target moved to `picks.rs` and stay `immich`'s. `intake_limit = 0` is no limit, and the
+folder's listing keeps each file's key by size and time, so a large folder isn't hashed again on every listing.
+`./install` asks, with the module, which photo folder takes uploads and how many photos it holds (proposing 100; 0:
+none), marks that root, and keeps it writable among read-only folders. Checked by `dev/test-install` (67) and the
+release check's new profile `uploads` (`TONALITY_FEATURES=intake`, `web/scripts/intake-smoke.mjs`). Live needs
+`--set intake_folder=-` once on its next `--yes` install (a new question).
+
 ## Add-ons: one program, DA3 and ViTMatte (2026-12-01), branch `ux-build`
 
 Models Tonalité can't redistribute come in as add-ons a server builds for itself (addons/README.md). Each recipe now
