@@ -1103,6 +1103,7 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
     #[cfg(feature = "masks")]
     let api = api
         .route("/api/models", get(masks::models))
+        .route("/api/activity", get(masks::activity))
         .route("/api/assets/{key}/masks", get(masks::list))
         .route("/api/assets/{key}/masks/{name}", get(masks::one));
     #[cfg(feature = "film")]

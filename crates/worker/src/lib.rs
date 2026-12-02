@@ -1244,6 +1244,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
     #[cfg(feature = "masks")]
     let routes = routes
         .route("/v1/models", get(models_status))
+        .route("/v1/activity", get(activity_handler))
         .route("/v1/assets/{key}/masks", get(masks_handler))
         .route("/v1/assets/{key}/masks/{name}", get(mask_handler));
     #[cfg(feature = "film")]
@@ -1361,6 +1362,12 @@ async fn models_status(State(w): State<Arc<Worker>>) -> Response {
     .into_response()
 }
 
+/// What the models are running now (`ml::Stage::json`), or `null`: the photo's processing note names it.
+#[cfg(feature = "masks")]
+async fn activity_handler(State(w): State<Arc<Worker>>) -> Response {
+    Json(w.ml.as_ref().and_then(|m| m.stage()).map(|s| s.json())).into_response()
+}
+
 #[cfg(feature = "masks")]
 async fn masks_handler(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {
     match w.masks(&key).await {
@@ -1423,6 +1430,11 @@ async fn ingest(State(w): State<Arc<Worker>>, Json(req): Json<IngestRequest>) ->
 }
 
 async fn meta(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {
+    // Only the editor asks for it, as it opens a photo: the models start meanwhile, so its masks don't wait.
+    #[cfg(feature = "masks")]
+    if let Some(ml) = &w.ml {
+        ml.prepare_in_background();
+    }
     match tokio::fs::read(w.meta_path(&key)).await {
         Ok(bytes) => ([("content-type", "application/json")], bytes).into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),

@@ -17,6 +17,12 @@ pub async fn models(State(app): State<Arc<App>>) -> Response {
     relay(app.http.get(app.worker("/v1/models")).send().await).await
 }
 
+/// `GET /api/activity` — what the models are running now, `{ model, task, first, ms }` or `null`: the photo's
+/// processing note names the model and the step while a mask or depth request waits on it.
+pub async fn activity(State(app): State<Arc<App>>) -> Response {
+    relay(app.http.get(app.worker("/v1/activity")).send().await).await
+}
+
 /// `GET /api/assets/{key}/masks` — which masks this photo has, and its faces: `{ available, names, faces }`,
 /// computed on first use. Not cached by the browser: "unavailable" must not outlive installing the models.
 pub async fn list(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {

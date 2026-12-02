@@ -113,9 +113,13 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
   (no clip warnings); a single faint button in the same corner brings it all back. The histogram opens to the left of
   the column, the loupe in the top-left corner.
 - **Processing:** when work on the photo (a server render, a proxy, the masks, a loupe tile, a long GPU pass) has run
-  for more than 500 ms, a small chip at the bottom's middle — a 12 px spinning ring and "Processing", on the
-  over-photo grey — fades in, and goes when the work is done (`$lib/activity`). Never for less: a slider's frames
-  don't flicker it. Shown in the photo-alone view too.
+  for more than 500 ms, a small chip at the bottom's middle — a 12 px spinning ring, what the photo is doing and
+  that step's seconds, on the over-photo grey — fades in, and goes when the work is done (`$lib/activity`). While
+  the models work it names the model and its step ("BiRefNet + ViTMatte · finding the subject and its edges · 12 s",
+  `/api/activity`), with "(first run: loading it)" while a model is read and compiled; otherwise what the request
+  is ("Developing the loupe"). A note stays at least 1 s before another replaces it, so steps that follow each other
+  quickly don't flash. Never for less than 500 ms: a slider's frames don't flicker it. Shown in the photo-alone view
+  too.
 - **The loupe:** a square, 45 % of the photo's width (at most 220 px), its scale one button in its corner (100, 150,
   200 % in turn, as a double tap on it does); a tap on the photo moves where it looks.
 - **The tool strip:** every group at 64 px wide with a 22 px icon and its word; the row scrolls sideways and fades at

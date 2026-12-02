@@ -72,7 +72,7 @@ export class ColorSelections {
 		if (m === 'missing') return null;
 		if (m) return m;
 		this.within.set(name, 'loading');
-		track(fetch(`/api/assets/${this.assetKey}/masks/${name}`))
+		track(fetch(`/api/assets/${this.assetKey}/masks/${name}`), 'Making the masks', true)
 			.then(async (r) => {
 				if (!r.ok) throw new Error(`${r.status}`);
 				const bmp = await createImageBitmap(await r.blob());

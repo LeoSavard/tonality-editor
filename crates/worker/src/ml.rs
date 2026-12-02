@@ -59,11 +59,59 @@ pub struct Ml {
     models: PathBuf,
     cache: PathBuf,
     running: Mutex<Option<Running>>,
+    /// The add-ons in `program` (`models::add_on_program`): they name the models at work.
+    add_ons: Vec<String>,
+    /// What the models are doing now, for the photo's processing note (`/v1/activity`).
+    stage: Mutex<Option<Stage>>,
+    /// A `prepare_in_background` under way.
+    preparing: std::sync::atomic::AtomicBool,
 }
 
 struct Running {
     child: Child,
     socket: UnixStream,
+    /// The tasks this process has run: a task's first run reads its weights and compiles its kernels.
+    done: std::collections::HashSet<String>,
+}
+
+/// One request to the models while it runs: which model, doing what, since when.
+#[derive(Clone, Debug)]
+pub struct Stage {
+    pub model: String,
+    pub task: String,
+    /// The model's first run in this `tonality-ml`: its weights are read and its kernels compiled first.
+    pub first: bool,
+    pub since: std::time::Instant,
+}
+
+impl Stage {
+    /// As the editor shows it: `{ model, task, first, ms }`, `ms` the time since this step began.
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "model": self.model,
+            "task": self.task,
+            "first": self.first,
+            "ms": self.since.elapsed().as_millis() as u64,
+        })
+    }
+}
+
+/// The model a task runs and what it is doing, in the editor's words.
+fn describe(task: &str, add_ons: &[String]) -> (String, String) {
+    let has = |id: &str| add_ons.iter().any(|a| a == id);
+    let (model, words) = match task {
+        "subject" if has("matte-vitmatte") => {
+            ("BiRefNet + ViTMatte", "finding the subject and its edges")
+        }
+        "subject" => ("BiRefNet", "finding the subject"),
+        "parts" => ("MediaPipe multi-class", "finding skin, hair and clothes"),
+        "depth" if has("depth-da3") => ("Depth Anything 3", "estimating the distance"),
+        "depth" => ("Depth Anything V2", "estimating the distance"),
+        "faces" => ("YuNet", "finding faces"),
+        "warm" => ("every model", "warming up"),
+        other => (other, "working"),
+    };
+    (model.to_string(), words.to_string())
 }
 
 impl Drop for Running {
@@ -96,12 +144,13 @@ impl Ml {
         }
         // A built add-on is a whole `tonality-ml` with a stronger model in it: it runs in the stock one's place,
         // with the same shipped weights (`models::AddOn`). One built for another version is left alone.
-        let program = match crate::models::add_on_program(&crate::models::add_ons_dir()) {
+        let (program, add_ons) = match crate::models::add_on_program(&crate::models::add_ons_dir())
+        {
             Some((p, ids)) => {
                 tracing::info!("the add-ons [{}] run the models", ids.join(", "));
-                p
+                (p, ids)
             }
-            None => program,
+            None => (program, Vec::new()),
         };
         tracing::info!(
             "masks from {} with the models in {}",
@@ -113,7 +162,15 @@ impl Ml {
             models,
             cache: cache.to_path_buf(),
             running: Mutex::new(None),
+            add_ons,
+            stage: Mutex::new(None),
+            preparing: Default::default(),
         })
+    }
+
+    /// The request the models are running now, if any.
+    pub fn stage(&self) -> Option<Stage> {
+        self.stage.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     /// The folder the shipped weights were found in.
@@ -135,6 +192,7 @@ impl Ml {
         Ok(Running {
             child,
             socket: ours,
+            done: Default::default(),
         })
     }
 
@@ -146,6 +204,17 @@ impl Ml {
         pixels: &[u8],
     ) -> Result<(serde_json::Value, Vec<u8>)> {
         let mut running = self.running.lock().unwrap_or_else(|p| p.into_inner());
+        let task = header["task"].as_str().unwrap_or("").to_string();
+        let (model, words) = describe(&task, &self.add_ons);
+        // Cleared however the request ends.
+        struct Clear<'a>(&'a Mutex<Option<Stage>>);
+        impl Drop for Clear<'_> {
+            fn drop(&mut self) {
+                *self.0.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            }
+        }
+        let _clear = Clear(&self.stage);
+        let since = std::time::Instant::now();
         for attempt in 0..2 {
             let alive = running
                 .as_mut()
@@ -154,8 +223,22 @@ impl Ml {
                 *running = Some(self.start()?);
             }
             let r = running.as_mut().expect("just started");
+            *self.stage.lock().unwrap_or_else(|p| p.into_inner()) = Some(Stage {
+                model: model.clone(),
+                task: words.clone(),
+                first: !r.done.contains(&task),
+                since,
+            });
             match exchange(&mut r.socket, &header, pixels) {
-                Ok(reply) => return Ok(reply),
+                Ok(reply) => {
+                    // A warm-up ran every model.
+                    if task == "warm" {
+                        r.done
+                            .extend(["faces", "parts", "subject", "depth"].map(String::from));
+                    }
+                    r.done.insert(task);
+                    return Ok(reply);
+                }
                 Err(e) if attempt == 0 => {
                     tracing::info!("tonality-ml went away ({e:#}); starting it again");
                     *running = None;
@@ -276,6 +359,40 @@ impl Ml {
         });
     }
 
+    /// Starts the models in the background when they aren't running, and runs each once, so a photo's first masks
+    /// don't wait for every model to load and compile: each `tonality-ml` start costs that again, half a minute with
+    /// the add-ons (the owner, 2026-12-01: "30-45 seconds" for the first mask after a while). Called when the editor
+    /// opens a photo, a few seconds late so the photo itself is developed and shown first; the process still exits
+    /// after its idle time, so nothing stays in memory between sessions.
+    pub fn prepare_in_background(self: &std::sync::Arc<Self>) {
+        use std::sync::atomic::Ordering;
+        if self.preparing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let ml = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            // A request holds it, or it is running: nothing to prepare.
+            let idle = ml.running.try_lock().is_ok_and(|mut r| {
+                !r.as_mut()
+                    .is_some_and(|r| matches!(r.child.try_wait(), Ok(None)))
+            });
+            if !idle {
+                ml.preparing.store(false, Ordering::Release);
+                return;
+            }
+            let t = std::time::Instant::now();
+            match ml.call(serde_json::json!({ "task": "warm" }), &[]) {
+                Ok(_) => tracing::info!(
+                    "models ready in {:.0} s, for the photo just opened",
+                    t.elapsed().as_secs_f64()
+                ),
+                Err(e) => tracing::warn!("starting the models for a photo failed ({e:#})"),
+            }
+            ml.preparing.store(false, Ordering::Release);
+        });
+    }
+
     /// How near each point is, one channel, 255 the nearest, at `long_edge` at most.
     pub fn depth(&self, picture: &Picture, long_edge: u32) -> Result<Planes> {
         self.planes("depth", picture, long_edge)
@@ -345,6 +462,9 @@ mod tests {
             models: models.clone(),
             cache: cache.clone(),
             running: Mutex::new(None),
+            add_ons: Vec::new(),
+            stage: Mutex::new(None),
+            preparing: Default::default(),
         };
         assert!(ml.needs_warming(), "never warmed");
         std::fs::write(ml.warm_marker(), ml.warm_key()).unwrap();

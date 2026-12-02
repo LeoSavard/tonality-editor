@@ -66,7 +66,7 @@ buttons pick one. -->
 		delete body.scale;
 		loading = true;
 		try {
-			const r = await track(fetch(`/api/assets/${assetKey}/loupe`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+			const r = await track(fetch(`/api/assets/${assetKey}/loupe`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), 'Developing the loupe');
 			if (!r.ok) throw new Error(await r.text());
 			const blob = await r.blob();
 			if (mine !== seq) return;

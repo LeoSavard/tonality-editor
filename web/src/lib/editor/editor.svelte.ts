@@ -507,7 +507,7 @@ export function createEditor(editKey: string, url: () => URL) {
 			developShown();
 			// Counted until the GPU has done it: a pass that takes long (denoise, a big photo on a phone) makes the
 			// photo say "processing"; an ordinary frame never does ($lib/activity).
-			void track(develop.device.queue.onSubmittedWorkDone());
+			void track(develop.device.queue.onSubmittedWorkDone(), 'Developing on this device');
 			developDirty = false;
 			histogramStale = true;
 		}

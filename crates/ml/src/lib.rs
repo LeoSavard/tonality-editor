@@ -374,6 +374,17 @@ impl Ml {
         self.parts(picture, 64)?;
         self.subject(picture, 64)?;
         self.depth(picture, 64)?;
+        // The add-on's ViTMatte runs only where the subject has an edge, and the grey picture has none: a mask with
+        // one, so its kernels are compiled here (13 s of every start, 2026-12-01) and not on the first photo.
+        #[cfg(feature = "matte-vitmatte")]
+        {
+            const SIZE: usize = 1024;
+            let small = vec![128.0f32; SIZE * SIZE * 3];
+            let half: Vec<f32> = (0..SIZE * SIZE)
+                .map(|i| if i % SIZE < SIZE / 2 { 1.0 } else { 0.0 })
+                .collect();
+            self.matte_vitmatte(&small, &half, SIZE)?;
+        }
         Ok(())
     }
 
