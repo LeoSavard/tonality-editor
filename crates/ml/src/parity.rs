@@ -116,16 +116,26 @@ pub struct Difference {
     /// The mean |Δ| over the mean size of the recorded values: comparable between values of different scales,
     /// which is what tells where along a graph the digits go.
     pub relative: f32,
-    /// The standard deviation of the recorded values.
-    pub spread: f32,
 }
 
-/// The most a model's output may differ, set for each model from what full precision achieves.
+/// The most one output of a model may differ from the recorded one, in the output's own units.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     pub mean: f32,
     pub p99: f32,
+    /// The least correlation; 0 where it isn't asked for: an output that is nearly one value everywhere (a sky
+    /// map without sky, a face detector's scores without a face) has none worth the name.
     pub correlation: f32,
+}
+
+impl Limits {
+    pub const fn new(mean: f32, p99: f32, correlation: f32) -> Self {
+        Self {
+            mean,
+            p99,
+            correlation,
+        }
+    }
 }
 
 impl Difference {
@@ -184,7 +194,6 @@ impl Difference {
             p99,
             correlation,
             relative,
-            spread: (bb / n).sqrt() as f32,
         })
     }
 
@@ -197,10 +206,9 @@ impl Difference {
         if self.p99.is_nan() || self.p99 > limits.p99 {
             past.push(format!("99th percentile {} > {}", self.p99, limits.p99));
         }
-        // Only where the recorded output varies well beyond the difference allowed: the correlation of an
-        // output that is nearly one value everywhere (a sky map without sky) says nothing.
-        let varies = self.spread >= 100.0 * limits.mean;
-        if varies && (self.correlation.is_nan() || self.correlation < limits.correlation) {
+        if limits.correlation > 0.0
+            && (self.correlation.is_nan() || self.correlation < limits.correlation)
+        {
             past.push(format!(
                 "correlation {} < {}",
                 self.correlation, limits.correlation

@@ -39,6 +39,7 @@ use burn::prelude::*;
 use burn::tensor::{DType, FloatDType};
 use burn_store::{BurnpackStore, ModuleSnapshot};
 use models::{birefnet, depth, multiclass, yunet};
+use parity::Limits;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -104,6 +105,101 @@ pub enum Precision {
     /// f16 where the GPU supports it: BiRefNet in half the time, masks within 1/255 on 99.8 % of pixels.
     Auto,
     F32,
+}
+
+/// How a model's numbers are kept on a GPU that has f16. On one that hasn't, and with [`Precision::F32`], every
+/// model is f32 whatever this says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Floats {
+    /// f16 weights and values, layer normalisation in f32 inside (burn-onnx generates it so): about half the time
+    /// and half the memory. For a model whose f16 output stays within its limits.
+    Half,
+    /// f32 weights and values on the f16 device, the input made in f32: for a model f16 isn't enough for.
+    Full,
+}
+
+/// A model's precision and how far from ONNX Runtime's recorded outputs its own may be.
+#[derive(Clone, Copy, Debug)]
+pub struct Policy {
+    /// The model's id: its weights' file name, and the graph its references name.
+    pub model: &'static str,
+    pub floats: Floats,
+    /// One for each output of the graph, in its order.
+    pub limits: &'static [Limits],
+}
+
+/// Every model's policy. The precision is decided by measuring the model against ONNX Runtime in both
+/// (`tonality-ml probe`; addons/README.md, "Adding a model"). The limits are what the parity test then holds each
+/// output to in that precision, in the output's own units: about twice the largest difference measured over three
+/// pictures (a synthetic one and two photos; RTX 4000 Ada, 2026-12-02). A change that moves a model's output past
+/// them fails the test until they are changed on purpose.
+pub const POLICIES: &[Policy] = &[
+    // Three strides each of class scores, objectness, boxes and landmarks.
+    Policy {
+        model: "yunet",
+        floats: Floats::Half,
+        limits: &[
+            YUNET_SCORE,
+            YUNET_SCORE,
+            YUNET_SCORE,
+            YUNET_OBJECT,
+            YUNET_OBJECT,
+            YUNET_OBJECT,
+            YUNET_BOX,
+            YUNET_BOX,
+            YUNET_BOX,
+            YUNET_MARK,
+            YUNET_MARK,
+            YUNET_MARK,
+        ],
+    },
+    // Logits, from -24 to 66 on the photos: the 99th percentile is among the saturated ones.
+    Policy {
+        model: "birefnet",
+        floats: Floats::Half,
+        limits: &[Limits::new(0.06, 1.0, 0.9998)],
+    },
+    Policy {
+        model: "multiclass",
+        floats: Floats::Half,
+        limits: &[Limits::new(0.012, 0.14, 0.9998)],
+    },
+    // Disparity, from 0.2 to 4.8.
+    Policy {
+        model: "depth",
+        floats: Floats::Half,
+        limits: &[Limits::new(0.025, 0.08, 0.999)],
+    },
+    // Depth, from 0.5 to 2.4, and the sky map, zero nearly everywhere on these pictures.
+    Policy {
+        model: "depth-da3",
+        floats: Floats::Half,
+        limits: &[
+            Limits::new(0.009, 0.03, 0.997),
+            Limits::new(0.0002, 0.001, 0.0),
+        ],
+    },
+    // In f16 its soft edges drift: over the band it is kept for, 3 % of the pixels by more than 4/255, where in
+    // f32 the largest difference anywhere is 0.00001. At 0.93 s against 2.1 s, the owner's choice to make by eye
+    // (addons/sidebyside.py); these limits are f32's, and f16 doesn't pass them.
+    Policy {
+        model: "matte-vitmatte",
+        floats: Floats::Full,
+        limits: &[Limits::new(0.0001, 0.001, 0.9999)],
+    },
+];
+
+const YUNET_SCORE: Limits = Limits::new(0.0016, 0.008, 0.0);
+const YUNET_OBJECT: Limits = Limits::new(0.00005, 0.0012, 0.0);
+const YUNET_BOX: Limits = Limits::new(0.0065, 0.04, 0.0);
+const YUNET_MARK: Limits = Limits::new(0.032, 0.18, 0.0);
+
+/// The policy of `model`. Every model run here has one: a model without a measured precision isn't run.
+pub fn policy(model: &str) -> &'static Policy {
+    POLICIES
+        .iter()
+        .find(|p| p.model == model)
+        .unwrap_or_else(|| panic!("no precision policy for the model {model}: add it to POLICIES"))
 }
 
 /// Where burn keeps what it learns about this GPU, on the cache volume: its autotune results, so the tuning at
@@ -313,7 +409,7 @@ impl Ml {
                 }
             }
         }
-        let input = self.tensor(input, [1, 3, SIZE, SIZE]);
+        let input = self.input("yunet", input, [1, 3, SIZE, SIZE]);
         let device = self.device.clone();
         let model = self.yunet()?;
         let outs = profile::phase("yunet: forward", &device, || {
@@ -350,7 +446,7 @@ impl Ml {
                 input[c * SIZE * SIZE + i] = (px[c] / 255.0 - mean[c]) / std[c];
             }
         }
-        let input = self.tensor(input, [1, 3, SIZE, SIZE]);
+        let input = self.input("birefnet", input, [1, 3, SIZE, SIZE]);
         let device = self.device.clone();
         let model = self.birefnet()?;
         let logits = profile::phase("birefnet: forward", &device, || read(model.forward(input)))?;
@@ -363,7 +459,7 @@ impl Ml {
     /// The add-on `matte-vitmatte`: the subject mask's edge refined by ViTMatte (docs/research/matting.md). A trimap
     /// from the mask — its two sides eroded by `BAND` as sure subject and sure background, the band between them
     /// unknown — and ViTMatte decides the band from the photo: hair and soft edges kept, not cut. Run in full
-    /// precision even on an f16 device (its weights left f32): in f16 its soft edges drifted by up to a third.
+    /// precision even on an f16 device ([`POLICIES`]): in f16 its soft edges drift.
     #[cfg(feature = "matte-vitmatte")]
     fn matte_vitmatte(&mut self, small: &[f32], alpha: &[f32], size: usize) -> Result<Vec<f32>> {
         /// Half the unknown band's width, in pixels of the 1024² mask.
@@ -389,7 +485,7 @@ impl Ml {
                 128.0 / 255.0
             };
         }
-        let x = self.tensor(input, [1, 4, size, size]).cast(DType::F32);
+        let x = self.input("matte-vitmatte", input, [1, 4, size, size]);
         let device = self.device.clone();
         let model = self.vitmatte_model()?;
         let refined = profile::phase("matte-vitmatte: forward", &device, || {
@@ -411,14 +507,7 @@ impl Ml {
     #[cfg(feature = "matte-vitmatte")]
     fn vitmatte_model(&mut self) -> Result<&models::vitmatte::Model> {
         if self.vitmatte.is_none() {
-            let path = std::env::current_exe()?.with_file_name("matte-vitmatte.bpk");
-            // Its weights stay f32 whatever the device: see `matte_vitmatte`.
-            self.vitmatte = Some(self.load_file(
-                "matte-vitmatte",
-                models::vitmatte::Model::new,
-                &path,
-                false,
-            )?);
+            self.vitmatte = Some(self.load_add_on("matte-vitmatte", models::vitmatte::Model::new)?);
         }
         Ok(self.vitmatte.as_ref().expect("just loaded"))
     }
@@ -432,7 +521,7 @@ impl Ml {
             .iter()
             .map(|v| v / 127.5 - 1.0)
             .collect();
-        let input = self.tensor(input, [1, SIZE, SIZE, 3]);
+        let input = self.input("multiclass", input, [1, SIZE, SIZE, 3]);
         let device = self.device.clone();
         let model = self.multiclass()?;
         let mut scores = profile::phase("multiclass: forward", &device, || {
@@ -468,7 +557,11 @@ impl Ml {
         /// The publisher's threshold on the sky map (`compute_sky_mask`).
         const SKY: f32 = 0.3;
         let (w, h) = picture.size()?;
-        let input = self.tensor(imagenet(&picture, (w, h), SIZE), [1, 3, SIZE, SIZE]);
+        let input = self.input(
+            "depth-da3",
+            imagenet(&picture, (w, h), SIZE),
+            [1, 3, SIZE, SIZE],
+        );
         let device = self.device.clone();
         let model = self.da3_model()?;
         let (depth, sky) = profile::phase("depth-da3: forward", &device, || {
@@ -499,10 +592,7 @@ impl Ml {
     #[cfg(feature = "depth-da3")]
     fn da3_model(&mut self) -> Result<&models::da3::Model> {
         if self.da3.is_none() {
-            // The add-on's weights sit beside its program, not with the shipped ones.
-            let path = std::env::current_exe()?.with_file_name("depth-da3.bpk");
-            self.da3 =
-                Some(self.load_file("depth-da3", models::da3::Model::new, &path, self.half)?);
+            self.da3 = Some(self.load_add_on("depth-da3", models::da3::Model::new)?);
         }
         Ok(self.da3.as_ref().expect("just loaded"))
     }
@@ -511,7 +601,11 @@ impl Ml {
     fn depth_v2(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
         const SIZE: usize = 518;
         let (w, h) = picture.size()?;
-        let input = self.tensor(imagenet(&picture, (w, h), SIZE), [1, 3, SIZE, SIZE]);
+        let input = self.input(
+            "depth",
+            imagenet(&picture, (w, h), SIZE),
+            [1, 3, SIZE, SIZE],
+        );
         let device = self.device.clone();
         let model = self.depth_model()?;
         let disparity = profile::phase("depth: forward", &device, || read(model.forward(input)))?;
@@ -546,6 +640,55 @@ impl Ml {
             self.matte_vitmatte(&small, &half, SIZE)?;
         }
         Ok(())
+    }
+
+    /// The models this build runs, by id.
+    pub fn models() -> Vec<&'static str> {
+        [
+            Some("yunet"),
+            Some("birefnet"),
+            Some("multiclass"),
+            Some("depth"),
+            cfg!(feature = "depth-da3").then_some("depth-da3"),
+            cfg!(feature = "matte-vitmatte").then_some("matte-vitmatte"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// The graph of `model` on a recorded input and nothing around it (no resizing before, no decoding after), in
+    /// the precision the model runs in: what the parity test compares with ONNX Runtime's recorded outputs, in the
+    /// graph's order.
+    pub fn graph(&mut self, model: &str, input: &parity::Values) -> Result<Vec<Vec<f32>>> {
+        let shape: [usize; 4] = input.shape[..]
+            .try_into()
+            .map_err(|_| anyhow!("{model}'s input has four dimensions, not {:?}", input.shape))?;
+        ensure!(
+            Self::models().contains(&model),
+            "no model named {model} in this build"
+        );
+        let x = self.input(model, input.values.clone(), shape);
+        match model {
+            "yunet" => {
+                let o = self.yunet()?.forward(x);
+                [o.0, o.1, o.2, o.3, o.4, o.5, o.6, o.7, o.8, o.9, o.10, o.11]
+                    .map(read)
+                    .into_iter()
+                    .collect()
+            }
+            "birefnet" => Ok(vec![read(self.birefnet()?.forward(x))?]),
+            "multiclass" => Ok(vec![read(self.multiclass()?.forward(x))?]),
+            "depth" => Ok(vec![read(self.depth_model()?.forward(x))?]),
+            #[cfg(feature = "depth-da3")]
+            "depth-da3" => {
+                let (depth, sky) = self.da3_model()?.forward(x);
+                Ok(vec![read(depth)?, read(sky)?])
+            }
+            #[cfg(feature = "matte-vitmatte")]
+            "matte-vitmatte" => Ok(vec![read(self.vitmatte_model()?.forward(x))?]),
+            _ => unreachable!("every model of `models` is run above"),
+        }
     }
 
     /// The graphs built in from `TONALITY_PROBE_ONNX` (crates/ml-models/probe), by name.
@@ -588,29 +731,52 @@ impl Ml {
             .collect()
     }
 
-    fn tensor<const D: usize>(&self, data: Vec<f32>, shape: [usize; D]) -> Tensor<D> {
-        Tensor::from_data(TensorData::new(data, shape), &self.device)
+    /// Whether `model` runs in f16 here: the GPU has it, and the model's policy is [`Floats::Half`].
+    fn runs_half(&self, model: &str) -> bool {
+        self.half && policy(model).floats == Floats::Half
+    }
+
+    /// `data` as the input of `model`, made in the precision the model runs in. Not made in the device's own and
+    /// cast after: an f32 model's input would then have been rounded to f16 on the way.
+    fn input<const D: usize>(&self, model: &str, data: Vec<f32>, shape: [usize; D]) -> Tensor<D> {
+        let data = TensorData::new(data, shape);
+        if self.half && !self.runs_half(model) {
+            Tensor::from_data(data, (&self.device, DType::F32))
+        } else {
+            Tensor::from_data(data, &self.device)
+        }
     }
 
     /// A shipped model: built by `build`, its weights from `name`.bpk with the others.
     fn load<M: ModuleSnapshot>(&self, name: &str, build: impl FnOnce(&Device) -> M) -> Result<M> {
-        self.load_file(
-            name,
-            build,
-            &self.dir.join(format!("{name}.bpk")),
-            self.half,
-        )
+        self.load_file(name, build, &self.dir.join(format!("{name}.bpk")))
     }
 
-    /// The model `build` makes with the weights at `path`, cast to f16 (`half`) or left as stored: a model that needs
-    /// full precision on an f16 device is loaded with `half` false and fed f32 inputs. `name` is for the profile.
+    /// An add-on's model: its weights sit beside its program, not with the shipped ones (or, for the tests, in the
+    /// folder `TONALITY_ML_ADD_ONS` names).
+    #[cfg(any(feature = "depth-da3", feature = "matte-vitmatte"))]
+    fn load_add_on<M: ModuleSnapshot>(
+        &self,
+        name: &str,
+        build: impl FnOnce(&Device) -> M,
+    ) -> Result<M> {
+        let file = format!("{name}.bpk");
+        let path = match std::env::var_os("TONALITY_ML_ADD_ONS") {
+            Some(dir) => PathBuf::from(dir).join(file),
+            None => std::env::current_exe()?.with_file_name(file),
+        };
+        self.load_file(name, build, &path)
+    }
+
+    /// The model `name`, made by `build`, with the weights at `path`: cast to f16 where the model runs in f16, left
+    /// as stored (f32) where it doesn't ([`POLICIES`]).
     fn load_file<M: ModuleSnapshot>(
         &self,
         name: &str,
         build: impl FnOnce(&Device) -> M,
         path: &Path,
-        half: bool,
     ) -> Result<M> {
+        let half = self.runs_half(name);
         ensure!(
             path.is_file(),
             "{} is missing: run dev/ml-models",

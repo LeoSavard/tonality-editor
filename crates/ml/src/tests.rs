@@ -140,3 +140,97 @@ fn erodes_and_dilates_by_a_square() {
         "the image's own edge isn't eroded"
     );
 }
+
+/// Each model's graph against what ONNX Runtime answered for the same input when the graph was exported
+/// (addons/reference.py), in the precision the model runs in: within the model's limits ([`POLICIES`]). A weight
+/// that was never written, an operator read differently, a precision that isn't enough: all pass the build and
+/// only show here. Needs the references (`TONALITY_ML_PARITY`, a folder of `<name>.parity.json`) and the weights
+/// (`TONALITY_ML_MODELS`; an add-on's in `TONALITY_ML_ADD_ONS`); skipped without the references.
+#[test]
+fn parity_with_onnx_runtime() {
+    let Some(references) = std::env::var_os("TONALITY_ML_PARITY").map(PathBuf::from) else {
+        eprintln!("skipped: TONALITY_ML_PARITY doesn't name the references");
+        return;
+    };
+    std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(move || {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let models = std::env::var_os("TONALITY_ML_MODELS")
+                .map(PathBuf::from)
+                .unwrap_or(root.join("target/ml-models"));
+            let mut ml = Ml::new(&models, Precision::Auto).expect("GPU");
+            let (mut ran, mut past) = (0, Vec::new());
+            for json in parity::Reference::all(&references).expect("the references") {
+                let reference = parity::Reference::read(&json).expect("a reference");
+                // Other graphs' references may sit in the folder: a probe's, an add-on's that isn't built in.
+                if !Ml::models().contains(&reference.graph.as_str()) {
+                    continue;
+                }
+                let limits = policy(&reference.graph).limits;
+                let outputs = ml
+                    .graph(&reference.graph, &reference.inputs[0])
+                    .unwrap_or_else(|e| panic!("{}: {e:#}", reference.name));
+                assert_eq!(
+                    (outputs.len(), limits.len()),
+                    (reference.outputs.len(), reference.outputs.len()),
+                    "{}: outputs here and limits, against the outputs recorded",
+                    reference.name
+                );
+                for (n, (ours, theirs)) in outputs.iter().zip(&reference.outputs).enumerate() {
+                    let difference = parity::Difference::between(ours, &theirs.values)
+                        .unwrap_or_else(|e| panic!("{} output {n}: {e:#}", reference.name));
+                    eprintln!("{} output {n}: {difference}", reference.name);
+                    if let Some(what) = difference.past(&limits[n]) {
+                        past.push(format!("{} output {n}: {what}", reference.name));
+                    }
+                }
+                ran += 1;
+            }
+            assert!(
+                ran > 0,
+                "no reference in {} is for a model of this build",
+                references.display()
+            );
+            assert!(past.is_empty(), "past their limits:\n{}", past.join("\n"));
+        })
+        .unwrap()
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e));
+}
+
+#[test]
+fn every_model_has_a_policy() {
+    for model in Ml::models() {
+        policy(model);
+    }
+}
+
+#[test]
+fn measures_a_difference() {
+    let theirs: Vec<f32> = (0..1000).map(|i| i as f32 / 1000.0).collect();
+    let mut ours = theirs.clone();
+    ours[10] += 0.5;
+    let d = parity::Difference::between(&ours, &theirs).unwrap();
+    assert!((d.max - 0.5).abs() < 1e-6 && (d.mean - 0.0005).abs() < 1e-6 && d.p99 == 0.0);
+    assert!(
+        d.correlation > 0.99 && (d.relative - 0.001).abs() < 1e-5,
+        "{d:?}"
+    );
+    let limits = Limits::new(0.001, 0.001, 0.9999);
+    let past = d.past(&limits).expect("its correlation is past the limit");
+    assert!(
+        past.contains("correlation") && !past.contains("mean"),
+        "{past}"
+    );
+    assert_eq!(
+        d.past(&Limits::new(0.001, 0.001, 0.0)),
+        None,
+        "not asked for"
+    );
+    // Not a number where the recorded value is one: past any limit.
+    ours[10] = f32::NAN;
+    let d = parity::Difference::between(&ours, &theirs).unwrap();
+    assert!(d.max.is_infinite() && d.past(&Limits::new(1e9, 1e9, 0.0)).is_some());
+    assert!(parity::Difference::between(&ours[..3], &theirs).is_err());
+}
