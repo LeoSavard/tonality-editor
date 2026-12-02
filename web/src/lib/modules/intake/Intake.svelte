@@ -11,7 +11,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 	onMount(async () => (folder = await loadFolder()));
 	const where = $derived(destinations(folder));
 
-	/** The photo whose Remove button is armed: removing takes two taps, and the first one only says so. */
+	/** The file (`FolderItem.at`) whose Remove button is armed: removing takes two taps, and the first one only says so. */
 	let armed = $state<string | null>(null);
 	let armedTimer: ReturnType<typeof setTimeout> | undefined;
 	/** The full-folder message stands between the import button and the file picker. */
@@ -24,9 +24,9 @@ Renders nothing where there is neither a library nor an editing folder. -->
 	 *  full-folder message turns it on, since that is where the answer to it is. */
 	let moreInfo = $state(false);
 
-	function arm(key: string) {
+	function arm(at: string) {
 		clearTimeout(armedTimer);
-		armed = key;
+		armed = at;
 		// A tap that was meant for something else shouldn't leave a loaded button behind.
 		armedTimer = setTimeout(() => (armed = null), 4000);
 	}
@@ -34,7 +34,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 	async function remove(item: FolderItem) {
 		clearTimeout(armedTimer);
 		armed = null;
-		folderBusy = item.assetKey;
+		folderBusy = item.at;
 		try {
 			await api(`/api/intake/folder/${item.assetKey}`, { method: 'DELETE' });
 			// The home page's Recent list held it too.
@@ -191,7 +191,9 @@ Renders nothing where there is neither a library nor an editing folder. -->
 			</div>
 			{#if folder.items?.length}
 				<ul class="flex gap-3 overflow-x-auto pb-1">
-					{#each folder.items as f (f.assetKey)}
+					<!-- Keyed by the file, not the photo: the same bytes under two names are two files with one asset key, and
+					     a duplicate key throws, taking the whole section — the import button with it. -->
+					{#each folder.items as f (f.at)}
 						<li class="w-40 shrink-0 overflow-hidden rounded bg-panel sm:w-[calc((100%-2.25rem)/4)]">
 							<a href="/edit/{f.assetKey}" class="block hover:bg-raised">
 								<img src="/api/assets/{f.assetKey}/thumb" alt="" class="aspect-[3/2] w-full bg-raised object-cover" loading="lazy" />
@@ -205,10 +207,10 @@ Renders nothing where there is neither a library nor an editing folder. -->
 									{/if}
 									<button
 										type="button"
-										class="inline-flex min-h-control min-w-control items-center justify-center ml-auto rounded-control px-2 py-0.5 {armed === f.assetKey ? 'bg-danger text-ground' : 'bg-raised text-fg-2'}"
-										disabled={folderBusy === f.assetKey}
-										aria-label={armed === f.assetKey ? `Confirm removing ${f.fileName} from the folder` : `Remove ${f.fileName} from the folder`}
-										onclick={() => (armed === f.assetKey ? remove(f) : arm(f.assetKey))}>{folderBusy === f.assetKey ? 'Removing…' : armed === f.assetKey ? 'Remove?' : 'Remove'}</button
+										class="inline-flex min-h-control min-w-control items-center justify-center ml-auto rounded-control px-2 py-0.5 {armed === f.at ? 'bg-danger text-ground' : 'bg-raised text-fg-2'}"
+										disabled={folderBusy === f.at}
+										aria-label={armed === f.at ? `Confirm removing ${f.fileName} from the folder` : `Remove ${f.fileName} from the folder`}
+										onclick={() => (armed === f.at ? remove(f) : arm(f.at))}>{folderBusy === f.at ? 'Removing…' : armed === f.at ? 'Remove?' : 'Remove'}</button
 									>
 								</div>
 							{/if}
