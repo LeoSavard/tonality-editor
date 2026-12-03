@@ -4,6 +4,7 @@ description = "Tonalité: a RAW editor that keeps its edits in XMP sidecars. One
 edition.workspace = true
 license.workspace = true
 version.workspace = true
+repository.workspace = true
 
 [features]
 # The built web app (`web/build`, from `npm run build` in web/) compiled into the binary, so one file is the whole

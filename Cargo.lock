@@ -7209,7 +7209,6 @@ dependencies = [
  "tonality-merge",
  "tonality-raw",
  "tonality-shaders",
- "tonality-xmp",
  "zune-jpeg",
 ]
 
@@ -7322,7 +7321,6 @@ dependencies = [
 name = "tonality-raw"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "base64 0.22.1",
  "flate2",
  "half",

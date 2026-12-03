@@ -32,7 +32,6 @@ serde_json.workspace = true
 tonality-color.workspace = true
 tonality-engine.workspace = true
 tonality-raw = { path = "../raw" }
-tonality-xmp = { path = "../xmp" }
 tonality-shaders.workspace = true
 tonality-merge = { workspace = true, optional = true }
 zune-jpeg.workspace = true
