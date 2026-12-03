@@ -230,6 +230,55 @@ fn every_model_has_a_policy() {
     }
 }
 
+/// The input the check runs a model on: there for every model, the same each time, and of its shape.
+#[test]
+fn every_model_has_a_fixed_input() {
+    for model in Ml::models() {
+        let input = Ml::fixed_input(model);
+        assert_eq!(input.shape.len(), 4, "{model}");
+        assert_eq!(
+            input.values.len(),
+            input.shape.iter().product::<usize>(),
+            "{model}"
+        );
+        assert_eq!(input.values, Ml::fixed_input(model).values, "{model}");
+        let (least, most) = input
+            .values
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(l, m), v| (l.min(*v), m.max(*v)));
+        assert!(
+            (-1.0..-0.99).contains(&least) && (0.99..1.0).contains(&most),
+            "{model}: {least} to {most}"
+        );
+    }
+}
+
+/// Two runs that ought to agree: to the bit, within the model's limits, or not.
+#[test]
+fn tells_two_runs_that_agree_from_two_that_dont() {
+    use parity::Agreement;
+    let limits = Limits::new(0.001, 0.01, 0.999);
+    let kept: Vec<f32> = (0..1000).map(|i| (i as f32 / 50.0).sin()).collect();
+    assert!(matches!(
+        Agreement::of(&kept, &kept, &limits).unwrap(),
+        Agreement::ToTheBit
+    ));
+    // The last digits, as another choice of kernel gives.
+    let nearly: Vec<f32> = kept.iter().map(|v| v + 0.0002).collect();
+    assert!(matches!(
+        Agreement::of(&kept, &nearly, &limits).unwrap(),
+        Agreement::Within(_)
+    ));
+    // Something else computed: a tenth of the values far off.
+    let mut other = kept.clone();
+    other.iter_mut().step_by(10).for_each(|v| *v += 0.5);
+    let Agreement::Past(_, what) = Agreement::of(&kept, &other, &limits).unwrap() else {
+        panic!("a tenth of the values half a unit off is past the limits");
+    };
+    assert!(what.contains("mean"), "{what}");
+    assert!(Agreement::of(&kept, &kept[..10], &limits).is_err());
+}
+
 /// Each model, alone on the GPU, takes what its policy says it needs. What burn holds once it has run: no more
 /// than a tenth above (the plan would let it run where it doesn't fit) and no less than three quarters (it would
 /// be kept from GPUs it fits). And what the process takes of the GPU while it runs, by the driver's count: no

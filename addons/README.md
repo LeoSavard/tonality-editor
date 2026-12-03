@@ -101,6 +101,7 @@ the step that knows, not by the first photo that looks wrong. `addons/template/`
 | 4. Fix and check for burn-onnx | `onnxfix.py`, with `--precision full` for a model kept in f32 | anything is left that burn-onnx can't import, would load without its weights, or would compute wrongly in f16 |
 | 5. Generate and compile | the model's crate (`crates/ml-models/<model>/build.rs`); to try a graph first, `tonality-ml-import check <graph.onnx>` | burn-onnx refuses the graph |
 | 6. Compare with the reference | `TONALITY_ML_PARITY=<references> cargo test -p tonality-ml parity` | an output is past the model's limits (`POLICIES` in `crates/ml/src/lib.rs`) |
+| 7. On the server, any time | `tonality-ml --models <weights> --cache <cache> check [<references>]` | a model computes something else with the kernels kept in that cache than with kernels compiled anew; with the references, an output is past its limits of ONNX Runtime's |
 
 **Trying a model before it has a crate.** Put its fixed graph and its references in two folders, then:
 
@@ -120,9 +121,10 @@ named `tonality-ml-<its id after the first dash>`), its feature and dependency i
 in `POLICIES` (its precision, limits about twice what the probe measured, and what it needs on the GPU: put a
 guess, and `cargo test -p tonality-ml needs -- --test-threads=1 --nocapture` prints what it holds and fails until
 the figure is near it), its task in `crates/ml/src/lib.rs` (what `depth_da3` or `subject_hr` are, after `room`
-has said it fits), and its line in `Ml::models`, `Ml::graph`, `Ml::loaded` and `Ml::unload`. For an
-add-on, the worker's side: an entry in `ADD_ONS` (`crates/worker/src/models.rs`) with its licence and cost, the
-credit in `made_by` (`crates/worker/src/ml.rs`), and whatever size the worker asks for and sends
+has said it fits), and its line in `Ml::models`, `Ml::graph`, `Ml::loaded`, `Ml::unload` and `Ml::fixed_input`
+(its input's shape, for `check`). For an add-on, the worker's side: an entry in `ADD_ONS`
+(`crates/worker/src/models.rs`) with its licence and cost, the words it is credited with
+(`crates/worker/src/ml.rs`), and whatever size the worker asks for and sends
 (`crates/worker/src/model_masks.rs`: `subject-hr` sees nothing more than BiRefNet lite unless the picture sent is
 2048 pixels long, not 1024).
 
@@ -157,5 +159,9 @@ again:
 - When CubeCL first tunes, it measures the device, with 2 GB reserved outside burn's pools at moments nobody
   chooses. A cache made by this program tunes at the level that doesn't (`tunes_every_candidate` in
   `crates/ml/src/lib.rs`). A cache keeps one tuning level for life: the two mixed gave a wrong parts mask here.
+- A kernel kept in the cache can be served where it doesn't fit, with no error (that wrong mask). Whether a cache
+  is sound: `tonality-ml --models <weights> --cache <cache> check` runs each model with the kept kernels and with
+  kernels compiled anew, and the two outputs are to be the same to the bit. It takes half a minute on a cache in
+  use, and it is the thing to run after an update of burn, of the GPU's driver, or of a model.
 - Two installs don't give the same masks to the last digit: what burn's autotune picks decides the order f16 sums
   are made in. A mask comparison between two programs is made on a copy of the same cache.

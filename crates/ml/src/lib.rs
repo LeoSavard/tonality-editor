@@ -250,9 +250,10 @@ pub fn policy(model: &str) -> &'static Policy {
 /// from them, so they are read here, as its own loader does. Must be called before [`Ml::new`].
 pub fn keep_tuning_in(dir: &Path) {
     use cubecl_runtime::config::{CubeClRuntimeConfig, RuntimeConfig, cache::CacheConfig};
+    let anew = ANEW.load(std::sync::atomic::Ordering::Relaxed);
     let mut config = CubeClRuntimeConfig::default().override_from_env();
     config.environment.path = CacheConfig::Directory(dir.to_path_buf());
-    config.compilation.cache = true;
+    config.compilation.cache = !anew;
     if tunes_every_candidate(dir) {
         config.autotune.level = cubecl_runtime::config::autotune::AutotuneLevel::Full;
     }
@@ -265,10 +266,29 @@ pub fn keep_tuning_in(dir: &Path) {
         config.compilation.logger.stderr = true;
         config.autotune.logger.stderr = true;
     }
-    // Refused when CubeCL was configured before: then this cache isn't the one in use, and is left alone.
-    if CubeClRuntimeConfig::try_set(config) {
+    // Refused when CubeCL was configured before: then this cache isn't the one in use, and is left alone. As are
+    // the kept kernels by a process that compiles its own.
+    if CubeClRuntimeConfig::try_set(config) && !anew {
         forget_other_builds(dir);
     }
+}
+
+/// Whether this process compiles every kernel itself ([`compile_kernels_anew`]).
+static ANEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Has this process compile every kernel itself: none that an earlier process kept is read, and none is kept.
+/// What a start did before kernels were kept, and what the kept ones are checked against: a kept kernel has been
+/// seen served where it doesn't fit ([`tunes_every_candidate`]), and only a run without them shows it
+/// (`tonality-ml check`). The tuning is read as always. To be called before [`keep_tuning_in`].
+pub fn compile_kernels_anew() {
+    ANEW.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the kernels kept in the cache `dir` are this program's. Another build's are dropped at this one's
+/// next start, so there is nothing of them to check.
+pub fn kept_kernels_are_this_programs(dir: &Path) -> bool {
+    let this = this_program();
+    this.is_some() && std::fs::read_to_string(dir.join("compiled-by.txt")).ok() == this
 }
 
 /// Whether burn times every candidate when it tunes a kernel in the cache `dir` (CubeCL's level `Full`), decided
@@ -286,7 +306,8 @@ pub fn keep_tuning_in(dir: &Path) {
 /// Why never both in one cache: with tuning made at CubeCL's own level, a program tuning at `Full` gave a wrong
 /// parts mask (the subject and the depth run first, each in a process of its own, then the parts: 30 % of the
 /// values off by more than 4/255; the same program at the cache's own level, and the same cache with its compiled
-/// kernels dropped: right). The cause wasn't found. A cache that only ever knew one level has never shown it.
+/// kernels dropped: right). The cause wasn't found. A cache that only ever knew one level has never shown it,
+/// and `tonality-ml check` finds such a kernel in any cache.
 fn tunes_every_candidate(dir: &Path) -> bool {
     let note = dir.join("tuning-level.txt");
     if note.is_file() {
@@ -1060,6 +1081,34 @@ impl Ml {
         .into_iter()
         .flatten()
         .collect()
+    }
+
+    /// An input for the graph of `model` that is the same every time: the shape its task gives it, filled with
+    /// values from -1 to 1 that follow no pattern. Not a picture: what two runs of one graph are compared on
+    /// (`tonality-ml check`), where what is computed matters and what it means doesn't.
+    pub fn fixed_input(model: &str) -> parity::Values {
+        let shape: [usize; 4] = match model {
+            "yunet" => [1, 3, 640, 640],
+            "birefnet" => [1, 3, 1024, 1024],
+            "multiclass" => [1, 256, 256, 3],
+            "depth" => [1, 3, 518, 518],
+            "depth-da3" => [1, 3, 504, 504],
+            "matte-vitmatte" => [1, 4, 1024, 1024],
+            "subject-hr" => [1, 3, 2048, 2048],
+            "subject-small" => [1, 3, 768, 768],
+            other => panic!("no input shape for the model {other}: add it to fixed_input"),
+        };
+        let mut state = 0x2545_f491u32;
+        let values = (0..shape.iter().product())
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (state >> 8) as f32 / (1u32 << 23) as f32 - 1.0
+            })
+            .collect();
+        parity::Values {
+            shape: shape.to_vec(),
+            values,
+        }
     }
 
     /// The graph of `model` on a recorded input and nothing around it (no resizing before, no decoding after), in

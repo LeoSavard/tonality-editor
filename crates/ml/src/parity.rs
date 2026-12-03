@@ -218,6 +218,31 @@ impl Difference {
     }
 }
 
+/// Whether two runs of one output that ought to be the same are: the one made with the kernels kept in the cache
+/// and the one made with kernels compiled anew (`tonality-ml check`).
+#[derive(Clone, Debug)]
+pub enum Agreement {
+    /// Every value the same.
+    ToTheBit,
+    /// Not the same, and within the limits: the last digits, as another way of computing the same thing gives.
+    Within(Difference),
+    /// Past the model's limits, and what is: one of the two computed something else.
+    Past(Difference, String),
+}
+
+impl Agreement {
+    pub fn of(kept: &[f32], anew: &[f32], limits: &Limits) -> Result<Self> {
+        if kept == anew {
+            return Ok(Self::ToTheBit);
+        }
+        let difference = Difference::between(kept, anew)?;
+        Ok(match difference.past(limits) {
+            Some(what) => Self::Past(difference, what),
+            None => Self::Within(difference),
+        })
+    }
+}
+
 impl std::fmt::Display for Difference {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
