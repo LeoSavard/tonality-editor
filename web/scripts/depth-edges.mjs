@@ -84,6 +84,9 @@ try {
 	await summary.evaluate((s) => {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});
+	// Depth's controls come once its depth map is asked for (the owner, 2026-12-01: nothing runs the models unasked).
+	await page.getByRole('button', { name: 'ML-assisted depth', exact: true }).click();
+	await page.locator('#blur-amount-label').first().waitFor({ state: 'attached', timeout: 120000 });
 	const set = async (id, value) => {
 		const button = await visible(page.locator(`#${id}-label`).locator('xpath=following-sibling::button'));
 		if (!button) throw new Error(`no slider ${id}`);

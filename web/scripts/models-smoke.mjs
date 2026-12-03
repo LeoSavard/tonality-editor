@@ -23,7 +23,10 @@ try {
 	console.log(JSON.stringify(list.map((m) => [m.id, m.licence, m.state])));
 	check(['birefnet', 'multiclass', 'yunet', 'depth'].every((id) => list.some((m) => m.id === id)), 'the four shipped models are listed');
 	check(list.every((m) => m.licence && m.enables), 'each with its licence and what it enables');
-	if (installed) check(list.every((m) => m.state === 'installed'), 'and all on this server');
+	// The add-ons (addons/) are built by each server for itself (`./install --add-on`): until then they are listed as
+	// not built, which is what they are here.
+	const shipped = ['birefnet', 'multiclass', 'yunet', 'depth'];
+	if (installed) check(list.filter((m) => shipped.includes(m.id)).every((m) => m.state === 'installed'), 'and the shipped ones all on this server');
 	await page.goto(`${base}/settings`, { waitUntil: 'networkidle' });
 	const section = page.locator('section[aria-labelledby="models-heading"]');
 	await section.getByText('Depth Anything V2 Small').waitFor({ timeout: 10000 });
