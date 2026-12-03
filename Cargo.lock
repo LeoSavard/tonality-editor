@@ -7255,6 +7255,7 @@ dependencies = [
  "cubecl-runtime",
  "libc",
  "png",
+ "pollster",
  "serde",
  "serde_json",
  "tonality-ml-birefnet",
@@ -7263,6 +7264,7 @@ dependencies = [
  "tonality-ml-multiclass",
  "tonality-ml-vitmatte",
  "tonality-ml-yunet",
+ "wgpu",
  "zune-jpeg",
 ]
 

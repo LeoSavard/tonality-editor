@@ -35,15 +35,17 @@ tonality-ml-yunet = { path = "../ml-models/yunet" }
 tonality-ml-da3 = { path = "../ml-models/da3", optional = true }
 tonality-ml-vitmatte = { path = "../ml-models/vitmatte", optional = true }
 anyhow.workspace = true
-burn = { version = "=0.22.0-pre.4", default-features = false, features = ["std", "vulkan", "store", "autotune"] }
+burn = { version = "=0.22.0-pre.4", default-features = false, features = ["std", "vulkan", "flex", "store", "autotune"] }
 burn-pack = "=0.22.0-pre.4"
 burn-store = "=0.22.0-pre.4"
 burn-onnx = { version = "=0.22.0-pre.4", optional = true }
-clap.workspace = true
+clap = { workspace = true, features = ["env"] }
 cubecl-runtime = "=0.11.0-pre.4"
 libc = "0.2"
 png.workspace = true
+pollster.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+wgpu.workspace = true
 zune-jpeg.workspace = true
 

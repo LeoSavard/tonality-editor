@@ -27,7 +27,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
-use tonality_ml::{Face, Ml, PARTS, Picture, Planes, Precision};
+use tonality_ml::{Compute, Face, Ml, PARTS, Picture, Planes, Precision};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -41,6 +41,10 @@ struct Cli {
     /// f32 everywhere, even where the GPU has f16.
     #[arg(long, global = true)]
     f32: bool,
+    /// Where the models run: `auto` takes a discrete GPU and the CPU anywhere else (an integrated GPU's long
+    /// convolutions trip the operating system's GPU watchdog); `gpu` or `cpu` to choose.
+    #[arg(long, global = true, env = "TONALITY_ML_DEVICE", value_enum, default_value_t = Device::Auto)]
+    device: Device,
     #[command(subcommand)]
     command: Command,
 }
@@ -60,6 +64,13 @@ enum Command {
         #[arg(long, default_value_t = 1024)]
         long_edge: u32,
     },
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Device {
+    Auto,
+    Gpu,
+    Cpu,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, ValueEnum)]
@@ -125,9 +136,16 @@ fn main() -> Result<()> {
                 } else {
                     Precision::Auto
                 };
-                let mut ml = Ml::new(&cli.models, precision)?;
+                let (compute, why) = match cli.device {
+                    Device::Auto => Compute::Auto,
+                    Device::Gpu => Compute::Gpu,
+                    Device::Cpu => Compute::Cpu,
+                }
+                .resolve();
+                let mut ml = Ml::new(&cli.models, precision, compute)?;
                 eprintln!(
-                    "tonality-ml: GPU ready, {}",
+                    "tonality-ml: {} ready ({why}), {}",
+                    if ml.on_cpu() { "CPU" } else { "GPU" },
                     if ml.half() { "f16" } else { "f32" }
                 );
                 match cli.command {
