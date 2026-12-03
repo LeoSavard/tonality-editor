@@ -32,8 +32,36 @@ Host: Intel Xeon E5-2697 v2 (12 threads, 2013, **no AVX2**), RTX-class NVIDIA ca
 Run them again with `./dev/run sh dev/bench-ingest` and `TONALITY_GPU=none ./dev/run sh dev/bench-ingest`. The small
 proxy is slower in proportion because lavapipe's fixed costs (dispatch, readback) dominate it.
 
-A machine with an integrated GPU (Intel Iris Xe, AMD Radeon 680M, Apple M-series) sits between these two. None
-was available to measure; do so before promising numbers.
+## Measured (2026-12-02): an AMD integrated GPU
+
+Host: a Beelink mini PC, AMD Ryzen "Lucienne" (Zen 2, 12 threads) with its Radeon Vega iGPU (RADV RENOIR), 12 GB
+shared, Fedora Server 45 (kernel 7.3), rootless Podman. The image's Mesa is Debian 13's 25.0.7.
+
+| | iGPU (RADV) | lavapipe | ratio |
+|---|---|---|---|
+| First proxy of a Nikon D5 NEF (server log, file read included) | 1.0 s | 3.5 s | ×3.5 |
+| The same photo's thumbnail | identical | identical | |
+
+The renderer needs nothing from the host but `/dev/dri` (`./install --set gpu=dri`). The model masks are another
+matter: see "The model masks" below.
+
+How the masks' failure was found, for the next GPU that misbehaves:
+- `journalctl -k` names the guilty process: `amdgpu …: ring gfx timeout … Process tonality-ml`. The dying process
+  says `The CS has been cancelled because the context is lost`, then wgpu panics on an invalid map buffer.
+- Each attempt can reset the GPU, so run it in a throwaway container from the image (`--device /dev/dri
+  --entrypoint sh`, `tonality-ml --cache /c run subject photo.jpg out.png`) with a loop beside it that kills the
+  container as soon as `journalctl -k --since <start>` shows `ring .* timeout`; otherwise the process waits forever
+  on a lost device.
+- `CUBECL_DEBUG_LOG=/c/cubecl.log CUBECL_DEBUG_OPTION=profile-medium` times every kernel (with the CUBECL_*
+  variables honoured: `keep_tuning_in` applies them). There, BiRefNet's convolutions all went to `conv_direct`,
+  the only autotune candidate, at 0.4–0.6 s each at 1024² and longer further in. `--f32`,
+  `CUBECL_WGPU_MAX_TASKS=1` (one dispatch per submission) and Mesa 26.2's RADV all reset at the same point:
+  a single dispatch, not a batch, outlasts the watchdog.
+- With `CUBECL_DEBUG_OPTION=debug-full`, `cubek-interpolate` 0.3.0-pre.4 (still in 0.3.1) also refused a
+  shared-memory staged launch that asked for 6,303,750 bytes of a 65,536-byte limit: its own check
+  (`stage_window_bytes`) undercounts what the compiled kernel allocates. It was not what reset the GPU (patched
+  to read in place, the reset stayed), and it showed only under profiling; worth reporting upstream if it
+  appears again.
 
 ## The model masks (module `masks`)
 
@@ -72,8 +100,8 @@ the GPU again.
 3. **Size the editing proxy from the device.** The proxy's long edge is a constant; a phone or a software
    adapter could get a smaller one, a fast GPU a larger one. Base it on the adapter's limits and a one-off
    timing at start-up, never on a vendor name.
-4. **Measure on real non-NVIDIA hardware**: an Intel or AMD integrated GPU on Linux (Mesa's ANV/RADV), a Mac
-   (Metal), and Windows (Vulkan, then D3D12). Run the test suite and the parity gate on each; add the results
+4. **Measure on real non-NVIDIA hardware**: an Intel integrated GPU on Linux (Mesa's ANV), a Mac (Metal), and
+   Windows (Vulkan, then D3D12). An AMD one is measured above; its test suite and parity gate are still to run. Run the test suite and the parity gate on each; add the results
    to the table above.
 5. **The browser's WebGPU.** The editor needs WebGPU for its own develop; without it, it falls back to the
    server's renders (`editor-smoke.mjs --fallback`). Which browsers ship WebGPU on which systems changes
