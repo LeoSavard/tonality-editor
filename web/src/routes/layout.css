@@ -6,6 +6,8 @@
 @theme {
 	--color-ground: #3a3a3a;
 	--color-panel: #444444;
+	/* The tool strip, darker than the panels: Carbon's Gray 90, as before the style guide (the owner, 2026-12-01). */
+	--color-strip: #262626;
 	--color-raised: #333333;
 	--color-line: #5a5a5a;
 	--color-fg: #eeeeee;

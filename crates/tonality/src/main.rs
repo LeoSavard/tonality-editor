@@ -153,12 +153,14 @@ mod embedded {
         axum::Router::new().fallback(serve)
     }
 
-    /// A file of the build by its path; any other path is the app's `index.html`, as a single-page app wants.
+    /// A file of the build by its path; any other path is the app's `index.html`, as a single-page app wants,
+    /// except one under `_app/`: the build's own files, so one it lacks is a 404 (`tonality_api::web_dir`).
     /// SvelteKit's `_app/immutable/` files carry a hash in their names and may be kept for good.
     async fn serve(uri: Uri) -> Response {
         let path = uri.path().trim_start_matches('/');
         let (path, file) = match Web::get(path).filter(|_| !path.is_empty()) {
             Some(file) => (path, file),
+            None if path.starts_with("_app/") => return StatusCode::NOT_FOUND.into_response(),
             None => match Web::get("index.html") {
                 Some(file) => ("index.html", file),
                 None => return StatusCode::NOT_FOUND.into_response(),

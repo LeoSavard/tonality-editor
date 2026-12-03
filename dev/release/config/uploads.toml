@@ -1,0 +1,8 @@
+# Uploads alone (module intake, built without immich), for intake-smoke.mjs: an editing folder filed by the template,
+# with no limit. Filled in by dev/release-check.
+[[roots]]
+name = "Uploads"
+mount = "@DATA@/library/smoke/editing"
+template = "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+intake = true
+intake_limit = 0

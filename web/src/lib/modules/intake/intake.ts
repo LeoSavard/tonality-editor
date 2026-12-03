@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// Importing a photo from this device (module `immich`, `POST /api/intake`): from the home page's picker, a drop,
+// Uploading a photo from this device (module `intake`, `POST /api/intake`): from the home page's picker, a drop,
 // or a photo shared from the phone that the server couldn't find.
 import { api } from '$lib/api';
 import { keepOriginal } from '$lib/local/originals';
 
 export type FolderItem = { assetKey: string; fileName: string; at: string; bytes: number; modifiedUnix: number; exported: boolean; edited: boolean };
 /** What `GET /api/intake/folder` says: where an import can go here, and what the editing folder holds. */
+/** `limit`: how many photos the editing folder holds, 0 for no limit. `library`: an Immich library to upload into too. */
 export type Folder = { configured: boolean; library: boolean; name?: string; limit?: number; full?: boolean; nextOut?: string | null; items?: FolderItem[] };
 
 export type Destination = 'immich' | 'folder';

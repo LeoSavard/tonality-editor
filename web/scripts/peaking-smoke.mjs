@@ -34,6 +34,13 @@ try {
 	page.on('pageerror', (e) => console.error('[pageerror]', e.message));
 	await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });
 	await page.getByRole('slider', { name: 'Exposure' }).first().waitFor({ state: 'attached', timeout: 60000 });
+	// The eyes and the subject come from the models, which make nothing until asked (the owner, 2026-12-01):
+	// "ML-assisted masks" in Masks first.
+	const masks = page.locator('summary').filter({ hasText: /^Masks$/ }).last();
+	await masks.evaluate((s) => {
+		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
+	});
+	await page.getByRole('button', { name: 'ML-assisted masks', exact: true }).click();
 	await page.getByRole('button', { name: 'Focus peaking' }).click();
 	const eye = page.getByRole('img', { name: /eye of face 1/ }).first();
 	await eye.waitFor({ timeout: 180000 });
@@ -43,7 +50,8 @@ try {
 	const canvas = page.locator('canvas').first();
 	await page.waitForTimeout(1000);
 	const all = await peaked(page, await canvas.screenshot());
-	await page.getByRole('button', { name: 'Subject', exact: true }).click();
+	// Peaking's Subject, not the Masks panel's (open, for the models).
+	await page.getByRole('button', { name: 'Subject', exact: true }).and(page.locator('[aria-pressed]')).click();
 	await page.waitForTimeout(2500);
 	const subject = await peaked(page, await canvas.screenshot());
 	console.log({ all, subject });

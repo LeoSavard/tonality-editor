@@ -587,9 +587,9 @@ fn behaviour(p: &Params) -> Behaviour {
         .map(|i| XLO + i as f32 * (XHI - XLO) / 400.0)
         .find(|l| p.curve(l.exp2()) >= 0.18)
         .unwrap_or(-2.5);
-    for k in 0..KN {
+    for (k, y) in steep.y.iter_mut().enumerate().take(KN) {
         let x = (knot_x(k) - g) * 1.5 + g;
-        steep.y[k] = p.curve(x.exp2());
+        *y = p.curve(x.exp2());
     }
     for c0 in colours {
         let y0 = luma(c0);
@@ -964,9 +964,9 @@ mod tests {
     fn a_curve_on_luminance_is_recovered() {
         // Photos made by `lum` with a known contrast curve: the fit should match them closely.
         let mut truth = Params::new(Kind::Lum);
-        for k in 0..KN {
+        for (k, y) in truth.y.iter_mut().enumerate().take(KN) {
             let x = knot_x(k).exp2();
-            truth.y[k] = (x / (x + 0.2) * 1.2).min(1.0);
+            *y = (x / (x + 0.2) * 1.2).min(1.0);
         }
         let mut seed = 3u64;
         let mut rnd = || {

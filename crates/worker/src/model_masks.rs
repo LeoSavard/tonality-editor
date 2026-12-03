@@ -22,7 +22,8 @@ use crate::ml::{Face, PARTS, Picture};
 use crate::{DEFAULT_EDGE, Worker, cache_generation, export, unique_tmp};
 
 /// Bump when the models, or how masks are made from them, change: every cached mask is then made again.
-pub const MASK_REVISION: u32 = 6;
+/// 7: the masks a photo has (`present`) and the models that made each (`made_by`) kept beside them.
+pub const MASK_REVISION: u32 = 7;
 
 /// The masks an edit can name, in the order the editor lists them.
 pub const NAMES: [&str; 8] = [
@@ -35,6 +36,20 @@ pub const NAMES: [&str; 8] = [
     "depth",
     "sky",
 ];
+
+/// A mask worth offering: at least this share of the photo at least half selected. Under it the model found
+/// nothing there — no hair in a landscape — and its button would only add an empty layer (the owner,
+/// 2026-12-01: the masks proposed "terms that are not relevant to an image").
+const PRESENT: f32 = 0.002;
+
+/// The share of a grey PNG's pixels at least half selected.
+fn coverage(png_bytes: &[u8]) -> Result<f32> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png_bytes)).read_info()?;
+    let mut buf = vec![0; reader.output_buffer_size().context("mask too large")?];
+    let info = reader.next_frame(&mut buf)?;
+    let px = &buf[..info.buffer_size()];
+    Ok(px.iter().filter(|v| **v >= 128).count() as f32 / px.len().max(1) as f32)
+}
 
 /// The size the models look at: past BiRefNet's 1024² input nothing more is seen.
 const INPUT_EDGE: u32 = 1024;
@@ -54,6 +69,9 @@ pub struct MaskSet {
     /// What haze by distance adds toward or takes away (`tonality_color::depth`).
     #[serde(default)]
     pub airlight: Option<[f32; 3]>,
+    /// The models that made each mask, as the editor credits them (`ml::Ml::made_by`).
+    #[serde(default, rename = "madeBy")]
+    pub made_by: std::collections::BTreeMap<String, String>,
 }
 
 /// The sky mask's long edge: its edges come from the photo (`tonality_engine::sky`), so it is kept as fine as
@@ -170,9 +188,17 @@ fn grey_png(width: u32, height: u32, data: &[u8]) -> Result<Vec<u8>> {
 
 impl Worker {
     /// `file` is a mask name with `.png`, `depth.json` or `faces.json` (written last: the set is done).
+    /// Keyed by the photo, the revision and the add-ons that ran the models: masks made before an add-on was built
+    /// (or after it was removed) are made again with the models there now.
     fn mask_path(&self, key: &str, file: &str) -> PathBuf {
+        let add_ons = self
+            .ml
+            .as_ref()
+            .map(|m| m.add_ons().join("+"))
+            .filter(|a| !a.is_empty())
+            .map_or_else(String::new, |a| format!("-{a}"));
         self.cache.join("masks").join(format!(
-            "{key}-{}-m{MASK_REVISION}-{file}",
+            "{key}-{}-m{MASK_REVISION}{add_ons}-{file}",
             cache_generation()
         ))
     }
@@ -201,6 +227,7 @@ impl Worker {
                     .map(|n| (*n, self.mask_path(key, &format!("{n}.png"))))
                     .collect();
                 paths.push(("depth.json", self.mask_path(key, "depth.json")));
+                paths.push(("models.json", self.mask_path(key, "models.json")));
                 paths.push(("faces.json", self.mask_path(key, "faces.json")));
                 let path = self
                     .paths
@@ -262,6 +289,7 @@ impl Worker {
                                 serde_json::to_vec(&serde_json::json!({ "airlight": air }))?
                             }
                             "faces.json" => serde_json::to_vec(&faces)?,
+                            "models.json" => serde_json::to_vec(&ml.made_by())?,
                             part => grey_png(parts.width, parts.height, &channel(part))?,
                         };
                         write_atomic(target, &bytes)?;
@@ -279,12 +307,51 @@ impl Worker {
         let faces =
             serde_json::from_slice(&tokio::fs::read(self.mask_path(key, "faces.json")).await?)?;
         let airlight = self.airlight(key).await;
+        let made_by = tokio::fs::read(self.mask_path(key, "models.json"))
+            .await
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         Ok(MaskSet {
             available: true,
-            names: NAMES.iter().map(|n| n.to_string()).collect(),
+            names: self.present(key).await,
             faces,
             airlight,
+            made_by,
         })
+    }
+
+    /// The masks this photo has something in (`PRESENT`), in `NAMES` order; depth always, as every photo has a
+    /// distance. Kept beside the masks once worked out (`present.json`), from the masks themselves, so the ones
+    /// made before it are judged the same way.
+    async fn present(&self, key: &str) -> Vec<String> {
+        let record = self.mask_path(key, "present.json");
+        if let Some(names) = tokio::fs::read(&record)
+            .await
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok())
+        {
+            return names;
+        }
+        let mut names = Vec::new();
+        for name in NAMES {
+            let keep = name == "depth"
+                || match tokio::fs::read(self.mask_path(key, &format!("{name}.png"))).await {
+                    // An unreadable mask is offered: better a button too many than one missing.
+                    Ok(png) => coverage(&png).map_or(true, |c| c >= PRESENT),
+                    Err(_) => false,
+                };
+            if keep {
+                names.push(name.to_string());
+            }
+        }
+        if let Err(e) = serde_json::to_vec(&names)
+            .map_err(anyhow::Error::from)
+            .and_then(|b| write_atomic(&record, &b))
+        {
+            tracing::warn!("keeping which masks {key} has: {e:#}");
+        }
+        names
     }
 
     pub(crate) async fn airlight(&self, key: &str) -> Option<[f32; 3]> {
@@ -431,4 +498,23 @@ fn default_rendering(
         height: out.height,
         rgb,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A mask counts only its pixels at least half selected: an empty one (no hair in a landscape) isn't offered,
+    /// one with a patch is.
+    #[test]
+    fn a_mask_is_offered_by_what_it_selects() {
+        let empty = grey_png(100, 100, &[20; 10_000]).unwrap();
+        assert_eq!(coverage(&empty).unwrap(), 0.0);
+        assert!(coverage(&empty).unwrap() < PRESENT);
+        let mut patch = vec![0u8; 10_000];
+        patch[..500].fill(200);
+        let patch = grey_png(100, 100, &patch).unwrap();
+        assert!((coverage(&patch).unwrap() - 0.05).abs() < 1e-6);
+        assert!(coverage(&patch).unwrap() >= PRESENT);
+    }
 }

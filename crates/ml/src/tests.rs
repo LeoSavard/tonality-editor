@@ -39,7 +39,8 @@ fn setup() -> Option<(Ml, Vec<u8>)> {
         return None;
     }
     Some((
-        Ml::new(&models, Precision::Auto).expect("GPU"),
+        // Where `tonality-ml` itself would run them, so a machine without a discrete GPU tests the CPU path.
+        Ml::new(&models, Precision::Auto, Compute::Auto.resolve().0).expect("a device"),
         photo.unwrap(),
     ))
 }
@@ -116,4 +117,26 @@ fn puts_the_reflection_at_the_mirror() {
             "stretched to the full range: {lo}…{hi}"
         );
     });
+}
+
+/// The trimap's erosion and dilation (the add-on matte-vitmatte): a square of radius r, the image's edges no
+/// different from inside it.
+#[test]
+fn erodes_and_dilates_by_a_square() {
+    let size = 9;
+    let mut one = vec![false; size * size];
+    one[4 * size + 4] = true;
+    let grown = super::dilate(&one, size, 2);
+    assert_eq!(grown.iter().filter(|g| **g).count(), 25, "a 5 × 5 square");
+    assert!(grown[2 * size + 2] && grown[6 * size + 6] && !grown[size + 4] && !grown[4 * size + 7]);
+    let block: Vec<bool> = (0..size * size).map(|i| i % size < 5).collect();
+    let shrunk = super::erode(&block, size, 1);
+    assert!(
+        (0..size).all(|y| shrunk[y * size + 3] && !shrunk[y * size + 4]),
+        "the edge moved in by one"
+    );
+    assert!(
+        shrunk[0] && shrunk[(size - 1) * size],
+        "the image's own edge isn't eroded"
+    );
 }

@@ -18,6 +18,11 @@ export const MASK_LABELS: Record<string, string> = {
 	color: 'Colour range'
 };
 
+/** Whether layers need the models' masks to render: one on a model's mask, or a colour range kept to one (`within`). */
+export function usesModelMasks(layers: { mask: string; color?: { within?: string } | null }[] | undefined): boolean {
+	return (layers ?? []).some((l) => (l.mask !== BRUSH && l.mask !== GRADIENT && l.mask !== COLOR) || !!l.color?.within);
+}
+
 /** A colour-range layer: selected by colour (`tonality_color::color_range`). */
 export const COLOR = 'color';
 

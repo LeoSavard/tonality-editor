@@ -5,7 +5,7 @@ import the shared file, which the share target kept on this device. -->
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { api } from '$lib/api';
-	import { destinations, importPhoto, loadFolder, type Destination, type Folder } from '$lib/modules/immich/intake';
+	import { destinations, importPhoto, loadFolder, type Destination, type Folder } from '$lib/modules/intake/intake';
 	import { forgetShared, sharedFile } from '$lib/modules/immich/shared';
 
 	type Candidate = { fileName: string; immichAssetId: string | null; taken: string | null };

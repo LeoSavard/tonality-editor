@@ -51,11 +51,19 @@ requires = []
 ml = false
 
 [[option]]
+id = "intake"
+title = "Uploads"
+about = "Upload photos from a phone or computer into a folder on this server, with or without Immich."
+feature = "intake"
+requires = []
+ml = false
+
+[[option]]
 id = "immich"
 title = "Immich"
-about = "Sign in with Immich, open its photos, send exports back to it, share from a phone."
+about = "Sign in with Immich, open its photos, send exports back to it, share from a phone; uploads into it too."
 feature = "immich"
-requires = []
+requires = ["intake"]
 ml = false
 
 [[option]]

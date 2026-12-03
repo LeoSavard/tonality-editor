@@ -87,15 +87,15 @@ pub struct Root {
     #[cfg(feature = "immich")]
     #[serde(default)]
     pub immich_prefix: Option<String>,
-    /// The storage template photos here are filed by (module `immich`), as Immich writes it:
+    /// The storage template photos here are filed by (modules `intake` and `immich`), as Immich writes it:
     /// `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}`. Where a shared photo is looked for by its capture
     /// date, and where an imported one is put. Empty: no template — nothing is looked for by date, and an import
     /// lands in the folder itself.
-    #[cfg(feature = "immich")]
+    #[cfg(feature = "intake")]
     #[serde(default)]
     pub template: String,
     /// The language the template's month names are written in (`en`, `fr`).
-    #[cfg(feature = "immich")]
+    #[cfg(feature = "intake")]
     #[serde(default = "english")]
     pub month_locale: String,
     /// Immich's internal library keeps one folder per person (storage label, or user id) before the template.
@@ -108,24 +108,25 @@ pub struct Root {
     #[cfg(feature = "immich")]
     #[serde(default)]
     pub moves_files: bool,
-    /// The editing folder (module `immich`): photos imported from a device land here instead of in Immich. At
-    /// most one root is; the first one marked wins.
-    #[cfg(feature = "immich")]
+    /// The editing folder (module `intake`): photos uploaded from a device land here — with the module `immich`,
+    /// instead of in Immich. At most one root is; the first one marked wins.
+    #[cfg(feature = "intake")]
     #[serde(default)]
     pub intake: bool,
-    /// How many photos the editing folder may hold. It is a workbench, not a shelf: usually a volume beside the
-    /// image, which left alone grows until the host fills up. Only the editing folder reads this.
-    #[cfg(feature = "immich")]
+    /// How many photos the editing folder may hold; 0 for no limit. Beside Immich it is a workbench, not a shelf
+    /// (a volume beside the image, which left alone grows until the host fills up); as a server's only place for
+    /// uploads it holds what the person sets (`./install` asks). Only the editing folder reads this.
+    #[cfg(feature = "intake")]
     #[serde(default = "four")]
     pub intake_limit: usize,
 }
 
-#[cfg(feature = "immich")]
+#[cfg(feature = "intake")]
 fn english() -> String {
     "en".into()
 }
 
-#[cfg(feature = "immich")]
+#[cfg(feature = "intake")]
 fn four() -> usize {
     4
 }
@@ -138,17 +139,17 @@ impl Root {
             mount: mount.into(),
             #[cfg(feature = "immich")]
             immich_prefix: None,
-            #[cfg(feature = "immich")]
+            #[cfg(feature = "intake")]
             template: String::new(),
-            #[cfg(feature = "immich")]
+            #[cfg(feature = "intake")]
             month_locale: english(),
             #[cfg(feature = "immich")]
             per_user: false,
             #[cfg(feature = "immich")]
             moves_files: false,
-            #[cfg(feature = "immich")]
+            #[cfg(feature = "intake")]
             intake: false,
-            #[cfg(feature = "immich")]
+            #[cfg(feature = "intake")]
             intake_limit: four(),
         }
     }
@@ -161,8 +162,8 @@ impl Config {
         toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
     }
 
-    /// The editing folder, where there is one (module `immich`).
-    #[cfg(feature = "immich")]
+    /// The editing folder, where there is one (module `intake`).
+    #[cfg(feature = "intake")]
     pub fn intake_root(&self) -> Option<&Root> {
         self.roots.iter().find(|r| r.intake)
     }

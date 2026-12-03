@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# `docker` for a host with rootless Podman and no Docker: put this folder first on the PATH, then use dev/ and
+# ./install as documented (docs/INSTALL.md, "Rootless Podman"):
+#   PATH="$PWD/dev/podman:$PATH" ./dev/bootstrap
+#   PATH="$PWD/dev/podman:$PATH" ./install
+#
+# One difference needs undoing. dev/run runs as root in the container and ends by handing new files back with
+# `chown <your uid>:<your gid>`. Under Docker, root is root and that is you on the host; under rootless Podman, root in the
+# container already *is* you, and your uid inside is a subordinate uid outside (525287 on the machine this was
+# found on): the chown gave the files away, and git then refused the repository ("dubious ownership"). After
+# each `run`, files owned by the container's copy of your uid are given back to the container's root, which is you.
+here="$(cd "$(dirname "$0")/../.." && pwd)"
+podman "$@"
+rc=$?
+if [ "$1" = run ]; then
+  podman unshare chown -R --from="$(id -u):$(id -g)" 0:0 "$here" 2>/dev/null
+fi
+exit $rc

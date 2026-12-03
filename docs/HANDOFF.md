@@ -1,7 +1,7 @@
 # Handoff
 
 Where the work stands, what waits on the owner, and what comes next, in order. Read this first; then
-ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-11-15.
+ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-12-02.
 
 ## What this repository is
 
@@ -9,7 +9,7 @@ The **core** of Tonalité, cut from the original project (`/home/leosavard/Claud
 at 57cc893, left untouched): the raw developer, one person, folders, one process. Everything else the original
 had — Immich, sign-in, model masks, depth, colour film, merges, soft proofing, migrations, the phone app — is
 listed in MODULES.md with where it lives and where it would plug back in. The repository is
-`LeoSavard/immich-editor-core` on GitHub (private); work lands on `main` through pull requests.
+`LeoSavard/tonality-editor` on GitHub (private); work lands on `main` through pull requests.
 
 **The integration plan ([INTEGRATION-PLAN.md](INTEGRATION-PLAN.md)) has run to its STOP line**: the left-out
 modules come back onto the core one pull request each, behind cargo features (MODULES.md, "How a module comes
@@ -20,6 +20,96 @@ back"). Where it stands is the next section.
 **What comes next is [INTEGRATION-PLAN-2.md](INTEGRATION-PLAN-2.md)**: deleting history from a node, then film
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
+
+## Tonalité 0.1.1 (2026-12-02)
+
+The owner asked for the repository to be renamed `tonality-editor`, a first styled landing page, the open pull
+requests merged in order, and 0.1.1 released once all was merged and clean.
+
+- **Merged into `ux-build`, in order:** #24, #25, #27, #28, #29 (the section below). Each merged cleanly; the result
+  is the tree `install/beelink` already ran. #28 was checked to take the GPU path on a discrete GPU (the release
+  check's log: `GPU ready (discrete GPU NVIDIA RTX A4000)`), which its own test could not.
+- **Then, on `install-plan`, into `main` with `ux-build`:** the repository's new name where code names it (the
+  installer's registry, its test, the crate's `repository`; images are published as
+  `ghcr.io/leosavard/tonality-editor`, since the image workflow names them after the repository; v0.1.0 stays under
+  the old name); a README with a banner in the style guide's tokens (`docs/readme/banner.svg`, no photographs);
+  the full build's tests, which did not compile since Uploads became a module (ce175a4); two unused dependencies
+  the newest Clippy refuses; four smoke tests brought to "masks on request"; the version.
+- **Release check on the merged result (RTX A4000):** every gate passes (fmt, Clippy core/full/ml and newest Rust,
+  tests core/full/ml/software renderer, web check and tests, licences), the installer test, parity, the crawl and
+  all smoke cases but two, the two waiting on the owner below ("Waiting on the owner (both colour, so not
+  changed)"): `local` (Clarity's strength) and `raw-parity` (a DNG's embedded profile in the browser). `defringe`
+  failed once in the long run and passed alone, before and after the merges: a timing flake, not fixed.
+- **A question for the owner, found on the way:** Focus peaking's eye ratings and its Subject toggle need the masks,
+  which since "masks on request" come only after "ML-assisted masks". Pressing Focus peaking alone shows no eyes.
+  Should Focus peaking ask the models itself, as Depth's button does?
+
+## The first install on an AMD iGPU (2026-12-02), branch `install/beelink`
+
+The owner installed the full build on a headless mini PC (AMD Ryzen, Radeon iGPU, Fedora Server, rootless Podman,
+reached through `tailscale serve`), with uploads and no Immich. Four problems surfaced; each has a pull request
+against `ux-build`, and `install/beelink` is `ux-build` with all four merged: what that server runs.
+
+- **#24, formats by content.** An iPhone saved a NEF as `IMG_3888.jpeg`. Chosen by extension, it was read as a
+  developed JPEG and its metadata (no white balance) cached under its SHA-1; the same bytes uploaded again as
+  `_D5N5776.NEF` were then developed green. The first bytes now decide; `META_REVISION` 5 re-reads the cache.
+- **#25, CUBECL_* variables.** `keep_tuning_in` replaced CubeCL's configuration and every `CUBECL_*` variable with
+  it; they apply again. That is what made the masks' failure visible (PORTABILITY.md, "Measured (2026-12-02)").
+- **#27, uploads under two names.** The editing folder's list was keyed by asset key; two files with the same
+  bytes threw `each_key_duplicate` and the whole "From this device" section, import button included, vanished.
+- **#28, model masks on any machine.** On the iGPU one BiRefNet convolution outlasts amdgpu's 10 s watchdog and the
+  GPU is reset (the renderer's work with it); on lavapipe Mesa 25 segfaults. `tonality-ml` now runs on a discrete
+  GPU or else on the CPU (burn Flex), and a crash pins it to the CPU (`<cache>/ml/gpu-failed`). About 40 s for all
+  seven masks on that CPU. #26 (masks off on a software renderer) is closed, superseded.
+
+On that server: the renderer on the iGPU (`gpu=dri`, a NEF's first proxy 1.0 s against 3.5 s on lavapipe), the
+masks on the CPU. Rootless Podman needs `dev/podman` first on the `PATH` (INSTALL.md, "Rootless Podman").
+
+Left open, found on the way:
+- `DELETE /api/intake/folder/{key}` names a photo by asset key, so with the same bytes under two names it can't say
+  which file goes. Remove by the file (`at`) instead.
+- The browser's `developOnDevice` (`web/src/lib/local/develop.ts`) still tells a RAW by its extension; a RAW
+  called `.jpeg` falls back to the server, which is now right, but the browser could sniff as the server does.
+- That D5 NEF shows no lens in Tonalité, though ExifTool reads `LensID: AF Micro-Nikkor 60mm f/2.8D` (a screw-drive
+  lens with a CPU chip); LibRaw's lens field is empty for it, so no lens correction is offered. Not looked into.
+- #28 is untested on a discrete GPU (still the GPU path, unchanged) and on Windows, whose default watchdog (TDR,
+  2 s) is shorter than Linux's; the crash fallback covers a GPU that fails anyway.
+- The installer can't tell Podman from Docker: `--set user=0:0` has to be given by hand there.
+
+## Uploads, their own module (2026-12-02), branch `ux-build`
+
+The owner is installing a server on a small headless machine with uploads and no Immich. Uploads were part of the
+module `immich` (8c); they are now the module **`intake`** ("Uploads"), which `immich` turns on: `/api/intake`
+(`?to=folder`; `?to=immich` only with `immich`), the editing folder and its list (`intake.rs`), the storage template.
+The pick page and the share target moved to `picks.rs` and stay `immich`'s. `intake_limit = 0` is no limit, and the
+folder's listing keeps each file's key by size and time, so a large folder isn't hashed again on every listing.
+`./install` asks, with the module, which photo folder takes uploads and how many photos it holds (proposing 100; 0:
+none), marks that root, and keeps it writable among read-only folders. Checked by `dev/test-install` (67) and the
+release check's new profile `uploads` (`TONALITY_FEATURES=intake`, `web/scripts/intake-smoke.mjs`). Live needs
+`--set intake_folder=-` once on its next `--yes` install (a new question).
+
+## Add-ons: one program, DA3 and ViTMatte (2026-12-01), branch `ux-build`
+
+Models Tonalité can't redistribute come in as add-ons a server builds for itself (addons/README.md). Each recipe now
+only exports its model to ONNX; `addons/Dockerfile` compiles one `tonality-ml` with every add-on chosen, stamped with
+their ids, the version and the converter; the worker runs it in the stock one's place (`models::add_on_program`).
+Two exist: `depth-da3` (Depth Anything 3 Metric-Large) and `matte-vitmatte` (the subject mask's edge refined by
+ViTMatte in a 20 px band around BiRefNet's edge, in f32 on the f16 device: f16 drifted by up to 0.07 on soft edges).
+On three local photos ViTMatte changed 0.7–2.7 % of pixels: a bench's slats resolved, a rock's edge more natural,
+and the out-of-focus edges of a child's arms and the table soft where BiRefNet cut them hard. Waiting on the owner:
+whether that reads better in edits, on live (both add-ons there); the band width (`BAND` in `crates/ml/src/lib.rs`)
+is the knob if not. The warm-up (`ml::warm_in_background`) runs every model once when the program or weights change.
+Next: BiRefNet HR (2048²) as an add-on, if its export fits in memory with the low-memory exporter.
+
+Later the same night (2026-12-01, the owner on live): the models now run only when asked — "ML-assisted masks" in
+Masks, "ML-assisted depth" in Depth, or an edit that already has a layer on a model's mask or depth effects; a brush
+or a gradient never starts them (checked by `web/scripts/masks-on-request.mjs`). Only the masks a photo has are
+offered (`present`, 0.2 % of it at least half selected), and the panel credits the models behind each
+(`Ml::made_by`, `madeBy` in the mask set; the add-ons are in the masks' cache key). The photo's processing note names
+the model and step with its seconds (`/api/activity`). A cold start of the add-ons' program is ~30 s, 13 s of it
+ViTMatte compiling its f32 kernels in every new process; the warm-up now runs it too. BiRefNet HR converts (dynamo
+exporter at 45 GB, Min/Max → Clip and constant biases folded) and runs in 2.2 s at 2048², but in f16 its alpha is off
+(mean 0.067, correlation 0.92) and f32 didn't fit in 16 GB: parked.
 
 ## The style guide (2026-12-01), branch `ux-build`
 

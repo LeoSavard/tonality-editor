@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+// The model masks wait for the person (the owner, 2026-12-01): opens a photo on a phone-sized page, opens Masks and
+// adds a gradient, and fails if the editor asked for the photo's masks; then presses "ML-assisted masks" and fails
+// unless they arrive with the models credited. Saves the panel before and after. Test photos only.
+// Usage: node scripts/masks-on-request.mjs <base url> <photo path, absolute or folder-relative> <out dir>
+import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+const [base, path, out] = process.argv.slice(2);
+mkdirSync(out, { recursive: true });
+const browser = await chromium.launch({
+	headless: true,
+	args: ['--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist']
+});
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+await ctx.addInitScript(() => localStorage.setItem('tonality.sheetVh', '60'));
+const page = await ctx.newPage();
+page.on('pageerror', (e) => console.log(`[pageerror] ${e.message}`));
+const masks = [];
+page.on('request', (r) => {
+	if (/\/api\/assets\/[^/]+\/masks/.test(new URL(r.url()).pathname)) masks.push(new URL(r.url()).pathname);
+});
+// An absolute path opens by path (the release check's servers allow it); otherwise it is the first folder's.
+let key;
+if (path.startsWith('/')) {
+	await page.goto(`${base}/open?path=${encodeURIComponent(path)}`, { waitUntil: 'load' });
+	key = page.url().split('/edit/')[1];
+} else {
+	const r = await page.request.post(`${base}/api/folders/0/open`, { data: { path } });
+	if (!r.ok()) throw new Error(`open ${path}: ${r.status()} ${await r.text()}`);
+	key = (await r.json()).key;
+	await page.goto(`${base}/edit/${key}`, { waitUntil: 'load' });
+}
+await page.waitForFunction(() => document.documentElement.dataset.picture === 'shown', null, { timeout: 120_000 });
+const tap = async (name, exact = false) => page.getByRole('button', { name, exact }).first().tap();
+await tap('Masks', true);
+await page.waitForTimeout(1000);
+await tap('Linear gradient', true);
+await page.waitForTimeout(4000);
+await page.screenshot({ path: `${out}/1-before.png` });
+let failed = false;
+if (masks.length) {
+	console.log(`FAIL: the editor asked for the masks unasked: ${masks.join(', ')}`);
+	failed = true;
+} else console.log('ok: no masks asked for on opening Masks and adding a gradient');
+const answer = page.waitForResponse((resp) => new URL(resp.url()).pathname === `/api/assets/${key}/masks`, { timeout: 300_000 });
+await tap('ML-assisted masks', true);
+const set = await (await answer).json();
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `${out}/2-after.png` });
+console.log(`masks offered: ${set.names.join(', ')}; credited: ${JSON.stringify(set.madeBy ?? {})}`);
+if (!set.madeBy || !set.madeBy.subject) {
+	console.log('FAIL: no credits for the masks');
+	failed = true;
+}
+const credit = await page.getByText(/BiRefNet/).count();
+console.log(credit ? 'ok: the panel credits the models' : 'FAIL: no credit on the panel');
+await browser.close();
+process.exit(failed || !credit ? 1 : 0);

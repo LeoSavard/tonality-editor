@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Photos that aren't opened from a folder or a link (module `immich`; DESIGN.md §3): one imported from the
-//! device being edited on, into Immich or into the editing folder; the editing folder itself, which is bounded on
-//! purpose; and the pick page's routes, for a share that several photos match or none does.
+//! Photos uploaded from the device being edited on (module `intake`; DESIGN.md §3): into the editing folder — a
+//! root marked `intake`, which works with no Immich at all — or, with the module `immich`, into the signed-in
+//! person's Immich library; and the editing folder itself, bounded by `intake_limit` (0: no limit). The pick page
+//! for a share is `picks.rs`, the module `immich`'s.
 //!
 //! An import is filed the way Immich files its own: by the capture date, through the root's storage template
 //! (`tonality-template`). Either way it is then admitted as any photo is — by its file, under its SHA-1 — and
 //! nothing downstream knows how it arrived.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
+#[cfg(feature = "immich")]
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -25,7 +28,8 @@ use tonality_raw::formats::is_editable;
 use tonality_xmp::SidecarDoc;
 
 use crate::config::Root;
-use crate::immich_source::{self, Candidate};
+#[cfg(feature = "immich")]
+use crate::immich_source;
 use crate::store::random_hex;
 use crate::{App, Desk, internal};
 
@@ -33,6 +37,7 @@ use crate::{App, Desk, internal};
 /// room for one and refuses a video sent by mistake before it is read into memory.
 pub const INTAKE_LIMIT: usize = 1 << 30;
 
+#[cfg(feature = "immich")]
 /// How long to wait for Immich to put an uploaded photo where its storage template says it goes. Upload returns
 /// as soon as the bytes land, and metadata extraction — which reads the capture date the template is keyed on —
 /// runs after. Until it has, the asset's `originalPath` points somewhere Tonalité can't see, or would open only to
@@ -47,7 +52,7 @@ const STAGING: &str = ".incoming";
 #[derive(Deserialize, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum IntakeTo {
-    /// Immich's library, for the signed-in person.
+    /// Immich's library, for the signed-in person (module `immich`; refused without it).
     #[default]
     Immich,
     /// The editing folder: a configured root Immich knows nothing about.
@@ -63,17 +68,16 @@ pub struct IntakeQuery {
 }
 
 /// `POST /api/intake?to=…&name=…` (the file as the body) — a photo chosen on the device being edited on. The
-/// edit belongs in an XMP beside an original, so the original has to become a file in a root first: `immich`
-/// uploads it to the library and opens what Immich filed, `folder` writes it into the editing folder and Immich
-/// never sees it.
+/// edit belongs in an XMP beside an original, so the original has to become a file in a root first: `folder`
+/// writes it into the editing folder and Immich never sees it; `immich` (module `immich`) uploads it to the
+/// library and opens what Immich filed.
 pub async fn intake(
     State(app): State<Arc<App>>,
     Query(q): Query<IntakeQuery>,
     bytes: Bytes,
 ) -> Response {
     let folder = app.config.intake_root();
-    let signed = signed_in(&app);
-    if q.to == IntakeTo::Immich && signed.is_none() {
+    if q.to == IntakeTo::Immich && !has_library(&app) {
         let detail = if folder.is_some() {
             "This Tonalité has no Immich library. Import the photo into the editing folder instead."
         } else {
@@ -102,19 +106,43 @@ pub async fn intake(
         )
             .into_response();
     }
-    let opened = |key: String| Json(json!({ "assetKey": key })).into_response();
-    let unprocessable =
-        |e: anyhow::Error| (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response();
-
     if q.to == IntakeTo::Folder {
         let root = folder.expect("checked above");
         return match into_folder(&app, root, file_name, &bytes).await {
-            Ok(key) => opened(key),
-            Err(e) => unprocessable(e),
+            Ok(key) => Json(json!({ "assetKey": key })).into_response(),
+            Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response(),
         };
     }
+    #[cfg(feature = "immich")]
+    return into_library(&app, file_name, &bytes).await;
+    #[cfg(not(feature = "immich"))]
+    unreachable!("refused above: no library without the module `immich`")
+}
 
-    let (s, p) = signed.expect("checked above");
+/// Whether this server has an Immich library to upload into: the module, and someone signed in to it.
+fn has_library(app: &App) -> bool {
+    #[cfg(feature = "immich")]
+    return signed_in(app).is_some();
+    #[cfg(not(feature = "immich"))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+/// The photo uploaded into the signed-in person's Immich library, then opened from where Immich filed it.
+#[cfg(feature = "immich")]
+async fn into_library(app: &Arc<App>, file_name: &str, bytes: &[u8]) -> Response {
+    let opened = |key: String| Json(json!({ "assetKey": key })).into_response();
+    let unprocessable =
+        |e: anyhow::Error| (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response();
+    let Some((s, p)) = signed_in(app) else {
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            "No one is signed in to Immich.",
+        )
+            .into_response();
+    };
     let id = match s
         .immich
         .upload(
@@ -136,8 +164,8 @@ pub async fn intake(
         match s.immich.asset(&p.api_key, &id).await {
             Ok(asset) => {
                 last_path = asset.original_path.clone();
-                if let Some(c) = immich_source::from_asset(&app, &asset) {
-                    return match immich_source::admit(&app, c).await {
+                if let Some(c) = immich_source::from_asset(app, &asset) {
+                    return match immich_source::admit(app, c).await {
                         Ok(key) => opened(key),
                         Err(e) => unprocessable(e),
                     };
@@ -167,6 +195,7 @@ pub async fn intake(
         .into_response()
 }
 
+#[cfg(feature = "immich")]
 fn signed_in(app: &App) -> Option<(&crate::signin::SignIn, crate::person::Person)> {
     Some((app.signin.as_ref()?, crate::person::current()?))
 }
@@ -226,10 +255,7 @@ async fn folder_items(root: &Root) -> Result<Vec<FolderItem>> {
             Ok(doc) => (!doc.exports().is_empty(), doc.source_sha1().is_some()),
             Err(_) => (false, false),
         };
-        let hashed = path.clone();
-        let Some(asset_key) =
-            tokio::task::spawn_blocking(move || tonality_xmp::sha1_file(&hashed).ok()).await?
-        else {
+        let Some(asset_key) = key_of(&path, &meta).await? else {
             continue;
         };
         items.push(FolderItem {
@@ -250,6 +276,31 @@ async fn folder_items(root: &Root) -> Result<Vec<FolderItem>> {
     Ok(items)
 }
 
+/// Each file's asset key by path, size and modification time: listing a folder of hundreds of RAW files reads
+/// each once, not on every listing (`intake_limit` may be large, or 0 for none).
+static KEYS: LazyLock<Mutex<HashMap<PathBuf, Known>>> = LazyLock::new(Default::default);
+
+/// A file's size and modification time when it was hashed, and its key.
+type Known = (u64, std::time::SystemTime, String);
+
+/// The file's asset key (its SHA-1), from `KEYS` when it hasn't changed. `None`: unreadable.
+async fn key_of(path: &Path, meta: &std::fs::Metadata) -> Result<Option<String>> {
+    let stamp = (meta.len(), meta.modified().unwrap_or(std::time::UNIX_EPOCH));
+    if let Some((len, modified, key)) = KEYS.lock().expect("not poisoned").get(path)
+        && (*len, *modified) == stamp
+    {
+        return Ok(Some(key.clone()));
+    }
+    let hashed = path.to_path_buf();
+    let key = tokio::task::spawn_blocking(move || tonality_xmp::sha1_file(&hashed).ok()).await?;
+    if let Some(k) = &key {
+        KEYS.lock()
+            .expect("not poisoned")
+            .insert(path.to_path_buf(), (stamp.0, stamp.1, k.clone()));
+    }
+    Ok(key)
+}
+
 /// Which photo goes when the folder is full: the oldest one that has been exported. A photo never rendered
 /// anywhere else is never chosen — the folder is the only copy of that work. When nothing has been exported the
 /// import is refused instead, and the person decides what to let go of.
@@ -262,7 +313,7 @@ fn evictable(items: &[FolderItem]) -> Option<&FolderItem> {
 
 /// `GET /api/intake/folder` — where an import can go here, and what the editing folder holds.
 pub async fn folder(State(app): State<Arc<App>>) -> Response {
-    let library = signed_in(&app).is_some();
+    let library = has_library(&app);
     let Some(root) = app.config.intake_root() else {
         return Json(json!({ "configured": false, "library": library })).into_response();
     };
@@ -272,7 +323,7 @@ pub async fn folder(State(app): State<Arc<App>>) -> Response {
             "library": library,
             "name": root.name,
             "limit": root.intake_limit,
-            "full": items.len() >= root.intake_limit,
+            "full": root.intake_limit > 0 && items.len() >= root.intake_limit,
             "nextOut": evictable(&items).map(|i| i.file_name.clone()),
             "items": items,
         }))
@@ -381,16 +432,7 @@ async fn into_folder(app: &Arc<App>, root: &Root, file_name: &str, bytes: &[u8])
     if placed.is_err() {
         let _ = tokio::fs::remove_file(&temp).await;
     }
-    immich_source::admit(
-        app,
-        Candidate {
-            path: placed?,
-            file_name: file_name.to_string(),
-            immich_asset_id: None,
-            taken: None,
-        },
-    )
-    .await
+    crate::admit(app, placed?, file_name.to_string()).await
 }
 
 /// The staged file's home: the root's template rendered for the date in the file, and a name nothing else in
@@ -444,6 +486,9 @@ async fn place(
 /// limit, and the import is refused when everything in it is the only copy of itself. The home page asks the
 /// same question before it opens the file picker; a client that skipped the question still meets the rule here.
 async fn make_room(app: &App, root: &Root) -> Result<()> {
+    if root.intake_limit == 0 {
+        return Ok(()); // no limit
+    }
     let items = folder_items(root).await?;
     if items.len() < root.intake_limit {
         return Ok(());
@@ -489,151 +534,6 @@ async fn free_name(dir: &Path, file_name: &str, bytes: &[u8]) -> Result<PathBuf>
         "a thousand files in {} are already called {file_name}",
         dir.display()
     )
-}
-
-/// What the pick page is choosing among, kept until it is answered.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PickRecord {
-    person: String,
-    query: String,
-    candidates: Vec<Candidate>,
-    /// The checksum `/open` was asked for. A photo shared from a phone carries it, and the share target kept the
-    /// file under it: with this the pick page can offer to import that file when nothing matched.
-    #[serde(default)]
-    sha1: Option<String>,
-}
-
-pub(crate) async fn new_pick(
-    app: &App,
-    query: String,
-    candidates: Vec<Candidate>,
-    sha1: Option<String>,
-) -> Result<String> {
-    // An unanswered pick is a closed tab: a day is long enough for any that will be answered.
-    app.store
-        .sweep("picks", Duration::from_secs(24 * 3600))
-        .await;
-    let token = random_hex(16);
-    let rec = PickRecord {
-        person: crate::person::id(),
-        query,
-        candidates,
-        sha1,
-    };
-    app.store.put("picks", &token, &rec).await?;
-    Ok(token)
-}
-
-async fn pick_of(app: &App, token: &str) -> Option<PickRecord> {
-    if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    app.store
-        .get::<PickRecord>("picks", token)
-        .await
-        .filter(|r| r.person == crate::person::id())
-}
-
-#[derive(Deserialize)]
-pub struct PickQuery {
-    q: Option<String>,
-}
-
-/// `GET /api/picks/{token}[?q=…]` — the photos a share could be; with `q`, a search by name instead.
-pub async fn get_pick(
-    State(app): State<Arc<App>>,
-    UrlPath(token): UrlPath<String>,
-    Query(pq): Query<PickQuery>,
-) -> Response {
-    let Some(mut rec) = pick_of(&app, &token).await else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    if let Some(q) = pq.q.filter(|q| !q.trim().is_empty()) {
-        let signed = signed_in(&app);
-        let who = signed.as_ref().map(|(s, p)| (&s.immich, p));
-        match immich_source::search_by_name(&app, who, &q).await {
-            Ok(list) => {
-                rec.query = q;
-                rec.candidates = list;
-                if let Err(e) = app.store.put("picks", &token, &rec).await {
-                    return internal(e);
-                }
-            }
-            Err(e) => return (StatusCode::BAD_GATEWAY, format!("{e:#}")).into_response(),
-        }
-    }
-    // The page is given names and Immich ids, never the server's paths.
-    let candidates: Vec<_> = rec
-        .candidates
-        .iter()
-        .map(|c| json!({ "fileName": c.file_name, "immichAssetId": c.immich_asset_id, "taken": c.taken }))
-        .collect();
-    Json(json!({ "query": rec.query, "candidates": candidates, "sha1": rec.sha1 })).into_response()
-}
-
-#[derive(Deserialize)]
-pub struct PickChoice {
-    index: usize,
-}
-
-/// `POST /api/picks/{token} { index }` — the one chosen, opened.
-pub async fn choose_pick(
-    State(app): State<Arc<App>>,
-    UrlPath(token): UrlPath<String>,
-    Json(choice): Json<PickChoice>,
-) -> Response {
-    let Some(rec) = pick_of(&app, &token).await else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let Some(c) = rec.candidates.get(choice.index).cloned() else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    match immich_source::admit(&app, c).await {
-        Ok(key) => {
-            app.store.delete("picks", &token).await;
-            Json(json!({ "assetKey": key })).into_response()
-        }
-        Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response(),
-    }
-}
-
-/// `GET /manifest.webmanifest` — the web app's manifest with a share target added, so a phone can share a photo
-/// to Tonalité. The static manifest is the core's, which opens nothing from a share.
-pub async fn manifest() -> Response {
-    let accept: Vec<String> = ["image/*", "application/octet-stream"]
-        .iter()
-        .map(|s| s.to_string())
-        .chain(
-            tonality_raw::formats::RAW_EXTENSIONS
-                .iter()
-                .map(|e| format!(".{e}")),
-        )
-        .collect();
-    let manifest = json!({
-        "name": "Tonalité",
-        "short_name": "Tonalité",
-        "description": "A RAW photo editor",
-        "start_url": "/",
-        "display": "standalone",
-        "background_color": "#161616",
-        "theme_color": "#161616",
-        "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }],
-        "share_target": {
-            "action": "/share",
-            "method": "POST",
-            "enctype": "multipart/form-data",
-            "params": { "files": [{ "name": "media", "accept": accept }] },
-        },
-    });
-    (
-        [(
-            axum::http::header::CONTENT_TYPE,
-            "application/manifest+json",
-        )],
-        manifest.to_string(),
-    )
-        .into_response()
 }
 
 #[cfg(test)]
@@ -707,17 +607,5 @@ mod tests {
         assert_eq!(same, tmp.path().join("a.NEF"));
         let other = free_name(tmp.path(), "a.NEF", b"two").await.unwrap();
         assert_eq!(other, tmp.path().join("a-1.NEF"));
-    }
-
-    #[tokio::test]
-    async fn the_share_target_accepts_every_raw_extension() {
-        let body = axum::body::to_bytes(manifest().await.into_body(), 1 << 20)
-            .await
-            .unwrap();
-        let m: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        let accept = &m["share_target"]["params"]["files"][0]["accept"];
-        for e in tonality_raw::formats::RAW_EXTENSIONS {
-            assert!(accept.as_array().unwrap().contains(&json!(format!(".{e}"))));
-        }
     }
 }

@@ -14,7 +14,7 @@ the photo the screen. Upright it is a row; on its side, a column at the screen's
 </script>
 
 <nav
-	class="flex shrink-0 bg-panel [scrollbar-width:none] {vertical ? 'flex-col touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain pr-[env(safe-area-inset-right)]' : 'touch-pan-x overflow-x-auto overflow-y-hidden overscroll-contain pb-[env(safe-area-inset-bottom)]'}"
+	class="flex shrink-0 bg-strip [scrollbar-width:none] {vertical ? 'flex-col touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain pr-[env(safe-area-inset-right)]' : 'touch-pan-x overflow-x-auto overflow-y-hidden overscroll-contain pb-[env(safe-area-inset-bottom)]'}"
 	aria-label="Tools"
 	data-fade={vertical ? 'vertical' : undefined}
 	{@attach fade}

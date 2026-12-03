@@ -5,6 +5,7 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 (`controls`). -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { activity } from '$lib/activity.svelte';
 	import CropOverlay from '$lib/ui/CropOverlay.svelte';
 	import GradientHandles from '$lib/ui/GradientHandles.svelte';
 	import IncompleteEdit from '$lib/ui/IncompleteEdit.svelte';
@@ -201,6 +202,15 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 	{/if}
 	<!-- How far in, and the way back out: only while zoomed. On a desktop it is the button that fits, since a wheel is
 	     easy to overshoot with; a phone pinches back and only reads the number (the owner's call). -->
+	<!-- Work on the photo running longer than half a second ($lib/activity): a small chip at the bottom's middle, where
+	     nothing else sits, fading in; shown in the photo-alone view too, since it says what the photo is doing. -->
+	<div class="pointer-events-none absolute bottom-3 left-1/2 max-w-[calc(100%-1.5rem)] -translate-x-1/2 transition-opacity duration-200 {activity.shown ? 'opacity-100' : 'opacity-0'}" role="status" aria-live="polite">
+		{#if activity.shown}
+			<span class="inline-flex h-7 max-w-full items-center gap-1.5 rounded-control bg-ground/55 px-2.5 text-xs whitespace-nowrap text-fg backdrop-blur-sm">
+				<span class="size-3 shrink-0 animate-spin rounded-full border-2 border-fg-2 border-t-transparent" aria-hidden="true"></span><span class="truncate">{activity.text}</span>{#if activity.elapsed > 0}<span class="shrink-0 tabular-nums text-fg-2">{activity.elapsed} s</span>{/if}
+			</span>
+		{/if}
+	</div>
 	{#if ed.zoomPercent && !ed.cropping && !ed.fallback && !ed.clean}
 		{#if ed.wide}
 			<button type="button" class="absolute right-3 bottom-3 min-h-8 rounded-full bg-ground px-3 text-xs text-fg hover:bg-raised" title="Fit the photo (double click it for 100 %)" onclick={() => { ed.viewport = { zoom: 1, panX: 0, panY: 0 }; ed.schedule(); }}>Fit · {ed.zoomPercent} %</button>

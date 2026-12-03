@@ -15,7 +15,9 @@ export default defineConfig({
 				runes: ({ filename }) => filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 			// Single-page app: the editor needs WebGPU and runs entirely in the browser.
-			adapter: adapter({ fallback: 'index.html' })
+			adapter: adapter({ fallback: 'index.html' }),
+			// Asks every minute whether the server runs a newer build (the root layout reloads into it).
+			version: { pollInterval: 60_000 }
 		})
 	],
 	server: api ? { proxy: { '/api': api, '/open': api } } : undefined

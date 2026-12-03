@@ -25,6 +25,7 @@ the A/B pages the owner found easy to read on the phone (docs/research/ab-page-s
 |---|---|---|
 | `ground` | `#3a3a3a` | around the photo; pages |
 | `panel` | `#444444` | bars, sheets, cards |
+| `strip` | `#262626` | the tool strip (the scrolling menu of groups), darker than the rest (the owner, 2026-12-01) |
 | `raised` | `#333333` | a control's fill, a slider's track |
 | `line` | `#5a5a5a` | a control's border, separators |
 | `fg` | `#eeeeee` | text, icons |
@@ -111,6 +112,14 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
   histogram, the loupe, the zoom readout and the tools' sheet in one tap, and shows the photo as it will be exported
   (no clip warnings); a single faint button in the same corner brings it all back. The histogram opens to the left of
   the column, the loupe in the top-left corner.
+- **Processing:** when work on the photo (a server render, a proxy, the masks, a loupe tile, a long GPU pass) has run
+  for more than 500 ms, a small chip at the bottom's middle — a 12 px spinning ring, what the photo is doing and
+  that step's seconds, on the over-photo grey — fades in, and goes when the work is done (`$lib/activity`). While
+  the models work it names the model and its step ("BiRefNet + ViTMatte · finding the subject and its edges · 12 s",
+  `/api/activity`), with "(first run: loading it)" while a model is read and compiled; otherwise what the request
+  is ("Developing the loupe"). A note stays at least 1 s before another replaces it, so steps that follow each other
+  quickly don't flash. Never for less than 500 ms: a slider's frames don't flicker it. Shown in the photo-alone view
+  too.
 - **The loupe:** a square, 45 % of the photo's width (at most 220 px), its scale one button in its corner (100, 150,
   200 % in turn, as a double tap on it does); a tap on the photo moves where it looks.
 - **The tool strip:** every group at 64 px wide with a 22 px icon and its word; the row scrolls sideways and fades at

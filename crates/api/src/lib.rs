@@ -13,7 +13,7 @@ pub(crate) mod hooks;
 pub mod immich;
 #[cfg(feature = "immich")]
 pub(crate) mod immich_source;
-#[cfg(feature = "immich")]
+#[cfg(feature = "intake")]
 mod intake;
 mod lensfun;
 #[cfg(feature = "luts")]
@@ -21,6 +21,8 @@ pub mod luts;
 #[cfg(feature = "masks")]
 mod masks;
 pub mod person;
+#[cfg(feature = "immich")]
+mod picks;
 pub mod presets;
 #[cfg(feature = "proof")]
 pub mod proof;
@@ -475,6 +477,8 @@ pub const MODULES: &[&str] = &[
     "copies",
     #[cfg(feature = "film")]
     "film",
+    #[cfg(feature = "intake")]
+    "intake",
     #[cfg(feature = "immich")]
     "immich",
     #[cfg(feature = "masks")]
@@ -1040,9 +1044,12 @@ async fn preview(
 }
 
 /// The web app from a folder: a built `web/` (`--web`, or the image's `/usr/share/tonality/web`), every path
-/// it does not hold answered with its `index.html`, as a single-page app wants.
+/// it does not hold answered with its `index.html`, as a single-page app wants — except under `/_app/`, the
+/// build's own files: one that isn't there is a 404. A page from an earlier build asks for files by names this
+/// build doesn't have; answered with the page, it failed as "Unexpected response MIME type" (2026-12-01).
 pub fn web_dir(web: &std::path::Path) -> Router<()> {
     Router::new()
+        .route_service("/_app/{*file}", ServeDir::new(web))
         .fallback_service(ServeDir::new(web).fallback(ServeFile::new(web.join("index.html"))))
 }
 
@@ -1083,6 +1090,13 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             get(immich_source::thumbnail),
         )
         .route(
+            "/api/picks/{token}",
+            get(picks::get_pick).post(picks::choose_pick),
+        )
+        .route("/manifest.webmanifest", get(picks::manifest));
+    #[cfg(feature = "intake")]
+    let api = api
+        .route(
             "/api/intake",
             axum::routing::post(intake::intake)
                 .layer(axum::extract::DefaultBodyLimit::max(intake::INTAKE_LIMIT)),
@@ -1091,15 +1105,11 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         .route(
             "/api/intake/folder/{key}",
             axum::routing::delete(intake::forget),
-        )
-        .route(
-            "/api/picks/{token}",
-            get(intake::get_pick).post(intake::choose_pick),
-        )
-        .route("/manifest.webmanifest", get(intake::manifest));
+        );
     #[cfg(feature = "masks")]
     let api = api
         .route("/api/models", get(masks::models))
+        .route("/api/activity", get(masks::activity))
         .route("/api/assets/{key}/masks", get(masks::list))
         .route("/api/assets/{key}/masks/{name}", get(masks::one));
     #[cfg(feature = "film")]
@@ -1211,6 +1221,45 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
 mod tests {
     use super::*;
 
+    /// The app's routes get its page, the build's files themselves, and a build file that isn't there a 404,
+    /// never the page: a tab from an earlier build asking for its old names must fail plainly.
+    #[tokio::test]
+    async fn a_missing_build_file_is_not_found() {
+        let web = tempfile::tempdir().unwrap();
+        std::fs::write(web.path().join("index.html"), "<!doctype html>").unwrap();
+        std::fs::create_dir_all(web.path().join("_app/immutable/assets")).unwrap();
+        std::fs::write(
+            web.path().join("_app/immutable/assets/x.AbC.wasm"),
+            b"\0asm",
+        )
+        .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        tokio::spawn(axum::serve(listener, web_dir(web.path())).into_future());
+        let get = |path: &str| {
+            let url = format!("http://{at}{path}");
+            async move {
+                let r = reqwest::get(url).await.unwrap();
+                let kind = r
+                    .headers()
+                    .get(reqwest::header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_string();
+                (r.status().as_u16(), kind)
+            }
+        };
+        assert_eq!(
+            get("/_app/immutable/assets/x.AbC.wasm").await,
+            (200, "application/wasm".into())
+        );
+        assert_eq!(get("/_app/immutable/assets/x.Old.wasm").await.0, 404);
+        assert_eq!(get("/_app/version.json").await.0, 404);
+        let (status, kind) = get("/edit/some-photo").await;
+        assert_eq!(status, 200);
+        assert!(kind.starts_with("text/html"), "{kind}");
+    }
+
     /// A virtual copy's key is the photo's and `~c` with six hex digits; anything else after a `~` is no key.
     /// Without the `copies` module no `~` key is one.
     #[test]
@@ -1238,6 +1287,7 @@ mod tests {
             feature = "proof",
             feature = "copies",
             feature = "film",
+            feature = "intake",
             feature = "immich",
             feature = "masks"
         )))]

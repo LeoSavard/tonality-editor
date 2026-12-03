@@ -14,8 +14,9 @@ export type Face = {
 	landmarks: [number, number][];
 };
 
-/** `airlight`: the light haze tends to, camera RGB (the farthest part of the photo's colour), for haze by distance. */
-export type MaskSet = { available: boolean; names: string[]; faces: Face[]; airlight?: [number, number, number] | null };
+/** `airlight`: the light haze tends to, camera RGB (the farthest part of the photo's colour), for haze by distance.
+ *  `madeBy`: the models behind each mask (and `faces`), as the panel credits them. */
+export type MaskSet = { available: boolean; names: string[]; faces: Face[]; airlight?: [number, number, number] | null; madeBy?: Record<string, string> };
 
 /** The depth mask: near is white. A layer on it selects a band of distance with its `range`. */
 export const DEPTH = 'depth';

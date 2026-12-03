@@ -6,6 +6,7 @@
  * it is judged under changes.
  */
 import { api } from '$lib/api';
+import { track } from '$lib/activity.svelte';
 import type { ColorPacker } from '$lib/color/pack';
 import { fromHalf } from '$lib/color/transfer';
 import type { ColorRange } from '$lib/generated/edit/ColorRange';
@@ -71,7 +72,7 @@ export class ColorSelections {
 		if (m === 'missing') return null;
 		if (m) return m;
 		this.within.set(name, 'loading');
-		fetch(`/api/assets/${this.assetKey}/masks/${name}`)
+		track(fetch(`/api/assets/${this.assetKey}/masks/${name}`), 'Making the masks', true)
 			.then(async (r) => {
 				if (!r.ok) throw new Error(`${r.status}`);
 				const bmp = await createImageBitmap(await r.blob());

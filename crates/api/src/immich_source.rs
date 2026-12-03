@@ -445,7 +445,7 @@ pub async fn open_layer(State(app): State<Arc<App>>, req: Request, next: Next) -
         .filter(|s| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .map(str::to_ascii_lowercase);
     let pick = |list: Vec<Candidate>| async {
-        match crate::intake::new_pick(&app, query, list, sha1).await {
+        match crate::picks::new_pick(&app, query, list, sha1).await {
             Ok(token) => Redirect::to(&format!("/pick/{token}")).into_response(),
             Err(e) => crate::internal(e),
         }

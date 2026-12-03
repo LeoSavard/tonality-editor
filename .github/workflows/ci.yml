@@ -40,12 +40,12 @@ jobs:
           done
           exit 1
       # tonality-ml (module `masks`) is a program of its own, built and tested in the `ml` job below.
-      - run: cargo clippy --workspace --exclude tonality-ml --all-targets -- -D warnings
+      - run: cargo clippy --workspace --exclude 'tonality-ml*' --all-targets -- -D warnings
       # GPU tests fall back to lavapipe (software Vulkan) on CI runners.
-      - run: cargo test --workspace --exclude tonality-ml
+      - run: cargo test --workspace --exclude 'tonality-ml*'
       # The full build: every module that has come back onto the core (docs/MODULES.md).
-      - run: cargo clippy --workspace --exclude tonality-ml --all-targets --features tonality/full,tonality-devtools/full -- -D warnings
-      - run: cargo test --workspace --exclude tonality-ml --features tonality/full,tonality-devtools/full
+      - run: cargo clippy --workspace --exclude 'tonality-ml*' --all-targets --features tonality/full,tonality-devtools/full -- -D warnings
+      - run: cargo test --workspace --exclude 'tonality-ml*' --features tonality/full,tonality-devtools/full
       # The web app's edit types are generated from tonality-color and committed; fail if they've drifted.
       - name: Generated TypeScript is current
         run: |
@@ -73,8 +73,8 @@ jobs:
             sleep 20
           done
           exit 1
-      - run: cargo clippy -p tonality-ml --all-targets -- -D warnings
-      - run: cargo test -p tonality-ml
+      - run: cargo clippy -p 'tonality-ml*' --all-targets -- -D warnings
+      - run: cargo test -p 'tonality-ml*'
   # ./install against a stand-in for docker that records its calls (dev/test-install); the runner's own Docker
   # checks the compose files it writes.
   install:

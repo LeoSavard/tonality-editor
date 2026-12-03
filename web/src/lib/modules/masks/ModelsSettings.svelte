@@ -1,18 +1,32 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Settings → Models (module `masks`): the machine-learning models Tonalité can run, what each makes possible, the
-licence its weights come under, and whether this server has them. -->
+licence its weights come under, and whether this server has them. Add-ons last: models no image ships, which a server
+builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), with the command that does it. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 
 	/** Mirrors `tonality_worker::models::Status`. */
-	type ModelStatus = { id: string; name: string; enables: string; licence: string; restrictions: string | null; delivery: 'shipped' | 'on-demand'; state: 'installed' | 'not-in-this-image' | 'not-downloaded' | 'needs-update' };
+	type ModelStatus = {
+		id: string;
+		name: string;
+		enables: string;
+		licence: string;
+		restrictions: string | null;
+		delivery: 'shipped' | 'on-demand' | 'add-on';
+		state: 'installed' | 'not-in-this-image' | 'not-downloaded' | 'needs-update' | 'not-built';
+		cost?: string;
+		command?: string;
+	};
 	let models = $state<ModelStatus[] | null>(null);
 	const STATE_LABELS: Record<ModelStatus['state'], string> = {
 		installed: 'On this server',
 		'not-in-this-image': 'Not in this image (the -ml image has it)',
 		'not-downloaded': 'Not downloaded',
-		'needs-update': 'Needs updating for this version'
+		'needs-update': 'Needs updating for this version',
+		'not-built': 'Not built on this server'
 	};
+	const shipped = $derived(models?.filter((m) => m.delivery !== 'add-on') ?? []);
+	const addOns = $derived(models?.filter((m) => m.delivery === 'add-on') ?? []);
 
 	onMount(async () => {
 		models = await fetch('/api/models')
@@ -21,22 +35,36 @@ licence its weights come under, and whether this server has them. -->
 	});
 </script>
 
+{#snippet card(m: ModelStatus)}
+	<li class="rounded-card border border-line bg-raised p-3 text-sm">
+		<div class="flex items-baseline justify-between gap-2">
+			<span class="font-medium">{m.name}</span>
+			<span class="text-xs {m.state === 'installed' ? 'text-fg' : 'text-warning'}">{m.delivery === 'add-on' && m.state === 'installed' ? 'Built on this server' : STATE_LABELS[m.state]}</span>
+		</div>
+		<p class="mt-0.5 text-xs text-fg-2">{m.enables} · {m.licence}{m.delivery === 'on-demand' ? ' · downloaded, never shipped' : ''}</p>
+		{#if m.cost}<p class="mt-0.5 text-xs text-fg-2">{m.cost}</p>{/if}
+		{#if m.restrictions}<p class="mt-0.5 text-xs text-warning">{m.restrictions}</p>{/if}
+		{#if m.command}
+			<p class="mt-1.5 text-xs text-fg-2">On the server, from Tonalité's folder:</p>
+			<code class="mt-0.5 block rounded-control bg-ground px-2 py-1 font-mono text-xs text-fg select-all">{m.command}</code>
+		{/if}
+	</li>
+{/snippet}
+
 <section class="mt-8" aria-labelledby="models-heading">
 	<h2 id="models-heading" class="text-sm font-medium">Models</h2>
 	<p class="mt-1 text-sm text-fg-2">The machine-learning models Tonalité can run, what each makes possible, and the licence its weights come under. They run on this server's GPU; nothing is sent elsewhere.</p>
 	{#if models}
 		<ul class="mt-3 grid gap-2">
-			{#each models as m (m.id)}
-				<li class="rounded bg-raised p-3 text-sm">
-					<div class="flex items-baseline justify-between gap-2">
-						<span class="font-medium">{m.name}</span>
-						<span class="text-xs {m.state === 'installed' ? 'text-fg' : 'text-warning'}">{STATE_LABELS[m.state]}</span>
-					</div>
-					<p class="mt-0.5 text-xs text-fg-2">{m.enables} · {m.licence}{m.delivery === 'on-demand' ? ' · downloaded, never shipped' : ''}</p>
-					{#if m.restrictions}<p class="mt-0.5 text-xs text-warning">{m.restrictions}</p>{/if}
-				</li>
-			{/each}
+			{#each shipped as m (m.id)}{@render card(m)}{/each}
 		</ul>
+		{#if addOns.length}
+			<h3 class="mt-5 text-sm font-medium">Add-ons</h3>
+			<p class="mt-1 text-sm text-fg-2">Stronger models no image ships. Your server downloads one from its publisher and builds it for itself when you ask, once; it then takes over from the built-in model, and Tonalité carries none of it otherwise.</p>
+			<ul class="mt-3 grid gap-2">
+				{#each addOns as m (m.id)}{@render card(m)}{/each}
+			</ul>
+		{/if}
 	{:else}
 		<p class="mt-3 text-sm text-fg-2">Loading…</p>
 	{/if}

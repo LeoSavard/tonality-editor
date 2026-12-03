@@ -59,11 +59,57 @@ pub struct Ml {
     models: PathBuf,
     cache: PathBuf,
     running: Mutex<Option<Running>>,
+    /// The add-ons in `program` (`models::add_on_program`): they name the models at work.
+    add_ons: Vec<String>,
+    /// What the models are doing now, for the photo's processing note (`/v1/activity`).
+    stage: Mutex<Option<Stage>>,
 }
 
 struct Running {
     child: Child,
     socket: UnixStream,
+    /// The tasks this process has run: a task's first run reads its weights and compiles its kernels.
+    done: std::collections::HashSet<String>,
+}
+
+/// One request to the models while it runs: which model, doing what, since when.
+#[derive(Clone, Debug)]
+pub struct Stage {
+    pub model: String,
+    pub task: String,
+    /// The model's first run in this `tonality-ml`: its weights are read and its kernels compiled first.
+    pub first: bool,
+    pub since: std::time::Instant,
+}
+
+impl Stage {
+    /// As the editor shows it: `{ model, task, first, ms }`, `ms` the time since this step began.
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "model": self.model,
+            "task": self.task,
+            "first": self.first,
+            "ms": self.since.elapsed().as_millis() as u64,
+        })
+    }
+}
+
+/// The model a task runs and what it is doing, in the editor's words.
+fn describe(task: &str, add_ons: &[String]) -> (String, String) {
+    let has = |id: &str| add_ons.iter().any(|a| a == id);
+    let (model, words) = match task {
+        "subject" if has("matte-vitmatte") => {
+            ("BiRefNet + ViTMatte", "finding the subject and its edges")
+        }
+        "subject" => ("BiRefNet", "finding the subject"),
+        "parts" => ("MediaPipe multi-class", "finding skin, hair and clothes"),
+        "depth" if has("depth-da3") => ("Depth Anything 3", "estimating the distance"),
+        "depth" => ("Depth Anything V2", "estimating the distance"),
+        "faces" => ("YuNet", "finding faces"),
+        "warm" => ("every model", "warming up"),
+        other => (other, "working"),
+    };
+    (model.to_string(), words.to_string())
 }
 
 impl Drop for Running {
@@ -77,6 +123,22 @@ fn on_path(program: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|d| d.join(program))
         .find(|p| p.is_file())
+}
+
+/// Whether `child` ended other than by exiting cleanly: a signal (a segfault, an abort) or a failure code (a
+/// panic). An idle `tonality-ml` exits cleanly on its own, and a request can meet it just as it does; that is not
+/// a crash. One still running after its socket failed is ended here, and counts as one.
+fn ended_abnormally(child: &mut Child) -> bool {
+    for _ in 0..20 {
+        match child.try_wait() {
+            Ok(Some(status)) => return !status.success(),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(_) => return true,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    true
 }
 
 impl Ml {
@@ -94,6 +156,16 @@ impl Ml {
             );
             return None;
         }
+        // A built add-on is a whole `tonality-ml` with a stronger model in it: it runs in the stock one's place,
+        // with the same shipped weights (`models::AddOn`). One built for another version is left alone.
+        let (program, add_ons) = match crate::models::add_on_program(&crate::models::add_ons_dir())
+        {
+            Some((p, ids)) => {
+                tracing::info!("the add-ons [{}] run the models", ids.join(", "));
+                (p, ids)
+            }
+            None => (program, Vec::new()),
+        };
         tracing::info!(
             "masks from {} with the models in {}",
             program.display(),
@@ -104,7 +176,52 @@ impl Ml {
             models,
             cache: cache.to_path_buf(),
             running: Mutex::new(None),
+            add_ons,
+            stage: Mutex::new(None),
         })
+    }
+
+    /// The add-ons running the models, by id.
+    pub fn add_ons(&self) -> &[String] {
+        &self.add_ons
+    }
+
+    /// The models behind each mask, in the editor's words: what its panel credits them with.
+    pub fn made_by(&self) -> std::collections::BTreeMap<String, String> {
+        let has = |id: &str| self.add_ons.iter().any(|a| a == id);
+        let depth = if has("depth-da3") {
+            "Depth Anything 3 Metric-Large"
+        } else {
+            "Depth Anything V2 Small"
+        };
+        let subject = if has("matte-vitmatte") {
+            "BiRefNet, its edges refined by ViTMatte".to_string()
+        } else {
+            "BiRefNet".to_string()
+        };
+        let parts = "MediaPipe multi-class segmentation".to_string();
+        [
+            ("subject", subject),
+            ("skin", parts.clone()),
+            ("face-skin", parts.clone()),
+            ("body-skin", parts.clone()),
+            ("hair", parts.clone()),
+            ("clothes", parts),
+            ("depth", depth.to_string()),
+            (
+                "sky",
+                format!("{depth}'s farthest plane, its edges from the photo"),
+            ),
+            ("faces", "YuNet".to_string()),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect()
+    }
+
+    /// The request the models are running now, if any.
+    pub fn stage(&self) -> Option<Stage> {
+        self.stage.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     /// The folder the shipped weights were found in.
@@ -112,20 +229,35 @@ impl Ml {
         &self.models
     }
 
+    /// Written when `tonality-ml` crashed in the middle of a request: from then on it runs on the CPU, at every
+    /// start, until the file is deleted. A crash there is most likely the GPU (a driver fault, or the operating
+    /// system's watchdog resetting a GPU that one dispatch held too long, which also costs every other program on
+    /// it its work), and trying again would do the same to the next photo.
+    fn gpu_failed_marker(&self) -> PathBuf {
+        self.cache.join("gpu-failed")
+    }
+
     fn start(&self) -> Result<Running> {
         let (ours, theirs) = UnixStream::pair()?;
-        let child = Command::new(&self.program)
+        let mut command = Command::new(&self.program);
+        command
             .arg("serve")
             .arg("--models")
             .arg(&self.models)
             .arg("--cache")
-            .arg(&self.cache)
+            .arg(&self.cache);
+        // Otherwise `tonality-ml` chooses (`TONALITY_ML_DEVICE`, else a discrete GPU or the CPU).
+        if self.gpu_failed_marker().is_file() {
+            command.arg("--device").arg("cpu");
+        }
+        let child = command
             .stdin(Stdio::from(OwnedFd::from(theirs)))
             .spawn()
             .with_context(|| format!("starting {}", self.program.display()))?;
         Ok(Running {
             child,
             socket: ours,
+            done: Default::default(),
         })
     }
 
@@ -137,6 +269,17 @@ impl Ml {
         pixels: &[u8],
     ) -> Result<(serde_json::Value, Vec<u8>)> {
         let mut running = self.running.lock().unwrap_or_else(|p| p.into_inner());
+        let task = header["task"].as_str().unwrap_or("").to_string();
+        let (model, words) = describe(&task, &self.add_ons);
+        // Cleared however the request ends.
+        struct Clear<'a>(&'a Mutex<Option<Stage>>);
+        impl Drop for Clear<'_> {
+            fn drop(&mut self) {
+                *self.0.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            }
+        }
+        let _clear = Clear(&self.stage);
+        let since = std::time::Instant::now();
         for attempt in 0..2 {
             let alive = running
                 .as_mut()
@@ -145,10 +288,37 @@ impl Ml {
                 *running = Some(self.start()?);
             }
             let r = running.as_mut().expect("just started");
+            *self.stage.lock().unwrap_or_else(|p| p.into_inner()) = Some(Stage {
+                model: model.clone(),
+                task: words.clone(),
+                first: !r.done.contains(&task),
+                since,
+            });
             match exchange(&mut r.socket, &header, pixels) {
-                Ok(reply) => return Ok(reply),
+                Ok(reply) => {
+                    // A warm-up ran every model.
+                    if task == "warm" {
+                        r.done
+                            .extend(["faces", "parts", "subject", "depth"].map(String::from));
+                    }
+                    r.done.insert(task);
+                    return Ok(reply);
+                }
                 Err(e) if attempt == 0 => {
-                    tracing::info!("tonality-ml went away ({e:#}); starting it again");
+                    let crashed = ended_abnormally(&mut r.child);
+                    if crashed && !self.gpu_failed_marker().is_file() {
+                        tracing::warn!(
+                            "tonality-ml crashed during {task} ({e:#}); the models run on the CPU from now on (delete {} to try the GPU again)",
+                            self.gpu_failed_marker().display()
+                        );
+                        if let Err(e) = std::fs::create_dir_all(&self.cache).and_then(|()| {
+                            std::fs::write(self.gpu_failed_marker(), format!("{e:#}\n"))
+                        }) {
+                            tracing::warn!("couldn't remember it: {e}");
+                        }
+                    } else {
+                        tracing::info!("tonality-ml went away ({e:#}); starting it again");
+                    }
                     *running = None;
                 }
                 Err(e) => {
@@ -185,6 +355,86 @@ impl Ml {
     /// One channel per `PARTS` entry, summing to 255, at `long_edge` at most.
     pub fn parts(&self, picture: &Picture, long_edge: u32) -> Result<Planes> {
         self.planes("parts", picture, long_edge)
+    }
+
+    /// What has to be warmed again when it changes: the program and the weights (an add-on's sit beside its program),
+    /// by name, size and modification time.
+    fn warm_key(&self) -> String {
+        let stat = |p: &Path| {
+            std::fs::metadata(p).map_or_else(
+                |_| format!("{} missing", p.display()),
+                |m| {
+                    let t = m
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                    format!(
+                        "{} {} {}",
+                        p.display(),
+                        m.len(),
+                        t.map_or(0, |d| d.as_secs())
+                    )
+                },
+            )
+        };
+        let mut files: Vec<PathBuf> = [
+            &self.models,
+            self.program.parent().unwrap_or(Path::new("/")),
+        ]
+        .iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "bpk"))
+        .collect();
+        files.sort();
+        files.dedup();
+        std::iter::once(stat(&self.program))
+            .chain(files.iter().map(|f| stat(f)))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn warm_marker(&self) -> PathBuf {
+        self.cache.join("warmed.txt")
+    }
+
+    /// Whether the program or the weights changed since the last warm-up recorded in the cache.
+    fn needs_warming(&self) -> bool {
+        std::fs::read_to_string(self.warm_marker()).map_or(true, |k| k != self.warm_key())
+    }
+
+    /// The warm-up (the owner, 2026-12-01). A model's first run on a GPU compiles and tunes its kernels — minutes for
+    /// all of them, more with add-ons — and `tonality-ml` keeps what it learns in its cache. So when the program or
+    /// the weights changed since the last warm-up, the worker asks for one in the background as it starts; the
+    /// process then exits after its idle time as always, and the GPU memory comes back. Later starts only load
+    /// weights. A marker in the cache (`warmed.txt`) names what was warmed.
+    pub fn warm_in_background(self: &std::sync::Arc<Self>) {
+        let (marker, key) = (self.warm_marker(), self.warm_key());
+        if !self.needs_warming() {
+            return;
+        }
+        let ml = self.clone();
+        std::thread::spawn(move || {
+            let t = std::time::Instant::now();
+            tracing::info!("warming the models: their first run on this GPU, in the background");
+            match ml.call(serde_json::json!({ "task": "warm" }), &[]) {
+                Ok(_) => {
+                    tracing::info!("models warm in {:.0} s", t.elapsed().as_secs_f64());
+                    if let Err(e) = std::fs::create_dir_all(&ml.cache)
+                        .and_then(|()| std::fs::write(&marker, key))
+                    {
+                        tracing::warn!(
+                            "couldn't record the warm-up ({e}); it will run again next start"
+                        );
+                    }
+                }
+                Err(e) => tracing::warn!(
+                    "warming the models failed ({e:#}); the first photo will pay for it"
+                ),
+            }
+        });
     }
 
     /// How near each point is, one channel, 255 the nearest, at `long_edge` at most.
@@ -231,4 +481,60 @@ fn exchange(
     let mut payload = vec![0u8; size as usize];
     socket.read_exact(&mut payload)?;
     Ok((reply, payload))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only a crash moves the models to the CPU; the clean exit an idle `tonality-ml` makes on its own doesn't.
+    #[test]
+    fn a_crash_is_told_from_an_idle_exit() {
+        let run = |script: &str| {
+            let mut child = Command::new("sh").arg("-c").arg(script).spawn().unwrap();
+            ended_abnormally(&mut child)
+        };
+        assert!(!run("exit 0"), "an idle exit");
+        assert!(run("exit 101"), "a panic");
+        assert!(run("kill -SEGV $$"), "a segfault");
+        assert!(
+            run("sleep 30"),
+            "still running after its socket failed: ended, and counted"
+        );
+    }
+
+    /// Warmed once per program and weights: again when either changes, an add-on's weights beside its program too.
+    #[test]
+    fn warms_again_only_when_the_program_or_the_weights_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (bin, models, cache) = (
+            tmp.path().join("bin"),
+            tmp.path().join("models"),
+            tmp.path().join("cache"),
+        );
+        for d in [&bin, &models, &cache] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(bin.join("tonality-ml"), b"program").unwrap();
+        std::fs::write(models.join("birefnet.bpk"), b"weights").unwrap();
+        let ml = Ml {
+            program: bin.join("tonality-ml"),
+            models: models.clone(),
+            cache: cache.clone(),
+            running: Mutex::new(None),
+            add_ons: Vec::new(),
+            stage: Mutex::new(None),
+        };
+        assert!(ml.needs_warming(), "never warmed");
+        std::fs::write(ml.warm_marker(), ml.warm_key()).unwrap();
+        assert!(!ml.needs_warming(), "warmed, nothing changed");
+        std::fs::write(models.join("birefnet.bpk"), b"new weights").unwrap();
+        assert!(ml.needs_warming(), "the weights changed");
+        std::fs::write(ml.warm_marker(), ml.warm_key()).unwrap();
+        std::fs::write(bin.join("depth-da3.bpk"), b"an add-on's").unwrap();
+        assert!(
+            ml.needs_warming(),
+            "an add-on's weights appeared beside the program"
+        );
+    }
 }

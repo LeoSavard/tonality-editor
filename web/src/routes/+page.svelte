@@ -5,7 +5,7 @@ Home: the photos opened lately, and the folders Tonalité is configured for. -->
 	import SelectionBar from '$lib/ui/SelectionBar.svelte';
 	import FolderBrowser from '$lib/ui/FolderBrowser.svelte';
 	import OpenLink from '$lib/modules/immich/OpenLink.svelte';
-	import Intake from '$lib/modules/immich/Intake.svelte';
+	import Intake from '$lib/modules/intake/Intake.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
 
 	type Recent = { assetKey: string; fileName: string; openedAt: string };

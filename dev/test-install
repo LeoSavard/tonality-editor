@@ -34,8 +34,20 @@ case "$1" in
     [[ "$2" == *"$STUB_PULLABLE"* && -n "$STUB_PULLABLE" ]] || exit 1
     echo "sha256:pulled-$RANDOM" > "$(file_of "$2")" ;;
   build)
-    tag=""; prev=""
-    for a in "$@"; do [[ "$prev" == -t ]] && tag="$a"; prev="$a"; done
+    tag=""; prev=""; out=""; file=""
+    for a in "$@"; do
+      [[ "$prev" == -t ]] && tag="$a"
+      [[ "$prev" == -f ]] && file="$a"
+      [[ "$prev" == --output && "$a" == type=local,dest=* ]] && out="${a#type=local,dest=}"
+      prev="$a"
+    done
+    # The add-ons (addons/): a recipe exports <id>.onnx; addons/Dockerfile writes the program and its stamp.
+    if [[ -n "$out" ]]; then
+      mkdir -p "$out"
+      if [[ "$file" == */addons/Dockerfile ]]; then : > "$out/tonality-ml" && echo '{}' > "$out/add-on.json"
+      else id="$(basename "$(dirname "$file")")"; : > "$out/$id.onnx"; fi
+      exit 0
+    fi
     n=$(( $(ls "$STUB_IMAGES" | wc -l) + 1 ))
     echo "sha256:built$n-$RANDOM" > "$(file_of "$tag")" ;;
   tag)
@@ -75,7 +87,8 @@ run() {
 }
 answers=(--set "photos=$work/photos/a" --set port=18080 --set gpu=none --set user=1000:1000
   --set address=127.0.0.1 --set read_only=0 --set stocks=- --set status_a=- --set iso_daylight=-
-  --set immich_url=- --set immich_key=- --set immich_secure=0 --set immich_network=- --set immich_path_0=-)
+  --set immich_url=- --set immich_key=- --set immich_secure=0 --set immich_network=- --set immich_path_0=-
+  --set intake_folder=-)
 
 # 1. A first run, "everything".
 all="$work/all"
@@ -153,6 +166,22 @@ run "$work/ro" '' --core "${answers[@]}" --set "photos=$work/photos/a:$work/phot
 check "read-only: the folder mounted :ro" has "$work/ro/compose.yaml" "$work/photos/a:/photos/a:ro\""
 check "read-only: but the one listed writable, not" has "$work/ro/compose.yaml" "$work/photos/b:/photos/b\""
 
+# Uploads (module intake): the folder they go into, marked in the configuration with its limit (0: none), and
+# writable even among read-only folders; a folder that isn't one of the photo folders is refused.
+run "$work/up" '' --modules intake "${answers[@]}" --set "photos=$work/photos/a:$work/photos/b" --set read_only=1 \
+  --set "intake_folder=$work/photos/b" --set intake_limit=0 --set heif=0 --set browser_raw=1 --set project=t-up --print \
+  || { cat "$work/err"; exit 1; }
+check "uploads: the folder marked" bash -c 'awk "/^\[\[roots\]\]/{r++} r==2" "$1" | grep -q "^intake = true$"' _ "$work/up/tonality.toml"
+check "uploads: only that one" bash -c '[ "$(grep -c "^intake = true" "$1")" = 1 ]' _ "$work/up/tonality.toml"
+check "uploads: its limit, 0 for none" grep -q "^intake_limit = 0$" "$work/up/tonality.toml"
+check "uploads: writable among read-only folders" has "$work/up/compose.yaml" "$work/photos/b:/photos/b\""
+check "uploads: the others still read-only" has "$work/up/compose.yaml" "$work/photos/a:/photos/a:ro\""
+check "uploads: remembered" [ "$(setting "$work/up" intake_folder)" = "$work/photos/b" ]
+if run "$work/up-bad" '' --modules intake "${answers[@]}" --set intake_folder=/elsewhere --set heif=0 \
+  --set browser_raw=1 --set project=t-up-bad --print; then
+  check "uploads: a folder that isn't a photo folder is refused" false
+else check "uploads: a folder that isn't a photo folder is refused" has "$work/err" "intake_folder=/elsewhere: not an answer"; fi
+
 # --config with the configuration where a generated tonality.toml would go: kept, used as it is.
 mkdir -p "$work/cfg"
 printf '[[roots]]\nname = "a"\nmount = "/photos/a"\n' > "$work/cfg/tonality.toml"
@@ -195,14 +224,14 @@ check "--back twice returns" [ "$(cat "$images/tonality_installed-t-chosen")" = 
 
 # A published image is pulled when the clone is at its release and the choices are exactly that image's.
 version="$(awk -F'"' '/^\[workspace.package\]/ { p = 1 } p && /^version = / { print $2; exit }' "$here/Cargo.toml")"
-release="v$version" pullable="immich-editor-core:v$version"
+release="v$version" pullable="tonality-editor:v$version"
 : > "$STUB_LOG"
 run "$work/pull-all" '' --all "${answers[@]}" --set heif=0 --set project=t-pull-all || { cat "$work/err"; exit 1; }
-check "pull: everything, no HEIC, at a release: pulled" has "$STUB_LOG" "docker pull ghcr.io/leosavard/immich-editor-core:v$version-full"
+check "pull: everything, no HEIC, at a release: pulled" has "$STUB_LOG" "docker pull ghcr.io/leosavard/tonality-editor:v$version-full"
 check "pull: and not built" lacks "$STUB_LOG" "docker build"
 : > "$STUB_LOG"
 run "$work/pull-core" '' --core "${answers[@]}" --set heif=0 --set browser_raw=1 --set project=t-pull-core
-check "pull: the core at a release: pulled" grep -qx "docker pull ghcr.io/leosavard/immich-editor-core:v$version" "$STUB_LOG"
+check "pull: the core at a release: pulled" grep -qx "docker pull ghcr.io/leosavard/tonality-editor:v$version" "$STUB_LOG"
 : > "$STUB_LOG"
 run "$work/pull-heif" '' --all "${answers[@]}" --set heif=1 --set project=t-pull-heif
 check "pull: with HEIC on, built" bash -c 'grep -q "^docker build" "$1" && ! grep -q "^docker pull" "$1"' _ "$STUB_LOG"
@@ -217,6 +246,35 @@ check "pull: a refused pull builds instead" bash -c 'grep -q "^docker pull" "$1"
 release="" run "$work/pull-nonrelease" '' --all "${answers[@]}" --set heif=0 --set project=t-pull-nonrelease
 check "pull: not at a release, built" lacks "$STUB_LOG" "docker pull"
 release=""
+
+# Add-ons (addons/README.md): checked before the image is built, built after it from their recipe, mounted.
+: > "$STUB_LOG"
+if run "$work/addon-unknown" '' --all "${answers[@]}" --set heif=0 --set project=t-addon-unknown --add-on nope; then
+  check "add-on: an unknown one fails" false
+else
+  check "add-on: an unknown one fails, naming the ones there are" has "$work/err" "No add-on nope. The add-ons: depth-da3 matte-vitmatte"
+  check "add-on: and before any build" lacks "$STUB_LOG" "docker build"
+fi
+if run "$work/addon-core" '' --core "${answers[@]}" --set heif=0 --set project=t-addon-core --add-on depth-da3; then
+  check "add-on: without the masks module it fails" false
+else check "add-on: without the masks module it fails, saying so" has "$work/err" "they need the masks module"; fi
+: > "$STUB_LOG"
+addon="$work/addon"
+run "$addon" '' --all "${answers[@]}" --set heif=0 --set project=t-addon --add-on depth-da3 || cat "$work/err"
+check "add-on: exported by its recipe" \
+  grep -q -- "docker build -f $here/addons/depth-da3/Dockerfile --output type=local,dest=$addon/.addons-export/depth-da3 $here" "$STUB_LOG"
+check "add-on: then compiled into one program, into the install's addons/" \
+  grep -q -- "docker build -f $here/addons/Dockerfile --build-context onnx=$addon/.addons-export --build-arg ADD_ONS=depth-da3 --output type=local,dest=$addon/addons.new $here" "$STUB_LOG"
+check "add-on: after the image" bash -c '[ "$(grep "^docker build" "$1" | head -1 | grep -c addons/)" = 0 ]' _ "$STUB_LOG"
+check "add-on: the program in place" [ -f "$addon/addons/tonality-ml" ]
+check "add-on: and no build folder or export left" bash -c '[ ! -e "$1/addons.new" ] && [ ! -e "$1/.addons-export" ]' _ "$addon"
+check "add-on: mounted read-only at /addons" grep -q "\"$addon/addons:/addons:ro\"" "$addon/compose.yaml"
+check "add-on: remembered" [ "$(setting "$addon" add_ons)" = depth-da3 ]
+: > "$STUB_LOG"
+run "$addon" '' --yes || cat "$work/err"
+check "add-on: rebuilt with the image on the next run" grep -q -- "addons/depth-da3/Dockerfile" "$STUB_LOG"
+run "$addon" '' --yes --add-on none || cat "$work/err"
+check "add-on: none stops mounting it" lacks "$addon/compose.yaml" "/addons"
 
 # Without a terminal, a question without its answer fails rather than taking a default.
 if run "$work/no-answers" '' --core; then check "a missing answer fails" false

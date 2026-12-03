@@ -101,8 +101,10 @@ pub const INGEST_GENERATION: u32 = 6;
 /// the same file would now fill in, so it is read again without rebuilding a single proxy. 1 adds the lens
 /// correction the file carries and the lens's identity; 2 the Adobe RGB source space, read from EXIF; 3 a DNG's
 /// colour composed with its `AnalogBalance` and `CameraCalibration`, which is where Apple's ProRAW keeps its white;
-/// 4 the camera's exposure intent (Fujifilm's dynamic-range modes, `tonality_raw::intent`).
-pub const META_REVISION: u32 = 4;
+/// 4 the camera's exposure intent (Fujifilm's dynamic-range modes, `tonality_raw::intent`). 5 tells a RAW from a
+/// developed image by its content, not its name: a NEF first seen as `IMG_3888.jpeg` was cached as a developed
+/// image with no white balance, and every later name of the same bytes was developed green from it.
+pub const META_REVISION: u32 = 5;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -286,7 +288,8 @@ impl Worker {
             sessions: Mutex::new(Vec::new()),
             lensfun,
             #[cfg(feature = "masks")]
-            ml: ml::Ml::discover(&cache_for_ml).map(Arc::new),
+            // Warmed in the background when the models changed since the last start (`Ml::warm_in_background`).
+            ml: ml::Ml::discover(&cache_for_ml).map(Arc::new).inspect(|ml| ml.warm_in_background()),
         }))
     }
 
@@ -1243,6 +1246,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
     #[cfg(feature = "masks")]
     let routes = routes
         .route("/v1/models", get(models_status))
+        .route("/v1/activity", get(activity_handler))
         .route("/v1/assets/{key}/masks", get(masks_handler))
         .route("/v1/assets/{key}/masks/{name}", get(mask_handler));
     #[cfg(feature = "film")]
@@ -1352,7 +1356,18 @@ async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
 async fn models_status(State(w): State<Arc<Worker>>) -> Response {
     let image = w.ml.as_ref().map(|m| m.models_dir().to_path_buf());
     let user = models::user_dir(&w.cache);
-    Json(models::status(image.as_deref(), &user)).into_response()
+    Json(models::status(
+        image.as_deref(),
+        &user,
+        &models::add_ons_dir(),
+    ))
+    .into_response()
+}
+
+/// What the models are running now (`ml::Stage::json`), or `null`: the photo's processing note names it.
+#[cfg(feature = "masks")]
+async fn activity_handler(State(w): State<Arc<Worker>>) -> Response {
+    Json(w.ml.as_ref().and_then(|m| m.stage()).map(|s| s.json())).into_response()
 }
 
 #[cfg(feature = "masks")]

@@ -8,7 +8,7 @@ Download `tonality` for your platform (CI builds it: `.github/workflows/binary.y
 build it — see "From source". Then:
 
 ```sh
-./sidecar                                  # ~/Pictures, browser opened
+./tonality                                 # ~/Pictures, browser opened
 ./tonality serve ~/Photos /mnt/archive      # these folders; open the address it prints
 ./tonality serve --config tonality.toml      # deploy/tonality.toml.example
 ```
@@ -45,7 +45,7 @@ writes `compose.yaml` and `tonality.toml` in `deploy/installed/` (`--dir` for el
 starts it, waits for `/api/health` and checks that the server reports the modules that were ticked.
 When the clone is at a release tag and the choices are exactly one of the two published images — the core, or
 everything with the models, both without HEIC and with RAW decoding in the browser — it pulls that image
-(`ghcr.io/leosavard/immich-editor-core:<tag>` or `:<tag>-full`) instead of building; `--build` builds anyway,
+(`ghcr.io/leosavard/tonality-editor:<tag>` or `:<tag>-full`) instead of building; `--build` builds anyway,
 and a pull that fails (a private repository needs `docker login ghcr.io`) falls back to building.
 
 The answers are kept beside the compose file in `tonality.install`, plain `key=value` lines. A later run shows
@@ -80,6 +80,25 @@ git clone --recurse-submodules <repository>
 ./dev/run cargo build --release -p tonality --features embed-web
 # the binary: the container's $TONALITY_TARGET_DIR/release/sidecar, in the tonality-dev-cache volume
 ```
+
+### Rootless Podman
+
+The scripts call `docker`. On a host with rootless Podman and no Docker (Fedora Server, for one), put
+`dev/podman` first on the `PATH`: its `docker` runs `podman` and undoes the one difference that matters. `dev/run`
+hands new files back with `chown <your uid>`, and under rootless Podman your uid inside the container is a
+subordinate uid outside, so the files left you and git refused the repository ("dubious ownership").
+
+```sh
+systemctl --user enable --now podman.socket   # Compose talks to Podman through it
+sudo dnf install -y docker-compose              # `podman compose` hands over to it
+PATH="$PWD/dev/podman:$PATH" ./dev/bootstrap
+PATH="$PWD/dev/podman:$PATH" ./install --set user=0:0
+```
+
+`--set user=0:0` for the same reason: the container's root is you, so edits are written as your files; any other
+uid is a subordinate one on the host and can't write to your folders. An Intel or AMD GPU is `--set gpu=dri`
+(`/dev/dri/renderD128` is usually readable by everyone; nothing else is needed). For the container to come back
+after a reboot: `loginctl enable-linger $USER` and `systemctl --user enable podman-restart.service`.
 
 To build outside the container you need what `dev/Dockerfile` installs: Rust (edition 2024) with the
 `wasm32-unknown-unknown` target, Node 24, a C/C++ compiler, pkg-config, zlib and libjpeg headers, and a Vulkan

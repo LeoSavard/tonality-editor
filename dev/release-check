@@ -10,10 +10,12 @@
 # Stages, in order:
 #   gates    what CI runs (fmt; clippy and tests, core and full; tonality-ml; the generated TypeScript), plus the
 #            workspace tests on the software renderer (TONALITY_GPU=none), `npm run check` and `npm test`, and
-#            `cargo deny check licenses` when the dev image has cargo-deny
+#            `cargo deny check licenses` when the dev image has cargo-deny, and Clippy on the newest stable Rust
+#            (GitHub's runners move before the dev image does)
 #   parity   fixtures, native renders, the browser's renders on this GPU and on SwiftShader, both compared;
 #            levels-check
 #   install  dev/test-install, the installer against a stand-in docker
+#   addons   every recipe in addons/ exported from this checkout, and one tonality-ml compiled with all of them
 #   smoke    every case of dev/release/smoke.tsv, each profile against a fresh server: a fresh state, a fresh
 #            render cache and fresh copies of the fixtures (dev/release/fixtures.tsv); the Immich profiles also
 #            start the stand-in (web/scripts/immich-stub.mjs)
@@ -33,12 +35,13 @@
 #   source     full, Immich as a source of photos (stand-in with Alice's library)
 #   intake     full, sharing, picks and importing (stand-in with two photos of one name)
 #   rawimport  full, an editing folder that takes imports and no sign-in: a RAW decoded in the browser
+#   uploads    the module intake alone (no Immich code): an editing folder with no limit
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/dev/worktree.sh"
 cd "$here"
 
-stages="gates,parity,install,smoke,crawl"; profiles=""; only=""; list=0
+stages="gates,parity,install,addons,smoke,crawl"; profiles=""; only=""; list=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --stages) stages="$2"; shift 2 ;;
@@ -51,7 +54,7 @@ while [ $# -gt 0 ]; do
 done
 has() { case ",$1," in *",$2,"*) return 0 ;; *) return 1 ;; esac; }
 
-PROFILE_ORDER="none full standards core software signin source intake rawimport"
+PROFILE_ORDER="none full standards core software signin source intake rawimport uploads"
 cases() { grep -v '^#' dev/release/smoke.tsv | grep -v '^\s*$'; }
 selected() { # name profile → 0 when the case runs
   has "$stages" smoke || return 1
@@ -60,7 +63,7 @@ selected() { # name profile → 0 when the case runs
 }
 
 if [ "$list" = 1 ]; then
-  for s in gates parity install crawl; do has "$stages" "$s" && echo "stage $s"; done
+  for s in gates parity install addons crawl; do has "$stages" "$s" && echo "stage $s"; done
   cases | while IFS=$'\t' read -r name profile module script args; do
     selected "$name" "$profile" && printf 'smoke  %-20s %-10s %-7s %s\n' "$name" "$profile" "$module" "$script"
   done
@@ -108,16 +111,19 @@ fi
 if has "$stages" gates; then
   full="--features tonality/full,tonality-devtools/full"
   step gates fmt dev cargo fmt --all --check
-  step gates clippy-core dev cargo clippy --workspace --exclude tonality-ml --all-targets -- -D warnings
-  step gates test-core dev cargo test --workspace --exclude tonality-ml
-  step gates clippy-full dev cargo clippy --workspace --exclude tonality-ml --all-targets $full -- -D warnings
-  step gates test-full dev cargo test --workspace --exclude tonality-ml $full
-  step gates clippy-ml dev cargo clippy -p tonality-ml --all-targets -- -D warnings
-  step gates test-ml dev cargo test -p tonality-ml
+  step gates clippy-core dev cargo clippy --workspace --exclude 'tonality-ml*' --all-targets -- -D warnings
+  step gates test-core dev cargo test --workspace --exclude 'tonality-ml*'
+  step gates clippy-full dev cargo clippy --workspace --exclude 'tonality-ml*' --all-targets $full -- -D warnings
+  step gates test-full dev cargo test --workspace --exclude 'tonality-ml*' $full
+  step gates clippy-ml dev cargo clippy -p 'tonality-ml*' --all-targets -- -D warnings
+  step gates test-ml dev cargo test -p 'tonality-ml*'
   step gates generated-ts bash -c 'TONALITY_DEV_EXTRA="'"$extra"'" ./dev/run bash -c "TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p tonality-color --features ts export_bindings" && git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)'
-  step gates software-renderer env TONALITY_GPU=none TONALITY_DEV_EXTRA="$extra" ./dev/run cargo test --workspace --exclude tonality-ml
+  step gates software-renderer env TONALITY_GPU=none TONALITY_DEV_EXTRA="$extra" ./dev/run cargo test --workspace --exclude 'tonality-ml*'
   step gates web-check dev bash -c 'cd web && npm run check'
   step gates web-test dev bash -c 'cd web && npm test'
+  # The newest stable Rust, beside the dev image's pinned one: GitHub's runners move first, and a lint only the newer
+  # Clippy knows failed v0.1.0's CI (2026-12-01). Its own target folder, so the pinned build's stays warm.
+  step gates clippy-newest-rust dev bash -c 'rustup toolchain install stable --profile minimal -c clippy > /dev/null 2>&1; rustup run stable rustc --version && for f in "" "--features tonality/full,tonality-devtools/full"; do CARGO_TARGET_DIR="$TONALITY_TARGET_DIR-stable" rustup run stable cargo clippy -q --workspace --exclude "tonality-ml*" --all-targets $f -- -D warnings || exit 1; done'
   if dev cargo deny --version > /dev/null 2>&1; then
     step gates licenses dev cargo deny --all-features check licenses
   else
@@ -140,6 +146,24 @@ fi
 
 # ---------- install
 has "$stages" install && step install test-install ./dev/test-install
+
+# ---------- add-ons: every recipe still exports from this checkout, and one tonality-ml compiles with all of them in
+# it, its stamp naming them, this version and the converter (addons/README.md). The first export of one downloads and
+# converts its model; later ones reuse Docker's cache.
+if has "$stages" addons; then
+  version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+  converter="$(sed -n 's/^pub const CONVERTER: &str = "\(.*\)";/\1/p' crates/worker/src/models.rs)"
+  exports="$run/addons/onnx"; ids=""; listed=""
+  mkdir -p "$exports"
+  for recipe in addons/*/Dockerfile; do
+    id="$(basename "$(dirname "$recipe")")"
+    step addons "export-$id" bash -c 'docker build -q -f "$1" --output "type=local,dest=$2/$3" . && mv "$2/$3/$3.onnx" "$2/" && ls -la "$2/$3.onnx"' _ \
+      "$recipe" "$exports" "$id"
+    ids="$ids${ids:+,}$id"; listed="$listed${listed:+,}\"$id\""
+  done
+  step addons program bash -c 'docker build -q -f addons/Dockerfile --build-context "onnx=$1" --build-arg "ADD_ONS=$2" --output "type=local,dest=$3" . && grep -qF "{\"add_ons\":[$4],\"version\":\"$5\",\"converter\":\"$6\"}" "$3/add-on.json" && cat "$3/add-on.json" && ls -la "$3"' _ \
+    "$exports" "$ids" "$run/addons/program" "$listed" "$version" "$converter"
+fi
 
 # ---------- smoke and crawl, one server profile at a time
 free_port() { local p=$1; while ss -ltnH "sport = :$p" | grep -q .; do p=$((p + 1)); done; echo "$p"; }
@@ -183,7 +207,7 @@ for profile in $PROFILE_ORDER; do
     serve_env=(TONALITY_PORT="$port" TONALITY_LIBRARY="$run/$profile/library"
       TONALITY_STATE_DIR="/cache/core-wt/$TONALITY_WORKTREE/release/$stamp-$profile/state"
       TONALITY_RENDER_CACHE="/cache/core-wt/$TONALITY_WORKTREE/release/$stamp-$profile/render")
-    [ "$profile" = core ] || serve_env+=(TONALITY_FEATURES=full)
+    case "$profile" in core) ;; uploads) serve_env+=(TONALITY_FEATURES=intake) ;; *) serve_env+=(TONALITY_FEATURES=full) ;; esac
     [ -n "$gpu_env" ] && serve_env+=(TONALITY_GPU=none)
     serve_extra="$extra"
     if [ "$profile" = standards ]; then
