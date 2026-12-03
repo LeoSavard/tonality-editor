@@ -101,8 +101,10 @@ pub const INGEST_GENERATION: u32 = 6;
 /// the same file would now fill in, so it is read again without rebuilding a single proxy. 1 adds the lens
 /// correction the file carries and the lens's identity; 2 the Adobe RGB source space, read from EXIF; 3 a DNG's
 /// colour composed with its `AnalogBalance` and `CameraCalibration`, which is where Apple's ProRAW keeps its white;
-/// 4 the camera's exposure intent (Fujifilm's dynamic-range modes, `tonality_raw::intent`).
-pub const META_REVISION: u32 = 4;
+/// 4 the camera's exposure intent (Fujifilm's dynamic-range modes, `tonality_raw::intent`). 5 tells a RAW from a
+/// developed image by its content, not its name: a NEF first seen as `IMG_3888.jpeg` was cached as a developed
+/// image with no white balance, and every later name of the same bytes was developed green from it.
+pub const META_REVISION: u32 = 5;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
