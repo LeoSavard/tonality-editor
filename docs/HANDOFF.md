@@ -21,6 +21,36 @@ back"). Where it stands is the next section.
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
 
+## The ML lab's work (2026-12-03), branch `install-plan` — waiting on the owner
+
+The lab's handback (`tonality-ml-handback-2026-12-02.tar.gz`, at the main checkout's root; its README and
+SUMMARY.md) brought 13 commits to `crates/ml`, `crates/ml-models`, `addons/` and `dev/ml/`, the worker's credits
+patch and the lab's report (`docs/research/ml-cold-start.md`). Its `apply.sh` couldn't apply them: the lab was cut
+at about 242d0ce, before #25 and #28 changed the same files. They were cherry-picked from its `lab.bundle` instead,
+one by one, keeping both sides:
+
+- **#28's CPU path and the lab's GPU memory plan together.** On the CPU (Flex) nothing asks wgpu, CubeCL or
+  Vulkan about GPU memory (that would open the GPU the CPU was chosen to avoid): no pools, no budget, and every model
+  fits. The start line says where it runs and the memory: `GPU ready (discrete GPU …), f16; GPU memory: 14.8 GB
+  free for the models of 16.0 GB (the driver's count)`. `--device` and `--gpu-memory` both exist.
+- `tonality-ml check` passes `--device` to both halves. The lab's parity test runs where `tonality-ml` would; its
+  memory test on the GPU. `addons/template` is neither exported by the release check nor offered by the installer.
+- NOTICE and THIRD_PARTY_NOTICES.md: ash, CubeCL's persistence, the add-ons `subject-hr` and `subject-small`, the
+  recipes' build tools. `for-the-owner/sheets/` (pictures) stayed out, as the handback asks.
+
+**Checked here (RTX A4000):** every gate (fmt; Clippy core, full, ml, newest Rust; tests core, full, ml, software
+renderer; web; licences), the installer test, the add-ons stage (all four recipes export, and one `tonality-ml`
+compiles with them: subject-hr's export took 10 min and passed; it failed once 81 s in during a full run, cause not
+seen through `docker build -q`), and the smoke cases detail, export, models, mask-edges, peaking, masks-on-request
+and depth-edges. A 1 GB ceiling (`--gpu-memory 1`) refuses BiRefNet and names `subject-small`. A subject mask on the
+CPU against the GPU's: mean difference 0.015 %. **Not checked:** the models' parity test with recorded references
+(`TONALITY_ML_PARITY`; none on this machine), `tonality-ml check` on the live server's cache, a GPU of 8 GB or less.
+
+**The owner's decisions, from the lab's SUMMARY.md:** `subject-small` an add-on or shipped; how a new cache tunes
+(CubeCL level "full"); whether the worker passes `--gpu-memory` or `--rest-after`; the idle time (300 s); ViTMatte
+in f16 (left in f32); `subject-hr` in place of ViTMatte (the worker would send and ask for 2048 px); the words for
+the two new models' credits.
+
 ## Tonalité 0.1.1 (2026-12-02)
 
 The owner asked for the repository to be renamed `tonality-editor`, a first styled landing page, the open pull
