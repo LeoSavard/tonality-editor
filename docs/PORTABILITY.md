@@ -35,6 +35,28 @@ proxy is slower in proportion because lavapipe's fixed costs (dispatch, readback
 A machine with an integrated GPU (Intel Iris Xe, AMD Radeon 680M, Apple M-series) sits between these two. None
 was available to measure; do so before promising numbers.
 
+## The model masks (module `masks`)
+
+`tonality-ml` chooses where the models run (`--device`, or `TONALITY_ML_DEVICE`): `auto`, the default, takes a
+**discrete GPU** and runs on the **CPU** anywhere else, through burn's portable Flex backend (SIMD on x86 and
+ARM, all cores, no GPU driver involved). `gpu` and `cpu` force one or the other. On the CPU it runs in f32 and
+skips the warm-up, which only tunes and compiles GPU kernels.
+
+Why not every GPU: a model's single convolution can hold a GPU longer than the operating system allows one
+dispatch. Measured on an AMD Renoir iGPU (Ryzen 7 5700U class, RADV, Mesa 25.0 and 26.2 alike): BiRefNet's
+convolutions at 1024² take 0.4–0.6 s each there and some much longer, until one outlasts amdgpu's 10 s
+gfx-ring timeout; the kernel resets the GPU, and every program using it (the renderer included) loses its work.
+Windows' default watchdog (TDR) is 2 s. Raising the watchdog is a per-machine root setting, not a fix. Mesa's
+lavapipe is no way out either: Mesa 25.0 segfaults in `libvulkan_lvp.so` on BiRefNet's first kernels, and Mesa
+26.2 had not finished one subject mask after 15 minutes on 12 cores.
+
+The same machine, on the CPU (Flex, 2026-12-02, a 2.7 MP JPEG, long edge 1024): faces under 1 s, subject 39 s,
+parts 1 s, depth 3 s.
+
+If `tonality-ml` crashes during a request (a signal, or a panic: not the clean exit of an idle process), the
+worker writes `<cache>/ml/gpu-failed` and starts it with `--device cpu` from then on; deleting the file tries
+the GPU again.
+
 ## What is left, in order
 
 1. **Tile the full-resolution develop.** Export develops the whole frame at once: a 45 MP frame in RGBA32F is

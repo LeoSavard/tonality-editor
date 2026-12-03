@@ -113,8 +113,54 @@ pub fn keep_tuning_in(dir: &Path) {
     CubeClRuntimeConfig::try_set(config);
 }
 
+/// Where the models run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Compute {
+    /// A discrete GPU when there is one, the CPU otherwise ([`Compute::resolve`]).
+    Auto,
+    /// The GPU burn picks (Vulkan or Metal).
+    Gpu,
+    /// The CPU, through burn's portable Flex backend: no GPU driver involved.
+    Cpu,
+}
+
+impl Compute {
+    /// `Auto` decided for this machine, with the reason in words. Only a discrete GPU runs the models: on an
+    /// integrated one (shared memory, few compute units) a single convolution of BiRefNet's at 1024² outlasts
+    /// the operating system's GPU watchdog — amdgpu's 10 s on Linux, 2 s by default on Windows (TDR) — and the
+    /// GPU is reset under every program using it, the renderer included. Measured on an AMD Renoir iGPU (RADV,
+    /// Mesa 25 and 26 alike). A software renderer is a CPU already, and a slower one than Flex for this work.
+    pub fn resolve(self) -> (Compute, String) {
+        match self {
+            Compute::Gpu | Compute::Cpu => (self, "as asked".into()),
+            Compute::Auto => match discrete_gpu() {
+                Some(name) => (Compute::Gpu, format!("discrete GPU {name}")),
+                None => (Compute::Cpu, "no discrete GPU".into()),
+            },
+        }
+    }
+}
+
+/// The adapter burn would take, when it is a discrete GPU: its name.
+fn discrete_gpu() -> Option<String> {
+    pollster::block_on(async {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL;
+        let adapter = wgpu::Instance::new(desc)
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                ..Default::default()
+            })
+            .await
+            .ok()?;
+        let info = adapter.get_info();
+        (info.device_type == wgpu::DeviceType::DiscreteGpu).then_some(info.name)
+    })
+}
+
 pub struct Ml {
     device: Device,
+    cpu: bool,
     dir: PathBuf,
     half: bool,
     yunet: Option<yunet::Model>,
@@ -128,10 +174,17 @@ pub struct Ml {
 }
 
 impl Ml {
-    /// Opens the GPU; models load from `dir` when first used.
-    pub fn new(dir: &Path, precision: Precision) -> Result<Self> {
-        let mut device: Device = burn::backend::wgpu::WgpuDevice::default().into();
-        if precision == Precision::Auto {
+    /// Opens the GPU, or the CPU (`compute` already resolved: `Gpu` or `Cpu`); models load from `dir` when first
+    /// used.
+    pub fn new(dir: &Path, precision: Precision, compute: Compute) -> Result<Self> {
+        let cpu = compute == Compute::Cpu;
+        let mut device: Device = if cpu {
+            burn::backend::flex::FlexDevice.into()
+        } else {
+            burn::backend::wgpu::WgpuDevice::default().into()
+        };
+        // f16 only on a GPU: the CPU's gemm gains little from it, and BiRefNet's masks were measured in f16 on GPUs.
+        if precision == Precision::Auto && !cpu {
             // Refused when the GPU lacks f16, and when the device was configured before (a second `Ml`).
             let _ = device.configure(FloatDType::F16);
         }
@@ -144,6 +197,7 @@ impl Ml {
         let half = dtype == DType::F16;
         Ok(Self {
             device,
+            cpu,
             dir: dir.to_path_buf(),
             half,
             yunet: None,
@@ -159,6 +213,11 @@ impl Ml {
 
     pub fn half(&self) -> bool {
         self.half
+    }
+
+    /// Running on the CPU: nothing to tune or compile, so nothing to warm.
+    pub fn on_cpu(&self) -> bool {
+        self.cpu
     }
 
     /// Faces with a score of at least 0.6, best first.
@@ -366,6 +425,10 @@ impl Ml {
 
     /// Loads every model and runs it once, so the kernels are compiled and tuned before anyone waits on them.
     pub fn warm(&mut self) -> Result<()> {
+        // What warming buys is the GPU's tuned kernels and compiled shaders; the CPU has neither.
+        if self.cpu {
+            return Ok(());
+        }
         let grey = vec![128u8; 64 * 48 * 3];
         let picture = Picture {
             width: 64,
