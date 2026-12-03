@@ -32,6 +32,10 @@ pub struct Planes {
     pub height: u32,
     pub channels: u32,
     pub data: Vec<u8>,
+    /// The models that made them, by id, as `tonality-ml` says in its reply (`madeBy`; crates/ml/src/main.rs):
+    /// which ones answer a task depends on the room the GPU had when it was asked. `None` from a program that
+    /// doesn't say.
+    pub made_by: Option<String>,
 }
 
 /// One face; positions are fractions of the picture (mirrors `tonality_ml::Face`).
@@ -112,6 +116,22 @@ fn describe(task: &str, add_ons: &[String]) -> (String, String) {
     (model.to_string(), words.to_string())
 }
 
+/// A model, or the two that made a mask together, in the editor's words: from the id `tonality-ml` gives in a
+/// reply's `madeBy`. One this list doesn't know yet is credited by its id, not by a guess.
+fn credit(made_by: &str) -> String {
+    match made_by {
+        "subject-hr" => "BiRefNet HR-matting",
+        "birefnet+matte-vitmatte" => "BiRefNet, its edges refined by ViTMatte",
+        "birefnet" => "BiRefNet",
+        "subject-small" => "BiRefNet at 768 × 768, for want of GPU memory",
+        "depth-da3" => "Depth Anything 3 Metric-Large",
+        "depth" => "Depth Anything V2 Small",
+        "multiclass" => "MediaPipe multi-class segmentation",
+        other => other,
+    }
+    .to_string()
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -186,7 +206,9 @@ impl Ml {
         &self.add_ons
     }
 
-    /// The models behind each mask, in the editor's words: what its panel credits them with.
+    /// The models behind each mask, in the editor's words: what its panel credits them with. By the add-ons
+    /// installed, which is the best to be said of a `tonality-ml` that doesn't name the models in its replies;
+    /// for one that does, [`Ml::credits`].
     pub fn made_by(&self) -> std::collections::BTreeMap<String, String> {
         let has = |id: &str| self.add_ons.iter().any(|a| a == id);
         let depth = if has("depth-da3") {
@@ -217,6 +239,37 @@ impl Ml {
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
         .collect()
+    }
+
+    /// The models behind each mask of one photo, in the editor's words, by what `tonality-ml` said made its
+    /// subject, its parts and its depth (`Planes::made_by`). With add-ons, which model answers a task depends on
+    /// the room the GPU had when it was asked (`tonality_ml::memory`), so the add-ons installed don't say: the
+    /// same server credits BiRefNet HR for one photo and BiRefNet for the next. What a program that doesn't name
+    /// its models made is credited as before ([`Ml::made_by`]).
+    pub fn credits(
+        &self,
+        subject: &Planes,
+        parts: &Planes,
+        depth: &Planes,
+    ) -> std::collections::BTreeMap<String, String> {
+        let mut credits = self.made_by();
+        if let Some(by) = &subject.made_by {
+            credits.insert("subject".to_string(), credit(by));
+        }
+        if let Some(by) = &parts.made_by {
+            for name in ["skin", "face-skin", "body-skin", "hair", "clothes"] {
+                credits.insert(name.to_string(), credit(by));
+            }
+        }
+        if let Some(by) = &depth.made_by {
+            let model = credit(by);
+            credits.insert(
+                "sky".to_string(),
+                format!("{model}'s farthest plane, its edges from the photo"),
+            );
+            credits.insert("depth".to_string(), model);
+        }
+        credits
     }
 
     /// The request the models are running now, if any.
@@ -344,6 +397,7 @@ impl Ml {
             height: dim("height")?,
             channels: dim("channels")?,
             data,
+            made_by: reply["madeBy"].as_str().map(str::to_string),
         })
     }
 
@@ -536,5 +590,65 @@ mod tests {
             ml.needs_warming(),
             "an add-on's weights appeared beside the program"
         );
+    }
+
+    /// A mask is credited to the model the program says made it, whatever the add-ons installed would have run;
+    /// one from a program that doesn't say, as before.
+    #[test]
+    fn credits_the_models_that_answered() {
+        let ml = Ml {
+            program: PathBuf::new(),
+            models: PathBuf::new(),
+            cache: PathBuf::new(),
+            running: Mutex::new(None),
+            add_ons: vec!["depth-da3".to_string(), "matte-vitmatte".to_string()],
+            stage: Mutex::new(None),
+        };
+        let by = |made_by: Option<&str>| Planes {
+            width: 1,
+            height: 1,
+            channels: 1,
+            data: vec![0],
+            made_by: made_by.map(str::to_string),
+        };
+        // No room for the add-ons' models when this photo was asked for: the smaller ones answered.
+        let credits = ml.credits(
+            &by(Some("subject-small")),
+            &by(Some("multiclass")),
+            &by(Some("depth")),
+        );
+        assert_eq!(
+            credits["subject"],
+            "BiRefNet at 768 × 768, for want of GPU memory"
+        );
+        assert_eq!(credits["depth"], "Depth Anything V2 Small");
+        assert_eq!(
+            credits["sky"],
+            "Depth Anything V2 Small's farthest plane, its edges from the photo"
+        );
+        for part in ["skin", "face-skin", "body-skin", "hair", "clothes"] {
+            assert_eq!(credits[part], "MediaPipe multi-class segmentation");
+        }
+        assert_eq!(credits["faces"], "YuNet");
+        // Room for them, and for a model no add-on listed here installs.
+        let credits = ml.credits(&by(Some("subject-hr")), &by(None), &by(Some("depth-da3")));
+        assert_eq!(credits["subject"], "BiRefNet HR-matting");
+        assert_eq!(credits["depth"], "Depth Anything 3 Metric-Large");
+        let credits = ml.credits(&by(Some("birefnet+matte-vitmatte")), &by(None), &by(None));
+        assert_eq!(
+            credits["subject"],
+            "BiRefNet, its edges refined by ViTMatte"
+        );
+        // A model this worker has no words for yet: its id.
+        let credits = ml.credits(&by(Some("subject-next")), &by(None), &by(None));
+        assert_eq!(credits["subject"], "subject-next");
+        // A program that doesn't say: by the add-ons, with the same names as ever.
+        let credits = ml.credits(&by(None), &by(None), &by(None));
+        assert_eq!(credits, ml.made_by());
+        assert_eq!(
+            credits["subject"],
+            "BiRefNet, its edges refined by ViTMatte"
+        );
+        assert_eq!(credits.len(), 9);
     }
 }
