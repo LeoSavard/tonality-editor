@@ -39,7 +39,8 @@ fn setup() -> Option<(Ml, Vec<u8>)> {
         return None;
     }
     Some((
-        Ml::new(&models, Precision::Auto).expect("GPU"),
+        // Where `tonality-ml` itself would run them, so a machine without a discrete GPU tests the CPU path.
+        Ml::new(&models, Precision::Auto, Compute::Auto.resolve().0).expect("a device"),
         photo.unwrap(),
     ))
 }

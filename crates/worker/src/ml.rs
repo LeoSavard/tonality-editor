@@ -125,6 +125,22 @@ fn on_path(program: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// Whether `child` ended other than by exiting cleanly: a signal (a segfault, an abort) or a failure code (a
+/// panic). An idle `tonality-ml` exits cleanly on its own, and a request can meet it just as it does; that is not
+/// a crash. One still running after its socket failed is ended here, and counts as one.
+fn ended_abnormally(child: &mut Child) -> bool {
+    for _ in 0..20 {
+        match child.try_wait() {
+            Ok(Some(status)) => return !status.success(),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(_) => return true,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    true
+}
+
 impl Ml {
     /// The program from `TONALITY_ML` or the `PATH`, the weights from `TONALITY_ML_MODELS` or the image's
     /// default. `None` when either is missing. `cache` is where it keeps tuned kernels and compiled shaders.
@@ -213,14 +229,28 @@ impl Ml {
         &self.models
     }
 
+    /// Written when `tonality-ml` crashed in the middle of a request: from then on it runs on the CPU, at every
+    /// start, until the file is deleted. A crash there is most likely the GPU (a driver fault, or the operating
+    /// system's watchdog resetting a GPU that one dispatch held too long, which also costs every other program on
+    /// it its work), and trying again would do the same to the next photo.
+    fn gpu_failed_marker(&self) -> PathBuf {
+        self.cache.join("gpu-failed")
+    }
+
     fn start(&self) -> Result<Running> {
         let (ours, theirs) = UnixStream::pair()?;
-        let child = Command::new(&self.program)
+        let mut command = Command::new(&self.program);
+        command
             .arg("serve")
             .arg("--models")
             .arg(&self.models)
             .arg("--cache")
-            .arg(&self.cache)
+            .arg(&self.cache);
+        // Otherwise `tonality-ml` chooses (`TONALITY_ML_DEVICE`, else a discrete GPU or the CPU).
+        if self.gpu_failed_marker().is_file() {
+            command.arg("--device").arg("cpu");
+        }
+        let child = command
             .stdin(Stdio::from(OwnedFd::from(theirs)))
             .spawn()
             .with_context(|| format!("starting {}", self.program.display()))?;
@@ -275,7 +305,20 @@ impl Ml {
                     return Ok(reply);
                 }
                 Err(e) if attempt == 0 => {
-                    tracing::info!("tonality-ml went away ({e:#}); starting it again");
+                    let crashed = ended_abnormally(&mut r.child);
+                    if crashed && !self.gpu_failed_marker().is_file() {
+                        tracing::warn!(
+                            "tonality-ml crashed during {task} ({e:#}); the models run on the CPU from now on (delete {} to try the GPU again)",
+                            self.gpu_failed_marker().display()
+                        );
+                        if let Err(e) = std::fs::create_dir_all(&self.cache).and_then(|()| {
+                            std::fs::write(self.gpu_failed_marker(), format!("{e:#}\n"))
+                        }) {
+                            tracing::warn!("couldn't remember it: {e}");
+                        }
+                    } else {
+                        tracing::info!("tonality-ml went away ({e:#}); starting it again");
+                    }
                     *running = None;
                 }
                 Err(e) => {
@@ -443,6 +486,22 @@ fn exchange(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only a crash moves the models to the CPU; the clean exit an idle `tonality-ml` makes on its own doesn't.
+    #[test]
+    fn a_crash_is_told_from_an_idle_exit() {
+        let run = |script: &str| {
+            let mut child = Command::new("sh").arg("-c").arg(script).spawn().unwrap();
+            ended_abnormally(&mut child)
+        };
+        assert!(!run("exit 0"), "an idle exit");
+        assert!(run("exit 101"), "a panic");
+        assert!(run("kill -SEGV $$"), "a segfault");
+        assert!(
+            run("sleep 30"),
+            "still running after its socket failed: ended, and counted"
+        );
+    }
 
     /// Warmed once per program and weights: again when either changes, an add-on's weights beside its program too.
     #[test]
