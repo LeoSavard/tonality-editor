@@ -157,6 +157,8 @@ if has "$stages" addons; then
   mkdir -p "$exports"
   for recipe in addons/*/Dockerfile; do
     id="$(basename "$(dirname "$recipe")")"
+    # addons/template is the recipe to copy for a new model, with placeholders where a model's names go.
+    [ "$id" = template ] && continue
     step addons "export-$id" bash -c 'docker build -q -f "$1" --output "type=local,dest=$2/$3" . && mv "$2/$3/$3.onnx" "$2/" && ls -la "$2/$3.onnx"' _ \
       "$recipe" "$exports" "$id"
     ids="$ids${ids:+,}$id"; listed="$listed${listed:+,}\"$id\""

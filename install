@@ -798,8 +798,9 @@ if [[ -n "$add_ons_flag" ]]; then
 fi
 IFS=, read -ra add_ons <<< "${S[add_ons]:-}"
 for id in "${add_ons[@]}"; do
-  [[ -f "$here/addons/$id/Dockerfile" ]] \
-    || die "No add-on $id. The add-ons: $(for d in "$here"/addons/*/Dockerfile; do basename "$(dirname "$d")"; done | tr '\n' ' ')"
+  # addons/template is the recipe to copy for a new model, not an add-on.
+  [[ -f "$here/addons/$id/Dockerfile" && "$id" != template ]] \
+    || die "No add-on $id. The add-ons: $(for d in "$here"/addons/*/Dockerfile; do d="$(basename "$(dirname "$d")")"; [[ "$d" == template ]] || echo "$d"; done | tr '\n' ' ')"
 done
 
 # The build.

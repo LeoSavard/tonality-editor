@@ -159,7 +159,9 @@ fn parity_with_onnx_runtime() {
             let models = std::env::var_os("TONALITY_ML_MODELS")
                 .map(PathBuf::from)
                 .unwrap_or(root.join("target/ml-models"));
-            let mut ml = Ml::new(&models, Precision::Auto).expect("GPU");
+            // Where `tonality-ml` itself would run them: the CPU is held to the same references.
+            let mut ml =
+                Ml::new(&models, Precision::Auto, Compute::Auto.resolve().0).expect("a device");
             let (mut ran, mut past) = (0, Vec::new());
             for json in parity::Reference::all(&references).expect("the references") {
                 let reference = parity::Reference::read(&json).expect("a reference");
@@ -302,7 +304,8 @@ fn needs_the_gpu_memory_its_policy_says() {
             let cache =
                 std::env::temp_dir().join(format!("tonality-ml-needs-{}", std::process::id()));
             keep_tuning_in(&cache);
-            let mut ml = Ml::new(&models, Precision::Auto).expect("GPU");
+            // What each model takes of the GPU: measured on the GPU, whatever `auto` would choose here.
+            let mut ml = Ml::new(&models, Precision::Auto, Compute::Gpu).expect("GPU");
             let total = ml.gpu.total;
             let recorded: Vec<parity::Reference> = parity::Reference::all(&references)
                 .expect("the references")

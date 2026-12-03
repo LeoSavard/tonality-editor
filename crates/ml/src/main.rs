@@ -350,6 +350,12 @@ fn check(cli: &Cli, references: Option<&Path>, only: &[String]) -> Result<()> {
         if cli.f32 {
             command.arg("--f32");
         }
+        // Both halves where this check runs: `auto` would otherwise be decided again in each, and `cpu` lost.
+        command.arg("--device").arg(match cli.device {
+            Device::Auto => "auto",
+            Device::Gpu => "gpu",
+            Device::Cpu => "cpu",
+        });
         if let Some(gb) = cli.gpu_memory {
             command.arg("--gpu-memory").arg(gb.to_string());
         }
