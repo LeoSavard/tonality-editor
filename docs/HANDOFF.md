@@ -21,6 +21,29 @@ back"). Where it stands is the next section.
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
 
+## Tonalité 0.1.1 (2026-12-02)
+
+The owner asked for the repository to be renamed `tonality-editor`, a first styled landing page, the open pull
+requests merged in order, and 0.1.1 released once all was merged and clean.
+
+- **Merged into `ux-build`, in order:** #24, #25, #27, #28, #29 (the section below). Each merged cleanly; the result
+  is the tree `install/beelink` already ran. #28 was checked to take the GPU path on a discrete GPU (the release
+  check's log: `GPU ready (discrete GPU NVIDIA RTX A4000)`), which its own test could not.
+- **Then, on `install-plan`, into `main` with `ux-build`:** the repository's new name where code names it (the
+  installer's registry, its test, the crate's `repository`; images are published as
+  `ghcr.io/leosavard/tonality-editor`, since the image workflow names them after the repository; v0.1.0 stays under
+  the old name); a README with a banner in the style guide's tokens (`docs/readme/banner.svg`, no photographs);
+  the full build's tests, which did not compile since Uploads became a module (ce175a4); two unused dependencies
+  the newest Clippy refuses; four smoke tests brought to "masks on request"; the version.
+- **Release check on the merged result (RTX A4000):** every gate passes (fmt, Clippy core/full/ml and newest Rust,
+  tests core/full/ml/software renderer, web check and tests, licences), the installer test, parity, the crawl and
+  all smoke cases but two, the two waiting on the owner below ("Waiting on the owner (both colour, so not
+  changed)"): `local` (Clarity's strength) and `raw-parity` (a DNG's embedded profile in the browser). `defringe`
+  failed once in the long run and passed alone, before and after the merges: a timing flake, not fixed.
+- **A question for the owner, found on the way:** Focus peaking's eye ratings and its Subject toggle need the masks,
+  which since "masks on request" come only after "ML-assisted masks". Pressing Focus peaking alone shows no eyes.
+  Should Focus peaking ask the models itself, as Depth's button does?
+
 ## The first install on an AMD iGPU (2026-12-02), branch `install/beelink`
 
 The owner installed the full build on a headless mini PC (AMD Ryzen, Radeon iGPU, Fedora Server, rootless Podman,
