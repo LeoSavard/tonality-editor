@@ -141,6 +141,15 @@ models they fetch:
   Adobe's Composition-1k, whose dataset terms are understood to limit models trained on it to non-commercial use:
   the reason it is an add-on, built by each server for its own use. Paper: Yao et al., "ViTMatte: Boosting Image
   Matting with Pretrained Plain Vision Transformers", Information Fusion, 2024.
+- **BiRefNet HR-matting** (add-on `subject-hr`, 2048 × 2048) — MIT by its model card, which doesn't state its
+  training data. Copyright Peng Zheng and contributors. Weights and code
+  https://huggingface.co/ZhengPeng7/BiRefNet_HR-matting (revision `5d6b6f8`), exported to ONNX in the recipe.
+- **BiRefNet lite** (add-on `subject-small`, 768 × 768: the shipped model's network, for a GPU the shipped graph
+  doesn't fit) — MIT. Copyright Peng Zheng and contributors. Weights and code
+  https://huggingface.co/ZhengPeng7/BiRefNet_lite (revision `aa62cd8`), exported to ONNX in the recipe. Paper for
+  both: Zheng et al., "Bilateral Reference for High-Resolution Dichotomous Image Segmentation", CAAI AIR, 2024.
+- The recipes' build images (not shipped) use PyTorch (BSD-3-Clause), ONNX Runtime (MIT), onnxscript (MIT), timm
+  (Apache-2.0), kornia (Apache-2.0) and einops (MIT).
 
 ## exrs (`exr` crate) — BSD-3-Clause
 Copyright (c) 2020 Johannes Vollmer and contributors. Used unmodified from crates.io to write OpenEXR files

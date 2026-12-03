@@ -29,7 +29,8 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
   `merge` module's tools).
 - wgpu and naga — the wgpu contributors (MIT OR Apache-2.0).
 - burn and CubeCL — Tracel AI and the burn contributors (MIT OR Apache-2.0): the machine-learning runtime in
-  tonality-ml (the `masks` module).
+  tonality-ml (the `masks` module), with CubeCL's `persistence` store for the kernels it compiles.
+- ash — the ash contributors (MIT OR Apache-2.0): tonality-ml asks Vulkan how much GPU memory is free.
 - YuNet face detector — Shiqi Yu, via OpenCV Zoo (MIT).
 - BiRefNet — Peng Zheng and contributors (MIT), as exported to ONNX by onnx-community.
 - MediaPipe multi-class selfie segmentation — Google (Apache-2.0).
@@ -38,5 +39,9 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
   add-on recipe addons/depth-da3 on the server that asks for it; not distributed with Tonalité.
 - ViTMatte — Hust Vision Lab (code MIT; weights marked Apache-2.0, trained on Adobe's Composition-1k): fetched and
   built by the add-on recipe addons/matte-vitmatte on the server that asks for it; not distributed with Tonalité.
+- BiRefNet HR-matting and BiRefNet lite from its publisher — Peng Zheng and contributors (MIT): fetched and built by
+  the add-on recipes addons/subject-hr and addons/subject-small; not distributed with Tonalité. The recipes' build
+  images use PyTorch (BSD-3-Clause), ONNX Runtime (MIT), onnxscript (MIT), timm (Apache-2.0), kornia (Apache-2.0)
+  and einops (MIT); none of them is shipped.
 - ts-rs — Aleph Alpha GmbH and contributors (MIT): generates the web app's TypeScript for the edit types.
 - Temml — Ron Kok and contributors (MIT): turns the glossary's formulas into MathML when the web app is built.
