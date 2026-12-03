@@ -49,7 +49,39 @@ CPU against the GPU's: mean difference 0.015 %. **Not checked:** the models' par
 **The owner's decisions, from the lab's SUMMARY.md:** `subject-small` an add-on or shipped; how a new cache tunes
 (CubeCL level "full"); whether the worker passes `--gpu-memory` or `--rest-after`; the idle time (300 s); ViTMatte
 in f16 (left in f32); `subject-hr` in place of ViTMatte (the worker would send and ask for 2048 px); the words for
-the two new models' credits.
+the two new models' credits. Each with its options and a recommendation: the owner's doc "ML lab handback: seven
+decisions" (claude.ai, 2026-12-03).
+
+**On the server, 2026-12-03 (RTX A4000).** Live rebuilt from `install-plan` with every module and the four add-ons
+(`./install --dir ~/tonality-live --yes --add-on depth-da3,matte-vitmatte,subject-hr,subject-small`; the image
+before is `previous`, `./install --back` returns to it). Its first warm-up took 163 s.
+
+- **Cold start:** a full mask set from a cold `tonality-ml`, live's program on a copy of live's cache
+  (`crates/ml/examples/maskset.rs`, 5 runs): **8.7 s** (about 30 s before), warm 5.2 s. Subject 5.1 / 3.3 s by
+  `subject-hr`, depth 2.6 / 1.0 s by Depth Anything 3, parts and faces 0.4 s each.
+- **`tonality-ml check` on live's cache** with every reference below: the kept kernels are what fresh ones give, to
+  the bit, in all 16 cases.
+- **Accuracy against ONNX Runtime**, all eight models on the synthetic picture and on a portrait with one face
+  (`crawl/2026/phone/DSC_0094.JPG`; references recorded with onnxruntime 1.23.2, kept locally, not committed):
+  within limits but for **BiRefNet lite in f16 on the portrait** (logits mean 0.087 > 0.06, p99 2.05 > 1; in the
+  mask 0.33 % of pixels past 4/255, 0.06 % past 16/255, 0.14 at worst). In f32 on the CPU it matches exactly: the
+  lab's limits came from other pictures on another GPU. f32 or wider limits is the owner's call (it changes masks);
+  until then the parity test can't gate a release.
+- **GPU memory:** exporting a ~24 MP NEF beside a mask set, the renderer peaked at 2.1 GB, the stock masks at 4.4 GB;
+  live's set with `subject-hr` is about 7.2 GB. About 9.3 of 16 GB: no ceiling needed on this GPU today.
+- **Live now makes its subject masks with `subject-hr`** (the memory plan prefers it when it fits) from the 1024 px
+  the worker sends: about 1 s slower than BiRefNet lite + ViTMatte, for no gain until the worker sends 2048
+  (decision 6). Taking it off live until then is `./install --dir ~/tonality-live --yes --add-on
+  depth-da3,matte-vitmatte,subject-small`.
+- **Fixed on the way:** the installer stopped at the first add-on, the lab's recipes now leaving their references
+  beside the graph (kept in `<install>/addons/references/`, tested); `tonality-ml check` said to delete sound kernels
+  when only a precision limit failed (each finding has its own sentence now).
+
+Still open from before the brief (the owner's doc, "Left undone from before the brief"): the processing note names
+the model from the add-ons installed, not the one the memory plan ran; the parity test and `onnxfix` tests aren't
+in the periodic check; Depth Anything 3's metric depth is unused (lens blur and haze in metres, a 3:2 input, the
+owner's A/B); matting step 3 (depth snapped to the matte); CorridorKey 2.0 answered in chat only (not an option:
+green-screen video, PyTorch only, CC BY-NC-SA).
 
 ## Tonalité 0.1.1 (2026-12-02)
 
