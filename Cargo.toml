@@ -12,7 +12,7 @@ members = [
 edition = "2024"
 license = "Apache-2.0"
 version = "0.1.0"
-repository = "https://github.com/LeoSavard/immich-editor-core"
+repository = "https://github.com/LeoSavard/tonality-editor"
 
 [workspace.dependencies]
 anyhow = "1"

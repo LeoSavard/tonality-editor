@@ -841,7 +841,7 @@ fi
 published=""
 if (( ! build )); then
   release="${TONALITY_INSTALL_RELEASE-$(git -C "$here" describe --tags --exact-match HEAD 2>/dev/null || true)}"
-  registry="${TONALITY_INSTALL_REGISTRY:-ghcr.io/leosavard/immich-editor-core}"
+  registry="${TONALITY_INSTALL_REGISTRY:-ghcr.io/leosavard/tonality-editor}"
   plain=1
   for id in "${sw_ids[@]}"; do
     k="$(key_of "$id")"; d=0; [[ "${sw_default[$id]}" == true ]] && d=1

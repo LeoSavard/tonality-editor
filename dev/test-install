@@ -224,14 +224,14 @@ check "--back twice returns" [ "$(cat "$images/tonality_installed-t-chosen")" = 
 
 # A published image is pulled when the clone is at its release and the choices are exactly that image's.
 version="$(awk -F'"' '/^\[workspace.package\]/ { p = 1 } p && /^version = / { print $2; exit }' "$here/Cargo.toml")"
-release="v$version" pullable="immich-editor-core:v$version"
+release="v$version" pullable="tonality-editor:v$version"
 : > "$STUB_LOG"
 run "$work/pull-all" '' --all "${answers[@]}" --set heif=0 --set project=t-pull-all || { cat "$work/err"; exit 1; }
-check "pull: everything, no HEIC, at a release: pulled" has "$STUB_LOG" "docker pull ghcr.io/leosavard/immich-editor-core:v$version-full"
+check "pull: everything, no HEIC, at a release: pulled" has "$STUB_LOG" "docker pull ghcr.io/leosavard/tonality-editor:v$version-full"
 check "pull: and not built" lacks "$STUB_LOG" "docker build"
 : > "$STUB_LOG"
 run "$work/pull-core" '' --core "${answers[@]}" --set heif=0 --set browser_raw=1 --set project=t-pull-core
-check "pull: the core at a release: pulled" grep -qx "docker pull ghcr.io/leosavard/immich-editor-core:v$version" "$STUB_LOG"
+check "pull: the core at a release: pulled" grep -qx "docker pull ghcr.io/leosavard/tonality-editor:v$version" "$STUB_LOG"
 : > "$STUB_LOG"
 run "$work/pull-heif" '' --all "${answers[@]}" --set heif=1 --set project=t-pull-heif
 check "pull: with HEIC on, built" bash -c 'grep -q "^docker build" "$1" && ! grep -q "^docker pull" "$1"' _ "$STUB_LOG"

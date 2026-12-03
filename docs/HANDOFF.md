@@ -9,7 +9,7 @@ The **core** of Tonalité, cut from the original project (`/home/leosavard/Claud
 at 57cc893, left untouched): the raw developer, one person, folders, one process. Everything else the original
 had — Immich, sign-in, model masks, depth, colour film, merges, soft proofing, migrations, the phone app — is
 listed in MODULES.md with where it lives and where it would plug back in. The repository is
-`LeoSavard/immich-editor-core` on GitHub (private); work lands on `main` through pull requests.
+`LeoSavard/tonality-editor` on GitHub (private); work lands on `main` through pull requests.
 
 **The integration plan ([INTEGRATION-PLAN.md](INTEGRATION-PLAN.md)) has run to its STOP line**: the left-out
 modules come back onto the core one pull request each, behind cargo features (MODULES.md, "How a module comes
