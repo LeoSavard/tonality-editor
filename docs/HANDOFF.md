@@ -1,7 +1,7 @@
 # Handoff
 
 Where the work stands, what waits on the owner, and what comes next, in order. Read this first; then
-ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-11-15.
+ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-12-02.
 
 ## What this repository is
 
@@ -20,6 +20,38 @@ back"). Where it stands is the next section.
 **What comes next is [INTEGRATION-PLAN-2.md](INTEGRATION-PLAN-2.md)**: deleting history from a node, then film
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
+
+## The first install on an AMD iGPU (2026-12-02), branch `install/beelink`
+
+The owner installed the full build on a headless mini PC (AMD Ryzen, Radeon iGPU, Fedora Server, rootless Podman,
+reached through `tailscale serve`), with uploads and no Immich. Four problems surfaced; each has a pull request
+against `ux-build`, and `install/beelink` is `ux-build` with all four merged: what that server runs.
+
+- **#24, formats by content.** An iPhone saved a NEF as `IMG_3888.jpeg`. Chosen by extension, it was read as a
+  developed JPEG and its metadata (no white balance) cached under its SHA-1; the same bytes uploaded again as
+  `_D5N5776.NEF` were then developed green. The first bytes now decide; `META_REVISION` 5 re-reads the cache.
+- **#25, CUBECL_* variables.** `keep_tuning_in` replaced CubeCL's configuration and every `CUBECL_*` variable with
+  it; they apply again. That is what made the masks' failure visible (PORTABILITY.md, "Measured (2026-12-02)").
+- **#27, uploads under two names.** The editing folder's list was keyed by asset key; two files with the same
+  bytes threw `each_key_duplicate` and the whole "From this device" section, import button included, vanished.
+- **#28, model masks on any machine.** On the iGPU one BiRefNet convolution outlasts amdgpu's 10 s watchdog and the
+  GPU is reset (the renderer's work with it); on lavapipe Mesa 25 segfaults. `tonality-ml` now runs on a discrete
+  GPU or else on the CPU (burn Flex), and a crash pins it to the CPU (`<cache>/ml/gpu-failed`). About 40 s for all
+  seven masks on that CPU. #26 (masks off on a software renderer) is closed, superseded.
+
+On that server: the renderer on the iGPU (`gpu=dri`, a NEF's first proxy 1.0 s against 3.5 s on lavapipe), the
+masks on the CPU. Rootless Podman needs `dev/podman` first on the `PATH` (INSTALL.md, "Rootless Podman").
+
+Left open, found on the way:
+- `DELETE /api/intake/folder/{key}` names a photo by asset key, so with the same bytes under two names it can't say
+  which file goes. Remove by the file (`at`) instead.
+- The browser's `developOnDevice` (`web/src/lib/local/develop.ts`) still tells a RAW by its extension; a RAW
+  called `.jpeg` falls back to the server, which is now right, but the browser could sniff as the server does.
+- That D5 NEF shows no lens in Tonalité, though ExifTool reads `LensID: AF Micro-Nikkor 60mm f/2.8D` (a screw-drive
+  lens with a CPU chip); LibRaw's lens field is empty for it, so no lens correction is offered. Not looked into.
+- #28 is untested on a discrete GPU (still the GPU path, unchanged) and on Windows, whose default watchdog (TDR,
+  2 s) is shorter than Linux's; the crash fallback covers a GPU that fails anyway.
+- The installer can't tell Podman from Docker: `--set user=0:0` has to be given by hand there.
 
 ## Uploads, their own module (2026-12-02), branch `ux-build`
 
