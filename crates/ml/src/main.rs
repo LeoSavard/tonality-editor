@@ -388,7 +388,7 @@ fn check(cli: &Cli, references: Option<&Path>, only: &[String]) -> Result<()> {
             .map(|b| f32::from_le_bytes(*b))
             .collect())
     };
-    let (mut right, mut wrong) = (0, Vec::new());
+    let (mut right, mut wrong, mut imprecise) = (0, Vec::new(), Vec::new());
     for case in &kept {
         let other = anew.iter().find(|c| c.name == case.name);
         let skipped = case
@@ -406,7 +406,9 @@ fn check(cli: &Cli, references: Option<&Path>, only: &[String]) -> Result<()> {
             )?),
             None => None,
         };
-        let (mut said, mut bad) = (Vec::new(), false);
+        // Two different findings: a kept kernel that isn't what compiling it now gives (the cache is at fault), and
+        // an output past its limits of ONNX Runtime's with kernels that agree (the model's precision on this GPU).
+        let (mut said, mut kept_differs, mut past_reference) = (Vec::new(), false, false);
         for n in 0..case.outputs {
             let here = values(output_file(&kept_dir, &case.name, n))?;
             let limit = limits.get(n).context("an output without limits")?;
@@ -417,13 +419,13 @@ fn check(cli: &Cli, references: Option<&Path>, only: &[String]) -> Result<()> {
             match Agreement::of(&here, &there, &distances)? {
                 Agreement::ToTheBit => {}
                 Agreement::Within(d) => {
-                    bad = true;
+                    kept_differs = true;
                     said.push(format!(
                         "output {n} is NOT what kernels compiled now give, though within its limits: {d}"
                     ));
                 }
                 Agreement::Past(d, what) => {
-                    bad = true;
+                    kept_differs = true;
                     said.push(format!(
                         "output {n} is NOT what kernels compiled now give, past its limits: {d} ({what})"
                     ));
@@ -437,7 +439,7 @@ fn check(cli: &Cli, references: Option<&Path>, only: &[String]) -> Result<()> {
                     .values;
                 let d = Difference::between(&here, theirs)?;
                 if let Some(what) = d.past(limit) {
-                    bad = true;
+                    past_reference = true;
                     said.push(format!(
                         "output {n} is past its limits of ONNX Runtime's: {what}"
                     ));
@@ -457,22 +459,32 @@ fn check(cli: &Cli, references: Option<&Path>, only: &[String]) -> Result<()> {
         } else {
             println!("{}: {}", case.name, said.join("; "));
         }
-        if bad {
+        if kept_differs {
             wrong.push(case.name.clone());
+        } else if past_reference {
+            imprecise.push(case.name.clone());
         } else {
             right += 1;
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+    let checked = wrong.len() + imprecise.len() + right;
     ensure!(
         wrong.is_empty(),
-        "{} of {} wrong: {}. The kernels kept in {} aren't to be trusted: remove {} and the next start compiles \
+        "{} of {checked} wrong: {}. The kernels kept in {} aren't to be trusted: remove {} and the next start compiles \
          them again; the tuning stays",
         wrong.len(),
-        wrong.len() + right,
         wrong.join(", "),
         cache.display(),
         cache.join("tuning/compiled-by.txt").display()
+    );
+    ensure!(
+        imprecise.is_empty(),
+        "{} of {checked} past their limits of ONNX Runtime's: {}. The kernels kept in {} are sound (the same to the \
+         bit as compiled now): this is the model's precision on this GPU, not the cache",
+        imprecise.len(),
+        imprecise.join(", "),
+        cache.display()
     );
     ensure!(right > 0, "nothing was checked");
     println!("tonality-ml: check: {right} right, none wrong");
