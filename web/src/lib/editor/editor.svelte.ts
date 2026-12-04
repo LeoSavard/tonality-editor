@@ -10,6 +10,7 @@ import { CLIP_HIGHS, CLIP_LOWS, MASK_INVERTED, PEAKING, SHOW_MASK, ViewPass, typ
 import { ColorSelections } from '$lib/color-range';
 import { BRUSH, COLOR, GRADIENT, brushStroke, rangeUniform, usesModelMasks, type BrushSettings } from '$lib/masks';
 import { MaskPainter, simplify } from '$lib/gpu/brush';
+import { refineWithMasks } from '$lib/modules/masks/refine-setting';
 import { HistogramPass, type HistogramData } from '$lib/gpu/histogram';
 import { LensPass, correctedPoint, sourcePoint } from '$lib/gpu/lens';
 import { DenoisePass, type Noise } from '$lib/gpu/denoise';
@@ -269,6 +270,8 @@ export function createEditor(editKey: string, url: () => URL) {
 	let maskSet = $state<MaskSet | null>(null);
 	/** The person pressed "ML-assisted masks" for this photo: until then the models make nothing for it. */
 	let maskSetAsked = $state(false);
+	/** "Refine edges" is running for this photo. */
+	let refining = $state(false);
 	let maskLibraryReady = $state(false);
 	/** Focus peaking on the subject alone, and each face's eyes rated for sharpness (module `masks`). */
 	let peakSubject = $state(false);
@@ -998,10 +1001,31 @@ export function createEditor(editKey: string, url: () => URL) {
 		maskSetAsked = true;
 	}
 
+	/** "Refine edges": ViTMatte redraws the subject's edge, and the layers on the subject follow. */
+	function refineEdges() {
+		if (!maskLibrary || refining) return;
+		refining = true;
+		maskLibrary
+			.refine()
+			.then((set) => {
+				maskSet = set;
+				schedule(true);
+			})
+			.catch((e: unknown) => {
+				if (maskSet) maskSet = { ...maskSet, failed: e instanceof Error ? e.message : String(e) };
+			})
+			.finally(() => (refining = false));
+	}
+
+	/** After a failure: ask the models again. */
+	function retryMasks() {
+		maskSet = null;
+	}
+
 	/** Ask the worker which masks this photo has — the first time for a photo, that computes them. */
 	function loadMaskSet() {
 		if (!maskLibrary || maskSet || !modelMasks) return;
-		maskLibrary.manifest().then((set) => {
+		maskLibrary.manifest(refineWithMasks()).then((set) => {
 			maskSet = set;
 			// Faces arrived: the eyes can be rated.
 			if (set.faces.length) applyPeaking();
@@ -2381,6 +2405,9 @@ export function createEditor(editKey: string, url: () => URL) {
 		get maskSet() { return maskSet; },
 		get maskSetAsked() { return maskSetAsked; },
 		get askMaskSet() { return askMaskSet; },
+		get refining() { return refining; },
+		get refineEdges() { return refineEdges; },
+		get retryMasks() { return retryMasks; },
 		set maskSet(v) { maskSet = v; },
 		get maskLibraryReady() { return maskLibraryReady; },
 		set maskLibraryReady(v) { maskLibraryReady = v; },
