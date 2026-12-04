@@ -23,6 +23,38 @@ back"). Where it stands is the next section.
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
 
+## The owner's ML decisions, built (2026-12-04), branch `install-plan`
+
+The owner decided the lab's seven questions and one more in comments on the doc "ML lab handback: seven
+decisions" (claude.ai, 2026-12-04). Built:
+
+- **BiRefNet lite in f32** on the GPU: exact against ONNX Runtime (a portrait's logits 0.000025 off on average,
+  0.087 in f16). It holds 7052 MB where f16 held 3135 MB and takes 1.9 s where f16 took 0.9 s (A4000).
+- **The CPU when the GPU has no room**, at the model's own size (a CPU twin of the models in `tonality-ml`),
+  never a smaller model: `subject-small` left the chain (recipe kept). Never BiRefNet HR on the CPU.
+- **`--gpu-share 0.8`** (80 % of what the driver reports free; `TONALITY_ML_GPU_SHARE` changes it, an environment
+  variable as the worker's other model settings are, not `tonality.toml`), **`--rest-after 3`**, **`--idle 120`**.
+- **Refine edges**: ViTMatte is no longer run with the subject; `refine` is its own task and "Refine edges" its own
+  button (Masks, under the credits), the first mask kept as `subject-first.png`, the refined one asked for under
+  its own address. Settings → Models: "As a second step" (default) or "With the first" (`?refine=1`). Not offered
+  where BiRefNet HR made the subject.
+- **BiRefNet HR at 2048**: the worker sends the picture at 2048 and asks for 2048 where `subject-hr` is installed.
+  MASK_REVISION 8.
+- **Credits** by the publisher's names (BiRefNet lite, BiRefNet HR-matting, "BiRefNet lite, edges by ViTMatte"),
+  the reason in the ⓘ (glossary entry `mask-models`). A mask set that fails says why on the panel, with Try again.
+
+Checked: the gates (all but `web-test`'s attribution test, which can't run `git ls-files` from a worktree inside
+the dev container; it passes in the main checkout); the installer test; the mask smoke cases against a server
+built from the branch, with two add-on programs built from it (`DEV_EXTRA="-e TONALITY_ADD_ONS=…"`, which
+`dev/release-check` now passes to its servers): with ViTMatte and no HR, Refine edges offered and refining
+("BiRefNet lite, edges by ViTMatte"); with all four, the subject by BiRefNet HR at 2048 and no Refine edges.
+Under a 1 GB ceiling the subject came from the CPU.
+
+**Waiting on the owner:** the side-by-side of decision 6, BiRefNet HR at 2048 against BiRefNet lite + ViTMatte on
+five portraits (`testdata/cache/abhr/sheets/`, local only: the owner's photos). The two differ in which subject
+they take, not only at the edge: on `IMG_1768` HR keeps all four people and lite + ViTMatte drops one. Live keeps
+its build of 2026-12-03 until the owner has looked.
+
 ## The ML lab's work (2026-12-03), branch `install-plan` — waiting on the owner
 
 The lab's handback (`tonality-ml-handback-2026-12-02.tar.gz`, at the main checkout's root; its README and
