@@ -30,17 +30,20 @@ try {
 	await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });
 	const key = page.url().split('/edit/')[1];
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
+	let set = { available: false };
 	for (let i = 0; i < 60; i++) {
-		const set = await (await page.request.get(`${base}/api/assets/${key}/masks`)).json();
+		set = await (await page.request.get(`${base}/api/assets/${key}/masks`)).json();
 		if (set.available) break;
 		await page.waitForTimeout(3000);
 	}
+	// BiRefNet HR-matting (the add-on subject-hr) gives its subject at the 2048 it reads (the owner, 2026-12-04).
+	const subjectEdge = /HR-matting/.test(set.madeBy?.subject ?? '') ? 2048 : 1024;
 	const hair = await page.request.get(`${base}/api/assets/${key}/masks/hair`);
 	const subject = await page.request.get(`${base}/api/assets/${key}/masks/subject`);
 	const [hs, ss] = [await size(page, await hair.body()), await size(page, await subject.body())];
 	console.log({ hair: hs, subject: ss });
 	check(Math.max(...hs) === 1024, `the hair mask is served refined, at the proxy's 1,024 px (${hs.join(' × ')})`);
-	check(Math.max(...ss) === 1024, `the subject mask as it was (${ss.join(' × ')})`);
+	check(Math.max(...ss) === subjectEdge, `the subject mask at its model's size, ${subjectEdge} (${ss.join(' × ')}, by ${set.madeBy?.subject})`);
 
 	await page.reload({ waitUntil: 'load' });
 	await page.getByRole('slider', { name: 'Exposure' }).first().waitFor({ state: 'attached', timeout: 60000 });

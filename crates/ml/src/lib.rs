@@ -151,6 +151,9 @@ pub struct Policy {
 /// them fails the test until they are changed on purpose. What a model needs on the GPU is measured the same
 /// way (the model alone, with a new cache, so that its first run, which tunes its kernels, is counted) and held
 /// by a test beside that one: it decides what runs where the GPU is small ([`memory`]).
+/// BiRefNet lite's input and mask size.
+const LITE: usize = 1024;
+
 pub const POLICIES: &[Policy] = &[
     // Three strides each of class scores, objectness, boxes and landmarks.
     Policy {
@@ -172,11 +175,15 @@ pub const POLICIES: &[Policy] = &[
             YUNET_MARK,
         ],
     },
-    // Logits, from -24 to 66 on the photos: the 99th percentile is among the saturated ones.
+    // Logits, from -24 to 66 on the photos: the 99th percentile is among the saturated ones. In f32, the owner's
+    // choice (2026-12-04): in f16 on an RTX A4000 a portrait's logits were 0.087 off on average and 2.05 at the
+    // 99th percentile, past these limits (0.33 % of the mask's pixels by more than 4/255); in f32, 0.000025 and
+    // 0.00036. It then holds 7052 MB where f16 held 3135 MB, and runs in 1.9 s where f16 took 0.9 s (A4000,
+    // 2026-12-04).
     Policy {
         model: "birefnet",
-        needs: Needs::mb(125, 3010),
-        floats: Floats::Half,
+        needs: Needs::mb(250, 6810),
+        floats: Floats::Full,
         limits: &[Limits::new(0.06, 1.0, 0.9998)],
     },
     Policy {
@@ -425,6 +432,11 @@ pub struct Ml {
     gpu: memory::Gpu,
     /// The most the models may hold, when told (`--gpu-memory`).
     ceiling: Option<u64>,
+    /// The share of what the driver reports free that the models may take (`--gpu-share`; 1 for all of it).
+    share: f64,
+    /// The same models on the CPU, made the first time a task's model has no room on the GPU: that task then runs
+    /// there in full, at the model's own size, rather than by a smaller model (the owner, 2026-12-04).
+    cpu_twin: Option<Box<Ml>>,
     /// Whether [`memory::pools`] are in place; burn's own hold about twice as much.
     pools: bool,
     yunet: Option<yunet::Model>,
@@ -505,6 +517,8 @@ impl Ml {
             half,
             gpu,
             ceiling: None,
+            share: 1.0,
+            cpu_twin: None,
             pools,
             yunet: None,
             birefnet: None,
@@ -536,6 +550,27 @@ impl Ml {
         self.ceiling = bytes;
     }
 
+    /// The share, from 0 to 1, of what the GPU has free that the models may take: the rest is left to whatever
+    /// else draws on the GPU between two asks, the renderer's next export among them. 0.8 where the worker starts
+    /// this program (the owner, 2026-12-04).
+    pub fn set_gpu_share(&mut self, share: f64) {
+        self.share = share.clamp(0.05, 1.0);
+    }
+
+    /// The same models on the CPU, made when first needed ([`Ml::cpu_twin`]).
+    fn on_the_cpu(&mut self) -> Result<&mut Ml> {
+        if self.cpu_twin.is_none() {
+            eprintln!("tonality-ml: memory: the CPU takes the tasks the GPU has no room for");
+            self.cpu_twin = Some(Box::new(Ml::new(&self.dir, Precision::F32, Compute::Cpu)?));
+        }
+        Ok(self.cpu_twin.as_mut().expect("just made"))
+    }
+
+    /// Whether the GPU hasn't room for `model`, which then runs on the CPU: never on the CPU itself.
+    fn no_room(&mut self, model: &'static str) -> bool {
+        !self.cpu && !self.room(model)
+    }
+
     /// The GPU's memory, in a line: what it has, what the models may take now and who says so.
     pub fn gpu_memory(&self) -> String {
         if self.cpu {
@@ -552,6 +587,9 @@ impl Ml {
         };
         let by = match (self.gpu.asks_the_driver(), self.ceiling) {
             (true, Some(c)) => format!(" (the driver's count, and at most {})", memory::gb(c)),
+            (true, None) if self.share < 1.0 => {
+                format!(" ({:.0} % of the driver's count)", self.share * 100.0)
+            }
             (true, None) => " (the driver's count)".to_string(),
             (false, Some(c)) => format!(" (at most {})", memory::gb(c)),
             (false, None) if self.gpu.total.is_some() => " (three quarters of it)".to_string(),
@@ -575,7 +613,11 @@ impl Ml {
         let under = self
             .ceiling
             .map(|c| c.saturating_sub(held + memory::OVERHEAD));
-        match (self.gpu.free(held), under) {
+        let gpu = self
+            .gpu
+            .free(held)
+            .map(|free| (free as f64 * self.share) as u64);
+        match (gpu, under) {
             (Some(gpu), Some(under)) => Some(gpu.min(under)),
             (gpu, under) => gpu.or(under),
         }
@@ -690,6 +732,9 @@ impl Ml {
     /// Faces with a score of at least 0.6, best first.
     pub fn faces(&mut self, picture: Picture) -> Result<Vec<Face>> {
         const SIZE: usize = 640;
+        if self.no_room("yunet") {
+            return self.on_the_cpu()?.faces(picture);
+        }
         let (w, h) = picture.size()?;
         // Letterboxed: scaled so the long edge fills the input, padded with black at the right and bottom, so
         // faces keep their shape.
@@ -733,41 +778,52 @@ impl Ml {
             .collect())
     }
 
-    /// The main subject as a soft mask, `long_edge` at most (never larger than the picture). By the best model
-    /// the GPU has room for: BiRefNet HR where that add-on is built in, else BiRefNet lite, its edge refined by
-    /// ViTMatte where that one is, else BiRefNet lite at 768² where that add-on is.
+    /// The main subject as a soft mask, `long_edge` at most (never larger than the picture). By BiRefNet HR where
+    /// that add-on is built in and the GPU has room for it; else BiRefNet lite, on the GPU where it has room and on
+    /// the CPU where it hasn't (the owner, 2026-12-04: a smaller model is no longer the fallback). Never HR on the
+    /// CPU: four times the pixels, minutes a photo there. ViTMatte refines its edge only when asked
+    /// ([`Ml::refine`]).
     pub fn subject(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
         #[cfg(feature = "subject-hr")]
-        if self.room("subject-hr") {
+        if !self.cpu && self.room("subject-hr") {
             return self.subject_hr(picture, long_edge);
         }
-        #[cfg(feature = "subject-small")]
-        if !self.room("birefnet") {
-            return self.subject_small(picture, long_edge);
+        if self.no_room("birefnet") {
+            return self.on_the_cpu()?.subject(picture, long_edge);
         }
-        self.subject_lite(picture, long_edge)
+        let (w, h) = picture.size()?;
+        let (_, alpha) = self.subject_lite(picture)?;
+        Ok(planes(&alpha, LITE, 1, (w, h), long_edge, "birefnet"))
     }
 
-    /// The add-on `subject-small`: BiRefNet lite at 768², where the GPU hasn't the 3.1 GB the built-in graph holds
-    /// at 1024². The same network and weights at just over half the pixels, in 1 GB: the same subject within 1 %
-    /// of the 1024² mask on the pictures measured (addons/subject-small/Dockerfile), its edge less fine. It gives
-    /// the alpha itself, as BiRefNet HR does.
-    #[cfg(feature = "subject-small")]
-    fn subject_small(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
-        const SIZE: usize = 768;
+    /// BiRefNet lite's subject refined by ViTMatte in a band around its edge: the second ML-assisted step, asked for
+    /// on its own ("Refine edges"), or with the first where the person chose that (the owner, 2026-12-04). On the
+    /// CPU where the GPU hasn't room for both.
+    #[cfg(feature = "matte-vitmatte")]
+    pub fn refine(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
+        if self.no_room("matte-vitmatte") || self.no_room("birefnet") {
+            return self.on_the_cpu()?.refine(picture, long_edge);
+        }
         let (w, h) = picture.size()?;
-        self.must_have_room("subject-small")?;
-        let input = self.input(
-            "subject-small",
-            imagenet(&picture, (w, h), SIZE),
-            [1, 3, SIZE, SIZE],
-        );
-        let device = self.device.clone();
-        let model = self.birefnet_small_model()?;
-        let alpha = profile::phase("subject-small: forward", &device, || {
-            read(model.forward(input))
-        })?;
-        Ok(planes(&alpha, SIZE, 1, (w, h), long_edge, "subject-small"))
+        let (small, alpha) = self.subject_lite(picture)?;
+        self.must_have_room("matte-vitmatte")?;
+        let alpha = self.matte_vitmatte(&small, &alpha, LITE)?;
+        Ok(planes(
+            &alpha,
+            LITE,
+            1,
+            (w, h),
+            long_edge,
+            "birefnet+matte-vitmatte",
+        ))
+    }
+
+    /// Without the add-on `matte-vitmatte` there is nothing to refine with.
+    #[cfg(not(feature = "matte-vitmatte"))]
+    pub fn refine(&mut self, _picture: Picture, _long_edge: u32) -> Result<Planes> {
+        anyhow::bail!(
+            "refining a subject's edge takes the add-on matte-vitmatte, which isn't built in"
+        )
     }
 
     #[cfg(feature = "subject-small")]
@@ -809,18 +865,11 @@ impl Ml {
         Ok(self.birefnet_hr.as_ref().expect("just loaded"))
     }
 
-    /// The built-in subject mask: BiRefNet lite at 1024², its edge refined by ViTMatte where that add-on is built in
-    /// and the GPU has room for it.
-    fn subject_lite(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
-        const SIZE: usize = 1024;
+    /// BiRefNet lite at [`LITE`]²: the picture at that size, as RGB 0–255, and the subject's alpha there.
+    fn subject_lite(&mut self, picture: Picture) -> Result<(Vec<f32>, Vec<f32>)> {
+        const SIZE: usize = LITE;
         let (w, h) = picture.size()?;
-        self.must_have_room("birefnet").map_err(|e| {
-            if cfg!(feature = "subject-small") {
-                e
-            } else {
-                anyhow!("{e}; the add-on subject-small does it at 768 x 768 in 1 GB")
-            }
-        })?;
+        self.must_have_room("birefnet")?;
         let small = resample::resize(&picture.samples(), (w, h), 3, (SIZE, SIZE));
         // RGB with ImageNet's normalisation.
         let (mean, std) = ([0.485f32, 0.456, 0.406], [0.229f32, 0.224, 0.225]);
@@ -834,14 +883,8 @@ impl Ml {
         let device = self.device.clone();
         let model = self.birefnet()?;
         let logits = profile::phase("birefnet: forward", &device, || read(model.forward(input)))?;
-        let alpha: Vec<f32> = logits.iter().map(|l| 1.0 / (1.0 + (-l).exp())).collect();
-        #[cfg(feature = "matte-vitmatte")]
-        if self.room("matte-vitmatte") {
-            let alpha = self.matte_vitmatte(&small, &alpha, SIZE)?;
-            let made_by = "birefnet+matte-vitmatte";
-            return Ok(planes(&alpha, SIZE, 1, (w, h), long_edge, made_by));
-        }
-        Ok(planes(&alpha, SIZE, 1, (w, h), long_edge, "birefnet"))
+        let alpha = logits.iter().map(|l| 1.0 / (1.0 + (-l).exp())).collect();
+        Ok((small, alpha))
     }
 
     /// The add-on `matte-vitmatte`: the subject mask's edge refined by ViTMatte (docs/research/matting.md). A trimap
@@ -903,6 +946,9 @@ impl Ml {
     /// Hair, skin and clothing: one channel per [`PARTS`] entry, summing to 255, `long_edge` at most.
     pub fn parts(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
         const SIZE: usize = 256;
+        if self.no_room("multiclass") {
+            return self.on_the_cpu()?.parts(picture, long_edge);
+        }
         let (w, h) = picture.size()?;
         // NHWC RGB at −1…1.
         let input: Vec<f32> = resample::resize(&picture.samples(), (w, h), 3, (SIZE, SIZE))
@@ -942,6 +988,9 @@ impl Ml {
         #[cfg(feature = "depth-da3")]
         if self.room("depth-da3") {
             return self.depth_da3(picture, long_edge);
+        }
+        if self.no_room("depth") {
+            return self.on_the_cpu()?.depth(picture, long_edge);
         }
         self.depth_v2(picture, long_edge)
     }
@@ -1042,10 +1091,10 @@ impl Ml {
         let subject = self.subject(picture, 64)?;
         self.depth(picture, 64)?;
         // The add-on's ViTMatte runs only where the subject has an edge, and the grey picture has none: a mask with
-        // one, so its kernels are compiled here (13 s of every start, 2026-12-01) and not on the first photo. Only
-        // where it is the one that will run: not behind BiRefNet HR, and not where the GPU has no room for it.
+        // one, so its kernels are compiled here (13 s of every start, 2026-12-01) and not on the first "Refine
+        // edges". Not where the GPU has no room for it.
         #[cfg(feature = "matte-vitmatte")]
-        if subject.made_by.starts_with("birefnet") && self.room("matte-vitmatte") {
+        if self.room("matte-vitmatte") {
             const SIZE: usize = 1024;
             let small = vec![128.0f32; SIZE * SIZE * 3];
             let half: Vec<f32> = (0..SIZE * SIZE)

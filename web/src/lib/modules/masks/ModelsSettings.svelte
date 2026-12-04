@@ -5,6 +5,8 @@ licence its weights come under, and whether this server has them. Add-ons last: 
 builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), with the command that does it. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import Chip from '$lib/ui/kit/Chip.svelte';
+	import { refineWithMasks, setRefineWithMasks } from './refine-setting';
 
 	/** Mirrors `tonality_worker::models::Status`. */
 	type ModelStatus = {
@@ -28,6 +30,9 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 	};
 	const shipped = $derived(models?.filter((m) => m.delivery !== 'add-on') ?? []);
 	const addOns = $derived(models?.filter((m) => m.delivery === 'add-on') ?? []);
+	/** ViTMatte is on this server: its edges can be refined as a second step or with the first. */
+	const canRefine = $derived(addOns.some((m) => m.id === 'matte-vitmatte' && m.state === 'installed'));
+	let refineToo = $state(refineWithMasks());
 
 	onMount(async () => {
 		models = await fetch('/api/models')
@@ -59,6 +64,14 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 		<ul class="mt-3 grid gap-2">
 			{#each shipped as m (m.id)}{@render card(m)}{/each}
 		</ul>
+		{#if canRefine}
+			<h3 class="mt-5 text-sm font-medium">Refine edges</h3>
+			<p class="mt-1 text-sm text-fg-2">ViTMatte redraws the subject's edge from the photo: hair, fur and soft outlines. As a second step, it runs only when you press Refine edges in Masks; with the first, every "ML-assisted masks" takes a few seconds more.</p>
+			<div class="mt-2 flex gap-2" role="group" aria-label="When to refine edges">
+				<Chip pressed={!refineToo} onclick={() => { refineToo = false; setRefineWithMasks(false); }}>As a second step</Chip>
+				<Chip pressed={refineToo} onclick={() => { refineToo = true; setRefineWithMasks(true); }}>With the first</Chip>
+			</div>
+		{/if}
 		{#if addOns.length}
 			<h3 class="mt-5 text-sm font-medium">Add-ons</h3>
 			<p class="mt-1 text-sm text-fg-2">Stronger models no image ships. Your server downloads one from its publisher and builds it for itself when you ask, once; it then takes over from the built-in model, and Tonalité carries none of it otherwise.</p>

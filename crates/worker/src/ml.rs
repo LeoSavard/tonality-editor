@@ -19,6 +19,12 @@ use std::sync::Mutex;
 /// Where the `-ml` image puts the weights (Dockerfile, `ml` target).
 const DEFAULT_MODELS: &str = "/usr/share/tonality/models";
 const WEIGHTS: [&str; 3] = ["yunet.bpk", "birefnet.bpk", "multiclass.bpk"];
+/// Seconds `tonality-ml` stays without a request before it exits (the owner, 2026-12-04).
+const IDLE_SECONDS: u64 = 120;
+/// Seconds without a request before it gives back the GPU memory a mask set held beyond the weights.
+const REST_AFTER_SECONDS: u64 = 3;
+/// The share of what the GPU has free that the models may take, unless `TONALITY_ML_GPU_SHARE` says otherwise.
+const GPU_SHARE: f64 = 0.8;
 
 /// An 8-bit sRGB picture, RGB interleaved: what the models read.
 pub struct Picture {
@@ -66,6 +72,8 @@ pub struct Ml {
     running: Mutex<Option<Running>>,
     /// The add-ons in `program` (`models::add_on_program`): they name the models at work.
     add_ons: Vec<String>,
+    /// `tonality-ml --gpu-share`.
+    gpu_share: f64,
     /// What the models are doing now, for the photo's processing note (`/v1/activity`).
     stage: Mutex<Option<Stage>>,
 }
@@ -103,10 +111,9 @@ impl Stage {
 fn describe(task: &str, add_ons: &[String]) -> (String, String) {
     let has = |id: &str| add_ons.iter().any(|a| a == id);
     let (model, words) = match task {
-        "subject" if has("matte-vitmatte") => {
-            ("BiRefNet + ViTMatte", "finding the subject and its edges")
-        }
+        // BiRefNet HR or lite, which the program chooses by the room the GPU has: both BiRefNet.
         "subject" => ("BiRefNet", "finding the subject"),
+        "refine" => ("BiRefNet lite + ViTMatte", "refining the subject's edges"),
         "parts" => ("MediaPipe multi-class", "finding skin, hair and clothes"),
         "depth" if has("depth-da3") => ("Depth Anything 3", "estimating the distance"),
         "depth" => ("Depth Anything V2", "estimating the distance"),
@@ -119,12 +126,13 @@ fn describe(task: &str, add_ons: &[String]) -> (String, String) {
 
 /// A model, or the two that made a mask together, in the editor's words: from the id `tonality-ml` gives in a
 /// reply's `madeBy`. One this list doesn't know yet is credited by its id, not by a guess.
-fn credit(made_by: &str) -> String {
+pub(crate) fn credit(made_by: &str) -> String {
     match made_by {
+        // By the publisher's names; why a model ran is the panel's ⓘ (the owner, 2026-12-04).
         "subject-hr" => "BiRefNet HR-matting",
-        "birefnet+matte-vitmatte" => "BiRefNet, its edges refined by ViTMatte",
-        "birefnet" => "BiRefNet",
-        "subject-small" => "BiRefNet at 768 × 768, for want of GPU memory",
+        "birefnet+matte-vitmatte" => "BiRefNet lite, edges by ViTMatte",
+        "birefnet" => "BiRefNet lite",
+        "subject-small" => "BiRefNet lite at 768 × 768",
         "depth-da3" => "Depth Anything 3 Metric-Large",
         "depth" => "Depth Anything V2 Small",
         "multiclass" => "MediaPipe multi-class segmentation",
@@ -192,9 +200,17 @@ impl Ml {
             program.display(),
             models.display()
         );
+        // The share of what the GPU has free that the models may take (`tonality-ml --gpu-share`): 0.8 leaves the
+        // renderer room for its next export (the owner, 2026-12-04).
+        let gpu_share = std::env::var("TONALITY_ML_GPU_SHARE")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| (0.05..=1.0).contains(v))
+            .unwrap_or(GPU_SHARE);
         Some(Self {
             program,
             models,
+            gpu_share,
             cache: cache.to_path_buf(),
             running: Mutex::new(None),
             add_ons,
@@ -217,11 +233,8 @@ impl Ml {
         } else {
             "Depth Anything V2 Small"
         };
-        let subject = if has("matte-vitmatte") {
-            "BiRefNet, its edges refined by ViTMatte".to_string()
-        } else {
-            "BiRefNet".to_string()
-        };
+        // ViTMatte refines only when asked ("Refine edges"), so a first subject mask is BiRefNet's alone.
+        let subject = credit("birefnet");
         let parts = "MediaPipe multi-class segmentation".to_string();
         [
             ("subject", subject),
@@ -299,7 +312,15 @@ impl Ml {
             .arg("--models")
             .arg(&self.models)
             .arg("--cache")
-            .arg(&self.cache);
+            .arg(&self.cache)
+            // Exits after 2 minutes idle; gives back what a mask set held beyond the weights after 3 s (the owner,
+            // 2026-12-04: a cold set costs 3.5 s more than a warm one on an RTX A4000).
+            .arg("--idle")
+            .arg(IDLE_SECONDS.to_string())
+            .arg("--rest-after")
+            .arg(REST_AFTER_SECONDS.to_string())
+            .arg("--gpu-share")
+            .arg(self.gpu_share.to_string());
         // Otherwise `tonality-ml` chooses (`TONALITY_ML_DEVICE`, else a discrete GPU or the CPU).
         if self.gpu_failed_marker().is_file() {
             command.arg("--device").arg("cpu");
@@ -405,6 +426,21 @@ impl Ml {
     /// The main subject, a soft mask at `long_edge` at most.
     pub fn subject(&self, picture: &Picture, long_edge: u32) -> Result<Planes> {
         self.planes("subject", picture, long_edge)
+    }
+
+    /// The subject's edge refined by ViTMatte (the add-on `matte-vitmatte`): "Refine edges".
+    pub fn refine(&self, picture: &Picture, long_edge: u32) -> Result<Planes> {
+        self.planes("refine", picture, long_edge)
+    }
+
+    /// Whether this server can refine a subject's edge: the add-on `matte-vitmatte` is installed.
+    pub fn can_refine(&self) -> bool {
+        self.add_ons.iter().any(|a| a == "matte-vitmatte")
+    }
+
+    /// Whether BiRefNet HR may make the subject: then the models are sent the picture at 2048, the size it reads.
+    pub fn has_subject_hr(&self) -> bool {
+        self.add_ons.iter().any(|a| a == "subject-hr")
     }
 
     /// One channel per `PARTS` entry, summing to 255, at `long_edge` at most.
@@ -578,6 +614,7 @@ mod tests {
             cache: cache.clone(),
             running: Mutex::new(None),
             add_ons: Vec::new(),
+            gpu_share: GPU_SHARE,
             stage: Mutex::new(None),
         };
         assert!(ml.needs_warming(), "never warmed");
@@ -603,6 +640,7 @@ mod tests {
             cache: PathBuf::new(),
             running: Mutex::new(None),
             add_ons: vec!["depth-da3".to_string(), "matte-vitmatte".to_string()],
+            gpu_share: GPU_SHARE,
             stage: Mutex::new(None),
         };
         let by = |made_by: Option<&str>| Planes {
@@ -612,16 +650,13 @@ mod tests {
             data: vec![0],
             made_by: made_by.map(str::to_string),
         };
-        // No room for the add-ons' models when this photo was asked for: the smaller ones answered.
+        // No room for the add-ons' models when this photo was asked for: the built-in ones answered.
         let credits = ml.credits(
-            &by(Some("subject-small")),
+            &by(Some("birefnet")),
             &by(Some("multiclass")),
             &by(Some("depth")),
         );
-        assert_eq!(
-            credits["subject"],
-            "BiRefNet at 768 × 768, for want of GPU memory"
-        );
+        assert_eq!(credits["subject"], "BiRefNet lite");
         assert_eq!(credits["depth"], "Depth Anything V2 Small");
         assert_eq!(
             credits["sky"],
@@ -635,21 +670,16 @@ mod tests {
         let credits = ml.credits(&by(Some("subject-hr")), &by(None), &by(Some("depth-da3")));
         assert_eq!(credits["subject"], "BiRefNet HR-matting");
         assert_eq!(credits["depth"], "Depth Anything 3 Metric-Large");
+        // Refined ("Refine edges").
         let credits = ml.credits(&by(Some("birefnet+matte-vitmatte")), &by(None), &by(None));
-        assert_eq!(
-            credits["subject"],
-            "BiRefNet, its edges refined by ViTMatte"
-        );
+        assert_eq!(credits["subject"], "BiRefNet lite, edges by ViTMatte");
         // A model this worker has no words for yet: its id.
         let credits = ml.credits(&by(Some("subject-next")), &by(None), &by(None));
         assert_eq!(credits["subject"], "subject-next");
         // A program that doesn't say: by the add-ons, with the same names as ever.
         let credits = ml.credits(&by(None), &by(None), &by(None));
         assert_eq!(credits, ml.made_by());
-        assert_eq!(
-            credits["subject"],
-            "BiRefNet, its edges refined by ViTMatte"
-        );
+        assert_eq!(credits["subject"], "BiRefNet lite");
         assert_eq!(credits.len(), 9);
     }
 }

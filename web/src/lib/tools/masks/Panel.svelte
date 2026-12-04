@@ -30,7 +30,7 @@ it needs are in `$lib/editor/catalog.ts`. -->
 		models={ed.modelMasks && ed.maskSet?.available ? ed.maskSet.names : []}
 		madeBy={ed.maskSet?.madeBy}
 		>
-		{#snippet notice()}{#if ed.modelMasks}<MaskNotice set={ed.maskSet} asked={ed.maskSetAsked} onask={ed.askMaskSet} disabled={ed.readOnly} />{/if}{/snippet}
+		{#snippet notice()}{#if ed.modelMasks}<MaskNotice set={ed.maskSet} asked={ed.maskSetAsked} onask={ed.askMaskSet} refining={ed.refining} onrefine={ed.refineEdges} onretry={ed.retryMasks} disabled={ed.readOnly} />{/if}{/snippet}
 		{#snippet layerExtra(layer, i)}{#if ed.modelMasks}<MaskLayerControls {layer} {i} set={ed.maskSet} disabled={ed.readOnly} onchange={ed.setMask} oncommit={ed.committed} />{/if}{/snippet}
 	</MasksPanel>
 {/if}

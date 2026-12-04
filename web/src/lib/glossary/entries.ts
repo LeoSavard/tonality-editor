@@ -651,7 +651,21 @@ export const ENTRIES: Entry[] = [
 		],
 		formulas: [{ tex: 'p_{\\text{pixel}} = p_{\\text{global}} + \\sum_i m_i(x)\\,\\Delta p_i', says: 'For each setting p, the layers’ changes Δp_i weighted by their masks m_i at the pixel x.' }],
 		code: [{ file: 'shaders/develop/masks.wgsl', symbol: 'Mask layers' }],
-		related: ['retouch', 'depth-effects']
+		related: ['retouch', 'depth-effects', 'mask-models']
+	},
+	{
+		id: 'mask-models',
+		term: 'Which model made a mask',
+		short: 'Each ML-assisted mask names the model that made it; which one runs depends on the room on the server’s GPU.',
+		body: [
+			'The subject: BiRefNet HR-matting at 2048 × 2048 where it is installed and the GPU has about 7 GB free; otherwise BiRefNet lite at 1024 × 1024, in full precision. When the GPU hasn’t room even for that, the server’s processor makes the same mask at the same size, more slowly: never a smaller model. Refine edges then redraws BiRefNet lite’s edge with ViTMatte, which reads the photo in a band around it (hair, fur, soft outlines); BiRefNet HR-matting draws that edge itself, so its masks aren’t refined.',
+			'Depth: Depth Anything 3 Metric-Large where it is installed and fits, else Depth Anything V2 Small. Skin, hair and clothes: MediaPipe multi-class segmentation. Faces: YuNet. The models leave the GPU two minutes after the last request, and give most of its memory back three seconds after each.'
+		],
+		code: [
+			{ file: 'crates/ml/src/lib.rs', symbol: 'pub fn subject' },
+			{ file: 'crates/worker/src/ml.rs', symbol: 'fn credit' }
+		],
+		related: ['masks', 'depth-effects']
 	},
 	{
 		id: 'depth-effects',
