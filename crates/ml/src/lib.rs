@@ -172,11 +172,15 @@ pub const POLICIES: &[Policy] = &[
             YUNET_MARK,
         ],
     },
-    // Logits, from -24 to 66 on the photos: the 99th percentile is among the saturated ones.
+    // Logits, from -24 to 66 on the photos: the 99th percentile is among the saturated ones. In f32, the owner's
+    // choice (2026-12-04): in f16 on an RTX A4000 a portrait's logits were 0.087 off on average and 2.05 at the
+    // 99th percentile, past these limits (0.33 % of the mask's pixels by more than 4/255); in f32, 0.000025 and
+    // 0.00036. It then holds 7052 MB where f16 held 3135 MB, and runs in 1.9 s where f16 took 0.9 s (A4000,
+    // 2026-12-04).
     Policy {
         model: "birefnet",
-        needs: Needs::mb(125, 3010),
-        floats: Floats::Half,
+        needs: Needs::mb(250, 6810),
+        floats: Floats::Full,
         limits: &[Limits::new(0.06, 1.0, 0.9998)],
     },
     Policy {
