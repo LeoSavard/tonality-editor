@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The small dense linear algebra the solvers need: 3 × 3 rotations, a symmetric eigensolver, and Gaussian
 //! elimination. Nothing here is large enough to want a library.
 

@@ -1,3 +1,4 @@
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # The files a release check runs on, copied afresh into each server profile's data folder so that no edit, move or
 # upload from an earlier run is left behind. Columns (tab-separated): where the copy goes in the run's data folder;
 # where it comes from, under $TONALITY_FIXTURES (default testdata/cache, git-ignored: these are the owner's photos and

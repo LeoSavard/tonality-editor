@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # The add-on depth-da3: Depth Anything 3 Metric-Large (ByteDance Seed, Apache-2.0) exported to ONNX for burn-onnx,
 # at a fixed square input (docs/research/depth-anything-3.md). One picture in, (1, 3, S, S), ImageNet-normalised;
 # the head's depth (after its exp) and sky map (after its relu) out, (1, 1, S, S) each. Multi-view, camera and sky

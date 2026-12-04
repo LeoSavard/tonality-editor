@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! A graph's answers here against the ones ONNX Runtime gave for the same inputs when the graph was exported.
 //!
 //! The export records them (addons/reference.py): `<name>.parity.json` names the graph, and beside it each input

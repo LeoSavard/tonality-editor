@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! One ExifTool process kept open (`-stay_open`), so tens of thousands of photos pay Perl's start-up once per
 //! worker rather than three times per photo. A request is its arguments, one per line, then `-execute`; the
 //! reply is everything up to `{ready}`. ExifTool is run as a program, as the worker runs it, not linked.

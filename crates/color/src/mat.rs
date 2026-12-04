@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Small row-major 3×3 helpers in f64. Rows are written the way colour-science papers print matrices.
 
 pub type M3 = [[f64; 3]; 3];

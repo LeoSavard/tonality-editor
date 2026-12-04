@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: uniforms/profile_params.wgsl
 // Camera profile pass (DESIGN.md §7, "Camera profiles"; `tonality_color::dcp`): a DCP's HueSatMap and LookTable on
 // develop's input, so develop itself is unchanged. The input is white-balanced as develop will, taken into linear

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! `tonality serve [FOLDER...]`: the whole program in one process. The api (HTTP, sidecars, the web app) and the
 //! worker (decoding, rendering) are two routers; the worker's listens on a loopback port of its own choosing.
 //!

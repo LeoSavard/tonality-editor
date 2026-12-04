@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # A recipe's export script, to copy to addons/<id>/export.py and fill in (addons/README.md, "Adding a model";
 # addons/subject-hr/export.py is one filled in). The add-on <id>: <MODEL> (<PUBLISHER>, <LICENCE>) exported to ONNX
 # for burn-onnx at a fixed input. In: <what the input is and how it is normalised>; out: <what comes out>.

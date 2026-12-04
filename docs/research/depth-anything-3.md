@@ -1,5 +1,7 @@
 # Depth Anything 3 Metric-Large in Tonalité: conversion and measurements (2026-12-01)
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 The plan is the Claude Doc "Model modules built on demand": Depth Anything V2 Small stays built in; DA3 comes as a
 module that each server builds for itself when asked. This note records steps 1 and 2 of it: whether the model
 converts with Tonalité's own toolchain, and what it costs and gives. Everything ran as a throwaway on the scratch

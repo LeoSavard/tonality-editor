@@ -1,4 +1,5 @@
 #!/bin/sh
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # Times the server's GPU ingest and develop on one RAW at three sizes (docs/PORTABILITY.md). Run it as
 #   ./dev/run sh dev/bench-ingest [raw]                 on the GPU
 #   TONALITY_GPU=none ./dev/run sh dev/bench-ingest [raw]  on lavapipe

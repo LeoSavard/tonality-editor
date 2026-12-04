@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: detail/common.wgsl
 // Copy a rectangle (origin in a, b as pixels) of an RGBA16F texture into a new texture.
 

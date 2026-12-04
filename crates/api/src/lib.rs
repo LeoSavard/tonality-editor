@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The HTTP surface the editor talks to: folders, photos, edits, exports. One person, no sign-in — bind it to
 //! loopback, or put it behind something that authenticates (docs/INSTALL.md). The worker does the decoding
 //! and rendering and is reached over HTTP on the same host.

@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 The measurement under the histogram: how much of the rendering is at white or at black, and what the probed
 place holds. A second column appears once the compared version has been seen, so flipping to it and back leaves
 both renderings' numbers on screen (DESIGN.md §8). -->

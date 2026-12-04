@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 The phone's tool strip, at the bottom where the thumb is (docs/STYLE.md, "The tool strip"): one entry per group, 64 px
 wide, a 22 px icon and its word. The row scrolls rather than squeezing every group in, and fades at the edge where
 groups are hidden (the owner, 2026-12-01). Tapping a group opens it; tapping the open one puts the tools away and gives

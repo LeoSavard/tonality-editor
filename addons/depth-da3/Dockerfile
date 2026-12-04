@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # The add-on depth-da3 (addons/README.md): Depth Anything 3 Metric-Large in place of the built-in depth. This recipe
 # downloads the publisher's code and weights (pinned below) and exports the network to ONNX (/depth-da3.onnx);
 # addons/Dockerfile then compiles it into tonality-ml with the other add-ons chosen. Run by ./install --add-on

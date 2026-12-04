@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Browsing folders (DESIGN.md §3, "Browsing folders"): the folders Tonalité is configured for
 (`TONALITY_ROOTS`), listed one level at a time, and a photo opened by choosing it.
 Names only: nothing is decoded or written by looking. -->

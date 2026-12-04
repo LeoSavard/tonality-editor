@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Mask layers as the editor names and paints them: the kinds the core renders (brush, gradient, colour range),
 // a layer's range as the composite takes it, and the brush's settings. Masks made by models are a module
 // (`$lib/modules/masks`); without it an edit with a layer on one is not rendered (`tonality_color::needs`).

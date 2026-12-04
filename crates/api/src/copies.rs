@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Virtual copies (DESIGN.md §15, "Virtual copies"): further entries for one photo, each a head of its own in
 //! the photo's history (`tonality_xmp::VirtualCopy`). A copy's key is `<key>~<copy id>`; the edit routes take it
 //! as they take the photo's own, and everything about the file itself — proxy, masks, metadata — stays keyed on

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // J, M, h from CAM16 (Li, Luo, Li, Xu, Melgosa, Brill, Cui, Hou, Color Research & Application 42(6), 2017) on linear
 // Rec.2020 with white at 1, under a display's viewing conditions. `tonality_color::jmh` is the reference and computes
 // these constants (its test `the_shader_has_these_constants` keeps them current).

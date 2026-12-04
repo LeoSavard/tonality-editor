@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // A mask the worker makes (module `masks`), beside the photo it was made from, for looking at: for each photo, `<out>-<n>-<mask>.png`
 // (the mask) and `<out>-<n>-photo.jpg` (the worker's preview at its edit), computing the masks if need be.
 //

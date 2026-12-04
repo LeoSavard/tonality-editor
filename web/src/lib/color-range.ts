@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 /**
  * Colour-range layers in the browser (DESIGN.md §15, "Colour ranges"): each layer's selection made by the same
  * Rust the worker runs (`tonality_color::color_range::select`, through wasm) from the same input — the proxy at

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: ingest/common.wgsl
 // 2× box reduction in linear light, alpha averaged (clip coverage becomes a fraction).
 

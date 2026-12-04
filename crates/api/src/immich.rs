@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The Immich endpoints Tonalité calls (module `immich`), through its HTTP API only: Immich's source is AGPL-3.0
 //! and nothing of it is copied here. Checked against Immich 3.2.0's OpenAPI spec.
 

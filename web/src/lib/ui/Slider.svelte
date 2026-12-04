@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Thumb-first slider:
 - the whole row is the target; touching it never jumps the value, dragging moves it from where it is
 - sliding the finger up off the row lowers the gain (full, ½, ¼) for fine adjustment

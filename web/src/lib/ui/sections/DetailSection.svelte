@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Detail: sharpening and noise reduction, judged in the loupe — they run at full resolution on the server, so
 the proxy on screen can't show them (DESIGN.md §5, "Loupe"). -->
 <script lang="ts">

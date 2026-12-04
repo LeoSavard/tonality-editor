@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The worker renders an edit completely or not at all (DESIGN.md §4, "What an edit needs"): an edit needing a
 //! module this build lacks, or a stock or LUT this install doesn't have, is refused with what is missing, never
 //! rendered as something it isn't.

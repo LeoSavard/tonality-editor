@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 A scanned film negative (module `film`; DESIGN.md §7, "Negatives"), at the top of Black & white and film: inverted
 by its density — its base picked from the rebate, its contrast γ. A RAW only; nothing is shown for a developed
 file. -->

@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Help: getting a film stock into Tonalité (module `film`). -->
 <script lang="ts">
 	import StocksHelp from '$lib/modules/film/StocksHelp.svelte';

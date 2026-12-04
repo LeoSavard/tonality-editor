@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # The add-on subject-hr (addons/README.md): the subject mask from BiRefNet HR-matting at 2048 x 2048, where the built-in
 # BiRefNet lite works at 1024 x 1024. This recipe exports the model to ONNX (/subject-hr.onnx) with what ONNX Runtime
 # answers for a fixed picture (/subject-hr-synthetic.parity.json and its .f32 files), which the parity test compares

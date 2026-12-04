@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # A recipe, to copy to addons/<id>/Dockerfile and fill in (addons/README.md, "Adding a model";
 # addons/subject-hr/Dockerfile is one filled in). The add-on <id>: <what it changes>. This recipe exports the model
 # to ONNX (/<id>.onnx) with what ONNX Runtime answers for a fixed picture (/<id>-synthetic.parity.json and its .f32

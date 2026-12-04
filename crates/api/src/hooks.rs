@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! What the core asks or tells the modules that plug into it (docs/MODULES.md, "Hooks"): each one does nothing
 //! without the module that answers it, so the core runs alone and a module comes and goes without the core knowing
 //! its details. Who is asking, and which photos they may open, are `crate::person`'s.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The machine-learning models behind Tonalité's subject-aware tools, run on the GPU through burn over Vulkan (or
 //! Metal): no vendor runtime, and nothing proprietary in the image.
 //!

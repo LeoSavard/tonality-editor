@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // A RAW decoded in the browser against the same RAW decoded by the server (docs/SERVERLESS.md): the colour
 // model the browser's LibRaw reads must be the one the worker gives the file, and the proxy — LibRaw in wasm, the
 // ingest shaders in WebGPU — the server's proxy at the same size, sample for sample, within what two GPUs' float

@@ -1,5 +1,7 @@
 # Running Tonalité without a server install
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 Two ways, one codebase, no distribution or app store assumed.
 
 | | One binary (desktop) | Browser alone (desktop and mobile) |

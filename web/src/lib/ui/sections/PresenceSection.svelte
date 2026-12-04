@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Texture, Clarity (DESIGN.md §7, "Local contrast") and Dehaze (§7, "Dehaze"): a tool of the Light group, beside Light
 and Curve (the owner's call, 2026-11-19). -->
 <script lang="ts">

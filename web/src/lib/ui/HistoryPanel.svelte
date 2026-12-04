@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Every version of this photo's edit, newest first, drawn as a tree: the line through the current version is the
 leftmost lane, and each branch — an older version edited again, or another device saving at the same time —
 gets a lane of its own. Opening a version moves "current" to it, and editing from there starts a new branch.

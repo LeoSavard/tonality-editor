@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
+ * Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
  * Flat C interface over the parts of LibRaw that Tonalité uses. Keeps Rust free of LibRaw's struct layout. */
 #pragma once
 #include <stddef.h>

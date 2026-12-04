@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Focus peaking, refined (DESIGN.md §11, "Focus peaking"): on a portrait, peaking on, each face's eyes rated
 // over the photo; Subject on, peaking kept to the subject — less of the frame lit, some of it still lit.
 //

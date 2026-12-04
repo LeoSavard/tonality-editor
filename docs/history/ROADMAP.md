@@ -1,5 +1,7 @@
 # Roadmap
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 What's known to be missing or wrong, roughly in the order it's worth doing. The specification is
 [`DESIGN.md`](DESIGN.md); its build log records what the code actually does today.
 

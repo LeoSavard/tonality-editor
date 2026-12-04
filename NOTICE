@@ -1,5 +1,7 @@
 Tonalité
 Copyright Tonalité contributors
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
@@ -9,7 +11,9 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
 - LibRaw — LibRaw LLC, used under CDDL-1.0; LibRaw builds on dcraw by Dave Coffin. Also compiled to WebAssembly
   for developing in the browser alone, in images built with `BROWSER_RAW=1` (the default).
 - Emscripten — the Emscripten authors (MIT OR NCSA), with the runtime it compiles into that WebAssembly: musl libc (MIT) and LLVM's libc++, libc++abi and compiler-rt (Apache-2.0 WITH LLVM-exception).
-- vkdt — Johannes Hanika (BSD-2-Clause): demosaic, highlight, denoise and deconvolution shaders ported to WGSL.
+- vkdt — Johannes Hanika, GitHub user hanatos (BSD-2-Clause): the RCD demosaic and highlight reconstruction
+  shaders, ported to WGSL (shaders/ingest/rcd_*.wgsl, hilite_*.wgsl). Denoise and deconvolution are not ported:
+  they are implemented from the papers.
 - ACES Reference Gamut Compression — Academy Software Foundation (Apache-2.0).
 - OKLab — Björn Ottosson.
 - colour-science — Colour Developers (BSD-3-Clause): the CIE 1931 colour-matching functions, D65 and CIE

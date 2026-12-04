@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Loading the stock an edit names, from the incomplete-edit overlay (module `film`): its file imported here, with the
 way to make one if nobody has it. A file for another stock is imported but not taken in its place. -->
 <script lang="ts">

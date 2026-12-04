@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Mask layers (DESIGN.md §15). A layer is a mask — painted, a gradient, or a range of colours, each refined
 with the brush or not — and its own light and colour: everything the global edit has,
 added on top of it where the mask is. "Show" greys out what the selected mask leaves out. -->

@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Tone rendering: the pad that chooses the math of the tone stage (`Tone::per_channel`, `Tone::to_white`) and how colour
 beyond the display meets its edge (`Tone::gamut_map`), wired to the editor (`$lib/editor`). Which group it sits in, what it is called and what it needs are in `$lib/editor/catalog.ts`.
 On an upright phone the pad fills the tool sheet. -->

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 """A graph with some of its inner values made outputs too, to find where a precision loses a model's digits.
 
     python taps.py IN.onnx OUT.onnx PATTERN [PATTERN...] [--ops Softmax,MatMul] [--limit 40]

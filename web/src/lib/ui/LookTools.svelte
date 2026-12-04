@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 A photo's look, taken elsewhere (DESIGN.md §15, "Presets, copy and paste, sync"): chosen sections copied and pasted
 onto another photo, and kept as presets — applied here, exported as files, imported from them. -->
 <script lang="ts">

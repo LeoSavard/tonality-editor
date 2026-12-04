@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Detail passes on camera-native linear RGB: à-trous wavelet denoising in a variance-stabilized opponent space
 //! (Starck & Murtagh), and Richardson–Lucy deconvolution of luminance with a Gaussian PSF. Used for 1:1 loupe
 //! tiles and for export, with the same noise estimate for both.

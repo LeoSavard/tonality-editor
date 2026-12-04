@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! What an edit needs beyond the core to render as it was made (DESIGN.md §4, "What an edit needs"; docs/MODULES.md).
 //!
 //! The core renders every edit it can render completely, and none it can't: an edit that needs a module this build

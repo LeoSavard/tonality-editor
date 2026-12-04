@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: common/transfer.wgsl common/color.wgsl
 // Grain (DESIGN.md §7, "Grain"): the exposure each spot got, made to flicker as a negative's grains make it,
 // before the tone map takes it. Two octaves of value noise placed on the whole frame — clumps at the grain's

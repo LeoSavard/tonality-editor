@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: common/color.wgsl
 // Module 5 — colour mixer in OKLCh. Eight bands with raised-cosine weights between neighbouring band
 // centres; the weights always sum to 1, so there are no seams between bands. Neutrals are left alone.

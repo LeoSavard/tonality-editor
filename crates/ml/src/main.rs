@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! `tonality-ml`: the models, as a program the worker starts when a task needs one.
 //!
 //!     tonality-ml serve --models DIR --cache DIR [--idle 300] [--rest-after 5]

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 """A command run under a memory cap, and stopped before the machine runs out.
 
 Exporting a large model can take tens of gigabytes for a few minutes, and an export step in a `docker build` has no

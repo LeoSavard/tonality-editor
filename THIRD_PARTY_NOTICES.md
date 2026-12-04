@@ -1,5 +1,7 @@
 # Third-party notices
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 Generated sections (Rust crates via `cargo about`, npm packages via a licence report) are added by CI at release.
 This hand-kept section covers code and data that Tonalité ports or embeds directly.
 
@@ -18,7 +20,8 @@ project, Apache-2.0 WITH LLVM-exception, whose exception waives the attribution 
 binaries). Licence texts: Emscripten's `LICENSE`, `system/lib/libc/musl/COPYRIGHT`, `system/lib/libcxx/LICENSE.TXT`.
 
 ## vkdt — BSD-2-Clause
-Ported shaders: `shaders/ingest/hilite_*.wgsl`, `shaders/ingest/rcd_*.wgsl` (from vkdt @ 13756b3e).
+Originally published by GitHub user hanatos (https://github.com/hanatos/vkdt). Ported shaders:
+`shaders/ingest/hilite_*.wgsl`, `shaders/ingest/rcd_*.wgsl` (from vkdt @ 13756b3e).
 
 Copyright 2019 Johannes Hanika
 

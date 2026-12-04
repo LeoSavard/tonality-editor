@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The lens pass on the server: the same composed WGSL the browser runs (`client/lens.wgsl`), over a whole
 //! image for export or over a crop of one for a loupe tile.
 

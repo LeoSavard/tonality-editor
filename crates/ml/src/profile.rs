@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Where a start goes. With `TONALITY_ML_PROFILE` set, loading and running each model is timed by phase and reported
 //! on stderr (`tonality-ml: profile <phase>: <ms> ms`), with what burn then has in use and holds on the GPU; CubeCL
 //! names each kernel it compiles (`[Compiling kernel] …`) and what it tunes, and its own environment switches

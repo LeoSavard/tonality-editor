@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! tonality-camfit: each camera's own colour rendering, measured from the JPEG it embeds in every RAW, fitted as
 //! 3D tables Tonalité's LUT tool applies (Display P3), and how the camera's settings move them.
 //! Standalone, so it can become a module of Tonalité; it runs on this machine's GPU through Tonalité's engine.

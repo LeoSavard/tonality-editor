@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Any ONNX graphs as burn code: `build.rs` generates one module for each `*.onnx` in the folder
 //! `TONALITY_PROBE_ONNX` names, and [`run`] calls the one asked for by name. For the conversion's tests on tiny
 //! graphs (addons/onnxfix_test.py writes them, with ONNX Runtime's answers) and for trying a model before it has a

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: develop/tone.wgsl
 // Film rendering (DESIGN.md §7, "Colour film"; module `film`; `tonality_color::params::Film`): the approximation
 // that needs no stock — each channel through the base curve on its own, as each of a colour film's three layers

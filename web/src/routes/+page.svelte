@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Home: the photos opened lately, and the folders Tonalité is configured for. -->
 <script lang="ts">
 	import { api } from '$lib/api';

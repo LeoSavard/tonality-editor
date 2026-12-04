@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The editor's tools as data: what each is called, which group it sits in, which module it needs and which glossary
 // entries its ⓘ links to. Plain data with no imports, so the smoke scripts and the release check read the same
 // list the editor draws (web/scripts/*.mjs import this file directly). Each tool's panel is in

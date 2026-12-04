@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Aligning two frames: which point of one is which point of the other, as a homography. The shared first step
 //! of HDR merge (handheld brackets), panoramas, HDRIs and focus stacks (docs/research/multi-frame-and-denoise.md).
 //!

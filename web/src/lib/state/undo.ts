@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Undo and redo within this page: edit snapshots, one per completed gesture, not per input event. Separate from
 // the version history the sidecar keeps (xmp/history.rs), which outlives the page.
 export class UndoStack<T> {

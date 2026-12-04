@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Where the mosaic saturates, for the browser's ingest: a port of `tonality_color::levels` (`TopOfRange`,
 // `ingest_clip`) and of `clip_level` in crates/engine/src/ingest.rs. A change to either side is a change to both.
 // The arithmetic is rounded to f32 at each step, as the Rust does it, so a sample lands in the same bin.

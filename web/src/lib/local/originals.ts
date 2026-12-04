@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The original of a photo imported from this device, kept on it so the editor can develop it here instead of
 // downloading the server's proxy (docs/SERVERLESS.md): kept in Cache Storage under the photo's asset key, which is
 // the SHA-1 of its bytes, so the editor finds it by the key it opens.

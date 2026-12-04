@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The `merge` module's commands (docs/MODULES.md): `align`, `hdr`, `pano`, `hdri` and `stack`, through
 //! `tonality_merge`. Tools for now; the editor has no merge yet.
 

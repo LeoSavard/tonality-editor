@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 /**
  * Film stocks as data (module `film`; DESIGN.md §7, "Stocks"; docs/STOCKS.md): the stock files this install has
  * imported, importing another, and each one's model for the packer. Tonalité ships no stock. A stock's model —

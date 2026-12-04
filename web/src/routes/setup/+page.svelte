@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Help: the iPhone shortcut that opens a photo shared from Immich in Tonalité (module `immich`). -->
 <script lang="ts">
 	import ShortcutSetup from '$lib/modules/immich/ShortcutSetup.svelte';

@@ -1,5 +1,7 @@
 # Sections of the original design that the core replaced
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 Moved from DESIGN.md (2026-11-10), unchanged: the plan-era notes, the Immich topology and opening flow, the
 original API, the original repository layout and models, and the build order.
 

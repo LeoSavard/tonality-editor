@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: detail/common.wgsl
 // Richardson–Lucy (Richardson 1972; Lucy 1974): observed / (estimate ⊗ PSF), damped to [0.25, 4].
 

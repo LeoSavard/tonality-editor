@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 """Rename an ONNX graph's initializers by where the graph first uses them.
 
 tf2onnx names the constants it folds from a counter whose order changes from run to run, so the same model

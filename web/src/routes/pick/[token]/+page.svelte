@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 The pick page (module `immich`): a share that several photos match, or none does. Choose one, search by name, or
 import the shared file, which the share target kept on this device. -->
 <script lang="ts">

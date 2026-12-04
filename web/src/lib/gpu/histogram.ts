@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Histogram compute over developedTex. At most one readback in flight; a newer request replaces a queued one.
 import histogramWgsl from './wgsl/client_histogram.wgsl?raw';
 import { srgbDecode } from '$lib/color/transfer';

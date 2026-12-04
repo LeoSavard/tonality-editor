@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Soft proofing as the editor holds it (module `proof`): a view of the picture and not part of the edit — on or off,
 // and its options, remembered per browser — and the proof for the develop pass.
 import type { ColorPacker } from '$lib/color/pack';

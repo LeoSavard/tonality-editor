@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # The add-on matte-vitmatte: ViTMatte-B (Hust Vision Lab; code MIT, weights marked Apache-2.0, trained on Composition-1k)
 # exported to ONNX for burn-onnx at a fixed square input (docs/research/matting.md). In: (1, 4, S, S), RGB at mean
 # and std 0.5 and the trimap (0, 128/255, 1) as the fourth channel; out: the alpha, (1, 1, S, S).

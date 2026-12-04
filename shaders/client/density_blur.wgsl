@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Adjacency map (`tonality_color::developer`), its last pass, run twice: a Gaussian of standard deviation `P.x` texels
 // along direction `P.yz` (1, 0 then 0, 1), over the film's log exposure in the red channel. Edges repeat the last
 // texel.

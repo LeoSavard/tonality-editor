@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Photos uploaded from the device being edited on (module `intake`; DESIGN.md §3): into the editing folder — a
 //! root marked `intake`, which works with no Immich at all — or, with the module `immich`, into the signed-in
 //! person's Immich library; and the editing folder itself, bounded by `intake_limit` (0: no limit). The pick page

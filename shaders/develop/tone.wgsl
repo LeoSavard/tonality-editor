@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: common/transfer.wgsl common/color.wgsl common/jmh.wgsl
 // Module 4 — tone map. Below middle grey, luminance is log-encoded between black and white EV and shaped by a
 // normalized logistic; above it, a straight segment in log-log meets a shoulder that reaches white at the white

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Uniform structs written once, in Rust. `#[derive(Uniform)]` on a `#[repr(C)]` struct gives its WGSL
 //! declaration, which lives in `shaders/uniforms/<snake_name>.wgsl` — generated, committed, and pulled into a
 //! shader with `//! requires: uniforms/<snake_name>.wgsl` like any module. A crate's `uniforms` test (feature
@@ -64,7 +65,10 @@ impl Requirement {
 
     /// The generated file.
     pub fn file(&self) -> String {
-        let mut out = String::from("// SPDX-License-Identifier: Apache-2.0\n");
+        let mut out = String::from(
+            "// SPDX-License-Identifier: Apache-2.0\n\
+             // Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).\n",
+        );
         out.push_str(&format!(
             "// Generated from `{}` by #[derive(Uniform)].\n\
              // Do not edit: change the Rust struct, then run `npm run uniforms` in web/.\n",

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! `tonality-ml check` from start to end, on a cache of its own: the kernels a start keeps are what the next one
 //! compiles. Needs a GPU and the weights (`TONALITY_ML_MODELS`, or `target/ml-models`); skipped without them.
 //! Three small models, so it takes a minute and not ten.

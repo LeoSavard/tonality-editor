@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 """A model's output side by side: ONNX Runtime's recorded one, burn's in each precision, and where they differ.
 
 For a change that alters masks (a precision, a model), the numbers and the pictures the owner chooses from:

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Raw FFI to shim/shim.h. See the `tonality-raw` crate for the safe API.
 #![allow(non_camel_case_types)]
 

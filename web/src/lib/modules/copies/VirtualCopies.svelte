@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Virtual copies (DESIGN.md §15, "Virtual copies"): further entries for this photo — two deliverable looks from one
 file — each with its own edit and history, kept in the photo's own sidecar. The photo and its copies are listed
 here; a new copy starts from the version on screen. Moving between them reloads the page: the editor is built

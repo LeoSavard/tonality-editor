@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 One tool's panel, loaded the first time it is opened (`$lib/tools/registry`), with the ⓘ for the terms it uses. -->
 <script lang="ts">
 	import { panel } from '$lib/tools/registry';

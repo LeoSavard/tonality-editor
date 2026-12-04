@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: uniforms/gradient_params.wgsl
 // A gradient layer's mask (DESIGN.md §15, "Gradients"), drawn analytically into an r8unorm target — the base
 // the layer's range, strokes and edge then apply to, as a model's mask is for other layers. The weight falls

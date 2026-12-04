@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The tables, fitted from the measured photos (`analyse`), and how the camera's settings move them.
 //!
 //! - **Groups**: one table per camera model and picture style (Nikon's Picture Control, Sony's Creative Style,

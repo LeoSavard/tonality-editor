@@ -1,5 +1,7 @@
 # Tonalité — system design
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 The specification of the core: what each part does and why. Where the code and this text disagree, the code
 wins and this text is the bug. ARCHITECTURE.md says where things live; HANDOFF.md where the work stands. The
 original project's build log, plan-era sections and Immich design are in `history/`; the modules the core left
@@ -801,7 +803,7 @@ struct DevelopParams {            // offset  size
 }                                 //  total 368 bytes
 ```
 
-**Struct layouts.** The 368-byte table above documents the layout; code never hard-codes it. `encase` (MIT-0) derives it on the Rust side and `webgpu-utils` (MIT) reads it from the WGSL source in the browser, so a field added to the struct can't silently shift the offsets.
+**Struct layouts.** The 368-byte table above documents the layout; code never hard-codes it. Tonalité's own `#[derive(Uniform)]` (`crates/uniform`) derives it from the Rust struct and generates the WGSL; the browser packs uniforms with the same Rust compiled to WebAssembly, so a field added to the struct can't silently shift the offsets. (`encase` and `webgpu-utils` were the plan; neither is used.)
 
 **Parameter flow.** Slider input → params store (Svelte 5 `$state`) → derived CPU values (WASM: WB → multipliers and matrix; curve → LUT) → `queue.writeBuffer` → dirty flag → next `requestAnimationFrame` runs develop → view → histogram. Undo snapshots on `pointerup`, not per input event.
 
@@ -1017,7 +1019,7 @@ Full-resolution render, in 4,096² tiles with overlap ≥ the largest filter sup
 
 **Output file.**
 
-- JPEG: 8-bit, 4:4:4, quality from the export sheet (default 92), triangular dither before quantizing, encoded with `mozjpeg`. TIFF: 16-bit, with the `tiff` crate.
+- JPEG: 8-bit, 4:4:4, quality from the export sheet (default 92), triangular dither before quantizing, encoded with `jpeg-encoder`. TIFF: 16-bit, with the `tiff` crate.
 - ICC profile embedded: the compact sRGB or Display P3 v4 profile from Compact-ICC-Profiles (CC0).
 - `exiftool -tagsFromFile <raw> -all:all -Orientation=1` (pixels are already rotated). ExifTool runs as a separate process inside the image.
 - The export's own XMP carries an `sc:Sidecar` wrapper with `SourceSHA1`, `Version`, `EditETag` and the complete edit parameters. Immich reads a JPEG's embedded XMP the same way it reads a sidecar, so the wrapper matters here too. Every version holds the edit that produced it, and the link back to the original lives in the file, not only in Immich's stack.
@@ -1160,21 +1162,21 @@ Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registr
 
 | Stage | Project | Licence | How Tonalité uses it |
 |---|---|---|---|
-| RAW decoding | LibRaw (LibRaw LLC; builds on Dave Coffin's dcraw) | LGPL-2.1 or CDDL-1.0 — Tonalité takes CDDL-1.0 | Pinned source in `third_party/libraw`, statically linked through bindings adapted from `libraw-rs`. CDDL is file-level: LibRaw's files stay CDDL and their source is linked from the notices; Tonalité's own code is unaffected. LGPL-2.1 would oblige letting users relink a static binary |
+| RAW decoding | LibRaw (LibRaw LLC; builds on Dave Coffin's dcraw) | LGPL-2.1 or CDDL-1.0 — Tonalité takes CDDL-1.0 | Pinned source in `third_party/libraw`, statically linked through Tonalité's own flat C shim and Rust FFI (`crates/libraw-sys`; written here, not adapted from `libraw-rs`). CDDL is file-level: LibRaw's files stay CDDL and their source is linked from the notices; Tonalité's own code is unaffected. LGPL-2.1 would oblige letting users relink a static binary |
 | Bayer demosaic (RCD) | vkdt `demosaic/rcd_conv.comp`, `rcd_fill.comp` (Johannes Hanika) | BSD-2-Clause | Ported GLSL → WGSL. None of the vkdt files in `demosaic`, `hilite`, `denoise`, `deconv` or `filmcurv` carries a GPL marking |
-| X-Trans demosaic (Markesteijn) | LibRaw `xtrans_demosaic.cpp` | CDDL-1.0 | Ported to WGSL; the ported file stays CDDL-1.0 with LibRaw's notice |
+| X-Trans demosaic (Markesteijn) | LibRaw `xtrans_demosaic.cpp` | CDDL-1.0 | Not ported (the plan was a WGSL port): full-resolution exports run LibRaw's own Markesteijn inside LibRaw; proxies are binned 3×3 by Tonalité's own `shaders/ingest/xtrans_bin.wgsl` |
 | Highlight reconstruction | vkdt `hilite` | BSD-2-Clause | Ported; the fill's arithmetic since rewritten (build log) |
-| Denoise, deconvolution | vkdt `denoise`, `deconv`; Starck & Murtagh (à-trous), Richardson 1972, Lucy 1974 | BSD-2-Clause; papers | Ported, checked against the papers |
+| Denoise, deconvolution | Starck & Murtagh (à-trous), Richardson 1972, Lucy 1974 | Papers | Not ported from vkdt (its denoise needs per-camera noise profiles): implemented from the papers (history/BUILD-LOG.md, milestone 7) |
 | Tone map reference | vkdt `filmcurv` | BSD-2-Clause | Reference for the sigmoid |
 | Gamut compression | ACES Reference Gamut Compression, `aces-aswf/aces-core`; also in OpenColorIO | Apache-2.0; BSD-3-Clause | Formulas and constants |
 | CPU colour maths | `palette` crate; `colour-science` for test values | MIT OR Apache-2.0; BSD-3-Clause | OKLab and conversions in `crates/color`; temperature and tint checked against colour-science |
 | XMP | `xmp_toolkit` (Adobe) on the XMP Toolkit SDK | MIT OR Apache-2.0; BSD-3-Clause | All sidecar reading and writing |
 | Metadata copy | ExifTool (Phil Harvey) | Perl terms: Artistic or GPL | Separate process in the image; its licence ships alongside |
-| JPEG, TIFF | `mozjpeg` crate; `tiff` crate | IJG; MIT | Encoding. The IJG licence requires the line "this software is based in part on the work of the Independent JPEG Group" in the notices |
+| JPEG, TIFF | `jpeg-encoder` crate (in place of the planned `mozjpeg`); `tiff` crate | (MIT OR Apache-2.0) AND IJG; MIT | Encoding. The IJG licence requires the line "this software is based in part on the work of the Independent JPEG Group" in the notices |
 | ICC profiles | Compact-ICC-Profiles (Clinton Ingram) | CC0-1.0 | Embedded in exports |
-| Dither | Free blue-noise textures (Christoph Peters) | CC0-1.0 | View pass and 8-bit export |
-| Struct layout | `encase`; `webgpu-utils` (Gregg Tavares) | MIT-0; MIT | Uniform buffer layouts |
-| Parity tests | `deltae` crate; Playwright | MIT; Apache-2.0 | ΔE2000 comparisons |
+| Dither | None: Tonalité's own triangular dither from a PCG hash (Jarzynski & Olano 2020) | — | View pass and 8-bit export; the planned blue-noise textures (Christoph Peters, CC0-1.0) are not used |
+| Struct layout | None: Tonalité's own `#[derive(Uniform)]` (`crates/uniform`) | — | Uniform buffer layouts; `encase` and `webgpu-utils` were planned and not used (build log) |
+| Parity tests | Playwright | Apache-2.0 | Drives the browser; ΔE2000 is Tonalité's own code |
 | Server, GPU, web | axum, wgpu, naga, SvelteKit, Tailwind, shadcn-svelte, Bits UI | MIT or Apache-2.0 | Framework code |
 | Lens correction (after V1) | lensfun models and database | LGPL-3.0 library; CC BY-SA 3.0 database | The distortion, CA and vignetting models are reimplemented from lensfun's documentation, so the library isn't linked. The database is downloaded into `/cache` on first use rather than shipped in the image, and credited |
 
@@ -1189,14 +1191,15 @@ Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registr
 
 **Credit.**
 
-- `NOTICE` names the projects Tonalité builds on — vkdt, LibRaw and dcraw, Adobe's XMP Toolkit, ExifTool, mozjpeg and the IJG, ACES, Christoph Peters, Clinton Ingram, lensfun.
+- `NOTICE` names the projects Tonalité builds on — vkdt, LibRaw and dcraw, Adobe's XMP Toolkit, ExifTool, the IJG, ACES, colour-science, Clinton Ingram, lensfun, and the models' publishers. The README's "Who made what" says which pieces are original to Tonalité and which come from others.
 - `THIRD_PARTY_NOTICES.md` is generated in CI by `cargo-about` for Rust crates and a licence report for npm packages, plus a hand-kept section for ported shaders and data files. It's copied into the image at `/usr/share/doc/tonality/` and shown in the app under *Settings → About → Credits*.
 - Every ported file starts with its origin:
 
   ```wgsl
   // SPDX-License-Identifier: BSD-2-Clause
+  // Copyright 2019 Johannes Hanika (vkdt). WGSL port copyright Tonalité contributors.
+  // Originally published by GitHub user hanatos in vkdt (https://github.com/hanatos/vkdt); ported to WGSL and published here by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
   // Ported from vkdt src/pipe/modules/demosaic/rcd_fill.comp @ <commit>
-  // Copyright 2019 Johannes Hanika. WGSL port copyright Tonalité contributors.
   ```
 
 - The README's *Built on* section links each project.

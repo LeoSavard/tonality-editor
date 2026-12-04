@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Lens blur and haze by distance (DESIGN.md §15, "Depth effects"): the uniform the depth passes take
 //! (`shaders/depth/effects.wgsl`), from the edit, the photo's airlight, and where the texture being processed
 //! sits in the frame the depth map covers. One packing for the browser (through wasm) and the worker.

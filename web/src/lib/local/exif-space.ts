@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Whether a JPEG is a camera's Adobe RGB file that says so only in its EXIF, as the server decides it
 // (`SourceSpace::from_tags` in crates/color/src/camera.rs, the review's D11). A camera set to Adobe RGB writes no
 // ICC profile; it marks the file with EXIF `ColorSpace` 0xFFFF and `InteropIndex` "R03" (the DCF option-file

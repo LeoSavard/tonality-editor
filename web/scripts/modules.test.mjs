@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // `hasModule` (src/lib/modules.ts) under Node's own test runner: `npm test`. Node strips the types on import.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

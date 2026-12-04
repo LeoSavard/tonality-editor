@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 One glossary entry: the term, what it does to the photo, its formulas — MathML made from the entry's TeX when the site
 is built (`npm run glossary`), which every browser draws without a script — with every symbol said in words, where the
 code computes it, and where the method comes from. -->

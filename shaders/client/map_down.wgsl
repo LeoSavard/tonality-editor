@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The whole frame averaged down by `P.x` in each direction — camera light and the highlight flag alike — for the
 // whole-frame maps (`tonality_color::maps`): Texture and Clarity's, Dehaze's, and black and white's adjacency map
 // (developed to the film's log exposure by develop itself with `mono.z` set, then `density_blur.wgsl`).

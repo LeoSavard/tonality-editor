@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 The phone's tools: the open group — its name, what it holds, its tools as tabs — and one tool's controls (docs/UX-PLAN.md,
 A3). Upright it sits between the photo and the tool strip, a third of the screen so the photo keeps more than half; its
 handle is held, then dragged, to resize it (the owner's call), and a tap steps it small → medium → tall. On its side it

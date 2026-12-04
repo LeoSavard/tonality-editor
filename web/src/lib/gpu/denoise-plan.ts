@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The arithmetic of the preview's noise reduction (`./denoise`), apart from the GPU so Node can test it: the worker's
 // band constants (`crates/engine/src/detail.rs`), the thresholds it derives from them, and the tiling.
 

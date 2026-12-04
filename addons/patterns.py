@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 """PyTorch operations that ONNX or burn-onnx can't take, written in operations they can.
 
 An export script swaps one of these in for the original, after checking it against the original on the model's own

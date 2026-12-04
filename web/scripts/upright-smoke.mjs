@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Upright end to end (DESIGN.md §15, "Upright"): Crop → Upright → Vertical in the editor, the geometry it saves,
 // and the worker's render of it — its near-vertical edges leaning less than the photo's did.
 //

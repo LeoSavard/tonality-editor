@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! `#[derive(Uniform)]` for a `#[repr(C)]` struct the GPU reads as a uniform. See `tonality-uniform`.
 //!
 //! Each field's WGSL type follows from its Rust type: `f32`/`u32`/`i32` as themselves, `[S; 2…4]` as a vector,

@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Black and white's stock and development (module `film`; DESIGN.md §7, "Stocks" and "Developers"): a stock this
 install has imported from its maker's datasheet (docs/STOCKS.md), in place of the film type's class; the
 developer; and N+/N− development. Importing, exporting and removing stock files are here too. -->

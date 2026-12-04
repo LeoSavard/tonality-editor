@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # The add-on subject-hr: BiRefNet HR-matting (Zheng Peng et al., MIT; ZhengPeng7/BiRefNet_HR-matting) exported to
 # ONNX for burn-onnx at a fixed square input (docs/research/matting.md). One picture in, (1, 3, S, S),
 # ImageNet-normalised; the alpha out, (1, 1, S, S): the sigmoid of the last prediction.

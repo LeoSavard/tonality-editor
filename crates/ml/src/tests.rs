@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Against a real photo: a child seen from behind, facing a mirror, her reflection's face in the upper right.
 //! Needs the weights (`dev/ml-models`) and `testdata/cache/img1024.rgb`; skipped without them.
 

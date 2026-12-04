@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # The add-ons' program (addons/README.md): one tonality-ml with every chosen add-on in it, from this checkout so it
 # matches the server it runs beside. Each add-on's recipe (addons/<id>/Dockerfile) has exported its model to
 # <id>.onnx in the build context `onnx`; ./install runs

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // A developed photo (JPEG, PNG, WebP, AVIF, and HEIC where the browser has a decoder for it) decoded by the
 // phone itself, into the proxy shape the develop pass takes from the server: linear RGBA16F, alpha 0, long
 // edge bounded. This is stage 0 of the plan in docs/research/pipeline-review-2026-10.md §7.

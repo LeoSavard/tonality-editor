@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: uniforms/haze_params.wgsl
 // Dehaze without depth (DESIGN.md §7, "Dehaze"): the dark channel prior (He, Sun and Tang, "Single image haze
 // removal using dark channel prior", CVPR 2009 / TPAMI 2011) on the scene's light. Koschmieder's model holds in

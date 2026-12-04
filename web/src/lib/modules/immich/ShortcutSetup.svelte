@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 The iPhone shortcut that opens a photo shared from Immich here (module `immich`): how to build it, with this
 server's own address in the link. -->
 <script lang="ts">

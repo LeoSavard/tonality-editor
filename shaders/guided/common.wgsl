@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The guided filter's guide value (He, Sun and Tang, "Guided Image Filtering", ECCV 2010 / TPAMI 2013): one
 // scalar per pixel, the luminance of the guide image. In the log domain the regularisation becomes relative
 // to the level — a step from 0.01 to 0.02 counts as much as one from 0.5 to 1.0, as it does to the eye and as

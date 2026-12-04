@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Masks from the models (module `masks`; `tonality-ml`): computed once per photo and cached beside its proxies, never
 //! written next to the original (DESIGN.md §15). They are made from the proxy developed at default settings
 //! — a normal-looking photo, which is what the models were trained on — so they don't depend on the edit and

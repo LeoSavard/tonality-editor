@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: detail/common.wgsl
 // estimate ← estimate × (ratio ⊗ PSF*). The Gaussian PSF is symmetric, so PSF* = PSF.
 

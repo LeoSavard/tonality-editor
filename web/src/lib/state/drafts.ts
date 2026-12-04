@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Per-device drafts in IndexedDB: slider state survives a closed tab, a GPU reset or Safari's back swipe.
 import type { EditParams } from '$lib/types';
 

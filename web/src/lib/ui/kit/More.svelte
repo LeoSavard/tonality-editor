@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 A tool's specialist controls, folded under "More" (docs/UX-PLAN.md, B4): the usual ones first, the rest a tap away.
 Whether it is open is remembered per device and per tool. Which controls fold is the owner's to choose, screen by
 screen; `name` keeps each fold's memory apart. -->

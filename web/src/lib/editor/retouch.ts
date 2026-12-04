@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Where a heal or a clone takes its patch from: pure arithmetic on a luminance image, tested in retouch.test.mjs.
 
 /**

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Match the camera: the global look of a RAW fitted to the JPEG the camera embedded in it, with the editor's own
 // controls — the tone curve, Saturation and colour grading — so the result stays an ordinary edit, every value
 // visible and changeable (the owner asked for it as one click, 2026-11-20).

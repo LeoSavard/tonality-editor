@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # Read FUJICHROME PROVIA 100F's curves from its data sheet (Fujifilm AF3-036E, page 6):
 #  - spectral sensitivity (19): vector paths in p6.svg (pdftocairo -svg -f 6 -l 6), coloured blue, green, red;
 #    calibrated from the graph's grid path: 400..700 nm at x = 349.63..527.86, log sensitivity 1, 0, -1 at

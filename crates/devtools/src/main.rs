@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! `tonality-dev parity fixtures <dir>`    write synthetic sources + packed uniforms for each parity case
 //! `tonality-dev parity native <dir> <out>`  render every case with wgpu
 //! `tonality-dev parity compare <dir> <out> [browser]`  compare <case>.native.f16 with <case>.browser.f16 (ΔE2000)

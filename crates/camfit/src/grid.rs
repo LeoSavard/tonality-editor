@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! A 3D table fitted to colour pairs: input (Tonalité's colour) → target (the camera's), both P3-encoded 0…1.
 //!
 //! What is fitted is the change, target − input, on top of the identity (which a trilinear table reproduces

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The browser's remembered preferences moved from `sidecar.*` to `tonality.*` when Sidecar became Tonalité
 // (2026-11-21): copied once, at start, so a panel's width, the open groups and the rest are kept. A key already
 // under the new name wins. Storage that may be missing or refused (a private window) is simply skipped.

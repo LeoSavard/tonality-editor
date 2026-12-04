@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # The add-on matte-vitmatte (addons/README.md): the subject mask's edge refined by ViTMatte. This recipe exports the
 # model to ONNX (/matte-vitmatte.onnx); addons/Dockerfile then compiles it into tonality-ml with the other add-ons
 # chosen. Run by ./install --add-on matte-vitmatte, never published.

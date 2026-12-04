@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Non-RAW sources: JPEG, PNG and TIFF decoded in-process, HEIC through an external decoder.
 //!
 //! These arrive already demosaiced, white-balanced, tone-mapped and gamma-encoded, so they skip the ingest

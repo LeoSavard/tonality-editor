@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Alternative processes (DESIGN.md §7, "Alternative processes"; module `film`): a black-and-white rendering printed as a
 //! cyanotype, or made as a tintype — each process's own colours and tonal range, computed from a model of its
 //! materials under D65 rather than picked.

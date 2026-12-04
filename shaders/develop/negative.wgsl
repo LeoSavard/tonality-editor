@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Module 0 — a film negative (`tonality_color::params::Negative`): the scene's light from the film's density above
 // its base, before anything else, so the stages after it treat it as any photo's light.
 

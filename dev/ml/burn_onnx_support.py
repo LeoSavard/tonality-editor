@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 """What the pinned burn-onnx imports, read from its source into addons/burn-onnx-support.json.
 
 addons/onnxfix.py checks an exported graph against that table before a build finds out. Run it again whenever

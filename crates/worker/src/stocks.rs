@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Film stocks the api hands over (DESIGN.md §7, "Stocks"; docs/STOCKS.md), kept in `<cache>/stocks/` by id as
 //! the files were imported, and in memory as the model the renderer takes once read. The api holds the originals
 //! and gives them again whenever it starts, so losing the cache loses nothing.

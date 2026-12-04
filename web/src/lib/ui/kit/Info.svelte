@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 The ⓘ beside a control: a term's one-line definition, a tap away (a sheet on a phone, a dialog on a desktop — never
 hover-only), and the way to its whole glossary entry with the formulas (`/help/glossary/<term>`). The owner's call:
 precise terms stay in the interface, and each is explained here (docs/UX-PLAN.md, B5). -->

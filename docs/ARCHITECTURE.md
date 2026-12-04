@@ -1,5 +1,7 @@
 # Architecture — a map for working on Tonalité
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 [`DESIGN.md`](DESIGN.md) is the specification and says *why*; this page says *where*. Read it before your
 first change, whether you're a person or an agent picking the work up cold.
 

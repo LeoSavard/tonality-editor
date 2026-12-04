@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 A sheet: a bottom sheet on a touch screen, a dialog beside the pointer's reach on a desktop. Modal; Escape, the close
 button and a tap outside close it; focus moves into it on opening and back where it was on closing. -->
 <script lang="ts">
