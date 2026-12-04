@@ -37,6 +37,8 @@
 #   intake     full, sharing, picks and importing (stand-in with two photos of one name)
 #   rawimport  full, an editing folder that takes imports and no sign-in: a RAW decoded in the browser
 #   uploads    the module intake alone (no Immich code): an editing folder with no limit
+# DEV_EXTRA adds container options to the servers too, e.g. built add-ons for the mask cases:
+#   DEV_EXTRA="-e TONALITY_ADD_ONS=/src/testdata/cache/addons" ./dev/release-check --only masks-on-request
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/dev/worktree.sh"
@@ -212,7 +214,7 @@ for profile in $PROFILE_ORDER; do
       TONALITY_RENDER_CACHE="/cache/core-wt/$TONALITY_WORKTREE/release/$stamp-$profile/render")
     case "$profile" in core) ;; uploads) serve_env+=(TONALITY_FEATURES=intake) ;; *) serve_env+=(TONALITY_FEATURES=full) ;; esac
     [ -n "$gpu_env" ] && serve_env+=(TONALITY_GPU=none)
-    serve_extra="$extra"
+    serve_extra="$extra ${DEV_EXTRA:-}"
     if [ "$profile" = standards ]; then
       serve_extra="$serve_extra -e TONALITY_STATUS_A=$DATA/standins/densitometer.csv -e TONALITY_ISO_DAYLIGHT=$DATA/standins/light.csv"
     fi
