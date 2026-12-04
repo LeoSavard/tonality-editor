@@ -50,10 +50,11 @@ built from the branch, with two add-on programs built from it (`DEV_EXTRA="-e TO
 ("BiRefNet lite, edges by ViTMatte"); with all four, the subject by BiRefNet HR at 2048 and no Refine edges.
 Under a 1 GB ceiling the subject came from the CPU.
 
-**Waiting on the owner:** the side-by-side of decision 6, BiRefNet HR at 2048 against BiRefNet lite + ViTMatte on
-five portraits (`testdata/cache/abhr/sheets/`, local only: the owner's photos). The two differ in which subject
-they take, not only at the edge: on `IMG_1768` HR keeps all four people and lite + ViTMatte drops one. Live keeps
-its build of 2026-12-03 until the owner has looked.
+**Decided (the owner, 2026-12-04, from the side-by-side):** BiRefNet HR "provides a better looking result
+overall" than BiRefNet lite + ViTMatte, on five portraits (`testdata/cache/abhr/sheets/`, local only: the owner's
+photos). The two differ in which subject they take, not only at the edge: on `IMG_1768` HR keeps all four people
+and lite + ViTMatte drops one. So HR makes the subject wherever it fits; lite (and Refine edges) where it doesn't.
+Live rebuilt from this branch with `depth-da3`, `matte-vitmatte` and `subject-hr` (`subject-small` is no longer used).
 
 ## The ML lab's work (2026-12-03), branch `install-plan` — waiting on the owner
 
