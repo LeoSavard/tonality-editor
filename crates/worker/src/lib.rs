@@ -1249,6 +1249,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/models", get(models_status))
         .route("/v1/activity", get(activity_handler))
         .route("/v1/assets/{key}/masks", get(masks_handler))
+        .route("/v1/assets/{key}/masks/refine", post(refine_handler))
         .route("/v1/assets/{key}/masks/{name}", get(mask_handler));
     #[cfg(feature = "film")]
     let routes = routes
@@ -1371,9 +1372,30 @@ async fn activity_handler(State(w): State<Arc<Worker>>) -> Response {
     Json(w.ml.as_ref().and_then(|m| m.stage()).map(|s| s.json())).into_response()
 }
 
+/// `?refine=1`: the subject's edge refined in the same go, where the person chose both steps at once.
 #[cfg(feature = "masks")]
-async fn masks_handler(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {
-    match w.masks(&key).await {
+#[derive(serde::Deserialize)]
+struct MasksQuery {
+    #[serde(default)]
+    refine: u8,
+}
+
+#[cfg(feature = "masks")]
+async fn masks_handler(
+    State(w): State<Arc<Worker>>,
+    Path(key): Path<String>,
+    Query(q): Query<MasksQuery>,
+) -> Response {
+    match w.masks_with(&key, q.refine == 1).await {
+        Ok(set) => Json(set).into_response(),
+        Err(e) => internal(e),
+    }
+}
+
+/// "Refine edges": the subject mask's edge refined by ViTMatte; the mask set as it then is.
+#[cfg(feature = "masks")]
+async fn refine_handler(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {
+    match w.refine_subject(&key).await {
         Ok(set) => Json(set).into_response(),
         Err(e) => internal(e),
     }

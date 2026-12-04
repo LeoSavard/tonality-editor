@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -24,16 +24,44 @@ pub async fn activity(State(app): State<Arc<App>>) -> Response {
     relay(app.http.get(app.worker("/v1/activity")).send().await).await
 }
 
-/// `GET /api/assets/{key}/masks` — which masks this photo has, and its faces: `{ available, names, faces }`,
-/// computed on first use. Not cached by the browser: "unavailable" must not outlive installing the models.
-pub async fn list(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
+/// `?refine=1` on the mask set: the subject's edge refined in the same go (Settings: both steps at once).
+#[derive(serde::Deserialize)]
+pub struct ListQuery {
+    #[serde(default)]
+    refine: u8,
+}
+
+/// `GET /api/assets/{key}/masks` — which masks this photo has, and its faces: `{ available, names, faces, refined,
+/// refinable }`, computed on first use. Not cached by the browser: "unavailable" must not outlive installing the
+/// models.
+pub async fn list(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    Query(q): Query<ListQuery>,
+) -> Response {
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let _ = app.ingest(&rec.path).await;
+    let refine = if q.refine == 1 { "?refine=1" } else { "" };
     relay(
         app.http
-            .get(app.worker(&format!("/v1/assets/{key}/masks")))
+            .get(app.worker(&format!("/v1/assets/{key}/masks{refine}")))
+            .send()
+            .await,
+    )
+    .await
+}
+
+/// `POST /api/assets/{key}/masks/refine` — "Refine edges": the subject mask's edge refined by ViTMatte (the add-on
+/// `matte-vitmatte`), in place of the first one; the mask set as it then is.
+pub async fn refine(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
+    if asset_for(&app, &key).await.is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    relay(
+        app.http
+            .post(app.worker(&format!("/v1/assets/{key}/masks/refine")))
             .send()
             .await,
     )

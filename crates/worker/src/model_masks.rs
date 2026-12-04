@@ -23,8 +23,9 @@ use crate::ml::{Face, PARTS, Picture};
 use crate::{DEFAULT_EDGE, Worker, cache_generation, export, unique_tmp};
 
 /// Bump when the models, or how masks are made from them, change: every cached mask is then made again.
-/// 7: the masks a photo has (`present`) and the models that made each (`made_by`) kept beside them.
-pub const MASK_REVISION: u32 = 7;
+/// 7: the masks a photo has (`present`) and the models that made each (`made_by`) kept beside them. 8: BiRefNet lite
+/// in f32, ViTMatte only when asked ("Refine edges"), and BiRefNet HR sent the picture at 2048 (2026-12-04).
+pub const MASK_REVISION: u32 = 8;
 
 /// The masks an edit can name, in the order the editor lists them.
 pub const NAMES: [&str; 8] = [
@@ -52,11 +53,15 @@ fn coverage(png_bytes: &[u8]) -> Result<f32> {
     Ok(px.iter().filter(|v| **v >= 128).count() as f32 / px.len().max(1) as f32)
 }
 
-/// The size the models look at: past BiRefNet's 1024² input nothing more is seen.
-const INPUT_EDGE: u32 = 1024;
-/// The subject mask keeps BiRefNet's resolution; the parts come from a 256² model, so 512 already holds all
-/// they know.
-const SUBJECT_EDGE: u32 = 1024;
+/// The size the models look at: past BiRefNet lite's 1024² input nothing more is seen, and the subject mask keeps
+/// that resolution. Where BiRefNet HR may make the subject, 2048 for both, the size it reads: sent 1024 it would
+/// see an enlarged picture and add nothing (the owner, 2026-12-04). The other models shrink it themselves.
+fn edges(hr: bool) -> (u32, u32) {
+    if hr { (2048, 2048) } else { (1024, 1024) }
+}
+/// Refining reads BiRefNet lite's 1024² mask, so it is given the picture at that size.
+const REFINE_EDGE: u32 = 1024;
+/// The parts come from a 256² model, so 512 already holds all they know.
 const PARTS_EDGE: u32 = 512;
 /// Depth comes from a 518² model, and a layer on it is a smooth band of distance.
 const DEPTH_EDGE: u32 = 518;
@@ -73,6 +78,14 @@ pub struct MaskSet {
     /// The models that made each mask, as the editor credits them (`ml::Ml::credits`).
     #[serde(default, rename = "madeBy")]
     pub made_by: std::collections::BTreeMap<String, String>,
+    /// The subject's edge has been refined by ViTMatte ("Refine edges"): the subject mask is that one now, and the
+    /// editor asks for it under another address than the first (masks are cached by address).
+    #[serde(default)]
+    pub refined: bool,
+    /// "Refine edges" can be offered: the add-on `matte-vitmatte` is installed, the subject isn't refined yet, and
+    /// BiRefNet HR, whose edge needs no refining, didn't make it.
+    #[serde(default)]
+    pub refinable: bool,
 }
 
 /// The sky mask's long edge: its edges come from the photo (`tonality_engine::sky`), so it is kept as fine as
@@ -211,9 +224,16 @@ impl Worker {
     /// Every mask of this photo and its faces, computed on first use. Unavailable (not an error) without the
     /// models or a GPU.
     pub async fn masks(self: &Arc<Self>, key: &str) -> Result<MaskSet> {
+        self.masks_with(key, false).await
+    }
+
+    /// As [`Worker::masks`]; with `refine_too`, the subject's edge refined in the same go, where the person chose
+    /// both at once (Settings) and the add-on is there.
+    pub async fn masks_with(self: &Arc<Self>, key: &str, refine_too: bool) -> Result<MaskSet> {
         let (Some(ml), Some(kit)) = (self.ml.clone(), self.gpu.clone()) else {
             return Ok(MaskSet::default());
         };
+        let can_refine = ml.can_refine();
         if !self.masks_done(key) {
             // The proxy first: it takes this photo's decode turn itself, so it can't be held around it.
             let (w, h, bytes) = self.proxy(key, DEFAULT_EDGE).await?;
@@ -229,6 +249,7 @@ impl Worker {
                     .collect();
                 paths.push(("depth.json", self.mask_path(key, "depth.json")));
                 paths.push(("models.json", self.mask_path(key, "models.json")));
+                paths.push(("subject.json", self.mask_path(key, "subject.json")));
                 paths.push(("faces.json", self.mask_path(key, "faces.json")));
                 let path = self
                     .paths
@@ -242,8 +263,21 @@ impl Worker {
                 tokio::task::spawn_blocking(move || -> Result<()> {
                     let _turn = turn;
                     let started = std::time::Instant::now();
-                    let picture = default_rendering(&kit, &info, w, h, &bytes)?;
-                    let subject = ml.subject(&picture, SUBJECT_EDGE)?;
+                    let (input_edge, subject_edge) = edges(ml.has_subject_hr());
+                    let picture = default_rendering(&kit, &info, w, h, &bytes, input_edge)?;
+                    let mut subject = ml.subject(&picture, subject_edge)?;
+                    // Both steps at once: BiRefNet lite's subject refined, not BiRefNet HR's.
+                    if refine_too
+                        && ml.can_refine()
+                        && subject.made_by.as_deref().is_none_or(|by| by == "birefnet")
+                    {
+                        subject = if input_edge == REFINE_EDGE {
+                            ml.refine(&picture, REFINE_EDGE)?
+                        } else {
+                            let lite = default_rendering(&kit, &info, w, h, &bytes, REFINE_EDGE)?;
+                            ml.refine(&lite, REFINE_EDGE)?
+                        };
+                    }
                     let parts = ml.parts(&picture, PARTS_EDGE)?;
                     let depth = ml.depth(&picture, DEPTH_EDGE)?;
                     let air = airlight(
@@ -290,6 +324,10 @@ impl Worker {
                                 serde_json::to_vec(&serde_json::json!({ "airlight": air }))?
                             }
                             "faces.json" => serde_json::to_vec(&faces)?,
+                            // Which model made the subject, by its id: whether it may be refined.
+                            "subject.json" => {
+                                serde_json::to_vec(&serde_json::json!({ "by": subject.made_by }))?
+                            }
                             // By what the program said made each: with add-ons, the model that answers
                             // depends on the room the GPU had (`Ml::credits`).
                             "models.json" => {
@@ -317,13 +355,82 @@ impl Worker {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        let by = self.subject_by(key).await;
+        let refined = by.as_deref() == Some("birefnet+matte-vitmatte");
         Ok(MaskSet {
             available: true,
             names: self.present(key).await,
             faces,
             airlight,
             made_by,
+            refined,
+            refinable: can_refine && !refined && by.as_deref() != Some("subject-hr"),
         })
+    }
+
+    /// The id of the model that made this photo's subject mask, as `tonality-ml` named it; `None` before it says.
+    async fn subject_by(&self, key: &str) -> Option<String> {
+        let bytes = tokio::fs::read(self.mask_path(key, "subject.json"))
+            .await
+            .ok()?;
+        let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        v["by"].as_str().map(str::to_string)
+    }
+
+    /// "Refine edges": the subject's edge refined by ViTMatte, in place of the first subject mask, which is kept
+    /// beside it (`subject-first.png`). The other masks are unchanged. The mask set as it then is.
+    pub async fn refine_subject(self: &Arc<Self>, key: &str) -> Result<MaskSet> {
+        let (Some(ml), Some(kit)) = (self.ml.clone(), self.gpu.clone()) else {
+            return Ok(MaskSet::default());
+        };
+        anyhow::ensure!(
+            ml.can_refine(),
+            "refining edges takes the add-on matte-vitmatte, which this server hasn't installed"
+        );
+        let set = self.masks(key).await?;
+        if set.refined {
+            return Ok(set);
+        }
+        let (w, h, bytes) = self.proxy(key, DEFAULT_EDGE).await?;
+        let turn = self.decode_guard(&format!("masks:{key}")).await;
+        let info = self.cached_meta(key).await?.info;
+        let me = self.clone();
+        let key_owned = key.to_string();
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            let _turn = turn;
+            let picture = default_rendering(&kit, &info, w, h, &bytes, REFINE_EDGE)?;
+            let subject = ml.refine(&picture, REFINE_EDGE)?;
+            let path = |file: &str| me.mask_path(&key_owned, file);
+            if !path("subject-first.png").is_file() {
+                std::fs::copy(path("subject.png"), path("subject-first.png"))?;
+            }
+            write_atomic(
+                &path("subject.png"),
+                &grey_png(subject.width, subject.height, &subject.data)?,
+            )?;
+            let mut credits: std::collections::BTreeMap<String, String> =
+                std::fs::read(path("models.json"))
+                    .ok()
+                    .and_then(|b| serde_json::from_slice(&b).ok())
+                    .unwrap_or_default();
+            credits.insert(
+                "subject".to_string(),
+                crate::ml::credit(
+                    subject
+                        .made_by
+                        .as_deref()
+                        .unwrap_or("birefnet+matte-vitmatte"),
+                ),
+            );
+            write_atomic(&path("models.json"), &serde_json::to_vec(&credits)?)?;
+            write_atomic(
+                &path("subject.json"),
+                &serde_json::to_vec(&serde_json::json!({ "by": subject.made_by }))?,
+            )?;
+            Ok(())
+        })
+        .await??;
+        self.masks(key).await
     }
 
     /// The masks this photo has something in (`PRESENT`), in `NAMES` order; depth always, as every photo has a
@@ -478,8 +585,9 @@ fn default_rendering(
     w: u32,
     h: u32,
     proxy: &[u8],
+    edge: u32,
 ) -> Result<Picture> {
-    let img = tonality_engine::RgbaF32::from_f16_bytes(w, h, proxy).downsampled(INPUT_EDGE);
+    let img = tonality_engine::RgbaF32::from_f16_bytes(w, h, proxy).downsampled(edge);
     let source = tonality_engine::upload_rgba16(&kit.gpu, &img);
     let packed =
         export::Rendering::of(info).pack(&Default::default(), tonality_color::DisplaySpace::Srgb);
