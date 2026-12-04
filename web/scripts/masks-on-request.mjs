@@ -2,7 +2,9 @@
 // Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The model masks wait for the person (the owner, 2026-12-01): opens a photo on a phone-sized page, opens Masks and
 // adds a gradient, and fails if the editor asked for the photo's masks; then presses "ML-assisted masks" and fails
-// unless they arrive with the models credited. Saves the panel before and after. Test photos only.
+// unless they arrive with the models credited. Then "Refine edges", the second step (the owner, 2026-12-04): offered
+// exactly when the set says the subject can be refined, and when pressed, the subject is ViTMatte's and asked for
+// under its new address. Saves the panel before, after and refined. Test photos only.
 // Usage: node scripts/masks-on-request.mjs <base url> <photo path, absolute or folder-relative> <out dir>
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
@@ -55,5 +57,25 @@ if (!set.madeBy || !set.madeBy.subject) {
 }
 const credit = await page.getByText(/BiRefNet/).count();
 console.log(credit ? 'ok: the panel credits the models' : 'FAIL: no credit on the panel');
+const offered = (await page.getByRole('button', { name: 'Refine edges', exact: true }).count()) > 0;
+if (offered !== !!set.refinable) {
+	console.log(`FAIL: Refine edges ${offered ? 'offered' : 'not offered'} where the set says refinable=${!!set.refinable}`);
+	failed = true;
+} else if (!offered) console.log(`ok: no Refine edges (the subject by ${set.madeBy?.subject}; refinable=${!!set.refinable})`);
+else {
+	const refined = page.waitForResponse((resp) => new URL(resp.url()).pathname === `/api/assets/${key}/masks/refine`, { timeout: 300_000 });
+	await tap('Refine edges', true);
+	const after = await (await refined).json();
+	await page.waitForTimeout(1500);
+	await page.screenshot({ path: `${out}/3-refined.png` });
+	if (!after.refined || !/ViTMatte/.test(after.madeBy?.subject ?? '')) {
+		console.log(`FAIL: not refined: ${JSON.stringify({ refined: after.refined, subject: after.madeBy?.subject })}`);
+		failed = true;
+	} else console.log(`ok: refined, the subject by ${after.madeBy.subject}`);
+	if (await page.getByRole('button', { name: 'Refine edges', exact: true }).count()) {
+		console.log('FAIL: Refine edges still offered once refined');
+		failed = true;
+	}
+}
 await browser.close();
 process.exit(failed || !credit ? 1 : 0);
