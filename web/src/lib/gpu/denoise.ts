@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Noise reduction over the whole preview (the owner, 2026-11-21: it showed in the loupe only). The worker's own
 // passes (`crates/engine/src/detail.rs`, `Detail::denoise`): variance-stabilized opponent channels, five à-trous
 // bands soft-thresholded against the noise level, back to linear RGB — run in the browser over the proxy, before

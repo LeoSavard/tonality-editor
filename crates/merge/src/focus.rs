@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Focus stacking: frames focused at different distances, joined so everything is sharp
 //! (docs/research/multi-frame-and-denoise.md, "Focus stacking").
 //!

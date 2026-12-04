@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Snapshots (DESIGN.md §15, "Snapshots"): named versions of this photo's edit, taken in one click, to go back to or
 to set beside the edit in the split view. A snapshot is a labelled version in the photo's history, so it is in
 the sidecar with everything else and is never folded into a later step. -->

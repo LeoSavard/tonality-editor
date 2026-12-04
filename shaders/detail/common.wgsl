@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: uniforms/detail_params.wgsl
 // What the detail passes (denoise and deconvolution) share. Their uniform, DetailParams, is generated from
 // crates/engine/src/detail.rs.

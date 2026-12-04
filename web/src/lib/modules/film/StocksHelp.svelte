@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 How to get a film stock into Tonalité (module `film`): the short version of docs/STOCKS.md, for the person in front
 of an edit that names a stock this install doesn't have. -->
 <section class="grid gap-4 text-sm text-fg-2">

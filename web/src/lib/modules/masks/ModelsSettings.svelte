@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Settings → Models (module `masks`): the machine-learning models Tonalité can run, what each makes possible, the
 licence its weights come under, and whether this server has them. Add-ons last: models no image ships, which a server
 builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), with the command that does it. -->

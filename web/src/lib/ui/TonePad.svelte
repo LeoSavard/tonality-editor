@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 The tone rendering pad (docs/research/colour-system.md): one square, two whole-number axes 0…100 — X where the curves
 act (each pixel's brightness, colour ratios kept → red, green and blue apart, hue held), Y where bright colours go
 (keep their colour → toward white). A finger or a pointer drags the marker; every step re-renders the photo, and

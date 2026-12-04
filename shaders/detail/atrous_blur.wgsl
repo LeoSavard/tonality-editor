@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: detail/common.wgsl
 // One axis of the à-trous B3-spline smoothing (Starck & Murtagh): taps at ±step and ±2·step, weights 1 4 6 4 1 / 16.
 

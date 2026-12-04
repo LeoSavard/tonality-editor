@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! HDRIs: a full sphere of scene-linear light, for lighting 3D scenes (docs/research/multi-frame-and-denoise.md,
 //! "HDRIs"). The work is HDR merge per direction, then a spherical stitch of the merged frames (`hdr`, `pano`);
 //! this module holds what is particular to the result: which frames make a bracket, the colour spaces a

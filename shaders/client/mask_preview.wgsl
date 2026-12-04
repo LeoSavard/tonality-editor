@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The editor's preview while a brush stroke is being painted: the photo developed without the layer and with
 // it at full weight, blended by the mask as it is painted. Exact where the mask is 0 or 1 and close in its soft
 // edge; the develop pass renders the real thing when the stroke ends. Browser only — nothing exported uses it.

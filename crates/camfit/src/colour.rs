@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The colour arithmetic the fit stands on, from Tonalité's own constants (`tonality_color::camera::SourceSpace`,
 //! `tonality_color::mat`) so the tool can never drift from the editor: a camera JPEG's encoded values to linear
 //! Display P3, the space the tables are fitted in (the LUT tool's `LutSpace::DisplayP3`: P3 primaries, D65, the

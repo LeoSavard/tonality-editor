@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // A RAW decoded in the browser (docs/SERVERLESS.md): LibRaw, built for the browser, unpacks the sensor data in
 // a worker; the server's own ingest shaders then develop it to a proxy on the device's GPU (`$lib/gpu/ingest`).
 import type { Mosaic } from '$lib/gpu/ingest';

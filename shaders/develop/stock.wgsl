@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // A stock's curve (DESIGN.md §7, "Stocks"; `tonality_color::stock::Curve`, fitted to its file's points): through
 // middle grey with slope 1, bent below its toe into the fog its deepest shadows flatten into, and over above its
 // shoulder. On the film's exposure, after grain, before the tone map.

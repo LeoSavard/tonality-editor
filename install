@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # ./install — ask which parts of Tonalité to build, build that image, write its compose file, start it, and
 # remember the answers for the next run (docs/INSTALL.md, section 2; docs/INTEGRATION-PLAN-3.md).
 #
@@ -798,8 +799,9 @@ if [[ -n "$add_ons_flag" ]]; then
 fi
 IFS=, read -ra add_ons <<< "${S[add_ons]:-}"
 for id in "${add_ons[@]}"; do
-  [[ -f "$here/addons/$id/Dockerfile" ]] \
-    || die "No add-on $id. The add-ons: $(for d in "$here"/addons/*/Dockerfile; do basename "$(dirname "$d")"; done | tr '\n' ' ')"
+  # addons/template is the recipe to copy for a new model, not an add-on.
+  [[ -f "$here/addons/$id/Dockerfile" && "$id" != template ]] \
+    || die "No add-on $id. The add-ons: $(for d in "$here"/addons/*/Dockerfile; do d="$(basename "$(dirname "$d")")"; [[ "$d" == template ]] || echo "$d"; done | tr '\n' ' ')"
 done
 
 # The build.
@@ -889,15 +891,19 @@ docker tag "$tag" "tonality:installed-$project"
 # build has worked; the exports are deleted after.
 if (( ${#add_ons[@]} )); then
   [[ "$target" == ml ]] || die "Add-ons take over from the models: they need the masks module (--modules …,masks)."
-  exports="$dir/.addons-export"
-  rm -rf "$exports" "$dir/addons.new"
-  mkdir -p "$exports"
+  exports="$dir/.addons-export" references="$dir/.addons-references"
+  rm -rf "$exports" "$references" "$dir/addons.new"
+  mkdir -p "$exports" "$references"
   for id in "${add_ons[@]}"; do
     say ""
     say "Exporting the add-on $id (addons/$id): the first time, it downloads the model and converts it, which takes a while …"
     docker build -f "$here/addons/$id/Dockerfile" --output "type=local,dest=$exports/$id" "$here" \
       || die "The add-on $id didn't export (above). The image is installed; run ./install again to retry the add-ons."
-    mv "$exports/$id/$id.onnx" "$exports/$id.onnx" && rmdir "$exports/$id"
+    # Beside the graph, a recipe records ONNX Runtime's answers for it (addons/reference.py): kept with the program,
+    # in addons/references/, for the parity test on this server (crates/ml/src/tests.rs, TONALITY_ML_PARITY).
+    mv "$exports/$id/$id.onnx" "$exports/$id.onnx"
+    find "$exports/$id" -maxdepth 1 -type f -exec mv -t "$references" {} +
+    rmdir "$exports/$id"
   done
   say ""
   say "Compiling tonality-ml with the add-ons ${S[add_ons]} …"
@@ -905,6 +911,7 @@ if (( ${#add_ons[@]} )); then
     --output "type=local,dest=$dir/addons.new" "$here" \
     || die "The add-ons didn't compile (above). The image is installed; run ./install again to retry the add-ons."
   # Readable by the server's user, whoever it is (the build writes the folder for the one who ran it).
+  mv "$references" "$dir/addons.new/references"
   chmod -R a+rX "$dir/addons.new"
   rm -rf "$dir/addons" "$exports"
   mv "$dir/addons.new" "$dir/addons"

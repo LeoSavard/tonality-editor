@@ -1,5 +1,7 @@
 # Installing Tonalité
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 Three ways, from simplest. All three are the same program, `tonality serve`.
 
 ## 1. One file

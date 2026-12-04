@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Masks the models made for a photo (module `masks`; the worker's model_masks.rs): which there are, the faces found,
 // and each mask as a texture in the proxy's frame — oriented, before lens correction, like the focus mask. The first
 // request for a photo has the worker compute them all, which takes a few seconds (minutes, once, on a new install

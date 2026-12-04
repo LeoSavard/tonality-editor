@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Detail per layer end to end (DESIGN.md §15, "Detail per layer"): a brush layer over the left half of the photo
 // with Noise reduction +100 and no global noise reduction, asked of the worker's 1:1 loupe at the photo's centre —
 // the left of the tile denoised, the right exactly as without the layer.

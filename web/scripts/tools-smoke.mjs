@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Crop, straighten and mask-layer smoke test in headless Chromium (WebGPU on the server GPU): straighten, drag
 // the crop, turn, paint a brush mask, lift it a stop, save — then check what was saved, and that the worker's
 // render of it has the output's shape and the stop where the stroke was.

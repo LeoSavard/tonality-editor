@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // How an edit reads in the editor's own terms: slider positions derived from the stored parameters, a
 // plain-language list of what differs between two edits, and the sections one edit can take from another.
 // The sliders and the history both read through here, so "Whites −12" in the history is the number the

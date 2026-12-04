@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // A photo's proxy made on this device from its original, instead of downloaded from the server (docs/SERVERLESS.md):
 // a RAW through LibRaw in a worker and the server's own ingest shaders on this GPU (`$lib/gpu/ingest`), a developed
 // photo through the browser's decoder. Both give the proxy the server would send — the same size, orientation

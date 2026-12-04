@@ -1,3 +1,4 @@
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 [package]
 name = "tonality-ml"
 description = "Subject masks, face and hair/skin segmentation on the GPU, as a separate program the worker starts when needed"
@@ -23,6 +24,15 @@ import = ["dep:burn-onnx"]
 depth-da3 = ["dep:tonality-ml-da3"]
 # The add-on `matte-vitmatte` (addons/matte-vitmatte/): the subject mask's edge refined by ViTMatte, in full precision.
 matte-vitmatte = ["dep:tonality-ml-vitmatte"]
+# The add-on `subject-hr` (addons/subject-hr/): the subject mask from BiRefNet HR-matting at 2048 x 2048, in place of
+# BiRefNet lite at 1024 x 1024 (and of ViTMatte's refinement of it).
+subject-hr = ["dep:tonality-ml-hr"]
+# The add-on `subject-small` (addons/subject-small/): the subject mask from BiRefNet lite at 768 x 768, for a GPU
+# without the 3.1 GB the built-in graph holds at 1024 x 1024. It answers only where that one doesn't fit.
+subject-small = ["dep:tonality-ml-small"]
+# For the conversion's tests and for trying a model: `tonality-ml probe` runs the graphs crates/ml-models/probe's
+# build.rs generates from the folder TONALITY_PROBE_ONNX names, against ONNX Runtime's recorded answers. In no release.
+probe = ["dep:tonality-ml-probe"]
 
 # burn is a pre-release: pinned exactly, because the code burn-onnx generates in crates/ml-models/ is written against
 # one version's API. Bump all four together and rerun `dev/ml-models`.
@@ -34,13 +44,26 @@ tonality-ml-multiclass = { path = "../ml-models/multiclass" }
 tonality-ml-yunet = { path = "../ml-models/yunet" }
 tonality-ml-da3 = { path = "../ml-models/da3", optional = true }
 tonality-ml-vitmatte = { path = "../ml-models/vitmatte", optional = true }
+tonality-ml-hr = { path = "../ml-models/birefnet-hr", optional = true }
+tonality-ml-small = { path = "../ml-models/birefnet-small", optional = true }
+tonality-ml-probe = { path = "../ml-models/probe", optional = true }
 anyhow.workspace = true
 burn = { version = "=0.22.0-pre.4", default-features = false, features = ["std", "vulkan", "flex", "store", "autotune"] }
 burn-pack = "=0.22.0-pre.4"
 burn-store = "=0.22.0-pre.4"
 burn-onnx = { version = "=0.22.0-pre.4", optional = true }
 clap = { workspace = true, features = ["env"] }
+# Not used in code: named for its `persistence` feature, which burn's `vulkan` doesn't pass on. Without it CubeCL's
+# wgpu backend has no store for the kernels it compiles, and `compilation.cache` (src/lib.rs, `keep_tuning_in`) is
+# ignored without a word. Already in the tree through burn, at this version.
+cubecl = { version = "=0.11.0-pre.4", default-features = false, features = ["persistence"] }
+# For its `persistence::Database`: the compiled kernels another build of this program left in the cache are dropped
+# through it (src/lib.rs, `forget_other_builds`). Already in the tree, with this feature, through cubecl-runtime.
+cubecl-environment = { version = "=0.11.0-pre.4", features = ["persistence"] }
 cubecl-runtime = "=0.11.0-pre.4"
+# For Vulkan's VK_EXT_memory_budget, which says what the GPU has free with other programs counted
+# (src/memory.rs): neither wgpu nor CubeCL passes it on. Already in the tree, at this version, through cubecl-wgpu.
+ash = "0.38"
 libc = "0.2"
 png.workspace = true
 pollster.workspace = true

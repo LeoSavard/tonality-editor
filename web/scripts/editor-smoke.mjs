@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Drives every editor section against a running server and prints the edit it saved, so a refactor of the
 // editor can be checked by running this before and after and comparing the output.
 //

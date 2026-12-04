@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 /**
  * Soft proofing (DESIGN.md §15, "Soft proofing"): the output profiles stored on this server, uploading another, and
  * a proof's table for the options chosen — the display, the intent, black point compensation, paper and ink. The

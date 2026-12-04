@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! 3D LUTs in the `.cube` format (Adobe's Cube LUT Specification 1.0, which Resolve and most grading tools
 //! write), applied after develop as a look (DESIGN.md §15, "3D LUTs").
 //!

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Camera profiles as the DNG specification defines them (Adobe, "Digital Negative Specification" 1.6, chapter 6,
 //! "Mapping Camera Color Space to CIE XYZ Space", and the `ProfileHueSatMap` / `ProfileLookTable` tags) — from the
 //! specification, which is public; no profile is shipped. A profile is read from the photo's own file (a DNG

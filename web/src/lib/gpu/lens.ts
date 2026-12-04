@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Lens pass in the browser: distortion, lateral CA and vignetting over the proxy, into a texture the develop
 // pass reads instead of the proxy. Same composed WGSL as the worker (crates/engine/src/lens.rs); uniforms come
 // from the Rust packing through WebAssembly (ColorPacker.packLens). Runs when a lens setting changes, not

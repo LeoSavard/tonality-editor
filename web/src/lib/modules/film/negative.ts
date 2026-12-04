@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // A film negative (`tonality_color::params::Negative`), as the editor needs it outside develop: inverting a
 // sampled camera colour the way develop does, and the starting base and balance when one is turned on.
 import type { Negative } from '$lib/generated/edit/Negative';

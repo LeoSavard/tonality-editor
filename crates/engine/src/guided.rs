@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The guided filter (He, Sun and Tang, "Guided Image Filtering", ECCV 2010 / TPAMI 2013), in its fast
 //! subsampled form (He and Sun, "Fast Guided Filter", 2015): an edge-preserving filter of one channel of an
 //! input, steered by the luminance of a guide image, in linear time whatever the radius. It is a primitive, not

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Masks from the models (module `masks`; `tonality-ml`): computed once per photo and cached beside its proxies, never
 //! written next to the original (DESIGN.md §15). They are made from the proxy developed at default settings
 //! — a normal-looking photo, which is what the models were trained on — so they don't depend on the edit and
@@ -69,7 +70,7 @@ pub struct MaskSet {
     /// What haze by distance adds toward or takes away (`tonality_color::depth`).
     #[serde(default)]
     pub airlight: Option<[f32; 3]>,
-    /// The models that made each mask, as the editor credits them (`ml::Ml::made_by`).
+    /// The models that made each mask, as the editor credits them (`ml::Ml::credits`).
     #[serde(default, rename = "madeBy")]
     pub made_by: std::collections::BTreeMap<String, String>,
 }
@@ -289,7 +290,11 @@ impl Worker {
                                 serde_json::to_vec(&serde_json::json!({ "airlight": air }))?
                             }
                             "faces.json" => serde_json::to_vec(&faces)?,
-                            "models.json" => serde_json::to_vec(&ml.made_by())?,
+                            // By what the program said made each: with add-ons, the model that answers
+                            // depends on the room the GPU had (`Ml::credits`).
+                            "models.json" => {
+                                serde_json::to_vec(&ml.credits(&subject, &parts, &depth))?
+                            }
                             part => grey_png(parts.width, parts.height, &channel(part))?,
                         };
                         write_atomic(target, &bytes)?;

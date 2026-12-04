@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Lens blur and haze by distance on the server: the same composed WGSL the browser runs
 //! (`client/depth_down.wgsl`, `client/depth_gather.wgsl`, `client/depth_compose.wgsl`), over a whole image for
 //! export or a tile with its margin for the loupe. Runs on camera-native linear light after the lens pass and

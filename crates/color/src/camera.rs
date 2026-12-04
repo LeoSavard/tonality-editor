@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Camera white balance and camera → working-space matrices, following the DNG specification's model:
 //! XYZ → camera colour matrices at one or two calibration illuminants, interpolated in inverse temperature.
 

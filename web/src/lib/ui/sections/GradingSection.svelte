@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Colour grading (DESIGN.md §7, "Colour grading"): the shadows, midtones and highlights each pushed toward a
 colour, and one wheel for all of it, after the tone curve and the mixer. A wheel's colour moves only colour and
 its luminance only lightness (the grade runs in OKLab). Blending is how much the three ranges overlap; Balance

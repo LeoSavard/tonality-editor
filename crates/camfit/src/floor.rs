@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! How close any global colour mapping could ever come, per photo: the floor under every table.
 //!
 //! For a sample of measured photos, each photo's own table (17³) is fitted to half its pairs (alternate pixels)

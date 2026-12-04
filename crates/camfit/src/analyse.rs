@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! With `--records`, each photo measured also leaves its permanent record (`crate::record`): the scene, the
 //! lens's effect, the camera's rendering and every tag, on one grid — what is needed once the RAW is gone.
 //!

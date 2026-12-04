@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // A row that scrolls rather than squeezes says where more is hidden (docs/STYLE.md, "Components"): `data-more` on the
 // row is "start", "end" or "both", and layout.css fades that edge. Use as `{@attach fade}` on the scrolling element, with
 // `data-fade="vertical"` on a column.

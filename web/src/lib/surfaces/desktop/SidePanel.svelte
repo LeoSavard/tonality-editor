@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 The desktop's panel beside the photo: the photo's name and whether it is saved, undo, redo and export, and every tool in
 the groups' order. Two levels (the owner's call, 2026-11-19): a group is a menu with a clear title and what it holds
 under it, and folds when clicked; its tools are submenus, indented under it, each folding on its own. Which are open is

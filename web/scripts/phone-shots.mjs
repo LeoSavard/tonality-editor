@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The editor as a phone shows it, for checking the style guide by eye (docs/STYLE.md): opens one photo at 390 × 844
 // (or the size given) with touch emulated, and saves the light tools, the loupe on the photo, the photo alone and the
 // tone pad. Test photos only: the screenshots are for sharing.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The file types Tonalité opens, for file pickers and for deciding which decoder a chosen file needs.
 // Mirrors `tonality_template::{RAW_EXTENSIONS, IMAGE_EXTENSIONS}` by hand; a test in that crate reads this file
 // and the manifest's share target and fails when either misses an extension Rust knows.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Resizing between a picture and a model's fixed input, and back from a model's output to the picture.
 
 /// Resizes interleaved samples (`channels` per pixel) from `w × h` to `dw × dh` with a tent filter in two

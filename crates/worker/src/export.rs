@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Full-resolution render for export: decode → GPU demosaic (Bayer) or LibRaw Markesteijn (X-Trans) → develop
 //! (shared WGSL) → orientation, or the edit's crop and geometry with it → optional resample → 8-bit JPEG with dither or 16-bit TIFF → ICC profile →
 //! metadata copied from the RAW by ExifTool → `sc:Sidecar` in the export's XMP.

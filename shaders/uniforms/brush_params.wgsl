@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Generated from `tonality_engine::brush::BrushParams` by #[derive(Uniform)].
 // Do not edit: change the Rust struct, then run `npm run uniforms` in web/.
 

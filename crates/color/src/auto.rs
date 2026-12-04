@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Parametric auto-edit (DESIGN.md §7, "Auto"): the light's colour estimated from the picture's statistics, and
 //! the exposure and the ends of the tone curve fitted to its luminance — the textbook methods, implemented from
 //! the papers, mapped into Tonalité's own controls so the result is an ordinary edit to adjust.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Writing a linear DNG: what an HDR merge, a panorama, a focus stack or a denoised frame produces, so the result
 //! is an original like any other — opened, edited, versioned and exported by the code that already does that
 //! (docs/research/multi-frame-and-denoise.md).

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 /**
  * 3D LUTs as looks (DESIGN.md §15, "3D LUTs"): the ones stored on this server, uploading another, and each one's
  * table for the develop pass. A table is stored by its file's hash and never changes, so it is fetched once

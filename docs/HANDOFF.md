@@ -1,5 +1,7 @@
 # Handoff
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 Where the work stands, what waits on the owner, and what comes next, in order. Read this first; then
 ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-12-02.
 
@@ -20,6 +22,68 @@ back"). Where it stands is the next section.
 **What comes next is [INTEGRATION-PLAN-2.md](INTEGRATION-PLAN-2.md)**: deleting history from a node, then film
 (stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
 deployed image. It records the owner's decisions of 2026-11-11.
+
+## The ML lab's work (2026-12-03), branch `install-plan` — waiting on the owner
+
+The lab's handback (`tonality-ml-handback-2026-12-02.tar.gz`, at the main checkout's root; its README and
+SUMMARY.md) brought 13 commits to `crates/ml`, `crates/ml-models`, `addons/` and `dev/ml/`, the worker's credits
+patch and the lab's report (`docs/research/ml-cold-start.md`). Its `apply.sh` couldn't apply them: the lab was cut
+at about 242d0ce, before #25 and #28 changed the same files. They were cherry-picked from its `lab.bundle` instead,
+one by one, keeping both sides:
+
+- **#28's CPU path and the lab's GPU memory plan together.** On the CPU (Flex) nothing asks wgpu, CubeCL or
+  Vulkan about GPU memory (that would open the GPU the CPU was chosen to avoid): no pools, no budget, and every model
+  fits. The start line says where it runs and the memory: `GPU ready (discrete GPU …), f16; GPU memory: 14.8 GB
+  free for the models of 16.0 GB (the driver's count)`. `--device` and `--gpu-memory` both exist.
+- `tonality-ml check` passes `--device` to both halves. The lab's parity test runs where `tonality-ml` would; its
+  memory test on the GPU. `addons/template` is neither exported by the release check nor offered by the installer.
+- NOTICE and THIRD_PARTY_NOTICES.md: ash, CubeCL's persistence, the add-ons `subject-hr` and `subject-small`, the
+  recipes' build tools. `for-the-owner/sheets/` (pictures) stayed out, as the handback asks.
+
+**Checked here (RTX A4000):** every gate (fmt; Clippy core, full, ml, newest Rust; tests core, full, ml, software
+renderer; web; licences), the installer test, the add-ons stage (all four recipes export, and one `tonality-ml`
+compiles with them: subject-hr's export took 10 min and passed; it failed once 81 s in during a full run, cause not
+seen through `docker build -q`), and the smoke cases detail, export, models, mask-edges, peaking, masks-on-request
+and depth-edges. A 1 GB ceiling (`--gpu-memory 1`) refuses BiRefNet and names `subject-small`. A subject mask on the
+CPU against the GPU's: mean difference 0.015 %. **Not checked:** the models' parity test with recorded references
+(`TONALITY_ML_PARITY`; none on this machine), `tonality-ml check` on the live server's cache, a GPU of 8 GB or less.
+
+**The owner's decisions, from the lab's SUMMARY.md:** `subject-small` an add-on or shipped; how a new cache tunes
+(CubeCL level "full"); whether the worker passes `--gpu-memory` or `--rest-after`; the idle time (300 s); ViTMatte
+in f16 (left in f32); `subject-hr` in place of ViTMatte (the worker would send and ask for 2048 px); the words for
+the two new models' credits. Each with its options and a recommendation: the owner's doc "ML lab handback: seven
+decisions" (claude.ai, 2026-12-03).
+
+**On the server, 2026-12-03 (RTX A4000).** Live rebuilt from `install-plan` with every module and the four add-ons
+(`./install --dir ~/tonality-live --yes --add-on depth-da3,matte-vitmatte,subject-hr,subject-small`; the image
+before is `previous`, `./install --back` returns to it). Its first warm-up took 163 s.
+
+- **Cold start:** a full mask set from a cold `tonality-ml`, live's program on a copy of live's cache
+  (`crates/ml/examples/maskset.rs`, 5 runs): **8.7 s** (about 30 s before), warm 5.2 s. Subject 5.1 / 3.3 s by
+  `subject-hr`, depth 2.6 / 1.0 s by Depth Anything 3, parts and faces 0.4 s each.
+- **`tonality-ml check` on live's cache** with every reference below: the kept kernels are what fresh ones give, to
+  the bit, in all 16 cases.
+- **Accuracy against ONNX Runtime**, all eight models on the synthetic picture and on a portrait with one face
+  (`crawl/2026/phone/DSC_0094.JPG`; references recorded with onnxruntime 1.23.2, kept locally, not committed):
+  within limits but for **BiRefNet lite in f16 on the portrait** (logits mean 0.087 > 0.06, p99 2.05 > 1; in the
+  mask 0.33 % of pixels past 4/255, 0.06 % past 16/255, 0.14 at worst). In f32 on the CPU it matches exactly: the
+  lab's limits came from other pictures on another GPU. f32 or wider limits is the owner's call (it changes masks);
+  until then the parity test can't gate a release.
+- **GPU memory:** exporting a ~24 MP NEF beside a mask set, the renderer peaked at 2.1 GB, the stock masks at 4.4 GB;
+  live's set with `subject-hr` is about 7.2 GB. About 9.3 of 16 GB: no ceiling needed on this GPU today.
+- **Live now makes its subject masks with `subject-hr`** (the memory plan prefers it when it fits) from the 1024 px
+  the worker sends: about 1 s slower than BiRefNet lite + ViTMatte, for no gain until the worker sends 2048
+  (decision 6). Taking it off live until then is `./install --dir ~/tonality-live --yes --add-on
+  depth-da3,matte-vitmatte,subject-small`.
+- **Fixed on the way:** the installer stopped at the first add-on, the lab's recipes now leaving their references
+  beside the graph (kept in `<install>/addons/references/`, tested); `tonality-ml check` said to delete sound kernels
+  when only a precision limit failed (each finding has its own sentence now).
+
+Still open from before the brief (the owner's doc, "Left undone from before the brief"): the processing note names
+the model from the add-ons installed, not the one the memory plan ran; the parity test and `onnxfix` tests aren't
+in the periodic check; Depth Anything 3's metric depth is unused (lens blur and haze in metres, a 3:2 input, the
+owner's A/B); matting step 3 (depth snapped to the matte); CorridorKey 2.0 answered in chat only (not an option:
+green-screen video, PyTorch only, CC BY-NC-SA).
 
 ## Tonalité 0.1.1 (2026-12-02)
 

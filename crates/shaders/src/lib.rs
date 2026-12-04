@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! WGSL composition. A file declares its dependencies with `//! requires: a.wgsl b.wgsl` lines; composing an
 //! entry file emits every dependency once, depth-first, before the file that needs it. The browser loads the
 //! composed output written by `tonality-dev shaders`, so both sides compile byte-identical WGSL.

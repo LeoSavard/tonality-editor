@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # The add-ons' program (addons/README.md): one tonality-ml with every chosen add-on in it, from this checkout so it
 # matches the server it runs beside. Each add-on's recipe (addons/<id>/Dockerfile) has exported its model to
 # <id>.onnx in the build context `onnx`; ./install runs
@@ -9,7 +10,8 @@
 #
 # Out: tonality-ml, each add-on's weights as <id>.bpk beside it, and add-on.json naming the add-ons, the version
 # and the converter, which the worker checks before running it (crates/worker/src/models.rs, `add_on_program`).
-# An add-on's id is its tonality-ml feature, and its graph's crate is crates/ml-models/<the id after its first dash>.
+# An add-on's id is its tonality-ml feature, and its graph's crate is the package tonality-ml-<the id after its first
+# dash> in crates/ml-models/ (da3, vitmatte, tonality-ml-hr in birefnet-hr, tonality-ml-small in birefnet-small).
 FROM rust:1-trixie AS build
 WORKDIR /src
 COPY . .

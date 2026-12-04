@@ -2,11 +2,12 @@
 	"name": "web",
 	"private": true,
 	"version": "0.1.1",
+	"author": "LeoSavard (https://github.com/LeoSavard), who originally published it at https://github.com/LeoSavard/tonality-editor",
 	"type": "module",
 	"scripts": {
 		"shaders": "cd .. && cargo run -q -p tonality-shaders -- web/src/lib/gpu/wgsl",
 		"wasm": "cd .. && cargo build -q -p tonality-color-wasm --target wasm32-unknown-unknown --release && cp ${TONALITY_TARGET_DIR:-${CARGO_TARGET_DIR:-target}}/wasm32-unknown-unknown/release/tonality_color_wasm.wasm web/src/lib/color/tonality_color.wasm",
-		"types": "cd .. && TS_RS_EXPORT_DIR=\"$PWD/web/src/lib/generated\" cargo test -q -p tonality-color --features ts export_bindings > /dev/null",
+		"types": "cd .. && TS_RS_EXPORT_DIR=\"$PWD/web/src/lib/generated\" cargo test -q -p tonality-color --features ts export_bindings > /dev/null && node web/scripts/attribute-generated.mjs",
 		"uniforms": "cd .. && TONALITY_WRITE_UNIFORMS=1 cargo test -q -p tonality-color -p tonality-engine --lib uniforms > /dev/null",
 		"generate": "npm run uniforms && npm run shaders && npm run wasm && npm run types",
 		"dev": "vite dev",

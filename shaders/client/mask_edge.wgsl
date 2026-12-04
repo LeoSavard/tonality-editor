@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: uniforms/edge_params.wgsl
 // A mask layer's edge (DESIGN.md §15, "Mask edges"): blurred over the edge's width, then thresholded again, so
 // the threshold moves the edge out or in and the ramp around it sets how soft it is. The blur runs at a

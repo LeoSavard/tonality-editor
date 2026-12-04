@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: common/color.wgsl
 // Alternative processes (DESIGN.md §7, "Alternative processes"; module `film`; `tonality_color::process`), black
 // and white only.

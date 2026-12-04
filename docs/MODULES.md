@@ -1,5 +1,7 @@
 # Modules
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 The core (this repository) is the raw developer: one rendering, one person, folders. Everything below was
 built and tested in the original project (`/home/leosavard/Claude/sidecar`, branch `light-model` at 57cc893) and
 left out to keep the core small. Each entry says where it lives there and what it would plug into here, so one

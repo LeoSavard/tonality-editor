@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off, and each correction's strength. -->
 <script lang="ts">
 	import More from '$lib/ui/kit/More.svelte';

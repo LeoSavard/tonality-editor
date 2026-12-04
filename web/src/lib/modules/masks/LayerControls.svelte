@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 What the model masks add to a mask layer (module `masks`): a colour range kept to skin, and a depth layer's band of
 distance. -->
 <script lang="ts">

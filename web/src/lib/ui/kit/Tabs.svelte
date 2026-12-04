@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Tabs: one of a few views of the same place (a group's tools). Arrow keys move between them, as WAI-ARIA's tabs pattern
 has it; the control height (docs/STYLE.md). The row scrolls rather than squeezes, and fades where tabs are hidden. -->
 <script lang="ts" generics="T extends string">

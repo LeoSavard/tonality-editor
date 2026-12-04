@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: common/jmh.wgsl
 // The look stage on the scene's light, before the tone curve, in J, M, h (docs/research/rendering-pipeline.md): the
 // mixer's eight bands when the edit asks for them there (`Mixer::scene`), then Vibrance. Band weights are raised

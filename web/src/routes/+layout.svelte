@@ -1,3 +1,4 @@
+<!-- Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor). -->
 <script lang="ts">
 	import './layout.css';
 	import favicon from '$lib/assets/favicon.svg';

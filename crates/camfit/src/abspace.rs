@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! A blind A/B of the perceptual space the look stages would work in: OKLab (Ottosson, 2020) against CAM16-UCS's
 //! J, M, h (Li, Luo, Li, Xu, Melgosa, Brill, Cui, Hou: "Comprehensive color solutions: CAM16, CAT16, and
 //! CAM16-UCS", Color Research & Application 42(6), 2017), written from the paper.

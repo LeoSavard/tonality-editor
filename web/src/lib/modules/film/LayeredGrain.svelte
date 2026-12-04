@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Grain per dye layer (module `film`; DESIGN.md §7, "Grain"): colour film's three emulsions each grained on their
 own. Shown under the grain sliders while the rendering is colour film. -->
 <script lang="ts">

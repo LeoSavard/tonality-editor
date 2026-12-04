@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # Write stock files from the tracers' outputs: KODAK TRI-X 400 and 320 (kodak.py → kodak.txt) and ILFORD SFX 200
 # (sfx.py → sfx.txt, sfx_curve.py → sfx_curve.txt).
 #   python3 emit.py <out dir>

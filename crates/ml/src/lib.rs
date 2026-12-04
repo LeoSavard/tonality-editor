@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The machine-learning models behind Tonalité's subject-aware tools, run on the GPU through burn over Vulkan (or
 //! Metal): no vendor runtime, and nothing proprietary in the image.
 //!
@@ -6,6 +7,10 @@
 //! - **Subject** — BiRefNet lite: a soft mask of the main subject, at 1024² model resolution.
 //! - **Parts** — MediaPipe multi-class: hair, face skin, body skin, clothes, other, background, at 256².
 //! - **Depth** — Depth Anything V2 Small: relative depth, near white, at 518².
+//!
+//! Add-ons (addons/README.md) put a larger model in a task's place, or a smaller one. Which model answers is
+//! decided when the task is asked, by the room the GPU has then ([`memory`]): every task answers on a small GPU,
+//! at the scale it can afford.
 //!
 //! It runs as its own program (`tonality-ml`), which the worker starts when a task needs it and which exits after
 //! a while idle, since burn only hands GPU memory back when the process ends. A machine without the GPU for it
@@ -23,18 +28,29 @@ mod models {
     #[cfg(feature = "depth-da3")]
     pub use tonality_ml_da3 as da3;
     pub use tonality_ml_depth as depth;
+    #[cfg(feature = "subject-hr")]
+    pub use tonality_ml_hr as birefnet_hr;
     pub use tonality_ml_multiclass as multiclass;
+    #[cfg(feature = "probe")]
+    pub use tonality_ml_probe as probe;
+    #[cfg(feature = "subject-small")]
+    pub use tonality_ml_small as birefnet_small;
     #[cfg(feature = "matte-vitmatte")]
     pub use tonality_ml_vitmatte as vitmatte;
     pub use tonality_ml_yunet as yunet;
 }
+pub mod memory;
+pub mod parity;
+pub mod profile;
 pub mod resample;
 
 use anyhow::{Result, anyhow, ensure};
 use burn::prelude::*;
 use burn::tensor::{DType, FloatDType};
 use burn_store::{BurnpackStore, ModuleSnapshot};
+use memory::{Fit, Needs};
 use models::{birefnet, depth, multiclass, yunet};
+use parity::Limits;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -80,6 +96,9 @@ pub struct Planes {
     pub height: u32,
     pub channels: u32,
     pub data: Vec<u8>,
+    /// The models that made it, by id: which ones answer a task depends on the room the GPU has
+    /// ([`memory`]). `birefnet+matte-vitmatte` is the first refined by the second.
+    pub made_by: &'static str,
 }
 
 /// Stack for a thread that runs the models.
@@ -102,15 +121,254 @@ pub enum Precision {
     F32,
 }
 
-/// Where burn keeps what it learns about this GPU (autotune results): on the cache volume, so the tuning at
-/// first run happens once per install. Must be called before [`Ml::new`]. CubeCL's own `CUBECL_*` variables still
-/// apply (`CUBECL_AUTOTUNE_LEVEL`, `CUBECL_DEBUG_LOG`…): setting the configuration replaces the one CubeCL would
-/// have read from them, so they are read here, as its own loader does.
+/// How a model's numbers are kept on a GPU that has f16. On one that hasn't, and with [`Precision::F32`], every
+/// model is f32 whatever this says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Floats {
+    /// f16 weights and values, layer normalisation in f32 inside (burn-onnx generates it so): about half the time
+    /// and half the memory. For a model whose f16 output stays within its limits.
+    Half,
+    /// f32 weights and values on the f16 device, the input made in f32: for a model f16 isn't enough for.
+    Full,
+}
+
+/// A model's precision and how far from ONNX Runtime's recorded outputs its own may be.
+#[derive(Clone, Copy, Debug)]
+pub struct Policy {
+    /// The model's id: its weights' file name, and the graph its references name.
+    pub model: &'static str,
+    /// What it takes on the GPU, in megabytes: its weights, and the most burn holds for one run beyond them.
+    pub needs: Needs,
+    pub floats: Floats,
+    /// One for each output of the graph, in its order.
+    pub limits: &'static [Limits],
+}
+
+/// Every model's policy. The precision is decided by measuring the model against ONNX Runtime in both
+/// (`tonality-ml probe`; addons/README.md, "Adding a model"). The limits are what the parity test then holds each
+/// output to in that precision, in the output's own units: about twice the largest difference measured over three
+/// pictures (a synthetic one and two photos; RTX 4000 Ada, 2026-12-02). A change that moves a model's output past
+/// them fails the test until they are changed on purpose. What a model needs on the GPU is measured the same
+/// way (the model alone, with a new cache, so that its first run, which tunes its kernels, is counted) and held
+/// by a test beside that one: it decides what runs where the GPU is small ([`memory`]).
+pub const POLICIES: &[Policy] = &[
+    // Three strides each of class scores, objectness, boxes and landmarks.
+    Policy {
+        model: "yunet",
+        needs: Needs::mb(2, 38),
+        floats: Floats::Half,
+        limits: &[
+            YUNET_SCORE,
+            YUNET_SCORE,
+            YUNET_SCORE,
+            YUNET_OBJECT,
+            YUNET_OBJECT,
+            YUNET_OBJECT,
+            YUNET_BOX,
+            YUNET_BOX,
+            YUNET_BOX,
+            YUNET_MARK,
+            YUNET_MARK,
+            YUNET_MARK,
+        ],
+    },
+    // Logits, from -24 to 66 on the photos: the 99th percentile is among the saturated ones.
+    Policy {
+        model: "birefnet",
+        needs: Needs::mb(125, 3010),
+        floats: Floats::Half,
+        limits: &[Limits::new(0.06, 1.0, 0.9998)],
+    },
+    Policy {
+        model: "multiclass",
+        needs: Needs::mb(8, 160),
+        floats: Floats::Half,
+        limits: &[Limits::new(0.012, 0.14, 0.9998)],
+    },
+    // Disparity, from 0.2 to 4.8.
+    Policy {
+        model: "depth",
+        needs: Needs::mb(50, 150),
+        floats: Floats::Half,
+        limits: &[Limits::new(0.025, 0.08, 0.999)],
+    },
+    // Depth, from 0.5 to 2.4, and the sky map, zero nearly everywhere on these pictures.
+    Policy {
+        model: "depth-da3",
+        needs: Needs::mb(640, 656),
+        floats: Floats::Half,
+        limits: &[
+            Limits::new(0.009, 0.03, 0.997),
+            Limits::new(0.0002, 0.001, 0.0),
+        ],
+    },
+    // The alpha, 0 to 1, at 2048 x 2048. Its first run takes 0.5 GB more than the 5940 MB of the others, which
+    // the figure covers.
+    Policy {
+        model: "subject-hr",
+        needs: Needs::mb(580, 6450),
+        floats: Floats::Half,
+        limits: &[Limits::new(0.00015, 0.003, 0.9999)],
+    },
+    // The alpha, 0 to 1, at 768 x 768: the largest size under the step in what the graph holds (3.2 GB from 896).
+    Policy {
+        model: "subject-small",
+        needs: Needs::mb(100, 850),
+        floats: Floats::Half,
+        limits: &[Limits::new(0.0001, 0.003, 0.9999)],
+    },
+    // In f16 its soft edges drift: over the band it is kept for, 3 % of the pixels by more than 4/255, where in
+    // f32 the largest difference anywhere is 0.00001. At 0.93 s against 2.1 s, the owner's choice to make by eye
+    // (addons/sidebyside.py); these limits are f32's, and f16 doesn't pass them.
+    Policy {
+        model: "matte-vitmatte",
+        needs: Needs::mb(390, 2880),
+        floats: Floats::Full,
+        limits: &[Limits::new(0.0001, 0.001, 0.9999)],
+    },
+];
+
+const YUNET_SCORE: Limits = Limits::new(0.0016, 0.008, 0.0);
+const YUNET_OBJECT: Limits = Limits::new(0.00005, 0.0012, 0.0);
+const YUNET_BOX: Limits = Limits::new(0.0065, 0.04, 0.0);
+const YUNET_MARK: Limits = Limits::new(0.032, 0.18, 0.0);
+
+/// The policy of `model`. Every model run here has one: a model without a measured precision isn't run.
+pub fn policy(model: &str) -> &'static Policy {
+    POLICIES
+        .iter()
+        .find(|p| p.model == model)
+        .unwrap_or_else(|| panic!("no precision policy for the model {model}: add it to POLICIES"))
+}
+
+/// Where burn keeps what it learns about this GPU, on the cache volume: its autotune results, so the tuning at
+/// first run happens once per install, and the kernels it compiles (SPIR-V), so a later start loads them instead
+/// of generating each again, which was most of what a start cost. CubeCL keeps compiled kernels only when asked
+/// (`compilation.cache`, off by default), under this program's build: a new build compiles them once more, and the
+/// kernels another build left are dropped then ([`forget_other_builds`]). Also how burn tunes, which is settled
+/// when the cache is made ([`tunes_every_candidate`]). CubeCL's own `CUBECL_*` variables still apply
+/// (`CUBECL_AUTOTUNE_LEVEL`, `CUBECL_DEBUG_LOG`…): setting the configuration replaces the one CubeCL would have read
+/// from them, so they are read here, as its own loader does. Must be called before [`Ml::new`].
 pub fn keep_tuning_in(dir: &Path) {
     use cubecl_runtime::config::{CubeClRuntimeConfig, RuntimeConfig, cache::CacheConfig};
+    let anew = ANEW.load(std::sync::atomic::Ordering::Relaxed);
     let mut config = CubeClRuntimeConfig::default().override_from_env();
     config.environment.path = CacheConfig::Directory(dir.to_path_buf());
-    CubeClRuntimeConfig::try_set(config);
+    config.compilation.cache = !anew;
+    if tunes_every_candidate(dir) {
+        config.autotune.level = cubecl_runtime::config::autotune::AutotuneLevel::Full;
+    }
+    // CubeCL also notes what each start that changed the cache did (every kernel a new build compiled): the notes
+    // of the last few are enough to look into a slow start, and without a bound they are never removed.
+    config.environment.records.keep_sessions = Some(8);
+    if profile::on() {
+        config.compilation.logger.level =
+            cubecl_runtime::config::compilation::CompilationLogLevel::Basic;
+        config.compilation.logger.stderr = true;
+        config.autotune.logger.stderr = true;
+    }
+    // Refused when CubeCL was configured before: then this cache isn't the one in use, and is left alone. As are
+    // the kept kernels by a process that compiles its own.
+    if CubeClRuntimeConfig::try_set(config) && !anew {
+        forget_other_builds(dir);
+    }
+}
+
+/// Whether this process compiles every kernel itself ([`compile_kernels_anew`]).
+static ANEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Has this process compile every kernel itself: none that an earlier process kept is read, and none is kept.
+/// What a start did before kernels were kept, and what the kept ones are checked against: a kept kernel has been
+/// seen served where it doesn't fit ([`tunes_every_candidate`]), and only a run without them shows it
+/// (`tonality-ml check`). The tuning is read as always. To be called before [`keep_tuning_in`].
+pub fn compile_kernels_anew() {
+    ANEW.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the kernels kept in the cache `dir` are this program's. Another build's are dropped at this one's
+/// next start, so there is nothing of them to check.
+pub fn kept_kernels_are_this_programs(dir: &Path) -> bool {
+    let this = this_program();
+    this.is_some() && std::fs::read_to_string(dir.join("compiled-by.txt")).ok() == this
+}
+
+/// Whether burn times every candidate when it tunes a kernel in the cache `dir` (CubeCL's level `Full`), decided
+/// when the cache is made and noted in it (`tuning-level.txt`): a new cache does, one made before this note
+/// existed keeps CubeCL's own level.
+///
+/// Why every candidate: to stop at the first one near what the device can do, CubeCL measures the device, with a
+/// working set of 2 GB reserved outside burn's pools each time a tuned operation meets a new size, and given
+/// back. Nothing plans for it, so a first run with a new cache took 2 GB more than the model needs, at moments
+/// nobody chooses: 9.0 GB for a set with every add-on, which takes 7.2 GB after; 3.1 GB for a model that needs
+/// 1 GB. Timing everything takes no longer (a first set, which tunes every model: 138 s against 145 s; the sets
+/// after: the same; RTX 4000 Ada, 2026-12-02), and a first run then takes what any run takes, which a test holds
+/// it to ([`memory`]).
+///
+/// Why never both in one cache: with tuning made at CubeCL's own level, a program tuning at `Full` gave a wrong
+/// parts mask (the subject and the depth run first, each in a process of its own, then the parts: 30 % of the
+/// values off by more than 4/255; the same program at the cache's own level, and the same cache with its compiled
+/// kernels dropped: right). The cause wasn't found. A cache that only ever knew one level has never shown it,
+/// and `tonality-ml check` finds such a kernel in any cache.
+fn tunes_every_candidate(dir: &Path) -> bool {
+    let note = dir.join("tuning-level.txt");
+    if note.is_file() {
+        return true;
+    }
+    let new = std::fs::read_dir(dir).map_or(true, |mut entries| entries.next().is_none());
+    if new {
+        // Where it can't be written, nothing else can be either, and every start has a new cache.
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(&note, "full\n");
+    }
+    new
+}
+
+/// The namespaces CubeCL's Vulkan backend keeps compiled kernels under (`vulkan/<its version>/spirv_<GPU>`).
+const COMPILED_KERNELS: &str = "vulkan/";
+
+/// Drops the compiled kernels in `dir` when another build of this program compiled them. CubeCL files a kernel
+/// under the build that compiled it, so a new build never reads an older one's, and nothing ever removes them:
+/// each update would leave its few megabytes in the cache for good. The tuning, which every build shares, stays.
+/// A file beside the cache names the program whose kernels it holds, so this costs a start one small read.
+fn forget_other_builds(dir: &Path) {
+    let Some(this) = this_program() else {
+        return;
+    };
+    let marker = dir.join("compiled-by.txt");
+    if std::fs::read_to_string(&marker).is_ok_and(|by| by == this) {
+        return;
+    }
+    let started = std::time::Instant::now();
+    let mut dropped = 0;
+    // `None` where the cache can't be written (a read-only mount): nothing can be dropped there, or added.
+    if std::fs::create_dir_all(dir).is_ok()
+        && let Some(database) = cubecl_environment::persistence::Database::open_active()
+    {
+        for namespace in database.namespaces() {
+            if namespace.starts_with(COMPILED_KERNELS) {
+                database.purge(&namespace);
+                dropped += 1;
+            }
+        }
+    }
+    // Written even when nothing could be dropped: without it the next start would drop what this one compiles.
+    let _ = std::fs::write(&marker, this);
+    profile::report(
+        &format!("cache: kernels of another build dropped from {dropped} namespaces"),
+        started.elapsed(),
+    );
+}
+
+/// This program as the worker tells one from another when it decides to warm up again (`warm_key`): its size and
+/// when it was written.
+fn this_program() -> Option<String> {
+    let meta = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
+    let written = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(format!("{} {}", meta.len(), written.as_nanos()))
 }
 
 /// Where the models run.
@@ -163,6 +421,12 @@ pub struct Ml {
     cpu: bool,
     dir: PathBuf,
     half: bool,
+    /// What the GPU says of its memory.
+    gpu: memory::Gpu,
+    /// The most the models may hold, when told (`--gpu-memory`).
+    ceiling: Option<u64>,
+    /// Whether [`memory::pools`] are in place; burn's own hold about twice as much.
+    pools: bool,
     yunet: Option<yunet::Model>,
     birefnet: Option<birefnet::Model>,
     depth: Option<depth::Model>,
@@ -171,17 +435,23 @@ pub struct Ml {
     da3: Option<models::da3::Model>,
     #[cfg(feature = "matte-vitmatte")]
     vitmatte: Option<models::vitmatte::Model>,
+    #[cfg(feature = "subject-hr")]
+    birefnet_hr: Option<models::birefnet_hr::Model>,
+    #[cfg(feature = "subject-small")]
+    birefnet_small: Option<models::birefnet_small::Model>,
 }
 
 impl Ml {
     /// Opens the GPU, or the CPU (`compute` already resolved: `Gpu` or `Cpu`); models load from `dir` when first
     /// used.
     pub fn new(dir: &Path, precision: Precision, compute: Compute) -> Result<Self> {
+        let started = std::time::Instant::now();
         let cpu = compute == Compute::Cpu;
+        let wgpu = burn::backend::wgpu::WgpuDevice::default();
         let mut device: Device = if cpu {
             burn::backend::flex::FlexDevice.into()
         } else {
-            burn::backend::wgpu::WgpuDevice::default().into()
+            wgpu.clone().into()
         };
         // f16 only on a GPU: the CPU's gemm gains little from it, and BiRefNet's masks were measured in f16 on GPUs.
         if precision == Precision::Auto && !cpu {
@@ -194,12 +464,48 @@ impl Ml {
         let probe = device.clone();
         let dtype = std::panic::catch_unwind(move || Tensor::<1>::zeros([1], &probe).dtype())
             .map_err(|_| anyhow!("no GPU burn can use (Vulkan or Metal)"))?;
+        profile::phase("device: queue emptied", &device, || {
+            profile::report("device: opened, first tensor made", started.elapsed())
+        });
         let half = dtype == DType::F16;
+        // What the device says of itself, which burn doesn't pass on: CubeCL's own account of it. Not on the CPU:
+        // asking would open the GPU the CPU was chosen to keep away from, and Flex has neither pools nor a budget.
+        let (gpu, pools) = if cpu {
+            (memory::Gpu::new(None), false)
+        } else {
+            let limits = {
+                use burn::backend::wgpu::{AutoCompiler, WgpuRuntime};
+                use cubecl_runtime::runtime::Runtime;
+                WgpuRuntime::<AutoCompiler>::client(&wgpu)
+                    .properties()
+                    .memory
+                    .clone()
+            };
+            // Nothing is live yet (the probe's tensor is gone), which is the only time pools can be changed.
+            device.memory_cleanup();
+            let layout = burn::tensor::MemoryPoolLayout::Sliced(memory::pools(
+                limits.max_page_size,
+                limits.alignment,
+            ));
+            let pools = match device.memory_install_pools(layout) {
+                Ok(()) => true,
+                Err(e) => {
+                    eprintln!(
+                        "tonality-ml: memory: burn's own pools are kept ({e:?}): about twice the memory"
+                    );
+                    false
+                }
+            };
+            (memory::Gpu::new(limits.max_memory()), pools)
+        };
         Ok(Self {
             device,
             cpu,
             dir: dir.to_path_buf(),
             half,
+            gpu,
+            ceiling: None,
+            pools,
             yunet: None,
             birefnet: None,
             depth: None,
@@ -208,6 +514,10 @@ impl Ml {
             da3: None,
             #[cfg(feature = "matte-vitmatte")]
             vitmatte: None,
+            #[cfg(feature = "subject-hr")]
+            birefnet_hr: None,
+            #[cfg(feature = "subject-small")]
+            birefnet_small: None,
         })
     }
 
@@ -218,6 +528,163 @@ impl Ml {
     /// Running on the CPU: nothing to tune or compile, so nothing to warm.
     pub fn on_cpu(&self) -> bool {
         self.cpu
+    }
+
+    /// The most GPU memory the models may take, in bytes, the process's own overhead counted in it; `None` for
+    /// what the GPU has free. Whichever is less applies: a GPU shared with other work still decides.
+    pub fn set_gpu_memory(&mut self, bytes: Option<u64>) {
+        self.ceiling = bytes;
+    }
+
+    /// The GPU's memory, in a line: what it has, what the models may take now and who says so.
+    pub fn gpu_memory(&self) -> String {
+        if self.cpu {
+            return "none: the models run on the CPU".to_string();
+        }
+        let held = self.held().0;
+        let free = match self.free(held) {
+            Some(free) => format!("{} free for the models", memory::gb(free)),
+            None => "its memory isn't known, so nothing is held back".to_string(),
+        };
+        let of = match self.gpu.total {
+            Some(total) => format!(" of {}", memory::gb(total)),
+            None => String::new(),
+        };
+        let by = match (self.gpu.asks_the_driver(), self.ceiling) {
+            (true, Some(c)) => format!(" (the driver's count, and at most {})", memory::gb(c)),
+            (true, None) => " (the driver's count)".to_string(),
+            (false, Some(c)) => format!(" (at most {})", memory::gb(c)),
+            (false, None) if self.gpu.total.is_some() => " (three quarters of it)".to_string(),
+            (false, None) => String::new(),
+        };
+        format!("{free}{of}{by}")
+    }
+
+    /// What burn holds on the GPU now, and the part of it that is live (the loaded models' weights).
+    fn held(&self) -> (u64, u64) {
+        let usage = self.device.memory_pool_usage().unwrap_or_default();
+        (usage.bytes_reserved, usage.bytes_in_use)
+    }
+
+    /// What the models may still take, burn holding `held`: the least of what the GPU has free and of what is
+    /// left under the ceiling. `None` when neither is known: nothing is then held back, as before.
+    fn free(&self, held: u64) -> Option<u64> {
+        if self.cpu {
+            return None;
+        }
+        let under = self
+            .ceiling
+            .map(|c| c.saturating_sub(held + memory::OVERHEAD));
+        match (self.gpu.free(held), under) {
+            (Some(gpu), Some(under)) => Some(gpu.min(under)),
+            (gpu, under) => gpu.or(under),
+        }
+    }
+
+    /// What `model` needs here: its policy's figure, twice that where it runs in f32 for want of f16, and twice
+    /// its working memory under burn's own pools.
+    fn needs(&self, model: &str) -> Needs {
+        let policy = policy(model);
+        let mut needs = policy.needs;
+        if !self.half && policy.floats == Floats::Half {
+            needs = needs.doubled();
+        }
+        if !self.pools {
+            needs.scratch *= 2;
+        }
+        needs
+    }
+
+    /// Makes room on the GPU for `model` to run, giving back what earlier tasks left or unloading the other
+    /// models when it is in the way ([`memory::fit`]). False when it doesn't fit even alone: the task then turns
+    /// to a smaller model, or says so.
+    fn room(&mut self, model: &'static str) -> bool {
+        let (held, in_use) = self.held();
+        let Some(free) = self.free(held) else {
+            return true;
+        };
+        let needs = self.needs(model);
+        let fit = memory::fit(free, held, in_use, self.loaded(model), needs);
+        let said = format!(
+            "{model} needs {}, {} is free and {} held",
+            memory::gb(needs.alone()),
+            memory::gb(free),
+            memory::gb(held)
+        );
+        match fit {
+            Fit::AsIs => {}
+            Fit::GiveBack => {
+                eprintln!("tonality-ml: memory: {said}: what earlier tasks left is given back");
+                self.rest();
+            }
+            Fit::Unload => {
+                eprintln!("tonality-ml: memory: {said}: the other models are unloaded");
+                self.unload(model);
+            }
+            Fit::No => eprintln!("tonality-ml: memory: {said}: it doesn't fit"),
+        }
+        fit != Fit::No
+    }
+
+    /// As [`Ml::room`], for a model nothing smaller can stand in for.
+    fn must_have_room(&mut self, model: &'static str) -> Result<()> {
+        ensure!(
+            self.room(model),
+            "{model} needs {} of GPU memory, more than there is free",
+            memory::gb(self.needs(model).alone())
+        );
+        Ok(())
+    }
+
+    fn loaded(&self, model: &str) -> bool {
+        match model {
+            "yunet" => self.yunet.is_some(),
+            "birefnet" => self.birefnet.is_some(),
+            "multiclass" => self.multiclass.is_some(),
+            "depth" => self.depth.is_some(),
+            #[cfg(feature = "depth-da3")]
+            "depth-da3" => self.da3.is_some(),
+            #[cfg(feature = "matte-vitmatte")]
+            "matte-vitmatte" => self.vitmatte.is_some(),
+            #[cfg(feature = "subject-hr")]
+            "subject-hr" => self.birefnet_hr.is_some(),
+            #[cfg(feature = "subject-small")]
+            "subject-small" => self.birefnet_small.is_some(),
+            _ => false,
+        }
+    }
+
+    /// Unloads every model but `keep` and gives their memory back. They load again when next asked for.
+    fn unload(&mut self, keep: &str) {
+        if keep != "yunet" {
+            self.yunet = None;
+        }
+        if keep != "birefnet" {
+            self.birefnet = None;
+        }
+        if keep != "multiclass" {
+            self.multiclass = None;
+        }
+        if keep != "depth" {
+            self.depth = None;
+        }
+        #[cfg(feature = "depth-da3")]
+        if keep != "depth-da3" {
+            self.da3 = None;
+        }
+        #[cfg(feature = "matte-vitmatte")]
+        if keep != "matte-vitmatte" {
+            self.vitmatte = None;
+        }
+        #[cfg(feature = "subject-hr")]
+        if keep != "subject-hr" {
+            self.birefnet_hr = None;
+        }
+        #[cfg(feature = "subject-small")]
+        if keep != "subject-small" {
+            self.birefnet_small = None;
+        }
+        self.rest();
     }
 
     /// Faces with a score of at least 0.6, best first.
@@ -241,9 +708,14 @@ impl Ml {
                 }
             }
         }
-        let input = self.tensor(input, [1, 3, SIZE, SIZE]);
-        let o = self.yunet()?.forward(input);
-        let outs = [o.0, o.1, o.2, o.3, o.4, o.5, o.6, o.7, o.8, o.9, o.10, o.11].map(read);
+        self.must_have_room("yunet")?;
+        let input = self.input("yunet", input, [1, 3, SIZE, SIZE]);
+        let device = self.device.clone();
+        let model = self.yunet()?;
+        let outs = profile::phase("yunet: forward", &device, || {
+            let o = model.forward(input);
+            [o.0, o.1, o.2, o.3, o.4, o.5, o.6, o.7, o.8, o.9, o.10, o.11].map(read)
+        });
         let outs: Vec<Vec<f32>> = outs.into_iter().collect::<Result<_>>()?;
         let faces = decode_yunet(&outs, SIZE, 0.6);
         Ok(faces
@@ -261,10 +733,94 @@ impl Ml {
             .collect())
     }
 
-    /// The main subject as a soft mask, `long_edge` at most (never larger than the picture).
+    /// The main subject as a soft mask, `long_edge` at most (never larger than the picture). By the best model
+    /// the GPU has room for: BiRefNet HR where that add-on is built in, else BiRefNet lite, its edge refined by
+    /// ViTMatte where that one is, else BiRefNet lite at 768² where that add-on is.
     pub fn subject(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
+        #[cfg(feature = "subject-hr")]
+        if self.room("subject-hr") {
+            return self.subject_hr(picture, long_edge);
+        }
+        #[cfg(feature = "subject-small")]
+        if !self.room("birefnet") {
+            return self.subject_small(picture, long_edge);
+        }
+        self.subject_lite(picture, long_edge)
+    }
+
+    /// The add-on `subject-small`: BiRefNet lite at 768², where the GPU hasn't the 3.1 GB the built-in graph holds
+    /// at 1024². The same network and weights at just over half the pixels, in 1 GB: the same subject within 1 %
+    /// of the 1024² mask on the pictures measured (addons/subject-small/Dockerfile), its edge less fine. It gives
+    /// the alpha itself, as BiRefNet HR does.
+    #[cfg(feature = "subject-small")]
+    fn subject_small(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
+        const SIZE: usize = 768;
+        let (w, h) = picture.size()?;
+        self.must_have_room("subject-small")?;
+        let input = self.input(
+            "subject-small",
+            imagenet(&picture, (w, h), SIZE),
+            [1, 3, SIZE, SIZE],
+        );
+        let device = self.device.clone();
+        let model = self.birefnet_small_model()?;
+        let alpha = profile::phase("subject-small: forward", &device, || {
+            read(model.forward(input))
+        })?;
+        Ok(planes(&alpha, SIZE, 1, (w, h), long_edge, "subject-small"))
+    }
+
+    #[cfg(feature = "subject-small")]
+    fn birefnet_small_model(&mut self) -> Result<&models::birefnet_small::Model> {
+        if self.birefnet_small.is_none() {
+            self.birefnet_small =
+                Some(self.load_add_on("subject-small", models::birefnet_small::Model::new)?);
+        }
+        Ok(self.birefnet_small.as_ref().expect("just loaded"))
+    }
+
+    /// The add-on `subject-hr`: BiRefNet HR-matting at 2048² (docs/research/matting.md), four times BiRefNet lite's
+    /// pixels and trained for matting, so the alpha it gives is the mask, soft where hair and fur are. In f16 like
+    /// the others ([`POLICIES`]). ViTMatte, when it is built in too, isn't run on top of it: it would decide again
+    /// at 1024² an edge this model has drawn at 2048².
+    #[cfg(feature = "subject-hr")]
+    fn subject_hr(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
+        const SIZE: usize = 2048;
+        let (w, h) = picture.size()?;
+        let input = self.input(
+            "subject-hr",
+            imagenet(&picture, (w, h), SIZE),
+            [1, 3, SIZE, SIZE],
+        );
+        let device = self.device.clone();
+        let model = self.birefnet_hr_model()?;
+        let alpha = profile::phase("subject-hr: forward", &device, || {
+            read(model.forward(input))
+        })?;
+        Ok(planes(&alpha, SIZE, 1, (w, h), long_edge, "subject-hr"))
+    }
+
+    #[cfg(feature = "subject-hr")]
+    fn birefnet_hr_model(&mut self) -> Result<&models::birefnet_hr::Model> {
+        if self.birefnet_hr.is_none() {
+            self.birefnet_hr =
+                Some(self.load_add_on("subject-hr", models::birefnet_hr::Model::new)?);
+        }
+        Ok(self.birefnet_hr.as_ref().expect("just loaded"))
+    }
+
+    /// The built-in subject mask: BiRefNet lite at 1024², its edge refined by ViTMatte where that add-on is built in
+    /// and the GPU has room for it.
+    fn subject_lite(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
         const SIZE: usize = 1024;
         let (w, h) = picture.size()?;
+        self.must_have_room("birefnet").map_err(|e| {
+            if cfg!(feature = "subject-small") {
+                e
+            } else {
+                anyhow!("{e}; the add-on subject-small does it at 768 x 768 in 1 GB")
+            }
+        })?;
         let small = resample::resize(&picture.samples(), (w, h), 3, (SIZE, SIZE));
         // RGB with ImageNet's normalisation.
         let (mean, std) = ([0.485f32, 0.456, 0.406], [0.229f32, 0.224, 0.225]);
@@ -274,18 +830,24 @@ impl Ml {
                 input[c * SIZE * SIZE + i] = (px[c] / 255.0 - mean[c]) / std[c];
             }
         }
-        let input = self.tensor(input, [1, 3, SIZE, SIZE]);
-        let logits = read(self.birefnet()?.forward(input))?;
+        let input = self.input("birefnet", input, [1, 3, SIZE, SIZE]);
+        let device = self.device.clone();
+        let model = self.birefnet()?;
+        let logits = profile::phase("birefnet: forward", &device, || read(model.forward(input)))?;
         let alpha: Vec<f32> = logits.iter().map(|l| 1.0 / (1.0 + (-l).exp())).collect();
         #[cfg(feature = "matte-vitmatte")]
-        let alpha = self.matte_vitmatte(&small, &alpha, SIZE)?;
-        Ok(planes(&alpha, SIZE, 1, (w, h), long_edge))
+        if self.room("matte-vitmatte") {
+            let alpha = self.matte_vitmatte(&small, &alpha, SIZE)?;
+            let made_by = "birefnet+matte-vitmatte";
+            return Ok(planes(&alpha, SIZE, 1, (w, h), long_edge, made_by));
+        }
+        Ok(planes(&alpha, SIZE, 1, (w, h), long_edge, "birefnet"))
     }
 
     /// The add-on `matte-vitmatte`: the subject mask's edge refined by ViTMatte (docs/research/matting.md). A trimap
     /// from the mask — its two sides eroded by `BAND` as sure subject and sure background, the band between them
     /// unknown — and ViTMatte decides the band from the photo: hair and soft edges kept, not cut. Run in full
-    /// precision even on an f16 device (its weights left f32): in f16 its soft edges drifted by up to a third.
+    /// precision even on an f16 device ([`POLICIES`]): in f16 its soft edges drift.
     #[cfg(feature = "matte-vitmatte")]
     fn matte_vitmatte(&mut self, small: &[f32], alpha: &[f32], size: usize) -> Result<Vec<f32>> {
         /// Half the unknown band's width, in pixels of the 1024² mask.
@@ -311,8 +873,12 @@ impl Ml {
                 128.0 / 255.0
             };
         }
-        let x = self.tensor(input, [1, 4, size, size]).cast(DType::F32);
-        let refined = read(self.vitmatte_model()?.forward(x))?;
+        let x = self.input("matte-vitmatte", input, [1, 4, size, size]);
+        let device = self.device.clone();
+        let model = self.vitmatte_model()?;
+        let refined = profile::phase("matte-vitmatte: forward", &device, || {
+            read(model.forward(x))
+        })?;
         Ok((0..plane)
             .map(|i| {
                 if sure[i] {
@@ -329,13 +895,7 @@ impl Ml {
     #[cfg(feature = "matte-vitmatte")]
     fn vitmatte_model(&mut self) -> Result<&models::vitmatte::Model> {
         if self.vitmatte.is_none() {
-            let path = std::env::current_exe()?.with_file_name("matte-vitmatte.bpk");
-            // Its weights stay f32 whatever the device: see `matte_vitmatte`.
-            self.vitmatte = Some(self.load_file_as(
-                models::vitmatte::Model::new(&self.device),
-                &path,
-                false,
-            )?);
+            self.vitmatte = Some(self.load_add_on("matte-vitmatte", models::vitmatte::Model::new)?);
         }
         Ok(self.vitmatte.as_ref().expect("just loaded"))
     }
@@ -349,25 +909,40 @@ impl Ml {
             .iter()
             .map(|v| v / 127.5 - 1.0)
             .collect();
-        let input = self.tensor(input, [1, SIZE, SIZE, 3]);
-        let mut scores = read(self.multiclass()?.forward(input))?;
+        self.must_have_room("multiclass")?;
+        let input = self.input("multiclass", input, [1, SIZE, SIZE, 3]);
+        let device = self.device.clone();
+        let model = self.multiclass()?;
+        let mut scores = profile::phase("multiclass: forward", &device, || {
+            read(model.forward(input))
+        })?;
         for px in scores.as_chunks_mut::<{ PARTS.len() }>().0 {
             let max = px.iter().copied().fold(f32::MIN, f32::max);
             px.iter_mut().for_each(|v| *v = (*v - max).exp());
             let sum: f32 = px.iter().sum();
             px.iter_mut().for_each(|v| *v /= sum);
         }
-        Ok(planes(&scores, SIZE, PARTS.len(), (w, h), long_edge))
+        Ok(planes(
+            &scores,
+            SIZE,
+            PARTS.len(),
+            (w, h),
+            long_edge,
+            "multiclass",
+        ))
     }
 
     /// How near each point is, as one channel, `long_edge` at most: 255 for the nearest, 0 for the farthest.
     /// The model gives relative inverse depth, which has no unit and no fixed origin, so the values are
     /// stretched between the photo's own 1st and 99th percentiles: a few stray pixels at either end can't
     /// squash the rest.
+    ///
+    /// By Depth Anything 3 where that add-on is built in and the GPU has room for it, else by V2 Small.
     pub fn depth(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
         #[cfg(feature = "depth-da3")]
-        return self.depth_da3(picture, long_edge);
-        #[cfg(not(feature = "depth-da3"))]
+        if self.room("depth-da3") {
+            return self.depth_da3(picture, long_edge);
+        }
         self.depth_v2(picture, long_edge)
     }
 
@@ -381,9 +956,18 @@ impl Ml {
         /// The publisher's threshold on the sky map (`compute_sky_mask`).
         const SKY: f32 = 0.3;
         let (w, h) = picture.size()?;
-        let input = self.tensor(imagenet(&picture, (w, h), SIZE), [1, 3, SIZE, SIZE]);
-        let (depth, sky) = self.da3_model()?.forward(input);
-        let (mut depth, sky) = (read(depth)?, read(sky)?);
+        let input = self.input(
+            "depth-da3",
+            imagenet(&picture, (w, h), SIZE),
+            [1, 3, SIZE, SIZE],
+        );
+        let device = self.device.clone();
+        let model = self.da3_model()?;
+        let (depth, sky) = profile::phase("depth-da3: forward", &device, || {
+            let (depth, sky) = model.forward(input);
+            (read(depth), read(sky))
+        });
+        let (mut depth, sky) = (depth?, sky?);
         let mut ground: Vec<f32> = depth
             .iter()
             .zip(&sky)
@@ -401,26 +985,44 @@ impl Ml {
             }
         }
         let nearness: Vec<f32> = depth.iter().map(|d| 1.0 / d.max(1e-6)).collect();
-        Ok(planes(&normalized(&nearness), SIZE, 1, (w, h), long_edge))
+        Ok(planes(
+            &normalized(&nearness),
+            SIZE,
+            1,
+            (w, h),
+            long_edge,
+            "depth-da3",
+        ))
     }
 
     #[cfg(feature = "depth-da3")]
     fn da3_model(&mut self) -> Result<&models::da3::Model> {
         if self.da3.is_none() {
-            // The add-on's weights sit beside its program, not with the shipped ones.
-            let path = std::env::current_exe()?.with_file_name("depth-da3.bpk");
-            self.da3 = Some(self.load_file(models::da3::Model::new(&self.device), &path)?);
+            self.da3 = Some(self.load_add_on("depth-da3", models::da3::Model::new)?);
         }
         Ok(self.da3.as_ref().expect("just loaded"))
     }
 
-    #[cfg_attr(feature = "depth-da3", allow(dead_code))]
     fn depth_v2(&mut self, picture: Picture, long_edge: u32) -> Result<Planes> {
         const SIZE: usize = 518;
         let (w, h) = picture.size()?;
-        let input = self.tensor(imagenet(&picture, (w, h), SIZE), [1, 3, SIZE, SIZE]);
-        let disparity = read(self.depth_model()?.forward(input))?;
-        Ok(planes(&normalized(&disparity), SIZE, 1, (w, h), long_edge))
+        self.must_have_room("depth")?;
+        let input = self.input(
+            "depth",
+            imagenet(&picture, (w, h), SIZE),
+            [1, 3, SIZE, SIZE],
+        );
+        let device = self.device.clone();
+        let model = self.depth_model()?;
+        let disparity = profile::phase("depth: forward", &device, || read(model.forward(input)))?;
+        Ok(planes(
+            &normalized(&disparity),
+            SIZE,
+            1,
+            (w, h),
+            long_edge,
+            "depth",
+        ))
     }
 
     /// Loads every model and runs it once, so the kernels are compiled and tuned before anyone waits on them.
@@ -437,12 +1039,13 @@ impl Ml {
         };
         self.faces(picture)?;
         self.parts(picture, 64)?;
-        self.subject(picture, 64)?;
+        let subject = self.subject(picture, 64)?;
         self.depth(picture, 64)?;
         // The add-on's ViTMatte runs only where the subject has an edge, and the grey picture has none: a mask with
-        // one, so its kernels are compiled here (13 s of every start, 2026-12-01) and not on the first photo.
+        // one, so its kernels are compiled here (13 s of every start, 2026-12-01) and not on the first photo. Only
+        // where it is the one that will run: not behind BiRefNet HR, and not where the GPU has no room for it.
         #[cfg(feature = "matte-vitmatte")]
-        {
+        if subject.made_by.starts_with("birefnet") && self.room("matte-vitmatte") {
             const SIZE: usize = 1024;
             let small = vec![128.0f32; SIZE * SIZE * 3];
             let half: Vec<f32> = (0..SIZE * SIZE)
@@ -450,63 +1053,247 @@ impl Ml {
                 .collect();
             self.matte_vitmatte(&small, &half, SIZE)?;
         }
+        let _ = subject;
         Ok(())
     }
 
-    fn tensor<const D: usize>(&self, data: Vec<f32>, shape: [usize; D]) -> Tensor<D> {
-        Tensor::from_data(TensorData::new(data, shape), &self.device)
+    /// Gives back the GPU memory burn keeps from the tasks run so far. burn keeps what each task's worst moment
+    /// asked for, to use again: 3.5 to 7 GB after a mask set, where the models' weights are 1.2 GB. What it holds
+    /// after this is the weights and little more; the next task asks for its memory again.
+    pub fn rest(&self) {
+        self.device.memory_cleanup();
+        // Waited for: memory is the GPU's again only once the work that used it is done.
+        let _ = self.device.sync();
+        profile::memory("rest", &self.device);
     }
 
-    fn load<M: ModuleSnapshot>(&self, model: M, name: &str) -> Result<M> {
-        self.load_file(model, &self.dir.join(format!("{name}.bpk")))
+    /// The models this build runs, by id.
+    pub fn models() -> Vec<&'static str> {
+        [
+            Some("yunet"),
+            Some("birefnet"),
+            Some("multiclass"),
+            Some("depth"),
+            cfg!(feature = "depth-da3").then_some("depth-da3"),
+            cfg!(feature = "matte-vitmatte").then_some("matte-vitmatte"),
+            cfg!(feature = "subject-hr").then_some("subject-hr"),
+            cfg!(feature = "subject-small").then_some("subject-small"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
-    fn load_file<M: ModuleSnapshot>(&self, model: M, path: &Path) -> Result<M> {
-        self.load_file_as(model, path, self.half)
+    /// An input for the graph of `model` that is the same every time: the shape its task gives it, filled with
+    /// values from -1 to 1 that follow no pattern. Not a picture: what two runs of one graph are compared on
+    /// (`tonality-ml check`), where what is computed matters and what it means doesn't.
+    pub fn fixed_input(model: &str) -> parity::Values {
+        let shape: [usize; 4] = match model {
+            "yunet" => [1, 3, 640, 640],
+            "birefnet" => [1, 3, 1024, 1024],
+            "multiclass" => [1, 256, 256, 3],
+            "depth" => [1, 3, 518, 518],
+            "depth-da3" => [1, 3, 504, 504],
+            "matte-vitmatte" => [1, 4, 1024, 1024],
+            "subject-hr" => [1, 3, 2048, 2048],
+            "subject-small" => [1, 3, 768, 768],
+            other => panic!("no input shape for the model {other}: add it to fixed_input"),
+        };
+        let mut state = 0x2545_f491u32;
+        let values = (0..shape.iter().product())
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (state >> 8) as f32 / (1u32 << 23) as f32 - 1.0
+            })
+            .collect();
+        parity::Values {
+            shape: shape.to_vec(),
+            values,
+        }
     }
 
-    /// `load_file`, with the weights cast to f16 or left as stored: a model that needs full precision on an f16
-    /// device is loaded with `half` false and fed f32 inputs.
-    fn load_file_as<M: ModuleSnapshot>(&self, mut model: M, path: &Path, half: bool) -> Result<M> {
+    /// The graph of `model` on a recorded input and nothing around it (no resizing before, no decoding after), in
+    /// the precision the model runs in: what the parity test compares with ONNX Runtime's recorded outputs, in the
+    /// graph's order.
+    pub fn graph(&mut self, model: &str, input: &parity::Values) -> Result<Vec<Vec<f32>>> {
+        let shape: [usize; 4] = input.shape[..]
+            .try_into()
+            .map_err(|_| anyhow!("{model}'s input has four dimensions, not {:?}", input.shape))?;
+        ensure!(
+            Self::models().contains(&model),
+            "no model named {model} in this build"
+        );
+        let model = Self::models()
+            .into_iter()
+            .find(|m| *m == model)
+            .expect("checked just above");
+        self.must_have_room(model)?;
+        let x = self.input(model, input.values.clone(), shape);
+        let outputs = match model {
+            "yunet" => {
+                let o = self.yunet()?.forward(x);
+                [o.0, o.1, o.2, o.3, o.4, o.5, o.6, o.7, o.8, o.9, o.10, o.11]
+                    .map(read)
+                    .into_iter()
+                    .collect::<Result<Vec<_>>>()?
+            }
+            "birefnet" => vec![read(self.birefnet()?.forward(x))?],
+            "multiclass" => vec![read(self.multiclass()?.forward(x))?],
+            "depth" => vec![read(self.depth_model()?.forward(x))?],
+            #[cfg(feature = "depth-da3")]
+            "depth-da3" => {
+                let (depth, sky) = self.da3_model()?.forward(x);
+                vec![read(depth)?, read(sky)?]
+            }
+            #[cfg(feature = "matte-vitmatte")]
+            "matte-vitmatte" => vec![read(self.vitmatte_model()?.forward(x))?],
+            #[cfg(feature = "subject-hr")]
+            "subject-hr" => vec![read(self.birefnet_hr_model()?.forward(x))?],
+            #[cfg(feature = "subject-small")]
+            "subject-small" => vec![read(self.birefnet_small_model()?.forward(x))?],
+            _ => unreachable!("every model of `models` is run above"),
+        };
+        Ok(outputs)
+    }
+
+    /// The graphs built in from `TONALITY_PROBE_ONNX` (crates/ml-models/probe), by name.
+    #[cfg(feature = "probe")]
+    pub fn probed() -> &'static [&'static str] {
+        models::probe::CASES
+    }
+
+    /// One of those graphs on `inputs`, as a model is run here: its weights cast to f16 on an f16 GPU, or, with
+    /// `full`, left as stored and its inputs made f32 (how ViTMatte runs). Its outputs, in the graph's order.
+    #[cfg(feature = "probe")]
+    pub fn probe(
+        &self,
+        graph: &str,
+        full: bool,
+        inputs: &[parity::Values],
+    ) -> Result<Vec<Vec<f32>>> {
+        let half = self.half && !full;
+        let open = |path: &Path| {
+            let store = BurnpackStore::from_file(path);
+            if half {
+                store.with_from_adapter(HalfExceptLayerNorm)
+            } else {
+                store
+            }
+        };
+        let floats = (self.half && full).then_some(DType::F32);
+        let inputs = inputs
+            .iter()
+            .map(|v| TensorData::new(v.values.clone(), v.shape.clone()))
+            .collect();
+        models::probe::run(graph, &self.device, &open, floats, inputs)
+            .map_err(|e| anyhow!("{graph}: {e}"))?
+            .into_iter()
+            .map(|data| {
+                data.convert::<f32>()
+                    .try_to_vec::<f32>()
+                    .map_err(|e| anyhow!("reading a result back: {e:?}"))
+            })
+            .collect()
+    }
+
+    /// Whether `model` runs in f16 here: the GPU has it, and the model's policy is [`Floats::Half`].
+    fn runs_half(&self, model: &str) -> bool {
+        self.half && policy(model).floats == Floats::Half
+    }
+
+    /// `data` as the input of `model`, made in the precision the model runs in. Not made in the device's own and
+    /// cast after: an f32 model's input would then have been rounded to f16 on the way.
+    fn input<const D: usize>(&self, model: &str, data: Vec<f32>, shape: [usize; D]) -> Tensor<D> {
+        let data = TensorData::new(data, shape);
+        if self.half && !self.runs_half(model) {
+            Tensor::from_data(data, (&self.device, DType::F32))
+        } else {
+            Tensor::from_data(data, &self.device)
+        }
+    }
+
+    /// A shipped model: built by `build`, its weights from `name`.bpk with the others.
+    fn load<M: ModuleSnapshot>(&self, name: &str, build: impl FnOnce(&Device) -> M) -> Result<M> {
+        self.load_file(name, build, &self.dir.join(format!("{name}.bpk")))
+    }
+
+    /// An add-on's model: its weights sit beside its program, not with the shipped ones (or, for the tests, in the
+    /// folder `TONALITY_ML_ADD_ONS` names).
+    #[cfg(any(
+        feature = "depth-da3",
+        feature = "matte-vitmatte",
+        feature = "subject-hr",
+        feature = "subject-small"
+    ))]
+    fn load_add_on<M: ModuleSnapshot>(
+        &self,
+        name: &str,
+        build: impl FnOnce(&Device) -> M,
+    ) -> Result<M> {
+        let file = format!("{name}.bpk");
+        let path = match std::env::var_os("TONALITY_ML_ADD_ONS") {
+            Some(dir) => PathBuf::from(dir).join(file),
+            None => std::env::current_exe()?.with_file_name(file),
+        };
+        self.load_file(name, build, &path)
+    }
+
+    /// The model `name`, made by `build`, with the weights at `path`: cast to f16 where the model runs in f16, left
+    /// as stored (f32) where it doesn't ([`POLICIES`]).
+    fn load_file<M: ModuleSnapshot>(
+        &self,
+        name: &str,
+        build: impl FnOnce(&Device) -> M,
+        path: &Path,
+    ) -> Result<M> {
+        let half = self.runs_half(name);
         ensure!(
             path.is_file(),
             "{} is missing: run dev/ml-models",
             path.display()
         );
+        let mut model = profile::phase(&format!("{name}: build"), &self.device, || {
+            build(&self.device)
+        });
         let mut store = BurnpackStore::from_file(path);
         if half {
             store = store.with_from_adapter(HalfExceptLayerNorm);
         }
-        model
-            .load_from(&mut store)
-            .map_err(|e| anyhow!("loading {}: {e:?}", path.display()))?;
+        profile::phase(&format!("{name}: weights"), &self.device, || {
+            model.load_from(&mut store)
+        })
+        .map_err(|e| anyhow!("loading {}: {e:?}", path.display()))?;
+        profile::report(
+            &format!("{name}: weights, in the f16 adapter"),
+            profile::take_cast(),
+        );
         Ok(model)
     }
 
     fn yunet(&mut self) -> Result<&yunet::Model> {
         if self.yunet.is_none() {
-            self.yunet = Some(self.load(yunet::Model::new(&self.device), "yunet")?);
+            self.yunet = Some(self.load("yunet", yunet::Model::new)?);
         }
         Ok(self.yunet.as_ref().expect("just loaded"))
     }
 
     fn birefnet(&mut self) -> Result<&birefnet::Model> {
         if self.birefnet.is_none() {
-            self.birefnet = Some(self.load(birefnet::Model::new(&self.device), "birefnet")?);
+            self.birefnet = Some(self.load("birefnet", birefnet::Model::new)?);
         }
         Ok(self.birefnet.as_ref().expect("just loaded"))
     }
 
     fn depth_model(&mut self) -> Result<&depth::Model> {
         if self.depth.is_none() {
-            self.depth = Some(self.load(depth::Model::new(&self.device), "depth")?);
+            self.depth = Some(self.load("depth", depth::Model::new)?);
         }
         Ok(self.depth.as_ref().expect("just loaded"))
     }
 
     fn multiclass(&mut self) -> Result<&multiclass::Model> {
         if self.multiclass.is_none() {
-            self.multiclass = Some(self.load(multiclass::Model::new(&self.device), "multiclass")?);
+            self.multiclass = Some(self.load("multiclass", multiclass::Model::new)?);
         }
         Ok(self.multiclass.as_ref().expect("just loaded"))
     }
@@ -597,6 +1384,7 @@ fn planes(
     channels: usize,
     picture: (usize, usize),
     long_edge: u32,
+    made_by: &'static str,
 ) -> Planes {
     let (w, h) = resample::fit(picture, long_edge as usize);
     let data = resample::resize(values, (size, size), channels, (w, h))
@@ -608,6 +1396,7 @@ fn planes(
         height: h as u32,
         channels: channels as u32,
         data,
+        made_by,
     }
 }
 
@@ -669,7 +1458,10 @@ impl burn_store::ModuleAdapter for HalfExceptLayerNorm {
         if ctx.module_type() == Some("Struct:LayerNorm") {
             return tensor;
         }
-        burn_store::FloatCastAdapter::to(DType::F16).adapt(tensor, ctx)
+        let started = std::time::Instant::now();
+        let cast = burn_store::FloatCastAdapter::to(DType::F16).adapt(tensor, ctx);
+        profile::add_cast(started.elapsed());
+        cast
     }
 
     fn clone_box(&self) -> Box<dyn burn_store::ModuleAdapter> {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The JPEG a camera embeds in its RAW file: a full-size or near-full-size rendering of the photo, there to be
 // shown before anything is decoded. Shown the moment a RAW is chosen on the device (docs/SERVERLESS.md),
 // with nothing uploaded and no RAW decoder involved.

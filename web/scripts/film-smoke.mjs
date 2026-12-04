@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Colour film end to end (module `film`; DESIGN.md §7, "Film" and "Colour film, spectrally"; docs/STOCKS.md): the
 // film rendering turned on under Colour, the canvas and the worker's preview both rendering it; halation; grain per
 // dye layer; then the synthetic colour stock (crates/color/testdata/synthetic-colour-stock.json, made for the

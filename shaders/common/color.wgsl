@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Rec.2020 luminance and OKLab (Björn Ottosson) on linear Rec.2020 (D65).
 // Matrices are written as rows and applied with dot products, so there is no column-order ambiguity.
 

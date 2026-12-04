@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! One photo's permanent record: what a model of the camera's rendering needs, kept so the RAW can go.
 //!
 //! `records/<id[..2]>/<id>.cmr`: `CMR1`, a little-endian u32 length, a JSON header (`Header`), then the planes the

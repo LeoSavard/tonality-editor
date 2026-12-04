@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 How the photo is looked at, not what is done to it: focus peaking, the split against the version compared, the camera's
 own rendering, the soft proof, the AF point, and the space the photo is shown and exported in. On a phone they are the
 View sheet; on a desktop, the chips under the histogram. The histogram and the loupe stay on the photo (the owner's

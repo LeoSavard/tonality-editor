@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # Write a Tonalité stock file (docs/STOCKS.md) from what a tracer read off a datasheet. Shared by the emitters.
 # Nothing here completes a sheet: a wavelength the graph does not show is written as null, and Tonalité refuses a
 # file that does not cover what its model needs.

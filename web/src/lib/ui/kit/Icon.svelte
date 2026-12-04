@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 The kit's icons, drawn here (16 × 16, a 1.5 stroke, round caps) so none comes from an icon font or a package. -->
 <script lang="ts">
 	export type IconName =

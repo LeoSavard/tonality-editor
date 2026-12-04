@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # The release check: everything that tests Tonalité, run locally before a major release, with one report.
 #
 #   ./dev/release-check                      every stage: gates, parity, install, smoke, crawl
@@ -117,7 +118,7 @@ if has "$stages" gates; then
   step gates test-full dev cargo test --workspace --exclude 'tonality-ml*' $full
   step gates clippy-ml dev cargo clippy -p 'tonality-ml*' --all-targets -- -D warnings
   step gates test-ml dev cargo test -p 'tonality-ml*'
-  step gates generated-ts bash -c 'TONALITY_DEV_EXTRA="'"$extra"'" ./dev/run bash -c "TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p tonality-color --features ts export_bindings" && git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)'
+  step gates generated-ts bash -c 'TONALITY_DEV_EXTRA="'"$extra"'" ./dev/run bash -c "TS_RS_EXPORT_DIR=/src/web/src/lib/generated cargo test -q -p tonality-color --features ts export_bindings && node web/scripts/attribute-generated.mjs" && git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)'
   step gates software-renderer env TONALITY_GPU=none TONALITY_DEV_EXTRA="$extra" ./dev/run cargo test --workspace --exclude 'tonality-ml*'
   step gates web-check dev bash -c 'cd web && npm run check'
   step gates web-test dev bash -c 'cd web && npm test'
@@ -157,6 +158,8 @@ if has "$stages" addons; then
   mkdir -p "$exports"
   for recipe in addons/*/Dockerfile; do
     id="$(basename "$(dirname "$recipe")")"
+    # addons/template is the recipe to copy for a new model, with placeholders where a model's names go.
+    [ "$id" = template ] && continue
     step addons "export-$id" bash -c 'docker build -q -f "$1" --output "type=local,dest=$2/$3" . && mv "$2/$3/$3.onnx" "$2/" && ls -la "$2/$3.onnx"' _ \
       "$recipe" "$exports" "$id"
     ids="$ids${ids:+,}$id"; listed="$listed${listed:+,}\"$id\""

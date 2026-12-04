@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Small readings of a photo for the editor's chrome: the camera line under its name, and the histogram the server
 // sends with a preview. Pure, tested in editor.test.mjs.
 

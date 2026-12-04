@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Export jobs. `POST /api/exports` creates a job (or returns an identical earlier version); the render runs in
 //! the worker whether or not anyone is watching; `GET /api/exports/{id}/events` streams progress as SSE with
 //! replay from `Last-Event-ID`. The finished file waits in the worker's outbox for the browser to download it.

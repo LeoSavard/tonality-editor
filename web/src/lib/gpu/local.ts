@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The whole-frame maps develop reads, in the browser, pass for pass as on the server:
 // - Texture and Clarity's (`DevelopPass::local_map`): two self-guided filters (`tonality_engine::guided`, the same
 //   `client/guided_*.wgsl`) of the averaged-down picture's log luminance, their coefficients packed side by side

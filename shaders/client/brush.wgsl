@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: uniforms/brush_params.wgsl
 // Brush strokes onto a mask (DESIGN.md §15), one stroke at a time: each segment of the path is drawn as a
 // capsule — a quad around it, the fragment measuring its distance to the segment — into a coverage target

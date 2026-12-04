@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: detail/common.wgsl
 // |fine − coarse| of the luma channel, for estimating the noise level (median absolute deviation, on the CPU).
 

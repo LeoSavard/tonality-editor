@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Module 3b — gamut compression. Implements the published formulas of the ACES Reference Gamut
 // Compression (Academy Software Foundation, aces-core, Apache-2.0): distance from the achromatic axis is
 // compressed beyond a threshold toward a limit, so saturated lights don't produce negative channels. The

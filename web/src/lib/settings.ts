@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Settings, kept with Tonalité's state so every device agrees. Loaded once per page.
 import { api } from '$lib/api';
 import type { Settings } from '$lib/types';

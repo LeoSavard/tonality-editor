@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Light by region end to end (DESIGN.md §7, "Light, by region"): Highlights −100 on a photo darkens it and
 // keeps the fine contrast of its bright areas (mean absolute difference between neighbouring pixels that are
 // bright at rest), which toning each pixel on its own would have quartered. There is no Keep detail slider:

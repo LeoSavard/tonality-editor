@@ -1,5 +1,7 @@
 # Camera colour fit (tonality-camfit, 2026-11-26)
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 The owner asked for a tool that maps each camera's own colour rendering as a 3D table from hundreds or thousands
 of photos, then relates it to the settings recorded in each RAW — run on this machine, standalone so it can become
 a module of Tonalité. It is `crates/camfit` (binary `tonality-camfit`); this note is its method and its results.

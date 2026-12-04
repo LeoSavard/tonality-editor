@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The lensfun database as a fallback for lenses whose files carry no correction of their own — the Nikon
 //! DSLRs, Canon and Olympus bodies in this library. The database (CC BY-SA 3.0) is downloaded at run time
 //! into the cache, never shipped (DESIGN.md §12); the library (LGPL-3.0) is not used. What is here is written

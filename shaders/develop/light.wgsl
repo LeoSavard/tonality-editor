@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: common/color.wgsl
 // Module 2b — the light controls (DESIGN.md §7, "Light, per pixel"; `tonality_color::params::light_stops` mirrors
 // it): Highlights,

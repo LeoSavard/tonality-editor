@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Soft proofing (DESIGN.md §15, "Soft proofing"): how the picture will look printed through an output profile, and
 //! which of its colours the print can't hold.
 //!

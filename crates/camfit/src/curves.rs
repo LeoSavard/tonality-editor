@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! The cameras' tone curves: what each body and picture style does to brightness, how much of a curve is the style
 //! and how much the body, what the tone settings change, and how each compares with Tonalité's own default curve.
 //!

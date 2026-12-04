@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Dehaze without depth (DESIGN.md §7, "Dehaze"): the dark channel prior (He, Sun and Tang, CVPR 2009 / TPAMI
 //! 2011) over the whole frame at the adjacency map's size, its transmission refined by the guided filter. The
 //! passes are `client/haze_*.wgsl`, which the browser composes the same way (`web/src/lib/gpu/haze.ts`); develop

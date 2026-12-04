@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: common/transfer.wgsl
 // Histogram of the developed image as the screen shows it (sRGB-encoded), computed in VRAM: the output's
 // pixels — inside the crop, through the same geometry the view applies — read from the developed texture.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Uploading a photo from this device (module `intake`, `POST /api/intake`): from the home page's picker, a drop,
 // or a photo shared from the phone that the server couldn't find.
 import { api } from '$lib/api';

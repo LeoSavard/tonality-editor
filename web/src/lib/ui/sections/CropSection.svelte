@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Crop and straighten (DESIGN.md §15). The geometry is fitted by the page — it needs the picture's size and the
 colour packer — so this section only asks for changes; the crop itself is drawn on the photo (CropOverlay). -->
 <script lang="ts">

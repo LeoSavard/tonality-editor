@@ -1,4 +1,5 @@
 # syntax=docker/dockerfile:1
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # Tonalité — one image, one process: `tonality serve` (the web app, the sidecar writer, RAW decoding and the
 # GPU renderer). The same binary runs outside a container; see docs/INSTALL.md.
 # `--build-arg FEATURES=…` picks the modules compiled in (docs/MODULES.md): none is the core, `full` all of them.

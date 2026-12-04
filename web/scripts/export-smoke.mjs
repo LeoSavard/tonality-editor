@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Export sheet smoke test: change exposure, export at 1024 px, wait for the result.
 // Usage: node scripts/export-smoke.mjs <base> <assetKey> <outDir>
 import { chromium } from 'playwright';

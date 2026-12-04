@@ -1,3 +1,4 @@
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # cargo-deny: licence allowlist for everything that ends up in the published image.
 [licenses]
 allow = [

@@ -1,3 +1,4 @@
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 name: ci
 # On a release tag and by hand only (the owner, 2026-12-01): Actions minutes are kept for major releases. Every other
 # push is checked locally first (docs/ARCHITECTURE.md, "Before pushing"; `./dev/release-check` before a release).
@@ -50,6 +51,7 @@ jobs:
       - name: Generated TypeScript is current
         run: |
           TS_RS_EXPORT_DIR="$PWD/web/src/lib/generated" cargo test -q -p tonality-color --features ts export_bindings
+          node web/scripts/attribute-generated.mjs
           git status --porcelain -- web/src/lib/generated | tee /dev/stderr | (! grep -q .)
   # tonality-ml (module `masks`) on its own runner: burn's debug build is what filled the disk in the original
   # project (the linker died with a bus error writing its test binary), and nothing else depends on it.

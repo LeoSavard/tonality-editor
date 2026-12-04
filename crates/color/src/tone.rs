@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Base tone curve: a normalized logistic over log-encoded luminance. The contrast slider sets steepness; the
 //! pivot is solved so that 18 % grey always lands on its sRGB-encoded value, i.e. contrast pivots on middle grey.
 

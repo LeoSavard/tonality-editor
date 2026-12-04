@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 One colour grading wheel: a point on a hue circle — the angle is OKLCh's hue, as the grade applies it, the
 distance from the centre the saturation — and the luminance beside it. The ring is drawn with CSS oklch(), so
 the colour under a point is the hue it pushes toward. Double-click the wheel to put it back at rest. -->

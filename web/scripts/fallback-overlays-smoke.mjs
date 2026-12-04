@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The histogram and overlays without WebGPU (DESIGN.md §11, "Without WebGPU"): the server's preview carries its
 // histogram (`x-histogram`, `histogram.wgsl`'s counts) and paints the overlays asked for. Against the API: the
 // counts add up to the picture's pixels, and the pixels painted red for clipped highlights are the clipped count.

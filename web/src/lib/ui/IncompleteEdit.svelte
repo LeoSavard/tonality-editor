@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Over the viewport when the edit needs what this install doesn't have (DESIGN.md §4, "What an edit needs"): the
 photo isn't rendered as something it isn't. It says what is missing and offers, for each thing a module can load,
 that module's own way to load it (`load`), or to go on editing without all of it (`onwithout`). The core knows no

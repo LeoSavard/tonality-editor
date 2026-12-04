@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Snapshots and the split view end to end (DESIGN.md §15, "Snapshots"): Exposure +1 kept as the snapshot "Bright",
 // Exposure −1 as "Dark"; Bright set beside the edit, so the canvas is bright left of the line and dark right of it;
 // the line dragged, and the boundary following it; Bright opened again; the split turned off.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The sRGB transfer curve and IEEE half floats, for the few places the page itself touches pixel values. The
 // shaders have their own (shaders/common/transfer.wgsl); this is the one copy on the TypeScript side.
 

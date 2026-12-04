@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # ./dev/test-install — runs ./install against a stand-in for `docker` that records its calls, and checks what the
 # installer asks, remembers and builds (docs/INTEGRATION-PLAN-3.md, step C). Nothing is built or started. With a
 # real Docker on the host, the compose files written are also checked by `docker compose config`.
@@ -45,7 +46,7 @@ case "$1" in
     if [[ -n "$out" ]]; then
       mkdir -p "$out"
       if [[ "$file" == */addons/Dockerfile ]]; then : > "$out/tonality-ml" && echo '{}' > "$out/add-on.json"
-      else id="$(basename "$(dirname "$file")")"; : > "$out/$id.onnx"; fi
+      else id="$(basename "$(dirname "$file")")"; : > "$out/$id.onnx"; echo '{}' > "$out/$id-synthetic.parity.json"; fi
       exit 0
     fi
     n=$(( $(ls "$STUB_IMAGES" | wc -l) + 1 ))
@@ -267,7 +268,9 @@ check "add-on: then compiled into one program, into the install's addons/" \
   grep -q -- "docker build -f $here/addons/Dockerfile --build-context onnx=$addon/.addons-export --build-arg ADD_ONS=depth-da3 --output type=local,dest=$addon/addons.new $here" "$STUB_LOG"
 check "add-on: after the image" bash -c '[ "$(grep "^docker build" "$1" | head -1 | grep -c addons/)" = 0 ]' _ "$STUB_LOG"
 check "add-on: the program in place" [ -f "$addon/addons/tonality-ml" ]
-check "add-on: and no build folder or export left" bash -c '[ ! -e "$1/addons.new" ] && [ ! -e "$1/.addons-export" ]' _ "$addon"
+check "add-on: its recipe's references kept beside it" [ -f "$addon/addons/references/depth-da3-synthetic.parity.json" ]
+check "add-on: and no build folder or export left" \
+  bash -c '[ ! -e "$1/addons.new" ] && [ ! -e "$1/.addons-export" ] && [ ! -e "$1/.addons-references" ]' _ "$addon"
 check "add-on: mounted read-only at /addons" grep -q "\"$addon/addons:/addons:ro\"" "$addon/compose.yaml"
 check "add-on: remembered" [ "$(setting "$addon" add_ons)" = depth-da3 ]
 : > "$STUB_LOG"

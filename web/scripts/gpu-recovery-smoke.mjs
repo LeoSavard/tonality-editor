@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Does the editor rebuild itself after the browser takes its GPU device away?
 //
 // iOS drops the WebGPU device when Safari is backgrounded, which used to cost a reload. The page now rebuilds

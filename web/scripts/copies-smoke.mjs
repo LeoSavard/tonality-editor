@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Virtual copies end to end (DESIGN.md §15, "Virtual copies"): the photo at Exposure +0.5; History → New virtual
 // copy "Mono", which opens as its own entry; Exposure −1 there; the photo's own edit untouched by it; the copy in
 // Recent with its own name; an export of the copy, named for it and made from its edit (to this device only);

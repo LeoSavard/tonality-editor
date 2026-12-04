@@ -1,5 +1,7 @@
 # A model of camera rendering (2026-11-27)
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 The owner asked for a method that extracts as much as can be learnt from each photo, kept in a form that serves
 cameras and settings Tonalité has never seen — so the RAW copies can go and earlier years be studied — and whether
 a ΔE of 0 can be reached.

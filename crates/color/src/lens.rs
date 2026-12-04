@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Lens correction (DESIGN.md §15): one radial model that every source converts into — DNG opcodes, a
 //! camera maker's own tables, the lensfun database — and its packing into the lens pass's uniform buffer.
 //!

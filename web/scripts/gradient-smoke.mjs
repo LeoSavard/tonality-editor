@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Gradient layers end to end (DESIGN.md §15, "Gradients"): a linear gradient added in the editor, darkened two
 // stops, its handle dragged, saved — and the picture checked in both renderers: the browser's canvas and the
 // worker's `/preview`, each darker at the top than before and unchanged at the bottom.

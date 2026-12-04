@@ -1,5 +1,7 @@
 # Tonalité — working rules
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 Start with `docs/HANDOFF.md`: where the work stands, the open questions waiting on the owner, and the next
 steps in order. Read `docs/DESIGN.md` before changing behaviour; it is the specification. `docs/ARCHITECTURE.md`
 maps the code: where things live, the checklist for adding a develop control, and the testing pitfalls. Build
@@ -27,6 +29,11 @@ Tonalité is published as an Apache-2.0 image. Every file you add must keep that
 - New Rust crates must pass `cargo deny check licenses` (see `deny.toml`). New npm packages must be MIT,
   Apache-2.0, BSD, ISC or similar.
 - Add every new third-party project to `NOTICE` and the hand-kept section of `THIRD_PARTY_NOTICES.md`.
+- Every file names who originally published it, near its top, after the SPDX line: `Originally published by GitHub
+  user LeoSavard (https://github.com/LeoSavard/tonality-editor).` A file holding someone else's work names their
+  GitHub account first (see the vkdt ports and `crates/ml-models/*/src/model.rs`), and goes in the README's "Who made
+  what". `npm test` checks it; generators write it (`crates/uniform`, `crates/ml/src/bin/import.rs`,
+  `web/scripts/attribute-generated.mjs` after ts-rs).
 
 ## Safety on the real server
 

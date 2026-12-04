@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: detail/common.wgsl
 // One axis of a Gaussian blur of the r channel (a = sigma, step = radius). Used by Richardson–Lucy.
 

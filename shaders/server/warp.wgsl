@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! requires: lens/remap.wgsl uniforms/warp_params.wgsl
 // Warp pass (worker): crop, straighten, keystone and quarter turns (DESIGN.md §15), applied to a developed
 // texture for export, the fallback preview and loupe tiles. One projective map, computed by

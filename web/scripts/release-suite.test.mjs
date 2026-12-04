@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The release check's manifests (dev/release/) against what exists, under Node's own test runner: `npm test`. A test
 // script added to web/scripts/ and left out of the release check, a module with no case, a case naming a script or a
 // profile that doesn't exist, or a fixture a case needs that fixtures.tsv doesn't place: each fails here, so the

@@ -1,5 +1,7 @@
 # Towards one colour system (2026-11-20)
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 The owner, testing the tools: pictures come out dull and lifeless; could there be two modes for tone and
 brightness, and more broadly, colour science that would unify the tools into one system — with the math chosen by
 placing a marker on an XY grid. This note says why Tonalité renders the way it does, what the field offers, and a

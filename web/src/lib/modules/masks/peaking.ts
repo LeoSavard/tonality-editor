@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 /**
  * Focus peaking, refined (module `masks`; DESIGN.md §11, "Focus peaking"): the focus measure weighted by the subject mask, so
  * peaking answers "is the subject sharp?" rather than "where is anything sharp?", and each face's eyes rated from

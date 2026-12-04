@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # Trace ILFORD SFX 200's wedge spectrogram to tungsten light (technical information, Nov 2018, page 1; image
 # sfx-001.jpg from pdfimages): two curves, SFX 200 and "conventional film". Calibration from the frame's ticks:
 # 400..800 nm at x = 101..728; sensitivity 1.0 at y = 119, 0.5 at y = 212. Where both curves cross a column,

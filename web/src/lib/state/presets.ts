@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 /**
  * Presets (DESIGN.md §15, "Presets, copy and paste, sync"): named sets of sections and their values, kept per
  * person on the server (`tonality_api::presets`), applied like a pasted look, and passed around as files.

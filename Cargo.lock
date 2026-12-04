@@ -7246,11 +7246,14 @@ name = "tonality-ml"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "ash",
  "burn",
  "burn-onnx",
  "burn-pack",
  "burn-store",
  "clap",
+ "cubecl",
+ "cubecl-environment",
  "cubecl-runtime",
  "libc",
  "png",
@@ -7260,7 +7263,10 @@ dependencies = [
  "tonality-ml-birefnet",
  "tonality-ml-da3",
  "tonality-ml-depth",
+ "tonality-ml-hr",
  "tonality-ml-multiclass",
+ "tonality-ml-probe",
+ "tonality-ml-small",
  "tonality-ml-vitmatte",
  "tonality-ml-yunet",
  "wgpu",
@@ -7293,10 +7299,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "tonality-ml-hr"
+version = "0.1.1"
+dependencies = [
+ "burn",
+ "burn-onnx",
+ "burn-store",
+]
+
+[[package]]
 name = "tonality-ml-multiclass"
 version = "0.1.1"
 dependencies = [
  "burn",
+ "burn-store",
+]
+
+[[package]]
+name = "tonality-ml-probe"
+version = "0.1.1"
+dependencies = [
+ "burn",
+ "burn-onnx",
+ "burn-store",
+]
+
+[[package]]
+name = "tonality-ml-small"
+version = "0.1.1"
+dependencies = [
+ "burn",
+ "burn-onnx",
  "burn-store",
 ]
 

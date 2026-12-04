@@ -1,5 +1,7 @@
 # High-resolution matting for fine hair: the options (2026-12-01)
 
+*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+
 No depth model resolves single strands of hair (docs/research/depth-anything-3.md): a strand takes the depth of what
 is behind it. Strands come from **matting**, a soft alpha at the photo's own resolution, which the depth map is then
 snapped to (`tonality_color::mask_refine`, the sky's alpha solve in `tonality_engine::sky`). Tonalité runs BiRefNet

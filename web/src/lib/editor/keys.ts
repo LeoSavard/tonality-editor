@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // The editor's keyboard shortcuts, as a table: what each key does, and the list the `?` sheet shows, from one place.
 // `actionFor` is pure, so the mapping is tested without a page (keys.test.mjs).
 

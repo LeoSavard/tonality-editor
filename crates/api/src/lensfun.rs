@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Keeps the worker's copy of the lensfun database current. The database (CC BY-SA 3.0) is not in the
 //! published image (DESIGN.md §12): the api fetches it from lensfun's repository on first start and then
 //! monthly, and hands it to the worker, which has no route to the internet.

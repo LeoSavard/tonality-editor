@@ -1,22 +1,39 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! `tonality-ml`: the models, as a program the worker starts when a task needs one.
 //!
-//!     tonality-ml serve --models DIR --cache DIR [--idle 300]
+//!     tonality-ml serve --models DIR --cache DIR [--idle 300] [--rest-after 5]
 //!     tonality-ml run --models DIR faces|subject|parts|depth PICTURE [OUT.png]
+//!     tonality-ml check --models DIR --cache DIR [REFERENCES] [--model ID]...
 //!
 //! **serve** answers requests on stdin, which the worker makes one end of a Unix socket pair, so replies go back
 //! on the same descriptor and stdout and stderr stay free for logs. It exits when stdin closes or after
-//! `--idle` seconds without a request: burn keeps GPU memory until its process ends.
+//! `--idle` seconds without a request: burn keeps GPU memory until its process ends. With `--rest-after`, what it
+//! keeps beyond the models' weights is given back after that many seconds without a request, and asked for again
+//! by the next one.
+//!
+//! **check** says whether the kernels kept in the cache are what compiling them now gives. Each model runs on a
+//! fixed input twice, a process each: as the server runs it, then with every kernel compiled anew and the cache's
+//! tuning. The two outputs are to be the same to the bit, which they are on a sound cache; a kept kernel served
+//! where it doesn't fit, which has been seen once, shows as a model whose two outputs differ, and by how much.
+//! With REFERENCES (a folder of `<name>.parity.json`, addons/reference.py) the inputs are the recorded ones and
+//! the outputs are also held to ONNX Runtime's. It fails when a model's outputs differ, and says how to have the
+//! kernels compiled again. A model the GPU has no room for is named and left out.
 //!
 //! A frame is a little-endian u32 length, that many bytes of JSON, then the pixels the JSON describes.
 //!
 //!     → {"task": "faces" | "subject" | "parts" | "depth", "width": W, "height": H, "longEdge": N}   W × H × 3 bytes, sRGB
 //!     → {"task": "warm"}                                                                 no pixels
 //!     ← {"ok": true, "faces": [...]}                                                     no pixels
-//!     ← {"ok": true, "width": W, "height": H, "channels": C}                              W × H × C bytes
+//!     ← {"ok": true, "width": W, "height": H, "channels": C, "madeBy": "..."}             W × H × C bytes
 //!     ← {"ok": false, "error": "..."}                                                    no pixels
 //!
 //! `longEdge` bounds a mask's size (default 1024); masks are never larger than the picture.
+//!
+//! `madeBy` names the models that made a mask (`subject-hr`, `birefnet+matte-vitmatte`, `birefnet`,
+//! `subject-small`, `depth-da3`, `depth`, `multiclass`): which ones answer a task depends on the room the GPU has
+//! when it is asked (`tonality_ml::memory`). `--gpu-memory GB` puts a ceiling on what the models may take; without
+//! it, it is what the GPU has free.
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -45,6 +62,13 @@ struct Cli {
     /// convolutions trip the operating system's GPU watchdog); `gpu` or `cpu` to choose.
     #[arg(long, global = true, env = "TONALITY_ML_DEVICE", value_enum, default_value_t = Device::Auto)]
     device: Device,
+    /// The most GPU memory the models may take, in GB. Without it: what the GPU has free, asked before each
+    /// task. Whichever is less applies. With less than a task's best model needs, a smaller one answers.
+    #[arg(long, global = true)]
+    gpu_memory: Option<f64>,
+    /// Compile every kernel in this process and keep none: the second half of `check`.
+    #[arg(long, global = true, hide = true)]
+    kernels_anew: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -55,6 +79,10 @@ enum Command {
         /// Seconds without a request before exiting.
         #[arg(long, default_value_t = 300)]
         idle: u64,
+        /// Seconds without a request before giving back the GPU memory kept from the tasks run, the models' weights
+        /// apart. Not given back when absent.
+        #[arg(long)]
+        rest_after: Option<u64>,
     },
     Run {
         task: Task,
@@ -63,6 +91,35 @@ enum Command {
         out: Option<PathBuf>,
         #[arg(long, default_value_t = 1024)]
         long_edge: u32,
+    },
+    /// Whether the kernels kept in the cache are what compiling them now gives: each model run both ways on one
+    /// input, and the two outputs compared.
+    Check {
+        /// A folder of `<name>.parity.json` (addons/reference.py): the recorded inputs are used, and the outputs
+        /// are held to ONNX Runtime's too. Without it: a fixed input a model.
+        references: Option<PathBuf>,
+        /// Only these models, by id.
+        #[arg(long)]
+        model: Vec<String>,
+        /// One half: run the models and write their outputs there.
+        #[arg(long, hide = true)]
+        write: Option<PathBuf>,
+    },
+    /// The graphs built in from TONALITY_PROBE_ONNX, each on the inputs recorded for it, against ONNX Runtime's
+    /// recorded answers: in f16 as models run here, and in f32 as one kept in full precision does.
+    #[cfg(feature = "probe")]
+    Probe {
+        /// Where the `<name>.parity.json` files are (addons/reference.py writes them).
+        references: PathBuf,
+        /// Only these, by name.
+        names: Vec<String>,
+        /// Write burn's outputs there too, as `<name>.<f16|f32>.out<n>.f32`.
+        #[arg(long)]
+        save: Option<PathBuf>,
+        /// Only this precision, `f16` or `f32`: for a graph too large for the GPU in one of them, since burn
+        /// doesn't recover from running out of memory and the runs after it would fail too.
+        #[arg(long)]
+        only: Option<String>,
     },
 }
 
@@ -113,6 +170,8 @@ struct Reply {
     height: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     channels: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    made_by: Option<&'static str>,
 }
 
 enum Answer {
@@ -122,7 +181,20 @@ enum Answer {
 }
 
 fn main() -> Result<()> {
+    let started = std::time::Instant::now();
     let cli = Cli::parse();
+    // The half that compares starts the two that compute, and opens no GPU itself.
+    if let Command::Check {
+        references,
+        model,
+        write: None,
+    } = &cli.command
+    {
+        return check(&cli, references.as_deref(), model);
+    }
+    if cli.kernels_anew {
+        tonality_ml::compile_kernels_anew();
+    }
     if let Some(cache) = &cli.cache {
         keep_caches_in(cache)?;
     }
@@ -143,19 +215,43 @@ fn main() -> Result<()> {
                 }
                 .resolve();
                 let mut ml = Ml::new(&cli.models, precision, compute)?;
+                ml.set_gpu_memory(cli.gpu_memory.map(|gb| (gb * (1u64 << 30) as f64) as u64));
+                tonality_ml::profile::report("start: main to device ready", started.elapsed());
                 eprintln!(
-                    "tonality-ml: {} ready ({why}), {}",
+                    "tonality-ml: {} ready ({why}), {}; GPU memory: {}",
                     if ml.on_cpu() { "CPU" } else { "GPU" },
-                    if ml.half() { "f16" } else { "f32" }
+                    if ml.half() { "f16" } else { "f32" },
+                    ml.gpu_memory()
                 );
                 match cli.command {
-                    Command::Serve { idle } => serve(&mut ml, Duration::from_secs(idle)),
+                    Command::Serve { idle, rest_after } => serve(
+                        &mut ml,
+                        Duration::from_secs(idle),
+                        rest_after.map(Duration::from_secs),
+                    ),
                     Command::Run {
                         task,
                         picture,
                         out,
                         long_edge,
                     } => run(&mut ml, task, &picture, out.as_deref(), long_edge),
+                    Command::Check {
+                        references,
+                        model,
+                        write,
+                    } => write_outputs(
+                        &mut ml,
+                        references.as_deref(),
+                        &model,
+                        &write.expect("the half that compares returned before the GPU was opened"),
+                    ),
+                    #[cfg(feature = "probe")]
+                    Command::Probe {
+                        references,
+                        names,
+                        save,
+                        only,
+                    } => probe(&ml, &references, &names, save.as_deref(), only.as_deref()),
                 }
             })();
             leave(result)
@@ -163,6 +259,237 @@ fn main() -> Result<()> {
         .join()
         .unwrap_or_else(|e| std::panic::resume_unwind(e));
     unreachable!("the model thread ends the process")
+}
+
+/// One input of `check` and what a half made of it: the model's outputs in files beside this list, or why not.
+#[derive(Serialize, Deserialize)]
+struct Checked {
+    /// The model's id, or the reference's name.
+    name: String,
+    model: String,
+    outputs: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    skipped: Option<String>,
+}
+
+fn output_file(dir: &Path, name: &str, n: usize) -> PathBuf {
+    dir.join(format!("{name}.out{n}.f32"))
+}
+
+/// One half of `check`: each model of this build (or of `only`) on its fixed input, or on every input recorded
+/// for it in `references`, its outputs written to `dir` as little-endian f32 with the list of what was run.
+fn write_outputs(
+    ml: &mut Ml,
+    references: Option<&Path>,
+    only: &[String],
+    dir: &Path,
+) -> Result<()> {
+    use tonality_ml::parity::Reference;
+    std::fs::create_dir_all(dir)?;
+    let wanted = |model: &str| only.is_empty() || only.iter().any(|o| o == model);
+    let mut inputs = Vec::new();
+    match references {
+        Some(folder) => {
+            for json in Reference::all(folder)? {
+                let reference = Reference::read(&json)?;
+                let model = Ml::models().into_iter().find(|m| *m == reference.graph);
+                if let Some(model) = model.filter(|m| wanted(m)) {
+                    let input = reference.inputs.into_iter().next().context("no input")?;
+                    inputs.push((reference.name, model, input));
+                }
+            }
+        }
+        None => {
+            for model in Ml::models().into_iter().filter(|m| wanted(m)) {
+                inputs.push((model.to_string(), model, Ml::fixed_input(model)));
+            }
+        }
+    }
+    let mut list = Vec::new();
+    for (name, model, input) in inputs {
+        // A model that doesn't fit, or whose weights are missing, is said and left out: the others are checked.
+        let (outputs, skipped) = match ml.graph(model, &input) {
+            Ok(outputs) => (outputs, None),
+            Err(e) => (Vec::new(), Some(format!("{e:#}"))),
+        };
+        for (n, output) in outputs.iter().enumerate() {
+            let bytes: Vec<u8> = output.iter().flat_map(|v| v.to_le_bytes()).collect();
+            std::fs::write(output_file(dir, &name, n), bytes)?;
+        }
+        list.push(Checked {
+            name,
+            model: model.to_string(),
+            outputs: outputs.len(),
+            skipped,
+        });
+    }
+    std::fs::write(dir.join("checked.json"), serde_json::to_vec(&list)?)?;
+    Ok(())
+}
+
+/// `check`: the two halves run, a process each (a process has one way of getting its kernels), and their outputs
+/// compared. See the top of this file.
+fn check(cli: &Cli, references: Option<&Path>, only: &[String]) -> Result<()> {
+    use tonality_ml::parity::{Agreement, Difference, Reference};
+    let cache = cli
+        .cache
+        .as_ref()
+        .context("check compares the kernels kept in a cache: say which with --cache")?;
+    if !tonality_ml::kept_kernels_are_this_programs(&cache.join("tuning")) {
+        eprintln!(
+            "tonality-ml: check: the kernels kept in {} aren't this program's, which compiles its own at its \
+             first start: both halves then run on kernels compiled now, and only a second check says more",
+            cache.display()
+        );
+    }
+    let dir = std::env::temp_dir().join(format!("tonality-ml-check-{}", std::process::id()));
+    let half = |name: &str, anew: bool| -> Result<(PathBuf, Vec<Checked>)> {
+        let out = dir.join(name);
+        let mut command = std::process::Command::new(std::env::current_exe()?);
+        command.arg("--models").arg(&cli.models);
+        command.arg("--cache").arg(cache);
+        if cli.f32 {
+            command.arg("--f32");
+        }
+        // Both halves where this check runs: `auto` would otherwise be decided again in each, and `cpu` lost.
+        command.arg("--device").arg(match cli.device {
+            Device::Auto => "auto",
+            Device::Gpu => "gpu",
+            Device::Cpu => "cpu",
+        });
+        if let Some(gb) = cli.gpu_memory {
+            command.arg("--gpu-memory").arg(gb.to_string());
+        }
+        if anew {
+            command.arg("--kernels-anew");
+        }
+        command.arg("check").arg("--write").arg(&out);
+        for model in only {
+            command.arg("--model").arg(model);
+        }
+        if let Some(folder) = references {
+            command.arg(folder);
+        }
+        let status = command.status().context("starting a half of the check")?;
+        ensure!(
+            status.success(),
+            "the half of the check with {name} kernels failed"
+        );
+        let list = serde_json::from_slice(&std::fs::read(out.join("checked.json"))?)?;
+        Ok((out, list))
+    };
+    let (kept_dir, kept) = half("kept", false)?;
+    let (anew_dir, anew) = half("anew", true)?;
+    let values = |path: PathBuf| -> Result<Vec<f32>> {
+        let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+        Ok(bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect())
+    };
+    let (mut right, mut wrong, mut imprecise) = (0, Vec::new(), Vec::new());
+    for case in &kept {
+        let other = anew.iter().find(|c| c.name == case.name);
+        let skipped = case
+            .skipped
+            .as_ref()
+            .or(other.and_then(|o| o.skipped.as_ref()));
+        if let Some(why) = skipped {
+            println!("{}: not checked: {why}", case.name);
+            continue;
+        }
+        let limits = tonality_ml::policy(&case.model).limits;
+        let recorded = match references {
+            Some(folder) => Some(Reference::read(
+                &folder.join(format!("{}.parity.json", case.name)),
+            )?),
+            None => None,
+        };
+        // Two different findings: a kept kernel that isn't what compiling it now gives (the cache is at fault), and
+        // an output past its limits of ONNX Runtime's with kernels that agree (the model's precision on this GPU).
+        let (mut said, mut kept_differs, mut past_reference) = (Vec::new(), false, false);
+        for n in 0..case.outputs {
+            let here = values(output_file(&kept_dir, &case.name, n))?;
+            let limit = limits.get(n).context("an output without limits")?;
+            // How alike two outputs are in shape says nothing of one that is nearly flat, as a fixed input's
+            // can be: the two runs are held to the distances alone, and to being the same.
+            let distances = tonality_ml::parity::Limits::new(limit.mean, limit.p99, 0.0);
+            let there = values(output_file(&anew_dir, &case.name, n))?;
+            match Agreement::of(&here, &there, &distances)? {
+                Agreement::ToTheBit => {}
+                Agreement::Within(d) => {
+                    kept_differs = true;
+                    said.push(format!(
+                        "output {n} is NOT what kernels compiled now give, though within its limits: {d}"
+                    ));
+                }
+                Agreement::Past(d, what) => {
+                    kept_differs = true;
+                    said.push(format!(
+                        "output {n} is NOT what kernels compiled now give, past its limits: {d} ({what})"
+                    ));
+                }
+            }
+            if let Some(reference) = &recorded {
+                let theirs = &reference
+                    .outputs
+                    .get(n)
+                    .context("an output not recorded")?
+                    .values;
+                let d = Difference::between(&here, theirs)?;
+                if let Some(what) = d.past(limit) {
+                    past_reference = true;
+                    said.push(format!(
+                        "output {n} is past its limits of ONNX Runtime's: {what}"
+                    ));
+                }
+            }
+        }
+        if said.is_empty() {
+            let also = if recorded.is_some() {
+                ", and within its limits of ONNX Runtime's"
+            } else {
+                ""
+            };
+            println!(
+                "{}: what kernels compiled now give, to the bit{also}",
+                case.name
+            );
+        } else {
+            println!("{}: {}", case.name, said.join("; "));
+        }
+        if kept_differs {
+            wrong.push(case.name.clone());
+        } else if past_reference {
+            imprecise.push(case.name.clone());
+        } else {
+            right += 1;
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let checked = wrong.len() + imprecise.len() + right;
+    ensure!(
+        wrong.is_empty(),
+        "{} of {checked} wrong: {}. The kernels kept in {} aren't to be trusted: remove {} and the next start compiles \
+         them again; the tuning stays",
+        wrong.len(),
+        wrong.join(", "),
+        cache.display(),
+        cache.join("tuning/compiled-by.txt").display()
+    );
+    ensure!(
+        imprecise.is_empty(),
+        "{} of {checked} past their limits of ONNX Runtime's: {}. The kernels kept in {} are sound (the same to the \
+         bit as compiled now): this is the model's precision on this GPU, not the cache",
+        imprecise.len(),
+        imprecise.join(", "),
+        cache.display()
+    );
+    ensure!(right > 0, "nothing was checked");
+    println!("tonality-ml: check: {right} right, none wrong");
+    Ok(())
 }
 
 /// Ends the process without dropping the models or running exit handlers. At exit, the GPU driver's
@@ -182,8 +509,9 @@ fn leave(result: Result<()>) -> ! {
     unsafe { libc::_exit(code) }
 }
 
-/// Tuned kernels and the GPU driver's compiled shaders both live under `dir`. Without the second, every start
-/// recompiles every kernel: 30–90 s before the first mask instead of 1–6 s.
+/// What burn learnt about this GPU (its tuning and the kernels it compiled) and the GPU driver's compiled shaders
+/// both live under `dir`. Without the driver's, every start recompiles every kernel: 30–90 s before the first mask
+/// instead of 1–6 s.
 fn keep_caches_in(dir: &Path) -> Result<()> {
     let shaders = dir.join("shaders");
     std::fs::create_dir_all(&shaders).with_context(|| format!("creating {}", shaders.display()))?;
@@ -194,6 +522,102 @@ fn keep_caches_in(dir: &Path) -> Result<()> {
         std::env::set_var("__GL_SHADER_DISK_CACHE_SIZE", "1073741824");
         std::env::set_var("MESA_SHADER_CACHE_DIR", &shaders); // AMD, Intel
     }
+    Ok(())
+}
+
+/// Each reference in `references` (all, or those in `names`) through the graph it names, and how far burn's outputs
+/// are from the recorded ones. A line an output and a precision; fails when a graph couldn't be run at all, since
+/// what distance is acceptable is the model's own limit, not known here.
+#[cfg(feature = "probe")]
+fn probe(
+    ml: &Ml,
+    references: &Path,
+    names: &[String],
+    save: Option<&Path>,
+    only: Option<&str>,
+) -> Result<()> {
+    use tonality_ml::parity::{Difference, Reference};
+    // As models run here, then as one kept in full precision does; without f16 on the GPU they are the same.
+    let precisions: &[(&str, bool)] = if ml.half() {
+        &[("f16", false), ("f32", true)]
+    } else {
+        &[("f32", false)]
+    };
+    let precisions: Vec<(&str, bool)> = precisions
+        .iter()
+        .copied()
+        .filter(|(precision, _)| only.is_none_or(|o| o == *precision))
+        .collect();
+    ensure!(
+        !precisions.is_empty(),
+        "--only {}: this GPU runs {}",
+        only.unwrap_or_default(),
+        if ml.half() { "f16 and f32" } else { "f32" }
+    );
+    let (mut ran, mut failed) = (0, 0);
+    for json in Reference::all(references)? {
+        let reference = Reference::read(&json)?;
+        let name = &reference.name;
+        if !names.is_empty() && !names.contains(name) {
+            continue;
+        }
+        if !Ml::probed().contains(&reference.graph.as_str()) {
+            println!("{name}: its graph, {}, isn't built in", reference.graph);
+            continue;
+        }
+        for (precision, full) in &precisions {
+            ran += 1;
+            let timed = || {
+                let started = std::time::Instant::now();
+                // A panic inside burn is the answer for this graph, not the end of the others'.
+                let outputs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    ml.probe(&reference.graph, *full, &reference.inputs)
+                }));
+                (outputs, started.elapsed().as_secs_f64() * 1e3)
+            };
+            let (outputs, first) = timed();
+            let outputs = match outputs {
+                Ok(Ok(outputs)) => outputs,
+                Ok(Err(e)) => {
+                    failed += 1;
+                    println!("{name} {precision}: failed: {e:#}");
+                    continue;
+                }
+                Err(_) => {
+                    failed += 1;
+                    println!("{name} {precision}: burn panicked (its message is above)");
+                    continue;
+                }
+            };
+            let (_, again) = timed();
+            if outputs.len() != reference.outputs.len() {
+                failed += 1;
+                println!(
+                    "{name} {precision}: {} outputs here, {} recorded",
+                    outputs.len(),
+                    reference.outputs.len()
+                );
+                continue;
+            }
+            for (n, (ours, theirs)) in outputs.iter().zip(&reference.outputs).enumerate() {
+                match Difference::between(ours, &theirs.values) {
+                    Ok(d) => println!(
+                        "{name} {precision} output {n}: {d} ({first:.0} ms, then {again:.0} ms)"
+                    ),
+                    Err(e) => {
+                        failed += 1;
+                        println!("{name} {precision} output {n}: {e:#}");
+                    }
+                }
+                if let Some(dir) = save {
+                    let bytes: Vec<u8> = ours.iter().flat_map(|v| v.to_le_bytes()).collect();
+                    std::fs::write(dir.join(format!("{name}.{precision}.out{n}.f32")), bytes)?;
+                }
+            }
+        }
+    }
+    ensure!(ran > 0, "no reference in {} to run", references.display());
+    ensure!(failed == 0, "{failed} of {ran} couldn't be run or compared");
     Ok(())
 }
 
@@ -215,7 +639,7 @@ fn answer(ml: &mut Ml, request: &Request, pixels: &[u8]) -> Result<Answer> {
     })
 }
 
-fn serve(ml: &mut Ml, idle: Duration) -> Result<()> {
+fn serve(ml: &mut Ml, idle: Duration, rest_after: Option<Duration>) -> Result<()> {
     let socket = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned()?);
     let mut replies = socket.try_clone()?;
     // Requests are read on their own thread so waiting for one can time out.
@@ -228,9 +652,21 @@ fn serve(ml: &mut Ml, idle: Duration) -> Result<()> {
             }
         }
     });
+    // Whether the memory kept from the tasks run was given back since the last request.
+    let mut rested = false;
     loop {
-        let (request, pixels) = match rx.recv_timeout(idle) {
-            Ok(Ok(frame)) => frame,
+        // Waits in two parts when there is memory to give back in between: until then, and from then to the exit.
+        let rest = rest_after.filter(|after| !rested && *after < idle);
+        let wait = match (rest, rested) {
+            (Some(after), _) => after,
+            (None, true) => idle.saturating_sub(rest_after.unwrap_or_default()),
+            (None, false) => idle,
+        };
+        let (request, pixels) = match rx.recv_timeout(wait) {
+            Ok(Ok(frame)) => {
+                rested = false;
+                frame
+            }
             Ok(Err(e)) => {
                 write_frame(
                     &mut replies,
@@ -240,6 +676,11 @@ fn serve(ml: &mut Ml, idle: Duration) -> Result<()> {
                     },
                     &[],
                 )?;
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) if rest.is_some() => {
+                ml.rest();
+                rested = true;
                 continue;
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -268,6 +709,7 @@ fn serve(ml: &mut Ml, idle: Duration) -> Result<()> {
                     width: Some(p.width),
                     height: Some(p.height),
                     channels: Some(p.channels),
+                    made_by: Some(p.made_by),
                     ..Reply::default()
                 },
                 p.data,
@@ -357,11 +799,18 @@ fn run(ml: &mut Ml, task: Task, path: &Path, out: Option<&Path>, long_edge: u32)
         "tonality-ml: {task:?} in {:.0} ms",
         started.elapsed().as_secs_f64() * 1e3
     );
+    // The same task once more in this process: what it costs with nothing left to load or compile.
+    if tonality_ml::profile::on() {
+        let again = std::time::Instant::now();
+        self::answer(ml, &request, &rgb)?;
+        tonality_ml::profile::report(&format!("{task:?}: again"), again.elapsed());
+    }
     match answer {
         Answer::Faces(faces) => println!("{}", serde_json::to_string_pretty(&faces)?),
         Answer::Planes(planes) => {
             let out = out.context("give a path for the mask")?;
             write_png(out, &planes)?;
+            eprintln!("tonality-ml: made by {}", planes.made_by);
         }
         Answer::Done => {}
     }

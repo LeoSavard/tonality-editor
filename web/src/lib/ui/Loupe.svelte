@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Detail tile rendered by the server from the full-resolution image, with denoise and sharpening applied — effects
 that can't be judged on a downsampled proxy. Refreshes 250 ms after the last change. At 100 % one image pixel is
 one screen pixel; at 150 % and 200 % the server renders a smaller tile and it is shown enlarged, pixel for pixel,

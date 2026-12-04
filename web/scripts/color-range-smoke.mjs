@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 // Colour ranges end to end (DESIGN.md §15, "Colour ranges"): Masks → Colour range on a photo, the layer's Exposure
 // raised, and what brightens checked against what colour it was — skin hues for the default range, blues once the
 // hue is moved there — in the browser's canvas and in the worker's preview alike; the range saved with the edit.

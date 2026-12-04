@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! Parity harness: the same composed WGSL, the same packed uniforms, the same source pixels, rendered by
 //! wgpu natively and by WebGPU in a browser. Output must match perceptually: mean ΔE2000 ≤ 0.5, p99 ≤ 2.
 

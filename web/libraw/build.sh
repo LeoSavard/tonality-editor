@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
+# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 # LibRaw and the native shim, built for the browser with Emscripten (docs/SERVERLESS.md). Writes
 # web/static/libraw/tonality_libraw.{js,wasm}, which are build products and not committed. The web app serves them
 # at /libraw/, and the editor's RAW worker (web/src/lib/local/raw.worker.ts) loads them from there at run time.

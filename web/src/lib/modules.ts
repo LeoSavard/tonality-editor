@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 /**
  * Which optional modules the server was built with (docs/MODULES.md). `GET /api/capabilities` names them in
  * `modules`, by cargo feature; a module's controls are shown only when its name is there.

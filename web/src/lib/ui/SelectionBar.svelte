@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 Sync across a selection (DESIGN.md §15, "Presets, copy and paste, sync"): the copied look, or a preset, applied
 to every photo chosen, each saved as a version of its own. -->
 <script lang="ts">

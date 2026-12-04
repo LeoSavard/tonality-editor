@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
+Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 An icon button: always named (`label`, for screen readers and as the tooltip), and with the name visible beside the icon
 when `show` is set — a touch screen has no hover, so an icon whose meaning isn't obvious shows its word. A square of the
 control height (docs/STYLE.md). `panel` sits on a panel, `quiet` in a bar, `over-photo` on the photo. -->
