@@ -39,37 +39,42 @@ nightly too (`dev/periodic-check`).
 | Add-on | Model | Licence | What it changes |
 |---|---|---|---|
 | `depth-da3` | Depth Anything 3 Metric-Large (ByteDance Seed), code at `3d835ec`, weights at revision `4010e39` | Apache-2.0, code and weights | Depth from DA3 in place of V2 Small, its own sky mask taken as the far plane; docs/research/depth-anything-3.md |
-| `matte-vitmatte` | ViTMatte-B, Composition-1k (Hust Vision Lab), weights at revision `bf486d0` | Code MIT; weights marked Apache-2.0, but trained on Adobe's Composition-1k, whose terms are understood to limit models trained on it to non-commercial use | The subject mask's edge refined: a trimap from BiRefNet's mask (10 px either side of its edge, at 1024²) and ViTMatte's alpha in the band, in full precision; docs/research/matting.md |
-| `subject-hr` | BiRefNet HR-matting (Zheng Peng et al.), code and weights at revision `5d6b6f8` | MIT, code and weights (the model card; its training data isn't stated there) | The subject mask from this model at 2048², in f16, in place of BiRefNet lite at 1024²: hair, fur and whiskers followed to their tips. ViTMatte isn't run on top of it. About 2.6 s a photo. It needs 7.1 GB of GPU memory free; where there is less, the built-in model answers ("Which model answers", below); docs/research/matting.md |
-| `subject-small` | BiRefNet lite (Zheng Peng et al.), the built-in model's own network, code and weights at revision `aa62cd8` | MIT, code and weights | The subject mask at 768² on a GPU without the 3.3 GB free the built-in graph needs at 1024²: this one needs 1.2 GB. It answers only there; where the built-in one fits, nothing changes. The same subject within 1 % of the 1024² mask on three pictures (IoU 0.989 to 0.995), its edge less fine. About 0.25 s a photo |
+| `matte-vitmatte` | ViTMatte-B, Composition-1k (Hust Vision Lab), weights at revision `bf486d0` | Code MIT; weights marked Apache-2.0, but trained on Adobe's Composition-1k, whose terms are understood to limit models trained on it to non-commercial use | The subject mask's edge refined, as a second step ("Refine edges" in Masks, or with the first where the person chose that in Settings): a trimap from BiRefNet lite's mask (10 px either side of its edge, at 1024²) and ViTMatte's alpha in the band, in full precision; docs/research/matting.md |
+| `subject-hr` | BiRefNet HR-matting (Zheng Peng et al.), code and weights at revision `5d6b6f8` | MIT, code and weights (the model card; its training data isn't stated there) | The subject mask from this model at 2048², in f16, in place of BiRefNet lite at 1024²: hair, fur and whiskers followed to their tips. Refine edges isn't offered on its masks. About 2.6 s a photo. It needs 7.1 GB of GPU memory free; where there is less, the built-in model answers ("Which model answers", below); docs/research/matting.md |
+| `subject-small` | BiRefNet lite (Zheng Peng et al.), the built-in model's own network, code and weights at revision `aa62cd8` | MIT, code and weights | **Not used since 2026-12-04**: where the GPU hasn't room for the built-in model, the CPU runs it at its full 1024² (the owner's choice), so no task turns to this one. The recipe stays, for a machine with a small GPU and a slow CPU. It was the subject at 768² in 1.2 GB, within 1 % of the 1024² mask on three pictures (IoU 0.989 to 0.995), its edge less fine |
 
 ## Which model answers
 
 A task is answered by the best of its models that the GPU has room for when it is asked
-(`crates/ml/src/memory.rs`), so a server works on a small GPU, or on one shared with other work, at the scale it
-can afford. Nothing is set: the program asks the driver what is free (Vulkan's `VK_EXT_memory_budget`, which
-counts other programs) and, where the driver can't say, takes three quarters of the GPU's memory.
-`tonality-ml --gpu-memory GB` puts a ceiling on top. Each reply names the models that made it (`madeBy`), and the
+(`crates/ml/src/memory.rs`), and where the GPU hasn't room for its built-in model, the CPU runs that one in full
+(burn's Flex backend; the owner, 2026-12-04: "a fast CPU is increasingly commonplace and GPUs with lots of RAM are
+hard to come by"). The program asks the driver what is free (Vulkan's `VK_EXT_memory_budget`, which counts other
+programs) and, where the driver can't say, takes three quarters of the GPU's memory. `--gpu-share` takes a share
+of that, which the worker sets to 0.8 so the renderer keeps room for its next export; `--gpu-memory GB` puts a
+ceiling on top. Each reply names the models that made it (`madeBy`), and the
 log says when one was passed over: `tonality-ml: memory: subject-hr needs 6.9 GB, 5.8 GB is free and 0.2 GB held:
 it doesn't fit`.
 
 | Task | Its models, best first | Needs, alone on the GPU |
 |---|---|---|
 | Subject | `subject-hr`, 2048² | 6.9 GB |
-| | BiRefNet lite, 1024², its edge refined by `matte-vitmatte` when that fits after it | 3.1 GB, then 3.2 GB |
-| | `subject-small`, 768² | 0.9 GB |
+| | BiRefNet lite, 1024², in f32 | 7.1 GB |
+| | BiRefNet lite on the CPU | none |
+| Refine edges | BiRefNet lite, then `matte-vitmatte` | 7.1 GB, then 3.2 GB; on the CPU where they don't fit |
 | Depth | `depth-da3` | 1.3 GB |
-| | Depth Anything V2 Small | 0.2 GB |
-| Parts | MediaPipe multi-class | 0.2 GB |
-| Faces | YuNet | 0.04 GB |
+| | Depth Anything V2 Small, then on the CPU | 0.2 GB |
+| Parts | MediaPipe multi-class, then on the CPU | 0.2 GB |
+| Faces | YuNet, then on the CPU | 0.04 GB |
 
 The process takes up to 0.26 GB beside them. Before a model runs, what it needs is compared with what is free.
 When it doesn't fit beside what earlier tasks left, that is given back; when it still doesn't, the other models
-are unloaded, and load again when asked for; when it doesn't fit alone, the next model answers. A task is refused
-only when its last model doesn't fit, and says what it needs.
+are unloaded, and load again when asked for; when it doesn't fit alone, the next model answers, and after the last
+one the CPU. Never `subject-hr` on the CPU: four times the pixels, minutes a photo there.
 
-A full mask set with the four add-ons, under ceilings on one GPU (RTX 4000 Ada, 20 GB of which 12.8 GB free,
-2026-12-02). "Most taken" is the most the process had of the GPU, on a new cache and then on that cache tuned:
+The lab's measurement of the plan as it was on 2026-12-02 (BiRefNet lite in f16 at 3.1 GB, ViTMatte run with it,
+`subject-small` the last resort), kept as the record of what each model takes: a full mask set with the four
+add-ons, under ceilings on one GPU (RTX 4000 Ada, 20 GB of which 12.8 GB free). "Most taken" is the most the
+process had of the GPU, on a new cache and then on that cache tuned:
 
 | Ceiling | Subject by | Depth by | Most taken, new cache | Tuned | Warm set |
 |---|---|---|---|---|---|
@@ -82,8 +87,7 @@ A full mask set with the four add-ons, under ceilings on one GPU (RTX 4000 Ada, 
 | 1.5 GB | `subject-small` | Depth Anything V2 Small | 1.2 GB | 1.1 GB | 0.32 s |
 | 1 GB | refused: `subject-small` needs 0.9 GB and the process 0.26 GB | | | | |
 
-Without `subject-small`, the subject is refused under 3.3 GB free, and the error names the add-on. At 4 GB the
-models take turns (BiRefNet lite and ViTMatte don't fit together), which is the 0.7 s more a set.
+At 4 GB the models took turns (BiRefNet lite and ViTMatte didn't fit together), which was the 0.7 s more a set.
 
 A ceiling on a large GPU is not a small GPU: none was at hand. What a small one adds is an allocation that
 fails, which burn doesn't recover from, and the plan is there so that none is asked for.

@@ -2,8 +2,8 @@
 // Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
 //! `tonality-ml`: the models, as a program the worker starts when a task needs one.
 //!
-//!     tonality-ml serve --models DIR --cache DIR [--idle 300] [--rest-after 5]
-//!     tonality-ml run --models DIR faces|subject|parts|depth PICTURE [OUT.png]
+//!     tonality-ml serve --models DIR --cache DIR [--idle 120] [--rest-after 3] [--gpu-share 0.8]
+//!     tonality-ml run --models DIR faces|subject|refine|parts|depth PICTURE [OUT.png]
 //!     tonality-ml check --models DIR --cache DIR [REFERENCES] [--model ID]...
 //!
 //! **serve** answers requests on stdin, which the worker makes one end of a Unix socket pair, so replies go back
@@ -22,7 +22,7 @@
 //!
 //! A frame is a little-endian u32 length, that many bytes of JSON, then the pixels the JSON describes.
 //!
-//!     → {"task": "faces" | "subject" | "parts" | "depth", "width": W, "height": H, "longEdge": N}   W × H × 3 bytes, sRGB
+//!     → {"task": "faces" | "subject" | "refine" | "parts" | "depth", "width": W, "height": H, "longEdge": N}   W × H × 3 bytes, sRGB
 //!     → {"task": "warm"}                                                                 no pixels
 //!     ← {"ok": true, "faces": [...]}                                                     no pixels
 //!     ← {"ok": true, "width": W, "height": H, "channels": C, "madeBy": "..."}             W × H × C bytes
@@ -31,7 +31,7 @@
 //! `longEdge` bounds a mask's size (default 1024); masks are never larger than the picture.
 //!
 //! `madeBy` names the models that made a mask (`subject-hr`, `birefnet+matte-vitmatte`, `birefnet`,
-//! `subject-small`, `depth-da3`, `depth`, `multiclass`): which ones answer a task depends on the room the GPU has
+//! `depth-da3`, `depth`, `multiclass`): which ones answer a task depends on the room the GPU has
 //! when it is asked (`tonality_ml::memory`). `--gpu-memory GB` puts a ceiling on what the models may take; without
 //! it, it is what the GPU has free.
 
@@ -66,6 +66,10 @@ struct Cli {
     /// task. Whichever is less applies. With less than a task's best model needs, a smaller one answers.
     #[arg(long, global = true)]
     gpu_memory: Option<f64>,
+    /// The share of what the driver reports free that the models may take, from 0.05 to 1: the rest is left to
+    /// the renderer and anything else on the GPU. The worker passes 0.8 (the owner, 2026-12-04).
+    #[arg(long, global = true, default_value_t = 1.0)]
+    gpu_share: f64,
     /// Compile every kernel in this process and keep none: the second half of `check`.
     #[arg(long, global = true, hide = true)]
     kernels_anew: bool,
@@ -76,8 +80,9 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     Serve {
-        /// Seconds without a request before exiting.
-        #[arg(long, default_value_t = 300)]
+        /// Seconds without a request before exiting. 120 since a cold mask set costs 3.5 s more than a warm one
+        /// (RTX A4000, 2026-12-03; the owner, 2026-12-04).
+        #[arg(long, default_value_t = 120)]
         idle: u64,
         /// Seconds without a request before giving back the GPU memory kept from the tasks run, the models' weights
         /// apart. Not given back when absent.
@@ -135,6 +140,8 @@ enum Device {
 enum Task {
     Faces,
     Subject,
+    /// The subject's edge refined by ViTMatte (the add-on `matte-vitmatte`).
+    Refine,
     Parts,
     Depth,
     Warm,
@@ -216,6 +223,7 @@ fn main() -> Result<()> {
                 .resolve();
                 let mut ml = Ml::new(&cli.models, precision, compute)?;
                 ml.set_gpu_memory(cli.gpu_memory.map(|gb| (gb * (1u64 << 30) as f64) as u64));
+                ml.set_gpu_share(cli.gpu_share);
                 tonality_ml::profile::report("start: main to device ready", started.elapsed());
                 eprintln!(
                     "tonality-ml: {} ready ({why}), {}; GPU memory: {}",
@@ -360,6 +368,7 @@ fn check(cli: &Cli, references: Option<&Path>, only: &[String]) -> Result<()> {
         if let Some(gb) = cli.gpu_memory {
             command.arg("--gpu-memory").arg(gb.to_string());
         }
+        command.arg("--gpu-share").arg(cli.gpu_share.to_string());
         if anew {
             command.arg("--kernels-anew");
         }
@@ -630,6 +639,7 @@ fn answer(ml: &mut Ml, request: &Request, pixels: &[u8]) -> Result<Answer> {
     Ok(match request.task {
         Task::Faces => Answer::Faces(ml.faces(picture)?),
         Task::Subject => Answer::Planes(ml.subject(picture, request.long_edge)?),
+        Task::Refine => Answer::Planes(ml.refine(picture, request.long_edge)?),
         Task::Parts => Answer::Planes(ml.parts(picture, request.long_edge)?),
         Task::Depth => Answer::Planes(ml.depth(picture, request.long_edge)?),
         Task::Warm => {
