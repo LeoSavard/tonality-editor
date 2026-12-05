@@ -65,7 +65,7 @@ Cold start, one fresh `tonality-ml` process per task, live's add-ons program, li
   every cold start.
 - **BiRefNet HR-matting (2048²)**, an add-on candidate, converts and runs: 43 s first run, 2.2 s after; but in f16
   its alpha is off (mean |Δ| 0.067, p99 0.92, correlation 0.92) and f32 did not fit in 16 GB with an earlier export.
-  Parked. Scratch work (throwaway, not in the repo) is in `/mnt/scratch/matte/`: `export_hr_lowmem.py`,
+  Parked. Scratch work (throwaway, not in the repo) is on the scratch drive, in `matte/`: `export_hr_lowmem.py`,
   `clipfix.py`, `probe-hr/` (+ `probe-hr.sh`), `realinput.py`, `compare.py`, `coldstart.sh`, `hr2/`, `out/`.
 
 What the conversion needed by hand so far (each is a candidate for the pipeline):
@@ -89,8 +89,8 @@ Follow this order. Do not skip to fixes before step 2 is done.
 
 1. **Reproduce the numbers.** Build `tonality-ml` with the add-ons (`addons/Dockerfile`, or `./install --add-on
    depth-da3,matte-vitmatte` into a scratch `--dir`), copy a warm cache, and time cold starts per task with a script
-   like `/mnt/scratch/matte/coldstart.sh` (one process per task, `run --cache`). Use test photos only
-   (`testdata/cache/`), never `/mnt/storage`.
+   like `matte/coldstart.sh` on the scratch drive (one process per task, `run --cache`). Use test photos only
+   (`testdata/cache/`), never the owner's libraries.
 2. **Profile one cold start by phase.** Add timing (behind an env var or `--verbose`) to `tonality-ml` around:
    process start → GPU device ready; reading each `.bpk`; the dtype adapter; building the model struct; the first
    forward (split: until the first kernel launches, kernel compilation, autotune, execution); the second forward.
@@ -164,11 +164,12 @@ Make adding a model a pipeline, not an investigation:
 - **Licensing:** Tonalité is Apache-2.0. Read but never copy GPL/LGPL/AGPL code. New crates must pass `cargo deny check
   licenses`; new Python tools in recipes are fine if permissive; add every new third-party project to `NOTICE` and
   `THIRD_PARTY_NOTICES.md`. Add-on models stay add-ons: built per server, never published.
-- **Safety:** `/mnt/storage/` is read-only for you; tests use copies under `testdata/cache/`. Don't touch the Immich
+- **Safety:** the owner's photo libraries are read-only for you; tests use copies under `testdata/cache/`. Don't touch the Immich
   containers or `sidecar-*` dev servers. Big exports run with a memory cap and a watcher that stops them below 10 GB
   free. The owner's photos never go into a document, an issue or anything online.
-- **Live** (`~/tonality-live`, sidecar.ls-tech.ca) may be rebuilt after a change, always with every module and every
-  add-on: `./install --dir ~/tonality-live --yes --all --add-on depth-da3,matte-vitmatte` (plus any new add-on).
+- **Live** (the production install; where it is: `CLAUDE.local.md`) may be rebuilt after a change, always with every
+  module and every add-on: `./install --yes --all --add-on depth-da3,matte-vitmatte` in its folder (plus any new
+  add-on).
 - **Mask quality is judged by the owner, by eye:** when a change alters a mask (precision, a model, ViTMatte's band),
   build a side-by-side on test photos, keep it local, and wait for the owner's choice.
 - Commit as you go on the working branch and push; GitHub Actions only for major releases.

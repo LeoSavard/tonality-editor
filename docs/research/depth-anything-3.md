@@ -5,7 +5,7 @@
 The plan is the Claude Doc "Model modules built on demand": Depth Anything V2 Small stays built in; DA3 comes as a
 module that each server builds for itself when asked. This note records steps 1 and 2 of it: whether the model
 converts with Tonalité's own toolchain, and what it costs and gives. Everything ran as a throwaway on the scratch
-drive (`/mnt/scratch/da3`); nothing here is in the build.
+drive (in `da3/`); nothing here is in the build.
 
 ## Licences
 

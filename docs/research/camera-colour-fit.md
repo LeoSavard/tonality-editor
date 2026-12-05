@@ -106,7 +106,7 @@ What the settings do (effect between the values' tables, against the measure's n
   different colours. The noise measure (two halves of one value) does not control for that. Candidates, not
   findings.
 
-Where the tables and report are: `/mnt/scratch/camfit/out/` (`report.md`, `fit.json`, `luts/<camera>/<style>.cube`,
+Where the tables and report are: on this machine's scratch drive, in `camfit/out/` (`report.md`, `fit.json`, `luts/<camera>/<style>.cube`,
 Display P3). They are derived from the owner's photos and stay off the repository.
 
 ## Next

@@ -13,3 +13,7 @@ node_modules
 /web/src/lib/color/tonality_color.wasm
 __pycache__/
 /deploy/installed
+
+# This machine's own notes (CLAUDE.md, "Safety on the real server"): never in git.
+CLAUDE.local.md
+docs/local/

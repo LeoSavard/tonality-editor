@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 The core (this repository) is the raw developer: one rendering, one person, folders. Everything below was
-built and tested in the original project (`/home/leosavard/Claude/sidecar`, branch `light-model` at 57cc893) and
+built and tested in the original project (`LeoSavard/sidecar-immich`, branch `light-model` at 57cc893) and
 left out to keep the core small. Each entry says where it lives there and what it would plug into here, so one
 can come back as a self-contained change. Bring each back behind its own cargo feature or crate, with its own
 parity case where it renders, and keep the default build the core.

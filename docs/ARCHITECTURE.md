@@ -220,7 +220,7 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
 
 ### Testing pitfalls
 
-- **Fixtures**: put copies under `testdata/cache/library/` (never touch `/mnt/storage/`). Use a *new file
+- **Fixtures**: put copies under `testdata/cache/library/` (never touch the user's own libraries). Use a *new file
   name* for different content: the sidecar is found by path, so overwriting `a.nef` with other bytes hands the
   new photo the old one's edit. Byte-identical copies are the same asset (same `assetKey`).
 - **WebGPU in headless Chromium** needs the flags `parity-browser.mjs` and `editor-smoke.mjs` pass

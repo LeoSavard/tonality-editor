@@ -48,9 +48,9 @@ Decisions made by the owner on 2026-11-11 — do not reopen:
 ## 1. Rules
 
 Part 1's sections 1 to 4 hold unchanged: its rules, how a module is built in, the gate, and the checklist for
-every phase. In particular: the full build (`/home/leosavard/Claude/sidecar`, `sidecar-immich`) is read-only
-and read with `git -C /home/leosavard/Claude/sidecar show origin/main:<path>`; never touch the running
-containers or write under `/mnt/storage/`; build only with `./dev/run`; one branch per phase off the latest
+every phase. In particular: the full build (`sidecar-immich`) is read-only
+and read with `git -C <its checkout> show origin/main:<path>`; never touch the running
+containers or write to the user's photo libraries; build only with `./dev/run`; one branch per phase off the latest
 `main`; never push to `main`, never force-push.
 
 Changed or added here:

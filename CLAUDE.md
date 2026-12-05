@@ -37,8 +37,10 @@ Tonalité is published as an Apache-2.0 image. Every file you add must keep that
 
 ## Safety on the real server
 
-- The photo libraries under `/mnt/storage/` are the user's. Read them freely; never write, rename or delete
-  there during development. Tests use copies under `testdata/cache/`.
+- This machine's details (where the photo libraries are, the production install, the original project's checkout,
+  the scratch drive) are in `CLAUDE.local.md`, which is not in git. In a worktree, read it from the main checkout.
+- The photo libraries are the user's. Read them freely; never write, rename or delete there during development.
+  Tests use copies under `testdata/cache/`.
 - Don't touch the running Immich containers or their data, nor the original project's dev servers
   (`sidecar-serve-*`, `sidecar-sidecar-*`); this copy's are `tonality-serve-*`.
 
