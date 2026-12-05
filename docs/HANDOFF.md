@@ -714,11 +714,11 @@ What was verified when the core was cut. The latest checks are in the dated sect
 ## How to work
 
 ```sh
-# from this checkout: the core build, then the full build (every module back so far; docs/MODULES.md)
-./dev/run sh -c 'cargo fmt --all --check && cargo clippy --workspace --exclude tonality-ml --all-targets -- -D warnings && cargo test --workspace --exclude tonality-ml'
-./dev/run sh -c 'cargo clippy --workspace --exclude tonality-ml --all-targets --features tonality/full,tonality-devtools/full -- -D warnings && cargo test --workspace --exclude tonality-ml --features tonality/full,tonality-devtools/full'
-# tonality-ml (module `masks`) on its own: burn is slow to build and nothing else depends on it
-./dev/run sh -c 'cargo clippy -p tonality-ml --all-targets -- -D warnings && cargo test -p tonality-ml'
+# from this checkout: the core build, then the full build (every module; docs/MODULES.md)
+./dev/run sh -c "cargo fmt --all --check && cargo clippy --workspace --exclude 'tonality-ml*' --all-targets -- -D warnings && cargo test --workspace --exclude 'tonality-ml*'"
+./dev/run sh -c "cargo clippy --workspace --exclude 'tonality-ml*' --all-targets --features tonality/full,tonality-devtools/full -- -D warnings && cargo test --workspace --exclude 'tonality-ml*' --features tonality/full,tonality-devtools/full"
+# tonality-ml (module `masks`) and the models' crates on their own: burn is slow to build and nothing else needs it
+./dev/run sh -c "cargo clippy -p 'tonality-ml*' --all-targets -- -D warnings && cargo test -p 'tonality-ml*'"
 ./dev/run sh -c 'cargo deny --all-features check licenses'
 ./dev/run sh -c 'cd web && npm run -s generate && npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json --output machine && npm run -s build && npm test'
 git status --short   # generate must leave nothing modified
@@ -957,12 +957,19 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 
 | | |
 |---|---|
-| ASSESSMENT.md | Tonalité against Lightroom, feature by feature and by method |
-| ARCHITECTURE.md | Where things live; adding a develop control; testing pitfalls |
+| README.md | What Tonalité is, how to install it, and who made what |
+| INSTALL.md | The four ways to install, the installer's questions and options, the modules, what each way needs |
+| ARCHITECTURE.md | Where things live; adding a develop control; the traps and testing pitfalls |
 | DESIGN.md | The specification |
-| INSTALL.md | One binary, the container, from source |
-| MODULES.md | What the core left out, and how it would come back |
-| PORTABILITY.md | Rendering without NVIDIA: measured, done, left to do |
-| SERVERLESS.md | The single binary; the browser-alone design |
+| STYLE.md | The rules every screen follows: tokens, states, components, the phone's layout |
+| MODULES.md | The modules present, the add-ons, what stayed out, and the rules a module follows |
+| ../addons/README.md | How add-ons are built, which model answers a task, and how to add a model |
+| STOCKS.md | From a film datasheet to a stock file |
+| ASSESSMENT.md | Tonalité against Lightroom, feature by feature and by method |
 | ROADMAP.md | The longer view |
+| PORTABILITY.md | Rendering without NVIDIA: measured, done, and left to do |
+| SERVERLESS.md | The single file, and the design for the browser alone |
+| INTEGRATION-PLAN.md, -2, -3; UX-PLAN.md, UX-REVIEW.md | Finished plans and the review behind the UX plan, kept as records |
+| research/ | Studies: what was measured or tried, and what was found |
+| prompts/ | Briefs given to other sessions (the ML lab) |
 | history/ | The original project's build log, roadmap and replaced design sections |
