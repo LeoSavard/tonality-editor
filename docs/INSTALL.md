@@ -33,8 +33,10 @@ The modules add their own inputs and outputs; see [the modules](#the-modules).
 
 ## 1. One file
 
-Download `tonality` for Linux x86-64 (the `binary` workflow builds it; there are no macOS or Windows builds yet),
-or build it yourself as described in [From source](#4-from-source). Then run it:
+The file is built for Linux x86-64; there are no macOS or Windows builds yet. Releases don't include it yet, so
+either build it yourself as described in [From source](#4-from-source), or download the `tonality-linux-x86_64`
+artifact from a run of the [`binary` workflow](https://github.com/LeoSavard/tonality-editor/actions/workflows/binary.yml).
+Downloading an artifact needs a GitHub account, and GitHub keeps each one for 90 days. Then run it:
 
 ```sh
 ./tonality                                 # edits ~/Pictures and opens your browser
@@ -103,10 +105,13 @@ cache are named after it.
 3. It imports the film stocks, if you gave any.
 4. It starts Tonalité, waits until it answers, and checks that it reports the modules you chose.
 
-Two images are published for each release: the core (`ghcr.io/leosavard/tonality-editor:<version>`) and
-everything with the models (`:<version>-full`), both without HEIC and with RAW decoding in the browser. While the
-repository is private, downloading them needs `docker login ghcr.io`; if the download fails, the installer builds
-the image instead.
+Two images are published for each release, both without HEIC and with RAW decoding in the browser:
+
+- the core: `ghcr.io/leosavard/tonality-editor:v0.1.1`, also tagged `latest`;
+- everything, with the models: `ghcr.io/leosavard/tonality-editor:v0.1.1-full`, also tagged `full`.
+
+When your clone is at a release tag and your choices match one of them exactly, the installer downloads that image
+instead of building it. If the download fails, it builds the image.
 
 ### Running it again
 
@@ -157,11 +162,13 @@ systemctl --user enable podman-restart.service
 ## 3. Your own compose file
 
 [`deploy/compose.yaml`](../deploy/compose.yaml) is a commented example: one photo folder, a GPU, and two volumes
-for Tonalité's settings and cache. Build the image yourself, or use a published one:
+for Tonalité's settings and cache. Use a published image, or build your own:
 
 ```sh
-docker build -t tonality .                                   # the core
-docker build -t tonality --build-arg FEATURES=full --target ml .   # everything, with the models
+docker pull ghcr.io/leosavard/tonality-editor:latest              # the core, as published
+docker pull ghcr.io/leosavard/tonality-editor:full                # everything, with the models
+docker build -t tonality .                                        # the core, built here
+docker build -t tonality --build-arg FEATURES=full --target ml .  # everything, built here
 ```
 
 | Build option | What it does |

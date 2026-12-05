@@ -862,7 +862,7 @@ if [[ -n "$published" ]]; then
   if docker pull "$published"; then
     docker tag "$published" "$tag"; pulled=1
   else
-    say "It couldn't be pulled (a private repository needs docker login ghcr.io); building instead."
+    say "It couldn't be pulled; building instead."
   fi
 fi
 if (( ! pulled )); then

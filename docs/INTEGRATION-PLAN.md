@@ -2,6 +2,10 @@
 
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
+**Finished.** Its phases 0–4 were merged as pull requests #1–#6, and what lay past its STOP line went into
+[part 2](INTEGRATION-PLAN-2.md). It is kept as a record. The repository it names, `LeoSavard/immich-editor-core`,
+is now [LeoSavard/tonality-editor](https://github.com/LeoSavard/tonality-editor), public since 2026-12-04.
+
 Written 2026-11-11 for whoever carries it out (an agent on this machine). Work top to bottom. Each phase is one
 branch and one pull request in `LeoSavard/immich-editor-core`. **Stop at the line marked STOP** and report; what
 lies past it needs decisions that are not yours to make.

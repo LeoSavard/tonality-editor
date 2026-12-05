@@ -10,7 +10,8 @@
 name: tonality
 services:
   tonality:
-    image: tonality:latest          # build it: docker build -t tonality .
+    image: ghcr.io/leosavard/tonality-editor:latest   # the core; :full adds every module and the models
+    # Or build your own: docker build -t tonality . (then image: tonality)
     # The owner of your photo files: an edit is saved as an XMP beside the original, so this account needs
     # write access to the folder below. Nothing but *.xmp files is ever created or changed there.
     user: "1000:1000"

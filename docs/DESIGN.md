@@ -2,12 +2,15 @@
 
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-The specification of the core: what each part does and why. Where the code and this text disagree, the code
-wins and this text is the bug. ARCHITECTURE.md says where things live; HANDOFF.md where the work stands. The
-original project's build log, plan-era sections and Immich design are in `history/`; the modules the core left
-out are listed in MODULES.md. Sections 4–9, 11 and 14–15 were written for the original and still describe the
-core's rendering; where they mention a dropped module (Immich, models, film stocks, merges, soft proofing,
-migrations), that part does not apply here.
+This is the specification of Tonalité: what each part does, and why. If the code and this document disagree, the
+code is right and this document needs fixing. ARCHITECTURE.md says where things live, and HANDOFF.md says where the
+work stands.
+
+Sections 4–9, 11, 14 and 15 were written for the original project, and still describe how Tonalité renders. Most of
+the features they mention have come back as modules (MODULES.md): Immich, the model masks, film, soft proofing,
+and the merges as developer tools. Two never came back, so what they say about them doesn't apply: process-version
+migrations, and film stocks written as code (a stock is now a file you import, STOCKS.md). The original's build
+log, its plan-era sections and its Immich design are in `history/`.
 
 ## 0. Summary
 

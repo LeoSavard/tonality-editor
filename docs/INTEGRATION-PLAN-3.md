@@ -2,7 +2,10 @@
 
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-Written 2026-11-15, after part 2's audit (#21). Steps A, B and C are built (HANDOFF.md, "part 3"); D and E are not. It replaces part 2's
+**Finished.** Steps A to D were merged, and step E, the owner's install, became production on 2026-11-21
+(HANDOFF.md, "Production is Tonalité"). It is kept as a record.
+
+Written 2026-11-15, after part 2's audit (#21). It replaces part 2's
 phase 10 ("switching the deployed image") with a way to get there that anyone can use: an installer that asks
 which modules to build, builds that image, writes the compose file, and remembers the answers.
 

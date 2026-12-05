@@ -2,6 +2,9 @@
 
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
+**Built** on the branch `ux-build` (HANDOFF.md, "The UX plan, built", 2026-11-19), merged in #23. It is kept as
+a record.
+
 The website update that answers [UX-REVIEW.md](UX-REVIEW.md). Each finding is judged against standard design
 practice, weighted for how Tonalité is used — **about 70 % on a phone, 30 % on a computer** — and turned into
 ordered, testable steps. Nothing here changes colour or tone.

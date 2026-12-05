@@ -48,14 +48,16 @@ effects. Each one's inputs and outputs are shown in [docs/INSTALL.md](docs/INSTA
 
 ## Install
 
-To try it, download the single file and run it. There is nothing to install:
+To try it, run the single file; there is nothing to install. It is built for Linux x86-64, and
+[docs/INSTALL.md](docs/INSTALL.md#1-one-file) says where to get it:
 
 ```sh
 ./tonality                          # edits ~/Pictures and opens your browser
 ./tonality serve ~/Photos --open    # edits the folders you name
 ```
 
-To keep it on a server, with the modules you want, use the installer. It needs Docker:
+To keep it on a server, with the modules you want, use the installer. It needs Docker, and downloads a published
+image where one matches your choices:
 
 ```sh
 git clone --recurse-submodules https://github.com/LeoSavard/tonality-editor.git

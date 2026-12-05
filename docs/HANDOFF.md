@@ -2,27 +2,50 @@
 
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-Where the work stands, what waits on the owner, and what comes next, in order. Read this first; then
-ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-12-02.
+Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-05.
 
 ## What this repository is
 
-The **core** of Tonalité, cut from the original project (`/home/leosavard/Claude/sidecar`, branch `light-model`
-at 57cc893, left untouched): the raw developer, one person, folders, one process. Everything else the original
-had — Immich, sign-in, model masks, depth, colour film, merges, soft proofing, migrations, the phone app — is
-listed in MODULES.md with where it lives and where it would plug back in. The repository is
-`LeoSavard/tonality-editor` on GitHub (private); work lands on `main` through pull requests.
+Tonalité, a RAW developer used from a web browser, at
+[LeoSavard/tonality-editor](https://github.com/LeoSavard/tonality-editor). The repository has been **public since
+2026-12-04**. Work lands on `main` through pull requests.
 
-**The integration plan ([INTEGRATION-PLAN.md](INTEGRATION-PLAN.md)) has run to its STOP line**: the left-out
-modules come back onto the core one pull request each, behind cargo features (MODULES.md, "How a module comes
-back"). Where it stands is the next section.
+It began as the core of the original project (`/home/leosavard/Claude/sidecar`, branch `light-model` at 57cc893,
+left untouched): the raw developer alone, for one person, over folders. The original's other features then came
+back as modules, one pull request each, behind cargo features: look LUTs, soft proofing, virtual copies, film,
+uploads, Immich, model masks and depth effects. The multi-frame merges came back as developer tools. What stayed
+out, and why, is in MODULES.md.
 
-**Part 2 under way:** see "where it stands" below.
+The three integration plans that brought them back are finished ([INTEGRATION-PLAN.md](INTEGRATION-PLAN.md),
+[part 2](INTEGRATION-PLAN-2.md), [part 3](INTEGRATION-PLAN-3.md), the installer). Production is an installed build
+of this repository ("Production is Tonalité", below). What comes next is in "Next, in order", near the end, and in
+ROADMAP.md.
 
-**What comes next is [INTEGRATION-PLAN-2.md](INTEGRATION-PLAN-2.md)**: deleting history from a node, then film
-(stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
-deployed image. It records the owner's decisions of 2026-11-11.
+## Plainer docs, and the repository made public (2026-12-05), branch `plain-docs`
 
+- **Every file says who wrote it**, in a line after its licence line: "Part of Tonalité, by LeoSavard on GitHub:
+  https://github.com/LeoSavard/tonality-editor" (the owner approved the wording on 2026-12-05). Files holding others'
+  work name them instead: the seven vkdt ports, the generated model graphs, the CIE tables. The generators write the
+  line, and `web/scripts/attribution.test.mjs` checks every file for it. README.md, "Who made what", says what is
+  original and what comes from others.
+- **INSTALL.md and README.md rewritten** in plain sentences: the four ways to install and which to pick, the
+  installer's questions and options, the modules and what each needs, what each way needs, when `sudo` is needed,
+  and two Mermaid diagrams (what goes in and comes out; each module's inputs and outputs).
+- **Brought up to date** for the public repository and the modules being back: ASSESSMENT.md, ROADMAP.md,
+  DESIGN.md's opening, MODULES.md's images, the three integration plans and the UX plan (each now says it is
+  finished), `deploy/compose.yaml` (the published image), and `web/README.md` (it was the Svelte CLI's template;
+  now the web app's own).
+- **Waiting on the owner:**
+    - **The images are still private on GHCR.** Making the repository public didn't change its packages: an
+      anonymous pull of `ghcr.io/leosavard/tonality-editor:v0.1.1` answers 403. On GitHub: the package's page →
+      Package settings → Change visibility → Public. Until then the installer builds instead of pulling, and the
+      compose example's `image:` doesn't pull.
+    - **Releases carry no binary.** The `binary` workflow keeps it as an artifact (a GitHub account to download,
+      kept 90 days); INSTALL.md says so. Attaching it to each release, in the same workflow, would let anyone
+      download it.
+    - **The other documents in plain sentences:** proposed in the Claude Doc "Tonalité: plainer docs, a proposal"
+      (2026-12-04), with an order: addons/README, ASSESSMENT, STOCKS and tools/stocks first.
 ## The owner's ML decisions, built (2026-12-04), branch `install-plan`
 
 The owner decided the lab's seven questions and one more in comments on the doc "ML lab handback: seven
@@ -445,8 +468,8 @@ Running: project `sidecar-core`, `~/sidecar-core/` (`compose.yaml`, `tonality.in
 **GitHub Actions minutes ran out on 2026-11-16, until 2026-12-01.** Until then every check runs locally and
 commits stay local, pushed in bulk afterwards. The image workflow dispatched on `install-plan` (run 43927692656)
 had published the core image (`:install-plan`) and was building the full one when the minutes ran out; whether
-`:install-plan-full` was published is to be checked. A pull needs `docker login ghcr.io` (the repository is
-private); this machine is not logged in.
+`:install-plan-full` was published is to be checked. A pull needed `docker login ghcr.io` (the repository was
+private then); this machine was not logged in.
 
 Found on the way: `./install --config` with the configuration in the install folder deleted it (fixed, tested).
 Real runs of the installer since step C: a second run that keeps the answers with one change (`--set read_only=1`,
@@ -696,9 +719,9 @@ core's 416 (`DEVELOP_UNIFORM_BYTES`), its generated `develop_params.wgsl` 84 lin
 `crates/color/film-data/`, and `FilmSection.svelte` (288). Part of the uniform difference belongs to the other
 left-out modules (depth, model masks), not film alone.
 
-## State, verified
+## State at the cut (2026-11-11)
 
-At the last commit:
+What was verified when the core was cut. The latest checks are in the dated sections above.
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings` and `cargo test --workspace` pass,
   on the GPU and on the software renderer (`TONALITY_GPU=none`).
@@ -766,9 +789,9 @@ photos both called `pair.NEF` under `alice/a` and `alice/b`), the server with `t
 root holding `IMG_1768.CR2`, `d5test_3085.RAF` and `survey_5285.NEF`. `immich-source-smoke.mjs` expects its photo to
 have no sidecar yet: remove the `.xmp` a previous run left in the copy before running it again.
 
-## Waiting on the owner
+## Waiting on the owner (colour and tone, since 2026-11-11)
 
-Colour and tone are decided by eye.
+Colour and tone are decided by eye. Newer questions are in the dated sections above.
 
 1. **Keep detail** — decided 2026-11-11: it is part of Highlights (none at 0, all at −100, linear), and the
    slider is gone. DESIGN.md §7 "Light, by region".
@@ -953,7 +976,7 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 3. Pipeline cache and a device-sized proxy (PORTABILITY.md, steps 2–3).
 4. macOS and Windows binaries (`.github/workflows/binary.yml` builds Linux only).
 5. The browser-alone local backend (SERVERLESS.md, "Suggested order").
-6. Ratings, flags and keywords in the XMP, and a filtering grid (ROADMAP.md, 9).
+6. Ratings, flags and keywords in the XMP, and a filtering grid (ROADMAP.md, 8).
 
 ## Documents
 

@@ -24,9 +24,16 @@ const EXEMPT = [
 ];
 const JSONC = new Set(['web/tsconfig.json', 'web/.vscode/extensions.json', 'web/.vscode/settings.json']);
 
-test('every file says who wrote it', () => {
-	// safe.directory: in the dev container the checkout belongs to another user.
-	const ls = execFileSync('git', ['-c', 'safe.directory=*', 'ls-files'], { cwd: repo, encoding: 'utf8' });
+test('every file says who wrote it', (t) => {
+	// safe.directory: in the dev container the checkout belongs to another user. In a worktree, git's own files are
+	// outside what the container mounts, so git can't list anything: the test says so and is skipped there.
+	let ls;
+	try {
+		ls = execFileSync('git', ['-c', 'safe.directory=*', 'ls-files'], { cwd: repo, encoding: 'utf8', stdio: 'pipe' });
+	} catch {
+		t.skip('git ls-files is unavailable here (a worktree inside the dev container); run it from the main checkout');
+		return;
+	}
 	const missing = ls
 		.split('\n')
 		.filter(Boolean)

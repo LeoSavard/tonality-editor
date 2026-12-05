@@ -1,91 +1,102 @@
-# Tonalité against Lightroom Classic — where it stands (2026-11-10)
+# Tonalité against Lightroom Classic — where it stands (2026-12-05)
 
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-The question: how close is Tonalité to being a free, open alternative to Lightroom for editing and rendering raw
-files, on features and on how it gets them. Every row below was checked against this copy's code; "smoke"
-means an end-to-end browser test in `web/scripts/` exercised it against a running server this week.
+How close is Tonalité to being a free, open alternative to Lightroom for developing RAW files, both in what it can
+do and in how it does it? Each row below names how it was checked. "Smoke" means an end-to-end browser test in
+`web/scripts/` that the release check runs against a fresh server. A module named in a row is one you choose when
+installing (INSTALL.md, "The modules").
 
-## How Tonalité does it — where the method is sounder
+## Where Tonalité's method is sounder
 
-- **Scene-referred light end to end.** The working space is linear Rec.2020; exposure is a gain in stops; the
-  tone map comes last. Nothing clamps before the tone map, so a highlight pushed past white is still there to
-  bring back (DESIGN.md §7). Lightroom's process is also scene-referred internally, but closed; here every
-  stage is documented and testable.
-- **Controls defined physically.** Highlights, Shadows and Contrast act on luminance in stops from middle grey
-  and keep colour ratios, as dimming real light does (§7, "Light, per pixel"). Bringing Highlights down separates
-  illumination from reflectance (Retinex; Durand & Dorsey), so a region is darkened without being flattened.
-  White balance runs in camera space from the camera's own matrices; DNG camera profiles are applied from the
-  public specification when the file carries one (`crates/color/src/dcp.rs`).
-- **One renderer, two places.** The same WGSL runs in the browser (WebGPU) and on the server (wgpu), and a
-  gate holds them to mean ΔE2000 ≤ 0.5, p99 ≤ 2 (`tonality-dev parity`; 25 cases pass). What you see while
-  editing is what exports.
-- **Open edit storage.** Edits live in XMP sidecars beside the photos, with the full branching history
-  (`crates/xmp`). No catalogue file to lose or migrate.
-- **Methods from papers, not from other programs.** RCD-style demosaic and highlight reconstruction ported
-  from vkdt (BSD-2); guided filter (He et al.), dehaze (dark channel), LSD line detection for Upright, auto white
-  balance (grey-world, shades-of-grey, grey-edge) — each implemented from the published paper (`NOTICE`).
-- **No vendor lock-in at any level**: no CUDA, no proprietary runtime; runs on any Vulkan/Metal/D3D12 GPU or on
-  the CPU through lavapipe (PORTABILITY.md).
+- **Scene-referred light from start to finish.** The working space is linear Rec.2020, exposure is a gain in
+  stops, and the tone map comes last. Nothing is clipped before the tone map, so a highlight pushed past white can
+  still be brought back (DESIGN.md §7). Lightroom's process is also scene-referred inside, but closed; here every
+  stage is documented and tested.
+- **Controls defined physically.** Highlights, Shadows and Contrast change luminance in stops from middle grey and
+  keep the colour ratios, as dimming real light does (§7, "Light, per pixel"). Bringing Highlights down separates
+  the light falling on a scene from its surfaces (Retinex; Durand and Dorsey), so a region is darkened without
+  being flattened. White balance works in the camera's own space, from its own matrices, and a DNG camera profile
+  in the file is applied from the public specification (`crates/color/src/dcp.rs`).
+- **One renderer, two places.** The same WGSL runs in the browser (WebGPU) and on the server (wgpu). A test holds
+  the two to a mean ΔE2000 of 0.5 at most and a 99th percentile of 2 (`tonality-dev parity`; 43 cases at the last
+  full run, 2026-11-30). What you see while editing is what you export.
+- **Edits stored in the open.** Each edit lives in an XMP sidecar beside its photo, with its whole branching
+  history (`crates/xmp`). There is no catalogue file to lose or migrate.
+- **Methods from papers, not from other programs.** The RCD demosaic and the highlight reconstruction are ported
+  from vkdt (BSD-2-Clause). The guided filter (He et al.), dehaze (dark channel), the line detection behind
+  Upright (LSD) and auto white balance (grey-world, shades-of-grey, grey-edge) are each built from the published
+  paper (README.md, "Who made what").
+- **No vendor lock-in.** No CUDA and no proprietary runtime: it runs on any Vulkan, Metal or Direct3D 12 GPU, or on
+  the CPU through Mesa's software Vulkan driver (PORTABILITY.md). The model masks run on the GPU, or on the CPU
+  where the GPU has no room.
 
 ## At parity or close
 
-| Lightroom | Tonalité | Checked |
+| Lightroom | Tonalité | Checked by |
 |---|---|---|
-| Basic: WB, exposure, contrast, highlights, shadows, whites, blacks | Yes; Highlights down keeps a region's detail | smoke |
-| Presence: texture, clarity, dehaze, saturation | Yes (vibrance: no separate control) | code; parity cases `local`, `dehaze` |
+| Basic: white balance, exposure, contrast, highlights, shadows, whites, blacks | Yes; bringing Highlights down keeps a region's detail | smoke |
+| Presence: texture, clarity, dehaze, vibrance, saturation | Yes | code; parity cases `local`, `dehaze` |
 | Tone curve | Point curve | smoke |
-| HSL / colour mixer | 8 bands × hue, saturation, luminance | smoke |
-| Colour grading | Shadows / midtones / highlights / global wheels, blending, balance | parity `grading` |
-| Black & white | Spectral film responses and colour filters, light source | smoke |
-| Grain | Yes, mono and colour | parity |
+| HSL / colour mixer | 8 bands × hue, saturation and luminance | smoke |
+| Colour grading | Shadow, midtone, highlight and global wheels, with blending and balance | parity case `grading` |
+| Black and white | Spectral film responses, colour filters and the light source | smoke |
+| Grain | Mono and colour | parity |
 | Detail: sharpening, noise reduction | Wavelet denoise, Richardson–Lucy sharpening | smoke |
-| Lens corrections | Profile from the file, else lensfun; distortion, CA, vignetting; defringe | smoke, `defringe-smoke` |
-| Crop, straighten, Upright | Yes, Upright from detected lines | smoke (crop); code (Upright) |
-| Masks | Linear and radial gradients, colour range, brush (add/subtract), feathered edges; per mask: exposure, WB, contrast, saturation, curve, mixer | code; `gradient`/`color-range` smokes need suitable photos |
+| Lens corrections | The file's own profile, else lensfun's; distortion, chromatic aberration, vignetting; defringe | smoke, `defringe-smoke` |
+| Crop, straighten, Upright | Yes, Upright from detected lines | smoke (crop), `upright-smoke` |
+| Masks | Linear and radial gradients, colour range, brush (add and subtract), feathered edges. Each mask has its own exposure, white balance, contrast, saturation, curve and mixer | `gradient-smoke`, `color-range-smoke` |
+| AI masks: subject, sky, people | Subject, sky, skin, hair, clothes and depth, from four openly licensed models (module `masks`) | `models-smoke`, `mask-edges-smoke` |
+| Lens blur | Lens blur and haze by distance, from the depth model (module `depth`) | `depth-edges` |
 | Healing, clone, red eye | Yes | `retouch-smoke` |
-| History, snapshots, virtual copies | Branching history, snapshots; no virtual copies (dropped from the core) | smoke |
-| Presets, copy/paste, sync | Yes | `presets-smoke` |
-| Auto | Auto WB and tone from the picture's statistics | code |
-| Export | JPEG, 16-bit TIFF; sRGB, Display P3, Rec.2020 | `export-smoke` |
-| Camera profiles | DNG/DCP profiles from the file; no shipped camera-matching profiles | code |
+| History, snapshots, virtual copies | Branching history and snapshots; virtual copies with the module `copies` | `snapshots-smoke`, `copies-smoke` |
+| Presets, copy and paste, sync | Yes | `presets-smoke` |
+| Auto | White balance and tone from the picture's statistics | code |
+| Camera profiles | DNG and DCP profiles from the file. **Match the camera** fits a photo's look to the JPEG its camera embedded | code; `docs/research/match-camera.md` |
+| Creative profiles | `.cube` LUTs as a look after develop (module `luts`) | `lut-smoke` |
+| Soft proofing | A printer profile's proof with a gamut warning (module `proof`) | `proof-smoke` |
+| Export | JPEG and 16-bit TIFF, in sRGB, Display P3 or Rec.2020 | `export-smoke` |
+
+Beyond Lightroom: the module `film` converts negatives, renders black-and-white and colour film stocks imported
+from their datasheets, and imitates cyanotype and tintype (`negative-smoke`, `stocks-smoke`, `film-smoke`).
 
 ## Missing for a Lightroom user
 
-1. **A library.** Lightroom's catalogue: keywords, ratings and flags, collections, search, filters, map, faces.
-   Tonalité browses folders and lists recent photos. The original project delegated this to Immich; the core has
-   nothing. The XMP sidecars are the natural place for ratings and keywords (`xmp:Rating`, `dc:subject`), which
-   other programs read too.
-2. **AI masks** (subject, sky, people, objects) and **AI denoise**. The original had model masks through burn on
-   Vulkan; the core dropped them (docs/MODULES.md). Any return must stay on Vulkan/wgpu, with openly licensed
+1. **A library.** Lightroom's catalogue has keywords, ratings and flags, collections, search, filters, a map and
+   faces. Tonalité browses folders and lists recent photos; with the module `immich`, Immich serves as the
+   library. Ratings and keywords belong in the XMP sidecars (`xmp:Rating`, `dc:subject`), where other programs
+   read them too (ROADMAP.md).
+2. **AI denoise.** Not present. A model for it would have to run on wgpu, like the masks, with openly licensed
    weights.
-3. **HDR and panorama merge.** In the original, not the core.
-4. **Camera-matching profiles** ("Camera Standard", "Camera Portrait"…). Adobe's profiles cannot be shipped;
-   building them means measuring each camera against its own JPEGs — possible from scratch, and in keeping with
-   the project's data-first approach, but a project of its own.
-5. **Print, soft proofing, slideshow, book, web modules.** Soft proofing was in the original, not the core.
-6. **Tethered capture, mobile sync.** Not present. The single binary and the browser-alone design
-   (SERVERLESS.md) cover the "no install" half; sync between devices is not designed.
-7. **Vibrance**, **lens blur**, **point colour**, **content-aware remove** — not present.
+3. **HDR and panorama merges in the editor.** `crates/merge` builds HDRs, panoramas, HDRIs and focus stacks as
+   developer tools (`tonality-dev hdr`, `pano`, `hdri`, `stack`); the editor doesn't offer them yet.
+4. **Named camera profiles** ("Camera Standard", "Camera Portrait" and so on). Adobe's can't be shipped. Match the
+   camera covers one photo at a time; `crates/camfit` measures a camera's own rendering from many photos, but no
+   named profile is built from it yet.
+5. **Print, slideshow, book and web modules.** Not present.
+6. **Tethered capture and mobile sync.** Not present. The single file and the browser-alone design (SERVERLESS.md)
+   cover running without an install; syncing between devices isn't designed.
+7. **Point colour and content-aware remove.** Not present.
 
 ## The two hard problems
 
-- **Licensing.** Everything here must stay publishable under Apache-2.0. Allowed sources are listed in
-  CLAUDE.md; the GPL/AGPL raw editors (darktable, RawTherapee) are off limits even as references for code.
-  This is why so much is built from papers and from public specifications — slower, but clean. LibRaw is used
-  under CDDL-1.0 and stays in its own crate.
-- **Highlights: what the eye wants against what the arithmetic gives.** Traced on real photos (HANDOFF.md,
-  "Waiting on the owner"): (1) bringing Highlights down quartered a bright region's own texture — it now works by
-  region; (2) a clipped area turned flat light grey, because the reconstruction's colour was faded to neutral
-  and the fill gave up while one channel was still measured — the fade is gone and the fill models a clip as its
-  rim's colour plus source light (DESIGN.md §7, "Clipped highlights keep their colour"); what is inside a clip
-  remains an estimate; (3) a blown sun came out magenta on a Nikon D7000 because a channel saturating early
-  went undetected — fixed.
+- **Licensing.** Everything must stay publishable under Apache-2.0. The allowed sources are listed in CLAUDE.md;
+  the GPL and AGPL RAW editors (darktable, RawTherapee) are off limits, even as references for code. That is why so
+  much is built from papers and public specifications: slower, but clean. LibRaw is used under CDDL-1.0 and stays
+  in its own crate.
+- **Highlights: what the eye wants against what the arithmetic gives.** Three problems were traced on real photos
+  (HANDOFF.md, "Waiting on the owner"). Bringing Highlights down quartered a bright region's own texture; it now
+  works by region. A clipped area turned flat light grey, because the reconstruction faded to neutral and the fill
+  gave up while one channel was still measured; the fade is gone, and the fill now gives a clip its rim's colour
+  plus the source light (DESIGN.md §7, "Clipped highlights keep their colour"). What lies inside a clip is still an
+  estimate. A blown sun came out magenta on a Nikon D7000, because a channel saturating early went undetected;
+  that is fixed.
 
 ## Verdict
 
-As a raw *developer* — the Develop module — Tonalité is close: the controls a Lightroom user reaches for are
-there, mostly built on more transparent and physically defined methods, with a measurable guarantee that the
-preview is the export. As a Lightroom *replacement* it is not: there is no library, no AI masking or denoise in
-the core, and no merges. The shortest path to "a Lightroom user could switch" is, in order: ratings, flags and
-keywords in the XMP plus a filterable grid; the clipped-highlight decision; AI masks on wgpu; then the merges.
+As a RAW *developer*, Lightroom's Develop module, Tonalité is close. The controls a Lightroom user reaches for are
+there, with AI masks and lens blur as modules, mostly built on clearer, physically defined methods, and with a
+measured guarantee that the preview is the export. As a Lightroom *replacement* it is not there yet: it has no
+library of its own (Immich can be one), no AI denoise, and merges only as developer tools. The shortest path to "a
+Lightroom user could switch" is, in order: ratings, flags and keywords in the XMP with a grid that filters on them;
+the clipped-highlight decision; then the merges in the editor.

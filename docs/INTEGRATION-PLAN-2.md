@@ -2,6 +2,11 @@
 
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
+**Finished.** Its phases were merged up to the audit (#21); its last phase, switching the deployed image, was
+replaced by [part 3](INTEGRATION-PLAN-3.md). It is kept as a record. The repository it names,
+`LeoSavard/immich-editor-core`, is now [LeoSavard/tonality-editor](https://github.com/LeoSavard/tonality-editor),
+public since 2026-12-04.
+
 Written 2026-11-11 for whoever carries it out (an agent on this machine). It continues
 [`INTEGRATION-PLAN.md`](INTEGRATION-PLAN.md), whose phases 0–4 are merged (pull requests #1–#6): look LUTs,
 soft proofing, virtual copies and the multi-frame merges are back. This part covers what that plan left behind
