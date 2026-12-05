@@ -39,6 +39,8 @@ Tonalité is published as an Apache-2.0 image. Every file you add must keep that
 
 - This machine's details (where the photo libraries are, the production install, the original project's checkout,
   the scratch drive) are in `CLAUDE.local.md`, which is not in git. In a worktree, read it from the main checkout.
+  The repository is public: never write those details, or anything about the owner's photos beyond a fixture's
+  file name, into a tracked file.
 - The photo libraries are the user's. Read them freely; never write, rename or delete there during development.
   Tests use copies under `testdata/cache/`.
 - Don't touch the running Immich containers or their data, nor the original project's dev servers
