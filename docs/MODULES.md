@@ -2,13 +2,18 @@
 
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-The core (this repository) is the raw developer: one rendering, one person, folders. Everything below was
-built and tested in the original project (`LeoSavard/sidecar-immich`, branch `light-model` at 57cc893) and
-left out to keep the core small. Each entry says where it lives there and what it would plug into here, so one
-can come back as a self-contained change. Bring each back behind its own cargo feature or crate, with its own
-parity case where it renders, and keep the default build the core.
+Tonalité is a core and modules. The core is the RAW developer: one rendering, one person, folders. Each module adds
+a feature behind a cargo feature of its own, and you choose the modules when installing (INSTALL.md, "The
+modules"). This page lists the modules present, the add-ons, what the core still leaves out, and the rules a module
+follows.
+
+Everything here was first built and tested in the original project (`LeoSavard/sidecar-immich`, branch
+`light-model` at 57cc893). The core was cut from it and left the rest out, to stay small; most of it has come back
+since, as modules.
 
 ## Modules left out
+
+These parts of the original stayed out of Tonalité.
 
 | Module | In the original | Plugs into the core at | Notes |
 |---|---|---|---|
@@ -20,36 +25,44 @@ parity case where it renders, and keep the default build the core.
 | **Deployment examples and CI images for other shapes** | `deploy/standalone`, `deploy/remote-proxy`, `deploy/sidecar.dev*.toml`; the `-ml` and `-mobile` jobs of `.github/workflows/image.yml` | `deploy/`, `.github/workflows/image.yml` | Each release publishes two images: the core (`latest`) and everything with the models (`full`). For any other set of modules, the installer builds the image and writes its compose file, so the original's examples for other shapes stayed out. |
 | **Research notes and the shell probe** | `docs/research/{desktop-port-survey,pipeline-review-2026-10,session-2026-10-26,shell-experiment,tone-review-2026-11,ui-review-2026-10}.md`, `docs/V2.md`, `dev/shell-probe` | | History of the full build, kept there. |
 
-When a module comes back, add its third-party projects to `NOTICE` and `THIRD_PARTY_NOTICES.md` again (the
-original's copies of both files have the text), and its crates to `deny.toml` if their licences need it.
+Each entry says where the part lives in the original and where it would plug in here, so it can come back as a
+self-contained change, following the rules below.
 
 ## How a module comes back
 
-The plan and its order are in [`INTEGRATION-PLAN.md`](INTEGRATION-PLAN.md) (phases 0–4, done) and
-[`INTEGRATION-PLAN-2.md`](INTEGRATION-PLAN-2.md) (film, model masks, depth, Immich, the switch); these are the rules.
+The plans that brought the modules back are finished ([INTEGRATION-PLAN.md](INTEGRATION-PLAN.md) and
+[part 2](INTEGRATION-PLAN-2.md)). These are the rules they followed, and the rules a new module follows.
 
-Two builds come out of one codebase: the **core** (default features) and **full** (every module that has come
-back; the `full` feature of `tonality` and `tonality-devtools`). The edit types (`EditParams` and its parts),
-their generated TypeScript, shaders, uniform structs and all web code are never gated: there is one web build,
-and a module's edit field exists in every build, omitted from JSON at its default. Server code — routes, worker
-jobs and passes, devtools commands, whole crates — and its dependencies sit behind a cargo feature named for the
-module, declared on each crate that holds such code; `tonality`'s feature turns on the others', and `full` lists
-every module. Each module is also an entry of `deploy/options.toml`, the installer's checklist (`cargo test -p
-tonality-api` fails when the two disagree, or when this file's "Modules present" does). A build without a module that meets an edit using it keeps the field and **does not render the edit
-at all** — not in the editor, not in an export, not as a thumbnail — rather than render it as something it isn't
-(decided by the owner, 2026-11-12; DESIGN.md §4, "What an edit needs"). Which fields belong to which module is
-written once, in `tonality_color::needs`; a module that adds a field adds its line there, and the worker's
-`needs::MODULES` its name. **Who is asking** is the core's `tonality_api::person`: the core is one person
-(`LOCAL`) and no handler takes a user; with sign-in (module `immich`) a layer runs each request as its person, and
-the core's per-person records follow (`person::id()`), as do two hooks for which photos a person may open. The
-other places a module joins the core's flow are `tonality_api::hooks`, each a no-op without it: a photo whose file
-moved (`relocate`), a first sidecar written (`sidecar_created`), a finished render (`deliver`). The editor covers the photo with a grey panel naming what is missing, with the
-module's own control to load what can be loaded (a stock's file, a LUT) and *Edit without it*. The server names
-the modules it was built with in `GET /api/capabilities` (`modules`, from `MODULES` in `crates/api/src/lib.rs`),
-and the editor shows a module's controls only where `hasModule` (`web/src/lib/modules.ts`) says so. A module's
-web code lives in `web/src/lib/modules/<name>/`. With its fields at their defaults a module moves no pixel of
-the core: the core's parity cases pass unchanged on both builds. `./dev/serve` builds the full server with
-`TONALITY_FEATURES=full`.
+- **Two builds, one codebase.** The **core** is the default features. **Full** is every module, through the `full`
+  feature of `tonality` and `tonality-devtools`. `./dev/serve` builds the full server with `TONALITY_FEATURES=full`.
+- **What is never gated:** the edit types (`EditParams` and its parts), their generated TypeScript, the shaders, the
+  uniform structs and all the web code. There is one web build, and a module's edit field exists in every build,
+  left out of the JSON at its default.
+- **What is gated:** server code (routes, worker jobs and passes, devtools commands, whole crates) and its
+  dependencies. They sit behind a cargo feature named for the module, declared on each crate that holds such code.
+  `tonality`'s feature turns on the others', and `full` lists every module.
+- **The installer's checklist.** Each module is also an entry of `deploy/options.toml`. `cargo test -p tonality-api`
+  fails when the two disagree, or when this page's "Modules present" does.
+- **An edit a build can't render isn't rendered.** When a build without a module meets an edit that uses it, the
+  build keeps the field and **doesn't render the edit at all**: not in the editor, not in an export, not as a
+  thumbnail. It never renders it as something it isn't (the owner's decision; DESIGN.md §4, "What an edit needs").
+  The editor covers the photo with a grey panel that names what is missing, with the module's own control to load
+  what can be loaded (a stock's file, a LUT) and *Edit without it*.
+- **Which fields belong to which module** is written once, in `tonality_color::needs`. A module that adds a field
+  adds its line there, and its name to the worker's `needs::MODULES`.
+- **Who is asking** is the core's `tonality_api::person`. The core is one person (`LOCAL`), and no handler takes a
+  user. With sign-in (module `immich`), a layer runs each request as its person; the core's per-person records follow
+  (`person::id()`), as do two hooks for which photos a person may open.
+- **The other hooks** are in `tonality_api::hooks`, each a no-op without its module: a photo whose file moved
+  (`relocate`), a first sidecar written (`sidecar_created`), and a finished render (`deliver`).
+- **The editor asks the server.** The server names the modules it was built with in `GET /api/capabilities`
+  (`modules`, from `MODULES` in `crates/api/src/lib.rs`). The editor shows a module's controls only where `hasModule`
+  (`web/src/lib/modules.ts`) says so. A module's web code lives in `web/src/lib/modules/<name>/`.
+- **No pixel moves.** With its fields at their defaults, a module moves no pixel of the core: the core's parity cases
+  pass unchanged on both builds.
+- **Its credits come back too.** A returning module's third-party projects go back into `NOTICE` and
+  `THIRD_PARTY_NOTICES.md` (the original's copies of both have the text), and its crates into `deny.toml` if their
+  licences need it.
 
 ## Modules present
 
@@ -63,18 +76,21 @@ the core: the core's parity cases pass unchanged on both builds. `./dev/serve` b
 | **Depth effects** — lens blur and haze by distance, on the depth mask and the photo's airlight; Processing → Depth, tap to focus | `depth` (turns on `masks`) | `tonality-worker` (`depth.rs`: the pass between the lens pass and develop in the preview, the loupe's tiles and the export; without the feature the same functions pass the picture through), `tonality-api` (the module's name), `tonality`; ungated: `tonality_color::depth`, `tonality_engine::depth`, `shaders/depth/`, `shaders/client/depth_*.wgsl`, `EditParams.lens_blur` and `haze`, `web/src/lib/modules/depth/` (the pass is made in the browser the first time an edit asks for it) | none new (the full build has none either: the engine's tests hold the pass, tiles included) | `depth-edges.mjs` |
 | **Immich**, part 8a: sign-in — an Immich API key, checked by Immich and kept sealed on the server; each request run as its person, whose Recent, settings and presets are theirs and who opens only the photos they opened | `immich` | `tonality-api` (`signin.rs`, `immich.rs`: `/api/session`, the sign-in layer), `tonality`; ungated: `tonality_api::person` (the core's one person, `LOCAL`), `web/src/routes/signin`, `web/src/lib/modules/immich/`, the api client's 401 → sign-in | none (no rendering) | `signin-smoke.mjs`, against `immich-stub.mjs` |
 | **Immich**, part 8b: Immich as a source of photos — a photo opened from an Immich link or a share (by id, checksum or name), found on disk through the root holding Immich's library; followed when Immich moves it; an export sent into the library and stacked with its original; Immich asked to discover a new sidecar | `immich` | `tonality-api` (`immich_source.rs`: the `/open` layer, `/api/immich/assets/{id}/thumbnail`, delivery), `Root::immich_prefix`; ungated: `tonality_api::hooks` (relocate, deliver, sidecar created: no-ops in the core), `web/src/lib/modules/immich/{OpenLink,ExportDestination,ShortcutSetup}.svelte`, `web/src/routes/setup` (the iPhone shortcut that shares to `/open`) | none | `immich-source-smoke.mjs` |
-| **Uploads** — a photo uploaded from the device being edited on into the editing folder (a root marked `intake`), with or without Immich: filed by the root's storage template, and bounded by `intake_limit` (0: no limit; when full, the oldest exported photo makes room, and nothing never exported is removed); the home page's list of the folder. Split out of Immich's part 8c on 2026-12-02 so a server with no Immich can take uploads with none of its code | `intake` | `tonality-template` (the storage template), `tonality-api` (`intake.rs`: `/api/intake`, `/api/intake/folder`), `Root::{template, month_locale, intake, intake_limit}`; `./install` asks which folder takes uploads and how many it holds; ungated: `web/src/lib/modules/intake/{Intake.svelte,intake.ts}` (shown when the server answers `/api/intake/folder`) | none | `intake-smoke.mjs` (profile `uploads`: this module alone) |
+| **Uploads** — a photo uploaded from the device being edited on into the editing folder (a root marked `intake`), with or without Immich: filed by the root's storage template, and bounded by `intake_limit` (0: no limit; when full, the oldest exported photo makes room, and nothing never exported is removed); the home page's list of the folder. Split out of Immich's part 8c, so a server with no Immich can take uploads with none of its code | `intake` | `tonality-template` (the storage template), `tonality-api` (`intake.rs`: `/api/intake`, `/api/intake/folder`), `Root::{template, month_locale, intake, intake_limit}`; `./install` asks which folder takes uploads and how many it holds; ungated: `web/src/lib/modules/intake/{Intake.svelte,intake.ts}` (shown when the server answers `/api/intake/folder`) | none | `intake-smoke.mjs` (profile `uploads`: this module alone) |
 | **Immich**, part 8c: sharing and picks — the web app as a share target (the photo kept on the device by the service worker); a share found through the roots' storage templates by capture date and name, then by a name walk; the pick page when several photos match or none does, which can import the shared file; uploads into the Immich library as well as the editing folder | `immich` (turns on `intake`) | `tonality-api` (`picks.rs`: `/api/picks/{token}`, `/manifest.webmanifest` with the share target; `intake.rs`: the upload into the library; `immich_source.rs`: the resolver), `Root::{per_user, moves_files}`, `Server::allow_path_open`, the folders a signed-in person may browse (`signin::browsable_folder`, through `person::folder`); ungated: `web/src/service-worker.ts` (answers only `POST /share`, which only the module's manifest points at), `web/src/routes/pick`, `web/src/lib/modules/immich/shared.ts` | none | `immich-intake-smoke.mjs`, against `immich-stub.mjs` |
 | **Multi-frame merges** — align, HDR merge, panorama, HDRI, focus stack; tools only, no editor UI | `merge` (on `tonality-devtools`) | `tonality-merge` (new workspace member: `align`, `blend`, `hdr`, `hdri`, `pano`, `focus`, `linalg`; `exr`), `tonality-devtools` (`merge.rs`: `align`, `hdr`, `pano`, `hdri`, `stack`) | none (the crate's 17 unit tests) | none; `tonality-dev align`/`pano` on the D3 set (2024-08-16, LSP_1020–1023). **Untested end to end:** HDRIs (no 360° set) and focus stacks (no stack); HDR merge on a real bracket only in the full build |
 
 ## Add-ons
 
-A module is compiled into the image or not; an **add-on** is a model no image ships at all, which a server builds for
-itself from its recipe in [`addons/`](../addons/README.md) when someone asks (`./install --add-on <id>`). Tonalité
-publishes the recipe, never the weights, the generated code or the program, so models whose licences don't allow
-redistribution can come in this way; the default build keeps Depth Anything V2 Small (the owner, 2026-12-01).
+A module is compiled into the image or not. An **add-on** is a model that no image ships at all: a server builds it
+for itself, from its recipe in [`addons/`](../addons/README.md), when someone asks (`./install --add-on <id>`).
+Tonalité publishes the recipe, never the weights, the generated code or the program, so models whose licences don't
+allow redistribution can come in this way. The default build keeps Depth Anything V2 Small, at the owner's choice.
+[addons/README.md](../addons/README.md) explains how add-ons are built, and which model answers a task.
 
 | Add-on | Needs | Code | What it changes |
 |---|---|---|---|
-| `depth-da3` — Depth Anything 3 Metric-Large | the `masks` module (`-ml` image) | `addons/depth-da3/` (recipe: the export); `addons/Dockerfile` (one tonality-ml with every chosen add-on); `crates/ml-models/da3` (its `build.rs` generates the graph), `tonality-ml` feature `depth-da3` (`depth_da3` in `crates/ml/src/lib.rs`); the worker's `models::{ADD_ONS, add_on, add_ons_dir}` and `ml::Ml::discover`; Settings → Models; `install --add-on` | depth from DA3 in place of V2 Small for the depth mask, lens blur and haze; its sky map put at the far plane, so the sky mask follows it |
-| `matte-vitmatte` — ViTMatte | the `masks` module (`-ml` image) | `addons/matte-vitmatte/` (recipe: the export); `crates/ml-models/vitmatte` (its `build.rs` generates the graph), `tonality-ml` feature `matte-vitmatte` (`matte_vitmatte`, `erode`/`dilate` in `crates/ml/src/lib.rs`: the trimap, then ViTMatte in full precision on an f16 device); the worker's `models::ADD_ONS` | the subject mask's edge refined, so hair and soft edges are kept: every mask drawn from the subject, and depth snapped to it |
+| `depth-da3` — Depth Anything 3 Metric-Large | the `masks` module (the image's `ml` target) | `addons/depth-da3/` (recipe: the export); `addons/Dockerfile` (one tonality-ml with every chosen add-on); `crates/ml-models/da3` (its `build.rs` generates the graph), `tonality-ml` feature `depth-da3` (`depth_da3` in `crates/ml/src/lib.rs`); the worker's `models::{ADD_ONS, add_on, add_ons_dir}` and `ml::Ml::discover`; Settings → Models; `install --add-on` | depth from DA3 in place of V2 Small for the depth mask, lens blur and haze; its sky map put at the far plane, so the sky mask follows it |
+| `matte-vitmatte` — ViTMatte | the `masks` module (the image's `ml` target) | `addons/matte-vitmatte/` (recipe: the export); `crates/ml-models/vitmatte` (its `build.rs` generates the graph), `tonality-ml` feature `matte-vitmatte` (`matte_vitmatte`, `erode`/`dilate` in `crates/ml/src/lib.rs`: the trimap, then ViTMatte in full precision on an f16 device); the worker's `models::ADD_ONS` | the subject mask's edge refined, so hair and soft edges are kept: every mask drawn from the subject, and depth snapped to it |
+| `subject-hr` — BiRefNet HR-matting | the `masks` module (the image's `ml` target) | `addons/subject-hr/` (recipe: the export); `crates/ml-models/birefnet-hr` (its `build.rs` generates the graph), `tonality-ml` feature `subject-hr` (`subject_hr` in `crates/ml/src/lib.rs`); the worker's `models::ADD_ONS`, and the 2048-pixel picture it sends (`model_masks.rs`) | the subject mask made at 2048² instead of 1024², where the GPU has room: hair, fur and whiskers followed to their tips |
+| `subject-small` — BiRefNet lite at 768² | the `masks` module (the image's `ml` target) | `addons/subject-small/` (recipe: the export from PyTorch); `crates/ml-models/birefnet-small`, `tonality-ml` feature `subject-small` | nothing at present: no task turns to it, since the CPU runs the built-in model in full where the GPU has no room |
