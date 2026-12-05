@@ -7,7 +7,7 @@ on:
     tags: ["v*"]
   workflow_dispatch: {}
 permissions:
-  contents: read
+  contents: write   # to attach the file to the release
 jobs:
   linux:
     # The oldest supported runner, so the binary asks for the oldest glibc it can.
@@ -34,3 +34,14 @@ jobs:
         with:
           name: tonality-linux-x86_64
           path: tonality-*-linux-x86_64.tar.gz
+      # On a version tag, the file goes on that release, so anyone can download it (docs/INSTALL.md, "One file").
+      # Releases are written by hand: when the tag's release doesn't exist yet, this creates it with a placeholder,
+      # and its notes are then set with `gh release edit`.
+      - if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file="tonality-${GITHUB_REF_NAME}-linux-x86_64.tar.gz"
+          gh release upload "$GITHUB_REF_NAME" "$file" --clobber \
+            || gh release create "$GITHUB_REF_NAME" "$file" --verify-tag --title "Tonalité ${GITHUB_REF_NAME#v}" \
+                 --notes "Release notes to come."

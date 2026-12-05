@@ -2,28 +2,33 @@
 
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-A film stock in Tonalité is a file: what its maker's datasheet says, read into numbers. Tonalité ships no stock and
-carries no decoder for any maker's sheet. A stock file is made outside the app — by hand, by a script, or by an
-agent — imported into an install (Black and white → Stock → *Import a stock file…*, `POST /api/stocks`, or
-`tonality stock import FILE…` against the install's state directory, which `./install` runs on its stock folder), and
-shared, or not, at its owner's discretion. Adding one never needs a rebuild. How the renderer uses it is in
+In Tonalité, a film stock is a file: what its maker's datasheet says, read into numbers. Tonalité ships no stock and
+has no decoder for any maker's sheet. You make a stock file outside the app, by hand, with a script or with an agent,
+and then import it into an install:
+
+- in the editor: Black and white → Stock → *Import a stock file…* (`POST /api/stocks`);
+- or with `tonality stock import FILE…` against the install's state directory, which `./install` runs on the stock
+  folder you give it.
+
+Whether you share the file is up to you. Adding a stock never needs a rebuild. How the renderer uses it is in
 [DESIGN.md](DESIGN.md) §7, "Stocks".
 
-This page is the whole path: the format, field by field; how to read each graph of a sheet; how to check the
-result. It is written so a person or an agent can follow it with whatever tools they have. The scripts in
+This page is the whole path: the format, field by field; how to read each graph of a sheet; and how to check the
+result. A person or an agent can follow it with whatever tools they have. The scripts in
 [`tools/stocks/`](../tools/stocks/) are worked examples of it, not the path itself.
 
 ## The rule
 
-A stock rests on its own sheet. **Every number in the file is read from the sheet it names**, and nothing the
-sheet does not show is supplied: not by holding a curve's last value, not from another stock, not from a
-generic shape. A file whose data does not cover what the model needs is refused on import, saying which quantity
-and which range. A judgement made while reading (a trace through a crossing, a correction by eye) goes in
+A stock rests on its own sheet. **Every number in the file is read from the sheet it names**, and nothing the sheet
+doesn't show is filled in: not by holding a curve's last value, not from another stock, and not from a generic
+shape. When a file's data doesn't cover what the model needs, the import refuses it and says which quantity and
+which range. Any judgement made while reading, such as a trace through a crossing or a correction by eye, goes in
 `notes`.
 
 ## The format
 
-JSON, UTF-8. `crates/color/src/stock.rs` is the definition; this is its reading. Unknown fields are refused.
+A stock file is JSON, in UTF-8. `crates/color/src/stock.rs` defines it; this section explains it. Unknown fields
+are refused.
 
 ```json
 {
@@ -45,82 +50,97 @@ JSON, UTF-8. `crates/color/src/stock.rs` is the definition; this is its reading.
 | Field | What it is |
 |---|---|
 | `format`, `version` | Always `"tonality-stock"` and `1`. A file of another version is refused, never guessed at. |
-| `id` | What an edit names the stock by (`Monochrome.film`): lowercase letters, digits and dashes, at most 48. Importing a file with an id already there replaces it — a corrected reading of the same sheet. |
+| `id` | The name an edit uses for the stock (`Monochrome.film`): lowercase letters, digits and dashes, 48 at most. Importing a file whose id is already there replaces that stock, as a corrected reading of the same sheet. |
 | `name`, `maker` | As the maker writes them. |
 | `sheet` | `title` and `date` (as the sheet dates itself) are required; `publication` (the maker's number) and `url` when there are any. |
 | `blackAndWhite` or `colour` | One of the two. |
-| `notes` | How the sheet was read: tools, calibration, any judgement. |
+| `notes` | How the sheet was read: the tools, the calibration, and any judgement made. |
 
-**A spectrum** (`sensitivity`; a colour stock's dyes too):
+### A spectrum
+
+A spectrum is a `sensitivity`, or a colour stock's dye.
 
 | Field | What it is |
 |---|---|
-| `values` | 36 values, at 380, 390, … 730 nm. Read each at its wavelength (interpolate along your trace between the points you read; never past them). |
-| `covers` | The wavelengths the graph shows — its axis, from its first gridline or frame edge to its last — not where the trace happens to stop. |
-| `unit` | `relative` (a spectrogram drawn 0 to 1, or any linear scale: only the shape is used), `log10` (a log sensitivity, as Kodak plots it), or `density` (a dye). |
+| `values` | 36 values, at 380, 390, … 730 nm. Read each at its wavelength, interpolating along your trace between the points you read, but never past them. |
+| `covers` | The wavelengths the graph shows: its axis, from its first gridline or frame edge to its last. Not where the trace happens to stop. |
+| `unit` | `relative` for a spectrogram drawn from 0 to 1, or any linear scale (only the shape is used); `log10` for a log sensitivity, as Kodak plots it; `density` for a dye. |
 | `floor` | For a log scale: the graph's bottom. |
 
 Within `covers`, a wavelength where the graph shows the film seeing nothing is `0` on a linear scale, and `null` on
-a log scale (below its `floor`, which must then be given). Outside `covers` every value is `null`. **The model
-needs 380–730 nm.** A graph that ends short of that is read one way only: *zero stays zero* — where the trace has
-already reached nothing at the last sampled wavelength inside the graph (`0`, or `null` below a log floor), it is
-nothing past the graph's end too. A graph whose trace is still above nothing where it ends is refused.
+a log scale (below its `floor`, which must then be given). Outside `covers`, every value is `null`.
 
-**A characteristic curve:**
+**The model needs 380–730 nm.** A graph that ends short of that range is read in one way only: *zero stays zero*.
+If the trace has already reached nothing at the last sampled wavelength inside the graph (`0`, or `null` below a log
+floor), it is nothing past the graph's end too. A graph whose trace is still above nothing where it ends is refused.
+
+### A characteristic curve
 
 | Field | What it is |
 |---|---|
-| `points` | `[log₁₀ exposure, density]` pairs read off the curve, log exposure increasing. Every 0.1 log E is plenty; at least 8. |
-| `exposure` | `lux-seconds` when the axis is log lux·s (Kodak's), `relative` when it is relative log exposure (ILFORD's). |
+| `points` | `[log₁₀ exposure, density]` pairs read off the curve, with log exposure increasing. One every 0.1 log E is plenty; at least 8. |
+| `exposure` | `lux-seconds` when the axis is log lux·s (as Kodak's are), `relative` when it is relative log exposure (as ILFORD's are). |
 | `developer`, `development` | As the sheet names them: `KODAK D-76`, `8 min, large tank, 20 °C`. |
-| `iso` | The sheet's ISO speed (black and white): `stock check` compares the curve's speed point with it. |
+| `iso` | The sheet's ISO speed, for black and white. `stock check` compares the curve's speed point with it. |
 
-The points must show the **toe down to fog** (to at least 0.1 log E below the speed point, where density is fog +
-0.1) and run **up to white** (middle grey, 1.2 log E above the speed point, plus `DEFAULT_WHITE_EV` = 3.63 stops):
-that is the range a print uses. A curve the fit misses by more than 0.05 density anywhere is refused too — the
-points are then not a toe, a straight line and a shoulder, or were read wrongly.
+The points must cover the range a print uses:
 
-**Colour** (`colour`; reversal stocks): `red`, `green` and `blue`, each a layer with its own `sensitivity` and
-`curve`; `cyan`, `magenta` and `yellow`, each dye's spectral density; and `iso`, the sheet's speed. The three
-sensitivities are read on one scale, as the sheet draws them against each other. A layer's curve is its Status A
-density over log H **in lux·seconds** (`"exposure": "lux-seconds"`: the layers are placed by it), falling with
-exposure, and **flat at both ends** — the sheet showing D-max and D-min over at least 0.2 log H — since the model
-holds it past them. A curve that rises with exposure (a colour negative) is refused. The fitted toe, line and
-shoulder above are black and white's; a colour curve is used as its points.
+- **down to fog**: the toe, to at least 0.1 log E below the speed point, where the density is fog + 0.1;
+- **up to white**: middle grey, 1.2 log E above the speed point, plus `DEFAULT_WHITE_EV` (3.63 stops).
 
-**Rendering a colour stock needs two standards the repository cannot carry** (DESIGN.md §7, "Colour film,
-spectrally"): ISO 5-3's Status A spectral products and ISO 7589's sensitometric daylight. The operator points at
-their own copies — `TONALITY_STATUS_A` and `TONALITY_ISO_DAYLIGHT`, each a CSV the worker reads at run time — and the
-first render through a stock measures its profile (seconds), kept under `<cache>/stocks/`. Without them a colour
-stock is imported, listed and exported as any other, and an edit naming it is not rendered: the editor says the
-standards are missing and offers to go on without the stock.
+A curve that the fit misses by more than 0.05 density anywhere is refused too. Its points are then not a toe, a
+straight line and a shoulder, or they were read wrongly.
 
-`tonality-dev stock ends <file>` measures, for a colour file whose graphs end short of 380–730 nm, how much those
-ends could weigh: each layer's share of its response from them, and how far the rendered slide moves when they
-are filled with nothing, the graph's last value, or its last slope. It is a measurement; an import fills nothing.
+### Colour
+
+Colour is for reversal stocks. A `colour` stock has:
+
+- `red`, `green` and `blue`: each a layer with its own `sensitivity` and `curve`. The three sensitivities are read on
+  one scale, as the sheet draws them against each other.
+- `cyan`, `magenta` and `yellow`: each dye's spectral density.
+- `iso`: the sheet's speed.
+
+A layer's curve is its Status A density over log H **in lux·seconds** (`"exposure": "lux-seconds"`), because the
+layers are placed by it. It falls with exposure and is **flat at both ends**: the sheet must show D-max and D-min
+over at least 0.2 log H, since the model holds the curve past them. A curve that rises with exposure, as a colour
+negative's does, is refused. The fitted toe, straight line and shoulder described above are for black and white;
+a colour curve is used as its points.
+
+**Rendering a colour stock needs two standards that the repository can't carry** (DESIGN.md §7, "Colour film,
+spectrally"): ISO 5-3's Status A spectral products, and ISO 7589's sensitometric daylight. You point Tonalité at
+your own copies with `TONALITY_STATUS_A` and `TONALITY_ISO_DAYLIGHT`, each a CSV file that the worker reads at run
+time. The first render through a stock measures its profile, which takes seconds, and keeps it under
+`<cache>/stocks/`. Without the standards, a colour stock is still imported, listed and exported like any other, but
+an edit that names it isn't rendered: the editor says the standards are missing and offers to go on without the
+stock.
+
+For a colour file whose graphs end short of 380–730 nm, `tonality-dev stock ends <file>` measures how much those
+ends could matter. It reports each layer's share of its response from them, and how far the rendered slide moves
+when the ends are filled with nothing, with the graph's last value, or with its last slope. It only measures: an
+import fills nothing in.
 
 ## Reading a graph
 
-1. **Get the graph out of the sheet.** A PDF's graph is either vector paths (`pdftocairo -svg -f N -l N sheet.pdf
-   page.svg`; Kodak's are) or an embedded image (`pdfimages -f N -l N -png sheet.pdf p`; ILFORD's are). Vectors are
-   exact; prefer them.
-2. **Calibrate both axes** from what the graph itself draws: two gridlines or labelled ticks per axis, as far apart
-   as possible, mapping page or pixel coordinates to values. A vector graph's frame path gives both axes at once
-   (`tools/stocks/sheets/kodak.py`). In an image, gridlines are rows and columns with long runs of dark pixels
-   (`tools/stocks/hp5-plus/probe.py`). Check the calibration on a third gridline. Write it in `notes`.
-3. **Trace the curve.** For vectors: the path with the curve's dash pattern or colour, its points mapped through the
-   calibration. For an image: per column, the curve's run of dark pixels, its darkness-weighted centre; skip
-   gridline columns. Where two curves cross or a label sits on the curve, follow the one you want by continuity,
-   and say so in `notes`.
-4. **Record what the graph covers**: the axis span, in nm for a spectrum. Where the trace ends inside it because
-   the curve meets the axis or the floor, that is the sheet showing no sensitivity there (0, or null below a log
-   floor). Where the graph itself ends, the sheet shows nothing: leave `null`.
-5. **Sample** a spectrum at 380–730 nm every 10 nm from your trace; keep a curve's points as read (or every 0.1
-   log E).
-6. **Never complete.** If the graph stops before 730 nm with its trace still above nothing, or a curve stops
-   before white, the file will be refused. That is the answer: the sheet does not support the stock. Do not
-   extend, hold, or borrow. (A trace that has reached nothing inside the graph needs no completing: the check
-   reads it as nothing beyond the graph, from the `null`s you left there.)
+1. **Get the graph out of the sheet.** In a PDF, a graph is either vector paths (`pdftocairo -svg -f N -l N
+   sheet.pdf page.svg`; Kodak's are) or an embedded image (`pdfimages -f N -l N -png sheet.pdf p`; ILFORD's are).
+   Vectors are exact, so prefer them.
+2. **Calibrate both axes** from what the graph itself draws. Take two gridlines or labelled ticks per axis, as far
+   apart as possible, and map page or pixel coordinates to values. In a vector graph, the frame's path gives both
+   axes at once (`tools/stocks/sheets/kodak.py`). In an image, gridlines are rows and columns with long runs of dark
+   pixels (`tools/stocks/hp5-plus/probe.py`). Check the calibration on a third gridline, and write it in `notes`.
+3. **Trace the curve.** For vectors, take the path with the curve's dash pattern or colour, and map its points
+   through the calibration. For an image, take in each column the curve's run of dark pixels and its
+   darkness-weighted centre, and skip the gridline columns. Where two curves cross, or a label sits on the curve,
+   follow the one you want by continuity, and say so in `notes`.
+4. **Record what the graph covers**: the axis span, in nm for a spectrum. Where the trace ends inside it because the
+   curve meets the axis or the floor, the sheet shows no sensitivity there: write 0, or `null` below a log floor.
+   Where the graph itself ends, the sheet shows nothing: leave `null`.
+5. **Sample** a spectrum from your trace every 10 nm, from 380 to 730 nm. Keep a curve's points as read, or one every
+   0.1 log E.
+6. **Never complete.** If the graph stops before 730 nm with its trace still above nothing, or a curve stops before
+   white, the file will be refused. That is the answer: the sheet doesn't support the stock. Don't extend, hold or
+   borrow. A trace that has reached nothing inside the graph needs no completing: the check reads it as nothing
+   beyond the graph, from the `null`s you left there.
 
 The scripts in `tools/stocks/` do exactly this for two kinds of sheet; `tools/stocks/README.md` has their commands.
 
@@ -130,15 +150,15 @@ The scripts in `tools/stocks/` do exactly this for two kinds of sheet; `tools/st
 ./dev/run cargo run -q -p tonality-devtools --features film -- stock check my-stock.json
 ```
 
-It checks the file as an import does — a refusal says which quantity and which range — then prints:
+It checks the file as an import does, so a refusal says which quantity and which range. Then it prints:
 
 - the sensitivity's shape, at each wavelength;
-- the fitted curve: fog, gradient, toe, shoulder, and the RMS and worst miss against your points (a few
-  thousandths of density is a good reading);
+- the fitted curve: fog, gradient, toe and shoulder, with the RMS and the worst miss against your points. A few
+  thousandths of density is a good reading;
 - the speed point and middle grey, the toe and shoulder in stops from grey, and the print curve at whole stops;
 - for a curve in lux·s with the sheet's ISO, how far the speed point falls from where that ISO puts it (`0.8 / ISO`
-  lux·s, ISO 6). Within a few tenths of a stop is a sound reading of the right curve; far off means the wrong
+  lux·s, by ISO 6). Within a few tenths of a stop is a sound reading of the right curve. Far off means the wrong
   development time, a misread axis, or a sheet whose curve isn't the box speed's.
 
-Then import it in the editor (Black and white → Stock → *Import a stock file…*) and choose it. *Export the file*
-hands back exactly what was imported.
+Then import the file in the editor (Black and white → Stock → *Import a stock file…*) and choose it. *Export the
+file* gives back exactly what was imported.

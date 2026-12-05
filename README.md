@@ -48,8 +48,9 @@ effects. Each one's inputs and outputs are shown in [docs/INSTALL.md](docs/INSTA
 
 ## Install
 
-To try it, run the single file; there is nothing to install. It is built for Linux x86-64, and
-[docs/INSTALL.md](docs/INSTALL.md#1-one-file) says where to get it:
+To try it, download the single file from the [latest release](https://github.com/LeoSavard/tonality-editor/releases/latest)
+and run it; there is nothing to install. It runs on Ubuntu 22.04 or later, on x86-64
+([docs/INSTALL.md](docs/INSTALL.md#1-one-file) has the details):
 
 ```sh
 ./tonality                          # edits ~/Pictures and opens your browser

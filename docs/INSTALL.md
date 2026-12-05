@@ -10,7 +10,7 @@ There are four ways to run it. Pick the first one that fits:
 
 | Way | Best for | What you get | What you need |
 |---|---|---|---|
-| [1. One file](#1-one-file) | Trying it on your own computer | The core editor | Linux on x86-64 |
+| [1. One file](#1-one-file) | Trying it on your own computer | The core editor | Ubuntu 22.04 or later, on x86-64 |
 | [2. The installer](#2-the-installer) | A home server, or any machine you want to keep it on | The core plus any modules you choose | Docker (or Podman) |
 | [3. Your own compose file](#3-your-own-compose-file) | People who manage their containers by hand | The same image as the installer | Docker |
 | [4. From source](#4-from-source) | Working on Tonalité itself | Everything, built locally | Docker (or Podman) |
@@ -33,12 +33,11 @@ The modules add their own inputs and outputs; see [the modules](#the-modules).
 
 ## 1. One file
 
-The file is built for Linux x86-64; there are no macOS or Windows builds yet. Releases don't include it yet, so
-either build it yourself as described in [From source](#4-from-source), or download the `tonality-linux-x86_64`
-artifact from a run of the [`binary` workflow](https://github.com/LeoSavard/tonality-editor/actions/workflows/binary.yml).
-Downloading an artifact needs a GitHub account, and GitHub keeps each one for 90 days. Then run it:
+Download `tonality-<version>-linux-x86_64.tar.gz` from the
+[latest release](https://github.com/LeoSavard/tonality-editor/releases/latest), unpack it and run it:
 
 ```sh
+tar -xzf tonality-v0.1.1-linux-x86_64.tar.gz
 ./tonality                                 # edits ~/Pictures and opens your browser
 ./tonality serve ~/Photos /mnt/archive     # edits these folders; open the address it prints
 ./tonality serve --config tonality.toml    # uses a configuration file (see deploy/tonality.toml.example)
@@ -49,8 +48,12 @@ It listens on this computer only (127.0.0.1), on the first free port from 8080. 
 
 The file holds the core editor only. For the modules, use the installer.
 
+**Where it runs.** The released file runs on Linux x86-64 with glibc 2.35 or later and libjpeg 8: Ubuntu 22.04 or
+later, and the distributions based on it. Fedora and Debian ship libjpeg 6.2 instead, so it won't start there; build
+it yourself as described in [From source](#4-from-source). There are no macOS or Windows builds yet.
+
 **What it needs.** A GPU driver with Vulkan; without one, Tonalité renders on the CPU, several times slower. It
-also uses a few system libraries that every desktop Linux already has: glibc, libstdc++, libgomp and libjpeg. If
+also uses a few system libraries: glibc, libstdc++, libgomp and libjpeg (`libjpeg.so.8`). If
 [ExifTool](https://exiftool.org) is installed, exports keep the camera's metadata; without it they carry only
 Tonalité's own.
 
@@ -273,12 +276,12 @@ still works, but the server renders every change, which is slower.
 
 | | One file | Installer | Your own compose file | From source |
 |---|---|---|---|---|
-| System | Linux x86-64 | Linux | Linux | Linux |
+| System | Ubuntu 22.04 or later, x86-64 | Linux | Linux | Linux |
 | Tools | None | bash 4+, git, Docker with Compose (or rootless Podman with docker-compose) | Docker with Compose | git, Docker or Podman |
 | NVIDIA GPU | The NVIDIA driver | The NVIDIA driver and the NVIDIA Container Toolkit, with its CDI file | The NVIDIA driver and the NVIDIA Container Toolkit | As for the installer |
 | Intel or AMD GPU | The Mesa driver | Nothing more (`/dev/dri`) | Nothing more (`/dev/dri`) | Nothing more |
 | No GPU | Works, on the CPU | Works, on the CPU | Works, on the CPU | Works, on the CPU |
-| System libraries | glibc, libstdc++, libgomp, libjpeg | In the image | In the image | In the dev image |
+| System libraries | glibc 2.35+, libstdc++, libgomp, libjpeg 8 | In the image | In the image | In the dev image |
 | ExifTool | Optional, for camera metadata in exports | In the image | In the image | In the dev image |
 | Model masks | Not available | The larger image (chosen with *Everything* or the checklist) | `--target ml` | `./dev/ml-models` fetches and converts the models |
 
