@@ -1,6 +1,6 @@
 # Handoff
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next, in order. Read this first; then
 ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-12-02.

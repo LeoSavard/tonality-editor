@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/guided_params.wgsl
 // Guided filter, pass 3 of 4: the local linear model q = a·I + b for each window, from the window means of I,
 // p, I·p and I·I (He, Sun and Tang, eq. 5–6): a = cov(I, p) / (var(I) + ε), b = mean(p) − a·mean(I). Where the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! How much of the GPU the models take, so that a small GPU, or one shared with other work, still answers every
 //! task at the scale it can afford.
 //!

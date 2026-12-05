@@ -1,6 +1,6 @@
 # Tracing scripts for stock files
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Worked examples of [docs/STOCKS.md](../../docs/STOCKS.md): scripts that read film datasheets' graphs and write
 Tonalité stock files. They come from the original project's `crates/color/film-data/`. They hold no maker's data:

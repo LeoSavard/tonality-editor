@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Light: exposure and the tone map's controls (DESIGN.md §7, modules 2 and 4). Texture, Clarity and Dehaze are their
 own tool beside it (`PresenceSection.svelte`). -->
 <script lang="ts">

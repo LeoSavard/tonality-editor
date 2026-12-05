@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Sharing, picking and importing (module `immich`), against the Immich stand-in (`immich-stub.mjs`) with two of
 // Alice's photos under one name: the manifest's share target; a name two photos have, chosen on the pick page; a
 // photo shared from the device that the server can't find, kept by the service worker and imported into the library

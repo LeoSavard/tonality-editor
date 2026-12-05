@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! DNGs LibRaw can't open: linear (already demosaiced) images stored as JPEG XL tiles (DNG 1.7, compression
 //! 52546). Lightroom writes its panorama merges this way since 2023 — six of the library's merges — and LibRaw
 //! 0.22 reports them as unsupported. Decoded here with `jxl-oxide` (MIT OR Apache-2.0).

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 The crop tool over the photo: the crop's frame with a rule-of-thirds grid, everything outside it dimmed, and
 handles to resize it (corners and edges) or move it (inside). Works in the output's own coordinates (0…1 of
 what is shown, already turned); `accept` says whether a crop still lies inside the straightened picture, and a

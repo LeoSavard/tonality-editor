@@ -1,6 +1,6 @@
 # Integration plan, part 2 — past the STOP line
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Written 2026-11-11 for whoever carries it out (an agent on this machine). It continues
 [`INTEGRATION-PLAN.md`](INTEGRATION-PLAN.md), whose phases 0–4 are merged (pull requests #1–#6): look LUTs,

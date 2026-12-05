@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 The glossary (docs/UX-PLAN.md, B5): every concept the editor names, each with what it does and the formulas the code
 computes it by. -->
 <script lang="ts">

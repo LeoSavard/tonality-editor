@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: detail/common.wgsl
 // Linear RGB → variance-stabilized opponent channels: luminance through a square-root transform, so photon
 // noise becomes signal-independent, and the chroma differences scaled by the same derivative. Alpha passes

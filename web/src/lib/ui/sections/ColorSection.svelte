@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Colour: global saturation and vibrance, then the eight-band mixer (DESIGN.md §7, module 5), and the primaries. A photo's
 mixer first moved from nothing acts on the scene in J, M, h before the tone curve (`Mixer::scene`, the look stage); an
 edit that already had mixer values keeps the mixer it was made with. -->

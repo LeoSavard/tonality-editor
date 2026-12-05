@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Gaussian and Laplacian pyramids (Burt and Adelson, 1983) on the GPU: the shared primitive under local
 //! Laplacian filtering (clarity and texture), multi-band blending (panoramas), exposure fusion and focus
 //! stacking. Two WGSL passes, `client/pyr_reduce.wgsl` and `client/pyr_expand.wgsl`, which the browser composes

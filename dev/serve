@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # Build the web app and run `tonality serve` in the dev container.
 #   ./dev/serve                  the editor over testdata/cache/library (copies; edits are written there)
 #   ./dev/serve --web            the same, plus Vite's dev server: Svelte and TypeScript edits apply in the

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 The phone's top bar, 48 px under the safe area (docs/STYLE.md): the way back, the photo's name with whether it is saved,
 and undo, redo and export as quiet icon buttons of the control height. Undo and redo are a thumb's reach from the photo;
 the tools are at the bottom. -->

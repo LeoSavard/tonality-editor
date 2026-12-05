@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # ./dev/test-install — runs ./install against a stand-in for `docker` that records its calls, and checks what the
 # installer asks, remembers and builds (docs/INTEGRATION-PLAN-3.md, step C). Nothing is built or started. With a
 # real Docker on the host, the compose files written are also checked by `docker compose config`.

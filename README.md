@@ -19,120 +19,121 @@
 
 ---
 
-Physically based rendering on the GPU, edits kept as XMP sidecars beside your photos, and the same shaders for the
-preview and the export.
+Tonalité is a RAW photo editor that runs on your own computer or server and is used from a web browser. It
+renders on the GPU, keeps your edits in small `.xmp` files beside your photos, and uses the same shaders for the
+preview and the export, so what you see is what you get.
 
 |   |   |
 |---|---|
-| **Raw first, not raw only** | Every format LibRaw reads, plus JPEG, PNG and TIFF (HEIC in a locally built image). A file is read by its content, not its name. |
-| **Scene-referred, physically defined** | Linear Rec.2020 throughout; exposure in stops; Highlights, Shadows and Contrast act on light and keep its colour; nothing clamps before the tone map. |
-| **One renderer, two places** | WGSL shaders run in your browser (WebGPU) and on the machine (wgpu on Vulkan, Metal or Direct3D 12); a parity gate keeps them within ΔE2000 0.5 of each other. |
-| **Edits beside your photos** | `DSC_1234.NEF.xmp`, with a branching history, snapshots and presets. No catalogue. |
-| **No vendor lock-in** | No CUDA, no proprietary runtime: any GPU, or the CPU when there is none. The model masks run on a discrete GPU, or on the CPU anywhere else. |
+| **RAW first, not RAW only** | It opens every format LibRaw reads, plus JPEG, PNG and TIFF (and HEIC, if you build it in). It recognises a file by its content, not by its name. |
+| **Physically based** | It works in linear light (Rec.2020) from start to finish. Exposure is in stops; Highlights, Shadows and Contrast change the light and keep its colour; nothing is clipped before the final tone map. |
+| **One renderer, two places** | The same WGSL shaders run in your browser (WebGPU) and on the machine (wgpu, on Vulkan, Metal or Direct3D 12). A test keeps the two within ΔE2000 0.5 of each other. |
+| **Edits beside your photos** | `DSC_1234.NEF.xmp` holds the edit, its branching history, snapshots and presets. There is no catalogue to keep. |
+| **Any GPU, or none** | No CUDA and no proprietary runtime: it runs on any GPU, or on the CPU when there is none. |
 
-What it can and cannot do yet, against Lightroom: [docs/ASSESSMENT.md](docs/ASSESSMENT.md).
+How it compares with Lightroom, and what it can't do yet: [docs/ASSESSMENT.md](docs/ASSESSMENT.md).
 
-## Run it
+## How it works
 
-One file, nothing to install:
-
-```sh
-./tonality                          # edits ~/Pictures and opens the browser
-./tonality serve ~/Photos --open    # any folders
+```mermaid
+flowchart LR
+  photos["Your photo folders<br/>RAW, JPEG, PNG, TIFF"] --> tonality
+  browser["A web browser<br/>on any device"] <-->|"edits, previews"| tonality
+  tonality["Tonalité<br/>reads, renders on the GPU"] --> xmp[".xmp sidecar<br/>beside each photo"]
+  tonality --> exports["Exports<br/>JPEG or TIFF"]
 ```
 
-Or in a container, with the modules you choose (look LUTs, soft proofing, virtual copies, film, uploads, Immich, model masks,
-depth effects):
+Optional modules add look LUTs, soft proofing, virtual copies, film, uploads, Immich, model masks and depth
+effects. Each one's inputs and outputs are shown in [docs/INSTALL.md](docs/INSTALL.md#the-modules).
+
+## Install
+
+To try it, download the single file and run it. There is nothing to install:
+
+```sh
+./tonality                          # edits ~/Pictures and opens your browser
+./tonality serve ~/Photos --open    # edits the folders you name
+```
+
+To keep it on a server, with the modules you want, use the installer. It needs Docker:
 
 ```sh
 git clone --recurse-submodules https://github.com/LeoSavard/tonality-editor.git
-cd tonality-editor && ./install
+cd tonality-editor
+./install
 ```
 
-Building the file yourself, the installer's questions, rootless Podman, and serving other devices:
-[docs/INSTALL.md](docs/INSTALL.md).
+[docs/INSTALL.md](docs/INSTALL.md) explains every way to install it, the installer's questions and options, what
+each way needs, and how to reach it safely from other devices.
 
 ## Develop
 
-Everything builds and runs in a container: `./dev/bootstrap` once, then `./dev/run <command>`, and `./dev/serve`
-for a local server (it prints its port). Start with [docs/HANDOFF.md](docs/HANDOFF.md); the code map is
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the specification [docs/DESIGN.md](docs/DESIGN.md), and every screen
-follows [docs/STYLE.md](docs/STYLE.md).
-
-Clone with the LibRaw submodule (`git clone --recurse-submodules …`, or `git submodule update --init`).
+Everything builds and runs in a container. Run `./dev/bootstrap` once, then `./dev/run <command>` for any command,
+or `./dev/serve` for a local server (it prints its address). Start with [docs/HANDOFF.md](docs/HANDOFF.md), which
+says where the work stands. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) maps the code,
+[docs/DESIGN.md](docs/DESIGN.md) is the specification, and [docs/STYLE.md](docs/STYLE.md) is the style guide every
+screen follows.
 
 ## Who made what
 
-Tonalité was originally published by GitHub user [LeoSavard](https://github.com/LeoSavard), in
-[LeoSavard/tonality-editor](https://github.com/LeoSavard/tonality-editor). Every file in this repository says so in
-a line near its top; a file that holds someone else's work also names the GitHub account that originally published
-that work. `npm test` (`web/scripts/attribution.test.mjs`) fails on a file without the line.
+Tonalité is written and published by [LeoSavard](https://github.com/LeoSavard) on GitHub, at
+[LeoSavard/tonality-editor](https://github.com/LeoSavard/tonality-editor). Every file says so in a line near its
+top. The few files that hold someone else's work also name who first published it.
 
-### Original to this project
+### Written for Tonalité
 
-Published by GitHub user LeoSavard; nothing in these was copied from another project.
+All of the following was written for this project; none of it was copied from another.
 
-- **The design**: the scene-referred develop pipeline, its order and its controls, as specified in
-  [docs/DESIGN.md](docs/DESIGN.md), and every other document in `docs/`, including the research notes, the style
+- **The design and the documents**: the develop pipeline, its order and its controls
+  ([docs/DESIGN.md](docs/DESIGN.md)), and everything else in `docs/`, including the research notes, the style
   guide, the banner and the icons.
-- **The program**: `crates/tonality` (the one binary), `crates/api` (HTTP, folders, XMP sidecars, export jobs),
-  `crates/worker` (decoding, proxies, GPU rendering, export), `crates/engine` (the headless wgpu device, ingest,
-  detail and develop passes).
-- **RAW reading**: `crates/raw` (the safe API over LibRaw: metadata, camera colour, linear proxies, lens corrections
-  from lensfun's documented models and Adobe's DNG specification) and `crates/libraw-sys`'s C shim, FFI and build
-  script. LibRaw itself is not ours (below).
-- **Colour**: `crates/color` (white balance, camera matrices, Krystek's Planckian locus, tone curves, Jakob and
-  Hanika's spectral upsampling, film stocks, uniform packing) and `crates/color-wasm`, all implemented from the
-  published papers; `crates/camfit` (fitting each camera's own rendering from the JPEG it embeds).
-- **The sidecar format**: `crates/xmp`, the `sc:Sidecar` schema, its branching history, snapshots and presets.
-- **The shaders**: every WGSL file in `shaders/` except the seven vkdt ports named below: develop, tone, gamut
-  compression (from the ACES formulas), detail (à-trous denoise and Richardson–Lucy, from the papers), lens, guided
-  filter, haze, depth, pyramids, the entry points, and the uniform declarations `crates/uniform` and
-  `crates/uniform-derive` generate; `crates/shaders` composes them.
-- **Multi-frame work**: `crates/merge` (alignment, HDR merge, panoramas, HDRIs, focus stacks, from the papers).
-- **Model masks**: `crates/ml` (`tonality-ml`: the runtime, the masks, the GPU memory plan), the `crates/ml-models`
-  crates and build scripts around each graph, and the add-on system in `addons/` (recipes, export and checking
-  scripts). The models themselves are not ours (below).
-- **Storage templates**: `crates/template`, which reads Immich's storage-template *format*; none of Immich's code.
-- **The web app**: everything in `web/` (the editor, the design kit, the modules, developing in the browser alone with
-  WebGPU, the glossary, the smoke, parity and crawl scripts), and the TypeScript ts-rs generates from our own types.
-- **Tools and delivery**: `crates/devtools` (the parity harness), `tools/stocks` (tracing film datasheets; no maker's
-  data is included), `./install`, `dev/`, `deploy/`, the Dockerfiles and the CI workflows.
+- **The program**: the binary (`crates/tonality`), the web server (`crates/api`), the renderer and exporter
+  (`crates/worker`, `crates/engine`).
+- **RAW reading**: `crates/raw`, the layer over LibRaw, with lens corrections built from lensfun's published models
+  and Adobe's DNG specification; and `crates/libraw-sys`, the bridge to LibRaw's C++.
+- **Colour**: `crates/color` (white balance, camera matrices, tone curves, spectral upsampling, film stocks),
+  `crates/color-wasm`, and `crates/camfit`, which measures each camera's own rendering from the JPEG inside its RAW
+  files. The methods come from their published papers.
+- **The sidecar format**: `crates/xmp`, with its branching history, snapshots and presets.
+- **The shaders**: every WGSL file in `shaders/` except the seven ported from vkdt (below), with the tools that
+  assemble them (`crates/shaders`) and generate their uniforms (`crates/uniform`, `crates/uniform-derive`).
+- **Multi-frame tools**: `crates/merge` (alignment, HDR, panoramas, HDRIs, focus stacking), from the papers.
+- **Model masks**: `crates/ml` (`tonality-ml`), the crates around each model in `crates/ml-models`, and the
+  add-on system in `addons/`. The models themselves come from others (below).
+- **Immich storage templates**: `crates/template` reads the format Immich uses to name its folders. None of
+  Immich's code is used.
+- **The web app**: everything in `web/`.
+- **Tools and delivery**: `crates/devtools`, `tools/stocks`, the installer, `dev/`, `deploy/`, the Dockerfiles and
+  the CI workflows.
 
 ### From others
 
-Each of these files names its original publisher in its header, beside the line for this project.
-
-| What | Originally published by (GitHub) | Licence | Where, and how it is used |
+| What | First published by, on GitHub | Licence | How Tonalité uses it |
 |---|---|---|---|
-| RCD demosaic and highlight reconstruction shaders | [hanatos](https://github.com/hanatos/vkdt) (Johannes Hanika), vkdt | BSD-2-Clause | Ported GLSL → WGSL: `shaders/ingest/rcd_*.wgsl`, `hilite_*.wgsl`. The RCD method is Luis Sanz Rodríguez's ([LuisSR](https://github.com/LuisSR)); none of his GPL code is used |
-| LibRaw | [LibRaw](https://github.com/LibRaw/LibRaw) (LibRaw LLC; builds on dcraw by Dave Coffin) | CDDL-1.0 | Unmodified, as the submodule `third_party/libraw`; also its own Markesteijn X-Trans demosaic for exports |
-| CIE colour-matching functions, D65, daylight basis | [colour-science](https://github.com/colour-science/colour) (the CIE's standard data) | BSD-3-Clause | Tables in `crates/color/src/spectral_data.rs` |
-| ICC profiles | [saucecontrol](https://github.com/saucecontrol/Compact-ICC-Profiles) (Clinton Ingram), Compact-ICC-Profiles | CC0-1.0 | `assets/icc/*.icc`, unmodified |
-| Gamut compression formulas and constants | [aces-aswf](https://github.com/aces-aswf/aces-core), aces-core | Apache-2.0 | Implemented in `shaders/develop/gamut.wgsl` |
-| OKLab constants | [bottosson](https://bottosson.github.io/posts/oklab/) (Björn Ottosson) | Published method | `shaders/common/color.wgsl` |
-| YuNet face detector | [ShiqiYu](https://github.com/ShiqiYu), via [opencv/opencv_zoo](https://github.com/opencv/opencv_zoo) | MIT | Graph generated into `crates/ml-models/yunet/src/model.rs` |
-| BiRefNet (lite, HR-matting) | [ZhengPeng7](https://github.com/ZhengPeng7/BiRefNet) (Peng Zheng) | MIT | Graph generated into `crates/ml-models/birefnet/src/model.rs`; add-ons `subject-hr`, `subject-small` |
-| MediaPipe multi-class selfie segmentation | [google-ai-edge](https://github.com/google-ai-edge/mediapipe) (Google) | Apache-2.0 | Graph generated into `crates/ml-models/multiclass/src/model.rs` |
-| Depth Anything V2 Small | [DepthAnything](https://github.com/DepthAnything/Depth-Anything-V2) | Apache-2.0 | Graph generated into `crates/ml-models/depth/src/model.rs` |
-| Depth Anything 3 Metric-Large | [ByteDance-Seed](https://github.com/ByteDance-Seed/Depth-Anything-3) | Apache-2.0 | Add-on `depth-da3`, fetched by the server that builds it; not distributed |
-| ViTMatte | [hustvl](https://github.com/hustvl/ViTMatte) (Hust Vision Lab) | MIT (code) | Add-on `matte-vitmatte`, fetched by the server that builds it; not distributed |
-| Lens calibrations | [lensfun](https://github.com/lensfun/lensfun) | CC BY-SA 3.0 | Downloaded at run time; never shipped |
+| RCD demosaic and highlight reconstruction | [hanatos](https://github.com/hanatos/vkdt) (Johannes Hanika), in vkdt | BSD-2-Clause | Seven shaders ported to WGSL: `shaders/ingest/rcd_*.wgsl` and `hilite_*.wgsl`. The RCD method itself is by Luis Sanz Rodríguez ([LuisSR](https://github.com/LuisSR)); none of his code is used |
+| LibRaw | [LibRaw](https://github.com/LibRaw/LibRaw) (LibRaw LLC, building on Dave Coffin's dcraw) | CDDL-1.0 | Included unchanged, in `third_party/libraw` |
+| CIE colour-matching functions and illuminants | [colour-science](https://github.com/colour-science/colour) (the CIE's standard data) | BSD-3-Clause | Tables in `crates/color/src/spectral_data.rs` |
+| ICC profiles | [saucecontrol](https://github.com/saucecontrol/Compact-ICC-Profiles) (Clinton Ingram) | CC0-1.0 | `assets/icc/`, unchanged |
+| Gamut compression | [aces-aswf](https://github.com/aces-aswf/aces-core), in aces-core | Apache-2.0 | Its formulas, in `shaders/develop/gamut.wgsl` |
+| OKLab | [Björn Ottosson](https://bottosson.github.io/posts/oklab/) | Published method | Its constants, in `shaders/common/color.wgsl` |
+| YuNet face detector | [ShiqiYu](https://github.com/ShiqiYu), via [opencv/opencv_zoo](https://github.com/opencv/opencv_zoo) | MIT | Converted to Rust in `crates/ml-models/yunet` |
+| BiRefNet (lite and HR-matting) | [ZhengPeng7](https://github.com/ZhengPeng7/BiRefNet) (Peng Zheng) | MIT | Converted to Rust in `crates/ml-models/birefnet`; the add-ons `subject-hr` and `subject-small` |
+| MediaPipe selfie segmentation | [google-ai-edge](https://github.com/google-ai-edge/mediapipe) (Google) | Apache-2.0 | Converted to Rust in `crates/ml-models/multiclass` |
+| Depth Anything V2 Small | [DepthAnything](https://github.com/DepthAnything/Depth-Anything-V2) | Apache-2.0 | Converted to Rust in `crates/ml-models/depth` |
+| Depth Anything 3 Metric-Large | [ByteDance-Seed](https://github.com/ByteDance-Seed/Depth-Anything-3) | Apache-2.0 | The add-on `depth-da3`, downloaded by the server that builds it; not distributed |
+| ViTMatte | [hustvl](https://github.com/hustvl/ViTMatte) (Hust Vision Lab) | MIT (code) | The add-on `matte-vitmatte`, downloaded by the server that builds it; not distributed |
+| Lens calibrations | [lensfun](https://github.com/lensfun/lensfun) | CC BY-SA 3.0 | Downloaded while running; never shipped |
 
-Used unmodified as libraries or programs, not copied: [wgpu and naga](https://github.com/gfx-rs/wgpu),
-[burn and CubeCL](https://github.com/tracel-ai/burn), the [Adobe XMP Toolkit](https://github.com/adobe/xmp-toolkit-rs),
-ExifTool, SvelteKit, Tailwind CSS, axum, ts-rs, Temml and every other crate and npm package; their credits and
-licences are in [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Every other method is
-implemented from its published paper.
+Tonalité also uses many libraries and programs as they are, without copying their code: among them
+[wgpu and naga](https://github.com/gfx-rs/wgpu), [burn and CubeCL](https://github.com/tracel-ai/burn), the
+[Adobe XMP Toolkit](https://github.com/adobe/xmp-toolkit-rs), ExifTool, SvelteKit, Tailwind CSS and axum. They are
+credited, with their licences, in [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Every
+other method is implemented from its published paper.
 
-**Files without the line**, because they can't hold a comment or aren't ours to change: the ICC profiles and their
-`LICENSE`, `LICENSE` (the Apache-2.0 text), the compiled `web/src/lib/color/sidecar_color.wasm`, the lock files
-`Cargo.lock` and `web/package-lock.json`, JSON data (`web/package.json` names its author instead), and the LibRaw
-submodule.
+A few files can't hold a line of text, or aren't Tonalité's to change: the ICC profiles and their licence, the
+Apache-2.0 licence text, the compiled `web/src/lib/color/sidecar_color.wasm`, the lock files, the JSON data files
+(`web/package.json` names its author instead) and the LibRaw submodule.
 
-Licensed under Apache-2.0. See [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## Licence
 
----
-
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in
-[tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+Apache-2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

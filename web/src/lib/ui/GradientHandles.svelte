@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Handles for a gradient layer (DESIGN.md §15, "Gradients"), drawn over the photo. The gradient is stored in the
 photo as shown before lens correction, so everything here is in that frame and the editor supplies the two
 mappings to and from the screen — through lens correction, crop and straighten, as strokes are placed.

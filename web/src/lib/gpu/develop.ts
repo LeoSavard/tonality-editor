@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Develop pass in the browser. Bind group layout, formats and the draw mirror crates/engine/src/develop.rs,
 // and the WGSL is the same composed file, so the parity harness can compare the two renders directly.
 import developWgsl from './wgsl/client_develop.wgsl?raw';

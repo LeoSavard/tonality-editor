@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // A device-local clipboard for "the look": chosen sections of one photo's edit, pasted onto another, or onto a
 // selection of photos (`$lib/state/batch`). A small global blob, so plain localStorage rather than drafts.ts's
 // per-asset IndexedDB store.

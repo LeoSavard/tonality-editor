@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Colour reversal film, spectrally (DESIGN.md §7, "Colour film"; module `film`): a stock rendered through its
 // own file, from the two tables `tonality_color::slide` builds. One holds each colour's three layer
 // responses over the colour cube (`exposure_lut`: the sheet's spectral sensitivities, under the scene's light,

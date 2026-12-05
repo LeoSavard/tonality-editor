@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The worker's side of `tonality-ml` (crates/ml): the program is started when a task needs it, talks over one
 //! end of a Unix socket pair handed to it as stdin, and exits on its own after a few idle minutes, which is
 //! how its GPU memory comes back. The next request starts it again.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Tonalité's state inside an XMP sidecar: one `sc:Sidecar` struct holding `ProcessVersion`, `SourceSha1`,
 //! `Modified`, `Edit` (the current develop parameters), `History` (every version of the edit, `history.rs`)
 //! and `Exports` (the files made from it).

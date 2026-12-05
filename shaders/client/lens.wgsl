@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/lens_params.wgsl lens/remap.wgsl
 // Lens pass: distortion, lateral chromatic aberration and vignetting, from camera-native linear RGBA into a
 // texture of the output's size. Runs before develop — in the browser only when a lens setting changes, on the

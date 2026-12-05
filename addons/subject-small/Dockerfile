@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # The add-on subject-small (addons/README.md): the subject mask from BiRefNet lite at 768 x 768, for a GPU without
 # the 3.1 GB the built-in graph holds at 1024 x 1024. This one holds 1 GB, and is what answers where the other
 # doesn't fit (crates/ml/src/memory.rs); where it does, nothing changes. The same network and weights as the

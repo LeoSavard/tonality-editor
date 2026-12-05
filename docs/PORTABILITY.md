@@ -1,6 +1,6 @@
 # Portability — rendering without an NVIDIA card
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Tonalité renders on the GPU through wgpu: Vulkan, Metal or Direct3D 12 on the server, WebGPU in the browser. No
 CUDA, no vendor runtime, no optional GPU feature. Mesa's software Vulkan (lavapipe) counts as an adapter, so a

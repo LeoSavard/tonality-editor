@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Mask edges from the photo (DESIGN.md §15, "Hair-accurate edges"): the part masks — hair, skin, clothes — come
 //! from a 256² model, so they are right about *what* is hair and blocky about *where* it ends. Stretched to the
 //! frame, their edges are 256th-of-the-frame wide. This puts them where the photo's edges are: joint bilateral

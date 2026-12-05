@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Correlated colour temperature and tint ↔ CIE xy.
 //!
 //! The Planckian locus uses Krystek's rational approximation in CIE 1960 (u, v) (Krystek, 1985, "An

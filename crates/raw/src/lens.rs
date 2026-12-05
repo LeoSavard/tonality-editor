@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Lens corrections a RAW file carries itself, read through ExifTool and converted to the one radial model in
 //! `tonality_color::lens`. What the file says wins over any database: it was measured for this lens, often for
 //! this focal length and aperture, by the people who made it.

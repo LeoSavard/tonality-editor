@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // GPU ingest in the browser: raw mosaic → black level → highlight reconstruction → demosaic (RCD for Bayer, 3×3
 // binning for X-Trans) → proxy, camera-native linear RGB with clip coverage in alpha. The same composed WGSL the
 // worker runs, in the same order with the same parameters: this is crates/engine/src/ingest.rs `Ingest::proxy`

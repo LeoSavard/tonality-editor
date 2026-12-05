@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # Write HP5 Plus's stock file from trace.py's output (traced.txt): its spectrogram and its characteristic curve.
 #   python3 trace.py > traced.txt && python3 emit.py hp5-plus.json
 import os

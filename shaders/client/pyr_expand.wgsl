@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/pyramid_params.wgsl pyramid/common.wgsl
 // Pyramid: the coarse level expanded to the fine level's size — each fine texel the binomially weighted sum of
 // the coarse texels whose doubled position lands within two of it, the weights renormalised per parity so a

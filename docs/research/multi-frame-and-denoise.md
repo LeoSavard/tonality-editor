@@ -1,6 +1,6 @@
 # Multi-frame (HDR, panoramas, HDRIs, focus stacks) and a raw denoiser of our own
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 *Desk research, 2026-11-06, for the owner's request to build these. Licences were read from the projects'
 own repositories that day; every algorithm named is from a published paper. Nothing here has been run yet.*

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Merging bracketed raws into one linear radiance image (docs/research/multi-frame-and-denoise.md, "HDR merge").
 //!
 //! Raw makes this simpler than most accounts of HDR: a sensor's response is linear, so there is no camera

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Monotone cubic interpolation (Fritsch & Carlson, 1980, "Monotone Piecewise Cubic Interpolation",
 //! SIAM J. Numer. Anal. 17(2)). Unlike a natural cubic spline it never overshoots, so a curve through
 //! increasing points can't invert tones.

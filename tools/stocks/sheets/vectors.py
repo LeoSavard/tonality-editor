@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # List the paths of a datasheet page (pdftocairo -svg), in page coordinates: transforms applied, curve
 # segments' end points kept. Prints each path's bounding box, point count and dash pattern, so graph frames,
 # gridlines and curves can be told apart.

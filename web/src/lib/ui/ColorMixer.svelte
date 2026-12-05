@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor). -->
+<!-- Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor -->
 <script lang="ts">
 	import Slider from './Slider.svelte';
 	import { signed } from './format';

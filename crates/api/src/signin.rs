@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Sign-in with an Immich API key (module `immich`; DESIGN.md §10). The key is kept server-side, encrypted with
 //! ChaCha20-Poly1305 under a per-install secret; the browser holds only an opaque session id in an HttpOnly,
 //! SameSite=Lax cookie.

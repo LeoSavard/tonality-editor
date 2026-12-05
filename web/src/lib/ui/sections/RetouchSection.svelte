@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Retouch (DESIGN.md §15, "Retouch"): heal, clone and red-eye spots. Arm a tool, tap the photo; heal and clone find
 their own source, which can be dragged elsewhere. The spots are applied before everything else, in order. -->
 <script lang="ts">

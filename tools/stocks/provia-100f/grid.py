@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # Gridlines of the Provia sheet's stencil graphs (page 6), in page coordinates: each stencil's own placement
 # (pdftocairo -svg) maps its pixels onto the page, so frames and curves drawn as separate stencils line up.
 from PIL import Image

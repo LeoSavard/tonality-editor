@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The noise of one photo as a function of its level: σ²(y) = a·y + b, Poisson (shot noise, which grows with
 //! the light) plus Gaussian (read noise, which doesn't). That is the physics of a raw sensor, and the reason a
 //! single noise figure is wrong for most of a frame: at high ISO the shadows are read-noise dominated and the

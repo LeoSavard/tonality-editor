@@ -1,4 +1,4 @@
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # Development toolchain: Rust, Node, Vulkan (NVIDIA via CDI, lavapipe fallback), Chromium for WebGPU parity tests.
 FROM rust:1-trixie
 RUN apt-get update && apt-get install -y --no-install-recommends \

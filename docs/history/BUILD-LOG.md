@@ -1,6 +1,6 @@
 # Build log of the original project
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Moved here from DESIGN.md when the core was cut (2026-11-10). It records how the original Tonalité — with Immich,
 models, film and merges — was built, entry by entry. Where it describes code the core still has, it is accurate

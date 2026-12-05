@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Lens blur and haze by distance (module `depth`; DESIGN.md §15, "Depth effects"): passes of their own between
 //! the lens pass and develop, on camera-native linear light, reading the depth mask and the airlight the `masks`
 //! module made (`crate::model_masks`). The uniform is `tonality_color::depth`'s and the passes

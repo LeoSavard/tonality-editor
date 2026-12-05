@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Times a full mask set the way the worker makes one (crates/worker/src/ml.rs and model_masks.rs): one fresh
 //! `tonality-ml serve` with one end of a socket pair as its stdin, then subject, parts, depth and faces in turn on
 //! one picture. The clock starts before the process does, so the cold set pays for the GPU device, the weights and

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Immich as a source of photos (module `immich`; DESIGN.md §3): a photo opened from an Immich link or a share,
 //! found on disk through the root that holds Immich's library (`Root::immich_prefix`); followed when Immich moves
 //! it; and an export sent back into the library, stacked with its original.

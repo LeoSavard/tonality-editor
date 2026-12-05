@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Worker HTTP interface (internal network only; the api is its only client).
 //!
 //! `POST /v1/ingest { path }`                 hash, read metadata, cache it, pre-build proxies

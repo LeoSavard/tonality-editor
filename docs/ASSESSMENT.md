@@ -1,6 +1,6 @@
 # Tonalité against Lightroom Classic — where it stands (2026-11-10)
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 The question: how close is Tonalité to being a free, open alternative to Lightroom for editing and rendering raw
 files, on features and on how it gets them. Every row below was checked against this copy's code; "smoke"

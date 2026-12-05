@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Who is asking (docs/MODULES.md, "Who is asking"). The core is one person, `LOCAL`, and has no sign-in. With
 //! the `immich` module a request is signed in, and the module's layer runs the request's handler as that person
 //! (`run_as`), so no handler takes a user: the records each person has — recent photos, settings, presets — are

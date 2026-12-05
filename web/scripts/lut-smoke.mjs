@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // 3D LUTs end to end (DESIGN.md §15, "3D LUTs"): Colour → LUT → Upload .cube on a photo, with a table that swaps red
 // and blue — unmistakable, and exact through an sRGB LUT — then the edit saved naming it, the browser's canvas
 // and the worker's `/preview` both swapped, Amount 0 back to the photo, None leaving no LUT in the edit; the

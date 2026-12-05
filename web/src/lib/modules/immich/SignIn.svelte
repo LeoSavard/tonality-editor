@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Sign-in with an Immich API key (module `immich`): the key is checked by Immich and kept, sealed, on the server. -->
 <script lang="ts">
 	import { page } from '$app/state';

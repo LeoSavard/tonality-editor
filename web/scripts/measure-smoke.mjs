@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The Measure readout (DESIGN.md §8), in headless Chromium against a running server: probe a place in the
 // photo, read it, flip to the compared version, and check that the second column arrives with different
 // numbers — and that lifting the exposure moves "at white" and the probe the way it must.

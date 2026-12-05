@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The glossary kept true (docs/UX-PLAN.md, B5), under Node's own test runner: `npm test`. Every term the interface
 // links to has an entry; every entry names code that exists, so a renamed function sends someone back to the entry;
 // the MathML is what the TeX makes; and no repository path is left in what a person reads.

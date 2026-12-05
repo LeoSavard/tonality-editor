@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Immich as a source of photos (module `immich`), against the Immich stand-in (`immich-stub.mjs`) with Alice's photo
 // in its library: opened from a pasted link on the home page, by a share's checksum and by its name, all to the same
 // photo under the same key; Bob can't open it; Immich's thumbnail relayed; an export into Immich uploaded and stacked

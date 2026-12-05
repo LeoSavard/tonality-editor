@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Retouch end to end (DESIGN.md §15, "Retouch"): Heal armed, a tap on the photo, and the spot it makes — saved
 // with a source found for it, drawn on the photo, changing the picture there in the browser's canvas and in the
 // worker's `/preview` alike, and nowhere else; then removed.

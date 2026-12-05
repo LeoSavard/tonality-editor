@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! `tonality-shaders <dir>`: compose the browser's WGSL entry points into `<dir>`. Lives here rather than in
 //! tonality-devtools so regenerating the shaders doesn't build LibRaw, wgpu and the rest of the worker.
 use anyhow::{Result, bail};

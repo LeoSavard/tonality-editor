@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // What the status line under the photo's name says about saving (docs/UX-PLAN.md, "Saving: every case"). Edits save
 // themselves; this is the one place that says how that is going, as text, never as a disabled button. Pure, so every
 // case is tested (save-status.test.mjs).

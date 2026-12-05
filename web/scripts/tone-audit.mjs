@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // What each light slider does beyond what it is aimed at (DESIGN.md §7, module 4): the photo is rendered by the
 // worker at its original edit and with one slider moved, and the two are compared per tonal band of the
 // original — the band's mean OKLab lightness shift, how much of its local contrast it keeps (mean |L − 9×9 mean

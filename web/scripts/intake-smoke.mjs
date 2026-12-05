@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Uploads alone (module `intake`, without `immich`; the owner, 2026-12-02): a server built with the module and no
 // Immich code reports it; its editing folder takes photos uploaded from the device, files them, keeps one file for
 // the same bytes, and with `intake_limit = 0` never fills; there is no library to upload into and no share target;

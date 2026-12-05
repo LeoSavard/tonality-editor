@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/detail_layers.wgsl
 // Detail per layer (DESIGN.md §15, "Detail per layer"): the strength of luminance noise reduction (r) and of
 // sharpening (g) at each pixel, 0…1 — the global settings plus each mask layer's own, weighted by its mask as

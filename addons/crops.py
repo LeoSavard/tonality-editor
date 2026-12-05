@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 """The same part of a photo and of several masks of it, side by side at one scale: to judge an edge by eye.
 
     python crops.py PHOTO OUT.png X Y W H MASK.png [MASK.png...]

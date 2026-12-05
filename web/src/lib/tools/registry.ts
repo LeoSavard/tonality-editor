@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The tools the editor offers: the catalogue (`$lib/editor/catalog.ts`) with each tool's panel, filtered by what this
 // server was built with and can run — as the core's modules are (docs/MODULES.md). A tool this server can't run is
 // left out rather than shown with a sentence saying so (owner's call, 2026-10-26). Panels load the first time they

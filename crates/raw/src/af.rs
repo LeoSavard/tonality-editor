@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Where the camera aimed autofocus, read from MakerNotes ExifTool decodes but LibRaw does not. See
 //! docs/history/ROADMAP.md, "AF points from the RAW" — a separate, complementary overlay, not a driver for the
 //! focus-peaking mask (`tonality_engine::focus_energy`), which keeps measuring actual pixels.

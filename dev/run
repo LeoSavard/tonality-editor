@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # Run a command inside the Tonalité dev container with the GPU, repo and build caches mounted.
 # The build cache keeps its name from before Tonalité (sidecar-dev-cache): about 490 GB of compiled dependencies
 # that the original project shares; a renamed volume would start cold.

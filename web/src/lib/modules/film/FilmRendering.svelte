@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Colour film rendering (module `film`; DESIGN.md §7, "Film" and "Colour film, spectrally"): each colour channel
 through its own curve, as a colour film's layers each have theirs, with interlayer effects and halation; or a
 colour stock this install has imported (docs/STOCKS.md), rendered from its datasheet end to end. The controls of

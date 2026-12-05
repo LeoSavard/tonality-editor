@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 White balance (DESIGN.md §7, module 1). The sliders read as-shot until moved; moving one makes it custom. -->
 <script lang="ts">
 	import Slider from '$lib/ui/Slider.svelte';

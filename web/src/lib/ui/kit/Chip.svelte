@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 A chip: a toggle (`pressed`) or one choice of several (`checked`, inside a `role="radiogroup"`). The control height and
 a squircle (docs/STYLE.md); 14 px text. -->
 <script lang="ts">

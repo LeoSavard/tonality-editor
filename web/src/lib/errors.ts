@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // What went wrong, as a sentence a person can act on (docs/UX-PLAN.md, B5): the server's or the browser's own words
 // are kept, inside a sentence that says what failed. Pure, tested in editor.test.mjs.
 

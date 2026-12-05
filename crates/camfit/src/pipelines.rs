@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Rendering pipelines compared on the cameras: how close each structure can come to a camera's JPEG with its
 //! parameters fitted, where Tonalité's output departs from the cameras stage by stage, and how each structure behaves
 //! when pushed far from a camera's look.

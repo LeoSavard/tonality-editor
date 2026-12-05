@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The local-contrast map (`develop/local.wgsl`): the texture band's guided-filter coefficients (mean a, mean b)
 // and the clarity band's, both on the same grid, side by side in one texel for develop to read.
 

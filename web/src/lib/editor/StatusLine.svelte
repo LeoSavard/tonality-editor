@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Whether the edit is saved, as text under the photo's name (docs/UX-PLAN.md, B2): Saved, Saving…, Unsaved, Kept on this
 device, Couldn't save. Edits save themselves; tapping the line saves now, or tries a failed save again. -->
 <script lang="ts">

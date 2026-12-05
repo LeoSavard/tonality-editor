@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! MediaPipe multi-class selfie segmentation: the graph burn-onnx generated from its ONNX file (`src/model.rs`, kept exactly as generated: rerun
 //! `dev/ml-models` to change it). A crate of its own, so it compiles once and stays cached while `tonality-ml`, which
 //! runs it, changes (docs/ARCHITECTURE.md, "Machine learning").

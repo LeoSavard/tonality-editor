@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The lensfun database in the worker: XML files under `/cache/lensfun`, pushed by the api (the worker has no
 //! route to the internet), loaded into memory and consulted for photos whose files carry no correction.
 //!

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Full-resolution sharpness measure for focus peaking: high-frequency energy normalized by local contrast,
 //! so a crisp edge outscores a blurred one of the same amplitude. Runs on the demosaiced luminance, before
 //! any develop settings apply, so the result doesn't change when a slider moves. See docs/history/ROADMAP.md,

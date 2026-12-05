@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! 3D LUTs the api hands over (DESIGN.md §15, "3D LUTs"), kept in `<cache>/luts/` by id and in memory once read.
 //! The api holds the originals and gives them again whenever it starts, so losing the cache loses nothing.
 

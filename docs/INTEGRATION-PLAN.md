@@ -1,6 +1,6 @@
 # Integration plan — the modules come back onto the core
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Written 2026-11-11 for whoever carries it out (an agent on this machine). Work top to bottom. Each phase is one
 branch and one pull request in `LeoSavard/immich-editor-core`. **Stop at the line marked STOP** and report; what

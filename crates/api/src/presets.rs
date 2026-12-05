@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Presets (DESIGN.md §15, "Presets, copy and paste, sync"): a named set of the editor's sections and the values
 //! they hold, kept per person. Applying one takes those sections into a photo's edit and leaves the rest, as
 //! pasting a copied look does; which fields a section carries is the web app's (`PICKS` in `edit-view.ts`), so a

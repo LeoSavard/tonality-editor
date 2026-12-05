@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 """What ONNX Runtime answers for a graph on fixed inputs, recorded when the graph is exported.
 
 burn's outputs for the same inputs are compared with these (crates/ml/src/parity.rs: the parity tests, and

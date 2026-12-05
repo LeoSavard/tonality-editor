@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Colour maths shared by the worker and the browser (via wasm32). Everything the develop shaders need that
 //! is cheaper to compute once per edit than once per pixel lives here.
 

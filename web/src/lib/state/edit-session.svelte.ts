@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // One photo's edit as the editor holds it: loading it, saving it as a version in the sidecar's history
 // (DESIGN.md §4, "Edit history"), the per-device draft, in-session undo, and the version tools. Nothing here
 // draws: the page passes hooks for what follows a change on screen.

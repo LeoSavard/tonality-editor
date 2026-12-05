@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! J, M, h: lightness, colourfulness and hue from CAM16 (Li, Luo, Li, Xu, Melgosa, Brill, Cui, Hou: "Comprehensive
 //! color solutions: CAM16, CAT16, and CAM16-UCS", Color Research & Application 42(6), 2017), written from the paper.
 //!

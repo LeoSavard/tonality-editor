@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The fallback preview's histogram and overlays (DESIGN.md §11, "Without WebGPU"): what the browser's view and
 //! histogram passes do (`shaders/client/view.wgsl`, `shaders/client/histogram.wgsl`), done here over the image
 //! the preview is about to encode — the same bins, thresholds and colours, so a browser without WebGPU reads the

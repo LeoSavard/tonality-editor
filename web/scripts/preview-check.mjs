@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Checks web/src/lib/local/preview.ts against ExifTool, which reads each RAW format with its own maker-specific parser:
 // for every file, the JPEG the browser would show must be byte for byte the largest one ExifTool extracts, and
 // the orientation must be the file's.

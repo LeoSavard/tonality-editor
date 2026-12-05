@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Compiles the LibRaw sources listed in LIB_OBJECTS of third_party/libraw/Makefile.dist, plus shim/shim.cpp.
 use std::{
     env, fs,

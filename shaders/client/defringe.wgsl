@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/defringe_params.wgsl
 // Defringe (DESIGN.md §15, "Defringe"; `tonality_color::params::Defringe`): axial chromatic aberration's purple and
 // green fringes, on develop's input. A fringe is a fringe hue beside a steep luminance edge: each pixel's hue is

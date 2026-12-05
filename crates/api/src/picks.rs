@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The pick page (module `immich`; DESIGN.md §3): a photo shared from a phone that several photos could be, or
 //! none, chosen among here; and the manifest that makes the web app a share target. Importing the shared file when
 //! nothing matched is `intake`'s.

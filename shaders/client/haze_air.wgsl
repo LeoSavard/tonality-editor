@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/haze_params.wgsl
 // Dehaze: the airlight, by one workgroup over the whole map — the colour of the haziest place, where the
 // patch-minimum dark channel is greatest (He et al. §4.4; ties go to the brighter), into a 1×1 texture. Kept on

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # dev/periodic-check — the release check on a timer, so a part that falls out of step with the rest is caught within a
 # day rather than at the next release (the owner, 2026-12-01).
 #

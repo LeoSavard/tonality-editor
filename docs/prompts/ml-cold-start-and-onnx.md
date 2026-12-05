@@ -1,6 +1,6 @@
 # Prompt: the models' cold start, their caches, and the ONNX → burn integration
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 *Written 2026-12-02 for a fresh session in this repository. Hand it over whole; it assumes nothing else from the
 conversation that produced it.*

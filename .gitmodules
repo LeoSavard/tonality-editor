@@ -1,4 +1,4 @@
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 [submodule "third_party/libraw"]
 	path = third_party/libraw
 	url = https://github.com/LibRaw/LibRaw.git

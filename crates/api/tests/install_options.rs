@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! `deploy/options.toml`, the installer's checklist (docs/INTEGRATION-PLAN-3.md), against what the build has: a
 //! module cannot be added to the build without becoming a checkbox, nor a checkbox without a module.
 

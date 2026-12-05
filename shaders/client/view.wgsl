@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: common/transfer.wgsl common/hash.wgsl
 // View pass: developedTex (display-linear) → canvas. Pan/zoom, the geometry (crop, straighten, keystone,
 // turns — the same projective map the worker's warp pass applies to an export), clip overlays, sRGB encoding

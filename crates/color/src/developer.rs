@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! What the developer and the development do to a black-and-white negative (DESIGN.md §7, "Developers").
 //!
 //! Three effects, from the photographic literature rather than any one formula's datasheet:

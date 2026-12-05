@@ -1,4 +1,4 @@
-<!-- Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor). -->
+<!-- Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 340" width="1280" height="340" role="img" aria-label="Tonalité: a raw developer. Eleven greys, evenly spaced in CIE L* from 0 to 100.">
   <!-- SPDX-License-Identifier: Apache-2.0. Colours and shapes are docs/STYLE.md's tokens; the greys are CIE L* 0 to 100 in steps of 10. -->
   <rect width="1280" height="340" rx="28" fill="#3a3a3a"/>

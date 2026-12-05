@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The editor without its markup (docs/UX-PLAN.md, Part A): one photo's edit, its rendering on the GPU, the gestures
 // on the photo, the pickers and the tools' state. Every surface — the phone, the phone on its side, the desktop —
 // draws from the same editor; none of them holds behaviour of its own. Created during a component's

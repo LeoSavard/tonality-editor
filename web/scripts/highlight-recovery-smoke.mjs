@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Highlight recovery (DESIGN.md §7, "Highlights"), in headless Chromium against a running server. Before
 // `PROCESS_VERSION` 7 the tone curve mapped everything at or above the white point to display white before
 // the LUT saw it, and the LUT's ends are pinned — so Highlights could bend the curve below white and reach

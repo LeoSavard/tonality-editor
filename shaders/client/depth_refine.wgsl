@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/depth_refine_params.wgsl
 // Depth pass 0 of 3: make the depth map's edges the photo's edges (ROADMAP, "Depth, beyond what shipped").
 //

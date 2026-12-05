@@ -1,6 +1,6 @@
 # Add-ons
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 An add-on is a model no Tonalité image ships: a server builds it for itself, from the publisher's own weights, when
 someone asks for it. Tonalité publishes only the recipe in this folder, never the weights, the generated code or

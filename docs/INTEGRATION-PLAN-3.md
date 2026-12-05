@@ -1,6 +1,6 @@
 # Integration plan, part 3: the installer and the full image
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Written 2026-11-15, after part 2's audit (#21). Steps A, B and C are built (HANDOFF.md, "part 3"); D and E are not. It replaces part 2's
 phase 10 ("switching the deployed image") with a way to get there that anyone can use: an installer that asks

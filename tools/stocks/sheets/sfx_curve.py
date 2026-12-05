@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # Trace ILFORD SFX 200's characteristic curve (technical information, Nov 2018, page 2; ID-11 stock, 10 min,
 # 20 °C): relative log E 0..4.5 at x = 10..440 (96 px per unit), density 0..3 at y = 293..10 (94 px per unit).
 # For each column the curve is the thickest dark run; gridline columns are skipped.

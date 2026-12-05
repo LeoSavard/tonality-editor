@@ -1,6 +1,6 @@
 # From a datasheet to a stock file
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 A film stock in Tonalité is a file: what its maker's datasheet says, read into numbers. Tonalité ships no stock and
 carries no decoder for any maker's sheet. A stock file is made outside the app — by hand, by a script, or by an

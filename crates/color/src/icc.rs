@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! ICC v4 display profiles synthesised from primaries, a white point and the sRGB curve (ICC.1:2022): what a
 //! colour space *is*, written out, instead of a third-party binary. Export embeds one for Rec.2020, the space
 //! Tonalité already works in (docs/history/ROADMAP.md, "Wide gamut and HDR").

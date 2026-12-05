@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 The keyboard shortcuts, listed (`?`), from the same table the keys are read by (`./keys.ts`). -->
 <script lang="ts">
 	import Sheet from '$lib/ui/kit/Sheet.svelte';

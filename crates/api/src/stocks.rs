@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Film stocks as data (DESIGN.md §7, "Stocks"; docs/STOCKS.md). A stock is a file read from its maker's datasheet
 //! and imported into the install: the api keeps it in `<state>/stocks/<id>.json` exactly as it came, so it can be
 //! handed back as it was, and the renderer derives what it needs from it (`tonality_color::stock`). One set for

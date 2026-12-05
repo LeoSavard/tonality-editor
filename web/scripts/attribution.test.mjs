@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
-// Every file in the repository names the GitHub user who originally published it (README.md, "Who made what"), under
-// Node's own test runner: `npm test`. Files that can't carry a comment, and others' files kept as they are, are listed.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+// Every file in the repository says who wrote it (README.md, "Who made what"), under Node's own test runner:
+// `npm test`. Files that can't hold a comment, and others' files kept as they are, are listed below.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -24,7 +24,7 @@ const EXEMPT = [
 ];
 const JSONC = new Set(['web/tsconfig.json', 'web/.vscode/extensions.json', 'web/.vscode/settings.json']);
 
-test('every file names the GitHub user who originally published it', () => {
+test('every file says who wrote it', () => {
 	// safe.directory: in the dev container the checkout belongs to another user.
 	const ls = execFileSync('git', ['-c', 'safe.directory=*', 'ls-files'], { cwd: repo, encoding: 'utf8' });
 	const missing = ls
@@ -38,7 +38,7 @@ test('every file names the GitHub user who originally published it', () => {
 			} catch {
 				return false; // deleted in the working tree
 			}
-			return !readFileSync(path, 'utf8').includes('GitHub user');
+			return !readFileSync(path, 'utf8').includes('LeoSavard');
 		});
-	assert.deepEqual(missing, [], 'add the line "Originally published by GitHub user …" (CLAUDE.md, "Licensing")');
+	assert.deepEqual(missing, [], 'add the line "Part of Tonalité, by LeoSavard on GitHub: …" (CLAUDE.md, "Licensing")');
 });

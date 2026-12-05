@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Edit parameters as stored in `sc:Sidecar`, and their packing into the develop uniform buffer.
 
 use serde::{Deserialize, Serialize};

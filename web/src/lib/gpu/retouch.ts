@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Retouch in the browser: `tonality_engine::retouch::RetouchPass` pass for pass — each spot `client/retouch.wgsl`
 // over its own box, the box copied back, in order — on the proxy before the lens pass.
 import retouchWgsl from './wgsl/client_retouch.wgsl?raw';

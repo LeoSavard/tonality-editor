@@ -1,6 +1,6 @@
 # UX plan: a modular, phone-first website (2026-11-18)
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 The website update that answers [UX-REVIEW.md](UX-REVIEW.md). Each finding is judged against standard design
 practice, weighted for how Tonalité is used — **about 70 % on a phone, 30 % on a computer** — and turned into

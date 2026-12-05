@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Each camera's colour matrix, per body and picture style, fitted from the permanent records (`crate::record`).
 //!
 //! The model of a photo's centre: `camera ≈ T(e · D · C · scene)`.

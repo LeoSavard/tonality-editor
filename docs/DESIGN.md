@@ -1,6 +1,6 @@
 # Tonalité — system design
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 The specification of the core: what each part does and why. Where the code and this text disagree, the code
 wins and this text is the bug. ARCHITECTURE.md says where things live; HANDOFF.md where the work stands. The
@@ -1198,7 +1198,7 @@ Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registr
   ```wgsl
   // SPDX-License-Identifier: BSD-2-Clause
   // Copyright 2019 Johannes Hanika (vkdt). WGSL port copyright Tonalité contributors.
-  // Originally published by GitHub user hanatos in vkdt (https://github.com/hanatos/vkdt); ported to WGSL and published here by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+  // Ported to WGSL for Tonalité by LeoSavard, from vkdt by hanatos on GitHub: https://github.com/hanatos/vkdt
   // Ported from vkdt src/pipe/modules/demosaic/rcd_fill.comp @ <commit>
   ```
 

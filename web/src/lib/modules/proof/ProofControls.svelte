@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Soft proofing (DESIGN.md §15, "Soft proofing"): the output profile to proof through — one of the server's, or an .icc
 uploaded now — the intent into it, black point compensation, the paper and ink simulated, and the gamut warning. -->
 <script lang="ts">

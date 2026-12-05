@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: depth/effects.wgsl
 // Depth pass 3 of 3 (the only one when there is haze and no blur): at full resolution, the haze on each pixel,
 // then — when blurring — the low-resolution blur over it by how blurred this pixel is: sharp where it is in

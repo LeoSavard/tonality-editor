@@ -1,6 +1,6 @@
 # Roadmap
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 The longer view, in the order that brings Tonalité closest to "a Lightroom user could switch" while keeping the
 rendering physically based (ASSESSMENT.md has the reasoning). What is being worked on now, and what waits on the

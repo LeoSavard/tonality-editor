@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Defringe end to end (DESIGN.md §15, "Defringe"): Lens → Defringe → Purple on a photo, the edit saved with it,
 // the browser's canvas and the worker's `/preview` both changed where there are fringes and nowhere much else;
 // then Purple back to 0, which leaves no defringe in the edit.

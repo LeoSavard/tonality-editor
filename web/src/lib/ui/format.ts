@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Slider readouts. A value shows `digits` decimals, or as many more (up to three) as it actually carries — so
 // a fine-mode edit of 12.3 reads 12.3, and an ordinary one still reads 12.
 

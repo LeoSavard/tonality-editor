@@ -1,6 +1,6 @@
 # Tonalité — style guide
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 The rules every screen follows, so the editor looks and behaves the same from one update to the next. They come from
 the usability studies (docs/UX-REVIEW.md, docs/UX-PLAN.md: 70 % phone, 30 % desktop; designed at 390 × 844 first),

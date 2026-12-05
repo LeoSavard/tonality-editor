@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Spectra for colours, and black-and-white film through them (DESIGN.md §7, "Black and white").
 //!
 //! Three numbers can't say which spectrum a colour came from: many spectra give the same colour. This picks the

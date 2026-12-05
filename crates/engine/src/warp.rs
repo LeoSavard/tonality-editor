@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The warp pass: crop, straighten, keystone and quarter turns on the worker (`server/warp.wgsl`), with the
 //! map `tonality_color::geometry` computes — the one the editor's view pass shows.
 

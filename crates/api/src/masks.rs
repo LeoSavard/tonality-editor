@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Model masks (module `masks`; DESIGN.md §15): the masks the worker's `tonality-ml` makes for a photo, and the
 //! models this server has. Relayed to the worker, which makes and caches them.
 

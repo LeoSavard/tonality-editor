@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/guided_params.wgsl guided/common.wgsl
 // Guided filter, the last pass: q = mean(a)·I + mean(b) at the output's own resolution. The coefficients are
 // smooth by construction — box means of box means — so upsampling them bilinearly loses nothing, and the

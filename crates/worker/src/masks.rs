@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The masks a render needs made from the photo before it starts: a colour-range layer's selection, and with the
 //! `masks` module a model's mask (`model_masks.rs`). Brush strokes and gradients are drawn on the GPU as the
 //! render goes (`Rendering::mask_textures`).

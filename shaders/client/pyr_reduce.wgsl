@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/pyramid_params.wgsl pyramid/common.wgsl
 // Pyramid: one Gaussian level from the finer one — the binomial blur sampled at every other texel. A level of
 // n texels gives ceil(n / 2), so odd sizes keep their last column.

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Export → Save to (module `immich`): into the signed-in person's Immich library, stacked with the original; to this
 device; or both. Nothing where there is no sign-in: the device is then the only place, and the core's export. -->
 <script lang="ts">

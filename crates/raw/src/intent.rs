@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The camera's exposure intent: how much it brightened its own picture over the exposure it gave the sensor.
 //!
 //! Fujifilm's dynamic-range modes expose the sensor one stop (DR200) or two (DR400) under what the photographer
