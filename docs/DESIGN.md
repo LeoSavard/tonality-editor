@@ -926,9 +926,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 ```
 
-Readback: zero the bins with `writeBuffer`, dispatch `ceil(dims / stride / 16)`, `copyBufferToBuffer` into a `MAP_READ` buffer, `mapAsync`. If the previous readback hasn't resolved, skip this one — never queue. 4,096 bytes cross to the CPU. A 16 × 16 workgroup is 256 invocations, exactly WebGPU's default per-workgroup limit.
+**Readback.** The bins are zeroed with `writeBuffer`; the pass is dispatched as `ceil(dims / stride / 16)`; the bins
+are copied (`copyBufferToBuffer`) into a `MAP_READ` buffer, and mapped (`mapAsync`). If the previous readback hasn't
+resolved, this one is skipped, never queued. 4,096 bytes cross to the CPU. A 16 × 16 workgroup is 256 invocations,
+exactly WebGPU's default limit per workgroup.
 
-Clip overlays, in the view pass before encoding and dither (thresholds precomputed on the CPU as `srgbDecode(254.5/255)` and `srgbDecode(0.5/255)`):
+**Clip overlays** are drawn in the view pass, before encoding and dither, with thresholds computed on the CPU as
+`srgbDecode(254.5/255)` and `srgbDecode(0.5/255)`:
 
 ```wgsl
 let m = max(c.r, max(c.g, c.b));
@@ -936,7 +940,8 @@ if ((V.flags & CLIP_HIGHS) != 0u && m >= V.hiT) { return vec4f(1.0, 0.0, 0.0, 1.
 if ((V.flags & CLIP_LOWS)  != 0u && m <= V.loT) { return vec4f(0.0, 0.0, 1.0, 1.0); }  // every channel at black
 ```
 
-The test runs after tone mapping, so red means *the output file will clip here*, not "an intermediate value exceeded 1.0". Corner triangles on the histogram show the clipped percentage and toggle each overlay (`J` with a keyboard).
+The test runs after the tone map, so red means *the output file will clip here*, not "an intermediate value exceeded
+1.0". Corner triangles on the histogram show the clipped percentage and toggle each overlay (`J` on a keyboard).
 
 ### Measure
 
@@ -963,14 +968,13 @@ flip to the compared version and back, and both columns stay on screen, which is
 renderings of one photograph, read side by side instead of judged by eye. *Copy* writes the table as plain
 text, so a measurement can leave the editor.
 
-**Focus peaking** shares the pass and the same principle — judge what the pixels actually hold:
-
-```wgsl
-let step = max(1.0 / vec2f(textureDimensions(developed)), vec2f(V.uv_from_px[0][0], V.uv_from_px[1][1]));
-if (focus_energy(uv, step) >= V.peak_t) { return vec4f(PEAK_COLOUR, 1.0); }   // amber; red and blue stay clipping
-```
-
-`focus_energy` is the central-difference gradient of encoded luminance. **This is a stopgap:** measured on the proxy it reports edge contrast rather than sharpness, and the real measure belongs at full resolution on the server, shipped as a layer — see the roadmap. The step is the larger of one texel and one canvas pixel, so zooming out averages detail away instead of aliasing downscaling noise into false peaks. It reads the proxy, so at fit zoom it reports composition-scale sharpness; critical focus means zooming in or opening the loupe.
+**Focus peaking** judges, too, what the pixels actually hold. The server measures a focus mask at full resolution
+(`crates/engine/src/focus.rs`): high-frequency energy normalized by local contrast, so a crisp edge outscores a
+blurred one of the same amplitude. It works on the demosaiced luminance, before any develop settings apply, so the
+mask doesn't change when a slider moves. The editor fetches it with the proxy (`GET /api/assets/{key}/focus`), and
+the view pass paints amber wherever it counts as in focus (`peak_t`), keeping red and blue for clipping. With the
+module `masks`, peaking can be kept to the subject, and each face's eyes are rated for sharpness
+(`$lib/modules/masks/peaking`). An export from the server paints the same overlays (`crates/worker/src/overlays.rs`).
 
 ### An edit and the rendering it was made under
 
@@ -1035,33 +1039,47 @@ so the two couldn't drift on what "today's rendering" means. It would come back 
 
 ## 9. Export
 
-Every export is kept. Each distinct edit that gets exported becomes a numbered version, and the newest JPEG leads the photo's stack in Immich.
+Every export is kept: each distinct edit that gets exported becomes a numbered version. In the core, the finished
+file waits in the worker's outbox until the browser downloads it. With the module `immich`, it can also go into the
+person's Immich library, where the newest JPEG leads the photo's stack.
 
-1. **Commit** — `PUT /api/assets/{key}/edit` with `If-Match` → XMP written → new ETag.
-2. **Create job** — `POST /api/exports` with `Idempotency-Key` (one UUID per Export tap) and `{ assetKey, editEtag, format, colorSpace, quality, longEdge, destination }`.
-   - If `sc:Exports` already holds this ETag with these settings *and that entry names an Immich asset*, the answer is `200 { version, immichAssetId }` — nothing renders twice. Two things make it render anyway, both under the existing version number and the recorded file name: the file being wanted on this device (the copy that was uploaded is deleted, so there are no bytes left to hand back), and the entry having no `immichAssetId` — an export that only ever went to the device, for which this is the upload it never had. What the entry already covers is not done twice: the upload is skipped when it is in the library, and the record is written only to add what this export did.
-   - Otherwise the api assigns the version under a per-photo lock and answers `202 { jobId, version }`. The job is pinned to that ETag; later edits don't touch it. Retrying with the same key returns the same job.
-3. **Stream** — `new EventSource('/api/exports/' + jobId + '/events')`.
-4. **Render** — worker, full resolution, tiled.
-5. **Upload and stack** — api.
+1. **Commit**: `PUT /api/assets/{key}/edit` with `If-Match` → the XMP is written → a new ETag.
+2. **Create the job**: `POST /api/exports`, with an `Idempotency-Key` (one UUID per tap on Export), and
+   `{ assetKey, editEtag, format, colorSpace, quality, longEdge }`, plus `destination` with the Immich module.
+   - Otherwise, the api assigns the version under a per-photo lock and answers `202 { jobId, version }`. The job is
+     pinned to that ETag; later edits don't touch it. Retrying with the same key returns the same job.
+   - With Immich: if `sc:Exports` already holds this ETag with these settings, *and that entry names an Immich
+     asset*, the answer is `200 { version, immichAssetId }`, and nothing renders twice. Two things make it render
+     anyway, under the existing version number and the recorded file name. One is the file being wanted on this
+     device: the copy that was uploaded was deleted, so there are no bytes left to hand back. The other is the entry
+     having no `immichAssetId`: an export that only ever went to the device, for which this is the upload it never
+     had. What the entry already covers isn't done twice: the upload is skipped when the file is in the library, and
+     the record is written only to add what this export did.
+3. **Stream** the progress: `new EventSource('/api/exports/' + jobId + '/events')`.
+4. **Render**: the worker, at full resolution.
+5. **Deliver**: a download link in the `done` event; with Immich, the upload and the stack too.
 
-**Destination.** `destination` is `immich` (the default, and what a client that sends nothing means), `device`
-or `both`. `immich` is the original behaviour: upload, stack, drop the local copy. The other two keep the
-rendered file in the worker's outbox and put a download link in the `done` event, so the phone or laptop doing
-the editing is a destination in its own right rather than only a remote control for the library. The browser
-hands it to the share sheet where there is one — that's the path that ends in *Save Image* on a phone — and
-falls back to an ordinary download. Kept files are swept after 24 hours; the destination is not part of what
-makes two exports the same version, so asking for the same render twice, once for each place, is one version —
-one `sc:Exports` entry, which a later upload fills in with its `immichAssetId` rather than duplicating. The
-sheet offers the other place as soon as a render finishes: *Also save to Immich* under a file that went to the
-device, *Save to this device* under one that is already in the library (that one renders again, since its
-bytes are gone, and hands the result straight to the share sheet).
+**Destination** (module `immich`). `destination` is `immich` (the default, and what a client that sends nothing
+means), `device` or `both`.
+
+- `immich` uploads the file, stacks it, and drops the local copy.
+- `device` and `both` keep the rendered file in the worker's outbox and put a download link in the `done` event, so
+  the phone or laptop doing the editing is a destination in its own right, not only a remote control for the library.
+  The browser hands the file to the share sheet where there is one (the path that ends in *Save Image* on a phone),
+  and falls back to an ordinary download.
+- Kept files are swept after 24 hours.
+- The destination isn't part of what makes two exports the same version. So the same render asked for twice, once
+  for each place, is one version, with one `sc:Exports` entry, which a later upload fills in with its `immichAssetId`
+  rather than duplicating it.
+- The sheet offers the other place as soon as a render finishes: *Also save to Immich* under a file that went to the
+  device, and *Save to this device* under one already in the library. That one renders again, since its bytes are
+  gone, and hands the result straight to the share sheet.
 
 **Versions and file names.** A version is the *edit*: a new edit ETag takes the next number, and the same edit
-exported again — another format, size, quality, colour space or destination — reuses it. The file name carries
-the rest, so two renders of one version never claim one name. The full-size sRGB JPEG at the default quality
-is the plain name; anything else adds its shorthand, in the order size, space, quality. A render recorded
-before this rule keeps the name it was recorded under: those are the bytes in Immich.
+exported again, in another format, size, quality, colour space or destination, reuses it. The file name carries the
+rest, so two renders of one version never claim one name. The full-size sRGB JPEG at the default quality has the plain
+name; anything else adds its shorthand, in the order size, space, quality. A render recorded before this rule keeps
+the name it was recorded under, since those are the bytes in Immich.
 
 | Export | File name |
 |---|---|
@@ -1073,7 +1091,9 @@ before this rule keeps the name it was recorded under: those are the bytes in Im
 | Same edit, 1,024 px, P3, quality 100 | `DSC_1234-v1-1024px-p3-q100.jpg` |
 | Changed edit, JPEG | `DSC_1234-v2.jpg` |
 
-Immich stores uploads in the internal library under the storage template. With `fileCreatedAt` set to the RAW's capture time, `DSC_1234-v2.jpg` lands in `2026/09.September/2026-09-14/` — the same folder path the RAW has in the external library.
+With Immich, uploads go into the internal library, under the storage template. With `fileCreatedAt` set to the RAW's
+capture time, `DSC_1234-v2.jpg` lands in `2026/09.September/2026-09-14/`, the same folder path the RAW has in the
+external library.
 
 ```
 retry: 3000
@@ -1089,36 +1109,46 @@ event: done
 data: {"version":2,"file":"DSC_1234-v2.jpg","immichAssetId":"…","stackId":"…"}
 ```
 
-- Events: `queued {position}`, `progress`, `done`, `failed {code, message, retryable}`.
-- Each job's events sit in a ring buffer; on reconnect the browser sends `Last-Event-ID` and missed events replay.
-- A `: keepalive` comment every 15 s. SSE still needs this against idle timeouts on carriers and proxies — one line, not a ping/pong protocol.
-- The client calls `close()` on `done` or `failed`; otherwise `EventSource` reconnects after the server ends the stream.
-- Safari suspends a background tab within seconds, which drops the stream. The render carries on server-side; on `visibilitychange → visible` the stream reconnects and replays, or the page reads `GET /api/exports/{id}` if the job already finished. The new version also appears in Immich as the stack's cover.
-- Caddy's `reverse_proxy` flushes `text/event-stream` immediately; no extra config.
+- The events are `queued {position}`, `progress`, `done`, and `failed {code, message, retryable}`.
+- Each job's events sit in a ring buffer. On reconnecting, the browser sends `Last-Event-ID`, and the missed events
+  replay.
+- A `: keepalive` comment comes every 15 s. SSE still needs it against idle timeouts on carriers and proxies: one line,
+  not a ping-pong protocol.
+- The client calls `close()` on `done` or `failed`; otherwise `EventSource` reconnects after the server ends the
+  stream.
+- Safari suspends a background tab within seconds, which drops the stream. The render carries on on the server. On
+  `visibilitychange → visible`, the stream reconnects and replays, or the page reads `GET /api/exports/{id}` if the job
+  has already finished.
+- Caddy's `reverse_proxy` flushes `text/event-stream` at once, with no extra configuration.
 
-Full-resolution render, in 4,096² tiles with overlap ≥ the largest filter support, feathered at seams:
+The full-resolution render develops the whole frame at once. Tiling it, for GPUs with little memory, is the first step
+left in PORTABILITY.md. Its stages, with their share of the progress bar:
 
 | Stage | Space | Progress weight |
 |---|---|---|
 | Decode, normalize, hot pixels | CFA | 5 % |
-| Demosaic | camera RGB, pre-WB | 10 % |
-| Highlight reconstruction at final WB | camera RGB | 5 % |
+| Highlight reconstruction | CFA, white-balanced | 5 % |
+| Demosaic (Bayer: RCD; X-Trans: LibRaw's Markesteijn) | camera RGB | 10 % |
 | Denoise: variance-stabilized à-trous wavelet shrinkage | camera RGB, linear | 30 % |
 | Develop 1–3 (shared WGSL) | → Rec.2020 linear | 5 % |
 | Richardson–Lucy deconvolution on luminance, damped | Rec.2020 linear | 25 % |
 | Resample to `longEdge` if set | linear | 5 % |
 | Develop 4–5 + output transform (shared WGSL) | display | 5 % |
 | Encode, metadata | — | 5 % |
-| Upload, stack | — | 5 % |
+| Upload and stack (module `immich`) | — | 5 % |
 
 **Output file.**
 
-- JPEG: 8-bit, 4:4:4, quality from the export sheet (default 92), triangular dither before quantizing, encoded with `jpeg-encoder`. TIFF: 16-bit, with the `tiff` crate.
-- ICC profile embedded: the compact sRGB or Display P3 v4 profile from Compact-ICC-Profiles (CC0).
-- `exiftool -tagsFromFile <raw> -all:all -Orientation=1` (pixels are already rotated). ExifTool runs as a separate process inside the image.
-- The export's own XMP carries an `sc:Sidecar` wrapper with `SourceSHA1`, `Version`, `EditETag` and the complete edit parameters. Immich reads a JPEG's embedded XMP the same way it reads a sidecar, so the wrapper matters here too. Every version holds the edit that produced it, and the link back to the original lives in the file, not only in Immich's stack.
+- **JPEG**: 8-bit, 4:4:4, at the quality chosen in the export sheet (default 92), with a triangular dither before
+  quantizing, encoded with `jpeg-encoder`. **TIFF**: 16-bit, with the `tiff` crate.
+- **The ICC profile** embedded is the compact sRGB or Display P3 v4 profile from Compact-ICC-Profiles (CC0).
+- **Camera metadata**: `exiftool -tagsFromFile <raw> -all:all -Orientation=1` (the pixels are already rotated).
+  ExifTool runs as a separate process; without it, the export carries only Tonalité's own XMP.
+- **The export's own XMP** carries an `sc:Sidecar` wrapper with `SourceSHA1`, `Version`, `EditETag` and the complete
+  edit parameters. So every version holds the edit that produced it, and the link back to its original lives in the
+  file itself. Immich reads a JPEG's embedded XMP the way it reads a sidecar, so the wrapper matters there too.
 
-**Upload and stack** (api, with the user's Immich API key):
+**Upload and stack** (module `immich`; the api, with the person's Immich API key):
 
 1. The worker writes the file to `/cache/outbox/<jobId>/` with a manifest.
 2. `POST /api/assets` (multipart): `assetData`, `filename` = `DSC_1234-v2.jpg`, `fileCreatedAt` = RAW capture time, `fileModifiedAt`. Immich 3.1.0 has no `deviceAssetId` or `deviceId` fields; it detects duplicates by checksum per user and answers `{ id, status: "duplicate" }`, which counts as success.
@@ -1134,10 +1164,10 @@ Full-resolution render, in 4,096² tiles with overlap ≥ the largest filter sup
    render already has (the same edit and the same settings, so the same file) with where it has now reached.
 5. Delete the outbox entry, unless the device asked for the file too. On restart the api retries leftover outbox entries with backoff, so an Immich outage never loses a finished render.
 
-Step 4 is the one failure that doesn't sink the export. A render that reached Immich is not lost because the
-sidecar couldn't be written — the commonest reason being a library folder the api container has no write
-access to — so that failure is reported as a `warning` event and stepped over: the photo's version history
-misses an entry, and the file the person asked for still arrives.
+Step 4 is the one failure that doesn't sink the export. A render that reached Immich isn't lost because the sidecar
+couldn't be written, most often because the api's container has no write access to a library folder. So that failure
+is reported as a `warning` event and stepped over: the photo's version history misses an entry, and the file the
+person asked for still arrives.
 
 **Also confirmed** in the 3.1.0 source: stack creation checks `asset.update` on every listed asset, and a merge keeps all members of the absorbed stack.
 
