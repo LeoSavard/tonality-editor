@@ -712,47 +712,48 @@ size, and hands it to every tile, so a tile's edges match the whole picture's (t
 0.001). Depth effects and the detail filters aren't in the loupe's map; at a reach of a fraction of a millimetre,
 that doesn't show.
 
-**Stocks** (module `film`; `tonality_color::stock`; how to make one: [STOCKS.md](STOCKS.md)). A stock is data,
-never code: a file read from its maker's datasheet, imported into an install (`POST /api/stocks`, kept as it
-came in `<state>/stocks/<id>.json`, handed to the worker), exported as it came (`GET /api/stocks/{id}/file`) and
-shared at its owner's discretion. The repository ships none; tests and parity use a synthetic stock made for the
-purpose (`crates/color/testdata/synthetic-stock.json`, "not a product"). Adding a stock never needs a rebuild.
+**Stocks** (module `film`; `tonality_color::stock`; how to make one: [STOCKS.md](STOCKS.md)). A stock is data, never
+code: a file read from its maker's datasheet. It is imported into an install (`POST /api/stocks`), kept as it came in
+`<state>/stocks/<id>.json`, handed to the worker, exported as it came (`GET /api/stocks/{id}/file`), and shared at its
+owner's discretion. The repository ships none; tests and parity use a synthetic stock made for the purpose
+(`crates/color/testdata/synthetic-stock.json`, marked "not a product"). Adding a stock never needs a rebuild.
 
-- *The file* carries what the model takes and nothing derived from it: identity (id, the name as the maker writes
-  it, the maker, the sheet: title, publication, date, URL); for black and white, the spectral sensitivity sampled
-  at 380–730 nm every 10 nm and the characteristic curve as the points read off its graph, with the developer and
-  time it was made with and the sheet's ISO; for colour, each layer's curve and sensitivity and the three dyes'
-  spectral densities. Each spectrum states the wavelengths its graph covers. Versioned (`format`, `version`).
-- *Refused, never completed.* An import is checked (`StockFile::parse`): an unknown version; a spectrum whose
-  sheet does not cover 380–730 nm, unless its trace has reached zero where the graph ends (zero stays zero past
-  it; nothing else is ever assumed past a graph); a curve that does not show its toe down to fog (from 0.1 log E below its speed
-  point) or stops before the print's white at the default tone (grey + `DEFAULT_WHITE_EV` stops); points a toe, a
-  straight line and a shoulder miss by more than 0.05 density. The refusal names the quantity and the range. A
-  value is never extended by holding the last one. Inside a log-scale graph, a wavelength below its floor (where
-  the sheet draws nothing) is none, and the file says where the floor is.
-- *Derived by the app* (`StockFile::model`): the sensitivity's shape, largest 1 (a log scale taken out of the
-  log); the curve fitted (`Fit::of`, Nelder–Mead from nine starts, the full build's `fit.py` ported) as
-  `fog + G·(w·sp((log E − e₀)/w) − c·v·sp((log E − e₁)/v))`, `sp(u) = ln(1 + eᵘ)`: a toe that becomes the
-  straight line, and a shoulder taking `c` of the gradient away. Middle grey sits 1.2 log E (Zone V four stops
-  over Zone I) above the speed point at fog + 0.1 — where Kodak's Tri-X 400 curve, in lux·s, puts it on ISO
-  400's 0.8 / 400 lux·s. The browser takes the derived model from `GET /api/stocks/{id}` and hands it to the
-  packer, which stays synchronous: an edit naming a stock not yet fetched packs without it and draws again once
-  it lands.
-- *Rendering.* An edit names a stock by its id in `Monochrome.film`, where a film class would be. The
-  sensitivity takes the class's place in black and white's table; `stock = [1, toe at, toe width, shoulder
-  strength]` and `shoulder = [at, width]` reach the develop pass, which bends exposure after grain
-  (`develop/stock.wgsl`): the curve's shape, scaled to slope 1 at grey, so the deepest shadows flatten into fog,
-  grain with them, and the highlights go over the shoulder, while grey and the midtone slope are kept. The print
-  puts the fog half a stop over the tone map's black point (`tone_params`): the black point moves to the curve's
-  floor, Blacks still moves it from there, and the steepness follows the narrower range. The gradient itself is
-  the print's. From a RAW only; a developed file keeps its own tones and takes just the sensitivity.
-- *A stock the install lacks* — an edit made where it was, opened where it isn't, or a build without `film` — is
-  kept in the edit, and the edit is not rendered (§4, "What an edit needs"): the incomplete-edit panel offers to
+- **The file** carries what the model takes, and nothing derived from it: its identity (the id, the name as the maker
+  writes it, the maker, and the sheet's title, publication, date and URL); for black and white, the spectral
+  sensitivity sampled every 10 nm from 380 to 730 nm, and the characteristic curve as the points read off its graph,
+  with the developer and time it was made with and the sheet's ISO; for colour, each layer's curve and sensitivity,
+  and the three dyes' spectral densities. Each spectrum states the wavelengths its graph covers, and the file is
+  versioned (`format`, `version`).
+- **Refused, never completed.** An import is checked (`StockFile::parse`), and refused for an unknown version; a
+  spectrum whose sheet doesn't cover 380–730 nm, unless its trace has reached zero where the graph ends (zero stays
+  zero past it; nothing else is ever assumed past a graph); a curve that doesn't show its toe down to fog (from
+  0.1 log E below its speed point), or stops before the print's white at the default tone (grey + `DEFAULT_WHITE_EV`
+  stops); or points that a toe, a straight line and a shoulder miss by more than 0.05 density. The refusal names the
+  quantity and the range. A value is never extended by holding the last one. Inside a log-scale graph, a wavelength
+  below its floor (where the sheet draws nothing) is none, and the file says where the floor is.
+- **Derived by the app** (`StockFile::model`): the sensitivity's shape, with its largest value at 1 (a log scale taken
+  out of the log), and the fitted curve (`Fit::of`: Nelder–Mead from nine starts, the original project's `fit.py`,
+  ported): `fog + G·(w·sp((log E − e₀)/w) − c·v·sp((log E − e₁)/v))`, with `sp(u) = ln(1 + eᵘ)`. That is a toe that
+  becomes the straight line, and a shoulder that takes `c` of the gradient away. Middle grey sits 1.2 log E (Zone V,
+  four stops over Zone I) above the speed point at fog + 0.1, which is where Kodak's Tri-X 400 curve, in lux·s, puts
+  it, on ISO 400's 0.8 / 400 lux·s. The browser takes the derived model from `GET /api/stocks/{id}` and hands it to
+  the packer, which stays synchronous: an edit naming a stock not yet fetched packs without it, and draws again once it
+  arrives.
+- **Rendering.** An edit names a stock by its id in `Monochrome.film`, where a film class would be. The sensitivity
+  takes the class's place in black and white's table. `stock = [1, toe at, toe width, shoulder strength]` and
+  `shoulder = [at, width]` reach the develop pass, which bends exposure after grain (`develop/stock.wgsl`) by the
+  curve's shape, scaled to a slope of 1 at grey. So the deepest shadows flatten into fog, and the grain with them; the
+  highlights go over the shoulder; and grey and the midtone slope are kept. The print puts the fog half a stop over
+  the tone map's black point (`tone_params`): the black point moves to the curve's floor, Blacks still moves it from
+  there, and the steepness follows the narrower range. The gradient itself is the print's. This applies to a RAW
+  only: a developed file keeps its own tones, and takes just the sensitivity.
+- **A stock the install lacks** (an edit made where the stock was, opened where it isn't, or a build without `film`)
+  is kept in the edit, and the edit isn't rendered (§4, "What an edit needs"). The incomplete-edit panel offers to
   import its file (with `/help/stocks`, the short version of STOCKS.md), or to edit without it.
 
-*Named products use their own data.* Generic items (the film classes, the developer kinds) may rest on
-assumptions; anything carrying a product name rests on that product's own sheet or a published standard, and a
-stock whose sheet does not cover what the model needs is refused rather than completed.
+*Named products use their own data.* Generic items, such as the film classes and the developer kinds, may rest on
+assumptions. Anything carrying a product's name rests on that product's own sheet or a published standard, and a stock
+whose sheet doesn't cover what the model needs is refused rather than completed.
 
 **Colour film, spectrally** (module `film`). `crate::slide` renders a colour reversal stock from its datasheet
 alone: each layer's spectral sensitivity, the three characteristic curves and each dye's spectral density,
@@ -768,14 +769,15 @@ use the synthetic one in `crates/color/testdata/`). It was built on FUJICHROME P
 4. The dye amounts that read those densities through **ISO 5-3's Status A spectral products**, by Newton's method.
 5. The slide on the sheet's ISO 3664 light table (CIE D50), the eye adapted to it (Bradford), on the display.
 
-Both ISO tables are licensed and stay **out of the public repository and image**. The owner found them: Status A
-in ANSI/ISO 5-3-1995 (ANSI/NAPM IT2.18-1996, table 3: log₁₀ spectral products at 10 nm, with slopes beyond each
-listed range; ISO 5-3:2009 keeps the same 10 nm values), and ISO sensitometric daylight in ISO 7589-1984, table 1
-(D55 × the ISO standard lens, 350–690 nm; 0 beyond, where Provia's layers see nothing and the eye under 0.1 % of
-a lux) — the current edition is ISO 7589:2002; its daylight table is still to be compared. With both: a metered
-middle grey in ISO daylight renders [0.074, 0.080, 0.089] — equal Status A densities of about 1.1, slightly cool
-on the D50 light table. They are
-read at run time from the operator's own files, named by `TONALITY_STATUS_A` and `TONALITY_ISO_DAYLIGHT`
+Both ISO tables are licensed, and stay **out of the public repository and image**. The owner found them: Status A in
+ANSI/ISO 5-3-1995 (ANSI/NAPM IT2.18-1996, table 3: log₁₀ spectral products at 10 nm, with slopes beyond each listed
+range; ISO 5-3:2009 keeps the same 10 nm values), and ISO sensitometric daylight in ISO 7589-1984, table 1 (D55 × the
+ISO standard lens, at 350–690 nm, and 0 beyond, where Provia's layers see nothing and the eye sees under 0.1 % of a
+lux). The current edition is ISO 7589:2002; its daylight table is still to be compared. With both, a metered middle
+grey in ISO daylight renders [0.074, 0.080, 0.089]: equal Status A densities of about 1.1, slightly cool on the D50
+light table.
+
+They are read at run time from the operator's own files, named by `TONALITY_STATUS_A` and `TONALITY_ISO_DAYLIGHT`
 (`Densitometer::parse`, `parse_spectrum`). Tests run the mechanics through a stand-in densitometer and D55
 (`slide::stand_in_standards`), which render no real slide.
 
@@ -797,18 +799,22 @@ that counts. This replaced the first arrangement, where those controls reached t
 neutral rendering — which meant that at a full Amount, Contrast, Blacks, Whites, Highlights, Shadows and the
 curve did nothing at all while still moving. Exposure worked throughout, since it is the film's exposure.
 
-*Which side holds what, and why.* `pack` is compiled to wasm so the browser packs the same uniforms, and the
-browser must hold no ISO table. So a stock splits in two. The **profile** — the response table and the three
-offsets, all a standard touches — is measured on the server from the operator's files, cached per stock
-(`tonality_worker::stocks`, in memory and under `cache/stocks`; about four seconds, a quarter of a million dye
-solves; `PROFILE_VERSION` in its name, so a changed chain measures again) and served by
-`GET /api/stocks/{id}/profile`, the numbers beside it in `GET /api/stocks/{id}` (`slide`); the browser fetches the
-table once per stock and uploads it straight to the GPU (bindings 6 and 7 of the develop pass). Neither standard can be recovered from it: it is a table of colours and three numbers. Everything else
-— the sheet's sensitivities and the scene's light — is public, so `exposure_lut` is built per edit on whichever
-side is rendering. A deployment without the two files still imports, lists and hands back a colour stock's
-file, but renders none: `GET /api/stocks/{id}` then has `slide: null`, the worker answers 409, and an edit naming
-the stock is an edit missing it ("What an edit needs") — not shown, with the panel offering to edit without it
-(film rendering on its per-channel curves), and the Colour film section saying why.
+*Which side holds what, and why.* `pack` is compiled to wasm so that the browser packs the same uniforms, and the
+browser must hold no ISO table. So a stock is split in two:
+
+- **The profile**, meaning the response table and the three offsets (everything a standard touches), is measured on
+  the server from the operator's files. It takes about four seconds, a quarter of a million dye solves, and is cached
+  per stock (`tonality_worker::stocks`, in memory and under `cache/stocks`, with `PROFILE_VERSION` in its name, so a
+  changed chain measures again). `GET /api/stocks/{id}/profile` serves it, and `GET /api/stocks/{id}` its numbers
+  (`slide`). The browser fetches the table once per stock and uploads it straight to the GPU (bindings 6 and 7 of the
+  develop pass). Neither standard can be recovered from it: it is a table of colours and three numbers.
+- **Everything else**, the sheet's sensitivities and the scene's light, is public, so `exposure_lut` is built per edit,
+  on whichever side is rendering.
+
+A deployment without the two files still imports, lists and hands back a colour stock's file, but renders none.
+`GET /api/stocks/{id}` then has `slide: null`, the worker answers 409, and an edit naming the stock is an edit missing
+it ("What an edit needs"). It isn't shown: the panel offers to edit without it (film rendering on its per-channel
+curves), and the Colour film section says why.
 
 Edges, stated: a spectrum is what its sheet shows and nothing more. A graph that has reached zero inside its own
 range is zero past it ("zero stays zero", the owner's rule); one still above zero where it ends short of
@@ -817,33 +823,39 @@ range is zero past it ("zero stays zero", the owner's rule); one still above zer
 table at the display's white, so the slide keeps its density: a slide's middle grey is darker than Tonalité's
 neutral rendering of the same exposure, as it is on a light table.
 
-**Alternative processes** (`Monochrome.process`, Black and white → Print, `tonality_color::process`, `develop/process.wgsl`; module `film`). Black and white printed
-as a **cyanotype** or made as a **tintype**, each in colours computed from a model of its materials under D65, not
-picked. A cyanotype is Prussian blue formed in cotton-rag paper (reflectance 0.80 → 0.86 across the spectrum); its
-absorbance is a broad band centred at 700 nm (σ 110 nm) over a weak 15 % everywhere, and its peak density is solved
-so the print's visual density reaches the ≈ 1.3 measured on cyanotypes — the band's shape decides the colour, the
-measurement the range. The photo's luminance picks a density by Beer–Lambert, per channel. A tintype is collodion
-silver (a warm grey, 30 % → 50 % reflectance) beside black japan (4 %), mixed additively, about 3.5 stops. Each
-process's lightest surface is shown at 0.9 of white. Generic processes, so the materials are approximations of
-their published characteristics, every number in `process.rs`. Checked: `cyanotype_is_prussian_blue_on_white` (deepest
-tone hue 249°, visual Dmax 1.30), `tintype_is_warm_silver_on_black`, parity cases `cyanotype` and `tintype` (ΔE 0).
-Not yet: digital negatives for real cyanotypes, which need a step tablet scan.
+**Alternative processes** (module `film`; `Monochrome.process`; Black and white → Print; `tonality_color::process`,
+`develop/process.wgsl`). Black and white is printed as a **cyanotype** or made as a **tintype**, each in colours
+computed from a model of its materials under D65, not picked by hand.
 
-**Grain.** `EditParams.grain { amount, size }` makes each spot's exposure flicker as a negative's grains make
-it, before the tone map, in colour or black and white, on a RAW or a developed file (`develop/grain.wgsl`). The
-noise is procedural, not a stored map: two octaves of value noise — clumps at the grain's size, grains at half
-of it — whose lattice values come from an integer hash of the pixel's place in the whole frame (pcg2d, from
-Jarzynski and Olano's 2020 JCGT paper), four 16-bit uniforms summed to a near-Gaussian value. Integer maths and
-an exact multiply make it the same on every GPU: parity's grain cases are identical between browser and server.
-Interpolated value noise is divided by its own spread at that position, so the lattice leaves no pattern of
-stronger and weaker grain. Position is the frame's: the develop pass adds `MaskParams.frame`'s offset, so a
-loupe tile's grain is the export's at the same pixels.
+- **A cyanotype** is Prussian blue formed in cotton-rag paper, whose reflectance runs from 0.80 to 0.86 across the
+  spectrum. Its absorbance is a broad band centred at 700 nm (σ 110 nm) over a weak 15 % everywhere. Its peak density
+  is solved so that the print's visual density reaches the ≈ 1.3 measured on cyanotypes: the band's shape decides the
+  colour, and the measurement the range. The photo's luminance picks a density by Beer–Lambert, per channel.
+- **A tintype** is collodion silver (a warm grey, from 30 % to 50 % reflectance) beside black japan (4 %), mixed
+  additively, over about 3.5 stops.
+- Each process's lightest surface is shown at 0.9 of white. These are generic processes, so the materials approximate
+  their published characteristics; every number is in `process.rs`.
+- **Checked:** `cyanotype_is_prussian_blue_on_white` (the deepest tone's hue is 249°, its visual Dmax 1.30),
+  `tintype_is_warm_silver_on_black`, and the parity cases `cyanotype` and `tintype` (ΔE 0).
+- **Not yet:** digital negatives for real cyanotypes, which need a step tablet scan.
 
-Size is a grain on a 35 mm negative, 5–40 µm (`Grain::microns`, doubling every third of the slider), turned into
-pixels from the frame's long edge at each rendering, so grain keeps its share of the picture at every size.
-Where an octave is finer than a pixel, its lattice is the pixels and its strength falls with grain size over
-pixel size — Selwyn's law, granularity × √(area seen) constant — so the proxy shows what a scaled-down export
-would, and the full-size export shows the grain itself.
+**Grain.** `EditParams.grain { amount, size }` makes each spot's exposure flicker as a negative's grains do, before the
+tone map, in colour or black and white, on a RAW or a developed file (`develop/grain.wgsl`).
+
+- **The noise is procedural**, not a stored map: two octaves of value noise, with clumps at the grain's size and grains
+  at half of it. The lattice values come from an integer hash of the pixel's place in the whole frame (pcg2d, from
+  Jarzynski and Olano's 2020 paper in JCGT): four 16-bit uniform values summed to a near-Gaussian one.
+- **The same on every GPU**, thanks to integer maths and an exact multiply: parity's grain cases are identical between
+  the browser and the server.
+- **No pattern.** Interpolated value noise is divided by its own spread at that position, so the lattice leaves no
+  pattern of stronger and weaker grain.
+- **The frame's position.** The develop pass adds `MaskParams.frame`'s offset, so a loupe tile's grain is the
+  export's at the same pixels.
+- **Size** is a grain on a 35 mm negative, from 5 to 40 µm (`Grain::microns`, doubling every third of the slider),
+  turned into pixels from the frame's long edge at each rendering, so the grain keeps its share of the picture at
+  every size. Where an octave is finer than a pixel, its lattice is the pixels, and its strength falls with the
+  grain's size over the pixel's (Selwyn's law: granularity × √(area seen) is constant). So the proxy shows what a
+  scaled-down export would, and the full-size export shows the grain itself.
 
 **Halation** (`Film.halation`, Film → Halation). Light that crossed the emulsion reflects off the back of the film
 base and exposes the red-sensitive bottom layer again: a red glow just beside bright things. Without an
