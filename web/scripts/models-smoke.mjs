@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Settings → Models (DESIGN.md §12, "Models"): the models Tonalité can run, each with what it enables, its licence
 // and whether this server has it — from the API, and as Settings shows them.
 //

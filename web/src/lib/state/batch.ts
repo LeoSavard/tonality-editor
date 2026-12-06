@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 /**
  * Sync across a selection (DESIGN.md §15, "Presets, copy and paste, sync"): one change — a pasted look, a preset —
  * applied to several photos' edits, each saved as its own version through the same API the editor saves with,

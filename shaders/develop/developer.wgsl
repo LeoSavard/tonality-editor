@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Black and white's developer (DESIGN.md §7, "Developers"; `tonality_color::developer`): adjacency, development
 // and compensation, on the film's exposure before the tone map. Works in log exposure, stops from middle grey.
 

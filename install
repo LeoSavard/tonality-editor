@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # ./install — ask which parts of Tonalité to build, build that image, write its compose file, start it, and
 # remember the answers for the next run (docs/INSTALL.md, section 2; docs/INTEGRATION-PLAN-3.md).
 #
@@ -862,7 +862,7 @@ if [[ -n "$published" ]]; then
   if docker pull "$published"; then
     docker tag "$published" "$tag"; pulled=1
   else
-    say "It couldn't be pulled (a private repository needs docker login ghcr.io); building instead."
+    say "It couldn't be pulled; building instead."
   fi
 fi
 if (( ! pulled )); then

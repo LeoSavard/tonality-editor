@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // A 3D LUT's table, sampled by tetrahedral interpolation (Kasson, Nin, Plouffe and Hafner, 1995): the cube
 // around the point is split along its grey diagonal into six tetrahedra, and the point is weighted over the
 // four corners of the one it is in, so a grey stays on the table's greys. `tonality_color::lut::sample` is the

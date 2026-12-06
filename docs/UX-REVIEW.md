@@ -1,6 +1,6 @@
 # Usability review (2026-11-16)
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Can a lay person — someone who has never used a RAW editor — open a photo, make it look better, keep the result and
 find it again, without help? Measured with a crawler and read against established practice; nothing in this

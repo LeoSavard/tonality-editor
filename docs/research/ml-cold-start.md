@@ -1,6 +1,6 @@
 # Tonalité ML: where a cold start goes, what is kept now, and how a model is added
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 > Handed back from the ML lab with its patches on 2026-12-02, and kept as it was written. The lab was the ML core
 > outside this repository (`crates/ml`, `crates/ml-models`, `addons/`), with the same paths. Paths under

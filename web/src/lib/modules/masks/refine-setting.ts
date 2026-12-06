@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Whether "ML-assisted masks" also refines the subject's edge (module `masks`, the add-on `matte-vitmatte`): off,
 // the refinement is a second step the person asks for ("Refine edges"), as most first masks are good enough; on,
 // both run at once (the owner, 2026-12-04). Kept per device, as other view preferences are.

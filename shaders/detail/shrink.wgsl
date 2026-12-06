@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: detail/common.wgsl
 // Detail band d = fine − coarse, soft-thresholded per channel and added to the accumulated details.
 // a = luma threshold at full strength, b = chroma threshold (both already scaled by this band's noise level);

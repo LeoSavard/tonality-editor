@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 What the editor has to say about this photo's edit, above its tools: no WebGPU here, a newer Tonalité's edit, a folder it
 can't write in, changes restored from this device or left from before another device saved, a sidecar saved for
 another file, a save that branched. Each says what happened and what can be done about it. -->

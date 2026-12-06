@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The whole-frame maps' size. Texture, Clarity and Dehaze read maps made from the whole frame averaged down
 //! by a whole number, so a tile and the browser's proxy read the same picture of it.
 

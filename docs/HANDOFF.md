@@ -1,28 +1,71 @@
 # Handoff
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-Where the work stands, what waits on the owner, and what comes next, in order. Read this first; then
-ARCHITECTURE.md (the code map) and DESIGN.md (the specification). Last updated 2026-12-02.
+Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-06.
 
 ## What this repository is
 
-The **core** of Tonalité, cut from the original project (`/home/leosavard/Claude/sidecar`, branch `light-model`
-at 57cc893, left untouched): the raw developer, one person, folders, one process. Everything else the original
-had — Immich, sign-in, model masks, depth, colour film, merges, soft proofing, migrations, the phone app — is
-listed in MODULES.md with where it lives and where it would plug back in. The repository is
-`LeoSavard/tonality-editor` on GitHub (private); work lands on `main` through pull requests.
+Tonalité, a RAW developer used from a web browser, at
+[LeoSavard/tonality-editor](https://github.com/LeoSavard/tonality-editor). The repository has been **public since
+2026-12-04**. Work lands on `main` through pull requests.
 
-**The integration plan ([INTEGRATION-PLAN.md](INTEGRATION-PLAN.md)) has run to its STOP line**: the left-out
-modules come back onto the core one pull request each, behind cargo features (MODULES.md, "How a module comes
-back"). Where it stands is the next section.
+It began as the core of the original project (the repository `LeoSavard/sidecar-immich`, branch `light-model` at
+57cc893, left untouched): the raw developer alone, for one person, over folders. The original's other features then came
+back as modules, one pull request each, behind cargo features: look LUTs, soft proofing, virtual copies, film,
+uploads, Immich, model masks and depth effects. The multi-frame merges came back as developer tools. What stayed
+out, and why, is in MODULES.md.
 
-**Part 2 under way:** see "where it stands" below.
+The three integration plans that brought them back are finished ([INTEGRATION-PLAN.md](INTEGRATION-PLAN.md),
+[part 2](INTEGRATION-PLAN-2.md), [part 3](INTEGRATION-PLAN-3.md), the installer). Production is an installed build
+of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
+ROADMAP.md.
 
-**What comes next is [INTEGRATION-PLAN-2.md](INTEGRATION-PLAN-2.md)**: deleting history from a node, then film
-(stocks as imported data files), model masks, depth effects and Immich, an audit, and the switch of the
-deployed image. It records the owner's decisions of 2026-11-11.
+## Tonalité 0.1.2 (2026-12-06)
 
+The owner asked for the documentation to be finished, merged, and released as 0.1.2.
+
+- **In it, since 0.1.1:** the ML lab's work and the owner's ML decisions (#31, #32: BiRefNet HR at 2048 where it
+  fits, Refine edges as its own step, BiRefNet lite in full precision, the CPU where the GPU has no room); every file
+  saying who wrote it; the documentation rewritten in plain sentences and brought up to date; the single file attached
+  to each release, with libjpeg and libgomp linked in so it runs beyond Ubuntu.
+- **Checked before tagging (RTX A4000):** fmt; Clippy core, full and ML; tests core and full; `npm run check` and
+  `npm test`. Not run: the full release check (hours), the software-renderer tests, `cargo deny` (CI runs it on the
+  tag).
+- **The tag runs, for the first time,** the `binary` workflow's new steps: building with `TONALITY_STATIC_LIBS=1`, and
+  attaching the file to the release.
+
+## Plainer docs, and the repository made public (2026-12-05), branch `plain-docs`
+
+- **Every file says who wrote it**, in a line after its licence line: "Part of Tonalité, by LeoSavard on GitHub:
+  https://github.com/LeoSavard/tonality-editor" (the owner approved the wording on 2026-12-05). Files holding others'
+  work name them instead: the seven vkdt ports, the generated model graphs, the CIE tables. The generators write the
+  line, and `web/scripts/attribution.test.mjs` checks every file for it. README.md, "Who made what", says what is
+  original and what comes from others.
+- **INSTALL.md and README.md rewritten** in plain sentences: the four ways to install and which to pick, the
+  installer's questions and options, the modules and what each needs, what each way needs, when `sudo` is needed,
+  and two Mermaid diagrams (what goes in and comes out; each module's inputs and outputs).
+- **Brought up to date** for the public repository and the modules being back: ASSESSMENT.md, ROADMAP.md,
+  DESIGN.md's opening, MODULES.md's images, the three integration plans and the UX plan (each now says it is
+  finished), `deploy/compose.yaml` (the published image), and `web/README.md` (it was the Svelte CLI's template;
+  now the web app's own).
+- **Personal details trimmed** (the owner, 2026-12-05): this machine's paths, the production domain and the server's
+  layout are out of the tracked files. What agents need of them is in `CLAUDE.local.md` (loaded by Claude Code) and
+  the production history in `docs/local/production.md`; both are git-ignored. Two things stay on purpose: the XMP
+  namespace `https://sidecar.ls-tech.ca/ns/1.0/`, an identifier written into every saved edit, and the fixtures'
+  photo file names, which the release check needs. Git history still holds the earlier text.
+- **Waiting on the owner:**
+    - **The images are still private on GHCR.** Making the repository public didn't change its packages: an
+      anonymous pull of `ghcr.io/leosavard/tonality-editor:v0.1.1` answers 403. On GitHub: the package's page →
+      Package settings → Change visibility → Public. Until then the installer builds instead of pulling, and the
+      compose example's `image:` doesn't pull.
+    - **The single file on Fedora and Debian:** the `binary` workflow attaches the file to each release, built with
+      libjpeg and libgomp linked in (`TONALITY_STATIC_LIBS=1`), so it runs on any x86-64 Linux with glibc 2.35.
+      Checked by building it so in an Ubuntu 22.04 container and running it on this Fedora machine; v0.1.2 is the
+      first release built so. v0.1.1's file, attached by hand, predates this and needs Ubuntu's libjpeg.
+    - **The other documents in plain sentences:** proposed in the Claude Doc "Tonalité: plainer docs, a proposal"
+      (2026-12-04), with an order: addons/README, ASSESSMENT, STOCKS and tools/stocks first.
 ## The owner's ML decisions, built (2026-12-04), branch `install-plan`
 
 The owner decided the lab's seven questions and one more in comments on the doc "ML lab handback: seven
@@ -88,8 +131,8 @@ the two new models' credits. Each with its options and a recommendation: the own
 decisions" (claude.ai, 2026-12-03).
 
 **On the server, 2026-12-03 (RTX A4000).** Live rebuilt from `install-plan` with every module and the four add-ons
-(`./install --dir ~/tonality-live --yes --add-on depth-da3,matte-vitmatte,subject-hr,subject-small`; the image
-before is `previous`, `./install --back` returns to it). Its first warm-up took 163 s.
+(`./install --yes --add-on depth-da3,matte-vitmatte,subject-hr,subject-small` in the live install's folder; the
+image before is `previous`, `./install --back` returns to it). Its first warm-up took 163 s.
 
 - **Cold start:** a full mask set from a cold `tonality-ml`, live's program on a copy of live's cache
   (`crates/ml/examples/maskset.rs`, 5 runs): **8.7 s** (about 30 s before), warm 5.2 s. Subject 5.1 / 3.3 s by
@@ -106,8 +149,8 @@ before is `previous`, `./install --back` returns to it). Its first warm-up took 
   live's set with `subject-hr` is about 7.2 GB. About 9.3 of 16 GB: no ceiling needed on this GPU today.
 - **Live now makes its subject masks with `subject-hr`** (the memory plan prefers it when it fits) from the 1024 px
   the worker sends: about 1 s slower than BiRefNet lite + ViTMatte, for no gain until the worker sends 2048
-  (decision 6). Taking it off live until then is `./install --dir ~/tonality-live --yes --add-on
-  depth-da3,matte-vitmatte,subject-small`.
+  (decision 6). Taking it off live until then is `./install --yes --add-on
+  depth-da3,matte-vitmatte,subject-small` in the live install's folder.
 - **Fixed on the way:** the installer stopped at the first add-on, the lab's recipes now leaving their references
   beside the graph (kept in `<install>/addons/references/`, tested); `tonality-ml check` said to delete sound kernels
   when only a precision limit failed (each finding has its own sentence now).
@@ -226,7 +269,7 @@ owner: a look on the phone itself; whether to mark where the loupe looks with a 
 The owner's goal: replicate a camera's rendering 1:1 when wanted, go well past it (dramatic or subdued) otherwise,
 film-simulation-like looks made in-house, no maker profiles inside Tonalité. The study behind it is
 `docs/research/{camera-colour-fit,camera-rendering-model,rendering-pipeline}.md` (the `tonality-camfit` tool, run on
-the owner's whole library; records on `/mnt/scratch/camfit/library`) and the Claude Doc "A unified rendering pipeline
+the owner's whole library; its records stay on this machine's scratch drive) and the Claude Doc "A unified rendering pipeline
 for Tonalité". The plan is nine stages in three bands (scene, look, display).
 
 Owner's decisions (2026-11-30): colour independent of contrast **stays in the tone pad** (X, Y); the perceptual
@@ -248,7 +291,7 @@ Built, each with Rust reference, GPU test and parity case (all 43 cases pass in 
 
 Grading stays after the tones, as planned. Open: an "update to the current version" action for an old edit (today
 only Reset gets there); whether bright scenes want the old curve (the owner preferred it on both bright photos).
-The live install runs on the GPU again since the reboot; rebuild with `./install --dir ~/tonality-live --yes --build`.
+The live install runs on the GPU again since the reboot; rebuild it with `./install --yes --build` in its folder.
 
 ## Integration plan, part 3: the installer (2026-11-15)
 
@@ -376,77 +419,48 @@ white and Film to be merged and for an overall look at the logic and UI/UX with 
   decided: precise terms stay, with a glossary and its formulas; the website is rebuilt modular, as the core is
   (Part A). Owner answered every decision 2026-11-18.
 
-## Production is Tonalité, install ~/tonality-live (2026-11-21)
+## Production (since 2026-11-19)
 
-After the rename, at the owner's call, production moved to a tonality install: `~/tonality-live` (project
-`tonality-live`, `tonality.install`, `tonality.toml`), image `tonality:installed-tonality-live`, port 8090 on every
-address, still at **sidecar.ls-tech.ca** (the DNS and the VPS's Caddy are the owner's to rename). Its state volume
-`tonality-live_state` is a copy of `sidecar-live_state` (155 files, the same secret key, so no one was signed out),
-its editing folder a copy of `~/sidecar-live/editing` (4 files).
+Production is an install of this repository made with `./install`, with every module and the add-ons in use. Where
+it runs, its address and how to go back are in this machine's notes, which are not in git (`CLAUDE.local.md`). How
+it got there, and what was learnt on the way:
 
-- **Going back:** `docker compose -f ~/tonality-live/compose.yaml stop`, then
-  `docker compose -f ~/sidecar-live/compose.yaml start` (stopped, kept, its volumes untouched).
-- **Found on the way:** the copied config named `web_root = "/usr/share/sidecar/web"`, which the renamed image
-  doesn't have: the API answered and the pages were 404 for about five minutes, until the path was fixed. The
-  server now falls back to `/usr/share/tonality/…` for an old path that is missing (`renamed_path`), and a switch is
-  checked on the page itself, not only `/api/health`.
+- **2026-11-21, after the rename:** production moved to a `tonality` install. Its state volume is a copy of the
+  previous one, with the same secret key, so no one was signed out. **Found on the way:** the copied configuration
+  named `web_root = "/usr/share/sidecar/web"`, which the renamed image doesn't have, so the API answered but the
+  pages were 404 for about five minutes, until the path was fixed. The server now falls back to
+  `/usr/share/tonality/…` for an old path that is missing (`renamed_path`), and a switch is checked on the page
+  itself, not only on `/api/health`.
+- **2026-11-19, the core takes over** from the original project's build, at the owner's request, with the libraries
+  writable as before. Production's state was converted, in a copy, to the core's layout (each `assets/*.json`'s
+  `users` → `access/`, `immichAssetId` → `immich-assets/`; `users/` → `desk/`), keeping the secret key and the
+  sessions. The old stack was stopped, not removed, and both of production's volumes were backed up first. An edit
+  saved by the new build is process version 11, which the old build opens read-only. **Found on the way:** the
+  installer wrote `0.0.0.0:` for "every address", which Docker binds on IPv4 only; the first swap gave the public
+  site a 502 and was rolled back within minutes. It now writes no address (both families), and `dev/test-install`
+  checks it.
 
-## Production is the core, UX build (2026-11-19), superseded by the section above
+## Step E: the owner's install, beside production (2026-11-16)
 
-At the owner's request, **sidecar.ls-tech.ca is served by this build**: install `~/sidecar-live` (project
-`sidecar-live`, `./install` answers in its `tonality.install`), image `tonality:installed-sidecar-live` from `ux-build`,
-port 8090 on every address (the VPS's Caddy dials this machine's tailnet name, over IPv6), the libraries
-**writable** as production had them, the editing folder `~/sidecar-live/editing` (production's four files, copied).
+Before the switch, an install of everything (HEIC on) ran beside production, on its own port and state, with the
+libraries mounted **read-only** and a copy of production's `tonality.toml` (`worker_url` removed, `secure_cookies`
+moved under `[immich]`).
 
-- **State carried over:** production's `sidecar_sidecar-state`, converted in a copy to the core's layout (each
-  `assets/*.json`'s `users` → `access/`, `immichAssetId` → `immich-assets/`; `users/` → `desk/`), the secret key
-  and the sessions kept, so no one is signed out. Production's own volumes are untouched.
-- **The old stack is stopped, not removed:** `sidecar-sidecar-api-1` and `-worker-1` (`sidecar:local`).
-  **Going back:** `docker compose -f ~/sidecar-live/compose.yaml stop`, then
-  `docker compose -f ~/Claude/sidecar/deploy/local/compose.yaml start`. An edit saved by the new build is process
-  version 11, which the old build opens read-only.
-- **Backups:** `~/tonality-backups/2026-11-19/` (both production volumes, step E's state and files).
-- **Found on the way:** the installer wrote `0.0.0.0:` for "every address", which Docker binds on IPv4 only; the
-  first swap gave the public site a 502 and was rolled back within minutes. It now writes no address (both
-  families); `dev/test-install` checks it.
-- Step E's install (`~/sidecar-core`, 8082, read-only) still runs beside it, on its own state.
-
-## Step E: the owner's install, beside production (2026-11-16) — STOP, for the owner to look
-
-Running: project `sidecar-core`, `~/sidecar-core/` (`compose.yaml`, `tonality.install`, `tonality.toml`),
-**http://127.0.0.1:8082**, image `tonality:installed-sidecar-core` (everything, HEIC on, built here).
-
-- `tonality.toml` is a copy of production's `deploy/local/tonality.toml` with `worker_url` removed and
-  `secure_cookies` moved under `[immich]` (true, as production); `allow_path_open = false` and the roots'
-  `moves_files` now mean what they meant there.
-- The two libraries mounted **read-only** at production's paths (`/mnt/storage/Photography/Library`,
-  `/mnt/storage/immich_library/library` at `/data/library`); the editing folder is a new, empty, writable
-  `~/sidecar-core/editing` (production's is its `tonality-photos` volume, not touched).
-- A fresh state volume (`sidecar-core_state`); the NVIDIA GPU; the admin key and the standards mounted read-only
-  from `~/.config/sidecar/`; the stocks imported from `~/.config/sidecar/stocks/` (HP5 Plus, Tri-X 400, Tri-X
-  320, SFX 200, copied from `testdata/cache/stocks/`; Provia waits on question C). On Immich's network
-  `immich_default`, as production.
-- Checked: the server reports all seven modules; it reaches production's Immich (a wrong key is refused by Immich);
-  the sign-in page (`testdata/cache/shots/step-e-signin.png`). Production's containers, volumes and Immich were not
-  touched (`sidecar-sidecar-*` up 6 days throughout). No one has signed in: that needs the owner's key.
-- Published on loopback only: with `secure_cookies = true` a browser keeps the session cookie only over HTTPS or
-  on localhost. From another device: `ssh -L 8082:127.0.0.1:8082 <server>`, then http://localhost:8082 (WebGPU
-  works there too).
-- **Read-only, checked on a copy first** (the step C test install re-run with `read_only=1`): an edit shows
-  "Tonalité can't write in this photo's folder, so edits here can't be saved. Give the account Tonalité runs as write
-  access to it." and nothing is written (`testdata/cache/shots/install-readonly.png`).
-- **Not done, on purpose:** no export to Immich and no import into Immich (both would write to the real library).
-- **Going back:** `docker compose -f ~/sidecar-core/compose.yaml down` stops it (add `-v` to drop its volumes);
-  production is unchanged. The swap itself is the owner's to do or to ask for.
-- **Upgraded to the UX build on 2026-11-19, at the owner's request:** `./install --dir ~/sidecar-core --yes --build`
-  from `ux-build` at 5330869, every answer kept (`tonality.install` and `tonality.toml` unchanged, same volumes); the
-  image before is `tonality:previous-sidecar-core`, so `./install --dir ~/sidecar-core --back` returns to it.
+- **Checked:** the server reported all seven modules; it reached production's Immich (a wrong key is refused); the
+  sign-in page showed. Production's containers, volumes and Immich were not touched.
+- **Published on loopback only:** with `secure_cookies = true`, a browser keeps the session cookie only over HTTPS
+  or on localhost. From another device: `ssh -L <port>:127.0.0.1:<port> <server>`, then `http://localhost:<port>`
+  (WebGPU works there too).
+- **Read-only, checked on a copy first:** an edit shows "Tonalité can't write in this photo's folder, so edits here
+  can't be saved. Give the account Tonalité runs as write access to it." and nothing is written.
+- **Not done, on purpose:** no export to Immich and no import into Immich; both would write to the real library.
+- Upgraded to the UX build on 2026-11-19 with `./install --yes --build`, every answer kept.
 
 **GitHub Actions minutes ran out on 2026-11-16, until 2026-12-01.** Until then every check runs locally and
 commits stay local, pushed in bulk afterwards. The image workflow dispatched on `install-plan` (run 43927692656)
 had published the core image (`:install-plan`) and was building the full one when the minutes ran out; whether
-`:install-plan-full` was published is to be checked. A pull needs `docker login ghcr.io` (the repository is
-private); this machine is not logged in.
+`:install-plan-full` was published is to be checked. A pull needed `docker login ghcr.io` (the repository was
+private then); this machine was not logged in.
 
 Found on the way: `./install --config` with the configuration in the install folder deleted it (fixed, tested).
 Real runs of the installer since step C: a second run that keeps the answers with one change (`--set read_only=1`,
@@ -663,7 +677,7 @@ depth, model masks, Immich, migrations (MODULES.md) — the STOP list, waiting o
 `editor-smoke.mjs` on both builds after each phase (exit 0); `lut-smoke.mjs` 7/7; `proof-smoke.mjs` 8/8 with
 ghostscript's SWOP (`testdata/cache/icc/default_cmyk.icc`); `copies-smoke.mjs` 10/10. Merges have no smoke
 script: `tonality-dev align` and `pano` were run on copies of the library's D3 panorama
-(`testdata/cache/merge/pano/`, LSP_1020–1023). Screenshots of each module in the full build and of its
+(`testdata/cache/merge/pano/`, four frames). Screenshots of each module in the full build and of its
 absence in the core: `testdata/cache/shots/phase{0,1,2,3}-*`, `phase4-pano-d3.jpg`.
 
 **Adapted from the full build's code, and why** (details in each pull request):
@@ -696,9 +710,9 @@ core's 416 (`DEVELOP_UNIFORM_BYTES`), its generated `develop_params.wgsl` 84 lin
 `crates/color/film-data/`, and `FilmSection.svelte` (288). Part of the uniform difference belongs to the other
 left-out modules (depth, model masks), not film alone.
 
-## State, verified
+## State at the cut (2026-11-11)
 
-At the last commit:
+What was verified when the core was cut. The latest checks are in the dated sections above.
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings` and `cargo test --workspace` pass,
   on the GPU and on the software renderer (`TONALITY_GPU=none`).
@@ -715,12 +729,11 @@ At the last commit:
 ## How to work
 
 ```sh
-cd /home/leosavard/Claude/sidecar-core
-# the core build, then the full build (every module back so far; docs/MODULES.md)
-./dev/run sh -c 'cargo fmt --all --check && cargo clippy --workspace --exclude tonality-ml --all-targets -- -D warnings && cargo test --workspace --exclude tonality-ml'
-./dev/run sh -c 'cargo clippy --workspace --exclude tonality-ml --all-targets --features tonality/full,tonality-devtools/full -- -D warnings && cargo test --workspace --exclude tonality-ml --features tonality/full,tonality-devtools/full'
-# tonality-ml (module `masks`) on its own: burn is slow to build and nothing else depends on it
-./dev/run sh -c 'cargo clippy -p tonality-ml --all-targets -- -D warnings && cargo test -p tonality-ml'
+# from this checkout: the core build, then the full build (every module; docs/MODULES.md)
+./dev/run sh -c "cargo fmt --all --check && cargo clippy --workspace --exclude 'tonality-ml*' --all-targets -- -D warnings && cargo test --workspace --exclude 'tonality-ml*'"
+./dev/run sh -c "cargo clippy --workspace --exclude 'tonality-ml*' --all-targets --features tonality/full,tonality-devtools/full -- -D warnings && cargo test --workspace --exclude 'tonality-ml*' --features tonality/full,tonality-devtools/full"
+# tonality-ml (module `masks`) and the models' crates on their own: burn is slow to build and nothing else needs it
+./dev/run sh -c "cargo clippy -p 'tonality-ml*' --all-targets -- -D warnings && cargo test -p 'tonality-ml*'"
 ./dev/run sh -c 'cargo deny --all-features check licenses'
 ./dev/run sh -c 'cd web && npm run -s generate && npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json --output machine && npm run -s build && npm test'
 git status --short   # generate must leave nothing modified
@@ -766,9 +779,9 @@ photos both called `pair.NEF` under `alice/a` and `alice/b`), the server with `t
 root holding `IMG_1768.CR2`, `d5test_3085.RAF` and `survey_5285.NEF`. `immich-source-smoke.mjs` expects its photo to
 have no sidecar yet: remove the `.xmp` a previous run left in the copy before running it again.
 
-## Waiting on the owner
+## Waiting on the owner (colour and tone, since 2026-11-11)
 
-Colour and tone are decided by eye.
+Colour and tone are decided by eye. Newer questions are in the dated sections above.
 
 1. **Keep detail** — decided 2026-11-11: it is part of Highlights (none at 0, all at −100, linear), and the
    slider is gone. DESIGN.md §7 "Light, by region".
@@ -953,18 +966,25 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 3. Pipeline cache and a device-sized proxy (PORTABILITY.md, steps 2–3).
 4. macOS and Windows binaries (`.github/workflows/binary.yml` builds Linux only).
 5. The browser-alone local backend (SERVERLESS.md, "Suggested order").
-6. Ratings, flags and keywords in the XMP, and a filtering grid (ROADMAP.md, 9).
+6. Ratings, flags and keywords in the XMP, and a filtering grid (ROADMAP.md, 8).
 
 ## Documents
 
 | | |
 |---|---|
-| ASSESSMENT.md | Tonalité against Lightroom, feature by feature and by method |
-| ARCHITECTURE.md | Where things live; adding a develop control; testing pitfalls |
+| README.md | What Tonalité is, how to install it, and who made what |
+| INSTALL.md | The four ways to install, the installer's questions and options, the modules, what each way needs |
+| ARCHITECTURE.md | Where things live; adding a develop control; the traps and testing pitfalls |
 | DESIGN.md | The specification |
-| INSTALL.md | One binary, the container, from source |
-| MODULES.md | What the core left out, and how it would come back |
-| PORTABILITY.md | Rendering without NVIDIA: measured, done, left to do |
-| SERVERLESS.md | The single binary; the browser-alone design |
+| STYLE.md | The rules every screen follows: tokens, states, components, the phone's layout |
+| MODULES.md | The modules present, the add-ons, what stayed out, and the rules a module follows |
+| ../addons/README.md | How add-ons are built, which model answers a task, and how to add a model |
+| STOCKS.md | From a film datasheet to a stock file |
+| ASSESSMENT.md | Tonalité against Lightroom, feature by feature and by method |
 | ROADMAP.md | The longer view |
+| PORTABILITY.md | Rendering without NVIDIA: measured, done, and left to do |
+| SERVERLESS.md | The single file, and the design for the browser alone |
+| INTEGRATION-PLAN.md, -2, -3; UX-PLAN.md, UX-REVIEW.md | Finished plans and the review behind the UX plan, kept as records |
+| research/ | Studies: what was measured or tried, and what was found |
+| prompts/ | Briefs given to other sessions (the ML lab) |
 | history/ | The original project's build log, roadmap and replaced design sections |

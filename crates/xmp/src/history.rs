@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Edit history: every saved edit is a node in a tree kept inside `sc:Sidecar`, so it travels with the photo.
 //!
 //! The root is the untouched original, holding the complete default parameters it was created with; every

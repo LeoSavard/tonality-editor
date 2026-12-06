@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 The tone curve (DESIGN.md §7, module 4): the hand-drawn curve. -->
 <script lang="ts">
 	import CurveEditor from '$lib/ui/CurveEditor.svelte';

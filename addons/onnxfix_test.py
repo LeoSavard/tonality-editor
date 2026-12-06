@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 """Each fix of onnxfix.py and each line of its check, on a tiny graph.
 
     python -m unittest onnxfix_test              in a Python with onnx and numpy (the export images have both)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Crop, straighten, keystone and quarter turns (DESIGN.md §15), as one projective map that every renderer
 //! shares: the editor's view pass, its histogram, and the worker's export, preview and loupe.
 //!

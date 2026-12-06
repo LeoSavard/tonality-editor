@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # Kodak's datasheets draw their graphs as vector paths: read the curves straight from them (pdftocairo -svg), a
 # graph's frame giving its axes. Tri-X 320 and 400 (F-4017, Feb 2016): spectral sensitivity on page 7, and
 # characteristic curves in D-76 at 6, 8, 10 and 12 minutes (400: page 8, top left; 320: page 9, bottom left).

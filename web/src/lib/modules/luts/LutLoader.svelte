@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Loading the LUT an edit names, from the incomplete-edit overlay (module `luts`): the same .cube file uploaded
 here. A LUT is known by its file's hash, so another file is another look and is not taken in its place. -->
 <script lang="ts">

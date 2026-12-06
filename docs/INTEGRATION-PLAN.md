@@ -1,6 +1,10 @@
 # Integration plan — the modules come back onto the core
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
+
+**Finished.** Its phases 0–4 were merged as pull requests #1–#6, and what lay past its STOP line went into
+[part 2](INTEGRATION-PLAN-2.md). It is kept as a record. The repository it names, `LeoSavard/immich-editor-core`,
+is now [LeoSavard/tonality-editor](https://github.com/LeoSavard/tonality-editor), public since 2026-12-04.
 
 Written 2026-11-11 for whoever carries it out (an agent on this machine). Work top to bottom. Each phase is one
 branch and one pull request in `LeoSavard/immich-editor-core`. **Stop at the line marked STOP** and report; what
@@ -8,9 +12,8 @@ lies past it needs decisions that are not yours to make.
 
 ## 0. What this is, in five lines
 
-- **The core** is this repository (`/home/leosavard/Claude/sidecar-core`, GitHub `LeoSavard/immich-editor-core`,
-  private): the raw developer alone. It was cut from the full build and then reshaped.
-- **The full build** is `LeoSavard/sidecar-immich` (`/home/leosavard/Claude/sidecar`, `origin/main` at 4eba68d).
+- **The core** is this repository (GitHub `LeoSavard/immich-editor-core` when this was written, then private): the raw developer alone. It was cut from the full build and then reshaped.
+- **The full build** is `LeoSavard/sidecar-immich` (its checkout beside this one, `origin/main` at 4eba68d).
   It runs in production. It equals the core's starting point plus one research document.
 - **The goal:** the core becomes the base; every module the core left out comes back *on top of it*, one at a
   time, so shared code exists once. When "core plus all modules" matches the full build, the deployed image
@@ -23,13 +26,13 @@ lies past it needs decisions that are not yours to make.
 
 Read `CLAUDE.md`, `docs/HANDOFF.md` and `docs/ARCHITECTURE.md` first. Then:
 
-1. **The full build is read-only.** Never commit, push, or edit in `/home/leosavard/Claude/sidecar` or on
-   `sidecar-immich`. Read its code with `git -C /home/leosavard/Claude/sidecar show origin/main:<path>` (the
+1. **The full build is read-only.** Never commit, push, or edit in its checkout or on
+   `sidecar-immich`. Read its code with `git -C <its checkout> show origin/main:<path>` (the
    working tree there may be on another branch). Copying its code here is the point: same owner, same licence.
 2. **Never touch** the containers `sidecar-serve-main` and `sidecar-sidecar-*`, the Immich containers, or
-   anything under `/mnt/storage/` (read only). Never assume port 8090 or 8091; `./dev/serve` prints its port.
+   the user's photo libraries (read only). Never assume port 8090 or 8091; `./dev/serve` prints its port.
 3. **Build and test only in the dev container:** `./dev/run <command>`. The shell's working directory resets
-   between commands, so start each with `cd /home/leosavard/Claude/sidecar-core &&`.
+   between commands, so start each with `cd <this checkout> &&`.
 4. **Licensing** as in `CLAUDE.md`. Each returning module brings its third-party projects back into `NOTICE`
    and the hand-kept part of `THIRD_PARTY_NOTICES.md` (the full build's copies have the text), and must pass
    `cargo deny check licenses`.
@@ -90,7 +93,6 @@ last commit" and the list of modules in and out).
 ## 3. The gate (run all of it before every pull request)
 
 ```sh
-cd /home/leosavard/Claude/sidecar-core
 ./dev/run sh -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
 ./dev/run sh -c 'cargo clippy --workspace --all-targets --features tonality/full,tonality-devtools/full -- -D warnings && cargo test --workspace --features tonality/full,tonality-devtools/full'
 ./dev/run sh -c 'cargo deny check licenses'

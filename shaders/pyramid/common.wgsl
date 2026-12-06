@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Burt and Adelson's pyramid ("The Laplacian Pyramid as a Compact Image Code", IEEE Trans. Communications,
 // 1983): the 5-tap binomial kernel [1 4 6 4 1] / 16, separable. Used to reduce (blur, then keep every other
 // sample) and to expand (insert zeros, then blur, times 4) — the pair whose difference is a Laplacian level,

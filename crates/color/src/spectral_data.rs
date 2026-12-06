@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor); the tables are the CIE's standard data as published by the GitHub organisation colour-science (https://github.com/colour-science/colour).
+// Part of Tonalité, by LeoSavard on GitHub. The tables are the CIE's standard data, taken from colour-science on GitHub: https://github.com/colour-science/colour
 //! CIE data at 380–730 nm in 10 nm steps, as colour-science 0.4.7 (BSD-3-Clause) distributes it: the CIE 1931
 //! 2° standard observer's colour-matching functions, the D65 illuminant and the CIE daylight basis functions
 //! S0, S1, S2 (CIE standard data), exported from colour-science's tables. Used by crates/color/src/spectral.rs.

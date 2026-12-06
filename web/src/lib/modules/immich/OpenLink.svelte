@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Home → Open from Immich (module `immich`): a photo link pasted from Immich opens that photo here. Shown only to a
 signed-in person, since the link is opened with their Immich account. -->
 <script lang="ts">

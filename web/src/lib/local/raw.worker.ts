@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // LibRaw in a Web Worker, so unpacking a RAW (half a second to a few seconds on a phone) never stalls the page.
 // The module is web/libraw's build of LibRaw and the server's shim; see ./raw.ts for what comes back.
 //

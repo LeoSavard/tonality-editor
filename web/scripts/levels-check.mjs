@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The browser's clip level (web/src/lib/gpu/levels.ts) on the synthetic mosaic `clip_level_matches_the_browser`
 // in crates/engine/src/ingest.rs builds, which asserts the same numbers. Run with Node 22.18 or later (it strips
 // the TypeScript types itself):  node web/scripts/levels-check.mjs

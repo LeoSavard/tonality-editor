@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Lens blur and haze by distance in the browser (module `depth`): the same composed WGSL the worker runs
 // (crates/engine/src/depth.rs), over the proxy after the lens pass, into a texture develop reads instead. The
 // uniform comes from the Rust packing through WebAssembly (ColorPacker.packDepth). Runs when a depth setting,

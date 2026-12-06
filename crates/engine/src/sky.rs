@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The sky mask (DESIGN.md §15, "Sky"): where the depth model puts the far plane, refined to the photo's own
 //! edges by the guided filter.
 //!

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: ingest/common.wgsl
 // Proxy-resolution X-Trans demosaic: each 3×3 block (five greens, two reds, two blues on the vkdt block phase)
 // becomes one RGB pixel. Full-resolution X-Trans demosaicing is a separate path.

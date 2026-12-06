@@ -1,30 +1,33 @@
 # Tonalité — system design
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-The specification of the core: what each part does and why. Where the code and this text disagree, the code
-wins and this text is the bug. ARCHITECTURE.md says where things live; HANDOFF.md where the work stands. The
-original project's build log, plan-era sections and Immich design are in `history/`; the modules the core left
-out are listed in MODULES.md. Sections 4–9, 11 and 14–15 were written for the original and still describe the
-core's rendering; where they mention a dropped module (Immich, models, film stocks, merges, soft proofing,
-migrations), that part does not apply here.
+This is the specification of Tonalité: what each part does, and why. If the code and this document disagree, the
+code is right and this document needs fixing. ARCHITECTURE.md says where things live, and HANDOFF.md says where the
+work stands.
+
+Sections 4–9, 11, 14 and 15 were written for the original project, and still describe how Tonalité renders. Most of
+the features they mention have come back as modules (MODULES.md): Immich, the model masks, film, soft proofing,
+and the merges as developer tools. Two never came back, so what they say about them doesn't apply: process-version
+migrations, and film stocks written as code (a stock is now a file you import, STOCKS.md). The original's build
+log, its plan-era sections and its Immich design are in `history/`.
 
 ## 0. Summary
 
-One program, `tonality serve`, in one process:
+Tonalité is one program, `tonality serve`, running as one process with three parts:
 
-- **The web app** — SvelteKit. Opens a photo from a folder or by path, renders a 16-bit linear proxy through a
-  WGSL develop pipeline in WebGPU, computes the histogram on the GPU.
-- **The api** — Rust (axum). Folders and photos, the XMP sidecars (the only code that writes into a photo
-  folder), history, presets, exports with progress over SSE.
-- **The worker** — Rust, on a loopback port of its own. LibRaw decode plus wgpu (Vulkan, Metal or Direct3D 12):
-  ingest (highlight reconstruction, demosaic, proxy), 1:1 loupe tiles, full-resolution export, a server-side
-  preview for browsers without WebGPU.
+- **The web app**, in SvelteKit. It opens a photo from a folder or by path, renders a 16-bit linear proxy through a
+  WGSL develop pipeline in WebGPU, and computes the histogram on the GPU.
+- **The api**, in Rust (axum). It handles the folders and photos, the XMP sidecars, the history, the presets, and
+  exports, with their progress over SSE. Its XMP writer is the only code that writes into a photo folder.
+- **The worker**, in Rust, on a loopback port of its own. It decodes with LibRaw and renders with wgpu (Vulkan,
+  Metal or Direct3D 12): the ingest (highlight reconstruction, demosaic, proxy), 1:1 loupe tiles, the
+  full-resolution export, and a preview rendered on the server for browsers without WebGPU.
 
-One rule holds the design together: **every develop module is written once in WGSL** and runs both in the
-browser (WebGPU) and on the machine (wgpu). Preview and export are the same code, so what was approved on screen
-is what gets rendered. It ships as one binary with the web app compiled in, or as a container image
-(SERVERLESS.md, INSTALL.md).
+One rule holds the design together: **every develop module is written once, in WGSL**, and runs both in the browser
+(WebGPU) and on the machine (wgpu). Preview and export are the same code, so what was approved on screen is what
+gets rendered. Tonalité ships as one file with the web app compiled in, or as a container image (SERVERLESS.md,
+INSTALL.md).
 
 ## 2. Topology
 
@@ -35,131 +38,191 @@ browser ──HTTP(S)──▶ tonality serve ── api ──loopback──▶
                                   the configured folders (roots)
 ```
 
-Tonalité has no sign-in: it listens on loopback unless told otherwise, and anything reaching it from another
-machine goes through something that authenticates (INSTALL.md).
+Tonalité has no sign-in of its own. It listens on loopback unless told otherwise, and anything that reaches it from
+another machine must go through something that checks who is asking (INSTALL.md).
 
-**The XMP writer** is the only code path that writes into a photo folder:
+**The XMP writer** is the only code path that writes into a photo folder. It works in four steps:
 
-1. `realpath(target)` resolves under a configured root; no symlink leaves it.
-2. The target ends in `.xmp` and its original exists as a regular file.
-3. Write `.<name>.xmp.tmp-<random>` with `O_EXCL` in the same directory, `fsync`, `rename()` over the target,
-   `fsync` the directory.
-4. The writer exposes no delete, truncate, or chmod.
+1. `realpath(target)` must resolve inside a configured root, and no symlink may lead out of it.
+2. The target must end in `.xmp`, and its original must exist as a regular file.
+3. It writes `.<name>.xmp.tmp-<random>` with `O_EXCL` in the same directory, calls `fsync`, `rename()`s it over the
+   target, and calls `fsync` on the directory.
+4. It offers no delete, truncate or chmod.
 
-It still holds write access to directories, so filesystem snapshots of the photo folders are the real safety net.
+It still holds write access to the directories, so filesystem snapshots of the photo folders are the real safety
+net.
 
 ## 3. Opening a photo
 
-A photo is opened from a **root** — a folder named on the command line (`tonality serve ~/Pictures`) or in
-`[[roots]]` of the configuration (`deploy/tonality.toml.example`). The home page browses the roots
-(`/api/folders`, `/api/folders/{root}/list`) and lists recent photos; opening one
-(`POST /api/folders/{root}/open`) admits it and the editor loads `/edit/{assetKey}`. `GET /open?path=<absolute
-path>` does the same for a path inside a root, for scripts, a file manager's "Open with", and the smoke tests
-(`crates/api/src/folders.rs`). A path outside every root is refused.
+A photo is opened from a **root**: a folder named on the command line (`tonality serve ~/Pictures`), or in
+`[[roots]]` in the configuration (`deploy/tonality.toml.example`).
 
-`assetKey` is the SHA-1 of the original's bytes, so a byte-identical copy is the same photo; its edit is found
-by path, beside it (§4).
+- The home page browses the roots (`/api/folders`, `/api/folders/{root}/list`) and lists recent photos. Opening one
+  (`POST /api/folders/{root}/open`) admits it, and the editor loads `/edit/{assetKey}`.
+- `GET /open?path=<absolute path>` does the same for a path inside a root. It serves scripts, a file manager's
+  "Open with", and the smoke tests (`crates/api/src/folders.rs`). A path outside every root is refused.
 
-**From Immich** (module `immich`). With a root's `immich_prefix` naming where Immich keeps the folder it mounts, a
-photo is opened from Immich by a pasted link (`/open?immich=<asset id>`), or a share (`/open?sha1=…&name=…`; on an
-iPhone through a shortcut the person builds once, `/setup` walks them through it with this server's address):
-by its id; else by checksum (exact bytes, internal library); else Immich's filename search, RAWs first. Its
-`originalPath` maps to the mounted file, which is admitted like a folder's photo — the same key (the original's
-SHA-1) and the same sidecar whichever way it was opened. Immich's id is kept in the module's records, so a photo
-Immich's storage template moved is found again (`hooks::relocate`). An `/open` that can't open the photo answers
-with a page saying why, since it is a link the person followed. An export can go into the person's library
-(`ExportRequest.destination`: Immich, this device, both), stacked with its original, the JPEG on top; its record
-in `sc:Exports` names the Immich asset. A first sidecar beside a photo in Immich's library has Immich asked to
-discover it (at most hourly, with `[immich] admin_api_key_file`).
+`assetKey` is the SHA-1 of the original's bytes, so a byte-identical copy is the same photo. Its edit is found by
+path, beside it (§4).
 
-A share Immich can't place by checksum is looked for on disk: in the folders a root's storage template (`template`,
-as Immich writes it; `tonality-template`) gives for the capture date, by name; then by Immich's filename search;
-then by a walk of every root for the name. Given a checksum, files are hashed and the one whose bytes match wins —
-files with the same bytes are one photo. One answer opens; several, or none, go to the pick page (`/pick/<token>`),
-which lists them by name (never by path), searches by name, and — when the share came from this device — offers
+**From Immich** (module `immich`). A root's `immich_prefix` names where Immich keeps the folder that root mounts.
+With it, a photo can be opened from Immich:
+
+- by a pasted link (`/open?immich=<asset id>`);
+- or by a share (`/open?sha1=…&name=…`). On an iPhone, the share goes through a shortcut the person builds once;
+  `/setup` walks them through it, with this server's address.
+
+Tonalité finds the photo by its id; failing that, by its checksum (exact bytes, in the internal library); and
+failing that, through Immich's filename search, RAW files first. Immich's `originalPath` maps to the mounted file,
+which is admitted like any folder's photo: it gets the same key (the original's SHA-1) and the same sidecar,
+whichever way it was opened.
+
+- **Moved photos.** Immich's id is kept in the module's records, so a photo that Immich's storage template moved is
+  found again (`hooks::relocate`).
+- **A link that fails** answers with a page saying why, since the person followed it.
+- **Exports** can go into the person's library (`ExportRequest.destination`: Immich, this device, or both), stacked
+  with their original, with the JPEG on top. Their record in `sc:Exports` names the Immich asset.
+- **New sidecars.** When a first sidecar appears beside a photo in Immich's library, Tonalité asks Immich to
+  discover it, at most once an hour, with `[immich] admin_api_key_file`.
+
+A share that Immich can't place by checksum is looked for on disk, in this order:
+
+1. in the folders that a root's storage template (`template`, as Immich writes it; `tonality-template`) gives for
+   the capture date, by name;
+2. through Immich's filename search;
+3. by walking every root for the name.
+
+Given a checksum, the candidate files are hashed, and the one whose bytes match wins: files with the same bytes are
+one photo. One answer opens the photo. Several answers, or none, lead to the pick page (`/pick/<token>`). It lists
+the candidates by name (never by path) and searches by name. When the share came from this device, it also offers
 to import the shared file, which the service worker kept on the device under its checksum.
 
 **From this device** (module `intake`, with or without `immich`, which turns it on). `POST
-/api/intake?to=folder|immich&name=…`, the file as the body. `folder` writes it to the editing folder — the root with
-`intake = true`, which Immich knows nothing about — under the path its template gives for the capture date; the same
-bytes twice are one file. `immich` (module `immich` only) uploads it to the signed-in person's library and opens what
-Immich filed, once it is filed. The editing folder is bounded by `intake_limit` (4 by default in a configuration
-written by hand; `./install` asks, proposing 100; 0 for no limit, for a server whose uploads are its library): when it is full the oldest photo that has been exported goes, original and sidecar, and when
-nothing in it has been exported the import is refused — a photo never rendered elsewhere is the only copy of its
-work. The home page asks before the file picker opens. `DELETE /api/intake/folder/{key}` is the one place Tonalité
-deletes a photo, and only one inside the editing folder.
+/api/intake?to=folder|immich&name=…` takes the file as its body.
+
+- `folder` writes it to the editing folder: the root with `intake = true`, which Immich knows nothing about. It goes
+  under the path the root's template gives for its capture date, and the same bytes twice are one file.
+- `immich` (module `immich` only) uploads it to the signed-in person's library, and opens what Immich filed once it
+  is filed.
+
+The editing folder is bounded by `intake_limit`. The default is 4 in a configuration written by hand; `./install`
+asks, and proposes 100; 0 means no limit, for a server whose uploads are its library. When the folder is full, the
+oldest photo that has been exported goes, original and sidecar. When nothing in it has been exported, the import is
+refused, because a photo never rendered elsewhere is the only copy of its work. The home page asks before the file
+picker opens. `DELETE /api/intake/folder/{key}` is the one place where Tonalité deletes a photo, and only one inside
+the editing folder.
 
 ## 4. Edit state on disk
 
-- **File.** Reuse whichever sidecar exists (`DSC_1234.NEF.xmp`, then `DSC_1234.xmp`); otherwise create `DSC_1234.NEF.xmp` — the name Immich and darktable both look for.
-- **How Immich 3.1.0 finds sidecars.** Discovery checks `<original>.xmp`, then `<stem>.xmp`. It runs when a library scan imports or changes an external asset, and for every asset without a known sidecar when an admin starts the Tonalité job's *Missing* run. The `refresh-metadata` asset job only re-reads a sidecar Immich already knows about — it never discovers a new one.
-- **External library.** Immich never moves these originals, so a sidecar stays beside its RAW for good, whether or not Immich knows about it. Adding a sidecar doesn't change the RAW, so a library scan won't discover it; only a *Missing* run would.
-- **Internal library** (an iPhone ProRAW DNG, say). The storage template moves a sidecar with its original only if Immich knows about it. After creating a sidecar there, the api starts the Tonalité job's *Missing* run with an admin API key holding only `job.create`, read from a Docker secret. Runs are batched to at most one an hour and happen only after an internal-library sidecar was created. In 3.1.0 the only way to start that run is `PUT /api/jobs/sidecar { "command": "start", "force": false }`, which is marked deprecated. The api logs a failure and the setup page shows a warning, so an Immich upgrade that removes it doesn't go unnoticed. Each run queues a check for every asset Immich knows no sidecar for, in both libraries — a couple of file lookups each, but many queue jobs on a large library, hence the batching. It also makes Immich aware of Tonalité's external-library sidecars, which the `sc:Sidecar` wrapper makes harmless.
-- **Internal-library integrity report.** In 3.1.0 the untracked-files check walks the internal library and only counts originals and encoded videos as tracked, so `.xmp` files there — Tonalité's and Immich's own — can appear in that report, which offers deletion. Don't bulk-delete from it. The external library isn't scanned.
-- **One wrapper element.** Everything Tonalité writes sits inside a single `sc:Sidecar` struct. Once Immich knows about a sidecar, metadata extraction merges every tag read from it over the RAW's own tags, and prefers its dates. Top-level `sc:ModifyDate` or `sc:WhiteBalance` would surface as the standard `ModifyDate` and `WhiteBalance` tags; inside the wrapper, exiftool reports them as `TonalityModified`, `TonalityWhiteBalanceTemperature` and so on, which collide with nothing. Every `sc:` name elsewhere in this document lives inside the wrapper.
-- **Namespace.** Tonalité's own (`sc:`). Never Adobe `crs:` — the math differs, and Lightroom would misrender those values.
-- **Read–modify–write**, through Adobe's `xmp_toolkit` crate (MIT OR Apache-2.0, built on the BSD-3-Clause XMP Toolkit SDK), which already preserves unknown namespaces. Parse the whole packet, replace only the `sc:` elements Tonalité knows, keep everything else — other namespaces (Immich ratings and descriptions, darktable history) and any `sc:` elements written by a newer Tonalité.
-- **Concurrency.** ETag = SHA-256 of the canonicalized edit parameters. It excludes `sc:Exports`, so a finishing export never makes the editor's next save conflict. A save names the history node it was edited from (`base`); when that is no longer the head — another device saved in between — the save forks instead of failing, and the editor says both were kept (see *Edit history*). A bare edit without `base`, from a client that predates history, still needs `If-Match` and gets `412` with the current state.
-- **`sc:ProcessVersion`** pins the math. A pipeline change that alters output bumps it; older sidecars keep rendering with the older path until the user updates them. A sidecar with a newer ProcessVersion than the running app opens read-only with "Update Tonalité to edit this photo" — a phone can hold an old cached copy of the app.
-- **`sc:SourceSHA1`** ties the sidecar to its original and catches a sidecar left behind by a rename.
-- **Immich writes too.** When a description, date, location, rating or tag changes in Immich, it writes those fields into `<original>.xmp` — the same file — through exiftool, which preserves unknown namespaces. Tagging alone creates the file, so many RAWs will already have one. Tonalité's writer re-checks the file's size and modification time just before its rename and starts over if Immich wrote in between. A test edits a rating in Immich and asserts `sc:Sidecar` survives.
-- **Drafts.** Slider state autosaves to IndexedDB (per device, 500 ms debounce). It commits to XMP four seconds after a gesture ends (a checkpoint), on *Save*, on *Export*, and on `visibilitychange → hidden` via `fetch(…, { keepalive: true })`. Drafts also cover Safari's edge-swipe back gesture: swiping forward returns to the edit intact.
+- **The file.** Tonalité reuses whichever sidecar exists: `DSC_1234.NEF.xmp`, then `DSC_1234.xmp`. Otherwise it
+  creates `DSC_1234.NEF.xmp`, the name Immich and darktable both look for.
+- **One wrapper element.** Everything Tonalité writes sits inside a single `sc:Sidecar` struct. Once Immich knows a
+  sidecar, its metadata extraction merges every tag read from it over the RAW's own tags, and prefers its dates. A
+  top-level `sc:ModifyDate` or `sc:WhiteBalance` would surface as the standard `ModifyDate` and `WhiteBalance` tags.
+  Inside the wrapper, exiftool reports them as `TonalityModified`, `TonalityWhiteBalanceTemperature` and so on,
+  which collide with nothing. Every `sc:` name elsewhere in this document lives inside the wrapper.
+- **Its own namespace** (`sc:`), never Adobe's `crs:`: the maths differ, and Lightroom would misrender those
+  values.
+- **Read, modify, write**, through Adobe's `xmp_toolkit` crate (MIT OR Apache-2.0, built on the BSD-3-Clause XMP
+  Toolkit SDK), which already keeps unknown namespaces. Tonalité parses the whole packet, replaces only the `sc:`
+  elements it knows, and keeps everything else: other namespaces (Immich's ratings and descriptions, darktable's
+  history) and any `sc:` elements written by a newer Tonalité.
+- **Concurrency.** An edit's ETag is the SHA-256 of its canonicalized parameters. It leaves out `sc:Exports`, so a
+  finishing export never makes the editor's next save conflict. A save names the history node it was edited from
+  (`base`). When that node is no longer the head, because another device saved in between, the save forks instead
+  of failing, and the editor says both were kept (see "Edit history"). A bare edit without `base`, from a client that
+  predates the history, still needs `If-Match`, and gets `412` with the current state.
+- **`sc:ProcessVersion`** records the rendering an edit was made under (§8, "An edit and the rendering it was made
+  under"). A sidecar with a newer ProcessVersion than the running app opens read-only, saying "Update Tonalité to
+  edit this photo", since a phone can hold an old cached copy of the app.
+- **`sc:SourceSHA1`** ties the sidecar to its original, and catches a sidecar left behind by a rename.
+- **Immich writes to the same file** (module `immich`). When a description, date, location, rating or tag changes in
+  Immich, it writes those fields into `<original>.xmp` through exiftool, which keeps unknown namespaces. Tagging alone
+  creates the file, so many RAW files already have one. Tonalité's writer checks the file's size and modification
+  time again just before its rename, and starts over if Immich wrote in between. A test edits a rating in Immich and
+  checks that `sc:Sidecar` survives.
+- **Drafts.** The sliders' state is saved to IndexedDB as you go, per device, after 500 ms without change. It is
+  committed to the XMP four seconds after a gesture ends (a checkpoint), on *Save*, on *Export*, and when the page is
+  hidden (`visibilitychange → hidden`, through `fetch(…, { keepalive: true })`). Drafts also cover Safari's
+  edge-swipe back gesture: swiping forward returns to the edit intact.
+
+**How Immich finds sidecars** (module `immich`; Immich 3.1.0):
+
+- **Discovery** checks `<original>.xmp`, then `<stem>.xmp`. It runs when a library scan imports or changes an
+  external asset, and for every asset without a known sidecar when an admin starts the Tonalité job's *Missing* run.
+  The `refresh-metadata` asset job only re-reads a sidecar Immich already knows; it never discovers a new one.
+- **The external library.** Immich never moves these originals, so a sidecar stays beside its RAW for good, whether
+  or not Immich knows it. Adding a sidecar doesn't change the RAW, so a library scan won't discover it; only a
+  *Missing* run would.
+- **The internal library** (an iPhone ProRAW DNG, for example). The storage template moves a sidecar with its
+  original only if Immich knows the sidecar. So after creating a sidecar there, the api starts the Tonalité job's
+  *Missing* run, with an admin API key that holds only `job.create`, read from a Docker secret. Runs are batched to
+  at most one an hour, and happen only after an internal-library sidecar was created. In 3.1.0, the only way to start
+  that run is `PUT /api/jobs/sidecar { "command": "start", "force": false }`, which is marked deprecated. The api logs
+  a failure and the setup page shows a warning, so an Immich upgrade that removes it doesn't go unnoticed. Each run
+  queues a check for every asset Immich knows no sidecar for, in both libraries: a couple of file lookups each, but
+  many queued jobs on a large library, hence the batching. It also makes Immich aware of Tonalité's sidecars in the
+  external library, which the `sc:Sidecar` wrapper makes harmless.
+- **The internal library's integrity report.** In 3.1.0, the untracked-files check walks the internal library and
+  counts only originals and encoded videos as tracked. So `.xmp` files there, Tonalité's and Immich's own, can appear
+  in that report, which offers to delete them. Don't bulk-delete from it. The external library isn't scanned.
 
 ### Edit history
 
-Every save is a version of the photo's edit, kept as a tree in `sc:Sidecar/sc:History` (`tonality_xmp::history`),
-so it travels with the file, survives a reinstall, moves with it under Immich's storage template, and is the
-same on every device. `sc:Edit` stays the full current edit — the history's head — so anything that reads
-only it is unaffected.
+Every save is a version of the photo's edit. The versions are kept as a tree in `sc:Sidecar/sc:History`
+(`tonality_xmp::history`), so the history travels with the file: it survives a reinstall, moves with the file under
+Immich's storage template, and is the same on every device. `sc:Edit` stays the full current edit, the history's
+head, so anything that reads only `sc:Edit` is unaffected.
 
-- **Nodes.** `id` (12 hex), `parent`, `etag` (of its full edit), `created`, `kind` (`original`, `imported`,
-  `save`, `auto`), optional `label`, `user` and `session`, and `delta`: the root (`id = original`) holds the
-  complete default parameters it was created with; every other node only the fields that differ from its
-  parent (objects recurse, arrays and scalars are replaced whole). XMP has no null, so fields a node turns
-  off are listed in `removed`. A few hundred bytes per node; five versions of an iPhone HEIC's edit came to
-  12 KB of sidecar. Ids, ETags and labels are in the XMP reader's string list — hex like `12e456…` would
-  otherwise come back as a float.
-- **Saving.** `PUT …/edit { edit, base, checkpoint, session }`. From the head, a save adds a child. From an
-  older node, it adds a child there: editing an old version branches and discards nothing. A save identical
-  to its base just moves the head there.
-- **Checkpoints.** The editor saves four seconds after a gesture ends. A checkpoint folds into the head
-  instead of adding a node when the head is this session's own checkpoint, under three minutes old,
-  unlabelled, not exported, childless, and the new changes go on adjusting a setting that checkpoint already
-  adjusted (Temperature, Tint and as-shot count as one white balance; the lens strengths as one lens
-  correction). Whatever else changed in the same pause folds in with it: white balance tweaked three times
-  with exposure nudged in between is one step, while exposure then contrast alone is two. The three minutes
-  run from the step's first checkpoint, so a step can't grow forever. A fold that leaves the node equal to
-  its parent (an undo) removes the step.
-- **Other operations.** `GET …/history` returns every node with its full edit and the exports made from it;
-  `POST …/history/checkout { node }` makes a version (or the original) current; `PUT …/history/{node}/label`
-  names one. Opening another version saves unsaved changes first.
-- **What an edit needs** (`tonality_color::needs`; decided by the owner, 2026-11-12). The core renders an edit
-  completely or not at all. `EditParams::needs` lists what it needs beyond the core: a module (`film` for a
-  negative or a stock, `luts` for a LUT, `masks` for a model mask's layer), and a stock's file or a LUT that this
-  install must have. The worker refuses to preview, export or render a loupe of an edit missing any of them (`409`,
-  with the list), and a thumbnail of one is a grey tile saying it is incomplete. The editor draws nothing while
-  something is missing or still loading: a grey panel over the viewport names what is missing, with the module's
-  own control to load what can be loaded, and *Edit without it*, which saves `EditParams::without` (those parts
-  taken out, the rest kept) as a new version. The tools stay usable, so History can open a version that needs
-  nothing missing.
+- **Nodes.** Each node has an `id` (12 hex digits), a `parent`, an `etag` (of its full edit), `created`, a `kind`
+  (`original`, `imported`, `save` or `auto`), an optional `label`, `user` and `session`, and a `delta`. The root
+  (`id = original`) holds the complete default parameters it was created with. Every other node holds only the
+  fields that differ from its parent: objects recurse, and arrays and scalars are replaced whole. XMP has no null, so
+  the fields a node turns off are listed in `removed`. A node takes a few hundred bytes; five versions of an iPhone
+  HEIC's edit came to a 12 KB sidecar. Ids, ETags and labels are in the XMP reader's list of strings, since hex like
+  `12e456…` would otherwise come back as a float.
+- **Saving.** `PUT …/edit { edit, base, checkpoint, session }`. From the head, a save adds a child. From an older
+  node, it adds a child there: editing an old version makes a branch and discards nothing. A save identical to its
+  base just moves the head there.
+- **Checkpoints.** The editor saves four seconds after a gesture ends. A checkpoint folds into the head instead of
+  adding a node when the head is this session's own checkpoint, under three minutes old, unlabelled, not exported
+  and without children, and when the new changes go on adjusting a setting that checkpoint already adjusted.
+  Temperature, Tint and as-shot count as one white balance, and the lens strengths as one lens correction. Whatever
+  else changed in the same pause folds in with it: white balance tweaked three times, with exposure nudged in
+  between, is one step, while exposure and then contrast alone are two. The three minutes run from the step's first
+  checkpoint, so a step can't grow forever. A fold that leaves the node equal to its parent (an undo) removes the
+  step.
+- **Other operations.** `GET …/history` returns every node with its full edit and the exports made from it.
+  `POST …/history/checkout { node }` makes a version, or the original, current. `PUT …/history/{node}/label` names
+  one. Opening another version saves unsaved changes first.
+- **What an edit needs** (`tonality_color::needs`; the owner's decision). The core renders an edit completely or not
+  at all. `EditParams::needs` lists what an edit needs beyond the core: a module (`film` for a negative or a stock,
+  `luts` for a LUT, `masks` for a model mask's layer), and any stock's file or LUT that this install must have.
+  - The worker refuses to preview, export or render a loupe of an edit missing any of them (`409`, with the list),
+    and its thumbnail is a grey tile saying it is incomplete.
+  - The editor draws nothing while something is missing or still loading. A grey panel over the viewport names what
+    is missing, with the module's own control to load what can be loaded, and *Edit without it*, which saves
+    `EditParams::without` (those parts taken out, the rest kept) as a new version.
+  - The tools stay usable, so History can open a version that needs nothing missing.
 - **Deleting history.** `DELETE …/history/{node}/after` removes every descendant of a node, on every branch, and
-  makes the node current (for the photo, or for the virtual copy the key names). On the original it is the
-  reset: the photo is left with its one untouched version and `sc:Edit` at the defaults. Only descendants can
-  go — each node is stored as a difference from its parent, so removing one with anything after it would
-  change what those mean — which is why the operation is "after this node" and never "this node". What
-  points into the deleted part goes with it: a virtual copy whose head is there is removed (in every build:
-  the history keeps copies whether or not the `copies` module is in), and so are the snapshots (labels) on
-  its nodes; when deleting from a copy, the photo's own head, if it was there, moves to the node too. `sc:Exports`
-  is kept: it is about files that exist outside the sidecar. In the editor it is *Delete later versions* on a
-  version's menu, with a confirmation that names the copies and snapshots it takes and says it cannot be undone.
-- **Pruning.** Past 300 nodes, the oldest node that is not the original, the head, labelled, exported or a
-  fork point is squashed into its only child. Exports record the ETag they were made from, so the version
-  behind every export stays reachable.
-- **Editor.** A History tool shows the tree, git-style — the current version's ancestry in the first lane,
-  each branch in its own — with a plain-language summary of each step ("Exposure +0.30 EV · Whites −12",
-  read through the same slider mapping the controls use), export badges, and per version: open, compare
-  (press and hold the photo to see it), name, and *use its* white balance, light, curve, colour mixer or
-  detail in the current edit. Undo and redo are on screen too; they stay per session and per gesture.
+  makes the node current, for the photo or for the virtual copy the key names. On the original, it is the reset: the
+  photo is left with its one untouched version, and `sc:Edit` at the defaults.
+  - Only descendants can go. Each node is stored as a difference from its parent, so removing one with anything
+    after it would change what those mean. That is why the operation is "after this node", never "this node".
+  - What points into the deleted part goes with it: a virtual copy whose head is there is removed (in every build:
+    the history keeps copies whether or not the `copies` module is in), and so are the snapshots (labels) on its
+    nodes. When deleting from a copy, the photo's own head moves to the node too, if it was in the deleted part.
+  - `sc:Exports` is kept, because it is about files that exist outside the sidecar.
+  - In the editor, it is *Delete later versions* on a version's menu, with a confirmation that names the copies and
+    snapshots it takes, and says it can't be undone.
+- **Pruning.** Past 300 nodes, the oldest node that isn't the original, the head, labelled, exported or a fork point
+  is squashed into its only child. Exports record the ETag they were made from, so the version behind every export
+  stays reachable.
+- **In the editor.** The History tool shows the tree like git does: the current version's ancestry in the first
+  lane, and each branch in its own. Each step has a plain-language summary ("Exposure +0.30 EV · Whites −12"), read
+  through the same slider mapping the controls use, and export badges. For each version, you can open it, compare it
+  (press and hold the photo to see it), name it, or *use its* white balance, light, curve, colour mixer or detail in
+  the current edit. Undo and redo are on screen too; they stay per session and per gesture.
 
 ```xml
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -224,32 +287,44 @@ only it is unaffected.
 </x:xmpmeta>
 ```
 
-(`sc:MixerHue` and `sc:MixerSaturation` follow the same 8-entry order: red, orange, yellow, green, aqua, blue, purple, magenta. ETags are shortened here. The namespace URI, `https://sidecar.ls-tech.ca/ns/1.0/`, must never change.)
+`sc:MixerHue` and `sc:MixerSaturation` follow the same 8-entry order: red, orange, yellow, green, aqua, blue, purple,
+magenta. ETags are shortened here. The namespace URI, `https://sidecar.ls-tech.ca/ns/1.0/`, must never change: it is
+written into every saved edit.
 
 ## 5. Ingest and proxy (tonality-worker)
 
-On first open, cached by `assetKey + ProcessVersion + IngestGeneration`:
+The first time a photo opens, the worker ingests it, and caches the result by `assetKey + ProcessVersion +
+IngestGeneration` (`crates/engine/src/ingest.rs`):
 
-1. **Open** — LibRaw `open_file` + `unpack`. Read `black`/`cblack`, `maximum`, `cam_mul`, `pre_mul`, `rgb_cam`, DNG ColorMatrix1/2 with illuminants, CFA `filters`/`xtrans`, `flip`, ISO, lens.
-2. **Upload CFA** to the GPU as `r16uint`.
-3. **Normalize** — subtract per-site black level, divide by (white − black).
-4. **Hot and dead pixels** — replace a pixel with the median of same-colour neighbours when it deviates by more than k·σ. (LibRaw only maps bad pixels from a supplied list.)
-5. **Saturation mask** — per CFA site, raw ≥ 0.99 × white level.
-6. **Pre-WB** — multiply by as-shot `cam_mul`; demosaic algorithms assume roughly neutral input.
-7. **Demosaic** — RCD for Bayer, ported from vkdt's compute shaders; Markesteijn 3-pass for X-Trans, ported from LibRaw. Both WGSL compute (§12).
-8. **Highlight reconstruction** — rebuild clipped channels from unclipped neighbours using the mask (multi-scale inpainting, after vkdt's `hilite` module), at as-shot WB.
-   A sample counts as clipped at one level, `IngestParams::clip` (`tonality_color::levels::ingest_clip`; the
-   browser's copy is `web/src/lib/gpu/levels.ts`, held to the same numbers by `web/scripts/levels-check.mjs`):
-   98 % of the brightest sample, lowered to 98 % of any CFA colour whose samples pile up short of declared
-   (`TopOfRange`, a histogram of the top of the range). A Nikon D7000's greens stop at 0.963 while its red and
-   blue reach 1.0; under the brightest sample alone the stuck greens read as measured and a blown sun came out
-   magenta, which Highlights −100 then pulled into plain view. Of 14 test files only that one renders
-   differently (`testdata/cache/clip-fix-survey.jpg`, before | after); the others are identical bit for bit.
-9. **Undo pre-WB** — divide `cam_mul` back out, leaving camera-native linear RGB — what the client's WB module expects.
-10. **Orientation** — apply EXIF `flip`.
-11. **Session buffer** — keep the full-resolution result in VRAM (45 MP × RGBA16F ≈ 360 MB) for loupe tiles; LRU-evicted against the VRAM budget.
-12. **Downsample** — area filter in linear light to the requested long edge; alpha = fraction of clipped source pixels under each output pixel.
-13. **Pack** — RGBA16F little-endian into `/cache`, stored pre-compressed as brotli (Safari) and zstd (Chromium) so nothing is compressed per request.
+1. **Open** with LibRaw (`open_file`, `unpack`), reading `black` and `cblack`, `maximum`, `cam_mul`, `pre_mul`,
+   `rgb_cam`, the DNG's ColorMatrix1 and 2 with their illuminants, the CFA's `filters` or `xtrans`, `flip`, the ISO
+   and the lens.
+2. **Upload** the CFA to the GPU as `r16uint`.
+3. **Normalize** (`ingest/normalize.wgsl`): subtract each site's black level, and scale to [0, 1] at the sensor's
+   saturation. On a Bayer sensor, a sample far above all four same-colour neighbours two pixels away is a hot pixel,
+   and is replaced by their mean.
+4. **Reconstruct the highlights** (`ingest/hilite_*.wgsl`, ported from vkdt's `hilite` module): clipped channels are
+   rebuilt from unclipped neighbours by a multi-scale push-pull fill on the mosaic, at the as-shot white balance.
+   A sample counts as clipped at one level, `IngestParams::clip` (`tonality_color::levels::ingest_clip`; the browser's
+   copy is `web/src/lib/gpu/levels.ts`, held to the same numbers by `web/scripts/levels-check.mjs`). The level is 98 %
+   of the brightest sample, lowered to 98 % of any CFA colour whose samples pile up short of the declared maximum
+   (`TopOfRange`, a histogram of the top of the range). A Nikon D7000's greens stop at 0.963 while its red and blue
+   reach 1.0. Under the brightest sample alone, the stuck greens read as measured, so a blown sun came out magenta,
+   which Highlights −100 then pulled into plain view. Of 14 test files, only that one renders differently with this
+   rule; the others are identical bit for bit.
+5. **Demosaic.** Bayer: RCD (`ingest/rcd_*.wgsl`, ported from vkdt), which applies the as-shot white balance while it
+   interpolates (demosaic algorithms assume roughly neutral input) and divides it back out at the end. That leaves
+   camera-native linear RGB, which the client's white balance expects. X-Trans: for a proxy, each 3×3 block becomes
+   one pixel (`ingest/xtrans_bin.wgsl`); a full-resolution export uses LibRaw's own Markesteijn demosaic
+   (`crates/worker/src/export.rs`).
+6. **Mark the clipped pixels**: alpha is 1 where any sample under the pixel was at or above the clip level.
+7. **Orient** the result by the EXIF `flip`.
+8. **Keep the full resolution on the GPU** (45 MP in RGBA16F is about 360 MB) for loupe tiles. The worker keeps the
+   last two photos' buffers (`SESSION_LIMIT`).
+9. **Downsample** with an area filter, in linear light, to the requested long edge. Alpha becomes the fraction of
+   clipped source pixels under each output pixel.
+10. **Store** the proxy as RGBA16F, little-endian, in `/cache`. The api compresses it as it sends it: brotli for
+    Safari, zstd for Chromium, gzip otherwise.
 
 Wire format:
 
@@ -269,26 +344,28 @@ body: width × height × 8 bytes, row-major, top-left origin, orientation applie
 
 The client calls `queue.writeTexture({ texture }, bytes, { bytesPerRow: width * 8 }, [width, height])` — no decode, no conversion. As-shot WB, matrices, levels and EXIF come from `GET /api/assets/{key}/meta`.
 
-**Sizing.** `long_edge = min(maxViewportEdge × devicePixelRatio × 1.25, device.limits.maxTextureDimension2D, classCap)` with `classCap` = 2,560 on iPhone and 4,096 on iPad and desktop. The texture limit is a ceiling, not a target: one 4,096² RGBA16F texture is 128 MB, and the pipeline holds about two.
+**Sizing.** `long_edge = min(maxViewportEdge × devicePixelRatio × 1.25, device.limits.maxTextureDimension2D,
+classCap)`, where `classCap` is 2,560 on an iPhone and 4,096 on an iPad or a desktop. The texture limit is a ceiling,
+not a target: one 4,096² RGBA16F texture is 128 MB, and the pipeline holds about two.
 
-**Progressive.** A 768 px proxy arrives first (≈ 3 MB before compression); the full proxy swaps in when ready.
+**Progressive.** A 768 px proxy arrives first (about 3 MB before compression), and the full proxy replaces it when
+ready.
 
-**Cache generation.** `ProcessVersion` versions the develop parameters in a sidecar, and raising it marks
-every sidecar read-only to an older Tonalité — so it cannot also stand for what the pixels were decoded by.
-`INGEST_GENERATION` does that, and is bumped by any change to what ingest produces from the same original:
-demosaic, hot pixels, highlight reconstruction, orientation, the downsample. Both are in the file name.
-Without the second one, 0.2.1's fix for a HEIC being rotated 180° twice never reached a photo whose proxy had
-already been built — the name hadn't changed, so the cache kept answering, upside down. Files from an earlier
-generation can never be asked for again, so the worker sweeps them at startup. Cached metadata records the
-generation it was read under and is re-read when that differs: it holds the orientation, the oriented size
-and the AF point, which is how 0.2.2's support for the mirrored EXIF orientations (2, 4, 5, 7) reaches photos
-opened before it.
+**Cache generation.** `ProcessVersion` versions the develop parameters in a sidecar, and raising it makes every
+sidecar read-only to an older Tonalité. So it can't also stand for what decoded the pixels. `INGEST_GENERATION` does
+that: it is raised by any change to what the ingest produces from the same original (demosaic, hot pixels,
+highlight reconstruction, orientation, downsample). Both are in the cache file's name. Without the second, a fix
+for a HEIC rotated 180° twice never reached a photo whose proxy was already built: the name hadn't changed, so the
+cache kept answering, upside down. Files from an earlier generation can never be asked for again, so the worker
+sweeps them at start-up. Cached metadata records the generation it was read under, and is read again when that
+differs. It holds the orientation, the oriented size and the AF point, which is how support for the mirrored EXIF
+orientations (2, 4, 5 and 7) reached photos opened before it.
 
 **One decode per photo.** Opening a photo fans out into four requests that all want the same decode: `/open`'s
-background pre-build, the `meta` route's re-ingest pre-build, and the client's own proxy and focus fetches for
-the first paint. They are serialized on the asset key, not on key + edge, because one decode writes every size
-it was asked for — a caller waiting on a different edge of the same photo still wants that decode to happen
-once. Two decoders run at a time overall, so different photos are unaffected.
+background pre-build, the `meta` route's re-ingest pre-build, and the client's own proxy and focus fetches for the
+first paint. They wait on each other by asset key, not by key and size, because one decode writes every size it
+was asked for: a caller waiting on another size of the same photo still wants that decode to happen once. Two
+decodes run at a time overall, so other photos aren't held up.
 
 **Loupe.**
 
@@ -299,26 +376,29 @@ POST /api/assets/{key}/loupe
 200 OK   image/png   display-encoded, 8-bit, 100% scale
 ```
 
-`center` is normalized to the oriented image, so it survives proxy-size changes and, later, lens correction and crop (§15). The tile runs denoise, deconvolution and the develop modules over the region plus a margin equal to the filters' support, from the session buffer. The client asks 250 ms after the last change, and only while the loupe is open.
+`center` is relative to the oriented image, so it survives changes of proxy size, lens correction and crop (§15).
+The tile runs noise reduction, deconvolution and the develop modules over the region, plus a margin equal to the
+filters' reach, from the full-resolution buffer. The client asks for it 250 ms after the last change, and only while
+the loupe is open.
 
 ## 6. Where each stage runs
 
-| Stage | Ingest (server, once) | Preview (phone, per change) | Loupe (server, 1:1 tile) | Export (server, full res) |
+| Stage | Ingest (server, once) | Preview (browser, per change) | Loupe (server, 1:1 tile) | Export (server, full res) |
 |---|---|---|---|---|
 | Normalize, hot pixels | ● | | reuses ingest | ● |
-| Demosaic (RCD / Markesteijn) | ● | | reuses ingest | ● |
 | Highlight reconstruction | ● as-shot WB | blend via clip alpha | reuses ingest | ● final WB |
-| Denoise (à-trous wavelet) | | | ● | ● |
+| Demosaic (RCD; X-Trans binned for proxies, LibRaw's Markesteijn for export) | ● | | reuses ingest | ● |
+| Noise reduction (à-trous wavelet) | | ● when its settings change | ● | ● |
 | 1 White balance | | ● | ● | ● |
 | 2 Exposure | | ● | ● | ● |
-| 3 Camera → Rec.2020, gamut compress | | ● | ● | ● |
+| 3 Camera → Rec.2020, gamut compression | | ● | ● | ● |
 | Deconvolution (Richardson–Lucy) | | | ● | ● |
-| 4 Tone map + curve | | ● | ● | ● |
-| 5 Color mixer | | ● | ● | ● |
+| 4 Tone map and curve | | ● | ● | ● |
+| 5 Colour mixer | | ● | ● | ● |
 | Output transform | | ● | ● | ● |
 | Histogram, clip overlays | | ● | | |
 
-Modules 1–5 and the output transform are the shared WGSL. Lens correction, crop and masks slot in after V1 (§15).
+Modules 1–5 and the output transform are the shared WGSL. Lens correction, crop and masks are described in §15.
 
 ## 7. Client pipeline (WebGPU)
 
@@ -330,11 +410,20 @@ proxy bytes → sourceTex (rgba16float, immutable)
                                    pan · zoom · clip ──▶ view pass ──▶ canvas   histogram compute → bins → mapAsync → UI
 ```
 
-- **Develop pass** — full-screen triangle into `developedTex` (`rgba16float`, proxy size). At most once per animation frame, only when parameters changed.
-- **View pass** — samples `developedTex` through a `geometry: mat3x3f` transform (pan and zoom in V1; crop and straighten compose into it later), mip chain for zoom-out, applies clip overlays, sRGB-encodes, adds dither from Christoph Peters' blue-noise textures (CC0). Runs on view changes and after develop.
-- **Histogram compute** — reads `developedTex` with stride 2 on phones, 1 on desktop, after each develop; one readback in flight.
+- **Develop pass**: a full-screen triangle drawn into `developedTex` (`rgba16float`, at the proxy's size). It runs at
+  most once per animation frame, and only when the parameters changed.
+- **View pass** (`client/view.wgsl`): samples `developedTex` through pan and zoom and the `geometry: mat3x3f`
+  transform, the same projective map (crop, straighten, keystone, turns) that the worker's warp pass applies to an
+  export. It uses a mip chain for zooming out, applies the clip overlays, encodes to sRGB, and adds a triangular
+  dither of one step of the canvas's format (8-bit, or 10-bit for a half-float canvas on a deeper display). It runs
+  on view changes and after each develop.
+- **Histogram compute**: reads `developedTex` after each develop, every second pixel on a phone and every pixel on a
+  desktop, with one readback in flight at a time.
 
-Canvas: `configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), colorSpace, alphaMode: 'opaque' })`, where `colorSpace` is the user's output space (§11), not the display's gamut. Declaring sRGB on a P3 screen makes the viewport a soft proof: the OS maps it to the panel, and what is on screen is what the exported file holds.
+The canvas is configured with `configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), colorSpace,
+alphaMode: 'opaque' })`, where `colorSpace` is the user's output space, not the display's gamut. Declaring sRGB on a
+P3 screen makes the viewport a soft proof: the operating system maps it to the panel, so what is on screen is what
+the exported file holds.
 
 ```wgsl
 // shaders/client/develop.wgsl — composed from shaders/develop/*.wgsl
@@ -354,15 +443,21 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 }
 ```
 
-Module functions take their values as arguments and never read the uniform buffer themselves, so local masks (§15) can call them with per-pixel blended values. Module bypasses compile as pipeline `override` constants, so disabled modules cost nothing.
+Module functions take their values as arguments and never read the uniform buffer themselves, so local masks (§15)
+can call them with values blended per pixel. Module bypasses compile as pipeline `override` constants, so a disabled
+module costs nothing.
 
-1. **White balance.** The `color` crate (compiled to WASM) turns (Temperature K, Tint) into CIE xy on the Planckian locus offset along the isotemperature line → XYZ white → camera neutral through the XYZ→camera matrix interpolated for that temperature → multipliers = 1/neutral, normalized so G = 1. For *As shot* it runs the inverse, iterating on `cam_mul` to place the sliders.
-   **Eyedropper.** The same inverse with a picked patch as the neutral (`CameraColor::neutral_xy`, wasm
-   `sc_white_from_neutral`): a tap on the photo maps back through crop, straighten and lens correction to the
-   source texture, which is still camera RGB before white balance; the editor reads back a square about 9 CSS
-   pixels across there, leaves out pixels the ingest flagged as clipped, and sets the temperature and tint under
-   which that average is grey. Needs WebGPU (the source lives on the GPU); without it the button is hidden.
-2. **Exposure.** `2^EV`, computed on the CPU. Values above 1.0 pass through untouched.
+1. **White balance.** The `color` crate, compiled to WebAssembly, turns Temperature (K) and Tint into multipliers:
+   CIE xy on the Planckian locus, offset along the isotemperature line → an XYZ white → the camera's neutral,
+   through the XYZ → camera matrix interpolated for that temperature → multipliers of 1 / neutral, normalized so
+   that G = 1. For *As shot*, it runs the inverse, iterating on `cam_mul` to place the sliders.
+   **Eyedropper.** The same inverse, with a picked patch as the neutral (`CameraColor::neutral_xy`; in wasm,
+   `sc_white_from_neutral`). A tap on the photo maps back through crop, straighten and lens correction to the
+   source texture, which is still camera RGB before white balance. The editor reads back a square about 9 CSS
+   pixels across there, leaves out the pixels the ingest flagged as clipped, and sets the temperature and tint
+   under which that average is grey. It needs WebGPU, since the source lives on the GPU; without it, the button is
+   hidden.
+2. **Exposure.** A gain of `2^EV`, computed on the CPU. Values above 1.0 pass through untouched.
    **The camera's exposure intent.** Fujifilm's dynamic-range modes expose the sensor one stop (DR200) or two
    (DR400) under what the photographer set and brighten the JPEG by as much; developed as it stands, such a RAW
    opens that much darker than the camera showed it (measured: 2.37 stops at DR400, 1.08 at DR200, 0.14 at DR100,
@@ -372,221 +467,223 @@ Module functions take their values as arguments and never read the uniform buffe
    before an export — as the file's lens correction is (§15). Existing edits keep their exposure. Lightroom's DNGs
    of the same files carry `BaselineExposure` 0.15 + the same 1 or 2 stops, which confirms the values; Tonalité
    reads the maker note rather than that tag, whose scale is Adobe's own.
-   **Highlight blend.** Where alpha > 0, blend toward the pixel's luminance-preserving neutral by `alpha × strength`, suppressing the magenta cast WB multipliers put on reconstructed highlights. Since the bounded highlight fill (build log) there is no such cast to suppress and the blend only adds colour error, so strength is 0 and **no control sets it** (build log, 2026-10-30); an existing edit keeps the 0.5 it stored and renders as it did.
-3. **Color space.** Camera → XYZ (inverse of the interpolated XYZ → camera matrix, normalized so camera white lands on D65) then XYZ → Rec.2020, recomputed whenever WB changes. Gamut compression (distance-based, in the style of the ACES reference gamut compression) keeps saturated lights from producing negative channels.
-#### Highlights, and what it can reach
+   **Highlight blend.** Where alpha > 0, the pixel is blended toward its luminance-preserving neutral by `alpha ×
+   strength`, to suppress the magenta cast that white balance multipliers put on reconstructed highlights. Since the
+   bounded highlight fill (build log), there is no such cast to suppress, and the blend only adds colour error. So
+   its strength is 0 and **no control sets it**; an existing edit keeps the 0.5 it stored, and renders as it did.
+3. **Colour space.** Camera → XYZ (the inverse of the interpolated XYZ → camera matrix, normalized so that the
+   camera's white lands on D65), then XYZ → Rec.2020, recomputed whenever the white balance changes. Gamut
+   compression (distance-based, in the style of the ACES reference gamut compression) keeps saturated lights from
+   producing negative channels.
+   **Highlights, before process version 10,** bent the display-encoded curve, and also moved the white point (the
+   original project's `tone_curve_lut` and `highlight_reach`). The core has neither: every edit renders its
+   Highlights, Shadows and Contrast through today's light controls ("Light, per pixel" and "Light, by region",
+   below).
 
-Highlights has two halves, and before `PROCESS_VERSION` 7 it only had the first.
-
-The **LUT's bend** grades what is below white: `tone_curve_lut` lifts or lowers the curve weighted toward
-the top, with its ends pinned so nothing walks off the histogram because a slider moved
-(`the_ends_are_pinned_whatever_the_sliders_do`). That is right for a grade and useless for a recovery,
-because the tone map maps everything at or above `white_ev` to display white *before* the LUT sees it — so
-anything blown arrives as exactly 1.0, and `LUT(1) = 1`. Highlights could not move a blown highlight at all.
-
-The **white point's reach** is the other half: negative Highlights adds up to `highlight_reach_ev` (2 stops
-at −100) to the `white_ev` the curve is built on, bringing more of the scene's top end into the picture for
-the shoulder to compress. Recovery has to act on where white *is*; there is nowhere else to act from.
-
-Two stops because that is what the rendering's own defaults put past white. Clipping begins at
-`white_ev − baseline_ev` scene stops above middle grey, and the baseline (1.15) with the lower white point
-(4.5 → 3.63) moved that from **+4.50 to +2.48** — 2.02 stops, which on a frame with a blown window is the
-difference between **0.03 % and 15.4 %** of it rendering as flat white. At full travel Highlights now reaches
-all but a hundredth of a stop of it, and Whites still moves the point itself (±2 EV), so the two compose.
-
-A developed file has none of this: whatever wrote it chose where its white went, there is no scene above it
-to recover, and `display_tone` grades what is there. And an edit from before version 7 keeps the Highlights
-it was approved with — `migrate` sets its reach to zero, so the slider bends the curve and leaves the white
-point alone, exactly as it did.
-
-4. **Tone map.** Luminance Y (Rec.2020 weights) → `log2(Y / 0.18)` mapped from [BlackEV, WhiteEV] to [0, 1] → sigmoid (contrast, pivot) → user curve LUT → decode to Y′ → `rgb × Y′ / Y`, which keeps channel ratios and therefore hue. The curve is Fritsch–Carlson monotone cubic over display-encoded values, baked into 4,096 entries in an `r32float` 1D texture and interpolated manually (`r32float` isn't filterable without an optional feature). Shadows / Midtones / Highlights sliders in the UI move curve control points — the same spline.
-5. **Color mixer.** Linear → OKLab → LCh. Bands: red, orange, yellow, green, aqua, blue, purple, magenta. Raised-cosine weights span neighbouring band centres and sum to 1. `h += Σ wᵢ·hueᵢ`, `C ×= 1 + Σ wᵢ·satᵢ`, `L += Σ wᵢ·lumᵢ · smoothstep(0.02, 0.08, C)` so neutrals stay put. Back to linear.
+4. **Tone map.** Luminance Y (Rec.2020 weights) → `log2(Y / 0.18)`, mapped from [BlackEV, WhiteEV] to [0, 1] →
+   a sigmoid (contrast, pivot) → the user's curve LUT → decoded to Y′ → `rgb × Y′ / Y`, which keeps the channel
+   ratios and therefore the hue. The curve is a Fritsch–Carlson monotone cubic over display-encoded values, baked
+   into 4,096 entries in an `r32float` 1D texture and interpolated by hand, since `r32float` isn't filterable
+   without an optional feature.
+5. **Colour mixer.** Linear → OKLab → LCh, in eight bands: red, orange, yellow, green, aqua, blue, purple and
+   magenta. Raised-cosine weights span neighbouring band centres and sum to 1. `h += Σ wᵢ·hueᵢ`,
+   `C ×= 1 + Σ wᵢ·satᵢ`, and `L += Σ wᵢ·lumᵢ · smoothstep(0.02, 0.08, C)`, so that neutrals stay put. Then back to
+   linear.
 
 **Light, per pixel** (`PROCESS_VERSION` 10, `Tone::per_pixel_light`; `develop/light.wgsl`, mirrored by
 `tonality_color::params::light_stops`). Highlights, Shadows and Contrast act on each pixel's luminance alone, in
-stops from middle grey, u = log₂(Y / 0.18), on the scene's light after Clarity and Dehaze and before film, black and
-white and the tone map — one function for a RAW and a developed file, which differ only in the rendering that
-follows. A pixel is its light Y times its colour (R/Y, G/Y, B/Y): the controls choose a new Y and keep the ratios,
-as dimming or brightening real light does. The A/B of 2026-11-09 against keeping OKLab a and b instead (so a
-darkened colour stays as colourful) went this way: the owner found the ratios natural — "the light curve is fixed
-and the adjustments nudge the lightness" — and the other floating and digital.
+stops from middle grey: u = log₂(Y / 0.18). They act on the scene's light, after Clarity and Dehaze and before film,
+black and white and the tone map. It is one function for a RAW and a developed file, which differ only in the
+rendering that follows.
 
-- **Contrast** is a slope in stops per stop through grey: 1 + (stored − 1) × 0.5, so +100 is 1.5 and −70 is 0.65.
-- **Highlights** and **Shadows** change the slope of the tones past a ramp that begins ½ stop from grey and is
-  1 stop wide (a smoothstep, integrated, so the curve has no kink): Highlights −100 takes the slope to a quarter
-  above +1½ stops, darkening the bright tones and bringing what lay past white into view; Shadows +100 does the same
-  below −1½, lifting the deep shadows while black stays black. The slope never falls below a quarter of
-  Contrast's, so tones never turn over, a slider does more the further it goes, and grey stays put (all tested).
-  The strength (`LIGHT_SLOPE_RANGE`, a quarter at full travel) was set a step past the half first tried, at the
-  owner's asking, for creative room.
-- What it costs, measured with `web/scripts/tone-audit.mjs` (docs/research/tone-review-2026-11.md): within the
-  range a slider changes, a texture keeps its share of the slope — at least a quarter of its contrast — and outside
-  it nothing moves. A per-pixel control cannot both move a band and keep that band's contrast; that would take a
-  spatial filter, which the owner chose against for the light controls.
-- **No fade to neutral.** Until `PROCESS_VERSION` 11 a pixel with clipped samples around it (the ingest's
-  alpha) was faded to neutral here, whatever Highlights did to it; pulled down, a blown sky became a flat grey
-  patch. The fade is gone: a clipped area carries the colour the ingest reconstructs for it ("Clipped
-  highlights keep their colour", below).
+A pixel is its light Y times its colour (R/Y, G/Y, B/Y). The controls choose a new Y and keep the ratios, as dimming
+or brightening real light does. The owner chose this over keeping OKLab's a and b instead (so that a darkened colour
+stays as colourful), by an A/B: the ratios looked natural ("the light curve is fixed and the adjustments nudge the
+lightness"), and the other looked floating and digital.
+
+- **Contrast** is a slope, in stops per stop, through grey: 1 + (stored − 1) × 0.5. So +100 is 1.5, and −70 is 0.65.
+- **Highlights** and **Shadows** change the slope of the tones past a ramp that begins ½ stop from grey and is 1 stop
+  wide. The ramp is an integrated smoothstep, so the curve has no kink.
+  - Highlights −100 takes the slope to a quarter above +1½ stops: it darkens the bright tones and brings what lay
+    past white into view.
+  - Shadows +100 does the same below −1½ stops: it lifts the deep shadows while black stays black.
+  - The slope never falls below a quarter of Contrast's. So tones never turn over, a slider does more the further it
+    goes, and grey stays put; all three are tested.
+  - The strength (`LIGHT_SLOPE_RANGE`: a quarter at full travel) was set a step past the half first tried, at the
+    owner's request, for creative room.
+- **What it costs**, measured with `web/scripts/tone-audit.mjs` (docs/research/tone-review-2026-11.md): within the
+  range a slider changes, a texture keeps its share of the slope, at least a quarter of its contrast; outside it,
+  nothing moves. A per-pixel control can't both move a band and keep that band's contrast. That would take a spatial
+  filter, which the owner chose against for the light controls, except for Highlights (below).
+- **No fade to neutral.** Until `PROCESS_VERSION` 11, a pixel with clipped samples around it (the ingest's alpha) was
+  faded to neutral here, whatever Highlights did to it, so a blown sky pulled down became a flat grey patch. The fade
+  is gone: a clipped area carries the colour that the ingest reconstructs for it ("Clipped highlights keep their
+  colour", below).
 
 **Light, by region** (`PROCESS_VERSION` 11; `light_apply`'s `detail`, `local_detail` in `develop/local.wgsl`).
-Bringing Highlights down is done by region: it is the spatial filter the per-pixel control cannot do without.
-It began as a slider of its own (Keep detail, 0…100); the owner judged it on real photographs, found it did its
-job at every setting, and asked for it to be part of Highlights — none at 0, all of it at −100, in a line
-between. An edit that stored `keepDetail` loads; the field is ignored.
+Highlights brings the light down by region: it is the spatial filter the per-pixel control can't do without. It began
+as a slider of its own, Keep detail (0 to 100). The owner judged it on real photographs, found it did its job at every
+setting, and asked for it to be part of Highlights: none of it at 0, all of it at −100, and a straight line between.
+An edit that stored `keepDetail` still loads; the field is ignored.
 
-- **The model.** A pixel's luminance is illumination times reflectance (Land's Retinex; Durand & Dorsey 2002 for
-  the base/detail split). In stops that is a sum: u = base + detail. The base is the clarity band's self-guided
-  filter of the source's log luminance (He, Sun & Tang 2010; the map Texture and Clarity already build), which
-  follows strong edges; the detail is what is left, limited to ±`LOCAL_LIMIT` stops as Clarity's is.
+- **The model.** A pixel's luminance is illumination times reflectance (Land's Retinex; Durand and Dorsey, 2002, for
+  splitting base and detail). In stops, that is a sum: u = base + detail. The base is the clarity band's self-guided
+  filter of the source's log luminance (He, Sun and Tang, 2010; the map that Texture and Clarity already build),
+  which follows strong edges. The detail is what is left, limited to ±`LOCAL_LIMIT` stops, as Clarity's is.
 - **The control.** w = clamp(−Highlights / 100, 0, 1) (`light_uniform`, tested by
-  `highlights_down_keeps_detail_in_proportion`). The Highlights ramp reads u − w·detail in place of u, and the
-  pixel keeps its own u under everything else: v = (1 + c)·(u + h·ramp(u − w·detail) + s·ramp(−u)). At w = 1 the
-  amount Highlights takes off is set by the illumination and the surface's contrast is carried over — less light
-  on that part of the scene, the darkroom's burn. Shadows, Contrast and Highlights above 0 stay per pixel.
-- **Measured** (`light_by_region_keeps_a_regions_texture`): a ±0.15-stop ripple 2½ stops over grey under
-  Highlights −100 keeps 41 % of its displayed swing per pixel and all of it by region (more than at rest, since
-  the tone map is steeper where the region now sits), the region's level lands within 0.01 stop of the per-pixel
-  one, and a dark region across a hard edge moves by less than 0.02 stop. In the editor
-  (`web/scripts/light-region-smoke.mjs`, `hilite-d5-sky-8pc.NEF`): Highlights −100 darkens the frame and the
-  areas bright at rest keep 87 % of their fine contrast.
-- **Cost.** Highlights below 0 is one more reason to build the local-contrast map (`local[2]`); the browser and
+  `highlights_down_keeps_detail_in_proportion`). The Highlights ramp reads u − w·detail in place of u, and the pixel
+  keeps its own u under everything else: v = (1 + c)·(u + h·ramp(u − w·detail) + s·ramp(−u)). At w = 1, the illumination
+  sets how much Highlights takes off, and the surface's contrast is carried over: less light falls on that part of
+  the scene, as in the darkroom's burn. Shadows, Contrast, and Highlights above 0 stay per pixel.
+- **Measured** (`light_by_region_keeps_a_regions_texture`): under Highlights −100, a ±0.15-stop ripple 2½ stops over
+  grey keeps 41 % of its displayed swing per pixel, and all of it by region (more than at rest, since the tone map is
+  steeper where the region now sits). The region's level lands within 0.01 stop of the per-pixel one, and a dark
+  region across a hard edge moves by less than 0.02 stop. In the editor (`web/scripts/light-region-smoke.mjs`), on a
+  frame with a bright sky, Highlights −100 darkens the frame, and the areas that were bright at rest keep 87 % of
+  their fine contrast.
+- **The cost.** Highlights below 0 is one more reason to build the local-contrast map (`local[2]`). The browser and
   the server build it the same way, and the `light-region` parity case holds them to it.
 
-**Clipped highlights keep their colour** (`INGEST_GENERATION` 6; `hilite_fill` in `ingest/common.wgsl`, the
-`hilite_*` passes). A clipped photosite recorded a floor, not a value. The reconstruction (vkdt's push-pull
-pyramid, BSD-2-Clause) gathers the colour of what was measured around the clip and fills the clipped samples
-from it; the develop pass then treats the result as any other pixel. Two things made a grey patch of a blown
-sky under Highlights −100: the fade above, and a fill that did nothing while one channel was still measured.
+**Clipped highlights keep their colour** (`INGEST_GENERATION` 6; `hilite_fill` in `ingest/common.wgsl`, and the
+`hilite_*` passes). A clipped photosite recorded a floor, not a value. The reconstruction (vkdt's push-pull pyramid,
+BSD-2-Clause) gathers the colour of what was measured around the clip, and fills the clipped samples from it; the
+develop pass then treats the result as any other pixel. Two things used to turn a blown sky into a grey patch under
+Highlights −100: the fade described above, and a fill that did nothing while one channel was still measured.
 
-- **Whose colour.** The pyramid's average is weighted by brightness (the fourth power of the brightest channel
-  over white, carried in alpha): the colour that continues into a clip is that of its bright rim — the sky next
-  to the sun, not the roofline under it.
-- **The model.** In white-balanced units a pixel is a·u + b: a share a of the surrounding colour u plus a share
-  b of the light source itself, which is neutral there (the dichromatic reflection model, Shafer 1985). 0 ≤ a ≤ 1
-  and b ≥ 0: a clip is at least as bright as its rim, and what it adds beyond the rim's colour is source light,
-  so a sky whitens toward the sun instead of staying one blue.
-- **The fit.** a and b are a regularised least-squares fit to the channels that were measured, at full weight
-  up to the clip level (fading them near it threw information away and drew a yellow-green ring round the sun
-  on `survey_5285.NEF`). A clipped channel is a floor: the one the fit leaves furthest below its recorded value
-  joins the fit at that value, and afterwards every channel is at least what was recorded. With nothing
-  measured, the surrounding colour plus as much source light as meets every floor. The result is bounded at
-  `HILITE_HEADROOM` (16) times the clip level.
-- **Measured** (`tonality-dev hilite-truth`: clip a well-exposed frame artificially and compare with what was
-  there; mean relative error over the pixels at ≥ 0.9 of the clip, two exposures of four files, before → now):
-  0.0188 → 0.0142, 0.0765 → 0.0798, 0.0229 → 0.0308, 0.0143 → 0.0171, 0.0071 → 0.0063, 0.0199 → 0.0184,
-  0.0298 → 0.0435, 0.0310 → 0.0384. Mixed, and the test favours a pure ratio by construction (it scales a
-  diffuse scene, which has no source light in it). The fade it replaces was 2 to 4 times worse than any fill.
-  The choice among fills was made on real clips: `hilite-d5-sky-8pc`, `-doorway-4pc`, `-window-10pc`,
-  `_D5N3075.NEF`, `survey_5285.NEF`, `d5test_3085.RAF`.
-- **What it cannot do.** The colour inside a clip is an estimate from its rim; it is plausible, not measured. A
-  wholly clipped core far from any rim (the sun's disc on `survey_5285.NEF`) comes out white with a hard edge.
-  Propagating inward in stages, each ring fitted to the one outside it, is the next step if that edge matters.
+- **Whose colour.** The pyramid's average is weighted by brightness: the fourth power of the brightest channel over
+  white, carried in alpha. So the colour that continues into a clip is that of its bright rim: the sky next to the
+  sun, not the roofline under it.
+- **The model.** In white-balanced units, a pixel is a·u + b: a share a of the surrounding colour u, plus a share b of
+  the light source itself, which is neutral there (the dichromatic reflection model, Shafer, 1985). 0 ≤ a ≤ 1 and
+  b ≥ 0: a clip is at least as bright as its rim, and what it adds beyond the rim's colour is source light. So a sky
+  whitens toward the sun instead of staying one blue.
+- **The fit.** a and b come from a regularised least-squares fit to the channels that were measured, at full weight
+  up to the clip level. (Fading them near it threw information away, and drew a yellow-green ring around the sun on
+  one test frame.) A clipped channel is a floor: the one the fit leaves furthest below its recorded value joins the
+  fit at that value, and afterwards every channel is at least what was recorded. With nothing measured, the result is
+  the surrounding colour plus as much source light as meets every floor. It is bounded at `HILITE_HEADROOM` (16)
+  times the clip level.
+- **Measured** with `tonality-dev hilite-truth`, which clips a well-exposed frame artificially and compares the fill
+  with what was there. The mean relative error over the pixels at 0.9 of the clip or more, for two exposures of four
+  files, went from before to now: 0.0188 → 0.0142, 0.0765 → 0.0798, 0.0229 → 0.0308, 0.0143 → 0.0171,
+  0.0071 → 0.0063, 0.0199 → 0.0184, 0.0298 → 0.0435, 0.0310 → 0.0384. That is mixed, and the test favours a pure
+  ratio by construction: it scales a diffuse scene, which has no source light in it. The fade it replaces was 2 to 4
+  times worse than any fill. The choice among fills was made on real clips: six frames with blown skies, doorways,
+  windows and a sun, from a Nikon D5, a D7000 and a Fujifilm body.
+- **What it can't do.** The colour inside a clip is an estimate from its rim: plausible, not measured. A wholly
+  clipped core far from any rim, such as the sun's disc, comes out white with a hard edge. Filling inward in stages,
+  each ring fitted to the one outside it, is the next step, if that edge matters.
 
-Before version 10, Highlights and Shadows were a bump on the display-encoded curve (`tone_curve_lut`), Highlights
-also moved the white point (`highlight_reach`), and Contrast set the curve's steepness; an older edit renders that
-way, and taking up today's rendering moves it to this.
+**Developed files take a display-referred path.** A JPEG, HEIC, PNG or TIFF was rendered for display by whatever
+wrote it, with its own tone curve, white clip and gamut, and none of that can be undone. So the stages above that
+exist to render sensor light don't apply to it.
 
-**Developed files take a display-referred path.** A JPEG, HEIC, PNG or TIFF was rendered for display by
-whatever wrote it — tone curve, white clip, gamut — and none of that can be undone, so the stages above that
-exist to render sensor light don't apply to it. `SourceKind::Developed` (from `RawInfo.source_kind`, passed to
-`pack`) sets `display_referred` in the uniform, and the develop pass then skips highlight blending (strength
-0), gamut compression and the RAW tone curve, and ends in a plain 0–1 clamp instead of the output soft clip.
-Step 4 becomes `tone_display`, on sRGB-encoded luminance, the identity at default settings: a shoulder that
-only engages once exposure is positive (knee `1 − 0.3·EV`, floor 0.4) → levels for Blacks (±0.1 encoded)
-and Whites (±0.2) → a power S-curve through encoded middle grey for Contrast (exponent = the stored
-contrast) → the same user-curve LUT → `rgb × Y′ / Y`, with black lifted to neutral grey. The stored fields
-are the RAW ones (`whiteEv`, `blackEv`, `contrast`), read through the slider mapping, so the editor and the
-sidecar format need no second meaning; the editor limits Exposure to ±2 EV.
-Whites is read as the difference from `tone.whiteZeroEv`, the white point the edit was made against, rather
-than from today's constant — a developed file has no white point to place, so its Whites would otherwise move
-whenever the RAW default did. `baselineEv` is a RAW's alone and is not applied here at all.
-Measured on an iPhone HEIC at default settings: mean difference from the file 0.03/255, none above 0.12/255.
+- `SourceKind::Developed` (from `RawInfo.source_kind`, passed to `pack`) sets `display_referred` in the uniform. The
+  develop pass then skips the highlight blend (strength 0), gamut compression and the RAW tone curve, and ends in a
+  plain 0–1 clamp instead of the output soft clip.
+- Step 4 becomes `tone_display`, on sRGB-encoded luminance, which is the identity at default settings. In order: a
+  shoulder that engages only once exposure is positive (knee `1 − 0.3·EV`, floor 0.4) → levels for Blacks (±0.1
+  encoded) and Whites (±0.2) → a power S-curve through encoded middle grey for Contrast (its exponent is the stored
+  contrast) → the same user-curve LUT → `rgb × Y′ / Y`, with black lifted to neutral grey.
+- The stored fields are the RAW ones (`whiteEv`, `blackEv`, `contrast`), read through the slider mapping, so neither
+  the editor nor the sidecar format needs a second meaning. The editor limits Exposure to ±2 EV.
+- Whites is read as the difference from `tone.whiteZeroEv`, the white point the edit was made against, not from
+  today's constant. A developed file has no white point to place, so its Whites would otherwise move whenever the RAW
+  default did. `baselineEv` belongs to a RAW alone, and isn't applied here at all.
+- Measured on an iPhone HEIC at default settings: a mean difference from the file of 0.03/255, and none above
+  0.12/255.
 
-**Negatives** (module `film`; `EditParams.negative`, Colour → Film → Film negative). A film negative
-photographed or scanned is inverted by its density, at the very start of develop (`shaders/develop/negative.wgsl`),
-so every stage after it treats the result as any photo's light.
+**Negatives** (module `film`; `EditParams.negative`; Colour → Film → Film negative). A film negative, photographed or
+scanned, is inverted by its density at the very start of develop (`shaders/develop/negative.wgsl`), so every stage
+after it treats the result as any photo's light.
 
-- **The model:** transmittance is 10^−D, and above the base a negative's density is γ·log₁₀ of the exposure. So
-  the scene's light per channel is (T_base / T)^(1/γ). Dividing by the base removes the orange mask and the
-  light it was lit by exactly, and γ (about 0.6 for colour negative) undoes the film's contrast. The base's own
-  level is subtracted so unexposed film is black, and grey is scaled into place (`NEGATIVE_SCALE`).
-- **Turning it on:** the base starts at the clearest film in the frame (each channel's 99.5th percentile; the
-  rebate if it shows), and the white balance starts so the inverted picture's mean is grey: with the mask
-  divided out, only the light's and the stock's balance is left. "Pick the film base" takes it from the rebate
-  instead. The white-balance eyedropper inverts what it samples first.
-- **Copied with Black and white, grain:** a roll's base and γ are the same frame to frame.
-- **Every build renders it.** The stage is not gated; the `film` feature only shows the controls. An edit with a
-  negative opened in the core build renders inverted, with no control to change it.
+- **The model.** Transmittance is 10^−D, and above the base, a negative's density is γ·log₁₀ of the exposure. So the
+  scene's light, per channel, is (T_base / T)^(1/γ). Dividing by the base removes the orange mask and the light it was
+  lit by exactly, and γ (about 0.6 for colour negative film) undoes the film's contrast. The base's own level is
+  subtracted, so that unexposed film is black, and grey is scaled into place (`NEGATIVE_SCALE`).
+- **Turning it on.** The base starts at the clearest film in the frame: each channel's 99.5th percentile, which is the
+  rebate if it shows. The white balance starts where the inverted picture's mean is grey: with the mask divided out,
+  only the light's and the stock's balance is left. "Pick the film base" takes the base from the rebate instead. The
+  white-balance eyedropper inverts what it samples first.
+- **Copied with black and white, and grain**, since a roll's base and γ are the same from frame to frame.
+- **It needs the module.** The stage itself isn't gated, but an edit with a negative needs `film` (§4, "What an edit
+  needs"): a build without the module doesn't render it, and offers to edit without it.
 - A developed file is never inverted (`pack` writes zero).
-- Checked: a scene exposed onto γ 0.6 film through two different masks inverts to the same light, in proportion
-  to the exposure above the threshold, to 1e-9; parity case `negative` ΔE 0; `negative-smoke.mjs`.
+- **Checked:** a scene exposed onto γ 0.6 film through two different masks inverts to the same light, in proportion
+  to the exposure above the threshold, to 1e-9. The parity case `negative` is ΔE 0, and `negative-smoke.mjs` checks the
+  editor.
 
-**Film.** A RAW can be rendered the way colour negative film renders light, as an alternative to step 4's
-neutral rendering — the process, not a look imitating any stock. Film has three emulsion layers, each with its
-own characteristic curve, so red, green and blue each pass through the curve separately: a bright saturated
-light reaches the shoulder in one channel before the others and fades toward white, and midtones gain
-saturation from the toe and shoulder pulling channels apart. The neutral path's `rgb × Y′ / Y` holds hue
-instead; that is its point, and film's is not to. `EditParams.film` (absent = neutral, so old edits are
-unchanged and need no process version) holds:
+**Film.** A RAW can be rendered the way colour negative film renders light, as an alternative to step 4's neutral
+rendering. It imitates the process, not the look of any stock. Film has three emulsion layers, each with its own
+characteristic curve, so red, green and blue each pass through the curve on their own. A bright, saturated light
+reaches the shoulder in one channel before the others, and fades toward white; midtones gain saturation from the toe
+and shoulder pulling the channels apart. The neutral path's `rgb × Y′ / Y` holds the hue instead: that is its point,
+and film's is not to. `EditParams.film` holds the settings; when absent, the rendering is neutral, so old edits are
+unchanged and need no process version.
 
-- **Amount** 0–100 (default 100): a mix between the neutral and the film result, after the user's curve.
-- **Interlayer effects** 0–100 (default 45): in film, developer by-products from one layer hold back
-  development in its neighbours, which separates colours. Modelled as a spread in log exposure away from the
-  pixel's mean over the channels, `x + s·(x − mean)`, with `s = interlayer/100 × 0.6`, before the curves. A
-  neutral has no spread, so greys stay grey and white balance keeps its meaning.
+- **Amount**, 0 to 100 (default 100): a mix between the neutral result and the film result, after the user's curve.
+- **Interlayer effects**, 0 to 100 (default 45). In film, developer by-products from one layer hold back development
+  in its neighbours, which separates the colours. It is modelled as a spread in log exposure away from the pixel's
+  mean over the channels, `x + s·(x − mean)`, with `s = interlayer/100 × 0.6`, before the curves. A neutral has no
+  spread, so greys stay grey, and white balance keeps its meaning.
 
-`film_curve_in` (shaders/develop/tone.wgsl) applies the same logistic, black and white points as the neutral
-path to each channel; the user's curve LUT and mask curves then apply per channel. A channel at zero is held
-four stops under the black point, where the curve is flat. Developed files ignore it (`pack` writes 0): their
-curve was already applied. Judged on ten RAWs from the library: 30 reads as natural, 70 is strong (skin goes
-orange-red); the user chose 45 as the default. Halation, grain and monochrome film are later steps.
+`film_curve_in` (`shaders/develop/tone.wgsl`) applies the same logistic, black point and white point as the neutral
+path, to each channel; the user's curve LUT and the mask curves then apply per channel. A channel at zero is held four
+stops under the black point, where the curve is flat. Developed files ignore it (`pack` writes 0), since their curve
+was already applied. On ten RAW files from the library, 30 read as natural and 70 as strong (skin went orange-red);
+the owner chose 45 as the default. Halation, grain per dye layer and film stocks follow below.
 
-**Black and white.** `EditParams.monochrome { film, filter }` renders the light as a black-and-white film type
-would see it, instead of taking a weighted sum of RGB. Three numbers can't say which spectrum a colour came
-from; Tonalité picks the one of Jakob and Hanika's family (2019: a sigmoid of a quadratic in wavelength) whose
-colour under D65 is the pixel's — always a valid reflectance, smooth as surfaces are, and exactly the colour
-it came from — implemented from the paper in `tonality_color::spectral` (Newton's method on the CIELAB
-difference, from grey out in steps), with CIE 1931 colour matching functions and D65 at 10 nm taken from
-colour-science (BSD-3). colour-science's own implementation was too slow for this (minutes for a coarse table);
-ours fits a 17³ table in about 0.16 s, once per process, and matches its spectra within 0.01.
+**Black and white.** `EditParams.monochrome { film, filter }` renders the light as a black-and-white film type would
+see it, instead of taking a weighted sum of RGB.
 
-Each colour is fitted at a surface's brightness (luminance at middle grey's, no channel above 0.95), not
-scaled until a channel reaches 1: the family's spectrum depends on brightness, and an implausibly bright,
-saturated colour comes back as a red that rises again in the violet — unseen by the eye, seen by blue-sensitive
-film, which then rendered red paint lighter than panchromatic did. Light is linear, so the scale divides back
-out. The film's exposure is the spectrum lit by D65 (the picture is white-balanced), through the filter's
-transmission and the film type's sensitivity, white at 1; tabulated over the colour cube for the chosen
-film and filter (`mono_lut`, rebuilt per pack in well under a millisecond), read by the develop pass right
-after the camera matrix (`develop/mono.wgsl`, eight corners, since r32float isn't filterable), and passed on as a
-neutral to the tone map. Film rendering gives way when both are set; developed files can be black and white too.
+- **A spectrum for each colour.** Three numbers can't say which spectrum a colour came from. Tonalité picks, from
+  Jakob and Hanika's family (2019: a sigmoid of a quadratic in wavelength), the one whose colour under D65 is the
+  pixel's. It is always a valid reflectance, smooth as surfaces are, and exactly the colour it came from. It is
+  implemented from the paper in `tonality_color::spectral` (Newton's method on the CIELAB difference, stepping out from
+  grey), with the CIE 1931 colour-matching functions and D65 at 10 nm taken from colour-science (BSD-3-Clause).
+  colour-science's own implementation was too slow for this (minutes for a coarse table); Tonalité's fits a 17³
+  table in about 0.16 s, once per process, and matches colour-science's spectra within 0.01.
+- **At a surface's brightness.** Each colour is fitted at the luminance of middle grey, with no channel above 0.95,
+  not scaled up until a channel reaches 1. The family's spectrum depends on brightness, and an implausibly bright,
+  saturated colour comes back as a red that rises again in the violet: unseen by the eye, but seen by blue-sensitive
+  film, which then rendered red paint lighter than panchromatic film did. Light is linear, so the scale divides back
+  out.
+- **The film's exposure** is the spectrum lit by D65 (the picture is white-balanced), through the filter's
+  transmission and the film type's sensitivity, with white at 1. It is tabulated over the colour cube for the chosen
+  film and filter (`mono_lut`, rebuilt per pack in well under a millisecond), read by the develop pass right after
+  the camera matrix (`develop/mono.wgsl`, from eight corners, since `r32float` isn't filterable), and passed on to the
+  tone map as a neutral. Film rendering gives way when both are set, and developed files can be black and white too.
+- **Film types** are classes of sensitivity: panchromatic (classic), extended-red panchromatic (modern flat-grain),
+  orthochromatic, and blue-sensitive (collodion; the ultraviolet that real plates saw isn't in any RAW). A named stock
+  is different: it is a file imported from its datasheet (module `film`; "Stocks", below), which brings its own
+  measured sensitivity and characteristic curve.
+- **Filters** are generic: yellow, orange and red (long-pass, with edges at 500, 555 and 600 nm) and green (a band).
+- **Measured** on everyday colours: blue-sensitive film darkens skin 0.7 stop against panchromatic and lifts the sky;
+  orthochromatic film takes a saturated red to near black; a red filter darkens a blue sky 1.6 stops.
 
-Film types are the classes' sensitivities — panchromatic (classic), extended-red panchromatic
-(modern flat-grain), orthochromatic, blue-sensitive (collodion; the ultraviolet real plates saw is not in any RAW) — not
-measured curves of named stocks, which need their datasheets digitised. Filters are generic yellow, orange,
-red (long-pass edges at 500, 555, 600 nm) and green (a band). Measured on everyday colours: blue-sensitive film
-darkens skin 0.7 stop against panchromatic and lifts the sky; orthochromatic takes a saturated red to near
-black; a red filter darkens a blue sky 1.6 stops. Not yet: the stock's own characteristic curve.
+**The scene's light.** `Monochrome.light` names what lit the scene:
 
-**The scene's light.** `Monochrome.light` names what lit the scene: `daylight` (D65, the default, left out of
-the serialized edit), `tungsten` (CIE illuminant A: Planck's law at 2,848 K with CIE's older constant 1.435e-2),
-or `white-balance` — the temperature the edit's white balance resolves to, as a black body below 5,000 K and CIE
-daylight above (the split CIE's colour-rendering index uses; daylight from CIE 15's chromaticity formula and
-basis functions S0, S1, S2, taken from colour-science). The white-balanced pixel says what the surface is; film
-has no white balance, so it sees that reflectance times the light, and the meter (white at 1) evens out the
-total. Under tungsten, panchromatic film renders a saturated red 0.86 stop lighter and a blue sky 0.55 stop
-darker than in daylight, against the same grey. Checked against colour-science: A within 0.1 %, D50 within 0.1
-of 100.
+- `daylight`: D65, the default, left out of the saved edit;
+- `tungsten`: CIE illuminant A, Planck's law at 2,848 K with the CIE's older constant, 1.435e-2;
+- `white-balance`: the temperature the edit's white balance resolves to, as a black body below 5,000 K and CIE
+  daylight above it (the split the CIE's colour-rendering index uses). Daylight comes from CIE 15's chromaticity
+  formula and the basis functions S0, S1 and S2, taken from colour-science.
 
-**Developers.** `Monochrome.developer` (`standard`, `fine-grain`, `acutance`, `compensating`, `staining`; the
-default left out of the edit) and `Monochrome.development` (−2 … 2, the zone system's N−2 … N+2) act on the film's
+The white-balanced pixel says what the surface is. Film has no white balance, so it sees that reflectance times the
+light, and the meter (white at 1) evens out the total. Under tungsten, panchromatic film renders a saturated red 0.86
+stop lighter and a blue sky 0.55 stop darker than in daylight, against the same grey. Checked against colour-science:
+illuminant A within 0.1 %, and D50 within 0.1 of 100.
+
+**Developers.** `Monochrome.developer` (`standard`, `fine-grain`, `acutance`, `compensating` or `staining`; the default
+is left out of the edit) and `Monochrome.development` (−2 to 2: the zone system's N−2 to N+2) act on the film's
 exposure right after `mono_exposure`, before grain and the tone map (`develop/developer.wgsl`,
-`tonality_color::developer`). In log exposure `x`, stops from middle grey:
+`tonality_color::developer`). In log exposure `x`, in stops from middle grey:
 
-- *Adjacency:* `x + a·(x − local)`, where `local` is the exposure around the pixel, blurred over the developer's
-  reach on a 35 mm negative — developer exhausts in dense areas and stays fresh in thin ones, and diffusion
-  carries both across an edge (the Eberhard effect, Mackie lines).
-- *Development:* contrast × `5 / (5 − N)` above a speed point 2.5 stops under grey, rounded into the shadows
-  with a softplus hinge: N+1 fits four zones of subject into five of negative; shadows barely move.
+- *Adjacency:* `x + a·(x − local)`, where `local` is the exposure around the pixel, blurred over the developer's reach
+  on a 35 mm negative. Developer exhausts in dense areas and stays fresh in thin ones, and diffusion carries both
+  across an edge (the Eberhard effect, Mackie lines).
+- *Development:* contrast × `5 / (5 − N)` above a speed point 2.5 stops under grey, rounded into the shadows by a
+  softplus hinge. So N+1 fits four zones of subject into five of negative, and the shadows barely move.
 - *Compensation:* density grows by `1 − c` as much above a knee 1.5 stops over grey.
 
 | developer | adjacency | reach | compensation | grain |
@@ -597,63 +694,69 @@ exposure right after `mono_exposure`, before grain and the tone map (`develop/de
 | compensating (two-bath, stand) | 0.25 | 0.3 mm | 0.45 | × 1 |
 | staining (pyro) | 0.2 | 0.15 mm | 0.3 | × 1, stain hides up to half at the white point |
 
-Development scales grain by `1 + 0.15 N`. These are the developers' kinds as the literature describes them, not
-fits to one formula's measurements. The standard developer at N returns its input exactly.
+Development scales grain by `1 + 0.15 N`. These are the developers' kinds as the literature describes them, not fits
+to one formula's measurements. The standard developer at N returns its input exactly.
 
-`local` comes from an *adjacency map*: the frame averaged down by a whole number to at most 1,024 texels on its
-long edge (`client/map_down.wgsl`, the whole-frame maps' own pass), developed by the develop pass itself with `mono.z` set — which returns
-the film's log exposure right after `mono_exposure`, through the whole frame's masks — then blurred twice
-(`client/density_blur.wgsl`, separable Gaussian, σ the reach in map texels). The develop pass samples it
-bilinearly at the pixel's place in the frame. A develop of the whole frame builds its own map (browser:
-`DevelopPass` in `develop.ts`; server: `DevelopPass::render`), so preview, export and parity need nothing new;
-the loupe builds one from the whole session source, lens-corrected at the map's size, and hands it to every
-tile, so a tile's edges are the whole picture's (engine test: within 0.001). Depth effects and the detail
-filters are not in the loupe's map; at a fraction of a millimetre's reach this doesn't show.
+**The adjacency map.** `local` comes from a map of the whole frame:
 
-**Stocks** (module `film`; `tonality_color::stock`; how to make one: [STOCKS.md](STOCKS.md)). A stock is data,
-never code: a file read from its maker's datasheet, imported into an install (`POST /api/stocks`, kept as it
-came in `<state>/stocks/<id>.json`, handed to the worker), exported as it came (`GET /api/stocks/{id}/file`) and
-shared at its owner's discretion. The repository ships none; tests and parity use a synthetic stock made for the
-purpose (`crates/color/testdata/synthetic-stock.json`, "not a product"). Adding a stock never needs a rebuild.
+1. The frame is averaged down by a whole number, to at most 1,024 texels on its long edge (`client/map_down.wgsl`, the
+   whole-frame maps' own pass).
+2. The develop pass itself develops it, with `mono.z` set, which returns the film's log exposure right after
+   `mono_exposure`, through the whole frame's masks.
+3. It is blurred twice (`client/density_blur.wgsl`, a separable Gaussian, with σ the reach in map texels).
 
-- *The file* carries what the model takes and nothing derived from it: identity (id, the name as the maker writes
-  it, the maker, the sheet: title, publication, date, URL); for black and white, the spectral sensitivity sampled
-  at 380–730 nm every 10 nm and the characteristic curve as the points read off its graph, with the developer and
-  time it was made with and the sheet's ISO; for colour, each layer's curve and sensitivity and the three dyes'
-  spectral densities. Each spectrum states the wavelengths its graph covers. Versioned (`format`, `version`).
-- *Refused, never completed.* An import is checked (`StockFile::parse`): an unknown version; a spectrum whose
-  sheet does not cover 380–730 nm, unless its trace has reached zero where the graph ends (zero stays zero past
-  it; nothing else is ever assumed past a graph); a curve that does not show its toe down to fog (from 0.1 log E below its speed
-  point) or stops before the print's white at the default tone (grey + `DEFAULT_WHITE_EV` stops); points a toe, a
-  straight line and a shoulder miss by more than 0.05 density. The refusal names the quantity and the range. A
-  value is never extended by holding the last one. Inside a log-scale graph, a wavelength below its floor (where
-  the sheet draws nothing) is none, and the file says where the floor is.
-- *Derived by the app* (`StockFile::model`): the sensitivity's shape, largest 1 (a log scale taken out of the
-  log); the curve fitted (`Fit::of`, Nelder–Mead from nine starts, the full build's `fit.py` ported) as
-  `fog + G·(w·sp((log E − e₀)/w) − c·v·sp((log E − e₁)/v))`, `sp(u) = ln(1 + eᵘ)`: a toe that becomes the
-  straight line, and a shoulder taking `c` of the gradient away. Middle grey sits 1.2 log E (Zone V four stops
-  over Zone I) above the speed point at fog + 0.1 — where Kodak's Tri-X 400 curve, in lux·s, puts it on ISO
-  400's 0.8 / 400 lux·s. The browser takes the derived model from `GET /api/stocks/{id}` and hands it to the
-  packer, which stays synchronous: an edit naming a stock not yet fetched packs without it and draws again once
-  it lands.
-- *Rendering.* An edit names a stock by its id in `Monochrome.film`, where a film class would be. The
-  sensitivity takes the class's place in black and white's table; `stock = [1, toe at, toe width, shoulder
-  strength]` and `shoulder = [at, width]` reach the develop pass, which bends exposure after grain
-  (`develop/stock.wgsl`): the curve's shape, scaled to slope 1 at grey, so the deepest shadows flatten into fog,
-  grain with them, and the highlights go over the shoulder, while grey and the midtone slope are kept. The print
-  puts the fog half a stop over the tone map's black point (`tone_params`): the black point moves to the curve's
-  floor, Blacks still moves it from there, and the steepness follows the narrower range. The gradient itself is
-  the print's. From a RAW only; a developed file keeps its own tones and takes just the sensitivity.
-- *A stock the install lacks* — an edit made where it was, opened where it isn't, or a build without `film` — is
-  kept in the edit, and the edit is not rendered (§4, "What an edit needs"): the incomplete-edit panel offers to
+The develop pass samples it bilinearly, at the pixel's place in the frame. A develop of the whole frame builds its own
+map (in the browser, `DevelopPass` in `develop.ts`; on the server, `DevelopPass::render`), so the preview, the export
+and parity need nothing more. The loupe builds one from the whole full-resolution source, lens-corrected at the map's
+size, and hands it to every tile, so a tile's edges match the whole picture's (the engine test holds them within
+0.001). Depth effects and the detail filters aren't in the loupe's map; at a reach of a fraction of a millimetre,
+that doesn't show.
+
+**Stocks** (module `film`; `tonality_color::stock`; how to make one: [STOCKS.md](STOCKS.md)). A stock is data, never
+code: a file read from its maker's datasheet. It is imported into an install (`POST /api/stocks`), kept as it came in
+`<state>/stocks/<id>.json`, handed to the worker, exported as it came (`GET /api/stocks/{id}/file`), and shared at its
+owner's discretion. The repository ships none; tests and parity use a synthetic stock made for the purpose
+(`crates/color/testdata/synthetic-stock.json`, marked "not a product"). Adding a stock never needs a rebuild.
+
+- **The file** carries what the model takes, and nothing derived from it: its identity (the id, the name as the maker
+  writes it, the maker, and the sheet's title, publication, date and URL); for black and white, the spectral
+  sensitivity sampled every 10 nm from 380 to 730 nm, and the characteristic curve as the points read off its graph,
+  with the developer and time it was made with and the sheet's ISO; for colour, each layer's curve and sensitivity,
+  and the three dyes' spectral densities. Each spectrum states the wavelengths its graph covers, and the file is
+  versioned (`format`, `version`).
+- **Refused, never completed.** An import is checked (`StockFile::parse`), and refused for an unknown version; a
+  spectrum whose sheet doesn't cover 380–730 nm, unless its trace has reached zero where the graph ends (zero stays
+  zero past it; nothing else is ever assumed past a graph); a curve that doesn't show its toe down to fog (from
+  0.1 log E below its speed point), or stops before the print's white at the default tone (grey + `DEFAULT_WHITE_EV`
+  stops); or points that a toe, a straight line and a shoulder miss by more than 0.05 density. The refusal names the
+  quantity and the range. A value is never extended by holding the last one. Inside a log-scale graph, a wavelength
+  below its floor (where the sheet draws nothing) is none, and the file says where the floor is.
+- **Derived by the app** (`StockFile::model`): the sensitivity's shape, with its largest value at 1 (a log scale taken
+  out of the log), and the fitted curve (`Fit::of`: Nelder–Mead from nine starts, the original project's `fit.py`,
+  ported): `fog + G·(w·sp((log E − e₀)/w) − c·v·sp((log E − e₁)/v))`, with `sp(u) = ln(1 + eᵘ)`. That is a toe that
+  becomes the straight line, and a shoulder that takes `c` of the gradient away. Middle grey sits 1.2 log E (Zone V,
+  four stops over Zone I) above the speed point at fog + 0.1, which is where Kodak's Tri-X 400 curve, in lux·s, puts
+  it, on ISO 400's 0.8 / 400 lux·s. The browser takes the derived model from `GET /api/stocks/{id}` and hands it to
+  the packer, which stays synchronous: an edit naming a stock not yet fetched packs without it, and draws again once it
+  arrives.
+- **Rendering.** An edit names a stock by its id in `Monochrome.film`, where a film class would be. The sensitivity
+  takes the class's place in black and white's table. `stock = [1, toe at, toe width, shoulder strength]` and
+  `shoulder = [at, width]` reach the develop pass, which bends exposure after grain (`develop/stock.wgsl`) by the
+  curve's shape, scaled to a slope of 1 at grey. So the deepest shadows flatten into fog, and the grain with them; the
+  highlights go over the shoulder; and grey and the midtone slope are kept. The print puts the fog half a stop over
+  the tone map's black point (`tone_params`): the black point moves to the curve's floor, Blacks still moves it from
+  there, and the steepness follows the narrower range. The gradient itself is the print's. This applies to a RAW
+  only: a developed file keeps its own tones, and takes just the sensitivity.
+- **A stock the install lacks** (an edit made where the stock was, opened where it isn't, or a build without `film`)
+  is kept in the edit, and the edit isn't rendered (§4, "What an edit needs"). The incomplete-edit panel offers to
   import its file (with `/help/stocks`, the short version of STOCKS.md), or to edit without it.
 
-*Named products use their own data.* Generic items (the film classes, the developer kinds) may rest on
-assumptions; anything carrying a product name rests on that product's own sheet or a published standard, and a
-stock whose sheet does not cover what the model needs is refused rather than completed.
+*Named products use their own data.* Generic items, such as the film classes and the developer kinds, may rest on
+assumptions. Anything carrying a product's name rests on that product's own sheet or a published standard, and a stock
+whose sheet doesn't cover what the model needs is refused rather than completed.
 
-**Colour film, spectrally (stage 3; module `film`).** `crate::slide` renders a colour reversal stock from its data
-sheet alone: each layer's spectral sensitivity, the three characteristic curves and each dye's spectral density,
+**Colour film, spectrally** (module `film`). `crate::slide` renders a colour reversal stock from its datasheet
+alone: each layer's spectral sensitivity, the three characteristic curves and each dye's spectral density,
 as the stock's file carries them (docs/STOCKS.md; the repository ships no stock, and the tests and parity cases
 use the synthetic one in `crates/color/testdata/`). It was built on FUJICHROME PROVIA 100F's sheet (AF3-036E):
 
@@ -666,14 +769,15 @@ use the synthetic one in `crates/color/testdata/`). It was built on FUJICHROME P
 4. The dye amounts that read those densities through **ISO 5-3's Status A spectral products**, by Newton's method.
 5. The slide on the sheet's ISO 3664 light table (CIE D50), the eye adapted to it (Bradford), on the display.
 
-Both ISO tables are licensed and stay **out of the public repository and image**. The owner found them: Status A
-in ANSI/ISO 5-3-1995 (ANSI/NAPM IT2.18-1996, table 3: log₁₀ spectral products at 10 nm, with slopes beyond each
-listed range; ISO 5-3:2009 keeps the same 10 nm values), and ISO sensitometric daylight in ISO 7589-1984, table 1
-(D55 × the ISO standard lens, 350–690 nm; 0 beyond, where Provia's layers see nothing and the eye under 0.1 % of
-a lux) — the current edition is ISO 7589:2002; its daylight table is still to be compared. With both: a metered
-middle grey in ISO daylight renders [0.074, 0.080, 0.089] — equal Status A densities of about 1.1, slightly cool
-on the D50 light table. They are
-read at run time from the operator's own files, named by `TONALITY_STATUS_A` and `TONALITY_ISO_DAYLIGHT`
+Both ISO tables are licensed, and stay **out of the public repository and image**. The owner found them: Status A in
+ANSI/ISO 5-3-1995 (ANSI/NAPM IT2.18-1996, table 3: log₁₀ spectral products at 10 nm, with slopes beyond each listed
+range; ISO 5-3:2009 keeps the same 10 nm values), and ISO sensitometric daylight in ISO 7589-1984, table 1 (D55 × the
+ISO standard lens, at 350–690 nm, and 0 beyond, where Provia's layers see nothing and the eye sees under 0.1 % of a
+lux). The current edition is ISO 7589:2002; its daylight table is still to be compared. With both, a metered middle
+grey in ISO daylight renders [0.074, 0.080, 0.089]: equal Status A densities of about 1.1, slightly cool on the D50
+light table.
+
+They are read at run time from the operator's own files, named by `TONALITY_STATUS_A` and `TONALITY_ISO_DAYLIGHT`
 (`Densitometer::parse`, `parse_spectrum`). Tests run the mechanics through a stand-in densitometer and D55
 (`slide::stand_in_standards`), which render no real slide.
 
@@ -695,53 +799,63 @@ that counts. This replaced the first arrangement, where those controls reached t
 neutral rendering — which meant that at a full Amount, Contrast, Blacks, Whites, Highlights, Shadows and the
 curve did nothing at all while still moving. Exposure worked throughout, since it is the film's exposure.
 
-*Which side holds what, and why.* `pack` is compiled to wasm so the browser packs the same uniforms, and the
-browser must hold no ISO table. So a stock splits in two. The **profile** — the response table and the three
-offsets, all a standard touches — is measured on the server from the operator's files, cached per stock
-(`tonality_worker::stocks`, in memory and under `cache/stocks`; about four seconds, a quarter of a million dye
-solves; `PROFILE_VERSION` in its name, so a changed chain measures again) and served by
-`GET /api/stocks/{id}/profile`, the numbers beside it in `GET /api/stocks/{id}` (`slide`); the browser fetches the
-table once per stock and uploads it straight to the GPU (bindings 6 and 7 of the develop pass). Neither standard can be recovered from it: it is a table of colours and three numbers. Everything else
-— the sheet's sensitivities and the scene's light — is public, so `exposure_lut` is built per edit on whichever
-side is rendering. A deployment without the two files still imports, lists and hands back a colour stock's
-file, but renders none: `GET /api/stocks/{id}` then has `slide: null`, the worker answers 409, and an edit naming
-the stock is an edit missing it ("What an edit needs") — not shown, with the panel offering to edit without it
-(film rendering on its per-channel curves), and the Colour film section saying why.
+*Which side holds what, and why.* `pack` is compiled to wasm so that the browser packs the same uniforms, and the
+browser must hold no ISO table. So a stock is split in two:
+
+- **The profile**, meaning the response table and the three offsets (everything a standard touches), is measured on
+  the server from the operator's files. It takes about four seconds, a quarter of a million dye solves, and is cached
+  per stock (`tonality_worker::stocks`, in memory and under `cache/stocks`, with `PROFILE_VERSION` in its name, so a
+  changed chain measures again). `GET /api/stocks/{id}/profile` serves it, and `GET /api/stocks/{id}` its numbers
+  (`slide`). The browser fetches the table once per stock and uploads it straight to the GPU (bindings 6 and 7 of the
+  develop pass). Neither standard can be recovered from it: it is a table of colours and three numbers.
+- **Everything else**, the sheet's sensitivities and the scene's light, is public, so `exposure_lut` is built per edit,
+  on whichever side is rendering.
+
+A deployment without the two files still imports, lists and hands back a colour stock's file, but renders none.
+`GET /api/stocks/{id}` then has `slide: null`, the worker answers 409, and an edit naming the stock is an edit missing
+it ("What an edit needs"). It isn't shown: the panel offers to edit without it (film rendering on its per-channel
+curves), and the Colour film section says why.
 
 Edges, stated: a spectrum is what its sheet shows and nothing more. A graph that has reached zero inside its own
-range is zero past it ("zero stays zero", decided 2026-11-14); one still above zero where it ends short of
+range is zero past it ("zero stays zero", the owner's rule); one still above zero where it ends short of
 380–730 nm is refused, not completed. Whether to use only what such a sheet covers waits on the owner
 (`tonality-dev stock ends` measures what the missing ends weigh; docs/HANDOFF.md). Viewing places the light
 table at the display's white, so the slide keeps its density: a slide's middle grey is darker than Tonalité's
 neutral rendering of the same exposure, as it is on a light table.
 
-**Alternative processes** (`Monochrome.process`, Black and white → Print, `tonality_color::process`, `develop/process.wgsl`; module `film`). Black and white printed
-as a **cyanotype** or made as a **tintype**, each in colours computed from a model of its materials under D65, not
-picked. A cyanotype is Prussian blue formed in cotton-rag paper (reflectance 0.80 → 0.86 across the spectrum); its
-absorbance is a broad band centred at 700 nm (σ 110 nm) over a weak 15 % everywhere, and its peak density is solved
-so the print's visual density reaches the ≈ 1.3 measured on cyanotypes — the band's shape decides the colour, the
-measurement the range. The photo's luminance picks a density by Beer–Lambert, per channel. A tintype is collodion
-silver (a warm grey, 30 % → 50 % reflectance) beside black japan (4 %), mixed additively, about 3.5 stops. Each
-process's lightest surface is shown at 0.9 of white. Generic processes, so the materials are approximations of
-their published characteristics, every number in `process.rs`. Checked: `cyanotype_is_prussian_blue_on_white` (deepest
-tone hue 249°, visual Dmax 1.30), `tintype_is_warm_silver_on_black`, parity cases `cyanotype` and `tintype` (ΔE 0).
-Digital negatives for real cyanotypes need a step tablet scan and are still to come.
+**Alternative processes** (module `film`; `Monochrome.process`; Black and white → Print; `tonality_color::process`,
+`develop/process.wgsl`). Black and white is printed as a **cyanotype** or made as a **tintype**, each in colours
+computed from a model of its materials under D65, not picked by hand.
 
-**Grain.** `EditParams.grain { amount, size }` makes each spot's exposure flicker as a negative's grains make
-it, before the tone map, in colour or black and white, on a RAW or a developed file (`develop/grain.wgsl`). The
-noise is procedural, not a stored map: two octaves of value noise — clumps at the grain's size, grains at half
-of it — whose lattice values come from an integer hash of the pixel's place in the whole frame (pcg2d, from
-Jarzynski and Olano's 2020 JCGT paper), four 16-bit uniforms summed to a near-Gaussian value. Integer maths and
-an exact multiply make it the same on every GPU: parity's grain cases are identical between browser and server.
-Interpolated value noise is divided by its own spread at that position, so the lattice leaves no pattern of
-stronger and weaker grain. Position is the frame's: the develop pass adds `MaskParams.frame`'s offset, so a
-loupe tile's grain is the export's at the same pixels.
+- **A cyanotype** is Prussian blue formed in cotton-rag paper, whose reflectance runs from 0.80 to 0.86 across the
+  spectrum. Its absorbance is a broad band centred at 700 nm (σ 110 nm) over a weak 15 % everywhere. Its peak density
+  is solved so that the print's visual density reaches the ≈ 1.3 measured on cyanotypes: the band's shape decides the
+  colour, and the measurement the range. The photo's luminance picks a density by Beer–Lambert, per channel.
+- **A tintype** is collodion silver (a warm grey, from 30 % to 50 % reflectance) beside black japan (4 %), mixed
+  additively, over about 3.5 stops.
+- Each process's lightest surface is shown at 0.9 of white. These are generic processes, so the materials approximate
+  their published characteristics; every number is in `process.rs`.
+- **Checked:** `cyanotype_is_prussian_blue_on_white` (the deepest tone's hue is 249°, its visual Dmax 1.30),
+  `tintype_is_warm_silver_on_black`, and the parity cases `cyanotype` and `tintype` (ΔE 0).
+- **Not yet:** digital negatives for real cyanotypes, which need a step tablet scan.
 
-Size is a grain on a 35 mm negative, 5–40 µm (`Grain::microns`, doubling every third of the slider), turned into
-pixels from the frame's long edge at each rendering, so grain keeps its share of the picture at every size.
-Where an octave is finer than a pixel, its lattice is the pixels and its strength falls with grain size over
-pixel size — Selwyn's law, granularity × √(area seen) constant — so the proxy shows what a scaled-down export
-would, and the full-size export shows the grain itself.
+**Grain.** `EditParams.grain { amount, size }` makes each spot's exposure flicker as a negative's grains do, before the
+tone map, in colour or black and white, on a RAW or a developed file (`develop/grain.wgsl`).
+
+- **The noise is procedural**, not a stored map: two octaves of value noise, with clumps at the grain's size and grains
+  at half of it. The lattice values come from an integer hash of the pixel's place in the whole frame (pcg2d, from
+  Jarzynski and Olano's 2020 paper in JCGT): four 16-bit uniform values summed to a near-Gaussian one.
+- **The same on every GPU**, thanks to integer maths and an exact multiply: parity's grain cases are identical between
+  the browser and the server.
+- **No pattern.** Interpolated value noise is divided by its own spread at that position, so the lattice leaves no
+  pattern of stronger and weaker grain.
+- **The frame's position.** The develop pass adds `MaskParams.frame`'s offset, so a loupe tile's grain is the
+  export's at the same pixels.
+- **Size** is a grain on a 35 mm negative, from 5 to 40 µm (`Grain::microns`, doubling every third of the slider),
+  turned into pixels from the frame's long edge at each rendering, so the grain keeps its share of the picture at
+  every size. Where an octave is finer than a pixel, its lattice is the pixels, and its strength falls with the
+  grain's size over the pixel's (Selwyn's law: granularity × √(area seen) is constant). So the proxy shows what a
+  scaled-down export would, and the full-size export shows the grain itself.
 
 **Halation** (`Film.halation`, Film → Halation). Light that crossed the emulsion reflects off the back of the film
 base and exposes the red-sensitive bottom layer again: a red glow just beside bright things. Without an
@@ -776,34 +890,14 @@ negative is, so σ grows with the pixel's place between the black and white poin
 tone curve then flattens it in the deep shadows and the clipped highlights, and more contrast shows more of it,
 as a harder paper grade does. A developed file is already a print: its σ is shaped `4e(1 − e)` on the encoded
 value instead. Amount 100 is a σ of 0.6 stop. Colour grain is one value for all three channels (luminance
-grain); separate grain per dye layer belongs to stage 3's spectral colour film.
+grain), unless Dye layers (above) gives each channel its own.
 
-Uniform buffer:
-
-```wgsl
-struct DevelopParams {            // offset  size
-  wbMul      : vec3f,             //    0     12   camera-space multipliers, G = 1
-  exposure   : f32,               //   12      4   2^EV
-  camToWork  : mat3x3f,           //   16     48
-  workToDisp : mat3x3f,           //   64     48
-  tone       : vec4f,             //  112     16   RAW: blackEv, whiteEv, steepness, pivot
-                                  //                developed: blacks, whites, contrast, knee
-  hlStrength : f32,               //  128      4
-  displayReferred : f32,          //  132      4   0 RAW, 1 developed
-  saturation : f32,               //  136      4   global chroma gain − 1
-  _pad1      : f32,               //  140      4
-  mixer      : array<vec4f, 8>,   //  144    128   per band: hue, sat, lum, unused
-  film       : vec4f,             //  272     16   amount 0–1 (0 neutral), interlayer spread, unused ×2
-  mono       : vec4f,             //  288     16   black and white: 1 on, the table's side, 1 = output the
-                                  //                adjacency map's log exposure, unused
-  grain      : vec4f,             //  304     16   σ in stops (0 none), size ÷ long edge, stain masking, unused
-  developer  : vec4f,             //  320     16   adjacency, reach ÷ long edge, development contrast, compensation
-  stock      : vec4f,             //  336     16   a named stock's curve: 1 on, toe at, toe width, shoulder strength
-  shoulder   : vec4f,             //  352     16   the stock's shoulder: at, width (stops from grey), unused ×2
-}                                 //  total 368 bytes
-```
-
-**Struct layouts.** The 368-byte table above documents the layout; code never hard-codes it. Tonalité's own `#[derive(Uniform)]` (`crates/uniform`) derives it from the Rust struct and generates the WGSL; the browser packs uniforms with the same Rust compiled to WebAssembly, so a field added to the struct can't silently shift the offsets. (`encase` and `webgpu-utils` were the plan; neither is used.)
+**The uniform buffer.** The develop pass's uniform, `DevelopParams` (608 bytes, `crates/color/src/params.rs`), is
+written once, in Rust. Its WGSL is generated into `shaders/uniforms/develop_params.wgsl`, where each field's comment
+says what it carries; that file is the reference, not a copy here. `#[derive(Uniform)]` (`crates/uniform`) writes it
+from the struct, and the browser packs the uniform with the same Rust compiled to WebAssembly, so a field added to the
+struct can't silently shift the offsets. The `uniforms` test fails when the file is stale, and checks every offset
+with naga.
 
 **Parameter flow.** Slider input → params store (Svelte 5 `$state`) → derived CPU values (WASM: WB → multipliers and matrix; curve → LUT) → `queue.writeBuffer` → dirty flag → next `requestAnimationFrame` runs develop → view → histogram. Undo snapshots on `pointerup`, not per input event.
 
@@ -832,9 +926,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 ```
 
-Readback: zero the bins with `writeBuffer`, dispatch `ceil(dims / stride / 16)`, `copyBufferToBuffer` into a `MAP_READ` buffer, `mapAsync`. If the previous readback hasn't resolved, skip this one — never queue. 4,096 bytes cross to the CPU. A 16 × 16 workgroup is 256 invocations, exactly WebGPU's default per-workgroup limit.
+**Readback.** The bins are zeroed with `writeBuffer`; the pass is dispatched as `ceil(dims / stride / 16)`; the bins
+are copied (`copyBufferToBuffer`) into a `MAP_READ` buffer, and mapped (`mapAsync`). If the previous readback hasn't
+resolved, this one is skipped, never queued. 4,096 bytes cross to the CPU. A 16 × 16 workgroup is 256 invocations,
+exactly WebGPU's default limit per workgroup.
 
-Clip overlays, in the view pass before encoding and dither (thresholds precomputed on the CPU as `srgbDecode(254.5/255)` and `srgbDecode(0.5/255)`):
+**Clip overlays** are drawn in the view pass, before encoding and dither, with thresholds computed on the CPU as
+`srgbDecode(254.5/255)` and `srgbDecode(0.5/255)`:
 
 ```wgsl
 let m = max(c.r, max(c.g, c.b));
@@ -842,7 +940,8 @@ if ((V.flags & CLIP_HIGHS) != 0u && m >= V.hiT) { return vec4f(1.0, 0.0, 0.0, 1.
 if ((V.flags & CLIP_LOWS)  != 0u && m <= V.loT) { return vec4f(0.0, 0.0, 1.0, 1.0); }  // every channel at black
 ```
 
-The test runs after tone mapping, so red means *the output file will clip here*, not "an intermediate value exceeded 1.0". Corner triangles on the histogram show the clipped percentage and toggle each overlay (`J` with a keyboard).
+The test runs after the tone map, so red means *the output file will clip here*, not "an intermediate value exceeded
+1.0". Corner triangles on the histogram show the clipped percentage and toggle each overlay (`J` on a keyboard).
 
 ### Measure
 
@@ -869,14 +968,13 @@ flip to the compared version and back, and both columns stay on screen, which is
 renderings of one photograph, read side by side instead of judged by eye. *Copy* writes the table as plain
 text, so a measurement can leave the editor.
 
-**Focus peaking** shares the pass and the same principle — judge what the pixels actually hold:
-
-```wgsl
-let step = max(1.0 / vec2f(textureDimensions(developed)), vec2f(V.uv_from_px[0][0], V.uv_from_px[1][1]));
-if (focus_energy(uv, step) >= V.peak_t) { return vec4f(PEAK_COLOUR, 1.0); }   // amber; red and blue stay clipping
-```
-
-`focus_energy` is the central-difference gradient of encoded luminance. **This is a stopgap:** measured on the proxy it reports edge contrast rather than sharpness, and the real measure belongs at full resolution on the server, shipped as a layer — see the roadmap. The step is the larger of one texel and one canvas pixel, so zooming out averages detail away instead of aliasing downscaling noise into false peaks. It reads the proxy, so at fit zoom it reports composition-scale sharpness; critical focus means zooming in or opening the loupe.
+**Focus peaking** judges, too, what the pixels actually hold. The server measures a focus mask at full resolution
+(`crates/engine/src/focus.rs`): high-frequency energy normalized by local contrast, so a crisp edge outscores a
+blurred one of the same amplitude. It works on the demosaiced luminance, before any develop settings apply, so the
+mask doesn't change when a slider moves. The editor fetches it with the proxy (`GET /api/assets/{key}/focus`), and
+the view pass paints amber wherever it counts as in focus (`peak_t`), keeping red and blue for clipping. With the
+module `masks`, peaking can be kept to the subject, and each face's eyes are rated for sharpness
+(`$lib/modules/masks/peaking`). An export from the server paints the same overlays (`crates/worker/src/overlays.rs`).
 
 ### An edit and the rendering it was made under
 
@@ -892,8 +990,8 @@ points sit. The choice was the owner's, by a blind A/B (docs/research/rendering-
 There is no update of an old edit to the current version yet: Reset takes a photo to it. Bumping the version
 drops the worker's cached proxies (`cache_generation`), which are rebuilt as each photo is next opened.
 
-What follows is the original project's mechanism (`migrate`, `adopt_current_rendering`), left out of the core
-(docs/MODULES.md); kept for when updating an old edit is wanted.
+What follows, to the end of §8, is the original project's mechanism (`migrate`, `adopt_current_rendering`). It was
+left out of the core (docs/MODULES.md), and is kept here for when updating an old edit is wanted.
 
 Stored references keep an old edit's picture: `migrate` pins `baseline_ev`, `white_zero_ev`,
 `shoulder_order` and `highlight_bleach` to what the edit was approved with, so the person gets back the
@@ -925,7 +1023,7 @@ its ancestors, and reading them still needs `migrate` — the version-1 curve an
 is make the set of edits carrying old references **closed and shrinking** rather than self-renewing, which
 is the precondition for ever removing any of it.
 
-### Taking up today's rendering
+### Taking up today's rendering (the original project's, not in the core)
 
 `EditParams::adopt_current_rendering` is the other direction from `migrate`. It sets the references a new
 edit of this file would get and leaves everything the person set alone — Exposure, the curve, masks, film,
@@ -936,38 +1034,52 @@ no baseline, and `pack` holds its shoulder and bleach at zero anyway. That is al
 `behind_current_rendering` worth asking: nothing is offered, and nothing happens on an edit, unless
 something would visibly change.
 
-The rule lives in `tonality-color` and reaches the browser through `sc_adopt_rendering`, so the two cannot
-drift on what "today's rendering" means.
+In the original project, the rule lived in `tonality-color` and reached the browser through `sc_adopt_rendering`,
+so the two couldn't drift on what "today's rendering" means. It would come back the same way.
 
 ## 9. Export
 
-Every export is kept. Each distinct edit that gets exported becomes a numbered version, and the newest JPEG leads the photo's stack in Immich.
+Every export is kept: each distinct edit that gets exported becomes a numbered version. In the core, the finished
+file waits in the worker's outbox until the browser downloads it. With the module `immich`, it can also go into the
+person's Immich library, where the newest JPEG leads the photo's stack.
 
-1. **Commit** — `PUT /api/assets/{key}/edit` with `If-Match` → XMP written → new ETag.
-2. **Create job** — `POST /api/exports` with `Idempotency-Key` (one UUID per Export tap) and `{ assetKey, editEtag, format, colorSpace, quality, longEdge, destination }`.
-   - If `sc:Exports` already holds this ETag with these settings *and that entry names an Immich asset*, the answer is `200 { version, immichAssetId }` — nothing renders twice. Two things make it render anyway, both under the existing version number and the recorded file name: the file being wanted on this device (the copy that was uploaded is deleted, so there are no bytes left to hand back), and the entry having no `immichAssetId` — an export that only ever went to the device, for which this is the upload it never had. What the entry already covers is not done twice: the upload is skipped when it is in the library, and the record is written only to add what this export did.
-   - Otherwise the api assigns the version under a per-photo lock and answers `202 { jobId, version }`. The job is pinned to that ETag; later edits don't touch it. Retrying with the same key returns the same job.
-3. **Stream** — `new EventSource('/api/exports/' + jobId + '/events')`.
-4. **Render** — worker, full resolution, tiled.
-5. **Upload and stack** — api.
+1. **Commit**: `PUT /api/assets/{key}/edit` with `If-Match` → the XMP is written → a new ETag.
+2. **Create the job**: `POST /api/exports`, with an `Idempotency-Key` (one UUID per tap on Export), and
+   `{ assetKey, editEtag, format, colorSpace, quality, longEdge }`, plus `destination` with the Immich module.
+   - The api assigns the version under a per-photo lock and answers `202 { jobId, version }`. The job is
+     pinned to that ETag; later edits don't touch it. Retrying with the same key returns the same job.
+   - With Immich, an earlier export can answer instead: if `sc:Exports` already holds this ETag with these settings, *and that entry names an Immich
+     asset*, the answer is `200 { version, immichAssetId }`, and nothing renders twice. Two things make it render
+     anyway, under the existing version number and the recorded file name. One is the file being wanted on this
+     device: the copy that was uploaded was deleted, so there are no bytes left to hand back. The other is the entry
+     having no `immichAssetId`: an export that only ever went to the device, for which this is the upload it never
+     had. What the entry already covers isn't done twice: the upload is skipped when the file is in the library, and
+     the record is written only to add what this export did.
+3. **Stream** the progress: `new EventSource('/api/exports/' + jobId + '/events')`.
+4. **Render**: the worker, at full resolution.
+5. **Deliver**: a download link in the `done` event; with Immich, the upload and the stack too.
 
-**Destination.** `destination` is `immich` (the default, and what a client that sends nothing means), `device`
-or `both`. `immich` is the original behaviour: upload, stack, drop the local copy. The other two keep the
-rendered file in the worker's outbox and put a download link in the `done` event, so the phone or laptop doing
-the editing is a destination in its own right rather than only a remote control for the library. The browser
-hands it to the share sheet where there is one — that's the path that ends in *Save Image* on a phone — and
-falls back to an ordinary download. Kept files are swept after 24 hours; the destination is not part of what
-makes two exports the same version, so asking for the same render twice, once for each place, is one version —
-one `sc:Exports` entry, which a later upload fills in with its `immichAssetId` rather than duplicating. The
-sheet offers the other place as soon as a render finishes: *Also save to Immich* under a file that went to the
-device, *Save to this device* under one that is already in the library (that one renders again, since its
-bytes are gone, and hands the result straight to the share sheet).
+**Destination** (module `immich`). `destination` is `immich` (the default, and what a client that sends nothing
+means), `device` or `both`.
+
+- `immich` uploads the file, stacks it, and drops the local copy.
+- `device` and `both` keep the rendered file in the worker's outbox and put a download link in the `done` event, so
+  the phone or laptop doing the editing is a destination in its own right, not only a remote control for the library.
+  The browser hands the file to the share sheet where there is one (the path that ends in *Save Image* on a phone),
+  and falls back to an ordinary download.
+- Kept files are swept after 24 hours.
+- The destination isn't part of what makes two exports the same version. So the same render asked for twice, once
+  for each place, is one version, with one `sc:Exports` entry, which a later upload fills in with its `immichAssetId`
+  rather than duplicating it.
+- The sheet offers the other place as soon as a render finishes: *Also save to Immich* under a file that went to the
+  device, and *Save to this device* under one already in the library. That one renders again, since its bytes are
+  gone, and hands the result straight to the share sheet.
 
 **Versions and file names.** A version is the *edit*: a new edit ETag takes the next number, and the same edit
-exported again — another format, size, quality, colour space or destination — reuses it. The file name carries
-the rest, so two renders of one version never claim one name. The full-size sRGB JPEG at the default quality
-is the plain name; anything else adds its shorthand, in the order size, space, quality. A render recorded
-before this rule keeps the name it was recorded under: those are the bytes in Immich.
+exported again, in another format, size, quality, colour space or destination, reuses it. The file name carries the
+rest, so two renders of one version never claim one name. The full-size sRGB JPEG at the default quality has the plain
+name; anything else adds its shorthand, in the order size, space, quality. A render recorded before this rule keeps
+the name it was recorded under, since those are the bytes in Immich.
 
 | Export | File name |
 |---|---|
@@ -979,7 +1091,9 @@ before this rule keeps the name it was recorded under: those are the bytes in Im
 | Same edit, 1,024 px, P3, quality 100 | `DSC_1234-v1-1024px-p3-q100.jpg` |
 | Changed edit, JPEG | `DSC_1234-v2.jpg` |
 
-Immich stores uploads in the internal library under the storage template. With `fileCreatedAt` set to the RAW's capture time, `DSC_1234-v2.jpg` lands in `2026/09.September/2026-09-14/` — the same folder path the RAW has in the external library.
+With Immich, uploads go into the internal library, under the storage template. With `fileCreatedAt` set to the RAW's
+capture time, `DSC_1234-v2.jpg` lands in `2026/09.September/2026-09-14/`, the same folder path the RAW has in the
+external library.
 
 ```
 retry: 3000
@@ -995,36 +1109,46 @@ event: done
 data: {"version":2,"file":"DSC_1234-v2.jpg","immichAssetId":"…","stackId":"…"}
 ```
 
-- Events: `queued {position}`, `progress`, `done`, `failed {code, message, retryable}`.
-- Each job's events sit in a ring buffer; on reconnect the browser sends `Last-Event-ID` and missed events replay.
-- A `: keepalive` comment every 15 s. SSE still needs this against idle timeouts on carriers and proxies — one line, not a ping/pong protocol.
-- The client calls `close()` on `done` or `failed`; otherwise `EventSource` reconnects after the server ends the stream.
-- Safari suspends a background tab within seconds, which drops the stream. The render carries on server-side; on `visibilitychange → visible` the stream reconnects and replays, or the page reads `GET /api/exports/{id}` if the job already finished. The new version also appears in Immich as the stack's cover.
-- Caddy's `reverse_proxy` flushes `text/event-stream` immediately; no extra config.
+- The events are `queued {position}`, `progress`, `done`, and `failed {code, message, retryable}`.
+- Each job's events sit in a ring buffer. On reconnecting, the browser sends `Last-Event-ID`, and the missed events
+  replay.
+- A `: keepalive` comment comes every 15 s. SSE still needs it against idle timeouts on carriers and proxies: one line,
+  not a ping-pong protocol.
+- The client calls `close()` on `done` or `failed`; otherwise `EventSource` reconnects after the server ends the
+  stream.
+- Safari suspends a background tab within seconds, which drops the stream. The render carries on on the server. On
+  `visibilitychange → visible`, the stream reconnects and replays, or the page reads `GET /api/exports/{id}` if the job
+  has already finished.
+- Caddy's `reverse_proxy` flushes `text/event-stream` at once, with no extra configuration.
 
-Full-resolution render, in 4,096² tiles with overlap ≥ the largest filter support, feathered at seams:
+The full-resolution render develops the whole frame at once. Tiling it, for GPUs with little memory, is the first step
+left in PORTABILITY.md. Its stages, with their share of the progress bar:
 
 | Stage | Space | Progress weight |
 |---|---|---|
 | Decode, normalize, hot pixels | CFA | 5 % |
-| Demosaic | camera RGB, pre-WB | 10 % |
-| Highlight reconstruction at final WB | camera RGB | 5 % |
+| Highlight reconstruction | CFA, white-balanced | 5 % |
+| Demosaic (Bayer: RCD; X-Trans: LibRaw's Markesteijn) | camera RGB | 10 % |
 | Denoise: variance-stabilized à-trous wavelet shrinkage | camera RGB, linear | 30 % |
 | Develop 1–3 (shared WGSL) | → Rec.2020 linear | 5 % |
 | Richardson–Lucy deconvolution on luminance, damped | Rec.2020 linear | 25 % |
 | Resample to `longEdge` if set | linear | 5 % |
 | Develop 4–5 + output transform (shared WGSL) | display | 5 % |
 | Encode, metadata | — | 5 % |
-| Upload, stack | — | 5 % |
+| Upload and stack (module `immich`) | — | 5 % |
 
 **Output file.**
 
-- JPEG: 8-bit, 4:4:4, quality from the export sheet (default 92), triangular dither before quantizing, encoded with `jpeg-encoder`. TIFF: 16-bit, with the `tiff` crate.
-- ICC profile embedded: the compact sRGB or Display P3 v4 profile from Compact-ICC-Profiles (CC0).
-- `exiftool -tagsFromFile <raw> -all:all -Orientation=1` (pixels are already rotated). ExifTool runs as a separate process inside the image.
-- The export's own XMP carries an `sc:Sidecar` wrapper with `SourceSHA1`, `Version`, `EditETag` and the complete edit parameters. Immich reads a JPEG's embedded XMP the same way it reads a sidecar, so the wrapper matters here too. Every version holds the edit that produced it, and the link back to the original lives in the file, not only in Immich's stack.
+- **JPEG**: 8-bit, 4:4:4, at the quality chosen in the export sheet (default 92), with a triangular dither before
+  quantizing, encoded with `jpeg-encoder`. **TIFF**: 16-bit, with the `tiff` crate.
+- **The ICC profile** embedded is the compact sRGB or Display P3 v4 profile from Compact-ICC-Profiles (CC0).
+- **Camera metadata**: `exiftool -tagsFromFile <raw> -all:all -Orientation=1` (the pixels are already rotated).
+  ExifTool runs as a separate process; without it, the export carries only Tonalité's own XMP.
+- **The export's own XMP** carries an `sc:Sidecar` wrapper with `SourceSHA1`, `Version`, `EditETag` and the complete
+  edit parameters. So every version holds the edit that produced it, and the link back to its original lives in the
+  file itself. Immich reads a JPEG's embedded XMP the way it reads a sidecar, so the wrapper matters there too.
 
-**Upload and stack** (api, with the user's Immich API key):
+**Upload and stack** (module `immich`; the api, with the person's Immich API key):
 
 1. The worker writes the file to `/cache/outbox/<jobId>/` with a manifest.
 2. `POST /api/assets` (multipart): `assetData`, `filename` = `DSC_1234-v2.jpg`, `fileCreatedAt` = RAW capture time, `fileModifiedAt`. Immich 3.1.0 has no `deviceAssetId` or `deviceId` fields; it detects duplicates by checksum per user and answers `{ id, status: "duplicate" }`, which counts as success.
@@ -1040,10 +1164,10 @@ Full-resolution render, in 4,096² tiles with overlap ≥ the largest filter sup
    render already has (the same edit and the same settings, so the same file) with where it has now reached.
 5. Delete the outbox entry, unless the device asked for the file too. On restart the api retries leftover outbox entries with backoff, so an Immich outage never loses a finished render.
 
-Step 4 is the one failure that doesn't sink the export. A render that reached Immich is not lost because the
-sidecar couldn't be written — the commonest reason being a library folder the api container has no write
-access to — so that failure is reported as a `warning` event and stepped over: the photo's version history
-misses an entry, and the file the person asked for still arrives.
+Step 4 is the one failure that doesn't sink the export. A render that reached Immich isn't lost because the sidecar
+couldn't be written, most often because the api's container has no write access to a library folder. So that failure
+is reported as a `warning` event and stepped over: the photo's version history misses an entry, and the file the
+person asked for still arrives.
 
 **Also confirmed** in the 3.1.0 source: stack creation checks `asset.update` on every listed asset, and a merge keeps all members of the absorbed stack.
 
@@ -1085,55 +1209,73 @@ whose originals it moves).
 | POST | `/api/assets/{key}/loupe` | A 1:1 tile, developed on the server |
 | POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG — for browsers without WebGPU |
 | POST, GET | `/api/exports`, `/api/exports/{id}/events` | Start an export; its progress as `text/event-stream` |
+| GET | `/api/exports/{id}`, `/api/exports/{id}/file` | An export's status; the rendered file, for a download |
 | POST | `/api/debug/parity` | A browser's parity renders, where `parity_uploads` is on |
+
+Each module adds its own routes, only in a build that has it (`module_routes` in `crates/api/src/lib.rs`):
+
+| Module | Method | Path | Purpose |
+|---|---|---|---|
+| `luts` | GET, POST | `/api/luts` | The LUTs, and uploading one |
+| `luts` | GET, DELETE | `/api/luts/{id}` | One LUT's table, or removing it |
+| `proof` | GET, POST | `/api/proofs` | The printer profiles, and uploading one |
+| `proof` | DELETE; GET | `/api/proofs/{id}`; `/api/proofs/{id}/table` | Removing a profile; the proof's table |
+| `film` | GET, POST | `/api/stocks` | The stocks, and importing one |
+| `film` | GET, DELETE; GET | `/api/stocks/{id}`; `/api/stocks/{id}/file`, `/profile` | A stock, or removing it; its file as imported, and a colour stock's measured profile |
+| `copies` | POST; PUT, DELETE | `/api/assets/{key}/copies`; `/api/assets/{key}/copies/{id}` | A new virtual copy; renaming or removing one |
+| `masks` | GET | `/api/models`, `/api/activity` | The models and add-ons; what the models are doing now |
+| `masks` | GET; POST | `/api/assets/{key}/masks`, `/masks/{name}`; `/masks/refine` | A photo's masks, and one of them; refining the subject's edges |
+| `intake` | POST; GET; DELETE | `/api/intake`; `/api/intake/folder`; `/api/intake/folder/{key}` | An upload; the editing folder's photos; removing one |
+| `immich` | GET, POST, DELETE | `/api/session` | The session: who is signed in, signing in, signing out |
+| `immich` | GET; GET, POST | `/api/immich/assets/{id}/thumbnail`; `/api/picks/{token}` | An Immich photo's thumbnail; the pick page's candidates, and choosing one |
+| `immich` | GET | `/manifest.webmanifest` | The web manifest, with the share target |
 
 The edit's shape is `EditParams` in `crates/color/src/params.rs`; the web app's TypeScript is generated from it
 (`web/src/lib/generated/`).
 
 ## 11. Interface
 
-**Stack.** SvelteKit (static adapter) + Tailwind + shadcn-svelte (Bits UI primitives). Immich's web app is SvelteKit + Tailwind, and shadcn/ui itself is React-only. Carbon supplies density and spacing; Apple's HIG supplies touch behaviour.
+The interface follows [STYLE.md](STYLE.md): its tokens, its components, and its layouts for a phone upright, a phone
+on its side and a desktop. This section keeps the behaviour behind them.
 
-**Design target.** iPhone in Safari. iPad and desktop get the wide layout, but every interaction is designed for a thumb first.
+**Stack.** SvelteKit (static adapter) and Tailwind CSS, with Tonalité's own design kit (`web/src/lib/ui/kit/`). No
+component library is used, and the icons are drawn in the kit.
 
-**Neutral surfaces.** Pure, unbiased greys — a tinted UI shifts perceived white balance. Carbon Gray 100 steps: `#161616` background, `#262626` panel, `#393939` raised, text `#f4f4f4` / `#c6c6c6`. One low-chroma accent for focus and active slider fill; saturated red and blue are reserved for clip overlays.
+**Design target.** A phone first: about 70 % of use is on a phone (UX-PLAN.md). A tablet and a desktop get the wide
+layout, but every interaction is designed for a thumb first.
 
-**iPhone (primary).** Image on top; compact histogram as a toggleable overlay; a chip row of tools above a bottom sheet showing one section at a time. While a slider is dragged, everything except that slider and its value fades out.
+**Neutral surfaces.** Every surface is a pure grey, because a tinted interface shifts how white balance is
+perceived. One soft blue accent marks what is selected, and nothing else. The values are STYLE.md's tokens.
 
-**iPad and desktop (≥ 1,024 px).** Canvas on the left; 320 px panel on the right. Histogram pinned at the top of the panel. Accordion sections in pipeline order: White balance · Light · Tone curve · Color mixer · Detail. Export pinned at the bottom. Carbon's 32 px small row height; spacing 4 / 8 / 16 / 24 px.
+**Safari on iOS:**
 
-**Safari on iOS.**
+- The layout is in `dvh` units with `env(safe-area-inset-*)` padding, so the sheets clear the home indicator and
+  Safari's toolbar.
+- The canvas has `touch-action: none`, and `gesturestart` and `gesturechange` are prevented there, so a pinch zooms
+  the photo rather than the page; Safari ignores `user-scalable=no`.
+- The editor has `-webkit-touch-callout: none` and `user-select: none`, so pressing and holding shows the as-shot view
+  instead of the callout menu.
+- Controls stay 24 px clear of the screen's left edge, away from Safari's back swipe; drafts cover an accidental
+  swipe anyway.
+- `theme-color` is `#161616`, so Safari's toolbar matches the editor.
 
-- Layout in `dvh` units with `env(safe-area-inset-*)` padding, so the bottom sheet clears the home indicator and Safari's toolbar.
-- `touch-action: none` on the canvas, and `gesturestart` / `gesturechange` prevented there, so pinches zoom the photo rather than the page — Safari ignores `user-scalable=no`.
-- `-webkit-touch-callout: none` and `user-select: none` on the editor, so press-and-hold shows the as-shot view instead of the callout menu.
-- Controls stay 24 px clear of the left screen edge, away from Safari's back swipe; drafts cover an accidental swipe anyway.
-- `theme-color` `#161616`, so Safari's toolbar matches the editor.
+**Sliders** (`lib/ui/Slider.svelte`; sizes in STYLE.md):
 
-**Slider.**
+- Touching the row doesn't make the value jump: a drag adjusts it from where it is.
+- Moving the finger up, off the row, lowers the gain (full, ½, ¼), for fine work without a separate precision mode.
+- Bipolar sliders (Temperature, Tint, Exposure, the mixer) fill from their default tick, and the Temperature and Tint
+  tracks carry low-chroma gradients.
+- The default is a detent. iOS Safari gives web pages no haptics, so the detent is a magnetic zone where the thumb
+  catches, and pushing on releases it without a jump; Android also vibrates (`navigator.vibrate`).
+- A double tap resets the value; a tap on the value lets you type it; the arrow keys step it, ×10 with Shift.
+- Pressing and holding the photo shows the as-shot rendering.
+- Floating overlays use a backdrop blur, switched off during drags: `backdrop-filter` over a live WebGPU canvas costs
+  a phone frames.
 
-- Visual track 4 px; hit area 44 pt tall on touch (HIG minimum), 32 px with a pointer; thumb 28 pt on touch, 16 px with a pointer.
-- Relative drag: touching the row doesn't jump the value; movement adjusts from where it is.
-- Scrub gain: moving the finger up off the row lowers gain — full, ½, ¼ — for fine work without a separate precision mode.
-- Bipolar sliders (Temperature, Tint, Exposure, mixer) fill from the default tick; Temperature and Tint tracks carry low-chroma gradients.
-- Default detent: iOS Safari exposes no haptics to web pages, so the detent is a magnetic zone (± 2 % of the range) where the thumb snaps and the value label flashes. Android adds a short `navigator.vibrate`.
-- Double-tap resets; tap the value to type; arrow keys step, Shift ×10.
-- Press and hold the image to see the as-shot rendering.
-- Floating overlays use backdrop blur (HIG *Materials*), switched off during drags — `backdrop-filter` over a live WebGPU canvas costs phones frames.
+**Keyboard** (`lib/editor/keys.ts`; `?` lists every shortcut): `\` before and after, `Escape` to close a sheet or
+stop picking, and the others the list shows.
 
-**Keyboard (iPad keyboard, desktop).** `\` before/after · `J` clip overlays · `Ctrl/⌘ Z`, `Shift Ctrl/⌘ Z` · `E` export · `Z` loupe.
-
-```
-web/src/
-  service-worker.ts              app shell + proxy cache; Android share target
-  routes/edit/[key]/+page.svelte
-  routes/pick/+page.svelte       candidate picker and search
-  routes/+page.svelte            Recent
-  lib/gpu/     device.ts · proxy.ts · develop.ts · view.ts · histogram.ts · uniforms.ts
-  lib/color/   WASM bindings to crates/color (WB ↔ temperature, matrices, spline LUT)
-  lib/state/   params.svelte.ts · history.ts · drafts.ts (IndexedDB) · sync.ts (ETag PUT)
-  lib/ui/      Slider · Histogram · CurveEditor · ColorMixer · BottomSheet · Loupe · ExportSheet
-```
+**Where the code is**: ARCHITECTURE.md, "Where to change things".
 
 ## 12. Repository and deployment
 
@@ -1154,9 +1296,15 @@ docs/                    this specification, HANDOFF, ARCHITECTURE, and the rest
 
 ### Publishing and licences
 
-Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registry, and reuses existing code wherever it fits, with credit. Apache-2.0 is as permissive as MIT and adds an explicit patent grant and the `NOTICE`-file convention for credits; MIT would also work. This is the common reading of these licences, not legal advice.
+Tonalité is published under Apache-2.0, as container images on GitHub Container Registry and as a single file on each
+GitHub release. It reuses existing code wherever it fits, with credit. Apache-2.0 is as permissive as MIT, and adds an
+explicit patent grant and the `NOTICE` file's convention for credits; MIT would also work. This is the common
+reading of these licences, not legal advice.
 
-**What publishing changes.** A published image is distribution, so every licence of every component inside it applies. Everything below allows that under Apache-2.0; the obligations are notices, credit, and pointing to source for the two file-level copyleft pieces (LibRaw, and the X-Trans port derived from it). NVIDIA's driver libraries are never in the image — the container toolkit mounts them from the host at run time.
+**What publishing changes.** A published image or file is distribution, so the licence of every component inside it
+applies. Everything below allows that under Apache-2.0. The obligations are notices, credit, and pointing to the
+source of the one file-level copyleft piece, LibRaw. NVIDIA's driver libraries are never in the image: the container
+toolkit mounts them from the host at run time.
 
 **Reused code**
 
@@ -1172,47 +1320,66 @@ Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registr
 | CPU colour maths | `palette` crate; `colour-science` for test values | MIT OR Apache-2.0; BSD-3-Clause | OKLab and conversions in `crates/color`; temperature and tint checked against colour-science |
 | XMP | `xmp_toolkit` (Adobe) on the XMP Toolkit SDK | MIT OR Apache-2.0; BSD-3-Clause | All sidecar reading and writing |
 | Metadata copy | ExifTool (Phil Harvey) | Perl terms: Artistic or GPL | Separate process in the image; its licence ships alongside |
+| JPEG decoding inside LibRaw (lossy DNGs) | libjpeg-turbo (the libjpeg-turbo Project; the IJG) | IJG; BSD-3-Clause; Zlib | The system's shared library in the image and in builds from source; linked statically into the released single file (`TONALITY_STATIC_LIBS`), under the IJG line in the notices |
 | JPEG, TIFF | `jpeg-encoder` crate (in place of the planned `mozjpeg`); `tiff` crate | (MIT OR Apache-2.0) AND IJG; MIT | Encoding. The IJG licence requires the line "this software is based in part on the work of the Independent JPEG Group" in the notices |
 | ICC profiles | Compact-ICC-Profiles (Clinton Ingram) | CC0-1.0 | Embedded in exports |
 | Dither | None: Tonalité's own triangular dither from a PCG hash (Jarzynski & Olano 2020) | — | View pass and 8-bit export; the planned blue-noise textures (Christoph Peters, CC0-1.0) are not used |
 | Struct layout | None: Tonalité's own `#[derive(Uniform)]` (`crates/uniform`) | — | Uniform buffer layouts; `encase` and `webgpu-utils` were planned and not used (build log) |
 | Parity tests | Playwright | Apache-2.0 | Drives the browser; ΔE2000 is Tonalité's own code |
 | Server, GPU, web | axum, wgpu, naga, SvelteKit, Tailwind, shadcn-svelte, Bits UI | MIT or Apache-2.0 | Framework code |
-| Lens correction (after V1) | lensfun models and database | LGPL-3.0 library; CC BY-SA 3.0 database | The distortion, CA and vignetting models are reimplemented from lensfun's documentation, so the library isn't linked. The database is downloaded into `/cache` on first use rather than shipped in the image, and credited |
+| Lens correction | lensfun models and database | LGPL-3.0 library; CC BY-SA 3.0 database | The distortion, CA and vignetting models are reimplemented from lensfun's documentation, so the library isn't linked. The database is downloaded into `/cache` on first use rather than shipped in the image, and credited |
 
-**Porting vkdt shaders.** vkdt's modules are GLSL compute shaders, the closest existing match to WGSL. naga's GLSL front end produces a first WGSL draft once `#include`s are expanded; the draft is hand-cleaned, and the WGSL becomes the source of truth. Each port records its origin (next paragraph).
+**Porting vkdt shaders.** vkdt's modules are GLSL compute shaders, the closest existing match to WGSL. naga's GLSL
+front end produced a first WGSL draft once the `#include`s were expanded; the draft was cleaned by hand, and the WGSL
+became the source of truth. Each port records its origin (below).
 
 **Not used**, because their licences would bind the published image:
 
-- darktable, RawTherapee and the original RCD repository — GPL-3.0. Reading their documentation is fine; copying or translating their code is not.
-- `rawler` and `rawloader` — LGPL-2.1 Rust crates. Statically linked Rust makes LGPL's relinking requirement impractical.
-- Immich's source — AGPL-3.0. Tonalité talks to its HTTP API and copies none of its code.
-- AMaZE — only available as GPL-3.0 code, and left out.
+- darktable, RawTherapee and the original RCD repository: GPL-3.0. Reading their documentation is fine; copying or
+  translating their code is not.
+- `rawler` and `rawloader`: LGPL-2.1 Rust crates. Statically linked Rust makes LGPL's relinking requirement
+  impractical.
+- Immich's source: AGPL-3.0. Tonalité talks to its HTTP API, and copies none of its code.
+- AMaZE: available only as GPL-3.0 code, and left out.
 
 **Credit.**
 
-- `NOTICE` names the projects Tonalité builds on — vkdt, LibRaw and dcraw, Adobe's XMP Toolkit, ExifTool, the IJG, ACES, colour-science, Clinton Ingram, lensfun, and the models' publishers. The README's "Who made what" says which pieces are original to Tonalité and which come from others.
-- `THIRD_PARTY_NOTICES.md` is generated in CI by `cargo-about` for Rust crates and a licence report for npm packages, plus a hand-kept section for ported shaders and data files. It's copied into the image at `/usr/share/doc/tonality/` and shown in the app under *Settings → About → Credits*.
-- Every ported file starts with its origin:
+- `NOTICE` names the projects Tonalité builds on: vkdt, LibRaw and dcraw, libjpeg-turbo and the IJG, Adobe's XMP
+  Toolkit, ExifTool, ACES, colour-science, Clinton Ingram, lensfun, and the models' publishers.
+- `THIRD_PARTY_NOTICES.md` has a hand-kept section for the ported shaders and the data files; at a release, CI adds the
+  Rust crates' notices (`cargo-about`). It is copied into the image at `/usr/share/doc/tonality/`, ships beside the
+  single file, and is shown in the app under *Settings → About → Credits*.
+- Every file says who wrote it, in a line after its licence line, and a ported file also names its origin:
 
   ```wgsl
   // SPDX-License-Identifier: BSD-2-Clause
   // Copyright 2019 Johannes Hanika (vkdt). WGSL port copyright Tonalité contributors.
-  // Originally published by GitHub user hanatos in vkdt (https://github.com/hanatos/vkdt); ported to WGSL and published here by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+  // Ported to WGSL for Tonalité by LeoSavard, from vkdt by hanatos on GitHub: https://github.com/hanatos/vkdt
   // Ported from vkdt src/pipe/modules/demosaic/rcd_fill.comp @ <commit>
   ```
 
-- The README's *Built on* section links each project.
+- The README's "Who made what" says which pieces are original to Tonalité and which come from others, with each
+  original publisher.
 
-**Enforcement in CI**, so nothing incompatible slips in:
+**Enforcement**, so that nothing incompatible slips in:
 
-- `cargo-deny` allows only Apache-2.0, MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, IJG and CC0-1.0, with CDDL-1.0 allowed for `libraw-sys` alone.
-- An npm licence check applies the same allowlist to the web app.
-- A script requires an `SPDX-License-Identifier` header on every file in `shaders/` and fails on GPL, LGPL or AGPL identifiers.
-- Image builds attach an SBOM and provenance attestation, and label the image `org.opencontainers.image.licenses=Apache-2.0`.
-- `CLAUDE.md` lists the allowed references and the projects not to copy from, so an implementing agent follows the same rules.
+- `cargo-deny` (`deny.toml`, run by CI and the release check) allows only Apache-2.0 (also with the LLVM exception),
+  MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, IJG, CC0-1.0 and BSL-1.0. Its exceptions are named
+  one by one: CDDL-1.0 for `libraw-sys` alone, and MPL-2.0 for crates used unmodified through burn.
+- `cargo test -p tonality-shaders` requires an `SPDX-License-Identifier` header on every shader, fails on a GPL, LGPL
+  or AGPL identifier, and requires a BSD-2-Clause file to name its vkdt origin.
+- `npm test` (`web/scripts/attribution.test.mjs`) requires every file to say who wrote it.
+- New npm packages are checked by hand against the same list (CLAUDE.md); there is no automated npm licence check yet.
+- Image builds attach an SBOM and a provenance attestation, and label the image
+  `org.opencontainers.image.licenses=Apache-2.0`.
+- `CLAUDE.md` lists the allowed sources and the projects not to copy from, so that an implementing agent follows the
+  same rules.
 
 ## 14. Decisions
+
+The decisions taken when the design was first written, kept as a record of why things are as they are. Some have
+since moved on: the phone is now reached through the browser alone (MODULES.md, "Phone app"), and Immich has become a
+module. Later decisions are in HANDOFF.md, where each is dated.
 
 | Question | Decision | What it changed |
 |---|---|---|
@@ -1234,7 +1401,7 @@ Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registr
 
 **Still open:** nothing blocks implementation.
 
-## 15. After V1: lens correction, crop, local masks
+## 15. Lens correction, crop, masks, and the features since
 
 **Order.** Lens correction first, then crop and straighten, then masks. Lens correction redefines the image's geometry, and crop rectangles and mask shapes are stored in that geometry. Shipping it first means no stored crop or mask ever has to be migrated.
 
@@ -1242,9 +1409,13 @@ Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registr
 |---|---|---|---|
 | Lens correction — distortion, lateral CA, vignetting | A lens pass over the proxy, run when a lens setting changes: bicubic remap per channel and a vignetting gain, into the texture develop reads | Same WGSL, after denoise and before develop | `sc:Lens` — profile, per-correction amounts |
 | Crop, straighten, keystone, turns | A projective map in the view pass; the histogram counts the output's pixels through it | The warp pass after develop, before resampling to `longEdge` | `sc:Geometry` — turns, mirror, angle, keystone, aspect, and the crop in the straightened plane |
-| Mask layers — models' masks, brush (gradients and sky still to come) | Second bind group in the develop pass: each module's inputs blend by mask weight | Same shaders at full resolution | `sc:Masks` — the mask's name, strokes, and adjustments named like the global ones |
+| Mask layers — models' masks (sky included), brush, linear and radial gradients | Second bind group in the develop pass: each module's inputs blend by mask weight | Same shaders at full resolution | `sc:Masks` — the mask's name, strokes, and adjustments named like the global ones |
 
-**Lens correction.** Profiles come from the file when it carries one — DNG opcodes (iPhone ProRAW and Lightroom's DNGs), Sony's and Fujifilm's own tables, each verified as the build log describes — otherwise from the lensfun database, matched on the lens ExifTool identifies. The models are reimplemented from lensfun's documentation, and the database (CC BY-SA 3.0) is downloaded on first use, not shipped (§12). Absent `sc:Lens` means off, so photos edited in V1 render unchanged; new edits default to on.
+**Lens correction.** Profiles come from the file when it carries one: DNG opcodes (iPhone ProRAW, and Lightroom's
+DNGs), and Sony's and Fujifilm's own tables, each verified as the build log describes. Otherwise they come from the
+lensfun database, matched on the lens ExifTool identifies. The models are reimplemented from lensfun's documentation,
+and the database (CC BY-SA 3.0) is downloaded on first use, not shipped (§12). An absent `sc:Lens` means off, so photos
+edited before lens correction existed render unchanged; new edits default to on.
 
 **Defringe.** Lateral CA is the lens profile's job; what it leaves is longitudinal CA — the lens focusing blue-violet and green at a different distance from the rest, so a high-contrast edge in front of or behind the focal plane carries a purple or green rim. No profile models it, because it depends on the focus distance and the edge's own defocus. Defringe (`EditParams.defringe`, Lens → Defringe) takes the colour out of such rims and only such rims:
 
@@ -1252,22 +1423,6 @@ Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registr
 - It is a fringe only near an edge: the largest log-luminance range along x and along y within `FRINGE_REACH` (0.08 % of the frame's long edge, ≈ 5 px on a 24 MP frame — the width longitudinal CA has at ordinary apertures) must exceed `FRINGE_EDGE_STOPS` (a smoothstep from 0.7 to 1.5 stops). A purple flower or a green shirt has no such contrast within that reach across most of its area, so it keeps its colour; its outline against a much brighter or darker background is what defringe can touch.
 - The fix moves the colour toward a neutral of the same luminance by `amount × band × edge`, in the working space, and returns it to camera RGB: the pass (`client/defringe.wgsl`) runs as a compute pre-pass over develop's input — the lens-corrected proxy on the phone, the full-resolution frame on the worker, the reach measured against the whole frame when a tile renders — so everything downstream sees a picture without the rims, and develop keeps its sampled-texture budget.
 - Parity: the `defringe` case (ΔE 0); `web/scripts/defringe-smoke.mjs` checks the editor and the worker end to end.
-
-**3D LUTs.** A creative LUT is a table from display-encoded colour to display-encoded colour, built in one particular space; the `.cube` file (Adobe's Cube LUT Specification 1.0, which Resolve and most grading tools write) doesn't say which. So the edit does: `EditParams.lut` names the table, its amount and the space it was built for — sRGB (photo tools; the default), Rec.709 with BT.1886's γ 2.4 (video tools) or Display P3. Film → LUT holds the controls.
-
-- **Where it applies:** last, over develop's display-linear output (`client/look.wgsl`, a compute pass after develop in the engine and the browser alike), so everything the LUT's maker saw is upstream of it. The colour goes into the LUT's primaries, is held to that gamut — as the tool that built the table held it — encoded, normalised to the file's `DOMAIN_MIN`/`DOMAIN_MAX`, and looked up by tetrahedral interpolation (Kasson, Nin, Plouffe and Hafner, 1995), which keeps greys on the table's own greys where trilinear drifts.
-- **Amount** mixes in the LUT's encoding, as a grading tool's opacity does. What the gamut held back is returned in proportion to what the LUT leaves, so 0 % is the picture exactly, out-of-gamut colour included.
-- **Storage:** uploaded files live on the api, in `<state>/luts/`, named by the first 16 hex digits of their SHA-256: an edit names the very table it was made with, and the same file uploaded twice is one LUT. The api hands each to the worker on upload and on every start (`PUT /v1/luts/{id}`, kept in the worker's cache), and serves the browser the parsed table (`GET /api/luts/{id}`, immutable). An edit naming a LUT the server doesn't have renders without it in the editor, with a warning, and its export fails, saying which LUT is missing, rather than leaving the look out quietly. 1D LUTs, and 3D tables over 129³, are refused at upload.
-- **Checks:** `tonality_color::lut::sample` is the CPU reference; the engine test holds the GPU pass to it within f16 rounding, at full amount, half, and none. The parity case `look` (a Rec.709 LUT over a P3 display) is ΔE 0. `web/scripts/lut-smoke.mjs` uploads a red↔blue swap and checks the editor, the worker, Amount 0 and None.
-- **Still to come:** LUTs for log footage (LogC, S-Log3), which would take scene-linear light in place of the tone map, not follow it.
-
-**Soft proofing.** How the picture will look printed through an output profile, and which of its colours the print can't hold — a view, never part of the edit or the export. Proof beside the photo's toggles opens it: a printer profile (one of the server's, or an `.icc` uploaded now), the intent into it (perceptual, relative colorimetric, saturation), black point compensation, Paper and ink, and the gamut warning.
-
-- **One chain, one table.** The api composes display → print → display with LittleCMS (`crates/api/src/proof.rs`): the editor's own display space (sRGB or Display P3) into the profile by the chosen intent, with black point compensation if asked, and back relative colorimetric — or absolute, for Paper and ink, so the paper's white and the ink's black show as themselves. The result is one 33³ table over the display's encoded colour (`GET /api/proofs/{id}/table`), applied by the LUT pass after develop and the edit's own LUT (`client/look.wgsl`, `lut::proof_uniform`). No knowledge of the viewer's monitor is needed: the proof is shown in the space the editor already renders.
-- **The gamut warning comes from the same chain.** LittleCMS's gamut check, run twice with different alarm colours so a node that comes back as the alarm both times is out; its verdict is the table's alpha, so the warning and the proof beside it cannot disagree (the failure documented for a parallel GPU path). Out of gamut is colorimetric — whether the print can match the colour at all, before any intent decides what to do with it — so a display black deeper than the ink's is out, and a dark photo through a newsprint-like profile is mostly grey. Warned colours show as mid grey (red and blue stay the clipping warnings').
-- **Why LittleCMS:** it is the reference implementation of ICC transforms, intents and black point compensation (MIT, compiled in through `lcms2-sys`). moxcms, pure Rust, was tried first: it has no black point compensation, treats absolute colorimetric as relative, and mis-transformed one of the two CMYK profiles tested.
-- **Profiles** are uploaded like LUTs and kept in `<state>/proofs/` under their SHA-256's first 16 hex digits. Real printer profiles are licensed, so none is in the repository: the tests build a small-gamut output profile with LittleCMS itself, and `a_real_profile` (ignored; `TONALITY_PROOF_ICC=…`) and `web/scripts/proof-smoke.mjs` run one from disk.
-- **Not yet:** the fallback preview without WebGPU shows no proof; ink limits and the output sharpening a print wants are a print module's, not a proof's.
 
 **Presets, copy and paste, sync.** "Apply this to the other 200 frames" is the gap that bites after a shoot, so a look travels three ways, all built on one definition of what a section carries: `PICKS` in `web/src/lib/state/edit-view.ts`, the History tool's "use its …" sections. A control added to a section travels with copies and presets without either changing.
 
@@ -1295,10 +1450,35 @@ Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registr
 
 - **Colour as the edit sees it.** Camera RGB through the edit's own white balance and camera matrix, then OKLab (`tonality_color::color_range`): hue is perceptual, and saturation is OKLab chroma over lightness, which a change of exposure leaves alone — a face selected stays selected when it is brightened. Pixels below about 0.8 % linear (hue there is noise) and clipped pixels (no colour left) are not selected. The selection follows the white balance: change it and the range is judged again.
 - **One function, both sides.** The worker (`Worker::color_selection`, beside the model masks it would otherwise load) and the browser (`$lib/color-range`, through wasm's `sc_color_select`) run the same Rust on the same input — the proxy at 1,024 px and the model mask — so the selection is the same where the picture is developed. It is a mask, so it then goes through the same composite, lens correction and edge as any other layer.
-- **Uniformity** (`ColorRange.uniformity_hue`, `uniformity_saturation`, Masks → Uniformity): after the mixer, each colour range pulls the hue — the short way round — and the saturation (OKLab chroma over lightness) of what it selected toward its centre (its hue; the middle of its saturation band), by the pull times the layer's weight (`mask_uniformity`, `MaskLayer.uniformity`, which grows the mask uniform to 1,696 bytes). Lightness is kept, so evening out redness doesn't move brightness. Lightness uniformity — smoothing blotches of light and dark — is a local operation, not a per-pixel one, and is still to come, as is an eyedropper that centres the range on a tapped patch. Checked: `uniformity_pulls_hue_and_saturation_to_the_centre` (four patches from 7° to 83° all to 45.0° ± 0.03, their saturations together, lightness kept to 0.0001) and parity case `uniformity` (ΔE ≤ 0.002 mean; it moves 46,101 of the fixture's 131,072 pixels).
+- **Uniformity** (`ColorRange.uniformity_hue`, `uniformity_saturation`; Masks → Uniformity). After the mixer, each
+  colour range pulls what it selected toward its centre: the hue, the short way round, toward its hue, and the
+  saturation (OKLab chroma over lightness) toward the middle of its saturation band. The pull is times the layer's
+  weight (`mask_uniformity`, `MaskLayer.uniformity`, which grows the mask uniform to 1,696 bytes). Lightness is kept,
+  so evening out redness doesn't move brightness.
+  - *Not yet:* lightness uniformity (smoothing blotches of light and dark), which is a local operation, not a
+    per-pixel one; and an eyedropper that centres the range on a tapped patch.
+  - *Checked:* `uniformity_pulls_hue_and_saturation_to_the_centre` (four patches from 7° to 83° all go to 45.0° ±
+    0.03, their saturations together, their lightness kept to 0.0001), and the parity case `uniformity` (ΔE ≤ 0.002
+    mean; it moves 46,101 of the fixture's 131,072 pixels).
 - Checked by `color_range` tests (OKLab hues of the primaries, skin selected at two exposures and sky, grey, black and clipped not, a sector across 0°) and `web/scripts/color-range-smoke.mjs`: with the layer's exposure raised, 91 % of what brightens was a warm hue under the default range and 99–100 % was blue once moved to 240°, in the canvas and the worker's preview alike.
 
-**Hair-accurate edges.** The part masks — hair, skin, face and body skin, clothes — come from MediaPipe's 256² model: right about *what* is hair, blocky about *where* it ends. The worker now serves them refined against the photo (`tonality_color::mask_refine`, used by `Worker::mask` and so by every layer, overlay and colour range's On skin, in the browser and on export alike): joint bilateral upsampling (Kopf et al. 2007) to the proxy at 1,024 px, its taps the coarse texels themselves, weighted by distance in texels and by the photo's OKLab colour difference at their centres (σ = 0.04) — colour rather than luminance, because hair against a sky of the same brightness differs in colour. The guide is the photo as shot, so a refined mask depends on the photo alone and is made once and kept beside the model's (`<name>-refined.png`). BiRefNet's subject mask is already 1,024² and is served as it was. Measured with `tonality-dev maskedge` (the photo's luminance gradient along the mask's half-way contour; higher is an edge sitting on the photo's): skin 0.975 → 1.100, clothes 1.197 → 1.281 on a portrait; hair 2.313 → 2.336 and 2.316 → 2.496 on two others. Better on every mask measured and never worse, but modestly: the model's soft transitions stay soft (the share of the mask in transition doesn't drop), since that softness is the model's own uncertainty. A matting model would be the next step if pictures ask for crisper strands.
+**Hair-accurate edges.** The part masks (hair, skin, face and body skin, clothes) come from MediaPipe's 256² model,
+which is right about *what* is hair but blocky about *where* it ends. So the worker serves them refined against the
+photo (`tonality_color::mask_refine`, used by `Worker::mask`, and so by every layer, overlay and colour range's On
+skin, in the browser and on export alike).
+
+- **The method:** joint bilateral upsampling (Kopf et al., 2007) to the proxy at 1,024 px. Its taps are the coarse
+  texels themselves, weighted by distance in texels and by the photo's OKLab colour difference at their centres
+  (σ = 0.04). Colour rather than luminance, because hair against a sky of the same brightness differs in colour.
+- **Made once.** The guide is the photo as shot, so a refined mask depends on the photo alone; it is made once and
+  kept beside the model's (`<name>-refined.png`). BiRefNet's subject mask is already 1,024² and is served as it is.
+- **Measured** with `tonality-dev maskedge`, which takes the photo's luminance gradient along the mask's half-way
+  contour (higher means an edge sitting on the photo's): skin went from 0.975 to 1.100, and clothes from 1.197 to
+  1.281, on a portrait; hair from 2.313 to 2.336 and from 2.316 to 2.496 on two others. Better on every mask measured
+  and never worse, but modestly: the model's soft transitions stay soft (the share of the mask in transition doesn't
+  drop), since that softness is the model's own uncertainty.
+- **For crisper strands**, the add-ons `matte-vitmatte` and `subject-hr` refine or remake the subject mask
+  (addons/README.md).
 
 **3D LUTs** (module `luts`; docs/MODULES.md). A creative LUT is a table from display-encoded colour to display-encoded colour, built in one particular space; the `.cube` file (Adobe's Cube LUT Specification 1.0, which Resolve and most grading tools write) doesn't say which. So the edit does: `EditParams.lut` names the table, its amount and the space it was built for — sRGB (photo tools; the default), Rec.709 with BT.1886's γ 2.4 (video tools) or Display P3. Colour → LUT holds the controls.
 
@@ -1311,7 +1491,7 @@ Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registr
 
 **Multi-frame merges** (module `merge`; docs/MODULES.md). Aligning frames, HDR merge of raw brackets, panoramas, HDRIs and focus stacks, in `crates/merge` (`tonality_merge`), each written as a linear DNG the core opens like any other (`crates/raw/src/linear_dng.rs`), or as OpenEXR / Radiance for an HDRI. They are tools for now — `tonality-dev align | hdr | pano | hdri | stack`, built with the devtools' `merge` feature — and the editor has no merge yet. The method of each, from the papers, is in [research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md); how each was built and checked is in history/BUILD-LOG.md ("Aligning frames", "HDR merge", "Panoramas", "HDRIs", "Focus stacking").
 
-- **Tested end to end:** alignment and the panorama, on the library's D3 panorama (2024-08-16, LSP_1020–1023): LSP_1020 is left out (10 of 54 matches agree), the other three stitch to 6,864 × 4,144, and the core develops the DNG. HDR merge on a real bracket was checked in the full build (a 9-frame ZV-1 bracket); in the core only by its synthetic tests.
+- **Tested end to end:** alignment and the panorama, on a four-frame panorama from a Nikon D3: its first frame is left out (10 of 54 matches agree), the other three stitch to 6,864 × 4,144, and the core develops the DNG. HDR merge on a real bracket was checked in the full build (a 9-frame ZV-1 bracket); in the core only by its synthetic tests.
 - **Never tested end to end** (no data from the owner): an HDRI from a 360° set, and a focus stack. Both rest on their unit tests (synthetic rigs and stacks, the EXR and RGBE writers' round trips).
 
 **Soft proofing** (module `proof`; docs/MODULES.md). How the picture will look printed through an output profile, and which of its colours the print can't hold — a view, never part of the edit or the export. Proof beside the photo's toggles opens it: a printer profile (one of the server's, or an `.icc` uploaded now), the intent into it (perceptual, relative colorimetric, saturation), black point compensation, Paper and ink, and the gamut warning.
@@ -1325,13 +1505,42 @@ Tonalité is published as an Apache-2.0 Docker image on GitHub Container Registr
 
 **Masks.**
 
-- Weights: gradients (still to come) are analytic in the shader. Brush strokes — normalized points, radius, feather, flow — are rasterized by shared WGSL render passes into `r8unorm` masks, at proxy size on the phone and up to 4,096 px on the server (see the build log).
-- Model masks (module `masks`: subject, skin, hair, clothes, depth and sky) run on the worker's GPU through `tonality-ml`, a program of its own the worker starts for a task. The packer gives a layer on one its weight only where the caller provides the masks (`Provided::model_masks`): the core never does, and without the module an edit with one is not rendered (§4, "What an edit needs"). A layer's `range` keeps a band of its mask's values — on depth, a band of distance. The sidecar stores only the mask's name; the raster lives in `/cache` and is recomputed if the cache is gone, so nothing binary lands beside the RAW. See the build log.
-- Depth effects (module `depth`, which needs `masks`: `EditParams.lensBlur` and `haze`, Processing → Depth): lens blur and haze by distance, a pass between the lens pass and develop on camera-native linear light, so a blurred highlight spreads as the light it is and haze is light in the scene before white balance sees it (`shaders/depth/effects.wgsl` and four `client/depth_*.wgsl` entries, the same WGSL in the browser and the worker; uniform packed by `tonality_color::depth::pack`, 64 bytes). *Haze*: transmittance `t = exp(−τ·(1 − nearness))`, τ up to 3 at ±100; adding mixes toward the airlight, removing inverts that with t floored at 0.2. The airlight is the mean camera RGB of the farthest 3 % of the photo, estimated by the worker with the depth mask. *Lens blur*: the circle of confusion is linear in the difference in nearness from the focus (the model gives inverse depth, which a thin lens's blur follows), minus half the depth of field, up to 2.5 % of the long edge; gathered at a scale where the largest disc is ≤ 16 texels (a 160-sample golden-angle gather, composed at full resolution). A sample counts if its own disc reaches the texel, a farther one only as far as the texel's own disc, so a sharp subject doesn't take in the blurred background behind it while a nearer blurred one spreads over what is behind it; samples weigh by the inverse of their disc's area, so a bright point becomes a bright disc. The depth map's edges are the photo's: the model's 518² map is upsampled against the photo (joint bilateral upsampling, Kopf et al. 2007, from the paper; `client/depth_refine.wgsl`), once per photo, capped at 2,048 on the long edge. A loupe tile is developed with the blur's reach of margin and matches the whole (engine test). Tap to focus reads the depth mask under the tap. Both fields are left out when off; an edit with either needs the module, the depth model with it, and is not rendered without (§4, "What an edit needs"). Checked in the browser with `web/scripts/depth-edges.mjs`.
+- Weights: gradients are analytic in the shader. Brush strokes — normalized points, radius, feather, flow — are rasterized by shared WGSL render passes into `r8unorm` masks, at proxy size on the phone and up to 4,096 px on the server (see the build log).
+- **Model masks** (module `masks`: subject, skin, hair, clothes, depth and sky) run on the worker's GPU, or its CPU,
+  through `tonality-ml`, a program of its own that the worker starts for a task (addons/README.md, "Which model
+  answers"). The packer gives a layer on one its weight only where the caller provides the masks
+  (`Provided::model_masks`). The core never does, and without the module an edit with one isn't rendered (§4, "What
+  an edit needs"). A layer's `range` keeps a band of its mask's values: on depth, a band of distance. The sidecar
+  stores only the mask's name; the raster lives in `/cache`, and is recomputed if the cache is gone, so nothing binary
+  lands beside the RAW.
+- **Depth effects** (module `depth`, which needs `masks`; `EditParams.lensBlur` and `haze`; Processing → Depth): lens
+  blur and haze by distance.
+  - **Where.** A pass between the lens pass and develop, on camera-native linear light, so that a blurred highlight
+    spreads as the light it is, and haze is light in the scene before white balance sees it
+    (`shaders/depth/effects.wgsl` and four `client/depth_*.wgsl` entries: the same WGSL in the browser and the
+    worker; the 64-byte uniform is packed by `tonality_color::depth::pack`).
+  - **Haze.** Transmittance is `t = exp(−τ·(1 − nearness))`, with τ up to 3 at ±100. Adding haze mixes toward the
+    airlight; removing it inverts that, with t floored at 0.2. The airlight is the mean camera RGB of the farthest
+    3 % of the photo, estimated by the worker with the depth mask.
+  - **Lens blur.** The circle of confusion is linear in the difference in nearness from the focus (the model gives
+    inverse depth, which a thin lens's blur follows), minus half the depth of field, up to 2.5 % of the long edge.
+    It is gathered at a scale where the largest disc is 16 texels at most (a 160-sample golden-angle gather,
+    composed at full resolution). A sample counts if its own disc reaches the texel, and a farther one only as far
+    as the texel's own disc, so a sharp subject doesn't take in the blurred background behind it, while a nearer
+    blurred one spreads over what is behind it. Samples weigh by the inverse of their disc's area, so a bright point
+    becomes a bright disc.
+  - **The depth map's edges are the photo's.** The model's 518² map is upsampled against the photo (joint bilateral
+    upsampling, Kopf et al., 2007, from the paper; `client/depth_refine.wgsl`), once per photo, capped at 2,048 on
+    the long edge.
+  - A loupe tile is developed with the blur's reach as margin, and matches the whole (engine test). Tap to focus reads
+    the depth mask under the tap.
+  - Both fields are left out when off. An edit with either needs the module, and the depth model with it, and isn't
+    rendered without them (§4, "What an edit needs"). `web/scripts/depth-edges.mjs` checks it in the browser.
 - Blending: `ev = global.ev + Σ wₖ · maskₖ.ev`, and likewise for WB multipliers, contrast, saturation and mixer values; the tone map's parameters blend toward the layer's, and each layer's curve applies after the global one by its weight. Up to 8 layers per photo, in a fixed-size uniform array.
 - Display: the selected mask shows as desaturation outside it, which keeps red and blue reserved for clipping.
 
-**Hooks that ship in V1** so all three arrive without migrations:
+**The hooks that let lens correction, crop and masks arrive without migrating stored edits** (they were in place
+before any of the three):
 
 1. The view pass already applies a `geometry` matrix; crop and straighten compose into it.
 2. Develop modules take values as arguments and never read the uniform buffer directly.

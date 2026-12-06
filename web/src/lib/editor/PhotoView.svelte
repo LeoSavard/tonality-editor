@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 The photo and what is drawn over it: the canvas the GPU develops into (one element for the editor's whole life — every
 surface keeps it), the split, the camera's own rendering, the crop frame, a gradient's handles, the brush, the eyes,
 the retouch spots, the AF point, and what is said while it opens. The controls over the photo are each surface's own

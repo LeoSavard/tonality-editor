@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Settings → Account (module `immich`): who is signed in, and signing out. Nothing where there is no sign-in. -->
 <script lang="ts">
 	import { onMount } from 'svelte';

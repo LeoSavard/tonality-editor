@@ -1,6 +1,11 @@
 # Integration plan, part 2 — past the STOP line
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
+
+**Finished.** Its phases were merged up to the audit (#21); its last phase, switching the deployed image, was
+replaced by [part 3](INTEGRATION-PLAN-3.md). It is kept as a record. The repository it names,
+`LeoSavard/immich-editor-core`, is now [LeoSavard/tonality-editor](https://github.com/LeoSavard/tonality-editor),
+public since 2026-12-04.
 
 Written 2026-11-11 for whoever carries it out (an agent on this machine). It continues
 [`INTEGRATION-PLAN.md`](INTEGRATION-PLAN.md), whose phases 0–4 are merged (pull requests #1–#6): look LUTs,
@@ -43,9 +48,9 @@ Decisions made by the owner on 2026-11-11 — do not reopen:
 ## 1. Rules
 
 Part 1's sections 1 to 4 hold unchanged: its rules, how a module is built in, the gate, and the checklist for
-every phase. In particular: the full build (`/home/leosavard/Claude/sidecar`, `sidecar-immich`) is read-only
-and read with `git -C /home/leosavard/Claude/sidecar show origin/main:<path>`; never touch the running
-containers or write under `/mnt/storage/`; build only with `./dev/run`; one branch per phase off the latest
+every phase. In particular: the full build (`sidecar-immich`) is read-only
+and read with `git -C <its checkout> show origin/main:<path>`; never touch the running
+containers or write to the user's photo libraries; build only with `./dev/run`; one branch per phase off the latest
 `main`; never push to `main`, never force-push.
 
 Changed or added here:

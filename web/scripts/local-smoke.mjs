@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Texture, Clarity and Dehaze end to end (DESIGN.md §7, "Local contrast", "Dehaze"): Clarity raised in the editor,
 // and the picture checked in both renderers — the browser's canvas and the worker's `/preview` — for more local
 // contrast at the same overall brightness; then Clarity and Texture lowered for less; Dehaze raised for more; and

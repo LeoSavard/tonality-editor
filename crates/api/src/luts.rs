@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! 3D LUTs uploaded as looks (DESIGN.md §15, "3D LUTs"). The api keeps them, in `<state>/luts/`, under the first
 //! 16 hex digits of the file's SHA-256 — so an edit names the table it was made with, and the same file
 //! uploaded twice is one LUT — beside a small record of the name it came under. One set for the one person (the

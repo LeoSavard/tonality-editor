@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Browsing folders end to end (DESIGN.md §3, "Browsing folders"): on the home page, a root chosen, folders walked
 // down to a day, a photo opened by choosing it — and the editor opening it; the API refusing a path out of the
 // root. Looking writes nothing: the folder holds the same files before and after listing it.

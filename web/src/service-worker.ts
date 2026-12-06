@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Android share target: the Immich app shares the original file; hash it here and open Tonalité by checksum.
 // The bytes stay on the phone: kept here under the checksum, so that when the server finds nothing to match
 // the pick page can offer to import them (`$lib/shared`), and sent only if the person chooses that.

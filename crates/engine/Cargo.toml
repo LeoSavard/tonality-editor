@@ -1,4 +1,4 @@
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 [package]
 name = "tonality-engine"
 description = "Headless wgpu device and the develop pass, shared by the worker and the parity harness"

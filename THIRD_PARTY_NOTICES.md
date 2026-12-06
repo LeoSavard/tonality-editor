@@ -1,6 +1,6 @@
 # Third-party notices
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Generated sections (Rust crates via `cargo about`, npm packages via a licence report) are added by CI at release.
 This hand-kept section covers code and data that Tonalité ports or embeds directly.
@@ -20,7 +20,7 @@ project, Apache-2.0 WITH LLVM-exception, whose exception waives the attribution 
 binaries). Licence texts: Emscripten's `LICENSE`, `system/lib/libc/musl/COPYRIGHT`, `system/lib/libcxx/LICENSE.TXT`.
 
 ## vkdt — BSD-2-Clause
-Originally published by GitHub user hanatos (https://github.com/hanatos/vkdt). Ported shaders:
+First published by hanatos on GitHub: https://github.com/hanatos/vkdt. Ported shaders:
 `shaders/ingest/hilite_*.wgsl`, `shaders/ingest/rcd_*.wgsl` (from vkdt @ 13756b3e).
 
 Copyright 2019 Johannes Hanika
@@ -68,6 +68,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 ## jpeg-encoder — (MIT OR Apache-2.0) AND IJG
 This software is based in part on the work of the Independent JPEG Group.
 
+## libjpeg-turbo — IJG licence; BSD-3-Clause; Zlib
+Copyright the libjpeg-turbo Project (D. R. Commander and contributors) and Thomas G. Lane, Guido Vollbeding and the
+Independent JPEG Group. Source: https://github.com/libjpeg-turbo/libjpeg-turbo. LibRaw decodes lossy (JPEG-compressed)
+DNGs through its libjpeg API; the TurboJPEG API is not used. The released single file links it in statically, from the
+build machine's own package (`crates/libraw-sys/build.rs`, `TONALITY_STATIC_LIBS`); the image and other builds use
+the system's shared library. For a program that links it statically, its licences ask for this sentence in the
+documentation, which NOTICE also carries: this software is based in part on the work of the Independent JPEG Group.
+
 ## ts-rs — MIT
 Aleph Alpha GmbH and the ts-rs contributors. A build-time code generator: it writes `web/src/lib/generated/` from
 `tonality-color`'s types (`--features ts`) and is not compiled into the published image.
@@ -77,7 +85,8 @@ Ron Kok and the Temml contributors (a fork of KaTeX, MIT). A build-time converte
 turns the glossary's TeX into the MathML in `web/src/lib/glossary/mathml.json`; no Temml code is shipped.
 
 ## libgomp — GPL-3.0 with the GCC Runtime Library Exception
-Linked for OpenMP in LibRaw; the exception permits distribution with non-GPL software.
+Linked for OpenMP in LibRaw: statically in the released single file, as a shared library elsewhere. The exception
+permits distributing it, linked either way, with non-GPL software compiled by GCC.
 
 ## Denoising and sharpening
 À-trous wavelet shrinkage after Starck & Murtagh; Richardson (1972) and Lucy (1974) deconvolution. Implemented in

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Panoramas: frames taken by turning the camera about one point, joined on a sphere into one linear image
 //! (docs/research/multi-frame-and-denoise.md, "Panoramas").
 //!

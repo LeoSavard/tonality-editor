@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Settings: one choice of output space drives the viewport, the loupe and the export default, so what you
 judge on screen is what the exported file holds. -->
 <script lang="ts">

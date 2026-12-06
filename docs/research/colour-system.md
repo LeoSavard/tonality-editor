@@ -1,6 +1,6 @@
 # Towards one colour system (2026-11-20)
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 The owner, testing the tools: pictures come out dull and lifeless; could there be two modes for tone and
 brightness, and more broadly, colour science that would unify the tools into one system — with the math chosen by

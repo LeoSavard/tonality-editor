@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Upright (DESIGN.md §15, "Upright"): straighten and keystone from the photo's own lines.
 //!
 //! Lines are found as the line-segment detector finds them (Grompone von Gioi, Jakubowicz, Morel and Randall,

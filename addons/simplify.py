@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # An exported graph simplified at its fixed input, as the Dockerfile does for the shipped models: it resolves the
 # shapes burn-onnx can't import. onnxsim's Python function, not its command: the command's summary table crashed in
 # sympy's newer releases (2026-12-01), after the simplification had worked.

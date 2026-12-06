@@ -1,4 +1,4 @@
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 /target
 node_modules
 /web/.svelte-kit
@@ -13,3 +13,7 @@ node_modules
 /web/src/lib/color/tonality_color.wasm
 __pycache__/
 /deploy/installed
+
+# This machine's own notes (CLAUDE.md, "Safety on the real server"): never in git.
+CLAUDE.local.md
+docs/local/

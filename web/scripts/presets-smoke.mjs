@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Presets, copy and paste, and sync across a selection end to end (DESIGN.md §15, "Presets, copy and paste,
 // sync"): on photo A, Exposure set and the Light section alone copied; pasted onto B, which takes the exposure
 // and keeps its own white balance; Light kept from A as a preset; on the home page, B and C selected and the

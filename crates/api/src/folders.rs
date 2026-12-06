@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Browsing folders: a file browser over the configured roots, which is how a photo is opened. A browser, not
 //! a catalogue: each request lists one folder as it is on disk, nothing is indexed or kept, and looking never
 //! writes anything.

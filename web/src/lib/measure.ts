@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The numbers behind a rendering — how much of it is at white or at black, and what one place in it holds —
 // so two renderings of the same photo can be compared by reading them rather than by eye (DESIGN.md §8).
 

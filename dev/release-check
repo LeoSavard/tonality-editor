@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # The release check: everything that tests Tonalité, run locally before a major release, with one report.
 #
 #   ./dev/release-check                      every stage: gates, parity, install, smoke, crawl

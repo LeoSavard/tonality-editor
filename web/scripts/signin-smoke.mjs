@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Sign-in (module `immich`), against the Immich stand-in (`immich-stub.mjs`): signed out, the api answers 401 and
 // /open sends to the sign-in page; a wrong key is refused; Alice signs in through the page and is brought back to
 // the photo she asked for by its path, which sign-in refuses (`allow_path_open` is off), so she opens it from its

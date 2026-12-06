@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The model masks wait for the person (the owner, 2026-12-01): opens a photo on a phone-sized page, opens Masks and
 // adds a gradient, and fails if the editor asked for the photo's masks; then presses "ML-assisted masks" and fails
 // unless they arrive with the models credited. Then "Refine edges", the second step (the owner, 2026-12-04): offered

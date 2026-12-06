@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Black and white, and grain (DESIGN.md §7): the light as a film type sees it, through a filter on the lens, under
 the scene's light; and grain, in colour or not. With the `film` module it is the film section too: a scanned
 negative's inversion at the top, and colour film as a third look beside colour and black and white. -->

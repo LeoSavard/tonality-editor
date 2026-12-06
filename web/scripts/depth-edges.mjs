@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // A browser check for the depth effects (module `depth`; DESIGN.md §15): put a strong lens blur on a photo and
 // capture the canvas, so the edge between the sharp subject and the blurred background can be looked at; then
 // haze by distance. The canvas and the worker's `/preview` must both change with each. The refinement runs in

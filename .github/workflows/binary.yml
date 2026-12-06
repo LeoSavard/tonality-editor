@@ -1,4 +1,4 @@
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 name: binary
 # One file that is the whole program: `tonality` with the web app compiled in (docs/SERVERLESS.md). Linux x86-64
 # only so far; macOS and Windows need LibRaw's build checked there first.
@@ -7,7 +7,7 @@ on:
     tags: ["v*"]
   workflow_dispatch: {}
 permissions:
-  contents: read
+  contents: write   # to attach the file to the release
 jobs:
   linux:
     # The oldest supported runner, so the binary asks for the oldest glibc it can.
@@ -26,7 +26,11 @@ jobs:
       - run: cp target/wasm32-unknown-unknown/release/tonality_color_wasm.wasm web/src/lib/color/tonality_color.wasm
       - working-directory: web
         run: npm ci && npm run build
+      # libjpeg and libgomp linked in (crates/libraw-sys/build.rs), so the file runs beyond Ubuntu: Fedora and Debian
+      # name their libjpeg differently. Ubuntu's libjpeg-dev and GCC carry the static libraries.
       - run: cargo build --release -p tonality --features embed-web
+        env:
+          TONALITY_STATIC_LIBS: "1"
       - run: |
           mkdir dist && cp target/release/tonality dist/ && cp LICENSE NOTICE THIRD_PARTY_NOTICES.md dist/
           tar -C dist -czf tonality-${GITHUB_REF_NAME}-linux-x86_64.tar.gz .
@@ -34,3 +38,14 @@ jobs:
         with:
           name: tonality-linux-x86_64
           path: tonality-*-linux-x86_64.tar.gz
+      # On a version tag, the file goes on that release, so anyone can download it (docs/INSTALL.md, "One file").
+      # Releases are written by hand: when the tag's release doesn't exist yet, this creates it with a placeholder,
+      # and its notes are then set with `gh release edit`.
+      - if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file="tonality-${GITHUB_REF_NAME}-linux-x86_64.tar.gz"
+          gh release upload "$GITHUB_REF_NAME" "$file" --clobber \
+            || gh release create "$GITHUB_REF_NAME" "$file" --verify-tag --title "Tonalité ${GITHUB_REF_NAME#v}" \
+                 --notes "Release notes to come."

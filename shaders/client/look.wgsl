@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/look_params.wgsl common/transfer.wgsl common/lut3d.wgsl
 // A 3D LUT as a look (DESIGN.md §15, "3D LUTs"; `tonality_color::lut`), after develop: display-linear colour into
 // the LUT's own space and encoding, held to that space's gamut as the tool that built the table held it, through

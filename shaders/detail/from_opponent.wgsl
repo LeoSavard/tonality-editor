@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: detail/common.wgsl
 // Inverse of to_opponent: coarse residual plus shrunk details, back to linear RGB. With the generalized
 // Anscombe transform (`P.c` 1) the luminance comes back through Mäkitalo and Foi's closed-form approximation of

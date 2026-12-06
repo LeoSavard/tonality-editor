@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Brush strokes on masks (DESIGN.md §15), with the browser's shaders: `client/brush.wgsl` draws a stroke's
 //! coverage, `client/brush_composite.wgsl` paints or erases it onto the mask, and `client/lens_mask.wgsl`
 //! moves the finished mask through the lens correction. Masks are one channel, `r8unorm`.

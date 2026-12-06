@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Export: saves the edit first, creates a job, and follows it over Server-Sent Events, then hands the finished
 file to this device. The render runs whether or not this page stays open. -->
 <script lang="ts">

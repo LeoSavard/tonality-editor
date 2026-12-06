@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The glossary's formulas as MathML (docs/UX-PLAN.md, B5): each entry's TeX (src/lib/glossary/entries.ts) through
 // Temml, written to src/lib/glossary/mathml.json, which the pages show as they are — every browser draws MathML
 // itself, so no maths script reaches the phone. Committed, like the generated TypeScript; `npm test` fails when

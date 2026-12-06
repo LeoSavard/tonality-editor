@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Home → a photo from this device (module `intake`): uploaded into the editing folder, or with the module `immich` into
 the Immich library, then opened like any other; and the editing folder's own photos, which is the one place a photo can be taken out of it.
 Renders nothing where there is neither a library nor an editing folder. -->

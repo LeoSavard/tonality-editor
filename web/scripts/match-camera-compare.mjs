@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Match the camera, two versions side by side on real photos: each fits the same photo against the same camera
 // JPEG through the same server renders, and the distances before and after are printed. The fit runs here in Node
 // (the module imports as TypeScript); Chromium only decodes and scales the JPEGs, as the editor's canvas does.

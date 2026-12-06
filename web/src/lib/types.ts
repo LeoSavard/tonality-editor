@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Types for what the api sends. Defaults come from Rust via ColorPacker.defaultEdit().
 
 // The edit and its parts are generated from crates/color (`npm run types`, which `npm run generate` runs);

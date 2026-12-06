@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The page itself never zooms on a phone: the editor zooms the photo, and a pinch or a double tap anywhere else used to
 // zoom the whole interface instead, leaving it zoomed with no way back but another pinch. Three things cause it, and
 // each is stopped where it starts:

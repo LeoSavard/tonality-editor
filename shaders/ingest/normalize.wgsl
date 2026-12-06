@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: ingest/common.wgsl
 // Black level subtraction and scaling to [0, 1] at sensor saturation, with hot-pixel suppression on Bayer
 // sensors: a sample far above all four same-colour neighbours two pixels away is replaced by their mean.

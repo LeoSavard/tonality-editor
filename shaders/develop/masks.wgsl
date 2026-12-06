@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: common/transfer.wgsl common/color.wgsl develop/tone.wgsl uniforms/mask_params.wgsl
 // Mask layers (DESIGN.md §15). Each mask weights its layer at every pixel, and the weighted layers add up on
 // top of the global edit: white balance as camera-space gains, exposure in stops, the tone map's parameters

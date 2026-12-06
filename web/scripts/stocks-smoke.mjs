@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Stocks as data end to end (module `film`; DESIGN.md §7, "Stocks"; docs/STOCKS.md), with the synthetic test stock
 // (crates/color/testdata/synthetic-stock.json, made for the purpose, no product): Black and white on, the stock
 // imported through the editor and chosen, the canvas and the worker's preview both rendering it; the file exported

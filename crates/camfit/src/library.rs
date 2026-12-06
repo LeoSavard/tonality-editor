@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The photos to study: a library's RAW files in chosen years, listed, then copied to a scratch disk. The library
 //! is only ever read. A copy is written under a temporary name and renamed when whole, and one already there with
 //! the original's size and modification time is kept, so a copy interrupted part-way resumes where it stopped.

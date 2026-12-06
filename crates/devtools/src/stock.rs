@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! `tonality-dev stock ends <file>`: what the ends a colour stock's graphs do not show could weigh (below).
 //! `tonality-dev stock check <file>`: a stock file as an import would take it (docs/STOCKS.md) — refused with the
 //! quantity and range, or its fitted curve, how closely the fit follows the sheet's points, and, for a curve in

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! GPU engine for the worker: a headless wgpu device (Vulkan on the server) and the develop pass, compiled
 //! from the same composed WGSL the browser uses.
 

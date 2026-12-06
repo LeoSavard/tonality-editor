@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright 2019 Johannes Hanika (vkdt). WGSL port copyright Tonalité contributors.
-// Originally published by GitHub user hanatos in vkdt (https://github.com/hanatos/vkdt); ported to WGSL and published here by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor). The RCD method itself is Luis Sanz Rodríguez's (GitHub user LuisSR), as implemented in vkdt.
+// Ported to WGSL for Tonalité by LeoSavard, from vkdt by hanatos on GitHub: https://github.com/hanatos/vkdt
+// The RCD method is by Luis Sanz Rodríguez (LuisSR on GitHub).
 // Redistribution and use in source and binary forms, with or without modification, are permitted provided that
 // the conditions of the BSD 2-Clause licence are met; see NOTICE and THIRD_PARTY_NOTICES.md for the full text.
 // Ported from vkdt src/pipe/modules/demosaic/rcd_fill.comp ("g@rb") @ 13756b3e18143f0f468b4a0cf34d6e787fcf2819

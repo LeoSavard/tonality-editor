@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # Write PROVIA 100F's stock file from provia.py's output (provia.txt): each layer's characteristic curve and log
 # sensitivity, and the three dyes' spectral densities. A colour reversal stock.
 #   python3 provia.py > provia.txt && python3 emit.py provia-100f.json

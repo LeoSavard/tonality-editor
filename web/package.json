@@ -1,8 +1,9 @@
 {
 	"name": "web",
 	"private": true,
-	"version": "0.1.1",
-	"author": "LeoSavard (https://github.com/LeoSavard), who originally published it at https://github.com/LeoSavard/tonality-editor",
+	"version": "0.1.2",
+	"author": "LeoSavard (https://github.com/LeoSavard)",
+	"homepage": "https://github.com/LeoSavard/tonality-editor",
 	"type": "module",
 	"scripts": {
 		"shaders": "cd .. && cargo run -q -p tonality-shaders -- web/src/lib/gpu/wgsl",

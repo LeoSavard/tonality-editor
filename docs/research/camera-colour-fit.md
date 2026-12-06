@@ -1,6 +1,6 @@
 # Camera colour fit (tonality-camfit, 2026-11-26)
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 The owner asked for a tool that maps each camera's own colour rendering as a 3D table from hundreds or thousands
 of photos, then relates it to the settings recorded in each RAW — run on this machine, standalone so it can become
@@ -106,7 +106,7 @@ What the settings do (effect between the values' tables, against the measure's n
   different colours. The noise measure (two halves of one value) does not control for that. Candidates, not
   findings.
 
-Where the tables and report are: `/mnt/scratch/camfit/out/` (`report.md`, `fit.json`, `luts/<camera>/<style>.cube`,
+Where the tables and report are: on this machine's scratch drive, in `camfit/out/` (`report.md`, `fit.json`, `luts/<camera>/<style>.cube`,
 Display P3). They are derived from the owner's photos and stay off the repository.
 
 ## Next

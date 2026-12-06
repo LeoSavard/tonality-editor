@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Alternative processes end to end (module `film`; DESIGN.md §7, "Alternative processes"): Black and white on,
 // printed as a cyanotype and made as a tintype under Print, the canvas and the worker's preview both in the
 // process's own colours; back to silver gelatin and the edit no longer names a process.

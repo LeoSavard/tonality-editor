@@ -1,8 +1,11 @@
 # Integration plan, part 3: the installer and the full image
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-Written 2026-11-15, after part 2's audit (#21). Steps A, B and C are built (HANDOFF.md, "part 3"); D and E are not. It replaces part 2's
+**Finished.** Steps A to D were merged, and step E, the owner's install, became production on 2026-11-21
+(HANDOFF.md, "Production"). It is kept as a record.
+
+Written 2026-11-15, after part 2's audit (#21). It replaces part 2's
 phase 10 ("switching the deployed image") with a way to get there that anyone can use: an installer that asks
 which modules to build, builds that image, writes the compose file, and remembers the answers.
 
@@ -161,14 +164,14 @@ name and port, the editor opened in a browser on each.
 
 Not started until asked. With the installer:
 
-- directory `~/sidecar-core/` (outside both repositories), project name `sidecar-core` — not `tonality`, whose
+- a directory outside both repositories, project name `sidecar-core` — not `tonality`, whose
   volumes are production's;
 - everything, HEIC on (the library is mostly HEIC and JPEG);
 - `--config` a copy of the deployed `tonality.toml` with `worker_url` removed and `secure_cookies` moved under
   `[immich]`; it is run this time, not only read;
 - a free port that is not 8090, 8091 or 8092;
 - the libraries mounted **read-only**, a fresh state volume, the NVIDIA GPU;
-- the standards from `~/.config/sidecar/standards/`; stocks from `~/.config/sidecar/stocks/`, into which the
+- the standards and stocks from the owner's configuration folder, into whose stocks the
   HP5 Plus, Tri-X 400, Tri-X 320 and SFX 200 files are copied from `testdata/cache/stocks/` as they are.
 
 Production's containers, volumes and Immich are not touched. The swap, and going back, stay the owner's to do

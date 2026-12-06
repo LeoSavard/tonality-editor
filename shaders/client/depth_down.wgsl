@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: depth/effects.wgsl
 // Depth pass 1 of 3, when blurring: the picture averaged down by `scale.x` in each direction, with the haze
 // applied, into the low-resolution texture the blur gathers from. Gathering at this scale keeps the number of

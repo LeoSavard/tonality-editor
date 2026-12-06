@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The glossary (docs/UX-PLAN.md, B5): every concept the editor names, with what it does to the photo and the formulas
 // the code computes it by — transcribed from the code that runs, which each entry names, not from a textbook. Plain
 // data with no imports: the glossary pages, the ⓘ buttons and the tests (glossary.test.mjs) read it alike. Formulas

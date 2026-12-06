@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Tone curve over display-encoded values. The drawn curve is the LUT the shader uses (monotone cubic, computed in
 Rust), so what you see is exactly what renders. Tap empty space to add a point; double-tap a point to remove it. -->
 <script lang="ts">

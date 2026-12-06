@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Deleting history end to end (DESIGN.md §4, "Deleting history"): a branched tree is built through the api —
 // original → Keep (+0.5 EV) → Before crop (+1, a snapshot), and Keep → a branch (−1), with a virtual copy on
 // Before crop where the `copies` module is in —, then in the editor "Delete later versions" on Keep: the

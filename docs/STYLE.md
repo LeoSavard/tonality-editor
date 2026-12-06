@@ -1,19 +1,24 @@
 # Tonalité — style guide
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-The rules every screen follows, so the editor looks and behaves the same from one update to the next. They come from
-the usability studies (docs/UX-REVIEW.md, docs/UX-PLAN.md: 70 % phone, 30 % desktop; designed at 390 × 844 first),
-the A/B pages the owner found easy to read on the phone (docs/research/ab-page-style.html), and the owner's notes of
-2026-12-01. The values live once, as tokens in `web/src/routes/layout.css`; components take them from there, and
+These are the rules every screen follows, so that the editor looks and behaves the same from one update to the next.
+They come from three places:
+
+- the usability studies (docs/UX-REVIEW.md and docs/UX-PLAN.md), which found Tonalité used about 70 % on a phone
+  and 30 % on a desktop, so every screen is designed at 390 × 844 first;
+- the A/B pages the owner found easy to read on a phone (docs/research/ab-page-style.html);
+- the owner's notes.
+
+The values live in one place, as tokens in `web/src/routes/layout.css`. Components take them from there, and
 `web/scripts/style.test.mjs` fails on a raw size or colour that bypasses them.
 
 ## Principles
 
-1. **The photo first.** Nothing on the photo that isn't asked for; one action clears everything from it.
-2. **Neutral.** Every surface is a grey with no tint, a mid-grey around the photo, because a tinted or very dark
-   surround changes how the eye reads white balance and contrast. One accent, a soft blue, marks what is selected and
-   nothing else; the only other saturated colours are the clip warnings and errors.
+1. **The photo first.** Nothing goes on the photo unless it is asked for, and one action clears everything from it.
+2. **Neutral.** Every surface is a grey with no tint, with a mid-grey around the photo, because a tinted or very dark
+   surround changes how the eye reads white balance and contrast. One accent, a soft blue, marks what is selected,
+   and nothing else. The only other saturated colours are the clip warnings and the errors.
 3. **One size per kind of thing.** Every button, chip, tab, field and choice is the control height. Every slider row,
    with its label and value, is the slider height. A component never sets its own.
 4. **Same shape everywhere.** Rounded rectangles ("squircles"), never pills or circles for controls.
@@ -27,7 +32,7 @@ the A/B pages the owner found easy to read on the phone (docs/research/ab-page-s
 |---|---|---|
 | `ground` | `#3a3a3a` | around the photo; pages |
 | `panel` | `#444444` | bars, sheets, cards |
-| `strip` | `#262626` | the tool strip (the scrolling menu of groups), darker than the rest (the owner, 2026-12-01) |
+| `strip` | `#262626` | the tool strip (the scrolling menu of groups), darker than the rest, at the owner's request |
 | `raised` | `#333333` | a control's fill, a slider's track |
 | `line` | `#5a5a5a` | a control's border, separators |
 | `fg` | `#eeeeee` | text, icons |
@@ -38,7 +43,8 @@ the A/B pages the owner found easy to read on the phone (docs/research/ab-page-s
 | `danger` | `#ff9da2` | errors (4.6 : 1 on `panel`) |
 | `warning` | `#f1c21b` | half-done, not failed |
 
-Text is at least 4.5 : 1 on whatever it sits on. Over the photo, a control sits on `ground` at 55 % with a blur.
+Text has a contrast of at least 4.5 : 1 with whatever it sits on. Over the photo, a control sits on `ground` at 55 %,
+with a blur behind it.
 
 ### Size
 
@@ -52,13 +58,14 @@ Text is at least 4.5 : 1 on whatever it sits on. Over the photo, a control sits 
 | `strip` | 60 px | — | the phone's tool strip, over the safe area |
 | icon | 18 px | 16 px | in a control; 22 px in the tool strip |
 
-Space comes in steps of 4 px: 4 between a label and its control, 8 between controls, 12 between groups, 16 at a
+Space comes in steps of 4 px: 4 between a label and its control, 8 between controls, 12 between groups, and 16 at a
 sheet's edges.
 
 ### Type
 
-IBM Plex Sans. 14 px for controls and body (`text-sm`), 12 px for captions and units (`text-xs`), 16 px for a sheet's
-title, 13 px for the tool strip's words. Numbers that change are tabular. Nothing under 12 px.
+The typeface is IBM Plex Sans: 14 px for controls and body text (`text-sm`), 12 px for captions and units
+(`text-xs`), 16 px for a sheet's title, and 13 px for the tool strip's words. Numbers that change are tabular.
+Nothing is smaller than 12 px.
 
 ### Shape
 
@@ -72,24 +79,27 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
 
 ## States
 
-- **Idle:** `raised` fill, a 1 px `line` border. Quiet controls (in a bar) have neither.
-- **Selected / on:** `pick-ground` fill, `pick` border; in the tool strip, the icon on a `pick-ground` squircle and the
-  word in `fg`.
-- **Pressed:** 0.97 scale for 100 ms. **Disabled:** 40 % opacity. **Focus:** a 2 px `pick` ring.
+- **Idle:** a `raised` fill and a 1 px `line` border. Quiet controls, in a bar, have neither.
+- **Selected, or on:** a `pick-ground` fill and a `pick` border. In the tool strip, the icon sits on a `pick-ground`
+  squircle and the word is in `fg`.
+- **Pressed:** scaled to 0.97 for 100 ms.
+- **Disabled:** at 40 % opacity.
+- **Focus:** a 2 px `pick` ring.
 
 ## Components
 
-- **Button, IconButton, Chip, Tabs** (`lib/ui/kit/`): the control height, `rounded-control`. An icon button shows its
-  word where the icon isn't obvious.
-- **Slider** (`lib/ui/Slider.svelte`): the slider height, always: label and ⓘ on the left, the value on the right on
-  one 20 px line, the track under it. In a narrow column the label's words are cut short, never the ⓘ or the value.
-  Fine mode's range shows inside the track's area. Gestures as before (no jump on touch, gain by moving up, detent,
-  hold for fine).
-- **Tone pad** (`lib/ui/TonePad.svelte`): on a phone, the pad as large as the sheet allows, X and Y stacked beside it,
-  Out-of-gamut colour under both; the pad's side is the smaller of the row's height and its width less the fields.
-- **Sheet**: `panel`, `rounded-card` on its top corners, a 16 px title.
-- **Scrolling rows** (the tool strip, tabs, chip rows): they scroll rather than squeeze, along their length only, and
-  fade out over 72 px at an edge where more is hidden, on that edge only.
+- **Button, IconButton, Chip, Tabs** (`lib/ui/kit/`): the control height and `rounded-control`. An icon button shows
+  its word where the icon isn't obvious.
+- **Slider** (`lib/ui/Slider.svelte`): always the slider height. The label and ⓘ sit on the left and the value on the
+  right, on one 20 px line, with the track under it. In a narrow column, the label's words are cut short, never the
+  ⓘ or the value. Fine mode's range shows inside the track's area. The gestures are unchanged: no jump on touch, more
+  gain by moving up, a detent, and holding for fine mode.
+- **Tone pad** (`lib/ui/TonePad.svelte`): on a phone, the pad is as large as the sheet allows, with X and Y stacked
+  beside it and Out-of-gamut colour under both. The pad's side is the smaller of the row's height and its width less
+  the fields.
+- **Sheet**: `panel`, with `rounded-card` on its top corners and a 16 px title.
+- **Scrolling rows** (the tool strip, tabs, chip rows): they scroll rather than squeeze, along their length only. At an
+  edge where more is hidden, and on that edge only, they fade out over 72 px.
 
 ## The phone, upright (390 × 844)
 
@@ -110,31 +120,35 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
 └──────────────────────────────┘
 ```
 
-- **On the photo:** one column of over-photo icon buttons at the right edge. "Hide everything" clears the column, the
-  histogram, the loupe, the zoom readout and the tools' sheet in one tap, and shows the photo as it will be exported
-  (no clip warnings); a single faint button in the same corner brings it all back. The histogram opens to the left of
-  the column, the loupe in the top-left corner.
-- **Processing:** when work on the photo (a server render, a proxy, the masks, a loupe tile, a long GPU pass) has run
-  for more than 500 ms, a small chip at the bottom's middle — a 12 px spinning ring, what the photo is doing and
-  that step's seconds, on the over-photo grey — fades in, and goes when the work is done (`$lib/activity`). While
-  the models work it names the model and its step ("BiRefNet + ViTMatte · finding the subject and its edges · 12 s",
-  `/api/activity`), with "(first run: loading it)" while a model is read and compiled; otherwise what the request
-  is ("Developing the loupe"). A note stays at least 1 s before another replaces it, so steps that follow each other
-  quickly don't flash. Never for less than 500 ms: a slider's frames don't flicker it. Shown in the photo-alone view
-  too.
-- **The loupe:** a square, 45 % of the photo's width (at most 220 px), its scale one button in its corner (100, 150,
-  200 % in turn, as a double tap on it does); a tap on the photo moves where it looks.
-- **The tool strip:** every group at 64 px wide with a 22 px icon and its word; the row scrolls sideways and fades at
-  the edge where groups are hidden.
+- **On the photo:** one column of icon buttons at the right edge. "Hide everything" clears the column, the histogram,
+  the loupe, the zoom readout and the tools' sheet in one tap, and shows the photo as it will be exported, without
+  clip warnings. A single faint button in the same corner brings it all back. The histogram opens to the left of the
+  column, and the loupe in the top-left corner.
+- **Processing:** when work on the photo has run for more than 500 ms, a small chip fades in at the middle of the
+  bottom edge, and goes when the work is done (`$lib/activity`). The work can be a server render, a proxy, the
+  masks, a loupe tile or a long GPU pass.
+  - The chip shows a 12 px spinning ring, what the photo is doing, and that step's seconds, on the over-photo grey.
+    It is shown in the photo-alone view too.
+  - While the models work, it names the model and its step ("BiRefNet + ViTMatte · finding the subject and its
+    edges · 12 s", from `/api/activity`), adding "(first run: loading it)" while a model is read and compiled.
+    Otherwise it says what the request is ("Developing the loupe").
+  - A note stays at least 1 s before another replaces it, so that steps following each other quickly don't flash.
+    Nothing shows for work under 500 ms, so a slider's frames don't make it flicker.
+- **The loupe:** a square, 45 % of the photo's width and 220 px at most. Its scale is one button in its corner, which
+  goes through 100, 150 and 200 %, as a double tap on the loupe does. A tap on the photo moves where it looks.
+- **The tool strip:** every group is 64 px wide, with a 22 px icon and its word. The row scrolls sideways and fades
+  at the edge where groups are hidden.
 
 ## The phone on its side, and the desktop
 
-Same tokens. On its side: the strip is a column at the screen's edge (scrolling and fading vertically), the sheet a
-column beside the photo, the photo's column of buttons at its right edge. On a desktop: the mouse sizes, the side
-panel, the same column on the photo.
+Both use the same tokens.
+
+- **A phone on its side:** the strip becomes a column at the screen's edge, scrolling and fading vertically. The sheet
+  is a column beside the photo, and the photo's column of buttons stays at its right edge.
+- **A desktop:** the mouse sizes, the side panel, and the same column of buttons on the photo.
 
 ## Changing this guide
 
-The owner decides changes to it. A new screen or control is built from the kit and the tokens; if it needs a size or a
-colour that isn't here, the guide changes first. `npm test` runs `style.test.mjs`, which rejects raw touch sizes
-(`min-h-11`, `pointer-fine:min-h-*`), pills on controls and hex colours in components.
+The owner decides changes to this guide. A new screen or control is built from the kit and the tokens; if it needs a
+size or a colour that isn't here, the guide changes first. `npm test` runs `style.test.mjs`, which rejects raw touch
+sizes (`min-h-11`, `pointer-fine:min-h-*`), pills on controls, and hex colours in components.

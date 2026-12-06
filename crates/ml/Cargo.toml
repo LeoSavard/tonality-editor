@@ -1,4 +1,4 @@
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 [package]
 name = "tonality-ml"
 description = "Subject masks, face and hair/skin segmentation on the GPU, as a separate program the worker starts when needed"

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
-// After ts-rs has written web/src/lib/generated/ (`npm run types`, and dev/release-check's `generated-ts` gate): the
-// line naming who published the work, under ts-rs's own first line, in each file that lacks it. ts-rs has no header
-// option, so the line is added here; a second run changes nothing.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+// Adds the line saying who wrote Tonalité under ts-rs's own first line, in each file of web/src/lib/generated/ that
+// lacks it. Run after ts-rs (`npm run types`, and the release check's `generated-ts` gate): ts-rs has no header
+// option. A second run changes nothing.
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const LINE = '// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).';
+const LINE = '// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'lib', 'generated');
 
 function walk(dir) {

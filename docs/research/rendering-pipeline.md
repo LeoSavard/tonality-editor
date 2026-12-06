@@ -1,6 +1,6 @@
 # A unified rendering pipeline (2026-11-29)
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 The owner: replicate a maker's rendering 1:1 when wanted, go well beyond it (dramatic or subdued) otherwise, film-
 simulation-like looks made in-house — no maker profiles in Tonalité in any capacity. First the discrepancies between

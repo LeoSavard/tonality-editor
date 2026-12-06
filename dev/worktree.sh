@@ -1,4 +1,4 @@
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # Sourced by dev/run and dev/serve: who this checkout is, and where its build and state go in the cache volume.
 #   TONALITY_WORKTREE    "main" for the primary checkout, else the worktree's directory name
 #   TONALITY_TARGET_DIR  cargo's target directory inside the container (override to share one deliberately)

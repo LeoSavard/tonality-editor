@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Where a corrected pixel reads from, per channel. The radial model is described in crates/color/src/lens.rs;
 // the entry file looks the curves up in its uniform knots and hands the values in.
 

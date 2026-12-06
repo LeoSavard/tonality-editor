@@ -1,6 +1,6 @@
 # Match the camera (2026-11-20)
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 The owner asked to dissect the camera's own rendering of one photo (`_DSN5639.NEF`, Nikon D5, ISO 3200, a child in
 a white helmet under street light) and make the RAW look like it with the editor's tools — and, if there is a

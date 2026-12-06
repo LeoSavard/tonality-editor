@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Work on the photo that the person may be waiting for — the server developing a preview, a proxy or a loupe tile,
 // the models' masks, a long GPU pass — counted while it runs, so the photo can say what it is doing once something
 // has taken longer than `DELAY_MS` (the owner, 2026-12-01). Anything quicker never shows: a slider's frames don't

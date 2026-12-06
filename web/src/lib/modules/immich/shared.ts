@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // A photo shared to Tonalité from the phone, kept on the phone until it is either found or imported.
 //
 // The share target opens a photo by its checksum, which only finds one the server can already see. A photo

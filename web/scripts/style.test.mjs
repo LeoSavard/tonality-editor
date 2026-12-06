@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The style guide kept true (docs/STYLE.md), under Node's own test runner: `npm test`. The colour tokens in layout.css are
 // the guide's table; no component sets a touch size, a mouse override or a hex colour of its own, nor a pill on a
 // control; and a scrolling row says which of its edges hides something.

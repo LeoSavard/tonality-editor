@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Under Masks → Add (module `masks`): the button that asks the models for this photo's masks — nothing runs before it
 (the owner, 2026-12-01), then that they are being made, then the faces found and which model made what, with
 "Refine edges", the second step (the owner, 2026-12-04), and why the masks couldn't be made when they couldn't. -->

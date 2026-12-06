@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Generated from `tonality_color::params::MaskParams` by #[derive(Uniform)].
 // Do not edit: change the Rust struct, then run `npm run uniforms` in web/.
 //! requires: uniforms/mask_layer.wgsl

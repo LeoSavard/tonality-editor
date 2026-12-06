@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Types for the Emscripten module web/libraw/build.sh writes into web/static/libraw/, which
 // serves it at /libraw/; raw.worker.ts loads it from there at run time.
 export type LibRaw = {

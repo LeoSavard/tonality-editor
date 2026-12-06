@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 The editor laid out for the screen it is on (docs/UX-PLAN.md, A3): a phone upright (top bar, photo, the open tool, the
 tool strip at the bottom), a phone on its side (photo, the tools in a column beside it, the strip at the edge), or a
 desktop (photo and the side panel). One grid, and the photo is always the same element in it: the GPU draws into that

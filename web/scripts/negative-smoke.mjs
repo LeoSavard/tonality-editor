@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Film negatives end to end (DESIGN.md §7, "Negatives"): Film → Film negative on a photo, and what follows — the
 // edit saved with a base and a white balance of its own, and the picture inverted in the browser's canvas and in
 // the worker's `/preview` alike (where the photo was light it is now dark); then off again.

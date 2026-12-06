@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // sRGB transfer function (IEC 61966-2-1), shared by sRGB and Display P3 output.
 
 fn srgb_encode1(x: f32) -> f32 {

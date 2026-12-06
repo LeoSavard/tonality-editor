@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Mask edges from the photo (DESIGN.md §15, "Hair-accurate edges"): a part mask (hair, skin, clothes) is served
 // refined — at the proxy's 1,024 px rather than the model's own size — and the subject mask, already the model's
 // 1,024², as it was; a Hair layer then renders in the editor without an error.

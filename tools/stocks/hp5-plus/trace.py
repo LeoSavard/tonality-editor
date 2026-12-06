@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # Trace the HP5 Plus datasheet's curves (Ilford, Nov 2018) from its embedded graph images.
 # Calibration from the gridlines and tick marks found by probe.py:
 #   characteristic curve (p5-000.jpg): log E 0..4 at x = 8 + 90.5 * logE; density 0 at y = 276, 89.6 px per unit

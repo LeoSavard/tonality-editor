@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Retouch (DESIGN.md §15, "Retouch"): heal, clone and red-eye spots on the photo's camera-native linear light,
 //! before the lens pass, in order — a spot can take from what an earlier one healed. Each spot runs
 //! `client/retouch.wgsl` over its own box and the box is copied back, so the cost is the spots' area, not the

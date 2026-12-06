@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Lens blur and haze by distance (module `depth`): this tool's controls, wired to the editor (`$lib/editor`). Which group it sits in, what it is called and what
 it needs are in `$lib/editor/catalog.ts`. -->
 <script lang="ts">

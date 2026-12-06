@@ -1,4 +1,4 @@
-# Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 [workspace]
 resolver = "3"
 members = [
@@ -12,7 +12,7 @@ members = [
 [workspace.package]
 edition = "2024"
 license = "Apache-2.0"
-version = "0.1.1"
+version = "0.1.2"
 repository = "https://github.com/LeoSavard/tonality-editor"
 
 [workspace.dependencies]

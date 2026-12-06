@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Small JSON files under the state directory: asset records, the recent list and settings, presets.
 //! Everything here is rebuildable or disposable; edit state lives in the sidecars, never here.
 

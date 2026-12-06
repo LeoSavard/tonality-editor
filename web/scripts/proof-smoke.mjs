@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Soft proofing end to end (DESIGN.md §15, "Soft proofing"): Proof on a photo, a printer profile uploaded, and
 // what follows — the canvas proofed (duller, its blacks lifted to the print's), the gamut warning greying what
 // the print can't hold and gone when turned off, Paper and ink dimming the paper's white, the edit untouched

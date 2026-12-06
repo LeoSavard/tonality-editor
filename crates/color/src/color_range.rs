@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Colour ranges (DESIGN.md §15, "Colour ranges"): a mask layer that selects by colour — a hue sector with a
 //! saturation band and a soft edge, optionally only within a model's mask (skin, for the skin preset) — so every
 //! layer adjustment can then work on it. Capture One's colour editor and Skin Tone tool are the reference.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The camera's own rendering of a RAW, for the editor to show beside the edit: the largest JPEG the camera
 //! embedded in the file (`JpgFromRaw`, `PreviewImage` or `OtherImage`, as ExifTool names them), with the RAW's
 //! orientation tag copied onto it so a browser shows it upright. Cached under `camera/`. A JPEG, HEIC or TIFF

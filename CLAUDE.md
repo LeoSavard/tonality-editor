@@ -1,6 +1,6 @@
 # Tonalité — working rules
 
-*Originally published by GitHub user [LeoSavard](https://github.com/LeoSavard) in [tonality-editor](https://github.com/LeoSavard/tonality-editor).*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Start with `docs/HANDOFF.md`: where the work stands, the open questions waiting on the owner, and the next
 steps in order. Read `docs/DESIGN.md` before changing behaviour; it is the specification. `docs/ARCHITECTURE.md`
@@ -29,16 +29,20 @@ Tonalité is published as an Apache-2.0 image. Every file you add must keep that
 - New Rust crates must pass `cargo deny check licenses` (see `deny.toml`). New npm packages must be MIT,
   Apache-2.0, BSD, ISC or similar.
 - Add every new third-party project to `NOTICE` and the hand-kept section of `THIRD_PARTY_NOTICES.md`.
-- Every file names who originally published it, near its top, after the SPDX line: `Originally published by GitHub
-  user LeoSavard (https://github.com/LeoSavard/tonality-editor).` A file holding someone else's work names their
-  GitHub account first (see the vkdt ports and `crates/ml-models/*/src/model.rs`), and goes in the README's "Who made
-  what". `npm test` checks it; generators write it (`crates/uniform`, `crates/ml/src/bin/import.rs`,
+- Every file says who wrote it, in a line near its top, after the SPDX line: `Part of Tonalité, by LeoSavard on
+  GitHub: https://github.com/LeoSavard/tonality-editor`. A file holding someone else's work names them instead (see
+  the vkdt ports and `crates/ml-models/*/src/model.rs`), and is listed in the README's "Who made what". `npm test`
+  checks for the line; the generators write it (`crates/uniform`, `crates/ml/src/bin/import.rs`, and
   `web/scripts/attribute-generated.mjs` after ts-rs).
 
 ## Safety on the real server
 
-- The photo libraries under `/mnt/storage/` are the user's. Read them freely; never write, rename or delete
-  there during development. Tests use copies under `testdata/cache/`.
+- This machine's details (where the photo libraries are, the production install, the original project's checkout,
+  the scratch drive) are in `CLAUDE.local.md`, which is not in git. In a worktree, read it from the main checkout.
+  The repository is public: never write those details, or anything about the owner's photos beyond a fixture's
+  file name, into a tracked file.
+- The photo libraries are the user's. Read them freely; never write, rename or delete there during development.
+  Tests use copies under `testdata/cache/`.
 - Don't touch the running Immich containers or their data, nor the original project's dev servers
   (`sidecar-serve-*`, `sidecar-sidecar-*`); this copy's are `tonality-serve-*`.
 

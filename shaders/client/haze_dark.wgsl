@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/haze_params.wgsl haze/common.wgsl
 // Dehaze, the dark channel before its patch minimum: each texel's colour and its smallest channel divided by the
 // airlight's — with an airlight of 1 the plain dark channel, which finds the airlight; with the airlight found,

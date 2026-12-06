@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Multi-band blending (Burt and Adelson, "A multiresolution spline with application to image mosaics", ACM ToG
 //! 1983), shared by the panorama and the focus stack: each frame's Laplacian bands are blended with the Gaussian
 //! bands of its weight mask, so every frequency changes over a width proportional to its wavelength — seams

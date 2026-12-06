@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // An edit needing what this install lacks is not rendered (DESIGN.md §4, "What an edit needs"). On the core build:
 // an edit with a film negative (module `film`). On a build with `luts`: an edit naming a LUT the server never had.
 // Either way: the viewport is covered by the incomplete-edit panel naming what is missing, nothing is drawn, the

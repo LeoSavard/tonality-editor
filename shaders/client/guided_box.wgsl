@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Tonalité contributors
-// Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/guided_params.wgsl
 // Guided filter, passes 2 and 4: a box mean of radius `G.radius` along one axis (`G.axis`, 0 across, 1 down),
 // run twice for a square window. At the image's edge the window is cut, and the mean is over the taps that

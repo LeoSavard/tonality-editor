@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0
-Originally published by GitHub user LeoSavard (https://github.com/LeoSavard/tonality-editor).
+Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 What sits on the photo on a phone (docs/STYLE.md, "The phone, upright"): one column of buttons down its right edge —
 everything hidden in one tap, the histogram, the loupe (the owner's call, 2026-11-18) and View for the rest — with the
 histogram opening to the column's left. They let the photo through, and step aside while cropping, where they would
