@@ -1170,7 +1170,26 @@ whose originals it moves).
 | POST | `/api/assets/{key}/loupe` | A 1:1 tile, developed on the server |
 | POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG — for browsers without WebGPU |
 | POST, GET | `/api/exports`, `/api/exports/{id}/events` | Start an export; its progress as `text/event-stream` |
+| GET | `/api/exports/{id}`, `/api/exports/{id}/file` | An export's status; the rendered file, for a download |
 | POST | `/api/debug/parity` | A browser's parity renders, where `parity_uploads` is on |
+
+Each module adds its own routes, only in a build that has it (`module_routes` in `crates/api/src/lib.rs`):
+
+| Module | Method | Path | Purpose |
+|---|---|---|---|
+| `luts` | GET, POST | `/api/luts` | The LUTs, and uploading one |
+| `luts` | GET, DELETE | `/api/luts/{id}` | One LUT's table, or removing it |
+| `proof` | GET, POST | `/api/proofs` | The printer profiles, and uploading one |
+| `proof` | DELETE; GET | `/api/proofs/{id}`; `/api/proofs/{id}/table` | Removing a profile; the proof's table |
+| `film` | GET, POST | `/api/stocks` | The stocks, and importing one |
+| `film` | GET, DELETE; GET | `/api/stocks/{id}`; `/api/stocks/{id}/file`, `/profile` | A stock, or removing it; its file as imported, and a colour stock's measured profile |
+| `copies` | POST; PUT, DELETE | `/api/assets/{key}/copies`; `/api/assets/{key}/copies/{id}` | A new virtual copy; renaming or removing one |
+| `masks` | GET | `/api/models`, `/api/activity` | The models and add-ons; what the models are doing now |
+| `masks` | GET; POST | `/api/assets/{key}/masks`, `/masks/{name}`; `/masks/refine` | A photo's masks, and one of them; refining the subject's edges |
+| `intake` | POST; GET; DELETE | `/api/intake`; `/api/intake/folder`; `/api/intake/folder/{key}` | An upload; the editing folder's photos; removing one |
+| `immich` | GET, POST, DELETE | `/api/session` | The session: who is signed in, signing in, signing out |
+| `immich` | GET; GET, POST | `/api/immich/assets/{id}/thumbnail`; `/api/picks/{token}` | An Immich photo's thumbnail; the pick page's candidates, and choosing one |
+| `immich` | GET | `/manifest.webmanifest` | The web manifest, with the share target |
 
 The edit's shape is `EditParams` in `crates/color/src/params.rs`; the web app's TypeScript is generated from it
 (`web/src/lib/generated/`).
