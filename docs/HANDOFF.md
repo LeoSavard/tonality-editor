@@ -664,7 +664,7 @@ depth, model masks, Immich, migrations (MODULES.md) — the STOP list, waiting o
 `editor-smoke.mjs` on both builds after each phase (exit 0); `lut-smoke.mjs` 7/7; `proof-smoke.mjs` 8/8 with
 ghostscript's SWOP (`testdata/cache/icc/default_cmyk.icc`); `copies-smoke.mjs` 10/10. Merges have no smoke
 script: `tonality-dev align` and `pano` were run on copies of the library's D3 panorama
-(`testdata/cache/merge/pano/`, LSP_1020–1023). Screenshots of each module in the full build and of its
+(`testdata/cache/merge/pano/`, four frames). Screenshots of each module in the full build and of its
 absence in the core: `testdata/cache/shots/phase{0,1,2,3}-*`, `phase4-pano-d3.jpg`.
 
 **Adapted from the full build's code, and why** (details in each pull request):
