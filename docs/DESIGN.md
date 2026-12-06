@@ -1046,9 +1046,9 @@ person's Immich library, where the newest JPEG leads the photo's stack.
 1. **Commit**: `PUT /api/assets/{key}/edit` with `If-Match` → the XMP is written → a new ETag.
 2. **Create the job**: `POST /api/exports`, with an `Idempotency-Key` (one UUID per tap on Export), and
    `{ assetKey, editEtag, format, colorSpace, quality, longEdge }`, plus `destination` with the Immich module.
-   - Otherwise, the api assigns the version under a per-photo lock and answers `202 { jobId, version }`. The job is
+   - The api assigns the version under a per-photo lock and answers `202 { jobId, version }`. The job is
      pinned to that ETag; later edits don't touch it. Retrying with the same key returns the same job.
-   - With Immich: if `sc:Exports` already holds this ETag with these settings, *and that entry names an Immich
+   - With Immich, an earlier export can answer instead: if `sc:Exports` already holds this ETag with these settings, *and that entry names an Immich
      asset*, the answer is `200 { version, immichAssetId }`, and nothing renders twice. Two things make it render
      anyway, under the existing version number and the recorded file name. One is the file being wanted on this
      device: the copy that was uploaded was deleted, so there are no bytes left to hand back. The other is the entry
@@ -1329,20 +1329,27 @@ toolkit mounts them from the host at run time.
 | Server, GPU, web | axum, wgpu, naga, SvelteKit, Tailwind, shadcn-svelte, Bits UI | MIT or Apache-2.0 | Framework code |
 | Lens correction | lensfun models and database | LGPL-3.0 library; CC BY-SA 3.0 database | The distortion, CA and vignetting models are reimplemented from lensfun's documentation, so the library isn't linked. The database is downloaded into `/cache` on first use rather than shipped in the image, and credited |
 
-**Porting vkdt shaders.** vkdt's modules are GLSL compute shaders, the closest existing match to WGSL. naga's GLSL front end produces a first WGSL draft once `#include`s are expanded; the draft is hand-cleaned, and the WGSL becomes the source of truth. Each port records its origin (next paragraph).
+**Porting vkdt shaders.** vkdt's modules are GLSL compute shaders, the closest existing match to WGSL. naga's GLSL
+front end produced a first WGSL draft once the `#include`s were expanded; the draft was cleaned by hand, and the WGSL
+became the source of truth. Each port records its origin (below).
 
 **Not used**, because their licences would bind the published image:
 
-- darktable, RawTherapee and the original RCD repository — GPL-3.0. Reading their documentation is fine; copying or translating their code is not.
-- `rawler` and `rawloader` — LGPL-2.1 Rust crates. Statically linked Rust makes LGPL's relinking requirement impractical.
-- Immich's source — AGPL-3.0. Tonalité talks to its HTTP API and copies none of its code.
-- AMaZE — only available as GPL-3.0 code, and left out.
+- darktable, RawTherapee and the original RCD repository: GPL-3.0. Reading their documentation is fine; copying or
+  translating their code is not.
+- `rawler` and `rawloader`: LGPL-2.1 Rust crates. Statically linked Rust makes LGPL's relinking requirement
+  impractical.
+- Immich's source: AGPL-3.0. Tonalité talks to its HTTP API, and copies none of its code.
+- AMaZE: available only as GPL-3.0 code, and left out.
 
 **Credit.**
 
-- `NOTICE` names the projects Tonalité builds on — vkdt, LibRaw and dcraw, Adobe's XMP Toolkit, ExifTool, the IJG, ACES, colour-science, Clinton Ingram, lensfun, and the models' publishers. The README's "Who made what" says which pieces are original to Tonalité and which come from others.
-- `THIRD_PARTY_NOTICES.md` is generated in CI by `cargo-about` for Rust crates and a licence report for npm packages, plus a hand-kept section for ported shaders and data files. It's copied into the image at `/usr/share/doc/tonality/` and shown in the app under *Settings → About → Credits*.
-- Every ported file starts with its origin:
+- `NOTICE` names the projects Tonalité builds on: vkdt, LibRaw and dcraw, libjpeg-turbo and the IJG, Adobe's XMP
+  Toolkit, ExifTool, ACES, colour-science, Clinton Ingram, lensfun, and the models' publishers.
+- `THIRD_PARTY_NOTICES.md` has a hand-kept section for the ported shaders and the data files; at a release, CI adds the
+  Rust crates' notices (`cargo-about`). It is copied into the image at `/usr/share/doc/tonality/`, ships beside the
+  single file, and is shown in the app under *Settings → About → Credits*.
+- Every file says who wrote it, in a line after its licence line, and a ported file also names its origin:
 
   ```wgsl
   // SPDX-License-Identifier: BSD-2-Clause
@@ -1351,17 +1358,28 @@ toolkit mounts them from the host at run time.
   // Ported from vkdt src/pipe/modules/demosaic/rcd_fill.comp @ <commit>
   ```
 
-- The README's *Built on* section links each project.
+- The README's "Who made what" says which pieces are original to Tonalité and which come from others, with each
+  original publisher.
 
-**Enforcement in CI**, so nothing incompatible slips in:
+**Enforcement**, so that nothing incompatible slips in:
 
-- `cargo-deny` allows only Apache-2.0, MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, IJG and CC0-1.0, with CDDL-1.0 allowed for `libraw-sys` alone.
-- An npm licence check applies the same allowlist to the web app.
-- A script requires an `SPDX-License-Identifier` header on every file in `shaders/` and fails on GPL, LGPL or AGPL identifiers.
-- Image builds attach an SBOM and provenance attestation, and label the image `org.opencontainers.image.licenses=Apache-2.0`.
-- `CLAUDE.md` lists the allowed references and the projects not to copy from, so an implementing agent follows the same rules.
+- `cargo-deny` (`deny.toml`, run by CI and the release check) allows only Apache-2.0 (also with the LLVM exception),
+  MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, IJG, CC0-1.0 and BSL-1.0. Its exceptions are named
+  one by one: CDDL-1.0 for `libraw-sys` alone, and MPL-2.0 for crates used unmodified through burn.
+- `cargo test -p tonality-shaders` requires an `SPDX-License-Identifier` header on every shader, fails on a GPL, LGPL
+  or AGPL identifier, and requires a BSD-2-Clause file to name its vkdt origin.
+- `npm test` (`web/scripts/attribution.test.mjs`) requires every file to say who wrote it.
+- New npm packages are checked by hand against the same list (CLAUDE.md); there is no automated npm licence check yet.
+- Image builds attach an SBOM and a provenance attestation, and label the image
+  `org.opencontainers.image.licenses=Apache-2.0`.
+- `CLAUDE.md` lists the allowed sources and the projects not to copy from, so that an implementing agent follows the
+  same rules.
 
 ## 14. Decisions
+
+The decisions taken when the design was first written, kept as a record of why things are as they are. Some have
+since moved on: the phone is now reached through the browser alone (MODULES.md, "Phone app"), and Immich has become a
+module. Later decisions are in HANDOFF.md, where each is dated.
 
 | Question | Decision | What it changed |
 |---|---|---|
@@ -1393,7 +1411,11 @@ toolkit mounts them from the host at run time.
 | Crop, straighten, keystone, turns | A projective map in the view pass; the histogram counts the output's pixels through it | The warp pass after develop, before resampling to `longEdge` | `sc:Geometry` — turns, mirror, angle, keystone, aspect, and the crop in the straightened plane |
 | Mask layers — models' masks (sky included), brush, linear and radial gradients | Second bind group in the develop pass: each module's inputs blend by mask weight | Same shaders at full resolution | `sc:Masks` — the mask's name, strokes, and adjustments named like the global ones |
 
-**Lens correction.** Profiles come from the file when it carries one — DNG opcodes (iPhone ProRAW and Lightroom's DNGs), Sony's and Fujifilm's own tables, each verified as the build log describes — otherwise from the lensfun database, matched on the lens ExifTool identifies. The models are reimplemented from lensfun's documentation, and the database (CC BY-SA 3.0) is downloaded on first use, not shipped (§12). Absent `sc:Lens` means off, so photos edited in V1 render unchanged; new edits default to on.
+**Lens correction.** Profiles come from the file when it carries one: DNG opcodes (iPhone ProRAW, and Lightroom's
+DNGs), and Sony's and Fujifilm's own tables, each verified as the build log describes. Otherwise they come from the
+lensfun database, matched on the lens ExifTool identifies. The models are reimplemented from lensfun's documentation,
+and the database (CC BY-SA 3.0) is downloaded on first use, not shipped (§12). An absent `sc:Lens` means off, so photos
+edited before lens correction existed render unchanged; new edits default to on.
 
 **Defringe.** Lateral CA is the lens profile's job; what it leaves is longitudinal CA — the lens focusing blue-violet and green at a different distance from the rest, so a high-contrast edge in front of or behind the focal plane carries a purple or green rim. No profile models it, because it depends on the focus distance and the edge's own defocus. Defringe (`EditParams.defringe`, Lens → Defringe) takes the colour out of such rims and only such rims:
 
@@ -1428,10 +1450,35 @@ toolkit mounts them from the host at run time.
 
 - **Colour as the edit sees it.** Camera RGB through the edit's own white balance and camera matrix, then OKLab (`tonality_color::color_range`): hue is perceptual, and saturation is OKLab chroma over lightness, which a change of exposure leaves alone — a face selected stays selected when it is brightened. Pixels below about 0.8 % linear (hue there is noise) and clipped pixels (no colour left) are not selected. The selection follows the white balance: change it and the range is judged again.
 - **One function, both sides.** The worker (`Worker::color_selection`, beside the model masks it would otherwise load) and the browser (`$lib/color-range`, through wasm's `sc_color_select`) run the same Rust on the same input — the proxy at 1,024 px and the model mask — so the selection is the same where the picture is developed. It is a mask, so it then goes through the same composite, lens correction and edge as any other layer.
-- **Uniformity** (`ColorRange.uniformity_hue`, `uniformity_saturation`, Masks → Uniformity): after the mixer, each colour range pulls the hue — the short way round — and the saturation (OKLab chroma over lightness) of what it selected toward its centre (its hue; the middle of its saturation band), by the pull times the layer's weight (`mask_uniformity`, `MaskLayer.uniformity`, which grows the mask uniform to 1,696 bytes). Lightness is kept, so evening out redness doesn't move brightness. Lightness uniformity — smoothing blotches of light and dark — is a local operation, not a per-pixel one, and is still to come, as is an eyedropper that centres the range on a tapped patch. Checked: `uniformity_pulls_hue_and_saturation_to_the_centre` (four patches from 7° to 83° all to 45.0° ± 0.03, their saturations together, lightness kept to 0.0001) and parity case `uniformity` (ΔE ≤ 0.002 mean; it moves 46,101 of the fixture's 131,072 pixels).
+- **Uniformity** (`ColorRange.uniformity_hue`, `uniformity_saturation`; Masks → Uniformity). After the mixer, each
+  colour range pulls what it selected toward its centre: the hue, the short way round, toward its hue, and the
+  saturation (OKLab chroma over lightness) toward the middle of its saturation band. The pull is times the layer's
+  weight (`mask_uniformity`, `MaskLayer.uniformity`, which grows the mask uniform to 1,696 bytes). Lightness is kept,
+  so evening out redness doesn't move brightness.
+  - *Not yet:* lightness uniformity (smoothing blotches of light and dark), which is a local operation, not a
+    per-pixel one; and an eyedropper that centres the range on a tapped patch.
+  - *Checked:* `uniformity_pulls_hue_and_saturation_to_the_centre` (four patches from 7° to 83° all go to 45.0° ±
+    0.03, their saturations together, their lightness kept to 0.0001), and the parity case `uniformity` (ΔE ≤ 0.002
+    mean; it moves 46,101 of the fixture's 131,072 pixels).
 - Checked by `color_range` tests (OKLab hues of the primaries, skin selected at two exposures and sky, grey, black and clipped not, a sector across 0°) and `web/scripts/color-range-smoke.mjs`: with the layer's exposure raised, 91 % of what brightens was a warm hue under the default range and 99–100 % was blue once moved to 240°, in the canvas and the worker's preview alike.
 
-**Hair-accurate edges.** The part masks — hair, skin, face and body skin, clothes — come from MediaPipe's 256² model: right about *what* is hair, blocky about *where* it ends. The worker now serves them refined against the photo (`tonality_color::mask_refine`, used by `Worker::mask` and so by every layer, overlay and colour range's On skin, in the browser and on export alike): joint bilateral upsampling (Kopf et al. 2007) to the proxy at 1,024 px, its taps the coarse texels themselves, weighted by distance in texels and by the photo's OKLab colour difference at their centres (σ = 0.04) — colour rather than luminance, because hair against a sky of the same brightness differs in colour. The guide is the photo as shot, so a refined mask depends on the photo alone and is made once and kept beside the model's (`<name>-refined.png`). BiRefNet's subject mask is already 1,024² and is served as it was. Measured with `tonality-dev maskedge` (the photo's luminance gradient along the mask's half-way contour; higher is an edge sitting on the photo's): skin 0.975 → 1.100, clothes 1.197 → 1.281 on a portrait; hair 2.313 → 2.336 and 2.316 → 2.496 on two others. Better on every mask measured and never worse, but modestly: the model's soft transitions stay soft (the share of the mask in transition doesn't drop), since that softness is the model's own uncertainty. A matting model would be the next step if pictures ask for crisper strands.
+**Hair-accurate edges.** The part masks (hair, skin, face and body skin, clothes) come from MediaPipe's 256² model,
+which is right about *what* is hair but blocky about *where* it ends. So the worker serves them refined against the
+photo (`tonality_color::mask_refine`, used by `Worker::mask`, and so by every layer, overlay and colour range's On
+skin, in the browser and on export alike).
+
+- **The method:** joint bilateral upsampling (Kopf et al., 2007) to the proxy at 1,024 px. Its taps are the coarse
+  texels themselves, weighted by distance in texels and by the photo's OKLab colour difference at their centres
+  (σ = 0.04). Colour rather than luminance, because hair against a sky of the same brightness differs in colour.
+- **Made once.** The guide is the photo as shot, so a refined mask depends on the photo alone; it is made once and
+  kept beside the model's (`<name>-refined.png`). BiRefNet's subject mask is already 1,024² and is served as it is.
+- **Measured** with `tonality-dev maskedge`, which takes the photo's luminance gradient along the mask's half-way
+  contour (higher means an edge sitting on the photo's): skin went from 0.975 to 1.100, and clothes from 1.197 to
+  1.281, on a portrait; hair from 2.313 to 2.336 and from 2.316 to 2.496 on two others. Better on every mask measured
+  and never worse, but modestly: the model's soft transitions stay soft (the share of the mask in transition doesn't
+  drop), since that softness is the model's own uncertainty.
+- **For crisper strands**, the add-ons `matte-vitmatte` and `subject-hr` refine or remake the subject mask
+  (addons/README.md).
 
 **3D LUTs** (module `luts`; docs/MODULES.md). A creative LUT is a table from display-encoded colour to display-encoded colour, built in one particular space; the `.cube` file (Adobe's Cube LUT Specification 1.0, which Resolve and most grading tools write) doesn't say which. So the edit does: `EditParams.lut` names the table, its amount and the space it was built for — sRGB (photo tools; the default), Rec.709 with BT.1886's γ 2.4 (video tools) or Display P3. Colour → LUT holds the controls.
 
@@ -1459,12 +1506,41 @@ toolkit mounts them from the host at run time.
 **Masks.**
 
 - Weights: gradients are analytic in the shader. Brush strokes — normalized points, radius, feather, flow — are rasterized by shared WGSL render passes into `r8unorm` masks, at proxy size on the phone and up to 4,096 px on the server (see the build log).
-- Model masks (module `masks`: subject, skin, hair, clothes, depth and sky) run on the worker's GPU through `tonality-ml`, a program of its own the worker starts for a task. The packer gives a layer on one its weight only where the caller provides the masks (`Provided::model_masks`): the core never does, and without the module an edit with one is not rendered (§4, "What an edit needs"). A layer's `range` keeps a band of its mask's values — on depth, a band of distance. The sidecar stores only the mask's name; the raster lives in `/cache` and is recomputed if the cache is gone, so nothing binary lands beside the RAW. See the build log.
-- Depth effects (module `depth`, which needs `masks`: `EditParams.lensBlur` and `haze`, Processing → Depth): lens blur and haze by distance, a pass between the lens pass and develop on camera-native linear light, so a blurred highlight spreads as the light it is and haze is light in the scene before white balance sees it (`shaders/depth/effects.wgsl` and four `client/depth_*.wgsl` entries, the same WGSL in the browser and the worker; uniform packed by `tonality_color::depth::pack`, 64 bytes). *Haze*: transmittance `t = exp(−τ·(1 − nearness))`, τ up to 3 at ±100; adding mixes toward the airlight, removing inverts that with t floored at 0.2. The airlight is the mean camera RGB of the farthest 3 % of the photo, estimated by the worker with the depth mask. *Lens blur*: the circle of confusion is linear in the difference in nearness from the focus (the model gives inverse depth, which a thin lens's blur follows), minus half the depth of field, up to 2.5 % of the long edge; gathered at a scale where the largest disc is ≤ 16 texels (a 160-sample golden-angle gather, composed at full resolution). A sample counts if its own disc reaches the texel, a farther one only as far as the texel's own disc, so a sharp subject doesn't take in the blurred background behind it while a nearer blurred one spreads over what is behind it; samples weigh by the inverse of their disc's area, so a bright point becomes a bright disc. The depth map's edges are the photo's: the model's 518² map is upsampled against the photo (joint bilateral upsampling, Kopf et al. 2007, from the paper; `client/depth_refine.wgsl`), once per photo, capped at 2,048 on the long edge. A loupe tile is developed with the blur's reach of margin and matches the whole (engine test). Tap to focus reads the depth mask under the tap. Both fields are left out when off; an edit with either needs the module, the depth model with it, and is not rendered without (§4, "What an edit needs"). Checked in the browser with `web/scripts/depth-edges.mjs`.
+- **Model masks** (module `masks`: subject, skin, hair, clothes, depth and sky) run on the worker's GPU, or its CPU,
+  through `tonality-ml`, a program of its own that the worker starts for a task (addons/README.md, "Which model
+  answers"). The packer gives a layer on one its weight only where the caller provides the masks
+  (`Provided::model_masks`). The core never does, and without the module an edit with one isn't rendered (§4, "What
+  an edit needs"). A layer's `range` keeps a band of its mask's values: on depth, a band of distance. The sidecar
+  stores only the mask's name; the raster lives in `/cache`, and is recomputed if the cache is gone, so nothing binary
+  lands beside the RAW.
+- **Depth effects** (module `depth`, which needs `masks`; `EditParams.lensBlur` and `haze`; Processing → Depth): lens
+  blur and haze by distance.
+  - **Where.** A pass between the lens pass and develop, on camera-native linear light, so that a blurred highlight
+    spreads as the light it is, and haze is light in the scene before white balance sees it
+    (`shaders/depth/effects.wgsl` and four `client/depth_*.wgsl` entries: the same WGSL in the browser and the
+    worker; the 64-byte uniform is packed by `tonality_color::depth::pack`).
+  - **Haze.** Transmittance is `t = exp(−τ·(1 − nearness))`, with τ up to 3 at ±100. Adding haze mixes toward the
+    airlight; removing it inverts that, with t floored at 0.2. The airlight is the mean camera RGB of the farthest
+    3 % of the photo, estimated by the worker with the depth mask.
+  - **Lens blur.** The circle of confusion is linear in the difference in nearness from the focus (the model gives
+    inverse depth, which a thin lens's blur follows), minus half the depth of field, up to 2.5 % of the long edge.
+    It is gathered at a scale where the largest disc is 16 texels at most (a 160-sample golden-angle gather,
+    composed at full resolution). A sample counts if its own disc reaches the texel, and a farther one only as far
+    as the texel's own disc, so a sharp subject doesn't take in the blurred background behind it, while a nearer
+    blurred one spreads over what is behind it. Samples weigh by the inverse of their disc's area, so a bright point
+    becomes a bright disc.
+  - **The depth map's edges are the photo's.** The model's 518² map is upsampled against the photo (joint bilateral
+    upsampling, Kopf et al., 2007, from the paper; `client/depth_refine.wgsl`), once per photo, capped at 2,048 on
+    the long edge.
+  - A loupe tile is developed with the blur's reach as margin, and matches the whole (engine test). Tap to focus reads
+    the depth mask under the tap.
+  - Both fields are left out when off. An edit with either needs the module, and the depth model with it, and isn't
+    rendered without them (§4, "What an edit needs"). `web/scripts/depth-edges.mjs` checks it in the browser.
 - Blending: `ev = global.ev + Σ wₖ · maskₖ.ev`, and likewise for WB multipliers, contrast, saturation and mixer values; the tone map's parameters blend toward the layer's, and each layer's curve applies after the global one by its weight. Up to 8 layers per photo, in a fixed-size uniform array.
 - Display: the selected mask shows as desaturation outside it, which keeps red and blue reserved for clipping.
 
-**The hooks that let lens correction, crop and masks arrive without migrating stored edits:**
+**The hooks that let lens correction, crop and masks arrive without migrating stored edits** (they were in place
+before any of the three):
 
 1. The view pass already applies a `geometry` matrix; crop and straighten compose into it.
 2. Develop modules take values as arguments and never read the uniform buffer directly.
