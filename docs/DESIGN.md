@@ -492,186 +492,198 @@ module costs nothing.
 
 **Light, per pixel** (`PROCESS_VERSION` 10, `Tone::per_pixel_light`; `develop/light.wgsl`, mirrored by
 `tonality_color::params::light_stops`). Highlights, Shadows and Contrast act on each pixel's luminance alone, in
-stops from middle grey, u = log₂(Y / 0.18), on the scene's light after Clarity and Dehaze and before film, black and
-white and the tone map — one function for a RAW and a developed file, which differ only in the rendering that
-follows. A pixel is its light Y times its colour (R/Y, G/Y, B/Y): the controls choose a new Y and keep the ratios,
-as dimming or brightening real light does. The owner chose this over keeping OKLab a and b instead (so that a
-darkened colour stays as colourful), by an A/B: the ratios looked natural ("the light curve is fixed and the
-adjustments nudge the lightness"), and the other floating and digital.
+stops from middle grey: u = log₂(Y / 0.18). They act on the scene's light, after Clarity and Dehaze and before film,
+black and white and the tone map. It is one function for a RAW and a developed file, which differ only in the
+rendering that follows.
 
-- **Contrast** is a slope in stops per stop through grey: 1 + (stored − 1) × 0.5, so +100 is 1.5 and −70 is 0.65.
-- **Highlights** and **Shadows** change the slope of the tones past a ramp that begins ½ stop from grey and is
-  1 stop wide (a smoothstep, integrated, so the curve has no kink): Highlights −100 takes the slope to a quarter
-  above +1½ stops, darkening the bright tones and bringing what lay past white into view; Shadows +100 does the same
-  below −1½, lifting the deep shadows while black stays black. The slope never falls below a quarter of
-  Contrast's, so tones never turn over, a slider does more the further it goes, and grey stays put (all tested).
-  The strength (`LIGHT_SLOPE_RANGE`, a quarter at full travel) was set a step past the half first tried, at the
-  owner's asking, for creative room.
-- What it costs, measured with `web/scripts/tone-audit.mjs` (docs/research/tone-review-2026-11.md): within the
-  range a slider changes, a texture keeps its share of the slope — at least a quarter of its contrast — and outside
-  it nothing moves. A per-pixel control cannot both move a band and keep that band's contrast; that would take a
-  spatial filter, which the owner chose against for the light controls.
-- **No fade to neutral.** Until `PROCESS_VERSION` 11 a pixel with clipped samples around it (the ingest's
-  alpha) was faded to neutral here, whatever Highlights did to it; pulled down, a blown sky became a flat grey
-  patch. The fade is gone: a clipped area carries the colour the ingest reconstructs for it ("Clipped
-  highlights keep their colour", below).
+A pixel is its light Y times its colour (R/Y, G/Y, B/Y). The controls choose a new Y and keep the ratios, as dimming
+or brightening real light does. The owner chose this over keeping OKLab's a and b instead (so that a darkened colour
+stays as colourful), by an A/B: the ratios looked natural ("the light curve is fixed and the adjustments nudge the
+lightness"), and the other looked floating and digital.
+
+- **Contrast** is a slope, in stops per stop, through grey: 1 + (stored − 1) × 0.5. So +100 is 1.5, and −70 is 0.65.
+- **Highlights** and **Shadows** change the slope of the tones past a ramp that begins ½ stop from grey and is 1 stop
+  wide. The ramp is an integrated smoothstep, so the curve has no kink.
+  - Highlights −100 takes the slope to a quarter above +1½ stops: it darkens the bright tones and brings what lay
+    past white into view.
+  - Shadows +100 does the same below −1½ stops: it lifts the deep shadows while black stays black.
+  - The slope never falls below a quarter of Contrast's. So tones never turn over, a slider does more the further it
+    goes, and grey stays put; all three are tested.
+  - The strength (`LIGHT_SLOPE_RANGE`: a quarter at full travel) was set a step past the half first tried, at the
+    owner's request, for creative room.
+- **What it costs**, measured with `web/scripts/tone-audit.mjs` (docs/research/tone-review-2026-11.md): within the
+  range a slider changes, a texture keeps its share of the slope, at least a quarter of its contrast; outside it,
+  nothing moves. A per-pixel control can't both move a band and keep that band's contrast. That would take a spatial
+  filter, which the owner chose against for the light controls, except for Highlights (below).
+- **No fade to neutral.** Until `PROCESS_VERSION` 11, a pixel with clipped samples around it (the ingest's alpha) was
+  faded to neutral here, whatever Highlights did to it, so a blown sky pulled down became a flat grey patch. The fade
+  is gone: a clipped area carries the colour that the ingest reconstructs for it ("Clipped highlights keep their
+  colour", below).
 
 **Light, by region** (`PROCESS_VERSION` 11; `light_apply`'s `detail`, `local_detail` in `develop/local.wgsl`).
-Bringing Highlights down is done by region: it is the spatial filter the per-pixel control cannot do without.
-It began as a slider of its own (Keep detail, 0…100); the owner judged it on real photographs, found it did its
-job at every setting, and asked for it to be part of Highlights — none at 0, all of it at −100, in a line
-between. An edit that stored `keepDetail` loads; the field is ignored.
+Highlights brings the light down by region: it is the spatial filter the per-pixel control can't do without. It began
+as a slider of its own, Keep detail (0 to 100). The owner judged it on real photographs, found it did its job at every
+setting, and asked for it to be part of Highlights: none of it at 0, all of it at −100, and a straight line between.
+An edit that stored `keepDetail` still loads; the field is ignored.
 
-- **The model.** A pixel's luminance is illumination times reflectance (Land's Retinex; Durand & Dorsey 2002 for
-  the base/detail split). In stops that is a sum: u = base + detail. The base is the clarity band's self-guided
-  filter of the source's log luminance (He, Sun & Tang 2010; the map Texture and Clarity already build), which
-  follows strong edges; the detail is what is left, limited to ±`LOCAL_LIMIT` stops as Clarity's is.
+- **The model.** A pixel's luminance is illumination times reflectance (Land's Retinex; Durand and Dorsey, 2002, for
+  splitting base and detail). In stops, that is a sum: u = base + detail. The base is the clarity band's self-guided
+  filter of the source's log luminance (He, Sun and Tang, 2010; the map that Texture and Clarity already build),
+  which follows strong edges. The detail is what is left, limited to ±`LOCAL_LIMIT` stops, as Clarity's is.
 - **The control.** w = clamp(−Highlights / 100, 0, 1) (`light_uniform`, tested by
-  `highlights_down_keeps_detail_in_proportion`). The Highlights ramp reads u − w·detail in place of u, and the
-  pixel keeps its own u under everything else: v = (1 + c)·(u + h·ramp(u − w·detail) + s·ramp(−u)). At w = 1 the
-  amount Highlights takes off is set by the illumination and the surface's contrast is carried over — less light
-  on that part of the scene, the darkroom's burn. Shadows, Contrast and Highlights above 0 stay per pixel.
-- **Measured** (`light_by_region_keeps_a_regions_texture`): a ±0.15-stop ripple 2½ stops over grey under
-  Highlights −100 keeps 41 % of its displayed swing per pixel and all of it by region (more than at rest, since
-  the tone map is steeper where the region now sits), the region's level lands within 0.01 stop of the per-pixel
-  one, and a dark region across a hard edge moves by less than 0.02 stop. In the editor
-  (`web/scripts/light-region-smoke.mjs`, `hilite-d5-sky-8pc.NEF`): Highlights −100 darkens the frame and the
-  areas bright at rest keep 87 % of their fine contrast.
-- **Cost.** Highlights below 0 is one more reason to build the local-contrast map (`local[2]`); the browser and
+  `highlights_down_keeps_detail_in_proportion`). The Highlights ramp reads u − w·detail in place of u, and the pixel
+  keeps its own u under everything else: v = (1 + c)·(u + h·ramp(u − w·detail) + s·ramp(−u)). At w = 1, the illumination
+  sets how much Highlights takes off, and the surface's contrast is carried over: less light falls on that part of
+  the scene, as in the darkroom's burn. Shadows, Contrast, and Highlights above 0 stay per pixel.
+- **Measured** (`light_by_region_keeps_a_regions_texture`): under Highlights −100, a ±0.15-stop ripple 2½ stops over
+  grey keeps 41 % of its displayed swing per pixel, and all of it by region (more than at rest, since the tone map is
+  steeper where the region now sits). The region's level lands within 0.01 stop of the per-pixel one, and a dark
+  region across a hard edge moves by less than 0.02 stop. In the editor (`web/scripts/light-region-smoke.mjs`), on a
+  frame with a bright sky, Highlights −100 darkens the frame, and the areas that were bright at rest keep 87 % of
+  their fine contrast.
+- **The cost.** Highlights below 0 is one more reason to build the local-contrast map (`local[2]`). The browser and
   the server build it the same way, and the `light-region` parity case holds them to it.
 
-**Clipped highlights keep their colour** (`INGEST_GENERATION` 6; `hilite_fill` in `ingest/common.wgsl`, the
-`hilite_*` passes). A clipped photosite recorded a floor, not a value. The reconstruction (vkdt's push-pull
-pyramid, BSD-2-Clause) gathers the colour of what was measured around the clip and fills the clipped samples
-from it; the develop pass then treats the result as any other pixel. Two things made a grey patch of a blown
-sky under Highlights −100: the fade above, and a fill that did nothing while one channel was still measured.
+**Clipped highlights keep their colour** (`INGEST_GENERATION` 6; `hilite_fill` in `ingest/common.wgsl`, and the
+`hilite_*` passes). A clipped photosite recorded a floor, not a value. The reconstruction (vkdt's push-pull pyramid,
+BSD-2-Clause) gathers the colour of what was measured around the clip, and fills the clipped samples from it; the
+develop pass then treats the result as any other pixel. Two things used to turn a blown sky into a grey patch under
+Highlights −100: the fade described above, and a fill that did nothing while one channel was still measured.
 
-- **Whose colour.** The pyramid's average is weighted by brightness (the fourth power of the brightest channel
-  over white, carried in alpha): the colour that continues into a clip is that of its bright rim — the sky next
-  to the sun, not the roofline under it.
-- **The model.** In white-balanced units a pixel is a·u + b: a share a of the surrounding colour u plus a share
-  b of the light source itself, which is neutral there (the dichromatic reflection model, Shafer 1985). 0 ≤ a ≤ 1
-  and b ≥ 0: a clip is at least as bright as its rim, and what it adds beyond the rim's colour is source light,
-  so a sky whitens toward the sun instead of staying one blue.
-- **The fit.** a and b are a regularised least-squares fit to the channels that were measured, at full weight
-  up to the clip level (fading them near it threw information away and drew a yellow-green ring round the sun
-  on `survey_5285.NEF`). A clipped channel is a floor: the one the fit leaves furthest below its recorded value
-  joins the fit at that value, and afterwards every channel is at least what was recorded. With nothing
-  measured, the surrounding colour plus as much source light as meets every floor. The result is bounded at
-  `HILITE_HEADROOM` (16) times the clip level.
-- **Measured** (`tonality-dev hilite-truth`: clip a well-exposed frame artificially and compare with what was
-  there; mean relative error over the pixels at ≥ 0.9 of the clip, two exposures of four files, before → now):
-  0.0188 → 0.0142, 0.0765 → 0.0798, 0.0229 → 0.0308, 0.0143 → 0.0171, 0.0071 → 0.0063, 0.0199 → 0.0184,
-  0.0298 → 0.0435, 0.0310 → 0.0384. Mixed, and the test favours a pure ratio by construction (it scales a
-  diffuse scene, which has no source light in it). The fade it replaces was 2 to 4 times worse than any fill.
-  The choice among fills was made on real clips: `hilite-d5-sky-8pc`, `-doorway-4pc`, `-window-10pc`,
-  `_D5N3075.NEF`, `survey_5285.NEF`, `d5test_3085.RAF`.
-- **What it cannot do.** The colour inside a clip is an estimate from its rim; it is plausible, not measured. A
-  wholly clipped core far from any rim (the sun's disc on `survey_5285.NEF`) comes out white with a hard edge.
-  Propagating inward in stages, each ring fitted to the one outside it, is the next step if that edge matters.
+- **Whose colour.** The pyramid's average is weighted by brightness: the fourth power of the brightest channel over
+  white, carried in alpha. So the colour that continues into a clip is that of its bright rim: the sky next to the
+  sun, not the roofline under it.
+- **The model.** In white-balanced units, a pixel is a·u + b: a share a of the surrounding colour u, plus a share b of
+  the light source itself, which is neutral there (the dichromatic reflection model, Shafer, 1985). 0 ≤ a ≤ 1 and
+  b ≥ 0: a clip is at least as bright as its rim, and what it adds beyond the rim's colour is source light. So a sky
+  whitens toward the sun instead of staying one blue.
+- **The fit.** a and b come from a regularised least-squares fit to the channels that were measured, at full weight
+  up to the clip level. (Fading them near it threw information away, and drew a yellow-green ring around the sun on
+  one test frame.) A clipped channel is a floor: the one the fit leaves furthest below its recorded value joins the
+  fit at that value, and afterwards every channel is at least what was recorded. With nothing measured, the result is
+  the surrounding colour plus as much source light as meets every floor. It is bounded at `HILITE_HEADROOM` (16)
+  times the clip level.
+- **Measured** with `tonality-dev hilite-truth`, which clips a well-exposed frame artificially and compares the fill
+  with what was there. The mean relative error over the pixels at 0.9 of the clip or more, for two exposures of four
+  files, went from before to now: 0.0188 → 0.0142, 0.0765 → 0.0798, 0.0229 → 0.0308, 0.0143 → 0.0171,
+  0.0071 → 0.0063, 0.0199 → 0.0184, 0.0298 → 0.0435, 0.0310 → 0.0384. That is mixed, and the test favours a pure
+  ratio by construction: it scales a diffuse scene, which has no source light in it. The fade it replaces was 2 to 4
+  times worse than any fill. The choice among fills was made on real clips: six frames with blown skies, doorways,
+  windows and a sun, from a Nikon D5, a D7000 and a Fujifilm body.
+- **What it can't do.** The colour inside a clip is an estimate from its rim: plausible, not measured. A wholly
+  clipped core far from any rim, such as the sun's disc, comes out white with a hard edge. Filling inward in stages,
+  each ring fitted to the one outside it, is the next step, if that edge matters.
 
-**Developed files take a display-referred path.** A JPEG, HEIC, PNG or TIFF was rendered for display by
-whatever wrote it — tone curve, white clip, gamut — and none of that can be undone, so the stages above that
-exist to render sensor light don't apply to it. `SourceKind::Developed` (from `RawInfo.source_kind`, passed to
-`pack`) sets `display_referred` in the uniform, and the develop pass then skips highlight blending (strength
-0), gamut compression and the RAW tone curve, and ends in a plain 0–1 clamp instead of the output soft clip.
-Step 4 becomes `tone_display`, on sRGB-encoded luminance, the identity at default settings: a shoulder that
-only engages once exposure is positive (knee `1 − 0.3·EV`, floor 0.4) → levels for Blacks (±0.1 encoded)
-and Whites (±0.2) → a power S-curve through encoded middle grey for Contrast (exponent = the stored
-contrast) → the same user-curve LUT → `rgb × Y′ / Y`, with black lifted to neutral grey. The stored fields
-are the RAW ones (`whiteEv`, `blackEv`, `contrast`), read through the slider mapping, so the editor and the
-sidecar format need no second meaning; the editor limits Exposure to ±2 EV.
-Whites is read as the difference from `tone.whiteZeroEv`, the white point the edit was made against, rather
-than from today's constant — a developed file has no white point to place, so its Whites would otherwise move
-whenever the RAW default did. `baselineEv` is a RAW's alone and is not applied here at all.
-Measured on an iPhone HEIC at default settings: mean difference from the file 0.03/255, none above 0.12/255.
+**Developed files take a display-referred path.** A JPEG, HEIC, PNG or TIFF was rendered for display by whatever
+wrote it, with its own tone curve, white clip and gamut, and none of that can be undone. So the stages above that
+exist to render sensor light don't apply to it.
 
-**Negatives** (module `film`; `EditParams.negative`, Colour → Film → Film negative). A film negative
-photographed or scanned is inverted by its density, at the very start of develop (`shaders/develop/negative.wgsl`),
-so every stage after it treats the result as any photo's light.
+- `SourceKind::Developed` (from `RawInfo.source_kind`, passed to `pack`) sets `display_referred` in the uniform. The
+  develop pass then skips the highlight blend (strength 0), gamut compression and the RAW tone curve, and ends in a
+  plain 0–1 clamp instead of the output soft clip.
+- Step 4 becomes `tone_display`, on sRGB-encoded luminance, which is the identity at default settings. In order: a
+  shoulder that engages only once exposure is positive (knee `1 − 0.3·EV`, floor 0.4) → levels for Blacks (±0.1
+  encoded) and Whites (±0.2) → a power S-curve through encoded middle grey for Contrast (its exponent is the stored
+  contrast) → the same user-curve LUT → `rgb × Y′ / Y`, with black lifted to neutral grey.
+- The stored fields are the RAW ones (`whiteEv`, `blackEv`, `contrast`), read through the slider mapping, so neither
+  the editor nor the sidecar format needs a second meaning. The editor limits Exposure to ±2 EV.
+- Whites is read as the difference from `tone.whiteZeroEv`, the white point the edit was made against, not from
+  today's constant. A developed file has no white point to place, so its Whites would otherwise move whenever the RAW
+  default did. `baselineEv` belongs to a RAW alone, and isn't applied here at all.
+- Measured on an iPhone HEIC at default settings: a mean difference from the file of 0.03/255, and none above
+  0.12/255.
 
-- **The model:** transmittance is 10^−D, and above the base a negative's density is γ·log₁₀ of the exposure. So
-  the scene's light per channel is (T_base / T)^(1/γ). Dividing by the base removes the orange mask and the
-  light it was lit by exactly, and γ (about 0.6 for colour negative) undoes the film's contrast. The base's own
-  level is subtracted so unexposed film is black, and grey is scaled into place (`NEGATIVE_SCALE`).
-- **Turning it on:** the base starts at the clearest film in the frame (each channel's 99.5th percentile; the
-  rebate if it shows), and the white balance starts so the inverted picture's mean is grey: with the mask
-  divided out, only the light's and the stock's balance is left. "Pick the film base" takes it from the rebate
-  instead. The white-balance eyedropper inverts what it samples first.
-- **Copied with Black and white, grain:** a roll's base and γ are the same frame to frame.
+**Negatives** (module `film`; `EditParams.negative`; Colour → Film → Film negative). A film negative, photographed or
+scanned, is inverted by its density at the very start of develop (`shaders/develop/negative.wgsl`), so every stage
+after it treats the result as any photo's light.
+
+- **The model.** Transmittance is 10^−D, and above the base, a negative's density is γ·log₁₀ of the exposure. So the
+  scene's light, per channel, is (T_base / T)^(1/γ). Dividing by the base removes the orange mask and the light it was
+  lit by exactly, and γ (about 0.6 for colour negative film) undoes the film's contrast. The base's own level is
+  subtracted, so that unexposed film is black, and grey is scaled into place (`NEGATIVE_SCALE`).
+- **Turning it on.** The base starts at the clearest film in the frame: each channel's 99.5th percentile, which is the
+  rebate if it shows. The white balance starts where the inverted picture's mean is grey: with the mask divided out,
+  only the light's and the stock's balance is left. "Pick the film base" takes the base from the rebate instead. The
+  white-balance eyedropper inverts what it samples first.
+- **Copied with black and white, and grain**, since a roll's base and γ are the same from frame to frame.
 - **It needs the module.** The stage itself isn't gated, but an edit with a negative needs `film` (§4, "What an edit
   needs"): a build without the module doesn't render it, and offers to edit without it.
 - A developed file is never inverted (`pack` writes zero).
-- Checked: a scene exposed onto γ 0.6 film through two different masks inverts to the same light, in proportion
-  to the exposure above the threshold, to 1e-9; parity case `negative` ΔE 0; `negative-smoke.mjs`.
+- **Checked:** a scene exposed onto γ 0.6 film through two different masks inverts to the same light, in proportion
+  to the exposure above the threshold, to 1e-9. The parity case `negative` is ΔE 0, and `negative-smoke.mjs` checks the
+  editor.
 
-**Film.** A RAW can be rendered the way colour negative film renders light, as an alternative to step 4's
-neutral rendering — the process, not a look imitating any stock. Film has three emulsion layers, each with its
-own characteristic curve, so red, green and blue each pass through the curve separately: a bright saturated
-light reaches the shoulder in one channel before the others and fades toward white, and midtones gain
-saturation from the toe and shoulder pulling channels apart. The neutral path's `rgb × Y′ / Y` holds hue
-instead; that is its point, and film's is not to. `EditParams.film` (absent = neutral, so old edits are
-unchanged and need no process version) holds:
+**Film.** A RAW can be rendered the way colour negative film renders light, as an alternative to step 4's neutral
+rendering. It imitates the process, not the look of any stock. Film has three emulsion layers, each with its own
+characteristic curve, so red, green and blue each pass through the curve on their own. A bright, saturated light
+reaches the shoulder in one channel before the others, and fades toward white; midtones gain saturation from the toe
+and shoulder pulling the channels apart. The neutral path's `rgb × Y′ / Y` holds the hue instead: that is its point,
+and film's is not to. `EditParams.film` holds the settings; when absent, the rendering is neutral, so old edits are
+unchanged and need no process version.
 
-- **Amount** 0–100 (default 100): a mix between the neutral and the film result, after the user's curve.
-- **Interlayer effects** 0–100 (default 45): in film, developer by-products from one layer hold back
-  development in its neighbours, which separates colours. Modelled as a spread in log exposure away from the
-  pixel's mean over the channels, `x + s·(x − mean)`, with `s = interlayer/100 × 0.6`, before the curves. A
-  neutral has no spread, so greys stay grey and white balance keeps its meaning.
+- **Amount**, 0 to 100 (default 100): a mix between the neutral result and the film result, after the user's curve.
+- **Interlayer effects**, 0 to 100 (default 45). In film, developer by-products from one layer hold back development
+  in its neighbours, which separates the colours. It is modelled as a spread in log exposure away from the pixel's
+  mean over the channels, `x + s·(x − mean)`, with `s = interlayer/100 × 0.6`, before the curves. A neutral has no
+  spread, so greys stay grey, and white balance keeps its meaning.
 
-`film_curve_in` (shaders/develop/tone.wgsl) applies the same logistic, black and white points as the neutral
-path to each channel; the user's curve LUT and mask curves then apply per channel. A channel at zero is held
-four stops under the black point, where the curve is flat. Developed files ignore it (`pack` writes 0): their
-curve was already applied. Judged on ten RAWs from the library: 30 reads as natural, 70 is strong (skin goes
-orange-red); the owner chose 45 as the default. Halation, grain per dye layer and film stocks follow below.
+`film_curve_in` (`shaders/develop/tone.wgsl`) applies the same logistic, black point and white point as the neutral
+path, to each channel; the user's curve LUT and the mask curves then apply per channel. A channel at zero is held four
+stops under the black point, where the curve is flat. Developed files ignore it (`pack` writes 0), since their curve
+was already applied. On ten RAW files from the library, 30 read as natural and 70 as strong (skin went orange-red);
+the owner chose 45 as the default. Halation, grain per dye layer and film stocks follow below.
 
-**Black and white.** `EditParams.monochrome { film, filter }` renders the light as a black-and-white film type
-would see it, instead of taking a weighted sum of RGB. Three numbers can't say which spectrum a colour came
-from; Tonalité picks the one of Jakob and Hanika's family (2019: a sigmoid of a quadratic in wavelength) whose
-colour under D65 is the pixel's — always a valid reflectance, smooth as surfaces are, and exactly the colour
-it came from — implemented from the paper in `tonality_color::spectral` (Newton's method on the CIELAB
-difference, from grey out in steps), with CIE 1931 colour matching functions and D65 at 10 nm taken from
-colour-science (BSD-3). colour-science's own implementation was too slow for this (minutes for a coarse table);
-ours fits a 17³ table in about 0.16 s, once per process, and matches its spectra within 0.01.
+**Black and white.** `EditParams.monochrome { film, filter }` renders the light as a black-and-white film type would
+see it, instead of taking a weighted sum of RGB.
 
-Each colour is fitted at a surface's brightness (luminance at middle grey's, no channel above 0.95), not
-scaled until a channel reaches 1: the family's spectrum depends on brightness, and an implausibly bright,
-saturated colour comes back as a red that rises again in the violet — unseen by the eye, seen by blue-sensitive
-film, which then rendered red paint lighter than panchromatic did. Light is linear, so the scale divides back
-out. The film's exposure is the spectrum lit by D65 (the picture is white-balanced), through the filter's
-transmission and the film type's sensitivity, white at 1; tabulated over the colour cube for the chosen
-film and filter (`mono_lut`, rebuilt per pack in well under a millisecond), read by the develop pass right
-after the camera matrix (`develop/mono.wgsl`, eight corners, since r32float isn't filterable), and passed on as a
-neutral to the tone map. Film rendering gives way when both are set; developed files can be black and white too.
+- **A spectrum for each colour.** Three numbers can't say which spectrum a colour came from. Tonalité picks, from
+  Jakob and Hanika's family (2019: a sigmoid of a quadratic in wavelength), the one whose colour under D65 is the
+  pixel's. It is always a valid reflectance, smooth as surfaces are, and exactly the colour it came from. It is
+  implemented from the paper in `tonality_color::spectral` (Newton's method on the CIELAB difference, stepping out from
+  grey), with the CIE 1931 colour-matching functions and D65 at 10 nm taken from colour-science (BSD-3-Clause).
+  colour-science's own implementation was too slow for this (minutes for a coarse table); Tonalité's fits a 17³
+  table in about 0.16 s, once per process, and matches colour-science's spectra within 0.01.
+- **At a surface's brightness.** Each colour is fitted at the luminance of middle grey, with no channel above 0.95,
+  not scaled up until a channel reaches 1. The family's spectrum depends on brightness, and an implausibly bright,
+  saturated colour comes back as a red that rises again in the violet: unseen by the eye, but seen by blue-sensitive
+  film, which then rendered red paint lighter than panchromatic film did. Light is linear, so the scale divides back
+  out.
+- **The film's exposure** is the spectrum lit by D65 (the picture is white-balanced), through the filter's
+  transmission and the film type's sensitivity, with white at 1. It is tabulated over the colour cube for the chosen
+  film and filter (`mono_lut`, rebuilt per pack in well under a millisecond), read by the develop pass right after
+  the camera matrix (`develop/mono.wgsl`, from eight corners, since `r32float` isn't filterable), and passed on to the
+  tone map as a neutral. Film rendering gives way when both are set, and developed files can be black and white too.
+- **Film types** are classes of sensitivity: panchromatic (classic), extended-red panchromatic (modern flat-grain),
+  orthochromatic, and blue-sensitive (collodion; the ultraviolet that real plates saw isn't in any RAW). A named stock
+  is different: it is a file imported from its datasheet (module `film`; "Stocks", below), which brings its own
+  measured sensitivity and characteristic curve.
+- **Filters** are generic: yellow, orange and red (long-pass, with edges at 500, 555 and 600 nm) and green (a band).
+- **Measured** on everyday colours: blue-sensitive film darkens skin 0.7 stop against panchromatic and lifts the sky;
+  orthochromatic film takes a saturated red to near black; a red filter darkens a blue sky 1.6 stops.
 
-Film types are classes of sensitivity: panchromatic (classic), extended-red panchromatic (modern flat-grain),
-orthochromatic, and blue-sensitive (collodion; the ultraviolet real plates saw isn't in any RAW). A named stock is
-different: it is a file imported from its datasheet (module `film`; "Stocks", below), which brings its own measured
-sensitivity and characteristic curve. Filters are generic yellow, orange,
-red (long-pass edges at 500, 555, 600 nm) and green (a band). Measured on everyday colours: blue-sensitive film
-darkens skin 0.7 stop against panchromatic and lifts the sky; orthochromatic takes a saturated red to near
-black; a red filter darkens a blue sky 1.6 stops.
+**The scene's light.** `Monochrome.light` names what lit the scene:
 
-**The scene's light.** `Monochrome.light` names what lit the scene: `daylight` (D65, the default, left out of
-the serialized edit), `tungsten` (CIE illuminant A: Planck's law at 2,848 K with CIE's older constant 1.435e-2),
-or `white-balance` — the temperature the edit's white balance resolves to, as a black body below 5,000 K and CIE
-daylight above (the split CIE's colour-rendering index uses; daylight from CIE 15's chromaticity formula and
-basis functions S0, S1, S2, taken from colour-science). The white-balanced pixel says what the surface is; film
-has no white balance, so it sees that reflectance times the light, and the meter (white at 1) evens out the
-total. Under tungsten, panchromatic film renders a saturated red 0.86 stop lighter and a blue sky 0.55 stop
-darker than in daylight, against the same grey. Checked against colour-science: A within 0.1 %, D50 within 0.1
-of 100.
+- `daylight`: D65, the default, left out of the saved edit;
+- `tungsten`: CIE illuminant A, Planck's law at 2,848 K with the CIE's older constant, 1.435e-2;
+- `white-balance`: the temperature the edit's white balance resolves to, as a black body below 5,000 K and CIE
+  daylight above it (the split the CIE's colour-rendering index uses). Daylight comes from CIE 15's chromaticity
+  formula and the basis functions S0, S1 and S2, taken from colour-science.
 
-**Developers.** `Monochrome.developer` (`standard`, `fine-grain`, `acutance`, `compensating`, `staining`; the
-default left out of the edit) and `Monochrome.development` (−2 … 2, the zone system's N−2 … N+2) act on the film's
+The white-balanced pixel says what the surface is. Film has no white balance, so it sees that reflectance times the
+light, and the meter (white at 1) evens out the total. Under tungsten, panchromatic film renders a saturated red 0.86
+stop lighter and a blue sky 0.55 stop darker than in daylight, against the same grey. Checked against colour-science:
+illuminant A within 0.1 %, and D50 within 0.1 of 100.
+
+**Developers.** `Monochrome.developer` (`standard`, `fine-grain`, `acutance`, `compensating` or `staining`; the default
+is left out of the edit) and `Monochrome.development` (−2 to 2: the zone system's N−2 to N+2) act on the film's
 exposure right after `mono_exposure`, before grain and the tone map (`develop/developer.wgsl`,
-`tonality_color::developer`). In log exposure `x`, stops from middle grey:
+`tonality_color::developer`). In log exposure `x`, in stops from middle grey:
 
-- *Adjacency:* `x + a·(x − local)`, where `local` is the exposure around the pixel, blurred over the developer's
-  reach on a 35 mm negative — developer exhausts in dense areas and stays fresh in thin ones, and diffusion
-  carries both across an edge (the Eberhard effect, Mackie lines).
-- *Development:* contrast × `5 / (5 − N)` above a speed point 2.5 stops under grey, rounded into the shadows
-  with a softplus hinge: N+1 fits four zones of subject into five of negative; shadows barely move.
+- *Adjacency:* `x + a·(x − local)`, where `local` is the exposure around the pixel, blurred over the developer's reach
+  on a 35 mm negative. Developer exhausts in dense areas and stays fresh in thin ones, and diffusion carries both
+  across an edge (the Eberhard effect, Mackie lines).
+- *Development:* contrast × `5 / (5 − N)` above a speed point 2.5 stops under grey, rounded into the shadows by a
+  softplus hinge. So N+1 fits four zones of subject into five of negative, and the shadows barely move.
 - *Compensation:* density grows by `1 − c` as much above a knee 1.5 stops over grey.
 
 | developer | adjacency | reach | compensation | grain |
@@ -682,18 +694,23 @@ exposure right after `mono_exposure`, before grain and the tone map (`develop/de
 | compensating (two-bath, stand) | 0.25 | 0.3 mm | 0.45 | × 1 |
 | staining (pyro) | 0.2 | 0.15 mm | 0.3 | × 1, stain hides up to half at the white point |
 
-Development scales grain by `1 + 0.15 N`. These are the developers' kinds as the literature describes them, not
-fits to one formula's measurements. The standard developer at N returns its input exactly.
+Development scales grain by `1 + 0.15 N`. These are the developers' kinds as the literature describes them, not fits
+to one formula's measurements. The standard developer at N returns its input exactly.
 
-`local` comes from an *adjacency map*: the frame averaged down by a whole number to at most 1,024 texels on its
-long edge (`client/map_down.wgsl`, the whole-frame maps' own pass), developed by the develop pass itself with `mono.z` set — which returns
-the film's log exposure right after `mono_exposure`, through the whole frame's masks — then blurred twice
-(`client/density_blur.wgsl`, separable Gaussian, σ the reach in map texels). The develop pass samples it
-bilinearly at the pixel's place in the frame. A develop of the whole frame builds its own map (browser:
-`DevelopPass` in `develop.ts`; server: `DevelopPass::render`), so preview, export and parity need nothing new;
-the loupe builds one from the whole session source, lens-corrected at the map's size, and hands it to every
-tile, so a tile's edges are the whole picture's (engine test: within 0.001). Depth effects and the detail
-filters are not in the loupe's map; at a fraction of a millimetre's reach this doesn't show.
+**The adjacency map.** `local` comes from a map of the whole frame:
+
+1. The frame is averaged down by a whole number, to at most 1,024 texels on its long edge (`client/map_down.wgsl`, the
+   whole-frame maps' own pass).
+2. The develop pass itself develops it, with `mono.z` set, which returns the film's log exposure right after
+   `mono_exposure`, through the whole frame's masks.
+3. It is blurred twice (`client/density_blur.wgsl`, a separable Gaussian, with σ the reach in map texels).
+
+The develop pass samples it bilinearly, at the pixel's place in the frame. A develop of the whole frame builds its own
+map (in the browser, `DevelopPass` in `develop.ts`; on the server, `DevelopPass::render`), so the preview, the export
+and parity need nothing more. The loupe builds one from the whole full-resolution source, lens-corrected at the map's
+size, and hands it to every tile, so a tile's edges match the whole picture's (the engine test holds them within
+0.001). Depth effects and the detail filters aren't in the loupe's map; at a reach of a fraction of a millimetre,
+that doesn't show.
 
 **Stocks** (module `film`; `tonality_color::stock`; how to make one: [STOCKS.md](STOCKS.md)). A stock is data,
 never code: a file read from its maker's datasheet, imported into an install (`POST /api/stocks`, kept as it
@@ -737,8 +754,8 @@ purpose (`crates/color/testdata/synthetic-stock.json`, "not a product"). Adding 
 assumptions; anything carrying a product name rests on that product's own sheet or a published standard, and a
 stock whose sheet does not cover what the model needs is refused rather than completed.
 
-**Colour film, spectrally (stage 3; module `film`).** `crate::slide` renders a colour reversal stock from its data
-sheet alone: each layer's spectral sensitivity, the three characteristic curves and each dye's spectral density,
+**Colour film, spectrally** (module `film`). `crate::slide` renders a colour reversal stock from its datasheet
+alone: each layer's spectral sensitivity, the three characteristic curves and each dye's spectral density,
 as the stock's file carries them (docs/STOCKS.md; the repository ships no stock, and the tests and parity cases
 use the synthetic one in `crates/color/testdata/`). It was built on FUJICHROME PROVIA 100F's sheet (AF3-036E):
 
@@ -794,7 +811,7 @@ the stock is an edit missing it ("What an edit needs") — not shown, with the p
 (film rendering on its per-channel curves), and the Colour film section saying why.
 
 Edges, stated: a spectrum is what its sheet shows and nothing more. A graph that has reached zero inside its own
-range is zero past it ("zero stays zero", decided 2026-11-14); one still above zero where it ends short of
+range is zero past it ("zero stays zero", the owner's rule); one still above zero where it ends short of
 380–730 nm is refused, not completed. Whether to use only what such a sheet covers waits on the owner
 (`tonality-dev stock ends` measures what the missing ends weigh; docs/HANDOFF.md). Viewing places the light
 table at the display's white, so the slide keeps its density: a slide's middle grey is darker than Tonalité's
@@ -810,7 +827,7 @@ silver (a warm grey, 30 % → 50 % reflectance) beside black japan (4 %), mixed 
 process's lightest surface is shown at 0.9 of white. Generic processes, so the materials are approximations of
 their published characteristics, every number in `process.rs`. Checked: `cyanotype_is_prussian_blue_on_white` (deepest
 tone hue 249°, visual Dmax 1.30), `tintype_is_warm_silver_on_black`, parity cases `cyanotype` and `tintype` (ΔE 0).
-Digital negatives for real cyanotypes need a step tablet scan and are still to come.
+Not yet: digital negatives for real cyanotypes, which need a step tablet scan.
 
 **Grain.** `EditParams.grain { amount, size }` makes each spot's exposure flicker as a negative's grains make
 it, before the tone map, in colour or black and white, on a RAW or a developed file (`develop/grain.wgsl`). The
@@ -861,34 +878,14 @@ negative is, so σ grows with the pixel's place between the black and white poin
 tone curve then flattens it in the deep shadows and the clipped highlights, and more contrast shows more of it,
 as a harder paper grade does. A developed file is already a print: its σ is shaped `4e(1 − e)` on the encoded
 value instead. Amount 100 is a σ of 0.6 stop. Colour grain is one value for all three channels (luminance
-grain); separate grain per dye layer belongs to stage 3's spectral colour film.
+grain), unless Dye layers (above) gives each channel its own.
 
-Uniform buffer:
-
-```wgsl
-struct DevelopParams {            // offset  size
-  wbMul      : vec3f,             //    0     12   camera-space multipliers, G = 1
-  exposure   : f32,               //   12      4   2^EV
-  camToWork  : mat3x3f,           //   16     48
-  workToDisp : mat3x3f,           //   64     48
-  tone       : vec4f,             //  112     16   RAW: blackEv, whiteEv, steepness, pivot
-                                  //                developed: blacks, whites, contrast, knee
-  hlStrength : f32,               //  128      4
-  displayReferred : f32,          //  132      4   0 RAW, 1 developed
-  saturation : f32,               //  136      4   global chroma gain − 1
-  _pad1      : f32,               //  140      4
-  mixer      : array<vec4f, 8>,   //  144    128   per band: hue, sat, lum, unused
-  film       : vec4f,             //  272     16   amount 0–1 (0 neutral), interlayer spread, unused ×2
-  mono       : vec4f,             //  288     16   black and white: 1 on, the table's side, 1 = output the
-                                  //                adjacency map's log exposure, unused
-  grain      : vec4f,             //  304     16   σ in stops (0 none), size ÷ long edge, stain masking, unused
-  developer  : vec4f,             //  320     16   adjacency, reach ÷ long edge, development contrast, compensation
-  stock      : vec4f,             //  336     16   a named stock's curve: 1 on, toe at, toe width, shoulder strength
-  shoulder   : vec4f,             //  352     16   the stock's shoulder: at, width (stops from grey), unused ×2
-}                                 //  total 368 bytes
-```
-
-**Struct layouts.** The 368-byte table above documents the layout; code never hard-codes it. Tonalité's own `#[derive(Uniform)]` (`crates/uniform`) derives it from the Rust struct and generates the WGSL; the browser packs uniforms with the same Rust compiled to WebAssembly, so a field added to the struct can't silently shift the offsets. (`encase` and `webgpu-utils` were the plan; neither is used.)
+**The uniform buffer.** The develop pass's uniform, `DevelopParams` (608 bytes, `crates/color/src/params.rs`), is
+written once, in Rust. Its WGSL is generated into `shaders/uniforms/develop_params.wgsl`, where each field's comment
+says what it carries; that file is the reference, not a copy here. `#[derive(Uniform)]` (`crates/uniform`) writes it
+from the struct, and the browser packs the uniform with the same Rust compiled to WebAssembly, so a field added to the
+struct can't silently shift the offsets. The `uniforms` test fails when the file is stale, and checks every offset
+with naga.
 
 **Parameter flow.** Slider input → params store (Svelte 5 `$state`) → derived CPU values (WASM: WB → multipliers and matrix; curve → LUT) → `queue.writeBuffer` → dirty flag → next `requestAnimationFrame` runs develop → view → histogram. Undo snapshots on `pointerup`, not per input event.
 
