@@ -33,8 +33,10 @@ The owner asked for the documentation to be finished, merged, and released as 0.
 - **Checked before tagging (RTX A4000):** fmt; Clippy core, full and ML; tests core and full; `npm run check` and
   `npm test`. Not run: the full release check (hours), the software-renderer tests, `cargo deny` (CI runs it on the
   tag).
-- **The tag runs, for the first time,** the `binary` workflow's new steps: building with `TONALITY_STATIC_LIBS=1`, and
-  attaching the file to the release.
+- **The tag's workflows all passed:** `ci`, `image` and `binary`. The `binary` workflow's new steps ran for the first
+  time: it built with `TONALITY_STATIC_LIBS=1` and attached the file to the release. Downloaded without signing in,
+  the file asks only for glibc, libstdc++ and libm, and served the editor on this Fedora machine with its GPU.
+- **The images are public:** `v0.1.2` (and `latest`) and `v0.1.2-full` (and `full`) pull without `docker login`.
 
 ## Plainer docs, and the repository made public (2026-12-05), branch `plain-docs`
 
@@ -56,10 +58,6 @@ The owner asked for the documentation to be finished, merged, and released as 0.
   namespace `https://sidecar.ls-tech.ca/ns/1.0/`, an identifier written into every saved edit, and the fixtures'
   photo file names, which the release check needs. Git history still holds the earlier text.
 - **Waiting on the owner:**
-    - **The images are still private on GHCR.** Making the repository public didn't change its packages: an
-      anonymous pull of `ghcr.io/leosavard/tonality-editor:v0.1.1` answers 403. On GitHub: the package's page →
-      Package settings → Change visibility → Public. Until then the installer builds instead of pulling, and the
-      compose example's `image:` doesn't pull.
     - **The single file on Fedora and Debian:** the `binary` workflow attaches the file to each release, built with
       libjpeg and libgomp linked in (`TONALITY_STATIC_LIBS=1`), so it runs on any x86-64 Linux with glibc 2.35.
       Checked by building it so in an Ubuntu 22.04 container and running it on this Fedora machine; v0.1.2 is the
