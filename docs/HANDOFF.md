@@ -46,9 +46,11 @@ ROADMAP.md.
       anonymous pull of `ghcr.io/leosavard/tonality-editor:v0.1.1` answers 403. On GitHub: the package's page →
       Package settings → Change visibility → Public. Until then the installer builds instead of pulling, and the
       compose example's `image:` doesn't pull.
-    - **Releases carry no binary.** The `binary` workflow keeps it as an artifact (a GitHub account to download,
-      kept 90 days); INSTALL.md says so. Attaching it to each release, in the same workflow, would let anyone
-      download it.
+    - **The single file on Fedora and Debian needs a release.** The `binary` workflow now attaches the file to each
+      release, and builds it with libjpeg and libgomp linked in (`TONALITY_STATIC_LIBS=1`), so it runs on any
+      x86-64 Linux with glibc 2.35. Checked by building it so in an Ubuntu 22.04 container and running it on this
+      Fedora machine. v0.1.1's file, attached by hand, predates this and needs Ubuntu's libjpeg; the next tag is
+      the first to run the workflow's new steps.
     - **The other documents in plain sentences:** proposed in the Claude Doc "Tonalité: plainer docs, a proposal"
       (2026-12-04), with an order: addons/README, ASSESSMENT, STOCKS and tools/stocks first.
 ## The owner's ML decisions, built (2026-12-04), branch `install-plan`

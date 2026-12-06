@@ -49,7 +49,7 @@ effects. Each one's inputs and outputs are shown in [docs/INSTALL.md](docs/INSTA
 ## Install
 
 To try it, download the single file from the [latest release](https://github.com/LeoSavard/tonality-editor/releases/latest)
-and run it; there is nothing to install. It runs on Ubuntu 22.04 or later, on x86-64
+and run it; there is nothing to install. It runs on Linux x86-64
 ([docs/INSTALL.md](docs/INSTALL.md#1-one-file) has the details):
 
 ```sh

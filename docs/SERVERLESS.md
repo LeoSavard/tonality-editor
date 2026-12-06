@@ -34,11 +34,12 @@ cargo build --release -p tonality --features embed-web
 - **What it needs from the system** (`ldd`): glibc, libstdc++, libgomp (OpenMP, for LibRaw), libjpeg, and the Vulkan
   loader with a driver. The driver is loaded at run time; without one, Tonalité falls back to LibRaw on the CPU and
   the editor hides what needs the GPU.
-- **Which libjpeg depends on where it was built.** A build in the dev container asks for `libjpeg.so.62`, as Fedora
-  and Debian have. The released file is built on Ubuntu 22.04 (`.github/workflows/binary.yml`), the oldest runner,
-  to ask for the oldest glibc it can (2.35). It therefore asks for Ubuntu's `libjpeg.so.8`, and runs on Ubuntu and
-  its derivatives only. Linking libjpeg and libgomp statically in `crates/libraw-sys/build.rs` would remove both
-  requirements.
+- **The released file needs less.** It is built on Ubuntu 22.04 (`.github/workflows/binary.yml`), the oldest runner,
+  so that it asks for the oldest glibc it can (2.35). It is built with `TONALITY_STATIC_LIBS=1`, which links libjpeg
+  and libgomp into it (`crates/libraw-sys/build.rs`): otherwise it would ask for Ubuntu's `libjpeg.so.8`, which
+  Fedora and Debian don't have (theirs is `libjpeg.so.62`). What it asks of the system is then glibc 2.35, libstdc++
+  (`GLIBCXX_3.4.29`, GCC 11's) and libm. Checked: built so in an Ubuntu 22.04 container, it served the editor on a
+  Fedora host.
 - **Not done:** macOS and Windows builds (LibRaw's C++ build through `libraw-sys` has to be checked on each),
   signing, and a launcher icon.
 - **ExifTool**, when installed, copies the camera's metadata into exports. Without it, an export still succeeds,

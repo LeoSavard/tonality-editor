@@ -26,6 +26,8 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
 - libheif — Dirk Farin (LGPL-3.0-or-later), only in images built with `--build-arg HEIF=1`, never linked:
   Tonalité runs a HEIF decoder as a separate program. The published image ships none.
 - jpeg-encoder — this software is based in part on the work of the Independent JPEG Group.
+- libjpeg-turbo — the libjpeg-turbo Project and the Independent JPEG Group (IJG licence, BSD-3-Clause, Zlib):
+  LibRaw decodes lossy DNGs through it. Linked into the released single file; a system library in the image.
 - Compact-ICC-Profiles — Clinton Ingram (CC0-1.0).
 - LittleCMS — Marti Maria Saguer (MIT), compiled in through lcms2-sys and lcms2 (Kornel Lesiński, MIT), only in
   builds with the `proof` module: soft proofing through printer profiles.

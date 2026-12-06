@@ -26,7 +26,11 @@ jobs:
       - run: cp target/wasm32-unknown-unknown/release/tonality_color_wasm.wasm web/src/lib/color/tonality_color.wasm
       - working-directory: web
         run: npm ci && npm run build
+      # libjpeg and libgomp linked in (crates/libraw-sys/build.rs), so the file runs beyond Ubuntu: Fedora and Debian
+      # name their libjpeg differently. Ubuntu's libjpeg-dev and GCC carry the static libraries.
       - run: cargo build --release -p tonality --features embed-web
+        env:
+          TONALITY_STATIC_LIBS: "1"
       - run: |
           mkdir dist && cp target/release/tonality dist/ && cp LICENSE NOTICE THIRD_PARTY_NOTICES.md dist/
           tar -C dist -czf tonality-${GITHUB_REF_NAME}-linux-x86_64.tar.gz .

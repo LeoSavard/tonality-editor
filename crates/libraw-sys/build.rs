@@ -4,6 +4,7 @@
 use std::{
     env, fs,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 fn find(dir: &Path, name: &str) -> Option<PathBuf> {
@@ -69,12 +70,41 @@ fn main() {
         build.file(src);
     }
     build.file(manifest.join("shim/shim.cpp"));
+    let compiler = build.get_compiler();
     build.compile("raw");
     println!("cargo:rustc-link-lib=z");
-    println!("cargo:rustc-link-lib=jpeg");
+
+    // With TONALITY_STATIC_LIBS=1, libjpeg and libgomp are linked into the program instead of being looked up at run
+    // time. The released single file is built so (.github/workflows/binary.yml): built on Ubuntu, it would otherwise
+    // ask for Ubuntu's libjpeg.so.8, which Fedora and Debian don't have (theirs is libjpeg.so.62). Both licences allow
+    // it: libjpeg-turbo's asks for the IJG line, which NOTICE carries; libgomp's GCC Runtime Library Exception covers
+    // static linking. Each library is the compiler's own static one, found as the compiler finds it.
+    println!("cargo:rerun-if-env-changed=TONALITY_STATIC_LIBS");
+    let static_libs = !macos && env::var("TONALITY_STATIC_LIBS").is_ok_and(|v| v == "1");
+    let link = |name: &str| {
+        if !static_libs {
+            println!("cargo:rustc-link-lib={name}");
+            return;
+        }
+        let out = Command::new(compiler.path())
+            .arg(format!("-print-file-name=lib{name}.a"))
+            .output()
+            .expect("the C++ compiler, to find a static library");
+        let path = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+        assert!(
+            path.is_absolute() && path.is_file(),
+            "TONALITY_STATIC_LIBS=1: no lib{name}.a where the compiler looks (install the static library)"
+        );
+        println!(
+            "cargo:rustc-link-search=native={}",
+            path.parent().unwrap().display()
+        );
+        println!("cargo:rustc-link-lib=static={name}");
+    };
+    link("jpeg");
     // OpenMP parallelizes Fuji, Canon CR3 and Panasonic decompression (libgomp: GPL with the GCC Runtime Library Exception).
     if !macos {
-        println!("cargo:rustc-link-lib=gomp");
+        link("gomp");
     }
     println!("cargo:rerun-if-changed=shim/shim.cpp");
     println!("cargo:rerun-if-changed=shim/shim.h");
