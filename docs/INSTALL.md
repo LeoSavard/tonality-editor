@@ -37,7 +37,7 @@ Download `tonality-<version>-linux-x86_64.tar.gz` from the
 [latest release](https://github.com/LeoSavard/tonality-editor/releases/latest), unpack it and run it:
 
 ```sh
-tar -xzf tonality-v0.1.1-linux-x86_64.tar.gz
+tar -xzf tonality-v0.1.2-linux-x86_64.tar.gz
 ./tonality                                 # edits ~/Pictures and opens your browser
 ./tonality serve ~/Photos /mnt/archive     # edits these folders; open the address it prints
 ./tonality serve --config tonality.toml    # uses a configuration file (see deploy/tonality.toml.example)
@@ -111,8 +111,8 @@ cache are named after it.
 
 Two images are published for each release, both without HEIC and with RAW decoding in the browser:
 
-- the core: `ghcr.io/leosavard/tonality-editor:v0.1.1`, also tagged `latest`;
-- everything, with the models: `ghcr.io/leosavard/tonality-editor:v0.1.1-full`, also tagged `full`.
+- the core: `ghcr.io/leosavard/tonality-editor:v0.1.2`, also tagged `latest`;
+- everything, with the models: `ghcr.io/leosavard/tonality-editor:v0.1.2-full`, also tagged `full`.
 
 When your clone is at a release tag and your choices match one of them exactly, the installer downloads that image
 instead of building it. If the download fails, it builds the image.

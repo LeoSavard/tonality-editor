@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-05.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-06.
 
 ## What this repository is
 
@@ -21,6 +21,20 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 [part 2](INTEGRATION-PLAN-2.md), [part 3](INTEGRATION-PLAN-3.md), the installer). Production is an installed build
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
+
+## Tonalité 0.1.2 (2026-12-06)
+
+The owner asked for the documentation to be finished, merged, and released as 0.1.2.
+
+- **In it, since 0.1.1:** the ML lab's work and the owner's ML decisions (#31, #32: BiRefNet HR at 2048 where it
+  fits, Refine edges as its own step, BiRefNet lite in full precision, the CPU where the GPU has no room); every file
+  saying who wrote it; the documentation rewritten in plain sentences and brought up to date; the single file attached
+  to each release, with libjpeg and libgomp linked in so it runs beyond Ubuntu.
+- **Checked before tagging (RTX A4000):** fmt; Clippy core, full and ML; tests core and full; `npm run check` and
+  `npm test`. Not run: the full release check (hours), the software-renderer tests, `cargo deny` (CI runs it on the
+  tag).
+- **The tag runs, for the first time,** the `binary` workflow's new steps: building with `TONALITY_STATIC_LIBS=1`, and
+  attaching the file to the release.
 
 ## Plainer docs, and the repository made public (2026-12-05), branch `plain-docs`
 
@@ -46,11 +60,10 @@ ROADMAP.md.
       anonymous pull of `ghcr.io/leosavard/tonality-editor:v0.1.1` answers 403. On GitHub: the package's page →
       Package settings → Change visibility → Public. Until then the installer builds instead of pulling, and the
       compose example's `image:` doesn't pull.
-    - **The single file on Fedora and Debian needs a release.** The `binary` workflow now attaches the file to each
-      release, and builds it with libjpeg and libgomp linked in (`TONALITY_STATIC_LIBS=1`), so it runs on any
-      x86-64 Linux with glibc 2.35. Checked by building it so in an Ubuntu 22.04 container and running it on this
-      Fedora machine. v0.1.1's file, attached by hand, predates this and needs Ubuntu's libjpeg; the next tag is
-      the first to run the workflow's new steps.
+    - **The single file on Fedora and Debian:** the `binary` workflow attaches the file to each release, built with
+      libjpeg and libgomp linked in (`TONALITY_STATIC_LIBS=1`), so it runs on any x86-64 Linux with glibc 2.35.
+      Checked by building it so in an Ubuntu 22.04 container and running it on this Fedora machine; v0.1.2 is the
+      first release built so. v0.1.1's file, attached by hand, predates this and needs Ubuntu's libjpeg.
     - **The other documents in plain sentences:** proposed in the Claude Doc "Tonalité: plainer docs, a proposal"
       (2026-12-04), with an order: addons/README, ASSESSMENT, STOCKS and tools/stocks first.
 ## The owner's ML decisions, built (2026-12-04), branch `install-plan`

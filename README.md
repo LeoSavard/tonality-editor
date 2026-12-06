@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="Licence: Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-8fb3e8?labelColor=444444"></a>
-  <img alt="Version 0.1.1" src="https://img.shields.io/badge/version-0.1.1-8fb3e8?labelColor=444444">
+  <img alt="Version 0.1.2" src="https://img.shields.io/badge/version-0.1.2-8fb3e8?labelColor=444444">
   <img alt="Renders with WebGPU and wgpu" src="https://img.shields.io/badge/renders%20with-WebGPU%20%C2%B7%20wgpu-c8c8c8?labelColor=444444">
   <img alt="Rust and Svelte" src="https://img.shields.io/badge/built%20in-Rust%20%C2%B7%20Svelte-c8c8c8?labelColor=444444">
 </p>

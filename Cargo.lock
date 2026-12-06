@@ -7115,7 +7115,7 @@ checksum = "7d56353a2a665ad0f41a421187180aab746c8c325620617ad883a99a1cbe66d2"
 
 [[package]]
 name = "tonality"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -7130,7 +7130,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-api"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -7159,7 +7159,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-camfit"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "half",
@@ -7174,7 +7174,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-color"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytemuck",
  "serde",
@@ -7186,7 +7186,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-color-wasm"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytemuck",
  "serde",
@@ -7196,7 +7196,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-devtools"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -7214,7 +7214,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-engine"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -7228,14 +7228,14 @@ dependencies = [
 
 [[package]]
 name = "tonality-libraw-sys"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "tonality-merge"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "exr",
  "rayon",
@@ -7243,7 +7243,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-ml"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "ash",
@@ -7275,7 +7275,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-ml-birefnet"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "burn",
  "burn-store",
@@ -7283,7 +7283,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-ml-da3"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "burn",
  "burn-onnx",
@@ -7292,7 +7292,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-ml-depth"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "burn",
  "burn-store",
@@ -7300,7 +7300,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-ml-hr"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "burn",
  "burn-onnx",
@@ -7309,7 +7309,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-ml-multiclass"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "burn",
  "burn-store",
@@ -7317,7 +7317,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-ml-probe"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "burn",
  "burn-onnx",
@@ -7326,7 +7326,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-ml-small"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "burn",
  "burn-onnx",
@@ -7335,7 +7335,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-ml-vitmatte"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "burn",
  "burn-onnx",
@@ -7344,7 +7344,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-ml-yunet"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "burn",
  "burn-store",
@@ -7352,7 +7352,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-raw"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -7374,7 +7374,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-shaders"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "naga",
@@ -7382,7 +7382,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-template"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "tempfile",
  "tonality-raw",
@@ -7390,7 +7390,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-uniform"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "naga",
  "tonality-uniform-derive",
@@ -7398,7 +7398,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-uniform-derive"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7407,7 +7407,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-worker"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -7434,7 +7434,7 @@ dependencies = [
 
 [[package]]
 name = "tonality-xmp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "hex",
