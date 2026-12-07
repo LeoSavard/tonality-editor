@@ -1,0 +1,165 @@
+# The phone app and your server
+
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
+
+A design, not built yet (decided 2026-12-07). Tonalité for iPhone ([LeoSavard/tonalite-ios](https://github.com/LeoSavard/tonalite-ios))
+is a native editor that works on its own. Everything runs on the phone by default. Someone who also runs this
+server can pair the phone with it, and the app then hands the server the work a phone does poorly. This page is
+the server's side: a new module, `devices`, and the routes the app calls. The app's side is in tonalite-ios's
+docs/DESIGN.md, "Your own server".
+
+## What the phone asks for
+
+| Work | Why the server | What it reuses here |
+|---|---|---|
+| Model masks: subject, sky, skin, hair, clothes, depth | Vision, the phone's framework, has no sky or scene segmentation. Its edges are coarse, and it has no depth for an ordinary photo. | Module `masks`: the worker's masks, the sky (`tonality_engine::sky`), the refined edges |
+| Lens blur and haze | Need the depth mask | Module `depth` |
+| Full-resolution export | Better demosaic, deconvolution and noise reduction, without the phone's memory limit or battery | `crates/api/src/export.rs`, the worker's export |
+| Batches: one look on many frames, exported | Long jobs that keep running while the phone sleeps | The export queue |
+| Merges: HDR, panorama, focus stack | Several RAWs in memory at once | `crates/merge`, once the editor has merges |
+
+The live preview, the histogram, the loupe and Match the camera stay on the phone. The phone develops with its own
+port of this editor's develop math (its "Process 1").
+
+## Two modes
+
+- **Helper mode, first.** The photo stays in the phone's library. The phone uploads the original, asks for
+  jobs on it, and takes the results home: a mask, or an exported file. Nothing is written into the server's photo
+  folders, and no sidecar is made.
+- **Library mode, later.** The phone browses the server's folders and edits a photo there. It develops on the phone
+  from the server's proxy (`GET /api/assets/{key}/proxy`, as the browser does), and saves into the photo's own
+  history (`PUT /api/assets/{key}/edit` with `If-Match`). A `412` becomes a branch, not a lost edit. It is a
+  separate grant: a device paired for helper mode can't see the folders.
+
+## Module `devices`
+
+A module like the others (MODULES.md, "How a module comes back"):
+- its feature is `devices`, with an entry in `deploy/options.toml`;
+- its server code is gated: `crates/api/src/devices.rs`, its routes in `module_routes`;
+- its settings page lives in `web/src/lib/modules/devices/`;
+- `/api/capabilities` names it, so the editor shows Settings → Devices only where it is built in.
+
+### Pairing
+
+1. **A code.** In the editor, Settings → Devices → *Connect a phone* (`POST /api/devices/pairings`) makes a pairing
+   code: 128 random bits, used once, valid for ten minutes. Only someone who can already use the editor can make
+   one: the route sits behind whatever already guards the editor (the login proxy, or the Immich sign-in).
+2. **A QR code.** The editor shows the server's address and the code. The address is the one the page was loaded
+   from, unless `[devices] public_url` says otherwise.
+3. **A token.** The app scans the QR code and calls `POST /api/device/pair { code, name }`. The answer is
+   `{ deviceId, token }`, and the token is shown to the device once. The app keeps it in the iPhone's Keychain.
+
+### The token
+
+- **Made:** 256 random bits (`store::random_hex(32)`), sent as `Authorization: Bearer <token>`.
+- **Kept:** only its SHA-256, in the state store (`store` kind `devices`). Each record holds the device's id, its
+  name, its person, when it was paired, when it was last used, its grants (`helper`; later `library`), and its
+  uploads. A stolen state directory gives no working token.
+- **Checked:** by looking up the hash of the presented token, so no comparison runs over a secret.
+- **Run as its person.** Each request runs as the person who paired the device (`person::run_as`). In the core
+  that is the one person, `LOCAL`. With the `immich` module it is the person who was signed in when the code was
+  made, and their access rules apply unchanged.
+- **Revoked:** in Settings → Devices, which lists each device with its last use, or with
+  `DELETE /api/devices/{id}`. Revoking also deletes the device's uploads.
+
+### Reaching the server
+
+Tonalité has no sign-in of its own, and something in front of it checks who is asking (INSTALL.md, "Using it from
+other devices"). A phone app can't get past a browser login. The point of device tokens is that a phone can reach
+a server behind the owner's own domain without Tailscale on the phone. So:
+
+- **Every device route is under one prefix, `/api/device/`.** The proxy keeps its login for everything else, and
+  lets through only requests under this prefix that carry a bearer token. INSTALL.md will give the rule for
+  Caddy, nginx, Traefik and a Cloudflare Tunnel with Access (a bypass policy for that path).
+- **Tonalité checks those requests itself:** a layer on the prefix answers `401` without a valid token, before any
+  handler runs. Requests under the prefix are never admitted by anything else, not by the Immich session cookie
+  and not by being on loopback.
+- **Over a tailnet** it is the same: `tailscale serve` in front, and the same token.
+
+The prefix is reachable from the internet, so it gets limits of its own:
+- **HTTPS only.** A request that arrived over plain HTTP, as the proxy reports it, is refused, except on loopback.
+- **Failed attempts are rate-limited:** by address, for bad tokens and bad pairing codes. Ten failures in ten
+  minutes and the address waits for an hour. Logged without the token.
+- **Upload limits:** a size limit per upload (`[devices] upload_limit`, 512 MB by default; a large medium-format
+  RAW is under that), and a total per device (`[devices] device_limit`, 8 GB). Past it, the oldest upload goes.
+- **Nothing is parsed before the token is checked.** LibRaw and the models only ever see files from paired devices.
+
+## Helper mode's routes
+
+Everything about a file here is keyed as the rest of the server keys it: by the original's SHA-1, the 40-hex asset
+key. A photo the phone uploads is then an asset like any other. Its proxies, masks and exports are cached and
+found again by content. A photo that is also in one of the server's folders shares their cache: masks made for it
+in the editor are already there.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/device/pair` | A pairing code for a token (above) |
+| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do |
+| POST | `/api/device/assets/{key}/claim` | "I have this photo": a challenge, or `404` if the server doesn't have it (below) |
+| PUT | `/api/device/assets/{key}` | Upload the original. The server checks that its SHA-1 is `key` |
+| GET | `/api/device/assets/{key}/masks`, `/masks/{name}` | The photo's masks and one of them, as `/api/assets/{key}/masks` gives them: a greyscale PNG in the proxy's frame |
+| POST | `/api/device/exports` | Export an edit the request carries: `{ assetKey, edit, format, colorSpace, quality, longEdge }` |
+| GET | `/api/device/exports/{id}/events`, `/file` | Its progress (`text/event-stream`), then the file |
+| DELETE | `/api/device/assets/{key}` | Forget an upload now, without waiting for it to expire |
+
+**Proving it has the photo.** Knowing a SHA-1 isn't owning the photo. A key can turn up in a log or a link, and
+helper mode mustn't hand out masks or renders of a library photo to anyone who has its key. So a device may use a
+key only after it has shown it holds the file:
+- **Uploading it**, the file checked against the key.
+- **Answering a claim**, if the server already has the file:
+  1. The server answers a claim with a random nonce.
+  2. The app sends back SHA-256(nonce ‖ file).
+  3. The server computes the same over its copy.
+
+  A match adds the key to the device's record, with no upload. The phone's second job on a photo, or its first on
+  a photo the server already holds, costs no transfer.
+
+**Uploads** go to the cache, under `/cache/devices/<key>.<ext>`, never into a root. They are recorded as assets with
+no folder: not browsable, not in Recent, and with no sidecar. They expire 7 days after their last use
+(`[devices] keep_days`), and the cache sweep removes them as it removes old exports. A file is uploaded once,
+streamed to disk while its SHA-1 is computed, and refused if the SHA-1 doesn't match.
+
+**Exports from an edit.** A web export renders the photo's saved edit (`edit_etag`). A device's photo has no
+sidecar, so its export request carries the edit itself:
+- **The edit** is `EditParams` JSON, the same type, versioned as ever.
+- **Rendering:** the worker renders it as it renders a saved one.
+- **Fields this build can't render** fail the job and name what's missing, as an export does today. It never
+  renders the edit as something it isn't.
+- **The result** waits under `/api/device/exports/{id}/file` until the phone has fetched it or a day has passed.
+
+**The edit's format.** The phone keeps its own recipe and translates it to `EditParams` and back. Its develop math is
+a port of this editor's, so what the phone has maps field for field. Fields it doesn't know are carried through
+untouched. The phone's renders are held to this editor's within its parity bounds (mean ΔE2000 ≤ 0.5, p99 ≤ 2), by
+a case in the phone app's evidence. When the phone can't render a field an edit uses, it shows the edit as this
+editor does: not at all, with a panel that names what is missing.
+
+## On the phone
+
+- **Settings → Your server.** Scan the code. Set *Wi-Fi only* (on by default) and what may be sent. See the
+  server's state.
+- **What it offers.** The app offers a server feature only when `/api/device/capabilities` lists it ("Sky, from your
+  server"). Offline is normal, and nothing waits on the server.
+- **Background transfers.** Uploads and downloads use a background `URLSession`, so they go on while the app is
+  suspended. A local notification says when a result is back.
+- **No push.** The server sends no push notifications: Apple's push service needs the app's own key, and this server
+  won't hold it.
+
+## Order
+
+1. **The module:** pairing, tokens, the prefix and its layer, Settings → Devices, and the proxy rules in INSTALL.md.
+2. **Masks:** claims, uploads and masks.
+3. **Exports:** exports from an edit, then batches.
+4. **Library mode:** a grant of its own.
+5. **Merges**, once the editor has them.
+
+## Tests
+
+- **The layer.** No token, a bad token, a revoked token, and a token for another person: each is refused. A
+  request under the prefix is never admitted by the session cookie. Failed attempts are rate-limited.
+- **Pairing.** A code works once, then expires. Only the hash is stored.
+- **Claims and uploads.** A key the device hasn't proved is `404` on every route. A wrong nonce answer proves
+  nothing. An upload whose SHA-1 differs is refused and leaves nothing behind. Uploads expire and stay within the
+  limits.
+- **Exports from an edit** match an export of the same edit saved as a sidecar, pixel for pixel.
+- **A smoke script** (`devices-smoke.mjs`) pairs a device, uploads a RAW, fetches its sky mask and an export, and
+  revokes it.
