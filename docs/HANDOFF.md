@@ -64,6 +64,16 @@ docs/DESIGN.md, "The develop step (process 2)" and "The decode, as the server's"
      `linear_dng` passes it; LibRaw's path gives every other RAW `BASELINE_EV`, a DNG that states its own included (an
      Adobe-converted DNG, many phones' DNGs). Reading it there would change those photos' rendering (a process version
      or ingest generation). The phone does as the server does today.
+  3. A sky matte from the camera's own. An iPhone's ProRAW carries Apple's semantic sky matte (SubIFD 1, 8-bit, a
+     third of the photo's size each way, `urn:com:apple:photo:2020:aux:semanticskymatte`). The phone reads it through
+     Core Image (`CIRAWFilter.semanticSegmentationSkyMatte`). Here it would be read from that SubIFD. Other cameras
+     carry none. Every photo already gets this repository's sky mask (module `masks`, `tonality_engine::sky`), and the
+     phone could ask a paired server for it. Measured on one ProRAW, scratch only: Apple's matte, scaled up as it is,
+     leaves a halo a few pixels wide along every edge against the sky once the sky is darkened. `sky::refine`'s alpha
+     solve, with its constants (a band of 2 % of the long edge), follows a soft edge such as foliage, but cuts a thin
+     hard edge coarsely and misses small gaps of sky. With a band of a few matte texels it is the other way round. A
+     trimap from the matte's own doubtful values falls back to Apple's in blocks. A band chosen per region, or a
+     guided filter, is still to try. Nothing is built.
 - **Not done:** no pull request, nothing deployed. The browser's own RAW decoding still refuses linear DNGs.
 
 ## Tonalité 0.1.2 (2026-12-06)
