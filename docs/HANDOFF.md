@@ -64,7 +64,12 @@ docs/DESIGN.md, "The develop step (process 2)" and "The decode, as the server's"
   2. A mosaic DNG's own `BaselineExposure` is not read: `baseline_for` prefers the file's (its comment says so), but only
      `linear_dng` passes it; LibRaw's path gives every other RAW `BASELINE_EV`, a DNG that states its own included (an
      Adobe-converted DNG, many phones' DNGs). Reading it there would change those photos' rendering (a process version
-     or ingest generation). The phone does as the server does today.
+     or ingest generation). The phone does as the server does today. Left as it is (owner, 2026-12-08): no file at
+     hand settles it. How other decoders treat the tag, from their documentation only (no code read): Adobe's
+     converters apply it, as the DNG specification intends; LibRaw parses it (`dng_levels.baseline_exposure`) and
+     leaves applying it to the program using it; darktable's "compensate camera exposure" corrects the Exif exposure
+     bias and documents no use of `BaselineExposure`; RawTherapee's documentation says nothing of it; one recent
+     editor (RapidRAW) is adding it as an option. Reading it would follow Adobe, which is what a DNG's maker expects.
   3. A sky matte from the camera's own. An iPhone's ProRAW carries Apple's semantic sky matte (SubIFD 1, 8-bit, a
      third of the photo's size each way, `urn:com:apple:photo:2020:aux:semanticskymatte`). The phone reads it through
      Core Image (`CIRAWFilter.semanticSegmentationSkyMatte`). Here it would be read from that SubIFD. Other cameras
@@ -73,8 +78,23 @@ docs/DESIGN.md, "The develop step (process 2)" and "The decode, as the server's"
      leaves a halo a few pixels wide along every edge against the sky once the sky is darkened. `sky::refine`'s alpha
      solve, with its constants (a band of 2 % of the long edge), follows a soft edge such as foliage, but cuts a thin
      hard edge coarsely and misses small gaps of sky. With a band of a few matte texels it is the other way round. A
-     trimap from the matte's own doubtful values falls back to Apple's in blocks. A band chosen per region, or a
-     guided filter, is still to try. Nothing is built.
+     trimap from the matte's own doubtful values falls back to Apple's in blocks.
+     Decided (2026-12-08): Apple's matte for an iPhone's photos, this repository's sky mask for every other photo, once
+     the edge step is settled. A matte of professional quality is for a paired server running BiRefNet-HR; a cheaper
+     method of the same quality is still worth pursuing.
+     Tried since, scratch only, on the same ProRAW: a colour guided filter (He, Sun and Tang, the colour-line model
+     they use to feather a coarse mask; `guided.rs` takes the guide's luminance only). Its guide is the photo,
+     display-encoded RGB at half resolution; radius 16, ε 1e-4; its input is Apple's matte scaled up bilinearly. On
+     its own it keeps fine structure and small gaps of sky and cuts a thin hard edge cleanly, but leaves a faint glow
+     along thin bright edges, where Apple's ramp is wide. Steepening the matte first, clamp((p − lo) / (hi − lo)),
+     trades one for the other: 0.3–0.7 takes the glow away but fills small gaps of sky; 0–0.8 keeps the gaps and the
+     glow. 0.15–0.85 is the best tried: a thin rim on bright edges, the gaps kept. It needs no weights, only box means
+     and a 3×3 solve per texel, so it runs on the phone as easily as here. The owner judges by eye; nothing is built.
+     Permissive matting models, licences as their cards state (nothing downloaded): BiRefNet_lite (MIT; Swin-T,
+     about 44 M parameters, 178 MB; Core ML and MLX conversions exist, about 0.75 s at 1024² on an M5 through MLX),
+     Deep Mobile Matting (MIT, 7.6 M parameters), LiteSDMatte (MIT), MEMatte (MIT code, the weights' licence not
+     confirmed), MODNet (Apache-2.0, portraits only). Excluded: RMBG-2.0 (CC BY-NC); PixelMatte is Apache-2.0 but
+     7–8 B parameters.
 - **Not done:** no pull request, nothing deployed. The browser's own RAW decoding still refuses linear DNGs.
 
 ## Tonalité 0.1.2 (2026-12-06)
