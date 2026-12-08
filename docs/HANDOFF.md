@@ -94,7 +94,24 @@ docs/DESIGN.md, "The develop step (process 2)" and "The decode, as the server's"
      about 44 M parameters, 178 MB; Core ML and MLX conversions exist, about 0.75 s at 1024² on an M5 through MLX),
      Deep Mobile Matting (MIT, 7.6 M parameters), LiteSDMatte (MIT), MEMatte (MIT code, the weights' licence not
      confirmed), MODNet (Apache-2.0, portraits only). Excluded: RMBG-2.0 (CC BY-NC); PixelMatte is Apache-2.0 but
-     7–8 B parameters.
+     7–8 B parameters. Their training data is unchecked, and item 4 shows why that matters.
+  4. Model weights in the published image (raised by the owner, 2026-12-08). Since v0.1.1 the image workflow
+     publishes `<tag>-full` (and `full`) with BiRefNet lite, YuNet, MediaPipe's multi-class model and Depth Anything
+     V2 Small built in, so Tonalité redistributes their weights. Their own licences allow it: BiRefNet's repository
+     is MIT (`Copyright (c) 2024 ZhengPeng`), and the weights' model card and onnx-community's export both say MIT;
+     YuNet is MIT; the other two are Apache-2.0. MIT asks for its notice with every copy, and THIRD_PARTY_NOTICES.md
+     named the licence only: it now carries both texts, from the next release on (v0.1.1-full and v0.1.2-full lack
+     them). Open is the training data, the reason ViTMatte is an add-on (Composition-1k's terms). BiRefNet lite
+     (general use, Swin-T, per its README's model zoo) was trained on DIS5K, whose terms allow non-commercial
+     research or education only, "even after copying, editing, processing", and forbid distributing the data
+     processed; on DUTS (its annotations all rights reserved), HRSOD, UHRSD and HRS10K (no terms found); and on
+     P3M-10k (MIT) and schirrmacher/humans (Apache-2.0, synthetic). YuNet was trained on WIDER FACE (CC BY-NC-ND).
+     Depth Anything V2 Small's 62 M pseudo-labelled images include SA-1B ("research purposes only"). MediaPipe's
+     data is not checked. Whether a dataset's terms reach a model trained on it is unsettled; they bind whoever
+     agreed to them, which Tonalité did not. Options: keep the weights in the image and state the training data in
+     the notices; or publish `-full` without weights, each server fetching them from their publishers as the add-ons
+     do, so Tonalité redistributes none (the conversions need onnxsim and tf2onnx, Python, on that server). The
+     phone ships no weights; on-device BiRefNet lite would put the same question in the App Store.
 - **Not done:** no pull request, nothing deployed. The browser's own RAW decoding still refuses linear DNGs.
 
 ## Tonalité 0.1.2 (2026-12-06)
