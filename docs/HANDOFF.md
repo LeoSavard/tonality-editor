@@ -96,8 +96,9 @@ docs/DESIGN.md, "The develop step (process 2)" and "The decode, as the server's"
      confirmed), MODNet (Apache-2.0, portraits only). Excluded: RMBG-2.0 (CC BY-NC); PixelMatte is Apache-2.0 but
      7–8 B parameters. Their training data is unchecked, and item 4 shows why that matters.
   4. ~~Model weights in the published image.~~ Decided (2026-12-08): the image stays as it is, the weights in
-     `-full`, with the MIT texts now in the notices. What was weighed: since v0.1.1 the image workflow publishes `<tag>-full` (and `full`) with BiRefNet lite, YuNet, MediaPipe's multi-class model and Depth Anything
-     V2 Small built in, so Tonalité redistributes their weights. Their own licences allow it: BiRefNet's repository
+     `-full`, with the MIT texts now in the notices. What was weighed: since v0.1.1 the image workflow publishes
+     `<tag>-full` (and `full`) with BiRefNet lite, YuNet, MediaPipe's multi-class model and Depth Anything V2 Small
+     built in, so Tonalité redistributes their weights. Their own licences allow it: BiRefNet's repository
      is MIT (`Copyright (c) 2024 ZhengPeng`), and the weights' model card and onnx-community's export both say MIT;
      YuNet is MIT; the other two are Apache-2.0. MIT asks for its notice with every copy, and THIRD_PARTY_NOTICES.md
      named the licence only: it now carries both texts, from the next release on (v0.1.1-full and v0.1.2-full lack
