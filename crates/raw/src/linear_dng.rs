@@ -7,7 +7,8 @@
 //! The pixels are camera-native linear RGB, the same thing the RAW path hands the develop pass after its
 //! demosaic, so they join the pipeline at that point and develop as a RAW does: white balance from
 //! `AsShotNeutral`, colour from `ColorMatrix1/2`. Only what that needs is read from the TIFF structure; the
-//! rest of the EXIF comes from ExifTool, as for any file LibRaw doesn't handle.
+//! rest of the EXIF comes from ExifTool, as for any file LibRaw doesn't handle. A tone map the camera made for
+//! the shot (`ProfileGainTableMap`, Apple's ProRAW: `gain_table_map`) is applied as the tiles are decoded.
 //!
 //! The same module reads what Tonalité writes itself (`dng_write`): linear RGB as 16- or 32-bit IEEE floats in
 //! Deflate tiles with the floating-point predictor, the DNG specification's float layout. There white is 1.0
@@ -42,6 +43,8 @@ struct Field {
     values: Vec<f64>,
     /// An ASCII field's text (`ProfileName`); empty for numbers.
     text: String,
+    /// An UNDEFINED field's bytes, as stored (`ProfileGainTableMap`); its `values` are empty.
+    bytes: Vec<u8>,
 }
 
 struct Tiff<'a> {
@@ -110,17 +113,27 @@ impl<'a> Tiff<'a> {
                     _ => 0.0,
                 }
             };
-            let (values, text) = if typ == 2 {
-                let bytes = &self.d[at..at + total];
-                let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-                (
-                    Vec::new(),
-                    String::from_utf8_lossy(&bytes[..end]).into_owned(),
-                )
-            } else {
-                ((0..count).map(value).collect(), String::new())
+            let (values, text, bytes) = match typ {
+                2 => {
+                    let bytes = &self.d[at..at + total];
+                    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+                    (
+                        Vec::new(),
+                        String::from_utf8_lossy(&bytes[..end]).into_owned(),
+                        Vec::new(),
+                    )
+                }
+                7 => (Vec::new(), String::new(), self.d[at..at + total].to_vec()),
+                _ => ((0..count).map(value).collect(), String::new(), Vec::new()),
             };
-            tags.insert(tag, Field { values, text });
+            tags.insert(
+                tag,
+                Field {
+                    values,
+                    text,
+                    bytes,
+                },
+            );
         }
         Some((tags, self.u32(off + 2 + 12 * n)? as usize))
     }
@@ -132,6 +145,8 @@ type Tags = std::collections::HashMap<u16, Field>;
 struct Layout {
     ifd0: Tags,
     main: Tags,
+    /// The file's byte order.
+    le: bool,
 }
 
 fn layout(d: &[u8]) -> Option<Layout> {
@@ -157,6 +172,7 @@ fn layout(d: &[u8]) -> Option<Layout> {
         return Some(Layout {
             main: ifd0.clone(),
             ifd0,
+            le,
         });
     }
     let subs: Vec<usize> = ifd0.get(&330)?.values.iter().map(|&v| v as usize).collect();
@@ -164,7 +180,7 @@ fn layout(d: &[u8]) -> Option<Layout> {
         .into_iter()
         .filter_map(|o| t.ifd(o).map(|x| x.0))
         .find(full)?;
-    Some(Layout { ifd0, main })
+    Some(Layout { ifd0, main, le })
 }
 
 /// A stored code through the DNG's `LinearizationTable`, interpolated between entries and held at the ends.
@@ -420,11 +436,46 @@ pub struct Linear {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<f32>,
+    /// The camera's own tone map (`ProfileGainTableMap`, Apple's ProRAW) was applied.
+    pub camera_tone_map: bool,
+}
+
+/// The camera's own local tone map (`gain_table_map`), ready for this `w × h` image: from the raw IFD, where the
+/// specification puts it, or IFD 0. Its input is read under the shot's white, after BaselineExposure (and
+/// BaselineExposureOffset, which the specification adds to it); its positions over the ActiveArea.
+fn camera_tone_map(l: &Layout, w: usize, h: usize) -> Option<crate::gain_table_map::Applier> {
+    use crate::gain_table_map::{Applier, GainTableMap};
+    let field = l.main.get(&52525).or_else(|| l.ifd0.get(&52525))?;
+    let map = GainTableMap::parse(&field.bytes, l.le)?;
+    let colour = color(&l.ifd0);
+    let to_xyz = colour.camera_to_xyz_d50(colour.as_shot_xy());
+    let ev = colour.baseline_exposure.unwrap_or(0.0)
+        + first(&l.ifd0, 51109)
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0);
+    let area = match l.main.get(&50829).map(|f| f.values.as_slice()) {
+        Some(&[top, left, bottom, right]) if bottom > top && right > left => {
+            [left, top, right - left, bottom - top]
+        }
+        _ => [0.0, 0.0, w as f64, h as f64],
+    };
+    Some(Applier::new(map, &to_xyz, ev, area))
 }
 
 /// Decode the full-resolution image, averaged down by a whole factor so its long edge is at most
-/// `max_edge`. Tiles are decoded one at a time and folded straight into the smaller image.
+/// `max_edge`, with the camera's own tone map where the file carries one.
 pub fn decode(path: &Path, max_edge: u32) -> Result<Linear, LinearDngError> {
+    decode_with(path, max_edge, true)
+}
+
+/// `decode`, choosing whether a tone map the file carries is applied (`tonality-dev linear-dng`'s A/B).
+/// Tiles are decoded one at a time and folded straight into the smaller image; the tone map is applied to each
+/// pixel at full resolution, before that averaging, as the specification places it.
+pub fn decode_with(
+    path: &Path,
+    max_edge: u32,
+    camera_tone_map: bool,
+) -> Result<Linear, LinearDngError> {
     let data = std::fs::read(path).map_err(|e| bad(e.to_string()))?;
     let l = layout(&data).ok_or(LinearDngError::NotThisKind)?;
     let m = &l.main;
@@ -465,6 +516,9 @@ pub fn decode(path: &Path, max_edge: u32) -> Result<Linear, LinearDngError> {
     // ProRAW companded 10-bit codes through a 1,024-entry table reaching 65535; read as linear they are both
     // six stops dark and the wrong shape, the curve's midpoint being 8,600 rather than 32,768.
     let curve: &[f64] = m.get(&50712).map(|f| f.values.as_slice()).unwrap_or(&[]);
+    let tone_map = camera_tone_map
+        .then(|| self::camera_tone_map(&l, w, h))
+        .flatten();
 
     let factor = w.max(h).div_ceil(max_edge.max(1) as usize).max(1);
     let (ow, oh) = (w.div_ceil(factor), h.div_ceil(factor));
@@ -521,40 +575,55 @@ pub fn decode(path: &Path, max_edge: u32) -> Result<Linear, LinearDngError> {
             scale,
         ))
     };
-    // A row of tiles at a time, decoded in parallel, then folded into the smaller image in order: memory stays
-    // at one row of full-resolution tiles.
+    // One tile made linear: each of its pixels inside the image as camera RGB (white = 1, the camera's tone map
+    // applied where there is one) and its clip flag, `cols × rows` of them, a row per task: Apple's tiles are
+    // 1,728 pixels square, four to a row of the image, and a row of tiles alone kept four of twelve cores busy.
     use rayon::prelude::*;
-    for ty in 0..down {
-        let row: Vec<_> = (0..across)
-            .into_par_iter()
-            .map(|tx| tile(ty * across + tx))
-            .collect::<Result<_, _>>()?;
-        for (tx, (fw, fh, ch, buf, scale)) in row.into_iter().enumerate() {
-            for y in 0..fh.min(th) {
-                let gy = ty * th + y;
-                if gy >= h {
-                    break;
-                }
-                for x in 0..fw.min(tw) {
-                    let gx = tx * tw + x;
-                    if gx >= w {
-                        break;
-                    }
+    let pixels = |i: usize| -> Result<(usize, usize, Vec<[f32; 4]>), LinearDngError> {
+        let (fw, fh, ch, buf, scale) = tile(i)?;
+        let (x0, y0) = ((i % across) * tw, (i / across) * th);
+        let (cols, rows) = (fw.min(tw).min(w - x0), fh.min(th).min(h - y0));
+        let mut out = vec![[0f32; 4]; cols * rows];
+        out.par_chunks_mut(cols.max(1))
+            .enumerate()
+            .for_each(|(y, row)| {
+                for (x, px) in row.iter_mut().enumerate() {
                     let s = &buf[(y * fw + x) * ch..(y * fw + x) * ch + 3];
-                    let v = [s[0], s[1], s[2]]
+                    let mut v = [s[0], s[1], s[2]]
                         .map(|v| ((linearize(curve, v as f64 * scale) - black) / range) as f32);
                     // An integer file's top is clipping; a float file's is wherever it says its response
-                    // stopped being linear, and nowhere if it says nothing.
+                    // stopped being linear, and nowhere if it says nothing. Read before the tone map, which
+                    // moves the values but not what the sensor recorded.
                     let clip = match (float, limit) {
                         (false, _) => v.iter().any(|&c| c >= 0.99),
                         (true, Some(l)) => v.iter().any(|&c| c as f64 >= 0.99 * l),
                         (true, None) => false,
                     } as u8 as f32;
-                    let d = (gy / factor) * ow + gx / factor;
-                    for (k, c) in v.iter().enumerate() {
-                        sum[d * 4 + k] += c.max(0.0);
+                    v = v.map(|c| c.max(0.0));
+                    if let Some(t) = &tone_map {
+                        t.apply(x0 + x, y0 + y, &mut v);
                     }
-                    sum[d * 4 + 3] += clip;
+                    *px = [v[0], v[1], v[2], clip];
+                }
+            });
+        Ok((cols, rows, out))
+    };
+    // A row of tiles at a time, decoded in parallel, then folded into the smaller image in order: memory stays
+    // at one row of full-resolution tiles.
+    for ty in 0..down {
+        let row: Vec<_> = (0..across)
+            .into_par_iter()
+            .map(|tx| pixels(ty * across + tx))
+            .collect::<Result<_, _>>()?;
+        for (tx, (cols, rows, px)) in row.into_iter().enumerate() {
+            for y in 0..rows {
+                let gy = ty * th + y;
+                for x in 0..cols {
+                    let gx = tx * tw + x;
+                    let d = (gy / factor) * ow + gx / factor;
+                    for (k, c) in px[y * cols + x].iter().enumerate() {
+                        sum[d * 4 + k] += c;
+                    }
                     n[d] += 1;
                 }
             }
@@ -569,6 +638,7 @@ pub fn decode(path: &Path, max_edge: u32) -> Result<Linear, LinearDngError> {
         width: ow as u32,
         height: oh as u32,
         rgba: sum,
+        camera_tone_map: tone_map.is_some(),
     })
 }
 

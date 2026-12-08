@@ -123,8 +123,11 @@ fn main() -> Result<()> {
             let edge: u32 = rest.first().map_or(Ok(1600), |v| v.parse())?;
             let t0 = std::time::Instant::now();
             let info = tonality_raw::linear_dng::info(input, &tonality_raw::decoded::exif(input))?;
-            let img = tonality_raw::linear_dng::decode(input, edge)?;
+            // TONALITY_CAMERA_TONE_MAP=0: without the tone map the file carries (Apple's ProRAW), for an A/B.
+            let tone_map = std::env::var("TONALITY_CAMERA_TONE_MAP").map_or(true, |v| v != "0");
+            let img = tonality_raw::linear_dng::decode_with(input, edge, tone_map)?;
             let t_decode = t0.elapsed();
+            let applied = img.camera_tone_map;
             let src = tonality_engine::RgbaF32 {
                 width: img.width,
                 height: img.height,
@@ -146,7 +149,7 @@ fn main() -> Result<()> {
             let out_img = pass.run(&gpu, &src, &packed.uniform, &packed.lut)?;
             write_png(&out_img, out.as_ref())?;
             println!(
-                "{} {} · {}×{} → {}×{} · as shot {:.0} K {:+.0} · decode {:.1} s",
+                "{} {} · {}×{} → {}×{} · as shot {:.0} K {:+.0} · decode {:.1} s{}",
                 info.make,
                 info.model,
                 info.width,
@@ -155,7 +158,8 @@ fn main() -> Result<()> {
                 out_img.height,
                 packed.temperature_k,
                 packed.tint,
-                t_decode.as_secs_f64()
+                t_decode.as_secs_f64(),
+                if applied { " · camera tone map" } else { "" }
             );
             Ok(())
         }

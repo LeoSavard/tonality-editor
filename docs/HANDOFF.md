@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-06.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-08.
 
 ## What this repository is
 
@@ -21,6 +21,35 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 [part 2](INTEGRATION-PLAN-2.md), [part 3](INTEGRATION-PLAN-3.md), the installer). Production is an installed build
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
+
+## ProRAW's own tone map (2026-12-08), branch `profile-gain-table-map`
+
+After the A/B in Tonalité for iPhone, the owner chose to have the ProRAW tone map on there (2026-12-08). They asked
+for it in the server build too. DESIGN.md §5, "The camera's own tone map".
+
+- **Built:** `crates/raw/src/gain_table_map.rs`, the DNG 1.6 specification's `ProfileGainTableMap` (pages 69–71),
+  written from its text alone. `linear_dng::decode` applies it to each pixel at full resolution, in the tile decode,
+  which now also splits each tile's rows across the cores. `CameraColor::camera_to_xyz_d50` gives the specification's
+  camera → XYZ (D50). `INGEST_GENERATION` goes to 7, so ProRAW proxies are decoded again. For an A/B,
+  `tonality-dev linear-dng` takes `TONALITY_CAMERA_TONE_MAP=0` (pass it into the container with
+  `TONALITY_DEV_EXTRA="-e TONALITY_CAMERA_TONE_MAP=0"`).
+- **Checked on the MacBook test box:** the `tonality-raw` and `tonality-color` tests (dev container); five new ones
+  hold the layout, the lookup, the interpolation, the pixel centres and the input to the specification's text. On one of
+  the owner's ProRAWs (iPhone 17 Pro, 36 MP), against Apple's own decoder: the same map of gains (correlation 0.99),
+  the same table input (within 0.014 stop). Apple applies less gain where the table asks for the most, up to 0.27 stop
+  less in the deepest shadows. Against the iPhone app's rendering of the same file: without the map the two agree
+  (mean ΔE2000 0.70); with it, 2.80, the server lighter (median L* +3.3). Applying the map adds 0.8 s to a 36 MP
+  decode. Clippy (core) and rustfmt are clean. Not run: Clippy with every module, the parity gate, the release check.
+- **Waiting on the owner:**
+  1. The look, by eye: Tonalité's rendering without the map, with it, and the iPhone app's (sent with this branch).
+  2. ProRAWs already edited. Generation 7 changes every ProRAW's picture, edited or not: an edit keeps its sliders but
+     not its picture, so Exposure raised to make up for the darkness now overshoots. Either accept that, or make the
+     map a develop control like the iPhone's switch, stored in the edit. An edit made before would then read Off and
+     keep its picture, and a new one would start On. That needs the gain applied in the develop pass, in the browser
+     and on the server, instead of in the decode.
+  3. Apple's weaker gain in the deep shadows: follow the specification, as built, or match Apple's decoder, which the
+     iPhone app uses.
+- **Not done:** no pull request, nothing deployed. The browser's own RAW decoding still refuses linear DNGs.
 
 ## Tonalité 0.1.2 (2026-12-06)
 

@@ -361,6 +361,21 @@ sweeps them at start-up. Cached metadata records the generation it was read unde
 differs. It holds the orientation, the oriented size and the AF point, which is how support for the mirrored EXIF
 orientations (2, 4, 5 and 7) reached photos opened before it.
 
+**The camera's own tone map** (`INGEST_GENERATION` 7; `crates/raw/src/gain_table_map.rs`). A linear DNG can carry
+gain tables the camera made for that one shot (`ProfileGainTableMap`, DNG 1.6). Apple's ProRAW does: it is the local
+tone map Photos applies, which lifts a backlit frame's shadows and holds its sky. Without it a ProRAW opens far darker
+than the iPhone shows it (the owner's report, 2026-12-07: a backlit frame's median 0.04 against Photos' 0.25).
+`linear_dng::decode` applies it as the specification describes. The tables are spread over a grid (12 × 16 on an
+iPhone 17 Pro, 257 entries each). Each pixel's gain is read from the four tables around it, between them, at its
+brightness: a weighted mix of its red, green, blue, smallest and largest channel, in RIMM (linear ProPhoto) after
+BaselineExposure. The gain multiplies the camera RGB, at full resolution and before the averaging down, with the clip
+flag read before it. It is the starting point the develop works from, like the white balance the file states.
+Checked against Apple's decoder (`CIRAWFilter`) on the owner's backlit ProRAW: the same pattern of gains (correlation
+0.99 between the two maps), and the same table input (within 0.014 stop). Apple's own gain is weaker in the deepest
+shadows, by up to 0.27 stop where the table asks for 8×: its result is about the table's gain to the power 0.93.
+Tonalité follows the specification. A ProRAW edited before generation 7 changes look with it: whether such an edit
+should keep its old picture is the owner's to decide (HANDOFF.md).
+
 **One decode per photo.** Opening a photo fans out into four requests that all want the same decode: `/open`'s
 background pre-build, the `meta` route's re-ingest pre-build, and the client's own proxy and focus fetches for the
 first paint. They wait on each other by asset key, not by key and size, because one decode writes every size it
