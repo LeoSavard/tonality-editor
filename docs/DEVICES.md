@@ -2,7 +2,9 @@
 
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-A design, not built yet (decided 2026-12-07). Tonalité for iPhone ([LeoSavard/tonalite-ios](https://github.com/LeoSavard/tonalite-ios))
+Decided 2026-12-07. Built so far: step 1 of ["Order"](#order), the module itself (pairing, tokens, the prefix
+and its layer, Settings → Devices, the proxy rules in INSTALL.md, "The phone app"). Helper mode's routes past
+`pair` and `capabilities` are still a design. Tonalité for iPhone ([LeoSavard/tonalite-ios](https://github.com/LeoSavard/tonalite-ios))
 is a native editor that works on its own. Everything runs on the phone by default. Someone who also runs this
 server can pair the phone with it, and the app then hands the server the work a phone does poorly. This page is
 the server's side: a new module, `devices`, and the routes the app calls. The app's side is in tonalite-ios's
@@ -52,7 +54,8 @@ A module like the others (MODULES.md, "How a module comes back"):
 ### The token
 
 - **Made:** 256 random bits (`store::random_hex(32)`), sent as `Authorization: Bearer <token>`.
-- **Kept:** only its SHA-256, in the state store (`store` kind `devices`). Each record holds the device's id, its
+- **Kept:** only its SHA-256, in the state store: kind `devices` by device id, and kind `device-tokens` by the
+  token's hash, which names the device. Each device's record holds the device's id, its
   name, its person, when it was paired, when it was last used, its grants (`helper`; later `library`), and its
   uploads. A stolen state directory gives no working token.
 - **Checked:** by looking up the hash of the presented token, so no comparison runs over a secret.
@@ -78,6 +81,8 @@ a server behind the owner's own domain without Tailscale on the phone. So:
 
 The prefix is reachable from the internet, so it gets limits of its own:
 - **HTTPS only.** A request that arrived over plain HTTP, as the proxy reports it, is refused, except on loopback.
+  The proxy's `X-Forwarded-Proto` and `X-Forwarded-For` count only from this machine or its private network (the
+  proxy's own connection); a connection straight from anywhere else is plain HTTP and is refused.
 - **Failed attempts are rate-limited:** by address, for bad tokens and bad pairing codes. Ten failures in ten
   minutes and the address waits for an hour. Logged without the token.
 - **Upload limits:** a size limit per upload (`[devices] upload_limit`, 512 MB by default; a large medium-format
@@ -95,6 +100,7 @@ in the editor are already there.
 |---|---|---|
 | POST | `/api/device/pair` | A pairing code for a token (above) |
 | GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do |
+| DELETE | `/api/device/self` | Unpaired on the phone: the device is removed here too, and its token stops working |
 | POST | `/api/device/assets/{key}/claim` | "I have this photo": a challenge, or `404` if the server doesn't have it (below) |
 | PUT | `/api/device/assets/{key}` | Upload the original. The server checks that its SHA-1 is `key` |
 | GET | `/api/device/assets/{key}/masks`, `/masks/{name}` | The photo's masks and one of them, as `/api/assets/{key}/masks` gives them: a greyscale PNG in the proxy's frame |
@@ -147,6 +153,7 @@ editor does: not at all, with a panel that names what is missing.
 ## Order
 
 1. **The module:** pairing, tokens, the prefix and its layer, Settings → Devices, and the proxy rules in INSTALL.md.
+   Built (`crates/api/src/devices.rs`, `web/src/lib/modules/devices/`, `devices-smoke.mjs`).
 2. **Masks:** claims, uploads and masks.
 3. **Exports:** exports from an edit, then batches.
 4. **Library mode:** a grant of its own.

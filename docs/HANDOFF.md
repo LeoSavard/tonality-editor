@@ -22,6 +22,22 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
+## Devices: the phone app paired with this server (2026-12-07), branch `devices-module`
+
+The owner chose (2026-12-07) to let Tonalité for iPhone (LeoSavard/tonalite-ios) use their own server as an optional
+helper, with device tokens rather than Tailscale alone, helper mode first, and asked for it "sooner than later". The
+design is [DEVICES.md](DEVICES.md); this branch builds its step 1, the module itself.
+
+- **Built:** `crates/api/src/devices.rs` (pairing codes, tokens kept as SHA-256 only, the `/api/device/` layer with
+  HTTPS and failed-attempt limits, capabilities, the device forgetting itself), Settings → Devices
+  (`web/src/lib/modules/devices/Devices.svelte`, a QR code drawn on the server by `qrcodegen`, MIT), the proxy rules
+  in INSTALL.md ("The phone app"), the installer's option, `devices-smoke.mjs`.
+- **Checked on the MacBook test box:** the api's tests with every module (natively, Metal); Clippy core, `devices`
+  alone and full, `cargo fmt`, `npm test`, `npm run check` (dev container); `devices-smoke.mjs` against `./dev/serve`
+  with the module. Pairing from the iPhone app in the simulator, through a stand-in proxy. Not run: `cargo deny` (not
+  in the dev image; `qrcodegen` is MIT), the release check.
+- **Next:** step 2, masks for the phone (claims, uploads, masks), then exports from an edit.
+
 ## Tonalité 0.1.2 (2026-12-06)
 
 The owner asked for the documentation to be finished, merged, and released as 0.1.2.

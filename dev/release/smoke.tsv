@@ -46,6 +46,7 @@ mask-edges	full	masks	mask-edges-smoke.mjs	$BASE $LIB/smoke/masks/IMG_1768.CR2
 peaking	full	masks	peaking-smoke.mjs	$BASE $LIB/smoke/masks/IMG_1768.CR2
 masks-on-request	full	masks	masks-on-request.mjs	$BASE $LIB/2017/08.August/2017-08-26/xtrans-blown.dng $OUT
 depth-edges	full	depth	depth-edges.mjs	$BASE $LIB/smoke/depth/IMG_1768.CR2 $OUT
+devices	full	devices	devices-smoke.mjs	$BASE
 film-standards	standards	film	film-smoke.mjs	$BASE $LIB/smoke/film/IMG_1768.CR2 standards
 core-editor	core	core	editor-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
 core-incomplete	core	core	incomplete-smoke.mjs	$BASE $LIB/smoke/incomplete/cm_5639.NEF
