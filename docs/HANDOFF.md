@@ -89,7 +89,12 @@ docs/DESIGN.md, "The develop step (process 2)" and "The decode, as the server's"
      along thin bright edges, where Apple's ramp is wide. Steepening the matte first, clamp((p − lo) / (hi − lo)),
      trades one for the other: 0.3–0.7 takes the glow away but fills small gaps of sky; 0–0.8 keeps the gaps and the
      glow. 0.15–0.85 is the best tried: a thin rim on bright edges, the gaps kept. It needs no weights, only box means
-     and a 3×3 solve per texel, so it runs on the phone as easily as here. The owner judges by eye; nothing is built.
+     and a 3×3 solve per texel, so it runs on the phone as easily as here.
+     Decided (2026-12-08): the filter as it is, no steepening (the second of the four renders the owner compared).
+     Built on the phone (tonalite-ios 41fa66b, `SkyMatte` and `SkyMatte.metal`) in its fast form (He and Sun, "Fast
+     Guided Filter", 2015): the statistics on a grid of at most 2,048 texels, the window 16 pixels at 3,456 across
+     and in proportion, the guide one stop up, clipped and sRGB-encoded. On the same crops it is within 0.2–0.6/255
+     on average of the render chosen. Not built here: this repository's sky mask is unchanged.
      Permissive matting models, licences as their cards state (nothing downloaded): BiRefNet_lite (MIT; Swin-T,
      about 44 M parameters, 178 MB; Core ML and MLX conversions exist, about 0.75 s at 1024² on an M5 through MLX),
      Deep Mobile Matting (MIT, 7.6 M parameters), LiteSDMatte (MIT), MEMatte (MIT code, the weights' licence not
