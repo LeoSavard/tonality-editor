@@ -361,20 +361,24 @@ sweeps them at start-up. Cached metadata records the generation it was read unde
 differs. It holds the orientation, the oriented size and the AF point, which is how support for the mirrored EXIF
 orientations (2, 4, 5 and 7) reached photos opened before it.
 
-**The camera's own tone map** (`INGEST_GENERATION` 7; `crates/raw/src/gain_table_map.rs`). A linear DNG can carry
-gain tables the camera made for that one shot (`ProfileGainTableMap`, DNG 1.6). Apple's ProRAW does: it is the local
-tone map Photos applies, which lifts a backlit frame's shadows and holds its sky. Without it a ProRAW opens far darker
-than the iPhone shows it (the owner's report, 2026-12-07: a backlit frame's median 0.04 against Photos' 0.25).
+**The camera's own tone map** (`INGEST_GENERATION` 7; `crates/raw/src/gain_table_map.rs`). A linear DNG can carry gain
+tables the camera made for that one shot (`ProfileGainTableMap`, DNG 1.6). Apple's ProRAW does: it is the local tone
+map Photos applies, which lifts a backlit frame's shadows and holds its sky. Without it a ProRAW opens far darker than
+the iPhone shows it (the owner's report, 2026-12-07: a backlit frame's median 0.04 against Photos' 0.25).
 `linear_dng::decode` applies it as the specification describes. The tables are spread over a grid (12 × 16 on an
 iPhone 17 Pro, 257 entries each). Each pixel's gain is read from the four tables around it, between them, at its
 brightness: a weighted mix of its red, green, blue, smallest and largest channel, in RIMM (linear ProPhoto) after
 BaselineExposure. The gain multiplies the camera RGB, at full resolution and before the averaging down, with the clip
-flag read before it. It is the starting point the develop works from, like the white balance the file states.
-Checked against Apple's decoder (`CIRAWFilter`) on the owner's backlit ProRAW: the same pattern of gains (correlation
-0.99 between the two maps), and the same table input (within 0.014 stop). Apple's own gain is weaker in the deepest
-shadows, by up to 0.27 stop where the table asks for 8×: its result is about the table's gain to the power 0.93.
-Tonalité follows the specification. A ProRAW edited before generation 7 changes look with it: whether such an edit
-should keep its old picture is the owner's to decide (HANDOFF.md).
+flag read before it. It is the starting point the develop works from, like the white balance the file states. Checked
+against Apple's decoder (`CIRAWFilter`), which applies the same map: with its extended dynamic range at 0, Apple
+applies the tables exactly as the specification says. Gains of 4 and 8 written into a copy of the owner's ProRAW come
+out 4.000 and 8.000, and a table that steps from 4× to 1× at one input steps at that input. On the real table the two
+agree within 0.005 stop at every gain. With Apple's extended dynamic range at 1, as Tonalité for iPhone decoded until
+2026-12-08, Apple raises the tones above about 0.7 by up to 1.3 stops and applies the tables at four fifths of their
+gain (1 + 0.8 × (gain − 1)), which is neither the specification nor this decode. The phone now decodes at 0, so the
+two develop a ProRAW alike: mean ΔE2000 0.75 between the phone's rendering and the server's, the median lightness
+equal (2.62 and +3.3 L* before). A ProRAW edited before generation 7 changes look with it: whether such an edit should
+keep its old picture is the owner's to decide (HANDOFF.md).
 
 **One decode per photo.** Opening a photo fans out into four requests that all want the same decode: `/open`'s
 background pre-build, the `meta` route's re-ingest pre-build, and the client's own proxy and focus fetches for the

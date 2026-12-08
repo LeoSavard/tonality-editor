@@ -22,10 +22,12 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
-## ProRAW's own tone map (2026-12-08), branch `profile-gain-table-map`
+## ProRAW's own tone map, and the phone developing as the server (2026-12-08), branch `profile-gain-table-map`
 
 After the A/B in Tonalité for iPhone, the owner chose to have the ProRAW tone map on there (2026-12-08). They asked
-for it in the server build too. DESIGN.md §5, "The camera's own tone map".
+for it in the server build too, then: "Make the phone and server versions agree … I want the phone and server to
+develop the image in the same way." DESIGN.md §5, "The camera's own tone map"; the phone's side is its own
+docs/DESIGN.md, "The develop step (process 2)" and "The decode, as the server's" (tonalite-ios f5e5e9b, pushed).
 
 - **Built:** `crates/raw/src/gain_table_map.rs`, the DNG 1.6 specification's `ProfileGainTableMap` (pages 69–71),
   written from its text alone. `linear_dng::decode` applies it to each pixel at full resolution, in the tile decode,
@@ -34,21 +36,34 @@ for it in the server build too. DESIGN.md §5, "The camera's own tone map".
   `tonality-dev linear-dng` takes `TONALITY_CAMERA_TONE_MAP=0` (pass it into the container with
   `TONALITY_DEV_EXTRA="-e TONALITY_CAMERA_TONE_MAP=0"`).
 - **Checked on the MacBook test box:** the `tonality-raw` and `tonality-color` tests (dev container); five new ones
-  hold the layout, the lookup, the interpolation, the pixel centres and the input to the specification's text. On one of
-  the owner's ProRAWs (iPhone 17 Pro, 36 MP), against Apple's own decoder: the same map of gains (correlation 0.99),
-  the same table input (within 0.014 stop). Apple applies less gain where the table asks for the most, up to 0.27 stop
-  less in the deepest shadows. Against the iPhone app's rendering of the same file: without the map the two agree
-  (mean ΔE2000 0.70); with it, 2.80, the server lighter (median L* +3.3). Applying the map adds 0.8 s to a 36 MP
-  decode. Clippy (core) and rustfmt are clean. Not run: Clippy with every module, the parity gate, the release check.
+  hold the layout, the lookup, the interpolation, the pixel centres and the input to the specification's text.
+  Clippy (core) and rustfmt are clean. Applying the map adds 0.8 s to a 36 MP decode.
+- **Apple's decoder applies the specification exactly** when its extended dynamic range is 0: copies of the owner's
+  ProRAW with gains of 1, 4 and 8 written in come out 1.000, 4.000 and 8.000. On the real table this decode and
+  Apple's agree within 0.005 stop at every gain. The phone had decoded with it at 1, which applies the map at four
+  fifths of its gain and raises Apple's highlights by up to 1.3 stops: that, not the specification, was the 0.27 stop.
+  The phone now decodes at 0. Phone against server on that ProRAW, tone map on: mean ΔE2000 2.62 → 0.75, median
+  lightness equal (it was +3.3 L*).
+- **The develop shaders, phone against server:** 763 linear Rec. 2020 colours through this develop pass (WGSL, on the
+  dev container's software GPU, a camera whose RGB is Rec. 2020) and the phone's `Develop.apply`, 31 edits moving every
+  control the phone has. Mean ΔE2000 0.01, at most 0.07, except Highlights below zero, whose regional mode the phone
+  doesn't port yet (0.13 on the grid, 0.05 on a photo). Two phone bugs, fixed on the phone: its tint ran the other way,
+  three times as strong, and its white balance kept luminance where this one keeps green. Nothing to change here.
+- **The decode, phone against server:** besides EDR, Core Image's own baseline exposure (its per-camera table: Canon
+  EOS 5D Mark IV 0.6, Sony α7 III 0.35, Fujifilm X-T3 0.12, against `BASELINE_EV` 1.15), shadow bias and lens
+  correction were the phone's own; it now uses this decode's. On those three CC0 files (raw.pixls.us, copies in
+  `testdata/cache/library/`) the exposure agrees within 0.04 stop (0.8 to 0.9 before) and ΔE over 10-pixel blocks is
+  1.7 to 2.7: the two decoders' own demosaic and camera colour.
 - **Waiting on the owner:**
-  1. The look, by eye: Tonalité's rendering without the map, with it, and the iPhone app's (sent with this branch).
-  2. ProRAWs already edited. Generation 7 changes every ProRAW's picture, edited or not: an edit keeps its sliders but
+  1. ProRAWs already edited. Generation 7 changes every ProRAW's picture, edited or not: an edit keeps its sliders but
      not its picture, so Exposure raised to make up for the darkness now overshoots. Either accept that, or make the
      map a develop control like the iPhone's switch, stored in the edit. An edit made before would then read Off and
      keep its picture, and a new one would start On. That needs the gain applied in the develop pass, in the browser
      and on the server, instead of in the decode.
-  3. Apple's weaker gain in the deep shadows: follow the specification, as built, or match Apple's decoder, which the
-     iPhone app uses.
+  2. A mosaic DNG's own `BaselineExposure` is not read: `baseline_for` prefers the file's (its comment says so), but only
+     `linear_dng` passes it; LibRaw's path gives every other RAW `BASELINE_EV`, a DNG that states its own included (an
+     Adobe-converted DNG, many phones' DNGs). Reading it there would change those photos' rendering (a process version
+     or ingest generation). The phone does as the server does today.
 - **Not done:** no pull request, nothing deployed. The browser's own RAW decoding still refuses linear DNGs.
 
 ## Tonalité 0.1.2 (2026-12-06)
