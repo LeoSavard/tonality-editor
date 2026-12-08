@@ -294,7 +294,7 @@ export const ENTRIES: Entry[] = [
 		term: 'Out-of-gamut colour (gamut mapping)',
 		short: 'How colours beyond what the display can show meet its edge: clipped, or compressed at constant lightness and hue.',
 		body: [
-			"A saturated light or flower can be more colourful than the display can show. A new photo starts at 100. At 0 (Clip), the rendering of edits made before December 2026, each of red, green and blue is cut at the display's ceiling on its own; as one channel stops and the others go on, the colour's hue turns (a deep blue toward purple, an orange toward yellow).",
+			"A saturated light or flower can be more colourful than the display can show. A new photo starts at 0 (Clip): each of red, green and blue is cut at the display's ceiling on its own; as one channel stops and the others go on, the colour's hue turns (a deep blue toward purple, an orange toward yellow).",
 			"Above 0, the colour keeps its lightness and hue, and only its colourfulness is brought in toward the display's edge, gently: nothing moves below a knee, and above it colourfulness is compressed so the most saturated colours land just inside the edge. At 100 the knee sits at three quarters of the way to the edge; lower values start it later. Lightness, colourfulness and hue are J, M and h of CAM16. A colour lighter than the display's white goes to white. A RAW only."
 		],
 		formulas: [

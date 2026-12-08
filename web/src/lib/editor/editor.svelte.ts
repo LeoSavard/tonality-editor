@@ -1952,6 +1952,21 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (fallback) renderPreview();
 	}
 
+	/** A version held in History (a press and hold on its row, as on the iPhone; the owner, 2026-12-08): the photo
+	 *  shows it until the finger lifts, then the edit and the version compared before. */
+	let heldFrom: { compare: string | null } | null = null;
+	function holdVersion(id: string | null) {
+		if (id) {
+			heldFrom ??= { compare: session.compare?.id ?? null };
+			session.setCompare(id);
+			setBefore(true);
+		} else if (heldFrom) {
+			setBefore(false);
+			session.setCompare(heldFrom.compare);
+			heldFrom = null;
+		}
+	}
+
 	function canvasDown(e: PointerEvent) {
 		(e.currentTarget as Element).setPointerCapture(e.pointerId);
 		pointers.set(e.pointerId, px(e));
@@ -2598,6 +2613,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		get px() { return px; },
 		get zoomAt() { return zoomAt; },
 		get setBefore() { return setBefore; },
+		get holdVersion() { return holdVersion; },
 		get canvasDown() { return canvasDown; },
 		get canvasMove() { return canvasMove; },
 		get canvasUp() { return canvasUp; },

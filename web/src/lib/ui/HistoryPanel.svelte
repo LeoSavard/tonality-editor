@@ -2,7 +2,8 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Every version of this photo's edit, newest first, drawn as a tree: the line through the current version is the
 leftmost lane, and each branch — an older version edited again, or another device saving at the same time —
-gets a lane of its own. Opening a version moves "current" to it, and editing from there starts a new branch.
+gets a lane of its own. Opening a version moves "current" to it, and editing from there starts a new branch. Pressing
+and holding a version shows it on the photo until the finger lifts (as on the iPhone; the owner, 2026-12-08).
 The one thing that deletes is "Delete later versions", asked for and confirmed on a version: everything after it
 goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 <script lang="ts">
@@ -15,6 +16,8 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 		busy?: boolean;
 		onopen: (id: string) => void;
 		oncompare: (id: string | null) => void;
+		/** A version held: shown on the photo while held (`null` when the finger lifts). */
+		onhold?: (id: string | null) => void;
 		onpick: (id: string, section: string) => void;
 		onlabel: (id: string, label: string | null) => void;
 		/** Delete every version after this one. Absent where the photo can't be changed. */
@@ -24,8 +27,9 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 		/** Whether this build has a module: a section that is all a module's is offered only with it. */
 		offers?: (module: string) => boolean;
 	};
-	let { history, compareId, busy = false, onopen, oncompare, onpick, onlabel, ondelete, copyId = null, offers = () => true }: Props = $props();
+	let { history, compareId, busy = false, onopen, oncompare, onhold, onpick, onlabel, ondelete, copyId = null, offers = () => true }: Props = $props();
 
+	const holdHint = $props.id();
 	const ROW = 60;
 	const LANE = 14;
 	const DOT = 5;
@@ -36,6 +40,38 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 	let panelWidth = $state(320);
 
 	let selected = $state<string | null>(null);
+
+	/** A press on a row: held still for 450 ms (the photo's own hold), the version shows on the photo until it lifts. */
+	let hold: { id: string; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+	let holding = $state<string | null>(null);
+	/** The click that ends a hold is no selection. */
+	let swallowClick = false;
+	function rowDown(e: PointerEvent, id: string) {
+		if (!onhold || e.button !== 0) return;
+		clearTimeout(hold?.timer);
+		hold = {
+			id,
+			x: e.clientX,
+			y: e.clientY,
+			timer: setTimeout(() => {
+				holding = id;
+				navigator.vibrate?.(10);
+				onhold(id);
+			}, 450)
+		};
+	}
+	function rowMove(e: PointerEvent) {
+		if (hold && !holding && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 8) rowUp();
+	}
+	function rowUp() {
+		clearTimeout(hold?.timer);
+		hold = null;
+		if (holding) {
+			holding = null;
+			swallowClick = true;
+			onhold?.(null);
+		}
+	}
 	let renaming = $state(false);
 	let confirming = $state(false);
 
@@ -182,6 +218,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 		</div>
 	{/if}
 
+	{#if onhold}<span id={holdHint} class="sr-only">Press and hold to see it on the photo</span>{/if}
 	<div class="relative overflow-hidden" style:height="{graph.rows.length * ROW}px" bind:clientWidth={panelWidth}>
 		<svg class="pointer-events-none absolute top-0 left-0" width={graph.width} height={graph.rows.length * ROW} aria-hidden="true">
 			{#each graph.edges as e, i (i)}
@@ -205,12 +242,27 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 				style:height="{ROW}px"
 				style:left="{graph.width + 6}px"
 				aria-current={n.id === history.head ? 'true' : undefined}
-				onclick={() => { selected = selected === n.id ? null : n.id; renaming = false; confirming = false; }}
+				aria-describedby={onhold ? holdHint : undefined}
+				onpointerdown={(e) => rowDown(e, n.id)}
+				onpointermove={rowMove}
+				onpointerup={rowUp}
+				onpointercancel={rowUp}
+				onpointerleave={rowUp}
+				oncontextmenu={(e) => onhold && e.preventDefault()}
+				onclick={() => {
+					if (swallowClick) {
+						swallowClick = false;
+						return;
+					}
+					selected = selected === n.id ? null : n.id;
+					renaming = false;
+					confirming = false;
+				}}
 			>
 				<span class="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm">
 					<span class="truncate {n.id === history.head ? 'font-medium text-fg' : 'text-fg'}">{title(n)}</span>
 					{#if n.id === history.head}<span class="shrink-0 rounded bg-fg px-1 text-xs text-ground">Current</span>{/if}
-					{#if compareId === n.id}<span class="shrink-0 rounded bg-raised px-1 text-xs text-fg">Comparing</span>{/if}
+					{#if holding === n.id}<span class="shrink-0 rounded bg-raised px-1 text-xs text-fg">Showing</span>{:else if compareId === n.id}<span class="shrink-0 rounded bg-raised px-1 text-xs text-fg">Comparing</span>{/if}
 					{#each n.exports as e, i (i)}<span class="shrink-0 rounded border border-line px-1 text-xs text-fg-2">{exportBadge(e) || 'Exported'}</span>{/each}
 				</span>
 				<span class="truncate text-xs text-fg-2">{changes(n)}</span>

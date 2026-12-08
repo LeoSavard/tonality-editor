@@ -3,19 +3,19 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 The phone's tool strip, at the bottom where the thumb is (docs/STYLE.md, "The tool strip"): one entry per group, 64 px
 wide, a 22 px icon and its word. The row scrolls rather than squeezing every group in, and fades at the edge where
 groups are hidden (the owner, 2026-12-01). Tapping a group opens it; tapping the open one puts the tools away and gives
-the photo the screen. Upright it is a row; on its side, a column at the screen's edge. -->
+the photo the screen. Upright it is a row; on its side, a column at the screen's edge, the hand's (`left`). -->
 <script lang="ts">
 	import Icon, { type IconName } from '$lib/ui/kit/Icon.svelte';
 	import { fade } from '$lib/ui/kit/fade';
 	import { subtitle } from '$lib/editor/catalog';
 	import type { Editor } from '$lib/editor/editor.svelte';
 
-	let { ed, vertical = false }: { ed: Editor; vertical?: boolean } = $props();
+	let { ed, vertical = false, left = false }: { ed: Editor; vertical?: boolean; left?: boolean } = $props();
 	const current = $derived(ed.groupOf(ed.section));
 </script>
 
 <nav
-	class="flex shrink-0 bg-strip [scrollbar-width:none] {vertical ? 'flex-col touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain pr-[env(safe-area-inset-right)]' : 'touch-pan-x overflow-x-auto overflow-y-hidden overscroll-contain pb-[env(safe-area-inset-bottom)]'}"
+	class="flex shrink-0 bg-strip [scrollbar-width:none] {vertical ? `flex-col touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain ${left ? 'pl-[env(safe-area-inset-left)]' : 'pr-[env(safe-area-inset-right)]'}` : 'touch-pan-x overflow-x-auto overflow-y-hidden overscroll-contain pb-[env(safe-area-inset-bottom)]'}"
 	aria-label="Tools"
 	data-fade={vertical ? 'vertical' : undefined}
 	{@attach fade}

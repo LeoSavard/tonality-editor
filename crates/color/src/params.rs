@@ -624,7 +624,8 @@ pub struct Tone {
     /// the display's ceiling. Above 0, colourfulness is compressed toward the display's edge at constant lightness
     /// and hue in J, M, h (`jmh::gamut_map`): a soft knee from `1 − 0.25 × amount` of the way to the edge, so at 100
     /// from three quarters of it, as in the owner's A/B (docs/research/rendering-pipeline.md). A saturated light
-    /// keeps its hue instead of turning as one channel clips. A RAW only. Absent is 0; a new edit starts at 100.
+    /// keeps its hue instead of turning as one channel clips. A RAW only. Absent is 0, and a new edit starts there too
+    /// (the owner, 2026-12-08: "Out-of-gamut colour should be at Clip by default"); it started at 100 before.
     #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub gamut_map: f64,
@@ -672,7 +673,7 @@ impl Default for Tone {
             // before keep the rendering they had.
             per_channel: NEW_PER_CHANNEL,
             to_white: NEW_TO_WHITE,
-            gamut_map: 100.0,
+            gamut_map: 0.0,
         }
     }
 }
@@ -2314,11 +2315,9 @@ mod tests {
         let mut e = EditParams::default();
         assert_eq!(
             amount(&e, SourceKind::Raw),
-            1.0,
-            "a new edit starts compressed"
+            0.0,
+            "a new edit starts at Clip"
         );
-        e.tone.gamut_map = 0.0;
-        assert_eq!(amount(&e, SourceKind::Raw), 0.0);
         e.tone.gamut_map = 100.0;
         assert_eq!(amount(&e, SourceKind::Raw), 1.0);
         e.tone.gamut_map = 40.0;

@@ -221,7 +221,8 @@ head, so anything that reads only `sc:Edit` is unaffected.
 - **In the editor.** The History tool shows the tree like git does: the current version's ancestry in the first
   lane, and each branch in its own. Each step has a plain-language summary ("Exposure +0.30 EV · Whites −12"), read
   through the same slider mapping the controls use, and export badges. For each version, you can open it, compare it
-  (press and hold the photo to see it), name it, or *use its* white balance, light, curve, colour mixer or detail in
+  (press and hold the photo to see it), see it on the photo for as long as you press and hold its row (as the iPhone
+  app does, the owner's note, 2026-12-08), name it, or *use its* white balance, light, curve, colour mixer or detail in
   the current edit. Undo and redo are on screen too; they stay per session and per gesture.
 
 ```xml
@@ -984,8 +985,9 @@ current one. One thing depends on it: from **12** (`CAMERA_POINTS_VERSION`, 2026
 0 put black and white on the cameras' points, −5.8 and +4.65 stops from middle grey, instead of −8 and +3.63. The
 sliders are stored as positions (`black_ev`, `white_ev` from the old points) and move both alike, so an edit from
 before keeps its picture and its slider values, and a new one reads 0 at its start. A new edit also starts with
-the tone pad at X 50, Y 25 and Out-of-gamut colour at 100; those three fields read 0 when absent from a saved
-edit, so no version is needed for them. Pasting "Tone rendering" carries the version, since it decides where the
+the tone pad at X 50, Y 25 and Out-of-gamut colour at 0, Clip (the owner, 2026-12-08: "Out-of-gamut colour should
+be at clip by default"; it started at 100 before); those three fields read 0 when absent from a saved edit, so no
+version is needed for them, and an edit that saved 100 keeps it. Pasting "Tone rendering" carries the version, since it decides where the
 points sit. The choice was the owner's, by a blind A/B (docs/research/rendering-pipeline.md, "The defaults").
 There is no update of an old edit to the current version yet: Reset takes a photo to it. Bumping the version
 drops the worker's cached proxies (`cache_generation`), which are rebuilt as each photo is next opened.

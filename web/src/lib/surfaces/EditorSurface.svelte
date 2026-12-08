@@ -3,7 +3,9 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 The editor laid out for the screen it is on (docs/UX-PLAN.md, A3): a phone upright (top bar, photo, the open tool, the
 tool strip at the bottom), a phone on its side (photo, the tools in a column beside it, the strip at the edge), or a
 desktop (photo and the side panel). One grid, and the photo is always the same element in it: the GPU draws into that
-canvas for the editor's whole life, so turning a phone moves the chrome around it, never the photo itself. -->
+canvas for the editor's whole life, so turning a phone moves the chrome around it, never the photo itself. On its side,
+the tools are on the hand's side (Settings → Hand; the owner, 2026-12-08): left-handed, the strip and the column are
+left of the photo. -->
 <script lang="ts">
 	import PhotoView from '$lib/editor/PhotoView.svelte';
 	import ShortcutsSheet from '$lib/editor/ShortcutsSheet.svelte';
@@ -14,14 +16,19 @@ canvas for the editor's whole life, so turning a phone moves the chrome around i
 	import ToolSheet from './phone/ToolSheet.svelte';
 	import OnPhoto from './phone/OnPhoto.svelte';
 	import SidePanel from './desktop/SidePanel.svelte';
+	import { settings } from '$lib/settings';
 	import type { Editor } from '$lib/editor/editor.svelte';
 
 	let { ed }: { ed: Editor } = $props();
+	let left = $state(false);
+	settings().then((s) => (left = s.handedness === 'left'));
 	const grid = $derived(
 		ed.layout === 'desktop'
 			? 'grid-cols-[1fr_auto] grid-rows-[1fr] [grid-template-areas:"photo_side"]'
 			: ed.layout === 'landscape'
-				? 'grid-cols-[minmax(0,1fr)_17rem_auto] grid-rows-[minmax(0,1fr)] [grid-template-areas:"photo_side_strip"]'
+				? left
+					? 'grid-cols-[auto_17rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] [grid-template-areas:"strip_side_photo"]'
+					: 'grid-cols-[minmax(0,1fr)_17rem_auto] grid-rows-[minmax(0,1fr)] [grid-template-areas:"photo_side_strip"]'
 				: // minmax(0, …): a row that scrolls (the tool strip, tabs) must not widen the page to its full length.
 					'grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto_auto] [grid-template-areas:"top""photo""side""strip"]'
 	);
@@ -59,7 +66,7 @@ canvas for the editor's whole life, so turning a phone moves the chrome around i
 					{#snippet top()}<TopBar {ed} />{/snippet}
 				</ToolSheet>
 			</div>
-			<div class="flex [grid-area:strip]"><ToolStrip {ed} vertical /></div>
+			<div class="flex [grid-area:strip]"><ToolStrip {ed} vertical {left} /></div>
 		{:else}
 			<div class="flex min-h-0 flex-col [grid-area:side]"><ToolSheet {ed} /></div>
 			<div class="[grid-area:strip]"><ToolStrip {ed} /></div>
