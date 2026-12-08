@@ -1596,14 +1596,42 @@ export function createEditor(editKey: string, url: () => URL) {
 		if ((section === 'history' || wide) && edit && !session.versions) session.loadVersions();
 	});
 
+	/** The proxy asked for last: with the tone map the photo's file carries or without it, and at what size. */
+	let proxyToneMap = true;
+	let proxyEdge = 0;
+	let proxySeq = 0;
+
+	/** Whether `e` has the file's own tone map: only a file that carries one (Apple's ProRAW) has two proxies. */
+	function toneMapFor(e: EditParams | null | undefined): boolean {
+		return !meta?.info.cameraToneMap || !e || !packerReady || packer.cameraToneMap(e);
+	}
+
 	async function loadProxy(longEdge: number) {
-		const [proxyResp, focusResp] = await Promise.all([api(`/api/assets/${key}/proxy?long_edge=${longEdge}`), api(`/api/assets/${key}/focus?edge=${longEdge}`)]);
+		const toneMap = toneMapFor(edit);
+		const plain = toneMap ? '' : '&camera_tone_map=false';
+		const seq = ++proxySeq;
+		proxyToneMap = toneMap;
+		proxyEdge = longEdge;
+		const [proxyResp, focusResp] = await Promise.all([api(`/api/assets/${key}/proxy?long_edge=${longEdge}${plain}`), api(`/api/assets/${key}/focus?edge=${longEdge}${plain}`)]);
+		// The switch moved again while this one loaded: the later load is the one to show.
+		if (seq !== proxySeq) return;
 		const w = Number(proxyResp.headers.get('x-width'));
 		const h = Number(proxyResp.headers.get('x-height'));
 		useSource(w, h, await proxyResp.arrayBuffer());
 		useFocusMask(await focusResp.arrayBuffer());
 		schedule(true);
 	}
+
+	// The file's own tone map turned on or off, by its switch, Undo or a version from History: it is part of the
+	// decode, as the specification places it, so the server's other proxy replaces this one (DESIGN.md §5).
+	$effect(() => {
+		if (!proxyLoaded || onDevice || fallback || !meta?.info.cameraToneMap) return;
+		if (toneMapFor(edit) === proxyToneMap) return;
+		status = 'Loading preview…';
+		loadProxy(proxyEdge)
+			.then(() => (status = ''))
+			.catch((e) => (error = sentence(e)));
+	});
 
 	/**
 	 * Give the develop pass its source, keeping the bytes. A lost device is then rebuilt from what is already
@@ -2356,6 +2384,8 @@ export function createEditor(editKey: string, url: () => URL) {
 		get showAfPoint() { return showAfPoint; },
 		set showAfPoint(v) { showAfPoint = v; },
 		get developed() { return developed; },
+		/** The file's own tone map (Apple's ProRAW) on or off in this edit; null for a file that carries none. */
+		get cameraToneMap() { return meta?.info.cameraToneMap ? toneMapFor(edit) : null; },
 		get fallback() { return fallback; },
 		set fallback(v) { fallback = v; },
 		get previewUrl() { return previewUrl; },

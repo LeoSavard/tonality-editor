@@ -377,8 +377,17 @@ agree within 0.005 stop at every gain. With Apple's extended dynamic range at 1,
 2026-12-08, Apple raises the tones above about 0.7 by up to 1.3 stops and applies the tables at four fifths of their
 gain (1 + 0.8 × (gain − 1)), which is neither the specification nor this decode. The phone now decodes at 0, so the
 two develop a ProRAW alike: mean ΔE2000 0.75 between the phone's rendering and the server's, the median lightness
-equal (2.62 and +3.3 L* before). A ProRAW edited before generation 7 changes look with it: whether such an edit should
-keep its old picture is the owner's to decide (HANDOFF.md).
+equal (2.62 and +3.3 L* before).
+
+*On or off, saved with each photo* (`EditParams::camera_tone_map`, `PROCESS_VERSION` 13; the owner's choice,
+2026-12-08). Light shows a switch, "ProRAW tone map", for a file that carries a map (`RawInfo::camera_tone_map`). A
+new photo starts On. An edit saved before version 13 reads Off and keeps the picture it was made on, since the decode
+then never applied a map. The map stays in the decode, at full resolution, where the specification places it: the
+worker keeps a photo's proxy, focus mask and loupe source once with it and once without (`-plain` in the cache's
+names), and the edit's switch picks which. The browser fetches the other proxy when the switch, Undo or a version
+from History turns it over (`camera_tone_map=false` on `/proxy` and `/focus`); the first time costs a decode, about
+4 s for a 36-megapixel ProRAW in the dev container. `web/scripts/camera-tone-map-smoke.mjs` checks it, with a
+ProRAW the person supplies.
 
 **One decode per photo.** Opening a photo fans out into four requests that all want the same decode: `/open`'s
 background pre-build, the `meta` route's re-ingest pre-build, and the client's own proxy and focus fetches for the
@@ -1002,7 +1011,9 @@ module `masks`, peaking can be kept to the subject, and each face's eyes are rat
 current one. One thing depends on it: from **12** (`CAMERA_POINTS_VERSION`, 2026-12), a RAW's Blacks and Whites at
 0 put black and white on the cameras' points, −5.8 and +4.65 stops from middle grey, instead of −8 and +3.63. The
 sliders are stored as positions (`black_ev`, `white_ev` from the old points) and move both alike, so an edit from
-before keeps its picture and its slider values, and a new one reads 0 at its start. A new edit also starts with
+before keeps its picture and its slider values, and a new one reads 0 at its start. From **13**
+(`CAMERA_TONE_MAP_VERSION`, 2026-12-08), the tone map a ProRAW carries is on unless the edit turns it off; an edit from
+before reads Off (§5, "The camera's own tone map"). A new edit also starts with
 the tone pad at X 50, Y 25 and Out-of-gamut colour at 100; those three fields read 0 when absent from a saved
 edit, so no version is needed for them. Pasting "Tone rendering" carries the version, since it decides where the
 points sit. The choice was the owner's, by a blind A/B (docs/research/rendering-pipeline.md, "The defaults").

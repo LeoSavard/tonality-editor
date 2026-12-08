@@ -14,3 +14,4 @@ attribute-generated.mjs	a generator: adds the line saying who wrote it to the Ty
 glossary.mjs	a generator: writes the glossary's MathML (npm run glossary); glossary.test.mjs checks it is current
 match-camera-compare.mjs	a measurement, not a check: two versions of Match the camera fitted on real photos side by side, run by hand when the fit changes (docs/research/match-camera.md)
 phone-shots.mjs	screenshots for checking the style guide by eye (docs/STYLE.md), run by hand after a layout change; nothing to assert
+camera-tone-map-smoke.mjs	needs a ProRAW, and the release fixtures have none (fixtures.tsv); run by hand with one (docs/DESIGN.md §5, "The camera's own tone map")

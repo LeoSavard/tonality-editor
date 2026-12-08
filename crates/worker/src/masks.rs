@@ -44,7 +44,7 @@ impl Worker {
     ) -> Result<Option<tonality_engine::RgbaF32>> {
         use tonality_color::color_range::{SIZE, select};
         let range = layer.color.clone().unwrap_or_default();
-        let (width, height, bytes) = self.proxy(key, SIZE).await?;
+        let (width, height, bytes) = self.proxy(key, SIZE, true).await?;
         let proxy = tonality_engine::RgbaF32::from_f16_bytes(width, height, &bytes);
         let meta = self.cached_meta(key).await?;
         let packed =

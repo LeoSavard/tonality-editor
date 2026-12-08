@@ -528,6 +528,7 @@ pub fn info(exif: &Exif) -> RawInfo {
         exposure_intent: None,
         source_kind: SourceKind::Developed,
         source_space: Some(exif.space),
+        camera_tone_map: false,
     }
 }
 

@@ -89,6 +89,10 @@ pub struct RawInfo {
     /// From `read_extras`; `None` otherwise, and in metadata cached before it existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exposure_intent: Option<f64>,
+    /// The file carries its own local tone map (`ProfileGainTableMap`: Apple's ProRAW), which an edit turns on or
+    /// off (`EditParams::camera_tone_map`). False, and left out, for every other file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub camera_tone_map: bool,
 }
 
 impl RawInfo {
@@ -277,6 +281,7 @@ impl RawFile {
             exposure_intent: None,
             source_kind: SourceKind::Raw,
             source_space: None,
+            camera_tone_map: false,
         }
     }
 

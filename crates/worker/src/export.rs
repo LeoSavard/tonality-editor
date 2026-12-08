@@ -374,8 +374,13 @@ pub fn masks_for<'a>(
 
 /// Full-resolution linear RGB on the GPU, the orientation still to apply, and how to develop it. RAW comes
 /// from LibRaw and the demosaic; a JPEG, HEIC or TIFF was developed by whatever wrote it, so it is decoded
-/// straight to display-linear light, with a colour model standing for its own primaries.
-pub fn full_source_for(kit: &Kit, path: &Path) -> Result<(wgpu::Texture, i32, Rendering)> {
+/// straight to display-linear light, with a colour model standing for its own primaries. `tone_map`: with the tone
+/// map a linear DNG carries (`EditParams::camera_tone_map`).
+pub fn full_source_for(
+    kit: &Kit,
+    path: &Path,
+    tone_map: bool,
+) -> Result<(wgpu::Texture, i32, Rendering)> {
     if tonality_raw::decoded::is_supported(path) {
         let exif = tonality_raw::decoded::exif(path);
         let decoded = tonality_raw::decoded::decode(path, exif.orientation_flip, exif.space)?;
@@ -399,9 +404,10 @@ pub fn full_source_for(kit: &Kit, path: &Path) -> Result<(wgpu::Texture, i32, Re
         );
         let mut rendering = Rendering::of(&info);
         rendering.lens_flip = 0;
-        let d = tonality_raw::linear_dng::decode(
+        let d = tonality_raw::linear_dng::decode_with(
             path,
             kit.gpu.device.limits().max_texture_dimension_2d,
+            tone_map,
         )?;
         let img = RgbaF32 {
             width: d.width,
@@ -598,7 +604,8 @@ pub fn render(
 ) -> Result<Progress> {
     stage(tx, "decode", 0.02);
     stage(tx, "demosaic", 0.15);
-    let (mut source, flip, rendering) = full_source_for(kit, &req.path)?;
+    let (mut source, flip, rendering) =
+        full_source_for(kit, &req.path, req.edit.camera_tone_map())?;
     if let Some(retouched) = retouch(kit, &rendering, &req.edit, &source, flip) {
         stage(tx, "retouch", 0.3);
         source = retouched;

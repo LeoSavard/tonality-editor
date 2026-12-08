@@ -55,11 +55,12 @@ docs/DESIGN.md, "The develop step (process 2)" and "The decode, as the server's"
   `testdata/cache/library/`) the exposure agrees within 0.04 stop (0.8 to 0.9 before) and ΔE over 10-pixel blocks is
   1.7 to 2.7: the two decoders' own demosaic and camera colour.
 - **Waiting on the owner:**
-  1. ProRAWs already edited. Generation 7 changes every ProRAW's picture, edited or not: an edit keeps its sliders but
-     not its picture, so Exposure raised to make up for the darkness now overshoots. Either accept that, or make the
-     map a develop control like the iPhone's switch, stored in the edit. An edit made before would then read Off and
-     keep its picture, and a new one would start On. That needs the gain applied in the develop pass, in the browser
-     and on the server, instead of in the decode.
+  1. ~~ProRAWs already edited.~~ Decided (2026-12-08): an On/Off switch saved with each photo, On for a new one. Built:
+     `PROCESS_VERSION` 13, `EditParams::camera_tone_map`; an edit from before reads Off and keeps its picture. The
+     worker keeps both proxies (DESIGN.md §5). Checked: Rust tests (worker, api, raw, colour), `npm run check` and
+     `npm test`, and `web/scripts/camera-tone-map-smoke.mjs` against `./dev/serve` with a copy of the owner's ProRAW
+     (browser, worker previews and loupe follow the switch; an edit at version 12 renders Off; a Canon RAW shows no
+     switch). Listed in `dev/release/not-run.tsv`: it needs a ProRAW, and the release fixtures have none.
   2. A mosaic DNG's own `BaselineExposure` is not read: `baseline_for` prefers the file's (its comment says so), but only
      `linear_dng` passes it; LibRaw's path gives every other RAW `BASELINE_EV`, a DNG that states its own included (an
      Adobe-converted DNG, many phones' DNGs). Reading it there would change those photos' rendering (a process version

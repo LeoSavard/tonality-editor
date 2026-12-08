@@ -387,6 +387,7 @@ pub fn info(path: &Path, exif: &crate::decoded::Exif) -> Result<RawInfo, LinearD
         exposure_intent: None,
         source_kind: SourceKind::Raw,
         source_space: None,
+        camera_tone_map: camera_tone_map(&l, w as usize, h as usize).is_some(),
     })
 }
 

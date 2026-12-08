@@ -13,16 +13,23 @@ use crate::tone;
 /// The rendering an edit was made under. The core started where the full Tonalité stood, at 10. 11: Highlights
 /// below zero keeps a bright region's texture (`light_uniform`), at the owner's decision for every edit, old
 /// ones included; there are no older renderings to migrate from. 12: a RAW's Blacks and Whites at 0 sit on the
-/// cameras' points (`CAMERA_POINTS_VERSION`); an edit from before keeps its version, and with it its points.
+/// cameras' points (`CAMERA_POINTS_VERSION`); an edit from before keeps its version, and with it its points. 13: a
+/// file's own tone map (Apple's ProRAW) is on unless the edit turns it off (`CAMERA_TONE_MAP_VERSION`); an edit
+/// from before has it off, as its picture was made.
 /// Bump it when the same stored edit would render a different picture, and say how an edit from before keeps its
 /// own (docs/DESIGN.md, "Process version").
-pub const PROCESS_VERSION: u32 = 12;
+pub const PROCESS_VERSION: u32 = 13;
 
 /// From this process version, a RAW's Blacks and Whites at 0 put black and white on `CAMERA_BLACK_EV` and
 /// `CAMERA_WHITE_EV`; before it, on `DEFAULT_BLACK_EV` and `DEFAULT_WHITE_EV`. The sliders move both alike from
 /// wherever they sit (`black_ev` and `white_ev` are slider positions), so an edit keeps its look under its own
 /// version and a new one reads 0 at its start. A developed file's tones are its own (`display_tone`).
 pub const CAMERA_POINTS_VERSION: u32 = 12;
+
+/// From this process version, the tone map a file carries (`ProfileGainTableMap`: Apple's ProRAW) is applied unless
+/// the edit says otherwise (`EditParams::camera_tone_map`); before it, it is not, as the decode then never applied
+/// one. The owner's choice (2026-12-08): a switch saved with each photo, on for a new one.
+pub const CAMERA_TONE_MAP_VERSION: u32 = 13;
 
 /// An edit stored without a process version is from before there were two sets of points.
 fn unversioned() -> u32 {
@@ -133,6 +140,11 @@ pub struct EditParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub negative: Option<Negative>,
+    /// The tone map the photo's file carries (Apple's ProRAW), on or off. Absent, and left out of the serialized
+    /// edit, is what the edit's process version says (`camera_tone_map`). Nothing for a file without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub camera_tone_map: Option<bool>,
 }
 
 /// Local contrast at two scales and haze, each −100…100. Texture and Clarity: 0 leaves the picture alone, 100
@@ -516,11 +528,19 @@ impl Default for EditParams {
             defringe: None,
             lut: None,
             negative: None,
+            camera_tone_map: None,
         }
     }
 }
 
-impl EditParams {}
+impl EditParams {
+    /// Whether the tone map a file carries is applied: as the edit says, else on from `CAMERA_TONE_MAP_VERSION`
+    /// and off for an edit from before.
+    pub fn camera_tone_map(&self) -> bool {
+        self.camera_tone_map
+            .unwrap_or(self.process_version >= CAMERA_TONE_MAP_VERSION)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -3166,5 +3186,41 @@ mod tests {
             tone_of(&new, SourceKind::Developed),
             tone_of(&old, SourceKind::Developed)
         );
+    }
+
+    /// A file's own tone map (Apple's ProRAW): on for a new edit, off for one saved before process version 13, as
+    /// its picture was made; either way as the edit says once it says. Left out of a saved edit until it does.
+    #[test]
+    fn the_files_tone_map_is_on_for_a_new_edit_and_off_for_one_from_before() {
+        let new = EditParams::default();
+        assert!(new.camera_tone_map());
+        let saved = serde_json::to_value(&new).unwrap();
+        assert!(saved.get("cameraToneMap").is_none());
+
+        let mut old_json = saved.clone();
+        old_json["processVersion"] = (CAMERA_TONE_MAP_VERSION - 1).into();
+        let old: EditParams = serde_json::from_value(old_json.clone()).unwrap();
+        assert!(!old.camera_tone_map());
+        // Unversioned is from before too.
+        old_json.as_object_mut().unwrap().remove("processVersion");
+        assert!(
+            !serde_json::from_value::<EditParams>(old_json)
+                .unwrap()
+                .camera_tone_map()
+        );
+
+        let off = EditParams {
+            camera_tone_map: Some(false),
+            ..new.clone()
+        };
+        assert!(!off.camera_tone_map());
+        let saved = serde_json::to_value(&off).unwrap();
+        assert_eq!(saved["cameraToneMap"], false);
+        assert_eq!(serde_json::from_value::<EditParams>(saved).unwrap(), off);
+        let on = EditParams {
+            camera_tone_map: Some(true),
+            ..old
+        };
+        assert!(on.camera_tone_map());
     }
 }

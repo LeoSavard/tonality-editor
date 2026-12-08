@@ -98,6 +98,8 @@ export type Meta = {
 		 * which is always RAW.
 		 */
 		sourceKind?: SourceKind;
+		/** The file carries its own tone map (Apple's ProRAW), which an edit turns on or off (`cameraToneMap`). */
+		cameraToneMap?: boolean;
 	};
 };
 

@@ -106,8 +106,9 @@ pub const INGEST_GENERATION: u32 = 7;
 /// colour composed with its `AnalogBalance` and `CameraCalibration`, which is where Apple's ProRAW keeps its white;
 /// 4 the camera's exposure intent (Fujifilm's dynamic-range modes, `tonality_raw::intent`). 5 tells a RAW from a
 /// developed image by its content, not its name: a NEF first seen as `IMG_3888.jpeg` was cached as a developed
-/// image with no white balance, and every later name of the same bytes was developed green from it.
-pub const META_REVISION: u32 = 5;
+/// image with no white balance, and every later name of the same bytes was developed green from it. 6 says whether
+/// the file carries its own tone map (`RawInfo::camera_tone_map`), which the editor offers to turn off.
+pub const META_REVISION: u32 = 6;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -178,6 +179,11 @@ pub const CAMERA_GENERATION: u32 = 2;
 /// client will ask for, and `INGEST_GENERATION` whether this code would have decoded it that way.
 fn cache_generation() -> String {
     format!("pv{PROCESS_VERSION}-g{INGEST_GENERATION}")
+}
+
+/// What a cached file's name adds for a photo decoded without the tone map its file carries.
+fn plain(tone_map: bool) -> &'static str {
+    if tone_map { "" } else { "-plain" }
 }
 
 /// Drop proxies and focus masks from an earlier generation. Nothing will ever ask for those file names
@@ -300,18 +306,34 @@ impl Worker {
         self.cache.join("meta").join(format!("{key}.json"))
     }
 
-    fn proxy_path(&self, key: &str, edge: u32) -> PathBuf {
-        self.cache
-            .join("proxies")
-            .join(format!("{key}-{}-{edge}.f16", cache_generation()))
+    /// `tone_map`: with the tone map the file carries; false only for a file that carries one
+    /// (`camera_tone_map`), whose proxy without it is a decode of its own.
+    fn proxy_path(&self, key: &str, edge: u32, tone_map: bool) -> PathBuf {
+        self.cache.join("proxies").join(format!(
+            "{key}{}-{}-{edge}.f16",
+            plain(tone_map),
+            cache_generation()
+        ))
     }
 
     /// Focus-peaking mask at `edge`: max-pooled from a full-resolution measure, so it caches (and expires)
     /// alongside the proxy it overlays, keyed the same way. See docs/history/ROADMAP.md, "Focus peaking...".
-    fn focus_path(&self, key: &str, edge: u32) -> PathBuf {
-        self.cache
-            .join("focus")
-            .join(format!("{key}-{}-{edge}.png", cache_generation()))
+    fn focus_path(&self, key: &str, edge: u32, tone_map: bool) -> PathBuf {
+        self.cache.join("focus").join(format!(
+            "{key}{}-{}-{edge}.png",
+            plain(tone_map),
+            cache_generation()
+        ))
+    }
+
+    /// Whether a photo is decoded with its file's own tone map, asked `wanted`: always for a file that carries
+    /// none, so it has one proxy, not two of the same pixels.
+    async fn camera_tone_map(&self, key: &str, wanted: bool) -> bool {
+        wanted
+            || !self
+                .cached_meta(key)
+                .await
+                .is_ok_and(|m| m.info.camera_tone_map)
     }
 
     pub async fn ingest(self: &Arc<Self>, path: PathBuf) -> Result<Meta> {
@@ -441,22 +463,34 @@ impl Worker {
     /// The proxy at `edge`, if it and its focus mask are both cached. Both must exist: a proxy built before
     /// focus masks existed (or raced ahead of a concurrent focus request for the same edge) must not
     /// short-circuit past building the mask.
-    async fn cached_proxy(&self, key: &str, edge: u32) -> Option<(u32, u32, Bytes)> {
-        let found = read_proxy(&self.proxy_path(key, edge)).await?;
-        tokio::fs::try_exists(self.focus_path(key, edge))
+    async fn cached_proxy(
+        &self,
+        key: &str,
+        edge: u32,
+        tone_map: bool,
+    ) -> Option<(u32, u32, Bytes)> {
+        let found = read_proxy(&self.proxy_path(key, edge, tone_map)).await?;
+        tokio::fs::try_exists(self.focus_path(key, edge, tone_map))
             .await
             .unwrap_or(false)
             .then_some(found)
     }
 
-    /// Build (or reuse) the proxy at `edge`, building the preview size from the same decode.
-    pub async fn proxy(self: &Arc<Self>, key: &str, edge: u32) -> Result<(u32, u32, Bytes)> {
-        if let Some(found) = self.cached_proxy(key, edge).await {
+    /// Build (or reuse) the proxy at `edge`, building the preview size from the same decode. `tone_map`: with
+    /// the tone map the file carries, if it carries one (`EditParams::camera_tone_map`).
+    pub async fn proxy(
+        self: &Arc<Self>,
+        key: &str,
+        edge: u32,
+        tone_map: bool,
+    ) -> Result<(u32, u32, Bytes)> {
+        let tone_map = self.camera_tone_map(key, tone_map).await;
+        if let Some(found) = self.cached_proxy(key, edge, tone_map).await {
             return Ok(found);
         }
         // Before the global slot, so waiting for this photo's turn never occupies one of the two decoders.
         let _decoding = self.decode_guard(key).await;
-        if let Some(found) = self.cached_proxy(key, edge).await {
+        if let Some(found) = self.cached_proxy(key, edge, tone_map).await {
             return Ok(found);
         }
         let _slot = self.decode_slots.acquire().await?;
@@ -477,13 +511,19 @@ impl Worker {
         }
         let edges: Vec<(u32, PathBuf, PathBuf)> = wanted
             .into_iter()
-            .map(|e| (e, self.proxy_path(key, e), self.focus_path(key, e)))
+            .map(|e| {
+                (
+                    e,
+                    self.proxy_path(key, e, tone_map),
+                    self.focus_path(key, e, tone_map),
+                )
+            })
             .collect();
         let gpu = self.gpu.clone();
         tokio::task::spawn_blocking(move || -> Result<()> {
             let started = std::time::Instant::now();
             let largest = edges.iter().map(|(e, _, _)| *e).max().unwrap_or(edge);
-            let full = decode_full(&path, info.as_ref(), gpu.as_deref(), largest)?;
+            let full = decode_full(&path, info.as_ref(), gpu.as_deref(), largest, tone_map)?;
             // Full-resolution, on the demosaiced image, before any develop setting applies (§ ingest, not §
             // develop) — so it caches like the proxy and never has to be recomputed when a slider moves.
             let focus = tonality_engine::focus_energy(&full);
@@ -508,7 +548,7 @@ impl Worker {
             Ok(())
         })
         .await??;
-        read_proxy(&self.proxy_path(key, edge))
+        read_proxy(&self.proxy_path(key, edge, tone_map))
             .await
             .context("proxy was not written")
     }
@@ -521,12 +561,13 @@ impl Worker {
     }
 
     /// The focus-peaking mask at `edge`: PNG bytes, built (and cached) alongside the proxy at the same edge.
-    pub async fn focus(self: &Arc<Self>, key: &str, edge: u32) -> Result<Vec<u8>> {
-        let target = self.focus_path(key, edge);
+    pub async fn focus(self: &Arc<Self>, key: &str, edge: u32, tone_map: bool) -> Result<Vec<u8>> {
+        let tone_map = self.camera_tone_map(key, tone_map).await;
+        let target = self.focus_path(key, edge, tone_map);
         if let Ok(bytes) = tokio::fs::read(&target).await {
             return Ok(bytes);
         }
-        self.proxy(key, edge).await?;
+        self.proxy(key, edge, tone_map).await?;
         tokio::fs::read(&target)
             .await
             .context("focus mask was not written")
@@ -548,6 +589,7 @@ fn decode_full(
     info: Option<&RawInfo>,
     gpu: Option<&export::Kit>,
     largest: u32,
+    tone_map: bool,
 ) -> Result<tonality_engine::RgbaF32> {
     if tonality_raw::decoded::is_supported(path) {
         let (flip, space) = match info.and_then(|i| Some((i.orientation_flip, i.source_space?))) {
@@ -573,7 +615,7 @@ fn decode_full(
                     .orientation_flip
             }
         };
-        let d = tonality_raw::linear_dng::decode(path, largest)?;
+        let d = tonality_raw::linear_dng::decode_with(path, largest, tone_map)?;
         return Ok(tonality_engine::RgbaF32 {
             width: d.width,
             height: d.height,
@@ -659,6 +701,8 @@ fn write_focus_png(path: &std::path::Path, mono: &tonality_engine::Mono) -> Resu
 
 pub struct Session {
     key: String,
+    /// Decoded with the tone map the file carries (`EditParams::camera_tone_map`).
+    tone_map: bool,
     source: Arc<wgpu::Texture>,
     flip: i32,
     noise: tonality_engine::detail::Noise,
@@ -779,7 +823,8 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
             .find(|&e| e >= wanted)
             .unwrap_or(4096);
     }
-    let proxy = match w.proxy(&req.key, edge).await {
+    let tone_map = req.edit.camera_tone_map();
+    let proxy = match w.proxy(&req.key, edge, tone_map).await {
         Ok(p) => p,
         Err(e) => return internal(e),
     };
@@ -793,7 +838,7 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
     let focus = match req.overlays & overlays::PEAKING {
         0 => None,
         _ => w
-            .focus(&req.key, edge)
+            .focus(&req.key, edge, tone_map)
             .await
             .ok()
             .and_then(|png| overlays::decode_grey(&png).ok()),
@@ -845,19 +890,23 @@ fn loupe_png(
     masks: &[Option<tonality_engine::RgbaF32>],
     depth: Option<&depth::DepthMap>,
 ) -> Result<Vec<u8>> {
+    let tone_map = req.edit.camera_tone_map();
     let session = {
         let mut sessions = w.sessions.lock().unwrap();
-        sessions.iter().position(|s| s.key == req.key).map(|i| {
-            let s = sessions.remove(i);
-            let out = (s.source.clone(), s.flip, s.noise, s.rendering.clone());
-            sessions.insert(0, s);
-            out
-        })
+        sessions
+            .iter()
+            .position(|s| s.key == req.key && s.tone_map == tone_map)
+            .map(|i| {
+                let s = sessions.remove(i);
+                let out = (s.source.clone(), s.flip, s.noise, s.rendering.clone());
+                sessions.insert(0, s);
+                out
+            })
     };
     let (source, flip, noise, rendering) = match session {
         Some(s) => s,
         None => {
-            let (tex, flip, rendering) = export::full_source_for(kit, &req.path)?;
+            let (tex, flip, rendering) = export::full_source_for(kit, &req.path, tone_map)?;
             let noise = kit.detail.noise(&kit.gpu, &tex)?;
             let tex = Arc::new(tex);
             let mut sessions = w.sessions.lock().unwrap();
@@ -867,6 +916,7 @@ fn loupe_png(
                 0,
                 Session {
                     key: req.key.clone(),
+                    tone_map,
                     source: tex.clone(),
                     flip,
                     noise,
@@ -1446,7 +1496,7 @@ async fn ingest(State(w): State<Arc<Worker>>, Json(req): Json<IngestRequest>) ->
         Ok(meta) => {
             let (w2, key) = (w.clone(), meta.asset_key.clone());
             tokio::spawn(async move {
-                if let Err(e) = w2.proxy(&key, DEFAULT_EDGE).await {
+                if let Err(e) = w2.proxy(&key, DEFAULT_EDGE, true).await {
                     tracing::warn!("pre-building proxy for {key}: {e:#}");
                 }
             });
@@ -1466,6 +1516,8 @@ async fn meta(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response
 #[derive(Deserialize)]
 struct ProxyQuery {
     long_edge: Option<u32>,
+    /// `false` for the photo without the tone map its file carries (`EditParams::camera_tone_map`).
+    camera_tone_map: Option<bool>,
 }
 
 async fn proxy_handler(
@@ -1474,7 +1526,7 @@ async fn proxy_handler(
     Query(q): Query<ProxyQuery>,
 ) -> Response {
     let edge = q.long_edge.unwrap_or(DEFAULT_EDGE).clamp(256, 8192);
-    match w.proxy(&key, edge).await {
+    match w.proxy(&key, edge, q.camera_tone_map.unwrap_or(true)).await {
         Ok((width, height, bytes)) => {
             let mut h = HeaderMap::new();
             h.insert(
@@ -1493,6 +1545,7 @@ async fn proxy_handler(
 #[derive(Deserialize)]
 struct FocusQuery {
     edge: Option<u32>,
+    camera_tone_map: Option<bool>,
 }
 
 async fn camera_handler(State(w): State<Arc<Worker>>, Path(key): Path<String>) -> Response {
@@ -1516,7 +1569,7 @@ async fn focus_handler(
     Query(q): Query<FocusQuery>,
 ) -> Response {
     let edge = q.edge.unwrap_or(DEFAULT_EDGE).clamp(256, 8192);
-    match w.focus(&key, edge).await {
+    match w.focus(&key, edge, q.camera_tone_map.unwrap_or(true)).await {
         Ok(bytes) => ([("content-type", "image/png")], bytes).into_response(),
         Err(e) => internal(e),
     }
@@ -1741,20 +1794,32 @@ mod tests {
         // How the files were named before ingest had a generation of its own.
         let old = proxies.join(format!("{key}-pv{PROCESS_VERSION}-2560.f16"));
         let older = focus.join(format!("{key}-pv{PROCESS_VERSION}-g1-768.png"));
+        // A proxy without the file's tone map, from the generation before.
+        let plain = proxies.join(format!(
+            "{key}-plain-pv{PROCESS_VERSION}-g{}-2560.f16",
+            INGEST_GENERATION - 1
+        ));
         std::fs::write(&old, b"upside down").unwrap();
         std::fs::write(&older, b"upside down").unwrap();
+        std::fs::write(&plain, b"stale").unwrap();
 
         let _turn = GPU_TURN.blocking_lock();
         let w = Worker::new(tmp.path().to_path_buf()).unwrap();
         assert_ne!(
-            w.proxy_path(&key, 2560),
+            w.proxy_path(&key, 2560, true),
             old,
             "the current code must not look at the old name"
         );
-        assert_ne!(w.focus_path(&key, 768), older);
+        assert_ne!(w.focus_path(&key, 768, true), older);
+        assert_ne!(w.proxy_path(&key, 2560, false), plain);
+        assert_ne!(
+            w.proxy_path(&key, 2560, true),
+            w.proxy_path(&key, 2560, false),
+            "with and without the file's tone map are two proxies"
+        );
         assert!(
-            !old.exists() && !older.exists(),
-            "and Worker::new should have swept both"
+            !old.exists() && !older.exists() && !plain.exists(),
+            "and Worker::new should have swept them"
         );
     }
 

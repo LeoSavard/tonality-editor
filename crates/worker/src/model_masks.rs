@@ -236,7 +236,7 @@ impl Worker {
         let can_refine = ml.can_refine();
         if !self.masks_done(key) {
             // The proxy first: it takes this photo's decode turn itself, so it can't be held around it.
-            let (w, h, bytes) = self.proxy(key, DEFAULT_EDGE).await?;
+            let (w, h, bytes) = self.proxy(key, DEFAULT_EDGE, true).await?;
             // One computation per photo at a time, under a lock of its own: under the decode turn, every proxy
             // the editor asks for while the models run (seconds; minutes on a new install while they tune)
             // waited for them.
@@ -391,7 +391,7 @@ impl Worker {
         if set.refined {
             return Ok(set);
         }
-        let (w, h, bytes) = self.proxy(key, DEFAULT_EDGE).await?;
+        let (w, h, bytes) = self.proxy(key, DEFAULT_EDGE, true).await?;
         let turn = self.decode_guard(&format!("masks:{key}")).await;
         let info = self.cached_meta(key).await?.info;
         let me = self.clone();
@@ -520,7 +520,9 @@ impl Worker {
         coarse: tonality_engine::RgbaF32,
     ) -> tonality_engine::RgbaF32 {
         let made = async {
-            let (width, height, bytes) = self.proxy(key, tonality_color::color_range::SIZE).await?;
+            let (width, height, bytes) = self
+                .proxy(key, tonality_color::color_range::SIZE, true)
+                .await?;
             let proxy = tonality_engine::RgbaF32::from_f16_bytes(width, height, &bytes);
             let meta = self.cached_meta(key).await?;
             let packed = crate::export::Rendering::of(&meta.info)

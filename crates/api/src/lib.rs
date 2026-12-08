@@ -337,6 +337,17 @@ async fn meta(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response 
 #[derive(Deserialize)]
 struct ProxyQuery {
     long_edge: Option<u32>,
+    /// `false`: without the tone map the photo's file carries (`EditParams::camera_tone_map`).
+    camera_tone_map: Option<bool>,
+}
+
+/// The query a proxy or focus mask without the file's tone map adds, passed on to the worker.
+fn tone_map_query(camera_tone_map: Option<bool>) -> &'static str {
+    if camera_tone_map == Some(false) {
+        "&camera_tone_map=false"
+    } else {
+        ""
+    }
 }
 
 /// A proxy or focus mask from the worker, for a photo this user has opened.
@@ -379,10 +390,11 @@ async fn proxy(
     Query(q): Query<ProxyQuery>,
 ) -> Response {
     let edge = q.long_edge.unwrap_or(2560);
+    let plain = tone_map_query(q.camera_tone_map);
     pixels(
         &app,
         &key,
-        format!("/v1/assets/{key}/proxy?long_edge={edge}"),
+        format!("/v1/assets/{key}/proxy?long_edge={edge}{plain}"),
     )
     .await
 }
@@ -454,6 +466,7 @@ const INCOMPLETE_THUMB: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewB
 #[derive(Deserialize)]
 struct FocusQuery {
     edge: Option<u32>,
+    camera_tone_map: Option<bool>,
 }
 
 /// Focus-peaking mask: PNG bytes at the same edge as a proxy, so the client can pair them up.
@@ -463,7 +476,13 @@ async fn focus(
     Query(q): Query<FocusQuery>,
 ) -> Response {
     let edge = q.edge.unwrap_or(2560);
-    pixels(&app, &key, format!("/v1/assets/{key}/focus?edge={edge}")).await
+    let plain = tone_map_query(q.camera_tone_map);
+    pixels(
+        &app,
+        &key,
+        format!("/v1/assets/{key}/focus?edge={edge}{plain}"),
+    )
+    .await
 }
 
 /// The modules compiled into this build, by cargo feature name (docs/MODULES.md). A module adds its name here
