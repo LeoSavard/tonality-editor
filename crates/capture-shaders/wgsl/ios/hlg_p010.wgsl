@@ -22,8 +22,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   for (var k = 0u; k < 4u; k++) {
     let p = 2u * id.xy + vec2u(k % 2u, k / 2u);
     let cam = textureLoad(src, min(P.origin + p, P.in_size - vec2u(1u)), 0).rgb;
-    let e = hlg_oetf3(max(P.to_output * cam, vec3f(0.0)));
-    let ycc = ycbcr_2020(e);
+    let ycc = hlg_ycc(cam, P.to_output);
     textureStore(luma, p, vec4u(narrow_10_luma(ycc.x) << 6u, 0u, 0u, 0u));
     c += 0.25 * ycc.yz;
   }

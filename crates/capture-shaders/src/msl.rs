@@ -21,6 +21,10 @@ pub struct Translated {
     pub workgroup_size: [u32; 3],
     /// One entry per `@binding`, in order: its kind, slot and what it holds.
     pub bindings: Vec<Value>,
+    /// The bytes of each `var<workgroup>` the kernel uses, in the order of its threadgroup arguments (naga's
+    /// order of global variables), each rounded up to 16 as Metal asks: the runner sets each length with
+    /// `setThreadgroupMemoryLength(_:index:)`, as wgpu does, or the arrays have no memory.
+    pub threadgroup_memory: Vec<u32>,
 }
 
 pub fn translate(kernel: &Kernel) -> Result<Translated> {
@@ -101,6 +105,14 @@ pub fn translate(kernel: &Kernel) -> Result<Translated> {
         resources.insert(binding, target);
     }
 
+    let used = info.get_entry_point(0);
+    let threadgroup_memory = module
+        .global_variables
+        .iter()
+        .filter(|(h, g)| g.space == naga::AddressSpace::WorkGroup && !used[*h].is_empty())
+        .map(|(_, g)| module.types[g.ty].inner.size(module.to_ctx()).div_ceil(16) * 16)
+        .collect();
+
     let checks = naga::proc::BoundsCheckPolicy::Restrict;
     let options = msl::Options {
         lang_version: LANG_VERSION,
@@ -112,6 +124,15 @@ pub fn translate(kernel: &Kernel) -> Result<Translated> {
             },
         )]),
         fake_missing_bindings: false,
+        // Not zeroed: a kernel writes a workgroup array before it reads it (`ingest/rcd_tile.wgsl`), and naga zeroes
+        // one from a single invocation through a temporary the size of the array, which made the tile six times
+        // slower than the passes it replaces.
+        zero_initialize_workgroup_memory: false,
+        // wgpu's guards against hostile shaders, which these kernels are not: every loop has a fixed bound and every
+        // integer division a constant divisor. The loop counter kept Apple's compiler from unrolling the
+        // pyramid's 5 × 5 loops.
+        force_loop_bounding: false,
+        emit_int_div_checks: false,
         bounds_check_policies: naga::proc::BoundsCheckPolicies {
             index: checks,
             buffer: checks,
@@ -138,6 +159,7 @@ pub fn translate(kernel: &Kernel) -> Result<Translated> {
         function,
         workgroup_size: module.entry_points[0].workgroup_size,
         bindings,
+        threadgroup_memory,
     })
 }
 

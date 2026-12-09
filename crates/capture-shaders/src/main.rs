@@ -24,6 +24,7 @@ fn main() -> Result<()> {
                 "function": t.function,
                 "workgroupSize": t.workgroup_size,
                 "bindings": t.bindings,
+                "threadgroupMemory": t.threadgroup_memory,
             }),
         );
     }

@@ -201,6 +201,34 @@ pub const RECORDER: &[Kernel] = &[
         entry: "ios/hlg_p010.wgsl",
         name: "hlg_p010",
     },
+    Kernel {
+        entry: "ingest/rcd_conv_tile.wgsl",
+        name: "rcd_conv_tile",
+    },
+    Kernel {
+        entry: "ingest/rcd_fill.wgsl",
+        name: "rcd_fill",
+    },
+    Kernel {
+        entry: "ios/rcd_hlg_p010.wgsl",
+        name: "rcd_hlg_p010",
+    },
+    Kernel {
+        entry: "ingest/hilite_doub_assemble.wgsl",
+        name: "hilite_doub_assemble",
+    },
+    Kernel {
+        entry: "ingest/hilite_reduce_tile.wgsl",
+        name: "hilite_reduce_tile",
+    },
+    Kernel {
+        entry: "ingest/normalize_half.wgsl",
+        name: "normalize_half",
+    },
+    Kernel {
+        entry: "ios/btp2_normalize_half.wgsl",
+        name: "btp2_normalize_half",
+    },
 ];
 
 /// Parses and validates composed WGSL.

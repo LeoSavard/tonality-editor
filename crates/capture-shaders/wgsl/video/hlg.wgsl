@@ -24,6 +24,12 @@ fn ycbcr_2020(rgb: vec3f) -> vec3f {
   return vec3f(y, (rgb.b - y) / 1.8814, (rgb.r - y) / 1.4746);
 }
 
+// A developed pixel (camera RGB, white balance undone) → HLG Y′CbCr, through `to_output`
+// (`OutputParams::to_output`: camera RGB → scene-linear BT.2020, HLG's scale folded in).
+fn hlg_ycc(cam: vec3f, to_output: mat3x3f) -> vec3f {
+  return ycbcr_2020(hlg_oetf3(max(to_output * cam, vec3f(0.0))));
+}
+
 // 10-bit narrow-range code values (BT.2100 Table 9): Y′ 64 to 940, Cb and Cr 64 to 960 around 512.
 fn narrow_10_luma(y: f32) -> u32 {
   return u32(clamp(round(64.0 + 876.0 * y), 64.0, 940.0));
