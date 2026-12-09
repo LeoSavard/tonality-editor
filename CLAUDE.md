@@ -49,7 +49,10 @@ Tonalité is published as an Apache-2.0 image. Every file you add must keep that
 ## Conventions
 
 - Shaders: modules take values as arguments; only entry files (`shaders/client/*`, `shaders/server/*`) read
-  bindings. Declare dependencies with `//! requires:`.
+  bindings. Declare dependencies with `//! requires:`. An array in a uniform indexed by a value computed per pixel is
+  indexed where it is bound: a module returns the index (as `pattern_slot` does) rather than take the array by
+  value, which naga copies into every invocation's private memory (it made the ingest's normalisation seven times
+  slower on Metal).
 - Uniform structs are written once, in Rust, with `#[derive(Uniform)]`; their WGSL in `shaders/uniforms/` is
   generated (`npm run uniforms`), committed, and checked against the struct and by naga in tests.
 - Parity: `web/scripts/parity-browser.mjs` + `tonality-dev parity …`; mean ΔE2000 ≤ 0.5, p99 ≤ 2.

@@ -4,9 +4,13 @@
 //! requires: uniforms/ingest_params.wgsl
 // What the ingest passes share. Their uniform, IngestParams, is generated from crates/engine/src/ingest.rs.
 
-fn colour_at(p: vec2u, pattern: array<vec4u, 9>) -> u32 {
+// Where pixel p's colour index sits in IngestParams::pattern (6 × 6 indices, row-major, packed four to a vec4u):
+// read it as `P.pattern[k.x][k.y]` where the uniform is bound. Handing the array to a function by value
+// instead makes a private copy that is indexed at run time, which spills: on Metal it made the normalisation pass
+// seven times slower.
+fn pattern_slot(p: vec2u) -> vec2u {
   let i = (p.y % 6u) * 6u + (p.x % 6u);
-  return pattern[i / 4u][i % 4u];
+  return vec2u(i / 4u, i % 4u);
 }
 
 fn clamp_px(p: vec2i, size: vec2u) -> vec2i {
