@@ -35,6 +35,14 @@ template <size_t N> void nums(std::string &o, const char *key, const float (&v)[
   o += "],";
 }
 
+void ints(std::string &o, const char *key, const int32_t (&v)[4]) {
+  o += "\"";
+  o += key;
+  o += "\":[";
+  for (int i = 0; i < 4; i++) o += (i ? "," : "") + std::to_string(v[i]);
+  o += "],";
+}
+
 void str(std::string &o, const char *key, const char *v) {
   o += "\"";
   o += key;
@@ -84,6 +92,7 @@ const char *scw_info(void) {
   str(text, "make", i.make);
   str(text, "model", i.model);
   str(text, "lens", i.lens);
+  ints(text, "crop", i.crop);
   text += "\"color\":{";
   nums(text, "camMul", i.cam_mul);
   nums(text, "preMul", i.pre_mul);
@@ -133,6 +142,7 @@ const char *scw_mosaic(void) {
   nums(text, "black", mosaic.black);
   num(text, "white", mosaic.white);
   num(text, "period", mosaic.period);
+  ints(text, "crop", mosaic.crop);
   text += "\"pattern\":[";
   for (int y = 0; y < 6; y++)
     for (int x = 0; x < 6; x++) text += std::to_string(mosaic.pattern[y][x]) + (y == 5 && x == 5 ? "" : ",");

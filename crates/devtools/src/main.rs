@@ -337,6 +337,7 @@ fn hilite_truth(input: &std::path::Path, evs: &[f32]) -> Result<()> {
             white: m.white,
             pattern: m.pattern,
             period: m.period,
+            crop: m.crop,
         };
         ing.proxy(&gpu, &input_m, [mul[0] as f32, 1.0, mul[2] as f32], 1600)
     };
@@ -480,6 +481,7 @@ fn noise(files: &[&str]) -> Result<()> {
             white: m.white,
             pattern: m.pattern,
             period: m.period,
+            crop: m.crop,
         };
         let tex = ingest.demosaic(&gpu, &input, [mul[0] as f32, 1.0, mul[2] as f32], true)?;
         let side = 1024u32.min(tex.width()).min(tex.height());
@@ -690,6 +692,7 @@ fn ingest(input: &std::path::Path, out: &std::path::Path, long_edge: u32) -> Res
         white: m.white,
         pattern: m.pattern,
         period: m.period,
+        crop: m.crop,
     };
     let mut proxy = ingest
         .proxy(

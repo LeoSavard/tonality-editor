@@ -25,6 +25,7 @@ typedef struct sc_info {
   float iso, shutter, aperture, focal_len;
   int64_t timestamp;
   char make[64], model[64], lens[128];
+  int32_t crop[4];               /* a DNG's DefaultCrop in the visible area: x, y, width, height; width 0 for none */
 } sc_info;
 
 typedef struct sc_image {
@@ -49,10 +50,13 @@ void sc_image_free(sc_image *img);
 typedef struct sc_mosaic {
   int32_t width, height;         /* visible area, before orientation */
   uint16_t *data;                /* one sample per pixel, row-major; free with sc_mosaic_free */
-  float black[4];                /* per CFA colour index 0..3 (R, G, B, G2), raw units */
+  float black[4];                /* per CFA colour index 0..3 (R, G, B, G2), raw units; whatever varies within a
+                                    colour (a DNG's per-row or per-column deltas) is already out of `data` */
   float white;                   /* raw saturation level */
   uint8_t pattern[6][6];         /* colour index of visible (row % n, col % n): n = 6 for X-Trans, 2 for Bayer */
   int32_t period;                /* 2 or 6 */
+  int32_t crop[4];               /* the picture within it, as sc_info's: cropped after the demosaic, which needs the
+                                    pixels around it */
 } sc_mosaic;
 
 /* Copy the visible mosaic. Fails for images without a single-channel CFA (sRAW, linear DNG, Foveon). */

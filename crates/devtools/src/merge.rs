@@ -29,6 +29,7 @@ pub fn align(files: &[&str]) -> Result<()> {
                     white: m.white,
                     pattern: m.pattern,
                     period: m.period,
+                    crop: m.crop,
                 },
                 [mul[0] as f32, 1.0, mul[2] as f32],
                 1600,
@@ -173,6 +174,7 @@ fn merge_bracket(
             white: m.white,
             pattern: m.pattern,
             period: m.period,
+            crop: m.crop,
         }
     }
     // Alignment on proxies of log luminance, in the sensor's own orientation.
@@ -475,6 +477,7 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
             white: m.white,
             pattern: m.pattern,
             period: m.period,
+            crop: m.crop,
         }
     }
     let mut inputs = vec![];
@@ -908,6 +911,7 @@ pub fn stack(out: &std::path::Path, args: &[&str]) -> Result<()> {
             white: m.white,
             pattern: m.pattern,
             period: m.period,
+            crop: m.crop,
         }
     }
     let proxies: Vec<Grey> = raws

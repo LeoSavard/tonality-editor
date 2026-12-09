@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-06.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-08.
 
 ## What this repository is
 
@@ -21,6 +21,64 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 [part 2](INTEGRATION-PLAN-2.md), [part 3](INTEGRATION-PLAN-3.md), the installer). Production is an installed build
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
+
+## The DNG decode checked; its black levels and `DefaultCrop` (2026-12-08), branch `dng-black-and-crop`
+
+The owner asked for the DNG decoder's precision to be checked on DNGs from two Huawei phones (P30 and P10), ORFs from
+an Olympus E-PL5, and dpreview's sample galleries of the Ricoh GR III and the Leica M10. dpreview sits behind a
+Cloudflare check that refuses automated fetches, so one GR III and one M10 DNG from raw.pixls.us (CC0) stood in.
+
+- **How:** an independent reader written from the DNG specification (tifffile and imagecodecs for the TIFF and its
+  lossless JPEG, colour-science for CCT, Bradford and ΔE2000), compared with what the server's decode hands on at
+  each stage: LibRaw's mosaic and levels, the GPU ingest's full-resolution demosaic (averaged over 16 × 16 blocks
+  against the CFA's own samples), and the develop uniform's matrices. The tools read the owner's photos, so they are
+  kept outside the repository.
+- **Sound:** the sensor values are LibRaw's bit for bit on all 15 DNGs (uncompressed, lossless JPEG, one with a
+  `LinearizationTable`). Levels, CFA layout and orientation match the tags. The GPU demosaic is within 0.1 % per
+  channel, ΔE2000 0.06–0.15 in smooth areas (0.08–0.25 on the 47 ORFs, against LibRaw's own levels). The
+  camera-matrix path and the file-profile path each match the specification's within ΔE 0.04. The Huaweis'
+  `GainMap` opcodes are all 1.0, so leaving them out loses nothing.
+- **Decided (the owner, 2026-12-08): the camera matrix stays the default.** Both Huawei models carry the same
+  `ColorMatrix1` and `2` to the last digit, and each file's `ForwardMatrix` gives colours 1–5 ΔE2000 away (and an
+  as-shot tint of about +130 on the P30); from an A/B the owner prefers the `ColorMatrix` rendering. "(from the
+  file)" still offers the forward matrices.
+- **Fixed, the shim's black levels** (DESIGN.md §5, step 1): a level per CFA position was averaged into one, a
+  fractional level truncated, and `BlackLevelDeltaH` and `DeltaV` folded into their mean. On patched copies of a P10
+  DNG (8, 16, 24 and 32 per position) red read 26 % high and smooth areas ΔE 3.2; now ΔE 0.09, as the unpatched
+  file. No DNG in the owner's libraries (11,736 read) carries any of the three, so no photo there changes for it.
+  Test: `a_dng_black_level_is_taken_out_as_the_file_states_it`, on a DNG the test writes.
+- **Fixed, a DNG's `DefaultCrop`** (DESIGN.md §5, step 5): applied after the demosaic, on the GPU, in LibRaw's own
+  demosaic and in the browser. It removes a 2-pixel colour fringe the demosaic left on every frame's edges (blue 63–70 %
+  of its true value along the top and left, red along the bottom); every edge now reads within 1 %. The shim reads
+  the crop from the file: LibRaw moves its corner onto the CFA's period (an X100F's 16, 21 to 18, 24). Frames lose
+  their margins: 8 px on each side on the Huawei DNGs, 20–48 px in all on Adobe-converted X100F, EOS M3, D7000 and D3
+  DNGs. `INGEST_GENERATION` 7 rebuilds every cached proxy and re-reads metadata. A DNG's lens opcodes, which describe
+  the uncropped active area, are converted into the crop (`opcodes_are_converted_into_the_default_crop`: on the
+  X100F they now agree with Fujifilm's own table with no scale between them).
+- **Existing edits on DNGs** keep their normalized geometry, so a crop, mask or retouch spot moves by up to the crop's
+  margin: 8 px on the Huawei DNGs, up to 32 px (0.5 % of the frame) on an X100F's.
+- **Checked:** the reference rerun on all 15 DNGs and the patched copies: each frame is its file's `DefaultCropSize`
+  (the GR III's crop sits inside an `ActiveArea` that starts at 28, 58), every channel within 0.1 % in smooth areas,
+  and every edge within 1 % but where a blown sky is reconstructed. The GPU and LibRaw paths frame the same rectangle
+  (P10 at orientation 6, P30, X100F, D3: within a fifth of a proxy pixel). On 22 files from every maker in the test
+  set and the library, the levels `tonality-dev levels` reports are the same as `main`'s: outside DNGs that carry
+  the three cases, only the crop changes pixels. An X-Trans sensor's unused colour 3 keeps its level
+  (`an_unused_colour_keeps_the_sensor_level`): the clip level's scan takes the lowest of the four. Gates: fmt; Clippy
+  and tests, core and full; `npm run check` and `npm test`.
+- **The phone's decode:** `raw-parity` with the browser's LibRaw built from the branch: the NEF, RAF and CR2 fixtures
+  pass exactly; `xtrans-blown.dng` (X-Trans, cropped) and a P10 portrait DNG (Bayer, cropped, orientation 6) give the
+  server's proxy exactly (largest difference one half-float step) and fail only on the colour model, the gap waiting
+  on the owner since the release check of 2026-11-18 ("A DNG's embedded camera profile isn't read by the browser's
+  decode"). A phone keeps developing the uncropped frame until the browser's LibRaw is rebuilt, which every image
+  build does. A 40 MP P30 DNG is over the phone's 26 MP limit, so the server develops it.
+- **Not done:** dpreview's own GR III and M10 files, which need downloading by hand.
+- **Waiting on the owner:**
+    - **Other formats' own crops.** ORF, NEF, CR2 and the rest keep LibRaw's visible area, and with it the 2-pixel
+      fringe. LibRaw reads their makers' crops too (Olympus's `CropLeft`…, Nikon's, Canon's); applying them, or
+      trimming two pixels, is a change of frame for most of the libraries.
+    - **`BaselineExposure`** is not read on the LibRaw path (GR III −0.51, M10 −0.78, the Huaweis 0); the linear-DNG
+      path takes it in place of `BASELINE_EV`. Which reading is right is open.
+    - **Adobe profiles' tables** (`HueSatMap`, `LookTable`) weren't checked against an independent implementation.
 
 ## Tonalité 0.1.2 (2026-12-06)
 

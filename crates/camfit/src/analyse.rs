@@ -566,7 +566,7 @@ fn prepare(
     // else lensfun's — and lensfun's only for sensor data.
     let lens_tags = et.lens_tags(&path).map_err(|e| fail("settings", e))?;
     let sensor = info.sensor_size();
-    let lens = tonality_raw::lens::from_tags(&lens_tags, sensor).or_else(|| {
+    let lens = tonality_raw::lens::from_tags(&lens_tags, info.frame()).or_else(|| {
         if !matches!(
             info.sensor,
             tonality_raw::SensorKind::Bayer | tonality_raw::SensorKind::XTrans
@@ -883,6 +883,7 @@ pub(crate) fn render_edit(
         white: m.white,
         pattern: m.pattern,
         period: m.period,
+        crop: m.crop,
     };
     let mut proxy = ingest
         .proxy(&gpu, &input, [mul[0] as f32, 1.0, mul[2] as f32], edge)?
@@ -971,6 +972,7 @@ fn measure(
         white: m.white,
         pattern: m.pattern,
         period: m.period,
+        crop: m.crop,
     };
     let proxy = ingest
         .proxy(

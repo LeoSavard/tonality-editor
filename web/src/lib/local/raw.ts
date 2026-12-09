@@ -20,6 +20,8 @@ export type RawInfo = {
 	make: string;
 	model: string;
 	lens: string;
+	/** A DNG's DefaultCrop in the visible area (`width` × `height`): x, y, width, height; width 0 for none. */
+	crop?: [number, number, number, number];
 	color: unknown;
 };
 

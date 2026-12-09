@@ -49,6 +49,10 @@ pub struct MosaicInput<'a> {
     /// Colour index (0 R, 1 G, 2 B, 3 G2) of `(row % period, col % period)`.
     pub pattern: [[u8; 6]; 6],
     pub period: u32,
+    /// The picture within the mosaic, `[x, y, width, height]` (a DNG's `DefaultCrop`, `tonality_raw::Mosaic::crop`):
+    /// the demosaic runs on the whole mosaic, which gives the pixels at the crop's edge their neighbours, and keeps
+    /// this. `None` keeps everything.
+    pub crop: Option<[u32; 4]>,
 }
 
 use wgpu::TextureFormat as F;
@@ -122,6 +126,23 @@ fn clip_level(m: &MosaicInput) -> f32 {
     let blk = m.black.iter().copied().fold(f32::MAX, f32::min);
     let white_obs = ((max as f32 - blk) / (m.white - blk)).min(1.0);
     ingest_clip(white_obs, clip_threshold(&tops))
+}
+
+/// The part of the demosaic's output that is the crop, `[x, y, width, height]` in that output, or `None` for all of
+/// it. The output starts at the mosaic's `offset` (the phase crop) and has one pixel per `scale` × `scale` block of
+/// the mosaic (3 for an X-Trans proxy), so the crop keeps the output pixels whose block lies inside it.
+fn crop_region(
+    crop: Option<[u32; 4]>,
+    offset: [u32; 2],
+    scale: u32,
+    out: [u32; 2],
+) -> Option<[u32; 4]> {
+    let [x, y, w, h] = crop?;
+    let first = |c: u32, i: usize| c.saturating_sub(offset[i]).div_ceil(scale);
+    let end = |c: u32, i: usize| (c.saturating_sub(offset[i]) / scale).min(out[i]);
+    let (x0, y0, x1, y1) = (first(x, 0), first(y, 1), end(x + w, 0), end(y + h, 1));
+    let region = [x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)];
+    (region[2] > 0 && region[3] > 0 && region != [0, 0, out[0], out[1]]).then_some(region)
 }
 
 fn phase(m: &MosaicInput) -> Result<(u32, u32, u32, u32, u32)> {
@@ -258,7 +279,7 @@ impl Ingest {
         self.downsample_and_read(gpu, rgb, long_edge)
     }
 
-    /// Full demosaic to an RGBA16F texture: camera-native linear RGB, alpha = clip coverage.
+    /// Full demosaic to an RGBA16F texture: camera-native linear RGB, alpha = clip coverage, cropped to `m.crop`.
     /// `full_xtrans` is reserved for the full-resolution X-Trans path; today X-Trans is binned 3×3.
     pub fn demosaic(
         &self,
@@ -476,6 +497,27 @@ impl Ingest {
             );
             out
         };
+        // The crop, now that every pixel in it was demosaiced with its neighbours.
+        let scale = if sensor == 1 { 3 } else { 1 };
+        let rgb = match crop_region(m.crop, [ox, oy], scale, [rgb.width(), rgb.height()]) {
+            Some([x, y, w, h]) => {
+                let out = texture(gpu, w, h, F::Rgba16Float);
+                enc.copy_texture_to_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        origin: wgpu::Origin3d { x, y, z: 0 },
+                        ..rgb.as_image_copy()
+                    },
+                    out.as_image_copy(),
+                    wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                out
+            }
+            None => rgb,
+        };
         gpu.queue.submit([enc.finish()]);
         Ok(rgb)
     }
@@ -592,6 +634,7 @@ mod tests {
                 white,
                 pattern,
                 period,
+                crop: None,
             };
             let out = ing.demosaic(gpu, &m, [2.0, 1.0, 1.5], false).unwrap();
             let img = crate::read_rgba16(gpu, &out).unwrap();
@@ -640,6 +683,7 @@ mod tests {
                 [2, 3, 2, 3, 2, 3],
             ],
             period: 2,
+            crop: None,
         };
         let (ox, oy, w, h, sensor) = phase(&m).unwrap();
         assert_eq!((ox, oy, w, h, sensor), (1, 0, 2, 4, 0));
@@ -686,9 +730,35 @@ mod tests {
                 white,
                 pattern,
                 period: 2,
+                crop: None,
             })
         };
         assert_eq!(clip(16383.0), 0.98);
         assert_eq!(clip(15800.0), 0.943_632_84);
+    }
+
+    /// A DNG's `DefaultCrop` in the demosaic's output: a P30's (8, 8, 7280 × 5456 of 7296 × 5472) on a BGGR
+    /// mosaic, whose output starts one pixel in (the RGGB phase), keeps exactly 7280 × 5456 from (7, 7).
+    #[test]
+    fn the_crop_lands_on_the_demosaic_output() {
+        let out = [7294, 5470];
+        assert_eq!(
+            crop_region(Some([8, 8, 7280, 5456]), [1, 1], 1, out),
+            Some([7, 7, 7280, 5456])
+        );
+        // No crop, and a crop that is the whole output, keep everything.
+        assert_eq!(crop_region(None, [1, 1], 1, out), None);
+        assert_eq!(crop_region(Some([1, 1, 7294, 5470]), [1, 1], 1, out), None);
+        // A crop from the mosaic's corner loses the column and row the phase dropped, and no more.
+        assert_eq!(
+            crop_region(Some([0, 0, 7000, 5000]), [1, 1], 1, out),
+            Some([0, 0, 6999, 4999])
+        );
+        // X-Trans proxies bin 3 × 3: an X100F's (16, 21, 6000 × 4000) with the block phase at (2, 0) keeps the
+        // blocks wholly inside, 1,999 × 1,333 of them.
+        assert_eq!(
+            crop_region(Some([16, 21, 6000, 4000]), [2, 0], 3, [2015, 1346]),
+            Some([5, 7, 1999, 1333])
+        );
     }
 }

@@ -298,7 +298,12 @@ IngestGeneration` (`crates/engine/src/ingest.rs`):
 
 1. **Open** with LibRaw (`open_file`, `unpack`), reading `black` and `cblack`, `maximum`, `cam_mul`, `pre_mul`,
    `rgb_cam`, the DNG's ColorMatrix1 and 2 with their illuminants, the CFA's `filters` or `xtrans`, `flip`, the ISO
-   and the lens.
+   and the lens. A DNG's black level is taken as the file states it (`sc_get_mosaic` in
+   `crates/libraw-sys/shim/shim.cpp`): a fractional level from LibRaw's float copies (its integers truncate 16.5
+   to 16), a level per CFA position (`BlackLevelRepeatDim`), and `BlackLevelDeltaH` and `DeltaV`, a level per column
+   and per row, which the shim reads from the file because LibRaw keeps only their mean. Each CFA colour's level goes
+   to the ingest; whatever varies within a colour is taken out of the samples, rounded to the nearest unit. The
+   browser's LibRaw build compiles the same shim.
 2. **Upload** the CFA to the GPU as `r16uint`.
 3. **Normalize** (`ingest/normalize.wgsl`): subtract each site's black level, and scale to [0, 1] at the sensor's
    saturation. On a Bayer sensor, a sample far above all four same-colour neighbours two pixels away is a hot pixel,
@@ -317,6 +322,13 @@ IngestGeneration` (`crates/engine/src/ingest.rs`):
    camera-native linear RGB, which the client's white balance expects. X-Trans: for a proxy, each 3×3 block becomes
    one pixel (`ingest/xtrans_bin.wgsl`); a full-resolution export uses LibRaw's own Markesteijn demosaic
    (`crates/worker/src/export.rs`).
+
+   **A DNG is then cropped to its `DefaultCrop`**, the picture its maker framed, after the demosaic rather than
+   before it: the margin around the crop is there so that the pixels at its edge have neighbours. Without it the
+   outer two rows and columns of an RCD demosaic lose about a third of their blue (top and left) or red (bottom and
+   right). The metadata's width and height are the crop's (`RawInfo::crop` says where it sits), LibRaw's own demosaic
+   is cropped the same way after its rotation, and a DNG's lens opcodes, which describe the uncropped active area,
+   are converted into the crop (`tonality_raw::lens::Frame`). Other formats keep LibRaw's visible area.
 6. **Mark the clipped pixels**: alpha is 1 where any sample under the pixel was at or above the clip level.
 7. **Orient** the result by the EXIF `flip`.
 8. **Keep the full resolution on the GPU** (45 MP in RGBA16F is about 360 MB) for loupe tiles. The worker keeps the
