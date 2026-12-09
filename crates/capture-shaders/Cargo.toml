@@ -1,0 +1,27 @@
+# Part of Tonalité NLE, by LeoSavard on GitHub.
+[package]
+name = "nle-shaders"
+description = "This project's WGSL beside Tonalité's: composition, uniforms, and the iPhone's Metal (MSL by naga)"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "nle-msl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+bytemuck = { version = "1", features = ["derive"] }
+naga = { version = "=30.0.1", features = ["wgsl-in", "msl-out"] }
+serde_json = "1"
+tonality-shaders = { path = "../../third_party/tonality/crates/shaders" }
+tonality-uniform = { path = "../../third_party/tonality/crates/uniform" }
+
+[dev-dependencies]
+pollster = "0.4"
+tonality-color = { path = "../../third_party/tonality/crates/color" }
+tonality-engine = { path = "../../third_party/tonality/crates/engine" }
+wgpu = "30.0.1"

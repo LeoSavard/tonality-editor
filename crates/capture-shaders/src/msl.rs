@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité NLE, by LeoSavard on GitHub.
+//! WGSL → MSL for one compute kernel, with the binding table the Swift runner needs: each `@binding` gets the
+//! next Metal buffer, texture or sampler slot of its kind, in binding order. naga is set up as wgpu sets it up
+//! for Metal (explicit bindings, `Restrict` bounds checks), so a kernel behaves on the iPhone as it does under
+//! wgpu on a Mac.
+
+use crate::Kernel;
+use anyhow::{Context, Result, anyhow, bail};
+use naga::back::msl;
+use serde_json::{Value, json};
+
+/// Metal Shading Language version the kernels are written for (iOS 16 and macOS 13 onwards).
+pub const LANG_VERSION: (u8, u8) = (3, 0);
+
+/// A kernel in MSL, and how to call it.
+pub struct Translated {
+    pub source: String,
+    /// The `kernel` function's name in `source`.
+    pub function: String,
+    pub workgroup_size: [u32; 3],
+    /// One entry per `@binding`, in order: its kind, slot and what it holds.
+    pub bindings: Vec<Value>,
+}
+
+pub fn translate(kernel: &Kernel) -> Result<Translated> {
+    let (mut module, _) = crate::module(kernel.entry)?;
+    if module.entry_points.len() != 1 {
+        bail!("{}: one entry point expected", kernel.entry);
+    }
+    module.entry_points[0].name = kernel.name.to_string();
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::default(),
+    )
+    .validate(&module)
+    .map_err(|e| anyhow!("{}: {e:?}", kernel.entry))?;
+
+    let mut resources = msl::BindingMap::default();
+    let mut bindings = Vec::new();
+    let (mut buffers, mut textures, mut samplers) = (0u8, 0u8, 0u8);
+    let mut globals: Vec<_> = module
+        .global_variables
+        .iter()
+        .filter_map(|(_, g)| g.binding.map(|b| (b, g)))
+        .collect();
+    globals.sort_by_key(|(b, _)| (b.group, b.binding));
+    for (binding, g) in globals {
+        if binding.group != 0 {
+            bail!("{}: only group 0 is bound", kernel.entry);
+        }
+        let ty = &module.types[g.ty];
+        let mut target = msl::BindTarget::default();
+        let entry = match (&g.space, &ty.inner) {
+            (naga::AddressSpace::Uniform, _) => {
+                target.buffer = Some(buffers);
+                buffers += 1;
+                json!({"kind": "uniform", "type": ty.name, "size": ty.inner.size(module.to_ctx())})
+            }
+            (naga::AddressSpace::Storage { access }, _) => {
+                target.buffer = Some(buffers);
+                target.mutable = access.contains(naga::StorageAccess::STORE);
+                buffers += 1;
+                json!({"kind": "storage", "writes": target.mutable})
+            }
+            (naga::AddressSpace::Handle, naga::TypeInner::Image { class, .. }) => {
+                target.texture = Some(textures);
+                textures += 1;
+                match class {
+                    naga::ImageClass::Storage { format, access } => json!({
+                        "kind": "storage_texture",
+                        "format": format!("{format:?}"),
+                        "writes": access.contains(naga::StorageAccess::STORE),
+                    }),
+                    naga::ImageClass::Sampled { kind, .. } => {
+                        json!({"kind": "texture", "sample": format!("{kind:?}")})
+                    }
+                    other => bail!("{}: {other:?} is not bound by the runner", kernel.entry),
+                }
+            }
+            (naga::AddressSpace::Handle, naga::TypeInner::Sampler { .. }) => {
+                target.sampler = Some(msl::BindSamplerTarget::Resource(samplers));
+                samplers += 1;
+                json!({"kind": "sampler"})
+            }
+            (space, inner) => bail!("{}: {space:?} {inner:?} is not bound", kernel.entry),
+        };
+        let slot = target
+            .buffer
+            .or(target.texture)
+            .or(match target.sampler {
+                Some(msl::BindSamplerTarget::Resource(s)) => Some(s),
+                _ => None,
+            })
+            .context("no slot")?;
+        let mut entry = entry;
+        entry["binding"] = json!(binding.binding);
+        entry["name"] = json!(g.name);
+        entry["slot"] = json!(slot);
+        bindings.push(entry);
+        resources.insert(binding, target);
+    }
+
+    let checks = naga::proc::BoundsCheckPolicy::Restrict;
+    let options = msl::Options {
+        lang_version: LANG_VERSION,
+        per_entry_point_map: msl::EntryPointResourceMap::from([(
+            kernel.name.to_string(),
+            msl::EntryPointResources {
+                resources,
+                ..Default::default()
+            },
+        )]),
+        fake_missing_bindings: false,
+        bounds_check_policies: naga::proc::BoundsCheckPolicies {
+            index: checks,
+            buffer: checks,
+            image_load: checks,
+            binding_array: naga::proc::BoundsCheckPolicy::Unchecked,
+        },
+        ..Default::default()
+    };
+    let pipeline = msl::PipelineOptions {
+        entry_point: Some((naga::ShaderStage::Compute, kernel.name.to_string())),
+        ..Default::default()
+    };
+    let (body, out) = msl::write_string(&module, &info, &options, &pipeline)
+        .map_err(|e| anyhow!("{}: {e:?}", kernel.entry))?;
+    let function = out
+        .entry_point_names
+        .into_iter()
+        .next()
+        .context("no entry point")?
+        .map_err(|e| anyhow!("{}: {e:?}", kernel.entry))?;
+    let source = header(kernel)? + &body;
+    Ok(Translated {
+        source,
+        function,
+        workgroup_size: module.entry_points[0].workgroup_size,
+        bindings,
+    })
+}
+
+/// The MSL's opening comment: every licence of the files it was translated from, then each file's own notice,
+/// which hold for the translation too (a translation of vkdt's BSD-2-Clause code keeps its copyright and
+/// licence).
+fn header(kernel: &Kernel) -> Result<String> {
+    let files = crate::files(kernel.entry)?;
+    let mut licences: Vec<String> = Vec::new();
+    for f in &files {
+        for id in crate::licence(f)?.split(" AND ") {
+            if !licences.iter().any(|l| l == id) {
+                licences.push(id.to_string());
+            }
+        }
+    }
+    let mut out = format!(
+        "// SPDX-License-Identifier: {}\n\
+         // Part of Tonalité NLE, by LeoSavard on GitHub: translated by naga from `{}` and the files it requires\n\
+         // (crates/nle-shaders, `nle-msl`); do not edit. Their notices follow, and hold for this translation.\n",
+        licences.join(" AND "),
+        kernel.entry
+    );
+    for f in &files {
+        out.push_str(&format!("//\n// ---- {f}\n"));
+        for line in crate::notice(f)? {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    Ok(out)
+}
