@@ -147,88 +147,111 @@ fn add(
     Ok(())
 }
 
-/// A compute kernel the iPhone runs: its WGSL entry file and the name its MSL function gets.
+/// A compute kernel the iPhone runs: its WGSL entry file, the name its MSL function gets, and the values of the
+/// entry's pipeline-overridable constants (`override`) where they are not the entry's defaults. One entry gives
+/// several kernels this way: the output in each chroma layout, and each of the tiled develop's optimisations
+/// switched off, to measure what it saves (`ingest/rcd_conv_tile.wgsl`).
 #[derive(Clone, Copy, Debug)]
 pub struct Kernel {
     pub entry: &'static str,
     pub name: &'static str,
+    pub constants: &'static [(&'static str, f64)],
 }
 
-/// The open-gate recorder's kernels, in the order a frame meets them: this project's unpacking, Tonalité's
-/// ingest (normalisation, highlight reconstruction, RCD demosaic), this project's output.
+impl Kernel {
+    const fn new(entry: &'static str, name: &'static str) -> Kernel {
+        Kernel {
+            entry,
+            name,
+            constants: &[],
+        }
+    }
+
+    const fn with(
+        entry: &'static str,
+        name: &'static str,
+        constants: &'static [(&'static str, f64)],
+    ) -> Kernel {
+        Kernel {
+            entry,
+            name,
+            constants,
+        }
+    }
+}
+
+/// The open-gate recorder's kernels. Tonalité's passes, in the order a frame meets them: this project's unpacking,
+/// Tonalité's ingest (normalisation, highlight reconstruction, RCD demosaic), this project's output in each chroma
+/// layout (`hlg_p010` 4:2:0 for HEVC, `hlg_p210` 4:2:2 and `hlg_p410` 4:4:4 for ProRes). Then the tiles, which do
+/// the same to the bit with less memory traffic, and their variants: `_wide` writes RCD's discriminator and low-pass
+/// at every pixel (`RCD_PACKED` off), `_direct` computes each pixel's discriminators from its own samples
+/// (`RCD_SHARED_TAPS` off).
 pub const RECORDER: &[Kernel] = &[
-    Kernel {
-        entry: "ios/btp2_mosaic.wgsl",
-        name: "btp2_mosaic",
-    },
-    Kernel {
-        entry: "ingest/normalize.wgsl",
-        name: "ingest_normalize",
-    },
-    Kernel {
-        entry: "ingest/hilite_half.wgsl",
-        name: "hilite_half",
-    },
-    Kernel {
-        entry: "ingest/hilite_reduce.wgsl",
-        name: "hilite_reduce",
-    },
-    Kernel {
-        entry: "ingest/hilite_assemble.wgsl",
-        name: "hilite_assemble",
-    },
-    Kernel {
-        entry: "ingest/hilite_doub.wgsl",
-        name: "hilite_doub",
-    },
-    Kernel {
-        entry: "ingest/rcd_conv.wgsl",
-        name: "rcd_conv",
-    },
-    Kernel {
-        entry: "ingest/rcd_green.wgsl",
-        name: "rcd_green",
-    },
-    Kernel {
-        entry: "ingest/rcd_rb_diag.wgsl",
-        name: "rcd_rb_diag",
-    },
-    Kernel {
-        entry: "ingest/rcd_rb_green.wgsl",
-        name: "rcd_rb_green",
-    },
-    Kernel {
-        entry: "ios/hlg_p010.wgsl",
-        name: "hlg_p010",
-    },
-    Kernel {
-        entry: "ingest/rcd_conv_tile.wgsl",
-        name: "rcd_conv_tile",
-    },
-    Kernel {
-        entry: "ingest/rcd_fill.wgsl",
-        name: "rcd_fill",
-    },
-    Kernel {
-        entry: "ios/rcd_hlg_p010.wgsl",
-        name: "rcd_hlg_p010",
-    },
-    Kernel {
-        entry: "ingest/hilite_doub_assemble.wgsl",
-        name: "hilite_doub_assemble",
-    },
-    Kernel {
-        entry: "ingest/hilite_reduce_tile.wgsl",
-        name: "hilite_reduce_tile",
-    },
-    Kernel {
-        entry: "ingest/normalize_half.wgsl",
-        name: "normalize_half",
-    },
-    Kernel {
-        entry: "ios/btp2_normalize_half.wgsl",
-        name: "btp2_normalize_half",
-    },
+    Kernel::new("ios/btp2_mosaic.wgsl", "btp2_mosaic"),
+    Kernel::new("ingest/normalize.wgsl", "ingest_normalize"),
+    Kernel::new("ingest/hilite_half.wgsl", "hilite_half"),
+    Kernel::new("ingest/hilite_reduce.wgsl", "hilite_reduce"),
+    Kernel::new("ingest/hilite_assemble.wgsl", "hilite_assemble"),
+    Kernel::new("ingest/hilite_doub.wgsl", "hilite_doub"),
+    Kernel::new("ingest/rcd_conv.wgsl", "rcd_conv"),
+    Kernel::new("ingest/rcd_green.wgsl", "rcd_green"),
+    Kernel::new("ingest/rcd_rb_diag.wgsl", "rcd_rb_diag"),
+    Kernel::new("ingest/rcd_rb_green.wgsl", "rcd_rb_green"),
+    Kernel::new("ios/hlg_biplanar.wgsl", "hlg_p010"),
+    Kernel::with("ios/hlg_biplanar.wgsl", "hlg_p210", &[("CHROMA", 1.0)]),
+    Kernel::with("ios/hlg_biplanar.wgsl", "hlg_p410", &[("CHROMA", 2.0)]),
+    Kernel::new("ingest/rcd_conv_tile.wgsl", "rcd_conv_tile"),
+    Kernel::with(
+        "ingest/rcd_conv_tile.wgsl",
+        "rcd_conv_tile_wide",
+        &[("RCD_PACKED", 0.0)],
+    ),
+    Kernel::with(
+        "ingest/rcd_conv_tile.wgsl",
+        "rcd_conv_tile_direct",
+        &[("RCD_SHARED_TAPS", 0.0)],
+    ),
+    Kernel::with(
+        "ingest/rcd_conv_tile.wgsl",
+        "rcd_conv_tile_wide_direct",
+        &[("RCD_PACKED", 0.0), ("RCD_SHARED_TAPS", 0.0)],
+    ),
+    Kernel::new("ingest/rcd_fill.wgsl", "rcd_fill"),
+    Kernel::with(
+        "ingest/rcd_fill.wgsl",
+        "rcd_fill_wide",
+        &[("RCD_PACKED", 0.0)],
+    ),
+    Kernel::new("ios/rcd_hlg_biplanar.wgsl", "rcd_hlg_p010"),
+    Kernel::with(
+        "ios/rcd_hlg_biplanar.wgsl",
+        "rcd_hlg_p210",
+        &[("CHROMA", 1.0)],
+    ),
+    Kernel::with(
+        "ios/rcd_hlg_biplanar.wgsl",
+        "rcd_hlg_p410",
+        &[("CHROMA", 2.0)],
+    ),
+    Kernel::with(
+        "ios/rcd_hlg_biplanar.wgsl",
+        "rcd_hlg_p010_wide",
+        &[("RCD_PACKED", 0.0)],
+    ),
+    Kernel::with(
+        "ios/rcd_hlg_biplanar.wgsl",
+        "rcd_hlg_p210_wide",
+        &[("CHROMA", 1.0), ("RCD_PACKED", 0.0)],
+    ),
+    Kernel::with(
+        "ios/rcd_hlg_biplanar.wgsl",
+        "rcd_hlg_p410_wide",
+        &[("CHROMA", 2.0), ("RCD_PACKED", 0.0)],
+    ),
+    Kernel::new("ingest/hilite_doub_assemble.wgsl", "hilite_doub_assemble"),
+    Kernel::new("ingest/hilite_reduce_tile.wgsl", "hilite_reduce_tile"),
+    Kernel::new("ingest/normalize_half.wgsl", "normalize_half"),
+    Kernel::new("ios/btp2_normalize_half.wgsl", "btp2_normalize_half"),
 ];
 
 /// Parses and validates composed WGSL.

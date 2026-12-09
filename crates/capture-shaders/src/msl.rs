@@ -27,23 +27,53 @@ pub struct Translated {
     pub threadgroup_memory: Vec<u32>,
 }
 
+fn validate(module: &naga::Module, entry: &str) -> Result<naga::valid::ModuleInfo> {
+    naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::default(),
+    )
+    .validate(module)
+    .map_err(|e| anyhow!("{entry}: {e:?}"))
+}
+
 pub fn translate(kernel: &Kernel) -> Result<Translated> {
     let (mut module, _) = crate::module(kernel.entry)?;
     if module.entry_points.len() != 1 {
         bail!("{}: one entry point expected", kernel.entry);
     }
     module.entry_points[0].name = kernel.name.to_string();
-    let info = naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::default(),
-    )
-    .validate(&module)
-    .map_err(|e| anyhow!("{}: {e:?}", kernel.entry))?;
+    let info = validate(&module, kernel.entry)?;
+    // The bindings are those the entry declares, whatever its constants leave unused, so that every kernel made
+    // from one entry is called alike.
+    let declared = module.clone();
+    let (module, info) = if module.overrides.is_empty() {
+        if !kernel.constants.is_empty() {
+            bail!("{}: has no overrides to set", kernel.entry);
+        }
+        (module, info)
+    } else {
+        let mut constants = naga::back::PipelineConstants::default();
+        for (name, value) in kernel.constants {
+            constants.insert(name.to_string(), *value);
+        }
+        let (module, _) = naga::back::pipeline_constants::process_overrides(
+            &module,
+            &info,
+            Some((naga::ShaderStage::Compute, kernel.name)),
+            &constants,
+        )
+        .map_err(|e| anyhow!("{} {:?}: {e}", kernel.entry, kernel.constants))?;
+        let mut module = module.into_owned();
+        prune(&mut module);
+        naga::compact::compact(&mut module, naga::compact::KeepUnused::No);
+        let info = validate(&module, kernel.entry)?;
+        (module, info)
+    };
 
     let mut resources = msl::BindingMap::default();
     let mut bindings = Vec::new();
     let (mut buffers, mut textures, mut samplers) = (0u8, 0u8, 0u8);
-    let mut globals: Vec<_> = module
+    let mut globals: Vec<_> = declared
         .global_variables
         .iter()
         .filter_map(|(_, g)| g.binding.map(|b| (b, g)))
@@ -53,13 +83,13 @@ pub fn translate(kernel: &Kernel) -> Result<Translated> {
         if binding.group != 0 {
             bail!("{}: only group 0 is bound", kernel.entry);
         }
-        let ty = &module.types[g.ty];
+        let ty = &declared.types[g.ty];
         let mut target = msl::BindTarget::default();
         let entry = match (&g.space, &ty.inner) {
             (naga::AddressSpace::Uniform, _) => {
                 target.buffer = Some(buffers);
                 buffers += 1;
-                json!({"kind": "uniform", "type": ty.name, "size": ty.inner.size(module.to_ctx())})
+                json!({"kind": "uniform", "type": ty.name, "size": ty.inner.size(declared.to_ctx())})
             }
             (naga::AddressSpace::Storage { access }, _) => {
                 target.buffer = Some(buffers);
@@ -163,6 +193,87 @@ pub fn translate(kernel: &Kernel) -> Result<Translated> {
     })
 }
 
+/// Replaces each `if` whose condition the pipeline constants decided with the branch taken, so that what the
+/// other branch alone uses (a workgroup array above all, whose memory a kernel is given whether it runs or not)
+/// is left out by the compaction that follows.
+fn prune(module: &mut naga::Module) {
+    let (constants, globals) = (&module.constants, &module.global_expressions);
+    let known = |exprs: &naga::Arena<naga::Expression>, h: naga::Handle<naga::Expression>| {
+        let literal = match exprs[h] {
+            naga::Expression::Constant(c) => &globals[constants[c].init],
+            ref e => e,
+        };
+        match *literal {
+            naga::Expression::Literal(naga::Literal::Bool(b)) => Some(b),
+            _ => None,
+        }
+    };
+    fn block(
+        b: &mut naga::Block,
+        exprs: &naga::Arena<naga::Expression>,
+        known: &dyn Fn(
+            &naga::Arena<naga::Expression>,
+            naga::Handle<naga::Expression>,
+        ) -> Option<bool>,
+    ) {
+        for (statement, span) in std::mem::take(b).span_into_iter() {
+            let statement = match statement {
+                naga::Statement::If {
+                    condition,
+                    mut accept,
+                    mut reject,
+                } => {
+                    block(&mut accept, exprs, known);
+                    block(&mut reject, exprs, known);
+                    match known(exprs, condition) {
+                        Some(true) => naga::Statement::Block(accept),
+                        Some(false) => naga::Statement::Block(reject),
+                        None => naga::Statement::If {
+                            condition,
+                            accept,
+                            reject,
+                        },
+                    }
+                }
+                naga::Statement::Block(mut inner) => {
+                    block(&mut inner, exprs, known);
+                    naga::Statement::Block(inner)
+                }
+                naga::Statement::Loop {
+                    mut body,
+                    mut continuing,
+                    break_if,
+                } => {
+                    block(&mut body, exprs, known);
+                    block(&mut continuing, exprs, known);
+                    naga::Statement::Loop {
+                        body,
+                        continuing,
+                        break_if,
+                    }
+                }
+                naga::Statement::Switch {
+                    selector,
+                    mut cases,
+                } => {
+                    for case in &mut cases {
+                        block(&mut case.body, exprs, known);
+                    }
+                    naga::Statement::Switch { selector, cases }
+                }
+                other => other,
+            };
+            b.push(statement, span);
+        }
+    }
+    for (_, f) in module.functions.iter_mut() {
+        block(&mut f.body, &f.expressions, &known);
+    }
+    for e in &mut module.entry_points {
+        block(&mut e.function.body, &e.function.expressions, &known);
+    }
+}
+
 /// The MSL's opening comment: every licence of the files it was translated from, then each file's own notice,
 /// which hold for the translation too (a translation of vkdt's BSD-2-Clause code keeps its copyright and
 /// licence).
@@ -179,9 +290,14 @@ fn header(kernel: &Kernel) -> Result<String> {
     let mut out = format!(
         "// SPDX-License-Identifier: {}\n\
          // Part of Tonalité NLE, by LeoSavard on GitHub: translated by naga from `{}` and the files it requires\n\
-         // (crates/nle-shaders, `nle-msl`); do not edit. Their notices follow, and hold for this translation.\n",
+         // (crates/nle-shaders, `nle-msl`){}; do not edit. Their notices follow, and hold for this translation.\n",
         licences.join(" AND "),
-        kernel.entry
+        kernel.entry,
+        kernel
+            .constants
+            .iter()
+            .map(|(name, value)| format!(", with {name} = {value}"))
+            .collect::<String>()
     );
     for f in &files {
         out.push_str(&format!("//\n// ---- {f}\n"));
