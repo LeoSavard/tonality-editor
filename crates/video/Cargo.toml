@@ -1,0 +1,20 @@
+# Part of Tonalité NLE, by LeoSavard on GitHub.
+[package]
+name = "nle"
+description = "Tonalité NLE prototype: the server, its media library, proxies, projects and exports"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
