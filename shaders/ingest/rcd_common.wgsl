@@ -24,6 +24,12 @@ fn rcd_rb_texel(q: vec2i) -> vec2i {
   return vec2i(q.x / 2, q.y);
 }
 
+// Where pixel `q`'s discriminator and low-pass green are: `rcd_rb_texel(q)` when `packed`, else `q` itself, in a
+// texture as large as the frame (0 at green pixels), as rcd_conv_tile.wgsl writes them with `RCD_PACKED` false.
+fn rcd_pqlp_texel(q: vec2i, packed: bool) -> vec2i {
+  return select(q, rcd_rb_texel(q), packed);
+}
+
 fn discriminator(c: f32, n: f32) -> f32 {
   return select(c, n, abs(0.5 - c) < abs(0.5 - n));
 }

@@ -11,6 +11,13 @@
 // so that every invocation of a SIMD group computes a diagonal discriminator and a low-pass green, where one
 // pixel for each invocation leaves half of them waiting.
 
+// Two switches, each on by default, to measure what it saves on a given GPU; the output is the same either way.
+// `RCD_PACKED` false: `pqlp_out` is as large as the frame, written at every pixel (0 at green ones), as rcd_conv
+// writes its two textures. `RCD_SHARED_TAPS` false: each pixel's discriminators from its own samples
+// (`rcd_vh`, `rcd_pq`), not from high-passes shared through workgroup memory.
+override RCD_PACKED: bool = true;
+override RCD_SHARED_TAPS: bool = true;
+
 @group(0) @binding(0) var<uniform> P: IngestParams;
 @group(0) @binding(1) var cfa_tex: texture_2d<f32>;
 @group(0) @binding(2) var vh_out: texture_storage_2d<r32float, write>;
@@ -89,32 +96,48 @@ fn main(
     }
   }
   workgroupBarrier();
-  for (var i = i32(index); i < CONV_TAPS_X * CONV_TAPS_Y; i += 256) {
-    ipos = o - vec2i(1) + vec2i(i % CONV_TAPS_X, i / CONV_TAPS_X);
-    conv_vh_taps[i] = rcd_vh_taps(0);
+  if (RCD_SHARED_TAPS) {
+    for (var i = i32(index); i < CONV_TAPS_X * CONV_TAPS_Y; i += 256) {
+      ipos = o - vec2i(1) + vec2i(i % CONV_TAPS_X, i / CONV_TAPS_X);
+      conv_vh_taps[i] = rcd_vh_taps(0);
+    }
+    // The red and blue pixels of each row, those whose coordinates sum to an even number.
+    for (var i = i32(index); i < CONV_TAPS_HALF * CONV_TAPS_Y; i += 256) {
+      let y = o.y - 1 + i / CONV_TAPS_HALF;
+      ipos = vec2i(o.x - 1 + 2 * (i % CONV_TAPS_HALF) + ((o.x - 1 + y) & 1), y);
+      conv_pq_taps[i] = rcd_pq_taps(0);
+    }
+    workgroupBarrier();
   }
-  // The red and blue pixels of each row, those whose coordinates sum to an even number.
-  for (var i = i32(index); i < CONV_TAPS_HALF * CONV_TAPS_Y; i += 256) {
-    let y = o.y - 1 + i / CONV_TAPS_HALF;
-    ipos = vec2i(o.x - 1 + 2 * (i % CONV_TAPS_HALF) + ((o.x - 1 + y) & 1), y);
-    conv_pq_taps[i] = rcd_pq_taps(0);
-  }
-  workgroupBarrier();
   // The pair starts on an even column: its red or blue pixel is its first on an even row, its second on an odd one.
   let a = o + vec2i(2 * i32(lid.x), i32(lid.y));
   let rb = a + vec2i(a.y & 1, 0);
   let g = a + vec2i(1 - (a.y & 1), 0);
-  let vh_rb = tile_vh(rb, o);
-  let pq = tile_pq(rb, o);
+  var vh_rb: f32;
+  var pq: f32;
+  var vh_g: f32;
+  if (RCD_SHARED_TAPS) {
+    vh_rb = tile_vh(rb, o);
+    pq = tile_pq(rb, o);
+    vh_g = tile_vh(g, o);
+  } else {
+    ipos = rb;
+    vh_rb = rcd_vh();
+    pq = rcd_pq();
+    ipos = g;
+    vh_g = rcd_vh();
+  }
   ipos = rb;
   let lp = rcd_lp();
-  let vh_g = tile_vh(g, o);
   let size = vec2i(P.out_size);
   if (all(rb < size)) {
     textureStore(vh_out, rb, vec4f(vh_rb, 0.0, 0.0, 0.0));
-    textureStore(pqlp_out, rcd_rb_texel(rb), vec4f(pq, lp, 0.0, 0.0));
+    textureStore(pqlp_out, rcd_pqlp_texel(rb, RCD_PACKED), vec4f(pq, lp, 0.0, 0.0));
   }
   if (all(g < size)) {
     textureStore(vh_out, g, vec4f(vh_g, 0.0, 0.0, 0.0));
+    if (!RCD_PACKED) {
+      textureStore(pqlp_out, g, vec4f(0.0));
+    }
   }
 }

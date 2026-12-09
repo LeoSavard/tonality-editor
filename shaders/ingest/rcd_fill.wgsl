@@ -5,6 +5,9 @@
 // write together, to the bit, without their full-size green and red/blue textures. One workgroup for each 32 × 32 tile; each
 // invocation writes a 2 × 2 block.
 
+// As rcd_conv_tile.wgsl's `RCD_PACKED`: `pqlp_tex` holds red and blue pixels only, else every pixel.
+override RCD_PACKED: bool = true;
+
 @group(0) @binding(0) var<uniform> P: IngestParams;
 @group(0) @binding(1) var cfa_tex: texture_2d<f32>;
 @group(0) @binding(2) var vh_tex: texture_2d<f32>;
@@ -20,7 +23,7 @@ fn vh(x: i32, y: i32) -> f32 { return at(vh_tex, x, y); }
 // rcd_conv_tile.wgsl's discriminator and low-pass green, 0 at green pixels as rcd_conv writes them.
 fn pqlp(x: i32, y: i32) -> vec2f {
   let q = clamp_px(ipos + vec2i(x, y), P.in_size);
-  return select(vec2f(0.0), textureLoad(pqlp_tex, rcd_rb_texel(q), 0).rg, rgGB(q) != 1);
+  return select(vec2f(0.0), textureLoad(pqlp_tex, rcd_pqlp_texel(q, RCD_PACKED), 0).rg, rgGB(q) != 1);
 }
 fn pq(x: i32, y: i32) -> f32 { return pqlp(x, y).x; }
 fn lp(x: i32, y: i32) -> f32 { return pqlp(x, y).y; }
