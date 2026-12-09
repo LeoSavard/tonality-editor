@@ -119,6 +119,17 @@ pub const SERVER_ENTRIES: &[&str] = &[
     "server/warp.wgsl",
 ];
 
+/// Ingest passes that do in one pass, a tile at a time in workgroup memory, what several of [`SERVER_ENTRIES`] do,
+/// to the bit: for a GPU short of memory bandwidth (Tonalité NLE's recorder runs them on an iPhone). Neither the
+/// worker nor the browser runs them yet; the tests validate them.
+pub const TILED_INGEST: &[&str] = &[
+    "ingest/normalize_half.wgsl",
+    "ingest/hilite_reduce_tile.wgsl",
+    "ingest/hilite_doub_assemble.wgsl",
+    "ingest/rcd_conv_tile.wgsl",
+    "ingest/rcd_fill.wgsl",
+];
+
 /// File name used for a composed entry, e.g. `client/develop.wgsl` -> `client_develop.wgsl`.
 pub fn composed_name(entry: &str) -> String {
     entry.replace('/', "_")
@@ -140,7 +151,10 @@ mod tests {
 
     #[test]
     fn web_entries_parse_and_validate() {
-        for entry in web_entries().chain(SERVER_ENTRIES.iter().copied()) {
+        for entry in web_entries()
+            .chain(SERVER_ENTRIES.iter().copied())
+            .chain(TILED_INGEST.iter().copied())
+        {
             let src = compose(entry).unwrap();
             let module = naga::front::wgsl::parse_str(&src)
                 .unwrap_or_else(|e| panic!("{entry}: {}", e.emit_to_string(&src)));

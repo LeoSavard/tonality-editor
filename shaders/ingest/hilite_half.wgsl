@@ -4,10 +4,11 @@
 // Redistribution and use in source and binary forms, with or without modification, are permitted provided that
 // the conditions of the BSD 2-Clause licence are met; see NOTICE and THIRD_PARTY_NOTICES.md for the full text.
 // Ported from vkdt src/pipe/modules/hilite/half.comp @ 13756b3e18143f0f468b4a0cf34d6e787fcf2819
-//! requires: ingest/common.wgsl
+//! requires: ingest/hilite_half_px.wgsl
 // Reduced-size demosaic for highlight reconstruction: gather each 2×2 (Bayer) or 3×3 (X-Trans) block into RGB,
 // ignoring clipped greens where the other green is usable. Alpha is the block's weight in the fill
-// (`hilite_weight`): nothing for a block with a clipped channel, most for one about to clip.
+// (`hilite_weight`): nothing for a block with a clipped channel, most for one about to clip. A Bayer block's
+// arithmetic is hilite_half_px.wgsl's.
 
 @group(0) @binding(0) var<uniform> P: IngestParams;
 @group(0) @binding(1) var cfa: texture_2d<f32>;
@@ -51,17 +52,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       rgba.r = col.y;
     }
     rgba.g = (c0 + c2 + c4 + c6 + c8) / 5.0;
+    rgba = hilite_half_weighted(rgba, white);
   } else {
     let o = 2 * ipos;
-    let w = at(o);
-    var z = at(o + vec2i(1, 0));
-    var x = at(o + vec2i(0, 1));
-    let y = at(o + vec2i(1, 1));
-    if (x >= white) { x = z; }
-    if (z >= white) { z = x; }
-    rgba = vec4f(w, (x + z) / 2.0, y, 1.0);
+    rgba = hilite_half_bayer(at(o), at(o + vec2i(1, 0)), at(o + vec2i(0, 1)), at(o + vec2i(1, 1)), white);
   }
-  let top = max(rgba.r, max(rgba.g, rgba.b));
-  rgba.a = select(0.0, hilite_weight(top / white), top < white);
   textureStore(dst, ipos, rgba);
 }

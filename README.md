@@ -98,7 +98,7 @@ All of the following was written for this project; none of it was copied from an
   `crates/color-wasm`, and `crates/camfit`, which measures each camera's own rendering from the JPEG inside its RAW
   files. The methods come from their published papers.
 - **The sidecar format**: `crates/xmp`, with its branching history, snapshots and presets.
-- **The shaders**: every WGSL file in `shaders/` except the seven ported from vkdt (below), with the tools that
+- **The shaders**: every WGSL file in `shaders/` except those ported from vkdt (below), with the tools that
   assemble them (`crates/shaders`) and generate their uniforms (`crates/uniform`, `crates/uniform-derive`).
 - **Multi-frame tools**: `crates/merge` (alignment, HDR, panoramas, HDRIs, focus stacking), from the papers.
 - **Model masks**: `crates/ml` (`tonality-ml`), the crates around each model in `crates/ml-models`, and the
@@ -113,7 +113,7 @@ All of the following was written for this project; none of it was copied from an
 
 | What | First published by, on GitHub | Licence | How Tonalité uses it |
 |---|---|---|---|
-| RCD demosaic and highlight reconstruction | [hanatos](https://github.com/hanatos/vkdt) (Johannes Hanika), in vkdt | BSD-2-Clause | Seven shaders ported to WGSL: `shaders/ingest/rcd_*.wgsl` and `hilite_*.wgsl`. The RCD method itself is by Luis Sanz Rodríguez ([LuisSR](https://github.com/LuisSR)); none of his code is used |
+| RCD demosaic and highlight reconstruction | [hanatos](https://github.com/hanatos/vkdt) (Johannes Hanika), in vkdt | BSD-2-Clause | Seven shaders ported to WGSL, and the modules since split from them: the `shaders/ingest/rcd_*.wgsl` and `hilite_*.wgsl` files whose header names vkdt (the tiled `rcd_tile`, `rcd_fill`, `rcd_conv_tile`, `hilite_reduce_tile` and `hilite_doub_assemble` are Tonalité's own, the fill after vkdt's design). The RCD method itself is by Luis Sanz Rodríguez ([LuisSR](https://github.com/LuisSR)); none of his code is used |
 | LibRaw | [LibRaw](https://github.com/LibRaw/LibRaw) (LibRaw LLC, building on Dave Coffin's dcraw) | CDDL-1.0 | Included unchanged, in `third_party/libraw` |
 | CIE colour-matching functions and illuminants | [colour-science](https://github.com/colour-science/colour) (the CIE's standard data) | BSD-3-Clause | Tables in `crates/color/src/spectral_data.rs` |
 | ICC profiles | [saucecontrol](https://github.com/saucecontrol/Compact-ICC-Profiles) (Clinton Ingram) | CC0-1.0 | `assets/icc/`, unchanged |
