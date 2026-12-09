@@ -141,10 +141,10 @@ The whole path exists and runs on the Mac; on the phone it is test 4 of OpenGate
 |---|---|
 | `shaders/raw/btp2.wgsl`, `shaders/ios/btp2_mosaic.wgsl` | The `'btp2'` layout above, as WGSL: one frame's rows (bound as 32-bit words) → the mosaic, cropped by one sensel from the top left so that BGGR becomes the RGGB Tonalité's Bayer path expects: 4222 × 3022. |
 | Tonalité's ingest | The arithmetic `tonality_engine::ingest::Ingest::demosaic` runs for a Bayer sensor, with its sizes and uniforms: normalisation and hot pixels, the highlight-reconstruction pyramid, RCD. White-balance factors 1 (the frames arrive balanced). Either as Tonalité's own passes, or (the default) in fewer passes that work a tile at a time in workgroup memory and give the same pixels to the bit ([the GPU's budget](#the-gpus-budget)). |
-| `shaders/video/hlg.wgsl`, `shaders/ios/hlg_p010.wgsl` | Camera RGB → BT.2020 through the frame's own matrix, scaled by its gain → the BT.2100 HLG curve → Y′CbCr (BT.2020, narrow range, 10 bits, 4:2:0), written straight into the planes of the encoder's P010 buffer. It leaves out three pixels at each edge: RCD's outermost two rows and columns are off colour (green 1.6–1.8 times red and blue there, against 1.0 inside: it has no neighbours), so the movie is **4216 × 3016**. |
-| `crates/nle-shaders` | Composes the WGSL (Tonalité's `//! requires:`, from this repository's `shaders/` or the Tonalité submodule's), translates the eighteen kernels to MSL with naga 30.0.1 as wgpu does (bounds checks included; three options of its own, below), and checks in tests that the committed MSL and generated uniforms are current. `cargo run -p nle-shaders --bin nle-msl -- ios/OpenGateKit/Sources/OpenGateKit/Kernels` regenerates them. |
-| `ios/OpenGateKit` | A Swift package: the kernels compiled at run time, `Btp2Frame` (a frame's description from its attachments), `RawDeveloper` (the passes, from a `'btp2'` frame or from a decoded ProRes RAW frame's 16-bit mosaic), `HLG` and `HLGMovieWriter` (P010 buffers, HEVC Main 10 HLG with AAC sound), and `opengate-develop`, a Mac command that runs it all on OpenGateLab's dumps. |
-| OpenGateLab test 4 | The recorder: camera and microphone → develop each frame → HEVC in real time → `opengate.mov`, turned upright by its track's transform as the Camera app does (RAW frames are never rotated, so a take held upright is otherwise sideways), plus `stats.json` (frames received, developed, written and dropped with the reason, GPU time per frame, heat, bit rate) and, before the take, the GPU time and memory traffic of each pass on the phone (`profileBeforeTake`), and of the frame as Tonalité's passes and with 16-bit intermediates (`profileSettings`). |
+| `shaders/video/hlg.wgsl`, `shaders/video/hlg_block.wgsl`, `shaders/ios/hlg_biplanar.wgsl` | Camera RGB → BT.2020 through the frame's own matrix, scaled by its gain → the BT.2100 HLG curve → Y′CbCr (BT.2020, narrow range, 10 bits), written straight into the planes of the encoder's buffer: 4:2:0 (P010) for HEVC, 4:2:2 or 4:4:4 for ProRes (`hlg_p010`, `hlg_p210`, `hlg_p410`; the luma is the same in all three, to the bit). It leaves out three pixels at each edge: RCD's outermost two rows and columns are off colour (green 1.6–1.8 times red and blue there, against 1.0 inside: it has no neighbours), so the movie is **4216 × 3016**. |
+| `crates/nle-shaders` | Composes the WGSL (Tonalité's `//! requires:`, from this repository's `shaders/` or the Tonalité submodule's), translates the twenty-nine kernels to MSL with naga 30.0.1 as wgpu does (bounds checks included; three options of its own, below), and checks in tests that the committed MSL and generated uniforms are current. `cargo run -p nle-shaders --bin nle-msl -- ios/OpenGateKit/Sources/OpenGateKit/Kernels` regenerates them. Several kernels come from one entry through its pipeline-overridable constants (`override`): the output in each chroma layout, and each tile optimisation switched off; the branches a constant rules out are dropped, with the workgroup memory only they used. |
+| `ios/OpenGateKit` | A Swift package: the kernels compiled when first used (or ahead, `Kernels.prepare`), `Btp2Frame` (a frame's description from its attachments), `RawDeveloper` (the passes, from a `'btp2'` frame or from a decoded ProRes RAW frame's 16-bit mosaic; its precision, schedule and optimisations), `HLG` and `HLGMovieWriter` (the biplanar buffers; HEVC 4:2:0 or 4:2:2, or ProRes 422 Proxy to 4444 XQ, HLG, with AAC or PCM sound), `MovieInfo` (a finished movie's tracks, read back), and `opengate-develop`, a Mac command that runs it all on OpenGateLab's dumps. |
+| OpenGateLab test 4 | The recorder: camera and microphone → develop each frame → encode in real time → `opengate.mov`, turned upright by its track's transform as the Camera app does (RAW frames are never rotated, so a take held upright is otherwise sideways). Every choice above is a setting, and the run's logs say what happened to each frame ([the test app](#the-test-app-iosopengatelab)). |
 
 **Parity, on three frames of the 60 fps dumps:** the unpacking kernel under wgpu differs from a plain CPU unpacking
 in 0 sensels; the developed frame from the Metal path (naga's MSL, compiled by Apple's compiler) is identical to
@@ -238,6 +238,26 @@ the two that read `'btp2'` or write P010:
   read in the fill sent to one texel it still takes 7.2–7.7 ms. Its time splits about evenly between loading the
   tile, green, the colour red and blue pixels lack, and the colour and HLG output.
 
+**Each optimisation can be switched off** (`RawDeveloper.Optimisations`, `opengate-develop --off …`, test 4's
+settings), to measure on the phone what it saves there; the pixels are the same either way, to the bit (every
+combination, both schedules, four frames of two takes). On the Mac, frame 30 of 083834:
+
+| Switched off | Frame | MB | Kernels instead |
+|---|---|---|---|
+| nothing (the default) | 15.4 ms | 755 | |
+| highlights: reduce tiled, finest level assembled in doub | 18.6 ms | 857 | `hilite_reduce`, `hilite_assemble` at every level, `hilite_doub` |
+| fused input: unpack, normalise and halve in one pass | 16.4 ms | 857 | `btp2_mosaic`, `ingest_normalize`, `hilite_half` |
+| packed RCD: discriminator and low-pass in half a texture | 15.6 ms | 857 | `rcd_conv_tile_wide`, `rcd_hlg_p010_wide` (full width, zeros at green) |
+| shared filters: high-passes once for each centre | 15.0 ms | 755 | `rcd_conv_tile_direct` (each pixel's discriminators from its own samples) |
+| all four | 19.6 ms | 1,061 | |
+| tiles (RCD's fill as passes, the other two kept) | 20.2 ms | 1,776 | `rcd_conv`, `rcd_green`, `rcd_rb_diag`, `rcd_rb_green`, `hlg_p010` |
+| tiles and all four: Tonalité's passes | 24.4 ms | 1,980 | |
+
+On the Radeon the shared filters cost 0.3 ms rather than save it: its arithmetic is cheap next to the workgroup
+memory and the barrier they need. Apple's GPUs keep workgroup memory on the core, so the phone may answer
+differently; test 4 says. The output's chroma layout costs nothing measurable: 4:2:2 15.3 ms, 4:4:4 15.4 ms (38 MB
+more).
+
 **16-bit intermediates** (`RawDeveloper.HalfFloats`, `opengate-develop --half pyramid,rcd,mosaic|all`): the kernels
 compute in 32 bits either way; Metal rounds what they store. The default stays 32 bits, as Tonalité; the choice is
 the owner's (A/B stills: frame 30 of 083928, `ab-16bit/` beside the developed takes in `testdata/cache/`).
@@ -251,12 +271,35 @@ the owner's (A/B stills: frame 30 of 083928, `ab-16bit/` beside the developed ta
 
 - **Memory on the phone.** The iPhone 17 Pro's memory gives about 76 GB/s at its peak (LPDDR5X-9600, 64 bits),
   shared with the camera, the encoder and the CPU. At 755 MB a frame the develop needs 23 GB/s at 30 fps and 45 GB/s
-  at 60; at 406 MB, 12 and 24. Test 4 measures the A19 Pro, the default and each 16-bit setting, on a camera frame
-  before its take; Apple's GPUs compress some textures, so the phone may move less than this count.
+  at 60; at 406 MB, 12 and 24. Test 4 measures the A19 Pro on a camera frame before its take: its own setting, and
+  (when asked) each precision and each optimisation off; Apple's GPUs compress some textures, so the phone may move
+  less than this count.
 - **Still possible, not tried:** skipping highlight reconstruction on a frame with nothing clipped (about 400 MB at
   full precision, at the cost of an uneven frame time); RCD's fill on larger tiles (less work repeated at tile edges,
   more workgroup memory); in this project, recording open gate at 30 fps through the full develop, and at 60 through
   something lighter, or as RAW.
+
+### Codecs
+
+HEVC is what the research is after; test 4 also offers what the phone's other encoder, its ProRes engine, makes from
+the same developed frames: no motion search, so less work and less heat for the encoder, at a fixed rate for each
+size several times HEVC's. The Mac's writer made 20 frames of the 60 fps takes in each (`opengate-develop movie
+--codec`, the same picture in each, HLG BT.2020 tags written):
+
+| Codec | Chroma | MB a frame | Mbit/s at 30 fps | at 60 fps | Of ProRes RAW HQ's rate |
+|---|---|---|---|---|---|
+| HEVC Main 10 | 4:2:0 | (the rate asked) | 100–400, a setting | | 2–10 % |
+| HEVC Main 4:2:2 10 | 4:2:2 | | | | refused by the Intel Mac's writer; the phone is asked |
+| ProRes 422 Proxy | 4:2:2 | 1.18 | 283 | 567 | 14 % |
+| ProRes 422 LT | 4:2:2 | 2.48 | 595 | 1,190 | 30 % |
+| ProRes 422 | 4:2:2 | 3.81 | 914 | 1,828 | 46 % |
+| ProRes 422 HQ | 4:2:2 | 5.71 | 1,370 | 2,740 | 69 % |
+| ProRes 4444 | 4:4:4 | 8.76 | 2,103 | 4,206 | 106 % |
+| ProRes 4444 XQ | 4:4:4 | 12.98 | 3,115 | 6,230 | 158 % |
+
+ProRes RAW HQ, from test 2: 2.47 GB for 5 s at 60 fps, 3,950 Mbit/s. So ProRes 422 HQ keeps two thirds of RAW's
+size and ProRes 4444 none of its saving; Proxy and LT are the ProRes that is smaller by much. Test 3 now times each
+codec's encoder on the phone at the output's size, and test 4 records with any of them.
 
 ### Still open
 
@@ -284,11 +327,33 @@ Written 2026-12-08 on the server; built, signed and installed from the owner's M
    **The packing is then worked out by comparison:** the clean decoder (`tonality-nle-prores-raw`) decodes
    `raw.mov`, and the dumps of the same frames are fitted to its mosaic. That is black-box work on our own
    recordings, clean-room safe (docs/CLEAN-ROOM.md).
-3. **HEVC encoder:** VideoToolbox sessions with the hardware encoder required, HEVC Main 10, at 4224 × 3024,
+3. **Encoder test:** VideoToolbox sessions with the hardware encoder required, HEVC Main 10, at 4224 × 3024,
    4032 × 3024 and 3840 × 2160; 240 synthetic frames each, as fast as accepted, in four modes (as first run, real
-   time, speed before quality, two sessions at once) → `encoder.json`.
-4. **Record open gate** (added 2026-12-09): the recorder above, for 10 s to 3 minutes at test 2's frame rate and
-   100–200 Mbit/s → `opengate.mov` and `stats.json`.
+   time, speed before quality, two sessions at once). Then each codec test 4 offers, at the output's 4216 × 3016,
+   as fast as it goes and in real time: frames a second, the rate it makes, hardware or not → `encoder.json`.
+4. **Record open gate** (added 2026-12-09): the recorder above, with its settings on a screen of their own and kept
+   between launches:
+
+   | Setting | Choices |
+   |---|---|
+   | Take | 24, 25, 30 or 60 fps; 5 s to 10 minutes |
+   | Encoding | HEVC 4:2:0 or 4:2:2, ProRes 422 Proxy, LT, 422, HQ, 4444, 4444 XQ; HEVC's mean rate (50–400 Mbit/s), speed before quality, key frames every 0.5, 1 or 2 s; sound none, AAC or 24-bit PCM |
+   | Develop | working images in 32 bits, 16-bit pyramid, 16-bit pyramid and RCD, or 16 bits throughout; tiles or Tonalité's passes; each of the four optimisations; frames on the GPU at once (1–4) |
+   | Logging | every frame's events; profile before the take; also profile every other develop setting |
+
+   **Sweeps** record one take after another, each varying one thing from the settings as they are, in a folder of
+   their own with `sweep.json`, cooling down between takes (at least the set time, then until the phone is no warmer
+   than "fair"): every codec; the develop settings (each precision, each optimisation off, the passes); HEVC at 100,
+   150, 200 and 300 Mbit/s, with and without speed before quality.
+
+   **What a take writes:**
+
+   | File | What it holds |
+   |---|---|
+   | `device.json`, `settings.json` | the phone (model, system, memory, GPU) and the settings, written first |
+   | `events.jsonl` | one JSON object a line, flushed every second, on the host clock that capture and the GPU share: `frame` (arrival, the frame's age, frames in flight, whether the encoder was ready, or why it was dropped), `gpu` (start, end, time queued), `append` (time in the writer, how long it waited, refusals with the writer's error), `drop` (the camera's own drops and reason), `tick` once a second (thermal state, memory footprint and what is left, CPU cores busy, battery, low power, free disk, GPU memory, the camera's ISO, exposure, lens and white balance, the session's and writer's state, the counters so far), `notice` (session errors and interruptions, thermal and power changes, memory warnings, the app leaving the screen), `compile`, `profile`, `writer`, `movie` |
+   | `stats.json` | the summary: frames received, developed, written and dropped by reason; GPU and append times (mean, p50, p95, p99, max); the phone's extremes; the kernels' compile times; the profiles; the movie as written, read back (codec, size, rate, colour tags, sound) |
+   | `opengate.mov`, `log.txt` | the take, and the log as shown |
 
 Build and install, on the Mac (the team, bundle ID and device are the owner's, passed in, never stored):
 `TEAM=… BUNDLE=… DEVICE=… ios/OpenGateLab/build-and-install`. The team is listed by
