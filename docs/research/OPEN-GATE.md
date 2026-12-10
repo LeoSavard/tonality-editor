@@ -135,7 +135,7 @@ What it writes is the owner's choice, later:
 
 ### Built (2026-12-09), and tested without the phone
 
-The whole path exists and runs on the Mac; on the phone it is test 4 of OpenGateLab, not yet run.
+The whole path exists and runs on the Mac; on the phone it is test 4 of OpenGateLab, first run on 2026-12-09 (“On the phone”, below).
 
 | Piece | What it does |
 |---|---|
@@ -301,6 +301,122 @@ ProRes RAW HQ, from test 2: 2.47 GB for 5 s at 60 fps, 3,950 Mbit/s. So ProRes 4
 size and ProRes 4444 none of its saving; Proxy and LT are the ProRes that is smaller by much. Test 3 now times each
 codec's encoder on the phone at the output's size, and test 4 records with any of them.
 
+### On the phone (2026-12-09, evening)
+
+The owner ran test 3 and 25 takes of test 4, each 60 s of 4216 × 3016 HLG with 24-bit PCM sound: one take at 60 fps
+and one at 30, the codec sweep, the develop sweep (stopped by the system at its seventh take, below) and the HEVC
+rate sweep: 25 minutes of recording over an hour and three quarters, the last hour and a quarter of it on the
+charger. Copies of the run folders are in the Mac's `testdata/cache/`.
+
+**What a frame costs at full speed.** Before each take, test 4 times its develop on a camera frame
+(`profileBeforeTake`). That is a burst of a few frames, which the phone runs at full speed however hot it is (below),
+so it compares settings fairly. On the A19 Pro:
+
+| Setting | Frame | Against the default |
+|---|---|---|
+| the default: 32 bits, every optimisation | 19.6 ms | 19.3–20.2 ms over the evening |
+| 16-bit pyramid | 18.8 ms | −4 % |
+| and RCD's | 18.6 ms | −5 % |
+| 16 bits throughout | 18.1 ms | −8 % |
+| highlights off | 24.1 ms | +23 % (Mac +21 %) |
+| fused input off | 21.0 ms | +7 % (Mac +6 %) |
+| packed RCD off, shared filters off, the passes | not measured | the sweep stopped before them |
+
+Pass by pass, the default with 4:2:2 output (ms; the Mac's from the table above, each pass in a command buffer of its
+own):
+
+| Pass | Phone | Mac |
+|---|---|---|
+| `btp2_normalize_half` | 1.95 | 1.75 |
+| `hilite_reduce_tile` (11 levels) | 1.24 | 0.68 |
+| `hilite_assemble` (10 levels) | 0.75 | 0.68 |
+| `hilite_doub_assemble` | 3.07 | 1.69 |
+| `rcd_conv_tile` | 3.61 | 4.84 |
+| `rcd_hlg_p210` (the Mac's: `rcd_hlg_p010`) | 9.11 | 8.27 |
+
+RCD's fill is close to half the frame on both GPUs. The output's chroma layout costs nothing measurable here either
+(`rcd_hlg_p010` 9.00 ms).
+
+**What it costs for a minute: the phone slows down.** The GPU's time for each frame during the takes, averaged over
+three ten-second spans:
+
+| Take | Heat (start → end) | Battery | 0–10 s | 25–35 s | 50–60 s | Frames kept |
+|---|---|---|---|---|---|---|
+| 60 fps, the evening's first | nominal | 35 %, not charging | 21.0 | 25.5 | 27.5 ms | 2,425 of 3,599 |
+| 30 fps, a minute later | nominal | | 20.0 | 25.2 | 29.5 ms | 1,797 of 1,800 |
+| the codec sweep, 8 takes, 30 s apart | fair (one take briefly serious) | 30 → 20 % | 19.6–20.0 | 26–36 | 34–39 ms | 1,542–1,754 |
+| the develop sweep's 16 bits throughout | fair → serious | 15 %, charging from here on | 18.3 | 23.5 | 32.5 ms | 1,800 |
+| the HEVC rate sweep, takes 3–8 | serious | 30–45 % | 84–110 | 82–86 | 82–87 ms | 677–732 |
+
+- **From cool, a frame takes half as long again within a minute of steady work**, with the phone's heat state
+  still "nominal": 20 → 30 ms a frame at 30 fps, 21 → 28 ms at 60 with the GPU busy all the time (so this is heat,
+  not the GPU idling between frames). A frame must take 33 ms or less at 30 fps: the full develop keeps every frame
+  for about a minute from cool, and drops some from then on. At 60 fps it never keeps up: about 40 frames a second,
+  falling. No take was longer than a minute, so where the speed settles is not known.
+- **Hot and on the charger**, after an hour of takes, the GPU ran at a quarter of its speed: 82 ms a frame, 12
+  frames a second kept of 30. The profile just before each of those takes still said 19.3 ms. The phone runs a
+  burst at full speed and slows the GPU within a few seconds of steady work: 44, 74, 101, 125, then 80 ms in the
+  first five seconds of one take. **So the profile is the measure of a setting, and a long take is the measure of
+  what can be recorded.**
+- **A pause restores the burst:** the two takes that began straight after the take before started at 30 ms; those
+  after the sweep's 30-second cool-down started at 20.
+- **The heat confounds every comparison between these sweeps' takes:** the codec and HEVC rate sweeps' GPU times
+  follow the order of the takes, not the codec or the rate. The phone's heat state is coarse (the GPU halved its
+  speed within "nominal"). The sweep's cool-down now waits until the phone is as cool as when the sweep began, ten
+  minutes at most, and the sweep says when the phone is charging.
+
+**The encoder costs nothing visible.**
+- No take dropped a frame for the writer: every drop was the GPU's.
+- Appending a frame took under 1 ms at p95, 2.8 ms at most.
+- A frame reached the developer 18–25 ms after its capture.
+- The sound was never refused: about 2,608 buffers a take.
+- Every codec ran in hardware, HEVC 4:2:2 included (which the Intel Mac's writer refuses).
+
+Test 3, at 4216 × 3016 with synthetic frames, in frames a second:
+
+| Codec | The session's defaults | Real-time mode |
+|---|---|---|
+| HEVC 4:2:0 | 47 | 88 (95 with speed before quality, at 4224 × 3024) |
+| HEVC 4:2:2 | 47 | 86 |
+| ProRes 422 Proxy, LT, 422, HQ | 218–220 | 91–103 |
+| ProRes 4444, 4444 XQ | 146 | 61–65 |
+
+Two HEVC sessions at once share the one encoder (46 frames a second together). What the takes wrote, per frame kept:
+
+| Codec | MB a frame, phone | Mac | Mbit/s at 30 fps |
+|---|---|---|---|
+| HEVC 4:2:0 or 4:2:2 at 400 Mbit/s | 1.64–1.72 | | 394–413 |
+| ProRes 422 Proxy | 0.83 | 1.18 | 200 |
+| ProRes 422 LT | 2.46 | 2.48 | 589 |
+| ProRes 422 | 3.68 | 3.81 | 883 |
+| ProRes 422 HQ | 5.38 | 5.71 | 1,292 |
+| ProRes 4444 | 8.72 | 8.76 | 2,092 |
+| ProRes 4444 XQ | 13.34 | 12.98 | 3,201 |
+
+HEVC's rate is a rate a second, so a take that dropped frames gave each frame it kept more: the rate sweep, which
+ran hot (12 frames a second kept), compares neither rates nor speed before quality, and is to be done again cool.
+
+**Memory.** Each take left about 280 MB behind when it ended: the recorder (capture session, developer, writer and
+their buffers) was never freed. The develop sweep's seventh take (packed RCD off) began with 2.9 GB in use, 621 MB
+left and a memory warning, and the system stopped the app before its first frame; its movie is empty. Fixed the same
+evening: a take now stops and empties its capture session and frees its developer, writer and kernels when it ends,
+and its log counts the recorders alive and the memory in use.
+
+**What this says.**
+- The limit for a take longer than a few seconds is the GPU's sustained speed, which heat sets: the encoders, the
+  writer and the memory have room to spare.
+- For 30 fps that holds, the develop must cost less. 16 bits throughout saves 8 % at full speed, and gave the only
+  take of the evening with every frame kept, but it was not cooler than its neighbours, so that is not conclusive.
+  RCD's fill (`rcd_hlg_p210`, 9.1 ms) is the place to look first.
+- 60 fps open gate through the full develop is out of this phone's reach.
+- ProRes does not lighten the GPU's work; it only changes the size. HEVC 4:2:2 records at 400 Mbit/s in hardware.
+
+**Next on the phone,** with the fixed build (installed 2026-12-09), on battery and cool:
+1. the develop sweep again, for its last three settings and now cooled between takes;
+2. a long take, 10 minutes at 30 fps, with the default and then with 16 bits throughout, to find the speed the
+   phone holds;
+3. the HEVC rate sweep again, cool, so that no frame is dropped.
+
 ### Still open
 
 - **The look** (the owner's, by eye): the HLG transform is a placeholder: diffuse white (1 after the frame's gain)
@@ -342,8 +458,8 @@ Written 2026-12-08 on the server; built, signed and installed from the owner's M
    | Logging | every frame's events; profile before the take; also profile every other develop setting |
 
    **Sweeps** record one take after another, each varying one thing from the settings as they are, in a folder of
-   their own with `sweep.json`, cooling down between takes (at least the set time, then until the phone is no warmer
-   than "fair"): every codec; the develop settings (each precision, each optimisation off, the passes); HEVC at 100,
+   their own with `sweep.json`, cooling down between takes (at least the set time, then until the phone is as cool
+   as when the sweep began, ten minutes at most; it says so when the phone is charging, which adds heat): every codec; the develop settings (each precision, each optimisation off, the passes); HEVC at 100,
    150, 200 and 300 Mbit/s, with and without speed before quality.
 
    **What a take writes:**
@@ -354,6 +470,29 @@ Written 2026-12-08 on the server; built, signed and installed from the owner's M
    | `events.jsonl` | one JSON object a line, flushed every second, on the host clock that capture and the GPU share: `frame` (arrival, the frame's age, frames in flight, whether the encoder was ready, or why it was dropped), `gpu` (start, end, time queued), `append` (time in the writer, how long it waited, refusals with the writer's error), `drop` (the camera's own drops and reason), `tick` once a second (thermal state, memory footprint and what is left, CPU cores busy, battery, low power, free disk, GPU memory, the camera's ISO, exposure, lens and white balance, the session's and writer's state, the counters so far), `notice` (session errors and interruptions, thermal and power changes, memory warnings, the app leaving the screen), `compile`, `profile`, `writer`, `movie` |
    | `stats.json` | the summary: frames received, developed, written and dropped by reason; GPU and append times (mean, p50, p95, p99, max); the phone's extremes; the kernels' compile times; the profiles; the movie as written, read back (codec, size, rate, colour tags, sound) |
    | `opengate.mov`, `log.txt` | the take, and the log as shown |
+
+   Every 30th frame (a setting) is developed with each pass in a command buffer of its own, so that `stats.json`'s
+   `passMs` and the `gpu` events' `passes` show which passes slow down as the phone warms, take by take.
+5. **Camera** (added 2026-12-10): the recorder as a camera is used, to see what it does and whether the phone keeps
+   up once a screen and an app's overhead are added. It shows what is being recorded: the output's planes, averaged
+   over 4 × 4 blocks and turned back into HLG R′G′B′ (`shaders/ios/preview.wgsl`, `video/hlg_decode.wgsl`), on a
+   Metal layer that shows HLG in HDR, with waveforms counted from the same pixels (Y′, or R′, G′ and B′ over one
+   another or side by side; `video/waveform.wgsl`, `shaders/ios/waveform.wgsl`; lines at 0, 25, 50, 75 and 100 %
+   signal, 75 % being HLG's reference white). Tap to focus and expose there; hold to keep both where they settle;
+   double-tap to go back to the centre; exposure compensation in thirds of a stop; record and stop. Between takes
+   it still develops every frame, for the preview, with white balance on auto; a take holds it.
+
+   On the Mac's Radeon the preview and its waveforms take about 1.1 ms a frame (`opengate-develop preview`, which
+   writes both as PNGs from a frame dump).
+
+   **What a session writes**, in `run-…-camera-…/`: `device.json`, `settings.json`, `log.txt` and one `events.jsonl`
+   for the whole session, standby included; each take in `take-NN/` with its `opengate.mov`, `settings.json` and
+   `stats.json` (with `previewMs`). Beyond test 4's events: `phase` and `take` (start, end); `gpu` events between
+   takes, marked `"phase": "standby"`; `control` (focus, hold, exposure compensation, waveform); and in each `tick`
+   the phase, `gpuBusyPercent` (the share of the last second the GPU spent on the develop and the preview), the
+   previews done and skipped and the last one's GPU time, frames developed and dropped between takes, the camera's
+   focus and exposure modes and compensation, and `screen`: frames shown, display ticks, frames replaced before
+   they were shown, the longest gap between ticks (the main thread's worst stall) and the screen's brightness.
 
 Build and install, on the Mac (the team, bundle ID and device are the owner's, passed in, never stored):
 `TEAM=… BUNDLE=… DEVICE=… ios/OpenGateLab/build-and-install`. The team is listed by
