@@ -594,7 +594,7 @@ path, which the sweeps and the earlier plans keep.
 
 - **The capture's GPU work** is one pass, about 45 MB of memory traffic a frame. It runs only during a take:
   between takes nothing is developed, and the camera screen shows the camera's own preview.
-- **The develop runs when the user chooses** (6. Develop: one take, or all). It asks iOS 26 for a continued
+- **The develop runs when the user chooses** (Develop, on the main screen: one take, or all). It asks iOS 26 for a continued
   processing task (`BGContinuedProcessingTaskRequest`, under `<bundle id>.develop.*`), so that it goes on when the
   user leaves the app, with the system's progress display.
   - The GPU's use in the background needs the entitlement `com.apple.developer.background-tasks.continued-processing.gpu`,
@@ -612,14 +612,43 @@ path, which the sweeps and the earlier plans keep.
     level, which the highlight reconstruction then treats differently.
   - Chroma: 83 % of the codes are unchanged, and 0.15 % move by two or more. The phone's HEVC adds its own loss on
     top (the table above).
+- **What the codec loses, measured on the phone itself** (`MosaicQuality`, added 2026-12-10). While a take
+  records, the recorder keeps a frame now and then as the camera gave it (the setting "reference frame every n
+  frames"; `ref/frameNNNNN.bin` and `.json`, 19 MB each). The autopilot's `quality` step, or
+  `opengate-develop quality` on a Mac, then develops each of them twice: as it is, and from the same frame decoded
+  from `mosaic.mov` and unpacked. It compares the two outputs' 10-bit codes and writes `quality.json`: the mean,
+  RMS and largest difference, the share of codes off by more than 2 and by more than 8, and luma by level (codes
+  below 300, 300 to 600, above 600). The first pair is also written as HEIC stills. Any scene will do, since each
+  frame is compared with itself.
+- **The check, tried on the Mac** (`opengate-develop mosaic-take`, which writes a take as the phone would; the Mac
+  has no HEVC 4:2:2 encoder, so ProRes 422 HQ, about 700 Mbit/s at 30 fps). Five frames of 2026-12-09's daylight
+  dumps:
+
+  | | Mean difference | RMS | Off by more than 8 | Largest |
+  |---|---|---|---|---|
+  | Luma | 2.5–2.9 codes | 3.4–3.9 | 3.2 % | 232–318 |
+  | Chroma | 1.0–1.2 | 1.6–1.7 | 0.07 % | 111 |
+
+  Luma by level: 3.1–3.5 codes in the shadows (62–70 % of the frame here), 1.8–2.1 in the midtones, 1.2–1.4 in the
+  highlights. Without the codec, the same frames move by less than one code on average (above), so even ProRes HQ
+  costs something on a mosaic, which is all fine detail and noise. The phone's HEVC at 400, 250 and 150 Mbit/s is
+  what the plan `anywhere` measures. `opengate-develop develop-take` then develops such a take as the phone does,
+  into its `developed.mov` (on the Mac, slowly: its HEVC encoder is software at this size).
+- **A trap for the Mac's tools:** a dump (`frameNNNN.data.bin`) is 64 bytes longer than its frame, so dumps piped
+  one after another must be trimmed to `bytesPerRow × height` each, or every frame after the first starts in the
+  wrong place and comes out in false colours (`opengate-develop`'s header shows how).
+- **Each take guards itself** (added 2026-12-10): it stops when less than 2 GB is left where it writes, or the
+  battery is under 5 % and not charging; `stats.json`'s `stoppedBy` says which. The camera screen shows the space
+  left as gigabytes and as minutes at the take's rate.
 - **To measure on the phone:**
   - whether 30 fps holds when hot with the capture alone;
-  - what the phone's encoder gives at 400 Mbit/s;
+  - what the phone's encoder loses at 400 Mbit/s and below (above);
   - how fast the develop runs, cool and hot, and whether iOS lets it run in the background at all without the GPU
     entitlement.
 
-  The plan is `plans/mosaic.json`: one minute captured and developed by the autopilot, then twenty minutes left
-  for the owner to develop by hand.
+  The plans are `anywhere` and `quick check`, which need no Mac, charger or SSD (the test app, below), and
+  `mosaic`, at the desk: one minute captured and developed by the autopilot, then twenty minutes left for the owner
+  to develop by hand.
 
 ### How iOS gives an app the camera
 
@@ -661,7 +690,37 @@ the Watch's).
 
 ## The test app: `ios/OpenGateLab`
 
-Written 2026-12-08 on the server; built, signed and installed from the owner's Mac on 2026-12-09. It writes everything to a folder the user picks, on an external SSD, for analysis off the phone:
+Written 2026-12-08 on the server; built, signed and installed from the owner's Mac on 2026-12-09.
+
+**Since 2026-12-10 the app is kept light and simple, and most tests run from anywhere:** in hand or set down, on
+the battery or the charger, with no Mac and no SSD. The owner chose the strategy (capture now, develop later), so
+the app is now built around it. The main screen has:
+
+| Part | What it does |
+|---|---|
+| Status | heat, battery and charging, free space where the takes go, refreshed every 5 seconds |
+| Where the takes go | "This iPhone" (the app's Documents, seen in the Files app) or a folder the user picks (the SSD); checked again each time the app comes back, so an unplugged SSD is noticed before a take |
+| Plan | while a plan runs: its step, a prompt with Continue when it asks for something, Stop |
+| Developing | the develop under way: take, frames, progress |
+| Camera | the recorder as a camera, with the capture stage by default; the screen shows the camera's own preview between and during takes |
+| Develop | the takes not yet developed: one, or all |
+| Tests | the plans, each with its time and space estimated, and Run; Import a plan (a JSON file from the Files app); the single tests below |
+| Results | every plan's and run's folder: its summary in plain lines, and Share logs (a zip of everything but the movies, for Mail, AirDrop or Files) |
+| Settings | the few that matter (the capture stage, frame rate, the mosaic's rate, sound; the developed movie's codec and rate, and whether to delete the mosaic once developed); everything else under Lab settings |
+
+The last lines of the log stay at the bottom. The plans that need no particular place:
+
+| Plan | Time, space | What it answers |
+|---|---|---|
+| `quick check` | about 4 minutes, 3 GB | does everything work: 30 s of the mosaic with a reference frame every 2 s, the quality check, the develop |
+| `anywhere` | about 25 minutes, 25 GB | what the mosaic loses at 400, 250 and 150 Mbit/s (three takes of 20 s, references compared on the phone); whether 5 minutes hold 30 fps with the screen on; how fast the phone develops; what happens to a develop when the user leaves the app |
+| `profiles` | a few minutes | every develop setting timed on one frame |
+
+The desk plans (`smoke`, `screen-cost`, `worst-case`, `mosaic`) keep the charger and the SSD. Before a plan starts,
+the app checks that the space it needs is there (its estimate, a tenth more, and 2 GB in reserve) and refuses it
+otherwise. The tests from before, below, are still there, under Tests.
+
+The app writes everything to the folder chosen, for analysis off the phone:
 
 1. **Survey:** every format of every back camera (subtype, size, frame rates, colour spaces, binning, field of
    view) → `formats.json`.
@@ -739,14 +798,20 @@ Written 2026-12-08 on the server; built, signed and installed from the owner's M
    Motion handed samples over (small and positive if its timestamps share the frames' clock, as Apple's
    documentation implies), and the frames' counts by fate.
 6. **Autopilot** (added 2026-12-10): tests run one after another with no hand on the phone, from a plan (JSON, in
-   `ios/OpenGateLab/plans/`). On the Mac, `BUNDLE=… DEVICE=… ios/OpenGateLab/run-plan plans/<name>.json` copies
+   `ios/OpenGateLab/OpenGateLab/Plans/`, built into the app). On the phone, Tests runs any of them, or a plan
+   imported from Files. Its results go in the app's Documents, `autopilot/<plan>-<date and time>/`: the log,
+   `status.json` and `summary.txt`; its takes go where the main screen says. On the Mac,
+   `BUNDLE=… DEVICE=… ios/OpenGateLab/run-plan OpenGateLab/Plans/<name>.json` copies
    the plan into the app's Documents and launches the app with it (`devicectl`, by cable or, once paired, over the
    network, so that the phone runs on its battery and keeps the SSD), shows each step as it starts, and copies the
    results back into `testdata/cache/autopilot/`: each run folder's logs (not its movies, which stay on the SSD or
    in the app's Documents), the session's `log.txt` and `status.json` (each step's result, heat and battery before
    and after). A step is `camera` (standby, takes of a set length, a waveform, an exposure compensation), `record`
    (test 4), `cooldown` (a time, then until the phone is as cool as asked), `wait`, `develop` (the plan's takes of
-   the mosaic, as the Develop screen develops them), `survey` or `encoder`; its
+   the mosaic, as the Develop screen develops them; with a prompt shown while it runs, and the mosaic deleted after
+   if asked), `quality` (the plan's takes with reference frames, measured as above), `check` (stops the plan unless
+   there is enough free space, and battery or the charger), `prompt` (a message, then Continue or a set time), `survey` or
+   `encoder`; its
    `settings` change the recorder's defaults field by field, and the plan stops before it starts on a field
    that does not exist. `smoke.json` tries each kind of step in about three minutes; `screen-cost.json` asks
    what the camera screen costs: five takes of five minutes at 30 fps (the developed preview with and without
