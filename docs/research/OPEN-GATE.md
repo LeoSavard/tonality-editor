@@ -417,6 +417,234 @@ and its log counts the recorders alive and the memory in use.
    phone holds;
 3. the HEVC rate sweep again, cool, so that no frame is dropped.
 
+### The camera screen on the phone (2026-12-10)
+
+The owner opened the camera screen three times, one after another, on battery (50 → 44 %), each time at 60 fps
+with HEVC 4:2:2 at 150 Mbit/s and one take: 74 s and 33 s with Tonalité's passes (tiles off: 37 ms a frame at full
+speed), then 7.5 minutes with tiles, every optimisation and the 16-bit pyramid (19.0 ms at full speed). Copies are
+in the Mac's `testdata/cache/`.
+
+**The long take, in developed frames a second:**
+
+| From the take's start | Developed a second | GPU a frame | Heat |
+|---|---|---|---|
+| 0–10 s | 44 | 22.7 ms | nominal |
+| 20–30 s | 25 | 39.6 ms | nominal |
+| 40–60 s | 23 | 44 ms | fair from 52 s |
+| 2 min to the end (7.5 min) | 19–20 | 50–53 ms | fair |
+
+- **With the camera screen, the phone held 20 developed frames a second**, a third of the 60 asked. At 30 fps it
+  would have kept about two of every three. The first minute slowed further than without the screen: test 4's
+  60 fps take of 2026-12-09 went from 21 to 27.5 ms a frame over its minute, this one from 22.7 to 44.
+- **Every pass slowed alike**, 2.4 to 3.2 times (from the passes timed every 30th frame): the GPU's clock was
+  lower, not one pass slower. The normalisation, which mostly moves memory, slowed the most.
+
+  | Pass | Full speed | Mean over the take |
+  |---|---|---|
+  | `btp2_normalize_half` | 1.83 | 5.76 ms |
+  | `hilite_reduce_tile` | 0.98 | 2.44 ms |
+  | `hilite_assemble` | 0.72 | 2.15 ms |
+  | `hilite_doub_assemble` | 2.83 | 7.07 ms |
+  | `rcd_conv_tile` | 3.57 | 9.31 ms |
+  | `rcd_hlg_p210` | 9.07 | 21.66 ms |
+  | the frame | 19.0 | 48.4 ms |
+
+- **Why it slowed further is not settled.** It may be the screen and the preview, or a phone already warm: the
+  two sessions before had kept the GPU busy for about two of the three minutes before this one. The preview's own
+  cost could not be read: its command buffers overlap the develop's on the GPU, so their spans (about 50 ms)
+  include the develop's work, and the tick's `gpuBusyPercent`, which added the spans up, read 195–200 %. It is
+  now their union, and the sum is kept as `gpuSpanSumPercent`. The `screen-cost` plan separates the causes (the
+  test app, 6).
+- **The screen** showed 16–20 frames a second: every frame developed, less about 2.5 a second skipped while two
+  previews were still on the GPU. The main thread's longest stall grew from 33 to about 110 ms over the take.
+- **The rest had room:** about a quarter of a CPU core, 1.5 GB of memory at most with 2 GB left, no frame refused
+  by the writer, the sound whole, the movie at 152 Mbit/s for 150 asked.
+- **Why the movies look choppy:** a frame is dropped whenever the GPU is still busy, so the frames kept come at
+  uneven times (20 a second, at irregular intervals, for 60 asked). Dropping by rule, at a steady rate the phone
+  holds, would play evenly.
+- **Lost:** the long session's `log.txt` and its last events. Going to the background ends a take, as designed,
+  and the system then stopped the app before the session closed. Now the event log is flushed, and `log.txt`
+  written, at each take's end and when the app leaves the screen.
+- **The first codec sweep of 2026-12-09 had crashed** during its second take: an event held a NaN, on which
+  JSONSerialization raises an exception nothing catches (the phone's crash report, read over the network with
+  `devicectl`). NaN and infinity are now written as null.
+
+### What the screen costs, and the worst case (2026-12-10, night)
+
+By the autopilot, the phone on its MagSafe charger (the owner's choice: people who record something this demanding
+will have power in), still, the SSD in it, battery 40 → 60 %. The `smoke` plan, then `screen-cost`: five takes of
+five minutes at 30 fps, HEVC 4:2:2 at 150 Mbit/s, the default develop (32 bits, tiles), 20 minutes between takes.
+On the charger the phone never got back to "nominal": every cool-down ended at "fair", and every take was at
+"serious" within about a minute. A frame took 20.1–20.6 ms at full speed, timed before each take.
+
+| Take | Developed, over the take | 1st minute | 5th minute | GPU a frame, 5th minute |
+|---|---|---|---|---|
+| developed preview, waveforms | 59 % | 25.4 a second | 11.9 | 82 ms |
+| developed preview, no waveforms | 65 % | 25.9 | 13.1 | 75 ms |
+| the camera's preview | 66 % | 26.6 | 13.7 | 73 ms |
+| no preview | 63 % | 26.9 | 11.6 | 88 ms |
+| test 4, no camera screen | 63 % | 26.2 | 12.8 | 75 ms |
+
+- **The screen costs little; heat sets the speed.** The waveforms cost a few points; the camera's preview, or none,
+  did no better than the developed preview without them, and test 4 with no screen at all kept the same share.
+- **It never levelled off.** From 26 frames a second to 12–14 over five minutes, the GPU's time a frame from 22 to
+  73–88 ms, 3.6–4.3 times its full speed, and still slowing at the end. The HEVC rate sweep of 2026-12-09, hot and
+  charging, read 82–87 ms: the same floor, if it is one.
+- **Every frame not developed was dropped because the GPU was busy;** the encoder, the writer, the sound and the
+  memory had room, as before.
+- **The night's failures were the tools', not the recorder's:** a crash on NaN at 01:22, in a build from before
+  that fix; one smoke run stopped by hand to put the phone on the charger; one stuck in standby because the
+  camera screen was reused from step to step (fixed: a fresh screen each step); and the Mac stopped watching at
+  02:33, so the plan's results were copied from the phone the next morning. Every movie closed whole.
+
+**Designed for the worst case (the owner, 2026-12-10).** The recorder is designed for the phone at its hottest: on
+its charger, at "serious", with the camera screen showing the developed preview and waveforms, in a long take. What
+that asks, from what is measured so far:
+
+- **The floor, measured the next morning (below), is 8.8 times slower than full speed:** a frame must then cost
+  about 3.8 ms at full speed at 30 fps, preview included, against 19.5–20.5 ms now.
+- **The movie must play evenly whatever the heat.** When the phone cannot keep every frame, it should drop by rule,
+  to a steady rate it holds, not whenever the GPU is busy.
+- **The camera has its own heat ladder,** `AVCaptureDevice.systemPressureState` (nominal, fair, serious, critical,
+  then shutdown, where the system stops the capture). It is now logged each second as the tick's `pressure`, with
+  its causes. A recorder for the worst case must lighten its work before "critical" and close its movie whole
+  before "shutdown".
+
+### The worst case, measured (2026-12-10, morning)
+
+The `worst-case` plan, by the autopilot, the phone on its charger and still, the screen dim (10 %), the camera
+screen with the developed preview and waveforms, 30 fps, HEVC 4:2:2 at 150 Mbit/s: a heat soak (5.8 minutes of
+recording, cut short when the owner left the app; the take closed whole, as designed), then two 20-minute takes
+with no cool-down. The phone was at "serious" throughout both, the camera's own pressure at "serious" from the
+second minute (its cause: the system's temperature), never "critical". The battery fell from 65 to 60 % on the
+charger.
+
+| Minutes into the take | Default develop (19.5 ms at full speed) | | 16 bits throughout (about 18 ms) | |
+|---|---|---|---|---|
+| | developed a second | GPU a frame | developed a second | GPU a frame |
+| 0–1 | 17.3 | 57 ms | 6.2 | 162 ms |
+| 5 | 12.1 | 81 ms | 6.2 | 160 ms |
+| 10 | 8.7 | 112 ms | 6.2 | 158 ms |
+| 14–20 | **5.8** | **172 ms** | **6.3** | **158 ms** |
+
+- **There is a floor, and it is flat:** from the fourteenth minute the default develop took 172.0–172.1 ms a frame
+  for six minutes, and the second take, begun hot, was on its floor from the start. The GPU looks held at its
+  lowest clock: both develops run 8.8 times slower than at full speed there, and 16 bits throughout keeps its 8 %.
+- **The hot phone gives about 113 ms of full-speed GPU work a second,** whichever develop: 5.8 × 19.5 and 6.3 × 18
+  both make 113, about a ninth of the GPU. At 30 fps that is **3.8 ms a frame**, preview included; at 24 fps,
+  4.7 ms. The develop costs five times that. A lighter load might keep the GPU off its lowest clock, so this is the
+  safe side, and the number to design for.
+- **Everything else had room:** the GPU busy 87–95 % with two frames in flight, a quarter of a CPU core, 2 GB of
+  memory left, the writer under a millisecond a frame; every frame lost was dropped because the GPU was busy. The
+  movies closed whole (11,532 and 7,504 frames of 36,000).
+- **Not yet tried:** a bright screen (it was dim), a warm room, and whether a load kept to a fixed share of the GPU
+  stays off the lowest clock.
+
+**What it means.** The full develop, live, at 30 fps open gate, cannot hold on a hot phone on its charger: no
+tuning finds a factor of five while keeping the highlight reconstruction and RCD. What fits the budget is the work
+the GPU already does cheaply: reading the mosaic and packing it (`btp2_normalize_half`, 1.8 ms at full speed),
+with the hardware encoder, which has room to spare, doing the rest. The develop would then run after the take, in
+the NLE, where Tonalité's develop runs anyway. That is for the owner to decide (HANDOFF.md).
+
+### The mosaic through HEVC: a first look on the Mac (2026-12-10)
+
+How much a recorded mosaic would lose, against what the live recorder's own encode loses. A scratch tool (not in the
+repository until a direction is chosen) unpacks a dump's 12-bit mosaic, takes each sensel through a square-root
+curve into 10 bits (the step under the shot noise at every level), packs the four Bayer planes into an HEVC frame,
+encodes and decodes it with VideoToolbox, and unpacks it; `opengate-develop planes --sensels` then develops the
+original and the decoded mosaic alike, and the outputs' P010 codes are compared. The live path's loss is measured
+the same way: the developed frame encoded as HEVC Main 10 and decoded.
+
+- **Only part of the question can be asked here.** The Intel Mac has no HEVC 4:2:2 encoder (the planes as luma
+  and chroma, in a 4224 × 1512 frame, is the phone's case), and its hardware encoder refuses 4224 × 3024. So: the
+  four planes in a 2 × 2 grid of luma, 4224 × 3024, Main 10 with flat chroma, Apple's software encoder, each frame
+  coded alone (no motion prediction: the hard case), whose rate control holds the rate asked only loosely.
+
+| Frame | Mosaic path: Mbit/s at 30 fps | its output's error | Live path: Mbit/s | its error |
+|---|---|---|---|---|
+| day, ISO 79 | 157 | 8.8 codes RMS | 154 | 4.3 |
+| | 316 | 5.3 | 315 | 2.8 |
+| | 467 (the most the encoder gives) | 3.4 | 409 | 2.2 |
+| night, ISO 2115, nearly all within 64 of black | 189 (the most it gives) | 11.4 | 247–362 | 9.2–7.4 |
+
+- **In daylight the mosaic needs about two and a half times the rate for the same loss:** about 390 Mbit/s to
+  match the live path at 150. The phone's HEVC encoder records 400 Mbit/s. By eye, at 1:1 the branches against the
+  sky are the same; two stops brighter, the shadows of the grass show blotches and smeared fine grain.
+- **At night it is worse:** the encoder will not spend more than about 190 Mbit/s on the frame, and the develop's
+  gain, applied after the encode, magnifies what was lost in the shadows. By eye: the grain smoothed away, and faint
+  colour blotches.
+- **But in the worst case the live path keeps 6 frames of 30.** The fair comparison is the mosaic at 30 fps with
+  somewhat more loss against the live path at a fifth of the frames.
+- **Still to try,** best on the phone, without the camera: its own hardware encoder (the one that counts), the 4:2:2
+  packing, motion prediction over real takes, a curve that gives the shadows more codes, and the GPU's cost of the
+  packing when hot. ProRes RAW, Apple's hardware path, also fits the GPU's budget, at about 2,000 Mbit/s for HQ at
+  30 fps: five times the size.
+
+### The mosaic, recorded: capture now, develop later (2026-12-10)
+
+The owner chose to try it on the phone: record the mosaic while the camera runs, and develop it on the phone when
+the user chooses. It is the recorder's default now (`RecordSettings.capture`, `mosaic`); `developed` is the live
+path, which the sweeps and the earlier plans keep.
+
+| Stage | What runs | Where |
+|---|---|---|
+| Capture | Each 'btp2' frame's four Bayer planes are packed into a 4:2:2 10-bit video-range buffer of 4224 × 1512 (`shaders/ios/mosaic_pack.wgsl`). Luma holds the green of the even rows, then the green of the odd rows; chroma holds red and blue. Each sensel goes through a square root (`mosaic_curve.wgsl`: codes 64…940 in luma, 64…960 in chroma, full scale 4095). The hardware encoder writes HEVC Main 4:2:2 10 at 400 Mbit/s by default, with the sound, to `mosaic.mov`. | `Record.swift`, OpenGateKit's `MosaicPacker` |
+| Beside it | `mosaic.json` (`MosaicLayout`: sizes, levels, curve, ranges, frame rate, the rotation for the developed movie). `mosaic-frames.jsonl` holds each written frame's movie time, gain and colour matrix, which the buffer cannot carry. | |
+| Develop | The movie is decoded (AVAssetReader, 4:2:2 IOSurfaces). Each frame is unpacked (`mosaic_unpack.wgsl`) into the sensels the ingest reads, at 16 times the camera's levels (black 256, white 65520, the clean decoder's scale). `RawDeveloper` develops it at full precision (32 bits, tiles, every optimisation), and the result is written as HLG in the settings' format, with the sound as 24-bit PCM, to `developed.mov`. Then `develop.json`: rate, GPU times, heat, the frames developed in the background, and a timeline. | OpenGateKit's `MosaicDevelop`, the app's `Develop.swift` |
+
+- **The capture's GPU work** is one pass, about 45 MB of memory traffic a frame. It runs only during a take:
+  between takes nothing is developed, and the camera screen shows the camera's own preview.
+- **The develop runs when the user chooses** (6. Develop: one take, or all). It asks iOS 26 for a continued
+  processing task (`BGContinuedProcessingTaskRequest`, under `<bundle id>.develop.*`), so that it goes on when the
+  user leaves the app, with the system's progress display.
+  - The GPU's use in the background needs the entitlement `com.apple.developer.background-tasks.continued-processing.gpu`,
+    and a free Personal Team cannot sign it: Xcode answers "Personal development teams … do not support the
+    Background GPU Access capability". The build signs it only when asked (`BACKGROUND_GPU=1 build-and-install`,
+    a paid team).
+  - Without it, the GPU refuses the work in the background (`MTLCommandBufferError.notPermitted`), and so may the
+    decoder and the encoder. The develop then stops, and the take starts again from its first frame when the app
+    comes back. A movie cannot be appended to, so a take is developed whole.
+- **Round trip on the Mac, without the codec** (`opengate-develop mosaic`, two frames of 2026-12-09): the frame
+  packed, unpacked and developed, against the frame developed as it comes.
+  - The square root's steps alone move 41 % of the luma codes by one, and 1.2 % by two. That is the curve's
+    quantisation, below the sensor's noise at every level.
+  - Some 240 isolated pixels in 12.7 million move by 16 to 300 codes: hot pixels whose value sits near the clip
+    level, which the highlight reconstruction then treats differently.
+  - Chroma: 83 % of the codes are unchanged, and 0.15 % move by two or more. The phone's HEVC adds its own loss on
+    top (the table above).
+- **To measure on the phone:**
+  - whether 30 fps holds when hot with the capture alone;
+  - what the phone's encoder gives at 400 Mbit/s;
+  - how fast the develop runs, cool and hot, and whether iOS lets it run in the background at all without the GPU
+    entitlement.
+
+  The plan is `plans/mosaic.json`: one minute captured and developed by the autopilot, then twenty minutes left
+  for the owner to develop by hand.
+
+### How iOS gives an app the camera
+
+All of it is AVFoundation, apart from ARKit. These are the ways to call it, from the most done for the app to the
+least:
+
+| Way | What the app gets | For this recorder |
+|---|---|---|
+| `UIImagePickerController` | the system's camera interface; the movie when done | nothing to set: no |
+| `AVCaptureMovieFileOutput` | a movie written by the system: HEVC, ProRes, Apple Log 2 and, on the 17 Pro, ProRes RAW, stabilised by the system, with almost no work for the app | Apple's processing, not ours: no develop of our own, and ProRes RAW's size |
+| `AVCaptureVideoDataOutput` (this recorder) | every frame as a pixel buffer, processed (YUV, Apple Log 2) or, on the 17 Pro, the sensor's Bayer frames (`btp2`), for the app to do anything with; with `AVAssetWriter`, any movie the app likes (ProRes RAW included, iOS 26) | the only way to develop the frames ourselves; every pixel's cost is the app's, and stabilisation is not applied (below). With a RAW format, `deliversPreviewSizedOutputBuffers` gives small processed 4:2:2 frames instead, meant for proxies: untried |
+| `AVCaptureVideoPreviewLayer` | a preview the system draws, at almost no cost to the app | shows Apple's processing, not what is recorded; the camera screen's "the camera's" preview |
+| `AVCaptureDataOutputSynchronizer`, `AVCaptureMultiCamSession` | several outputs' frames matched in time; two cameras at once | not needed yet |
+| `AVCapturePhotoOutput` | stills, ProRAW and Bayer RAW | stills only |
+| ARKit | frames with the phone's pose, already tracked | its own formats and rate, not open gate: no |
+
+The trade-off is always the same: the more the system does, the less it costs the app, and the less the app
+decides. Only the data output lets Tonalité's develop make the picture, and then the GPU's work, the preview,
+stabilisation and the writing are all the app's. Apple's own stabilisation is not applied to RAW frames: the
+system attaches its stabilisation and lens-correction metadata to each unstabilised frame instead
+(`kCVPixelBufferProResRAWKey_MetadataExtension`, an item named `com.apple.vdd` of 128 bytes a frame), for ProRes
+RAW software to apply at playback. Its payload is not documented; the recorder now keeps it, frame by frame. Core
+Motion gives an app the phone's motion at 100 samples a second at most (the batched sensors that go faster are
+the Watch's).
+
 ### Still open
 
 - **The look** (the owner's, by eye): the HLG transform is a placeholder: diffuse white (1 after the frame's gain)
@@ -467,7 +695,7 @@ Written 2026-12-08 on the server; built, signed and installed from the owner's M
    | File | What it holds |
    |---|---|
    | `device.json`, `settings.json` | the phone (model, system, memory, GPU) and the settings, written first |
-   | `events.jsonl` | one JSON object a line, flushed every second, on the host clock that capture and the GPU share: `frame` (arrival, the frame's age, frames in flight, whether the encoder was ready, or why it was dropped), `gpu` (start, end, time queued), `append` (time in the writer, how long it waited, refusals with the writer's error), `drop` (the camera's own drops and reason), `tick` once a second (thermal state, memory footprint and what is left, CPU cores busy, battery, low power, free disk, GPU memory, the camera's ISO, exposure, lens and white balance, the session's and writer's state, the counters so far), `notice` (session errors and interruptions, thermal and power changes, memory warnings, the app leaving the screen), `compile`, `profile`, `writer`, `movie` |
+   | `events.jsonl` | one JSON object a line, flushed every second, on the host clock that capture and the GPU share: `frame` (arrival, the frame's age, frames in flight, whether the encoder was ready, or why it was dropped), `gpu` (start, end, time queued), `append` (time in the writer, how long it waited, refusals with the writer's error), `drop` (the camera's own drops and reason), `tick` once a second (thermal state, the camera's system pressure and its causes, memory footprint and what is left, CPU cores busy, battery, low power, free disk, GPU memory, the camera's ISO, exposure, lens and white balance, the session's and writer's state, the counters so far), `notice` (session errors and interruptions, thermal and power changes, memory warnings, the app leaving the screen), `compile`, `profile`, `writer`, `movie` |
    | `stats.json` | the summary: frames received, developed, written and dropped by reason; GPU and append times (mean, p50, p95, p99, max); the phone's extremes; the kernels' compile times; the profiles; the movie as written, read back (codec, size, rate, colour tags, sound) |
    | `opengate.mov`, `log.txt` | the take, and the log as shown |
 
@@ -480,7 +708,10 @@ Written 2026-12-08 on the server; built, signed and installed from the owner's M
    another or side by side; `video/waveform.wgsl`, `shaders/ios/waveform.wgsl`; lines at 0, 25, 50, 75 and 100 %
    signal, 75 % being HLG's reference white). Tap to focus and expose there; hold to keep both where they settle;
    double-tap to go back to the centre; exposure compensation in thirds of a stop; record and stop. Between takes
-   it still develops every frame, for the preview, with white balance on auto; a take holds it.
+   it still develops every frame, for the preview, with white balance on auto; a take holds it. To measure what
+   the preview costs, the settings can turn its waveforms off, or show the camera's own preview instead
+   (`AVCaptureVideoPreviewLayer`: Apple's processing, nearly free), or none (then nothing is developed between
+   takes).
 
    On the Mac's Radeon the preview and its waveforms take about 1.1 ms a frame (`opengate-develop preview`, which
    writes both as PNGs from a frame dump).
@@ -489,10 +720,42 @@ Written 2026-12-08 on the server; built, signed and installed from the owner's M
    for the whole session, standby included; each take in `take-NN/` with its `opengate.mov`, `settings.json` and
    `stats.json` (with `previewMs`). Beyond test 4's events: `phase` and `take` (start, end); `gpu` events between
    takes, marked `"phase": "standby"`; `control` (focus, hold, exposure compensation, waveform); and in each `tick`
-   the phase, `gpuBusyPercent` (the share of the last second the GPU spent on the develop and the preview), the
+   the phase, `gpuBusyPercent` (the share of the last second the GPU spent on the develop and the preview: the
+   union of their command buffers' spans; `gpuSpanSumPercent` adds them up, and passes 100 % when they overlap), the
    previews done and skipped and the last one's GPU time, frames developed and dropped between takes, the camera's
    focus and exposure modes and compensation, and `screen`: frames shown, display ticks, frames replaced before
    they were shown, the longest gap between ticks (the main thread's worst stall) and the screen's brightness.
+
+   **Beside every take, for stabilisation later** (added 2026-12-10; tests 4 and 5; the setting "Motion and frame
+   metadata", on by default), at no cost to the recording that matters (a few hundred CSV lines a second, written
+   on queues of their own; nothing computed):
+
+   | File | What it holds |
+   |---|---|
+   | `motion.csv` | Core Motion's device motion, as fast as it comes (100 a second is the most it gives an iPhone), from a second before the take: the time on the frames' clock; the attitude as a quaternion and as roll, pitch and yaw; the rotation rate (the gyroscope, bias removed); gravity; the acceleration the user gives the phone. Position is not measured (acceleration integrated twice drifts within seconds) |
+   | `frames.csv` | every frame the camera delivered during the take: its number, its capture time on the same clock, its time in the movie if written, what became of it (written, or why dropped), its exposure, gain and light level, the lens position, the intrinsic matrix if the camera gives it, and Apple's metadata extension (above) as hex |
+
+   `stats.json`'s `sidecars` gives the movie's start on that clock, the rate the motion came at, how late Core
+   Motion handed samples over (small and positive if its timestamps share the frames' clock, as Apple's
+   documentation implies), and the frames' counts by fate.
+6. **Autopilot** (added 2026-12-10): tests run one after another with no hand on the phone, from a plan (JSON, in
+   `ios/OpenGateLab/plans/`). On the Mac, `BUNDLE=… DEVICE=… ios/OpenGateLab/run-plan plans/<name>.json` copies
+   the plan into the app's Documents and launches the app with it (`devicectl`, by cable or, once paired, over the
+   network, so that the phone runs on its battery and keeps the SSD), shows each step as it starts, and copies the
+   results back into `testdata/cache/autopilot/`: each run folder's logs (not its movies, which stay on the SSD or
+   in the app's Documents), the session's `log.txt` and `status.json` (each step's result, heat and battery before
+   and after). A step is `camera` (standby, takes of a set length, a waveform, an exposure compensation), `record`
+   (test 4), `cooldown` (a time, then until the phone is as cool as asked), `wait`, `develop` (the plan's takes of
+   the mosaic, as the Develop screen develops them), `survey` or `encoder`; its
+   `settings` change the recorder's defaults field by field, and the plan stops before it starts on a field
+   that does not exist. `smoke.json` tries each kind of step in about three minutes; `screen-cost.json` asks
+   what the camera screen costs: five takes of five minutes at 30 fps (the developed preview with and without
+   waveforms, the camera's preview, none, and test 4 with no screen); `worst-case.json` looks for the speed the hot
+   phone holds; `profiles.json` times every develop setting on one frame; `mosaic.json` tries the capture and
+   develop stages ("The mosaic, recorded"). The plans before it keep the live develop (`"capture": "developed"`).
+   The phone must be
+   unlocked; the plan keeps it awake. Tried on 2026-12-10 over the network with a plan of one wait: launched,
+   watched and its results copied back.
 
 Build and install, on the Mac (the team, bundle ID and device are the owner's, passed in, never stored):
 `TEAM=… BUNDLE=… DEVICE=… ios/OpenGateLab/build-and-install`. The team is listed by
