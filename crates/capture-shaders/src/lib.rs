@@ -49,7 +49,9 @@ pub struct PreviewParams {
     pub preview_size: [u32; 2],
     /// Output pixels on a side of the block that each preview pixel averages.
     pub scale: u32,
-    pub _pad: [u32; 3],
+    /// 1 to count each preview pixel into the waveforms, 0 for the picture alone.
+    pub waves: u32,
+    pub _pad: [u32; 2],
 }
 
 /// What `shaders/ios/waveform.wgsl` needs to draw the waveforms the preview counted.
@@ -63,6 +65,28 @@ pub struct WaveformParams {
     pub _pad: [u32; 2],
 }
 
+/// What `shaders/ios/mosaic_pack.wgsl` and `mosaic_unpack.wgsl` need: a 'btp2' frame's four Bayer planes packed
+/// into a 4:2:2 10-bit biplanar frame for the hardware HEVC encoder, and back (capture now, develop later).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
+pub struct MosaicParams {
+    /// Size of each Bayer plane: half the sensor's (2112 × 1512 for 4224 × 3024).
+    pub plane_size: [u32; 2],
+    /// Unpacking: the sensel written at (0, 0) of the mosaic out ((1, 1): Tonalité's ingest starts on red).
+    pub origin: [u32; 2],
+    /// Unpacking: size of the mosaic written (the developed frame's).
+    pub out_size: [u32; 2],
+    /// The sensels' full scale: 4095 for 12 bits.
+    pub full_scale: f32,
+    /// Unpacking: what the mosaic written multiplies the sensels by (16: black 256 and white 65520 for 16 and 4095,
+    /// the clean decoder's scale, keeping the fractions the curve gives back).
+    pub out_scale: f32,
+    /// The codes for 0 and for full scale in the luma plane (64 and 940 in video range)…
+    pub luma_range: [f32; 2],
+    /// …and in the chroma plane (64 and 960).
+    pub chroma_range: [f32; 2],
+}
+
 /// This crate's uniform structs, each generated into `shaders/uniforms/`.
 pub fn uniforms() -> Vec<tonality_uniform::Requirement> {
     vec![
@@ -70,6 +94,7 @@ pub fn uniforms() -> Vec<tonality_uniform::Requirement> {
         tonality_uniform::Requirement::of::<OutputParams>(),
         tonality_uniform::Requirement::of::<PreviewParams>(),
         tonality_uniform::Requirement::of::<WaveformParams>(),
+        tonality_uniform::Requirement::of::<MosaicParams>(),
     ]
 }
 
@@ -283,6 +308,8 @@ pub const RECORDER: &[Kernel] = &[
     Kernel::with("ios/preview.wgsl", "preview_p210", &[("CHROMA", 1.0)]),
     Kernel::with("ios/preview.wgsl", "preview_p410", &[("CHROMA", 2.0)]),
     Kernel::new("ios/waveform.wgsl", "waveform"),
+    Kernel::new("ios/mosaic_pack.wgsl", "mosaic_pack"),
+    Kernel::new("ios/mosaic_unpack.wgsl", "mosaic_unpack"),
 ];
 
 /// Parses and validates composed WGSL.

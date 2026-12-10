@@ -10,7 +10,8 @@ struct PreviewParams {
   preview_size: vec2u,
   // Output pixels on a side of the block that each preview pixel averages.
   scale: u32,
+  // 1 to count each preview pixel into the waveforms, 0 for the picture alone.
+  waves: u32,
   _pad0: u32,
   _pad1: u32,
-  _pad2: u32,
 }

@@ -5,8 +5,8 @@
 //! requires: video/waveform.wgsl
 // What is being recorded, small enough to show: ios/hlg_biplanar.wgsl's planes, in the layout `CHROMA` says (0
 // 4:2:0, 1 4:2:2, 2 4:4:4), averaged over blocks of `P.scale` × `P.scale` pixels and turned back into HLG BT.2020
-// R′G′B′ (video/hlg_decode.wgsl) for a Metal layer that shows HLG. Each preview pixel is also counted into the
-// waveforms (video/waveform.wgsl) in its column: its R′, G′ and B′, and its Y′ as recorded.
+// R′G′B′ (video/hlg_decode.wgsl) for a Metal layer that shows HLG. Unless `P.waves` is 0, each preview pixel is also
+// counted into the waveforms (video/waveform.wgsl) in its column: its R′, G′ and B′, and its Y′ as recorded.
 //
 // The planes are bound as the buffer's own 16-bit planes (`r16Uint`, `rg16Uint`), 10 bits in the top ten.
 
@@ -45,6 +45,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let ycc = vec3f(luma_of_10(y / f32(s * s)), chroma_of_10(c.x / n), chroma_of_10(c.y / n));
   let rgb = rgb_2020(ycc);
   textureStore(preview, id.xy, vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), 1.0));
+  if (P.waves == 0u) { return; }
 
   let column = id.x * WAVE_COLUMNS / P.preview_size.x;
   atomicAdd(&bins[wave_bin(0u, wave_level(rgb.r), column)], 1u);
