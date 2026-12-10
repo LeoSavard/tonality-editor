@@ -39,11 +39,37 @@ pub struct OutputParams {
     pub to_output: [[f32; 4]; 3],
 }
 
+/// What `shaders/ios/preview.wgsl` needs to show the output small and count it into the waveforms.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
+pub struct PreviewParams {
+    /// Size of the output's luma plane.
+    pub out_size: [u32; 2],
+    /// Size of the preview written: the output's divided by `scale`, rounded down.
+    pub preview_size: [u32; 2],
+    /// Output pixels on a side of the block that each preview pixel averages.
+    pub scale: u32,
+    pub _pad: [u32; 3],
+}
+
+/// What `shaders/ios/waveform.wgsl` needs to draw the waveforms the preview counted.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
+pub struct WaveformParams {
+    /// 0 luma, 1 R′G′B′ over one another, 2 R′G′B′ side by side (a parade).
+    pub mode: u32,
+    /// A trace's brightness for a count `n` in one cell is `1 - exp(-gain * n)`.
+    pub gain: f32,
+    pub _pad: [u32; 2],
+}
+
 /// This crate's uniform structs, each generated into `shaders/uniforms/`.
 pub fn uniforms() -> Vec<tonality_uniform::Requirement> {
     vec![
         tonality_uniform::Requirement::of::<Btp2Params>(),
         tonality_uniform::Requirement::of::<OutputParams>(),
+        tonality_uniform::Requirement::of::<PreviewParams>(),
+        tonality_uniform::Requirement::of::<WaveformParams>(),
     ]
 }
 
@@ -185,7 +211,8 @@ impl Kernel {
 /// layout (`hlg_p010` 4:2:0 for HEVC, `hlg_p210` 4:2:2 and `hlg_p410` 4:4:4 for ProRes). Then the tiles, which do
 /// the same to the bit with less memory traffic, and their variants: `_wide` writes RCD's discriminator and low-pass
 /// at every pixel (`RCD_PACKED` off), `_direct` computes each pixel's discriminators from its own samples
-/// (`RCD_SHARED_TAPS` off).
+/// (`RCD_SHARED_TAPS` off). Last, what the camera screen shows: the output small, in each chroma layout, with its
+/// waveforms counted (`preview_p010` …), and the waveforms drawn.
 pub const RECORDER: &[Kernel] = &[
     Kernel::new("ios/btp2_mosaic.wgsl", "btp2_mosaic"),
     Kernel::new("ingest/normalize.wgsl", "ingest_normalize"),
@@ -252,6 +279,10 @@ pub const RECORDER: &[Kernel] = &[
     Kernel::new("ingest/hilite_reduce_tile.wgsl", "hilite_reduce_tile"),
     Kernel::new("ingest/normalize_half.wgsl", "normalize_half"),
     Kernel::new("ios/btp2_normalize_half.wgsl", "btp2_normalize_half"),
+    Kernel::new("ios/preview.wgsl", "preview_p010"),
+    Kernel::with("ios/preview.wgsl", "preview_p210", &[("CHROMA", 1.0)]),
+    Kernel::with("ios/preview.wgsl", "preview_p410", &[("CHROMA", 2.0)]),
+    Kernel::new("ios/waveform.wgsl", "waveform"),
 ];
 
 /// Parses and validates composed WGSL.
