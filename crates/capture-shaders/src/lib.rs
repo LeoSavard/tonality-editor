@@ -98,6 +98,34 @@ pub struct MosaicParams {
     pub _pad0: u32,
 }
 
+/// What the half-size develop needs (`shaders/raw/half.wgsl` and its three entries, `ios/btp2_half_hlg.wgsl`,
+/// `ios/mosaic_half_hlg.wgsl` and `ios/half_hlg_biplanar.wgsl`): one pixel of the picture for each 2 × 2 block of the
+/// Bayer mosaic, so that nothing is demosaiced.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
+pub struct HalfParams {
+    /// Size of each Bayer plane, which is the picture's: half the sensor's (2112 × 1512 for 4224 × 3024), even.
+    pub plane_size: [u32; 2],
+    /// Reading Tonalité's mosaic (`half_hlg_biplanar.wgsl`): its size, the frame's cropped to the RGGB phase…
+    pub in_size: [u32; 2],
+    /// …and the frame's sensel at its (0, 0): (1, 1) for the iPhone's BGGR.
+    pub origin: [u32; 2],
+    /// 1: red and blue are brought to the middle of their block from the four nearest of their colour (9, 3, 3 and
+    /// 1 over 16); 0: each is taken where it lies, a quarter of a pixel off (`raw/half.wgsl`).
+    pub aligned: u32,
+    pub _pad0: u32,
+    /// The levels of the sensels read, on their own scale: the camera's for a 'btp2' frame (16 and 4095), `out_scale`
+    /// times those for a take's mosaic (256 and 65520). Tonalité's mosaic is normalised already and needs neither.
+    pub black: f32,
+    pub white: f32,
+    pub _pad1: u32,
+    pub _pad2: u32,
+    /// As `OutputParams::to_output`: white-balanced camera RGB → scene-linear BT.2020, with the exposure and HLG's
+    /// scale folded in.
+    #[uniform(wgsl = "mat3x3f")]
+    pub to_output: [[f32; 4]; 3],
+}
+
 /// This crate's uniform structs, each generated into `shaders/uniforms/`.
 pub fn uniforms() -> Vec<tonality_uniform::Requirement> {
     vec![
@@ -106,6 +134,7 @@ pub fn uniforms() -> Vec<tonality_uniform::Requirement> {
         tonality_uniform::Requirement::of::<PreviewParams>(),
         tonality_uniform::Requirement::of::<WaveformParams>(),
         tonality_uniform::Requirement::of::<MosaicParams>(),
+        tonality_uniform::Requirement::of::<HalfParams>(),
     ]
 }
 
@@ -248,7 +277,9 @@ impl Kernel {
 /// the same to the bit with less memory traffic, and their variants: `_wide` writes RCD's discriminator and low-pass
 /// at every pixel (`RCD_PACKED` off), `_direct` computes each pixel's discriminators from its own samples
 /// (`RCD_SHARED_TAPS` off). Last, what the camera screen shows: the output small, in each chroma layout, with its
-/// waveforms counted (`preview_p010` …), and the waveforms drawn.
+/// waveforms counted (`preview_p010` …), and the waveforms drawn; the mosaic packed and unpacked (capture now, develop
+/// later); and the half-size develop, one pixel for each 2 × 2 block with no demosaic, from a 'btp2' frame, from a
+/// take's mosaic, and after Tonalité's highlight reconstruction, each in the three chroma layouts.
 pub const RECORDER: &[Kernel] = &[
     Kernel::new("ios/btp2_mosaic.wgsl", "btp2_mosaic"),
     Kernel::new("ingest/normalize.wgsl", "ingest_normalize"),
@@ -321,6 +352,39 @@ pub const RECORDER: &[Kernel] = &[
     Kernel::new("ios/waveform.wgsl", "waveform"),
     Kernel::new("ios/mosaic_pack.wgsl", "mosaic_pack"),
     Kernel::new("ios/mosaic_unpack.wgsl", "mosaic_unpack"),
+    Kernel::new("ios/btp2_half_hlg.wgsl", "btp2_half_hlg_p010"),
+    Kernel::with(
+        "ios/btp2_half_hlg.wgsl",
+        "btp2_half_hlg_p210",
+        &[("CHROMA", 1.0)],
+    ),
+    Kernel::with(
+        "ios/btp2_half_hlg.wgsl",
+        "btp2_half_hlg_p410",
+        &[("CHROMA", 2.0)],
+    ),
+    Kernel::new("ios/mosaic_half_hlg.wgsl", "mosaic_half_hlg_p010"),
+    Kernel::with(
+        "ios/mosaic_half_hlg.wgsl",
+        "mosaic_half_hlg_p210",
+        &[("CHROMA", 1.0)],
+    ),
+    Kernel::with(
+        "ios/mosaic_half_hlg.wgsl",
+        "mosaic_half_hlg_p410",
+        &[("CHROMA", 2.0)],
+    ),
+    Kernel::new("ios/half_hlg_biplanar.wgsl", "half_hlg_p010"),
+    Kernel::with(
+        "ios/half_hlg_biplanar.wgsl",
+        "half_hlg_p210",
+        &[("CHROMA", 1.0)],
+    ),
+    Kernel::with(
+        "ios/half_hlg_biplanar.wgsl",
+        "half_hlg_p410",
+        &[("CHROMA", 2.0)],
+    ),
 ];
 
 /// Parses and validates composed WGSL.
