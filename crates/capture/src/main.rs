@@ -314,6 +314,20 @@ fn develop(a: &Args) -> Result<()> {
     Ok(())
 }
 
+/// The files of a take a workstation develops from and measures with (docs/CAPTURE.md, "A take folder").
+const CARRIED: [&str; 10] = [
+    "mosaic.mov",
+    "mosaic.json",
+    "mosaic-frames.jsonl",
+    "motion.csv",
+    "frames.csv",
+    "depth.bin",
+    "depth.jsonl",
+    "depth.json",
+    "stats.json",
+    "settings.json",
+];
+
 fn info(a: &Args) -> Result<()> {
     if a.paths.is_empty() {
         bail!("info: a take's folder is wanted");
@@ -359,6 +373,26 @@ fn info(a: &Args) -> Result<()> {
                 "  {} lines of gain and matrix; {} reference frames",
                 take.frames.len(),
                 analysis::references(&folder).len()
+            );
+            // The depth beside it, if the take has any (docs/CAPTURE.md, "Depth").
+            if let Ok(index) = std::fs::read_to_string(folder.join("depth.jsonl")) {
+                let maps = index.lines().filter(|l| !l.trim().is_empty()).count();
+                let bytes = std::fs::metadata(folder.join("depth.bin")).map_or(0, |m| m.len());
+                println!(
+                    "  depth: {maps} maps, {:.1} MB, {:.0} kB a map",
+                    bytes as f64 / 1e6,
+                    bytes as f64 / 1e3 / maps.max(1) as f64
+                );
+            }
+            // What a workstation needs of the take: the mosaic and what describes it, not what is made from it.
+            let carried: u64 = CARRIED
+                .iter()
+                .filter_map(|name| std::fs::metadata(folder.join(name)).ok())
+                .map(|m| m.len())
+                .sum();
+            println!(
+                "  to carry to a workstation: {:.1} MB (the mosaic, its sidecars and any depth)",
+                carried as f64 / 1e6
             );
             let full = Developer::size_of(l, Size::Full);
             let half = Developer::size_of(
