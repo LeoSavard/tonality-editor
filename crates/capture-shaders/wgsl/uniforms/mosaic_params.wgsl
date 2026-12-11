@@ -22,7 +22,12 @@ struct MosaicParams {
   // Where the square root starts, in sensels: black less the sensor's read noise over its shot-noise gain (10 for
   // the main camera's black of 16); 0 in a take written before it existed (`mosaic_curve.wgsl`).
   curve_zero: f32,
-  _pad0: f32,
-  _pad10: u32,
-  _pad11: u32,
+  // 1: the chroma plane holds red and blue as differences from their four greens, code(red or blue) less the mean
+  // of its greens' codes, both on the luma plane's scale, from the middle of `chroma_range`; 0: red and blue
+  // themselves (`mosaic_pack.wgsl`).
+  differences: u32,
+  // Holding differences: up to this many codes either way they are kept as they are; beyond it, squeezed so that
+  // the largest possible (the luma range's span) reaches `chroma_range`'s ends, and none is clipped.
+  difference_knee: f32,
+  _pad0: u32,
 }

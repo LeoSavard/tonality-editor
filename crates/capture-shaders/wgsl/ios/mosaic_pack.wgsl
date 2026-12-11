@@ -7,8 +7,15 @@
 // planes in the two planes of a 4:2:2 10-bit biplanar buffer half as tall as the sensor
 // (`kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange`), for the hardware HEVC encoder:
 //   luma, twice a plane wide: the green of the even rows (blue's), then the green of the odd rows (red's);
-//   chroma, a plane wide: (red, blue).
+//   chroma, a plane wide: (red, blue), or with `P.differences` each as its difference from its four greens.
 // Each sensel through the square root of mosaic_curve.wgsl, from `P.curve_zero`. One invocation packs one 2 × 2 block.
+//
+// The differences (docs/research/OPEN-GATE.md, "12 bits in 10: the curve"): red and blue each sit between four
+// greens, and in most of a picture follow them, so what is left of them once the greens are taken away is small and
+// smooth, and costs the codec less. The chroma plane then holds the middle of `P.chroma_range`, plus the red or blue's
+// code on the luma plane's scale less the mean of its four greens' codes as the luma plane holds them, squeezed beyond
+// `P.difference_knee` (mosaic_curve.wgsl) so that none is clipped. The greens are taken as rounded, as the develop
+// will find them if the codec loses nothing; at the frame's edges a missing green is replaced by the one opposite it.
 //
 // The planes are declared `r32uint` and `rg32uint`; on Metal the buffer's own 16-bit planes are bound, as for
 // hlg_biplanar.wgsl.
@@ -28,12 +35,20 @@ fn sensel(x: u32, y: u32) -> u32 {
   return btp2_sensel(w, x % 8u);
 }
 
-fn luma_code(v: u32) -> u32 {
-  return mosaic_code(v, P.curve_zero, P.full_scale, P.luma_range) << 6u;
+fn green_code(v: u32) -> u32 {
+  return mosaic_code(v, P.curve_zero, P.full_scale, P.luma_range);
 }
 
 fn chroma_code(v: u32) -> u32 {
   return mosaic_code(v, P.curve_zero, P.full_scale, P.chroma_range) << 6u;
+}
+
+// A red or blue `v` less `greens`, the sum of its four greens' codes.
+fn difference_code(v: u32, greens: u32) -> u32 {
+  let d = mosaic_code_f(v, P.curve_zero, P.full_scale, P.luma_range) - 0.25 * f32(greens);
+  let half = 0.5 * (P.chroma_range.y - P.chroma_range.x);
+  let s = mosaic_squeeze(d, P.difference_knee, P.luma_range.y - P.luma_range.x, half);
+  return u32(round(clamp(P.chroma_range.x + half + s, P.chroma_range.x, P.chroma_range.y))) << 6u;
 }
 
 @compute @workgroup_size(16, 16)
@@ -42,7 +57,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let x = 2u * id.x;
   let y = 2u * id.y;
   // BGGR: blue at (x, y), green at (x + 1, y) and (x, y + 1), red at (x + 1, y + 1).
-  textureStore(luma, id.xy, vec4u(luma_code(sensel(x + 1u, y)), 0u, 0u, 0u));
-  textureStore(luma, vec2u(id.x + P.plane_size.x, id.y), vec4u(luma_code(sensel(x, y + 1u)), 0u, 0u, 0u));
-  textureStore(chroma, id.xy, vec4u(chroma_code(sensel(x + 1u, y + 1u)), chroma_code(sensel(x, y)), 0u, 0u));
+  let even = green_code(sensel(x + 1u, y));
+  let odd = green_code(sensel(x, y + 1u));
+  textureStore(luma, id.xy, vec4u(even << 6u, 0u, 0u, 0u));
+  textureStore(luma, vec2u(id.x + P.plane_size.x, id.y), vec4u(odd << 6u, 0u, 0u, 0u));
+  if (P.differences == 0u) {
+    textureStore(chroma, id.xy, vec4u(chroma_code(sensel(x + 1u, y + 1u)), chroma_code(sensel(x, y)), 0u, 0u));
+    return;
+  }
+  // Red's other greens: right of it and below it; blue's: left of it and above it.
+  let right = select(x, x + 2u, id.x + 1u < P.plane_size.x);
+  let below = select(y, y + 2u, id.y + 1u < P.plane_size.y);
+  let left = select(x + 1u, x - 1u, id.x > 0u);
+  let above = select(y + 1u, y - 1u, id.y > 0u);
+  let red_greens = even + odd + green_code(sensel(right, y + 1u)) + green_code(sensel(x + 1u, below));
+  let blue_greens = even + odd + green_code(sensel(left, y)) + green_code(sensel(x, above));
+  textureStore(chroma, id.xy, vec4u(difference_code(sensel(x + 1u, y + 1u), red_greens), difference_code(sensel(x, y), blue_greens), 0u, 0u));
 }

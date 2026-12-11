@@ -88,8 +88,14 @@ pub struct MosaicParams {
     /// Where the square root starts, in sensels: black less the sensor's read noise over its shot-noise gain (10 for
     /// the main camera's black of 16); 0 in a take written before it existed (`mosaic_curve.wgsl`).
     pub curve_zero: f32,
-    pub _pad0: f32,
-    pub _pad1: [u32; 2],
+    /// 1: the chroma plane holds red and blue as differences from their four greens, code(red or blue) less the mean
+    /// of its greens' codes, both on the luma plane's scale, from the middle of `chroma_range`; 0: red and blue
+    /// themselves (`mosaic_pack.wgsl`).
+    pub differences: u32,
+    /// Holding differences: up to this many codes either way they are kept as they are; beyond it, squeezed so that
+    /// the largest possible (the luma range's span) reaches `chroma_range`'s ends, and none is clipped.
+    pub difference_knee: f32,
+    pub _pad0: u32,
 }
 
 /// This crate's uniform structs, each generated into `shaders/uniforms/`.
