@@ -92,9 +92,13 @@ A take is a folder: the module's only format, which the phone writes, the phone 
 | `motion.csv`, `frames.csv` | Core Motion's attitude and rotation; each delivered frame's capture time, exposure, lens and Apple's stabilisation metadata, for stabilisation in the NLE | the capture stage |
 | `depth.bin`, `depth.jsonl`, `depth.json` | the LiDAR's depth maps, their times and what they are ("Depth") | the capture stage, when asked and where the phone allows; else once for the run, in `depth-before/` |
 | `ref/` | a few frames as the camera gave them, for the quality check | the capture stage, when asked |
-| `developed.mov` | the take developed: 10-bit HLG, HEVC (or ProRes), with the sound; at full size or half, as the settings say (`develop.json` says which) | the develop stage |
+| `developed.mov` | the take developed: 10-bit HLG, HEVC (or ProRes), with the mosaic's sound as it was recorded; at full size, half, grey or combined, as the settings say (`develop.json` says which) | the develop stage |
+| `developed.partial/` | a develop not finished yet: its segments of about ten seconds (`part-NNN.mov`) and its checkpoint (`progress.json`); the next develop with the same settings goes on from there, and joins the segments when done | the develop stage |
 | `develop.json`, `quality.json` | what the develop and the quality check measured | the develop stage; the quality check |
-| `developed-full.mov`, `developed-half.mov`, `develop-linux.json` | the take developed on a Linux machine, and what that measured | `nle-develop develop` |
+| `grey.json` | each colour's correction for the grey map (blue, the two greens, red), estimated from the blocks of the take that look grey; written once, when first needed; a file written by hand needs only its `gains` | the develop stage, `nle-develop`, `opengate-develop` |
+| `developed-half.mov` (on the phone) | the half size developed live beside the mosaic, with the sound (Settings: Half size beside the mosaic) | the capture stage, when asked |
+| `developed-full.mov`, `developed-half.mov`, `developed-grey.mov`, `developed-combined.mov`, `develop-linux.json` | the take developed on a Linux machine, and what that measured | `nle-develop develop` |
+| `grey/`, `colour/`, `maps.json` | the grey map (16-bit, the sensor's size) and the colour beside it (16-bit camera RGB, half the size), a PNG each a frame, for a program to measure | `nle-develop maps`, `opengate-develop grey-maps` |
 | `frames/`, `ref/*.npy`, `ref/ref-compare.json` | the mosaic's frames and the reference frames as NumPy arrays of sensels, and what the recording lost | `nle-develop frames`, `nle-develop ref` |
 | `stats.json`, `settings.json` | what the take measured, and the settings it was made with | the capture stage |
 
@@ -165,6 +169,8 @@ be carried (the mosaic, its sidecars and any depth).
 |---|---|
 | `nle-develop develop <take or folder of takes>…` | each take → `developed-full.mov` beside it: 4216 × 3016, demosaiced, 10-bit HLG HEVC, with the take's sound and its rotation |
 | `… --size half` | → `developed-half.mov`: 2112 × 1512, one pixel for each 2 × 2 block, no demosaic; `half-highlights` adds the highlight reconstruction; `--unaligned` leaves red and blue where the sensor has them |
+| `… --size grey \| combined [--global]` | → `developed-grey.mov` or `developed-combined.mov`, 4224 × 3024: every sensel a pixel of grey, times its colour's correction (`grey.json`, estimated if missing), alone or given the half size's colour; each sensel is corrected by the colour where it lies as well, unless `--global` (research/OPEN-GATE.md, "A grey map at full size") |
+| `nle-develop maps <take> [--every N] [--frames N] [--global]` | the grey map and the colour beside it as 16-bit PNGs (`grey/`, `colour/`) and `maps.json`, for a program to measure |
 | `… --codec x265 \| nvenc \| prores`, `--mbit N`, `--crf N`, `--preset NAME`, `--chroma 420 \| 422 \| 444` | the encoder: x265 on any machine, NVIDIA's hardware HEVC, or ProRes; a mean rate or a constant quality (`--crf 0` with x265 loses nothing); `--encoder "ARGS"` gives ffmpeg's arguments as they are |
 | `… --skip N --frames N`, `--exposure STOPS`, `--out FILE`, `--force` | part of a take; stops of exposure; where the movie goes; write again a movie already there |
 | `nle-develop frames <take> [--every N]` | frames of the mosaic as NumPy arrays (`frames/frameNNNNN.npy`: 16-bit sensels of the whole sensor, 16 times the camera's values) and `frames.json`, for measuring without developing |

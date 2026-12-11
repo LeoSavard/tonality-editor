@@ -1079,6 +1079,149 @@ So the first build on the Mac may still stop on a type, most likely in `Record.s
 screens and take path no compiler has checked; and what the phone allows for depth beside the open gate is not
 known.
 
+### A grey map at full size (2026-12-11)
+
+The subject the owner measures is mostly grey, and a program works on the maps: so each sensel can be read as grey,
+at the sensor's full size, with nothing demosaiced or interpolated (`shaders/raw/grey.wgsl`). A sensel's value is
+multiplied by its colour's correction, so that a grey subject reads the same through red, green and blue. The colour
+comes beside it, from the half size (one pixel for each 2 × 2 block), and can be added afterwards.
+
+- **The corrections** are estimated from the take itself: in a frame a second of its first ten, the blocks that look
+  grey (none near black or clipped; red and blue within 1.5 times their greens), summed in tiles of 16 × 16 blocks
+  on the GPU (`*_grey_stats`). A tile counts with at least 64 such blocks; for each colour, the correction is the
+  median over the tiles of the greens' mean over the colour's. With fewer than 16 tiles nothing is corrected. They
+  are kept beside the take as `grey.json`, the same file on the phone (`GreyCorrections`), on the Mac and on Linux
+  (`nle-develop`'s `grey.rs`), estimated the same way.
+- **Local corrections** (`local`): each sensel is also multiplied by the ratio of the half size's grey where it lies
+  to its own colour's there (both from the four nearest blocks, weighted 9, 3, 3 and 1, as the half size brings red
+  and blue to a block's middle). A patch of colour then reads as grey too. The ratio is smooth; the detail is still
+  each sensel's own. It is the default for a develop, on the phone and in the tools (`--global` turns it off); the
+  map measured against the mosaic in the quality check keeps the global corrections alone.
+- **The combined picture** gives the grey the half size's colour: each pixel is its grey times the ratio of the half
+  size's camera RGB to its grey where it lies. Where the subject is grey it is the map; detail comes from every
+  sensel, colour from each block, as video keeps brightness finer than colour.
+
+| Kernel | Writes | Used by |
+|---|---|---|
+| `btp2_grey`, `mosaic_grey` | the map: 16 bits, 0 at black, 65535 at the sensor's white, the sensor's pattern from (0, 0) | `opengate-develop maps`, `grey-maps`; `nle-develop maps` |
+| `btp2_colour`, `mosaic_colour` | the colour: the half size's camera RGB, 16 bits a channel | the same |
+| `btp2_grey_stats`, `mosaic_grey_stats` | each tile's sums of its grey blocks, and their count | the corrections |
+| `btp2_combined_hlg_*`, `mosaic_combined_hlg_*` | the grey or combined picture as 10-bit HLG, in one pass | Develop and the recorder (Size: grey, combined); `nle-develop --size grey`, `combined` |
+
+On the Mac's GPU (Radeon Pro 5500M), a frame of the map takes 1.6–4 ms, the combined picture 4.5–10 ms; the half size
+1.5 ms, the full develop 14 ms. With the upload and the read-back (`nle-develop bench`): 79 ms for the grey, 86 for
+the combined picture, 61 for the half size and 500 for the full develop. The tests (`crates/nle-develop/tests/grey.rs`)
+check the map against each sensel times its correction (within what the mosaic's curve allows), the corrections
+against a known cast on a grey subject (within 0.1 %), that nothing is corrected where nothing is grey, that local
+corrections leave a patch of flat colour one grey (0 codes apart, from 11 766 without), and that the combined picture
+is the grey where the subject is grey and changes slowly (within a code).
+
+**Checked on the Mac (2026-12-11)**, on the daylight dump of 2026-12-09 (two of its frames, a sixtieth of a second
+apart): the grey map with the frame's corrections (blue 1.031, the greens 1.000, red 0.982, from 4 750 of
+12 540 tiles), with local corrections, with none, a map of the greens alone (red and blue sites the mean of their
+four greens), the half size brought up to the sensels, and the full develop (RCD), its camera RGB weighed as the map
+weighs the sensels. Measured by a program outside the repository.
+
+The pattern each map leaves on a grey surface: the 2 × 2 alternations' mean over the window, in % of its level (what
+noise and texture leave is about 0.1):
+
+| Surface | Grey | Grey, local | No corrections | Greens alone | Half size | Full develop |
+|---|---|---|---|---|---|---|
+| concrete, in the sun | 5.9 | 0.10 | 7.6 | 0.09 | 0.10 | 0.11 |
+| house wall, far | 1.5 | 0.08 | 3.0 | 0.10 | 0.10 | 0.10 |
+| a stair post, against the sky | 7.9 | 0.41 | 9.6 | 0.41 | 0.41 | 0.38 |
+| the stair's stringer, in shade | 14.3 | 0.07 | 16.0 | 0.06 | 0.07 | 0.06 |
+
+The corrections are right for the grey they were estimated from, but in one frame greys lit by the sun and by the
+sky differ by 6 to 16 % between colours: with the take's corrections alone, the pattern shows on all of them.
+Local corrections take it away everywhere.
+
+Edges: the width from 10 to 90 % across 88 straight edges found in the frame, in sensels (smaller is sharper), by
+the edge's distance from the frame's middle:
+
+| Where | Edges | Grey | Grey, local | Greens alone | Half size | Full develop |
+|---|---|---|---|---|---|---|
+| the middle (under 40 % of the way to a corner) | 36 | 1.44 | 1.49 | 1.85 | 2.55 | 1.46 |
+| between (40 to 70 %) | 45 | 1.86 | 1.82 | 2.19 | 3.10 | 1.82 |
+| toward the corners (over 70 %) | 7 | 4.57 | 4.81 | 5.14 | 5.31 | 4.98 |
+
+The grey map is as sharp as the full develop; the greens alone are 20–27 % wider, the half size 70–75 %. Near the
+corners every map is soft, the lens's and the near stair's (out of focus).
+
+Noise on the concrete, in % of its level: per sensel, from one frame to the next (the second frame moved two
+sensels, which is taken out); and per 2 × 2 block, from one frame (Immerkær's estimate):
+
+| | Grey | Grey, local | Greens alone | Half size | Full develop |
+|---|---|---|---|---|---|
+| a sensel, between frames | 1.57 | 1.40 | 1.13 | | 1.24 |
+| a 2 × 2 block | 1.18 | 1.31 | 0.83 | 1.18 | 1.01 |
+
+Each pixel of the grey map is one sensel, averaged with nothing, and red and blue sensels are the noisier (less
+light, raised by the white balance): per pixel it is the noisiest of the maps without a pattern, by 10–25 %. A block
+of it is exactly the half size. The greens alone are quieter because half their pixels are means of four.
+
+Lateral colour (red and blue magnified differently from green by the lens): matched window by window across the
+colour map, 389 windows with detail, red and blue are scaled by 0.00003 of the distance from the middle: 0.1 sensel
+at the corners. Each colour's edge on the 88 edges, from the map's own sensels, is within 0.35 sensel of the greens',
+and no more toward the corners. Either the lens or the frames as the camera gives them are corrected: there is no
+fringing for the grey map to suffer.
+
+**What it settles.** For measuring cracks, the grey map with local corrections is as sharp as the full develop,
+without its demosaic and in a quarter of its time or less, with no pattern on surfaces of any colour; the map with the take's
+corrections alone keeps a pattern wherever the light differs from the grey it was estimated from. The greens alone
+are quieter and softer; the half size is a block of the map.
+
+**In the quality check.** `MosaicQuality` now compares the grey map from the mosaic with the grey map from each
+reference frame as the camera gave it (`grey` in `quality.json`, in the camera's sensels; the corrections are left
+at 1, so that only the recording is measured). On the Mac, on the SSD's four newest takes (the phone still, 30
+frames a second, a dim scene: gain 3.4), 21 reference frames each:
+
+| Mosaic | Its rate, asked and got | Picture's luma, mean error in codes | Chroma | Grey map, RMS in sensels | In the curve's codes | Dark, middle, bright (RMS) |
+|---|---|---|---|---|---|---|
+| red and blue as they are | 400, 87 Mbit/s | 1.37 | 0.62 | 3.55 | 1.42 | 1.1, 2.6, 6.3 |
+| as differences | 400, 62 | 1.50 | 0.58 | 3.36 | 1.45 | 1.1, 2.6, 6.2 |
+| as differences | 150, 63 | 1.52 | 0.59 | 3.45 | 1.47 | 1.1, 2.7, 6.4 |
+| as they are | 150, 65 | 1.41 | 0.64 | 3.35 | 1.42 | 1.1, 2.6, 6.2 |
+
+The picture's numbers are the phone's to the third decimal. The encoder took far less than it was asked for on this
+scene, so 400 and 150 are nearly the same take. The grey map loses about one and a half of the curve's codes, with
+no bias (under 0.1 sensel), and loses the same whichever way red and blue are kept; the developed picture's luma
+loses 8–9 % more with differences in this dim light, its chroma 8 % less, as "Red and blue as differences" found at
+night.
+
+### The develop in segments (2026-12-11)
+
+The develop on the phone stopped when the app left the front (the GPU is refused in the background without the
+entitlement a free team cannot have), and started again from the take's first frame when it came back; a stall of
+the writer in the background marked the take failed. `AVAssetWriter` cannot add to a movie it has closed, nor write
+Matroska, so the develop now writes segments (`MosaicDevelop.Checkpoint`):
+
+- About ten seconds of the take in each, a movie of its own in `developed.partial/`, its frames at their times in
+  the mosaic; a checkpoint (`progress.json`) is written as each is finished, with what the develop was asked for.
+- A develop stopped for any reason (the user, the system ending the background task, the GPU refused, the app
+  closed) keeps its segments; only the one being written is lost. The next develop with the same settings reads the
+  mosaic from the end of the last segment (`AVAssetReader.timeRange`); other settings start again.
+- When the take is done, the segments are joined without being encoded again (`AVMutableComposition` and a
+  passthrough export, a tenth of a second for twenty seconds of the take), with the mosaic's sound as it was
+  recorded, and the folder goes.
+- The queue keeps its job beside the takes (`develop-job.json`): the app goes on with it when it comes back to the
+  front or is opened again, from the checkpoints. A take started 20 times without finishing is given up.
+
+On the Mac (`opengate-develop develop-take … --segment-seconds 3 --stop-after N`), a take of 607 frames stopped
+twice (at frames 200 and 450, which kept 180 and 450) and finished in a third run gives the same 607 frames, decoded,
+as the take developed in one run, each at its time in the mosaic to the microsecond, and the sound over all of it.
+
+### Both tracks at once (2026-12-11)
+
+The two tracks of "Two tracks" can be one take: with the mosaic, Settings' **Half size beside the mosaic**
+(`halfBesideMosaic`) develops each frame at half size as well, in the same command buffer as its packing
+(`btp2_half_hlg`, one pass from the same frame), into `developed-half.mov` with the sound, in the developed movie's
+codec and rate. The mosaic stays, to be developed on a workstation or again on the phone. A frame the half size's
+encoder cannot take is dropped from it alone; the take's `stats.json` says how many (`halfBeside`). The packing takes
+1.7–1.9 ms a frame on the hot phone and the half size about 1.5, so the GPU's part is about 3.5 ms of a frame's 33;
+whether the phone's encoders keep both is what the phone plan's two new takes measure, at 30 and at 60 frames a
+second. Not yet run on the phone.
+
 ### How iOS gives an app the camera
 
 All of it is AVFoundation, apart from ARKit. These are the ways to call it, from the most done for the app to the
