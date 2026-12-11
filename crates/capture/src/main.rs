@@ -8,7 +8,7 @@ use nle_develop::ffmpeg::{Codec, Decoder, Tools};
 use nle_develop::movie::{self, Options};
 use nle_develop::synth::{self, Rate, Scene};
 use nle_develop::take::{self, MosaicFrame, MosaicLayout, Take};
-use nle_develop::{analysis, gpu};
+use nle_develop::{analysis, gpu, grey};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -18,12 +18,19 @@ const USAGE: &str = "\
 nle-develop: the open-gate recorder's takes, developed on this machine's GPU.
 
   nle-develop develop <take or folder of takes>... [options]
-      Each take's mosaic.mov → developed-full.mov or developed-half.mov beside it.
-      --size full | half | half-highlights   full: every sensel a pixel, demosaiced (4216 × 3016 from the
-                                             open gate). half: one pixel a 2 × 2 block, no demosaic
-                                             (2112 × 1512). half-highlights: half, after the hot-pixel
-                                             test and the highlight reconstruction. Default full.
-      --unaligned          half sizes: leave red and blue where the sensor has them (half a sensel off)
+      Each take's mosaic.mov → developed-<size>.mov beside it.
+      --size full | half | half-highlights | grey | combined
+                           full: every sensel a pixel, demosaiced (4216 × 3016 from the open gate).
+                           half: one pixel a 2 × 2 block, no demosaic (2112 × 1512). half-highlights:
+                           half, after the hot-pixel test and the highlight reconstruction. grey: every
+                           sensel a pixel of grey, times its colour's correction (grey.json beside the
+                           take, estimated if missing), 4224 × 3024. combined: the grey given the half
+                           size's colour. Default full.
+      --unaligned          half, grey and combined: leave the half size's red and blue where the sensor
+                           has them (half a sensel off)
+      --global             grey and combined: correct each sensel by the take's corrections alone; by
+                           default the colour where it lies corrects it as well, so that a patch of
+                           colour reads as grey
       --chroma 420|422|444 the movie's chroma layout. Default 420.
       --codec x265|nvenc|prores               Default x265 (any machine); nvenc is NVIDIA's hardware.
       --mbit N             mean rate in Mbit/s. Default 0.12 bit a pixel at 30 frames a second.
@@ -39,6 +46,11 @@ nle-develop: the open-gate recorder's takes, developed on this machine's GPU.
   nle-develop frames <take> [--every N] [--skip N] [--frames N] [--out DIR]
       Frames of the mosaic as numbers: DIR/frameNNNNN.npy, 16-bit sensels of the whole sensor (NumPy),
       16 times the camera's values, and frames.json describing them. Default DIR: <take>/frames.
+  nle-develop maps <take> [--every N] [--frames N] [--out DIR] [--unaligned] [--global]
+      The grey map and the colour beside it, for a program to measure: DIR/grey/frameNNNNN.png (16-bit
+      grey, the sensor's size), DIR/colour/frameNNNNN.png (16-bit camera RGB, half the size) and
+      maps.json describing them. The corrections are the take's grey.json, estimated and written there
+      if missing. Default DIR: the take.
   nle-develop ref <take> [--out DIR] [--no-compare]
       The take's reference frames (ref/frameNNNNN.bin, as the camera gave them) as .npy in the camera's own
       values, and what the recording lost: each compared with its frame of the mosaic (ref-compare.json).
@@ -58,6 +70,7 @@ const VALUED: &[&str] = &[
 ];
 const SWITCHES: &[&str] = &[
     "unaligned",
+    "global",
     "no-sound",
     "force",
     "no-compare",
@@ -124,7 +137,7 @@ impl Args {
     }
 
     fn size(&self) -> Result<Size> {
-        let aligned = !self.has("unaligned");
+        let (aligned, local) = (!self.has("unaligned"), !self.has("global"));
         Ok(match self.text("size").unwrap_or("full") {
             "full" => Size::Full,
             "half" => Size::Half {
@@ -135,7 +148,17 @@ impl Args {
                 highlights: true,
                 aligned,
             },
-            other => bail!("--size {other}: full, half or half-highlights"),
+            "grey" => Size::Grey {
+                colour: false,
+                local,
+                aligned,
+            },
+            "combined" => Size::Grey {
+                colour: true,
+                local,
+                aligned,
+            },
+            other => bail!("--size {other}: full, half, half-highlights, grey or combined"),
         })
     }
 
@@ -191,6 +214,7 @@ fn run(args: &[String]) -> Result<()> {
         "develop" => develop(&a),
         "info" => info(&a),
         "frames" => frames(&a),
+        "maps" => maps(&a),
         "ref" => reference(&a),
         "bench" => bench(&a),
         "synth" => synthetic(&a),
@@ -475,6 +499,32 @@ fn frames(a: &Args) -> Result<()> {
     Ok(())
 }
 
+fn maps(a: &Args) -> Result<()> {
+    let folder = a.one_take()?;
+    let tools = Tools::find(a.text("ffmpeg"))?;
+    let gpu = open_gpu(a)?;
+    let o = grey::MapOptions {
+        out: a.text("out").map(PathBuf::from),
+        every: a.number("every")?.unwrap_or(1).max(1),
+        limit: a.number("frames")?,
+        aligned: !a.has("unaligned"),
+        local: !a.has("global"),
+        progress: Some(progress),
+    };
+    let written = grey::write_take(&gpu, &tools, folder, &o)?;
+    let c = grey::Corrections::read(folder).unwrap_or_else(grey::Corrections::none);
+    eprintln!(
+        "\r{written} frames in {}; corrections (blue, greens, red) {:.4} {:.4} {:.4} {:.4} from {} tiles",
+        o.out.as_deref().unwrap_or(folder).display(),
+        c.gains[0],
+        c.gains[1],
+        c.gains[2],
+        c.gains[3],
+        c.tiles_used
+    );
+    Ok(())
+}
+
 fn reference(a: &Args) -> Result<()> {
     let folder = a.one_take()?;
     let refs = analysis::references(folder);
@@ -589,6 +639,16 @@ fn bench(a: &Args) -> Result<()> {
             },
             Size::Half {
                 highlights: false,
+                aligned: true,
+            },
+            Size::Grey {
+                colour: false,
+                local: false,
+                aligned: true,
+            },
+            Size::Grey {
+                colour: true,
+                local: true,
                 aligned: true,
             },
         ],

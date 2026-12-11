@@ -126,6 +126,45 @@ pub struct HalfParams {
     pub to_output: [[f32; 4]; 3],
 }
 
+/// What the grey map and the combined picture need (`shaders/raw/grey.wgsl` and its entries, `ios/btp2_grey.wgsl`,
+/// `ios/mosaic_grey.wgsl`, their `_stats` and `_combined_hlg`): every sensel read as grey, its value times its
+/// colour's correction, at the sensor's full size; the half size's colour given to it to view.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
+pub struct GreyParams {
+    /// Size of each Bayer plane: the frame's in 2 × 2 blocks, half the sensor's (2112 × 1512 for 4224 × 3024).
+    pub plane_size: [u32; 2],
+    /// The combined picture: 1, the half size's red and blue brought to the middle of their block, as
+    /// `HalfParams::aligned`.
+    pub aligned: u32,
+    /// The combined picture: 1 to give the grey the half size's colour; 0 for the grey alone, as a grey picture.
+    pub colour: u32,
+    /// The levels of the sensels read, on their own scale: the camera's for a 'btp2' frame (16 and 4095), `out_scale`
+    /// times those for a take's mosaic (256 and 65520).
+    pub black: f32,
+    pub white: f32,
+    /// The combined picture: added to the grey and to the colour before their ratio is taken, so that in the noise
+    /// near black the colour holds still (normalised: 1 is the sensor's white).
+    pub floor: f32,
+    pub _pad0: u32,
+    /// Each colour's correction, in the order a BGGR block's sensels lie: blue, the green of the even rows, the green
+    /// of the odd rows, red.
+    pub gains: [f32; 4],
+    /// The corrections' statistics: a block counts when its four sensels are all within `low` and `high`
+    /// (normalised)…
+    pub low: f32,
+    pub high: f32,
+    /// …and its red and blue within `ratio` of its greens' mean, either way.
+    pub ratio: f32,
+    /// 1: each sensel also corrected by the half size's colour where it lies, so that a patch of colour reads as
+    /// grey without the mosaic's pattern (`grey_pixels`); 0: by the corrections alone.
+    pub local: u32,
+    /// The combined picture: as `OutputParams::to_output`, white-balanced camera RGB → scene-linear BT.2020, with
+    /// the exposure and HLG's scale folded in.
+    #[uniform(wgsl = "mat3x3f")]
+    pub to_output: [[f32; 4]; 3],
+}
+
 /// This crate's uniform structs, each generated into `shaders/uniforms/`.
 pub fn uniforms() -> Vec<tonality_uniform::Requirement> {
     vec![
@@ -135,6 +174,7 @@ pub fn uniforms() -> Vec<tonality_uniform::Requirement> {
         tonality_uniform::Requirement::of::<WaveformParams>(),
         tonality_uniform::Requirement::of::<MosaicParams>(),
         tonality_uniform::Requirement::of::<HalfParams>(),
+        tonality_uniform::Requirement::of::<GreyParams>(),
     ]
 }
 
@@ -278,8 +318,10 @@ impl Kernel {
 /// at every pixel (`RCD_PACKED` off), `_direct` computes each pixel's discriminators from its own samples
 /// (`RCD_SHARED_TAPS` off). Last, what the camera screen shows: the output small, in each chroma layout, with its
 /// waveforms counted (`preview_p010` …), and the waveforms drawn; the mosaic packed and unpacked (capture now, develop
-/// later); and the half-size develop, one pixel for each 2 × 2 block with no demosaic, from a 'btp2' frame, from a
-/// take's mosaic, and after Tonalité's highlight reconstruction, each in the three chroma layouts.
+/// later); the half-size develop, one pixel for each 2 × 2 block with no demosaic, from a 'btp2' frame, from a
+/// take's mosaic, and after Tonalité's highlight reconstruction, each in the three chroma layouts; and the grey map at
+/// full size, every sensel read as grey, from either: the map itself in 16 bits, the half size's colour map beside it,
+/// what the map's corrections are estimated from, and the map given the colour as a picture to view.
 pub const RECORDER: &[Kernel] = &[
     Kernel::new("ios/btp2_mosaic.wgsl", "btp2_mosaic"),
     Kernel::new("ingest/normalize.wgsl", "ingest_normalize"),
@@ -383,6 +425,34 @@ pub const RECORDER: &[Kernel] = &[
     Kernel::with(
         "ios/half_hlg_biplanar.wgsl",
         "half_hlg_p410",
+        &[("CHROMA", 2.0)],
+    ),
+    Kernel::new("ios/btp2_grey.wgsl", "btp2_grey"),
+    Kernel::new("ios/mosaic_grey.wgsl", "mosaic_grey"),
+    Kernel::new("ios/btp2_colour.wgsl", "btp2_colour"),
+    Kernel::new("ios/mosaic_colour.wgsl", "mosaic_colour"),
+    Kernel::new("ios/btp2_grey_stats.wgsl", "btp2_grey_stats"),
+    Kernel::new("ios/mosaic_grey_stats.wgsl", "mosaic_grey_stats"),
+    Kernel::new("ios/btp2_combined_hlg.wgsl", "btp2_combined_hlg_p010"),
+    Kernel::with(
+        "ios/btp2_combined_hlg.wgsl",
+        "btp2_combined_hlg_p210",
+        &[("CHROMA", 1.0)],
+    ),
+    Kernel::with(
+        "ios/btp2_combined_hlg.wgsl",
+        "btp2_combined_hlg_p410",
+        &[("CHROMA", 2.0)],
+    ),
+    Kernel::new("ios/mosaic_combined_hlg.wgsl", "mosaic_combined_hlg_p010"),
+    Kernel::with(
+        "ios/mosaic_combined_hlg.wgsl",
+        "mosaic_combined_hlg_p210",
+        &[("CHROMA", 1.0)],
+    ),
+    Kernel::with(
+        "ios/mosaic_combined_hlg.wgsl",
+        "mosaic_combined_hlg_p410",
         &[("CHROMA", 2.0)],
     ),
 ];

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité NLE, by LeoSavard on GitHub.
 //! requires: uniforms/half_params.wgsl
-//! requires: raw/btp2.wgsl
+//! requires: ios/btp2_blocks.wgsl
 //! requires: raw/half.wgsl
 //! requires: video/hlg_block.wgsl
 // The half-size develop in one pass, for a 'btp2' frame as the camera gives it (BGGR; its rows bound as 32-bit
@@ -22,32 +22,9 @@ override CHROMA: u32 = 0u;
 @group(0) @binding(2) var luma: texture_storage_2d<r32uint, write>;
 @group(0) @binding(3) var chroma: texture_storage_2d<rg32uint, write>;
 
-fn sample(x: u32, y: u32) -> f32 {
-  let g = 3u * (x / 8u);
-  let w = vec3u(
-    textureLoad(words, vec2u(g, y), 0).r,
-    textureLoad(words, vec2u(g + 1u, y), 0).r,
-    textureLoad(words, vec2u(g + 2u, y), 0).r,
-  );
-  return max((f32(btp2_sensel(w, x % 8u)) - P.black) / (P.white - P.black), 0.0);
-}
-
-// The first sensel of block `b`, clamped to the frame.
-fn first(b: vec2i) -> vec2u {
-  return 2u * vec2u(clamp(b, vec2i(0), vec2i(P.plane_size) - vec2i(1)));
-}
-fn half_blue(b: vec2i) -> f32 {
-  let p = first(b);
-  return sample(p.x, p.y);
-}
-fn half_red(b: vec2i) -> f32 {
-  let p = first(b);
-  return sample(p.x + 1u, p.y + 1u);
-}
-fn half_green(b: vec2i) -> f32 {
-  let p = first(b);
-  return 0.5 * (sample(p.x + 1u, p.y) + sample(p.x, p.y + 1u));
-}
+// The frame's blocks (ios/btp2_blocks.wgsl).
+fn levels() -> vec2f { return vec2f(P.black, P.white); }
+fn blocks() -> vec2u { return P.plane_size; }
 
 fn block_rgb(p: vec2u) -> vec3f {
   return half_rgb(vec2i(p), P.aligned != 0u);

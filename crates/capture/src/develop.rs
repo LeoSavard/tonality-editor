@@ -10,12 +10,13 @@
 //! | full | unpack, normalise, highlight pyramid, RCD, HLG | 4216 × 3016 |
 //! | half, highlights | unpack, normalise, highlight pyramid, `half_hlg` | 2112 × 1512 |
 //! | half | `mosaic_half_hlg` alone | 2112 × 1512 |
+//! | grey, combined | `mosaic_combined_hlg` alone (`shaders/raw/grey.wgsl`) | 4224 × 3024 |
 
 use crate::gpu::{self, Kernels, Readback};
 use crate::take::{MosaicFrame, MosaicLayout};
 use anyhow::{Result, bail};
 use bytemuck::bytes_of;
-use nle_shaders::{Btp2Params, HalfParams, OutputParams};
+use nle_shaders::{Btp2Params, GreyParams, HalfParams, OutputParams};
 use tonality_engine::Gpu;
 use tonality_engine::ingest::IngestParams;
 use wgpu::TextureFormat as F;
@@ -29,6 +30,15 @@ pub enum Size {
     /// normalisation, hot pixels and highlight reconstruction, else straight from the mosaic's planes in one
     /// pass. `aligned`: red and blue brought to the middle of their block.
     Half { highlights: bool, aligned: bool },
+    /// Every sensel read as grey, times its colour's correction, at the sensor's whole size (`shaders/raw/grey.wgsl`):
+    /// alone, or given the half size's colour (`colour`). `local`: each sensel also corrected by the half size's
+    /// colour where it lies, so that a patch of colour reads as grey. `aligned`: the half size's red and blue brought
+    /// to the middle of their block.
+    Grey {
+        colour: bool,
+        local: bool,
+        aligned: bool,
+    },
 }
 
 impl Size {
@@ -41,6 +51,26 @@ impl Size {
             Size::Half {
                 highlights: false, ..
             } => "half",
+            Size::Grey {
+                colour: false,
+                local: false,
+                ..
+            } => "grey",
+            Size::Grey {
+                colour: false,
+                local: true,
+                ..
+            } => "grey, corrected locally",
+            Size::Grey {
+                colour: true,
+                local: false,
+                ..
+            } => "combined",
+            Size::Grey {
+                colour: true,
+                local: true,
+                ..
+            } => "combined, corrected locally",
         }
     }
 }
@@ -139,6 +169,11 @@ pub struct Developer<'g> {
     pub clip: f32,
     /// Stops of exposure on top of the camera's gain.
     pub exposure: f32,
+    /// The grey: each colour's correction, blue, the green of the even rows, the green of the odd rows, red (the
+    /// take's `grey.json`, `grey::Corrections`).
+    pub gains: [f32; 4],
+    /// The grey given colour: added to both sides of the colour's ratio (`GreyParams::floor`).
+    pub floor: f32,
     /// The developed frame: the sensor's, less the crop to Tonalité's RGGB phase.
     developed: [u32; 2],
     /// The picture written.
@@ -163,6 +198,10 @@ impl<'g> Developer<'g> {
         match size {
             Size::Full => [(w - 2 * BORDER) / 2 * 2, (h - 2 * BORDER) / 2 * 2],
             Size::Half { .. } => layout.plane_size(),
+            Size::Grey { .. } => {
+                let [pw, ph] = layout.plane_size();
+                [2 * pw, 2 * ph]
+            }
         }
     }
 
@@ -186,6 +225,7 @@ impl<'g> Developer<'g> {
             Size::Half {
                 highlights: false, ..
             } => format!("mosaic_half_hlg_{sfx}"),
+            Size::Grey { .. } => format!("mosaic_combined_hlg_{sfx}"),
         };
         let mut names: Vec<&str> = vec![&last];
         let passes = !matches!(
@@ -193,7 +233,7 @@ impl<'g> Developer<'g> {
             Size::Half {
                 highlights: false,
                 ..
-            }
+            } | Size::Grey { .. }
         );
         if passes {
             names.extend([
@@ -250,6 +290,8 @@ impl<'g> Developer<'g> {
             chroma,
             clip: 0.98,
             exposure: 0.0,
+            gains: [1.0; 4],
+            floor: GREY_FLOOR,
             developed: [w, h],
             output,
             src_luma: gpu::upload(gpu, layout.movie_width, layout.movie_height, F::R16Uint),
@@ -312,11 +354,31 @@ impl<'g> Developer<'g> {
         let half_grid = [plane[0] / 2, plane[1] / 2];
 
         let Some(t) = &self.ingest else {
+            let (black, white) = l.levels();
+            if let Size::Grey {
+                colour,
+                local,
+                aligned,
+            } = self.size
+            {
+                // The grey straight from the mosaic's planes: a block of sensels → the same block of the picture.
+                let mut p = grey_params(l, self.gains, aligned, local);
+                p.colour = u32::from(colour);
+                p.floor = self.floor;
+                p.to_output = to_output;
+                k.get(&format!("mosaic_combined_hlg_{sfx}")).dispatch(
+                    gpu,
+                    enc,
+                    &[bytes_of(&l.params([0; 2], [0; 2])), bytes_of(&p)],
+                    &[&src_luma, &src_chroma, &luma, &chroma],
+                    plane,
+                );
+                return;
+            }
             // The half size straight from the mosaic's planes.
             let Size::Half { aligned, .. } = self.size else {
                 unreachable!()
             };
-            let (black, white) = l.levels();
             let p = HalfParams {
                 plane_size: plane,
                 in_size: [0; 2],
@@ -454,7 +516,8 @@ impl<'g> Developer<'g> {
                     tiles(self.output[0], self.output[1], 32),
                 );
             }
-            (Size::Full, None) => unreachable!(),
+            // The grey sizes run in one pass, without these.
+            (Size::Full, None) | (Size::Grey { .. }, _) => unreachable!(),
         }
     }
 
@@ -699,6 +762,36 @@ pub fn btp2_half(
     let mut out = vec![0; chroma.frame_bytes(plane)];
     picture(gpu, &read_luma, &read_chroma, plane, chroma, &mut out)?;
     Ok(out)
+}
+
+/// The grey given colour: what is added to both sides of the colour's ratio, so that in the noise near black it holds
+/// still (normalised: 1 is the sensor's white), as on the phone.
+pub const GREY_FLOOR: f32 = 1.0 / 512.0;
+
+/// `GreyParams` for a take's mosaic as the develop reads it (`RawDeveloper.greyParams` on the phone): its levels at
+/// `develop_scale`, the blocks the corrections are estimated from as the phone counts them, no colour and no output.
+pub fn grey_params(
+    layout: &MosaicLayout,
+    gains: [f32; 4],
+    aligned: bool,
+    local: bool,
+) -> GreyParams {
+    let (black, white) = layout.levels();
+    GreyParams {
+        plane_size: layout.plane_size(),
+        aligned: u32::from(aligned),
+        colour: 0,
+        black,
+        white,
+        floor: GREY_FLOOR,
+        _pad0: 0,
+        gains,
+        low: 0.02,
+        high: 0.85,
+        ratio: 1.5,
+        local: u32::from(local),
+        to_output: [[0.0; 4]; 3],
+    }
 }
 
 /// What `btp2_mosaic.wgsl` needs, for a caller that unpacks a 'btp2' frame itself.

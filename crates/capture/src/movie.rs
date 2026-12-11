@@ -98,6 +98,8 @@ pub fn default_output(take: &Path, size: Size) -> PathBuf {
     take.join(match size {
         Size::Full => "developed-full.mov",
         Size::Half { .. } => "developed-half.mov",
+        Size::Grey { colour: false, .. } => "developed-grey.mov",
+        Size::Grey { colour: true, .. } => "developed-combined.mov",
     })
 }
 
@@ -107,6 +109,10 @@ pub fn develop_take(gpu: &Gpu, tools: &Tools, folder: &Path, options: &Options) 
     let layout = take.layout.clone();
     let mut developer = Developer::new(gpu, &layout, options.size, options.chroma)?;
     developer.exposure = options.exposure;
+    if let Size::Grey { .. } = options.size {
+        // Each colour's correction: the take's own, estimated from its first seconds when it has none.
+        developer.gains = crate::grey::Corrections::of(gpu, tools, folder)?.gains;
+    }
     let developer = developer;
     let out = options
         .out
