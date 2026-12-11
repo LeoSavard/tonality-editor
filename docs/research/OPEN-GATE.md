@@ -874,7 +874,17 @@ and still, with the camera screen on, at 30 fps, recording to the SSD; the batte
   - The Mac's test take was one second long, too short to show it.
   - Fixed (26315e0): the writer is given all the sound it takes. On the Mac, a 10-second take develops whole in
     ProRes and in HEVC, with all its sound. It hasn't run on the phone yet.
-- **Still to measure on the phone:** how fast it develops a mosaic, cool and hot, now that the develop runs.
+- **The rest of each take's log** (its once-a-second state, read 2026-12-11):
+  - The camera's own pressure stayed "nominal" through both mosaic takes. With the live develop it was "serious"
+    (cause: the system's temperature) from the second minute.
+  - The GPU was busy 5–6 % of the time with the mosaic, and 91–97 % with the live develop. Both used a fifth of a
+    CPU core. Memory peaked at 480–570 MB against 1.2–1.4 GB.
+  - Every take's sidecars are whole: each frame's metadata (36,016 of 36,016 in the 20-minute mosaic), the motion
+    at 100 a second with no gap over 25 ms, and the sound (52,197 buffers, none refused).
+- **The screen was not the worst case:** its brightness read 0, the lowest, in every take, in a dark room (ISO 5184
+  at 1/30 s). The morning's run had it at 10 %.
+- **Still to measure on the phone:** how fast it develops a mosaic, cool and hot, now that the develop runs; and the
+  mosaic with the screen bright.
 
 ### How iOS gives an app the camera
 
