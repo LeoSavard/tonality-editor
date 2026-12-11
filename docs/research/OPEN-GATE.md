@@ -931,7 +931,7 @@ the app is now built around it. The main screen has:
 | Camera | the recorder as a camera, with the capture stage by default; the screen shows the camera's own preview between and during takes |
 | Develop | the takes not yet developed: one, or all |
 | Tests | the plans, each with its time and space estimated, and Run; Import a plan (a JSON file from the Files app); the single tests below |
-| Results | every plan's and run's folder: its summary in plain lines, and Share logs (a zip of everything but the movies, for Mail, AirDrop or Files) |
+| Results | every plan's and run's folder: its summary in plain lines, and Share logs (a zip of everything but the movies, for Mail, AirDrop or Files); Share the app's log (every line, with the time of day, across launches and crashes; each zip has it too, as `app-log.txt`) |
 | Settings | the few that matter (the capture stage, frame rate, the mosaic's rate, sound; the developed movie's codec and rate, and whether to delete the mosaic once developed); everything else under Lab settings |
 
 The last lines of the log stay at the bottom. The plans that need no particular place:
