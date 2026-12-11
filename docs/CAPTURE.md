@@ -89,19 +89,27 @@ A take is a folder: the module's only format, which the phone writes, the phone 
 | `develop.json`, `quality.json` | what the develop and the quality check measured | the develop stage; the quality check |
 | `stats.json`, `settings.json` | what the take measured, and the settings it was made with | the capture stage |
 
-## On the server (not built)
+## On the server
 
-Feature `capture` of `nle`, following Tonalité's module rules (server code behind a cargo feature named for the
-module):
+**Reading a take, in the core (built 2026-12-10).** The formats a module writes are never gated (MODULES.md), so
+every build of `nle` knows a take folder: a folder whose `mosaic.mov` has its `mosaic.json` beside it.
 
-- **A take folder in a root is one clip**, keyed by its `mosaic.mov`. With `developed.mov`, it is proxied and
-  exported as an iPhone HLG clip is today.
-- **Its original is the mosaic.** Exports, and RAW grading later (PLAN.md §4.8, phase 7), develop it again on the
-  server's GPU through the same WGSL: the phone's `mosaic_unpack.wgsl`, then Tonalité's ingest on wgpu.
-- **What Tonalité lacks for that.** `tonality_engine::Ingest::demosaic` takes a mosaic in memory and measures a clip
+- **A take is one clip.** Its `developed.mov`, once the phone has developed it, is an ordinary iPhone HLG clip: proxied
+  and exported as one.
+- **Until then, the mosaic.** It is listed with the colour `mosaic`, neither proxied nor exported ("a take not
+  developed yet: develop it on the phone"). Its pixels aren't a picture, and before this it would have been proxied
+  as SDR.
+
+**Developing on the server, feature `capture` of `nle` (not built)**, following Tonalité's module rules (server code
+behind a cargo feature named for the module):
+
+- **The take's original is the mosaic.** Exports, and RAW grading later (PLAN.md §4.8, phase 7), develop it again on
+  the server's GPU through the same WGSL: the phone's `mosaic_unpack.wgsl`, then Tonalité's ingest on wgpu.
+- **What Tonalité lacked for that.** `tonality_engine::Ingest::demosaic` takes a mosaic in memory and measures a clip
   level for each photo. A video frame's mosaic is already on the GPU (unpacked there), and its clip level must not
-  move from frame to frame. A small generalisation, opened as a pull request on Tonalité: the ingest from a mosaic
-  texture already on the GPU, at a clip level the caller gives, the photo path unchanged and identical to the bit.
+  move from frame to frame. Tonalité's [pull request #36](https://github.com/LeoSavard/tonality-editor/pull/36) adds
+  `Ingest::demosaic_texture`: the ingest from a mosaic texture already on the GPU, at a clip level the caller gives,
+  the photo path unchanged and identical to the bit.
 
 ## Pictures (not built)
 
@@ -118,7 +126,7 @@ a still button. Nothing in the pipeline changes.
 | 3 | Uniforms filled by name from `kernels.json`: done 2026-12-10 | no offset left in Swift; frames identical to the bit |
 | 4 | The recorder, the develop queue, the motion sidecars and the camera and Develop screens moved from the app into `NLECapture`, the lab's instrumentation behind an observer. Begun 2026-12-10: the sidecars, the develop stage and its screen are in; the recorder is next (below) | OpenGateLab is the lab alone; the plans run as before on the phone |
 | 5 | Tonalité: the ingest from a GPU texture at a given clip level: [pull request #36](https://github.com/LeoSavard/tonality-editor/pull/36), opened 2026-12-10 | its pull request open, its tests passing |
-| 6 | `nle`, feature `capture`: take folders as clips, developed on the server | a take recorded on the phone plays in the prototype's page |
+| 6 | `nle`: take folders as clips (the core reads them: done 2026-12-10); feature `capture`, developed on the server | a take recorded on the phone plays in the prototype's page |
 | 7 | Pictures | a still from the camera screen opens in Tonalité |
 | 8 | The NLE's iPhone app links `NLECapture` | phase 3 (PLAN.md §10) |
 
