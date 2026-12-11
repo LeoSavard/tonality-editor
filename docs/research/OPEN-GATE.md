@@ -588,7 +588,7 @@ path, which the sweeps and the earlier plans keep.
 
 | Stage | What runs | Where |
 |---|---|---|
-| Capture | Each 'btp2' frame's four Bayer planes are packed into a 4:2:2 10-bit video-range buffer of 4224 × 1512 (`shaders/ios/mosaic_pack.wgsl`). Luma holds the green of the even rows, then the green of the odd rows; chroma holds red and blue. Each sensel goes through a square root (`mosaic_curve.wgsl`: codes 64…940 in luma, 64…960 in chroma, full scale 4095). The hardware encoder writes HEVC Main 4:2:2 10 at 400 Mbit/s by default, with the sound, to `mosaic.mov`. | `Record.swift`, OpenGateKit's `MosaicPacker` |
+| Capture | Each 'btp2' frame's four Bayer planes are packed into a 4:2:2 10-bit video-range buffer of 4224 × 1512 (`shaders/ios/mosaic_pack.wgsl`). Luma holds the green of the even rows, then the green of the odd rows; chroma holds red and blue. Each sensel goes through a square root from six sensels below black (`mosaic_curve.wgsl`: codes 64…940 in luma, 64…960 in chroma, from 10 to 4095; "12 bits in 10: the curve", below). The hardware encoder writes HEVC Main 4:2:2 10 at 400 Mbit/s by default, with the sound, to `mosaic.mov`. | `Record.swift`, OpenGateKit's `MosaicPacker` |
 | Beside it | `mosaic.json` (`MosaicLayout`: sizes, levels, curve, ranges, frame rate, the rotation for the developed movie). `mosaic-frames.jsonl` holds each written frame's movie time, gain and colour matrix, which the buffer cannot carry. | |
 | Develop | The movie is decoded (AVAssetReader, 4:2:2 IOSurfaces). Each frame is unpacked (`mosaic_unpack.wgsl`) into the sensels the ingest reads, at 16 times the camera's levels (black 256, white 65520, the clean decoder's scale). `RawDeveloper` develops it at full precision (32 bits, tiles, every optimisation), and the result is written as HLG in the settings' format, with the sound as 24-bit PCM, to `developed.mov`. Then `develop.json`: rate, GPU times, heat, the frames developed in the background, and a timeline. | OpenGateKit's `MosaicDevelop`, the app's `Develop.swift` |
 
@@ -607,7 +607,8 @@ path, which the sweeps and the earlier plans keep.
 - **Round trip on the Mac, without the codec** (`opengate-develop mosaic`, two frames of 2026-12-09): the frame
   packed, unpacked and developed, against the frame developed as it comes.
   - The square root's steps alone move 41 % of the luma codes by one, and 1.2 % by two. That is the curve's
-    quantisation, below the sensor's noise at every level.
+    quantisation, at or below the sensor's noise at every level. (Since the curve's zero, 2026-12-10, evening: 32 %
+    and 0.3 % on a daylight dump that gave 36 % and 0.6 % before.)
   - Some 240 isolated pixels in 12.7 million move by 16 to 300 codes: hot pixels whose value sits near the clip
     level, which the highlight reconstruction then treats differently.
   - Chroma: 83 % of the codes are unchanged, and 0.15 % move by two or more. The phone's HEVC adds its own loss on
@@ -649,6 +650,128 @@ path, which the sweeps and the earlier plans keep.
   The plans are `anywhere` and `quick check`, which need no Mac, charger or SSD (the test app, below), and
   `mosaic`, at the desk: one minute captured and developed by the autopilot, then twenty minutes left for the owner
   to develop by hand.
+
+### 12 bits in 10: the curve (2026-12-10, evening)
+
+The capture stage puts each 12-bit sensel into a 10-bit code. Which curve keeps the most of the mosaic: a log curve,
+as cameras record video, or a curve shaped by the sensor's noise? Measured on the Mac with 2026-12-09's dumps (two
+daylight runs at ISO 77 and 85, night runs at ISO 651 and 5204, three consecutive frames each). A scratch tool (not
+in the repository) packed each frame through each curve, coded it, decoded it and measured the loss in the mosaic;
+`opengate-develop planes --sensels` then developed it, to measure the loss in the HLG output too.
+
+- Codecs: ProRes 422, LT and Proxy, Apple's, in the recorder's exact 4:2:2 layout (430, 300 and 135 Mbit/s here at
+  30 fps). Apple's software HEVC Main 10, with the four planes as a 2 × 2 grid of luma, with motion prediction over
+  the three frames.
+- Neither encoder holds the rate exactly, and the curve changes what a frame costs. So curves are compared at the
+  same actual rate, each one's error interpolated between its operating points.
+
+**What the curve must do here.**
+- Cost one cheap pass on a hot phone: the worst case leaves 3.8 ms of GPU a frame, packing included.
+- Bring white back as white. The highlight reconstruction clips at 0.98, and near-clip values that move change what
+  it does.
+- Stay neutral to the grade. The take is developed later, its exposure and white balance free to move: the curve
+  is storage, not a look.
+- Hold up at night. At ISO 5204 the frame's gain is 12: the whole picture lies within about 40 DN of black, and the
+  develop magnifies it twelve times.
+
+**The sensor's noise, measured.** For each 16 × 16 block of each Bayer plane, the variance left after a fitted plane
+(one frame) and the variance between consecutive frames, over the quietest 5–20 % of blocks at each level:
+
+| Run | Variance at black (DN²) | Growth with level, a (DN² per DN) | r / a (DN) |
+|---|---|---|---|
+| Daylight, ISO 77–85 | 0.38–0.50 | about 0.035–0.07 (blurred by texture and motion) | 6–13 |
+| Night, ISO 5204 (still: one frame and two frames agree) | 0.95 | 0.15 | 6.3 |
+| Night, ISO 651 (textured: frame to frame only) | about 1 | about 0.04 | about 25 |
+
+The frames are quieter than a raw sensor this size should be (by day, 3–5 DN² at 215 DN), so the 'btp2' frames are
+probably already lightly processed. Ten bits are then not lavish. From black to white the daylight frame holds about
+545 distinguishable levels (one noise σ wide), against 877 codes.
+
+**The two families.**
+
+| | Log, ln(x + k) | Square root, √(x + k) |
+|---|---|---|
+| Idea | the same number of codes in every stop | as many codes in each stop as the noise lets it hold; with k = r / a, the generalised Anscombe transform: noise of variance r + a·x becomes constant |
+| Used by | video and cinema logs, made for developed pictures: Apple Log about 87 codes a stop in 10 bits, S-Log3 79, LogC3 78, LogC4 66. Apple's ProRes RAW curve on this iPhone ([PRORES-RAW.md](../specs/PRORES-RAW.md) §8, clip C024) is also log above about 60 DN, finest at black, over 16 bits | Nikon's lossy NEF (12 bits into 683 levels), square-root coding of photon-counting instruments; this recorder since 2026-12-10, midday |
+| In the shadows | many codes on levels the noise blurs (about 80 for the stop from 4 to 8 DN, which holds about 5) | about as many as there are levels |
+| Near white | too few: about 72 codes for the top stop, which holds about 167 | about 255 |
+
+Hybrids lie between them: a square root up to a knee, a log above it with the same slope (HLG's construction).
+
+Each curve's step in 10 bits, in DN, against the sensor's noise σ (daylight; ISO 5204 in brackets):
+
+| Level above black (DN) | 0 | 16 | 256 | 1024 | 4079 |
+|---|---|---|---|---|---|
+| Noise σ | 0.67 (0.97) | 1.1 (1.9) | 3.6 (6.3) | 7.2 (12) | 14 (25) |
+| √sensel (the curve until now: k = black = 16) | 0.58 | 0.83 | 2.4 | 4.7 | 9.4 |
+| √(x + 6), chosen | 0.36 | 0.68 | 2.4 | 4.7 | 9.3 |
+| √(x + 6), log above 256 | 0.21 | 0.41 | 1.4 | 5.6 | 22 |
+| ln(x + 16) | 0.11 | 0.22 | 1.8 | 7.0 | 28 |
+| ProRes RAW's curve in 10 bits | 0.04 | 0.31 | 3.0 | 8.6 | 24 |
+
+**Through the codecs.** Below, each curve's error against the curve until now, at the same actual rate: below 1 is
+better. The mosaic's error is taken over the noise σ of each level band (shadows: up to 64 DN; highlights: 256 DN
+and up). The developed error is in HLG output codes, at the develop's own exposure and two stops brighter. Ranges
+cover the four scenes, ProRes from 150 to 420 Mbit/s and HEVC at 280.
+
+| Curve | Mosaic: whole | shadows | highlights | Developed: as shot | two stops brighter | brightest output (≥ 600) |
+|---|---|---|---|---|---|---|
+| √(x + 6), chosen | 1.00–1.03 | 0.95–1.03 | 1.00–1.06 | 0.98–1.02 | 0.96–1.00 | 0.99–1.09 |
+| √(x + 2) | 0.99–1.08 | 0.94–1.08 | 1.00–1.10 | 0.97–1.00 | 0.95–1.00 | 0.99–1.27 |
+| √(x + 30) | 0.99–1.02 | 1.00–1.05 | 0.94–1.00 | 1.00–1.03 | 1.00–1.04 | 0.81–1.00 |
+| √(x + 6), log above 1024 | 1.02–1.08 | 0.89–1.04 | 1.06–1.20 | 0.94–1.01 | 0.93–0.99 | 0.96–1.27 |
+| √(x + 6), log above 256 | 1.02–1.22 | 0.78–1.02 | 1.14–1.72 | 0.92–0.98 | 0.87–0.97 | 0.98–1.61 |
+| ln(x + 16) | 1.01–1.55 | 0.48–1.03 | 1.19–2.51 | 0.95–1.06 | 0.78–0.96 | 1.01–2.44 |
+| ln(x + 4) | 1.08–1.92 | 0.41–1.09 | 1.25–3.21 | 0.95–1.21 | 0.80–0.95 | 1.07–3.15 |
+| ProRes RAW's curve | 1.11–2.01 | 0.65–1.15 | 1.20–3.26 | 0.95–1.31 | 0.88–1.02 | 1.07–3.39 |
+
+- **The square root was already the right curve.** Every offset from 2 to 30 DN is within a few per cent of it:
+  near the optimum, the curve hardly matters.
+- **Log curves move the codec's loss into the highlights.** They halve it in the deep shadows, and that pays only
+  when the shadows are lifted. Elsewhere they lose up to three times as much in the bright half, where a sky or a
+  face is. Apple's ProRes RAW curve has 16 bits to spend; squeezed into 10 it is the worst of all.
+- **A log above a knee** lowers the developed error by 3–13 %, and raises it by up to 60 % in the brightest output
+  codes, with less room to grade down: a trade for the owner's eye, not a gain.
+
+**Chosen: the noise's own square root, with its zero made explicit.** The code is now √(sensel − zero), with zero =
+black − 6 (10 for the main camera): the generalised Anscombe transform with the r / a measured at ISO 5204, the
+cleanest measurement. Until now it was √sensel: the same transform, with an offset of 16 DN that came from the black
+level, not from the noise, and that would change with any camera whose black differs. The change:
+- `mosaic_curve.wgsl` takes the zero; `MosaicParams.curve_zero`; `MosaicLayout` version 2, with `curveZero`.
+- A version 1 take reads as zero 0, so it decodes exactly as before.
+- The same GPU work.
+
+Measured end to end with `mosaic-take` and `quality`: ProRes 422 at about 430 Mbit/s, the five dumps of each run,
+the build before the change against the one after.
+
+| Run | Luma mean error, codes | Shadows | Midtones | Highlights | Movie's rate |
+|---|---|---|---|---|---|
+| Daylight, ISO 77 | 5.12 → 5.04 | −3 % | +3 % | +4 % | the same |
+| Daylight, ISO 85 | 4.15 → 4.07 | −4 % | +5 % | +5 % | the same |
+| Night, ISO 651 | 2.33 → 2.36 | 0 | +2 % | +3 % | 4 % lower |
+| Night, ISO 5204 | 8.56 → 8.17 | −6 % | +5 % | +7 % | 12 % higher |
+
+- **The rounding alone (`opengate-develop mosaic`, no codec):** mean output error 0.377 → 0.330 codes in daylight,
+  1.75 → 1.45 at ISO 5204. In daylight, 32 % of the luma codes now move by one (36 % before) and 0.3 % by two (0.6 %).
+- **A small gain, mainly in the shadows.** The codec's loss is the limit, not the curve.
+
+**What the codec loses is the real limit.** At 300–430 Mbit/s the codec's error in detailed daylight is 2–5 times
+the sensor's noise. The 10-bit rounding is 0.2 times it. No curve moves that by more than a few per cent. The levers
+left:
+
+- **Red and blue as differences from their four greens.** In the curve's codes, 512 + code(R) − mean(code(G)), as
+  JPEG XS's Bayer mode (the Star-Tetrix transform) and CineForm RAW decorrelate a mosaic.
+  - Gain, tried on the same scenes with the curve until now:
+    - ProRes in daylight: 15–26 % less error at the same rate.
+    - The software HEVC: 0–10 % less error, or 6–16 % less rate.
+    - At night: about even.
+  - Clipping: 3 sensels clipped in three frames, in saturated light. The difference passes ±448 codes only in
+    strongly saturated colours.
+  - It changes the format and depends on the encoder, so it is to be measured with the phone's HEVC 4:2:2 before
+    it is chosen (HANDOFF.md).
+- **The rate:** 400 Mbit/s against 250 and 150 is what the plan `anywhere` measures.
+- **Not tried:** a curve following each take's gain, and codes over the full 10-bit range (4…1019 instead of
+  64…940). Both act only on the rounding, which is already small.
 
 ### How iOS gives an app the camera
 
@@ -839,3 +962,10 @@ Build and install, on the Mac (the team, bundle ID and device are the owner's, p
 - The iOS 26.5 SDK's `CVPixelBuffer.h`, `AVCaptureVideoDataOutput.h`, `AVCaptureSession.h`, `AVVideoSettings.h`.
 - The A19 Pro's memory (LPDDR5X-9600, about 76 GB/s): <https://www.notebookcheck.net/Apple-A19-Pro-Processor-Benchmarks-and-Specs.1126974.0.html>,
   <https://wccftech.com/a19-pro-vs-a19-in-depth-specifications-differences-table>
+- The curve (12 bits in 10): the Anscombe transform and its generalisation, <https://en.wikipedia.org/wiki/Anscombe_transform>;
+  square-root coding matched to photon noise, <https://arxiv.org/pdf/2207.05601>; Nikon's lossy NEF,
+  <https://www.photonstophotos.net/NikonInfo/NEF_Compression.htm>; Apple Log's constants (colour-science),
+  <https://colour.readthedocs.io/en/latest/_modules/colour/models/rgb/transfer_functions/apple_log_profile.html>;
+  S-Log3, <https://wikis.utexas.edu/download/attachments/148027475/Sony_Gamut_S-Log3.pdf?api=v2>; ARRI LogC4,
+  <https://www.afcinema.com/IMG/pdf/9/2/e/arri_logc4_specification.pdf>; JPEG XS for Bayer mosaics (Star-Tetrix),
+  <https://research.dial.uclouvain.be/handle/2078.5/108501>, <https://arxiv.org/pdf/2209.00932>.
