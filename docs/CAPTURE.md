@@ -1,0 +1,123 @@
+# Capture: pictures and movies from the iPhone
+
+*Part of Tonalité NLE, by LeoSavard on GitHub. Planned 2026-12-10 at the owner's word: OpenGateLab's recorder becomes
+the NLE's capture module, on Tonalité's rendering, as simple and modular as Tonalité's own modules.*
+
+[research/OPEN-GATE.md](research/OPEN-GATE.md) is the research: why open gate, what the phone can do, what was
+measured. This page is the module's design: what it is made of, how it plugs into the NLE and into Tonalité, and the
+steps to get there. [MODULES.md](MODULES.md) has the rules every module follows.
+
+## What it does
+
+- **Movies.** The main camera's open-gate RAW frames (4224 × 3024, 12-bit Bayer) are recorded as the sensor's mosaic,
+  packed by the GPU and compressed by the hardware HEVC encoder, about 3 GB a minute at 400 Mbit/s instead of ProRes
+  RAW's 20 GB. That is the capture stage: light enough for a hot phone on its charger, with the screen on, for long
+  takes (the owner's worst case). The take is developed on the phone when the user chooses, through Tonalité's RAW
+  ingest, into 10-bit HLG HEVC (the develop stage). The mosaic stays the take's original, as a RAW file stays a
+  photo's.
+- **Pictures** (not built). The same camera's Bayer RAW as a DNG, written by iOS (`AVCapturePhotoOutput`). Tonalité
+  opens a DNG as it opens any RAW photo, so a picture needs no format of ours.
+- **Where they go.** A folder the user picks (an external SSD), or the phone. From there into the NLE as clips, and
+  into Tonalité as photos, through the server's uploads (PLAN.md §5.3; Tonalité's module `intake`).
+
+## How it fits
+
+```
+Tonalité (third_party/tonality)        the WGSL: RAW ingest (normalise, highlights, RCD), develop;
+   │                                   tonality-engine runs it on wgpu (the server)
+   │ naga, at build time (crates/nle-shaders: nle-msl)
+   ▼
+TonalityMetal ─▶ TonalityRaw ─▶ NLEVideo ─▶ NLECapture ─▶ the NLE's iPhone app (phase 3)
+ the runner       the ingest     HLG, movies   the module    OpenGateLab (the lab, for tests)
+                                                   │
+                                                   │ take folders (below)
+                                                   ▼
+                                  nle serve, feature `capture`: a take is a clip
+```
+
+One renderer: the phone runs the same WGSL as the server, translated by naga. Swift never writes a pixel operation;
+it chooses kernels by name, fills their uniforms and dispatches them.
+
+## The parts
+
+The Swift package `ios/NLEKit` (`ios/OpenGateKit` until 2026-12-10) holds four libraries, each with one job, each
+depending only on those before it. The app chooses what it links; a native Tonalité for iOS would link the first two
+(PLAN.md §5.4).
+
+| Library | Its one job | Depends on |
+|---|---|---|
+| `TonalityMetal` | Tonalité's WGSL on Metal: the kernels naga translated (`Kernels/`, `kernels.json`), compiled once each, dispatched by name; their uniforms filled **by field name**, from the layout naga reads in the WGSL; textures, a `CVPixelBuffer`'s planes among them, without a copy | Metal, CoreVideo |
+| `TonalityRaw` | Tonalité's RAW ingest, as `tonality_engine::ingest` runs it: a 'btp2' frame or 16-bit sensels, normalised, highlights reconstructed, demosaiced by RCD, to camera RGB and then to HLG planes | `TonalityMetal` |
+| `NLEVideo` | 10-bit HLG frames: their buffers and tags, the movie writer (picture and sound), a movie's description, the HDR preview and its waveforms | `TonalityMetal`, AVFoundation |
+| `NLECapture` | the module: the camera's open-gate RAW, the mosaic packed and encoded during a take, take folders, the develop on the phone (in the background where iOS allows), the quality check; the camera and Develop screens | the three above, AVFoundation, SwiftUI |
+
+Around them, and not part of the module:
+
+| | What it is |
+|---|---|
+| `opengate-develop` | the package's command-line tool: the same code on a Mac, on the phone's frame dumps, for tests without the phone |
+| OpenGateLab | the test app: plans, the autopilot, results, sweeps, the format survey and the encoder test. It links `NLECapture` and adds nothing to it. |
+
+### Rules the code follows
+
+These come from Tonalité (its CLAUDE.md, ARCHITECTURE.md and MODULES.md), applied to Swift:
+
+- **A uniform is laid out once.** Tonalité writes each uniform struct once, in Rust, and generates its WGSL. The
+  phone must not copy those offsets: `nle-msl` writes every uniform's fields, as naga reads them in the WGSL, into
+  `kernels.json`, and Swift sets fields by name. A field that is missing, or a value of the wrong size, stops with
+  its name. Until 2026-12-10 the ingest's 224-byte `IngestParams` was written in Swift at offsets copied by hand: a
+  change in Tonalité would have moved pixels on the phone with no error.
+- **Modules take values; entry files bind.** As in Tonalité's `shaders/`, so the phone's entry files
+  (`shaders/ios/`) and the server's share every stage.
+- **Small types, plain names.** One file, one job. The recorder that the lab instruments (events, telemetry,
+  profiles) reports through a small observer; it doesn't know the lab exists.
+- **The lab stays out.** Plans, sweeps and the autopilot are tests of the module, not part of it. The module's
+  settings are the ones a user would set: what to record, the rates, where takes go.
+
+## A take folder
+
+A take is a folder: the module's only format, which the phone writes, the phone develops, and the server reads.
+
+| File | What it holds | Written by |
+|---|---|---|
+| `mosaic.mov` | the mosaic: a 4224 × 1512 4:2:2 10-bit HEVC frame for each sensor frame (luma: the greens of the even and odd rows side by side; chroma: red and blue, or their differences from their greens), with the sound | the capture stage |
+| `mosaic.json` | `MosaicLayout`: sizes, levels, the square-root curve and its zero, the code ranges, the chroma's packing, the frame rate, the rotation to apply when developing; `version` 1 to 3 | the capture stage |
+| `mosaic-frames.jsonl` | for each frame written: its time in the movie, its gain and colour matrix, which the HEVC frame can't carry | the capture stage |
+| `motion.csv`, `frames.csv` | Core Motion's attitude and rotation; each delivered frame's capture time, exposure, lens and Apple's stabilisation metadata, for stabilisation in the NLE | the capture stage |
+| `ref/` | a few frames as the camera gave them, for the quality check | the capture stage, when asked |
+| `developed.mov` | the take developed: 10-bit HLG, HEVC (or ProRes), with the sound | the develop stage |
+| `develop.json`, `quality.json` | what the develop and the quality check measured | the develop stage; the quality check |
+| `stats.json`, `settings.json` | what the take measured, and the settings it was made with | the capture stage |
+
+## On the server (not built)
+
+Feature `capture` of `nle`, following Tonalité's module rules (server code behind a cargo feature named for the
+module):
+
+- **A take folder in a root is one clip**, keyed by its `mosaic.mov`. With `developed.mov`, it is proxied and
+  exported as an iPhone HLG clip is today.
+- **Its original is the mosaic.** Exports, and RAW grading later (PLAN.md §4.8, phase 7), develop it again on the
+  server's GPU through the same WGSL: the phone's `mosaic_unpack.wgsl`, then Tonalité's ingest on wgpu.
+- **What Tonalité lacks for that.** `tonality_engine::Ingest::demosaic` takes a mosaic in memory and measures a clip
+  level for each photo. A video frame's mosaic is already on the GPU (unpacked there), and its clip level must not
+  move from frame to frame. A small generalisation, opened as a pull request on Tonalité: the ingest from a mosaic
+  texture already on the GPU, at a clip level the caller gives, the photo path unchanged and identical to the bit.
+
+## Pictures (not built)
+
+`AVCapturePhotoOutput` gives the main camera's Bayer RAW as a DNG that iOS writes. Saved beside the takes, it goes to
+the server like a take, into the root that takes uploads, where Tonalité opens it as any DNG. The camera screen gets
+a still button. Nothing in the pipeline changes.
+
+## Steps
+
+| # | Step | Done when |
+|---|---|---|
+| 1 | This plan | the owner has read it |
+| 2 | `OpenGateKit` split into the four libraries, the tool and the app on top: done 2026-12-10, as `ios/NLEKit` | everything builds; the tool's frames identical to the bit before and after |
+| 3 | Uniforms filled by name from `kernels.json`: done 2026-12-10 | no offset left in Swift; frames identical to the bit |
+| 4 | The recorder, the develop queue, the motion sidecars and the camera and Develop screens moved from the app into `NLECapture`, the lab's instrumentation behind an observer | OpenGateLab is the lab alone; the plans run as before on the phone |
+| 5 | Tonalité: the ingest from a GPU texture at a given clip level | its pull request open, its tests passing |
+| 6 | `nle`, feature `capture`: take folders as clips, developed on the server | a take recorded on the phone plays in the prototype's page |
+| 7 | Pictures | a still from the camera screen opens in Tonalité |
+| 8 | The NLE's iPhone app links `NLECapture` | phase 3 (PLAN.md §10) |
