@@ -151,10 +151,12 @@ sudo apt install ffmpeg mesa-vulkan-drivers          # an NVIDIA or AMD driver b
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 git clone <this repository> tonality-nle && cd tonality-nle
 git submodule update --init                          # Tonalité, whose WGSL it runs
-cargo install --path crates/nle-develop              # → ~/.cargo/bin/nle-develop
+cargo install --locked --path crates/nle-develop     # → ~/.cargo/bin/nle-develop
 nle-develop gpus                                     # the GPUs it can use
 nle-develop synth /tmp/drawn && nle-develop develop /tmp/drawn --size half   # a drawn take, to try it
 ```
+
+[INSTALL.md](INSTALL.md) has the same from a git bundle, and the Mac's side.
 
 **Use.** A take is copied from the phone as its folder; `nle-develop info <take>` says what it holds and what must
 be carried (the mosaic, its sidecars and any depth).
