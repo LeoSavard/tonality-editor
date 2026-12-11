@@ -116,8 +116,27 @@ a still button. Nothing in the pipeline changes.
 | 1 | This plan | the owner has read it |
 | 2 | `OpenGateKit` split into the four libraries, the tool and the app on top: done 2026-12-10, as `ios/NLEKit` | everything builds; the tool's frames identical to the bit before and after |
 | 3 | Uniforms filled by name from `kernels.json`: done 2026-12-10 | no offset left in Swift; frames identical to the bit |
-| 4 | The recorder, the develop queue, the motion sidecars and the camera and Develop screens moved from the app into `NLECapture`, the lab's instrumentation behind an observer | OpenGateLab is the lab alone; the plans run as before on the phone |
-| 5 | Tonalité: the ingest from a GPU texture at a given clip level | its pull request open, its tests passing |
+| 4 | The recorder, the develop queue, the motion sidecars and the camera and Develop screens moved from the app into `NLECapture`, the lab's instrumentation behind an observer. Begun 2026-12-10: the sidecars, the develop stage and its screen are in; the recorder is next (below) | OpenGateLab is the lab alone; the plans run as before on the phone |
+| 5 | Tonalité: the ingest from a GPU texture at a given clip level: [pull request #36](https://github.com/LeoSavard/tonality-editor/pull/36), opened 2026-12-10 | its pull request open, its tests passing |
 | 6 | `nle`, feature `capture`: take folders as clips, developed on the server | a take recorded on the phone plays in the prototype's page |
 | 7 | Pictures | a still from the camera screen opens in Tonalité |
 | 8 | The NLE's iPhone app links `NLECapture` | phase 3 (PLAN.md §10) |
+
+### The recorder (step 4, next)
+
+OpenGateLab's `Record.swift` is both the module's recorder and the lab's instrument: the camera, the movie, the sound
+and the sidecars, woven with the real-time develop of test 4, the pass timing, the profiles and the event log. It
+needs the phone to check, so it waits for a night the phone is free. The split:
+
+- **`Recorder`, in `NLECapture`:** the camera (`'btp2'` at the rate asked; focus, exposure and bias; white balance held
+  for a take), the movie and its sound, the take's folder (layout, frame log, motion and frames, references for the
+  quality check), the storage and battery guards, and its status for the screen.
+- **A frame's GPU work is a stage the recorder is given:** `MosaicPacker` for the capture stage, the module's; the
+  lab's real-time develop (test 4) another, which stays in the lab.
+- **What the lab measures comes through an observer:** an event with its fields, and the recorder's state once a
+  second. OpenGateLab's event log and telemetry are that observer; the module writes none of it.
+- **The camera screen**, in `NLECapture`: the camera's own preview, the controls and the take's status. The lab adds
+  its scripts and its developed preview around it.
+
+Done when the plans run on the phone as before, with the same files in each take.
+
