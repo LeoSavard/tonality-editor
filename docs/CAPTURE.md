@@ -15,6 +15,11 @@ steps to get there. [MODULES.md](MODULES.md) has the rules every module follows.
   takes (the owner's worst case). The take is developed on the phone when the user chooses, through Tonalité's RAW
   ingest, into 10-bit HLG HEVC (the develop stage). The mosaic stays the take's original, as a RAW file stays a
   photo's.
+- **Two ways of working, being compared** (2026-12-11; research/OPEN-GATE.md, "Two tracks"; written without a Mac,
+  not yet on the phone). For a workstation: the mosaic at a low frame rate and a low rate, from the camera chosen
+  (main, telephoto or ultra wide), with the LiDAR's depth beside it where the phone allows, developed on a Linux
+  machine ("On a Linux machine"). On the phone alone: 30 or 60 frames a second developed at half size with no
+  demosaic, 2112 × 1512, while recording or after the take.
 - **Pictures** (not built). The same camera's Bayer RAW as a DNG, written by iOS (`AVCapturePhotoOutput`). Tonalité
   opens a DNG as it opens any RAW photo, so a picture needs no format of ours.
 - **Where they go.** A folder the user picks (an external SSD), or the phone. From there into the NLE as clips, and
@@ -56,6 +61,7 @@ Around them, and not part of the module:
 | | What it is |
 |---|---|
 | `opengate-develop` | the package's command-line tool: the same code on a Mac, on the phone's frame dumps, for tests without the phone |
+| `nle-develop` (`crates/nle-develop`) | the develop stage on a Linux machine: the same WGSL on wgpu, ffmpeg beside it ("On a Linux machine") |
 | OpenGateLab | the test app: plans, the autopilot, results, sweeps, the format survey and the encoder test. It links `NLECapture` and adds nothing to it. |
 
 ### Rules the code follows
@@ -84,10 +90,88 @@ A take is a folder: the module's only format, which the phone writes, the phone 
 | `mosaic.json` | `MosaicLayout`: sizes, levels, the square-root curve and its zero, the code ranges, the chroma's packing, the frame rate, the rotation to apply when developing; `version` 1 to 3 | the capture stage |
 | `mosaic-frames.jsonl` | for each frame written: its time in the movie, its gain and colour matrix, which the HEVC frame can't carry | the capture stage |
 | `motion.csv`, `frames.csv` | Core Motion's attitude and rotation; each delivered frame's capture time, exposure, lens and Apple's stabilisation metadata, for stabilisation in the NLE | the capture stage |
+| `depth.bin`, `depth.jsonl`, `depth.json` | the LiDAR's depth maps, their times and what they are ("Depth") | the capture stage, when asked and where the phone allows; else once for the run, in `depth-before/` |
 | `ref/` | a few frames as the camera gave them, for the quality check | the capture stage, when asked |
-| `developed.mov` | the take developed: 10-bit HLG, HEVC (or ProRes), with the sound | the develop stage |
+| `developed.mov` | the take developed: 10-bit HLG, HEVC (or ProRes), with the sound; at full size or half, as the settings say (`develop.json` says which) | the develop stage |
 | `develop.json`, `quality.json` | what the develop and the quality check measured | the develop stage; the quality check |
+| `developed-full.mov`, `developed-half.mov`, `develop-linux.json` | the take developed on a Linux machine, and what that measured | `nle-develop develop` |
+| `frames/`, `ref/*.npy`, `ref/ref-compare.json` | the mosaic's frames and the reference frames as NumPy arrays of sensels, and what the recording lost | `nle-develop frames`, `nle-develop ref` |
 | `stats.json`, `settings.json` | what the take measured, and the settings it was made with | the capture stage |
+
+## Depth
+
+With Depth: LiDAR in the settings, and where the phone lets the LiDAR depth camera run beside the camera that
+records (research/OPEN-GATE.md, "Two tracks": not known yet, and Apple's rules make it doubtful for RAW), each take
+keeps the scanner's depth maps as they come. Where it does not, the same three files are written once, from two
+seconds of the LiDAR camera alone before the camera opens, in the run's `depth-before/`, with one frame of that
+camera's picture (`picture.bin`: 8-bit luma rows from the top; `picture.json`) and `depth-pass.json`. The test
+"LiDAR depth alone" writes the same into a run folder of its own. `NLECapture/Depth.swift` writes the maps; nothing
+is computed on the phone.
+
+| File | What it holds |
+|---|---|
+| `depth.json` | once: the maps' size, and the lens they were seen through: its focal lengths and centre in pixels (`fx`, `fy`, `cx`, `cy`, of `referenceDimensions`), a pixel's size in millimetres, its distortion tables, and where it sits against the phone's reference camera (`extrinsicColumns`: a rotation's three columns, then a translation in millimetres) |
+| `depth.jsonl` | a line for each map: its number `n`, its time `t`, where its bytes are in `depth.bin` (`offset`, `bytes`), how they are packed (`packing`: `deflate` or `none`), its `width` and `height`, and what the camera says of it (`quality`, `accuracy`, `filtered`) |
+| `depth.bin` | the maps one after another: metres as 16-bit floats, little-endian, row after row from the top, never turned (like the frames); each packed alone with DEFLATE (RFC 1951, no header) when that is smaller |
+
+`t` is in seconds on the capture clock, the clock of `frames.csv`'s capture times: a map belongs with the frame whose
+time is nearest. A sample with no measurement is as the camera gives it (not a number, or zero); nothing is filled
+unless "Smoothed and filled by the system" is on. A map is 154 kB before packing at 320 × 240. In Python:
+
+```python
+import json, pathlib, zlib
+import numpy as np
+
+def depth_maps(take):
+    """A take's depth maps: (seconds on the capture clock, metres as float16 [height, width]) for each."""
+    take = pathlib.Path(take)
+    blob = (take / "depth.bin").read_bytes()
+    for line in (take / "depth.jsonl").read_text().splitlines():
+        m = json.loads(line)
+        chunk = blob[m["offset"]:m["offset"] + m["bytes"]]
+        if m["packing"] == "deflate":
+            try:
+                chunk = zlib.decompress(chunk, -15)   # raw DEFLATE, as Apple documents its zlib
+            except zlib.error:
+                chunk = zlib.decompress(chunk, 47)    # with a zlib or gzip header, should a system add one
+        yield m["t"], np.frombuffer(chunk, "<f2").reshape(m["height"], m["width"])
+```
+
+## On a Linux machine
+
+`nle-develop` (`crates/nle-develop`) develops a take with no Apple hardware: `mosaic.mov` decoded by ffmpeg, the
+frames unpacked and developed on the GPU by the same WGSL as the phone (wgpu, on Vulkan), the picture encoded by
+ffmpeg. ffmpeg stays a separate program, found on the `PATH` or given with `--ffmpeg` or `NLE_FFMPEG`.
+
+**Install.** It needs Rust, a Vulkan driver (a GPU's own, or Mesa's software one, which is slow but exact) and
+ffmpeg with ffprobe beside it. On Debian or Ubuntu:
+
+```sh
+sudo apt install ffmpeg mesa-vulkan-drivers          # an NVIDIA or AMD driver brings its own Vulkan
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+git clone <this repository> tonality-nle && cd tonality-nle
+git submodule update --init                          # Tonalité, whose WGSL it runs
+cargo install --path crates/nle-develop              # → ~/.cargo/bin/nle-develop
+nle-develop gpus                                     # the GPUs it can use
+nle-develop synth /tmp/drawn && nle-develop develop /tmp/drawn --size half   # a drawn take, to try it
+```
+
+**Use.** A take is copied from the phone as its folder; `nle-develop info <take>` says what it holds and what must
+be carried (the mosaic, its sidecars and any depth).
+
+| Command | What it does |
+|---|---|
+| `nle-develop develop <take or folder of takes>…` | each take → `developed-full.mov` beside it: 4216 × 3016, demosaiced, 10-bit HLG HEVC, with the take's sound and its rotation |
+| `… --size half` | → `developed-half.mov`: 2112 × 1512, one pixel for each 2 × 2 block, no demosaic; `half-highlights` adds the highlight reconstruction; `--unaligned` leaves red and blue where the sensor has them |
+| `… --codec x265 \| nvenc \| prores`, `--mbit N`, `--crf N`, `--preset NAME`, `--chroma 420 \| 422 \| 444` | the encoder: x265 on any machine, NVIDIA's hardware HEVC, or ProRes; a mean rate or a constant quality (`--crf 0` with x265 loses nothing); `--encoder "ARGS"` gives ffmpeg's arguments as they are |
+| `… --skip N --frames N`, `--exposure STOPS`, `--out FILE`, `--force` | part of a take; stops of exposure; where the movie goes; write again a movie already there |
+| `nle-develop frames <take> [--every N]` | frames of the mosaic as NumPy arrays (`frames/frameNNNNN.npy`: 16-bit sensels of the whole sensor, 16 times the camera's values) and `frames.json`, for measuring without developing |
+| `nle-develop ref <take>` | the reference frames as NumPy arrays in the camera's own values, and each compared with its frame of the mosaic: what the recording lost, in sensels and decibels (`ref-compare.json`) |
+| `nle-develop bench`, `synth`, `gpus` | the develop's speed on this GPU with no ffmpeg; a drawn take; the GPUs offered |
+
+`--gpu NAME` (part of a name from `gpus`, or `software`) or `NLE_GPU` chooses the GPU. A second run leaves a movie
+already there alone. Its speed, and what its tests check, are in research/OPEN-GATE.md, "On a Linux machine". It
+does not read `depth.bin` (the Python above does), and it has not developed a real take yet.
 
 ## On the server
 
@@ -101,7 +185,8 @@ every build of `nle` knows a take folder: a folder whose `mosaic.mov` has its `m
   as SDR.
 
 **Developing on the server, feature `capture` of `nle` (not built)**, following Tonalité's module rules (server code
-behind a cargo feature named for the module):
+behind a cargo feature named for the module). `nle-develop` (above) is that develop as a tool of its own, built
+first so that the route could be tried; the feature would call the same crate:
 
 - **The take's original is the mosaic.** Exports, and RAW grading later (PLAN.md §4.8, phase 7), develop it again on
   the server's GPU through the same WGSL: the phone's `mosaic_unpack.wgsl`, then Tonalité's ingest on wgpu.

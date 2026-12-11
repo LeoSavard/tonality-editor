@@ -886,6 +886,199 @@ and still, with the camera screen on, at 30 fps, recording to the SSD; the batte
 - **Still to measure on the phone:** how fast it develops a mosaic, cool and hot, now that the develop runs; and the
   mosaic with the screen bright.
 
+### Two tracks (2026-12-11)
+
+The owner's use for the recorder is to measure: a subject 3 to 3.5 m from the phone and about half a metre deep,
+whose fine cracks and pieces are to be counted, with the phone in place of a stereo camera. Two ways of getting there
+are to be compared, and the app now has the settings to try both. **Everything in this section and the two after it
+was written on a Linux workstation, with no Mac and no phone. The kernels and the Linux developer are tested there
+(below). The Swift was checked as far as Linux allows ("What was checked without a Mac"); Xcode has not built it,
+and none of it has run on the phone.**
+
+| | For a workstation | On the phone alone |
+|---|---|---|
+| What the phone records | the mosaic, as before, at a low frame rate and a low rate | 30 or 60 frames a second |
+| Where it is developed | on a Linux machine (`nle-develop`, below) | on the phone: while recording, or after the take |
+| What counts | megabytes carried from the phone: the link may be 100 Mbit/s Ethernet or uneven Wi-Fi | the picture, and its size on the phone |
+| The picture | full size or half, chosen afterwards | half size: 2112 × 1512, exactly half the open gate |
+| Depth | the LiDAR scanner's maps beside the take, if the phone allows it | not asked |
+| Plan | `two tracks: for the workstation` | `two tracks: on the phone alone` |
+
+**The settings added** (Settings and Lab settings; a plan sets the same fields):
+
+| Setting | Field | What it does |
+|---|---|---|
+| Camera | `camera`: `main`, `telephoto`, `ultraWide` | which back camera records; each offers the open gate ("The survey") |
+| Depth | `depth`: `none`, `lidar`; `depthFps`; `depthFiltered` | the LiDAR's depth maps beside the take (below) |
+| Frames a second | `fps`: 1, 2, 5, 10 and 15 as well | the cameras offer 1 to 60 |
+| Mosaic rate | `mosaicBitsPerSecond`: from 10 Mbit/s | the screen says what it comes to, in megabytes a frame and a minute |
+| Mosaic key frames | `mosaicKeyFrameSeconds` | the longest the encoder goes between frames that stand alone: at 5 frames a second, a second is five frames |
+| Size | `develop`: `size` (`full`, `half`), `highlights`, `aligned` | the develop's size, while recording and after the take ("Half size, no demosaic") |
+| Longest exposure | `longestExposure`, as 1/x s | a cap on the automatic exposure (`activeMaxExposureDuration`): at 5 frames a second the camera may otherwise expose for a fifth of a second, and blur what moves |
+| ISO and shutter by hand | `manualISO`, `manualShutter` | exposure held there (`setExposureModeCustom`), within what the format allows |
+| System noise reduction | `noiseReduction`: `system`, `off` | switches off what an app may: the low-light boost and video HDR, where the format has them, and the low-light noise reduction for video on the frames' connection. That last switch came with iOS 27 (`AVCaptureConnection.isLowLightVideoNoiseReductionEnabled`, `automaticallyEnablesLowLightVideoNoiseReduction`); the app asks the connection for it by name, so that it builds and runs against iOS 26 too. Whatever the setting, each session's `noiseReduction` event says whether these frames have it and whether it was on |
+
+The recorder also asks for no stabilisation, and writes down what the connection reports (the `stabilisation`
+event).
+
+**What a megabyte buys, for the workstation.** The mosaic's size is its rate. A frame as the camera gives it is
+19 MB; the takes so far were recorded at 400 Mbit/s, which at 30 frames a second is 1.7 MB a frame.
+
+| Frames a second | MB a frame | Rate | A minute's take | Carried at 100 Mbit/s |
+|---|---|---|---|---|
+| 5 | 4 | 160 Mbit/s | 1.2 GB | 96 s |
+| 5 | 2 | 80 Mbit/s | 600 MB | 48 s |
+| 5 | 1 | 40 Mbit/s | 300 MB | 24 s |
+| 5 | 0.5 | 20 Mbit/s | 150 MB | 12 s |
+| 2 | 1 | 16 Mbit/s | 120 MB | 10 s |
+
+What each loses is what the workstation plan measures against reference frames, on the phone (`quality`) and again
+on the workstation (`nle-develop ref`). Not known yet: whether the hardware encoder keeps to a rate this low at a
+frame rate this low, and whether key frames further apart help a still scene or only cost more when a frame is lost.
+
+**What the lenses resolve at that distance**, by arithmetic from their nominal focal lengths (24 mm and 100 mm in
+35 mm terms, on a 4:3 frame); the survey's `fieldOfView` has each format's own figure:
+
+| Camera | The frame at 3.25 m | A sensel | A pixel at half size |
+|---|---|---|---|
+| Main | about 4.7 × 3.5 m | 1.1 mm | 2.2 mm |
+| Telephoto | about 1.1 × 0.84 m | 0.27 mm | 0.53 mm |
+
+**Depth.** With Depth: LiDAR, the recorder opens a session of several cameras (`AVCaptureMultiCamSession`): the
+camera that records, and the LiDAR depth camera (`builtInLiDARDepthCamera`) with a depth output of its own, whose
+maps go beside the take as they come (CAPTURE.md, "Depth"). Three things decide whether the phone allows it, and
+none is known yet:
+
+1. **Whether a 'btp2' format may run beside another camera** (the format's `isMultiCamSupported`). With two
+   cameras in the session, each must be in such a format (the SDK's `AVCaptureSession.h`). Apple's account of those
+   formats, in 2019, was binned formats up to 1920 × 1440, and "we do not support 12 megapixel"; RAW is not
+   mentioned. The open gate is 12.8 megapixels, so this is the likeliest refusal.
+2. **Whether the LiDAR camera may run beside the camera chosen** (`supportedMultiCamDeviceSets`). Apple says which:
+   "Because the LiDAR Depth Camera uses the rear-facing wide-angle camera, the Telephoto and Ultra Wide cameras can
+   be used in addition with an AVCaptureMultiCamSession" (WWDC 2022). So the telephoto records and the LiDAR's depth
+   comes through the main camera's lens; the main camera recording beside the LiDAR camera is the same lens asked
+   for twice.
+3. **Whether the depth output delivers with only the LiDAR camera's depth connected**, and none of its video.
+   Apple's samples connect both and do not say whether they must.
+
+The survey (test 1) now answers the first two, camera by camera, in its last lines and in `formats.json`
+(`severalCameras`); it also lists the LiDAR camera's own formats, in case one of them is 'btp2'. The recorder checks
+both before it builds the session. Where the answer is no, it says why, and falls back: **two seconds of the LiDAR's
+depth on its own before the camera opens** (`depth-before/` in the run's folder), then the take without depth; the
+reason is in the take's `stats.json` (`depth.why`). The third shows as `depthMaps.received` staying at 0 in the
+ticks.
+
+**The LiDAR's depth on its own** is also a test (Tests, "LiDAR depth alone", and the plan step `depth`): the LiDAR
+camera in a session of one camera, its largest depth map, for a few seconds, with one frame of its picture for
+placing the maps (`DepthPass.swift`). It needs nothing of the above, so it answers the first question whatever the
+phone allows: what does the scanner see of the subject at 3 to 3.5 m, and is it worth carrying?
+
+A depth map is expected to be 320 × 240, to be confirmed by the survey: about 15 mm a sample at 3.25 m through the
+main camera's field of view. That places a surface and gives the picture its scale; it does not see a crack.
+
+**On the phone alone.** The half size in one pass reads the frame the mosaic's packer reads and writes less: the
+packer writes 26 MB of planes a frame, the half size 10 MB at 4:2:0, and its encoder then works on half as many
+pixels as the mosaic's. The packer held 30 frames a second on the hot phone at 1.7–1.9 ms a frame ("The worst case,
+with the mosaic"), so the half size is expected to hold too. The phone plan measures it at 30 and at 60, live and
+after the take, and through ten minutes. At 35 Mbit/s a minute is 260 MB.
+
+### Half size, no demosaic (2026-12-11)
+
+A Bayer mosaic is 2 × 2 blocks of one red, one blue and two greens. Taking each block as one pixel gives a picture
+with every colour measured at every pixel and nothing interpolated: 2112 × 1512 from 4224 × 3024, exactly half. RCD,
+which is half of the full develop's time, does not run.
+
+- **Where the samples lie** (`shaders/raw/half.wgsl`). A block's two greens lie either side of its middle, and
+  their mean is there. Its red and its blue are each a quarter of a pixel from the middle, on opposite sides: taken
+  where they lie, an edge gets a red fringe on one side and a blue one on the other. By default each is brought to
+  the middle from the four nearest of its colour, weighted 9, 3, 3 and 1 over 16 (`aligned`). It is a fixed filter
+  of four samples, not a demosaic: nothing is chosen by the picture's content. It can be switched off, to see the
+  difference on a real edge.
+- **Three kernels, one arithmetic** (`shaders/ios/`), each written for 4:2:0, 4:2:2 and 4:4:4:
+
+  | Kernel | Reads | Used by |
+  |---|---|---|
+  | `btp2_half_hlg` | the camera's frame as it comes | the recorder, live (Record: developed, Size: half) |
+  | `mosaic_half_hlg` | a take's mosaic, its two planes as decoded | Develop on the phone; `nle-develop --size half` |
+  | `half_hlg` | Tonalité's mosaic after its hot-pixel test and highlight reconstruction | either, with "Reconstruct highlights" |
+
+  The first two are one pass from the frame to the output's planes, with no working texture at all. Without the
+  highlight reconstruction a clipped highlight is white, and a hot pixel stays.
+- **What it gives up.** Half the sensor's samples in each direction. For measuring fine cracks, the full size keeps
+  twice the samples across a crack; a take's mosaic, kept as the original, allows either afterwards.
+
+Checked on Linux (`crates/nle-develop/tests`), on a software Vulkan and on a workstation's GPU, with the same
+numbers on both:
+
+| Check | Result |
+|---|---|
+| each kernel against the same arithmetic on the CPU, in every chroma layout, aligned or not | within 1 code of 1023 |
+| `mosaic_half_hlg` against `btp2_half_hlg` on the same frame, the mosaic's 10-bit curve between them | within 3 codes (6 with red and blue as differences) |
+| `half_hlg` against the one pass, where nothing clips | within 1 code |
+| half against the full develop, on a flat colour | 0.75 codes at worst, 0.27 on average |
+| a take kept without loss, developed through ffmpeg in both directions | identical to the bit |
+
+On the Mac and the phone the kernels are the same WGSL, through naga to MSL, and `nle-shaders`' tests check that the
+MSL in the repository is current. They have not run on Metal yet: `opengate-develop develop-take <take> --size half`
+and `opengate-develop still … --size half` try them on a Mac before the phone.
+
+### On a Linux machine: `nle-develop` (2026-12-11)
+
+The same WGSL on wgpu, so on Vulkan: a take's `mosaic.mov` is decoded by ffmpeg, unpacked and developed on the GPU
+as the phone develops it (the passes are `RawDeveloper`'s, in the same order), and encoded by ffmpeg, which stays a
+separate program. CAPTURE.md, "On a Linux machine", has the install and the commands.
+
+- Three threads and two pipes. The planes cross them in ffmpeg's own layout, so ffmpeg converts nothing on the way
+  in or out.
+- Frames are paired with `mosaic-frames.jsonl` by their times. A frame the phone dropped is known, and filled with
+  the one before it, so that the sound stays in step.
+- `frames` and `ref` write the mosaic and the reference frames as NumPy arrays of sensels, for measuring without
+  developing at all; `info` says what a take weighs and what must be carried to a workstation.
+
+Speed on a workstation's GPU that other work shares, on a drawn take of 4224 × 3024 at 60 frames a second and
+448 Mbit/s (a drawn picture is easier to encode than a real one):
+
+| Develop | Encoder | Frames a second |
+|---|---|---|
+| full, 4216 × 3016 | x265, medium | 16 |
+| full | x265, fast | 24 |
+| full | the GPU's HEVC encoder | 35 |
+| half, 2112 × 1512 | x265, medium | 40 |
+| half | the GPU's HEVC encoder | 61 |
+
+The develop alone, with the frame's upload and the planes' download: 13.7 ms a frame at full size, 6.1 ms at half
+with the highlights, 3.7 ms at half. ffmpeg's decoding and the encoder are the rest. No real take has been through
+it yet.
+
+### What was checked without a Mac (2026-12-11)
+
+No Apple SDK runs on Linux, so the Swift was checked against stand-ins, outside the repository:
+
+- **`TonalityRaw` compiled by Swift 6.2 for Linux** against a stand-in for Metal that records dispatches. Every
+  develop the recorder can ask for (full, half, half with highlights; from the frame, from sensels, from a take's
+  mosaic; each chroma layout; 36 in all) was planned and dispatched through `Kernels` and the shipped
+  `kernels.json`: every uniform field exists with its type and size, every kernel has its textures, the half size
+  covers 2112 × 1512, and the one pass allocates no working texture.
+- **The settings and the plans.** `RecordSettings` and the autopilot's merge, compiled the same way: all eleven plans
+  read, step by step; settings kept by the build before still read, the new fields at their defaults; an unknown
+  field stops a plan.
+- **The depth log** (`NLECapture/Depth.swift`), compiled against a stand-in for `AVDepthData`: three maps with padded
+  rows written, and read back value for value by the Python in CAPTURE.md.
+- **The survey, the depth pass and the recorder's camera set-up** (the part of `open()` that builds the session,
+  and the LiDAR functions) compile against stand-ins written with Apple's names and shapes. That shows the code
+  agrees with those shapes, not that the phone accepts the session.
+- **The names and shapes themselves** were then read in Apple's published reference, one by one: the session of
+  several cameras, the LiDAR camera, the connections made by hand, the depth output and its delegate, the depth
+  data and its calibration, the exposure and stabilisation properties. All exist as used, for iOS 26. Two things
+  came of it: the noise-reduction switch is on the connection and came with iOS 27 (corrected: the app had looked
+  for it on the camera); and the multi-camera properties do not exist on macOS, which is why they are used in the
+  app only and `NLECapture`, built for the Mac too, has none of them.
+- **Everything else in the app** (the recorder's take path, the screens) was parsed for syntax only.
+
+So the first build on the Mac may still stop on a type, most likely in `Record.swift` or `Settings.swift`, whose
+screens and take path no compiler has checked; and what the phone allows for depth beside the open gate is not
+known.
+
 ### How iOS gives an app the camera
 
 All of it is AVFoundation, apart from ARKit. These are the ways to call it, from the most done for the app to the
@@ -897,7 +1090,7 @@ least:
 | `AVCaptureMovieFileOutput` | a movie written by the system: HEVC, ProRes, Apple Log 2 and, on the 17 Pro, ProRes RAW, stabilised by the system, with almost no work for the app | Apple's processing, not ours: no develop of our own, and ProRes RAW's size |
 | `AVCaptureVideoDataOutput` (this recorder) | every frame as a pixel buffer, processed (YUV, Apple Log 2) or, on the 17 Pro, the sensor's Bayer frames (`btp2`), for the app to do anything with; with `AVAssetWriter`, any movie the app likes (ProRes RAW included, iOS 26) | the only way to develop the frames ourselves; every pixel's cost is the app's, and stabilisation is not applied (below). With a RAW format, `deliversPreviewSizedOutputBuffers` gives small processed 4:2:2 frames instead, meant for proxies: untried |
 | `AVCaptureVideoPreviewLayer` | a preview the system draws, at almost no cost to the app | shows Apple's processing, not what is recorded; the camera screen's "the camera's" preview |
-| `AVCaptureDataOutputSynchronizer`, `AVCaptureMultiCamSession` | several outputs' frames matched in time; two cameras at once | not needed yet |
+| `AVCaptureDataOutputSynchronizer`, `AVCaptureMultiCamSession` | several outputs' frames matched in time; two cameras at once | two cameras for the LiDAR's depth beside the frames ("Two tracks"), not yet run |
 | `AVCapturePhotoOutput` | stills, ProRAW and Bayer RAW | stills only |
 | ARKit | frames with the phone's pose, already tracked | its own formats and rate, not open gate: no |
 
@@ -951,6 +1144,8 @@ The last lines of the log stay at the bottom. The plans that need no particular 
 | `quick check` | about 4 minutes, 3 GB | does everything work: 30 s of the mosaic with a reference frame every 2 s, the quality check, the develop |
 | `anywhere` | about 25 minutes, 25 GB | what the mosaic loses at 400, 250 and 150 Mbit/s (three takes of 20 s, references compared on the phone); whether 5 minutes hold 30 fps with the screen on; how fast the phone develops; what happens to a develop when the user leaves the app |
 | `profiles` | a few minutes | every develop setting timed on one frame |
+| `two tracks: for the workstation` | about 12 minutes, 3 GB | which cameras run with the LiDAR (the survey); what the LiDAR sees on its own; what the mosaic loses at 5 frames a second and 4, 2, 1 and 0.5 MB a frame, at 2 and 10 frames a second, and with key frames 10 s apart; takes with the LiDAR's depth from the main camera and the telephoto ("Two tracks") |
+| `two tracks: on the phone alone` | about 30 minutes, 12 GB | whether the half size holds live at 30 and 60 frames a second, with and without the highlights; how fast the develop after a take runs at half size; ten minutes live at 30 and five at 60, as the phone warms |
 
 The desk plans (`smoke`, `screen-cost`, `worst-case`, `mosaic`) keep the charger and the SSD. Before a plan starts,
 the app checks that the space it needs is there (its estimate, a tenth more, and 2 GB in reserve) and refuses it
@@ -958,8 +1153,11 @@ otherwise. The tests from before, below, are still there, under Tests.
 
 The app writes everything to the folder chosen, for analysis off the phone:
 
-1. **Survey:** every format of every back camera (subtype, size, frame rates, colour spaces, binning, field of
-   view) → `formats.json`.
+1. **Survey:** every format of every back camera, the LiDAR depth camera among them (subtype, size, frame rates,
+   colour spaces, binning, field of view; since 2026-12-11 also whether it may run beside another camera, its ISO
+   and exposure ranges, the stabilisation it offers and the depth maps it comes with), and which cameras the phone
+   lets run together → `formats.json`. Its last lines say, camera by camera, whether the open gate can be recorded
+   with the LiDAR's depth beside it.
 2. **RAW capture:** the main camera's largest `'btp2'` format at 60 fps (or 30), white balance locked; the frames
    written to a ProRes RAW movie by Apple's encoder (`raw.mov`), and frames 0, 1, 2, 30 and 60 dumped as their raw
    buffers with every attachment (`frameNNNN.*.bin`, `.json`); arrival times, drops and refusals → `stats.json`.
@@ -975,7 +1173,7 @@ The app writes everything to the folder chosen, for analysis off the phone:
 
    | Setting | Choices |
    |---|---|
-   | Take | 24, 25, 30 or 60 fps; 5 s to 10 minutes |
+   | Take | 1, 2, 5, 10, 15, 24, 25, 30 or 60 fps; 5 s to 10 minutes; the camera (main, telephoto, ultra wide); the LiDAR's depth beside it; exposure capped or held by hand ("Two tracks") |
    | Encoding | HEVC 4:2:0 or 4:2:2, ProRes 422 Proxy, LT, 422, HQ, 4444, 4444 XQ; HEVC's mean rate (50–400 Mbit/s), speed before quality, key frames every 0.5, 1 or 2 s; sound none, AAC or 24-bit PCM |
    | Develop | working images in 32 bits, 16-bit pyramid, 16-bit pyramid and RCD, or 16 bits throughout; tiles or Tonalité's passes; each of the four optimisations; frames on the GPU at once (1–4) |
    | Logging | every frame's events; profile before the take; also profile every other develop setting |
@@ -1047,7 +1245,7 @@ The app writes everything to the folder chosen, for analysis off the phone:
    the mosaic, as the Develop screen develops them; with a prompt shown while it runs, and the mosaic deleted after
    if asked), `quality` (the plan's takes with reference frames, measured as above), `check` (stops the plan unless
    there is enough free space, and battery or the charger), `prompt` (a message, then Continue or a set time), `survey` or
-   `encoder`; its
+   `encoder`, or `depth` (the LiDAR's depth on its own, for a set time); its
    `settings` change the recorder's defaults field by field, and the plan stops before it starts on a field
    that does not exist. `smoke.json` tries each kind of step in about three minutes; `screen-cost.json` asks
    what the camera screen costs: five takes of five minutes at 30 fps (the developed preview with and without
@@ -1073,6 +1271,14 @@ Build and install, on the Mac (the team, bundle ID and device are the owner's, p
   <https://www.cined.com/blackmagic-camera-app-3-1-2-update-for-ios-released-adds-1920x1440-open-gate-and-polishes-3-1-features/>,
   <https://epictutorials.com/blogs/articles/opencam-for-iphone-open-gate-video-with-apple-log>
 - The iOS 26.5 SDK's `CVPixelBuffer.h`, `AVCaptureVideoDataOutput.h`, `AVCaptureSession.h`, `AVVideoSettings.h`.
+- Depth and several cameras ("Two tracks"): the LiDAR depth camera with the telephoto and ultra wide, WWDC 2022,
+  "Discover advancements in iOS camera capture", <https://developer.apple.com/videos/play/wwdc2022/110429/>, and
+  Apple Developer Forums 702875, <https://developer.apple.com/forums/thread/702875>; the formats a session of
+  several cameras allows, WWDC 2019, "Introducing Multi-Camera Capture for iOS",
+  <https://developer.apple.com/videos/play/wwdc2019/249/>; Apple's reference for `AVCaptureMultiCamSession`,
+  `AVCaptureDepthDataOutput`, `AVDepthData`, `AVCameraCalibrationData` and
+  `AVCaptureConnection.isLowLightVideoNoiseReductionEnabled`, <https://developer.apple.com/documentation/avfoundation>;
+  the raw DEFLATE of `COMPRESSION_ZLIB`, <https://developer.apple.com/documentation/compression/compression_zlib>.
 - The A19 Pro's memory (LPDDR5X-9600, about 76 GB/s): <https://www.notebookcheck.net/Apple-A19-Pro-Processor-Benchmarks-and-Specs.1126974.0.html>,
   <https://wccftech.com/a19-pro-vs-a19-in-depth-specifications-differences-table>
 - The curve (12 bits in 10): the Anscombe transform and its generalisation, <https://en.wikipedia.org/wiki/Anscombe_transform>;
