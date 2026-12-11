@@ -123,21 +123,16 @@ fn translated_msl_keeps_the_notices() {
     }
 }
 
-/// The committed MSL is what the WGSL gives today (run `nle-msl ios/OpenGateKit/Sources/OpenGateKit/Kernels`).
+/// The committed MSL and its table are what the WGSL gives today (run
+/// `nle-msl ios/NLEKit/Sources/TonalityMetal/Kernels`).
 #[test]
 fn committed_msl_is_current() {
-    let dir = shaders_dir().join("../ios/OpenGateKit/Sources/OpenGateKit/Kernels");
+    let dir = shaders_dir().join("../ios/NLEKit/Sources/TonalityMetal/Kernels");
     if !dir.is_dir() {
         return;
     }
-    for k in RECORDER {
-        let have =
-            std::fs::read_to_string(dir.join(format!("{}.metal", k.name))).unwrap_or_default();
-        assert_eq!(
-            have,
-            msl::translate(k).unwrap().source,
-            "{}.metal is stale: run nle-msl",
-            k.name
-        );
+    for (name, text) in msl::outputs(RECORDER).unwrap() {
+        let have = std::fs::read_to_string(dir.join(&name)).unwrap_or_default();
+        assert_eq!(have, text, "{name} is stale: run nle-msl");
     }
 }
