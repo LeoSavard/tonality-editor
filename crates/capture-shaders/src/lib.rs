@@ -81,10 +81,15 @@ pub struct MosaicParams {
     /// Unpacking: what the mosaic written multiplies the sensels by (16: black 256 and white 65520 for 16 and 4095,
     /// the clean decoder's scale, keeping the fractions the curve gives back).
     pub out_scale: f32,
-    /// The codes for 0 and for full scale in the luma plane (64 and 940 in video range)…
+    /// The codes for `curve_zero` and for full scale in the luma plane (64 and 940 in video range)…
     pub luma_range: [f32; 2],
     /// …and in the chroma plane (64 and 960).
     pub chroma_range: [f32; 2],
+    /// Where the square root starts, in sensels: black less the sensor's read noise over its shot-noise gain (10 for
+    /// the main camera's black of 16); 0 in a take written before it existed (`mosaic_curve.wgsl`).
+    pub curve_zero: f32,
+    pub _pad0: f32,
+    pub _pad1: [u32; 2],
 }
 
 /// This crate's uniform structs, each generated into `shaders/uniforms/`.

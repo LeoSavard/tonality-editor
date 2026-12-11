@@ -15,7 +15,7 @@ fn put(x: u32, y: u32, code: u32, range: vec2f) {
   if (x < P.origin.x || y < P.origin.y) { return; }
   let p = vec2u(x - P.origin.x, y - P.origin.y);
   if (p.x >= P.out_size.x || p.y >= P.out_size.y) { return; }
-  let v = mosaic_value(code, P.full_scale, range) * P.out_scale;
+  let v = mosaic_value(code, P.curve_zero, P.full_scale, range) * P.out_scale;
   textureStore(dst, p, vec4u(u32(round(v)), 0u, 0u, 0u));
 }
 

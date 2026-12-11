@@ -8,7 +8,7 @@
 // (`kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange`), for the hardware HEVC encoder:
 //   luma, twice a plane wide: the green of the even rows (blue's), then the green of the odd rows (red's);
 //   chroma, a plane wide: (red, blue).
-// Each sensel through the square root of mosaic_curve.wgsl. One invocation packs one 2 × 2 block.
+// Each sensel through the square root of mosaic_curve.wgsl, from `P.curve_zero`. One invocation packs one 2 × 2 block.
 //
 // The planes are declared `r32uint` and `rg32uint`; on Metal the buffer's own 16-bit planes are bound, as for
 // hlg_biplanar.wgsl.
@@ -29,11 +29,11 @@ fn sensel(x: u32, y: u32) -> u32 {
 }
 
 fn luma_code(v: u32) -> u32 {
-  return mosaic_code(v, P.full_scale, P.luma_range) << 6u;
+  return mosaic_code(v, P.curve_zero, P.full_scale, P.luma_range) << 6u;
 }
 
 fn chroma_code(v: u32) -> u32 {
-  return mosaic_code(v, P.full_scale, P.chroma_range) << 6u;
+  return mosaic_code(v, P.curve_zero, P.full_scale, P.chroma_range) << 6u;
 }
 
 @compute @workgroup_size(16, 16)
