@@ -759,19 +759,86 @@ the build before the change against the one after.
 the sensor's noise. The 10-bit rounding is 0.2 times it. No curve moves that by more than a few per cent. The levers
 left:
 
-- **Red and blue as differences from their four greens.** In the curve's codes, 512 + code(R) − mean(code(G)), as
-  JPEG XS's Bayer mode (the Star-Tetrix transform) and CineForm RAW decorrelate a mosaic.
-  - Gain, tried on the same scenes with the curve until now:
-    - ProRes in daylight: 15–26 % less error at the same rate.
-    - The software HEVC: 0–10 % less error, or 6–16 % less rate.
-    - At night: about even.
-  - Clipping: 3 sensels clipped in three frames, in saturated light. The difference passes ±448 codes only in
-    strongly saturated colours.
-  - It changes the format and depends on the encoder, so it is to be measured with the phone's HEVC 4:2:2 before
-    it is chosen (HANDOFF.md).
+- **Red and blue as differences from their four greens** (below): about a fifth less loss by day, a little more
+  at night, on the Mac; built as a lab setting for the phone's HEVC to decide.
 - **The rate:** 400 Mbit/s against 250 and 150 is what the plan `anywhere` measures.
 - **Not tried:** a curve following each take's gain, and codes over the full 10-bit range (4…1019 instead of
   64…940). Both act only on the rounding, which is already small.
+
+**Does 12 bits in 10 make the movie smaller?** Not by itself. HEVC's size is its rate, whatever goes in: 400
+Mbit/s is 3 GB a minute. The curve decides what those bits keep. The 10 bits are what the phone's hardware HEVC 4:2:2
+takes; it has no 12-bit encoder. Uncompressed, 10 bits are 17 % less than 12 (16.0 MB a frame against 19.2).
+
+What a lossless coder would need, in bits a sensel (each Bayer plane's LOCO-I prediction residuals, their entropy;
+frames 0 and 30):
+
+| Scene | 12-bit linear | 10-bit linear (two bits dropped) | 10-bit square root (the recorder's) |
+|---|---|---|---|
+| Daylight, ISO 77 | 6.15 | 4.22 | 5.20 |
+| Daylight, ISO 85 | 5.46 | 3.55 | 4.86 |
+| Night, ISO 651 | 7.00 | 5.01 | 5.13 |
+| Night, ISO 5204 (a dark frame; one with a light) | 3.70; 5.10 | 1.96; 3.19 | 4.50; 5.11 |
+
+- Where there is light, the square root needs 0.6–1.9 bits less than 12-bit linear (11–27 %): the finest steps of
+  the highlights hold only noise.
+- In a dark frame it needs more (4.5 against 3.7): near black its steps are finer than 1 DN, where the noise is
+  smallest.
+- Dropping two bits saves about 1.9 bits, but its 4 DN step is six times the noise at black.
+- At 400 Mbit/s and 30 fps, HEVC has 1.0 bit a sensel, against about 5 for lossless. It keeps a fifth, which is why
+  its loss is the limit and the rounding is not.
+
+### Red and blue as differences (2026-12-10, night)
+
+Red and blue each sit between four greens and, in most of a picture, follow them. What is left once the greens are
+taken away is small and smooth, and costs the codec less. JPEG XS's Bayer mode (the Star-Tetrix transform) and
+CineForm RAW decorrelate a mosaic this way. Built as a lab setting (Lab settings, "The mosaic"), beside the present
+packing, for the phone's HEVC 4:2:2 to decide (the plan `red and blue`).
+
+- **What the chroma plane holds:** 512 + code(red or blue) − the mean of its four greens' codes, both on the luma
+  plane's scale. The greens are taken as rounded, as the develop finds them when the codec loses nothing; at the
+  frame's edges a missing green is the one opposite it. The develop adds the mean of its four decoded greens back.
+- **Nothing clips.** Up to ±384 codes the difference is kept as it is. Beyond, it is squeezed so that the largest
+  there can be (±876) reaches 4 and 1020: four codes a step there, in strongly saturated light only.
+- **The take says which** (`mosaic.json` version 3: `chroma`, `differenceKnee`, a `chromaRange` of 4…1020). A
+  version 2 take reads as before. The same kernels, one branch more; packing reads four more sensels a block.
+- **Scaling the greens by the red/green ratio gains nothing:** in the square root's codes the ratio is 0.96–1.01,
+  and in the dark night frames, where it wanders (0.68–1.34), it is no better.
+
+How far the differences reach (0.1 to 99.9 %), how many sensels pass ±448 and ±508 codes in the worse frame, and
+the lossless cost of red and blue, in bits a sensel:
+
+| Scene | Red | Blue | Past ±448 | Past ±508 | Red: values → differences | Blue |
+|---|---|---|---|---|---|---|
+| Daylight, ISO 77 | −58…82 | −97…62 | 0 | 0 | 5.47 → 4.76 | 5.12 → 4.50 |
+| Daylight, ISO 85 | −54…89 | −95…36 | 0 | 0 | 5.18 → 4.76 | 4.75 → 4.38 |
+| Night, ISO 651 | −66…158 | −83…23 | 25 | 1 | 5.35 → 5.21 | 5.45 → 5.33 |
+| Night, ISO 5204, with a saturated light | −169…370 | −185…62 | 1421 | 146 | 5.26 → 5.24 | 5.58 → 5.53 |
+
+The knee sits past every frame's 99.9 %. A clamp at ±508 would have clipped 146 sensels of that light.
+
+**Through the codecs.** `mosaic-take` and `quality`, the real kernels, five frames a scene, ProRes 422 and 422 LT
+(the Mac has no HEVC 4:2:2). Luma: the output's mean error in codes. "At the same rate": the values' error at the
+differences' rate, interpolated between the two ProRes flavours.
+
+| Scene, codec | Rate (Mbit/s), values → differences | Luma error | At the same rate | Chroma error |
+|---|---|---|---|---|
+| Daylight ISO 77, 422 | 430 → 424 | 5.04 → 4.16 | −18 % | 1.80 → 1.23 |
+| Daylight ISO 77, LT | 292 → 298 | 7.03 → 5.61 | −19 % | 2.32 → 1.51 |
+| Daylight ISO 85, 422 | 428 → 479 | 4.07 → 3.32 | −11 % | 1.48 → 1.04 |
+| Daylight ISO 85, LT | 300 → 303 | 5.32 → 4.55 | −14 % | 1.81 → 1.31 |
+| Night ISO 651, 422 | 482 → 432 | 2.37 → 2.55 | +4 % | 0.93 → 0.87 |
+| Night ISO 651, LT | 306 → 271 | 2.76 → 2.90 | +1 % | 1.08 → 1.00 |
+| Night ISO 5204, 422 | 478 → 478 | 8.17 → 8.64 | +6 % | 3.12 → 3.00 |
+| Night ISO 5204, LT | 285 → 280 | 9.70 → 10.19 | +5 % | 3.84 → 3.71 |
+
+- **By day, a fifth less loss at the same rate**, a third less in colour, as the earlier trial found.
+- **At night, a little more.** A red rebuilt from its greens carries their loss too. At night the noise, independent
+  from sensel to sensel, leaves the difference about as costly as the red itself, so the greens' loss is added for
+  nothing.
+- Without a codec, both lose the same (luma 0.337 against 0.331 codes, daylight).
+- **To decide:** the plan `red and blue` on the phone, once by day and once at night. If the phone agrees, the
+  recorder could choose by take, from the ISO at its start, since each take records its own (not built). A weaker
+  prediction at high ISO, a fraction of the greens, is not tried.
 
 ### How iOS gives an app the camera
 
@@ -968,4 +1035,5 @@ Build and install, on the Mac (the team, bundle ID and device are the owner's, p
   <https://colour.readthedocs.io/en/latest/_modules/colour/models/rgb/transfer_functions/apple_log_profile.html>;
   S-Log3, <https://wikis.utexas.edu/download/attachments/148027475/Sony_Gamut_S-Log3.pdf?api=v2>; ARRI LogC4,
   <https://www.afcinema.com/IMG/pdf/9/2/e/arri_logc4_specification.pdf>; JPEG XS for Bayer mosaics (Star-Tetrix),
-  <https://research.dial.uclouvain.be/handle/2078.5/108501>, <https://arxiv.org/pdf/2209.00932>.
+  <https://research.dial.uclouvain.be/handle/2078.5/108501>, <https://arxiv.org/pdf/2209.00932>; LOCO-I, the
+  predictor of JPEG-LS, for the lossless costs, <https://doi.org/10.1109/83.855427>.
