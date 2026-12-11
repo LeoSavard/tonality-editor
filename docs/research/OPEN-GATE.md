@@ -642,7 +642,7 @@ path, which the sweeps and the earlier plans keep.
   battery is under 5 % and not charging; `stats.json`'s `stoppedBy` says which. The camera screen shows the space
   left as gigabytes and as minutes at the take's rate.
 - **To measure on the phone:**
-  - whether 30 fps holds when hot with the capture alone;
+  - whether 30 fps holds when hot with the capture alone (it does: "The worst case, with the mosaic", below);
   - what the phone's encoder loses at 400 Mbit/s and below (above);
   - how fast the develop runs, cool and hot, and whether iOS lets it run in the background at all without the GPU
     entitlement.
@@ -839,6 +839,42 @@ differences' rate, interpolated between the two ProRes flavours.
 - **To decide:** the plan `red and blue` on the phone, once by day and once at night. If the phone agrees, the
   recorder could choose by take, from the ISO at its start, since each take records its own (not built). A weaker
   prediction at high ISO, a fraction of the greens, is not tried.
+
+### The worst case, with the mosaic (2026-12-10, night)
+
+The owner queued the two worst-case plans, and the autopilot ran them on build 131709d. The phone was on its charger
+and still, with the camera screen on, at 30 fps, recording to the SSD; the battery stood at 10 %.
+
+- **First, `worst-case-mosaic`:** the mosaic, HEVC 4:2:2 at 400 Mbit/s, with the camera's own preview. It recorded
+  20 minutes, developed, recorded 10 more minutes, and developed again.
+- **Then, straight on, `worst-case` again:** the live develop, HEVC 4:2:2 at 150 Mbit/s, with the developed preview
+  and waveforms. A 10-minute heat soak, then 20 minutes with the default develop and 20 with 16 bits throughout.
+
+| Take | Thermal state | Frames a second | GPU a frame | Frames lost | Memory at most |
+|---|---|---|---|---|---|
+| Mosaic, 20 min, from cool | nominal, then fair from the sixth minute | 30.0 throughout | 1.7–1.9 ms | none of 36,016 | 570 MB |
+| Mosaic, 10 min, warm | fair | 30.0 throughout | 1.7–1.8 ms | none of 18,024 | 483 MB |
+| Live develop, heat soak, 10 min | fair, then serious within a minute | 24.4, falling to 11.4 | 37, rising to 87 ms | 8,910 of 18,008 | 1,411 MB |
+| Live develop, 20 min | serious | 10.8, then 5.8 from the 13th minute | 92, then 171 ms | 27,497 of 36,010 | 1,425 MB |
+| 16 bits throughout, 20 min | serious | 6.3 throughout | 159 ms | 28,513 of 36,019 | 1,235 MB |
+
+- **The mosaic holds 30 fps in the worst case.** Its one pass took 1.7–1.9 ms a frame from the first minute to the
+  thirtieth, and no frame was dropped. The phone never went past "fair", and the battery held at 10 % on the
+  charger. With the live develop, the phone was "serious" within a minute, and the battery fell from 10 to 5 % on the
+  charger.
+- **The live develop's floor is the morning's, to the millisecond:** 171 ms a frame (5.8 a second) with the default
+  develop from the 13th minute, and 159 ms (6.3 a second) with 16 bits throughout; the morning gave 172 and 158. The
+  worst case is repeatable.
+- **The develop after the take stopped on every take:** four of four, one of them at 23:16, before the plans began.
+  Each stopped a second in with "the writer took no frame for 60 s". The cause wasn't heat:
+  - The develop gave the movie writer the sound only a quarter of a second ahead of each frame.
+  - AVAssetWriter, writing faster than real time, holds the frames back until the sound is further ahead, so it
+    waited for sound it was never given. On the Mac, fed that way, it stalls 1.2 s in (ProRes, small frames). Given
+    all the sound it takes, it lets the sound run about six seconds ahead, and no further.
+  - The Mac's test take was one second long, too short to show it.
+  - Fixed (26315e0): the writer is given all the sound it takes. On the Mac, a 10-second take develops whole in
+    ProRes and in HEVC, with all its sound. It hasn't run on the phone yet.
+- **Still to measure on the phone:** how fast it develops a mosaic, cool and hot, now that the develop runs.
 
 ### How iOS gives an app the camera
 
