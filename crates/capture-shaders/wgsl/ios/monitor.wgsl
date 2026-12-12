@@ -13,7 +13,12 @@
 //
 // - shown in a look (`P.look`): 0 HLG, as the develop records it; 1 a standard-range picture, BT.709 with its
 //   highlights rolled off so that the sensor's clip reaches white, put into HLG at reference white (75 % signal,
-//   ITU-R BT.2408) for the same Metal layer;
+//   ITU-R BT.2408) for the same Metal layer; 2 "final", the screen's approximation of a finished rendering, with
+//   fixed values (the recording keeps the sensor's; a workstation's develop adapts to the scene): middle grey
+//   raised to 45 % of diffuse white, contrast 1.5 under it and 1.2 over it, a toe that deepens the blacks, the
+//   highlights rolled off to HLG's peak, and the colour 1.25 times as saturated, each channel on its own as film
+//   does. Set by the owner's take beside Final Cut Camera's of the same room (OPEN-GATE.md, "A look for the
+//   screen");
 // - covered by zebras or false colour (`P.overlay`), judged by the sensels themselves: clipped when any of them is
 //   at the clip (`P.clip`), near it within half a stop of that. False colour places the rest by their luma in stops
 //   from middle grey as the develop will show it, 18 % of diffuse white, which the camera's gain sets;
@@ -76,7 +81,29 @@ fn shoulder(x: f32, w: f32) -> f32 {
   return SHOULDER + room * min(u * (1.0 + u / (top * top)) / (1.0 + u), 1.0);
 }
 
+// The final look's curve, of diffuse white in and out (grey 0.18 in).
+const FINAL_GREY: f32 = 0.45;
+const FINAL_UNDER: f32 = 1.5;
+const FINAL_OVER: f32 = 1.2;
+const FINAL_TOE: f32 = 0.02;
+const FINAL_SATURATION: f32 = 1.25;
+fn final_curve(v: f32) -> f32 {
+  let t = log2(max(v, 1e-6) / 0.18);
+  var y = FINAL_GREY * exp2(select(FINAL_OVER, FINAL_UNDER, t < 0.0) * t);
+  y = y * y / (y + FINAL_TOE);
+  // From diffuse white up, rolled off to HLG's peak (1 / 0.2647 of diffuse white), its slope kept at diffuse white.
+  let peak = 1.0 / 0.2647;
+  if (y > 1.0) { y = 1.0 + (peak - 1.0) * (1.0 - exp(-(y - 1.0) / (peak - 1.0))); }
+  return y;
+}
 fn look(lin: vec3f) -> vec3f {
+  if (P.look == 2u) {
+    let d = max(lin / 0.2647, vec3f(0.0));
+    let l = luma_2020(d);
+    let s = max(vec3f(l) + (d - vec3f(l)) * FINAL_SATURATION, vec3f(0.0));
+    let y = vec3f(final_curve(s.r), final_curve(s.g), final_curve(s.b));
+    return hlg_oetf3(clamp(y * 0.2647, vec3f(0.0), vec3f(1.0)));
+  }
   if (P.look == 1u) {
     let d = max(bt709_of_2020(lin / 0.2647), vec3f(0.0));
     let w = P.clip_white;
