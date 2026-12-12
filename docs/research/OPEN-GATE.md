@@ -1422,7 +1422,7 @@ frame's metadata in `frames.csv`):
 
 | Take | Asked | What the camera did | |
 |---|---|---|---|
-| Shutter at an angle | 180°, the ISO from the meter | 41.6 ms (a whole frame at 24) and ISO 5184 | not held |
+| Shutter at an angle | 180°, the ISO from the meter | 41.6 ms (a whole frame at 24) and ISO 5184 | not held (held since: below) |
 | Both by hand | 1/50 s, ISO 400 | 20.0 ms and ISO 399 as the session opened; a second later 33.2 ms and ISO 409, then 41.6 ms and ISO 5184, the mode still custom | not held |
 | ISO by hand | ISO 200, the shutter from the meter | ISO 427, 41.6 ms | the ISO not held |
 | White balance | 3200 K; 5600 K | gains red 1.61, blue 2.69; red 2.34, blue 1.70 (the camera's own: 2.02, 2.45) | held |
@@ -1435,9 +1435,26 @@ Every take kept its rate with nothing dropped, and the half size developed after
 from 6 frames a second, 148 from 60). White balance, focus, the turn and the rates work; **the shutter and the ISO
 held by hand do not**: what was set as the session opened was the camera's own choice a second later (in this
 dark room, its longest shutter and highest ISO), though the camera still said it was in its custom mode, and no
-code of the app sets those values then. The cause is not yet known. The control now sets again, five times a second,
-whatever is held by hand when the camera has moved from it, and writes down what it found (`control` events with
-`heldAgain`), so that the next run says what moved it and whether holding it again holds.
+code of the app sets those values then. The control now sets again, five times a second, whatever is held by hand
+when the camera has moved from it, and writes down what it found (`control` events with `heldAgain`).
+
+**Run again with that** (00:08, the phone still serious on the charger), every control holds, by each frame's own
+metadata:
+
+| Take | Asked | The frames |
+|---|---|---|
+| Shutter at an angle | 180° at 24, the ISO from the meter | 20.83 ms, ISO 5184 (the meter, in the dark) |
+| Both by hand | 1/50 s, ISO 400 | 20.0 ms, ISO 399 |
+| ISO by hand | 200, the shutter from the meter | ISO 200, 41.6 ms (the meter) |
+| Undercranked | 180° at 6 frames a second | 83.3 ms |
+| Overcranked | 180° at 60 | 8.33 ms |
+
+What moved them: in the first two to three seconds after the session starts running, the camera puts its own
+exposure in place of the one set before (found 33.3 ms at ISO 691, 41.6 ms at 5184, 166 ms, 16.6 ms: its choices
+for the dark room), one to six times, and never after. The settings are made before `startRunning`, and the
+session's start overrides them while it settles, whatever the mode says. Held again within a fifth of a second each
+time, they were in place before the standby ended, so every frame of every take was as asked. White balance, focus,
+the turn and the rates were as before. The develops at half size held at most 178 MB, with 3.36 GB left.
 
 ### How iOS gives an app the camera
 
