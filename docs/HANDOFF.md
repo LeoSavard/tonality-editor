@@ -22,6 +22,14 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
+## One server and one app (2026-12-12), a plan, branch `one-server`
+
+The owner asked for Tonalité for iPhone and Tonalité NLE's iPhone app to become one app talking to one server, and
+for Tonalité and Tonalité NLE's server to become one program, carried by this repository and tonalite-ios.
+[ONE-SERVER.md](ONE-SERVER.md) is the server's half: NLE's server folded in as module `video`, its shaders and the
+phone's Metal generator brought here, the ProRes RAW clean-room material left out, and eight steps in order. The app's
+half is tonalite-ios's docs/ONE-APP.md. Nothing is built; five questions wait on the owner (ONE-SERVER.md, at its end).
+
 ## Devices: the phone app paired with this server (2026-12-07), branch `devices-module`
 
 The owner chose (2026-12-07) to let Tonalité for iPhone (LeoSavard/tonalite-ios) use their own server as an optional
