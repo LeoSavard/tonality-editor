@@ -1267,7 +1267,7 @@ codec and rate. The mosaic stays, to be developed on a workstation or again on t
 encoder cannot take is dropped from it alone; the take's `stats.json` says how many (`halfBeside`). The packing takes
 1.7–1.9 ms a frame on the hot phone and the half size about 1.5, so the GPU's part is about 3.5 ms of a frame's 33;
 whether the phone's encoders keep both is what the phone plan's two new takes measure, at 30 and at 60 frames a
-second. Not yet run on the phone.
+second. Run on 2026-12-12, hot: both tracks hold at 30 and at 60 ("The plans of 2026-12-12").
 
 ### The camera's controls, and slow and fast motion (2026-12-11)
 
@@ -1475,6 +1475,28 @@ for the dark room), one to six times, and never after. The settings are made bef
 session's start overrides them while it settles, whatever the mode says. Held again within a fifth of a second each
 time, they were in place before the standby ended, so every frame of every take was as asked. White balance, focus,
 the turn and the rates were as before. The develops at half size held at most 178 MB, with 3.36 GB left.
+
+**`two tracks: on the phone alone`** (00:19, about 30 minutes), the build with the fixes, the phone serious from the
+first take to the last, on the charger, its battery steady at 30 %. Takes of 60 s unless said:
+
+| Take | Frames written | GPU a frame (mean / p95) | Peak footprint |
+|---|---|---|---|
+| Half size live, 30 fps | all 1,823 | 4.2 / 4.4 ms | 385 MB |
+| Half size live, 60 fps | all 3,607 | 4.2 / 4.4 ms | 395 MB |
+| Half size with the highlights rebuilt, 30 fps | all 1,804 | 20.3 / 32.9 ms | 613 MB |
+| Half size with the highlights rebuilt, 60 fps | 1,978 of 3,607 (1,629 dropped, the GPU busy) | 29.9 / 38.4 ms | 630 MB |
+| Half size, red and blue as sited, 30 fps, 20 s | all 619 | 1.9 / 2.1 ms | 382 MB |
+| The mosaic, 60 fps, 400 Mbit/s | all 3,649 | 1.9 / 2.3 ms | 519 MB |
+| Both tracks, 30 fps (the mosaic at 250 Mbit/s and the half size beside it) | all 1,824, and all of the half size | 5.8 / 6.2 ms | 574 MB |
+| Both tracks, 60 fps (400 Mbit/s and the half size) | all 3,616, and all of the half size | 6.1 / 6.5 ms | 665 MB |
+| Half size live, 30 fps, 10 minutes | all 18,025 | 4.2 / 4.4 ms | 382 MB |
+| Half size live, 60 fps, 5 minutes | all 18,010 | 4.2 / 4.4 ms | 398 MB |
+
+The half size holds live at 60 frames a second on the hot phone, for minutes on end, and so do both tracks at once: the mosaic and a
+movie any player shows, from one pass, with nothing dropped from either. Rebuilding the highlights holds at 30 but
+not at 60, where it takes nearly twice a frame's time: at 60 the highlights are for the develop afterwards. The
+mosaic at 60 developed afterwards at half size at 123 frames a second (peak 187 MB, 56 MB after); the 30 fps mosaic
+at half size with the highlights rebuilt, at 40 (peak 378 MB).
 
 ### How iOS gives an app the camera
 
