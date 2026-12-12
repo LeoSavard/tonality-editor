@@ -54,7 +54,8 @@ depending only on those before it. The app chooses what it links; a native Tonal
 | `TonalityMetal` | Tonalité's WGSL on Metal: the kernels naga translated (`Kernels/`, `kernels.json`), compiled once each, dispatched by name; their uniforms filled **by field name**, from the layout naga reads in the WGSL; textures, a `CVPixelBuffer`'s planes among them, without a copy | Metal, CoreVideo |
 | `TonalityRaw` | Tonalité's RAW ingest, as `tonality_engine::ingest` runs it: a 'btp2' frame or 16-bit sensels, normalised, highlights reconstructed, demosaiced by RCD, to camera RGB and then to HLG planes | `TonalityMetal` |
 | `NLEVideo` | 10-bit HLG frames: their buffers and tags, the movie writer (picture and sound), a movie's description, the HDR preview and its waveforms | `TonalityMetal`, AVFoundation |
-| `NLECapture` | the module: the camera's open-gate RAW, the mosaic packed and encoded during a take, take folders, the develop on the phone (in the background where iOS allows), the quality check; the camera and Develop screens | the three above, AVFoundation, SwiftUI |
+| `NLECapture` | the module: the camera's open-gate RAW, the recorder (`Recorder`, with the camera's controls and the recorder's settings), the mosaic packed and encoded during a take, take folders, the develop on the phone (in the background where iOS allows), the quality check; the camera and Develop screens. The camera's files build for the iPhone only, so that the package still builds `opengate-develop` on a Mac | the three above, AVFoundation, SwiftUI |
+| `NLEServer` | the owner's server: pairing with Tonalité's devices module, the token in the Keychain, what the server offers (APP.md) | Foundation |
 
 Around them, and not part of the module:
 
@@ -62,7 +63,7 @@ Around them, and not part of the module:
 |---|---|
 | `opengate-develop` | the package's command-line tool: the same code on a Mac, on the phone's frame dumps, for tests without the phone |
 | `nle-develop` (`crates/nle-develop`) | the develop stage on a Linux machine: the same WGSL on wgpu, ffmpeg beside it ("On a Linux machine") |
-| OpenGateLab | the test app: plans, the autopilot, results, sweeps, the format survey and the encoder test. It links `NLECapture` and adds nothing to it. |
+| OpenGateLab | becoming the NLE's app (APP.md): the camera, the takes, the server and Settings; and the lab, shown from Settings → Lab: plans, the autopilot, results, sweeps, the format survey and the encoder test. It links `NLECapture` and `NLEServer` and adds nothing to them. |
 
 ### Rules the code follows
 
@@ -217,7 +218,7 @@ a still button. Nothing in the pipeline changes.
 | 1 | This plan | the owner has read it |
 | 2 | `OpenGateKit` split into the four libraries, the tool and the app on top: done 2026-12-10, as `ios/NLEKit` | everything builds; the tool's frames identical to the bit before and after |
 | 3 | Uniforms filled by name from `kernels.json`: done 2026-12-10 | no offset left in Swift; frames identical to the bit |
-| 4 | The recorder, the develop queue, the motion sidecars and the camera and Develop screens moved from the app into `NLECapture`, the lab's instrumentation behind an observer. Begun 2026-12-10: the sidecars, the develop stage and its screen are in; the recorder is next (below) | the recorder is `NLECapture`'s, the lab's code apart from it (OpenGateLab becomes the app, with the lab inside it: APP.md); the plans run as before on the phone |
+| 4 | The recorder, the develop queue, the motion sidecars and the camera and Develop screens moved from the app into `NLECapture`, the lab's instrumentation behind an observer. Begun 2026-12-10: the sidecars, the develop stage and its screen are in. 2026-12-12: the recorder, the camera's controls, the recorder's settings, the session log and the camera screen moved into `NLECapture` as they were; the camera screen reaches the app through `CameraHost`. Left: the split below (an observer for the lab's measurements, the live develop as a stage) | the recorder is `NLECapture`'s, the lab's code apart from it (OpenGateLab becomes the app, with the lab inside it: APP.md); the plans run as before on the phone |
 | 5 | Tonalité: the ingest from a GPU texture at a given clip level: [pull request #36](https://github.com/LeoSavard/tonality-editor/pull/36), opened 2026-12-10 | its pull request open, its tests passing |
 | 6 | `nle`: take folders as clips (the core reads them: done 2026-12-10); feature `capture`, developed on the server | a take recorded on the phone plays in the prototype's page |
 | 7 | Pictures | a still from the camera screen opens in Tonalité |
@@ -225,7 +226,7 @@ a still button. Nothing in the pipeline changes.
 
 ### The recorder (step 4, next)
 
-OpenGateLab's `Record.swift` is both the module's recorder and the lab's instrument: the camera, the movie, the sound
+OpenGateLab's `Record.swift` (since 2026-12-12 NLECapture's `Recorder.swift`, moved as it was) is both the module's recorder and the lab's instrument: the camera, the movie, the sound
 and the sidecars, woven with the real-time develop of test 4, the pass timing, the profiles and the event log. It
 needs the phone to check, so it waits for a night the phone is free. The split:
 
