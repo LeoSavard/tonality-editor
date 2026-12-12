@@ -1268,8 +1268,8 @@ times; its key frames and expected rate follow the played rate.
 
 On the Mac a take of 607 frames at 30 frames a second, played at 15, gives a movie of 40.48 s with every frame,
 no sound, and the same frames again when the develop is stopped and resumed. The plan `controls.json` (about 8
-minutes, 3 GB) tries each control on the phone, then 6 frames a second played at 24 and 60 played at 24. Not yet
-run on the phone.
+minutes, 3 GB) tries each control on the phone, then 6 frames a second played at 24 and 60 played at 24 (run on
+2026-12-12: "The plans of 2026-12-12").
 
 ### The mosaic as a picture (2026-12-11)
 
@@ -1310,7 +1310,8 @@ The Mac's software encoder ignores the rate asked for at this size (the same fil
 had a quarter of the bits and lost about a third more. The picture take develops on the Mac at half size and
 combined like any other. Whether the phone's encoder gives the picture more bits, and what it loses then, is what
 the plan `picture.json` measures (about 12 minutes, 4 GB): two planes and a picture at 400 and 150 Mbit/s, a picture
-at 60, the quality check, and the takes developed combined. Not yet run on the phone.
+at 60, the quality check, and the takes developed combined. Run on 2026-12-12: the phone's encoder takes the picture,
+which loses more than the planes at the same rate ("The plans of 2026-12-12").
 
 **Not built: grey and colour in one picture.** The chroma, neutral here, could carry the half size's colour, so that
 a player showed the scene in colour at full size and the luma were the grey map (every sensel times its colour's
@@ -1380,6 +1381,27 @@ footprint at most 472 MB, packing 1.8 ms a frame on the GPU. Its develop took 6 
 take, the phone serious for four fifths of it. Nobody left the app, so what iOS allows in the background is still
 unanswered. **Charging:** the phone was on its charger throughout and still went from 35 % to 30 % during that
 develop: hot and working, it drew more than the charger gave.
+
+**`the mosaic as a picture`** (6 minutes), straight after, the phone serious throughout and at 30 % on the charger.
+The phone's encoder takes the picture: 4224 × 3024 HEVC 4:2:0 10-bit at 30 frames a second, hot, nothing dropped,
+the rate asked given (397, 153 and 60 Mbit/s). Packing it takes 2.2 ms a frame on the GPU against 1.7 for the two
+planes, and the app's footprint was at most 566 MB against about 490.
+
+| Take | Rate used | Luma, mean / RMS | Luma over 8 | Chroma, mean / RMS | Grey, RMS (sensels; curve steps) | Grey, RMS at mid levels (sensels) |
+|---|---|---|---|---|---|---|
+| Two planes, 400 asked | 401.9 Mbit/s | 7.15 / 10.31 | 29.4 % | 2.05 / 2.91 | 0.48; 1.18 | 3.39 |
+| A picture, 400 asked | 397.5 Mbit/s | 8.86 / 12.34 | 38.6 % | 2.97 / 4.20 | 0.66; 1.62 | 4.88 |
+| Two planes, 150 asked | 151.1 Mbit/s | 10.97 / 15.29 | 45.6 % | 3.12 / 4.34 | 0.85; 2.02 | 10.67 |
+| A picture, 150 asked | 153.3 Mbit/s | 12.06 / 16.42 | 51.0 % | 3.73 / 5.21 | 0.92; 2.23 | 11.13 |
+| A picture, 60 asked | 59.9 Mbit/s | 15.39 / 20.36 | 61.5 % | 4.22 / 5.88 | 1.14; 2.62 | 21.03 |
+
+At the same rate the picture loses more than the two planes: about a third more at 400 Mbit/s (1.62 curve steps
+against 1.18), a tenth more at 150. The encoder sees the Bayer pattern as a fine checker wherever colours differ
+and spends bits on it, where the planes give it red and blue as smooth pictures of their own. At 60 Mbit/s the
+picture still loses about the sensor's noise at black (1.14 DN), but in the mid levels four times what the picture
+at 400 loses. So
+the two planes stay the default; the picture is for a take that must play as a grey picture in any player. The five
+takes developed combined at 30–34 frames a second, two at once (serious).
 
 ### How iOS gives an app the camera
 
