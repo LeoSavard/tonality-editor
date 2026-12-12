@@ -839,6 +839,22 @@ differences' rate, interpolated between the two ProRes flavours.
 - **To decide:** the plan `red and blue` on the phone, once by day and once at night. If the phone agrees, the
   recorder could choose by take, from the ISO at its start, since each take records its own (not built). A weaker
   prediction at high ISO, a fraction of the greens, is not tried.
+- **On the phone (2026-12-11 evening and 2026-12-12 night):** the plan, once indoors under warm light at ISO 103
+  and 1/40 s (the camera on its target), once in the dark room at ISO 5184. Luma and chroma: the output's mean error
+  in codes; grey: the grey map's RMS in curve steps.
+
+  | Scene, asked | Rate used (Mbit/s), values → differences | Luma error | Chroma error | Grey |
+  |---|---|---|---|---|
+  | Evening, ISO 103, 400 | 87 → 62 | 1.37 → 1.50 | 0.62 → 0.58 | |
+  | Evening, ISO 103, 150 | 65 → 63 | 1.41 → 1.52 (+8 %) | 0.64 → 0.59 (−8 %) | |
+  | Night, ISO 5184, 400 | 402 → 403 | 7.19 → 7.63 (+6 %) | 2.08 → 2.07 | 1.19 → 1.28 |
+  | Night, ISO 5184, 150 | 151 → 151 | 10.85 → 11.27 (+4 %) | 3.10 → 3.05 | 2.00 → 2.04 |
+
+  The phone's HEVC does not give what ProRes gave on the Mac. With light, the encoder takes less than asked
+  whichever the packing, and the differences cost fewer bits for a little more loss; at the same rate they lose
+  8 % more in luma, 8 % less in colour. At night they lose 4–6 % more in luma and the same in colour, as the Mac
+  foresaw. Packing them also takes 3.1 ms a frame on the GPU against 1.7. **The values stay the default**, and the
+  differences a lab setting; a choice by take from the ISO would gain nothing.
 
 ### The worst case, with the mosaic (2026-12-10, night)
 
