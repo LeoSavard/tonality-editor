@@ -170,7 +170,8 @@ fn the_options_are_what_capabilities_report() {
         feature = "film",
         feature = "immich",
         feature = "masks",
-        feature = "depth"
+        feature = "depth",
+        feature = "devices"
     )) {
         assert_eq!(built, ids);
     }

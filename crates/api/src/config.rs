@@ -19,6 +19,10 @@ pub struct Config {
     #[cfg(feature = "immich")]
     #[serde(default)]
     pub immich: crate::immich::ImmichConfig,
+    /// Paired phones (module `devices`). Without the module, `[devices]` is ignored.
+    #[cfg(feature = "devices")]
+    #[serde(default)]
+    pub devices: crate::devices::DevicesConfig,
 }
 
 /// The lensfun database, fetched for lenses whose files carry no correction (DESIGN.md §15). Not shipped in

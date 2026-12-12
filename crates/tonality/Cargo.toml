@@ -13,7 +13,7 @@ repository.workspace = true
 embed-web = ["dep:rust-embed"]
 # Every module that has come back onto the core (docs/MODULES.md): the full build. Each module's feature turns on
 # the same feature in the crates that hold its server code.
-full = ["luts", "proof", "copies", "film", "masks", "depth", "intake", "immich"]
+full = ["luts", "proof", "copies", "film", "masks", "depth", "intake", "immich", "devices"]
 # Look LUTs: a .cube file as a look after develop.
 luts = ["tonality-api/luts", "tonality-worker/luts"]
 # Soft proofing: a printer profile's proof of the picture, with a gamut warning (needs LittleCMS, compiled in).
@@ -32,6 +32,8 @@ depth = ["masks", "tonality-api/depth", "tonality-worker/depth"]
 intake = ["tonality-api/intake"]
 # Immich: sign-in with an Immich API key, Immich as a source of photos, sharing from a phone; uploads too.
 immich = ["intake", "tonality-api/immich"]
+# Devices: the phone app paired with this server, sending its heavy work here (docs/DEVICES.md).
+devices = ["tonality-api/devices"]
 
 [dependencies]
 rust-embed = { version = "8", optional = true, features = ["mime-guess"] }

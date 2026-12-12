@@ -10,6 +10,7 @@ judge on screen is what the exported file holds. -->
 	import { hasModule, type ModuleCapabilities } from '$lib/modules';
 	import ModelsSettings from '$lib/modules/masks/ModelsSettings.svelte';
 	import Account from '$lib/modules/immich/Account.svelte';
+	import Devices from '$lib/modules/devices/Devices.svelte';
 
 	/** Which modules this server has: a module's settings show only with it. */
 	let capabilities = $state<ModuleCapabilities | null>(null);
@@ -122,4 +123,5 @@ judge on screen is what the exported file holds. -->
 	</p>
 	{#if capabilities && hasModule(capabilities, 'masks')}<ModelsSettings />{/if}
 	{#if capabilities && hasModule(capabilities, 'immich')}<Account />{/if}
+	{#if capabilities?.modules?.includes('devices')}<Devices />{/if}
 </main>

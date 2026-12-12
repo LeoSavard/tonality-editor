@@ -220,7 +220,12 @@ fn open_browser(url: &str) {
 }
 
 async fn serve(listener: tokio::net::TcpListener, router: axum::Router) -> Result<()> {
-    axum::serve(listener, router).await?;
+    // The connection's address, for the devices module's count of failed attempts (crates/api/src/devices.rs).
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 

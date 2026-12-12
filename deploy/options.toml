@@ -83,6 +83,14 @@ feature = "depth"
 requires = ["masks"]
 ml = false
 
+[[option]]
+id = "devices"
+title = "Devices"
+about = "Pair Tonalité for iPhone with this server, so it can send its heavy work here: masks and full-size exports."
+feature = "devices"
+requires = []
+ml = false
+
 [[switch]]
 id = "heif"
 title = "HEIC"

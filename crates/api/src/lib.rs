@@ -7,8 +7,12 @@
 pub mod config;
 #[cfg(feature = "copies")]
 mod copies;
+#[cfg(feature = "devices")]
+pub mod devices;
 pub mod export;
 mod folders;
+#[cfg(feature = "devices")]
+pub mod footage;
 pub(crate) mod hooks;
 #[cfg(feature = "immich")]
 pub mod immich;
@@ -63,6 +67,9 @@ pub struct App {
     /// Sign-in with Immich (module `immich`), where `[immich] url` is set.
     #[cfg(feature = "immich")]
     pub signin: Option<signin::SignIn>,
+    /// Paired phones (module `devices`): failed attempts and last uses, in memory.
+    #[cfg(feature = "devices")]
+    pub devices: devices::Devices,
 }
 
 impl App {
@@ -70,6 +77,8 @@ impl App {
         let store = Store::new(config.server.state_dir.clone())?;
         #[cfg(feature = "immich")]
         let signin = signin::SignIn::new(&config.immich, &config.server.state_dir)?;
+        #[cfg(feature = "devices")]
+        let devices = devices::Devices::new(&config.server.state_dir)?;
         Ok(Arc::new(Self {
             config,
             http: reqwest::Client::new(),
@@ -77,6 +86,8 @@ impl App {
             jobs: export::Jobs::default(),
             #[cfg(feature = "immich")]
             signin,
+            #[cfg(feature = "devices")]
+            devices,
         }))
     }
 
@@ -486,6 +497,8 @@ pub const MODULES: &[&str] = &[
     "masks",
     #[cfg(feature = "depth")]
     "depth",
+    #[cfg(feature = "devices")]
+    "devices",
 ];
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
@@ -1140,6 +1153,32 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             "/api/assets/{key}/copies/{id}",
             axum::routing::put(copies::rename).delete(copies::remove),
         );
+    // Devices: pairing and the list from the editor, behind whatever guards it; the device's own routes under
+    // `devices::PREFIX`, guarded by `devices::layer` (in `router`).
+    #[cfg(feature = "devices")]
+    let api = api
+        .route(
+            "/api/devices/pairings",
+            axum::routing::post(devices::make_pairing),
+        )
+        .route("/api/devices", get(devices::list))
+        .route("/api/devices/{id}", axum::routing::delete(devices::revoke))
+        .route(devices::PAIR, axum::routing::post(devices::pair))
+        .route("/api/device/capabilities", get(devices::capabilities))
+        .route("/api/device/self", axum::routing::delete(devices::forget))
+        // Footage into the videos folder: pieces of any size, streamed to disk.
+        .route(
+            "/api/device/footage/uploads",
+            axum::routing::post(footage::start),
+        )
+        .route(
+            "/api/device/footage/uploads/{id}",
+            get(footage::status)
+                .patch(footage::append)
+                .delete(footage::cancel)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+        )
+        .route("/api/device/footage/take", get(footage::take));
     api
 }
 
@@ -1204,6 +1243,12 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
             app.clone(),
             signin::layer,
         ));
+    // Devices: outermost, so a request under `/api/device/` is checked for its token before anything else runs.
+    #[cfg(feature = "devices")]
+    let routes = routes.layer(axum::middleware::from_fn_with_state(
+        app.clone(),
+        devices::layer,
+    ));
     routes
         // Proxies compress with brotli for Safari and zstd for Chromium.
         .layer(
@@ -1294,7 +1339,9 @@ mod tests {
             feature = "film",
             feature = "intake",
             feature = "immich",
-            feature = "masks"
+            feature = "masks",
+            feature = "depth",
+            feature = "devices"
         )))]
         assert!(MODULES.is_empty(), "the core build answers an empty list");
         let out = with_modules(serde_json::json!({ "gpu": true, "adapter": null }), MODULES);
