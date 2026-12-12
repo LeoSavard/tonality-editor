@@ -86,8 +86,8 @@ A take is a folder: the module's only format, which the phone writes, the phone 
 
 | File | What it holds | Written by |
 |---|---|---|
-| `mosaic.mov` | the mosaic: a 4224 × 1512 4:2:2 10-bit HEVC frame for each sensor frame (luma: the greens of the even and odd rows side by side; chroma: red and blue, or their differences from their greens), with the sound | the capture stage |
-| `mosaic.json` | `MosaicLayout`: sizes, levels, the square-root curve and its zero, the code ranges, the chroma's packing, the frame rate, the rotation to apply when developing; `version` 1 to 3 | the capture stage |
+| `mosaic.mov` | the mosaic, with the sound: as two planes, a 4224 × 1512 4:2:2 10-bit HEVC frame for each sensor frame (luma: the greens of the even and odd rows side by side; chroma: red and blue, or their differences from their greens); or as a picture, 4224 × 3024 4:2:0 10-bit HEVC (luma: every sensel where the sensor has it; chroma: neutral), a grey picture any player shows | the capture stage |
+| `mosaic.json` | `MosaicLayout`: sizes, levels, the square-root curve and its zero, the code ranges, the arrangement (`planes`, or `picture` from `version` 4) and the chroma's packing, the frame rate, the rate the movies made from it play at (`playbackFps`, if not the frame rate: slow or fast motion), the rotation to apply when developing; `version` 1 to 4 | the capture stage |
 | `mosaic-frames.jsonl` | for each frame written: its time in the movie, its gain and colour matrix, which the HEVC frame can't carry | the capture stage |
 | `motion.csv`, `frames.csv` | Core Motion's attitude and rotation; each delivered frame's capture time, exposure, lens and Apple's stabilisation metadata, for stabilisation in the NLE | the capture stage |
 | `depth.bin`, `depth.jsonl`, `depth.json` | the LiDAR's depth maps, their times and what they are ("Depth") | the capture stage, when asked and where the phone allows; else once for the run, in `depth-before/` |
@@ -100,7 +100,7 @@ A take is a folder: the module's only format, which the phone writes, the phone 
 | `developed-full.mov`, `developed-half.mov`, `developed-grey.mov`, `developed-combined.mov`, `develop-linux.json` | the take developed on a Linux machine, and what that measured | `nle-develop develop` |
 | `grey/`, `colour/`, `maps.json` | the grey map (16-bit, the sensor's size) and the colour beside it (16-bit camera RGB, half the size), a PNG each a frame, for a program to measure | `nle-develop maps`, `opengate-develop grey-maps` |
 | `frames/`, `ref/*.npy`, `ref/ref-compare.json` | the mosaic's frames and the reference frames as NumPy arrays of sensels, and what the recording lost | `nle-develop frames`, `nle-develop ref` |
-| `stats.json`, `settings.json` | what the take measured, and the settings it was made with | the capture stage |
+| `stats.json`, `settings.json` | what the take measured, and the settings it was made with (the camera's controls among them: `controls`) | the capture stage |
 
 ## Depth
 
@@ -175,9 +175,9 @@ be carried (the mosaic, its sidecars and any depth).
 | `… --skip N --frames N`, `--exposure STOPS`, `--out FILE`, `--force` | part of a take; stops of exposure; where the movie goes; write again a movie already there |
 | `nle-develop frames <take> [--every N]` | frames of the mosaic as NumPy arrays (`frames/frameNNNNN.npy`: 16-bit sensels of the whole sensor, 16 times the camera's values) and `frames.json`, for measuring without developing |
 | `nle-develop ref <take>` | the reference frames as NumPy arrays in the camera's own values, and each compared with its frame of the mosaic: what the recording lost, in sensels and decibels (`ref-compare.json`) |
-| `nle-develop bench`, `synth`, `gpus` | the develop's speed on this GPU with no ffmpeg; a drawn take; the GPUs offered |
+| `nle-develop bench`, `synth [--differences \| --picture]`, `gpus` | the develop's speed on this GPU with no ffmpeg; a drawn take (with red and blue as differences, or as a picture); the GPUs offered |
 
-`--gpu NAME` (part of a name from `gpus`, or `software`) or `NLE_GPU` chooses the GPU. A second run leaves a movie
+A take recorded at one rate to be played at another (`playbackFps`) gives a movie at the played rate, with no sound. `--gpu NAME` (part of a name from `gpus`, or `software`) or `NLE_GPU` chooses the GPU. A second run leaves a movie
 already there alone. Its speed, and what its tests check, are in research/OPEN-GATE.md, "On a Linux machine". It
 does not read `depth.bin` (the Python above does), and it has not developed a real take yet.
 

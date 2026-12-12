@@ -915,7 +915,7 @@ and none of it has run on the phone.**
 | Mosaic key frames | `mosaicKeyFrameSeconds` | the longest the encoder goes between frames that stand alone: at 5 frames a second, a second is five frames |
 | Size | `develop`: `size` (`full`, `half`), `highlights`, `aligned` | the develop's size, while recording and after the take ("Half size, no demosaic") |
 | Longest exposure | `longestExposure`, as 1/x s | a cap on the automatic exposure (`activeMaxExposureDuration`): at 5 frames a second the camera may otherwise expose for a fifth of a second, and blur what moves |
-| ISO and shutter by hand | `manualISO`, `manualShutter` | exposure held there (`setExposureModeCustom`), within what the format allows |
+| ISO and shutter by hand | `manualISO`, `manualShutter` | exposure held there (`setExposureModeCustom`), within what the format allows; since replaced by the camera's controls (`controls`, "The camera's controls") |
 | System noise reduction | `noiseReduction`: `system`, `off` | switches off what an app may: the low-light boost and video HDR, where the format has them, and the low-light noise reduction for video on the frames' connection. That last switch came with iOS 27 (`AVCaptureConnection.isLowLightVideoNoiseReductionEnabled`, `automaticallyEnablesLowLightVideoNoiseReduction`); the app asks the connection for it by name, so that it builds and runs against iOS 26 too. Whatever the setting, each session's `noiseReduction` event says whether these frames have it and whether it was on |
 
 The recorder also asks for no stabilisation, and writes down what the connection reports (the `stabilisation`
@@ -1211,6 +1211,25 @@ On the Mac (`opengate-develop develop-take … --segment-seconds 3 --stop-after 
 twice (at frames 200 and 450, which kept 180 and 450) and finished in a third run gives the same 607 frames, decoded,
 as the take developed in one run, each at its time in the mosaic to the microsecond, and the sound over all of it.
 
+### Frames at once (2026-12-11)
+
+The develop waited for the GPU after each frame: the decoder, the GPU and the encoder took turns. It now has up to
+three frames on the GPU (`MosaicDevelop.framesInFlight`, Settings: Frames at once): while they are developed the
+next frame is decoded, and the oldest, once done, goes to the encoder. The frames reach the writer in the order they
+were decoded; a segment is closed once its frames are all written. The developer's uniforms are copied as each frame
+is encoded, and its working textures, shared by every frame, are tracked by Metal, so that a frame waits for the one
+before wherever they share one. When the phone is hot (`ProcessInfo.thermalState`) it has two at most, and one when it
+is at its hottest.
+
+| Where | Develop | Frames | One at a time | Three at once | The movies |
+|---|---|---|---|---|---|
+| Mac | half | 607 | 35.1 fps (GPU 3.5 ms) | 34.7 fps | identical |
+| Mac | full | 90 | 48.0 s (GPU about 500 ms) | 49.7 s | identical, all three segments |
+
+The Mac gains nothing: at half size its decoder and encoder take most of each frame, and at full size its GPU does.
+On the phone a full-size develop took 21 ms of GPU in each 27.5 ms frame (36 frames a second, one at a time), so three
+at once could bring it near the GPU's own limit, about 47. The plan `develop-at-once.json` measures it there.
+
 ### Both tracks at once (2026-12-11)
 
 The two tracks of "Two tracks" can be one take: with the mosaic, Settings' **Half size beside the mosaic**
@@ -1221,6 +1240,83 @@ encoder cannot take is dropped from it alone; the take's `stats.json` says how m
 1.7–1.9 ms a frame on the hot phone and the half size about 1.5, so the GPU's part is about 3.5 ms of a frame's 33;
 whether the phone's encoders keep both is what the phone plan's two new takes measure, at 30 and at 60 frames a
 second. Not yet run on the phone.
+
+### The camera's controls, and slow and fast motion (2026-12-11)
+
+The picture is made by hand: the camera screen has a bar of controls under the exposure slider (SHUTTER, ISO, WB,
+FOCUS, FPS, TURN), each opening a panel, and Settings has the same under Camera. They are `RecordSettings.controls`
+(`CameraControls`, in `settings.json`), and a class of the app (`CameraControl`) holds the camera to them while the
+recorder is open. They replace `manualISO` and `manualShutter`, which an older `settings.json` still gives.
+
+| Control | Choices | How the camera is held |
+|---|---|---|
+| Shutter | the camera's; an angle (11.25° to 360°: 180° is 1/48 s at 24 frames a second); a speed (1/8000 to 1/8 s) | `setExposureModeCustom`; never longer than a frame, nor than the format allows |
+| ISO | the camera's, or 50 to 6400 | the same; with one of the two set and the other the camera's, the app meters: five times a second it moves the other towards the camera's target (`exposureTargetOffset`), by a stop at most and a little short, so that it settles rather than hunts; the exposure slider moves that target |
+| White balance | the camera's, held for each take as it begins and free between takes; or a colour temperature (2000 to 10000 K) and a tint (−150 to 150, green to magenta) | `setWhiteBalanceModeLocked`, with the camera's gains for that temperature and tint (`deviceWhiteBalanceGains(for:)`); the 17 Pro's RAW frames come white-balanced, so the gains are in the mosaic |
+| Focus | the camera's, where the screen is tapped (a long press holds it); or the lens held where it is set | `setFocusModeLocked(lensPosition:)`, 0 the nearest, 1 the farthest |
+| Turn | as the phone is held when the take begins, or 0°, 90°, 180°, 270° | the rotation a player or the develop applies (the frames are always the sensor's) |
+| Frames a second | 1 to 60 (the camera offers what its format allows; the rest are refused) | the session is started again at the new rate |
+| Plays at | as recorded, or 12 to 60 | below |
+
+**Slow and fast motion.** A take recorded at one rate can play at another: undercranked (6 frames a second played at
+24, what moves goes four times as fast; at 2 or 1, a time-lapse with the shutter as long as a frame allows), or
+overcranked (60 played at 24, two and a half times as slow). The mosaic keeps the real times and the sound as
+recorded, and says what it plays at (`mosaic.json`'s `playbackFps`); the movies made from it, live or afterwards on
+the phone (`MosaicDevelop`, whose segments are joined at their played times) or by `nle-develop`, put frame *n* at
+*n* / `playbackFps` and leave the sound out, since it would no longer match. `HLGMovieWriter.playing` makes the
+times; its key frames and expected rate follow the played rate.
+
+On the Mac a take of 607 frames at 30 frames a second, played at 15, gives a movie of 40.48 s with every frame,
+no sound, and the same frames again when the develop is stopped and resumed. The plan `controls.json` (about 8
+minutes, 3 GB) tries each control on the phone, then 6 frames a second played at 24 and 60 played at 24. Not yet
+run on the phone.
+
+### The mosaic as a picture (2026-12-11)
+
+The owner's wish: record on the phone only what is needed, see a cheap preview while recording, and make the full
+colour picture later, on a workstation or on the phone when asked. The mosaic already does that; this records it in
+a second arrangement (`MosaicLayout.arrangement`, Settings: The mosaic), chosen by take:
+
+| | Two planes (`planes`, as before) | A picture (`picture`) |
+|---|---|---|
+| The movie | 4224 × 1512, HEVC 4:2:2 10-bit | 4224 × 3024, the sensor's size, HEVC 4:2:0 10-bit (Main 10) |
+| Luma | the greens of the even and odd rows side by side | every sensel where the sensor has it, through the same curve: a grey picture of the scene with the Bayer pattern in it |
+| Chroma | red and blue (or their differences) | neutral: the middle of its range |
+| `mosaic.json` | `version` 1 to 3 | `version` 4, `arrangement: "picture"` |
+| What a player shows | two half pictures, side by side, in false colours | the scene in grey, at full size (a fine checker where colours are strong) |
+| The encoder's work | 6.4 million luma pixels a frame | 12.8 million: twice, still within the 17 Pro's encoder at 60 frames a second ("The encoder": 87.9 at this size) |
+
+Nothing is lost by the arrangement itself: every sensel is kept as it is in the planes, so the develop reads the
+same values, and every develop (full, half, grey, combined, the quality check) works on both. The colour corrections
+of the grey map are estimated when the take is developed, as before (`grey.json`). The camera screen's preview is
+still the camera's own, which costs the app nothing.
+
+On the Mac, with no codec, one real frame packed and unpacked both ways and developed comes out alike: luma 0.39
+codes from the frame developed as it came with two planes, 0.42 as a picture, the same largest difference (one
+highlight) in both. The take test (`the_picture_is_each_sensel_where_the_sensor_has_it`) checks the round trip and
+that the develops from a picture match those from the planes, within 12 codes at full size (red and blue round on
+the luma's scale here, on the chroma's in the planes) and 4 otherwise, a tenth of a code on average.
+
+**Through a codec.** The 21 reference frames of a phone take at 30 frames a second (one a second, so every frame is
+a new picture to the encoder) made into a picture take on the Mac (`mosaic-take --arrangement picture --codec hevc`),
+then checked as the phone checks (`quality`):
+
+| Take | Rate used | Luma, mean / RMS | Luma over 2 codes | Chroma, mean / RMS | Grey, RMS in codes |
+|---|---|---|---|---|---|
+| Two planes, the phone's encoder, 150 asked | 65.2 Mbit/s | 1.41 / 1.88 | 16.5 % | 0.64 / 0.97 | 1.42 |
+| A picture, the Mac's encoder, 150 or 400 asked | 15.7 Mbit/s | 1.89 / 2.54 | 27.8 % | 0.85 / 1.31 | 1.94 |
+
+The Mac's software encoder ignores the rate asked for at this size (the same file at 150 and 400), so the picture
+had a quarter of the bits and lost about a third more. The picture take develops on the Mac at half size and
+combined like any other. Whether the phone's encoder gives the picture more bits, and what it loses then, is what
+the plan `picture.json` measures (about 12 minutes, 4 GB): two planes and a picture at 400 and 150 Mbit/s, a picture
+at 60, the quality check, and the takes developed combined. Not yet run on the phone.
+
+**Not built: grey and colour in one picture.** The chroma, neutral here, could carry the half size's colour, so that
+a player showed the scene in colour at full size and the luma were the grey map (every sensel times its colour's
+correction, "A grey map at full size"). The grey map is the sensels only approximately: the local correction depends
+on the colour, which is the chroma's half size after its own rounding, so the mosaic could not be had back exactly.
+It is the next step if a picture any player shows in colour matters more than an exact mosaic.
 
 ### How iOS gives an app the camera
 
@@ -1274,11 +1370,11 @@ the app is now built around it. The main screen has:
 | Where the takes go | "This iPhone" (the app's Documents, seen in the Files app) or a folder the user picks (the SSD); checked again each time the app comes back, so an unplugged SSD is noticed before a take |
 | Plan | while a plan runs: its step, a prompt with Continue when it asks for something, Stop |
 | Developing | the develop under way: take, frames, progress |
-| Camera | the recorder as a camera, with the capture stage by default; the screen shows the camera's own preview between and during takes |
+| Camera | the recorder as a camera, with the capture stage by default; the screen shows the camera's own preview between and during takes, and a bar of the camera's controls (shutter, ISO, white balance, focus, frame rate and the rate it plays at, the turn) |
 | Develop | the takes not yet developed: one, or all |
 | Tests | the plans, each with its time and space estimated, and Run; Import a plan (a JSON file from the Files app); the single tests below |
 | Results | every plan's and run's folder: its summary in plain lines, and Share logs (a zip of everything but the movies, for Mail, AirDrop or Files); Share the app's log (every line, with the time of day, across launches and crashes; each zip has it too, as `app-log.txt`) |
-| Settings | the few that matter (the capture stage, frame rate, the mosaic's rate, sound; the developed movie's codec and rate, and whether to delete the mosaic once developed); everything else under Lab settings |
+| Settings | the few that matter (the capture stage, frame rate and the rate it plays at, the mosaic's rate and arrangement, sound; the camera's controls; the developed movie's codec and rate, and whether to delete the mosaic once developed); everything else under Lab settings |
 
 The last lines of the log stay at the bottom. The plans that need no particular place:
 
@@ -1289,6 +1385,9 @@ The last lines of the log stay at the bottom. The plans that need no particular 
 | `profiles` | a few minutes | every develop setting timed on one frame |
 | `two tracks: for the workstation` | about 12 minutes, 3 GB | which cameras run with the LiDAR (the survey); what the LiDAR sees on its own; what the mosaic loses at 5 frames a second and 4, 2, 1 and 0.5 MB a frame, at 2 and 10 frames a second, and with key frames 10 s apart; takes with the LiDAR's depth from the main camera and the telephoto ("Two tracks") |
 | `two tracks: on the phone alone` | about 30 minutes, 12 GB | whether the half size holds live at 30 and 60 frames a second, with and without the highlights; how fast the develop after a take runs at half size; ten minutes live at 30 and five at 60, as the phone warms |
+| `develop: frames at once` | about 6 minutes, 5 GB | how much faster the develop is with three frames on the GPU at once than one ("Frames at once") |
+| `camera controls` | about 8 minutes, 3 GB | each of the camera's controls in a take, then 6 frames a second played at 24 and 60 played at 24 ("The camera's controls") |
+| `the mosaic as a picture` | about 12 minutes, 4 GB | the mosaic as two planes against a picture: whether the phone's encoder takes the picture, its bits and what it loses ("The mosaic as a picture") |
 
 The desk plans (`smoke`, `screen-cost`, `worst-case`, `mosaic`) keep the charger and the SSD. Before a plan starts,
 the app checks that the space it needs is there (its estimate, a tenth more, and 2 GB in reserve) and refuses it
