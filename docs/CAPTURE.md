@@ -221,7 +221,7 @@ a still button. Nothing in the pipeline changes.
 | 5 | Tonalité: the ingest from a GPU texture at a given clip level: [pull request #36](https://github.com/LeoSavard/tonality-editor/pull/36), opened 2026-12-10 | its pull request open, its tests passing |
 | 6 | `nle`: take folders as clips (the core reads them: done 2026-12-10); feature `capture`, developed on the server | a take recorded on the phone plays in the prototype's page |
 | 7 | Pictures | a still from the camera screen opens in Tonalité |
-| 8 | The NLE's iPhone app links `NLECapture` | phase 3 (PLAN.md §10) |
+| 8 | The NLE's iPhone app links `NLECapture`, and sends takes to the server's videos folder ([APP.md](APP.md)) | phase 3 (PLAN.md §10) |
 
 ### The recorder (step 4, next)
 
