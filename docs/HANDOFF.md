@@ -26,9 +26,11 @@ ROADMAP.md.
 
 The owner asked for Tonalité for iPhone and Tonalité NLE's iPhone app to become one app talking to one server, and
 for Tonalité and Tonalité NLE's server to become one program, carried by this repository and tonalite-ios.
-[ONE-SERVER.md](ONE-SERVER.md) is the server's half: NLE's server folded in as module `video`, its shaders and the
-phone's Metal generator brought here, the ProRes RAW clean-room material left out, and eight steps in order. The app's
-half is tonalite-ios's docs/ONE-APP.md. Nothing is built; five questions wait on the owner (ONE-SERVER.md, at its end).
+[ONE-SERVER.md](ONE-SERVER.md) is the server's half. NLE's server becomes module `video`, in three opt-in parts (the
+camera, the editor, the advanced formats), and the owner's server builds all three. The open-gate research, the
+clean-room record and the ProRes RAW decoder come too. Each piece arrives with its history in a pull request of its
+own, starting with the research. The app's half is tonalite-ios's docs/ONE-APP.md. The owner answered the plan's
+questions the same day; one is still open (HEVC decoding in the editor or in the advanced formats). Nothing is built.
 
 ## Devices: the phone app paired with this server (2026-12-07), branch `devices-module`
 

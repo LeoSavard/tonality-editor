@@ -2,36 +2,47 @@
 
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
-*Planned 2026-12-12 at the owner's word. Not built. The questions at the end wait on the owner; until they are
-answered, nothing here changes code.*
+*Planned 2026-12-12 at the owner's word, and answered by the owner the same day ("Decided by the owner", at the end).
+Not built. One question is still open.*
 
 The owner asked for Tonalité for iPhone and Tonalité NLE's iPhone app to become **one app**, talking to **one
 server**, and for Tonalité and Tonalité NLE's server to become **one program**. This repository and
-[LeoSavard/tonalite-ios](https://github.com/LeoSavard/tonalite-ios) carry the project from here; Tonalité NLE
-([LeoSavard/tonality-nle](https://github.com/LeoSavard/tonality-nle), private) is folded into them and then frozen.
-This page is the server's half. The app's half is tonalite-ios's docs/ONE-APP.md.
+[LeoSavard/tonalite-ios](https://github.com/LeoSavard/tonalite-ios) carry the project from here. Tonalité NLE
+([LeoSavard/tonality-nle](https://github.com/LeoSavard/tonality-nle), private) and its clean-room ProRes RAW decoder
+([LeoSavard/tonality-nle-prores-raw](https://github.com/LeoSavard/tonality-nle-prores-raw), private) come here whole,
+history and all, and are then archived. In the owner's words, they "have served their purpose and it's now an
+interesting legacy": they "get new leases on life in the single project". This page is the server's half. The app's
+half is tonalite-ios's docs/ONE-APP.md.
 
 ## What the owner asked for
 
-- **One app on the phone.** The camera (Tonalité NLE's capture module, tested as OpenGateLab), the photo editor
-  (Tonalité for iPhone) and, later, the video editor are one app: tonalite-ios.
-- **One server.** The phone pairs once, with one token, and everything it asks of the owner's computer goes to one
-  address: photos (helper mode, DEVICES.md), footage (the videos folder, DEVICES.md "Footage") and video (the library,
-  proxies, the develop of a take, exports).
-- **One utility on the server.** `tonality` and `nle serve` become one program, one image, one install.
+- **One app on the phone:** Tonalité, from tonalite-ios. It holds the camera (Tonalité NLE's capture module, tested
+  as OpenGateLab), the photo editor and the video editor.
+- **One server:** this repository's program, still named Tonalité (`tonality`). The phone pairs once, with one token,
+  and everything it asks of the owner's computer goes to one address: photos (helper mode, DEVICES.md), footage (the
+  videos folder, DEVICES.md "Footage") and video.
+- **Video as a module in three parts, each opt-in:**
+  - **the camera**, lab and all;
+  - **the editor**, basic, for most uses;
+  - **the advanced formats**: the ProRes RAW decoder, HEVC, and the rest.
+
+  The owner's own server builds all three.
+- **Everything comes:** the research (published), the clean-room record, the ProRes RAW specification and the decoder.
+- **History comes too**, as a series of pull requests that each add one piece, starting with the research.
 
 ## What this changes in earlier decisions
 
-Each of these was decided before; the owner's request reverses or settles it. They are listed so nobody follows the
+Each of these was decided before. The owner's request reverses or settles it. They are listed so nobody follows the
 old rule by mistake.
 
 | Earlier decision | Where | Now |
 |---|---|---|
-| Tonalité NLE is a separate repository, with Tonalité as a git submodule; "Tonalité stays a photo editor" | tonality-nle docs/PLAN.md §9 | Its server comes here, as a **module**, `video`. The core stays the photo editor: with the module left out, the build is today's to the byte, and with it in, no photo pixel moves (MODULES.md's rules). |
-| `nle serve` checks the phone's token by asking Tonalité (APP.md, the owner's answer 2), and needs a proxy rule of its own | tonality-nle docs/APP.md | Moot: one process. The `devices` layer already guards `/api/device/`; the video routes for the phone live under that prefix and run as the device's person. |
-| OpenGateLab becomes the app (APP.md, the owner's answer 1) | tonality-nle docs/APP.md | Tonalité for iPhone becomes the app; OpenGateLab's lab comes with it (tonalite-ios docs/ONE-APP.md, question 1). |
-| "Tonalité never opens the files" sent as footage | DEVICES.md, "Footage" | Still true of the core and of `devices`. Module `video` reads the videos folder as a footage root, read only, and writes only its own files (`developed-full.mov`, proxies in the cache). |
-| This repository is the core; a left-out feature comes back only when the owner asks | CLAUDE.md, MODULES.md | The owner asked: video comes in as a new module, following "How a module comes back". |
+| Tonalité NLE is a separate repository, with Tonalité as a git submodule; "Tonalité stays a photo editor" | tonality-nle docs/PLAN.md §9 | Its server comes here as the module **video**, in three parts. The core stays the photo editor. With the parts left out, the build is today's to the byte. With them in, no photo pixel moves (MODULES.md's rules). |
+| `nle serve` checks the phone's token by asking Tonalité (APP.md, the owner's answer 2), and needs a proxy rule of its own | tonality-nle docs/APP.md | No longer needed: it is one process. The `devices` layer already guards `/api/device/`. The video routes for the phone live under that prefix and run as the device's person. |
+| OpenGateLab becomes the app (APP.md, the owner's answer 1) | tonality-nle docs/APP.md | Tonalité for iPhone becomes the app. The test app becomes a separate app, maintained in tonalite-ios (ONE-APP.md). |
+| The ProRes RAW decoder lives apart from the planning repository, and its specification is read only by clean sessions | tonality-nle docs/CLEAN-ROOM.md | The clean-room work is finished. The decoder, its specification, its four sessions' statements and the register come here as a record (below, "The clean room, as a record"). |
+| "Tonalité never opens the files" sent as footage | DEVICES.md, "Footage" | Still true of the core and of `devices`. The video module reads the videos folder as a footage root, read only, and writes only its own files (`developed-full.mov` beside a take, proxies in the cache). |
+| This repository is the core; a left-out feature comes back only when the owner asks | CLAUDE.md, MODULES.md | The owner asked. Video comes in as a new module, following "How a module comes back". |
 
 What does not change: Apache-2.0; every pixel operation written once, in WGSL; the core is one person and folders;
 the owner's photo libraries are read only; GitHub Actions only on a release tag; production is the owner's to
@@ -41,13 +52,13 @@ deploy.
 
 ```
 Tonalité for iPhone (tonalite-ios)                       tonality serve (this repository), one port
-  Photos: the editor, helper mode ─────────┐               ├── api (axum)
-  Camera: NLE's capture module             │  one token    │     core: roots, assets, edits, exports
+  Recent photos, the photo editor ─────────┐               ├── api (axum)
+  Camera: photo and video modes            │  one token    │     core: roots, assets, edits, exports
   Takes: the upload queue, the marks ──────┼──────────────▶│     devices: /api/device/… (pair, capabilities, self)
-  Edit: the video editor (later)           │  /api/device/ │     footage: /api/device/footage/… → <videos>/<yyyy>/<day>/<take>/
+  The video editor                         │  /api/device/ │     footage: /api/device/footage/… → <videos>/<yyyy>/<day>/<take>/
   Settings → Your server ──────────────────┘               │     video:   /api/video/… for the web,
                                                            │              /api/device/video/… for the phone
-web browser ── the photo editor, and /video (module) ─────▶│
+web browser ── the photo editor, and /video ──────────────▶│
                                                            └── tonality-worker (loopback)
                                                                  decode, proxies, preview, export  (photos, as today)
                                                                  video jobs: probe, proxies, take develop, exports
@@ -57,131 +68,199 @@ web browser ── the photo editor, and /video (module) ─────▶│
                                                      the videos folder                  projects · outbox
 ```
 
-One process answers the phone and the browser; one worker owns the GPU. Video jobs go through the worker's queue,
-so a long proxy or take develop never takes the GPU from an open photo: interactive photo work is served first, and
+One process answers the phone and the browser. One worker owns the GPU. Video jobs go through the worker's queue,
+so a long proxy or take develop never takes the GPU from an open photo. Interactive photo work is served first, and
 a video job yields between frames.
+
+## The three parts
+
+Each part is its own cargo feature and its own entry in `deploy/options.toml`, so `./install` offers them one by
+one. `full` lists all three, and the owner's server is built with `full`.
+
+| Part | Feature | What it holds | Needs |
+|---|---|---|---|
+| **The camera** | `video-camera` | What the server does for the phone's camera: a take's mosaic developed at full size on the GPU (`tonality-capture`, from `nle-develop`), written beside the mosaic, with progress for the phone; the take's status for the phone's marks; the lab's server side (the develop's measurements, `tonality-dev take …`). The research behind it is OPEN-GATE.md. | `devices` (the phone's pairing and footage intake) |
+| **The editor** | `video-editor` | The prototype, grown: footage roots, probe, content keys, proxies, thumbnails, projects (the storyline), exports, the `/video` page; takes from the videos folder listed as clips. Basic, for most uses. | ffmpeg, run as a separate program (below) |
+| **The advanced formats** | `video-formats` | What needs our own decoders or carries its own consequences: **ProRes RAW** through our clean-room decoder and Tonalité's RAW ingest (preview, proxies, exports graded as a photo is), **HEVC** (decode and encode; the iPhone's HLG and the proxies), Apple Log and Apple Log 2, and later CinemaDNG and MCRAW (NLE PLAN.md §4.7). | `video-editor` |
+
+The camera and the editor stand alone. A server with only the camera develops takes for the phone without listing
+them as clips. A server with only the editor cuts footage without the phone's camera. The advanced formats add to
+the editor and turn it on.
+
+**What is never gated:** the WGSL and its uniform structs, the take folder's files (`mosaic.json`, `settings.json`,
+`frames.csv`, …), the project format, and the decoder's specification. Every build can read what any part wrote.
 
 ## What moves where
 
-From tonality-nle at the head of its last branch (see step 1), to this repository:
-
-| In tonality-nle | Here | Notes |
+| From | Here | Notes |
 |---|---|---|
-| `crates/nle` (the prototype server: library, probe, keys, proxies, projects, exports; 1,700 lines) | `crates/video` (`tonality-video`), its routes mounted by `tonality-api` behind feature `video` | `nle serve`'s own `main.rs` and port go; its handlers become routes under `/api/video/`. Footage roots become roots in the configuration (`kind = "footage"`), read only like photo roots. |
-| `crates/nle/web` (the prototype page, plain JS, already in Tonalité's style) | served at `/video` by the module, as it is; then translated to Svelte in `web/src/lib/modules/video/` | The second part is NLE PLAN.md's phase 5 (the web client), not needed to retire `nle serve`. |
-| `crates/nle-develop` (a take's mosaic developed on a Linux GPU) | `crates/capture` (`tonality-capture`); its command becomes `tonality-dev take …` | The worker calls it for "Develop on my server" (step 6). Its ffmpeg is run as a separate program, as now. |
-| `crates/nle-shaders` (NLE's WGSL composed beside Tonalité's; MSL for the iPhone by naga; `nle-msl`) | `crates/msl` (`tonality-msl`), with the command `tonality-dev msl` | The generator of the phone's Metal kernels for both halves of the app. tonalite-ios checks its generated kernels against it (ONE-APP.md, `dev/sync-kernels`). |
-| `shaders/raw`, `shaders/ios`, `shaders/video`, `shaders/uniforms` | `shaders/capture/`, `shaders/video/`, `shaders/uniforms/` | Never gated (MODULES.md). Their uniforms are already made by `#[derive(Uniform)]`; the generator's environment variable is renamed to this repository's. Each file's attribution line becomes this repository's; `cargo test -p tonality-shaders` checks the headers. |
-| `dev/Dockerfile` (the dev image with Debian's ffmpeg) | `dev/Dockerfile` gains ffmpeg for development | The published image: see "The image", below. |
-| `docs/PLAN.md` (sections 3, 4, 7–9, the server's phases), `docs/AUDIO-SYNC.md`, `docs/CAPTURE.md` ("On a Linux machine", "On the server"), `docs/research/OPEN-GATE.md` | `docs/VIDEO.md` (the module's design, from PLAN.md), `docs/AUDIO-SYNC.md`, `docs/CAPTURE.md`, `docs/research/OPEN-GATE.md` | Each keeps its dates and the owner's decisions. The iPhone sections (PLAN.md §5, APP.md, CAPTURE.md's phone half) go to tonalite-ios. HANDOFF's open items are merged into this repository's HANDOFF.md. |
-| `docs/CLEAN-ROOM.md`, `docs/specs/PRORES-RAW.md`, `tools/apple-oracle` | **stay in tonality-nle** | The ProRes RAW decoder lives in its own repository (`tonality-nle-prores-raw`, private) and comes here only as a dependency, when the owner decides (question 4). The licensing rules that protect it are copied into CLAUDE.md (below). |
-| `ios/` (NLEKit, OpenGateLab) | **tonalite-ios** | ONE-APP.md. |
-| `third_party/tonality` (this repository, as a submodule) | gone | Its crates are workspace members here; `tonality-engine`, `tonality-shaders`, `tonality-uniform` and `tonality-color` are used by path. NLE's `naga = "=30.0.1"` pin follows this workspace's `naga = "30"`. |
+| tonality-nle `docs/RESEARCH.md`, `docs/research/OPEN-GATE.md` | `docs/research/` | Published, as the owner decided. Comes first (step 1). |
+| tonality-nle `docs/CLEAN-ROOM.md`, `docs/specs/PRORES-RAW.md`, `tools/apple-oracle` | `docs/clean-room/` (the rules, the register, the specification at its last revision, the Apple oracle) | A record of how the decoder was made. |
+| tonality-nle-prores-raw (the decoder, its tests, fuzz targets and seeds, the GPU path, `apple-oracle/`, README with the four sessions' clean-room statements, `QUESTIONS.md`, its `.claude/settings.json` fetch rules) | `crates/prores-raw` (`tonality-prores-raw`), its WGSL in `shaders/prores_raw/`; the statements and questions under `docs/clean-room/` | Its fixtures stay git-ignored and are listed by name and checksum, as now. |
+| tonality-nle `crates/nle-shaders`, `shaders/{raw,ios,video,uniforms}` | `crates/msl` (`tonality-msl`, with `tonality-dev msl`); `shaders/capture/`, `shaders/video/`, `shaders/uniforms/` | The generator of the phone's Metal kernels, for both halves of the app. tonalite-ios checks its kernels against it (ONE-APP.md, `dev/sync-kernels`). The uniforms are already made by `#[derive(Uniform)]`. |
+| tonality-nle `crates/nle-develop` | `crates/capture` (`tonality-capture`), with `tonality-dev take …` | The camera part. Its ffmpeg is run as a separate program, as now. |
+| tonality-nle `crates/nle` and its page | `crates/video` (`tonality-video`), routes mounted by `tonality-api`; the page served at `/video`, then translated to Svelte in `web/src/lib/modules/video/` | The editor part. `nle serve`'s own `main.rs` and port go. Footage roots become roots in the configuration (`kind = "footage"`). |
+| tonality-nle `docs/PLAN.md` (the server's sections), `AUDIO-SYNC.md`, `CAPTURE.md` (its server half), `MODULES.md`, `HANDOFF.md` | `docs/VIDEO.md`, `docs/AUDIO-SYNC.md`, `docs/CAPTURE.md`; MODULES.md's rows; HANDOFF.md's open items | Each keeps its dates and the owner's decisions. The iPhone sections (PLAN.md §5, APP.md, CAPTURE.md's phone half, INSTALL.md's iPhone sections) go to tonalite-ios. |
+| tonality-nle `dev/Dockerfile` (Debian's ffmpeg) | `dev/Dockerfile` gains ffmpeg for development | |
+| tonality-nle `ios/` | **tonalite-ios** | ONE-APP.md. |
+| tonality-nle `third_party/tonality` (this repository, as a submodule) | gone | Its crates are workspace members here. NLE's `naga = "=30.0.1"` pin follows this workspace's `naga = "30"`. |
 | `CLAUDE.local.md`, the owner's footage, the scratch drive | **never** | Not in git, and they stay out. |
+| The ffmpeg clones and `ffmpeg-prores-raw-bayer.patch` on the scratch drive | **never** | They are ffmpeg's LGPL code, not this project's. The register names them, and that is enough of a record. |
+
+## The history, piece by piece
+
+Each step below is one pull request that brings one piece **with its own commits**:
+
+1. Clone the source repository fresh.
+2. Keep only the piece's paths, moved to their new places (`git filter-repo --path … --path-rename …`).
+3. Merge the result into a branch from `main` (`--allow-unrelated-histories`).
+4. Add one last commit that fits the piece to this repository: attribution lines, workspace paths, NOTICE, checks.
+5. Merge the pull request with a merge commit, as this repository already does, so the commits stay.
+
+`git log --follow` on a moved file then reaches back into its NLE days.
+
+- **What becomes public.** tonality-nle's 59 commits and the decoder's 21 were scanned on 2026-12-12, every line of
+  every diff, for addresses, paths, device and team identifiers. **None were found.** Their authors are the account's
+  GitHub noreply address, `leofelixsavard@gmail.com` and `leo.savard@corem.qc.ca`, and all three are already in this
+  repository's public history. OpenGateLab's `build-and-install` reads the team ID from a variable. Each pull
+  request's branch is scanned again before it is pushed.
+- **Branches first.** tonality-nle's `opengate-recorder` is already inside `opengate-two-tracks`, which is 50 commits
+  ahead of its `main`; it is merged into `main` before the first piece is cut. The decoder's `decoder-spec-r4` holds
+  r1 to r3.
 
 ## How it follows the module rules
 
 As MODULES.md, "How a module comes back":
 
-- **Feature `video`** on `tonality-api`, `tonality-worker`, `tonality-devtools` and `tonality`; `full` lists it. A
-  build without it has no `/api/video/` and no `/video`, and runs no ffmpeg.
-- **An entry in `deploy/options.toml`** (`id = "video"`), and a row in MODULES.md's "Modules present" with its smoke
-  script, `video-smoke.mjs` (a drawn take and a short synthetic HLG clip; never the owner's footage). The test that
-  holds options, `MODULES` and MODULES.md together catches a missing one.
-- **Never gated:** the WGSL and uniform structs (above), the take folder's files (`mosaic.json`, `settings.json`,
-  `frames.csv`, …) and the project format. Every build can read what the module wrote.
-- **The server says what it has.** `GET /api/capabilities` names `video`; `GET /api/device/capabilities` gains a
-  `video` entry beside `footage` (what it can do for a take: list, develop at full size, proxies, exports). The phone
-  shows a server feature only where the entry says so, as it already does for `footage`.
-- **Who is asking** is `person::id()`. A phone's video request runs as the device's person, set by the `devices`
-  layer; a browser's as the core's one person, or the signed-in one with module `immich`.
-- **No pixel moves.** The core's parity cases pass unchanged with and without `video`.
-- **Credits.** NLE's NOTICE credits only Tonalité, vkdt (already here) and naga (already a dependency here); any
-  project it credits by the time of a step goes into NOTICE and THIRD_PARTY_NOTICES.md with the code that uses it,
-  not before.
+- **Features** `video-camera`, `video-editor`, `video-formats` on `tonality-api`, `tonality-worker`,
+  `tonality-devtools` and `tonality`, as each needs them. `full` lists all three. A build without them has no
+  `/api/video/` and no `/video`, and runs no ffmpeg.
+- **Entries in `deploy/options.toml`**, and rows in MODULES.md's "Modules present" with their smoke scripts. The
+  scripts use a drawn take and short synthetic clips, never the owner's footage. The test that holds options,
+  `MODULES` and MODULES.md together catches a missing one.
+- **The server says what it has.** `GET /api/capabilities` names each part. `GET /api/device/capabilities` gains a
+  `video` entry beside `footage`, saying what the server can do with a take. The phone shows a server feature only
+  where the entry says so, as it already does for `footage`.
+- **Who is asking** is `person::id()`. A phone's request runs as the device's person, set by the `devices` layer.
+  A browser's runs as the core's one person, or the signed-in one with module `immich`.
+- **No pixel moves.** The core's parity cases pass unchanged with and without each part.
+- **Credits.** NLE's NOTICE credits Tonalité, vkdt (already here) and naga (already a dependency here). The decoder
+  uses rayon, wgpu, pollster and bytemuck (all already here). Anything else a piece brings goes into NOTICE and
+  THIRD_PARTY_NOTICES.md with it.
 
 ## The phone's routes
 
-All under `/api/device/`, so the proxy rule INSTALL.md already gives covers them, and the `devices` layer checks
-the token, HTTPS and failed attempts.
+All under `/api/device/`, so the proxy rule in INSTALL.md already covers them. The `devices` layer checks the
+token, HTTPS and failed attempts.
 
-| Method | Path | Purpose | Step |
+| Method | Path | Purpose | Part |
 |---|---|---|---|
-| (existing) | `/api/device/pair`, `capabilities`, `self` | pairing, what the server offers, unpairing | done (#37) |
-| (existing) | `/api/device/footage/…` | a take's files, resumable, checked by SHA-256 | done (#38) |
-| GET | `/api/device/video/take?day=…&take=…` | the take as the server sees it: its files with sizes and where each is (for the phone's marks), whether it is listed as a clip, its developed movies | 5 |
-| POST | `/api/device/video/take/develop` | develop the take at full size on the server; the job's id | 6 |
-| GET | `/api/device/video/jobs/{id}` (and its events, SSE) | the job's progress, then the developed movie's name | 6 |
-| GET | `/api/device/video/take/file?…` | a range request for the server's `developed-full.mov`, for Save to Photos | 6 |
+| (existing) | `/api/device/pair`, `capabilities`, `self` | pairing, what the server offers, unpairing | `devices` (#37) |
+| (existing) | `/api/device/footage/…` | a take's files, resumable, checked by SHA-256 | `devices` (#38) |
+| GET | `/api/device/video/take?day=…&take=…` | the take as the server sees it: each file with its size and where it is (for the phone's marks), its developed movies, and whether the editor lists it | camera |
+| POST | `/api/device/video/take/develop` | develop the take at full size on the server; the job's id | camera |
+| GET | `/api/device/video/jobs/{id}` (and its events, SSE) | the job's progress, then the developed movie's name | camera |
+| GET | `/api/device/video/take/file?…` | a range request for the server's `developed-full.mov`, for Save to Photos | camera |
+| | `/api/device/video/…` library, projects, proxies, exports | the phone's video editor working on the server's footage | editor (with the phone's editor, ONE-APP.md) |
 
-The take's key is the one both sides already use (NLE PLAN.md: the file's size and its first and last 4 MiB), so a
-cut made on the phone before the upload ends needs no relinking.
+The take's key is the one both sides already use (NLE PLAN.md: the file's size and its first and last 4 MiB). A cut
+made on the phone before the upload ends needs no relinking.
+
+## One rendering, three places
+
+The phone's video editor is built natively, but with the same math and operations as the web's (the owner, as for
+the photo editor). **The phone, the web and the server must agree on colour and on the renders that come out.** So:
+
+- **The same math:** every pixel operation in WGSL, run by wgpu here, WebGPU in the browser and Metal on the phone
+  (MSL from `tonality-msl`).
+- **The same operations:** the timeline's model and its operations, the grade's parameters (`EditParams`) and the
+  project format are written once, here, and the phone reads the same definitions.
+- **Held together by parity checks:** a still from each place compared by this repository's bounds (mean ΔE2000 ≤ 0.5,
+  p99 ≤ 2) for every look and format the editor offers. An export's frames are compared with the phone's preview, as
+  NLE PLAN.md phase 4 asks.
 
 ## The image and the install
 
-- **ffmpeg.** The module runs ffmpeg as a separate program, never linked. ffmpeg brings an LGPL licence and HEVC's
-  patent pools, the same consequences that keep HEIC out of the published image (the Dockerfile's `HEIF` switch).
-  So the published image's ffmpeg is a `[[switch]]` of its own in `deploy/options.toml`, which the video module
-  requires: an LGPL build (no `--enable-gpl`, no `--enable-nonfree`, no x264 or x265), its licence copied into
-  `/usr/share/doc/tonality/`. The core image is unchanged.
+- **ffmpeg** is run as a separate program and never linked, for the camera (it writes the developed movie) and the
+  editor (probe, proxies, exports). The published image's ffmpeg is an LGPL build (no `--enable-gpl`, no
+  `--enable-nonfree`, no x264 or x265), with its licence in `/usr/share/doc/tonality/`. Codecs with patent pools (HEVC)
+  are enabled in that build only with `video-formats`, the consequence a person accepts by ticking it. The core image
+  is unchanged.
+- **ProRes RAW's patents.** The clean-room method answers copyright, not patents (the specification, §1). The decoder
+  sits in the advanced formats, opt-in, so a person who ticks it accepts that too.
 - **The GPU's video engines.** NVENC and NVDEC need `video` in `NVIDIA_DRIVER_CAPABILITIES` (today
-  `compute,utility,graphics`); VA-API needs `/dev/dri`, which the install already passes for Intel and AMD. Set only
-  in a build with the module.
-- **One install.** `./install` offers Video like any module. The owner's separate `nle serve` container is removed
-  once the one server does what it did (step 4); its footage roots move into Tonalité's configuration.
-- **One proxy rule.** Nothing new for the phone; `/video` sits behind the same login as the editor.
+  `compute,utility,graphics`). VA-API needs `/dev/dri`, which the install already passes for Intel and AMD. Set only
+  in a build with a video part.
+- **One install.** `./install` offers the three parts. The owner's install ticks everything. The separate `nle serve`
+  container is removed once the editor part does what it did, and its footage roots move into Tonalité's
+  configuration.
+- **One proxy rule.** Nothing new for the phone. `/video` sits behind the same login as the editor.
 
 ## Licensing, carried over
 
-These rules come from tonality-nle's CLAUDE.md and are added to this repository's CLAUDE.md in step 2, so a session
-working here on video follows them:
+These rules come from tonality-nle's CLAUDE.md and join this repository's CLAUDE.md in step 3:
 
-- **ffmpeg is run as a separate program, never linked**; a published image ships only an LGPL build of it.
+- **ffmpeg is run as a separate program, never linked.** A published image ships only an LGPL build of it.
 - **Never copy, translate or closely paraphrase code from** Kdenlive, MLT, Shotcut, OpenShot, libopenshot, Olive,
-  Pitivi, Flowblade, Blender or Videomator (added to the existing list); their documentation may be read.
+  Pitivi, Flowblade, Blender or Videomator (added to the existing list). Their documentation may be read.
 - **The Blackmagic RAW SDK** may not be redistributed: nothing of it in the repository or an image, ever.
-- **Decoders for formats whose only implementations are copyleft** (ProRes RAW: ffmpeg) are written by the clean-room
-  method, in their own repository, by sessions that have never read that code (tonality-nle docs/CLEAN-ROOM.md and
-  its contamination register). A session that has read a forbidden source writes no decoder code. Nothing from the
-  contaminated material (the scratch drive's clones and patch) ever enters this repository.
 - MIT, Apache-2.0 and BSD projects (OpenTimelineIO, mp4box.js, OpenCut, FreeCut) may be ported with credit.
+
+## The clean room, as a record
+
+The decoder was written from the specification alone, by four sessions that never read ffmpeg's decoder. Their
+statements and the register are why it can be Apache-2.0. Kept here, they stay true only as long as the decoder's
+later changes keep to the same line. **Whoever changes `crates/prores-raw` or `shaders/prores_raw/` must not read
+ffmpeg's ProRes RAW decoder or `proresraw_rs`.** A session that has read them may still amend the specification, as
+the specification side always did. `docs/clean-room/README.md` says this in a few lines, and links to the register,
+the statements and the specification.
 
 ## Steps
 
-Each step is a pull request to this repository, with the checks its module needs, and nothing is deployed without the
+Each step is a pull request to this repository, bringing its piece's history (above). Nothing is deployed without the
 owner. The app's steps (ONE-APP.md) are named where they meet these.
 
 | # | Step | Done when |
 |---|---|---|
-| 0 | This plan, and ONE-APP.md | the owner has answered the questions below |
-| 1 | **Freeze tonality-nle.** Its open branches (`opengate-two-tracks`, `opengate-recorder`) merged into its `main` and tagged `before-one-server`; its tracked files checked for anything private before any of it becomes public (addresses, paths, device and team identifiers, the owner's footage beyond fixture names; a first scan on 2026-12-12 found none); its README pointing here | tonality-nle's `main` holds everything, and the owner has said what may be published |
-| 2 | **Shaders and the MSL generator.** `shaders/capture/`, `shaders/video/`, `crates/msl`, CLAUDE.md's carried-over rules, NOTICE | `cargo test --workspace` passes in the dev container; `tonality-dev msl` writes kernels identical to the ones in NLEKit today (compared byte for byte), and NLE's parity example passes on wgpu |
-| 3 | **`tonality-capture`.** `nle-develop` as a crate and a `tonality-dev take` command, with its tests on drawn takes | a drawn take develops to the same frames as `nle-develop` at the tag |
-| 4 | **Module `video`, part 1: the prototype.** Footage roots, probe, keys, proxies, projects and exports from `crates/nle`, behind the feature; `/video` serving the prototype's page; the options entry and the ffmpeg switch; `video-smoke.mjs` | the owner's day of iPhone, ZV-1 and D5 footage proxies and plays from the one server; the separate `nle serve` container can go |
-| 5 | **Takes from the phone.** The videos folder as a footage root; a take folder listed as one clip (`developed.mov` and `developed-full.mov` the same take's pictures); `/api/device/video/take` | a take uploaded from the phone (ONE-APP.md step 5) plays at `/video`, and the phone's marks read "Phone and server" |
-| 6 | **The develop on the server.** A worker job through `tonality-capture`; `developed-full.mov` written beside the mosaic under a temporary name and renamed when whole, carrying the take's date; progress for the phone | the app's Develop → On my server (ONE-APP.md step 6) gives the full-size take back, sorted next to its mosaic |
-| 7 | **The video editor on the web.** `web/src/lib/modules/video/` in Svelte with the kit, on the same operations as the phone (NLE PLAN.md phase 5) | a cut started on the phone is finished in a browser |
-| 8 | **Retire tonality-nle.** Archived on GitHub, read only; the decoder's repository stays as it is | nothing refers to `nle serve` but history |
+| 0 | This plan, and ONE-APP.md | the owner has answered (done 2026-12-12, but for the open question) |
+| 1 | **The research.** tonality-nle's `opengate-two-tracks` merged into its `main`; `docs/RESEARCH.md` and `docs/research/OPEN-GATE.md`, with their history | the research reads here, its links fixed to their new places |
+| 2 | **The clean room and the decoder.** The register, the rules and the specification under `docs/clean-room/`; the decoder as `crates/prores-raw`, with its history from both repositories | `cargo test -p tonality-prores-raw` passes in the dev container (the fixture tests skip when the fixtures are absent, as now); `cargo deny` passes |
+| 3 | **Shaders and the MSL generator**, with CLAUDE.md's carried-over rules | `cargo test --workspace` passes; `tonality-dev msl` writes kernels identical to the ones in NLEKit today (compared byte for byte); NLE's parity example passes on wgpu |
+| 4 | **The camera part.** `tonality-capture` and `tonality-dev take`; feature `video-camera` with its options entry | a drawn take develops to the same frames as `nle-develop` at the source commit |
+| 5 | **The editor part.** `crates/video` from `crates/nle`, feature `video-editor`, `/video`, ffmpeg in the image, its smoke script | the owner's day of iPhone, ZV-1 and D5 footage proxies and plays from the one server, and the separate `nle serve` container can go |
+| 6 | **The advanced formats.** Feature `video-formats`: HEVC in the image's ffmpeg; ProRes RAW through the decoder and Tonalité's RAW ingest, in the library, proxies and exports | a ProRes RAW clip from the iPhone 17 Pro previews, proxies and exports from the one server |
+| 7 | **Takes from the phone.** The videos folder as a footage root; a take folder as one clip; `/api/device/video/take` | a take uploaded from the phone (ONE-APP.md) plays at `/video`, and the phone's marks read "Phone and server" |
+| 8 | **The develop on the server.** A worker job through `tonality-capture`; `developed-full.mov` beside the mosaic, written under a temporary name and renamed when whole, carrying the take's date; progress for the phone | the app's Develop → On my server gives the full-size take back, sorted next to its mosaic |
+| 9 | **The editor's operations and parity.** The timeline's model and operations as the phone reads them; the parity cases across wgpu, the browser and the phone's Metal | the phone's render of a cut matches the server's export within the bounds |
+| 10 | **The video editor on the web.** `web/src/lib/modules/video/` in Svelte with the kit, on the same operations (NLE PLAN.md phase 5) | a cut started on the phone is finished in a browser |
+| 11 | **Archive** tonality-nle and tonality-nle-prores-raw on GitHub, read only, their READMEs pointing here | nothing refers to `nle serve` but history |
 
-Steps 2 and 3 need no GPU beyond the software renderer. Step 4 needs the owner's footage on the server (copies under
-`testdata/cache/`), and step 6 the phone. ONE-APP.md's steps 1 to 3 can be built beside steps 2 to 4.
+Steps 1 to 4 need no GPU beyond the software renderer. Step 5 needs the owner's footage on the server (copies under
+`testdata/cache/`), and steps 7 and 8 need the phone. ONE-APP.md's first steps can be built beside steps 1 to 5.
 
 ## Risks
 
-- **Publishing what was private.** tonality-nle is private; this repository is public. Step 1's check, and the
-  owner's word, come before anything moves. The clean-room material stays out entirely.
-- **The image grows.** ffmpeg and the video module are opt-in, so the core image and its users see no change.
-- **One GPU for both.** A take develop runs for minutes. The worker's queue must keep the photo editor responsive;
-  step 4 measures a photo's preview time while a proxy job runs.
-- **Two editors' habits in one repository.** NLE's documents and code follow this repository's style already (the
-  owner moved its page to the style guide on 2026-12-12); its "Part of Tonalité NLE" lines become this repository's.
+- **The image grows.** Every video part is opt-in, so the core image and its users see no change.
+- **One GPU for both.** A take develop runs for minutes. The worker's queue must keep the photo editor responsive.
+  Step 5 measures a photo's preview time while a proxy job runs.
+- **The record must stay true.** The decoder's clean-room statements hold only if later changes keep to the rule above.
+- **Two projects' habits in one repository.** NLE's documents and code already follow this repository's style (its
+  page moved to the style guide on 2026-12-12). Its "Part of Tonalité NLE" lines become this repository's in each
+  piece's last commit.
 
-## Questions for the owner
+## Decided by the owner (2026-12-12)
+
+| # | Question | The owner's answer |
+|---|---|---|
+| 1 | The one program's name | **Tonalité** (`tonality-editor`) |
+| 2 | Video in the published image, or chosen at install? | **Opt-in**, in three parts: the camera (lab and all), the editor (basic, for most uses), the advanced formats (the RAW decoder, HEVC, and the rest). The owner's server builds everything |
+| 3 | tonality-nle's history | **Brought in**, as a series of pull requests that each add one piece, starting with the research |
+| 4 | The ProRes RAW decoder and the clean-room material | **They come too**: "they have served their purpose and it's now an interesting legacy". The decoder is the advanced formats' ProRes RAW |
+| 5 | The open-gate research | **Published** |
+| 6 | The phone's video editor | **Native, with the same math and operations as the web's.** The two must agree on colour and on the renders that come out |
+
+## Still open
 
 | # | Question | Recommended |
 |---|---|---|
-| 1 | The one program's name: Tonalité, with video as a module, or a new name for the whole? | **Tonalité**, module `video`: the installs, the image names and the phone's pairing stay as they are |
-| 2 | Video in the published `full` image, or built only by `./install` when chosen? | **Only when chosen**, through its ffmpeg switch, as HEIC is: the LGPL program and HEVC's patents are a consequence a person accepts |
-| 3 | tonality-nle's history: brought in (filtered to the moved paths), or each step one commit naming the source commit? | **One commit per step, naming the source commit**; the full history stays in the archived private repository |
-| 4 | The ProRes RAW decoder: stays private and separate until your patent assessment (its specification, §1)? | **Yes**: nothing of it comes here until you decide, and then only as a dependency |
-| 5 | NLE's research (OPEN-GATE.md: your phone's measurements, no personal details found) published here? | **Yes**, after step 1's check |
+| 7 | iPhone clips are HEVC. With HEVC in the advanced formats, a server with the editor alone can't read the phone's own footage. Is that intended, or should HEVC **decoding** be in the editor, with HEVC encoding and the RAW decoder in the advanced formats? | **HEVC decoding in the editor**, so "most uses" includes the iPhone's footage. The patent consequence is then the editor's to accept, and it says so at install. If you prefer your split as it stands, the editor alone reads H.264, ProRes, AV1 and the rest |
