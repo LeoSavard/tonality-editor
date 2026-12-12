@@ -11,7 +11,8 @@
 
 fn norm(p: vec2i) -> f32 {
   let q = clamp_px(p, P.in_size);
-  let c = colour_at(vec2u(q), P.pattern);
+  let k = pattern_slot(vec2u(q));
+  let c = P.pattern[k.x][k.y];
   return max((f32(textureLoad(raw, q, 0).r) - P.black[c]) / (P.white - P.black[c]), 0.0);
 }
 
