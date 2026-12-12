@@ -1218,8 +1218,8 @@ three frames on the GPU (`MosaicDevelop.framesInFlight`, Settings: Frames at onc
 next frame is decoded, and the oldest, once done, goes to the encoder. The frames reach the writer in the order they
 were decoded; a segment is closed once its frames are all written. The developer's uniforms are copied as each frame
 is encoded, and its working textures, shared by every frame, are tracked by Metal, so that a frame waits for the one
-before wherever they share one. When the phone is hot (`ProcessInfo.thermalState`) it has two at most, and one when it
-is at its hottest.
+before wherever they share one. When the phone is hot (`ProcessInfo.thermalState` serious or critical) it has one,
+since 2026-12-12 (two at most before; below).
 
 | Where | Develop | Frames | One at a time | Three at once | The movies |
 |---|---|---|---|---|---|
@@ -1229,6 +1229,18 @@ is at its hottest.
 The Mac gains nothing: at half size its decoder and encoder take most of each frame, and at full size its GPU does.
 On the phone a full-size develop took 21 ms of GPU in each 27.5 ms frame (36 frames a second, one at a time), so three
 at once could bring it near the GPU's own limit, about 47. The plan `develop-at-once.json` measures it there.
+
+**On the phone (2026-12-12), hot:** the phone was serious from start to end, so "three at once" was two (the rule
+then), against one, on four takes of 30 s at 30 frames a second:
+
+| Develop | One at a time | Two at once |
+|---|---|---|
+| Full size | 26.1 fps (GPU 33.8 ms) | 24.5 fps (GPU 38.2 ms) |
+| Combined | 35.8 fps (GPU 15.2 ms) | 35.6 fps (GPU 18.4 ms) |
+
+Hot, two at once gain nothing, and each frame in flight costs memory and heat: the develop now keeps one when the
+phone is serious. Cool, three at once developed the three 20 s takes of `anywhere` at 35–39 frames a second at full
+size, but one at a time was not run cool beside them: whether frames at once help a cool phone is still open.
 
 ### Both tracks at once (2026-12-11)
 
