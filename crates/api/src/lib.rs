@@ -1324,7 +1324,9 @@ mod tests {
             feature = "film",
             feature = "intake",
             feature = "immich",
-            feature = "masks"
+            feature = "masks",
+            feature = "depth",
+            feature = "devices"
         )))]
         assert!(MODULES.is_empty(), "the core build answers an empty list");
         let out = with_modules(serde_json::json!({ "gpu": true, "adapter": null }), MODULES);
