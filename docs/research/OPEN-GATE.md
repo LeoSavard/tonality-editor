@@ -1498,6 +1498,37 @@ not at 60, where it takes nearly twice a frame's time: at 60 the highlights are 
 mosaic at 60 developed afterwards at half size at 123 frames a second (peak 187 MB, 56 MB after); the 30 fps mosaic
 at half size with the highlights rebuilt, at 40 (peak 378 MB).
 
+**The same plan again, cool (04:01).** Three hours after it ended, the app ran `two tracks: on the phone alone`
+a second time by itself, under the same name: the main screen, shown again, read the launch's arguments again and
+started the plan from its first step (`Autopilot.launchPlan`, now taken once a launch). Its takes are on the SSD and
+its records in `testdata/cache/autopilot/two-tracks-phone-20261212-040110`. The phone had cooled (nominal, then
+fair; 85 % on the charger), so it is the cool counterpart of the hot run:
+
+| Take | Hot (00:19) | Cool (04:01) |
+|---|---|---|
+| Half size with the highlights rebuilt, 60 fps | 1,629 of 3,607 dropped; GPU 29.9 ms | 6 dropped; GPU 12.5 ms |
+| Half size with the highlights rebuilt, 30 fps | none dropped; GPU 20.3 ms | none dropped; GPU 20.4 ms |
+| The 30 fps mosaic developed at half size with the highlights | 40.3 fps | 81.3 fps |
+| The 60 fps mosaic developed at half size | 123.3 fps | 122.2 fps |
+| Everything else (half size live, both tracks, 10 and 5 minutes) | every frame | every frame, the same GPU times |
+
+Heat more than halves the GPU's speed for heavy work: the highlights rebuilt live hold at 60 when the phone is
+cool, not when it is hot, and their develop runs twice as fast cool. Light work is not slowed at all (the half size,
+both tracks, the develop without highlights, held by the decoder and the encoder). At 30 frames a second the GPU
+takes the same 20 ms hot or cool, a sign that it clocks down when it has time to spare: a frame's GPU time is not a
+measure of the work alone.
+
+**On the Mac, from the SSD (2026-12-12, morning).** Every movie of the night read back (`AVAssetReader`, 76 movies:
+each developed, half-size and live movie): every one has exactly the frames its take wrote, at the rate it plays at,
+with the sound where it should be and none in slow or fast motion; the half size recorded beside the mosaic plays
+at 24 like the develop. The developed movies sit beside their takes on the SSD. In the dark room the pictures are
+black to the eye, but their levels show the controls: 1/50 s at ISO 400 about forty times darker than 180° at ISO
+5184, and 3200 K bluer than 5600 K (red over blue 0.92 against 1.92), as a white balance set lower makes it. The
+phone's 400 Mbit/s picture take, copied into `testdata/cache/phone-20261212-picture` (checked by SHA-256) and
+measured on the Mac (`opengate-develop quality`), gives the phone's figures to the last digit, all 22 over the same
+21 frames: the Mac's decoder reads the phone's HEVC as the phone does, and the same kernels give the same codes on
+the Mac's AMD GPU and the phone's.
+
 ### How iOS gives an app the camera
 
 All of it is AVFoundation, apart from ARKit. These are the ways to call it, from the most done for the app to the
