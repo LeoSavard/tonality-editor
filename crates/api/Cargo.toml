@@ -27,6 +27,9 @@ masks = []
 # Depth effects (docs/MODULES.md): lens blur and haze by distance. The api only says the module is here; the masks
 # module's routes carry the depth mask and the airlight.
 depth = ["masks"]
+# Devices (docs/DEVICES.md): the phone app paired with this server by a code, then a token of its own; every route it
+# calls is under `/api/device/`, which a login proxy can let through. The QR code for pairing is drawn here.
+devices = ["dep:sha2", "dep:qrcodegen"]
 
 [dependencies]
 # Sealing the Immich API keys kept for sessions (module `immich`).
@@ -34,6 +37,8 @@ chacha20poly1305 = { workspace = true, optional = true }
 # Storage templates (modules `intake`, `immich`): where an uploaded photo is filed; finding a shared one by date.
 tonality-template = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
+# QR codes (MIT), for pairing a phone (module `devices`).
+qrcodegen = { version = "1.8", optional = true }
 # LittleCMS (MIT), for soft proofing: the reference CMS, with intents, black point compensation and a gamut check.
 lcms2 = { version = "6", optional = true }
 # Its vendored C sources, always: a system liblcms2 found by pkg-config would be a library the runtime image lacks.
@@ -58,3 +63,5 @@ tracing.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+# A router called without a socket, in the devices module's tests (axum depends on it already).
+tower = { version = "0.5", features = ["util"] }

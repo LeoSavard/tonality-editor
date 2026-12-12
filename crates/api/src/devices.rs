@@ -1,0 +1,1081 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! Devices (module `devices`, docs/DEVICES.md): the phone app, paired with this server, asking it for the work a
+//! phone does poorly. Someone who can already use the editor makes a pairing code (Settings → Devices); the phone
+//! trades it for a token of its own, and sends that token from then on. Every route a device calls is under one
+//! prefix, [`PREFIX`], which a login proxy can let through: [`layer`] checks the token there before anything else
+//! runs, and runs the request as the person who paired the device. Only the token's SHA-256 is kept, so a copy of
+//! the state directory holds no working token.
+
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use axum::{
+    Extension, Json,
+    extract::{ConnectInfo, Path, Request, State},
+    http::{HeaderMap, StatusCode, header},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::{App, person, store::random_hex};
+
+/// Every route a device calls is under this prefix, and no other route is.
+pub const PREFIX: &str = "/api/device/";
+/// The one device route that takes no token: a pairing code for one.
+pub const PAIR: &str = "/api/device/pair";
+/// How long a pairing code works.
+const CODE_LIFE: Duration = Duration::from_secs(10 * 60);
+/// Failed attempts from one address before it waits, the time they are counted over, and the wait.
+const FAILURES: usize = 10;
+const FAILURE_WINDOW: Duration = Duration::from_secs(10 * 60);
+const BLOCKED_FOR: Duration = Duration::from_secs(60 * 60);
+/// A device's `lastUsed` is written at most this often.
+const USE_RESOLUTION: Duration = Duration::from_secs(60);
+
+/// The state store's kinds: devices by id, tokens by their hash, pairing codes by theirs.
+const DEVICES: &str = "devices";
+const TOKENS: &str = "device-tokens";
+const PAIRINGS: &str = "device-pairings";
+
+/// `[devices]` in the configuration.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct DevicesConfig {
+    /// The address a phone reaches this server at, as a pairing code carries it (`https://photos.example.com`).
+    /// Unset: the address the editor's page was loaded from.
+    pub public_url: Option<String>,
+    /// The largest upload, in megabytes.
+    pub upload_limit: u64,
+    /// What one device's uploads may take together, in megabytes. Past it, the oldest go.
+    pub device_limit: u64,
+    /// Days an upload is kept after its last use.
+    pub keep_days: u64,
+}
+
+impl Default for DevicesConfig {
+    fn default() -> Self {
+        Self {
+            public_url: None,
+            upload_limit: 512,
+            device_limit: 8 << 10,
+            keep_days: 7,
+        }
+    }
+}
+
+/// The module's state in memory: failed attempts by address, and when each device was last recorded as used.
+#[derive(Default)]
+pub struct Devices {
+    failures: Mutex<HashMap<String, Vec<Instant>>>,
+    blocked: Mutex<HashMap<String, Instant>>,
+    used: Mutex<HashMap<String, Instant>>,
+    /// Held while a pairing code is traded, so a code is used once even when two requests carry it.
+    pairing: tokio::sync::Mutex<()>,
+}
+
+impl Devices {
+    /// Makes the module's folders in the state directory.
+    pub fn new(state_dir: &std::path::Path) -> anyhow::Result<Self> {
+        for kind in [DEVICES, TOKENS, PAIRINGS] {
+            std::fs::create_dir_all(state_dir.join(kind))?;
+        }
+        Ok(Self::default())
+    }
+
+    fn is_blocked(&self, addr: &str) -> bool {
+        let mut blocked = self.blocked.lock().unwrap();
+        match blocked.get(addr) {
+            Some(since) if since.elapsed() < BLOCKED_FOR => true,
+            Some(_) => {
+                blocked.remove(addr);
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// A bad token or pairing code from `addr`. Logged without what was sent.
+    fn failed(&self, addr: &str) {
+        let mut failures = self.failures.lock().unwrap();
+        let list = failures.entry(addr.to_string()).or_default();
+        list.retain(|t| t.elapsed() < FAILURE_WINDOW);
+        list.push(Instant::now());
+        if list.len() >= FAILURES {
+            failures.remove(addr);
+            self.blocked
+                .lock()
+                .unwrap()
+                .insert(addr.to_string(), Instant::now());
+            tracing::warn!("devices: {addr} failed {FAILURES} times; refused for an hour");
+        } else {
+            tracing::info!("devices: a bad token or pairing code from {addr}");
+        }
+    }
+
+    /// Whether `id`'s last use is due to be written.
+    fn due(&self, id: &str) -> bool {
+        let mut used = self.used.lock().unwrap();
+        match used.get(id) {
+            Some(t) if t.elapsed() < USE_RESOLUTION => false,
+            _ => {
+                used.insert(id.to_string(), Instant::now());
+                true
+            }
+        }
+    }
+}
+
+/// Whose a device is: the person who made its pairing code, as much of them as running a request as them needs.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct Owner {
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    email: String,
+    /// Their Immich API key, sealed as a session keeps it (module `immich`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    api_key_sealed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    storage_label: Option<String>,
+}
+
+impl Owner {
+    /// Whoever is asking.
+    fn current(app: &App) -> Self {
+        #[cfg(feature = "immich")]
+        if let (Some(p), Some(s)) = (person::current(), app.signin.as_ref()) {
+            return Self {
+                api_key_sealed: Some(s.seal_key(&p.api_key)),
+                id: p.id,
+                name: p.name,
+                email: p.email,
+                storage_label: p.storage_label,
+            };
+        }
+        let _ = app;
+        Self {
+            id: person::LOCAL.into(),
+            ..Self::default()
+        }
+    }
+
+    /// The person a device's requests run as: `Ok(None)` for the core's one person, an error when the owner can't
+    /// be restored (sign-in turned on or off since the device was paired).
+    fn person(&self, app: &App) -> Result<Option<person::Person>, ()> {
+        #[cfg(feature = "immich")]
+        if let Some(s) = app.signin.as_ref() {
+            let sealed = self.api_key_sealed.as_ref().ok_or(())?;
+            return Ok(Some(person::Person {
+                id: self.id.clone(),
+                name: self.name.clone(),
+                email: self.email.clone(),
+                api_key: s.open_key(sealed).ok_or(())?,
+                storage_label: self.storage_label.clone(),
+            }));
+        }
+        let _ = app;
+        if self.id == person::LOCAL {
+            Ok(None)
+        } else {
+            Err(())
+        }
+    }
+}
+
+/// A paired device, as kept.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    pub paired_at: String,
+    #[serde(default)]
+    pub last_used: Option<String>,
+    /// What it may do: `helper` (docs/DEVICES.md, "Two modes").
+    pub grants: Vec<String>,
+    owner: Owner,
+    /// Its token's SHA-256, so revoking it finds the token's record.
+    token_hash: String,
+}
+
+/// A device as Settings → Devices shows it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed<'a> {
+    id: &'a str,
+    name: &'a str,
+    paired_at: &'a str,
+    last_used: Option<&'a str>,
+    grants: &'a [String],
+}
+
+#[derive(Serialize, Deserialize)]
+struct TokenRecord {
+    device: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Pairing {
+    /// Seconds since 1970.
+    made: u64,
+    owner: Owner,
+}
+
+/// Who is asking, for counting failures, put on the request by [`layer`].
+#[derive(Clone)]
+pub struct Client(String);
+
+fn sha256_hex(s: &str) -> String {
+    hex::encode(Sha256::digest(s.as_bytes()))
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn peer(req: &Request) -> Option<SocketAddr> {
+    req.extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0)
+}
+
+/// Whether a connection from `ip` is a proxy in front of this server, whose forwarding headers count: one on this
+/// machine or its private network. A connection from anywhere else came straight from the internet.
+fn from_proxy(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v) => v.is_loopback() || v.is_private() || v.is_link_local(),
+        IpAddr::V6(v) => v.is_loopback() || v.is_unique_local() || v.is_unicast_link_local(),
+    }
+}
+
+/// The connection's address, when it came straight from the internet; `None` when a proxy (or a test) sent it.
+fn direct(req: &Request) -> Option<IpAddr> {
+    peer(req)
+        .map(|a| a.ip().to_canonical())
+        .filter(|ip| !from_proxy(*ip))
+}
+
+/// The address failures are counted against: the connection's, unless it came through a proxy in front, and then
+/// the one that proxy saw (the last `X-Forwarded-For` entry, the one it added).
+fn client(req: &Request) -> String {
+    if let Some(ip) = direct(req) {
+        return ip.to_string();
+    }
+    req.headers()
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit(',').next())
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty())
+        .or_else(|| peer(req).map(|a| a.ip().to_canonical().to_string()))
+        .unwrap_or_else(|| "unknown".into())
+}
+
+/// Whether the request came over HTTPS, as the proxy in front reports it. This server speaks plain HTTP itself, so
+/// a connection straight from the internet never did; with no proxy saying so, only one from this machine passes.
+fn over_https(req: &Request) -> bool {
+    if direct(req).is_some() {
+        return false;
+    }
+    let headers = req.headers();
+    if let Some(proto) = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+    {
+        return proto.split(',').next().map(str::trim) == Some("https");
+    }
+    if let Some(forwarded) = headers.get(header::FORWARDED).and_then(|v| v.to_str().ok()) {
+        return forwarded
+            .split([';', ','])
+            .any(|part| part.trim().eq_ignore_ascii_case("proto=https"));
+    }
+    peer(req).is_some_and(|a| a.ip().to_canonical().is_loopback())
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+}
+
+fn unauthorized() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        "This device isn't paired with this server, or was removed. Pair it again from Settings → Devices.",
+    )
+        .into_response()
+}
+
+/// The device a token belongs to.
+async fn device_for(app: &App, token: &str) -> Option<Device> {
+    let hash = sha256_hex(token);
+    let rec: TokenRecord = app.store.get(TOKENS, &hash).await?;
+    let device: Device = app.store.get(DEVICES, &rec.device).await?;
+    (device.token_hash == hash).then_some(device)
+}
+
+/// Every request under [`PREFIX`]: refused unless it came over HTTPS and from an address that hasn't failed too
+/// often; then, except for pairing itself, refused without a paired device's token, before any handler runs. A
+/// request with a token runs as the person who paired its device. Nothing else admits a request here: not a
+/// session cookie (the sign-in layer leaves the prefix alone) and not being on loopback.
+pub async fn layer(State(app): State<Arc<App>>, mut req: Request, next: Next) -> Response {
+    if !req.uri().path().starts_with(PREFIX) {
+        return next.run(req).await;
+    }
+    let addr = client(&req);
+    if app.devices.is_blocked(&addr) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many failed attempts from this address. Try again in an hour.",
+        )
+            .into_response();
+    }
+    if !over_https(&req) {
+        return (
+            StatusCode::FORBIDDEN,
+            "Devices connect over HTTPS only. Put this server behind HTTPS (INSTALL.md, \"Using it from other devices\").",
+        )
+            .into_response();
+    }
+    req.extensions_mut().insert(Client(addr.clone()));
+    if req.uri().path() == PAIR {
+        return next.run(req).await;
+    }
+    let found = match bearer(req.headers()) {
+        Some(token) => device_for(&app, token).await,
+        None => None,
+    };
+    let Some(device) = found else {
+        app.devices.failed(&addr);
+        return unauthorized();
+    };
+    let Ok(person) = device.owner.person(&app) else {
+        return unauthorized();
+    };
+    if app.devices.due(&device.id) {
+        // Removed meanwhile: the record written back is deleted again.
+        let mut removed = false;
+        let r = app
+            .store
+            .update(DEVICES, &device.id, |found: Option<Device>| {
+                let mut d = found.unwrap_or_else(|| {
+                    removed = true;
+                    device.clone()
+                });
+                d.last_used = Some(tonality_xmp::utc_now());
+                d
+            })
+            .await;
+        if removed {
+            app.store.delete(DEVICES, &device.id).await;
+            return unauthorized();
+        }
+        if let Err(e) = r {
+            tracing::warn!("devices: recording {}'s use: {e:#}", device.id);
+        }
+    }
+    req.extensions_mut().insert(device);
+    match person {
+        Some(p) => person::run_as(p, next.run(req)).await,
+        None => next.run(req).await,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the editor's side
+
+/// A pairing code, and how the phone reaches this server with it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingCode {
+    code: String,
+    /// The address the phone will use.
+    server: String,
+    /// What the QR code holds: opens the phone app at its pairing screen.
+    link: String,
+    /// The QR code, as an SVG.
+    qr: String,
+    expires_in: u64,
+}
+
+/// The address a phone reaches this server at: `[devices] public_url`, else the one this request came to.
+fn server_url(app: &App, headers: &HeaderMap) -> String {
+    if let Some(url) = &app.config.devices.public_url {
+        return url.trim_end_matches('/').to_string();
+    }
+    let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let proto = get("x-forwarded-proto")
+        .and_then(|p| p.split(',').next())
+        .map_or("http", str::trim);
+    let host = get("x-forwarded-host")
+        .or_else(|| get(header::HOST.as_str()))
+        .unwrap_or("localhost");
+    format!("{proto}://{host}")
+}
+
+/// RFC 3986's unreserved characters kept, everything else percent-encoded.
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+/// `text` as a QR code, an SVG of black modules on white with the standard four-module margin.
+fn qr_svg(text: &str) -> String {
+    use qrcodegen::{QrCode, QrCodeEcc};
+    let Ok(qr) = QrCode::encode_text(text, QrCodeEcc::Medium) else {
+        return String::new();
+    };
+    let border = 4;
+    let size = qr.size() + 2 * border;
+    let mut path = String::new();
+    for y in 0..qr.size() {
+        for x in 0..qr.size() {
+            if qr.get_module(x, y) {
+                path += &format!("M{},{}h1v1h-1z", x + border, y + border);
+            }
+        }
+    }
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {size} {size}\" shape-rendering=\"crispEdges\">\
+         <rect width=\"100%\" height=\"100%\" fill=\"#fff\"/><path d=\"{path}\" fill=\"#000\"/></svg>"
+    )
+}
+
+/// `POST /api/devices/pairings` — a code to pair a phone with, for whoever is asking. It works once, for ten
+/// minutes.
+pub async fn make_pairing(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    app.store.sweep(PAIRINGS, CODE_LIFE).await;
+    let code = random_hex(16);
+    let pairing = Pairing {
+        made: now_secs(),
+        owner: Owner::current(&app),
+    };
+    if let Err(e) = app.store.put(PAIRINGS, &sha256_hex(&code), &pairing).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Couldn't keep the pairing code: {e:#}"),
+        )
+            .into_response();
+    }
+    let server = server_url(&app, &headers);
+    let link = format!("tonalite://pair?server={}&code={code}", encode(&server));
+    Json(PairingCode {
+        qr: qr_svg(&link),
+        code,
+        server,
+        link,
+        expires_in: CODE_LIFE.as_secs(),
+    })
+    .into_response()
+}
+
+fn all(app: &App) -> Vec<Device> {
+    std::fs::read_dir(app.store.dir.join(DEVICES))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+        .filter_map(|e| serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok())
+        .collect()
+}
+
+/// `GET /api/devices` — the devices whoever is asking has paired, the latest first.
+pub async fn list(State(app): State<Arc<App>>) -> Response {
+    let me = person::id();
+    let mut mine: Vec<Device> = all(&app).into_iter().filter(|d| d.owner.id == me).collect();
+    mine.sort_by(|a, b| b.paired_at.cmp(&a.paired_at));
+    let listed: Vec<Listed> = mine
+        .iter()
+        .map(|d| Listed {
+            id: &d.id,
+            name: &d.name,
+            paired_at: &d.paired_at,
+            last_used: d.last_used.as_deref(),
+            grants: &d.grants,
+        })
+        .collect();
+    Json(listed).into_response()
+}
+
+/// `DELETE /api/devices/{id}` — a device of whoever is asking removed: its token stops working at once.
+pub async fn revoke(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    let Some(device) = app.store.get::<Device>(DEVICES, &id).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if device.owner.id != person::id() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    remove(&app, &device).await;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn remove(app: &App, device: &Device) {
+    app.store.delete(TOKENS, &device.token_hash).await;
+    app.store.delete(DEVICES, &device.id).await;
+    app.devices.used.lock().unwrap().remove(&device.id);
+    tracing::info!("devices: removed {} ({})", device.name, device.id);
+}
+
+// ---------------------------------------------------------------------------------------------- the device's side
+
+#[derive(Deserialize)]
+pub struct PairBody {
+    code: String,
+    /// What the phone calls itself ("Léo's iPhone"), shown in Settings → Devices.
+    name: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Paired {
+    device_id: String,
+    /// Shown once: only its hash is kept.
+    token: String,
+}
+
+/// A device's name as shown: one line, at most 64 characters.
+fn device_name(name: &str) -> String {
+    let one_line: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
+    match one_line.trim() {
+        "" => "A device".into(),
+        n => n.into(),
+    }
+}
+
+/// `POST /api/device/pair` — a pairing code traded for a token. The code goes whether or not it worked.
+pub async fn pair(
+    State(app): State<Arc<App>>,
+    Extension(Client(addr)): Extension<Client>,
+    Json(body): Json<PairBody>,
+) -> Response {
+    let hash = sha256_hex(body.code.trim());
+    let pairing = {
+        let _held = app.devices.pairing.lock().await;
+        let found: Option<Pairing> = app.store.get(PAIRINGS, &hash).await;
+        app.store.delete(PAIRINGS, &hash).await;
+        found
+    };
+    let Some(pairing) =
+        pairing.filter(|p| now_secs().saturating_sub(p.made) <= CODE_LIFE.as_secs())
+    else {
+        app.devices.failed(&addr);
+        return (
+            StatusCode::UNAUTHORIZED,
+            "That pairing code doesn't work: it was used, or it is more than ten minutes old. Make a new one in Settings → Devices.",
+        )
+            .into_response();
+    };
+    let token = random_hex(32);
+    let device = Device {
+        id: random_hex(8),
+        name: device_name(&body.name),
+        paired_at: tonality_xmp::utc_now(),
+        last_used: None,
+        grants: vec!["helper".into()],
+        owner: pairing.owner,
+        token_hash: sha256_hex(&token),
+    };
+    let saved = async {
+        app.store.put(DEVICES, &device.id, &device).await?;
+        app.store
+            .put(
+                TOKENS,
+                &device.token_hash,
+                &TokenRecord {
+                    device: device.id.clone(),
+                },
+            )
+            .await
+    };
+    if let Err(e) = saved.await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Couldn't keep the device: {e:#}"),
+        )
+            .into_response();
+    }
+    tracing::info!("devices: paired {} ({})", device.name, device.id);
+    Json(Paired {
+        device_id: device.id,
+        token,
+    })
+    .into_response()
+}
+
+/// `DELETE /api/device/self` — the device asking, unpaired on the phone: its token stops working here too.
+pub async fn forget(State(app): State<Arc<App>>, Extension(device): Extension<Device>) -> Response {
+    remove(&app, &device).await;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// `GET /api/device/capabilities` — what this server offers the device asking: its modules, its limits, and what
+/// the device may do, so the app offers only what will work.
+pub async fn capabilities(
+    State(app): State<Arc<App>>,
+    Extension(device): Extension<Device>,
+) -> Response {
+    let c = &app.config.devices;
+    Json(serde_json::json!({
+        "server": "tonality",
+        "version": env!("CARGO_PKG_VERSION"),
+        "modules": crate::MODULES,
+        "device": { "id": device.id, "name": device.name, "grants": device.grants },
+        "limits": {
+            "upload": c.upload_limit << 20,
+            "device": c.device_limit << 20,
+            "keepDays": c.keep_days,
+        },
+    }))
+    .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Router, body::Body, routing::get};
+    use tower::ServiceExt;
+
+    fn app(dir: &std::path::Path) -> Arc<App> {
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = dir.to_path_buf();
+        App::new(config).unwrap()
+    }
+
+    /// The module's routes and its layer, as `router` mounts them, with a route outside the prefix.
+    fn routes(app: &Arc<App>) -> Router {
+        Router::new()
+            .route("/api/devices/pairings", axum::routing::post(make_pairing))
+            .route("/api/devices", get(list))
+            .route("/api/devices/{id}", axum::routing::delete(revoke))
+            .route(PAIR, axum::routing::post(pair))
+            .route("/api/device/capabilities", get(capabilities))
+            .route("/api/device/self", axum::routing::delete(forget))
+            .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+            .with_state(app.clone())
+    }
+
+    fn request(
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: Option<serde_json::Value>,
+    ) -> Request {
+        let mut r = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("x-forwarded-proto", "https")
+            .header("x-forwarded-for", "203.0.113.7");
+        if let Some(t) = token {
+            r = r.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        }
+        match body {
+            Some(b) => r
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(b.to_string()))
+                .unwrap(),
+            None => r.body(Body::empty()).unwrap(),
+        }
+    }
+
+    async fn json(resp: Response) -> serde_json::Value {
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    async fn code(routes: &Router) -> String {
+        let resp = routes
+            .clone()
+            .oneshot(request("POST", "/api/devices/pairings", None, None))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let v = json(resp).await;
+        assert!(
+            v["link"]
+                .as_str()
+                .unwrap()
+                .starts_with("tonalite://pair?server=")
+        );
+        assert!(v["qr"].as_str().unwrap().starts_with("<svg"));
+        v["code"].as_str().unwrap().to_string()
+    }
+
+    async fn paired(routes: &Router, code: &str) -> Response {
+        routes
+            .clone()
+            .oneshot(request(
+                "POST",
+                PAIR,
+                None,
+                Some(serde_json::json!({ "code": code, "name": "Test phone" })),
+            ))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_code_pairs_once_and_only_the_token_s_hash_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let resp = paired(&routes, &code).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let token = json(resp).await["token"].as_str().unwrap().to_string();
+        assert_eq!(token.len(), 64);
+        // Used once.
+        assert_eq!(
+            paired(&routes, &code).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+        // Neither the token nor the code is anywhere in the state directory.
+        for entry in walk(tmp.path()) {
+            let text = std::fs::read_to_string(&entry).unwrap_or_default();
+            assert!(
+                !text.contains(&token),
+                "the token is in {}",
+                entry.display()
+            );
+            assert!(!text.contains(&code), "the code is in {}", entry.display());
+        }
+        // The token works.
+        let resp = routes
+            .clone()
+            .oneshot(request(
+                "GET",
+                "/api/device/capabilities",
+                Some(&token),
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(json(resp).await["device"]["name"], "Test phone");
+    }
+
+    fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = vec![];
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            if e.path().is_dir() {
+                out.extend(walk(&e.path()));
+            } else {
+                out.push(e.path());
+            }
+        }
+        out
+    }
+
+    #[tokio::test]
+    async fn a_device_unpaired_on_the_phone_is_removed_here() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (v["token"].as_str().unwrap(), v["deviceId"].as_str().unwrap());
+        let forget = |t: Option<&str>| request("DELETE", "/api/device/self", t, None);
+        assert_eq!(routes.clone().oneshot(forget(None)).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(routes.clone().oneshot(forget(Some(token))).await.unwrap().status(), StatusCode::NO_CONTENT);
+        assert!(app.store.get::<Device>(DEVICES, id).await.is_none());
+        assert_eq!(routes.clone().oneshot(forget(Some(token))).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn an_old_code_does_not_pair() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let hash = sha256_hex(&code);
+        let mut p: Pairing = app.store.get(PAIRINGS, &hash).await.unwrap();
+        p.made -= CODE_LIFE.as_secs() + 1;
+        app.store.put(PAIRINGS, &hash, &p).await.unwrap();
+        assert_eq!(
+            paired(&routes, &code).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn the_prefix_wants_a_paired_device_s_token() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let caps = |token: Option<&str>| request("GET", "/api/device/capabilities", token, None);
+        // No token, a token nobody was given.
+        assert_eq!(
+            routes.clone().oneshot(caps(None)).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let wrong = random_hex(32);
+        assert_eq!(
+            routes
+                .clone()
+                .oneshot(caps(Some(&wrong)))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        // A session cookie is not a token.
+        let mut with_cookie = caps(None);
+        with_cookie
+            .headers_mut()
+            .insert(header::COOKIE, "tonality_session=abc".parse().unwrap());
+        assert_eq!(
+            routes.clone().oneshot(with_cookie).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        // A removed device's token stops working.
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap(),
+            v["deviceId"].as_str().unwrap(),
+        );
+        assert_eq!(
+            routes
+                .clone()
+                .oneshot(caps(Some(token)))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let listed = json(
+            routes
+                .clone()
+                .oneshot(request("GET", "/api/devices", None, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(listed[0]["id"], id);
+        assert!(listed[0].get("tokenHash").is_none() && listed[0].get("owner").is_none());
+        let gone = routes
+            .clone()
+            .oneshot(request("DELETE", &format!("/api/devices/{id}"), None, None))
+            .await
+            .unwrap();
+        assert_eq!(gone.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            routes
+                .clone()
+                .oneshot(caps(Some(token)))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn a_device_runs_as_its_person_and_another_person_cannot_remove_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let id = json(paired(&routes, &code).await).await["deviceId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let someone = person::Person {
+            id: "u2".into(),
+            name: String::new(),
+            email: String::new(),
+            api_key: String::new(),
+            storage_label: None,
+        };
+        let routes2 = routes.clone();
+        let path = format!("/api/devices/{id}");
+        let resp = person::run_as(someone, async move {
+            routes2
+                .oneshot(request("DELETE", &path, None, None))
+                .await
+                .unwrap()
+        })
+        .await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        assert!(app.store.get::<Device>(DEVICES, &id).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn plain_http_is_refused_and_failures_are_counted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let mut plain = request("GET", "/api/device/capabilities", None, None);
+        plain
+            .headers_mut()
+            .insert("x-forwarded-proto", "http".parse().unwrap());
+        assert_eq!(
+            routes.clone().oneshot(plain).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        for _ in 0..FAILURES {
+            let r = request("GET", "/api/device/capabilities", Some("nope"), None);
+            assert_eq!(
+                routes.clone().oneshot(r).await.unwrap().status(),
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        // Blocked now, even with a code that would work.
+        let code = code(&routes).await;
+        assert_eq!(
+            paired(&routes, &code).await.status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+
+    #[tokio::test]
+    async fn outside_the_prefix_the_layer_does_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let resp = routes(&app)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/devices")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    /// With Immich sign-in: a device runs as the person who paired it, whoever's cookie comes along; a cookie alone
+    /// never gets in under the prefix; and another person neither sees nor removes it.
+    #[cfg(feature = "immich")]
+    #[tokio::test]
+    async fn with_sign_in_a_device_is_its_person_s_and_a_cookie_is_not_a_token() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        config.immich.url = "http://127.0.0.1:9".into();
+        let app = App::new(config).unwrap();
+        let s = app.signin.as_ref().unwrap();
+        for (sid, user) in [("sa", "ann"), ("sb", "bob")] {
+            let rec = serde_json::json!({
+                "userId": user, "name": user, "email": "", "isAdmin": false,
+                "apiKeySealed": s.seal_key(&format!("key-{user}")), "createdAt": "",
+            });
+            app.store.put("sessions", sid, &rec).await.unwrap();
+        }
+        let whoami = || async {
+            format!(
+                "{}:{}",
+                person::id(),
+                person::current().map(|p| p.api_key).unwrap_or_default()
+            )
+        };
+        let routes = Router::new()
+            .route("/api/devices/pairings", axum::routing::post(make_pairing))
+            .route("/api/devices", get(list))
+            .route("/api/devices/{id}", axum::routing::delete(revoke))
+            .route(PAIR, axum::routing::post(pair))
+            .route("/api/device/whoami", get(whoami))
+            .layer(axum::middleware::from_fn_with_state(
+                app.clone(),
+                crate::signin::layer,
+            ))
+            .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+            .with_state(app.clone());
+        let as_ = |sid: &str, mut r: Request| {
+            r.headers_mut().insert(
+                header::COOKIE,
+                format!("tonality_session={sid}").parse().unwrap(),
+            );
+            r
+        };
+        let made = routes
+            .clone()
+            .oneshot(as_(
+                "sa",
+                request("POST", "/api/devices/pairings", None, None),
+            ))
+            .await
+            .unwrap();
+        let code = json(made).await["code"].as_str().unwrap().to_string();
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap(),
+            v["deviceId"].as_str().unwrap(),
+        );
+        let body = |r: Response| async move {
+            let b = axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap();
+            String::from_utf8(b.to_vec()).unwrap()
+        };
+        // Ann's, with Ann's key, even with Bob's cookie along.
+        let r = routes
+            .clone()
+            .oneshot(as_(
+                "sb",
+                request("GET", "/api/device/whoami", Some(token), None),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(body(r).await, "ann:key-ann");
+        // Ann's cookie without the token.
+        let r = routes
+            .clone()
+            .oneshot(as_("sa", request("GET", "/api/device/whoami", None, None)))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        // Bob sees none and removes none; Ann sees hers.
+        let r = routes
+            .clone()
+            .oneshot(as_("sb", request("GET", "/api/devices", None, None)))
+            .await
+            .unwrap();
+        assert_eq!(json(r).await, serde_json::json!([]));
+        let path = format!("/api/devices/{id}");
+        let r = routes
+            .clone()
+            .oneshot(as_("sb", request("DELETE", &path, None, None)))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        let r = routes
+            .clone()
+            .oneshot(as_("sa", request("GET", "/api/devices", None, None)))
+            .await
+            .unwrap();
+        assert_eq!(json(r).await[0]["id"], id);
+        // Without a session, the editor's side asks to sign in.
+        let r = routes
+            .clone()
+            .oneshot(request("POST", "/api/devices/pairings", None, None))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
+    fn a_device_s_name_is_one_short_line() {
+        assert_eq!(device_name("Léo's\niPhone"), "Léo'siPhone");
+        assert_eq!(device_name("   "), "A device");
+        assert_eq!(device_name(&"x".repeat(100)).len(), 64);
+    }
+}

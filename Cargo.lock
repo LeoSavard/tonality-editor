@@ -5583,6 +5583,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
+
+[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7141,6 +7147,7 @@ dependencies = [
  "hex",
  "lcms2",
  "lcms2-sys",
+ "qrcodegen",
  "reqwest",
  "serde",
  "serde_json",
@@ -7153,6 +7160,7 @@ dependencies = [
  "tonality-raw",
  "tonality-template",
  "tonality-xmp",
+ "tower",
  "tower-http",
  "tracing",
 ]

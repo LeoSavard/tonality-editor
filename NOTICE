@@ -31,6 +31,8 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
 - Compact-ICC-Profiles — Clinton Ingram (CC0-1.0).
 - LittleCMS — Marti Maria Saguer (MIT), compiled in through lcms2-sys and lcms2 (Kornel Lesiński, MIT), only in
   builds with the `proof` module: soft proofing through printer profiles.
+- QR Code generator library (the `qrcodegen` crate) — Project Nayuki (MIT), only in builds with the `devices`
+  module: the QR code a phone scans to pair with the server.
 - exrs (the `exr` crate) — Johannes Vollmer and contributors (BSD-3-Clause): OpenEXR output for HDRIs (the
   `merge` module's tools).
 - wgpu and naga — the wgpu contributors (MIT OR Apache-2.0).

@@ -228,6 +228,7 @@ flowchart LR
   models["Four built-in models<br/>(the larger image)"] --> masks(["Model masks"]) --> sel["Subject, sky, skin, hair,<br/>clothes and depth masks"]
   sel --> depth(["Depth effects"]) --> blur["Lens blur and haze<br/>by distance"]
   weights["Model weights,<br/>from their publishers"] --> addons(["Add-ons"]) --> better["Finer masks or depth"]
+  iphone["Tonalité for iPhone"] --> devices(["Devices"]) --> help["The phone's heavy work<br/>done on this server"]
 ```
 
 | Module | What it adds | What it needs |
@@ -240,6 +241,7 @@ flowchart LR
 | Immich (`immich`) | Sign-in with Immich, opening its photos, sending exports back, sharing from a phone. Turns on Uploads | A running Immich, and its admin API key |
 | Model masks (`masks`) | Subject, sky, skin, hair, clothes and depth masks from four models | The larger image. Best with about 4 GB of free GPU memory; otherwise the models run on the CPU, more slowly |
 | Depth effects (`depth`) | Lens blur and haze by distance | Model masks |
+| Devices (`devices`) | Tonalité for iPhone paired with this server, which then does the phone's heavy work: masks and full-size exports | HTTPS in front, and a rule letting the phone through ([below](#the-phone-app)) |
 
 Two build options are asked separately:
 
@@ -272,6 +274,65 @@ or `tailscale serve`.
 
 Serve it over HTTPS. Browsers only allow WebGPU on secure pages (HTTPS, or `localhost`); without WebGPU the editor
 still works, but the server renders every change, which is slower.
+
+### The phone app
+
+With the Devices module, Tonalité for iPhone can be paired with this server: **Settings → Devices → Connect a phone**
+shows a QR code, the app scans it, and from then on the phone proves who it is with a token of its own. The app
+can't get past a login page, so the proxy in front lets one path through without its login: **`/api/device/`**.
+Tonalité checks every request there itself and refuses any without a paired phone's token
+([DEVICES.md](DEVICES.md)). Everything else keeps the login.
+
+Tonalité also refuses that path over plain HTTP. It learns the scheme and the phone's address from the proxy's
+`X-Forwarded-Proto` and `X-Forwarded-For`, which the proxies below send; it believes them only from this machine or
+its private network. Replace `8080` with the port Tonalité listens on.
+
+**Caddy** (it sends both headers itself):
+
+```caddyfile
+photos.example.com {
+	handle /api/device/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle {
+		# your login here, as before (forward_auth, basic_auth, …)
+		reverse_proxy 127.0.0.1:8080
+	}
+}
+```
+
+**nginx:**
+
+```nginx
+location /api/device/ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    client_max_body_size 512m;    # a large RAW, as [devices] upload_limit allows
+}
+location / {
+    # your login here, as before (auth_request, auth_basic, …)
+    proxy_pass http://127.0.0.1:8080;
+}
+```
+
+**Traefik:** a second router for the same host with `PathPrefix(`/api/device/`)` added to its rule, a higher
+`priority`, and none of the login middlewares. Traefik sends both headers itself.
+
+**Cloudflare Tunnel with Access:** in Zero Trust → Access → Applications, add a self-hosted application for
+`photos.example.com/api/device/` with one policy, action *Bypass*, include *Everyone*. A more specific path takes
+precedence, so the rest of the host keeps its policy.
+
+**`tailscale serve`:** nothing to add. The phone needs Tailscale on it, and pairs with the same code.
+
+If the QR code shows an address the phone can't reach (the page was opened by a local address), set the one it
+should use:
+
+```toml
+[devices]
+public_url = "https://photos.example.com"
+```
 
 ## What each way needs
 

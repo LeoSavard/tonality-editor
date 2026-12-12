@@ -25,3 +25,13 @@ mount = "/mnt/archive/photos"
 [lensfun]
 enabled = true
 refresh_days = 30
+
+# Tonalité for iPhone, paired with this server (module `devices`; docs/INSTALL.md, "The phone app").
+# [devices]
+# The address the phone reaches this server at, put in the pairing QR code. Unset: the one the editor was opened at.
+# public_url = "https://photos.example.com"
+# The largest photo a phone may send, and what one phone's photos may take together, in megabytes.
+# upload_limit = 512
+# device_limit = 8192
+# Days a phone's photo is kept after its last use.
+# keep_days = 7

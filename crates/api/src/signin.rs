@@ -105,6 +105,18 @@ fn load_secret(state_dir: &std::path::Path) -> Result<[u8; 32]> {
     Ok(key)
 }
 
+/// A paired device keeps its person's Immich API key sealed as a session keeps it (module `devices`).
+#[cfg(feature = "devices")]
+impl SignIn {
+    pub(crate) fn seal_key(&self, key: &str) -> String {
+        seal(&self.secret, key)
+    }
+
+    pub(crate) fn open_key(&self, sealed: &str) -> Option<String> {
+        open(&self.secret, sealed)
+    }
+}
+
 fn seal(secret: &[u8; 32], plain: &str) -> String {
     let cipher = ChaCha20Poly1305::new(secret.into());
     let mut nonce = [0u8; 12];
@@ -175,6 +187,12 @@ pub async fn layer(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
     let Some(s) = app.signin.as_ref() else {
         return next.run(req).await;
     };
+    // A device's routes (module `devices`): its token, checked by `devices::layer` before this, says who it runs
+    // as. A session cookie never admits a request there, nor changes whose it is.
+    #[cfg(feature = "devices")]
+    if req.uri().path().starts_with(crate::devices::PREFIX) {
+        return next.run(req).await;
+    }
     let (parts, body) = req.into_parts();
     let person = person_from(&parts, &app, s).await;
     let path = parts.uri.path().to_string();
