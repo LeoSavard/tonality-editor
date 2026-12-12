@@ -11,6 +11,8 @@ mod copies;
 pub mod devices;
 pub mod export;
 mod folders;
+#[cfg(feature = "devices")]
+pub mod footage;
 pub(crate) mod hooks;
 #[cfg(feature = "immich")]
 pub mod immich;
@@ -1163,7 +1165,20 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         .route("/api/devices/{id}", axum::routing::delete(devices::revoke))
         .route(devices::PAIR, axum::routing::post(devices::pair))
         .route("/api/device/capabilities", get(devices::capabilities))
-        .route("/api/device/self", axum::routing::delete(devices::forget));
+        .route("/api/device/self", axum::routing::delete(devices::forget))
+        // Footage into the videos folder: pieces of any size, streamed to disk.
+        .route(
+            "/api/device/footage/uploads",
+            axum::routing::post(footage::start),
+        )
+        .route(
+            "/api/device/footage/uploads/{id}",
+            get(footage::status)
+                .patch(footage::append)
+                .delete(footage::cancel)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+        )
+        .route("/api/device/footage/take", get(footage::take));
     api
 }
 

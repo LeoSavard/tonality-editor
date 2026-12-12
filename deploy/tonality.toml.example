@@ -33,5 +33,10 @@ refresh_days = 30
 # The largest photo a phone may send, and what one phone's photos may take together, in megabytes.
 # upload_limit = 512
 # device_limit = 8192
-# Days a phone's photo is kept after its last use.
+# Days a phone's photo is kept after its last use (and an unfinished upload of footage).
 # keep_days = 7
+# The videos folder: takes a phone records (Tonalité NLE's camera) arrive here, filed by day and take. Unset: none.
+# videos = "/videos"
+# The largest file of footage, and what the videos folder's disk keeps free, in gigabytes.
+# footage_limit = 256
+# videos_reserve = 20

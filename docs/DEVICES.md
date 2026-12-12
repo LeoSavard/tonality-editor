@@ -139,6 +139,45 @@ untouched. The phone's renders are held to this editor's within its parity bound
 a case in the phone app's evidence. When the phone can't render a field an edit uses, it shows the edit as this
 editor does: not at all, with a panel that names what is missing.
 
+## Footage
+
+*Asked by the owner on 2026-12-12: footage from Tonalité NLE's camera (LeoSavard/tonality-nle, OpenGateLab for now)
+goes into a videos folder on the server. Built: `crates/api/src/footage.rs`.*
+
+Tonalité NLE records the iPhone's open gate as the sensor's mosaic and develops it later, on the phone or on a
+workstation. Its takes are large (a minute of the mosaic at 400 Mbit/s is 3 GB) and belong on the server, beside the
+rest of the owner's footage, where Tonalité NLE's server reads them. This module gives them a door: the same pairing,
+the same token, the same prefix and its limits.
+
+- **Where they go:** `[devices] videos`, a folder of its own, never a photo root. A file is filed as
+  `<videos>/<yyyy>/<yyyy-mm-dd>/<take>/<name>`: the day the phone says it was recorded, then the take's own folder
+  as the phone names it (`run-20261212-114726-camera-60-mosaic-400/take-01`, up to four segments), then the file
+  (`mosaic.mov`, `mosaic.json`, `developed.mov`, …). A take's files stay together, as the phone wrote them.
+- **Names:** letters, digits, `.`, `_` and `-`, none starting with a dot; anything else is refused, so nothing can
+  be written outside the folder.
+- **Resumable:** a phone's connection comes and goes, and a take is tens of gigabytes. Each file is sent in pieces
+  (64 MB suggested), each one appended where the file stands. Asked again after an interruption, even after the app
+  was closed, the server answers how much it has, and the phone sends the rest. An upload left unfinished is
+  removed after `keep_days`.
+- **Checked:** the phone gives the whole file's SHA-256 at the start. The last piece is checked against it before
+  the file is filed; a file that does not match is thrown away, never filed. Until then it waits in
+  `<videos>/.incoming/`, on the same disk, so filing it is a rename.
+- **Room:** a file larger than `footage_limit` (256 GB) is refused, and so is one that would leave the disk with
+  less than `videos_reserve` (20 GB) free, before a byte is sent.
+- **Already there:** a file filed under the same take and name with the same size is answered as done; one of
+  another size is a conflict, never overwritten.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/device/footage/uploads` | `{ take, name, size, sha256, day }`: the upload's id and how much is here (`201` new, `200` resumed or done) |
+| GET | `/api/device/footage/uploads/{id}` | How much is here |
+| PATCH | `/api/device/footage/uploads/{id}` | A piece, at `Upload-Offset` (else `409` with where the file stands); the last one files it (`422` if its SHA-256 differs) |
+| DELETE | `/api/device/footage/uploads/{id}` | Give up an upload: what arrived is removed |
+| GET | `/api/device/footage/take?day=…&take=…` | The files of a take filed here, with their sizes |
+
+`/api/device/capabilities` says whether this server takes footage (`footage.videos`), the largest file and the piece
+size. A device sees only its own uploads. Tonalité never opens the files: no probe, no proxy, no sidecar.
+
 ## On the phone
 
 - **Settings → Your server.** Scan the code. Set *Wi-Fi only* (on by default) and what may be sent. See the
@@ -154,6 +193,8 @@ editor does: not at all, with a panel that names what is missing.
 
 1. **The module:** pairing, tokens, the prefix and its layer, Settings → Devices, and the proxy rules in INSTALL.md.
    Built (`crates/api/src/devices.rs`, `web/src/lib/modules/devices/`, `devices-smoke.mjs`).
+   - **Footage** into the videos folder, for Tonalité NLE's camera ("Footage", above). Built
+     (`crates/api/src/footage.rs`).
 2. **Masks:** claims, uploads and masks.
 3. **Exports:** exports from an edit, then batches.
 4. **Library mode:** a grant of its own.
@@ -168,5 +209,8 @@ editor does: not at all, with a panel that names what is missing.
   nothing. An upload whose SHA-1 differs is refused and leaves nothing behind. Uploads expire and stay within the
   limits.
 - **Exports from an edit** match an export of the same edit saved as a sidecar, pixel for pixel.
+- **Footage.** Pieces resume where the file stands, a piece at the wrong offset is refused with that offset, the last
+  piece files the file by day and take, a file whose SHA-256 differs is thrown away, a name that would leave the
+  folder is refused, a filed file is answered as done (`devices.rs`'s test `footage_arrives_in_pieces_…`).
 - **A smoke script** (`devices-smoke.mjs`) pairs a device, uploads a RAW, fetches its sky mask and an export, and
   revokes it.

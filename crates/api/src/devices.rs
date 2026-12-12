@@ -53,8 +53,15 @@ pub struct DevicesConfig {
     pub upload_limit: u64,
     /// What one device's uploads may take together, in megabytes. Past it, the oldest go.
     pub device_limit: u64,
-    /// Days an upload is kept after its last use.
+    /// Days an upload is kept after its last use, and a footage upload left unfinished.
     pub keep_days: u64,
+    /// The videos folder (docs/DEVICES.md, "Footage"): takes a phone records arrive here, filed by day and take, for
+    /// Tonalité NLE's server to read. Unset: no footage is taken.
+    pub videos: Option<std::path::PathBuf>,
+    /// The largest file of footage, in gigabytes: a 20-minute take of the open gate's mosaic is about 60.
+    pub footage_limit: u64,
+    /// Gigabytes the videos folder's disk keeps free: a file that would leave less is refused before it is sent.
+    pub videos_reserve: u64,
 }
 
 impl Default for DevicesConfig {
@@ -64,6 +71,9 @@ impl Default for DevicesConfig {
             upload_limit: 512,
             device_limit: 8 << 10,
             keep_days: 7,
+            videos: None,
+            footage_limit: 256,
+            videos_reserve: 20,
         }
     }
 }
@@ -81,7 +91,7 @@ pub struct Devices {
 impl Devices {
     /// Makes the module's folders in the state directory.
     pub fn new(state_dir: &std::path::Path) -> anyhow::Result<Self> {
-        for kind in [DEVICES, TOKENS, PAIRINGS] {
+        for kind in [DEVICES, TOKENS, PAIRINGS, crate::footage::FOOTAGE] {
             std::fs::create_dir_all(state_dir.join(kind))?;
         }
         Ok(Self::default())
@@ -644,6 +654,7 @@ pub async fn capabilities(
             "device": c.device_limit << 20,
             "keepDays": c.keep_days,
         },
+        "footage": crate::footage::capabilities(&app),
     }))
     .into_response()
 }
@@ -734,6 +745,224 @@ mod tests {
             .unwrap()
     }
 
+    /// A piece of footage: `PATCH` at `offset`.
+    fn piece(id: &str, token: &str, offset: u64, bytes: &[u8]) -> Request {
+        Request::builder()
+            .method("PATCH")
+            .uri(format!("/api/device/footage/uploads/{id}"))
+            .header("x-forwarded-proto", "https")
+            .header("x-forwarded-for", "203.0.113.7")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(crate::footage::OFFSET, offset.to_string())
+            .body(Body::from(bytes.to_vec()))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn footage_arrives_in_pieces_resumes_and_is_filed_by_day_and_take() {
+        use crate::footage;
+        let tmp = tempfile::tempdir().unwrap();
+        let videos = tmp.path().join("videos");
+        std::fs::create_dir_all(&videos).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        let app = App::new(config).unwrap();
+        let routes = Router::new()
+            .route("/api/devices/pairings", axum::routing::post(make_pairing))
+            .route(PAIR, axum::routing::post(pair))
+            .route("/api/device/capabilities", get(capabilities))
+            .route(
+                "/api/device/footage/uploads",
+                axum::routing::post(footage::start),
+            )
+            .route(
+                "/api/device/footage/uploads/{id}",
+                get(footage::status)
+                    .patch(footage::append)
+                    .delete(footage::cancel),
+            )
+            .route("/api/device/footage/take", get(footage::take))
+            .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+            .with_state(app.clone());
+        let code = code(&routes).await;
+        let token = json(paired(&routes, &code).await).await["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let caps = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "GET",
+                    "/api/device/capabilities",
+                    Some(&token),
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(caps["footage"]["videos"], true);
+
+        let file: Vec<u8> = (0..100_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let sha = hex::encode(Sha256::digest(&file));
+        let take = "run-20261212-114726-camera-60-mosaic-400/take-01";
+        let new = serde_json::json!({ "take": take, "name": "mosaic.mov", "size": file.len(), "sha256": sha, "day": "2026-12-12" });
+        let resp = routes
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/api/device/footage/uploads",
+                Some(&token),
+                Some(new.clone()),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let v = json(resp).await;
+        let id = v["id"].as_str().unwrap().to_string();
+        assert_eq!(v["offset"], 0);
+
+        // A first piece, then one at the wrong offset (refused, with where the file stands).
+        let resp = routes
+            .clone()
+            .oneshot(piece(&id, &token, 0, &file[..40_000]))
+            .await
+            .unwrap();
+        assert_eq!(json(resp).await["offset"], 40_000);
+        let resp = routes
+            .clone()
+            .oneshot(piece(&id, &token, 10, &file[10..20]))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        assert_eq!(json(resp).await["offset"], 40_000);
+
+        // Asked again (the phone was closed): the same upload, where it stopped.
+        let resp = routes
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/api/device/footage/uploads",
+                Some(&token),
+                Some(new.clone()),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let v = json(resp).await;
+        assert_eq!(
+            (v["id"].as_str().unwrap(), v["offset"].as_u64().unwrap()),
+            (id.as_str(), 40_000)
+        );
+
+        // The rest: checked and filed.
+        let resp = routes
+            .clone()
+            .oneshot(piece(&id, &token, 40_000, &file[40_000..]))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let v = json(resp).await;
+        assert_eq!(v["done"], true);
+        assert_eq!(v["path"], format!("2026/2026-12-12/{take}/mosaic.mov"));
+        let filed = videos.join("2026/2026-12-12").join(take).join("mosaic.mov");
+        assert_eq!(std::fs::read(&filed).unwrap(), file);
+        assert_eq!(
+            std::fs::read_dir(videos.join(".incoming")).unwrap().count(),
+            0
+        );
+
+        // Filed: nothing more to send, and the take lists it.
+        let v = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "POST",
+                    "/api/device/footage/uploads",
+                    Some(&token),
+                    Some(new),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(v["done"], true);
+        let v = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "GET",
+                    &format!("/api/device/footage/take?day=2026-12-12&take={take}"),
+                    Some(&token),
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(v["files"][0]["name"], "mosaic.mov");
+        assert_eq!(v["files"][0]["size"], file.len());
+
+        // A file that does not match its hash is thrown away, never filed.
+        let bad = serde_json::json!({ "take": take, "name": "frames.csv", "size": 10, "sha256": "0".repeat(64), "day": "2026-12-12" });
+        let id = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "POST",
+                    "/api/device/footage/uploads",
+                    Some(&token),
+                    Some(bad),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let resp = routes
+            .clone()
+            .oneshot(piece(&id, &token, 0, b"0123456789"))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            !videos
+                .join("2026/2026-12-12")
+                .join(take)
+                .join("frames.csv")
+                .exists()
+        );
+        assert_eq!(
+            std::fs::read_dir(videos.join(".incoming")).unwrap().count(),
+            0
+        );
+
+        // Names that would leave the folder are refused; so is a request without a token.
+        let escape = serde_json::json!({ "take": "../etc", "name": "x", "size": 1, "sha256": "0".repeat(64), "day": "2026-12-12" });
+        let resp = routes
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/api/device/footage/uploads",
+                Some(&token),
+                Some(escape),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        let resp = routes
+            .clone()
+            .oneshot(piece(&id, "nope", 0, b"x"))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
     #[tokio::test]
     async fn a_code_pairs_once_and_only_the_token_s_hash_is_kept() {
         let tmp = tempfile::tempdir().unwrap();
@@ -793,12 +1022,34 @@ mod tests {
         let routes = routes(&app);
         let code = code(&routes).await;
         let v = json(paired(&routes, &code).await).await;
-        let (token, id) = (v["token"].as_str().unwrap(), v["deviceId"].as_str().unwrap());
+        let (token, id) = (
+            v["token"].as_str().unwrap(),
+            v["deviceId"].as_str().unwrap(),
+        );
         let forget = |t: Option<&str>| request("DELETE", "/api/device/self", t, None);
-        assert_eq!(routes.clone().oneshot(forget(None)).await.unwrap().status(), StatusCode::UNAUTHORIZED);
-        assert_eq!(routes.clone().oneshot(forget(Some(token))).await.unwrap().status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            routes.clone().oneshot(forget(None)).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            routes
+                .clone()
+                .oneshot(forget(Some(token)))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
         assert!(app.store.get::<Device>(DEVICES, id).await.is_none());
-        assert_eq!(routes.clone().oneshot(forget(Some(token))).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            routes
+                .clone()
+                .oneshot(forget(Some(token)))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
     }
 
     #[tokio::test]
