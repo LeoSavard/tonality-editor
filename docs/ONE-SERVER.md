@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 *Planned 2026-12-12 at the owner's word, and answered by the owner the same day ("Decided by the owner", at the end).
-Not built. One question is still open.*
+Not built.*
 
 The owner asked for Tonalité for iPhone and Tonalité NLE's iPhone app to become **one app**, talking to **one
 server**, and for Tonalité and Tonalité NLE's server to become **one program**. This repository and
@@ -23,8 +23,8 @@ half is tonalite-ios's docs/ONE-APP.md.
   videos folder, DEVICES.md "Footage") and video.
 - **Video as a module in three parts, each opt-in:**
   - **the camera**, lab and all;
-  - **the editor**, basic, for most uses;
-  - **the advanced formats**: the ProRes RAW decoder, HEVC, and the rest.
+  - **the editor**, basic, for most uses, reading the iPhone's HEVC;
+  - **the advanced formats**: the ProRes RAW decoder, HEVC encoding, and the rest.
 
   The owner's own server builds all three.
 - **Everything comes:** the research (published), the clean-room record, the ProRes RAW specification and the decoder.
@@ -80,8 +80,8 @@ one. `full` lists all three, and the owner's server is built with `full`.
 | Part | Feature | What it holds | Needs |
 |---|---|---|---|
 | **The camera** | `video-camera` | What the server does for the phone's camera: a take's mosaic developed at full size on the GPU (`tonality-capture`, from `nle-develop`), written beside the mosaic, with progress for the phone; the take's status for the phone's marks; the lab's server side (the develop's measurements, `tonality-dev take …`). The research behind it is OPEN-GATE.md. | `devices` (the phone's pairing and footage intake) |
-| **The editor** | `video-editor` | The prototype, grown: footage roots, probe, content keys, proxies, thumbnails, projects (the storyline), exports, the `/video` page; takes from the videos folder listed as clips. Basic, for most uses. | ffmpeg, run as a separate program (below) |
-| **The advanced formats** | `video-formats` | What needs our own decoders or carries its own consequences: **ProRes RAW** through our clean-room decoder and Tonalité's RAW ingest (preview, proxies, exports graded as a photo is), **HEVC** (decode and encode; the iPhone's HLG and the proxies), Apple Log and Apple Log 2, and later CinemaDNG and MCRAW (NLE PLAN.md §4.7). | `video-editor` |
+| **The editor** | `video-editor` | The prototype, grown: footage roots, probe, content keys, proxies, thumbnails, projects (the storyline), exports, the `/video` page; takes from the videos folder listed as clips. Basic, for most uses: it **decodes HEVC**, so it reads the iPhone's own footage (the owner, 2026-12-12). | ffmpeg, run as a separate program (below) |
+| **The advanced formats** | `video-formats` | What needs our own decoders or carries its own consequences: **ProRes RAW** through our clean-room decoder and Tonalité's RAW ingest (preview, proxies, exports graded as a photo is), **HEVC encoding** (HEVC proxies and exports; the editor alone makes them in AV1 or H.264), Apple Log and Apple Log 2, and later CinemaDNG and MCRAW (NLE PLAN.md §4.7). | `video-editor` |
 
 The camera and the editor stand alone. A server with only the camera develops takes for the phone without listing
 them as clips. A server with only the editor cuts footage without the phone's camera. The advanced formats add to
@@ -183,9 +183,10 @@ the photo editor). **The phone, the web and the server must agree on colour and 
 
 - **ffmpeg** is run as a separate program and never linked, for the camera (it writes the developed movie) and the
   editor (probe, proxies, exports). The published image's ffmpeg is an LGPL build (no `--enable-gpl`, no
-  `--enable-nonfree`, no x264 or x265), with its licence in `/usr/share/doc/tonality/`. Codecs with patent pools (HEVC)
-  are enabled in that build only with `video-formats`, the consequence a person accepts by ticking it. The core image
-  is unchanged.
+  `--enable-nonfree`, no x264 or x265), with its licence in `/usr/share/doc/tonality/`. HEVC **decoding** is in every
+  build with the editor, since the iPhone records HEVC; the installer says the editor carries HEVC's patent pools.
+  HEVC **encoding** (the GPU's encoders through ffmpeg) is enabled only with `video-formats`. The core image is
+  unchanged.
 - **ProRes RAW's patents.** The clean-room method answers copyright, not patents (the specification, §1). The decoder
   sits in the advanced formats, opt-in, so a person who ticks it accepts that too.
 - **The GPU's video engines.** NVENC and NVDEC need `video` in `NVIDIA_DRIVER_CAPABILITIES` (today
@@ -227,8 +228,8 @@ owner. The app's steps (ONE-APP.md) are named where they meet these.
 | 2 | **The clean room and the decoder.** The register, the rules and the specification under `docs/clean-room/`; the decoder as `crates/prores-raw`, with its history from both repositories | `cargo test -p tonality-prores-raw` passes in the dev container (the fixture tests skip when the fixtures are absent, as now); `cargo deny` passes |
 | 3 | **Shaders and the MSL generator**, with CLAUDE.md's carried-over rules | `cargo test --workspace` passes; `tonality-dev msl` writes kernels identical to the ones in NLEKit today (compared byte for byte); NLE's parity example passes on wgpu |
 | 4 | **The camera part.** `tonality-capture` and `tonality-dev take`; feature `video-camera` with its options entry | a drawn take develops to the same frames as `nle-develop` at the source commit |
-| 5 | **The editor part.** `crates/video` from `crates/nle`, feature `video-editor`, `/video`, ffmpeg in the image, its smoke script | the owner's day of iPhone, ZV-1 and D5 footage proxies and plays from the one server, and the separate `nle serve` container can go |
-| 6 | **The advanced formats.** Feature `video-formats`: HEVC in the image's ffmpeg; ProRes RAW through the decoder and Tonalité's RAW ingest, in the library, proxies and exports | a ProRes RAW clip from the iPhone 17 Pro previews, proxies and exports from the one server |
+| 5 | **The editor part.** `crates/video` from `crates/nle`, feature `video-editor`, `/video`, ffmpeg (with HEVC decoding) in the image, its smoke script | the owner's day of iPhone, ZV-1 and D5 footage proxies and plays from the one server, and the separate `nle serve` container can go |
+| 6 | **The advanced formats.** Feature `video-formats`: HEVC encoding in the image's ffmpeg; ProRes RAW through the decoder and Tonalité's RAW ingest, in the library, proxies and exports | a ProRes RAW clip from the iPhone 17 Pro previews, proxies and exports from the one server |
 | 7 | **Takes from the phone.** The videos folder as a footage root; a take folder as one clip; `/api/device/video/take` | a take uploaded from the phone (ONE-APP.md) plays at `/video`, and the phone's marks read "Phone and server" |
 | 8 | **The develop on the server.** A worker job through `tonality-capture`; `developed-full.mov` beside the mosaic, written under a temporary name and renamed when whole, carrying the take's date; progress for the phone | the app's Develop → On my server gives the full-size take back, sorted next to its mosaic |
 | 9 | **The editor's operations and parity.** The timeline's model and operations as the phone reads them; the parity cases across wgpu, the browser and the phone's Metal | the phone's render of a cut matches the server's export within the bounds |
@@ -258,9 +259,5 @@ Steps 1 to 4 need no GPU beyond the software renderer. Step 5 needs the owner's 
 | 4 | The ProRes RAW decoder and the clean-room material | **They come too**: "they have served their purpose and it's now an interesting legacy". The decoder is the advanced formats' ProRes RAW |
 | 5 | The open-gate research | **Published** |
 | 6 | The phone's video editor | **Native, with the same math and operations as the web's.** The two must agree on colour and on the renders that come out |
+| 7 | HEVC: in the editor or the advanced formats? | **Decoding in the editor**, so it reads the iPhone's footage; encoding stays in the advanced formats |
 
-## Still open
-
-| # | Question | Recommended |
-|---|---|---|
-| 7 | iPhone clips are HEVC. With HEVC in the advanced formats, a server with the editor alone can't read the phone's own footage. Is that intended, or should HEVC **decoding** be in the editor, with HEVC encoding and the RAW decoder in the advanced formats? | **HEVC decoding in the editor**, so "most uses" includes the iPhone's footage. The patent consequence is then the editor's to accept, and it says so at install. If you prefer your split as it stands, the editor alone reads H.264, ProRes, AV1 and the rest |

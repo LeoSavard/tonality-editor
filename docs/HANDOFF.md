@@ -30,7 +30,7 @@ for Tonalité and Tonalité NLE's server to become one program, carried by this 
 camera, the editor, the advanced formats), and the owner's server builds all three. The open-gate research, the
 clean-room record and the ProRes RAW decoder come too. Each piece arrives with its history in a pull request of its
 own, starting with the research. The app's half is tonalite-ios's docs/ONE-APP.md. The owner answered the plan's
-questions the same day; one is still open (HEVC decoding in the editor or in the advanced formats). Nothing is built.
+questions the same day, HEVC decoding in the editor among them. Nothing is built.
 
 ## Devices: the phone app paired with this server (2026-12-07), branch `devices-module`
 
