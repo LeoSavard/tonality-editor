@@ -1318,6 +1318,36 @@ correction, "A grey map at full size"). The grey map is the sensels only approxi
 on the colour, which is the chroma's half size after its own rounding, so the mosaic could not be had back exactly.
 It is the next step if a picture any player shows in colour matters more than an exact mosaic.
 
+### The develop killed for its memory (2026-12-12)
+
+The owner queued plans for the night; the app closed while developing. It was iOS ending it for its memory, not a
+crash of the code: the phone's report (`JetsamEvent`, 22:31) gives OpenGateLab 3,577 MB, in front, ended at its
+per-process limit. The app's log shows the same twice that evening: each time the first take of the develop finished
+and the second was ended part-way (between frames 600 and 1,200 of a 60-frame take, and 300 and 600 of a 30-frame
+one), and each time, opened again, the develop went on from its last segment and finished. The plan running ("anywhere",
+at its develop step) and the queue behind it were lost: they were kept only in memory.
+
+**Why.** On the phone the GPU's memory is the app's. A develop at full size holds about 1.2 GB of textures, freed when
+it ends; but each take also left behind a texture of the developed frame's size (100 MB at full size, 25 at half),
+kept alive by objects waiting in an autorelease pool that nothing drained: the queue develops take after take in one
+long task, and a plan runs all its steps in another. Recording, the quality check and each take added to it until the
+app reached its limit. On the Mac, `opengate-develop develop-take --repeat 3` (the take developed three times in one
+process) shows it:
+
+| | GPU memory left after each develop (MB) | Peak footprint, 150 and 600 frames (MB) |
+|---|---|---|
+| Before | 112, 214, 316 (full size); 27, 52, 78 (half) | 196, 214 |
+| With the pools | 10, 10, 10 (full size, finished or stopped) | 214, 200 |
+
+**What changed.** The develop drains a pool of its own for each take and for each frame (`MosaicDevelop.run`), the
+quality check one for each take, and the plan one for each step. With less than a gigabyte left before iOS's limit
+(`os_proc_available_memory`), the develop keeps one frame on the GPU instead of three. The plan running and the queue
+are kept in `Documents/autopilot/state.json`: if the app is closed in the middle of a plan, the main screen says at
+which step and offers to go on from there (the develop's own checkpoints still apply), then the queue.
+
+The plan "anywhere", which the app had been ended in the middle of, ran again on the phone with the fix: its three
+takes, the quality check and the develop of the three went through (results below, "The plans of 2026-12-12").
+
 ### How iOS gives an app the camera
 
 All of it is AVFoundation, apart from ARKit. These are the ways to call it, from the most done for the app to the
@@ -1368,13 +1398,27 @@ the app is now built around it. The main screen has:
 |---|---|
 | Status | heat, battery and charging, free space where the takes go, refreshed every 5 seconds |
 | Where the takes go | "This iPhone" (the app's Documents, seen in the Files app under On My iPhone, OpenGateLab: only since 2026-12-11, when `UIFileSharingEnabled` moved into the Info.plist, which Xcode had left out as a build setting) or a folder the user picks (the SSD); checked again each time the app comes back, so an unplugged SSD is noticed before a take |
-| Plan | while a plan runs: its step, a prompt with Continue when it asks for something, Stop |
+| Plan | while a plan runs: its step, a prompt with Continue when it asks for something, Stop; after the app was closed in the middle of one (since 2026-12-12), Interrupted plan: the step it stopped at, Go on from there, or Discard |
 | Developing | the develop under way: take, frames, progress |
 | Camera | the recorder as a camera, with the capture stage by default; the screen shows the camera's own preview between and during takes, and a bar of the camera's controls (shutter, ISO, white balance, focus, frame rate and the rate it plays at, the turn) |
 | Develop | the takes not yet developed: one, or all; the movies developed, newest first, each with Share (to Photos, AirDrop or Files) |
 | Tests | the plans, each with its time and space estimated, and Run; Import a plan (a JSON file from the Files app); the single tests below |
 | Results | every plan's and run's folder: its summary in plain lines, and Share logs (a zip of everything but the movies, for Mail, AirDrop or Files); Share the app's log (every line, with the time of day, across launches and crashes; each zip has it too, as `app-log.txt`) |
 | Settings | the few that matter (the capture stage, frame rate and the rate it plays at, the mosaic's rate and arrangement, sound; the camera's controls; the developed movie's codec and rate, and whether to delete the mosaic once developed); everything else under Lab settings |
+
+**How it looks (since 2026-12-12).** The app follows Tonalité's style guide (`docs/STYLE.md` in
+`LeoSavard/tonality-editor`) and the decisions tonalite-ios took from it, in `OpenGateLab/Style.swift`: the picture
+first, with one action that clears everything else from it; neutral greys (a ground of #3a3a3a, panels of #444444)
+so that nothing on the screen tints how the picture is judged; one accent, the pick blue (#8fb3e8), for what is
+chosen or under way, and red only for recording and errors; controls 36 points high with a 44-point target, slider
+rows of 56; squircles for controls, round only for marks; nothing smaller than 12 points; words that say what
+something is, rather than abbreviations.
+
+| Screen | What changed |
+|---|---|
+| Camera | the picture on the neutral ground, nothing over it but one chip (recording and its time, or Standby; AE/AF held) and the eye at the top right, which leaves the picture alone (the record button stays); under it, the waveforms, the exposure slider, the controls' bar and one line (time left at this rate, battery, the phone's heat), whose info button shows the recorder's full figures instead and is remembered; at the bottom, Close (or Stop plan), the record button (a squircle with a red dot, a square while recording, which VoiceOver names) and the takes so far |
+| The controls' bar | each chip one line, the control's name and its value (Shutter 180°, ISO auto…); the chip whose panel is open, and the value chosen in a panel, in the pick blue |
+| Main, Tests, Settings, Results | the neutral ground and panels; Camera is the one wide button; the interrupted plan; the log's lines in the muted grey |
 
 The last lines of the log stay at the bottom. The plans that need no particular place:
 
