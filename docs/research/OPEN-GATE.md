@@ -1348,6 +1348,39 @@ which step and offers to go on from there (the develop's own checkpoints still a
 The plan "anywhere", which the app had been ended in the middle of, ran again on the phone with the fix: its three
 takes, the quality check and the develop of the three went through (results below, "The plans of 2026-12-12").
 
+### The plans of 2026-12-12
+
+Four plans one after another, started from the Mac at 23:35 with the build that has the fix above: the phone set
+down on its charger, screen on, in a dim room. The camera's gain was 12 (night: the whole picture within about 40 DN
+of black, magnified twelve times by the develop), so these are the night's figures; the takes went to the SSD. The
+phone's reports hold no memory kill after the fix was installed.
+
+**`anywhere`** (15 minutes). Every take kept 30 frames a second with nothing dropped, and the encoder gave the rate
+asked to within 1 %:
+
+| Take | Rate used | Luma, mean / RMS (output codes) | Luma over 8 | Chroma, mean / RMS | Grey, RMS (sensels; curve steps) |
+|---|---|---|---|---|---|
+| 400 asked | 401.9 Mbit/s | 6.82 / 9.94 | 27.7 % | 1.96 / 2.80 | 0.44; 1.09 |
+| 250 asked | 252.0 Mbit/s | 9.31 / 12.87 | 40.5 % | 2.77 / 3.85 | 0.68; 1.65 |
+| 150 asked | 151.9 Mbit/s | 10.50 / 14.65 | 44.1 % | 3.02 / 4.20 | 0.79; 1.90 |
+
+At night the codec's loss in the mosaic stays under the sensor's own noise (about 1 DN at black at this gain, "12
+bits in 10"): 0.44 DN at 400 Mbit/s, 0.79 at 150. In the developed picture it looks larger, since the develop
+multiplies everything, the noise and the codec's error alike, by twelve. By day, 65 Mbit/s lost 1.42 curve steps in
+the grey map ("The mosaic as a picture"); at night 150 lose 1.90: noise costs bits, and the rate matters more at
+night.
+
+| Develop, full size | Frames | Speed | Thermal | Frames at once | Movie |
+|---|---|---|---|---|---|
+| The three 20 s takes, one after another | 604–613 each | 38.9, 36.4, 34.9 fps | nominal | 3 | 396–406 MB each, 155–159 Mbit/s |
+| The 5-minute take, straight after recording it | 9,025 | 24.2 fps (30.5 for the first 40 s, then 24–25) | fair, then serious after 80 s | 3, then 2 when serious | 5.9 GB |
+
+The 5-minute take: 9,025 of 9,025 frames written at 30.0 frames a second and 401 Mbit/s, fair throughout, the app's
+footprint at most 472 MB, packing 1.8 ms a frame on the GPU. Its develop took 6 min 14 s, a quarter longer than the
+take, the phone serious for four fifths of it. Nobody left the app, so what iOS allows in the background is still
+unanswered. **Charging:** the phone was on its charger throughout and still went from 35 % to 30 % during that
+develop: hot and working, it drew more than the charger gave.
+
 ### How iOS gives an app the camera
 
 All of it is AVFoundation, apart from ARKit. These are the ways to call it, from the most done for the app to the
