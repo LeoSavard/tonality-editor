@@ -217,7 +217,7 @@ a still button. Nothing in the pipeline changes.
 | 1 | This plan | the owner has read it |
 | 2 | `OpenGateKit` split into the four libraries, the tool and the app on top: done 2026-12-10, as `ios/NLEKit` | everything builds; the tool's frames identical to the bit before and after |
 | 3 | Uniforms filled by name from `kernels.json`: done 2026-12-10 | no offset left in Swift; frames identical to the bit |
-| 4 | The recorder, the develop queue, the motion sidecars and the camera and Develop screens moved from the app into `NLECapture`, the lab's instrumentation behind an observer. Begun 2026-12-10: the sidecars, the develop stage and its screen are in; the recorder is next (below) | OpenGateLab is the lab alone; the plans run as before on the phone |
+| 4 | The recorder, the develop queue, the motion sidecars and the camera and Develop screens moved from the app into `NLECapture`, the lab's instrumentation behind an observer. Begun 2026-12-10: the sidecars, the develop stage and its screen are in; the recorder is next (below) | the recorder is `NLECapture`'s, the lab's code apart from it (OpenGateLab becomes the app, with the lab inside it: APP.md); the plans run as before on the phone |
 | 5 | Tonalité: the ingest from a GPU texture at a given clip level: [pull request #36](https://github.com/LeoSavard/tonality-editor/pull/36), opened 2026-12-10 | its pull request open, its tests passing |
 | 6 | `nle`: take folders as clips (the core reads them: done 2026-12-10); feature `capture`, developed on the server | a take recorded on the phone plays in the prototype's page |
 | 7 | Pictures | a still from the camera screen opens in Tonalité |
