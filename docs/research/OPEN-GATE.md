@@ -1404,6 +1404,29 @@ at 400 loses. So
 the two planes stay the default; the picture is for a take that must play as a grey picture in any player. The five
 takes developed combined at 30–34 frames a second, two at once (serious).
 
+**`camera controls`** (5 minutes), straight after, serious throughout, 30 % on the charger; 24 frames a second with
+the half size beside the mosaic, as the plan asks. What the camera did (its own readings once a second, and each
+frame's metadata in `frames.csv`):
+
+| Take | Asked | What the camera did | |
+|---|---|---|---|
+| Shutter at an angle | 180°, the ISO from the meter | 41.6 ms (a whole frame at 24) and ISO 5184 | not held |
+| Both by hand | 1/50 s, ISO 400 | 20.0 ms and ISO 399 as the session opened; a second later 33.2 ms and ISO 409, then 41.6 ms and ISO 5184, the mode still custom | not held |
+| ISO by hand | ISO 200, the shutter from the meter | ISO 427, 41.6 ms | the ISO not held |
+| White balance | 3200 K; 5600 K | gains red 1.61, blue 2.69; red 2.34, blue 1.70 (the camera's own: 2.02, 2.45) | held |
+| Focus by hand | near; far | the lens at 0, then at 1, focus locked | held |
+| Turned | as a portrait | the movie turned 90° (its transform), whatever the phone's hold | right |
+| Undercranked | 6 frames a second, played at 24 | 121 frames at 6.00 a second; the movie 5.04 s at 24, no sound; the shutter 66.7 ms (as long as the format allows, not 180°) | right but the shutter |
+| Overcranked | 60, played at 24 | 604 frames at 59.97 a second; the movie 25.18 s at 24, no sound; the shutter 16.6 ms | right but the shutter |
+
+Every take kept its rate with nothing dropped, and the half size developed afterwards at 96–106 frames a second (78
+from 6 frames a second, 148 from 60). White balance, focus, the turn and the rates work; **the shutter and the ISO
+held by hand do not**: what was set as the session opened was the camera's own choice a second later (in this
+dark room, its longest shutter and highest ISO), though the camera still said it was in its custom mode, and no
+code of the app sets those values then. The cause is not yet known. The control now sets again, five times a second,
+whatever is held by hand when the camera has moved from it, and writes down what it found (`control` events with
+`heldAgain`), so that the next run says what moved it and whether holding it again holds.
+
 ### How iOS gives an app the camera
 
 All of it is AVFoundation, apart from ARKit. These are the ways to call it, from the most done for the app to the
