@@ -1367,11 +1367,11 @@ the app is now built around it. The main screen has:
 | Part | What it does |
 |---|---|
 | Status | heat, battery and charging, free space where the takes go, refreshed every 5 seconds |
-| Where the takes go | "This iPhone" (the app's Documents, seen in the Files app) or a folder the user picks (the SSD); checked again each time the app comes back, so an unplugged SSD is noticed before a take |
+| Where the takes go | "This iPhone" (the app's Documents, seen in the Files app under On My iPhone, OpenGateLab: only since 2026-12-11, when `UIFileSharingEnabled` moved into the Info.plist, which Xcode had left out as a build setting) or a folder the user picks (the SSD); checked again each time the app comes back, so an unplugged SSD is noticed before a take |
 | Plan | while a plan runs: its step, a prompt with Continue when it asks for something, Stop |
 | Developing | the develop under way: take, frames, progress |
 | Camera | the recorder as a camera, with the capture stage by default; the screen shows the camera's own preview between and during takes, and a bar of the camera's controls (shutter, ISO, white balance, focus, frame rate and the rate it plays at, the turn) |
-| Develop | the takes not yet developed: one, or all |
+| Develop | the takes not yet developed: one, or all; the movies developed, newest first, each with Share (to Photos, AirDrop or Files) |
 | Tests | the plans, each with its time and space estimated, and Run; Import a plan (a JSON file from the Files app); the single tests below |
 | Results | every plan's and run's folder: its summary in plain lines, and Share logs (a zip of everything but the movies, for Mail, AirDrop or Files); Share the app's log (every line, with the time of day, across launches and crashes; each zip has it too, as `app-log.txt`) |
 | Settings | the few that matter (the capture stage, frame rate and the rate it plays at, the mosaic's rate and arrangement, sound; the camera's controls; the developed movie's codec and rate, and whether to delete the mosaic once developed); everything else under Lab settings |
