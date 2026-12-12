@@ -3,7 +3,7 @@
 //! GPU ingest: raw mosaic → black level → highlight reconstruction (vkdt pyramid) → demosaic (RCD for Bayer,
 //! 3×3 binning for X-Trans proxies) → clip coverage → downsampled RGBA16F proxy, camera-native linear RGB.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use tonality_uniform::Uniform;
 use wgpu::util::DeviceExt;
 
@@ -47,6 +47,18 @@ pub struct MosaicInput<'a> {
     pub black: [f32; 4],
     pub white: f32,
     /// Colour index (0 R, 1 G, 2 B, 3 G2) of `(row % period, col % period)`.
+    pub pattern: [[u8; 6]; 6],
+    pub period: u32,
+}
+
+/// A mosaic already on the GPU, as a video frame's is once unpacked there, cropped to the phase the shaders expect
+/// (`phase` finds it at (0, 0)).
+pub struct MosaicTexture<'a> {
+    /// One sensel in each texel: `R16Uint` or `R32Uint`, with `TEXTURE_BINDING`.
+    pub texture: &'a wgpu::Texture,
+    pub black: [f32; 4],
+    pub white: f32,
+    /// Colour index (0 R, 1 G, 2 B, 3 G2) of `(row % period, col % period)`, from the texture's (0, 0).
     pub pattern: [[u8; 6]; 6],
     pub period: u32,
 }
@@ -124,20 +136,24 @@ fn clip_level(m: &MosaicInput) -> f32 {
     ingest_clip(white_obs, clip_threshold(&tops))
 }
 
-fn phase(m: &MosaicInput) -> Result<(u32, u32, u32, u32, u32)> {
-    let colour = |y: u32, x: u32| match m.pattern[(y % m.period) as usize][(x % m.period) as usize]
-    {
+fn phase(
+    width: u32,
+    height: u32,
+    pattern: &[[u8; 6]; 6],
+    period: u32,
+) -> Result<(u32, u32, u32, u32, u32)> {
+    let colour = |y: u32, x: u32| match pattern[(y % period) as usize][(x % period) as usize] {
         3 => 1,
         c => c,
     };
-    if m.period == 2 {
+    if period == 2 {
         for (oy, ox) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
             if colour(oy, ox) == 0
                 && colour(oy, ox + 1) == 1
                 && colour(oy + 1, ox) == 1
                 && colour(oy + 1, ox + 1) == 2
             {
-                let (w, h) = ((m.width - ox) / 2 * 2, (m.height - oy) / 2 * 2);
+                let (w, h) = ((width - ox) / 2 * 2, (height - oy) / 2 * 2);
                 return Ok((ox, oy, w, h, 0));
             }
         }
@@ -163,7 +179,7 @@ fn phase(m: &MosaicInput) -> Result<(u32, u32, u32, u32, u32)> {
                     && colour(oy + y0 + 2, ox + x0 + 1) == edge_h
             };
             if ok_block(0, 0) && ok_block(1, 0) && ok_block(0, 1) && ok_block(1, 1) {
-                let (w, h) = ((m.width - ox) / 3 * 3, (m.height - oy) / 3 * 3);
+                let (w, h) = ((width - ox) / 3 * 3, (height - oy) / 3 * 3);
                 return Ok((ox, oy, w, h, 1));
             }
         }
@@ -258,7 +274,8 @@ impl Ingest {
         self.downsample_and_read(gpu, rgb, long_edge)
     }
 
-    /// Full demosaic to an RGBA16F texture: camera-native linear RGB, alpha = clip coverage.
+    /// Full demosaic to an RGBA16F texture: camera-native linear RGB, alpha = clip coverage, at the clip level this
+    /// photo's samples give (`clip_level`).
     /// `full_xtrans` is reserved for the full-resolution X-Trans path; today X-Trans is binned 3×3.
     pub fn demosaic(
         &self,
@@ -268,32 +285,11 @@ impl Ingest {
         full_xtrans: bool,
     ) -> Result<wgpu::Texture> {
         let _ = full_xtrans;
-        let (ox, oy, w, h, sensor) = phase(m)?;
-        let mut pattern = [[0u32; 4]; 9];
-        for i in 0..36u32 {
-            let c =
-                m.pattern[((i / 6 + oy) % m.period) as usize][((i % 6 + ox) % m.period) as usize];
-            pattern[(i / 4) as usize][(i % 4) as usize] = c as u32;
-        }
-        let clip = clip_level(m);
-        let base = IngestParams {
-            in_size: [w, h],
-            out_size: [w, h],
-            black: m.black,
-            wb: [wb[0], wb[1], wb[2], wb[1]],
-            white: m.white,
-            clip,
-            desat: 0.3,
-            _unused: 0.0,
-            sensor,
-            _p: [0; 3],
-            pattern,
-        };
-        let with = |in_size: [u32; 2], out_size: [u32; 2]| IngestParams {
-            in_size,
-            out_size,
-            ..base
-        };
+        let (ox, oy, w, h, _) = phase(m.width, m.height, &m.pattern, m.period)?;
+        let p = m.period as usize;
+        let pattern = std::array::from_fn(|y| {
+            std::array::from_fn(|x| m.pattern[(y + oy as usize) % p][(x + ox as usize) % p])
+        });
 
         // Upload the cropped mosaic.
         let mut cropped = Vec::with_capacity((w * h) as usize);
@@ -321,6 +317,55 @@ impl Ingest {
             bytemuck::cast_slice(&cropped),
         );
         drop(cropped);
+        let mosaic = MosaicTexture {
+            texture: &raw,
+            black: m.black,
+            white: m.white,
+            pattern,
+            period: m.period,
+        };
+        self.demosaic_texture(gpu, &mosaic, wb, clip_level(m))
+    }
+
+    /// `demosaic` from a mosaic already on the GPU, at the clip level `clip` (`IngestParams::clip`). A video's
+    /// frames share one clip level, where a photo's is measured from its own samples, and a video frame's mosaic is
+    /// made on the GPU: this takes both from the caller. The same passes as `demosaic`, which runs through it.
+    pub fn demosaic_texture(
+        &self,
+        gpu: &Gpu,
+        m: &MosaicTexture,
+        wb: [f32; 3],
+        clip: f32,
+    ) -> Result<wgpu::Texture> {
+        let (ox, oy, w, h, sensor) =
+            phase(m.texture.width(), m.texture.height(), &m.pattern, m.period)?;
+        ensure!(
+            (ox, oy) == (0, 0),
+            "the mosaic texture is not cropped to the shaders' phase"
+        );
+        let mut pattern = [[0u32; 4]; 9];
+        for i in 0..36u32 {
+            let c = m.pattern[((i / 6) % m.period) as usize][((i % 6) % m.period) as usize];
+            pattern[(i / 4) as usize][(i % 4) as usize] = c as u32;
+        }
+        let base = IngestParams {
+            in_size: [w, h],
+            out_size: [w, h],
+            black: m.black,
+            wb: [wb[0], wb[1], wb[2], wb[1]],
+            white: m.white,
+            clip,
+            desat: 0.3,
+            _unused: 0.0,
+            sensor,
+            _p: [0; 3],
+            pattern,
+        };
+        let with = |in_size: [u32; 2], out_size: [u32; 2]| IngestParams {
+            in_size,
+            out_size,
+            ..base
+        };
 
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let norm = texture(gpu, w, h, F::R32Float);
@@ -329,7 +374,7 @@ impl Ingest {
             &mut enc,
             &base,
             base.out_size,
-            &[Res::View(&view(&raw)), Res::View(&view(&norm))],
+            &[Res::View(&view(m.texture)), Res::View(&view(&norm))],
         );
 
         // Highlight reconstruction pyramid.
@@ -536,6 +581,129 @@ impl Ingest {
 mod tests {
     use super::*;
 
+    /// The vkdt block phase `phase` looks for: greens on each 3×3 block's corners and centre, blue left and right of
+    /// the centre on even blocks and red above and below it, swapped on odd ones.
+    fn xtrans() -> [[u8; 6]; 6] {
+        std::array::from_fn(|y| {
+            std::array::from_fn(|x| {
+                let (bx, by, i, j) = (x / 3, y / 3, x % 3, y % 3);
+                let (side, cap) = if (bx + by) % 2 == 0 { (2, 0) } else { (0, 2) };
+                match (i, j) {
+                    (1, 1) => 1,
+                    (1, _) => cap,
+                    (_, 1) => side,
+                    _ => 1,
+                }
+            })
+        })
+    }
+
+    /// A mosaic already on the GPU, cropped by the caller, at the clip level `demosaic` measures, develops to the
+    /// same pixels as `demosaic` gives, to the bit: from `R16Uint`, and from `R32Uint` as a mosaic unpacked on the GPU
+    /// is. On layouts `demosaic` has to crop (GRBG at an odd size, and X-Trans off its block phase). A texture off the
+    /// shaders' phase is refused.
+    #[test]
+    fn a_mosaic_on_the_gpu_develops_as_one_uploaded() {
+        let Ok(gpu) = crate::test_gpu() else {
+            eprintln!("skipped: no GPU");
+            return;
+        };
+        let ing = Ingest::new(gpu).unwrap();
+        let grbg = std::array::from_fn(|y| std::array::from_fn(|x| [[1, 0], [2, 3]][y % 2][x % 2]));
+        let x = xtrans();
+        let xtrans_off =
+            std::array::from_fn(|y| std::array::from_fn(|c| x[(y + 2) % 6][(c + 1) % 6]));
+        for (name, pattern, period) in [("Bayer", grbg, 2), ("X-Trans", xtrans_off, 6)] {
+            let (width, height, black, white) = (133u32, 101u32, 64.0f32, 4000.0f32);
+            // A ramp that blows out at one corner, with a little noise, so that the highlights are rebuilt.
+            let data: Vec<u16> = (0..width * height)
+                .map(|i| {
+                    let (x, y) = (i % width, i / width);
+                    let hash = (i.wrapping_mul(2654435761) % 1000) as f32 / 1000.0;
+                    let level =
+                        (1.3 * (x + y) as f32 / (width + height) as f32 + 0.05 * hash).min(1.0);
+                    (black + (white - black) * level).round() as u16
+                })
+                .collect();
+            let m = MosaicInput {
+                width,
+                height,
+                data: &data,
+                black: [black; 4],
+                white,
+                pattern,
+                period,
+            };
+            let wb = [2.0, 1.0, 1.5];
+            let want = crate::read_rgba16(gpu, &ing.demosaic(gpu, &m, wb, false).unwrap()).unwrap();
+
+            let (ox, oy, w, h, _) = phase(width, height, &pattern, period).unwrap();
+            let p = period as usize;
+            let cropped_pattern = std::array::from_fn(|y| {
+                std::array::from_fn(|x| pattern[(y + oy as usize) % p][(x + ox as usize) % p])
+            });
+            let cropped: Vec<u16> = (0..h)
+                .flat_map(|y| {
+                    let row = ((y + oy) * width + ox) as usize;
+                    data[row..row + w as usize].iter().copied()
+                })
+                .collect();
+            let wide: Vec<u32> = cropped.iter().map(|&v| v as u32).collect();
+            for (format, bytes) in [
+                (F::R16Uint, bytemuck::cast_slice::<u16, u8>(&cropped)),
+                (F::R32Uint, bytemuck::cast_slice::<u32, u8>(&wide)),
+            ] {
+                let texture = gpu.device.create_texture_with_data(
+                    &gpu.queue,
+                    &wgpu::TextureDescriptor {
+                        label: Some("mosaic"),
+                        size: wgpu::Extent3d {
+                            width: w,
+                            height: h,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    },
+                    wgpu::util::TextureDataOrder::LayerMajor,
+                    bytes,
+                );
+                let mut mosaic = MosaicTexture {
+                    texture: &texture,
+                    black: m.black,
+                    white,
+                    pattern: cropped_pattern,
+                    period,
+                };
+                let out = ing
+                    .demosaic_texture(gpu, &mosaic, wb, clip_level(&m))
+                    .unwrap();
+                let got = crate::read_rgba16(gpu, &out).unwrap();
+                assert_eq!(
+                    (got.width, got.height),
+                    (want.width, want.height),
+                    "{name} {format:?}"
+                );
+                assert!(
+                    got.data
+                        .iter()
+                        .map(|v| v.to_bits())
+                        .eq(want.data.iter().map(|v| v.to_bits())),
+                    "{name} {format:?}: the pixels differ"
+                );
+                mosaic.pattern = pattern;
+                assert!(
+                    ing.demosaic_texture(gpu, &mosaic, wb, 0.98).is_err(),
+                    "{name}: a texture off the phase was taken"
+                );
+            }
+        }
+    }
+
     /// D14: half a frame blown, beside a measured half with no blue in it at all. Before, the fill's ratios
     /// against the estimate's empty blue multiplied level by level until `exp` overflowed and NaN covered the
     /// frame. Every value must now be finite and bounded (16× clip on the mosaic, which the demosaic overshoots
@@ -556,21 +724,7 @@ mod tests {
                 _ => 3,
             })
         });
-        // The vkdt block phase `phase` looks for: greens on each 3×3 block's corners and centre, blue left and
-        // right of the centre on even blocks and red above and below it, swapped on odd ones.
-        let xtrans = std::array::from_fn(|y| {
-            std::array::from_fn(|x| {
-                let (bx, by, i, j) = (x / 3, y / 3, x % 3, y % 3);
-                let (side, cap) = if (bx + by) % 2 == 0 { (2, 0) } else { (0, 2) };
-                match (i, j) {
-                    (1, 1) => 1,
-                    (1, _) => cap,
-                    (_, 1) => side,
-                    _ => 1,
-                }
-            })
-        });
-        for (name, pattern, period) in [("Bayer", bayer, 2), ("X-Trans", xtrans, 6)] {
+        for (name, pattern, period) in [("Bayer", bayer, 2), ("X-Trans", xtrans(), 6)] {
             let (w, h) = (288u32, 288u32);
             let white = 4000.0;
             let data: Vec<u16> = (0..w * h)
@@ -641,7 +795,7 @@ mod tests {
             ],
             period: 2,
         };
-        let (ox, oy, w, h, sensor) = phase(&m).unwrap();
+        let (ox, oy, w, h, sensor) = phase(m.width, m.height, &m.pattern, m.period).unwrap();
         assert_eq!((ox, oy, w, h, sensor), (1, 0, 2, 4, 0));
     }
 
