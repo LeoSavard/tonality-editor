@@ -7,6 +7,8 @@
 const WAVE_COLUMNS: u32 = 512u;
 const WAVE_LEVELS: u32 = 256u;
 const WAVE_BINS: u32 = 524288u; // 4 * WAVE_LEVELS * WAVE_COLUMNS
+// On a scale of stops (ios/monitor.wgsl): this many stops under the sensor's clip at the bottom, the clip at the top.
+const WAVE_STOPS: f32 = 12.0;
 
 // A signal value's level: 0 to 1 over the levels, anything beyond clamped to the first or the last.
 fn wave_level(v: f32) -> u32 {

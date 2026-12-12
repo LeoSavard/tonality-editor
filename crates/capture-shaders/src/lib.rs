@@ -54,7 +54,7 @@ pub struct PreviewParams {
     pub _pad: [u32; 2],
 }
 
-/// What `shaders/ios/waveform.wgsl` needs to draw the waveforms the preview counted.
+/// What `shaders/ios/waveform.wgsl` needs to draw the waveforms the preview or the monitor counted.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct WaveformParams {
@@ -62,7 +62,51 @@ pub struct WaveformParams {
     pub mode: u32,
     /// A trace's brightness for a count `n` in one cell is `1 - exp(-gain * n)`.
     pub gain: f32,
-    pub _pad: [u32; 2],
+    /// The scale's lines: 0 HLG signal (`ios/preview.wgsl`'s), 1 stops under the sensor's clip
+    /// (`ios/monitor.wgsl`'s): one at each stop, the clip at the top.
+    pub lines: u32,
+    /// With the stops: where middle grey lies, 0 at the bottom to 1 at the top, marked in green; below 0, unmarked.
+    pub marker: f32,
+}
+
+/// What `shaders/ios/monitor.wgsl` needs to show a 'btp2' frame small, for exposing it while the mosaic records:
+/// the picture in a look, zebras or false colour over it, its waveforms in stops under the sensor's clip, and how
+/// many of its sensels are clipped, near the clip, or in the noise.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
+pub struct MonitorParams {
+    /// The frame's size in 2 × 2 blocks: half the sensor's (2112 × 1512 for 4224 × 3024).
+    pub blocks: [u32; 2],
+    /// Size of the picture written: `blocks` divided by `scale`, rounded down.
+    pub size: [u32; 2],
+    /// Blocks on a side of each pixel of the picture.
+    pub scale: u32,
+    /// 0 HLG, as the develop records it; 1 a standard-range picture (BT.709, its highlights rolled off to the
+    /// sensor's clip), shown in HLG at reference white.
+    pub look: u32,
+    /// 0 the picture alone, 1 zebras, 2 false colour.
+    pub overlay: u32,
+    /// 1 to count each pixel into the waveforms (`video/waveform.wgsl`), 0 not to.
+    pub waves: u32,
+    /// Counts the frames, so that the zebras crawl.
+    pub phase: u32,
+    /// The set of counters this frame adds to (four a set).
+    pub slot: u32,
+    /// The sensels' black and white on their own scale (the camera's: 16 and 4095).
+    pub black: f32,
+    pub white: f32,
+    /// Clipped at or above this, 0 at black and 1 at white (the develop's clip, 0.98).
+    pub clip: f32,
+    /// What `to_output` multiplies a sensel by, on top of the camera's matrix: 0.2647 times the camera's gain and
+    /// the develop's exposure (`RawDeveloper`), so that the waveform's luma is on the sensels' scale.
+    pub exposure_scale: f32,
+    /// For the look: where the sensor's clip lands, in diffuse whites (the camera's gain and the exposure).
+    pub clip_white: f32,
+    pub _pad: u32,
+    /// As `OutputParams::to_output`: white-balanced camera RGB → scene-linear BT.2020, with the exposure and HLG's
+    /// scale folded in.
+    #[uniform(wgsl = "mat3x3f")]
+    pub to_output: [[f32; 4]; 3],
 }
 
 /// What `shaders/ios/mosaic_pack.wgsl` and `mosaic_unpack.wgsl` need: a 'btp2' frame's four Bayer planes packed
@@ -176,6 +220,7 @@ pub fn uniforms() -> Vec<tonality_uniform::Requirement> {
         tonality_uniform::Requirement::of::<OutputParams>(),
         tonality_uniform::Requirement::of::<PreviewParams>(),
         tonality_uniform::Requirement::of::<WaveformParams>(),
+        tonality_uniform::Requirement::of::<MonitorParams>(),
         tonality_uniform::Requirement::of::<MosaicParams>(),
         tonality_uniform::Requirement::of::<HalfParams>(),
         tonality_uniform::Requirement::of::<GreyParams>(),
@@ -321,7 +366,8 @@ impl Kernel {
 /// the same to the bit with less memory traffic, and their variants: `_wide` writes RCD's discriminator and low-pass
 /// at every pixel (`RCD_PACKED` off), `_direct` computes each pixel's discriminators from its own samples
 /// (`RCD_SHARED_TAPS` off). Last, what the camera screen shows: the output small, in each chroma layout, with its
-/// waveforms counted (`preview_p010` …), and the waveforms drawn; the mosaic packed and unpacked (capture now, develop
+/// waveforms counted (`preview_p010` …), the waveforms drawn, and the monitor of the sensor's frame while the
+/// mosaic records (`monitor`); the mosaic packed and unpacked (capture now, develop
 /// later); the half-size develop, one pixel for each 2 × 2 block with no demosaic, from a 'btp2' frame, from a
 /// take's mosaic, and after Tonalité's highlight reconstruction, each in the three chroma layouts; and the grey map at
 /// full size, every sensel read as grey, from either: the map itself in 16 bits, the half size's colour map beside it,
@@ -396,6 +442,7 @@ pub const RECORDER: &[Kernel] = &[
     Kernel::with("ios/preview.wgsl", "preview_p210", &[("CHROMA", 1.0)]),
     Kernel::with("ios/preview.wgsl", "preview_p410", &[("CHROMA", 2.0)]),
     Kernel::new("ios/waveform.wgsl", "waveform"),
+    Kernel::new("ios/monitor.wgsl", "monitor"),
     Kernel::new("ios/mosaic_pack.wgsl", "mosaic_pack"),
     Kernel::new("ios/mosaic_unpack.wgsl", "mosaic_unpack"),
     Kernel::new("ios/btp2_half_hlg.wgsl", "btp2_half_hlg_p010"),

@@ -2,10 +2,12 @@
 // Part of Tonalité NLE, by LeoSavard on GitHub.
 //! requires: uniforms/waveform_params.wgsl
 //! requires: video/waveform.wgsl
-// The waveforms ios/preview.wgsl counted, drawn into an image `WAVE_COLUMNS` × `WAVE_LEVELS` (0 % signal at the
-// bottom, 100 % at the top) for a layer in linear extended sRGB: Y′ in white (`P.mode` 0), or R′, G′ and B′ in their
-// colours, over one another (1) or side by side (2). A cell is as bright as `1 - exp(-P.gain * count)`. Faint lines
-// mark 0, 25, 50 and 100 %, and a brighter one 75 %, HLG's reference white (ITU-R BT.2408).
+// The waveforms ios/preview.wgsl or ios/monitor.wgsl counted, drawn into an image `WAVE_COLUMNS` × `WAVE_LEVELS` for a
+// layer in linear extended sRGB: Y′ in white (`P.mode` 0), or R′, G′ and B′ in their colours, over one another (1) or
+// side by side (2). A cell is as bright as `1 - exp(-P.gain * count)`. The scale (`P.lines`): 0, HLG signal, 0 % at
+// the bottom and 100 % at the top, faint lines at 0, 25, 50 and 100 % and a brighter one at 75 %, HLG's reference
+// white (ITU-R BT.2408); 1, stops under the sensor's clip, a faint line at each stop, a brighter one at the clip
+// (the top), and middle grey in green, over the traces, where `P.marker` says.
 
 @group(0) @binding(0) var<uniform> P: WaveformParams;
 @group(0) @binding(1) var<storage, read> bins: array<u32, WAVE_BINS>;
@@ -40,12 +42,24 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       rgb = max(rgb, vec3f(0.08));
     }
   }
-  var line = 0.0;
-  if (level == wave_level(0.0) || level == wave_level(0.25) || level == wave_level(0.5) || level == wave_level(1.0)) {
-    line = 0.05;
+  var line = vec3f(0.0);
+  if (P.lines == 1u) {
+    for (var k = 1.0; k <= WAVE_STOPS; k += 1.0) {
+      if (level == wave_level((WAVE_STOPS - k) / WAVE_STOPS)) { line = vec3f(0.05); }
+    }
+    if (level == WAVE_LEVELS - 1u) { line = vec3f(0.2); }
+    // Middle grey over the traces, so that it shows where they are thickest.
+    if (P.marker >= 0.0 && (level == wave_level(P.marker) || level + 1u == wave_level(P.marker))) {
+      rgb = 0.4 * rgb;
+      line = vec3f(0.05, 0.6, 0.12);
+    }
+  } else {
+    if (level == wave_level(0.0) || level == wave_level(0.25) || level == wave_level(0.5) || level == wave_level(1.0)) {
+      line = vec3f(0.05);
+    }
+    if (level == wave_level(0.75)) {
+      line = vec3f(0.12);
+    }
   }
-  if (level == wave_level(0.75)) {
-    line = 0.12;
-  }
-  textureStore(image, id.xy, vec4f(max(rgb, vec3f(line)), 1.0));
+  textureStore(image, id.xy, vec4f(max(rgb, line), 1.0));
 }

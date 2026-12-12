@@ -8,6 +8,9 @@ struct WaveformParams {
   mode: u32,
   // A trace's brightness for a count `n` in one cell is `1 - exp(-gain * n)`.
   gain: f32,
-  _pad0: u32,
-  _pad1: u32,
+  // The scale's lines: 0 HLG signal (`ios/preview.wgsl`'s), 1 stops under the sensor's clip
+  // (`ios/monitor.wgsl`'s): one at each stop, the clip at the top.
+  lines: u32,
+  // With the stops: where middle grey lies, 0 at the bottom to 1 at the top, marked in green; below 0, unmarked.
+  marker: f32,
 }
