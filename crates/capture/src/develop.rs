@@ -295,12 +295,12 @@ impl<'g> Developer<'g> {
             developed: [w, h],
             output,
             src_luma: gpu::upload(gpu, layout.movie_width, layout.movie_height, F::R16Uint),
-            src_chroma: gpu::upload(
-                gpu,
-                layout.movie_width / 2,
-                layout.movie_height,
-                F::Rg16Uint,
-            ),
+            src_chroma: {
+                let [cw, ch] = layout
+                    .movie_chroma()
+                    .plane([layout.movie_width, layout.movie_height]);
+                gpu::upload(gpu, cw, ch, F::Rg16Uint)
+            },
             ingest,
             read_luma: Readback::new(gpu, &luma),
             read_chroma: Readback::new(gpu, &chroma_plane),
@@ -311,7 +311,7 @@ impl<'g> Developer<'g> {
 
     /// The bytes of a decoded frame of the mosaic: its luma plane, then its chroma plane's pairs.
     pub fn input_bytes(&self) -> usize {
-        Chroma::C422.frame_bytes([self.layout.movie_width, self.layout.movie_height])
+        self.layout.movie_frame_bytes()
     }
 
     /// The bytes of a developed frame, in `chroma.pix_fmt()`.
@@ -627,7 +627,8 @@ impl<'g> Mosaic<'g> {
         let l = &self.layout;
         let words = self.words(btp2)?;
         let luma = gpu::texture(self.gpu, l.movie_width, l.movie_height, F::R32Uint);
-        let chroma = gpu::texture(self.gpu, l.movie_width / 2, l.movie_height, F::Rg32Uint);
+        let [cw, ch] = l.movie_chroma().plane([l.movie_width, l.movie_height]);
+        let chroma = gpu::texture(self.gpu, cw, ch, F::Rg32Uint);
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
         self.kernels.get("mosaic_pack").dispatch(
             self.gpu,
@@ -643,7 +644,7 @@ impl<'g> Mosaic<'g> {
         read_luma.copy(&mut enc, &luma);
         read_chroma.copy(&mut enc, &chroma);
         self.gpu.queue.submit([enc.finish()]);
-        let mut out = Vec::with_capacity(Chroma::C422.frame_bytes([l.movie_width, l.movie_height]));
+        let mut out = Vec::with_capacity(l.movie_frame_bytes());
         read_luma.rows(self.gpu, |row| {
             for s in row.as_chunks::<4>().0 {
                 out.extend_from_slice(&s[..2]);
@@ -664,15 +665,16 @@ impl<'g> Mosaic<'g> {
     pub fn sensels(&self, planes: &[u8]) -> Result<Vec<u16>> {
         let l = &self.layout;
         let luma_bytes = 2 * (l.movie_width * l.movie_height) as usize;
-        if planes.len() != 2 * luma_bytes {
+        if planes.len() != l.movie_frame_bytes() {
             bail!(
                 "a decoded frame of {} bytes, where the mosaic's has {}",
                 planes.len(),
-                2 * luma_bytes
+                l.movie_frame_bytes()
             );
         }
         let src_luma = gpu::upload(self.gpu, l.movie_width, l.movie_height, F::R16Uint);
-        let src_chroma = gpu::upload(self.gpu, l.movie_width / 2, l.movie_height, F::Rg16Uint);
+        let [cw, ch] = l.movie_chroma().plane([l.movie_width, l.movie_height]);
+        let src_chroma = gpu::upload(self.gpu, cw, ch, F::Rg16Uint);
         gpu::fill(self.gpu, &src_luma, &planes[..luma_bytes]);
         gpu::fill(self.gpu, &src_chroma, &planes[luma_bytes..]);
         let size = [l.sensor_width, l.sensor_height];

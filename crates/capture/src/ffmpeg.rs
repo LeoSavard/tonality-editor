@@ -6,6 +6,7 @@
 //! reaches a kernel is the code HEVC decoded, and every code a kernel wrote is the code encoded.
 
 use crate::develop::Chroma;
+use crate::take::MosaicLayout;
 use anyhow::{Context, Result, bail};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -129,14 +130,21 @@ impl Tools {
     }
 }
 
-/// A frame of `yuv422p10le` (the luma plane, then Cb's, then Cr's, each code in the low ten bits) → the two planes
-/// the phone's buffer holds and the kernels read: luma, then (Cb, Cr) pairs, each code in the top ten bits of
-/// sixteen.
-pub fn biplanar_from_planar(planar: &[u8], width: usize, height: usize, out: &mut Vec<u8>) {
+/// A frame of `yuv422p10le` or `yuv420p10le` (`chroma`: the luma plane, then Cb's, then Cr's, each code in the low
+/// ten bits) → the two planes the phone's buffer holds and the kernels read: luma, then (Cb, Cr) pairs, each code
+/// in the top ten bits of sixteen.
+pub fn biplanar_from_planar(
+    planar: &[u8],
+    width: usize,
+    height: usize,
+    chroma: Chroma,
+    out: &mut Vec<u8>,
+) {
     let luma = 2 * width * height;
-    let plane = luma / 2;
-    assert_eq!(planar.len(), 2 * luma);
-    out.resize(2 * luma, 0);
+    let [cw, ch] = chroma.plane([width as u32, height as u32]);
+    let plane = 2 * (cw * ch) as usize;
+    assert_eq!(planar.len(), luma + 2 * plane);
+    out.resize(luma + 2 * plane, 0);
     let shift = |s: &[u8; 2]| (u16::from_le_bytes(*s) << 6).to_le_bytes();
     let (y_out, c_out) = out.split_at_mut(luma);
     let y_in = planar[..luma].as_chunks::<2>().0;
@@ -152,12 +160,13 @@ pub fn biplanar_from_planar(planar: &[u8], width: usize, height: usize, out: &mu
 }
 
 /// The other way, for writing a mosaic as the phone's encoder is given it: the kernels' two planes →
-/// `yuv422p10le`.
-pub fn planar_from_biplanar(biplanar: &[u8], width: usize, height: usize) -> Vec<u8> {
+/// `yuv422p10le` or `yuv420p10le` (`chroma`).
+pub fn planar_from_biplanar(biplanar: &[u8], width: usize, height: usize, chroma: Chroma) -> Vec<u8> {
     let luma = 2 * width * height;
-    assert_eq!(biplanar.len(), 2 * luma);
+    let [cw, ch] = chroma.plane([width as u32, height as u32]);
+    assert_eq!(biplanar.len(), luma + 4 * (cw * ch) as usize);
     let code = |s: &[u8]| (u16::from_le_bytes([s[0], s[1]]) >> 6).to_le_bytes();
-    let mut out = Vec::with_capacity(2 * luma);
+    let mut out = Vec::with_capacity(biplanar.len());
     for s in biplanar[..luma].as_chunks::<2>().0 {
         out.extend_from_slice(&code(s));
     }
@@ -176,17 +185,21 @@ pub struct Decoder {
     out: ChildStdout,
     width: usize,
     height: usize,
+    chroma: Chroma,
     planar: Vec<u8>,
 }
 
 impl Decoder {
-    /// `movie` must be 4:2:2 10-bit, `width` × `height`: what the phone's capture stage writes.
-    pub fn open(tools: &Tools, movie: &Path, width: u32, height: u32) -> Result<Self> {
+    /// `movie` must be as `layout` says: what the phone's capture stage writes, 4:2:2 10-bit for the four planes,
+    /// 4:2:0 for the picture.
+    pub fn open(tools: &Tools, movie: &Path, layout: &MosaicLayout) -> Result<Self> {
+        let (width, height, chroma) = (layout.movie_width, layout.movie_height, layout.movie_chroma());
         let (pix_fmt, w, h) = tools.video(movie)?;
-        if pix_fmt != "yuv422p10le" || (w, h) != (width, height) {
+        if pix_fmt != chroma.pix_fmt() || (w, h) != (width, height) {
             bail!(
-                "{} is {w} × {h} {pix_fmt}, where its mosaic.json says {width} × {height} 4:2:2 10-bit",
-                movie.display()
+                "{} is {w} × {h} {pix_fmt}, where its mosaic.json says {width} × {height} {}",
+                movie.display(),
+                chroma.pix_fmt()
             );
         }
         // A mosaic is never turned, whatever its track says: its planes are the sensor's.
@@ -202,7 +215,7 @@ impl Decoder {
                 "-f",
                 "rawvideo",
                 "-pix_fmt",
-                "yuv422p10le",
+                chroma.pix_fmt(),
                 "pipe:1",
             ])
             .stdin(Stdio::null())
@@ -210,13 +223,14 @@ impl Decoder {
             .spawn()
             .with_context(|| format!("running {}", tools.ffmpeg.display()))?;
         let out = child.stdout.take().expect("a piped stdout");
-        let (width, height) = (width as usize, height as usize);
+        let frame = chroma.frame_bytes([width as u32, height as u32]);
         Ok(Self {
             child,
             out,
-            width,
-            height,
-            planar: vec![0; 4 * width * height],
+            width: width as usize,
+            height: height as usize,
+            chroma,
+            planar: vec![0; frame],
         })
     }
 
@@ -238,7 +252,7 @@ impl Decoder {
                 self.planar.len()
             );
         }
-        biplanar_from_planar(&self.planar, self.width, self.height, frame);
+        biplanar_from_planar(&self.planar, self.width, self.height, self.chroma, frame);
         Ok(true)
     }
 
@@ -473,7 +487,7 @@ mod tests {
         // 4 × 2: eight luma codes, then two rows of two (Cb, Cr) pairs, each in the top ten bits.
         let codes: Vec<u16> = (0..16).map(|i| 64 + 50 * i).collect();
         let biplanar: Vec<u8> = codes.iter().flat_map(|c| (c << 6).to_le_bytes()).collect();
-        let planar = planar_from_biplanar(&biplanar, 4, 2);
+        let planar = planar_from_biplanar(&biplanar, 4, 2, Chroma::C422);
         let read: Vec<u16> = planar
             .as_chunks::<2>()
             .0
@@ -485,7 +499,7 @@ mod tests {
         assert_eq!(read[8..12], [codes[8], codes[10], codes[12], codes[14]]);
         assert_eq!(read[12..], [codes[9], codes[11], codes[13], codes[15]]);
         let mut back = Vec::new();
-        biplanar_from_planar(&planar, 4, 2, &mut back);
+        biplanar_from_planar(&planar, 4, 2, Chroma::C422, &mut back);
         assert_eq!(back, biplanar);
     }
 

@@ -56,7 +56,7 @@ nle-develop: the open-gate recorder's takes, developed on this machine's GPU.
       values, and what the recording lost: each compared with its frame of the mosaic (ref-compare.json).
   nle-develop bench [--size ...] [--chroma ...] [--sensor WxH] [--frames N]
       The develop alone on a drawn frame, with no ffmpeg: milliseconds a frame on this GPU.
-  nle-develop synth <folder> [--sensor WxH] [--frames N] [--fps N] [--mbit N] [--differences] [--ref N]
+  nle-develop synth <folder> [--sensor WxH] [--frames N] [--fps N] [--mbit N] [--differences | --picture] [--ref N]
       Writes a drawn take, to try the tool before a real take reaches this machine.
   nle-develop gpus                           the GPUs this machine offers
 
@@ -75,6 +75,7 @@ const SWITCHES: &[&str] = &[
     "force",
     "no-compare",
     "differences",
+    "picture",
     "help",
 ];
 
@@ -451,7 +452,7 @@ fn frames(a: &Args) -> Result<()> {
     let l = take.layout.clone();
     let mosaic = Mosaic::new(&gpu, &l)?;
     let times = tools.frame_times(&take.movie()).unwrap_or_default();
-    let mut decoder = Decoder::open(&tools, &take.movie(), l.movie_width, l.movie_height)?;
+    let mut decoder = Decoder::open(&tools, &take.movie(), &l)?;
     let mut planes = Vec::new();
     let (mut n, mut written) = (0u64, 0u64);
     let mut list = Vec::new();
@@ -580,7 +581,7 @@ fn reference(a: &Args) -> Result<()> {
         })
         .collect();
     let last = wanted.iter().copied().max().unwrap_or(0);
-    let mut decoder = Decoder::open(&tools, &take.movie(), l.movie_width, l.movie_height)?;
+    let mut decoder = Decoder::open(&tools, &take.movie(), &l)?;
     let mut planes = Vec::new();
     let mut results = Vec::new();
     let mut index = 0usize;
@@ -694,7 +695,11 @@ fn synthetic(a: &Args) -> Result<()> {
     let tools = Tools::find(a.text("ffmpeg"))?;
     let gpu = open_gpu(a)?;
     let scene = Scene::new(sensor[0], sensor[1]);
-    let layout = scene.layout(fps, a.has("differences"));
+    let layout = if a.has("picture") {
+        scene.picture_layout(fps)
+    } else {
+        scene.layout(fps, a.has("differences"))
+    };
     synth::write_take(
         &gpu,
         &tools,

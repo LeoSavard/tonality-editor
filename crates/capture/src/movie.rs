@@ -76,7 +76,10 @@ pub struct Report {
     pub width: u32,
     pub height: u32,
     pub pix_fmt: String,
+    /// The rate the movie plays at, and the one its frames were recorded at (the same unless undercranked or
+    /// overcranked).
     pub fps: u32,
+    pub recorded_fps: u32,
     /// Frames developed, and frames written again to fill the place of frames the take lacks.
     pub frames: u64,
     pub filled: u64,
@@ -124,7 +127,8 @@ pub fn develop_take(gpu: &Gpu, tools: &Tools, folder: &Path, options: &Options) 
         width: developer.output[0],
         height: developer.output[1],
         pix_fmt: options.chroma.pix_fmt().to_string(),
-        fps: layout.fps,
+        fps: layout.plays_at(),
+        recorded_fps: layout.fps,
         frames: 0,
         filled: 0,
         seconds: 0.0,
@@ -147,16 +151,17 @@ pub fn develop_take(gpu: &Gpu, tools: &Tools, folder: &Path, options: &Options) 
     let total = (times.len() as u64).saturating_sub(options.skip);
     let total = options.frames.map_or(total, |n| n.min(total));
     let whole = options.skip == 0 && options.frames.is_none();
-    let sound = options.sound && whole && tools.has_sound(&take.movie());
+    // Played at another rate than it was recorded at, the sound would not match: it stays in the mosaic.
+    let sound = options.sound && whole && layout.plays_at() == layout.fps && tools.has_sound(&take.movie());
     let output = Output {
         size: developer.output,
         chroma: options.chroma,
-        fps: layout.fps,
+        fps: layout.plays_at(),
         rotation: layout.rotation,
         codec: options.codec.clone(),
         mbit: options
             .mbit
-            .unwrap_or_else(|| default_mbit(developer.output, layout.fps)),
+            .unwrap_or_else(|| default_mbit(developer.output, layout.plays_at())),
         crf: options.crf,
         preset: options.preset.clone(),
         sound: sound.then(|| take.movie()),
@@ -167,12 +172,7 @@ pub fn develop_take(gpu: &Gpu, tools: &Tools, folder: &Path, options: &Options) 
         "partial.{}",
         out.extension().and_then(|e| e.to_str()).unwrap_or("mov")
     ));
-    let mut decoder = Decoder::open(
-        tools,
-        &take.movie(),
-        layout.movie_width,
-        layout.movie_height,
-    )?;
+    let mut decoder = Decoder::open(tools, &take.movie(), &layout)?;
     let mut encoder = Encoder::open(tools, &output, &partial)?;
 
     let started = Instant::now();
@@ -314,7 +314,8 @@ pub fn develop_take(gpu: &Gpu, tools: &Tools, folder: &Path, options: &Options) 
     report.waited_for_decoder = decoder_wait.as_secs_f64();
     report.waited_for_encoder = encoder_wait.as_secs_f64();
     report.bytes = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
-    report.mbit_per_second = report.bytes as f64 * 8.0 * fps / ((frames + filled) as f64 * 1e6);
+    report.mbit_per_second =
+        report.bytes as f64 * 8.0 * f64::from(layout.plays_at().max(1)) / ((frames + filled) as f64 * 1e6);
     if options.out.is_none() {
         let _ = std::fs::write(
             folder.join("develop-linux.json"),

@@ -209,6 +209,94 @@ fn the_mosaic_gives_its_sensels_back() {
 }
 
 #[test]
+fn the_picture_is_each_sensel_where_the_sensor_has_it() {
+    let Some(gpu) = open() else { return };
+    let scene = Scene::new(SENSOR[0], SENSOR[1]);
+    let layout = scene.picture_layout(30);
+    layout.check().unwrap();
+    let (sensels, btp2, picture) = packed(&gpu, &scene, &layout);
+    assert_eq!(picture.len(), layout.movie_frame_bytes());
+    let (w, h) = (SENSOR[0] as usize, SENSOR[1] as usize);
+    let luma = codes(&picture[..2 * w * h]);
+    let zero = layout.curve_zero.unwrap();
+    let [lo, hi] = layout.luma_range;
+    for (i, (&s, &c)) in sensels.iter().zip(&luma).enumerate() {
+        let x = ((f32::from(s) - zero) / (layout.full_scale - zero))
+            .clamp(0.0, 1.0)
+            .sqrt();
+        let code = (lo + x * (hi - lo)).round() as u16;
+        assert_eq!(c >> 6, code, "sensel {i} ({}, {})", i % w, i / w);
+    }
+    // The chroma plane, a sample for each block, neutral: a grey picture.
+    let chroma = codes(&picture[2 * w * h..]);
+    assert_eq!(chroma.len(), w * h / 2);
+    assert!(chroma.iter().all(|&c| c >> 6 == 512));
+
+    // Back to the sensels, within a code's rounding.
+    let back = Mosaic::new(&gpu, &layout)
+        .unwrap()
+        .sensels(&picture)
+        .unwrap();
+    for (i, (&was, &is)) in sensels.iter().zip(&back).enumerate() {
+        let is = f32::from(is) / layout.develop_scale;
+        let step = 2.0 * ((f32::from(was) - zero).max(1.0) * (layout.full_scale - zero)).sqrt()
+            / (hi - lo);
+        assert!(
+            (is - f32::from(was)).abs() <= 0.5 * step + 0.6,
+            "sensel {i} was {was} and came back {is}"
+        );
+    }
+
+    // Each develop from the picture is the develop from the camera's frame, or from the four planes.
+    let frame = synth::frame(0.0);
+    for aligned in [false, true] {
+        let size = Size::Half {
+            highlights: false,
+            aligned,
+        };
+        let developer = Developer::new(&gpu, &layout, size, Chroma::C422).unwrap();
+        let mut got = Vec::new();
+        developer.develop(&picture, &frame, &mut got).unwrap();
+        let live = develop::btp2_half(&gpu, &layout, &btp2, &frame, aligned, Chroma::C422).unwrap();
+        let (largest, mean) = apart(&codes(&got), &codes(&live));
+        assert!(
+            largest <= 3 && mean < 0.5,
+            "half, aligned {aligned}: {largest} codes apart at worst, {mean} on average"
+        );
+    }
+    let planes_layout = scene.layout(30, false);
+    let (_, _, planes) = packed(&gpu, &scene, &planes_layout);
+    for size in [
+        Size::Full,
+        Size::Half {
+            highlights: true,
+            aligned: true,
+        },
+        Size::Grey {
+            colour: true,
+            local: true,
+            aligned: true,
+        },
+    ] {
+        let develop = |layout: &MosaicLayout, input: &[u8]| {
+            let developer = Developer::new(&gpu, layout, size, Chroma::C420).unwrap();
+            let mut got = Vec::new();
+            developer.develop(input, &frame, &mut got).unwrap();
+            codes(&got)
+        };
+        let (largest, mean) = apart(&develop(&layout, &picture), &develop(&planes_layout, &planes));
+        eprintln!("{size:?}: the picture and the planes {largest} codes apart at worst, {mean:.3} on average");
+        // The picture rounds red and blue on the luma plane's scale, the planes on the chroma plane's: a code's
+        // difference, which RCD's choice of direction in this noisy scene can make a few more at an edge.
+        let allowed = if size == Size::Full { 12 } else { 4 };
+        assert!(
+            largest <= allowed && mean < 0.5,
+            "{size:?}: {largest} codes apart at worst, {mean} on average"
+        );
+    }
+}
+
+#[test]
 fn the_half_size_kernel_is_the_arithmetic() {
     let Some(gpu) = open() else { return };
     let scene = Scene::new(SENSOR[0], SENSOR[1]);

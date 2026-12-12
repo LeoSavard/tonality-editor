@@ -141,7 +141,7 @@ impl Corrections {
         let l = &t.layout;
         let maps = Maps::new(gpu, l, [1.0; 4], true, false)?;
         let every = u64::from(l.fps.max(1));
-        let mut decoder = Decoder::open(tools, &t.movie(), l.movie_width, l.movie_height)?;
+        let mut decoder = Decoder::open(tools, &t.movie(), l)?;
         let mut planes = Vec::new();
         let (mut sums, mut counts) = (
             vec![[0f32; 4]; maps.tile_count()],
@@ -396,7 +396,7 @@ pub fn write_take(gpu: &Gpu, tools: &Tools, folder: &Path, o: &MapOptions) -> Re
     std::fs::create_dir_all(&grey_dir)?;
     std::fs::create_dir_all(&colour_dir)?;
     let times = tools.frame_times(&take.movie()).unwrap_or_default();
-    let mut decoder = Decoder::open(tools, &take.movie(), l.movie_width, l.movie_height)?;
+    let mut decoder = Decoder::open(tools, &take.movie(), &l)?;
     let mut planes = Vec::new();
     let (mut n, mut written, mut early) = (0u64, 0u64, false);
     let mut list = Vec::new();

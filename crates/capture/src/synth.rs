@@ -5,7 +5,7 @@
 //! before a real take reaches it. The scene is made to exercise the develop, not to look like anything: smooth
 //! colour, fine dark lines, a patch clipped to white, and noise that grows with the light as a sensor's does.
 
-use crate::develop::{Chroma, Mosaic};
+use crate::develop::Mosaic;
 use crate::ffmpeg::{self, Codec, Encoder, Output, Tools};
 use crate::take::{self, MosaicFrame, MosaicLayout};
 use anyhow::Result;
@@ -135,6 +135,11 @@ impl Scene {
         out
     }
 
+    /// The layout the phone would write for this sensor, the mosaic as a picture.
+    pub fn picture_layout(&self, fps: u32) -> MosaicLayout {
+        MosaicLayout::picture_of([self.width, self.height], self.black, self.white, fps)
+    }
+
     /// The layout the phone would write for this sensor.
     pub fn layout(&self, fps: u32, differences: bool) -> MosaicLayout {
         MosaicLayout::new(
@@ -183,7 +188,7 @@ pub fn write_take(
     let (mw, mh) = (layout.movie_width, layout.movie_height);
     let output = Output {
         size: [mw, mh],
-        chroma: Chroma::C422,
+        chroma: layout.movie_chroma(),
         fps: layout.fps,
         // The mosaic's track is not turned: `mosaic.json` says which way up the picture is.
         rotation: 0,
@@ -207,6 +212,7 @@ pub fn write_take(
             &planes,
             mw as usize,
             mh as usize,
+            layout.movie_chroma(),
         ))?;
         let t = f64::from(n) / f64::from(layout.fps);
         let f = frame(t);

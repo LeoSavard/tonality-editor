@@ -5,6 +5,7 @@
 //! `MosaicCodec.swift`'s (`MosaicLayout`, `MosaicFrame`); a change there is a change here.
 
 use anyhow::{Context, Result, bail};
+use crate::develop::Chroma;
 use nle_shaders::MosaicParams;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -55,12 +56,21 @@ pub struct MosaicLayout {
     /// `values` or `differences`; absent (`values`) before version 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chroma: Option<String>,
+    /// `picture` (version 4): every sensel where the sensor has it, on a luma plane the sensor's size, with a neutral
+    /// 4:2:0 chroma plane, a grey picture any player shows; absent: the four Bayer planes in 4:2:2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrangement: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub difference_knee: Option<f32>,
     /// What the develop multiplies the sensels by: 16 puts the camera's 16 and 4095 at 256 and 65520.
     #[serde(default = "develop_scale")]
     pub develop_scale: f32,
     pub fps: u32,
+    /// The rate the developed movie plays at, when not `fps`: a take recorded slower than it plays (undercranked:
+    /// what moves goes faster) or faster (overcranked: slower). The mosaic keeps the frames' own times and the sound;
+    /// the developed movie has no sound then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playback_fps: Option<u32>,
     /// Degrees clockwise a player turns the picture upright.
     #[serde(default)]
     pub rotation: i32,
@@ -76,6 +86,11 @@ pub struct MosaicLayout {
 }
 
 impl MosaicLayout {
+    /// The rate the developed movie plays at.
+    pub fn plays_at(&self) -> u32 {
+        self.playback_fps.filter(|&r| r > 0).unwrap_or(self.fps)
+    }
+
     /// A layout as the phone writes it for a sensor of that size, with the present curve (version 3).
     pub fn new(sensor: [u32; 2], black: f32, white: f32, fps: u32, differences: bool) -> Self {
         Self {
@@ -94,9 +109,11 @@ impl MosaicLayout {
                 chroma_range()
             },
             chroma: Some(if differences { "differences" } else { "values" }.to_string()),
+            arrangement: None,
             difference_knee: differences.then_some(384.0),
             develop_scale: develop_scale(),
             fps,
+            playback_fps: None,
             rotation: 0,
             movie_width: sensor[0],
             movie_height: sensor[1] / 2,
@@ -104,6 +121,14 @@ impl MosaicLayout {
             bits_per_second: 0,
             packing: String::new(),
         }
+    }
+
+    /// The mosaic as a picture (`arrangement`), as the phone records it with Settings, The mosaic: as a picture.
+    pub fn picture_of(sensor: [u32; 2], black: f32, white: f32, fps: u32) -> Self {
+        let mut l = Self::new(sensor, black, white, fps, false);
+        (l.version, l.arrangement, l.chroma) = (4, Some("picture".to_string()), None);
+        (l.movie_height, l.codec) = (sensor[1], "hevc".to_string());
+        l
     }
 
     pub fn read(take: &Path) -> Result<Self> {
@@ -124,11 +149,17 @@ impl MosaicLayout {
                 self.pattern
             );
         }
-        if self.version > 3 {
+        if self.version > 4 {
             bail!(
-                "a version {} mosaic is newer than this developer (3)",
+                "a version {} mosaic is newer than this developer (4)",
                 self.version
             );
+        }
+        if let Some(a) = &self.arrangement
+            && a != "planes"
+            && a != "picture"
+        {
+            bail!("the mosaic is arranged as {a:?}, which this developer does not know");
         }
         if !self.sensor_width.is_multiple_of(4) || !self.sensor_height.is_multiple_of(4) {
             bail!(
@@ -137,7 +168,12 @@ impl MosaicLayout {
                 self.sensor_height
             );
         }
-        if self.movie_width != self.sensor_width || self.movie_height * 2 != self.sensor_height {
+        let rows = if self.picture() {
+            self.sensor_height
+        } else {
+            self.sensor_height / 2
+        };
+        if self.movie_width != self.sensor_width || self.movie_height != rows {
             bail!(
                 "a {} × {} movie is not the mosaic of a {} × {} sensor",
                 self.movie_width,
@@ -156,7 +192,28 @@ impl MosaicLayout {
     }
 
     pub fn differences(&self) -> bool {
-        self.chroma.as_deref() == Some("differences")
+        !self.picture() && self.chroma.as_deref() == Some("differences")
+    }
+
+    /// The mosaic as a picture, every sensel where the sensor has it.
+    pub fn picture(&self) -> bool {
+        self.arrangement.as_deref() == Some("picture")
+    }
+
+    /// The movie's chroma: 4:2:2 for the four planes, 4:2:0 for the picture.
+    pub fn movie_chroma(&self) -> Chroma {
+        if self.picture() {
+            Chroma::C420
+        } else {
+            Chroma::C422
+        }
+    }
+
+    /// The bytes of a decoded frame of the movie, as the kernels read it: the luma plane, then the chroma plane's
+    /// pairs.
+    pub fn movie_frame_bytes(&self) -> usize {
+        self.movie_chroma()
+            .frame_bytes([self.movie_width, self.movie_height])
     }
 
     /// Each Bayer plane: half the sensor.
@@ -197,7 +254,7 @@ impl MosaicLayout {
             curve_zero: self.curve_zero.unwrap_or(0.0),
             differences: u32::from(self.differences()),
             difference_knee: self.difference_knee.unwrap_or(0.0),
-            _pad0: 0,
+            picture: u32::from(self.picture()),
         }
     }
 }
@@ -385,6 +442,12 @@ mod tests {
         let mut other = same.clone();
         other.pattern = 0;
         assert!(other.check().is_err());
+        assert_eq!(same.plays_at(), 30);
+
+        // Undercranked: recorded at 6 frames a second, played at 24.
+        let fast = phone.replace(r#""fps":30,"#, r#""fps":6,"playbackFps":24,"#);
+        let l: MosaicLayout = serde_json::from_str(&fast).unwrap();
+        assert_eq!((l.fps, l.playback_fps, l.plays_at()), (6, Some(24), 24));
     }
 
     #[test]

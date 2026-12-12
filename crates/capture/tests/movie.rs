@@ -317,13 +317,7 @@ fn what_a_rate_costs_is_measured_against_the_reference_frames() {
         // The reference's own frame of the movie, unpacked, against the reference.
         let take = Take::open(&dir).unwrap();
         let mosaic = Mosaic::new(&gpu, &layout).unwrap();
-        let mut decoder = nle_develop::ffmpeg::Decoder::open(
-            &tools,
-            &take.movie(),
-            layout.movie_width,
-            layout.movie_height,
-        )
-        .unwrap();
+        let mut decoder = nle_develop::ffmpeg::Decoder::open(&tools, &take.movie(), &layout).unwrap();
         let mut planes = Vec::new();
         for _ in 0..=4 {
             assert!(decoder.read(&mut planes).unwrap());

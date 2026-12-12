@@ -8,6 +8,10 @@
 // (`kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange`), for the hardware HEVC encoder:
 //   luma, twice a plane wide: the green of the even rows (blue's), then the green of the odd rows (red's);
 //   chroma, a plane wide: (red, blue), or with `P.differences` each as its difference from its four greens.
+// Or, with `P.picture`, the mosaic as a picture in a 4:2:0 10-bit biplanar buffer the sensor's size
+// (`kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange`): every sensel on the luma plane where the sensor has it, the
+// chroma plane (a sample for each block) neutral, so that the movie is a grey picture of the scene that any player
+// shows, the sensor's 2 × 2 pattern in it where the scene has colour.
 // Each sensel through the square root of mosaic_curve.wgsl, from `P.curve_zero`. One invocation packs one 2 × 2 block.
 //
 // The differences (docs/research/OPEN-GATE.md, "12 bits in 10: the curve"): red and blue each sit between four
@@ -35,6 +39,7 @@ fn sensel(x: u32, y: u32) -> u32 {
   return btp2_sensel(w, x % 8u);
 }
 
+// A sensel's code on the luma plane: a green's, or any sensel's in a picture.
 fn green_code(v: u32) -> u32 {
   return mosaic_code(v, P.curve_zero, P.full_scale, P.luma_range);
 }
@@ -56,6 +61,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= P.plane_size.x || id.y >= P.plane_size.y) { return; }
   let x = 2u * id.x;
   let y = 2u * id.y;
+  if (P.picture != 0u) {
+    for (var dy = 0u; dy < 2u; dy++) {
+      for (var dx = 0u; dx < 2u; dx++) {
+        textureStore(luma, vec2u(x + dx, y + dy), vec4u(green_code(sensel(x + dx, y + dy)) << 6u, 0u, 0u, 0u));
+      }
+    }
+    let middle = u32(round(0.5 * (P.chroma_range.x + P.chroma_range.y))) << 6u;
+    textureStore(chroma, id.xy, vec4u(middle, middle, 0u, 0u));
+    return;
+  }
   // BGGR: blue at (x, y), green at (x + 1, y) and (x, y + 1), red at (x + 1, y + 1).
   let even = green_code(sensel(x + 1u, y));
   let odd = green_code(sensel(x, y + 1u));

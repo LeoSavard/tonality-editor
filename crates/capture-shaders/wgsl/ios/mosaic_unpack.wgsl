@@ -6,7 +6,8 @@
 // 10-bit codes in their high bits) → the mosaic again, `out_scale` times the sensels, from `origin` on, for the
 // RAW ingest's normalisation (RawDeveloper's `.sensels` input). One invocation unpacks one 2 × 2 block. With
 // `P.differences`, red and blue are rebuilt from their four greens as decoded, as mosaic_pack.wgsl took them away
-// (a difference squeezed beyond the knee comes back as far, coarser).
+// (a difference squeezed beyond the knee comes back as far, coarser). With `P.picture`, each sensel is on the luma
+// plane where the sensor has it, and the chroma plane is not read.
 
 @group(0) @binding(0) var<uniform> P: MosaicParams;
 @group(0) @binding(1) var luma: texture_2d<u32>;
@@ -30,6 +31,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= P.plane_size.x || id.y >= P.plane_size.y) { return; }
   let x = 2u * id.x;
   let y = 2u * id.y;
+  if (P.picture != 0u) {
+    for (var dy = 0u; dy < 2u; dy++) {
+      for (var dx = 0u; dx < 2u; dx++) {
+        put(x + dx, y + dy, f32(textureLoad(luma, vec2u(x + dx, y + dy), 0).r >> 6u), P.luma_range);
+      }
+    }
+    return;
+  }
   let even = even_green(id.xy);
   let odd = odd_green(id.xy);
   let rb = vec2f(textureLoad(chroma, id.xy, 0).rg >> vec2u(6u));

@@ -66,7 +66,8 @@ pub struct WaveformParams {
 }
 
 /// What `shaders/ios/mosaic_pack.wgsl` and `mosaic_unpack.wgsl` need: a 'btp2' frame's four Bayer planes packed
-/// into a 4:2:2 10-bit biplanar frame for the hardware HEVC encoder, and back (capture now, develop later).
+/// into a 4:2:2 10-bit biplanar frame for the hardware HEVC encoder, or the mosaic as a picture in a 4:2:0 one, and
+/// back (capture now, develop later).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct MosaicParams {
@@ -95,7 +96,10 @@ pub struct MosaicParams {
     /// Holding differences: up to this many codes either way they are kept as they are; beyond it, squeezed so that
     /// the largest possible (the luma range's span) reaches `chroma_range`'s ends, and none is clipped.
     pub difference_knee: f32,
-    pub _pad0: u32,
+    /// 1: the mosaic as a picture, every sensel where the sensor has it on a luma plane the sensor's size, through
+    /// the luma plane's curve, with a neutral 4:2:0 chroma plane (a grey picture any player shows); 0: its four
+    /// Bayer planes (`plane_size` each) in 4:2:2.
+    pub picture: u32,
 }
 
 /// What the half-size develop needs (`shaders/raw/half.wgsl` and its three entries, `ios/btp2_half_hlg.wgsl`,
