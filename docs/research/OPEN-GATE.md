@@ -1352,8 +1352,9 @@ takes, the quality check and the develop of the three went through (results belo
 ### The plans of 2026-12-12
 
 Four plans one after another, started from the Mac at 23:35 with the build that has the fix above: the phone set
-down on its charger, screen on, in a dim room. The camera's gain was 12 (night: the whole picture within about 40 DN
-of black, magnified twelve times by the develop), so these are the night's figures; the takes went to the SSD. The
+down on its charger, screen on, in a room nearly dark: the camera at its most (ISO 5184, 1/30 s) and still 6.5
+stops under its target. Its gain was 12 (the whole picture within about 40 DN of black, magnified twelve times by
+the develop), so these are figures for the worst light; the takes went to the SSD. The
 phone's reports hold no memory kill after the fix was installed.
 
 **`anywhere`** (15 minutes). Every take kept 30 frames a second with nothing dropped, and the encoder gave the rate
@@ -1585,7 +1586,8 @@ The app writes everything to the folder chosen, for analysis off the phone:
    (test 4), `cooldown` (a time, then until the phone is as cool as asked), `wait`, `develop` (the plan's takes of
    the mosaic, as the Develop screen develops them; with a prompt shown while it runs, and the mosaic deleted after
    if asked), `quality` (the plan's takes with reference frames, measured as above), `check` (stops the plan unless
-   there is enough free space, and battery or the charger), `prompt` (a message, then Continue or a set time), `survey` or
+   there is enough free space, and battery or the charger; since 2026-12-12 any plan also stops before a step with
+   the battery under 10 %, even on the charger, which a hot develop can outrun), `prompt` (a message, then Continue or a set time), `survey` or
    `encoder`, or `depth` (the LiDAR's depth on its own, for a set time); its
    `settings` change the recorder's defaults field by field, and the plan stops before it starts on a field
    that does not exist. `smoke.json` tries each kind of step in about three minutes; `screen-cost.json` asks
