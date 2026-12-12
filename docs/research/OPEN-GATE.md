@@ -1267,7 +1267,8 @@ codec and rate. The mosaic stays, to be developed on a workstation or again on t
 encoder cannot take is dropped from it alone; the take's `stats.json` says how many (`halfBeside`). The packing takes
 1.7–1.9 ms a frame on the hot phone and the half size about 1.5, so the GPU's part is about 3.5 ms of a frame's 33;
 whether the phone's encoders keep both is what the phone plan's two new takes measure, at 30 and at 60 frames a
-second. Run on 2026-12-12, hot: both tracks hold at 30 and at 60 ("The plans of 2026-12-12").
+second. Run on 2026-12-12, hot: both tracks hold at 30 and at 60; by day too, and the half size costs the mosaic
+nothing ("The plans of 2026-12-12", "By day").
 
 ### The camera's controls, and slow and fast motion (2026-12-11)
 
@@ -1339,7 +1340,8 @@ had a quarter of the bits and lost about a third more. The picture take develops
 combined like any other. Whether the phone's encoder gives the picture more bits, and what it loses then, is what
 the plan `picture.json` measures (about 12 minutes, 4 GB): two planes and a picture at 400 and 150 Mbit/s, a picture
 at 60, the quality check, and the takes developed combined. Run on 2026-12-12: the phone's encoder takes the picture,
-which loses more than the planes at the same rate ("The plans of 2026-12-12").
+which loses more than the planes at the same rate; by day it loses the same luma bit for bit, more colour, and the
+encoder gives it fewer bits ("The plans of 2026-12-12", "By day").
 
 **Not built: grey and colour in one picture.** The chroma, neutral here, could carry the half size's colour, so that
 a player showed the scene in colour at full size and the luma were the grey map (every sensel times its colour's
@@ -1528,6 +1530,64 @@ phone's 400 Mbit/s picture take, copied into `testdata/cache/phone-20261212-pict
 measured on the Mac (`opengate-develop quality`), gives the phone's figures to the last digit, all 22 over the same
 21 frames: the Mac's decoder reads the phone's HEVC as the phone does, and the same kernels give the same codes on
 the Mac's AMD GPU and the phone's.
+
+**By day (09:48–10:02).** The owner ran two plans, the phone cool (nominal throughout) and off its charger (80 → 75 %),
+the takes going to the SSD: `camera controls`, then `daylight: planes, picture, both tracks`
+(`Plans/daylight-arrangements.json`): the three ways to record the mosaic on one scene, 20-second takes with a
+reference frame every second. The light held through the second plan: the camera's own exposure at ISO 77 and about
+1/500 s on every take, the develop's gain 3.4 (12 at night).
+
+| Take | Rate used | Luma, mean / RMS | Luma over 8 | Chroma, mean / RMS | Grey, RMS (sensels; curve steps) | Grey, RMS at mid levels (sensels) |
+|---|---|---|---|---|---|---|
+| Two planes, 400 asked | 209.3 Mbit/s | 1.43 / 1.92 | 0.06 % | 0.61 / 0.96 | 3.94; 1.48 | 2.90 |
+| A picture, 400 asked | 138.1 Mbit/s | 1.84 / 2.48 | 0.45 % | 1.24 / 1.80 | 6.01; 2.21 | 4.44 |
+| Two planes, 120 asked | 122.2 Mbit/s | 1.87 / 2.52 | 0.51 % | 0.80 / 1.22 | 5.50; 2.02 | 4.00 |
+| A picture, 120 asked | 91.9 Mbit/s | 2.39 / 3.24 | 2.18 % | 1.62 / 2.37 | 8.27; 2.95 | 5.97 |
+| Two planes, 50 asked | 47.9 Mbit/s | 3.28 / 4.54 | 6.92 % | 1.38 / 2.05 | 10.72; 3.70 | 7.37 |
+| A picture, 50 asked | 42.2 Mbit/s | 3.28 / 4.52 | 6.96 % | 2.34 / 3.45 | 11.84; 4.17 | 8.46 |
+| Both tracks, 30 fps: two planes (400 asked) and the half size | 268.2 Mbit/s | 1.43 / 1.92 | 0.06 % | 0.61 / 0.96 | 3.95; 1.48 | 2.91 |
+| Both tracks, 60 fps: two planes (400 asked) and the half size | 319.6 Mbit/s | 1.91 / 2.64 | 0.83 % | 0.68 / 1.06 | 5.21; 1.90 | 3.75 |
+
+- **By day the encoder stops short of a high rate.** Asked 400 Mbit/s, it gave the two planes 209 (268 in the
+  both-tracks take, on the same scene) and the picture 138. Asked 120 and 50, it gave the planes the rate and the
+  picture about three quarters and five sixths of it. At night it gave every rate asked, since noise uses every bit.
+  So the picture's best by day is what the encoder will give it, about 140 Mbit/s: it then loses as much luma as
+  the planes at 120, and twice the planes' colour error at 400.
+- **Bit for bit, the picture loses the same luma and more colour.** At about the same rate (the picture's 138
+  against the planes' 122; 42 against 48), the developed luma loses the same (1.84 against 1.87; 3.28 and 3.28), the
+  colour half as much again to twice as much (1.24 against 0.80; 2.34 against 1.38), and the mosaic itself about a
+  tenth more (2.21 curve steps against 2.02). The colour is where the picture's fine checker, which the encoder
+  smooths, ends up after the develop.
+- **Both tracks hold by day too:** every frame of both at 30 and at 60 (623 and 1,202; the half size at 33 and 51
+  Mbit/s), 6.1 ms a frame on the GPU, the app's footprint at most 576 and 673 MB. Beside the half size, the mosaic
+  loses what it loses alone, the same to the second decimal (the two files differ from the third): the second
+  encoder costs the mosaic nothing. At 60 frames a second the planes lose a little more (5.3 Mbit a frame against 7–9
+  at 30), about what they lose at 120 Mbit/s at 30.
+- **Against the night:** a fifth of the developed luma's loss at 400 (1.43 codes against 7.15), and big errors
+  almost gone (0.06 % over 8 against 29 %): the develop multiplies by a quarter of the night's gain, and there is no
+  noise to spend bits on. In the mosaic's own curve steps, the planes lose a little more by day (1.48 against 1.18),
+  on half the bits.
+- **The develop:** every take at full size in colour at 34–38 frames a second, at most 1.27 GB of memory with 2.27 GB
+  left, 69–70 MB after each. The plan took 8 min 54 s and 9.2 GB on the SSD (the app's estimate: 20 minutes, 9.3 GB).
+  Read on the Mac, every mosaic, develop and half-size movie has all its frames.
+
+So the two planes stay the default, by day too: the same luma for the same bits, better colour, and a higher ceiling,
+since asked 400 the encoder gives them half again the bits it gives the picture. For a movie any player shows, both
+tracks: the half size costs the mosaic nothing, cool or hot. The picture only where one file must play everywhere,
+with about twice the colour error.
+
+**`camera controls` by day** (09:48). Every take kept its rate with nothing dropped, and the white balance, focus,
+turn and rates worked as at night. The shutter and ISO held by hand held on every frame of their takes: 1/50 s at
+ISO 400 (20.0 ms, ISO 399), ISO 200 with the meter's shutter (0.93 ms), 180° at 6 frames a second (83.3 ms) and at
+60 (8.33 ms). Each was held again one to seven times in its first seconds, as at night. In sunlight a 180° shutter
+wants an ND filter: the ISO at its least (54), and still the meter over its target by 2.4 stops or more (as far as
+it reads) at 1/48 s and 1/12 s, by 1.2 at 1/120 s.
+
+One take changed half-way. 180° at 24 with the ISO from the meter held 1/48 s at ISO 54 for its first 2.8 s (67
+frames). Then the controls changed to the camera's own exposure: a `controls` event 2.6 s into the take, which
+nothing in the plan asks for, and the rest of the take at the camera's choice (8.2 ms, falling to 0.26). Nothing in
+the app does that by itself; only the camera screen's Shutter control does, so most likely the screen was touched,
+the picture being white. The same take at night had no such change.
 
 ### How iOS gives an app the camera
 
