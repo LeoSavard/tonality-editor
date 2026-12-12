@@ -1333,10 +1333,48 @@ frame's blocks (4 × 4 sensels): 1056 × 756 for 4224 × 3024. On the Mac's Rade
 monitor` writes each look and overlay and the waveform as PNGs and prints the figures: here 0.58 % clipped, 1.4 %
 within half a stop, and middle grey 4.2 stops under the clip. A backlit frame at dawn gave its sky in yellow, its
 foreground in blue and its shadows in purple. Each `tick` in `events.jsonl` holds the figures (`monitor`), and
-the look and overlay changes go in `control` events. The camera's own preview stays a choice in Settings
-(Camera screen, Preview).
+the look and overlay changes go in `control` events. The camera's own preview stays a choice (the camera
+screen's Tools, Picture; Settings, Camera screen).
 
-Not offered: a LUT of one's own (a `.cube` file); the two looks are built in. Not yet run on the phone.
+Not offered: a LUT of one's own (a `.cube` file); the looks are built in (a third, "final", came the same day: "A
+look for the screen", below).
+
+On the phone (iPhone 17 Pro, 60 fps, two takes that day) the monitor took **3.2–4.9 ms of the GPU a frame**, waveforms
+on or off, not the Mac's 0.5: run for every frame, it kept the GPU about 24 % busy between takes. Why it costs that
+much there is not yet known.
+
+### A look for the screen (2026-12-12)
+
+The owner recorded the same room in Final Cut Camera (its default: 3840 × 2160, 30 fps, HEVC 10-bit HLG with Dolby
+Vision, 24.6 Mbit/s) and in OpenGateLab (the mosaic at 60 fps, 180°, developed on the phone at full size), a minute
+apart. Measured on the decoded HLG signal, not on a display's rendering of it (the framing differs: 16:9 against the
+open gate, and one person in ours only):
+
+| | Final Cut Camera | Ours, developed |
+|---|---|---|
+| HLG signal: median, 1st and 99th percentiles | 62 %, 3.5 %, 96 % | 38 %, 11.5 %, 85 % |
+| Mean scene luminance, in middle greys (18 % of diffuse white) | 4.3 | 1.35 |
+| Saturation, (max − min) / max in linear light, 1 to 4 stops under grey | 0.56–0.58 | 0.17–0.29 |
+| Grey world, red / green and blue / green | 1.056, 0.976 | 1.043, 0.969 |
+
+- **The white balance agrees** to about 1 %.
+- **Ours is the scene as the camera's matrix gives it**, by the book (BT.2408: grey at 38 %, diffuse white at 75 %),
+  with no rendering: no curve, no added colour. Apple's is a rendering: the scene about 1.7 stops brighter, an
+  S-curve (deeper blacks, highlights to the top of HLG), and colour two to three times as saturated at the same
+  luminance.
+
+**Decided by the owner:** the recording stays ours (the mosaic, developed as the scene is); the phone's screen may
+show an approximation of the final rendering with fixed values; the workstation's develop adapts the rendering to the
+scene and its context, with the user's input. So the monitor has a third look, **final** (`monitor.wgsl`): middle
+grey raised to 45 % of diffuse white, contrast 1.5 under grey and 1.2 over it, a toe (y² / (y + 0.02)) for the
+blacks, the highlights rolled off from diffuse white to HLG's peak, and the colour 1.25 times as saturated, each
+channel through the curve on its own. Its values are a first guess from the table, to be judged on the phone.
+
+The same takes, for the recorder: 240 and 340 frames at 60 fps, none dropped during the takes (eight dropped by the
+camera, "out of buffers", in the first tenth of a second after it opened); packing 3.7 and 4.5 ms of the GPU a frame
+on average (5.6 at worst); 0.25–0.4 of a CPU core; 647 MB at most; thermal nominal, on battery at 60 %. The screen
+showed 30 frames a second of the 60 (its display link asked for 30); since then it refreshes at the rate the camera
+records. The develop on the phone: 42.5 frames a second at full size, 21 ms of the GPU each.
 
 ### The mosaic as a picture (2026-12-11)
 
