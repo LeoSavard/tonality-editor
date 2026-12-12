@@ -95,8 +95,10 @@ pub const DEFAULT_EDGE: u32 = 2560;
 /// filled to agree with them, and no NaN from a damaged file. 5 decodes a camera's Adobe RGB JPEG, marked only in
 /// its EXIF, in Adobe RGB's primaries and curve instead of as sRGB (the review's D11). 6 is the highlight fill
 /// that keeps colour (DESIGN.md §7, "Clipped highlights keep their colour"): the estimate weighted toward the
-/// brightest measured pixels, and a clipped pixel the estimate's surface plus light of the source's colour.
-pub const INGEST_GENERATION: u32 = 6;
+/// brightest measured pixels, and a clipped pixel the estimate's surface plus light of the source's colour. 7 crops a
+/// DNG to its `DefaultCrop` after the demosaic (a new frame size, so its metadata is read again too), and takes a
+/// DNG's black level as the file states it: per CFA position, fractional, and per row and column.
+pub const INGEST_GENERATION: u32 = 7;
 
 /// What cached metadata was *read* by, apart from the pixels: bump when `Meta` gains something a re-read of
 /// the same file would now fill in, so it is read again without rebuilding a single proxy. 1 adds the lens
@@ -592,6 +594,7 @@ fn decode_full(
                 white: m.white,
                 pattern: m.pattern,
                 period: m.period,
+                crop: m.crop,
             };
             ingest
                 .proxy(g, &input, [mul[0] as f32, 1.0, mul[2] as f32], largest)?

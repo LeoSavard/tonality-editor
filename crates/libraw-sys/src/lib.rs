@@ -31,6 +31,8 @@ pub struct sc_info {
     pub make: [c_char; 64],
     pub model: [c_char; 64],
     pub lens: [c_char; 128],
+    /// A DNG's `DefaultCrop` in the visible area: x, y, width, height; width 0 for none.
+    pub crop: [i32; 4],
 }
 
 #[repr(C)]
@@ -50,6 +52,8 @@ pub struct sc_mosaic {
     pub white: f32,
     pub pattern: [[u8; 6]; 6],
     pub period: i32,
+    /// As `sc_info::crop`: the picture within the mosaic, cropped after the demosaic.
+    pub crop: [i32; 4],
 }
 
 unsafe extern "C" {

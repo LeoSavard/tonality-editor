@@ -19,6 +19,7 @@ import downsampleWgsl from './wgsl/ingest_downsample.wgsl?raw';
 import resampleWgsl from './wgsl/ingest_resample.wgsl?raw';
 import { kernel, type Binding } from './kernel';
 import { clipLevel } from './levels';
+import { cropRegion, type Rect } from './crop';
 
 /** A raw mosaic as LibRaw's shim hands it over (`sc_mosaic`; `tonality_engine::MosaicInput`). */
 export type Mosaic = {
@@ -33,6 +34,11 @@ export type Mosaic = {
 	period: number;
 	/** LibRaw's orientation bits, applied after the proxy is read back, as the worker does. */
 	flip: number;
+	/**
+	 * The picture within the mosaic, `[x, y, width, height]` (a DNG's DefaultCrop; `sc_mosaic::crop`, width 0 for
+	 * none): the demosaic runs on the whole mosaic and keeps this. Absent from a LibRaw build older than the crop.
+	 */
+	crop?: Rect | null;
 };
 
 /** A proxy as `DevelopPass.setSource` takes it: RGBA16F, row-major, oriented. */
@@ -149,7 +155,7 @@ export class IngestPass {
 		return this.device.createTexture({
 			size: [w, h],
 			format,
-			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC
+			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST
 		});
 	}
 
@@ -269,6 +275,15 @@ export class IngestPass {
 		} else {
 			rgb = t(hw, hh, 'rgba16float');
 			this.run(enc, 'xtransBin', sized([w, h], [hw, hh]), [hw, hh], [cfa, norm, rgb]);
+		}
+		// The crop, now that every pixel in it was demosaiced with its neighbours.
+		const crop = m.crop && m.crop[2] > 0 && m.crop[3] > 0 ? m.crop : null;
+		const region = cropRegion(crop, [ox, oy], sensor === 1 ? 3 : 1, [rgb.width, rgb.height]);
+		if (region) {
+			const [x, y, cw, ch] = region;
+			const out = t(cw, ch, 'rgba16float');
+			enc.copyTextureToTexture({ texture: rgb, origin: [x, y] }, { texture: out }, [cw, ch]);
+			rgb = out;
 		}
 		this.device.queue.submit([enc.finish()]);
 		raw.destroy();

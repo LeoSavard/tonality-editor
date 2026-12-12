@@ -153,12 +153,34 @@ pub fn identity(tags: &Value) -> LensIdentity {
     }
 }
 
-/// The correction the file carries, if any. `size` is the decoded image's width and height before
-/// orientation — the frame every radius here is normalized to.
-pub fn from_tags(tags: &Value, size: [u32; 2]) -> Option<LensProfile> {
-    dng(tags, size)
+/// The decoded frame, before orientation, and where it sits in the image a DNG's opcodes describe: the active
+/// area, of which a DNG's `DefaultCrop` keeps a rectangle (`crate::Crop`). Every radius and centre in a profile is
+/// in `size`'s frame; a plain size is a frame that is the whole image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Frame {
+    pub size: [u32; 2],
+    /// Its top-left corner in `within`.
+    pub origin: [u32; 2],
+    pub within: [u32; 2],
+}
+
+impl From<[u32; 2]> for Frame {
+    fn from(size: [u32; 2]) -> Frame {
+        Frame {
+            size,
+            origin: [0, 0],
+            within: size,
+        }
+    }
+}
+
+/// The correction the file carries, if any, in the decoded frame: `frame` is the decoded image's width and height
+/// before orientation (a size will do where nothing is cropped) — the frame every radius here is normalized to.
+pub fn from_tags(tags: &Value, frame: impl Into<Frame>) -> Option<LensProfile> {
+    let frame = frame.into();
+    dng(tags, frame)
         .or_else(|| sony(tags))
-        .or_else(|| fujifilm(tags, size))
+        .or_else(|| fujifilm(tags, frame.size))
 }
 
 fn half_diag(w: f64, h: f64) -> f64 {
@@ -223,19 +245,33 @@ pub fn parse_opcodes(d: &[u8]) -> Option<Vec<Opcode>> {
     Some(out)
 }
 
-/// Radius in the model (1 = the image's half-diagonal) → radius in an opcode's normalization (1 = the
-/// farthest corner from its centre).
-fn opcode_radius(center: [f64; 2], size: [u32; 2]) -> f64 {
-    let (w, h) = (size[0] as f64, size[1] as f64);
+/// Radius in the model (1 = the decoded frame's half-diagonal) → radius in an opcode's normalization (1 = the
+/// farthest corner of the image it applies to — the active area, all of `frame.within` — from its centre).
+fn opcode_radius(center: [f64; 2], frame: Frame) -> f64 {
+    let (w, h) = (frame.within[0] as f64, frame.within[1] as f64);
     let (cx, cy) = (center[0] * w, center[1] * h);
     let m = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
         .iter()
         .map(|(x, y)| ((x - cx).powi(2) + (y - cy).powi(2)).sqrt())
         .fold(0.0, f64::max);
-    half_diag(w, h) / m
+    half_diag(frame.size[0] as f64, frame.size[1] as f64) / m
 }
 
-pub fn from_opcodes(list2: &[Opcode], list3: &[Opcode], size: [u32; 2]) -> Option<LensProfile> {
+/// An opcode's centre (normalized to the active area) → the same point normalized to the decoded frame.
+fn frame_center(center: [f64; 2], frame: Frame) -> [f64; 2] {
+    [0, 1].map(|i| {
+        (center[i] * frame.within[i] as f64 - frame.origin[i] as f64) / frame.size[i] as f64
+    })
+}
+
+/// A profile from a DNG's opcode lists. The opcodes describe the active area (`frame.within`); the profile is in
+/// the decoded frame, which a `DefaultCrop` makes a rectangle of it.
+pub fn from_opcodes(
+    list2: &[Opcode],
+    list3: &[Opcode],
+    frame: impl Into<Frame>,
+) -> Option<LensProfile> {
+    let frame = frame.into();
     let warp = list3.iter().find_map(|o| match o {
         Opcode::WarpRectilinear { planes, center } => Some((planes, *center)),
         _ => None,
@@ -254,10 +290,12 @@ pub fn from_opcodes(list2: &[Opcode], list3: &[Opcode], size: [u32; 2]) -> Optio
     let mut p = LensProfile {
         id: "dng".into(),
         label: "From the file (DNG)".into(),
-        center: warp
-            .map(|w| w.1)
-            .or(vignette.map(|v| v.1))
-            .unwrap_or([0.5, 0.5]),
+        center: frame_center(
+            warp.map(|w| w.1)
+                .or(vignette.map(|v| v.1))
+                .unwrap_or([0.5, 0.5]),
+            frame,
+        ),
         distortion: None,
         ca_red: None,
         ca_blue: None,
@@ -265,7 +303,7 @@ pub fn from_opcodes(list2: &[Opcode], list3: &[Opcode], size: [u32; 2]) -> Optio
         required: false,
     };
     if let Some((planes, center)) = warp {
-        let s = opcode_radius(center, size);
+        let s = opcode_radius(center, frame);
         // One plane covers all three channels; three are red, green, blue. Tangential terms are dropped: the
         // model is radial, and every file surveyed carries them as zero.
         let green = &planes[if planes.len() >= 3 { 1 } else { 0 }];
@@ -282,7 +320,7 @@ pub fn from_opcodes(list2: &[Opcode], list3: &[Opcode], size: [u32; 2]) -> Optio
         }
     }
     if let Some((k, center)) = vignette {
-        let s = opcode_radius(center, size);
+        let s = opcode_radius(center, frame);
         p.vignetting = Some(Curve::sample(N, r_max, |r| {
             let r2 = (r * s).powi(2);
             1.0 + k
@@ -305,7 +343,7 @@ fn departs(c: &Curve) -> bool {
 
 /// The RAW image's opcode lists. A DNG may carry opcodes for its previews too, so the lists come from the
 /// IFD that holds the full-resolution image (SubfileType 0), or else from any IFD that has a warp.
-fn dng(tags: &Value, size: [u32; 2]) -> Option<LensProfile> {
+fn dng(tags: &Value, frame: Frame) -> Option<LensProfile> {
     let obj = tags.as_object()?;
     let groups: Vec<&str> = obj
         .keys()
@@ -336,7 +374,7 @@ fn dng(tags: &Value, size: [u32; 2]) -> Option<LensProfile> {
         from_opcodes(
             &decode(format!("{g}:OpcodeList2")),
             &decode(format!("{g}:OpcodeList3")),
-            size,
+            frame,
         )
     })
 }
@@ -602,6 +640,43 @@ mod tests {
             "red CA at the corner: Lightroom {a:.2e}, Sony {s:.2e}"
         );
         assert!(sony.required);
+    }
+
+    /// With the X100F DNG's own `DefaultCrop` (16, 21, 6000 × 4000 of the 6048 × 4038 active area), the decoded
+    /// frame is the one Fujifilm's table describes: the opcodes, converted into it, agree with the table with no
+    /// scale between them, and their centre moves with the crop.
+    #[test]
+    fn opcodes_are_converted_into_the_default_crop() {
+        let frame = Frame {
+            size: [6000, 4000],
+            origin: [16, 21],
+            within: [6048, 4038],
+        };
+        let adobe = from_opcodes(&b64(X100F_VIGNETTE), &b64(X100F_WARP), frame).unwrap();
+        let fuji = from_fujifilm(
+            Some(&X100F_GEOMETRIC),
+            Some(&X100F_CA),
+            Some(&X100F_VIGNETTING),
+            1.0,
+        )
+        .unwrap();
+        for i in 0..=20 {
+            let r = i as f64 / 20.0;
+            let (a, f) = (
+                adobe.vignetting.as_ref().unwrap().eval(r),
+                fuji.vignetting.as_ref().unwrap().eval(r),
+            );
+            assert!(
+                (a / f - 1.0).abs() < 0.004,
+                "r = {r:.2}: Lightroom gain {a:.4}, Fujifilm {f:.4}"
+            );
+        }
+        let whole = from_opcodes(&b64(X100F_VIGNETTE), &b64(X100F_WARP), [6048, 4038]).unwrap();
+        for i in 0..2 {
+            let moved = (whole.center[i] * frame.within[i] as f64 - frame.origin[i] as f64)
+                / frame.size[i] as f64;
+            assert!((adobe.center[i] - moved).abs() < 1e-12);
+        }
     }
 
     /// Fujifilm's vignetting table and Lightroom's `FixVignetteRadial` for the same X100F exposure agree to

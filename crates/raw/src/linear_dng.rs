@@ -371,6 +371,7 @@ pub fn info(path: &Path, exif: &crate::decoded::Exif) -> Result<RawInfo, LinearD
         exposure_intent: None,
         source_kind: SourceKind::Raw,
         source_space: None,
+        crop: None,
     })
 }
 
