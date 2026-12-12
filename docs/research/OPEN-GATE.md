@@ -1376,6 +1376,10 @@ which step and offers to go on from there (the develop's own checkpoints still a
 
 The plan "anywhere", which the app had been ended in the middle of, ran again on the phone with the fix: its three
 takes, the quality check and the develop of the three went through (results below, "The plans of 2026-12-12").
+Each develop now writes its memory to `develop.json` (`memory`, and the footprint in its timeline). On the phone,
+after six plans in a row, `quick check`'s develop at full size (one frame at a time, the phone serious) peaked at
+1,059 MB with at least 2,480 MB left, and the app was back to 50 MB once it ended; the develops at half size of
+`camera controls` held at most 178 MB. The phone's reports hold no memory kill since the fix.
 
 ### The plans of 2026-12-12
 
