@@ -309,7 +309,7 @@ location /api/device/ {
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    client_max_body_size 512m;    # a large RAW, as [devices] upload_limit allows
+    client_max_body_size 512m;    # a large RAW, as [devices] upload_limit allows; footage comes in 64 MB pieces
 }
 location / {
     # your login here, as before (auth_request, auth_basic, …)
@@ -333,6 +333,21 @@ should use:
 [devices]
 public_url = "https://photos.example.com"
 ```
+
+**Footage from the phone.** Tonalité NLE's camera can send its takes to a folder of their own on this server, the
+videos folder, filed by day and take (`<videos>/2026/2026-12-12/<take>/mosaic.mov`). Give the container a folder for
+them, read-write, and name it:
+
+```toml
+[devices]
+videos = "/videos"        # as the container sees it: a volume such as /srv/videos:/videos
+footage_limit = 256       # the largest file, in GB
+videos_reserve = 20       # GB the disk keeps free: a file that would leave less is refused before it is sent
+```
+
+Each file arrives in 64 MB pieces that resume where they stopped, is checked against its SHA-256 and only then
+moved into place. Tonalité never opens these files; Tonalité NLE's server reads the folder. Without `videos`, the
+phone is told this server takes no footage.
 
 ## What each way needs
 

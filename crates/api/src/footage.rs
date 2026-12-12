@@ -1,0 +1,569 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! Footage from a paired device (module `devices`, docs/DEVICES.md, "Footage"): the takes a phone records (Tonalité
+//! NLE's camera), sent into the videos folder, `[devices] videos`, filed by day and take:
+//! `<videos>/<yyyy>/<yyyy-mm-dd>/<take>/<file>`. Tonalité itself never opens them: the folder is a root for Tonalité
+//! NLE's server, which reads it.
+//!
+//! A take can be tens of gigabytes, sent over a phone's connection that comes and goes, so each file is uploaded in
+//! pieces that pick up where the last one stopped: `POST` says what is coming (its take, name, size, SHA-256 and
+//! day) and answers how much of it is already here; each `PATCH` appends at that offset; the last piece checks the
+//! whole file's SHA-256 and moves it into place. A file whose hash does not match is thrown away, never filed. Until
+//! then it waits in `<videos>/.incoming/`, on the same filesystem as its place, so filing it is a rename.
+
+use std::collections::HashSet;
+use std::io::Read;
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
+
+use axum::{
+    Extension, Json,
+    body::Body,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use tokio::io::AsyncWriteExt;
+
+use crate::App;
+use crate::devices::Device;
+
+/// The state store's kind: uploads under way, by id.
+pub const FOOTAGE: &str = "device-footage";
+/// Where a file waits while it arrives, inside the videos folder.
+const INCOMING: &str = ".incoming";
+/// The header saying where a piece starts, and where the file stands.
+pub const OFFSET: &str = "upload-offset";
+/// The piece size the phone is told to send: small enough to lose little when the connection drops.
+const PIECE: u64 = 64 << 20;
+
+/// Uploads being written to now, by id: a second piece for the same file waits its turn by being refused.
+static WRITING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// An upload under way, as kept.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Upload {
+    id: String,
+    device: String,
+    day: String,
+    take: String,
+    name: String,
+    size: u64,
+    sha256: String,
+}
+
+impl Upload {
+    fn part(&self, videos: &FsPath) -> PathBuf {
+        videos.join(INCOMING).join(format!("{}.part", self.id))
+    }
+
+    fn place(&self, videos: &FsPath) -> PathBuf {
+        place(videos, &self.day, &self.take).join(&self.name)
+    }
+
+    fn relative(&self) -> String {
+        format!(
+            "{}/{}/{}/{}",
+            &self.day[..4],
+            self.day,
+            self.take,
+            self.name
+        )
+    }
+}
+
+fn place(videos: &FsPath, day: &str, take: &str) -> PathBuf {
+    videos.join(&day[..4]).join(day).join(take)
+}
+
+/// `POST /api/device/footage/uploads`: a file about to be sent.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewUpload {
+    /// The take's folder, as the phone names it: up to four segments (`run-20261212-114726-camera/take-01`).
+    pub take: String,
+    /// The file's name in the take (`mosaic.mov`).
+    pub name: String,
+    pub size: u64,
+    /// The whole file's SHA-256, in hex.
+    pub sha256: String,
+    /// The day it was recorded, where it was recorded: `yyyy-mm-dd`.
+    pub day: String,
+}
+
+/// A name a folder or file may have here: letters, digits, `.`, `_`, `-`, not starting with a dot.
+fn segment(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 100
+        && !s.starts_with('.')
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+fn take_ok(take: &str) -> bool {
+    let parts: Vec<&str> = take.split('/').collect();
+    parts.len() <= 4 && parts.iter().all(|p| segment(p))
+}
+
+fn day_ok(day: &str) -> bool {
+    let b = day.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+}
+
+fn hex_ok(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn refuse(status: StatusCode, why: &str) -> Response {
+    (status, why.to_string()).into_response()
+}
+
+fn videos(app: &App) -> Option<&FsPath> {
+    app.config.devices.videos.as_deref()
+}
+
+fn no_videos() -> Response {
+    refuse(
+        StatusCode::NOT_FOUND,
+        "This server has no videos folder ([devices] videos).",
+    )
+}
+
+/// Bytes free for this process on the videos folder's filesystem.
+fn free_bytes(dir: &FsPath) -> Option<u64> {
+    let s = rustix::fs::statvfs(dir).ok()?;
+    Some(s.f_bavail.saturating_mul(s.f_frsize))
+}
+
+fn sha256_file(path: &FsPath) -> std::io::Result<String> {
+    let mut f = std::fs::File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 4 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(hex::encode(h.finalize()))
+}
+
+/// Partial files no upload names any more, or older than `keep_days`, removed with their records.
+async fn sweep(app: &App, videos: &FsPath) {
+    let keep = Duration::from_secs(app.config.devices.keep_days * 86_400);
+    app.store.sweep(FOOTAGE, keep).await;
+    let Ok(entries) = std::fs::read_dir(videos.join(INCOMING)) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(id) = name.strip_suffix(".part") else {
+            continue;
+        };
+        if app.store.get::<Upload>(FOOTAGE, id).await.is_none() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// What a device may see of an upload: its own only.
+async fn upload_of(app: &App, device: &Device, id: &str) -> Option<Upload> {
+    if !segment(id) {
+        return None;
+    }
+    app.store
+        .get::<Upload>(FOOTAGE, id)
+        .await
+        .filter(|u| u.device == device.id)
+}
+
+fn standing(offset: u64, size: u64, extra: serde_json::Value) -> serde_json::Value {
+    let mut v = json!({ "offset": offset, "size": size, "done": offset == size && size > 0 });
+    if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+        o.extend(e.clone());
+    }
+    v
+}
+
+/// `POST /api/device/footage/uploads` — a file about to be sent. Answers its upload's id and how much of it is here
+/// already: 0 for a new one, more for one that was interrupted, all of it for one already filed (with the same size:
+/// `done`, nothing to send).
+pub async fn start(
+    State(app): State<Arc<App>>,
+    Extension(device): Extension<Device>,
+    Json(n): Json<NewUpload>,
+) -> Response {
+    let videos = match videos(&app) {
+        Some(v) => v,
+        None => return no_videos(),
+    };
+    if !take_ok(&n.take) || !segment(&n.name) || !day_ok(&n.day) || !hex_ok(&n.sha256) {
+        return refuse(StatusCode::BAD_REQUEST, "Bad take, name, day or SHA-256.");
+    }
+    let limit = app.config.devices.footage_limit << 30;
+    if n.size == 0 || n.size > limit {
+        return refuse(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            &format!(
+                "A file sent here is at most {} GB ([devices] footage_limit).",
+                app.config.devices.footage_limit
+            ),
+        );
+    }
+    let sha256 = n.sha256.to_ascii_lowercase();
+    let id = hex::encode(
+        &Sha256::digest(format!(
+            "{}\n{}\n{}\n{}\n{}",
+            device.id, n.day, n.take, n.name, sha256
+        ))[..16],
+    );
+    let upload = Upload {
+        id: id.clone(),
+        device: device.id.clone(),
+        day: n.day,
+        take: n.take,
+        name: n.name,
+        size: n.size,
+        sha256,
+    };
+    // Filed already: the same size is taken as the same file (its hash was checked when it was filed).
+    if let Ok(m) = std::fs::metadata(upload.place(videos)) {
+        return if m.len() == upload.size {
+            Json(standing(
+                upload.size,
+                upload.size,
+                json!({ "id": id, "path": upload.relative() }),
+            ))
+            .into_response()
+        } else {
+            refuse(
+                StatusCode::CONFLICT,
+                "A different file is already filed under that take and name.",
+            )
+        };
+    }
+    sweep(&app, videos).await;
+    let part = upload.part(videos);
+    let offset = match app.store.get::<Upload>(FOOTAGE, &id).await {
+        Some(_) => std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0),
+        None => 0,
+    };
+    let reserve = app.config.devices.videos_reserve << 30;
+    match free_bytes(videos) {
+        Some(free) if free < (upload.size - offset).saturating_add(reserve) => {
+            return refuse(
+                StatusCode::INSUFFICIENT_STORAGE,
+                &format!(
+                    "Not enough room in the videos folder: {} GB free, {} GB needed and {} GB kept free.",
+                    free >> 30,
+                    (upload.size - offset) >> 30,
+                    app.config.devices.videos_reserve
+                ),
+            );
+        }
+        _ => {}
+    }
+    if let Err(e) = std::fs::create_dir_all(videos.join(INCOMING)) {
+        tracing::warn!("footage: making {}: {e}", videos.join(INCOMING).display());
+        return refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The videos folder cannot be written to.",
+        );
+    }
+    if offset == 0
+        && let Err(e) = std::fs::File::create(&part)
+    {
+        tracing::warn!("footage: making {}: {e}", part.display());
+        return refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The videos folder cannot be written to.",
+        );
+    }
+    if let Err(e) = app.store.put(FOOTAGE, &id, &upload).await {
+        tracing::warn!("footage: recording upload {id}: {e:#}");
+        return refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The upload could not be recorded.",
+        );
+    }
+    let status = if offset == 0 {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    (
+        status,
+        Json(standing(
+            offset,
+            upload.size,
+            json!({ "id": id, "piece": PIECE }),
+        )),
+    )
+        .into_response()
+}
+
+/// `GET /api/device/footage/uploads/{id}` — how much of an upload is here.
+pub async fn status(
+    State(app): State<Arc<App>>,
+    Extension(device): Extension<Device>,
+    Path(id): Path<String>,
+) -> Response {
+    let videos = match videos(&app) {
+        Some(v) => v,
+        None => return no_videos(),
+    };
+    let Some(u) = upload_of(&app, &device, &id).await else {
+        return refuse(StatusCode::NOT_FOUND, "No such upload.");
+    };
+    let offset = std::fs::metadata(u.part(videos))
+        .map(|m| m.len())
+        .unwrap_or(0);
+    Json(standing(offset, u.size, json!({ "id": u.id }))).into_response()
+}
+
+/// Ends writing `id` however the handler leaves.
+struct Writing(String);
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        WRITING.lock().unwrap().remove(&self.0);
+    }
+}
+
+/// `PATCH /api/device/footage/uploads/{id}` — a piece of the file, appended at `Upload-Offset`, which must be where
+/// the file stands (else `409` with where it does). A piece cut short keeps what arrived. The last piece checks the
+/// whole file against its SHA-256 and files it; a mismatch throws it away (`422`), and the phone starts again.
+pub async fn append(
+    State(app): State<Arc<App>>,
+    Extension(device): Extension<Device>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let videos = match videos(&app) {
+        Some(v) => v.to_path_buf(),
+        None => return no_videos(),
+    };
+    let Some(u) = upload_of(&app, &device, &id).await else {
+        return refuse(StatusCode::NOT_FOUND, "No such upload.");
+    };
+    if !WRITING.lock().unwrap().insert(id.clone()) {
+        return refuse(
+            StatusCode::CONFLICT,
+            "A piece of this file is arriving already.",
+        );
+    }
+    let _writing = Writing(id.clone());
+    let part = u.part(&videos);
+    let here = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let at = headers
+        .get(OFFSET)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if at != Some(here) {
+        return (
+            StatusCode::CONFLICT,
+            [(OFFSET, here.to_string())],
+            Json(standing(here, u.size, json!({ "id": u.id }))),
+        )
+            .into_response();
+    }
+    let mut file = match tokio::fs::OpenOptions::new().append(true).open(&part).await {
+        Ok(f) => f,
+        Err(e) => {
+            tracing::warn!("footage: opening {}: {e}", part.display());
+            return refuse(
+                StatusCode::NOT_FOUND,
+                "The upload's file is gone; start it again.",
+            );
+        }
+    };
+    let mut written = here;
+    let mut stream = body.into_data_stream();
+    let mut cut_short = false;
+    while let Some(chunk) = stream.next().await {
+        let Ok(bytes) = chunk else {
+            cut_short = true;
+            break;
+        };
+        if written + bytes.len() as u64 > u.size {
+            drop(file);
+            let _ = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&part)
+                .and_then(|f| f.set_len(here));
+            return refuse(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "More than the file's size was sent.",
+            );
+        }
+        if let Err(e) = file.write_all(&bytes).await {
+            tracing::warn!("footage: writing {}: {e}", part.display());
+            return refuse(
+                StatusCode::INSUFFICIENT_STORAGE,
+                "The videos folder could not take the piece.",
+            );
+        }
+        written += bytes.len() as u64;
+    }
+    if let Err(e) = file.flush().await {
+        tracing::warn!("footage: writing {}: {e}", part.display());
+    }
+    drop(file);
+    if cut_short || written < u.size {
+        return (
+            StatusCode::OK,
+            [(OFFSET, written.to_string())],
+            Json(standing(written, u.size, json!({ "id": u.id }))),
+        )
+            .into_response();
+    }
+    // The whole file: checked, then filed.
+    let p = part.clone();
+    let hash = tokio::task::spawn_blocking(move || sha256_file(&p)).await;
+    let matches = matches!(&hash, Ok(Ok(h)) if *h == u.sha256);
+    if !matches {
+        let _ = std::fs::remove_file(&part);
+        app.store.delete(FOOTAGE, &u.id).await;
+        tracing::warn!(
+            "footage: {} from {} did not match its SHA-256; thrown away",
+            u.relative(),
+            device.name
+        );
+        return refuse(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "The file did not match its SHA-256 and was thrown away: send it again.",
+        );
+    }
+    let place = u.place(&videos);
+    let filed = place
+        .parent()
+        .map(std::fs::create_dir_all)
+        .unwrap_or(Ok(()))
+        .and_then(|_| std::fs::rename(&part, &place));
+    if let Err(e) = filed {
+        tracing::warn!("footage: filing {}: {e}", place.display());
+        return refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The file arrived but could not be filed.",
+        );
+    }
+    app.store.delete(FOOTAGE, &u.id).await;
+    tracing::info!(
+        "footage: {} from {} filed ({} bytes)",
+        u.relative(),
+        device.name,
+        u.size
+    );
+    (
+        StatusCode::OK,
+        [(OFFSET, u.size.to_string())],
+        Json(standing(
+            u.size,
+            u.size,
+            json!({ "id": u.id, "path": u.relative() }),
+        )),
+    )
+        .into_response()
+}
+
+/// `DELETE /api/device/footage/uploads/{id}` — an upload given up: what arrived of it is removed.
+pub async fn cancel(
+    State(app): State<Arc<App>>,
+    Extension(device): Extension<Device>,
+    Path(id): Path<String>,
+) -> Response {
+    let videos = match videos(&app) {
+        Some(v) => v,
+        None => return no_videos(),
+    };
+    let Some(u) = upload_of(&app, &device, &id).await else {
+        return refuse(StatusCode::NOT_FOUND, "No such upload.");
+    };
+    let _ = std::fs::remove_file(u.part(videos));
+    app.store.delete(FOOTAGE, &u.id).await;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[derive(Deserialize)]
+pub struct TakeQuery {
+    day: String,
+    take: String,
+}
+
+/// `GET /api/device/footage/take?day=…&take=…` — the files of a take filed here, with their sizes, so the phone
+/// knows what it need not send again.
+pub async fn take(
+    State(app): State<Arc<App>>,
+    Extension(_device): Extension<Device>,
+    Query(q): Query<TakeQuery>,
+) -> Response {
+    let videos = match videos(&app) {
+        Some(v) => v,
+        None => return no_videos(),
+    };
+    if !take_ok(&q.take) || !day_ok(&q.day) {
+        return refuse(StatusCode::BAD_REQUEST, "Bad take or day.");
+    }
+    let mut files: Vec<serde_json::Value> = std::fs::read_dir(place(videos, &q.day, &q.take))
+        .map(|d| {
+            d.flatten()
+                .filter_map(|e| {
+                    let m = e.metadata().ok()?;
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    (m.is_file() && segment(&name))
+                        .then(|| json!({ "name": name, "size": m.len() }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Json(json!({ "day": q.day, "take": q.take, "files": files })).into_response()
+}
+
+/// What `GET /api/device/capabilities` says of footage: whether there is a videos folder, the largest file, the piece
+/// size to send.
+pub fn capabilities(app: &App) -> serde_json::Value {
+    let c = &app.config.devices;
+    match &c.videos {
+        Some(_) => json!({ "videos": true, "limit": c.footage_limit << 30, "piece": PIECE }),
+        None => json!({ "videos": false }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        assert!(segment("mosaic.mov"));
+        assert!(segment("take-01"));
+        assert!(!segment(".incoming"));
+        assert!(!segment(".."));
+        assert!(!segment("a b"));
+        assert!(!segment("a/b"));
+        assert!(!segment(""));
+        assert!(take_ok("run-20261212-114726-camera-60-mosaic-400/take-01"));
+        assert!(!take_ok("run/../etc"));
+        assert!(!take_ok("/abs"));
+        assert!(!take_ok("a/b/c/d/e"));
+        assert!(day_ok("2026-12-12"));
+        assert!(!day_ok("2026-12-1x"));
+        assert!(!day_ok("20261212"));
+        assert!(hex_ok(&"a".repeat(64)));
+        assert!(!hex_ok(&"g".repeat(64)));
+    }
+}

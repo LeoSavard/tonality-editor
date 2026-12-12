@@ -29,7 +29,7 @@ masks = []
 depth = ["masks"]
 # Devices (docs/DEVICES.md): the phone app paired with this server by a code, then a token of its own; every route it
 # calls is under `/api/device/`, which a login proxy can let through. The QR code for pairing is drawn here.
-devices = ["dep:sha2", "dep:qrcodegen"]
+devices = ["dep:sha2", "dep:qrcodegen", "dep:rustix"]
 
 [dependencies]
 # Sealing the Immich API keys kept for sessions (module `immich`).
@@ -39,6 +39,8 @@ tonality-template = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
 # QR codes (MIT), for pairing a phone (module `devices`).
 qrcodegen = { version = "1.8", optional = true }
+# The free space on the videos folder's disk (module `devices`, footage), as `tonality-xmp` already uses it.
+rustix = { version = "1", features = ["fs"], optional = true }
 # LittleCMS (MIT), for soft proofing: the reference CMS, with intents, black point compensation and a gamut check.
 lcms2 = { version = "6", optional = true }
 # Its vendored C sources, always: a system liblcms2 found by pkg-config would be a library the runtime image lacks.

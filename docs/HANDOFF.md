@@ -37,6 +37,13 @@ design is [DEVICES.md](DEVICES.md); this branch builds its step 1, the module it
   with the module. Pairing from the iPhone app in the simulator, through a stand-in proxy. Not run: `cargo deny` (not
   in the dev image; `qrcodegen` is MIT), the release check.
 - **Next:** step 2, masks for the phone (claims, uploads, masks), then exports from an edit.
+- **Footage (2026-12-12, branch `devices-footage`, on top of this one):** the owner asked for footage from Tonalité
+  NLE's camera to go into a videos folder on the server. `crates/api/src/footage.rs`: `[devices] videos`, files sent
+  in resumable pieces, checked against their SHA-256, filed as `<videos>/<yyyy>/<yyyy-mm-dd>/<take>/<name>`
+  (DEVICES.md, "Footage"; INSTALL.md, "Footage from the phone"). Checked on the MacBook test box, natively: the api's
+  tests with `devices`, with every module and with none; Clippy (`-D warnings`) the same three ways; `cargo fmt`. Not
+  run: the dev container's checks, `cargo deny` (`rustix` is already in the tree, through `tonality-xmp`), a real
+  phone (the camera's side is not written yet: tonality-nle's docs/APP.md).
 
 ## Tonalité 0.1.2 (2026-12-06)
 
