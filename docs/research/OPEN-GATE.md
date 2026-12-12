@@ -593,7 +593,8 @@ path, which the sweeps and the earlier plans keep.
 | Develop | The movie is decoded (AVAssetReader, 4:2:2 IOSurfaces). Each frame is unpacked (`mosaic_unpack.wgsl`) into the sensels the ingest reads, at 16 times the camera's levels (black 256, white 65520, the clean decoder's scale). `RawDeveloper` develops it at full precision (32 bits, tiles, every optimisation), and the result is written as HLG in the settings' format, with the sound as 24-bit PCM, to `developed.mov`. Then `develop.json`: rate, GPU times, heat, the frames developed in the background, and a timeline. | NLECapture's `MosaicDevelop`, the app's `Develop.swift` |
 
 - **The capture's GPU work** is one pass, about 45 MB of memory traffic a frame. It runs only during a take:
-  between takes nothing is developed, and the camera screen shows the camera's own preview.
+  between takes nothing is developed. The camera screen shows the sensor's frame through a monitor of its own
+  ("Exposing by the sensor"), or the camera's own preview if the settings ask.
 - **The develop runs when the user chooses** (Develop, on the main screen: one take, or all). It asks iOS 26 for a continued
   processing task (`BGContinuedProcessingTaskRequest`, under `<bundle id>.develop.*`), so that it goes on when the
   user leaves the app, with the system's progress display.
@@ -1300,6 +1301,43 @@ no sound, and the same frames again when the develop is stopped and resumed. The
 minutes, 3 GB) tries each control on the phone, then 6 frames a second played at 24 and 60 played at 24 (run on
 2026-12-12: "The plans of 2026-12-12").
 
+### Exposing by the sensor (2026-12-12)
+
+The owner found the ND filter hard to set from the camera's own preview: Apple's processing of the frame, which
+shows neither where the sensor clips nor what the develop will make of it. Recording the mosaic, the camera screen
+now shows the sensor's frame through a monitor of its own (`shaders/ios/monitor.wgsl`, NLECapture's
+`SensorMonitor`), between takes and during them:
+
+| Tool | What it shows | Judged by |
+|---|---|---|
+| Look: HLG | the picture as the develop records it | the develop's matrix and the camera's gain, as for the half size |
+| Look: SDR | a standard-range picture: BT.709, as it is up to a stop under diffuse white, then rolled off so that the sensor's clip reaches white; shown in HLG at reference white (75 %) | the same |
+| Zebras | black stripes that crawl, wherever a sensel is at the clip (98 % of white, the develop's clip); thin grey ones the other way within half a stop of it | the sensels themselves |
+| False colour | red clipped; yellow within half a stop of the clip; pink a stop over middle grey (skin); green middle grey (within a third of a stop); blue three to five stops under it; purple further down (the noise); the picture in grey elsewhere, with a key on the picture | the sensels for red and yellow; for the rest, the luma in stops from middle grey as the develop will show it (18 % of diffuse white, which the camera's gain sets) |
+| Waveform | luma, RGB over one another, or a parade, in stops under the sensor's clip: the clip at the top, a line at each stop, 12 stops down; middle grey in green, labelled | the sensels' scale |
+| Clip | the share of the frame's sensels at the clip, on the picture's chip (amber from 0.01 %); with the recorder's details, also the share within half a stop of the clip, the share in the noise, and where middle grey falls | the sensels |
+
+Why the sensor: the develop can brighten or darken a take later, but it cannot bring back what the sensor clipped,
+nor lift what its noise has taken. An ND filter, the shutter and the ISO move the scene against the sensor's range.
+The waveform's top line, the zebras and the clip figure show how much headroom is left; the green line and false
+colour's green show where the develop will put middle grey. The usual way: add ND until the zebras leave what
+must keep its detail, then check that middle grey and skin are where they should be. By day at 180° the takes of
+"By day" were 2.4 stops or more over at the least ISO (as far as the meter reads).
+
+The camera's gain moves little with the exposure: 2.56 at 1/50 s and ISO 400, 2.5 stops over, against 3.3–3.5 with
+the camera's own exposure. So the develop's brightness follows what reaches the sensor, and the looks show it.
+
+One pass reads the frame as the camera gives it, every sensel once. Each pixel of the picture covers 2 × 2 of the
+frame's blocks (4 × 4 sensels): 1056 × 756 for 4224 × 3024. On the Mac's Radeon, from a daylight frame of
+2026-12-12, it takes 0.5 ms a frame for the picture, and 1.4 ms with the waveforms once warm. `opengate-develop
+monitor` writes each look and overlay and the waveform as PNGs and prints the figures: here 0.58 % clipped, 1.4 %
+within half a stop, and middle grey 4.2 stops under the clip. A backlit frame at dawn gave its sky in yellow, its
+foreground in blue and its shadows in purple. Each `tick` in `events.jsonl` holds the figures (`monitor`), and
+the look and overlay changes go in `control` events. The camera's own preview stays a choice in Settings
+(Camera screen, Preview).
+
+Not offered: a LUT of one's own (a `.cube` file); the two looks are built in. Not yet run on the phone.
+
 ### The mosaic as a picture (2026-12-11)
 
 The owner's wish: record on the phone only what is needed, see a cheap preview while recording, and make the full
@@ -1585,9 +1623,9 @@ it reads) at 1/48 s and 1/12 s, by 1.2 at 1/120 s.
 
 One take changed half-way. 180° at 24 with the ISO from the meter held 1/48 s at ISO 54 for its first 2.8 s (67
 frames). Then the controls changed to the camera's own exposure: a `controls` event 2.6 s into the take, which
-nothing in the plan asks for, and the rest of the take at the camera's choice (8.2 ms, falling to 0.26). Nothing in
-the app does that by itself; only the camera screen's Shutter control does, so most likely the screen was touched,
-the picture being white. The same take at night had no such change.
+nothing in the plan asks for, and the rest of the take at the camera's choice (8.2 ms, falling to 0.26). The owner had
+set the shutter to auto on the camera screen, the picture being white: not a fault. The camera screen's controls
+stay live while a plan runs (the owner's choice), so a plan's takes are as asked unless the screen is used.
 
 ### How iOS gives an app the camera
 
@@ -1657,7 +1695,7 @@ something is, rather than abbreviations.
 
 | Screen | What changed |
 |---|---|
-| Camera | the picture on the neutral ground, nothing over it but one chip (recording and its time, or Standby; AE/AF held) and the eye at the top right, which leaves the picture alone (the record button stays); under it, the waveforms, the exposure slider, the controls' bar and one line (time left at this rate, battery, the phone's heat), whose info button shows the recorder's full figures instead and is remembered; at the bottom, Close (or Stop plan), the record button (a squircle with a red dot, a square while recording, which VoiceOver names) and the takes so far |
+| Camera | the picture on the neutral ground, nothing over it but one chip (recording and its time, or Standby; AE/AF held; the share clipped, recording the mosaic), false colour's key when it is on, and the eye at the top right, which leaves the picture alone (the record button stays); under it, the waveforms, Zebras, False colour and the Look (recording the mosaic), the exposure slider, the controls' bar and one line (time left at this rate, battery, the phone's heat), whose info button shows the recorder's full figures instead and is remembered; at the bottom, Close (or Stop plan), the record button (a squircle with a red dot, a square while recording, which VoiceOver names) and the takes so far |
 | The controls' bar | each chip one line, the control's name and its value (Shutter 180°, ISO auto…); the chip whose panel is open, and the value chosen in a panel, in the pick blue |
 | Main, Tests, Settings, Results | the neutral ground and panels; Camera is the one wide button; the interrupted plan; the log's lines in the muted grey |
 
@@ -1734,7 +1772,8 @@ The app writes everything to the folder chosen, for analysis off the phone:
    takes).
 
    On the Mac's Radeon the preview and its waveforms take about 1.1 ms a frame (`opengate-develop preview`, which
-   writes both as PNGs from a frame dump).
+   writes both as PNGs from a frame dump). Recording the mosaic (the default), it shows the sensor's frame through
+   the monitor instead, with its looks, zebras, false colour and waveforms in stops ("Exposing by the sensor").
 
    **What a session writes**, in `run-…-camera-…/`: `device.json`, `settings.json`, `log.txt` and one `events.jsonl`
    for the whole session, standby included; each take in `take-NN/` with its `opengate.mov`, `settings.json` and
