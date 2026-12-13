@@ -341,6 +341,10 @@ them, read-write, and name it:
 ```toml
 [devices]
 videos = "/videos"        # as the container sees it: a volume such as /srv/videos:/videos
+# The day's folders, as a root's storage template: this one files a take beside videos kept by month,
+# <videos>/2026/12.December/2026-12-12/<take>/mosaic.mov. Unset: {{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}.
+videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+videos_month_locale = "en"  # the language of {{MMMM}}
 footage_limit = 256       # the largest file, in GB
 videos_reserve = 20       # GB the disk keeps free: a file that would leave less is refused before it is sent
 ```

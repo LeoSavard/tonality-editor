@@ -58,6 +58,12 @@ pub struct DevicesConfig {
     /// The videos folder (docs/DEVICES.md, "Footage"): takes a phone records arrive here, filed by day and take, for
     /// Tonalité NLE's server to read. Unset: no footage is taken.
     pub videos: Option<std::path::PathBuf>,
+    /// Where in the videos folder a day's takes go: a storage template, as a root's `template` is written, of which
+    /// the folders before `{{filename}}` are used (the take's own folder goes there). `{{y}}/{{MM}}.{{MMMM}}/…` files
+    /// takes beside a library's own videos.
+    pub videos_template: String,
+    /// The language `{{MMMM}}` and `{{MMM}}` are written in (`en`, `fr`), as a root's `month_locale`.
+    pub videos_month_locale: String,
     /// The largest file of footage, in gigabytes: a 20-minute take of the open gate's mosaic is about 60.
     pub footage_limit: u64,
     /// Gigabytes the videos folder's disk keeps free: a file that would leave less is refused before it is sent.
@@ -72,6 +78,8 @@ impl Default for DevicesConfig {
             device_limit: 8 << 10,
             keep_days: 7,
             videos: None,
+            videos_template: "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}".into(),
+            videos_month_locale: "en".into(),
             footage_limit: 256,
             videos_reserve: 20,
         }

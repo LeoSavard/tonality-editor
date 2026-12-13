@@ -54,6 +54,11 @@ design is [DEVICES.md](DEVICES.md); this branch builds its step 1, the module it
   tests with `devices`, with every module and with none; Clippy (`-D warnings`) the same three ways; `cargo fmt`. Not
   run: the dev container's checks, `cargo deny` (`rustix` is already in the tree, through `tonality-xmp`), a real
   phone (the camera's side is not written yet: tonality-nle's docs/APP.md).
+- **Footage filed by a template (2026-12-12, branch `footage-template`):** the owner keeps videos as a library does,
+  by year, month and day, and asked for the phone's takes to land among them. `[devices] videos_template` (and
+  `videos_month_locale`) write the day's folders as a root's storage template does (`tonality-template`); unset, the
+  layout is the one above. A day must be a calendar date, and a template that leads outside the folder files nothing
+  (`a_take_is_filed_by_the_template`).
 
 ## The DNG decode checked; its black levels and `DefaultCrop` (2026-12-08), branch `dng-black-and-crop`
 
