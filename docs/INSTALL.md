@@ -353,6 +353,10 @@ Each file arrives in 64 MB pieces that resume where they stopped, is checked aga
 moved into place. Tonalité never opens these files; Tonalité NLE's server reads the folder. Without `videos`, the
 phone is told this server takes no footage.
 
+With `./install`, module Devices asks for the videos folder (or `--set videos=/srv/videos`), mounts it read-write at
+`/videos` and names it in the configuration it writes, with the template asked after it (`--set videos_template=…`).
+With `--config`, the configuration is yours: add `videos = "/videos"` under `[devices]`, as the installer reminds you.
+
 ## What each way needs
 
 | | One file | Installer | Your own compose file | From source |

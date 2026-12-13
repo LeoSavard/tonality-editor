@@ -89,7 +89,7 @@ run() {
 answers=(--set "photos=$work/photos/a" --set port=18080 --set gpu=none --set user=1000:1000
   --set address=127.0.0.1 --set read_only=0 --set stocks=- --set status_a=- --set iso_daylight=-
   --set immich_url=- --set immich_key=- --set immich_secure=0 --set immich_network=- --set immich_path_0=-
-  --set intake_folder=-)
+  --set intake_folder=- --set videos=-)
 
 # 1. A first run, "everything".
 all="$work/all"
@@ -182,6 +182,31 @@ if run "$work/up-bad" '' --modules intake "${answers[@]}" --set intake_folder=/e
   --set browser_raw=1 --set project=t-up-bad --print; then
   check "uploads: a folder that isn't a photo folder is refused" false
 else check "uploads: a folder that isn't a photo folder is refused" has "$work/err" "intake_folder=/elsewhere: not an answer"; fi
+
+# Footage (module devices): the videos folder mounted read-write at /videos, named in the configuration with its
+# template; with --config, a configuration that doesn't name it is pointed out.
+mkdir -p "$work/videos"
+run "$work/vid" '' --modules devices "${answers[@]}" --set read_only=1 --set "videos=$work/videos" \
+  --set 'videos_template={{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}' --set heif=0 --set browser_raw=1 \
+  --set project=t-vid --print || { cat "$work/err"; exit 1; }
+check "footage: the folder mounted read-write" has "$work/vid/compose.yaml" "\"$work/videos:/videos\""
+check "footage: named in the configuration" grep -q '^videos = "/videos"$' "$work/vid/tonality.toml"
+check "footage: with its template" has "$work/vid/tonality.toml" 'videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"'
+check "footage: remembered" [ "$(setting "$work/vid" videos)" = "$work/videos" ]
+run "$work/vid-none" '' --modules devices "${answers[@]}" --set heif=0 --set browser_raw=1 --set project=t-vid-none \
+  --print || { cat "$work/err"; exit 1; }
+check "footage: none, no mount" lacks "$work/vid-none/compose.yaml" ':/videos"'
+check "footage: none, no [devices]" lacks "$work/vid-none/tonality.toml" '[devices]'
+mkdir -p "$work/vid-cfg"
+printf '[[roots]]\nname = "a"\nmount = "/photos/a"\n' > "$work/vid-cfg/tonality.toml"
+run "$work/vid-cfg" '' --modules devices --config "$work/vid-cfg/tonality.toml" "${answers[@]}" \
+  --set "mount_0=$work/photos/a" --set "videos=$work/videos" --set heif=0 --set browser_raw=1 --set project=t-vid-cfg \
+  --print || { cat "$work/err"; exit 1; }
+check "footage, --config: mounted" has "$work/vid-cfg/compose.yaml" "\"$work/videos:/videos\""
+check "footage, --config: a configuration without it is pointed out" has "$work/err" 'set videos = "/videos" under [devices]'
+printf '\n[devices]\nvideos = "/videos"\n' >> "$work/vid-cfg/tonality.toml"
+run "$work/vid-cfg" '' --print || { cat "$work/err"; exit 1; }
+check "footage, --config: one that names it, not" lacks "$work/err" 'set videos = "/videos"'
 
 # --config with the configuration where a generated tonality.toml would go: kept, used as it is.
 mkdir -p "$work/cfg"
