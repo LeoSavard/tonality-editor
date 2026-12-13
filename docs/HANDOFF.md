@@ -59,6 +59,9 @@ design is [DEVICES.md](DEVICES.md); this branch builds its step 1, the module it
   `videos_month_locale`) write the day's folders as a root's storage template does (`tonality-template`); unset, the
   layout is the one above. A day must be a calendar date, and a template that leads outside the folder files nothing
   (`a_take_is_filed_by_the_template`).
+- **The installer's videos folder (2026-12-12, branch `install-videos`):** with module `devices`, `./install` asks for
+  the videos folder (`videos`, and `videos_template` for a configuration it writes), mounts it read-write at `/videos`
+  and names it under `[devices]`; with `--config` it says when the configuration doesn't. `dev/test-install`: 77 pass.
 
 ## The DNG decode checked; its black levels and `DefaultCrop` (2026-12-08), branch `dng-black-and-crop`
 
