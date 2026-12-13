@@ -120,10 +120,9 @@ Each step below is one pull request that brings one piece **with its own commits
 `git log --follow` on a moved file then reaches back into its NLE days.
 
 - **What becomes public.** tonality-nle's 59 commits and the decoder's 21 were scanned on 2026-12-12, every line of
-  every diff, for addresses, paths, device and team identifiers. **None were found.** Their authors are the account's
-  GitHub noreply address, `leofelixsavard@gmail.com` and `leo.savard@corem.qc.ca`, and all three are already in this
-  repository's public history. OpenGateLab's `build-and-install` reads the team ID from a variable. Each pull
-  request's branch is scanned again before it is pushed.
+  every diff, for addresses, paths, device and team identifiers. **None were found.** Their commits carry the same
+  three author addresses this repository's public history already does. OpenGateLab's `build-and-install` reads the
+  team ID from a variable. Each pull request's branch is scanned again before it is pushed.
 - **Branches first.** tonality-nle's `opengate-recorder` is already inside `opengate-two-tracks`, which is 50 commits
   ahead of its `main`; it is merged into `main` before the first piece is cut. The decoder's `decoder-spec-r4` holds
   r1 to r3.
@@ -228,8 +227,8 @@ owner. The app's steps (ONE-APP.md) are named where they meet these.
 | 2 | **The clean room and the decoder.** The register, the rules and the specification under `docs/clean-room/`; the decoder as `crates/prores-raw`, with its history from both repositories | `cargo test -p tonality-prores-raw` passes in the dev container (the fixture tests skip when the fixtures are absent, as now); `cargo deny` passes |
 | 3 | **Shaders and the MSL generator**, with CLAUDE.md's carried-over rules | `cargo test --workspace` passes; `tonality-dev msl` writes kernels identical to the ones in NLEKit today (compared byte for byte); NLE's parity example passes on wgpu |
 | 4 | **The camera part.** `tonality-capture` and `tonality-dev take`; feature `video-camera` with its options entry | a drawn take develops to the same frames as `nle-develop` at the source commit |
-| 5 | **The editor part.** `crates/video` from `crates/nle`, feature `video-editor`, `/video`, ffmpeg (with HEVC decoding) in the image, its smoke script | the owner's day of iPhone, ZV-1 and D5 footage proxies and plays from the one server, and the separate `nle serve` container can go |
-| 6 | **The advanced formats.** Feature `video-formats`: HEVC encoding in the image's ffmpeg; ProRes RAW through the decoder and Tonalité's RAW ingest, in the library, proxies and exports | a ProRes RAW clip from the iPhone 17 Pro previews, proxies and exports from the one server |
+| 5 | **The editor part.** `crates/video` from `crates/nle`, feature `video-editor`, `/video`, ffmpeg (with HEVC decoding) in the image, its smoke script | a day of the owner's footage from three cameras proxies and plays from the one server, and the separate `nle serve` container can go |
+| 6 | **The advanced formats.** Feature `video-formats`: HEVC encoding in the image's ffmpeg; ProRes RAW through the decoder and Tonalité's RAW ingest, in the library, proxies and exports | a ProRes RAW clip from an iPhone previews, proxies and exports from the one server |
 | 7 | **Takes from the phone.** The videos folder as a footage root; a take folder as one clip; `/api/device/video/take` | a take uploaded from the phone (ONE-APP.md) plays at `/video`, and the phone's marks read "Phone and server" |
 | 8 | **The develop on the server.** A worker job through `tonality-capture`; `developed-full.mov` beside the mosaic, written under a temporary name and renamed when whole, carrying the take's date; progress for the phone | the app's Develop → On my server gives the full-size take back, sorted next to its mosaic |
 | 9 | **The editor's operations and parity.** The timeline's model and operations as the phone reads them; the parity cases across wgpu, the browser and the phone's Metal | the phone's render of a cut matches the server's export within the bounds |
