@@ -22,6 +22,16 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
+## One server and one app (2026-12-12), a plan, branch `one-server`
+
+The owner asked for Tonalité for iPhone and Tonalité NLE's iPhone app to become one app talking to one server, and
+for Tonalité and Tonalité NLE's server to become one program, carried by this repository and tonalite-ios.
+[ONE-SERVER.md](ONE-SERVER.md) is the server's half. NLE's server becomes module `video`, in three opt-in parts (the
+camera, the editor, the advanced formats), and the owner's server builds all three. The open-gate research, the
+clean-room record and the ProRes RAW decoder come too. Each piece arrives with its history in a pull request of its
+own, starting with the research. The app's half is tonalite-ios's docs/ONE-APP.md. The owner answered the plan's
+questions the same day, HEVC decoding in the editor among them. Nothing is built.
+
 ## Devices: the phone app paired with this server (2026-12-07), branch `devices-module`
 
 The owner chose (2026-12-07) to let Tonalité for iPhone (LeoSavard/tonalite-ios) use their own server as an optional
