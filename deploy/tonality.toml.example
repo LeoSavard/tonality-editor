@@ -37,6 +37,9 @@ refresh_days = 30
 # keep_days = 7
 # The videos folder: takes a phone records (Tonalité NLE's camera) arrive here, filed by day and take. Unset: none.
 # videos = "/videos"
+# Where a day's takes go in it: a storage template, as a root's. Unset: a year, then the day (2026/2026-12-12).
+# videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+# videos_month_locale = "en"
 # The largest file of footage, and what the videos folder's disk keeps free, in gigabytes.
 # footage_limit = 256
 # videos_reserve = 20

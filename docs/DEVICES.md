@@ -150,9 +150,13 @@ rest of the owner's footage, where Tonalité NLE's server reads them. This modul
 the same token, the same prefix and its limits.
 
 - **Where they go:** `[devices] videos`, a folder of its own, never a photo root. A file is filed as
-  `<videos>/<yyyy>/<yyyy-mm-dd>/<take>/<name>`: the day the phone says it was recorded, then the take's own folder
-  as the phone names it (`run-20261212-114726-camera-60-mosaic-400/take-01`, up to four segments), then the file
-  (`mosaic.mov`, `mosaic.json`, `developed.mov`, …). A take's files stay together, as the phone wrote them.
+  `<videos>/<the day's folders>/<take>/<name>`: the day the phone says it was recorded, written by
+  `videos_template` (a storage template, as a root's: `{{y}}/{{y}}-{{MM}}-{{dd}}` unless set, so
+  `2026/2026-12-12`; a library that keeps its videos as `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}` gets
+  `2026/12.December/2026-12-12`, beside its own), then the take's own folder as the phone names it
+  (`run-20261212-114726-camera-60-mosaic-400/take-01`, up to four segments), then the file (`mosaic.mov`,
+  `mosaic.json`, `developed.mov`, …). A take's files stay together, as the phone wrote them. A template whose folders
+  would lead outside the videos folder files nothing.
 - **Names:** letters, digits, `.`, `_` and `-`, none starting with a dot; anything else is refused, so nothing can
   be written outside the folder.
 - **Resumable:** a phone's connection comes and goes, and a take is tens of gigabytes. Each file is sent in pieces

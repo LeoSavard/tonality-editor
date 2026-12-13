@@ -2,8 +2,10 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Footage from a paired device (module `devices`, docs/DEVICES.md, "Footage"): the takes a phone records (Tonalité
 //! NLE's camera), sent into the videos folder, `[devices] videos`, filed by day and take:
-//! `<videos>/<yyyy>/<yyyy-mm-dd>/<take>/<file>`. Tonalité itself never opens them: the folder is a root for Tonalité
-//! NLE's server, which reads it.
+//! `<videos>/<the day's folders>/<take>/<file>`. The day's folders are `[devices] videos_template`, a storage template
+//! as a root's (`{{y}}/{{y}}-{{MM}}-{{dd}}` unless set; `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}` files takes beside a
+//! library's own videos). Tonalité itself never opens them: the folder is a root for Tonalité NLE's server, which reads
+//! it.
 //!
 //! A take can be tens of gigabytes, sent over a phone's connection that comes and goes, so each file is uploaded in
 //! pieces that pick up where the last one stopped: `POST` says what is coming (its take, name, size, SHA-256 and
@@ -31,7 +33,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::App;
-use crate::devices::Device;
+use crate::devices::{Device, DevicesConfig};
 
 /// The state store's kind: uploads under way, by id.
 pub const FOOTAGE: &str = "device-footage";
@@ -63,23 +65,35 @@ impl Upload {
         videos.join(INCOMING).join(format!("{}.part", self.id))
     }
 
-    fn place(&self, videos: &FsPath) -> PathBuf {
-        place(videos, &self.day, &self.take).join(&self.name)
+    fn place(&self, c: &DevicesConfig, videos: &FsPath) -> Option<PathBuf> {
+        place(c, videos, &self.day, &self.take).map(|p| p.join(&self.name))
     }
 
-    fn relative(&self) -> String {
-        format!(
-            "{}/{}/{}/{}",
-            &self.day[..4],
-            self.day,
-            self.take,
-            self.name
-        )
+    /// Where it is filed, within the videos folder.
+    fn relative(&self, c: &DevicesConfig) -> String {
+        self.place(c, FsPath::new(""))
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 }
 
-fn place(videos: &FsPath, day: &str, take: &str) -> PathBuf {
-    videos.join(&day[..4]).join(day).join(take)
+/// The folder a take is filed in: the day's folders, as `[devices] videos_template` writes them, then the take's own.
+/// `None` for a day that is not a date, or a template whose folders would leave the videos folder.
+fn place(c: &DevicesConfig, videos: &FsPath, day: &str, take: &str) -> Option<PathBuf> {
+    let date = tonality_template::parse_capture_date(day)?;
+    let dir = tonality_template::render_dir(&c.videos_template, date, &c.videos_month_locale);
+    let dir = FsPath::new(&dir);
+    dir.components()
+        .all(|p| matches!(p, std::path::Component::Normal(_)))
+        .then(|| videos.join(dir).join(take))
+}
+
+fn bad_template() -> Response {
+    tracing::warn!("footage: [devices] videos_template leaves the videos folder");
+    refuse(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "The videos folder's template ([devices] videos_template) leads outside it.",
+    )
 }
 
 /// `POST /api/device/footage/uploads`: a file about to be sent.
@@ -111,6 +125,7 @@ fn take_ok(take: &str) -> bool {
     parts.len() <= 4 && parts.iter().all(|p| segment(p))
 }
 
+/// `yyyy-mm-dd`, and a day of the calendar.
 fn day_ok(day: &str) -> bool {
     let b = day.as_bytes();
     b.len() == 10
@@ -119,6 +134,7 @@ fn day_ok(day: &str) -> bool {
         && b.iter()
             .enumerate()
             .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+        && tonality_template::parse_capture_date(day).is_some()
 }
 
 fn hex_ok(s: &str) -> bool {
@@ -238,13 +254,16 @@ pub async fn start(
         size: n.size,
         sha256,
     };
+    let Some(place) = upload.place(&app.config.devices, videos) else {
+        return bad_template();
+    };
     // Filed already: the same size is taken as the same file (its hash was checked when it was filed).
-    if let Ok(m) = std::fs::metadata(upload.place(videos)) {
+    if let Ok(m) = std::fs::metadata(&place) {
         return if m.len() == upload.size {
             Json(standing(
                 upload.size,
                 upload.size,
-                json!({ "id": id, "path": upload.relative() }),
+                json!({ "id": id, "path": upload.relative(&app.config.devices) }),
             ))
             .into_response()
         } else {
@@ -359,6 +378,10 @@ pub async fn append(
     let Some(u) = upload_of(&app, &device, &id).await else {
         return refuse(StatusCode::NOT_FOUND, "No such upload.");
     };
+    let c = &app.config.devices;
+    let Some(place) = u.place(c, &videos) else {
+        return bad_template();
+    };
     if !WRITING.lock().unwrap().insert(id.clone()) {
         return refuse(
             StatusCode::CONFLICT,
@@ -439,7 +462,7 @@ pub async fn append(
         app.store.delete(FOOTAGE, &u.id).await;
         tracing::warn!(
             "footage: {} from {} did not match its SHA-256; thrown away",
-            u.relative(),
+            u.relative(c),
             device.name
         );
         return refuse(
@@ -447,7 +470,6 @@ pub async fn append(
             "The file did not match its SHA-256 and was thrown away: send it again.",
         );
     }
-    let place = u.place(&videos);
     let filed = place
         .parent()
         .map(std::fs::create_dir_all)
@@ -463,7 +485,7 @@ pub async fn append(
     app.store.delete(FOOTAGE, &u.id).await;
     tracing::info!(
         "footage: {} from {} filed ({} bytes)",
-        u.relative(),
+        u.relative(c),
         device.name,
         u.size
     );
@@ -473,7 +495,7 @@ pub async fn append(
         Json(standing(
             u.size,
             u.size,
-            json!({ "id": u.id, "path": u.relative() }),
+            json!({ "id": u.id, "path": u.relative(c) }),
         )),
     )
         .into_response()
@@ -517,7 +539,10 @@ pub async fn take(
     if !take_ok(&q.take) || !day_ok(&q.day) {
         return refuse(StatusCode::BAD_REQUEST, "Bad take or day.");
     }
-    let mut files: Vec<serde_json::Value> = std::fs::read_dir(place(videos, &q.day, &q.take))
+    let Some(dir) = place(&app.config.devices, videos, &q.day, &q.take) else {
+        return bad_template();
+    };
+    let mut files: Vec<serde_json::Value> = std::fs::read_dir(dir)
         .map(|d| {
             d.flatten()
                 .filter_map(|e| {
@@ -563,7 +588,61 @@ mod tests {
         assert!(day_ok("2026-12-12"));
         assert!(!day_ok("2026-12-1x"));
         assert!(!day_ok("20261212"));
+        assert!(!day_ok("2026-13-01"));
+        assert!(!day_ok("2026-02-30"));
         assert!(hex_ok(&"a".repeat(64)));
         assert!(!hex_ok(&"g".repeat(64)));
+    }
+
+    /// The day's folders follow `videos_template`: by default a year, then the day; with a library's template, beside
+    /// its own videos. A template that would leave the folder files nothing.
+    #[test]
+    fn a_take_is_filed_by_the_template() {
+        let mut c = DevicesConfig::default();
+        let at =
+            |c: &DevicesConfig| place(c, FsPath::new("/videos"), "2026-12-12", "run-1/take-01");
+        assert_eq!(
+            at(&c),
+            Some(PathBuf::from("/videos/2026/2026-12-12/run-1/take-01"))
+        );
+        c.videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}".into();
+        assert_eq!(
+            at(&c),
+            Some(PathBuf::from(
+                "/videos/2026/12.December/2026-12-12/run-1/take-01"
+            ))
+        );
+        c.videos_month_locale = "fr".into();
+        assert_eq!(
+            at(&c),
+            Some(PathBuf::from(
+                "/videos/2026/12.décembre/2026-12-12/run-1/take-01"
+            ))
+        );
+        c.videos_template = "{{filename}}".into();
+        assert_eq!(at(&c), Some(PathBuf::from("/videos/run-1/take-01")));
+        for leaving in [
+            "../{{y}}/{{filename}}",
+            "/{{y}}/{{filename}}",
+            "{{y}}/../../{{filename}}",
+        ] {
+            c.videos_template = leaving.into();
+            assert_eq!(at(&c), None, "{leaving}");
+        }
+        let u = Upload {
+            id: "x".into(),
+            device: "d".into(),
+            day: "2026-12-12".into(),
+            take: "run-1/take-01".into(),
+            name: "mosaic.mov".into(),
+            size: 1,
+            sha256: "a".repeat(64),
+        };
+        c.videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}".into();
+        c.videos_month_locale = "en".into();
+        assert_eq!(
+            u.relative(&c),
+            "2026/12.December/2026-12-12/run-1/take-01/mosaic.mov"
+        );
     }
 }
