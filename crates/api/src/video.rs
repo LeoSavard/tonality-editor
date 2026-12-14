@@ -2,7 +2,7 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Video (module `video`, docs/VIDEO.md): the footage this server reads, each clip's own edit, and its render. The
 //! folders are `[video] folders` and the phone's videos folder (`[devices] videos`), read only: nothing here writes
-//! beside a film. A clip's edit is kept per person in the state directory; the worker makes its poster, its proxy
+//! beside a film but a take's develop, beside its mosaic in the videos folder (`takes`). A clip's edit is kept per person in the state directory; the worker makes its poster, its proxy
 //! and its render, and the render waits in the worker's outbox to be played or downloaded, as an export does.
 
 use std::path::PathBuf;
@@ -22,6 +22,9 @@ use tonality_video::library::Library;
 use tonality_video::media::{self, Clip};
 
 use crate::App;
+
+#[cfg(feature = "devices")]
+pub mod takes;
 
 /// `[video]` in `tonality.toml`.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -298,11 +301,15 @@ pub async fn source(
     Path(key): Path<String>,
     req: Request,
 ) -> Response {
-    use tower::ServiceExt;
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let path = app.video.source_path(&clip);
+    serve_film(app.video.source_path(&clip), req).await
+}
+
+/// A film on disk served with the request's range.
+async fn serve_film(path: PathBuf, req: Request) -> Response {
+    use tower::ServiceExt;
     let kind = match path
         .extension()
         .and_then(|e| e.to_str())
@@ -359,7 +366,7 @@ async fn relay_ranged(app: &App, path: &str, headers: &HeaderMap) -> Response {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Started {
+pub(crate) struct Started {
     job_id: String,
     file: String,
 }
@@ -461,13 +468,28 @@ async fn movie(app: &App, id: &str, download: bool, headers: &HeaderMap) -> Resp
     let Some(job) = crate::export::job_for(app, id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Some(name) = job
-        .done()
-        .and_then(|d| d["file"].as_str().map(String::from))
-    else {
+    let Some(done) = job.done() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let mut resp = relay_ranged(app, &format!("/v1/video/outbox/{id}/{name}"), headers).await;
+    let Some(name) = done["file"].as_str().map(String::from) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    // A take's develop is a clip in its folder, not a file in the worker's outbox.
+    let mut resp = match done["key"].as_str() {
+        Some(key) => {
+            let Some(clip) = app.video.get(key) else {
+                return StatusCode::NOT_FOUND.into_response();
+            };
+            let mut req = Request::new(Body::empty());
+            for name in [header::RANGE, header::IF_RANGE] {
+                if let Some(v) = headers.get(&name) {
+                    req.headers_mut().insert(name, v.clone());
+                }
+            }
+            serve_film(app.video.source_path(&clip), req).await
+        }
+        None => relay_ranged(app, &format!("/v1/video/outbox/{id}/{name}"), headers).await,
+    };
     if download {
         resp.headers_mut().insert(
             header::CONTENT_DISPOSITION,
@@ -551,7 +573,7 @@ pub mod device {
 
     /// The clips of these files, by their content: a film filed twice (a take also copied into a `[video]` folder)
     /// is one clip, kept under whichever path was scanned first, so a path alone may not find it.
-    async fn by_content(app: &Arc<App>, paths: Vec<PathBuf>) -> Vec<(PathBuf, Clip)> {
+    pub(crate) async fn by_content(app: &Arc<App>, paths: Vec<PathBuf>) -> Vec<(PathBuf, Clip)> {
         let keyed = tokio::task::spawn_blocking(move || {
             paths
                 .into_iter()
@@ -613,6 +635,35 @@ pub mod device {
         }
     }
 
+    #[derive(Deserialize)]
+    pub struct DevelopBody {
+        day: String,
+        take: String,
+        #[serde(default)]
+        size: super::takes::Size,
+        #[serde(default)]
+        force: bool,
+    }
+
+    /// `POST /api/device/video/takes/develop`: `{ day, take, size, force }`, a take the phone sent, developed here
+    /// beside its mosaic (`developed.mp4`, or `developed-half.mp4` at half size). `202` with the job; done, the film
+    /// is the job's file, and a clip (`key`) to render.
+    pub async fn develop(State(app): State<Arc<App>>, Json(body): Json<DevelopBody>) -> Response {
+        if app.config.devices.videos.is_none() {
+            return super::takes::no_videos();
+        }
+        let Some(dir) = crate::footage::filed(&app, &body.day, &body.take, "") else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        super::takes::respond(super::takes::start(
+            &app,
+            dir,
+            body.size,
+            body.force,
+            "/api/device/video/jobs",
+        ))
+    }
+
     /// `GET /api/device/video/jobs/{id}`: where a job stands, for polling: `state` (`queued`, `running`, `done`,
     /// `failed`), `stage` and `done` (0…1) while it runs, then `file` and `bytes`, or `error`.
     pub async fn job(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
@@ -629,6 +680,7 @@ pub mod device {
             "done" => json!({
                 "jobId": id, "state": "done", "done": 1.0, "file": data["file"], "bytes": data["bytes"],
                 "width": data["width"], "height": data["height"], "download": data["download"],
+                "key": data["key"],
             }),
             "failed" => json!({ "jobId": id, "state": "failed", "error": data["message"] }),
             _ => json!({ "jobId": id, "state": "queued", "done": 0.0 }),
@@ -648,7 +700,7 @@ pub mod device {
     /// What `GET /api/device/capabilities` says of video: each piece of the phone's video work this server takes.
     pub fn capabilities(app: &App) -> serde_json::Value {
         let _ = app;
-        json!({ "render": true, "develop": false, "steady": false, "timelines": false, "formats": false })
+        json!({ "render": true, "develop": true, "steady": false, "timelines": false, "formats": false })
     }
 }
 

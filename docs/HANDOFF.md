@@ -22,13 +22,29 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
+## Video, step 4: a take's develop (2026-12-14), branch `video-develop`
+
+tonality-nle's `nle-develop` and `nle-shaders`, their history kept (filter-branch onto `crates/capture` and
+`crates/capture-shaders`), fitted as `tonality-capture` and `tonality-capture-shaders` (VIDEO.md, "A take's develop").
+The worker's `POST /v1/video/develop` develops a take in the videos folder beside its mosaic into `developed.mp4`
+(full) or `developed-half.mp4` (half), 10-bit HLG AV1; the api's `GET /api/video/takes` and
+`POST /api/video/takes/develop` (the Videos page's Takes, with Develop and its progress) and the phone's
+`POST /api/device/video/takes/develop`; `capabilities.video.develop` is `true`. A take's mosaic is the file
+`mosaic.json` names (`movie`, a `.mosaic`), `mosaic.mov` before. The full size runs the engine's demosaic, not the
+phone's tile kernels, which swap red and blue at green sensels (tonality-nle's tests fail on it; the owner should
+know the phone's full-size develop likely shows it). The ingest shaders the capture's passes need are pinned in
+`crates/capture-shaders/wgsl/ingest/` from tonality-editor's `perf/rcd-fill-tile`, as the phone's kernels were made;
+`committed_msl_is_current` compares with the phone's kernels when `TONALITY_IOS_KERNELS` names them (no code
+differences today). Tests: the capture's own, the worker's `a_take_from_the_phone_develops_beside_its_mosaic`,
+`web/scripts/video-develop-smoke.mjs` (release-check's `video` profile synthesizes the take).
+
 ## Video, step 5: the phone's offload (2026-12-14), branch `video-offload`
 
 With modules `devices` and `video`, a paired phone sends its video work here (VIDEO.md, "Running the phone's compute
 here"): `GET /api/device/video/clips` lists a take's films as clips (each with `file`, its name in the take, found by
 content so a copy elsewhere is the same clip), `POST /api/device/video/clips/render` renders one through the edit the
 phone sends (`ClipEdit`, its grade an `EditParams`), `GET /api/device/video/jobs/{id}` is the job to poll and
-`…/file` its movie by ranges. `capabilities` gains `video` (`render` only, so far). `tonality_video::library::films_in`
+`…/file` its movie by ranges. `capabilities` gains `video` (`render`; `develop` from step 4). `tonality_video::library::films_in`
 lists a take's films as a scan does. Test: `web/scripts/video-device-smoke.mjs` (release-check's `video` profile, which
 now files a take in `[devices] videos`). A pull request on tonalite-ios documents the routes for the app and lists the
 phone's heavy work with no route yet (develop a take, steadying, a timeline's export, masks, exports, merges).

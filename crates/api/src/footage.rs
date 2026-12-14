@@ -4,8 +4,8 @@
 //! NLE's camera), sent into the videos folder, `[devices] videos`, filed by day and take:
 //! `<videos>/<the day's folders>/<take>/<file>`. The day's folders are `[devices] videos_template`, a storage template
 //! as a root's (`{{y}}/{{y}}-{{MM}}-{{dd}}` unless set; `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}` files takes beside a
-//! library's own videos). Tonalité itself never opens them: the folder is a root for Tonalité NLE's server, which reads
-//! it.
+//! library's own videos). With module `video`, the folder is read as footage, and a take's mosaic is developed there
+//! (docs/VIDEO.md, "A take's develop").
 //!
 //! A take can be tens of gigabytes, sent over a phone's connection that comes and goes, so each file is uploaded in
 //! pieces that pick up where the last one stopped: `POST` says what is coming (its take, name, size, SHA-256 and

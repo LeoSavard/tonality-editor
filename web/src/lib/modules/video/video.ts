@@ -4,7 +4,7 @@
  * Video (module `video`, docs/VIDEO.md): the footage the server reads, a clip's own edit, and its render. Mirrors
  * `tonality_video::{media::Clip, edit::ClipEdit}` and `tonality_api::video`.
  */
-import { api } from '$lib/api';
+import { api, HttpError } from '$lib/api';
 import type { EditParams } from '$lib/types';
 
 export type Colour = 'hlg' | 'pq' | 'sdr' | 'apple-log-2' | 'apple-log' | 'pro-res-raw' | 'unknown';
@@ -106,7 +106,8 @@ export async function render(key: string): Promise<{ jobId: string; file: string
 
 export type RenderEvent =
 	| { kind: 'progress'; stage: string; overall: number }
-	| { kind: 'done'; file: string; bytes: number; width: number; height: number; download: string }
+	/** `key`: a take's develop, the clip it made. */
+	| { kind: 'done'; file: string; bytes: number; width: number; height: number; download: string; key?: string }
 	| { kind: 'failed'; message: string };
 
 /** A render's progress, as an export's (`/api/exports/{id}/events`). Returns a function that stops listening. */
@@ -122,6 +123,44 @@ export function follow(jobId: string, on: (e: RenderEvent) => void): () => void 
 		source.close();
 	});
 	return () => source.close();
+}
+
+/** A take the phone sent, as `GET /api/video/takes` lists it (`tonality_api::video::takes`). */
+export type Take = {
+	/** Where it is in the videos folder. */
+	path: string;
+	/** The packed mosaic, and its size. */
+	movie: string;
+	movieBytes: number;
+	sensor: [number, number];
+	fps: number;
+	rotation: number;
+	/** Its films, each with its clip's key once the server has read it. */
+	films: { file: string; key: string | null }[];
+	developing: boolean;
+};
+
+export type DevelopSize = 'full' | 'half';
+
+/** The film a develop at `size` writes in the take. */
+export const DEVELOPED: Record<DevelopSize, string> = { full: 'developed.mp4', half: 'developed-half.mp4' };
+
+/** The phone's takes (modules `video` and `devices`), or `null` from a server without a videos folder or the phone's
+ *  module. */
+export async function takes(): Promise<Take[] | null> {
+	try {
+		const r: { videos: boolean; takes: Take[] } = await (await api('/api/video/takes')).json();
+		return r.videos ? r.takes : null;
+	} catch (e) {
+		if (e instanceof HttpError && e.status === 404) return null;
+		throw e;
+	}
+}
+
+/** A take developed beside its mosaic; its progress is a render's (`follow`). `force`: over the film already there. */
+export async function develop(path: string, size: DevelopSize, force: boolean): Promise<{ jobId: string; file: string }> {
+	const r = await api('/api/video/takes/develop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, size, force }) });
+	return r.json();
 }
 
 /** What a clip's colour is called on its page. */

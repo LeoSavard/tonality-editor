@@ -19,8 +19,8 @@ masks = []
 # masks module's depth mask and airlight.
 depth = ["masks"]
 # Video (docs/VIDEO.md): a clip's frames through the develop, its proxy, its poster and its render, with ffmpeg run as
-# a separate program (`tonality-video`).
-video = ["dep:tonality-video", "dep:tower-http", "dep:tower", "dep:sha1", "dep:hex"]
+# a separate program (`tonality-video`); and a take's mosaic from the phone developed (`tonality-capture`).
+video = ["dep:tonality-video", "dep:tonality-capture", "dep:tower-http", "dep:tower", "dep:sha1", "dep:hex"]
 
 [dependencies]
 png.workspace = true
@@ -45,6 +45,8 @@ tonality-raw.workspace = true
 tonality-engine.workspace = true
 # Module `video`: clips, their edits and ffmpeg; a film served with ranges; a poster's cache key.
 tonality-video = { workspace = true, optional = true }
+# Module `video`: a take's mosaic developed through the phone's own WGSL.
+tonality-capture = { workspace = true, optional = true }
 tower-http = { workspace = true, optional = true }
 tower = { version = "0.5", features = ["util"], optional = true }
 sha1 = { workspace = true, optional = true }

@@ -1222,6 +1222,14 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             axum::routing::post(video::render),
         )
         .route("/api/video/renders/{id}/file", get(video::render_file));
+    // The phone's takes, developed here (modules `video` and `devices`).
+    #[cfg(all(feature = "devices", feature = "video"))]
+    let api = api
+        .route("/api/video/takes", get(video::takes::list))
+        .route(
+            "/api/video/takes/develop",
+            axum::routing::post(video::takes::develop),
+        );
     // The phone's video work (modules `devices` and `video`), under the devices prefix and its layer.
     #[cfg(all(feature = "devices", feature = "video"))]
     let api = api
@@ -1229,6 +1237,10 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         .route(
             "/api/device/video/clips/render",
             axum::routing::post(video::device::render),
+        )
+        .route(
+            "/api/device/video/takes/develop",
+            axum::routing::post(video::device::develop),
         )
         .route("/api/device/video/jobs/{id}", get(video::device::job))
         .route(
