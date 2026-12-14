@@ -983,6 +983,7 @@ pub fn fixtures(dir: &Path) -> Result<()> {
                 model_masks: cfg!(feature = "masks"),
                 stock: Some(synthetic_stock()),
                 slide: Some(slide_model.clone()),
+                headroom: 0.0,
             },
         );
         std::fs::write(dir.join(format!("{name}.src.f16")), src.to_f16_bytes())?;

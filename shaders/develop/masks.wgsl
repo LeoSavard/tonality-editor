@@ -81,6 +81,8 @@ fn mask_uniformity(c: vec3f, pull: array<vec4f, 8>, count: u32) -> vec3f {
 // Row `row` of the layer curves at `v`, linearly between entries (r32float isn't filterable).
 fn layer_curve_at(curves: texture_2d<f32>, row: u32, v: f32) -> f32 {
   let last = textureDimensions(curves).x - 1u;
+  // Past white, which only an HDR screen's develop reaches (`user_curve`), the curve goes on at slope 1.
+  if (v > 1.0) { return textureLoad(curves, vec2u(last, row), 0).r + (v - 1.0); }
   let f = clamp(v, 0.0, 1.0) * f32(last);
   let i0 = min(u32(floor(f)), last);
   let i1 = min(i0 + 1u, last);
@@ -99,10 +101,12 @@ fn layer_curves(e: f32, curves: texture_2d<f32>, weights: array<f32, 8>, count: 
 // Local contrast on tone-mapped, display-linear light: a power S-curve through middle grey on encoded
 // luminance, as a developed file's Contrast works; `amount` −1…1 is an exponent of ½…2. Hue is kept by scaling
 // RGB with the luminance ratio.
-fn mask_contrast(c: vec3f, amount: f32) -> vec3f {
+fn mask_contrast(c: vec3f, amount: f32, h: f32) -> vec3f {
   if (amount == 0.0) { return c; }
   let y = dot(c, LUMA_2020);
   if (y <= 1e-10) { return c; }
+  // Past white, on an HDR screen: the curve ends at white with slope 1… as the identity, so the light above is kept.
+  if (h > 1.0 && y >= 1.0) { return c; }
   let e = srgb_encode1(y);
   let g = exp2(amount);
   var o: f32;

@@ -1622,7 +1622,9 @@ pub struct DevelopParams {
     pub process_light: [f32; 4],
     /// The rendering pipeline's switches (docs/research/rendering-pipeline.md): x the gamut mapping's amount
     /// (`Tone::gamut_map`, 0…1; 0 clips each channel, a developed file always); y 1 when the mixer acts in J, M, h on
-    /// the scene's light before the tone curve (`Mixer::scene`, a RAW only); z Vibrance, −1…1; w unused.
+    /// the scene's light before the tone curve (`Mixer::scene`, a RAW only); z Vibrance, −1…1; w the display's
+    /// headroom over SDR white (`Provided::headroom`), 0 for SDR: the shoulder reaches it and the output is clamped
+    /// to it, not to 1 (`develop/tone.wgsl`). At 0 or 1 every photo renders to the bit as SDR.
     pub pipeline: [f32; 4],
 }
 
@@ -1785,6 +1787,9 @@ pub struct Provided {
     /// `film`, on an install whose operator supplied the two standards a profile is measured through). Packed
     /// without it anyway, film rendering falls back to the per-channel curves.
     pub slide: Option<crate::slide::SlideModel>,
+    /// The display's headroom over SDR white, for an HDR render (a video's, module `video`: HLG's 1000 cd/m² over
+    /// 203); 0 or 1 for SDR, which every photo is. The tone stage's shoulder reaches it (`DevelopParams::pipeline`).
+    pub headroom: f64,
 }
 
 /// Everything the develop pass needs for `edit` on a photo from `camera`: the uniform, the tone curve's LUT,
@@ -1980,7 +1985,11 @@ pub fn pack_with(
                 0.0
             },
             (edit.vibrance.clamp(-100.0, 100.0) / 100.0) as f32,
-            0.0,
+            if with.headroom > 1.0 {
+                with.headroom as f32
+            } else {
+                0.0
+            },
         ],
     };
     // Halation's reach goes where the map's blur reads it: the developer's reach lane, which colour never uses.

@@ -4,6 +4,11 @@
 //! requires: uniforms/develop_params.wgsl develop/negative.wgsl develop/wb.wgsl develop/exposure.wgsl develop/gamut.wgsl develop/tone.wgsl develop/light.wgsl develop/masks.wgsl develop/mixer.wgsl develop/look.wgsl develop/mono.wgsl develop/developer.wgsl develop/grain.wgsl develop/stock.wgsl develop/film.wgsl develop/slide.wgsl develop/process.wgsl develop/grading.wgsl develop/local.wgsl develop/haze.wgsl develop/output.wgsl
 // Develop pass: full-screen triangle into developedTex (rgba16float, proxy size). Output is display-linear.
 
+// An HDR render (a video's): the develop reads the screen's headroom from `P.pipeline` w. Off, as every photo is
+// rendered, the headroom is the constant 1, which the compiler folds away: SDR compiles to the same code, and renders
+// to the same bits, as before there was an HDR one. A separate pipeline sets it (`tonality_engine::develop`).
+override HDR: bool = false;
+
 @group(0) @binding(0) var<uniform> P: DevelopParams;
 @group(0) @binding(1) var source_tex: texture_2d<f32>;
 @group(0) @binding(2) var tone_lut: texture_1d<f32>;
@@ -78,6 +83,9 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let src = negative_invert(textureLoad(source_tex, vec2i(pos.xy), 0), P.negative);
   let developed = P.display_referred > 0.5;
+  // The screen's headroom over SDR white (`DevelopParams::pipeline` w), on the HDR pipeline only.
+  var hdr = 1.0;
+  if (HDR) { hdr = max(P.pipeline.w, 1.0); }
   var local = mask_start(P.tone, P.mixer, P.saturation);
   let weights = mask_weights(pos.xy);
   for (var i = 0u; i < min(M.count, 8u); i++) { mask_add(&local, M.layers[i], i, weights[i], P.tone); }
@@ -163,34 +171,34 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   var ef = vec3f(0.0);
   if (developed) {
     // Already inside its own display gamut and already tone-mapped: neither step is the file's to take again.
-    e = tone_display_curve_in(c, local.tone);                  // 4
+    e = tone_display_curve_in(c, local.tone, hdr);             // 4
   } else {
     c = gamut_compress(c);
-    e = tone_map_curve_in(c, local.tone);                      // 4
-    if (film) { ef = film_curve_in(c, local.tone, P.film.y); }
+    e = tone_map_curve_in(c, local.tone, hdr);                 // 4
+    if (film) { ef = film_curve_in(c, local.tone, P.film.y, hdr); }
   }
-  e = layer_curves(lut_sample(tone_lut, e), layer_curves_tex, local.curves, M.count);
+  e = layer_curves(user_curve(tone_lut, e, hdr), layer_curves_tex, local.curves, M.count);
   // Where the curves act (`Tone::per_channel`, RAW only; 0 for a developed file): R, G and B each through the
   // same curves, the hue held, blended with the luminance rendering. At 0 none of it runs.
   let before_tone = c;
-  c = tone_apply(c, e, developed);
+  c = tone_apply(c, e, developed, hdr);
   if (P.tone_mix.x > 0.0) {
-    let ec = tone_channels_in(before_tone, local.tone);
+    let ec = tone_channels_in(before_tone, local.tone, hdr);
     let o = vec3f(
-      srgb_decode1(layer_curves(lut_sample(tone_lut, ec.r), layer_curves_tex, local.curves, M.count)),
-      srgb_decode1(layer_curves(lut_sample(tone_lut, ec.g), layer_curves_tex, local.curves, M.count)),
-      srgb_decode1(layer_curves(lut_sample(tone_lut, ec.b), layer_curves_tex, local.curves, M.count)),
+      tone_decode(layer_curves(user_curve(tone_lut, ec.r, hdr), layer_curves_tex, local.curves, M.count), hdr),
+      tone_decode(layer_curves(user_curve(tone_lut, ec.g, hdr), layer_curves_tex, local.curves, M.count), hdr),
+      tone_decode(layer_curves(user_curve(tone_lut, ec.b, hdr), layer_curves_tex, local.curves, M.count), hdr),
     );
     c = mix(c, hue_hold(before_tone, o), P.tone_mix.x);
   }
   c = tone_to_white(c, P.tone_mix.y);
   if (film) {
     let user = vec3f(
-      layer_curves(lut_sample(tone_lut, ef.r), layer_curves_tex, local.curves, M.count),
-      layer_curves(lut_sample(tone_lut, ef.g), layer_curves_tex, local.curves, M.count),
-      layer_curves(lut_sample(tone_lut, ef.b), layer_curves_tex, local.curves, M.count),
+      layer_curves(user_curve(tone_lut, ef.r, hdr), layer_curves_tex, local.curves, M.count),
+      layer_curves(user_curve(tone_lut, ef.g, hdr), layer_curves_tex, local.curves, M.count),
+      layer_curves(user_curve(tone_lut, ef.b, hdr), layer_curves_tex, local.curves, M.count),
     );
-    c = mix(c, vec3f(srgb_decode1(user.r), srgb_decode1(user.g), srgb_decode1(user.b)), P.film.x);
+    c = mix(c, vec3f(tone_decode(user.r, hdr), tone_decode(user.g, hdr), tone_decode(user.b, hdr)), P.film.x);
   }
   // Colour film, spectrally (module `film`): the stock's own chain in place of the neutral rendering, mixed in by
   // its amount. What comes out is a rendered picture — a slide on a light table — so Blacks, Whites and the
@@ -198,19 +206,19 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   // defaults (`P.slide_tone` carries them in a developed file's terms).
   if (P.slide.x > 0.0) {
     let s = slide_colour(scene, slide_exposures, slide_responses, P.slide, P.slide_log_h);
-    let graded = layer_curves(lut_sample(tone_lut, tone_display_curve_in(s, P.slide_tone)), layer_curves_tex, local.curves, M.count);
-    c = mix(c, tone_apply(s, graded, true), P.slide.x);
+    let graded = layer_curves(user_curve(tone_lut, tone_display_curve_in(s, P.slide_tone, hdr), hdr), layer_curves_tex, local.curves, M.count);
+    c = mix(c, tone_apply(s, graded, true, hdr), P.slide.x);
   }
   // A pixel with clipped samples around it (the source's alpha) keeps the colour the ingest's highlight fill
   // gave it. It was once faded to neutral here, which turned a blown sky into a flat grey patch as soon as
   // Highlights brought it below white (DESIGN.md §7, "Clipped highlights keep their colour").
-  c = mask_saturation(mask_contrast(c, local.contrast), local.saturation);
+  c = mask_saturation(mask_contrast(c, local.contrast, hdr), local.saturation);
   // The mixer in OKLab after the tones: every edit's from before the look stage, and a developed file's.
   if (P.pipeline.y < 0.5) { c = color_mixer(c, local.mixer); } // 5
   if (developed && P.pipeline.z != 0.0) { c = scene_look(c, local.mixer, false, P.pipeline.z); }
   if (P.grade_split.x > 0.5) { c = color_grade(c, P.grade, P.grade_split); }
   c = mask_uniformity(c, local.pull, M.count);
   if (P.process.x > 0.5) { c = process_tones(c, P.process, P.process_dark, P.process_light); }
-  c = output_transform(c, P.work_to_disp, developed, P.pipeline.x);
+  c = output_transform(c, P.work_to_disp, developed, P.pipeline.x, hdr);
   return vec4f(c, 1.0);
 }

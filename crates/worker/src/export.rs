@@ -179,9 +179,15 @@ impl Rendering {
     }
 
     pub fn pack(&self, edit: &EditParams, display: DisplaySpace) -> Packed {
+        self.pack_for(edit, display, 0.0)
+    }
+
+    /// `pack`, for a display `headroom` times brighter than SDR white (an HDR render; 0 or 1 for SDR).
+    pub fn pack_for(&self, edit: &EditParams, display: DisplaySpace, headroom: f64) -> Packed {
         let with = tonality_color::params::Provided {
             stock: crate::stocks::for_edit(edit).map(|s| (*s).clone()),
             slide: crate::stocks::slide_for_edit(edit).map(|s| s.model),
+            headroom,
             ..crate::PROVIDED
         };
         tonality_color::params::pack_with(edit, &self.color, self.kind, display, &with)

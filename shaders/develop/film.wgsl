@@ -10,12 +10,12 @@
 // after interlayer effects spread the channels apart in log exposure (`spread` stops per stop away from their
 // mean; a neutral has no spread to widen). Returns the encoded value per channel that the user's curve then
 // takes; decoding it per channel finishes.
-fn film_curve_in(c: vec3f, tone: vec4f, spread: f32) -> vec3f {
+fn film_curve_in(c: vec3f, tone: vec4f, spread: f32, h: f32) -> vec3f {
   // A channel at zero has no log: hold it four stops under the black point, where the curve is flat anyway.
   let lowest = 0.18 * exp2(tone.x - 4.0);
   let x = log2(max(c, vec3f(lowest)) / 0.18);
   let xs = x + spread * (x - vec3f((x.r + x.g + x.b) / 3.0));
-  return vec3f(tone_curve_stops(xs.r, tone), tone_curve_stops(xs.g, tone), tone_curve_stops(xs.b, tone));
+  return vec3f(tone_curve_stops(xs.r, tone, h), tone_curve_stops(xs.g, tone, h), tone_curve_stops(xs.b, tone, h));
 }
 
 // `HALATION_GREEN` in `tonality_color::params`: the share of the halo the green layer sees.

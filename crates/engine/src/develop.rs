@@ -16,6 +16,11 @@ pub const MAP_LAYERS: u32 = 3;
 
 pub struct DevelopPass {
     pipeline: wgpu::RenderPipeline,
+    /// The develop for an HDR screen (`client/develop.wgsl`'s `HDR`), built the first time a uniform asks for
+    /// headroom (`DevelopParams::pipeline` w): a video's render. Every photo takes `pipeline`.
+    hdr_pipeline: std::sync::OnceLock<wgpu::RenderPipeline>,
+    module: wgpu::ShaderModule,
+    pipeline_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
     mask_layout: wgpu::BindGroupLayout,
     mask_sampler: wgpu::Sampler,
@@ -345,33 +350,7 @@ impl DevelopPass {
                 bind_group_layouts: &[Some(&layout), Some(&mask_layout)],
                 ..Default::default()
             });
-        let pipeline = gpu
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("develop"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba16Float,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            });
+        let pipeline = develop_pipeline(gpu, &module, &pipeline_layout, false);
         let mask_sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("masks"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -458,6 +437,9 @@ impl DevelopPass {
         )?;
         Ok(Self {
             pipeline,
+            hdr_pipeline: std::sync::OnceLock::new(),
+            module,
+            pipeline_layout,
             layout,
             mask_layout,
             mask_sampler,
@@ -1036,7 +1018,13 @@ impl DevelopPass {
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(if headroom(uniform) > 1.0 {
+                self.hdr_pipeline.get_or_init(|| {
+                    develop_pipeline(gpu, &self.module, &self.pipeline_layout, true)
+                })
+            } else {
+                &self.pipeline
+            });
             pass.set_bind_group(0, &bind, &[]);
             pass.set_bind_group(1, &mask_bind, &[]);
             pass.draw(0..3, 0..1);
@@ -1048,6 +1036,51 @@ impl DevelopPass {
             None => out,
         })
     }
+}
+
+/// The develop's render pipeline, for an HDR screen or not (`client/develop.wgsl`'s `HDR`).
+fn develop_pipeline(
+    gpu: &Gpu,
+    module: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    hdr: bool,
+) -> wgpu::RenderPipeline {
+    let constants: &[(&str, f64)] = if hdr { &[("HDR", 1.0)] } else { &[] };
+    gpu.device
+        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(if hdr { "develop, HDR" } else { "develop" }),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module,
+                entry_point: Some("vs"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some("fs"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants,
+                    ..Default::default()
+                },
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+}
+
+/// The headroom a develop uniform asks for (`DevelopParams::pipeline` w; 0 for SDR).
+fn headroom(uniform: &[u8]) -> f32 {
+    let at = std::mem::offset_of!(DevelopParams, pipeline) + 12;
+    f32::from_le_bytes(uniform[at..at + 4].try_into().unwrap())
 }
 
 #[cfg(test)]
@@ -1239,6 +1272,87 @@ mod tests {
             "{:?}",
             &out.data[..4]
         );
+    }
+
+    /// An HDR develop (`Provided::headroom`): at headroom 1 every pixel is the SDR develop's, to the bit; at 4 the
+    /// light past white is shown instead of rolled off, up to the headroom and no further, and grey stays where it
+    /// was. For a RAW and for a developed file (a video frame is one), each with exposure raised so the shoulder
+    /// acts, the gamut map on and a curve.
+    #[test]
+    fn headroom_shows_light_past_white_and_is_sdr_at_one() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let camera = tonality_color::camera::SourceSpace::Srgb.camera_color();
+        let levels = [0.0f32, 0.02, 0.18, 0.5, 1.0, 2.0, 4.0, 16.0];
+        let src = RgbaF32 {
+            width: levels.len() as u32 + 1,
+            height: 1,
+            data: levels
+                .iter()
+                .flat_map(|v| [*v, *v, *v, 0.0])
+                .chain([1.6, 0.4, 0.1, 0.0])
+                .collect(),
+        };
+        let lum = |img: &RgbaF32, i: usize| {
+            let d = &img.data[i * 4..i * 4 + 3];
+            0.2627 * d[0] + 0.678 * d[1] + 0.0593 * d[2]
+        };
+        for source in [
+            tonality_color::SourceKind::Raw,
+            tonality_color::SourceKind::Developed,
+        ] {
+            let mut edit = tonality_color::params::EditParams::default();
+            edit.exposure.ev = 1.0;
+            edit.tone.gamut_map = 100.0;
+            edit.tone.curve = vec![[0.0, 0.0], [0.5, 0.55], [1.0, 1.0]];
+            let develop = |headroom: f64| {
+                let p = tonality_color::params::pack_with(
+                    &edit,
+                    &camera,
+                    source,
+                    tonality_color::DisplaySpace::Rec2020,
+                    &tonality_color::params::Provided {
+                        headroom,
+                        ..Default::default()
+                    },
+                );
+                pass.run(gpu, &src, &p.uniform, &p.lut).unwrap()
+            };
+            let (sdr, one, hdr) = (develop(0.0), develop(1.0), develop(4.0));
+            assert_eq!(sdr.data, one.data, "{source:?}: headroom 1 is SDR");
+            let top = (0..src.width as usize)
+                .map(|i| lum(&sdr, i))
+                .fold(0.0, f32::max);
+            assert!(
+                top <= 1.0 + 1e-3,
+                "{source:?}: SDR tops out at white, {top}"
+            );
+            let bright = (0..src.width as usize)
+                .map(|i| lum(&hdr, i))
+                .fold(0.0, f32::max);
+            assert!(
+                bright > 2.0 && bright <= 4.0 + 1e-2,
+                "{source:?}: HDR reaches past white, {bright}"
+            );
+            assert!(
+                hdr.data.iter().all(|v| *v <= 4.0 + 1e-2),
+                "{source:?}: clamped to the headroom"
+            );
+            // Rising with the light, as the SDR one does.
+            for i in 1..levels.len() {
+                assert!(
+                    lum(&hdr, i) + 1e-4 >= lum(&hdr, i - 1),
+                    "{source:?}: monotone at {i}"
+                );
+            }
+            eprintln!(
+                "{source:?}: grey {:.4} → {:.4}, brightest {top:.3} → {bright:.3}",
+                lum(&sdr, 2),
+                lum(&hdr, 2)
+            );
+        }
     }
 
     /// The pad's Y on the GPU is `tonality_color::jmh::to_white`: the colours at Y 100 are those at Y 0 taken toward
