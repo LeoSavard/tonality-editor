@@ -51,20 +51,26 @@ pub const HEADROOM_STOPS: f64 = 2.473_931_188_332_41;
 /// A `white_ev` at or under `H` needs no shoulder at all; one so high that the knee would fall below grey
 /// holds the knee at grey, and the segment gives up what it must.
 pub fn straight_stops(u: f64, white_ev: f64, order: f64) -> f64 {
+    straight_stops_to(u, white_ev, order, HEADROOM_STOPS)
+}
+
+/// `straight_stops` for a display with `room` stops over grey: an HDR screen's, `HEADROOM_STOPS + log2(h)` for a
+/// headroom `h` over SDR white, its white point moved up by the same `log2(h)` (`develop/tone.wgsl`).
+pub fn straight_stops_to(u: f64, white_ev: f64, order: f64, room: f64) -> f64 {
     let w = white_ev.max(1e-6);
-    if w <= HEADROOM_STOPS {
+    if w <= room {
         return u;
     }
     let n = order.max(1.000_001);
-    let k = ((n * HEADROOM_STOPS - w) / (n - 1.0)).clamp(0.0, HEADROOM_STOPS);
+    let k = ((n * room - w) / (n - 1.0)).clamp(0.0, room);
     if u <= k {
         return u;
     }
     if u >= w {
-        return HEADROOM_STOPS;
+        return room;
     }
     let t = (u - k) / (w - k);
-    k + (HEADROOM_STOPS - k) * (1.0 - (1.0 - t).powf(n))
+    k + (room - k) * (1.0 - (1.0 - t).powf(n))
 }
 
 /// Where the straight segment gives way, in stops above middle grey (`straight_stops`).

@@ -82,6 +82,8 @@ struct DevelopParams {
   process_light: vec4f,
   // The rendering pipeline's switches (docs/research/rendering-pipeline.md): x the gamut mapping's amount
   // (`Tone::gamut_map`, 0…1; 0 clips each channel, a developed file always); y 1 when the mixer acts in J, M, h on
-  // the scene's light before the tone curve (`Mixer::scene`, a RAW only); z Vibrance, −1…1; w unused.
+  // the scene's light before the tone curve (`Mixer::scene`, a RAW only); z Vibrance, −1…1; w the display's
+  // headroom over SDR white (`Provided::headroom`), 0 for SDR: the shoulder reaches it and the output is clamped
+  // to it, not to 1 (`develop/tone.wgsl`). At 0 or 1 every photo renders to the bit as SDR.
   pipeline: vec4f,
 }

@@ -113,8 +113,11 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
 (ONE-SERVER.md, "The history, piece by piece"); the research and the clean room come after these, as their own steps.
 
 1. **This plan.**
-2. **The develop's headroom.** One uniform, `headroom`, as the phone's `Tone.swift` extends the shoulder: at 1, every
-   photo is the same to the bit (the parity cases, the uniform test).
+2. **The develop's headroom.** *Done.* `Provided::headroom` → `DevelopParams::pipeline` w, as the phone's `Tone.swift`
+   extends the shoulder; `Rendering::pack_for` takes it. The shader reads it only on a second pipeline
+   (`override HDR` in `client/develop.wgsl`, built on first use): with the headroom a runtime value, the compiler
+   folded SDR's constants differently and 37 of the 43 parity cases moved by one half-float step at white. With the
+   override, all 43 are the same to the bit as before, and the browser's parity passes.
 3. **`tonality-video` and module `video`, the clip.** ffmpeg (probe, decode, encode), the frame pipeline above, a
    clip's edit and its render as a worker job, the routes, the Videos and clip pages, Home in two zones, ffmpeg in
    both images.

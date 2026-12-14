@@ -164,6 +164,7 @@ pub const PROVIDED: tonality_color::params::Provided = tonality_color::params::P
     model_masks: cfg!(feature = "masks"),
     stock: None,
     slide: None,
+    headroom: 0.0,
 };
 
 /// The camera's own rendering is cached under its own marker, because what invalidates it is how the JPEG
