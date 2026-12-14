@@ -260,14 +260,11 @@ pub fn classify(codec: &str, tag: &str, transfer: &str, logs: Option<&str>) -> C
     match transfer {
         "arib-std-b67" => Colour::Hlg,
         "smpte2084" => Colour::Pq,
+        // ProRes that says nothing of its transfer may be a camera's log: it is not taken for SDR. ProRes that says
+        // BT.709 is (an iPhone's SDR ProRes tags all three as BT.709).
+        "" | "unknown" if codec == "prores" => Colour::Unknown,
         "bt709" | "iec61966-2-4" | "iec61966-2-1" | "smpte170m" | "bt470bg" | "bt470m"
-        | "gamma22" | "" | "unknown" => {
-            if codec == "prores" {
-                Colour::Unknown
-            } else {
-                Colour::Sdr
-            }
-        }
+        | "gamma22" | "" | "unknown" => Colour::Sdr,
         _ => Colour::Unknown,
     }
 }
@@ -417,6 +414,15 @@ mod tests {
             Colour::AppleLog2
         );
         assert_eq!(classify("prores", "apch", "", None), Colour::Unknown);
+        assert_eq!(classify("prores", "apch", "unknown", None), Colour::Unknown);
+        // An iPhone's SDR ProRes 422: BT.709 said outright.
+        assert_eq!(classify("prores", "apcn", "bt709", None), Colour::Sdr);
+        // Its Apple Log ProRes: the transfer unspecified, the `logs` atom naming it.
+        let log = "com.apple.rec2020.apple-log";
+        assert_eq!(
+            classify("prores", "apcn", "unknown", Some(log)),
+            Colour::AppleLog
+        );
     }
 
     #[test]

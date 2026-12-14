@@ -228,9 +228,12 @@ impl Library {
             },
         };
         let cache = self.cache.join("probe").join(format!("{key}.json"));
+        // A film whose colour couldn't be told is probed again: the classifier may have learned it since (an
+        // iPhone's SDR ProRes, once taken for unknown). The others keep their probe.
         let clip = match std::fs::read(&cache)
             .ok()
             .and_then(|b| serde_json::from_slice::<Clip>(&b).ok())
+            .filter(|c| c.colour != media::Colour::Unknown)
         {
             Some(mut c) => {
                 (c.root, c.rel) = (root, rel.to_string());
@@ -432,6 +435,33 @@ mod tests {
 
     /// A folder looked through: each film a clip once, its copy under the first place it was found, a broken film
     /// left out and not read again; the keys kept for the next start; no scan while one is under way.
+    #[test]
+    fn a_film_cached_as_unknown_is_probed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        std::fs::create_dir_all(&films).unwrap();
+        let Some(made) =
+            crate::ffmpeg::tests::make_clip(dir.path(), "made.mp4", media::Colour::Sdr, 1)
+        else {
+            return;
+        };
+        std::fs::rename(made, films.join("one.mp4")).unwrap();
+        let cache = dir.path().join("cache");
+        let lib = Library::new(vec![films.clone()], cache.clone()).unwrap();
+        lib.scan().unwrap();
+        let clip = lib.list().remove(0);
+        assert_eq!(clip.colour, media::Colour::Sdr);
+        // As an older classifier left it.
+        let probe = cache.join("probe").join(format!("{}.json", clip.key));
+        let mut cached: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&probe).unwrap()).unwrap();
+        cached["colour"] = "unknown".into();
+        std::fs::write(&probe, serde_json::to_vec(&cached).unwrap()).unwrap();
+        let again = Library::new(vec![films], cache).unwrap();
+        again.scan().unwrap();
+        assert_eq!(again.list()[0].colour, media::Colour::Sdr);
+    }
+
     #[test]
     fn a_scan_finds_each_film_once() {
         let dir = tempfile::tempdir().unwrap();
