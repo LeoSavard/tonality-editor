@@ -26,10 +26,7 @@ pub(crate) fn start(
     keep: bool,
 ) -> Result<Started, (StatusCode, String)> {
     if !clip.colour.renderable() {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            format!("{} footage can't be steadied yet", clip.colour.label()),
-        ));
+        return Err(super::unrenderable(clip));
     }
     let file = "steady.json".to_string();
     let job = app.jobs.start();

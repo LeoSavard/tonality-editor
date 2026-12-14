@@ -38,6 +38,8 @@ video = ["dep:tonality-video", "dep:tower"]
 video-editor = ["video", "tonality-video/timeline"]
 # Steadying (docs/VIDEO.md, "Steadying"): a clip's shaking measured by the worker and kept in its edit; the phone's too.
 video-steady = ["video"]
+# Module `video-formats`: Apple Log and Apple Log 2 rendered, and films in HEVC (on the GPU) beside AV1.
+video-formats = ["video", "tonality-video/formats"]
 
 [dependencies]
 # Footage: probing, keys, a clip's edit (module `video`).

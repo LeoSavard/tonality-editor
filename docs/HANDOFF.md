@@ -41,19 +41,23 @@ The branches stack, each a pull request on the one before:
 | 6 | `video-editor` | #50 | Merged into its base, `video-develop`: module `video-editor`, timelines kept per person, their export, the timeline page, Timelines on the Videos page, the phone's export route |
 | 4–6 | `video-editor` | #51 | Steps 4, 5 and 6 onto main (the stacked merges above landed in their bases, not main), main's #48 and #49 merged in |
 | 7 | `video-steady` | #52 | Module `video-steady`: the phone's two steadyings ported (by its motion, by the picture), applied by the warp pass in renders, posters and timeline exports; Steadying on the clip page; `/api/device/video/clips/steady`. Stacked on #51 |
-| 8 | | | `video-formats`: HEVC encoding (and `developed.mov` as the phone writes it), then ProRes RAW after the clean room |
+| 7 | `video-steady` | #52 | Also: a first look through a large videos folder no longer holds the Videos page (the clips listed as they are found, the keys kept every 10 s) |
+| 8 | `video-formats` | (this step's) | Module `video-formats`: HEVC on the GPU (NVENC, VA-API) for renders, timeline exports and a take's `developed.mov`, the choice on the pages and the phone's `codec`; Apple Log and Apple Log 2 read; ffmpeg built with the GPU's encoders. Stacked on #52. ProRes RAW still waits for the clean room |
 
 On tonalite-ios, #6 (`server-offload`, stacked on #5) is docs/SERVER-OFFLOAD.md: how the app sends its video work
-(the render, a take's develop, a timeline's export and, since step 7, steadying), the `EditRecipe` → `EditParams`
-translation still to write, and the phone's heavy work with no route yet (formats, masks, exports and batches, merges,
-photo mode's shots). It also reports a defect for the app: its full-size develop's tile kernels swap red and blue at
-green sensels (VIDEO.md, "A take's develop"). Update it as step 8 adds routes.
+(the render, a take's develop, a timeline's export, steadying since step 7, and the `codec` and `codecs` of step 8),
+the `EditRecipe` → `EditParams` translation still to write, and the phone's heavy work with no route yet (ProRes RAW,
+masks, exports and batches, merges, photo mode's shots). It also reports a defect for the app: its full-size develop's
+tile kernels swap red and blue at green sensels (VIDEO.md, "A take's develop").
 
-Next is step 8 (`video-formats`), on a branch from `video-steady`. Each step's tests: the crate's own
-(`cargo test -p tonality-video --features timeline,steady`, `cargo test -p tonality-worker --features
-video-editor,video-steady`), clippy
+Step 8 is built but for ProRes RAW, which needs the clean room first (ONE-SERVER.md, step 2): its decoder is written
+apart from the specification, by someone who hasn't read ffmpeg's ProRes RAW decoder or proresraw_rs. Apple Log
+and Apple Log 2 were checked against the white papers' numbers and the ACES configuration's matrix, not yet against
+a film from a phone: the first real one should be looked at by eye. Each step's tests: the crate's own
+(`cargo test -p tonality-video --features timeline,steady,formats`, `cargo test -p tonality-worker --features
+video-editor,video-steady,video-formats`), clippy
 `-D warnings` with and without `tonality/full`, the smoke scripts against `./dev/serve` with
-`TONALITY_FEATURES=video-editor,video-steady,devices` and a `[video]`/`[devices] videos` configuration as dev/release/config/video.toml has
+`TONALITY_FEATURES=video-editor,video-steady,video-formats,devices` and a `[video]`/`[devices] videos` configuration as dev/release/config/video.toml has
 it, and `./dev/release-check --only video` where the photo fixtures are. `./dev/run` takes `TONALITY_GPU=none` for
 Mesa's software Vulkan when the GPU isn't available; the video tests run on it, slower.
 

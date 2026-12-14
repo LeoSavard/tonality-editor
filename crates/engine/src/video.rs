@@ -17,10 +17,10 @@ use crate::compute::{B, Kernel, Res, texture, view};
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
 pub struct VideoParams {
-    /// The footage's primaries → Rec. 2020: BT.709's for SDR, the identity for HLG and PQ.
+    /// The footage's primaries → Rec. 2020: BT.709's for SDR, Apple Wide Gamut's for Apple Log 2, else the identity.
     #[uniform(wgsl = "mat3x3f")]
     pub to_work: [[f32; 4]; 3],
-    /// The footage's transfer: 1 SDR (BT.1886), 2 HLG, 3 PQ (`tonality_video::transfer::code`).
+    /// The footage's transfer: 1 SDR (BT.1886), 2 HLG, 3 PQ, 4 Apple Log (`tonality_video::transfer::code`).
     pub transfer: u32,
     pub _pad: [u32; 3],
 }
@@ -195,6 +195,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Apple Log: a grey card is 0.18 of reference white, a 90 % white 0.9, and the top of the signal twelve times it.
+    #[test]
+    fn apple_log_is_scene_light() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = VideoPass::new(gpu).unwrap();
+        // Apple Log of 0.18 (grey) and 0.9 (white), and 1.0, of 65 535.
+        let input = frame(&[
+            [31999, 31999, 31999],
+            [44674, 44674, 44674],
+            [65535, 65535, 65535],
+        ]);
+        let l = crate::read_rgba16(
+            gpu,
+            &pass
+                .to_linear(gpu, &input, [3, 1], &VideoParams::new(4, &IDENTITY))
+                .unwrap(),
+        )
+        .unwrap();
+        assert!((l.data[0] - 0.18).abs() < 2e-3, "grey {:?}", &l.data[..3]);
+        assert!((l.data[4] - 0.90).abs() < 4e-3, "white {:?}", &l.data[4..7]);
+        assert!((l.data[8] - 12.0).abs() < 0.1, "top {:?}", &l.data[8..11]);
     }
 
     /// SDR: BT.1886's white is reference white, and BT.709's primaries are taken to Rec. 2020 (white stays white).

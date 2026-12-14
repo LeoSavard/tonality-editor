@@ -257,6 +257,9 @@ impl Worker {
             let depth = tonality_engine::depth::DepthPass::new(&gpu)?;
             #[cfg(feature = "video")]
             let video = tonality_engine::video::VideoPass::new(&gpu)?;
+            // Module `video-formats`: which GPU encoder makes HEVC is found by a short film, once, before it's asked.
+            #[cfg(feature = "video-formats")]
+            std::thread::spawn(tonality_video::ffmpeg::hevc);
             Ok(export::Kit {
                 gpu,
                 ingest,
@@ -1804,6 +1807,7 @@ mod tests {
         let req = video::RenderRequest {
             job_id: "0123456789abcdef0123456789abcdef".into(),
             file_name: "steady.mp4".into(),
+            codec: Default::default(),
             clip: video::ClipRequest {
                 path: src.clone(),
                 clip: clip.clone(),
@@ -1918,6 +1922,7 @@ mod tests {
         let req = timeline::TimelineRequest {
             job_id: "0123456789abcdef0123456789abcdef".into(),
             file_name: "two-cuts.mp4".into(),
+            codec: Default::default(),
             timeline: t,
             clips,
         };
@@ -2003,10 +2008,17 @@ mod tests {
         )
         .unwrap();
 
-        for (size, file, want) in [
-            ("full", "developed.mp4", [248, 184]),
-            ("half", "developed-half.mp4", [128, 96]),
-        ] {
+        let mut cases = vec![
+            ("full", "developed.mp4", [248, 184], "av1"),
+            ("half", "developed-half.mp4", [128, 96], "av1"),
+        ];
+        // With module `video-formats` and a GPU encoder: HEVC in a QuickTime movie, as the phone writes.
+        if tonality_video::ffmpeg::hevc().is_some() {
+            cases.push(("full", "developed.mov", [248, 184], "hevc"));
+        } else {
+            eprintln!("not developing to HEVC: no GPU encoder or no module video-formats");
+        }
+        for (size, file, want, codec) in cases {
             let req = video::DevelopRequest {
                 take: folder.clone(),
                 size: size.into(),
@@ -2040,8 +2052,8 @@ mod tests {
             .unwrap();
             assert_eq!(
                 (clip.codec.as_str(), clip.bits, clip.colour),
-                ("av1", 10, tonality_video::media::Colour::Hlg),
-                "{size}"
+                (codec, 10, tonality_video::media::Colour::Hlg),
+                "{file}"
             );
             assert_eq!([clip.width, clip.height], want, "{size}");
             assert!(
@@ -2082,6 +2094,87 @@ mod tests {
             .modified()
             .unwrap();
         assert_eq!(before, after);
+    }
+
+    /// Module `video-formats`: Apple Log 2 footage (Apple Wide Gamut) renders, into HEVC on the GPU in a QuickTime
+    /// movie, HLG BT.2020 and tagged `hvc1`, with its sound; without a GPU encoder, HEVC is refused, not made AV1.
+    #[cfg(feature = "video-formats")]
+    #[tokio::test]
+    async fn apple_log_renders_into_hevc() {
+        use tonality_video::ffmpeg::{Codec, hevc};
+        use tonality_video::media::{self, Colour};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("log.mp4");
+        // Apple Log's grey card (0.488 of the signal), and a tone: the clip is taken for Apple Log 2 below, as the
+        // `logs` atom a phone writes would have it.
+        let made = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("color=c=0x7d7d7d:size=320x180:rate=30:duration=1")
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=1"])
+            .args(["-vf", "format=yuv420p10le"])
+            .args([
+                "-c:v",
+                "libsvtav1",
+                "-preset",
+                "12",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
+            .arg(&src)
+            .env("SVT_LOG", "1")
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut clip = media::probe(&src, 0, "log.mp4", media::key(&src).unwrap()).unwrap();
+        clip.colour = Colour::AppleLog2;
+        assert!(clip.colour.renderable());
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let req = video::RenderRequest {
+            job_id: "0123456789abcdef0123456789abcdef".into(),
+            file_name: "log-edit.mov".into(),
+            codec: Codec::Hevc,
+            clip: video::ClipRequest {
+                path: src.clone(),
+                clip: clip.clone(),
+                edit: Default::default(),
+            },
+        };
+        if hevc().is_none() {
+            assert!(video::refuse_codec(Codec::Hevc).is_some());
+            return eprintln!("skipping the HEVC render: no GPU encoder here");
+        }
+        let outbox = tmp.path().join("cache/outbox");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let (k2, o2) = (kit.clone(), outbox.clone());
+        let done = tokio::task::spawn_blocking(move || video::render(&k2, &req, &o2, &tx))
+            .await
+            .unwrap()
+            .unwrap();
+        let export::Progress::Done { width, height, .. } = done else {
+            panic!("{done:?}")
+        };
+        assert_eq!((width, height), (320, 180));
+        let film = outbox.join("0123456789abcdef0123456789abcdef/log-edit.mov");
+        let probed = media::probe(&film, 0, "f", "k".into()).unwrap();
+        assert_eq!(
+            (
+                probed.codec.as_str(),
+                probed.codec_tag.as_str(),
+                probed.bits,
+                probed.colour,
+                probed.has_audio
+            ),
+            ("hevc", "hvc1", 10, Colour::Hlg, true)
+        );
+        assert!((probed.duration - 1.0).abs() < 0.1, "{}", probed.duration);
     }
 
     /// Module `video`, end to end on a clip ffmpeg makes: a graded render, turned and cut, is an HLG film of the
@@ -2140,6 +2233,7 @@ mod tests {
         let req = video::RenderRequest {
             job_id: "0123456789abcdef0123456789abcdef".into(),
             file_name: "clip-graded.mp4".into(),
+            codec: Default::default(),
             clip: video::ClipRequest {
                 path: src.clone(),
                 clip: clip.clone(),

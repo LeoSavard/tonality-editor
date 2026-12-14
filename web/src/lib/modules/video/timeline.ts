@@ -6,7 +6,7 @@
  * The storyline's edits are in `storyline.ts`.
  */
 import { api } from '$lib/api';
-import type { Clip } from './video';
+import type { Clip, Codec } from './video';
 import type { Timeline } from './storyline';
 
 export * from './storyline';
@@ -45,6 +45,6 @@ export async function remove(id: string): Promise<void> {
 }
 
 /** The timeline exported; its progress is a render's (`follow`), its film `/api/video/renders/{id}/file`. */
-export async function exportTimeline(id: string): Promise<{ jobId: string; file: string }> {
-	return (await api(`/api/video/timelines/${id}/export`, { method: 'POST' })).json();
+export async function exportTimeline(id: string, codec: Codec = 'av1'): Promise<{ jobId: string; file: string }> {
+	return (await api(`/api/video/timelines/${id}/export`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ codec }) })).json();
 }

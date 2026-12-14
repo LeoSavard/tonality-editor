@@ -6,10 +6,11 @@ latest first, each opening its page. -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
+	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import { goto } from '$app/navigation';
 	import { HttpError } from '$lib/api';
 	import * as timelines from '$lib/modules/video/timeline';
-	import { clips as load, clock, colourLabel, develop, DEVELOPED, follow, takes as loadTakes, type Clip, type DevelopSize, type RenderEvent, type Scanning, type Take } from '$lib/modules/video/video';
+	import { clips as load, clock, colourLabel, develop, developedFile, follow, takes as loadTakes, type Clip, type Codec, type DevelopSize, type RenderEvent, type Scanning, type Take } from '$lib/modules/video/video';
 
 	let clips = $state<Clip[] | null>(null);
 	let folders = $state(0);
@@ -23,6 +24,8 @@ latest first, each opening its page. -->
 	let takes = $state<Take[] | null>(null);
 	/** Each take's develop under way here, by its path, and where it stands. */
 	let developing = $state<Record<string, { size: DevelopSize; event: RenderEvent | null }>>({});
+	/** What a take's film is encoded as. */
+	let codec = $state<Codec>('av1');
 	const stops: (() => void)[] = [];
 	/** The person's timelines; `null` without module `video-editor`. */
 	let lines = $state<timelines.Summary[] | null>(null);
@@ -73,9 +76,9 @@ latest first, each opening its page. -->
 
 	async function developTake(t: Take, size: DevelopSize) {
 		error = '';
-		const force = t.films.some((f) => f.file === DEVELOPED[size]);
+		const force = t.films.some((f) => f.file === developedFile(size, codec));
 		try {
-			const started = await develop(t.path, size, force);
+			const started = await develop(t.path, size, force, codec);
 			developing = { ...developing, [t.path]: { size, event: null } };
 			stops.push(
 				follow(started.jobId, (event) => {
@@ -104,7 +107,8 @@ latest first, each opening its page. -->
 
 	{#if takes?.length}
 		<h2 class="mt-6 mb-1 text-sm font-medium text-fg-2">Takes from the phone</h2>
-		<p class="mb-3 text-xs text-muted">Each take's mosaic, developed here into an HDR film (HLG, AV1 10-bit) beside it, to grade and render as any clip.</p>
+		<p class="mb-3 text-xs text-muted">Each take's mosaic, developed here into an HDR film (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit) beside it, to grade and render as any clip.</p>
+		<div class="-mt-1 mb-4"><CodecChoice bind:value={codec} /></div>
 		<ul class="space-y-3">
 			{#each takes as t (t.path)}
 				{@const d = developing[t.path]}
@@ -126,7 +130,7 @@ latest first, each opening its page. -->
 					{/if}
 					<div class="mt-3 flex flex-wrap gap-2">
 						{#each ['full', 'half'] as const as size (size)}
-							{@const again = t.films.some((f) => f.file === DEVELOPED[size])}
+							{@const again = t.films.some((f) => f.file === developedFile(size, codec))}
 							<Button variant={size === 'full' && !again ? 'primary' : 'secondary'} disabled={busy(t)} onclick={() => developTake(t, size)}>
 								{again ? 'Develop again' : 'Develop'}{size === 'half' ? ' at half size' : ''}
 							</Button>

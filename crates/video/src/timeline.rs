@@ -250,7 +250,12 @@ pub fn sound_args(items: &[Sound], out: &Path) -> Vec<String> {
 }
 
 /// The `ffmpeg` arguments that put a timeline's picture and sound into one film, neither encoded again.
-pub fn mux_args(picture: &Path, sound: &Path, out: &Path) -> Vec<String> {
+pub fn mux_args(
+    picture: &Path,
+    sound: &Path,
+    out: &Path,
+    codec: crate::ffmpeg::Codec,
+) -> Vec<String> {
     let mut a: Vec<String> = ["-hide_banner", "-v", "error", "-nostdin", "-y", "-i"]
         .map(String::from)
         .into();
@@ -268,7 +273,7 @@ pub fn mux_args(picture: &Path, sound: &Path, out: &Path) -> Vec<String> {
             "-movflags",
             "+faststart",
             "-f",
-            "mp4",
+            codec.muxer(),
         ]
         .map(String::from),
     );

@@ -30,6 +30,8 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
   `--enable-gpl` or `--enable-nonfree`; its licence is in /usr/share/doc/tonality/ffmpeg/.
 - SVT-AV1 — the Alliance for Open Media and the SVT-AV1 contributors (BSD-3-Clause-Clear), and dav1d — VideoLAN and
   the dav1d authors (BSD-2-Clause): the AV1 encoder and decoder that image's ffmpeg is built with, Debian's.
+- NVIDIA's codec headers (MIT), libva (MIT), and Mesa's and Intel's VA-API drivers (MIT): only in images built with
+  module `video-formats` (`--build-arg FORMATS=1`), for that ffmpeg's HEVC encoders on the GPU, Debian's.
 - jpeg-encoder — this software is based in part on the work of the Independent JPEG Group.
 - libjpeg-turbo — the libjpeg-turbo Project and the Independent JPEG Group (IJG licence, BSD-3-Clause, Zlib):
   LibRaw decodes lossy DNGs through it. Linked into the released single file; a system library in the image.

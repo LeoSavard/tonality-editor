@@ -129,8 +129,41 @@ export function posterUrl(key: string, edit: ClipEdit, grade: EditParams | null,
 	return `/api/video/clips/${key}/poster?${q}`;
 }
 
-export async function render(key: string): Promise<{ jobId: string; file: string }> {
-	return (await api(`/api/video/clips/${key}/render`, { method: 'POST' })).json();
+/** What a film is encoded as: AV1 (MP4) everywhere; HEVC (a QuickTime movie, as the phone writes) with module
+ *  `video-formats`, where the server's GPU encodes it. */
+export type Codec = 'av1' | 'hevc';
+
+/** The codecs this server encodes: AV1, and HEVC where `/api/capabilities` names the GPU's encoder (`video.hevc`). */
+export async function codecs(): Promise<Codec[]> {
+	try {
+		const r = await fetch('/api/capabilities');
+		const c: { video?: { hevc?: string | null } } | null = r.ok ? await r.json() : null;
+		return c?.video?.hevc ? ['av1', 'hevc'] : ['av1'];
+	} catch {
+		return ['av1'];
+	}
+}
+
+const CODEC_KEY = 'tonality.video.codec';
+/** The codec last chosen on this device. */
+export function rememberedCodec(): Codec {
+	try {
+		return localStorage.getItem(CODEC_KEY) === 'hevc' ? 'hevc' : 'av1';
+	} catch {
+		return 'av1';
+	}
+}
+export function rememberCodec(c: Codec) {
+	try {
+		localStorage.setItem(CODEC_KEY, c);
+	} catch {
+		/* private browsing: not remembered */
+	}
+}
+
+/** The clip rendered through its edit, encoded as `codec`. */
+export async function render(key: string, codec: Codec = 'av1'): Promise<{ jobId: string; file: string }> {
+	return (await api(`/api/video/clips/${key}/render`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ codec }) })).json();
 }
 
 /** The clip's shaking measured (module `video-steady`), the picture enlarged by at most `budget`, and its steadying
@@ -180,6 +213,8 @@ export type DevelopSize = 'full' | 'half';
 
 /** The film a develop at `size` writes in the take. */
 export const DEVELOPED: Record<DevelopSize, string> = { full: 'developed.mp4', half: 'developed-half.mp4' };
+/** The film a develop at `size` writes, encoded as `codec`: `.mov` for HEVC, as the phone names its own. */
+export const developedFile = (size: DevelopSize, codec: Codec) => (codec === 'hevc' ? DEVELOPED[size].replace(/\.mp4$/, '.mov') : DEVELOPED[size]);
 
 /** The phone's takes (modules `video` and `devices`), or `null` from a server without a videos folder or the phone's
  *  module. */
@@ -194,8 +229,8 @@ export async function takes(): Promise<Take[] | null> {
 }
 
 /** A take developed beside its mosaic; its progress is a render's (`follow`). `force`: over the film already there. */
-export async function develop(path: string, size: DevelopSize, force: boolean): Promise<{ jobId: string; file: string }> {
-	const r = await api('/api/video/takes/develop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, size, force }) });
+export async function develop(path: string, size: DevelopSize, force: boolean, codec: Codec = 'av1'): Promise<{ jobId: string; file: string }> {
+	const r = await api('/api/video/takes/develop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, size, force, codec }) });
 	return r.json();
 }
 
