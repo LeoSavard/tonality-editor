@@ -38,7 +38,7 @@ The branches stack, each a pull request on the one before:
 | 3 | `video-clips` | #45 | Merged into main: module `video`, a clip, its edit, its grade on a still, its render; Home in two zones |
 | 5 | `video-offload` | #46 | Merged into its base, `video-clips`, after #45 had gone in: **not on main yet**. Its commits are in `video-develop` too, so they reach main with #47 |
 | 4 | `video-develop` | #47 | A take's develop: `tonality-capture` with tonality-nle's history, the worker, the api, the Videos page's Takes, the phone's route. Its base is still `video-offload`: retarget it to main (it then carries step 5 as well), then merge |
-| 6 | `video-editor` | none yet | *In progress*: the timeline model and the worker's export, tested; the api, the phone's route, the page and the module's plumbing to do (VIDEO.md, step 6, has the list) |
+| 6 | `video-editor` | #50 | Module `video-editor`: timelines kept per person, their export (each clip through its own edit, fitted into the frame at the timeline's rate, the sound with it), the timeline page, Timelines on the Videos page, the phone's export route |
 | 7 | | | `video-steady`: the phone's two steadyings, ported; a clip's `steady` rendered; `/api/device/video/clips/steady` |
 | 8 | | | `video-formats`: HEVC encoding (and `developed.mov` as the phone writes it), then ProRes RAW after the clean room |
 
@@ -46,9 +46,9 @@ On tonalite-ios, #6 (`server-offload`, stacked on #5) is docs/SERVER-OFFLOAD.md:
 (the render and, since #47, a take's develop), the `EditRecipe` → `EditParams` translation still to write, and the
 phone's heavy work with no route yet (steadying, a timeline's export, formats, masks, exports and batches, merges,
 photo mode's shots). It also reports a defect for the app: its full-size develop's tile kernels swap red and blue at
-green sensels (VIDEO.md, "A take's develop"). Update it as steps 6 and 7 add routes.
+green sensels (VIDEO.md, "A take's develop"). Update it as step 7 adds routes (step 6's timeline export is in it).
 
-To pick up step 6: check out `video-editor`, then VIDEO.md step 6's list, in order. Each step's tests: the crate's own
+Next is step 7 (`video-steady`), on a branch from `video-editor`. Each step's tests: the crate's own
 (`cargo test -p tonality-video --features timeline`, `cargo test -p tonality-worker --features video-editor`), clippy
 `-D warnings` with and without `tonality/full`, the smoke scripts against `./dev/serve` with
 `TONALITY_FEATURES=video,devices` and a `[video]`/`[devices] videos` configuration as dev/release/config/video.toml has
