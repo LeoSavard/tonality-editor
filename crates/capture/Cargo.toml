@@ -1,0 +1,24 @@
+# Part of Tonalité NLE, by LeoSavard on GitHub.
+[package]
+name = "nle-develop"
+description = "The capture module off the phone: a take's mosaic developed on a Linux machine's GPU, through the phone's own WGSL"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "nle-develop"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+bytemuck = { version = "1", features = ["derive"] }
+naga = { version = "=30.0.1", features = ["wgsl-in"] }
+nle-shaders = { path = "../nle-shaders" }
+pollster = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tonality-engine = { path = "../../third_party/tonality/crates/engine" }
+wgpu = "30.0.1"
