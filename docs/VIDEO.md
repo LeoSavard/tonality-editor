@@ -26,6 +26,8 @@ core; timelines and steadying are modules here because a server can do without t
 **Not in a video grade: the ML module's effects.** A grade is an `EditParams`. Fields that need module `masks` or
 `depth` (`tonality_color::needs`) are not rendered on a movie. As MODULES.md asks of any edit a build can't render, the
 clip isn't rendered as something it isn't: the render is refused, naming the effect, until the grade does without it.
+A take recorded with depth carries what `depth` needs (`tonality_video::depth` reads it), but the refine and the
+effects run on a photo today; until a worker step runs them on each frame, the refusal stands for a take too.
 
 **What changes from ONE-SERVER.md.** The camera part (`video-camera`) is folded into `video`: developing a take is
 demosaicing footage, which the owner puts in the core. The editor part becomes `video` (one clip) and `video-editor`
@@ -48,6 +50,7 @@ From tonalite-ios's PORT.md ("The phone's own", "To bring to the web editor and 
 | Timelines: the storyline, Set in and out, Earlier, Later, Remove, Export | `VideoEditor`, `StorylineComposition` | tonality-nle's `crates/nle` (projects, the storyline's export), each clip through its own edit | `video-editor` |
 | Steadying by the phone's motion; by the picture | `Cut/MotionSteadying.swift`, `Export/SteadyAnalysis.swift` | Ported step for step: the motion's homographies; the picture's shifts by phase correlation on the GPU | `video-steady` |
 | Home in two zones, Photos and Videos | `HomeView`, `PhotosPage`, `VideosPage` | The same: Home names the two, each its page; without `video`, Home is the Photos page as today | `video` |
+| Depth beside a take: the LiDAR's maps as the take records, with their times and the scanner's calibration (`depth.json`, `depth.jsonl`, `depth.bin`) | Capture's `DepthLog`, `DepthPass` | Sent with the take's other sidecars (#41). Read here by `tonality_video::depth`, which also makes of a map's metres the nearness module `depth` takes. Not in a take's grade yet: each frame's map has to be brought onto the frame and refined against it (`client/depth_refine.wgsl`, as a photo's is), a worker step still to build | `video` |
 | Photo mode's DNG with depth; merges and the guided panorama (Stitch) | `PhotoCamera`, `Still`, `Stitch` | Not yet: photos, not video. Written down for the photo side (tonalite-ios's server document) | — |
 
 ## Running the phone's compute here

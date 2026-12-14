@@ -180,7 +180,9 @@ the same token, the same prefix and its limits.
 | GET | `/api/device/footage/take?day=…&take=…` | The files of a take filed here, with their sizes |
 
 `/api/device/capabilities` says whether this server takes footage (`footage.videos`), the largest file and the piece
-size. A device sees only its own uploads. Tonalité never opens the files: no probe, no proxy, no sidecar.
+size. A device sees only its own uploads. The intake never opens the files: no probe, no proxy, no sidecar. What the
+video module reads of a filed take afterwards (its developed film as a clip; the depth maps the phone recorded beside
+it, `tonality_video::depth`) is docs/VIDEO.md's.
 
 ## On the phone
 

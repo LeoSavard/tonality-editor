@@ -7451,6 +7451,8 @@ name = "tonality-video"
 version = "0.1.2"
 dependencies = [
  "anyhow",
+ "flate2",
+ "half",
  "serde",
  "serde_json",
  "sha1",

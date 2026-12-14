@@ -67,7 +67,7 @@ export const ENTRIES: Entry[] = [
 		units: 'EV (stops): one stop is a factor of two in light.',
 		code: [
 			{ file: 'shaders/develop/exposure.wgsl', symbol: 'fn exposure' },
-			{ file: 'crates/color/src/params.rs', symbol: '2f64.powf(edit.exposure.ev' }
+			{ file: 'crates/color/src/params/pack.rs', symbol: '2f64.powf(edit.exposure.ev' }
 		],
 		related: ['whites-blacks', 'contrast', 'tone-curve']
 	},
