@@ -56,19 +56,33 @@ The phone keeps its token and its one address (DEVICES.md). Every video route it
 so the proxy rule already lets it through and the `devices` layer checks it. A job is answered with its id at once;
 its progress is a `GET` the phone polls; its result is a file the phone downloads with ranges.
 
-| Method | Path | Purpose |
-|---|---|---|
-| POST | `/api/device/video/takes/develop` | `{ day, take, size: "full" \| "half" }`: develop a take filed here; the job's id |
-| GET | `/api/device/video/jobs/{id}` | A job's progress (`stage`, `done` 0…1), then its result's name and size, or its error |
-| GET | `/api/device/video/jobs/{id}/file` | The result, with ranges: a developed take, a rendered clip, an exported timeline |
-| POST | `/api/device/video/clips/render` | `{ day, take, file } \| { key }`, with a clip's edit as the phone keeps it (`grade`, `volume_db`, `muted`, `steady`), and `in_s`, `out_s`, `rotation`: the clip rendered |
-| POST | `/api/device/video/clips/steady` | The same clip: its steadying measured here, returned as the phone keeps it (`Steadying`) |
-| POST | `/api/device/video/timelines/export` | A project as the phone keeps it, with its clips' edits: the timeline rendered (`video-editor`) |
+| Method | Path | Purpose | Built |
+|---|---|---|---|
+| GET | `/api/device/video/clips?day=…&take=…` | The films of a take filed here as clips: each a `Clip` (`key`, `duration`, `size`, `colour`, …) with `file`, its name in the take. A take's packed mosaic is left out | Step 5 |
+| POST | `/api/device/video/clips/render` | `{ day, take, file } \| { key }`, with `edit`: the clip rendered through it. `202` with `{ jobId, file }` | Step 5 |
+| GET | `/api/device/video/jobs/{id}` | A job: `state` (`queued`, `running`, `done`, `failed`); while it runs `stage` and `done` (0…1); then `file`, `bytes`, `width`, `height`, or `error` | Step 5 |
+| GET | `/api/device/video/jobs/{id}/file` | The result, with ranges, as an attachment: a rendered clip; later a developed take or an exported timeline | Step 5 |
+| POST | `/api/device/video/takes/develop` | `{ day, take, size: "full" \| "half" }`: develop a take filed here; the job's id | Step 4 |
+| POST | `/api/device/video/clips/steady` | The same clip: its steadying measured here, returned as the phone keeps it (`Steadying`) | Step 7 |
+| POST | `/api/device/video/timelines/export` | A project as the phone keeps it, with its clips' edits: the timeline rendered (`video-editor`) | Step 6 |
 
-`GET /api/device/capabilities` gains `video`: `{ develop, render, steady, timelines, formats }`, each `true` only where
-this server has it, so the phone offers the server where it can do the work. A grade sent by the phone is its
-`EditRecipe` (the same slider units as `EditParams`, which it was ported from), converted field by field; a field
-the server can't render refuses the job, as above.
+The edit a render takes is the server's `ClipEdit`, camelCase: `inS`, `outS` (seconds, `null` for the end), `turns`
+(quarter turns clockwise, 0…3), `volumeDb` (−40…+12), `muted`, and `grade`, an `EditParams` as a photo's sidecar holds
+it (`null` for the footage as it came). A field left out is the identity. The phone converts its `ClipEdit` and
+`EditRecipe` into it, field by field, as it does for an export. A still is the server's: the phone sends its grade.
+A part of the phone's edit this server can't render yet is refused (`422`, naming the module that would), never left
+out: a `steady` (until `video-steady`) is the one there is.
+
+Two copies of one film (a take filed by the phone, copied into a `[video]` folder) are one clip, found by its content,
+so a take's file always names it. A render with a grade that needs the ML modules (a model's mask, depth or haze)
+fails, its error naming what it needs. The phone's video routes need both modules, `devices` and `video`; built with
+only `devices`, `capabilities` says `"video": null`.
+
+`GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats }`, each `true` only where
+this server has it (today `render`), so the phone offers the server where it can do the work. A grade sent by the
+phone is its `EditRecipe` (the same slider units as `EditParams`, which it was ported from), converted field by field;
+a field the server can't render refuses the job, as above. `web/scripts/video-device-smoke.mjs` pairs a phone and
+goes through it all (dev/release-check, profile `video`).
 
 ## The pipeline of a frame
 
@@ -148,8 +162,9 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
      still (`still`, an asset key) and the api reads the grade from that sidecar.
 4. **Developing a take.** `nle-shaders` and `nle-develop` with their history, as `tonality-capture`; the job, the
    phone's route, Develop on the Videos page.
-5. **The phone's offload.** The `/api/device/video/` routes above, and a pull request to tonalite-ios that documents
-   them for the app.
+5. **The phone's offload.** *Done.* A take's clips, a render through the phone's edit, the job polled, its movie by
+   ranges (the routes above marked step 5), and a pull request to tonalite-ios that documents them for the app, with
+   the phone's heavy work that has no route yet.
 6. **`video-editor`.** `crates/nle`'s projects and exports with their history, each clip through its edit; the
    timeline page.
 7. **`video-steady`.** The phone's two steadyings, ported.

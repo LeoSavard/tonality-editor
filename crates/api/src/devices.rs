@@ -663,8 +663,20 @@ pub async fn capabilities(
             "keepDays": c.keep_days,
         },
         "footage": crate::footage::capabilities(&app),
+        // The phone's video work this server takes (module `video`); absent without it.
+        "video": video_capabilities(&app),
     }))
     .into_response()
+}
+
+#[cfg(feature = "video")]
+fn video_capabilities(app: &App) -> serde_json::Value {
+    crate::video::device::capabilities(app)
+}
+
+#[cfg(not(feature = "video"))]
+fn video_capabilities(_app: &App) -> serde_json::Value {
+    serde_json::Value::Null
 }
 
 #[cfg(test)]

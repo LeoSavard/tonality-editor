@@ -22,6 +22,17 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
+## Video, step 5: the phone's offload (2026-12-14), branch `video-offload`
+
+With modules `devices` and `video`, a paired phone sends its video work here (VIDEO.md, "Running the phone's compute
+here"): `GET /api/device/video/clips` lists a take's films as clips (each with `file`, its name in the take, found by
+content so a copy elsewhere is the same clip), `POST /api/device/video/clips/render` renders one through the edit the
+phone sends (`ClipEdit`, its grade an `EditParams`), `GET /api/device/video/jobs/{id}` is the job to poll and
+`…/file` its movie by ranges. `capabilities` gains `video` (`render` only, so far). `tonality_video::library::films_in`
+lists a take's films as a scan does. Test: `web/scripts/video-device-smoke.mjs` (release-check's `video` profile, which
+now files a take in `[devices] videos`). A pull request on tonalite-ios documents the routes for the app and lists the
+phone's heavy work with no route yet (develop a take, steadying, a timeline's export, masks, exports, merges).
+
 ## Video, step 3: the clip (2026-12-14), branch `video-clips`
 
 Module `video` (VIDEO.md, step 3): `tonality-video` (tonality-nle's media library, with its history, fitted here: keys,

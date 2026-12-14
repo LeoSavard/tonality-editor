@@ -199,6 +199,9 @@ size. A device sees only its own uploads. Tonalité never opens the files: no pr
    Built (`crates/api/src/devices.rs`, `web/src/lib/modules/devices/`, `devices-smoke.mjs`).
    - **Footage** into the videos folder, for Tonalité NLE's camera ("Footage", above). Built
      (`crates/api/src/footage.rs`).
+   - **Video work** on a take filed here: a clip rendered through the phone's edit, its job polled, the movie by
+     ranges. Built with module `video` (VIDEO.md, "Running the phone's compute here"); a take's develop, steadying
+     and timelines follow there.
 2. **Masks:** claims, uploads and masks.
 3. **Exports:** exports from an edit, then batches.
 4. **Library mode:** a grant of its own.
