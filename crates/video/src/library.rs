@@ -1,129 +1,126 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
-//! The footage the server knows: its roots (read only), each clip's probe (cached by key), and the queue that makes
-//! proxies and thumbnails on the GPU, one at a time.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! The footage this server knows: its folders (read only), each clip keyed and probed once (`media`), the probes
+//! cached by key. From Tonalité NLE's prototype (`crates/nle`); the proxies it queued here are the worker's now,
+//! which owns the machine's heavy work (docs/VIDEO.md).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Mutex, RwLock};
+use std::time::SystemTime;
 
-use anyhow::{Result, bail};
-use serde::Serialize;
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::sync::mpsc;
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
 
 use crate::media::{self, Clip};
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(tag = "state", rename_all = "kebab-case")]
-pub enum Proxy {
-    Missing,
-    Queued,
-    Making { progress: f64 },
-    Ready,
-    Failed { error: String },
-    NotYet { reason: String },
-}
+/// The files a folder's clips are, by extension. A phone's take keeps its packed mosaic as `.mosaic`, which is not
+/// a film until it is developed (docs/VIDEO.md, step 4).
+const EXTENSIONS: [&str; 6] = ["mov", "mp4", "m4v", "mts", "m2ts", "mkv"];
 
-#[derive(Clone, Debug, Serialize)]
-pub struct Entry {
-    #[serde(flatten)]
-    pub clip: Clip,
-    pub proxy: Proxy,
-    pub colour_label: &'static str,
-    pub exportable: bool,
+/// What a file was keyed as, with the size and time it had then: a file that has neither changed is not read
+/// again.
+#[derive(Clone, Serialize, Deserialize)]
+struct Known {
+    size: u64,
+    modified: SystemTime,
+    key: String,
 }
 
 pub struct Library {
-    pub roots: Vec<PathBuf>,
-    pub data: PathBuf,
-    entries: RwLock<BTreeMap<String, Entry>>,
-    queue: mpsc::UnboundedSender<String>,
+    pub folders: Vec<PathBuf>,
+    /// Where probes and the index are kept (the worker's cache directory is the worker's; this is the api's).
+    cache: PathBuf,
+    entries: RwLock<BTreeMap<String, Clip>>,
+    known: Mutex<HashMap<PathBuf, Known>>,
+    /// One scan at a time: two pages opened together would key the same new films twice.
+    scanning: Mutex<()>,
 }
 
-const EXTENSIONS: [&str; 5] = ["mov", "mp4", "m4v", "mts", "m2ts"];
-
 impl Library {
-    pub fn new(roots: Vec<PathBuf>, data: PathBuf) -> Result<Arc<Self>> {
-        for d in ["probe", "proxies", "thumbs", "projects", "exports"] {
-            std::fs::create_dir_all(data.join(d))?;
-        }
-        let (tx, rx) = mpsc::unbounded_channel();
-        let lib = Arc::new(Library {
-            roots,
-            data,
+    pub fn new(folders: Vec<PathBuf>, cache: PathBuf) -> Result<Self> {
+        std::fs::create_dir_all(cache.join("probe"))?;
+        let known = std::fs::read(cache.join("index.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        Ok(Library {
+            folders,
+            cache,
             entries: RwLock::new(BTreeMap::new()),
-            queue: tx,
-        });
-        tokio::spawn(proxy_worker(lib.clone(), rx));
-        Ok(lib)
-    }
-
-    pub fn proxy_path(&self, key: &str) -> PathBuf {
-        self.data.join("proxies").join(format!("{key}.mp4"))
-    }
-
-    pub fn thumb_path(&self, key: &str) -> PathBuf {
-        self.data.join("thumbs").join(format!("{key}.jpg"))
+            known: Mutex::new(known),
+            scanning: Mutex::new(()),
+        })
     }
 
     pub fn source_path(&self, c: &Clip) -> PathBuf {
-        self.roots[c.root].join(&c.rel)
+        self.folders[c.root].join(&c.rel)
     }
 
-    pub fn list(&self) -> Vec<Entry> {
-        let mut v: Vec<Entry> = self.entries.read().unwrap().values().cloned().collect();
-        v.sort_by(|a, b| a.clip.rel.cmp(&b.clip.rel));
+    /// Every clip, the latest first (by when it was recorded, else by name).
+    pub fn list(&self) -> Vec<Clip> {
+        let mut v: Vec<Clip> = self.entries.read().unwrap().values().cloned().collect();
+        v.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| a.rel.cmp(&b.rel)));
         v
     }
 
-    pub fn get(&self, key: &str) -> Option<Entry> {
+    pub fn get(&self, key: &str) -> Option<Clip> {
         self.entries.read().unwrap().get(key).cloned()
     }
 
-    fn set_proxy(&self, key: &str, p: Proxy) {
-        if let Some(e) = self.entries.write().unwrap().get_mut(key) {
-            e.proxy = p;
-        }
-    }
-
-    /// Walk the roots, probe what is new (probes are cached by key), and queue the proxies that are missing.
-    pub async fn scan(self: &Arc<Self>) -> Result<usize> {
-        let lib = self.clone();
-        let found = tokio::task::spawn_blocking(move || lib.scan_blocking()).await??;
-        for (key, needs_proxy) in &found {
-            if *needs_proxy {
-                self.set_proxy(key, Proxy::Queued);
-                let _ = self.queue.send(key.clone());
-            }
-        }
-        Ok(found.len())
-    }
-
-    fn scan_blocking(&self) -> Result<Vec<(String, bool)>> {
+    /// Walk the folders, key and probe what is new, and forget what is gone. Blocking: a new film is read in part to
+    /// be keyed. Returns how many clips there are.
+    pub fn scan(&self) -> Result<usize> {
+        let _one = self.scanning.lock().unwrap();
         let mut files = Vec::new();
-        for (i, root) in self.roots.iter().enumerate() {
-            walk(root, root, i, &mut files)?;
-        }
-        let mut out = Vec::new();
-        for (root, rel, path) in files {
-            let key = match media::key(&path) {
-                Ok(k) => k,
-                Err(e) => {
-                    tracing::warn!("{}: {e:#}", path.display());
-                    continue;
-                }
-            };
-            if self.entries.read().unwrap().contains_key(&key) {
-                continue;
+        for (i, folder) in self.folders.iter().enumerate() {
+            if let Err(e) = walk(folder, folder, i, &mut files) {
+                tracing::warn!("{}: {e:#}", folder.display());
             }
-            let cache = self.data.join("probe").join(format!("{key}.json"));
+        }
+        let mut found = BTreeMap::new();
+        let mut known = self.known.lock().unwrap().clone();
+        let mut changed = false;
+        for (root, rel, path) in files {
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
+            let (size, modified) = (
+                meta.len(),
+                meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+            );
+            let key = match known.get(&path) {
+                Some(k) if k.size == size && k.modified == modified => k.key.clone(),
+                _ => match media::key(&path) {
+                    Ok(key) => {
+                        known.insert(
+                            path.clone(),
+                            Known {
+                                size,
+                                modified,
+                                key: key.clone(),
+                            },
+                        );
+                        changed = true;
+                        key
+                    }
+                    Err(e) => {
+                        tracing::warn!("{}: {e:#}", path.display());
+                        continue;
+                    }
+                },
+            };
+            if found.contains_key(&key) {
+                continue; // the same film twice: the first place it was found
+            }
+            let cache = self.cache.join("probe").join(format!("{key}.json"));
             let clip = match std::fs::read(&cache)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Clip>(&b).ok())
             {
                 Some(mut c) => {
                     (c.root, c.rel) = (root, rel.clone());
+                    c.name = rel.rsplit('/').next().unwrap_or(&rel).to_string();
                     c
                 }
                 None => match media::probe(&path, root, &rel, key.clone()) {
@@ -137,37 +134,30 @@ impl Library {
                     }
                 },
             };
-            let ready = self.proxy_path(&key).exists() && self.thumb_path(&key).exists();
-            let proxy = if !clip.colour.proxyable() {
-                Proxy::NotYet {
-                    reason: format!("{}: previews come with the renderer", clip.colour.label()),
-                }
-            } else if ready {
-                Proxy::Ready
-            } else {
-                Proxy::Missing
-            };
-            let needs = matches!(proxy, Proxy::Missing);
-            let entry = Entry {
-                colour_label: clip.colour.label(),
-                exportable: clip.colour.exportable(),
-                clip,
-                proxy,
-            };
-            tracing::info!("{} {} {}", key, entry.colour_label, entry.clip.rel);
-            self.entries.write().unwrap().insert(key.clone(), entry);
-            out.push((key, needs));
+            found.insert(key, clip);
         }
-        Ok(out)
+        let gone = known.len();
+        known.retain(|p, _| p.exists());
+        if changed || known.len() != gone {
+            std::fs::write(self.cache.join("index.json"), serde_json::to_vec(&known)?)?;
+        }
+        *self.known.lock().unwrap() = known;
+        let n = found.len();
+        *self.entries.write().unwrap() = found;
+        Ok(n)
     }
 }
 
+/// The films under `dir`, as (folder, path inside it, path). Hidden files and folders are left out (a videos
+/// folder's `.incoming`, among them), and so is a take's packed mosaic, whatever it is named: a folder with a
+/// `mosaic.json` names its movie there (`movie`), `mosaic.mov` before it did.
 fn walk(root: &Path, dir: &Path, i: usize, out: &mut Vec<(usize, String, PathBuf)>) -> Result<()> {
     let mut items: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
     items.sort_by_key(|e| e.file_name());
+    let mosaic = mosaic_movie(dir);
     for e in items {
         let name = e.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
+        if name.starts_with('.') || mosaic.as_deref() == Some(name.as_str()) {
             continue;
         }
         let path = e.path();
@@ -188,87 +178,43 @@ fn walk(root: &Path, dir: &Path, i: usize, out: &mut Vec<(usize, String, PathBuf
     Ok(())
 }
 
-/// Makes proxies and thumbnails one at a time: the GPU's encoder is the shared resource.
-async fn proxy_worker(lib: Arc<Library>, mut rx: mpsc::UnboundedReceiver<String>) {
-    while let Some(key) = rx.recv().await {
-        let Some(entry) = lib.get(&key) else { continue };
-        lib.set_proxy(&key, Proxy::Making { progress: 0.0 });
-        let started = std::time::Instant::now();
-        match make_proxy(&lib, &entry.clip).await {
-            Ok(()) => {
-                tracing::info!(
-                    "proxy {} in {:.1} s",
-                    entry.clip.rel,
-                    started.elapsed().as_secs_f64()
-                );
-                lib.set_proxy(&key, Proxy::Ready);
-            }
-            Err(e) => {
-                tracing::warn!("proxy {}: {e:#}", entry.clip.rel);
-                lib.set_proxy(
-                    &key,
-                    Proxy::Failed {
-                        error: format!("{e:#}"),
-                    },
-                );
-            }
-        }
-    }
+/// The packed mosaic's file name in a take's folder, if it is one.
+fn mosaic_movie(dir: &Path) -> Option<String> {
+    let layout: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("mosaic.json")).ok()?).ok()?;
+    Some(layout["movie"].as_str().unwrap_or("mosaic.mov").to_string())
 }
 
-async fn make_proxy(lib: &Library, c: &Clip) -> Result<()> {
-    let src = lib.source_path(c);
-    let out = lib.proxy_path(&c.key);
-    let tmp = out.with_extension("mp4.part");
-    let key = c.key.clone();
-    run_ffmpeg(media::proxy_args(c, &src, &tmp), c.duration, |p| {
-        lib.set_proxy(&key, Proxy::Making { progress: p })
-    })
-    .await?;
-    tokio::fs::rename(&tmp, &out).await?;
-    run_ffmpeg(
-        media::thumb_args(c, &out, &lib.thumb_path(&c.key)),
-        0.0,
-        |_| {},
-    )
-    .await
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Run `ffmpeg`, reporting progress (0..1) from its `-progress` output when `duration` is known.
-pub async fn run_ffmpeg(
-    args: Vec<String>,
-    duration: f64,
-    mut progress: impl FnMut(f64),
-) -> Result<()> {
-    let mut child = tokio::process::Command::new("ffmpeg")
-        .args(&args)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
-    let stdout = child.stdout.take().unwrap();
-    let mut stderr = child.stderr.take().unwrap();
-    let err_task = tokio::spawn(async move {
-        let mut s = String::new();
-        let _ = tokio::io::AsyncReadExt::read_to_string(&mut stderr, &mut s).await;
-        s
-    });
-    let mut lines = BufReader::new(stdout).lines();
-    while let Some(line) = lines.next_line().await? {
-        if let Some(us) = line.strip_prefix("out_time_us=")
-            && let (Ok(us), true) = (us.parse::<f64>(), duration > 0.0)
-        {
-            progress((us / 1e6 / duration).clamp(0.0, 1.0));
+    /// A take's packed mosaic is not a clip, whatever it is named; the film developed beside it is.
+    #[test]
+    fn a_takes_mosaic_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let take = dir.path().join("2026/2026-12-12/take-01");
+        std::fs::create_dir_all(&take).unwrap();
+        std::fs::write(take.join("mosaic.json"), r#"{"version":4}"#).unwrap();
+        for name in ["mosaic.mov", "developed.mov", "notes.txt"] {
+            std::fs::write(take.join(name), b"x").unwrap();
         }
-    }
-    let status = child.wait().await?;
-    let err = err_task.await.unwrap_or_default();
-    if !status.success() {
-        let last: Vec<&str> = err.lines().rev().take(4).collect();
-        bail!(
-            "ffmpeg failed: {}",
-            last.into_iter().rev().collect::<Vec<_>>().join(" | ")
+        let older = dir.path().join("older");
+        std::fs::create_dir_all(&older).unwrap();
+        std::fs::write(
+            older.join("mosaic.json"),
+            r#"{"version":4,"movie":"20261212-114726.mosaic"}"#,
+        )
+        .unwrap();
+        std::fs::write(older.join("mosaic.mov"), b"x").unwrap();
+        std::fs::create_dir_all(dir.path().join(".incoming")).unwrap();
+        std::fs::write(dir.path().join(".incoming/part.mov"), b"x").unwrap();
+        let mut out = Vec::new();
+        walk(dir.path(), dir.path(), 0, &mut out).unwrap();
+        let rels: Vec<_> = out.iter().map(|(_, r, _)| r.as_str()).collect();
+        assert_eq!(
+            rels,
+            ["2026/2026-12-12/take-01/developed.mov", "older/mosaic.mov"]
         );
     }
-    Ok(())
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! What a clip is: its key, its streams and its colour, from `ffprobe` and from the few atoms of a QuickTime movie
-//! that `ffprobe` does not report (PLAN.md §4.2–§4.4).
+//! that `ffprobe` does not report. From Tonalité NLE's prototype (`crates/nle`), as docs/VIDEO.md brings it.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -11,11 +11,11 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
-/// How a clip's pixels are to be read into the working space (PLAN.md §4.1).
+/// How a clip's pixels are to be read into the working space (`crate::transfer`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Colour {
-    /// HLG, BT.2020: the iPhone's default (PLAN.md §4.2).
+    /// HLG, BT.2020: the iPhone's default.
     Hlg,
     /// PQ (HDR10), BT.2020.
     Pq,
@@ -43,13 +43,13 @@ impl Colour {
         }
     }
 
-    /// Whether this prototype can make a proxy of it.
+    /// Whether a proxy can be made of it: ProRes RAW waits for the clean-room decoder (module `video-formats`).
     pub fn proxyable(self) -> bool {
-        !matches!(self, Colour::ProResRaw)
+        !matches!(self, Colour::ProResRaw | Colour::Unknown)
     }
 
-    /// Whether this prototype can put it in an export (the log curves and RAW come with the renderer).
-    pub fn exportable(self) -> bool {
+    /// Whether the develop can take it (`crate::transfer`): the log curves and RAW come later (docs/VIDEO.md).
+    pub fn renderable(self) -> bool {
         matches!(self, Colour::Hlg | Colour::Pq | Colour::Sdr)
     }
 
@@ -92,7 +92,7 @@ pub struct Clip {
     pub full_range: bool,
     pub colour: Colour,
     /// The rotation the file asks for, in degrees; not applied (iPhone clips have been landscape whatever it
-    /// says: PLAN.md §4.4).
+    /// says): a clip's own quarter turns (`crate::edit::ClipEdit::turns`) are what turn it.
     pub rotation: i32,
     pub has_audio: bool,
     pub timecode: Option<String>,
@@ -100,8 +100,8 @@ pub struct Clip {
     pub camera: Option<String>,
 }
 
-/// A clip's key: SHA-1 of its size and its first and last 4 MiB (PLAN.md §7: a sampled key at once; the full
-/// hash later). Content, not path: a moved file keeps its key.
+/// A clip's key: SHA-1 of its size and its first and last 4 MiB, a sampled key read at once where a full hash of a
+/// film would take minutes. Content, not path: a moved file keeps its key, and with it its edit.
 pub fn key(path: &Path) -> Result<String> {
     const SPAN: u64 = 4 << 20;
     let mut f = File::open(path).with_context(|| format!("opening {}", path.display()))?;
@@ -129,7 +129,7 @@ pub fn is_key(s: &str) -> bool {
 
 /// Probe a file with `ffprobe` and the movie's own atoms.
 pub fn probe(path: &Path, root: usize, rel: &str, key: String) -> Result<Clip> {
-    let out = std::process::Command::new("ffprobe")
+    let out = std::process::Command::new(crate::ffmpeg::probe_program())
         .args([
             "-v",
             "error",
@@ -241,7 +241,7 @@ fn parse_rate(r: &str) -> Option<(u32, u32)> {
     (d > 0).then_some((n, d))
 }
 
-/// The colour of a stream (PLAN.md §4.2).
+/// The colour of a stream.
 pub fn classify(codec: &str, tag: &str, transfer: &str, logs: Option<&str>) -> Colour {
     if tag == "aprn" || tag == "aprh" || codec == "prores_raw" {
         return Colour::ProResRaw;
@@ -302,7 +302,7 @@ fn qt_logs_atom(path: &Path) -> Result<Option<String>> {
 }
 
 /// A top-level atom's (start, size), walking the file's atoms without reading their contents. Stops, without
-/// failing, at the first thing that is not a well-formed atom (a camera may leave bytes after `moov`: PLAN.md §4.5).
+/// failing, at the first thing that is not a well-formed atom (a camera may leave bytes after `moov`).
 fn find_top(f: &mut File, end: u64, want: &[u8; 4]) -> Result<Option<(u64, u64)>> {
     let mut pos = 0u64;
     let mut h = [0u8; 16];
@@ -341,65 +341,40 @@ pub fn proxy_size(c: &Clip) -> (u32, u32) {
     (w & !1, 1080)
 }
 
-/// `ffmpeg` arguments that make a clip's proxy: 10-bit HEVC on the GPU (NVDEC resizing, NVENC encoding; PLAN.md
-/// §4.8), tagged with the clip's colour as written by us, never inherited.
+/// `ffmpeg` arguments that make a clip's proxy, what the browser plays: 10-bit AV1 (SVT-AV1, BSD) at 1080 lines at
+/// most, in the clip's own colour, tagged as written here rather than inherited, with its sound as AAC. AV1, not
+/// HEVC: encoding HEVC is module `video-formats`' (patent pools), and AV1 plays in every current browser. Encoded on
+/// the CPU; the GPU stays the develop's.
 pub fn proxy_args(c: &Clip, src: &Path, out: &Path) -> Vec<String> {
     let (w, h) = proxy_size(c);
-    let mut a: Vec<String> = vec![
-        "-hide_banner".into(),
-        "-v".into(),
-        "error".into(),
-        "-y".into(),
-    ];
-    let cuvid = match c.codec.as_str() {
-        "hevc" => Some("hevc_cuvid"),
-        "h264" => Some("h264_cuvid"),
-        _ => None,
-    };
     let tags = c
         .colour
         .tags(c.full_range)
         .map(|t| format!(",setparams={t}"))
         .unwrap_or_default();
-    let vf = if let Some(dec) = cuvid {
-        for x in [
-            "-hwaccel",
-            "cuda",
-            "-hwaccel_output_format",
-            "cuda",
-            "-c:v",
-            dec,
-            "-resize",
-        ] {
-            a.push(x.into());
-        }
-        a.push(format!("{w}x{h}"));
-        format!("scale_cuda=format=p010le{tags}")
-    } else {
-        format!("scale={w}:{h}:flags=bicubic,format=p010le{tags}")
-    };
-    // The rotation flag is overridden, not copied: iPhone clips have been landscape whatever it says
-    // (PLAN.md §4.4), and a copied flag would turn the proxy on its side in every player.
+    let mut a: Vec<String> = ["-hide_banner", "-v", "error", "-y", "-noautorotate"]
+        .map(String::from)
+        .to_vec();
+    // The rotation flag is overridden, not copied: iPhone clips have been landscape whatever it says, and a copied
+    // flag would turn the proxy on its side in every player. The page turns it by the clip's own quarter turns.
     a.extend(["-display_rotation:v:0".into(), "0".into()]);
     a.push("-i".into());
     a.push(src.display().to_string());
     for x in ["-map", "0:v:0", "-map", "0:a:0?", "-vf"] {
         a.push(x.into());
     }
-    a.push(vf);
+    a.push(format!(
+        "scale={w}:{h}:flags=bicubic,format=yuv420p10le{tags}"
+    ));
     for x in [
         "-c:v",
-        "hevc_nvenc",
-        "-profile:v",
-        "main10",
+        "libsvtav1",
         "-preset",
-        "p4",
+        "10",
+        "-crf",
+        "32",
         "-g",
-        "30",
-        "-b:v",
-        "10M",
-        "-tag:v",
-        "hvc1",
+        "60",
         "-c:a",
         "aac",
         "-b:a",
@@ -418,39 +393,6 @@ pub fn proxy_args(c: &Clip, src: &Path, out: &Path) -> Vec<String> {
     }
     a.push(out.display().to_string());
     a
-}
-
-/// `ffmpeg` arguments that make a clip's thumbnail from its proxy: HDR tone-mapped to SDR so it looks right on any
-/// screen.
-pub fn thumb_args(c: &Clip, proxy: &Path, out: &Path) -> Vec<String> {
-    let at = (c.duration * 0.25).clamp(0.0, 2.0);
-    let vf = match c.colour {
-        Colour::Hlg | Colour::Pq => "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,\
-             tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,scale=480:-2"
-            .to_string(),
-        _ => "scale=480:-2,format=yuv420p".to_string(),
-    };
-    [
-        "-hide_banner",
-        "-v",
-        "error",
-        "-y",
-        "-noautorotate",
-        "-ss",
-        &format!("{at:.3}"),
-        "-i",
-        &proxy.display().to_string(),
-        "-frames:v",
-        "1",
-        "-vf",
-        &vf,
-        "-q:v",
-        "4",
-        &out.display().to_string(),
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect()
 }
 
 #[cfg(test)]
@@ -498,7 +440,10 @@ mod tests {
         assert_eq!(c.camera.as_deref(), Some("iPhone"));
         assert_eq!(proxy_size(&c), (1920, 1080));
         let args = proxy_args(&c, Path::new("in.mov"), Path::new("out.mp4")).join(" ");
-        assert!(args.contains("hevc_cuvid") && args.contains("-resize 1920x1080"));
+        assert!(
+            args.contains("scale=1920:1080") && args.contains("libsvtav1"),
+            "{args}"
+        );
         assert!(args.contains("-display_rotation:v:0 0 -i in.mov"), "{args}");
         assert!(args.contains("color_trc=arib-std-b67"), "{args}");
     }

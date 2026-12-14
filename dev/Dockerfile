@@ -25,6 +25,10 @@ RUN set -e; arch="$(uname -m)"; \
     curl -fsSL -o /tmp/s.tgz "https://github.com/mozilla/sccache/releases/download/v${SCCACHE}/${f}.tar.gz"; \
     echo "$sum  /tmp/s.tgz" | sha256sum -c -; \
     tar -xzf /tmp/s.tgz -C /tmp && install -m 755 "/tmp/${f}/sccache" /usr/local/bin/sccache && rm -rf /tmp/s.tgz "/tmp/${f}"
+# ffmpeg for module `video` (docs/VIDEO.md), run as a separate program. Debian's build, for development only: it is
+# GPL-enabled, and nothing here may need what only that allows. The published image builds its own, LGPL
+# (docs/VIDEO.md, "ffmpeg in the image"): SVT-AV1 and dav1d, AAC, no x264 or x265.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 ENV CARGO_TARGET_DIR=/cache/target CARGO_HOME=/cache/cargo NPM_CONFIG_CACHE=/cache/npm \
     RUSTC_WRAPPER=sccache SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=40G
 WORKDIR /src
