@@ -189,8 +189,20 @@ the phone's tests. The result is the phone's `Steadying`, field for field (`time
 - **By the picture**, for any other film: every frame of the file read grey at 1024 wide, as stored; how far its
   picture moved from the frame before by phase correlation (the middle of the frame, a power of two each way, Hann
   windowed; the peak of the normalised cross-power spectrum, to a share of a pixel by a parabola), that path smoothed
-  the same way, and each frame shifted onto it, at most a tenth of its side, the picture enlarged by just what the
-  largest shift needs. The phone measures whole pixels with Vision; this measures shares of one.
+  steady within a corridor (below), and each frame shifted onto it, the picture enlarged by just what the largest
+  shift needs. The phone measures whole pixels with Vision; this measures shares of one.
+
+**The budget and the corridor** (the server's, more than the phone's). The clip page's slider, **Most enlargement**
+(2…20 %, 10 % to start), is the most the picture may be enlarged. By the picture, the path is fitted to it
+(`steady::fit`): smoothed over 1.5 s, carried past either end along the line fitted there (so the first and last
+seconds are smoothed as fully as the middle, where the phone narrows its window and leaves them nearly as shot);
+then, wherever it leaves a corridor of half the budget either side of the camera's own path, by how much is widened
+and blurred over three quarters of a second and the path moved by it, until it stays inside. So a hand held still
+but jittering is held still, its jitter gone from the first frame to the last; a jolt wider than the corridor is
+followed only as far as it must be, eased in and out; a walk or a pan keeps its course. What was measured is kept
+in the steadying (`moved`), so letting go of the slider fits it again in a moment, without reading the film. By the
+motion, the budget caps the enlargement (the phone's own reaches 20 %). The steadying keeps its `budget`; the phone
+ignores both fields.
 
 Applying it is a pass of the worker's warp (`server/warp.wgsl`, Catmull-Rom) on each frame in linear light, before
 the develop, as the phone applies it before the grade: the steadying is the stored picture's, carried through the
@@ -199,10 +211,14 @@ render, a poster and a timeline's export are steadied; a grade's still is not (i
 the module, an edit with a `steady` is refused where it would be rendered (`409` from the worker, `422` from the
 phone's routes), never rendered unsteadied.
 
-On the clip page, **Steadying**: Steady (or Measure again), its progress, and what was done ("Steadied by the
-phone's motion" or "by the picture", and the enlargement); As it was shot takes it off. The worker's
+On the clip page, **Steadying**: Most enlargement (the budget, fitted again when let go), Steady (or Measure again),
+its progress, and what was done ("Steadied by the phone's motion" or "by the picture", and the enlargement); As it
+was shot takes it off. `POST /api/video/clips/{key}/steady` takes `{ budget, refit }`; the phone's route takes
+`budget`, and `steady`, a steadying this server made, to fit again. The worker's
 `a_shaken_film_is_measured_and_rendered_steady` shakes a still film with a crop that jumps about, measures it,
 renders it through the steadying and measures the render: 47 pixels of shake a frame become under half a pixel.
+`steady`'s own tests hold a still, jittery hand with a jolt in it to a still view at two budgets, ease the jolt, and
+keep a pan's course to its ends.
 `web/scripts/video-steady-smoke.mjs` steadies a shaken film from its page and renders it, then sends a take the
 camera's motion files and steadies its film for the phone (dev/release-check, profile `video`).
 

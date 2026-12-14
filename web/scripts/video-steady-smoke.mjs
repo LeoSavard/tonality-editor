@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Steadying (module `video-steady`, docs/VIDEO.md, "Steadying"): a shaken film steadied from its page (Steady, measured
-// by the picture), kept in its edit, rendered steadied and fetched by ranges; then a phone sends a take its motion
+// by the picture), kept in its edit, fitted again to a tighter enlargement without reading the film, rendered steadied
+// and fetched by ranges; then a phone sends a take its motion
 // files, as the camera writes them, has the take's film steadied by that motion, renders through it, and the
 // steadying is taken off again.
 //
@@ -52,6 +53,7 @@ try {
 	await page.goto(`${base}/videos/${shaken.key}`, { waitUntil: 'networkidle' });
 	await page.getByRole('heading', { name: 'Steadying' }).waitFor({ timeout: 30000 });
 	check(await page.getByText('As it was shot.').isVisible(), 'its page has Steadying, as it was shot');
+	check(await page.getByText('Most enlargement').isVisible(), 'and its slider, the most the picture may be enlarged');
 	await page.getByRole('button', { name: 'Steady', exact: true }).click();
 	await page.getByText('Steadied by the picture').waitFor({ timeout: 300000 });
 	check(true, 'Steady measures the shake, and the page says it is steadied by the picture');
@@ -64,6 +66,16 @@ check(kept && !kept.homographies && kept.dx.length === kept.times.length && kept
 check(kept.zoom > 1.02 && kept.zoom <= 1.2, `the picture enlarged just enough (${((kept.zoom - 1) * 100).toFixed(1)} %)`);
 const swing = Math.max(...kept.dx) - Math.min(...kept.dx);
 check(swing > 0.02, `the shifts follow the shake (${(swing * 100).toFixed(1)} % of the width end to end)`);
+check(Math.abs(kept.budget - 0.1) < 1e-6 && kept.moved?.length === 2 * kept.times.length, 'fitted to the slider’s 10 %, what was measured kept');
+
+// The slider let go at 4 %: fitted again from what was measured, the film not read again.
+const t0 = Date.now();
+const refitted = await fetch(`${base}/api/video/clips/${shaken.key}/steady`, { method: 'POST', headers: json, body: JSON.stringify({ budget: 0.04, refit: true }) });
+check(refitted.status === 202, 'a tighter enlargement is asked for');
+const fitted = await exportLast((await refitted.json()).jobId);
+const tight = (await clipNow()).steady;
+check(fitted?.kind === 'done' && Math.abs(tight.budget - 0.04) < 1e-6 && tight.zoom <= 1.04 + 1e-6 && tight.zoom < kept.zoom, `fitted within it, the picture enlarged ${((tight.zoom - 1) * 100).toFixed(1)} % (was ${((kept.zoom - 1) * 100).toFixed(1)} %), in ${Date.now() - t0} ms`);
+check(tight.moved?.length === kept.moved.length && tight.times.length === kept.times.length, 'from the same measurement');
 
 const poster = await fetch(`${base}/api/video/clips/${shaken.key}/poster?at=1`);
 check(poster.ok && poster.headers.get('content-type') === 'image/jpeg', 'its poster is drawn steadied');

@@ -3,7 +3,9 @@
 //! Module `video-steady` (docs/VIDEO.md, "Steadying"): a clip's shaking measured (`/v1/video/steady`), and each
 //! frame warped against it where a clip is rendered, postered or put in a timeline (`frame`). The measuring is
 //! `tonality_video::steady`'s: by the phone's motion where the take's files are beside the film, else by the
-//! picture. The steadying is written to the outbox as `steady.json`, which the api reads and keeps in the clip's edit.
+//! picture, fitted to the budget asked (the most the picture may be enlarged); a steadying by the picture already
+//! measured is fitted again from what it kept, without reading the film. The steadying is written to the outbox as
+//! `steady.json`, which the api reads and keeps in the clip's edit.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -32,6 +34,13 @@ pub struct SteadyRequest {
     pub job_id: String,
     pub path: std::path::PathBuf,
     pub clip: Clip,
+    /// The most the picture may be enlarged (`steady::budget`); the default where none.
+    #[serde(default)]
+    pub budget: Option<f32>,
+    /// The clip's steadying as it stands: one by the picture keeps what it measured, and is fitted to the budget
+    /// again without reading the film.
+    #[serde(default)]
+    pub previous: Option<Steadying>,
 }
 
 /// `frame`, a texture of `size` (the clip decoded, turned by `edit`), steadied at `time` seconds of the file.
@@ -79,6 +88,7 @@ pub fn measure(req: &SteadyRequest, tx: &Sender<Progress>) -> Result<Steadying> 
             overall: overall as f32,
         });
     };
+    let budget = steady::budget(req.budget);
     match motion_beside(&req.path, c) {
         Some(Ok(take)) => {
             stage("motion", 0.5);
@@ -89,10 +99,17 @@ pub fn measure(req: &SteadyRequest, tx: &Sender<Progress>) -> Result<Steadying> 
                 c.height,
                 steady::SECONDS,
                 0.0,
+                budget,
             ));
         }
         Some(Err(e)) => tracing::warn!("{}: by the picture, as {e:#}", c.rel),
         None => {}
+    }
+    if let Some(previous) = &req.previous
+        && let Some(motion) = steady::measured(previous)
+    {
+        stage("fit", 0.5);
+        return Ok(steady::fit(&previous.times, &motion, budget));
     }
     stage("measure", 0.0);
     let (num, den) = tonality_video::ffmpeg::rate(c);
@@ -116,7 +133,7 @@ pub fn measure(req: &SteadyRequest, tx: &Sender<Progress>) -> Result<Steadying> 
     }
     reader.finish()?;
     anyhow::ensure!(times.len() > 1, "the clip has too few frames to steady");
-    Ok(steady::from_shifts(&times, &motion, steady::SECONDS))
+    Ok(steady::fit(&times, &motion, budget))
 }
 
 /// Measured and written to the job's outbox.

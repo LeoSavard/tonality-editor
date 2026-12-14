@@ -28,6 +28,189 @@ pub const MEASURE_WIDTH: u32 = 1024;
 /// How long the steady path is smoothed over: a Gaussian's sigma, in seconds, as the phone's.
 pub const SECONDS: f64 = 0.6;
 
+/// The most the picture may be enlarged, a share of its size, unless asked otherwise: the clip page's slider starts
+/// here and runs over `BUDGETS`. The phone's own steadying reaches `PHONE_BUDGET`.
+pub const BUDGET: f32 = 0.1;
+pub const BUDGETS: (f32, f32) = (0.02, 0.2);
+pub const PHONE_BUDGET: f32 = 2.0 * Steadying::MARGIN;
+
+/// A budget made sane: within `BUDGETS`, `BUDGET` where none or not a number.
+pub fn budget(asked: Option<f32>) -> f32 {
+    asked
+        .filter(|b| b.is_finite())
+        .map_or(BUDGET, |b| b.clamp(BUDGETS.0, BUDGETS.1))
+}
+
+/// How long `fit` smooths over, in seconds: longer than the phone's, as its corridor keeps the path within the budget
+/// rather than a cap cutting it short.
+pub const FIT_SECONDS: f64 = 1.5;
+
+/// `v` blurred by a Gaussian of `sigma` samples, its window cut short at either end and weighed again.
+fn blur(v: &[f64], sigma: f64) -> Vec<f64> {
+    let reach = (3.0 * sigma).ceil() as usize;
+    let weights: Vec<f64> = (0..=reach)
+        .map(|k| (-((k * k) as f64) / (2.0 * sigma * sigma)).exp())
+        .collect();
+    (0..v.len())
+        .map(|i| {
+            let (lo, hi) = (i.saturating_sub(reach), (i + reach).min(v.len() - 1));
+            let (mut sum, mut total) = (0.0, 0.0);
+            for (k, x) in v.iter().enumerate().take(hi + 1).skip(lo) {
+                let w = weights[k.abs_diff(i)];
+                sum += w * x;
+                total += w;
+            }
+            sum / total
+        })
+        .collect()
+}
+
+/// `v` smoothed by a Gaussian of `sigma` samples over its whole window, even at its ends: past either end it is
+/// carried on as its reflection through the straight line fitted to that end (a line's own continuation), so a pan
+/// keeps its course to the last frame and the first and last seconds are smoothed as fully as the middle (the phone
+/// narrows its window there instead, leaving them nearly as shot).
+fn smooth_through(v: &[f64], sigma: f64) -> Vec<f64> {
+    let n = v.len();
+    if sigma <= 0.5 || n < 3 {
+        return v.to_vec();
+    }
+    let reach = (3.0 * sigma).ceil() as usize;
+    // The line through the first (or last) `m` samples, least squares: its value at sample `at`.
+    let line = |idx: &[usize], at: f64| {
+        let m = idx.len() as f64;
+        let (sx, sy) = idx
+            .iter()
+            .fold((0.0, 0.0), |a, &i| (a.0 + i as f64, a.1 + v[i]));
+        let (mx, my) = (sx / m, sy / m);
+        let (sxy, sxx) = idx.iter().fold((0.0, 0.0), |a, &i| {
+            let d = i as f64 - mx;
+            (a.0 + d * (v[i] - my), a.1 + d * d)
+        });
+        let b = if sxx > 0.0 { sxy / sxx } else { 0.0 };
+        my + b * (at - mx)
+    };
+    let m = reach.min(n);
+    let start = line(&(0..m).collect::<Vec<_>>(), 0.0);
+    let end = line(&(n - m..n).collect::<Vec<_>>(), (n - 1) as f64);
+    let at = |i: isize| -> f64 {
+        let last = n as isize - 1;
+        if i < 0 {
+            2.0 * start - v[(-i).min(last) as usize]
+        } else if i > last {
+            2.0 * end - v[(2 * last - i).max(0) as usize]
+        } else {
+            v[i as usize]
+        }
+    };
+    let weights: Vec<f64> = (0..=reach)
+        .map(|k| (-((k * k) as f64) / (2.0 * sigma * sigma)).exp())
+        .collect();
+    let total: f64 = weights[0] + 2.0 * weights[1..].iter().sum::<f64>();
+    (0..n as isize)
+        .map(|i| {
+            let r = reach as isize;
+            (-r..=r)
+                .map(|k| weights[k.unsigned_abs()] * at(i + k))
+                .sum::<f64>()
+                / total
+        })
+        .collect()
+}
+
+/// The most of `v` within `reach` samples either side.
+fn widen(v: &[f64], reach: usize) -> Vec<f64> {
+    (0..v.len())
+        .map(|i| {
+            let (lo, hi) = (i.saturating_sub(reach), (i + reach).min(v.len() - 1));
+            v[lo..=hi].iter().fold(0f64, |a, x| a.max(*x))
+        })
+        .collect()
+}
+
+/// The path `p` (one axis) made steady within a corridor of `reach` either side of it. First smoothed (`sigma`
+/// samples, as the phone's); then, where that leaves the corridor, by how much is widened by half that and blurred,
+/// and the path moved by it, until it stays inside: a hand held still but jittering settles to a still view; a jolt
+/// wider than the corridor is met by a path that eases towards it and back over that half, not one that follows it
+/// frame by frame; a pan is kept (the smoothing keeps a straight line straight). It is held a tenth inside the
+/// corridor, so the last hold, at the corridor itself, seldom moves it.
+fn corridor(p: &[f64], sigma: f64, reach: f64) -> Vec<f64> {
+    let n = p.len();
+    let inner = 0.9 * reach;
+    let half = ((sigma / 2.0).ceil() as usize).max(1);
+    let mut s = smooth_through(p, sigma);
+    for _ in 0..40 {
+        let up: Vec<f64> = (0..n).map(|k| (p[k] - inner - s[k]).max(0.0)).collect();
+        let down: Vec<f64> = (0..n).map(|k| (s[k] - p[k] - inner).max(0.0)).collect();
+        if up.iter().chain(&down).all(|v| *v < 1e-9) {
+            break;
+        }
+        let (lift, drop) = (
+            blur(&widen(&up, half), half as f64 / 2.0),
+            blur(&widen(&down, half), half as f64 / 2.0),
+        );
+        for k in 0..n {
+            s[k] += lift[k] - drop[k];
+        }
+    }
+    s.iter()
+        .zip(p)
+        .map(|(s, p)| s.clamp(p - reach, p + reach))
+        .collect()
+}
+
+/// The server's steadying by the picture, from what the picture moved between each analysed frame and the one before
+/// (as `from_shifts` takes it): the path made steady within the corridor `budget` allows (`corridor`), each frame
+/// shifted onto it, the picture enlarged by just what the largest shift needs, never more than `budget`. Footage held
+/// still but jittery is held still; a jolt is eased; a walk keeps its course. What was measured is kept (`moved`), so
+/// another budget is fitted without measuring again.
+pub fn fit(times: &[f64], motion: &[(f64, f64)], budget: f32) -> Steadying {
+    let n = times.len().min(motion.len());
+    let moved = Some(
+        motion[..n]
+            .iter()
+            .flat_map(|m| [m.0 as f32, m.1 as f32])
+            .collect(),
+    );
+    if n < 2 {
+        return Steadying {
+            budget: Some(budget),
+            moved,
+            ..from_shifts(times, motion, SECONDS)
+        };
+    }
+    let (mut px, mut py) = (vec![0.0; n], vec![0.0; n]);
+    for k in 1..n {
+        px[k] = px[k - 1] + motion[k].0;
+        py[k] = py[k - 1] + motion[k].1;
+    }
+    let rate = (n - 1) as f64 / (times[n - 1] - times[0]).max(1e-6);
+    let sigma = FIT_SECONDS * rate;
+    let reach = f64::from(budget) / 2.0;
+    let (sx, sy) = (corridor(&px, sigma, reach), corridor(&py, sigma, reach));
+    let dx: Vec<f32> = (0..n).map(|i| (sx[i] - px[i]) as f32).collect();
+    let dy: Vec<f32> = (0..n).map(|i| (sy[i] - py[i]) as f32).collect();
+    let most = dx.iter().chain(&dy).fold(0f32, |a, v| a.max(v.abs()));
+    Steadying {
+        times: times[..n].to_vec(),
+        dx,
+        dy,
+        zoom: (1.0 + 2.0 * most).min(1.0 + budget),
+        budget: Some(budget),
+        moved,
+        ..Default::default()
+    }
+}
+
+/// `moved`, kept in a steadying by the picture, as `fit` takes it.
+pub fn measured(s: &Steadying) -> Option<Vec<(f64, f64)>> {
+    let m = s.moved.as_ref()?;
+    (m.len() == 2 * s.times.len() && !s.times.is_empty()).then(|| {
+        m.chunks(2)
+            .map(|c| (f64::from(c[0]), f64::from(c[1])))
+            .collect()
+    })
+}
+
 /// A Gaussian of `sigma` samples, narrowed near either end to stay even about each sample (a steady pan keeps its
 /// course to the ends, the first and last frames left where they are).
 pub fn smooth(v: &[f64], sigma: f64) -> Vec<f64> {
@@ -647,7 +830,7 @@ impl TakeMotion {
 /// A take steadied by its motion, for a film of `width` × `height` pixels: the sensor's picture cropped about its
 /// middle, or scaled where the film is smaller by a quarter or more (a half-size develop). Each frame (at
 /// `movie_times`) turned to the camera's path smoothed over `seconds`, the picture enlarged so that the turned frames
-/// cover it for nine frames in ten, up to `MARGIN`; a frame turned further is turned only as far as covers it.
+/// cover it for nine frames in ten, up to `budget`; a frame turned further is turned only as far as covers it.
 pub fn from_motion(
     motion: &TakeMotion,
     movie_times: &[f64],
@@ -655,6 +838,7 @@ pub fn from_motion(
     height: u32,
     seconds: f64,
     offset: f64,
+    budget: f32,
 ) -> Steadying {
     let n = movie_times.len();
     if n < 2 {
@@ -735,7 +919,7 @@ pub fn from_motion(
             u >= -slack && v >= -slack && u <= w + slack && v <= h + slack
         })
     };
-    let most = 1.0 + 2.0 * f64::from(Steadying::MARGIN);
+    let most = 1.0 + f64::from(budget);
     let needed = |turn: &M3| -> f64 {
         let (mut lo, mut hi) = (1.0, most);
         if covers(&homography(turn, lo)) {
@@ -788,6 +972,8 @@ pub fn from_motion(
         zoom: zoom as f32,
         homographies: Some(homographies),
         size: Some([width, height]),
+        budget: Some(budget),
+        moved: None,
     }
 }
 
@@ -909,6 +1095,120 @@ mod tests {
         assert_eq!(s.shift(-1.0).0, s.dx[0]);
         assert_eq!(s.shift(99.0).1, s.dy[n - 1]);
         assert!(s.is_whole() && !s.by_motion());
+    }
+
+    /// Where each frame's picture ends up, steadied: its path plus its shift.
+    fn steadied(motion: &[(f64, f64)], s: &Steadying) -> Vec<(f64, f64)> {
+        let (mut px, mut py) = (0.0, 0.0);
+        motion
+            .iter()
+            .enumerate()
+            .map(|(k, m)| {
+                if k > 0 {
+                    px += m.0;
+                    py += m.1;
+                }
+                (px + f64::from(s.dx[k]), py + f64::from(s.dy[k]))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn footage_held_still_but_jittery_is_held_still_and_a_jolt_eased() {
+        // Ten seconds at 30 fps: a hand held still, jittering by a share of a percent, and a jolt at five seconds
+        // that throws the view 3 % aside and brings it back over a third of a second.
+        let n = 300;
+        let times: Vec<f64> = (0..n).map(|i| i as f64 / 30.0).collect();
+        let pos = |k: usize| {
+            let k = k as f64;
+            let jitter = 0.004 * (k * 2.7).sin() + 0.002 * (k * 5.3).sin();
+            let jolt = 0.03 * (-((k - 150.0) / 4.0).powi(2)).exp();
+            (jitter + jolt, 0.5 * jitter)
+        };
+        let motion: Vec<(f64, f64)> = (0..n)
+            .map(|k| {
+                if k == 0 {
+                    (0.0, 0.0)
+                } else {
+                    (pos(k).0 - pos(k - 1).0, pos(k).1 - pos(k - 1).1)
+                }
+            })
+            .collect();
+        for budget in [0.04, 0.1] {
+            let s = fit(&times, &motion, budget);
+            assert!(
+                s.is_whole() && s.zoom <= 1.0 + budget + 1e-6,
+                "zoom {} within {budget}",
+                s.zoom
+            );
+            let at = steadied(&motion, &s);
+            // Before the jolt, from the first frame, the jitter is gone: frame to frame, the view moves under a hundredth of
+            // what the hand did (the jitter moves it by up to 1 % of the frame a frame). Where the jolt fits in the
+            // corridor, the view stands still; in a tight one, it eases towards the jolt over the second before it.
+            let calm = &at[0..90];
+            let step = calm
+                .windows(2)
+                .fold(0f64, |a, w| a.max((w[1].0 - w[0].0).abs()));
+            assert!(
+                step < 1e-4,
+                "budget {budget}: the still view still jitters {step}"
+            );
+            let spread = calm
+                .iter()
+                .fold(0f64, |a, p| a.max((p.0 - calm[0].0).abs()));
+            // (Still within a tenth of a percent over its three seconds: the long smoothing leans towards the jolt
+            // a little before it comes, 1.5 pixels at 1920 wide.)
+            if budget >= 0.1 {
+                assert!(
+                    spread < 1e-3,
+                    "budget {budget}: the still view wanders {spread}"
+                );
+            }
+            // And nothing jumps, from the first frame to the last: the jolt, where the corridor makes the view follow
+            // it, is eased.
+            let jump = at.windows(2).fold(0f64, |a, w| {
+                a.max((w[1].0 - w[0].0).abs() + (w[1].1 - w[0].1).abs())
+            });
+            assert!(jump < 0.003, "budget {budget}: a frame jumps {jump}");
+        }
+        // A tight budget follows the jolt further than a loose one, and enlarges less.
+        let (tight, loose) = (fit(&times, &motion, 0.04), fit(&times, &motion, 0.1));
+        assert!(tight.zoom < loose.zoom, "{} < {}", tight.zoom, loose.zoom);
+        // What was measured is kept, and fits again to the same (to its 32-bit floats).
+        let again = fit(&times, &measured(&loose).unwrap(), 0.1);
+        assert!(
+            again
+                .dx
+                .iter()
+                .zip(&loose.dx)
+                .all(|(a, b)| (a - b).abs() < 1e-6)
+        );
+        assert_eq!(
+            (budget(None), budget(Some(1.0)), budget(Some(f32::NAN))),
+            (BUDGET, BUDGETS.1, BUDGET)
+        );
+    }
+
+    #[test]
+    fn a_pan_keeps_its_course_and_its_shake_is_taken_out() {
+        // As the phone's test: a pan with a shake every other frame, fitted within the default budget, its course
+        // kept to the first and last frames.
+        let n = 150;
+        let times: Vec<f64> = (0..n).map(|i| i as f64 / 30.0).collect();
+        let shake: Vec<f64> = (0..n)
+            .map(|i| if i % 2 == 0 { 0.01 } else { -0.01 })
+            .collect();
+        let mut motion = vec![(0.0, 0.0)];
+        for k in 1..n {
+            motion.push((0.002 + shake[k] - shake[k - 1], shake[k] - shake[k - 1]));
+        }
+        let s = fit(&times, &motion, BUDGET);
+        let at = steadied(&motion, &s);
+        let worst = (1..n).fold(0f64, |a, k| {
+            a.max((at[k].1 - at[k - 1].1).abs() + (at[k].0 - at[k - 1].0 - 0.002).abs())
+        });
+        assert!(worst < 0.002, "a steadied frame still jumps {worst}");
+        assert!(s.zoom > 1.0 && s.zoom <= 1.0 + BUDGET);
     }
 
     /// A picture of `w` × `h` with something in it: blocks of noise, its content moved by (x, y) pixels, y down.
@@ -1069,7 +1369,7 @@ mod tests {
     fn a_still_phone_leaves_the_picture_as_it_is() {
         let (m, f) = take(0.0, 0.0, true);
         let t = TakeMotion::parse(&m, &f, (4224, 3024)).unwrap();
-        let s = from_motion(&t, &t.movie_times, 1920, 1080, SECONDS, 0.0);
+        let s = from_motion(&t, &t.movie_times, 1920, 1080, SECONDS, 0.0, PHONE_BUDGET);
         assert_eq!(s.zoom, 1.0);
         assert!(s.by_motion() && s.is_whole());
         assert_eq!(s.size, Some([1920, 1080]));
@@ -1083,11 +1383,11 @@ mod tests {
     fn a_pan_keeps_going_and_its_shake_is_taken_out() {
         let (m, f) = take(5.0, 0.3, false);
         let t = TakeMotion::parse(&m, &f, (4224, 3024)).unwrap();
-        let s = from_motion(&t, &t.movie_times, 1920, 1080, SECONDS, 0.0);
+        let s = from_motion(&t, &t.movie_times, 1920, 1080, SECONDS, 0.0, PHONE_BUDGET);
         assert!(s.zoom > 1.0 && s.zoom <= 1.0 + 2.0 * Steadying::MARGIN);
         let steadied = middles(&s, &t, 1920, 1080);
         let shaken = middles(
-            &from_motion(&t, &t.movie_times, 1920, 1080, 0.01, 0.0),
+            &from_motion(&t, &t.movie_times, 1920, 1080, 0.01, 0.0, PHONE_BUDGET),
             &t,
             1920,
             1080,
@@ -1104,7 +1404,15 @@ mod tests {
         let (m, f) = take(5.0, 0.3, false);
         let t = TakeMotion::parse(&m, &f, (4224, 3024)).unwrap();
         let edit = ClipEdit {
-            steady: Some(from_motion(&t, &t.movie_times, 1920, 1080, SECONDS, 0.0)),
+            steady: Some(from_motion(
+                &t,
+                &t.movie_times,
+                1920,
+                1080,
+                SECONDS,
+                0.0,
+                PHONE_BUDGET,
+            )),
             ..Default::default()
         };
         let back: ClipEdit = serde_json::from_str(&serde_json::to_string(&edit).unwrap()).unwrap();

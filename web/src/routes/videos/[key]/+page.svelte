@@ -14,7 +14,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import { applySections, readLookClipboard, type LookClipboard } from '$lib/state/look-clipboard';
 	import type { EditParams } from '$lib/types';
 	import { goto } from '$app/navigation';
-	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, VOLUME_DB, type Clip, type ClipEdit, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import { hasModule } from '$lib/modules';
 
 	const key = $derived(page.params.key ?? '');
@@ -48,6 +48,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 			kept = r.edit;
 			grade = r.grade;
 			time = r.edit.inS;
+			budget = r.edit.steady?.budget ?? STEADY_BUDGET.start;
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 			return;
@@ -178,14 +179,24 @@ Render with its progress, then the movie to play or download. Every change is ke
 	let steadyProgress = $state<RenderEvent | null>(null);
 	let steadying = $state(false);
 	let stopSteadying: (() => void) | undefined;
-	async function measureSteady() {
+	/** The most the picture may be enlarged (the slider), a share of its size. */
+	let budget = $state(STEADY_BUDGET.start);
+	/** A new budget let go of while a steadying was still on its way: fitted once it is back. */
+	let refitAfter = false;
+	/** The slider let go: the steadying fitted to the new budget from what was measured, in a moment. */
+	function refit() {
+		if (!edit.steady) return;
+		if (steadying) refitAfter = true;
+		else measureSteady(true);
+	}
+	async function measureSteady(again = false) {
 		clearTimeout(saveTimer);
 		await save();
 		error = '';
 		steadying = true;
 		steadyProgress = null;
 		try {
-			const started = await startSteady(key);
+			const started = await startSteady(key, budget, again);
 			stopSteadying?.();
 			stopSteadying = follow(started.jobId, async (e) => {
 				steadyProgress = e;
@@ -197,13 +208,17 @@ Render with its progress, then the movie to play or download. Every change is ke
 					kept = r.edit;
 					edit = { ...edit, steady: r.edit.steady };
 				}
+				if (refitAfter) {
+					refitAfter = false;
+					refit();
+				}
 			});
 		} catch (e) {
 			steadying = false;
 			error = e instanceof Error ? e.message : String(e);
 		}
 	}
-	const STEADY_STAGES: Record<string, string> = { measure: 'Measuring the shake', motion: "Reading the phone's motion" };
+	const STEADY_STAGES: Record<string, string> = { measure: 'Measuring the shake', motion: "Reading the phone's motion", fit: 'Fitting the path' };
 
 	// ---------- the render
 	let job = $state<{ id: string; file: string } | null>(null);
@@ -309,8 +324,14 @@ Render with its progress, then the movie to play or download. Every change is ke
 					{#if edit.steady}{edit.steady.homographies ? "Steadied by the phone's motion: each frame turned back onto a smooth path" : 'Steadied by the picture: each frame shifted onto a smooth path'}, the picture enlarged by {Math.round((edit.steady.zoom - 1) * 100)} %.
 					{:else}As it was shot. Steady measures the shake on the server: by the phone's motion where the take has it, else by the picture.{/if}
 				</p>
+				{#if steadyOffered}
+					<div class="mt-2">
+						<Slider id="clip-steady-budget" label="Most enlargement" value={Math.round(budget * 100)} min={STEADY_BUDGET.min * 100} max={STEADY_BUDGET.max * 100} step={1} defaultValue={STEADY_BUDGET.start * 100} format={(v) => `${v} %`} onchange={(v) => (budget = v / 100)} oncommit={refit} />
+						<p class="mt-1 text-xs text-muted">Less keeps more of the picture and follows the camera more; more holds it stiller. A still but jittery hand is held still either way.</p>
+					</div>
+				{/if}
 				<div class="mt-2 flex flex-wrap items-center gap-2">
-					<Button disabled={steadying || !steadyOffered} onclick={measureSteady}>{steadying ? 'Measuring…' : edit.steady ? 'Measure again' : 'Steady'}</Button>
+					<Button disabled={steadying || !steadyOffered} onclick={() => measureSteady()}>{steadying ? 'Measuring…' : edit.steady ? 'Measure again' : 'Steady'}</Button>
 					{#if edit.steady}<Button variant="quiet" disabled={steadying} onclick={() => change({ steady: null })}>As it was shot</Button>{/if}
 				</div>
 				{#if steadying}

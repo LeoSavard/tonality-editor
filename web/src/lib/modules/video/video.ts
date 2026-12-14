@@ -57,7 +57,15 @@ export type Steadying = {
 	zoom: number;
 	homographies?: number[];
 	size?: [number, number];
+	/** The server's: the most the picture may be enlarged, which it was fitted to. */
+	budget?: number;
+	/** The server's, by the picture: what it measured, so another budget is fitted without reading the film again. */
+	moved?: number[];
 };
+
+/** The most a steadying may enlarge the picture, a share of its size: the slider's range and where it starts
+ *  (`tonality_video::steady::{BUDGETS, BUDGET}`). */
+export const STEADY_BUDGET = { min: 0.02, max: 0.2, start: 0.1 };
 
 /** The sound's level, in dB, as the phone's slider (`VOLUME_DB`). */
 export const VOLUME_DB = { min: -40, max: 12 };
@@ -117,10 +125,11 @@ export async function render(key: string): Promise<{ jobId: string; file: string
 	return (await api(`/api/video/clips/${key}/render`, { method: 'POST' })).json();
 }
 
-/** The clip's shaking measured (module `video-steady`) and its steadying kept in its edit; its progress is a
- *  render's (`follow`). */
-export async function steady(key: string): Promise<{ jobId: string; file: string }> {
-	return (await api(`/api/video/clips/${key}/steady`, { method: 'POST' })).json();
+/** The clip's shaking measured (module `video-steady`), the picture enlarged by at most `budget`, and its steadying
+ *  kept in its edit; with `refit`, the steadying fitted to `budget` again from what was measured, without reading the
+ *  film. Its progress is a render's (`follow`). */
+export async function steady(key: string, budget: number, refit = false): Promise<{ jobId: string; file: string }> {
+	return (await api(`/api/video/clips/${key}/steady`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ budget, refit }) })).json();
 }
 
 export type RenderEvent =

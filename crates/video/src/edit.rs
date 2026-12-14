@@ -51,6 +51,14 @@ pub struct Steadying {
     pub homographies: Option<Vec<f32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<[u32; 2]>,
+    /// The server's: the most the picture may be enlarged, a share of its size (the clip page's slider), which the
+    /// steadying was fitted to. The phone has none (its own reaches `2 × MARGIN`), and ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<f32>,
+    /// The server's, by the picture: what was measured, each analysed frame's movement from the one before (x, y,
+    /// shares of the frame, in turn), so a new budget is fitted without reading the film again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<Vec<f32>>,
 }
 
 impl Steadying {
@@ -70,7 +78,8 @@ impl Steadying {
             Some(h) => h.len() == n * 9 && self.size.is_some_and(|s| s[0] > 0 && s[1] > 0),
             None => true,
         };
-        n > 0 && shifts && turns && self.zoom.is_finite() && self.zoom >= 1.0
+        let moved = self.moved.as_ref().is_none_or(|m| m.len() == 2 * n);
+        n > 0 && shifts && turns && moved && self.zoom.is_finite() && self.zoom >= 1.0
     }
 
     /// The shift at `time`: the nearest analysed frames', between them in proportion.

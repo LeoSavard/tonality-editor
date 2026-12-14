@@ -1771,6 +1771,8 @@ mod tests {
                     job_id: String::new(),
                     path,
                     clip,
+                    budget: Some(0.16),
+                    previous: None,
                 },
                 &tx,
             )

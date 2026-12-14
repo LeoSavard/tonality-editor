@@ -8,12 +8,21 @@
 use super::*;
 use tonality_video::edit::Steadying;
 
-/// The measuring of `clip`, its film at `path`, started as a job: its progress an export's, its result the steadying,
-/// kept in the person's edit when `keep`. The take's motion is looked for beside `path`.
+/// What a steadying is asked with: the clip's film (its take's motion is looked for beside it), the most the picture
+/// may be enlarged (the clip page's slider; the default where none), and the steadying as it stands, which, made by
+/// the picture here, is fitted to the budget again from what it measured, without reading the film.
+pub(crate) struct Ask {
+    pub path: PathBuf,
+    pub budget: Option<f32>,
+    pub previous: Option<Steadying>,
+}
+
+/// The measuring of `clip` started as a job: its progress an export's, its result the steadying, kept in the
+/// person's edit when `keep`.
 pub(crate) fn start(
     app: &Arc<App>,
     clip: &Clip,
-    path: PathBuf,
+    ask: Ask,
     keep: bool,
 ) -> Result<Started, (StatusCode, String)> {
     if !clip.colour.renderable() {
@@ -25,7 +34,9 @@ pub(crate) fn start(
     let file = "steady.json".to_string();
     let job = app.jobs.start();
     job.push("queued", json!({ "file": file }));
-    let body = json!({ "jobId": job.id, "path": path, "clip": clip });
+    let body = json!({
+        "jobId": job.id, "path": ask.path, "clip": clip, "budget": ask.budget, "previous": ask.previous,
+    });
     let (app2, job2, clip2) = (app.clone(), job.clone(), clip.clone());
     crate::person::spawn(async move {
         let outcome = async {
@@ -85,24 +96,66 @@ fn respond(started: Result<Started, (StatusCode, String)>) -> Response {
     }
 }
 
-/// `POST /api/video/clips/{key}/steady`: the clip's shaking measured and its steadying kept in the person's edit.
-/// Answered with the job at once; its progress is an export's (`/api/exports/{id}/events`), and once done the
-/// clip's edit has its `steady`.
-pub async fn steady(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
+/// What the clip page asks with: `budget`, the most the picture may be enlarged (a share, 0.02…0.2); `refit`, fit
+/// the clip's steadying to it again from what was measured rather than measure the film again (the slider).
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct SteadyBody {
+    budget: Option<f32>,
+    refit: bool,
+}
+
+/// `POST /api/video/clips/{key}/steady`, with `{ budget, refit }` or nothing: the clip's shaking measured (or, with
+/// `refit`, fitted again) and its steadying kept in the person's edit. Answered with the job at once; its progress is
+/// an export's (`/api/exports/{id}/events`), and once done the clip's edit has its `steady`.
+pub async fn steady(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let body: SteadyBody = if body.is_empty() {
+        SteadyBody::default()
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(b) => b,
+            Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        }
+    };
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let path = app.video.source_path(&clip);
-    respond(start(&app, &clip, path, true))
+    let previous = if body.refit {
+        edit_of(&app, &clip).await.steady
+    } else {
+        None
+    };
+    let ask = Ask {
+        path: app.video.source_path(&clip),
+        budget: body.budget,
+        previous,
+    };
+    respond(start(&app, &clip, ask, true))
 }
 
-/// `POST /api/device/video/clips/steady`: `{ key } | { day, take, file }`: the clip's steadying measured here, for
-/// the phone. `202` with the job; done, the job's poll has `steady`, as the phone keeps it.
+/// The phone's ask: which clip, and optionally `budget`, and `steady`, a steadying this server made before (it keeps
+/// what it measured), to fit to the budget again without reading the film.
 #[cfg(feature = "devices")]
-pub async fn device(
-    State(app): State<Arc<App>>,
-    Json(which): Json<super::device::Which>,
-) -> Response {
+#[derive(Deserialize)]
+pub struct DeviceBody {
+    #[serde(flatten)]
+    which: super::device::Which,
+    #[serde(default)]
+    budget: Option<f32>,
+    #[serde(default)]
+    steady: Option<Steadying>,
+}
+
+/// `POST /api/device/video/clips/steady`: `{ key } | { day, take, file }`, with `budget` and `steady` if it likes: the
+/// clip's steadying measured here, for the phone. `202` with the job; done, the job's poll has `steady`, as the phone
+/// keeps it.
+#[cfg(feature = "devices")]
+pub async fn device(State(app): State<Arc<App>>, Json(body): Json<DeviceBody>) -> Response {
+    let which = body.which;
     let Some(clip) = super::device::find(&app, &which).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -115,5 +168,10 @@ pub async fn device(
         super::device::Which::Key { .. } => None,
     }
     .unwrap_or_else(|| app.video.source_path(&clip));
-    respond(start(&app, &clip, path, false))
+    let ask = Ask {
+        path,
+        budget: body.budget,
+        previous: body.steady,
+    };
+    respond(start(&app, &clip, ask, false))
 }
