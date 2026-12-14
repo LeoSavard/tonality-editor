@@ -248,6 +248,9 @@ test above), VA-API on an AMD integrated GPU through Mesa, in the image built wi
 is encoded by Vaapi") and ffmpeg encoded HEVC Main 10, `hvc1`, at its settings above. That GPU has no AV1 at all and
 decodes no HEVC 4:2:2, which doesn't matter here: AV1 is SVT-AV1 on the processor, and footage is decoded by ffmpeg on
 the processor.
+An Apple Log 2 clip from an iPhone (HEVC 4:2:2, 10-bit, 4.4 s, 4K) rendered there through VA-API in 32 s, graded, HEVC
+Main 10 HLG. To run the image so on Fedora with rootless Podman: `--device /dev/dri/renderD128`, `:z` on bind mounts
+(SELinux), `--init`, and a folder for `serve` besides the configuration's `[video] folders` (it needs one to edit in).
 
 **Apple Log and Apple Log 2.** Read as scene light: Apple Log's curve (the Apple Log Profile white paper, 2023, which
 Apple Log 2's of 2025 keeps: a parabola from black, then a log; a grey card is 0.488 of the signal, a 90 % white
