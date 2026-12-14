@@ -42,7 +42,7 @@ The branches stack, each a pull request on the one before:
 | 4–6 | `video-editor` | #51 | Steps 4, 5 and 6 onto main (the stacked merges above landed in their bases, not main), main's #48 and #49 merged in |
 | 7 | `video-steady` | #52 | Module `video-steady`: the phone's two steadyings ported (by its motion, by the picture), applied by the warp pass in renders, posters and timeline exports; Steadying on the clip page; `/api/device/video/clips/steady`. Stacked on #51 |
 | 7 | `video-steady` | #52 | Also: a first look through a large videos folder no longer holds the Videos page (the clips listed as they are found, the keys kept every 10 s) |
-| 8 | `video-formats` | (this step's) | Module `video-formats`: HEVC on the GPU (NVENC, VA-API) for renders, timeline exports and a take's `developed.mov`, the choice on the pages and the phone's `codec`; Apple Log and Apple Log 2 read; ffmpeg built with the GPU's encoders. Stacked on #52. ProRes RAW still waits for the clean room |
+| 8 | `video-formats` | #53 | Module `video-formats`: HEVC on the GPU (NVENC, VA-API) for renders, timeline exports and a take's `developed.mov`, the choice on the pages and the phone's `codec`; Apple Log and Apple Log 2 read; ffmpeg built with the GPU's encoders. Stacked on #52. ProRes RAW still waits for the clean room |
 
 On tonalite-ios, #6 (`server-offload`, stacked on #5) is docs/SERVER-OFFLOAD.md: how the app sends its video work
 (the render, a take's develop, a timeline's export, steadying since step 7, and the `codec` and `codecs` of step 8),
