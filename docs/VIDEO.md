@@ -48,7 +48,7 @@ From tonalite-ios's PORT.md ("The phone's own", "To bring to the web editor and 
 | — (a take's rotation, as recorded) | `MosaicLayout.rotation` | Quarter turns of a clip, and the grade's straighten | `video` |
 | HDR: developed for an HLG screen's headroom (1000 cd/m² over 203) | `Develop.swift`, `Tone.swift` | The develop's headroom ported (one uniform; at 1, every photo is as before) | `video` |
 | Timelines: the storyline, Set in and out, Earlier, Later, Remove, Export | `VideoEditor`, `StorylineComposition` | tonality-nle's `crates/nle` (projects, the storyline's export), each clip through its own edit | `video-editor` |
-| Steadying by the phone's motion; by the picture | `Cut/MotionSteadying.swift`, `Export/SteadyAnalysis.swift` | Ported step for step: the motion's homographies; the picture's shifts by phase correlation on the GPU | `video-steady` |
+| Steadying by the phone's motion; by the picture | `Cut/MotionSteadying.swift`, `Export/SteadyAnalysis.swift` | Built (step 7, "Steadying"): the motion's homographies ported step for step; the picture's shifts by phase correlation (on the CPU, to a share of a pixel, where Vision finds whole ones); applied by the warp pass | `video-steady` |
 | Home in two zones, Photos and Videos | `HomeView`, `PhotosPage`, `VideosPage` | The same: Home names the two, each its page; without `video`, Home is the Photos page as today | `video` |
 | Depth beside a take: the LiDAR's maps as the take records, with their times and the scanner's calibration (`depth.json`, `depth.jsonl`, `depth.bin`) | Capture's `DepthLog`, `DepthPass` | Sent with the take's other sidecars (#41). Read here by `tonality_video::depth`, which also makes of a map's metres the nearness module `depth` takes. Not in a take's grade yet: each frame's map has to be brought onto the frame and refined against it (`client/depth_refine.wgsl`, as a photo's is), a worker step still to build | `video` |
 | Photo mode's DNG with depth; merges and the guided panorama (Stitch) | `PhotoCamera`, `Still`, `Stitch` | Not yet: photos, not video. Written down for the photo side (tonalite-ios's server document) | — |
@@ -66,15 +66,16 @@ its progress is a `GET` the phone polls; its result is a file the phone download
 | GET | `/api/device/video/jobs/{id}` | A job: `state` (`queued`, `running`, `done`, `failed`); while it runs `stage` and `done` (0…1); then `file`, `bytes`, `width`, `height`, or `error`; a take's develop adds `key`, the clip it made | Step 5 |
 | GET | `/api/device/video/jobs/{id}/file` | The result, with ranges, as an attachment: a rendered clip or a developed take; later an exported timeline | Step 5 |
 | POST | `/api/device/video/takes/develop` | `{ day, take, size: "full" \| "half", force }`: a take filed here developed beside its mosaic. `202` with `{ jobId, file }`; `409` while it is being developed, or where its folder can't be written | Step 4 |
-| POST | `/api/device/video/clips/steady` | The same clip: its steadying measured here, returned as the phone keeps it (`Steadying`) | Step 7 |
-| POST | `/api/device/video/timelines/export` | `{ project, edits }`: the phone's project as it keeps it (its items' grades `EditParams`), and each clip's edit by key, read as a render's (a `steady` refused): the timeline exported (`video-editor`). `202` with `{ jobId, file }`, polled and fetched as a render's | Step 6 |
+| POST | `/api/device/video/clips/steady` | `{ day, take, file } \| { key }`: the clip's steadying measured here (`video-steady`), by the take's motion where its files were sent with it, else by the picture. `202` with `{ jobId }`; done, the job's poll has `steady`, as the phone keeps it (`Steadying`), for the phone to keep in its edit and send back with a render | Step 7 |
+| POST | `/api/device/video/timelines/export` | `{ project, edits }`: the phone's project as it keeps it (its items' grades `EditParams`), and each clip's edit by key, read as a render's (a `steady` refused without `video-steady`): the timeline exported (`video-editor`). `202` with `{ jobId, file }`, polled and fetched as a render's | Step 6 |
 
 The edit a render takes is the server's `ClipEdit`, camelCase: `inS`, `outS` (seconds, `null` for the end), `turns`
 (quarter turns clockwise, 0…3), `volumeDb` (−40…+12), `muted`, and `grade`, an `EditParams` as a photo's sidecar holds
-it (`null` for the footage as it came). A field left out is the identity. The phone converts its `ClipEdit` and
+it (`null` for the footage as it came), and `steady`, the phone's `Steadying` as it keeps it (`null`: as it was
+shot). A field left out is the identity. The phone converts its `ClipEdit` and
 `EditRecipe` into it, field by field, as it does for an export. A still is the server's: the phone sends its grade.
 A part of the phone's edit this server can't render yet is refused (`422`, naming the module that would), never left
-out: a `steady` (until `video-steady`) is the one there is.
+out: a `steady` on a server without `video-steady` is the one there is.
 
 Two copies of one film (a take filed by the phone, copied into a `[video]` folder) are one clip, found by its content,
 so a take's file always names it. A render with a grade that needs the ML modules (a model's mask, depth or haze)
@@ -82,7 +83,7 @@ fails, its error naming what it needs. The phone's video routes need both module
 only `devices`, `capabilities` says `"video": null`.
 
 `GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats }`, each `true` only where
-this server has it (today `render` and `develop`, and `timelines` with `video-editor`), so the phone offers the server where it can do the work. A grade sent by the
+this server has it (today `render` and `develop`, `timelines` with `video-editor`, `steady` with `video-steady`), so the phone offers the server where it can do the work. A grade sent by the
 phone is its `EditRecipe` (the same slider units as `EditParams`, which it was ported from), converted field by field;
 a field the server can't render refuses the job, as above. `web/scripts/video-device-smoke.mjs` pairs a phone and
 goes through it all (dev/release-check, profile `video`).
@@ -171,6 +172,40 @@ by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_i
 refused where a cut leaves its clip, reordered on its page, exported and fetched; the phone's project exported with
 its edits, a steadied one refused; the timeline deleted.
 
+## Steadying
+
+Module `video-steady` (`tonality_video::steady`, the worker's `steady.rs`, the api's `video/steady.rs`): the phone's two
+steadyings, ported from `Cut/ClipEdit.swift`, `Cut/MotionSteadying.swift` and `Export/SteadyAnalysis.swift`, with
+the phone's tests. The result is the phone's `Steadying`, field for field (`times`, `dx`, `dy`, `zoom`,
+`homographies`, `size`), kept in the clip's edit as `steady`, so a steadying made on either side is read on the other.
+
+- **By the phone's motion**, where a take's `motion.csv`, `frames.csv` and `stats.json` sit beside its film (the
+  phone sends them with the take): where the camera looked at each frame, from Core Motion's attitude at the frame's
+  capture time, that path smoothed (a Gaussian of 0.6 s, narrowed at the ends), and each frame turned from where it
+  looked to where the smooth path looks: a homography per frame, which undoes turns and tilts about all three axes,
+  the roll included. The picture is enlarged so the turned frames cover it nine frames in ten, at most a fifth; a
+  frame turned further is turned only as far as covers it. The phone names its take, and the take's own folder is
+  read, even where the same film is also in a footage folder.
+- **By the picture**, for any other film: every frame of the file read grey at 1024 wide, as stored; how far its
+  picture moved from the frame before by phase correlation (the middle of the frame, a power of two each way, Hann
+  windowed; the peak of the normalised cross-power spectrum, to a share of a pixel by a parabola), that path smoothed
+  the same way, and each frame shifted onto it, at most a tenth of its side, the picture enlarged by just what the
+  largest shift needs. The phone measures whole pixels with Vision; this measures shares of one.
+
+Applying it is a pass of the worker's warp (`server/warp.wgsl`, Catmull-Rom) on each frame in linear light, before
+the develop, as the phone applies it before the grade: the steadying is the stored picture's, carried through the
+clip's quarter turns and the decoded size (`steady::frame_map`), and the frame's time is its time in the file. A
+render, a poster and a timeline's export are steadied; a grade's still is not (it is the frame as it is). Without
+the module, an edit with a `steady` is refused where it would be rendered (`409` from the worker, `422` from the
+phone's routes), never rendered unsteadied.
+
+On the clip page, **Steadying**: Steady (or Measure again), its progress, and what was done ("Steadied by the
+phone's motion" or "by the picture", and the enlargement); As it was shot takes it off. The worker's
+`a_shaken_film_is_measured_and_rendered_steady` shakes a still film with a crop that jumps about, measures it,
+renders it through the steadying and measures the render: 47 pixels of shake a frame become under half a pixel.
+`web/scripts/video-steady-smoke.mjs` steadies a shaken film from its page and renders it, then sends a take the
+camera's motion files and steadies its film for the phone (dev/release-check, profile `video`).
+
 ## ffmpeg in the image
 
 A separate program, never linked (ONE-SERVER.md, "Licensing, carried over"). The image builds ffmpeg 7.1.3 from its
@@ -242,7 +277,9 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
 6. **`video-editor`.** *Done.* The timeline model, the worker's export, the api's timelines and their export, the
    phone's export route (`capabilities.video.timelines`), the timeline page and Timelines on the Videos page, the
    module in the build and the installer ("Timelines").
-7. **`video-steady`.** The phone's two steadyings, ported.
+7. **`video-steady`.** *Done.* The phone's two steadyings, ported ("Steadying"): the analysis and the warp, the
+   worker's measuring job, the api's route and the phone's (`capabilities.video.steady`), Steadying on the clip page,
+   the module in the build and the installer.
 8. **`video-formats`.** HEVC encoding; then ProRes RAW, after the clean room's step (ONE-SERVER.md, step 2).
 
 ## Open questions for the owner

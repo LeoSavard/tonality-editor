@@ -182,7 +182,35 @@ impl FrameReader {
         Ok(frame)
     }
 
-    fn spawn(mut cmd: Command, size: [u32; 2]) -> Result<Self> {
+    /// The whole file's frames as 8-bit grey, as stored (not turned), at most `width` wide and even both ways, at the
+    /// clip's frame rate (constant): what a steadying by the picture measures (module `video-steady`). Frame `i` is at
+    /// `i / rate` seconds of the file.
+    pub fn grey(path: &Path, c: &Clip, width: u32) -> Result<Self> {
+        let (num, den) = rate(c);
+        let w = (width.min(c.width.max(2)) & !1).max(2);
+        let h = (((f64::from(c.height) * f64::from(w) / f64::from(c.width.max(1))).round() as u32)
+            & !1)
+            .max(2);
+        let mut cmd = Command::new(program());
+        cmd.args(["-hide_banner", "-v", "error", "-nostdin", "-noautorotate"])
+            .arg("-i")
+            .arg(path)
+            .args([
+                "-map",
+                "0:v:0",
+                "-vf",
+                &format!("scale={w}:{h}:flags=area,format=gray"),
+            ])
+            .args(["-fps_mode", "cfr", "-r", &format!("{num}/{den}")])
+            .args(["-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]);
+        Self::spawn_with(cmd, [w, h], 1)
+    }
+
+    fn spawn(cmd: Command, size: [u32; 2]) -> Result<Self> {
+        Self::spawn_with(cmd, size, 8)
+    }
+
+    fn spawn_with(mut cmd: Command, size: [u32; 2], bytes: usize) -> Result<Self> {
         let mut child = cmd
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -193,7 +221,7 @@ impl FrameReader {
             child,
             out,
             size,
-            buf: vec![0; size[0] as usize * size[1] as usize * 8],
+            buf: vec![0; size[0] as usize * size[1] as usize * bytes],
         })
     }
 
@@ -433,5 +461,15 @@ mod tests {
         let still =
             FrameReader::frame_at(&src, &clip, &ClipEdit::default(), 1.0, [320, 180]).unwrap();
         assert_eq!(still.len(), 320 * 180 * 8);
+        // Grey, as stored, the whole file, no wider than asked.
+        let mut grey = FrameReader::grey(&src, &clip, 160).unwrap();
+        assert_eq!(grey.size, [160, 90]);
+        let mut frames = 0;
+        while let Some(f) = grey.read_frame().unwrap() {
+            assert_eq!(f.len(), 160 * 90);
+            frames += 1;
+        }
+        grey.finish().unwrap();
+        assert_eq!(frames, 60);
     }
 }

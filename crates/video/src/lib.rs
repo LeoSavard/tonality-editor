@@ -10,6 +10,9 @@ pub mod edit;
 pub mod ffmpeg;
 pub mod library;
 pub mod media;
+/// Module `video-steady`: steadying.
+#[cfg(feature = "steady")]
+pub mod steady;
 /// Module `video-editor`: timelines.
 #[cfg(feature = "timeline")]
 pub mod timeline;

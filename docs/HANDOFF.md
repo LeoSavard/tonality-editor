@@ -36,22 +36,24 @@ The branches stack, each a pull request on the one before:
 |---|---|---|---|
 | 1, 2 | (main) | #43, #44 | Merged: the plan, the develop's headroom |
 | 3 | `video-clips` | #45 | Merged into main: module `video`, a clip, its edit, its grade on a still, its render; Home in two zones |
-| 5 | `video-offload` | #46 | Merged into its base, `video-clips`, after #45 had gone in: **not on main yet**. Its commits are in `video-develop` too, so they reach main with #47 |
-| 4 | `video-develop` | #47 | A take's develop: `tonality-capture` with tonality-nle's history, the worker, the api, the Videos page's Takes, the phone's route. Its base is still `video-offload`: retarget it to main (it then carries step 5 as well), then merge |
-| 6 | `video-editor` | #50 | Module `video-editor`: timelines kept per person, their export (each clip through its own edit, fitted into the frame at the timeline's rate, the sound with it), the timeline page, Timelines on the Videos page, the phone's export route |
-| 7 | | | `video-steady`: the phone's two steadyings, ported; a clip's `steady` rendered; `/api/device/video/clips/steady` |
+| 5 | `video-offload` | #46 | Merged into its base, `video-clips` |
+| 4 | `video-develop` | #47 | Merged into its base, `video-offload`: a take's develop (`tonality-capture` with tonality-nle's history, the worker, the api, the Videos page's Takes, the phone's route) |
+| 6 | `video-editor` | #50 | Merged into its base, `video-develop`: module `video-editor`, timelines kept per person, their export, the timeline page, Timelines on the Videos page, the phone's export route |
+| 4–6 | `video-editor` | #51 | Steps 4, 5 and 6 onto main (the stacked merges above landed in their bases, not main), main's #48 and #49 merged in |
+| 7 | `video-steady` | #52 | Module `video-steady`: the phone's two steadyings ported (by its motion, by the picture), applied by the warp pass in renders, posters and timeline exports; Steadying on the clip page; `/api/device/video/clips/steady`. Stacked on #51 |
 | 8 | | | `video-formats`: HEVC encoding (and `developed.mov` as the phone writes it), then ProRes RAW after the clean room |
 
 On tonalite-ios, #6 (`server-offload`, stacked on #5) is docs/SERVER-OFFLOAD.md: how the app sends its video work
-(the render and, since #47, a take's develop), the `EditRecipe` → `EditParams` translation still to write, and the
-phone's heavy work with no route yet (steadying, a timeline's export, formats, masks, exports and batches, merges,
+(the render, a take's develop, a timeline's export and, since step 7, steadying), the `EditRecipe` → `EditParams`
+translation still to write, and the phone's heavy work with no route yet (formats, masks, exports and batches, merges,
 photo mode's shots). It also reports a defect for the app: its full-size develop's tile kernels swap red and blue at
-green sensels (VIDEO.md, "A take's develop"). Update it as step 7 adds routes (step 6's timeline export is in it).
+green sensels (VIDEO.md, "A take's develop"). Update it as step 8 adds routes.
 
-Next is step 7 (`video-steady`), on a branch from `video-editor`. Each step's tests: the crate's own
-(`cargo test -p tonality-video --features timeline`, `cargo test -p tonality-worker --features video-editor`), clippy
+Next is step 8 (`video-formats`), on a branch from `video-steady`. Each step's tests: the crate's own
+(`cargo test -p tonality-video --features timeline,steady`, `cargo test -p tonality-worker --features
+video-editor,video-steady`), clippy
 `-D warnings` with and without `tonality/full`, the smoke scripts against `./dev/serve` with
-`TONALITY_FEATURES=video,devices` and a `[video]`/`[devices] videos` configuration as dev/release/config/video.toml has
+`TONALITY_FEATURES=video-editor,video-steady,devices` and a `[video]`/`[devices] videos` configuration as dev/release/config/video.toml has
 it, and `./dev/release-check --only video` where the photo fixtures are. `./dev/run` takes `TONALITY_GPU=none` for
 Mesa's software Vulkan when the GPU isn't available; the video tests run on it, slower.
 

@@ -7453,6 +7453,7 @@ dependencies = [
  "anyhow",
  "flate2",
  "half",
+ "rayon",
  "serde",
  "serde_json",
  "sha1",

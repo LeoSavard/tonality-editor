@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 A clip (module `video`, docs/VIDEO.md, "The pages"): the player, the clip's length (Set in, Set out at the playhead),
-its angle (Rotate, a quarter turn), its sound (Level, Mute), its grade (the frame under the playhead graded in the photo editor, a look pasted from a photo,
+its angle (Rotate, a quarter turn), its steadying (module `video-steady`: Steady, measured on the server), its sound (Level, Mute), its grade (the frame under the playhead graded in the photo editor, a look pasted from a photo,
 or a preset), and
 Render with its progress, then the movie to play or download. Every change is kept as it is made. -->
 <script lang="ts">
@@ -14,7 +14,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import { applySections, readLookClipboard, type LookClipboard } from '$lib/state/look-clipboard';
 	import type { EditParams } from '$lib/types';
 	import { goto } from '$app/navigation';
-	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, VOLUME_DB, type Clip, type ClipEdit, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, VOLUME_DB, type Clip, type ClipEdit, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { hasModule } from '$lib/modules';
 
 	const key = $derived(page.params.key ?? '');
 
@@ -52,6 +53,10 @@ Render with its progress, then the movie to play or download. Every change is ke
 			return;
 		}
 		watchPreview();
+		fetch('/api/capabilities')
+			.then((r) => (r.ok ? r.json() : null))
+			.then((c) => (steadyOffered = !!c && hasModule(c, 'video-steady')))
+			.catch(() => {});
 		presets.list().then((l) => (presetList = l)).catch(() => (presetList = []));
 		look = readLookClipboard();
 	});
@@ -59,6 +64,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 		clearTimeout(previewTimer);
 		clearTimeout(saveTimer);
 		stopFollowing?.();
+		stopSteadying?.();
 	});
 
 	// ---------- keeping the edit: each change, a moment after the last
@@ -167,6 +173,38 @@ Render with its progress, then the movie to play or download. Every change is ke
 		opening = false;
 	}
 
+	// ---------- the steadying (module `video-steady`): measured on the server, kept in the edit there
+	let steadyOffered = $state(false);
+	let steadyProgress = $state<RenderEvent | null>(null);
+	let steadying = $state(false);
+	let stopSteadying: (() => void) | undefined;
+	async function measureSteady() {
+		clearTimeout(saveTimer);
+		await save();
+		error = '';
+		steadying = true;
+		steadyProgress = null;
+		try {
+			const started = await startSteady(key);
+			stopSteadying?.();
+			stopSteadying = follow(started.jobId, async (e) => {
+				steadyProgress = e;
+				if (e.kind === 'progress') return;
+				steadying = false;
+				if (e.kind === 'done') {
+					// The server kept it in the edit: take its steadying, and the rest as it is here.
+					const r = await load(key);
+					kept = r.edit;
+					edit = { ...edit, steady: r.edit.steady };
+				}
+			});
+		} catch (e) {
+			steadying = false;
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
+	const STEADY_STAGES: Record<string, string> = { measure: 'Measuring the shake', motion: "Reading the phone's motion" };
+
 	// ---------- the render
 	let job = $state<{ id: string; file: string } | null>(null);
 	let progress = $state<RenderEvent | null>(null);
@@ -263,6 +301,29 @@ Render with its progress, then the movie to play or download. Every change is ke
 				<span class="text-sm text-fg-2 tabular-nums">{edit.turns * 90}° · {sizeOf(clip, edit.turns)}</span>
 			</div>
 		</section>
+
+		{#if steadyOffered || edit.steady}
+			<section class="mt-5">
+				<h2 class="text-sm font-medium">Steadying</h2>
+				<p class="mt-1 text-sm text-fg-2">
+					{#if edit.steady}{edit.steady.homographies ? "Steadied by the phone's motion: each frame turned back onto a smooth path" : 'Steadied by the picture: each frame shifted onto a smooth path'}, the picture enlarged by {Math.round((edit.steady.zoom - 1) * 100)} %.
+					{:else}As it was shot. Steady measures the shake on the server: by the phone's motion where the take has it, else by the picture.{/if}
+				</p>
+				<div class="mt-2 flex flex-wrap items-center gap-2">
+					<Button disabled={steadying || !steadyOffered} onclick={measureSteady}>{steadying ? 'Measuring…' : edit.steady ? 'Measure again' : 'Steady'}</Button>
+					{#if edit.steady}<Button variant="quiet" disabled={steadying} onclick={() => change({ steady: null })}>As it was shot</Button>{/if}
+				</div>
+				{#if steadying}
+					{@const overall = steadyProgress?.kind === 'progress' ? steadyProgress.overall : 0}
+					<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-raised" role="progressbar" aria-label="Steadying" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(overall * 100)}>
+						<div class="h-full bg-pick" style="width: {overall * 100}%"></div>
+					</div>
+					<p class="mt-1 text-xs text-muted tabular-nums">{steadyProgress?.kind === 'progress' ? (STEADY_STAGES[steadyProgress.stage] ?? steadyProgress.stage) : 'Queued'} · {Math.round(overall * 100)} %</p>
+				{:else if steadyProgress?.kind === 'failed'}
+					<p class="mt-2 text-sm text-danger" role="alert">{steadyProgress.message}</p>
+				{/if}
+			</section>
+		{/if}
 
 		<section class="mt-5">
 			<h2 class="text-sm font-medium">Sound</h2>

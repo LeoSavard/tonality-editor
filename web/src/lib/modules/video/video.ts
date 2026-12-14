@@ -44,12 +44,25 @@ export type ClipEdit = {
 	gradeFrom: number | null;
 	/** The still the grade is made on, a photo's asset key: while set, that photo's edit is the grade. */
 	still: string | null;
+	/** The steadying measured on the clip (module `video-steady`); `null`: as it was shot. */
+	steady: Steadying | null;
+};
+
+/** Mirrors `tonality_video::edit::Steadying`, as the phone keeps it: each analysed frame's shift (shares of the
+ *  stored picture, x right, y down), or by the phone's motion its homography; the enlargement. */
+export type Steadying = {
+	times: number[];
+	dx: number[];
+	dy: number[];
+	zoom: number;
+	homographies?: number[];
+	size?: [number, number];
 };
 
 /** The sound's level, in dB, as the phone's slider (`VOLUME_DB`). */
 export const VOLUME_DB = { min: -40, max: 12 };
 
-export const IDENTITY: ClipEdit = { inS: 0, outS: null, turns: 0, volumeDb: 0, muted: false, grade: null, gradeFrom: null, still: null };
+export const IDENTITY: ClipEdit = { inS: 0, outS: null, turns: 0, volumeDb: 0, muted: false, grade: null, gradeFrom: null, still: null, steady: null };
 
 /** Where a clip's preview stands (`tonality_worker::video::Proxy`). */
 export type Proxy =
@@ -104,10 +117,16 @@ export async function render(key: string): Promise<{ jobId: string; file: string
 	return (await api(`/api/video/clips/${key}/render`, { method: 'POST' })).json();
 }
 
+/** The clip's shaking measured (module `video-steady`) and its steadying kept in its edit; its progress is a
+ *  render's (`follow`). */
+export async function steady(key: string): Promise<{ jobId: string; file: string }> {
+	return (await api(`/api/video/clips/${key}/steady`, { method: 'POST' })).json();
+}
+
 export type RenderEvent =
 	| { kind: 'progress'; stage: string; overall: number }
-	/** `key`: a take's develop, the clip it made. */
-	| { kind: 'done'; file: string; bytes: number; width: number; height: number; download: string; key?: string }
+	/** `key`: a take's develop, the clip it made. A steadying's: `byMotion`, `zoom`, `frames`, and no movie. */
+	| { kind: 'done'; file: string; bytes: number; width: number; height: number; download: string; key?: string; byMotion?: boolean; zoom?: number }
 	| { kind: 'failed'; message: string };
 
 /** A render's progress, as an export's (`/api/exports/{id}/events`). Returns a function that stops listening. */

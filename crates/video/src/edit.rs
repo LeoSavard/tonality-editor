@@ -29,6 +29,86 @@ pub struct ClipEdit {
     /// The still the grade is made on (the server's `video` module): a photo's asset key there, opened in the photo
     /// editor; while it is set, its edit is the grade.
     pub still: Option<String>,
+    /// The steadying measured on the clip (module `video-steady`); `None`: the clip as it was shot.
+    pub steady: Option<Steadying>,
+}
+
+/// A clip steadied, as the phone keeps it (`Cut/ClipEdit.swift`): each frame shifted against the shaking along a
+/// smoothed path of where the camera looked, and enlarged a little so the shift never shows the frame's edge.
+/// Shifts are shares of the frame's width and height in the clip's stored picture (before its turn), x right and y
+/// down. A steadying by the phone's motion turns each frame instead, by a homography per analysed frame.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Steadying {
+    /// The analysed frames' times, seconds into the file, rising.
+    pub times: Vec<f64>,
+    pub dx: Vec<f32>,
+    pub dy: Vec<f32>,
+    /// The enlargement, at least 1.
+    pub zoom: f32,
+    /// By the phone's motion: each analysed frame's homography, nine numbers row-major, from a pixel of the steadied
+    /// picture to the frame's (y down), in the pixels of a film of `size`. `None` for shifts measured on the picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub homographies: Option<Vec<f32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[u32; 2]>,
+}
+
+impl Steadying {
+    /// The most a frame is shifted, a share of its side each way: the frame enlarged by up to a fifth.
+    pub const MARGIN: f32 = 0.1;
+
+    /// How the shaking was measured.
+    pub fn by_motion(&self) -> bool {
+        self.homographies.is_some()
+    }
+
+    /// Whether it can be applied: a shift for each time, or nine numbers and a size for each.
+    pub fn is_whole(&self) -> bool {
+        let n = self.times.len();
+        let shifts = self.dx.len() == n && self.dy.len() == n;
+        let turns = match &self.homographies {
+            Some(h) => h.len() == n * 9 && self.size.is_some_and(|s| s[0] > 0 && s[1] > 0),
+            None => true,
+        };
+        n > 0 && shifts && turns && self.zoom.is_finite() && self.zoom >= 1.0
+    }
+
+    /// The shift at `time`: the nearest analysed frames', between them in proportion.
+    pub fn shift(&self, time: f64) -> (f32, f32) {
+        let Some(last) = self.times.len().checked_sub(1) else {
+            return (0.0, 0.0);
+        };
+        if time <= self.times[0] {
+            return (self.dx[0], self.dy[0]);
+        }
+        if time >= self.times[last] {
+            return (self.dx[last], self.dy[last]);
+        }
+        let hi = self.times.partition_point(|t| *t <= time).min(last);
+        let lo = hi - 1;
+        let f = ((time - self.times[lo]) / (self.times[hi] - self.times[lo]).max(1e-9)) as f32;
+        (
+            self.dx[lo] + (self.dx[hi] - self.dx[lo]) * f,
+            self.dy[lo] + (self.dy[hi] - self.dy[lo]) * f,
+        )
+    }
+
+    /// The homography at `time` (the nearest analysed frame's), or `None` for a steadying by shifts.
+    pub fn homography(&self, time: f64) -> Option<[f32; 9]> {
+        let hs = self.homographies.as_ref()?;
+        let n = self.times.len();
+        if n == 0 || hs.len() != n * 9 {
+            return None;
+        }
+        let hi = self.times.partition_point(|t| *t <= time).min(n - 1);
+        let lo = hi.saturating_sub(1);
+        let k = if (self.times[lo] - time).abs() <= (self.times[hi] - time).abs() {
+            lo
+        } else {
+            hi
+        };
+        hs[k * 9..k * 9 + 9].try_into().ok()
+    }
 }
 
 impl ClipEdit {
@@ -41,6 +121,7 @@ impl ClipEdit {
             .map(|o| o.clamp(self.in_s, end))
             .filter(|o| *o < end);
         self.turns %= 4;
+        self.steady = self.steady.filter(Steadying::is_whole);
         self.volume_db = if self.volume_db.is_finite() {
             self.volume_db.clamp(VOLUME_DB.0, VOLUME_DB.1)
         } else {
