@@ -70,6 +70,8 @@ The edit a render takes is the server's `ClipEdit`, camelCase: `inS`, `outS` (se
 (quarter turns clockwise, 0…3), `volumeDb` (−40…+12), `muted`, and `grade`, an `EditParams` as a photo's sidecar holds
 it (`null` for the footage as it came). A field left out is the identity. The phone converts its `ClipEdit` and
 `EditRecipe` into it, field by field, as it does for an export. A still is the server's: the phone sends its grade.
+A part of the phone's edit this server can't render yet is refused (`422`, naming the module that would), never left
+out: a `steady` (until `video-steady`) is the one there is.
 
 Two copies of one film (a take filed by the phone, copied into a `[video]` folder) are one clip, found by its content,
 so a take's file always names it. A render with a grade that needs the ML modules (a model's mask, depth or haze)

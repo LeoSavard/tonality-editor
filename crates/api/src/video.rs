@@ -503,9 +503,36 @@ pub mod device {
         #[serde(flatten)]
         which: Which,
         /// The clip's edit as the phone keeps it, in this server's form (`ClipEdit`, camelCase): the phone translates
-        /// its recipe into `EditParams` for `grade`, as it does for an export.
+        /// its recipe into `EditParams` for `grade`, as it does for an export. Read as JSON first, so a part this
+        /// server can't render yet is refused rather than left out.
         #[serde(default)]
-        edit: ClipEdit,
+        edit: serde_json::Value,
+    }
+
+    /// The parts of a phone's edit this server doesn't render yet, each with what would: a render without them would
+    /// not be the clip the phone made.
+    const NOT_YET: &[(&str, &str)] = &[(
+        "steady",
+        "This server can't steady a clip yet (module video-steady).",
+    )];
+
+    /// The phone's edit as this server renders it, or why it can't be.
+    pub(crate) fn edit_from(v: serde_json::Value) -> Result<ClipEdit, String> {
+        if v.is_null() {
+            return Ok(ClipEdit::default());
+        }
+        for (field, why) in NOT_YET {
+            if v.get(field).is_some_and(|f| !f.is_null()) {
+                return Err((*why).into());
+            }
+        }
+        let edit: ClipEdit =
+            serde_json::from_value(v).map_err(|e| format!("The clip's edit can't be read: {e}"))?;
+        // A still is this server's, not the phone's: the phone sends its grade.
+        Ok(ClipEdit {
+            still: None,
+            ..edit
+        })
     }
 
     async fn find(app: &Arc<App>, which: &Which) -> Option<Clip> {
@@ -573,13 +600,12 @@ pub mod device {
     /// `POST /api/device/video/clips/render`: `{ key } | { day, take, file }`, with `edit`: the clip rendered through
     /// it, as the editor's Render does. `202` with the job.
     pub async fn render(State(app): State<Arc<App>>, Json(body): Json<RenderBody>) -> Response {
+        let edit = match edit_from(body.edit) {
+            Ok(e) => e,
+            Err(why) => return (StatusCode::UNPROCESSABLE_ENTITY, why).into_response(),
+        };
         let Some(clip) = find(&app, &body.which).await else {
             return StatusCode::NOT_FOUND.into_response();
-        };
-        let edit = ClipEdit {
-            // A still is this server's, not the phone's: the phone sends its grade.
-            still: None,
-            ..body.edit
         };
         match start_render(&app, &clip, edit, "/api/device/video/jobs") {
             Ok(started) => (StatusCode::ACCEPTED, Json(started)).into_response(),
@@ -645,6 +671,26 @@ mod tests {
         }
         let n = folders(&config).len();
         assert_eq!(n, config.video.folders.len());
+    }
+
+    /// The phone's edit is read as the server keeps one, and what it can't render yet is refused, not dropped.
+    #[cfg(feature = "devices")]
+    #[test]
+    fn a_phones_edit_is_read_or_refused() {
+        use device::edit_from;
+        let e =
+            edit_from(json!({ "inS": 1.0, "turns": 1, "volumeDb": -6.0, "still": "abc" })).unwrap();
+        assert_eq!(
+            (e.in_s, e.turns, e.volume_db, e.still),
+            (1.0, 1, -6.0, None)
+        );
+        assert!(edit_from(json!(null)).unwrap().is_identity());
+        assert!(edit_from(json!({ "steady": null })).is_ok());
+        let why = edit_from(
+            json!({ "steady": { "times": [0.0], "dx": [0.0], "dy": [0.0], "zoom": 1.0 } }),
+        );
+        assert!(why.unwrap_err().contains("video-steady"));
+        assert!(edit_from(json!({ "turns": "four" })).is_err());
     }
 
     /// A person's edits are their own: the record's id is theirs and the clip's.

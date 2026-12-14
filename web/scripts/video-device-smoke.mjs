@@ -135,6 +135,18 @@ try {
       `a grade with an ML module's effect is refused (${byKey.status})`,
     );
   }
+  const steadied = await device("/api/device/video/clips/render", {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({
+      key: clip.key,
+      edit: { ...edit, steady: { times: [0], dx: [0], dy: [0], zoom: 1 } },
+    }),
+  });
+  check(
+    steadied.status === 422 && /steady/.test(await steadied.text()),
+    "a steadied clip is refused until this server steadies",
+  );
   console.log(`${steps.length} checks passed`);
 } finally {
   await device("/api/device/self", { method: "DELETE" });
