@@ -27,6 +27,8 @@ export type Clip = {
 	fullRange: boolean;
 	colour: Colour;
 	rotation: number;
+	/** Quarter turns clockwise that stand the stored picture upright, from its rotation flag. */
+	upright: number;
 	hasAudio: boolean;
 	timecode: string | null;
 	created: string | null;
@@ -124,7 +126,9 @@ export function version(edit: ClipEdit): string {
 /** A frame of the clip through its edit (with `grade`, the grade as it stands); `at` seconds into the film, else its
  *  in point. */
 export function posterUrl(key: string, edit: ClipEdit, grade: EditParams | null, at?: number, longEdge = 480): string {
-	const q = new URLSearchParams({ v: version({ ...edit, grade }), longEdge: String(longEdge) });
+	// `.2`: posters since clips are stood upright by their rotation flag, so a sideways one kept by the browser
+	// isn't shown again.
+	const q = new URLSearchParams({ v: `${version({ ...edit, grade })}.2`, longEdge: String(longEdge) });
 	if (at !== undefined) q.set('at', at.toFixed(3));
 	return `/api/video/clips/${key}/poster?${q}`;
 }
@@ -247,7 +251,13 @@ export function clock(s: number): string {
 	return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`;
 }
 
-/** The clip's size once turned, as `W × H`. */
+/** The quarter turns clockwise the clip's stored picture is shown with: those that stand it upright, then the
+ *  edit's own. A preview is the stored picture, as the server's worker reads it. */
+export function turnsOf(c: Clip, edit: ClipEdit): number {
+	return ((c.upright ?? 0) + edit.turns) % 4;
+}
+
+/** The clip's size once turned (`turnsOf`), as `W × H`. */
 export function sizeOf(c: Clip, turns: number): string {
 	return turns % 2 ? `${c.height} × ${c.width}` : `${c.width} × ${c.height}`;
 }

@@ -98,9 +98,10 @@ async fn scan(app: &Arc<App>) -> anyhow::Result<usize> {
     tokio::task::spawn_blocking(move || app.video.scan()).await?
 }
 
-/// What the worker is sent for a clip: where it is, what it is, and its edit.
+/// What the worker is sent for a clip: where it is, what it is, and its edit, turned as the stored picture is
+/// (`ClipEdit::of_stored`: the worker reads a film without its rotation flag).
 fn clip_body(app: &App, clip: &Clip, edit: &ClipEdit) -> serde_json::Value {
-    json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit })
+    json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip) })
 }
 
 /// The edit with its grade as it stands: a still's edit, read from its sidecar, when the grade is made on one.

@@ -230,7 +230,7 @@ impl Library {
         let cache = self.cache.join("probe").join(format!("{key}.json"));
         // A film whose colour couldn't be told is probed again: the classifier may have learned it since (an
         // iPhone's SDR ProRes, once taken for unknown). The others keep their probe.
-        let clip = match std::fs::read(&cache)
+        let mut clip = match std::fs::read(&cache)
             .ok()
             .and_then(|b| serde_json::from_slice::<Clip>(&b).ok())
             .filter(|c| c.colour != media::Colour::Unknown)
@@ -253,6 +253,8 @@ impl Library {
                 Err(e) => return fail(e),
             },
         };
+        // Worked out on every read, not kept with the probe: a cached probe from before it had none.
+        clip.upright = clip.flag_turns();
         Some((key, clip))
     }
 

@@ -71,7 +71,8 @@ its progress is a `GET` the phone polls; its result is a file the phone download
 | POST | `/api/device/video/timelines/export` | `{ project, edits }`: the phone's project as it keeps it (its items' grades `EditParams`), and each clip's edit by key, read as a render's (a `steady` refused without `video-steady`): the timeline exported (`video-editor`). `202` with `{ jobId, file }`, polled and fetched as a render's | Step 6 |
 
 The edit a render takes is the server's `ClipEdit`, camelCase: `inS`, `outS` (seconds, `null` for the end), `turns`
-(quarter turns clockwise, 0…3), `volumeDb` (−40…+12), `muted`, and `grade`, an `EditParams` as a photo's sidecar holds
+(quarter turns clockwise, 0…3, on top of those that stand the clip upright: 0 is the clip as a player shows it),
+`volumeDb` (−40…+12), `muted`, and `grade`, an `EditParams` as a photo's sidecar holds
 it (`null` for the footage as it came), and `steady`, the phone's `Steadying` as it keeps it (`null`: as it was
 shot). A field left out is the identity. The phone converts its `ClipEdit` and
 `EditRecipe` into it, field by field, as it does for an export. A still is the server's: the phone sends its grade.
@@ -94,8 +95,15 @@ goes through it all (dev/release-check, profile `video`).
 ## The pipeline of a frame
 
 ffmpeg decodes the clip to 16-bit RGBA in its own transfer and primaries (`rgba64le`, the frame's matrix and range
-undone by ffmpeg's `scale` with both named, never guessed; `-noautorotate`, the clip's quarter turns by `transpose`;
-a constant frame rate at the clip's own). On the GPU, a WGSL pass takes it to the working space (linear Rec. 2020, 1 the reference white:
+undone by ffmpeg's `scale` with both named, never guessed; `-noautorotate`, the clip's quarter turns by `transpose`: those that stand it upright and then its edit's;
+a constant frame rate at the clip's own).
+
+**Its angle.** A film is stood upright by its rotation flag (its display matrix), as every player does: a phone held
+upright stores its picture on its side and says so, and so does a take developed here. A clip's `upright` (quarter
+turns clockwise, as the API lists it) is the flag's, worked out each time the clip is read; its edit's `turns` are on
+top of them, and the worker is given both together (`ClipEdit::of_stored`). One flag isn't trusted: Blackmagic
+Camera's ProRes RAW carries one that doesn't match its picture, which is stood as stored. The preview is the stored
+picture, turned on the page the same way. On the GPU, a WGSL pass takes it to the working space (linear Rec. 2020, 1 the reference white:
 203 cd/m² for HLG and PQ as ITU-R BT.2408 places it, SDR white for BT.709); the develop runs as on an exported photo,
 with the grade's `EditParams` and the headroom of the output (1000 / 203 for HLG); a WGSL pass encodes HLG (BT.2100)
 back to 16-bit; ffmpeg encodes it with its colour tags and the sound. One frame at a time goes up and comes down: the

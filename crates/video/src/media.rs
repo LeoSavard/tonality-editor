@@ -93,13 +93,41 @@ pub struct Clip {
     pub bits: u32,
     pub full_range: bool,
     pub colour: Colour,
-    /// The rotation the file asks for, in degrees; not applied (iPhone clips have been landscape whatever it
-    /// says): a clip's own quarter turns (`crate::edit::ClipEdit::turns`) are what turn it.
+    /// The rotation the file's display matrix asks for, in degrees, as ffprobe gives it (−90: a quarter turn
+    /// clockwise).
     pub rotation: i32,
+    /// Quarter turns clockwise that stand the stored picture upright (`Clip::flag_turns`). A clip's own turns (`crate::edit::ClipEdit::turns`) are on top of these. Worked out
+    /// each time the clip is read, never kept from an older probe.
+    #[serde(default)]
+    pub upright: u8,
     pub has_audio: bool,
     pub timecode: Option<String>,
     pub created: Option<String>,
     pub camera: Option<String>,
+}
+
+impl Clip {
+    /// The quarter turns clockwise its rotation flag asks for, as every player applies it, where the flag is
+    /// trusted: Blackmagic Camera's ProRes RAW carries one that doesn't match its picture. A phone's take, developed
+    /// there or here, has a true one.
+    pub fn flag_turns(&self) -> u8 {
+        let raw =
+            matches!(self.codec_tag.as_str(), "aprn" | "aprh") || self.colour == Colour::ProResRaw;
+        if raw
+            && self
+                .camera
+                .as_deref()
+                .is_some_and(|c| c.contains("Blackmagic"))
+        {
+            return 0;
+        }
+        turns_of(-self.rotation)
+    }
+}
+
+/// Quarter turns clockwise, 0…3, of an angle clockwise in degrees: the nearest quarter.
+pub fn turns_of(degrees: i32) -> u8 {
+    ((degrees.rem_euclid(360) + 45) / 90 % 4) as u8
 }
 
 /// A clip's key: SHA-1 of its size and its first and last 4 MiB, a sampled key read at once where a full hash of a
@@ -230,6 +258,7 @@ pub fn from_probe(
         full_range,
         colour,
         rotation,
+        upright: 0, // `Clip::flag_turns`, set by the library on every read
         has_audio,
         timecode,
         created: tags["creation_time"].as_str().map(str::to_string),
@@ -397,6 +426,64 @@ pub fn proxy_args(c: &Clip, src: &Path, out: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn film(codec_tag: &str, colour: Colour, rotation: i32, camera: Option<&str>) -> Clip {
+        Clip {
+            key: "k".into(),
+            rel: "a.mov".into(),
+            root: 0,
+            name: "a.mov".into(),
+            size: 1,
+            duration: 1.0,
+            width: 3840,
+            height: 2160,
+            fps_num: 30,
+            fps_den: 1,
+            codec: "hevc".into(),
+            codec_tag: codec_tag.into(),
+            bits: 10,
+            full_range: false,
+            colour,
+            rotation,
+            upright: 0,
+            has_audio: false,
+            timecode: None,
+            created: None,
+            camera: camera.map(str::to_string),
+        }
+    }
+
+    /// ffprobe's angle is counter-clockwise: −90 is a phone held upright, a quarter turn clockwise to stand.
+    #[test]
+    fn a_rotation_flag_is_honoured() {
+        assert_eq!(turns_of(0), 0);
+        assert_eq!(turns_of(90), 1);
+        assert_eq!(turns_of(-90), 3);
+        assert_eq!(turns_of(180), 2);
+        assert_eq!(turns_of(-180), 2);
+        assert_eq!(turns_of(271), 3);
+        assert_eq!(
+            film("hvc1", Colour::Hlg, -90, Some("Apple")).flag_turns(),
+            1
+        );
+        assert_eq!(film("hvc1", Colour::Hlg, 90, None).flag_turns(), 3);
+        assert_eq!(film("avc1", Colour::Sdr, 180, Some("Sony")).flag_turns(), 2);
+        assert_eq!(film("hvc1", Colour::Hlg, 0, None).flag_turns(), 0);
+        // ProRes RAW from anyone else keeps its flag.
+        assert_eq!(
+            film("aprn", Colour::ProResRaw, -90, Some("Apple")).flag_turns(),
+            1
+        );
+    }
+
+    #[test]
+    fn blackmagic_prores_raw_is_not_turned_by_its_flag() {
+        let camera = Some("Blackmagic Design Blackmagic Camera");
+        assert_eq!(film("aprn", Colour::ProResRaw, -90, camera).flag_turns(), 0);
+        assert_eq!(film("aprh", Colour::Unknown, 90, camera).flag_turns(), 0);
+        // Its other films do: only its ProRes RAW is off.
+        assert_eq!(film("hvc1", Colour::Hlg, -90, camera).flag_turns(), 1);
+    }
 
     #[test]
     fn colours_of_common_cameras() {

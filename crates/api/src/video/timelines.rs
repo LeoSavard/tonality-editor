@@ -240,7 +240,7 @@ pub(crate) fn start(
             return Err((status, format!("{}: {why}", clip.name)));
         }
         let edit = item.edit(&edits.get(&item.key).cloned().unwrap_or_default());
-        sent.push(json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit }));
+        sent.push(json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip) }));
     }
     let file = file_name(t, codec);
     let job = app.jobs.start();

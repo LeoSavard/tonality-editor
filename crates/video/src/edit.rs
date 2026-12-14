@@ -17,7 +17,9 @@ pub struct ClipEdit {
     pub in_s: f64,
     /// Where it ends; `None` at the file's end.
     pub out_s: Option<f64>,
-    /// Quarter turns clockwise, 0…3, before anything else: the grade's crop and straighten are of the turned picture.
+    /// Quarter turns clockwise, 0…3, on top of those that stand the clip upright (`Clip::upright`, from its
+    /// rotation flag), before anything else: the grade's crop and straighten are of the turned picture. The worker
+    /// is given the whole turn of the stored picture (`ClipEdit::of_stored`).
     pub turns: u8,
     /// The sound's level, `VOLUME_DB`.
     pub volume_db: f64,
@@ -144,6 +146,15 @@ impl ClipEdit {
         (self.out_s.unwrap_or(duration) - self.in_s).max(0.0)
     }
 
+    /// The edit as it applies to the clip's stored picture, which the worker reads without its rotation flag: its
+    /// turns on top of those that stand the clip upright.
+    pub fn of_stored(&self, clip: &crate::media::Clip) -> Self {
+        Self {
+            turns: (clip.upright + self.turns) % 4,
+            ..self.clone()
+        }
+    }
+
     /// Whether the edit does anything.
     pub fn is_identity(&self) -> bool {
         *self == Self::default()
@@ -177,6 +188,33 @@ impl ClipEdit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The worker reads the stored picture: it is given the clip's upright turns and the edit's together.
+    #[test]
+    fn an_edit_of_the_stored_picture_adds_the_upright_turns() {
+        let mut clip: crate::media::Clip = serde_json::from_value(serde_json::json!({
+            "key": "k", "rel": "a.mov", "root": 0, "name": "a.mov", "size": 1, "duration": 1.0,
+            "width": 3840, "height": 2160, "fpsNum": 30, "fpsDen": 1, "codec": "hevc", "codecTag": "hvc1",
+            "bits": 10, "fullRange": false, "colour": "hlg", "rotation": -90, "hasAudio": false,
+            "timecode": null, "created": null, "camera": null,
+        }))
+        .unwrap();
+        assert_eq!(
+            clip.upright, 0,
+            "a probe kept from before has none: the library sets it"
+        );
+        clip.upright = clip.flag_turns();
+        let edit = ClipEdit::default();
+        assert_eq!(edit.of_stored(&clip).turns, 1);
+        assert_eq!(edit.of_stored(&clip).turned([3840, 2160]), [2160, 3840]);
+        let turned = ClipEdit {
+            turns: 3,
+            in_s: 2.0,
+            ..ClipEdit::default()
+        };
+        let stored = turned.of_stored(&clip);
+        assert_eq!((stored.turns, stored.in_s), (0, 2.0));
+    }
 
     #[test]
     fn an_edit_is_kept_inside_the_file() {

@@ -13,7 +13,7 @@ and the rate; Export with its progress, then the film to play or download. Every
 	import Sheet from '$lib/ui/kit/Sheet.svelte';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import type { EditParams } from '$lib/types';
-	import { clip as loadClip, clips as loadClips, clock, follow, posterUrl, proxy as askProxy, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { clip as loadClip, clips as loadClips, clock, follow, posterUrl, proxy as askProxy, turnsOf, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import * as tl from '$lib/modules/video/timeline';
 	import type { Timeline } from '$lib/modules/video/timeline';
 
@@ -110,7 +110,7 @@ and the rate; Export with its progress, then the film to play or download. Every
 	let playing = $state(false);
 	/** Playing on into the next item once this one's preview has loaded. */
 	let goingOn = false;
-	const turns = $derived(own?.edit.turns ?? 0);
+	const turns = $derived(clip && own ? turnsOf(clip, own.edit) : 0);
 	const odd = $derived(turns % 2 === 1);
 	const frameAspect = $derived(timeline ? timeline.width / timeline.height : 16 / 9);
 	const clipAspect = $derived(clip ? (odd ? clip.height / clip.width : clip.width / clip.height) : frameAspect);
