@@ -7,6 +7,10 @@ license.workspace = true
 version.workspace = true
 repository.workspace = true
 
+[features]
+# Module `video-editor`: timelines, and their sound.
+timeline = []
+
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true

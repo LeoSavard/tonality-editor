@@ -129,6 +129,30 @@ The routes need `video` and `devices` (the videos folder is the phone's). `web/s
 develops a synthetic take (`tonality-capture synth`, its mosaic renamed `.mosaic` as the phone names it) from both
 sides (dev/release-check, profile `video`).
 
+## Timelines
+
+Module `video-editor` (step 6). A timeline is Tonalité NLE's project as its prototype kept it (tonality-nle's
+`crates/nle/src/project.rs`, whose only history is the prototype's commit, already in this repository's) and as the
+phone reads and writes it (`Cut/Project.swift`): `id`, `name`, `width`, `height`, `fps_num`, `fps_den`, `items` (each
+`key`, `in_s`, `out_s`, and `grade` where the phone gave the item one), `updated`, snake case, so a project moves
+between the phone and the server as it is. Its checks are the prototype's (`Timeline::validate`).
+
+Each item is its clip used with the clip's own edit (angle, sound, grade, crop and straighten), cut by the item's in
+and out; an item's own `grade` is the grade there (`Item::edit`). The export (`/v1/video/timeline`, the worker's
+`timeline.rs`) runs each item's frames through the clip's grade as a clip's render does, read at the timeline's rate
+(conformed by the frames' times, as the prototype did) and at the size that fills the frame once developed, then
+placed in the middle of the frame with black around. Each item takes exactly its length in frames (its last frame
+held if the clip falls a frame short), so the sound, made in one pass (each item's at its clip's level, or silence
+for a clip without sound or muted, each exactly as long as its frames, joined, AAC), stays with its picture. The
+picture is 10-bit HLG AV1 (SVT-AV1), as a render's; the two are put together without encoding again. Frames offered:
+3840 × 2160, 1920 × 1080 and both upright (`timeline::FRAMES`); any even size from 16 to 8192 is accepted.
+
+**Built so far** (branch `video-editor`): `tonality_video::timeline` (cargo feature `timeline`: the model, its checks,
+an item's edit, fitting and letterboxing, the sound's and the join's ffmpeg arguments) and the worker's export behind
+its feature `video-editor`, tested end to end (`a_timeline_exports_its_items_in_its_frame`: two cuts of one clip, the
+second turned, graded and muted, at 256 × 144 and 24 fps). The module isn't in the build yet: the api's half and the
+page come first (step 6, below).
+
 ## ffmpeg in the image
 
 A separate program, never linked (ONE-SERVER.md, "Licensing, carried over"). The image builds ffmpeg 7.1.3 from its
@@ -197,8 +221,28 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
 5. **The phone's offload.** *Done.* A take's clips, a render through the phone's edit, the job polled, its movie by
    ranges (the routes above marked step 5), and a pull request to tonalite-ios that documents them for the app, with
    the phone's heavy work that has no route yet.
-6. **`video-editor`.** `crates/nle`'s projects and exports with their history, each clip through its edit; the
-   timeline page.
+6. **`video-editor`.** *In progress* (branch `video-editor`, "Timelines"). Done: the timeline model
+   (`tonality_video::timeline`) and the worker's export (`/v1/video/timeline`), tested. To do, in order:
+   1. **The api** (`crates/api/src/video/timelines.rs`, feature `video-editor`): a person's timelines kept in the
+      store (one record per person, as the store has no listing: kind `video-timelines`, id the person's), `GET` and
+      `POST /api/video/timelines`, `GET`, `PUT` and `DELETE /api/video/timelines/{id}` (checked with
+      `Timeline::validate` against the library's clips), and `POST /api/video/timelines/{id}/export`: a job as a
+      render's (`start_render`'s pattern), each item sent as a `ClipRequest` with `Item::edit` of the clip's edit
+      (`resolved`, so a still's grade counts), its film at `/api/video/renders/{id}/file`. A grade an item can't have
+      (an ML module's effect, a `steady`) refuses the export, naming it.
+   2. **The phone's route**: `POST /api/device/video/timelines/export`, `{ project, edits }` (the phone's project as it
+      keeps it, `edits` each clip's `ClipEdit` by key, read through `device::edit_from`); the job polled and fetched
+      as a render's; `capabilities.video.timelines` true.
+   3. **The page**, `web/src/routes/videos/timelines/[id]/+page.svelte` (the phone's `VideoEditor.swift` in the web's
+      kit, STYLE.md, 390 × 844 first): the viewer (the selected item's proxy, played from its in to its out), the
+      storyline (each item's poster and length), Set in and Set out at the playhead, Split, Earlier, Later, Remove,
+      Add a clip (the library's clips), the frame and rate, Export with its progress, the film to play or download.
+      The Videos page gains Timelines and **New timeline** above Clips.
+   4. **The module in the build**: `video-editor = ["video", "tonality-api/video-editor",
+      "tonality-worker/video-editor"]` in `crates/tonality`, in `full`; an `[[option]]` in deploy/options.toml
+      (`requires = ["video"]`); `"video-editor"` in the api's `MODULES`; a docs/MODULES.md row;
+      `web/scripts/video-timeline-smoke.mjs` in dev/release/smoke.tsv (profile `video`), which makes a timeline of the
+      fixtures' two films, exports it and checks the film's frame, rate, length and sound.
 7. **`video-steady`.** The phone's two steadyings, ported.
 8. **`video-formats`.** HEVC encoding; then ProRes RAW, after the clean room's step (ONE-SERVER.md, step 2).
 
