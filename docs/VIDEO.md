@@ -243,6 +243,11 @@ never made AV1 instead, and the pages offer no choice; AV1 stays everywhere. The
 beside Render, Export and the takes' Develop, remembered on the device. `GET /api/capabilities` says which encoder
 (`video.hevc`: `nvenc`, `vaapi` or `null`); the phone's capabilities, `codecs`. HEVC is under patent pools whatever
 the encoder's licence: encoding it is this module's consequence (NOTICE, THIRD_PARTY_NOTICES.md).
+Both encoders were checked on hardware (2026-12-14): NVENC on the owner's server (the worker's tests and the smoke
+test above), VA-API on an AMD integrated GPU through Mesa, in the image built with `FORMATS=1`: the server chose it ("HEVC
+is encoded by Vaapi") and ffmpeg encoded HEVC Main 10, `hvc1`, at its settings above. That GPU has no AV1 at all and
+decodes no HEVC 4:2:2, which doesn't matter here: AV1 is SVT-AV1 on the processor, and footage is decoded by ffmpeg on
+the processor.
 
 **Apple Log and Apple Log 2.** Read as scene light: Apple Log's curve (the Apple Log Profile white paper, 2023, which
 Apple Log 2's of 2025 keeps: a parabola from black, then a log; a grey card is 0.488 of the signal, a 90 % white
