@@ -23,6 +23,8 @@ depth = ["masks"]
 video = ["dep:tonality-video", "dep:tonality-capture", "dep:tower-http", "dep:tower", "dep:sha1", "dep:hex"]
 # Module `video-editor`: a timeline's export.
 video-editor = ["video", "tonality-video/timeline"]
+# Module `video-steady`: a clip's shaking measured, and its frames steadied wherever it is rendered.
+video-steady = ["video", "tonality-video/steady"]
 
 [dependencies]
 png.workspace = true

@@ -107,6 +107,14 @@ feature = "video-editor"
 requires = ["video"]
 ml = false
 
+[[option]]
+id = "video-steady"
+title = "Video steadying"
+about = "Steady a shaky clip: by the phone's own motion where a take carries it, else by the picture. Every render of it is steadied."
+feature = "video-steady"
+requires = ["video"]
+ml = false
+
 [[switch]]
 id = "heif"
 title = "HEIC"

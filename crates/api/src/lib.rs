@@ -519,6 +519,8 @@ pub const MODULES: &[&str] = &[
     "video",
     #[cfg(feature = "video-editor")]
     "video-editor",
+    #[cfg(feature = "video-steady")]
+    "video-steady",
 ];
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
@@ -1241,6 +1243,17 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             "/api/video/timelines/{id}/export",
             axum::routing::post(video::timelines::export),
         );
+    // Steadying (module `video-steady`).
+    #[cfg(feature = "video-steady")]
+    let api = api.route(
+        "/api/video/clips/{key}/steady",
+        axum::routing::post(video::steady::steady),
+    );
+    #[cfg(all(feature = "devices", feature = "video-steady"))]
+    let api = api.route(
+        "/api/device/video/clips/steady",
+        axum::routing::post(video::steady::device),
+    );
     // The phone's takes, developed here (modules `video` and `devices`).
     #[cfg(all(feature = "devices", feature = "video"))]
     let api = api

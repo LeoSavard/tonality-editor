@@ -37,8 +37,8 @@
 #   intake     full, sharing, picks and importing (stand-in with two photos of one name)
 #   rawimport  full, an editing folder that takes imports and no sign-in: a RAW decoded in the browser
 #   uploads    the module intake alone (no Immich code): an editing folder with no limit
-#   video      full, with a folder of films ffmpeg makes for the run (an HLG take with sound, an SDR clip), and a
-#              phone's take filed in [devices] videos holding a copy of the HLG film, and another with its packed
+#   video      full, with a folder of films ffmpeg makes for the run (an HLG take with sound, an SDR clip, a shaken
+#              one), and a phone's take filed in [devices] videos holding a copy of the HLG film, and another with its packed
 #              mosaic (tonality-capture synthesizes it) to develop
 # DEV_EXTRA adds container options to the servers too, e.g. built add-ons for the mask cases:
 #   DEV_EXTRA="-e TONALITY_ADD_ONS=/src/testdata/cache/addons" ./dev/release-check --only masks-on-request
@@ -191,6 +191,9 @@ stage_data() { # profile → fresh copies of the fixtures under $run/<profile>
         -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc -tag:v hvc1 -c:a aac -shortest take-hlg.mov \
       && ffmpeg -v error -y -f lavfi -i smptebars=s=960x540:r=25:d=3 -c:v libsvtav1 \
         -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 street-sdr.mp4 \
+      && ffmpeg -v error -y -f lavfi -i testsrc2=s=1600x900:r=30:d=3 -t 3 -c:v libsvtav1 -pix_fmt yuv420p \
+        -vf \"loop=loop=-1:size=1,format=yuv444p,crop=1280:720:x='160+40*sin(n*2.1)':y='90+20*cos(n*1.7)'\" \
+        -color_primaries bt709 -color_trc bt709 -colorspace bt709 shaken.mp4 \
       && mkdir -p $d/takes/2026/2026-12-14/take-01 && cp take-hlg.mov $d/takes/2026/2026-12-14/take-01/developed.mov \
       && t=$d/takes/2026/2026-12-14/take-02 && cd /src && cargo run -q -p tonality-capture -- synth \$t --sensor 512x384 --frames 24 --mbit 20 \
       && cd \$t && mv mosaic.mov 20261214-120000.mosaic \

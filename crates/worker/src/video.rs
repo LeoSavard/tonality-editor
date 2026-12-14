@@ -154,6 +154,15 @@ pub fn missing(grade: &EditParams) -> Vec<Need> {
 }
 
 pub(crate) fn refuse(edit: &ClipEdit) -> Option<Response> {
+    if edit.steady.is_some() && !cfg!(feature = "video-steady") {
+        return Some(
+            (
+                StatusCode::CONFLICT,
+                "This server can't steady a clip (module video-steady), so it isn't rendered.",
+            )
+                .into_response(),
+        );
+    }
     let missing = missing(edit.grade.as_ref()?);
     (!missing.is_empty()).then(|| {
         (
@@ -285,6 +294,7 @@ pub fn poster(kit: &Kit, req: &PosterRequest) -> Result<Vec<u8>> {
     let at = req.at.unwrap_or(edit.in_s);
     let frame = FrameReader::frame_at(&req.clip.path, c, edit, at, size)?;
     let linear = kit.video.to_linear(&kit.gpu, &frame, size, &params)?;
+    let linear = steadied(kit, c, edit, size, at, linear);
     // A clip as it came is developed at the defaults, which shows a developed picture as it is, for sRGB.
     let graded = ClipEdit {
         grade: Some(edit.grade.clone().unwrap_or_default()),
@@ -373,6 +383,8 @@ pub fn render(
     let total = (edit.length(c.duration) * f64::from(num) / f64::from(den)).max(1.0);
     while let Some(frame) = reader.read_frame()? {
         let linear = kit.video.to_linear(&kit.gpu, frame, size, &params)?;
+        let at = edit.in_s + writer.frames as f64 * f64::from(den) / f64::from(num);
+        let linear = steadied(kit, c, edit, size, at, linear);
         let developed = developer.develop(linear)?;
         let mut hlg = kit.video.to_hlg(&kit.gpu, &developed)?;
         if [developed.width(), developed.height()] != out_size {
@@ -401,6 +413,25 @@ pub fn render(
         width: out_size[0],
         height: out_size[1],
     })
+}
+
+/// A decoded frame (`size`, turned by `edit`) steadied at `at` seconds of the file, where the edit has a steadying
+/// (module `video-steady`; without it, a steadied edit is refused before any frame is read).
+pub(crate) fn steadied(
+    kit: &Kit,
+    c: &Clip,
+    edit: &ClipEdit,
+    size: [u32; 2],
+    at: f64,
+    frame: wgpu::Texture,
+) -> wgpu::Texture {
+    #[cfg(feature = "video-steady")]
+    return crate::steady::frame(kit, c, edit, size, at, frame);
+    #[cfg(not(feature = "video-steady"))]
+    {
+        let _ = (kit, c, edit, size, at);
+        frame
+    }
 }
 
 /// The top left `to` of a `from`-sized rgba64le frame: an odd crop made even for YUV 4:2:0.
@@ -567,7 +598,12 @@ pub async fn outbox_file(
     if file.contains('/') || file.starts_with('.') {
         return StatusCode::NOT_FOUND.into_response();
     }
-    serve(dir.join(file), "video/mp4", req).await
+    let kind = if file.ends_with(".json") {
+        "application/json"
+    } else {
+        "video/mp4"
+    };
+    serve(dir.join(file), kind, req).await
 }
 
 /// `POST /v1/video/still`: the frame kept for the clip's grade, as `still` writes it; answers its size.

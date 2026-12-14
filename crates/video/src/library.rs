@@ -6,8 +6,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, RwLock};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -27,14 +28,30 @@ struct Known {
     key: String,
 }
 
+/// How far a scan has gone: films looked at, of how many.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+pub struct Scanning {
+    pub done: usize,
+    pub total: usize,
+}
+
+/// Films read at once while keying and probing: a first look at a large folder reads a few MB of each.
+const READERS: usize = 4;
+/// How often a scan keeps the keys it has made, so that a server stopped halfway doesn't read them again.
+const SAVE_EVERY: Duration = Duration::from_secs(10);
+
 pub struct Library {
     pub folders: Vec<PathBuf>,
     /// Where probes and the index are kept (the worker's cache directory is the worker's; this is the api's).
     cache: PathBuf,
     entries: RwLock<BTreeMap<String, Clip>>,
     known: Mutex<HashMap<PathBuf, Known>>,
+    /// Films that couldn't be keyed or probed, with the size and time they had: not tried again until they change.
+    failed: Mutex<HashMap<PathBuf, (u64, SystemTime)>>,
     /// One scan at a time: two pages opened together would key the same new films twice.
     scanning: Mutex<()>,
+    /// Where the scan under way stands; `None` between scans.
+    progress: Mutex<Option<Scanning>>,
 }
 
 impl Library {
@@ -49,7 +66,9 @@ impl Library {
             cache,
             entries: RwLock::new(BTreeMap::new()),
             known: Mutex::new(known),
+            failed: Mutex::new(HashMap::new()),
             scanning: Mutex::new(()),
+            progress: Mutex::new(None),
         })
     }
 
@@ -57,7 +76,8 @@ impl Library {
         self.folders[c.root].join(&c.rel)
     }
 
-    /// Every clip, the latest first (by when it was recorded, else by name).
+    /// Every clip, the latest first (by when it was recorded, else by name). While a scan runs, the clips it has
+    /// found so far.
     pub fn list(&self) -> Vec<Clip> {
         let mut v: Vec<Clip> = self.entries.read().unwrap().values().cloned().collect();
         v.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| a.rel.cmp(&b.rel)));
@@ -68,83 +88,178 @@ impl Library {
         self.entries.read().unwrap().get(key).cloned()
     }
 
+    /// Where the scan under way stands, or `None` when none is.
+    pub fn scanning(&self) -> Option<Scanning> {
+        *self.progress.lock().unwrap()
+    }
+
     /// Walk the folders, key and probe what is new, and forget what is gone. Blocking: a new film is read in part to
-    /// be keyed. Returns how many clips there are.
+    /// be keyed. Waits for a scan under way to end first. Returns how many clips there are.
     pub fn scan(&self) -> Result<usize> {
         let _one = self.scanning.lock().unwrap();
+        self.scan_now()
+    }
+
+    /// As `scan`, unless one is under way: then `None` at once.
+    pub fn scan_if_idle(&self) -> Option<Result<usize>> {
+        let _one = self.scanning.try_lock().ok()?;
+        Some(self.scan_now())
+    }
+
+    fn scan_now(&self) -> Result<usize> {
         let mut files = Vec::new();
         for (i, folder) in self.folders.iter().enumerate() {
             if let Err(e) = walk(folder, folder, i, &mut files) {
                 tracing::warn!("{}: {e:#}", folder.display());
             }
         }
-        let mut found = BTreeMap::new();
-        let mut known = self.known.lock().unwrap().clone();
-        let mut changed = false;
-        for (root, rel, path) in files {
-            let Ok(meta) = std::fs::metadata(&path) else {
-                continue;
-            };
-            let (size, modified) = (
-                meta.len(),
-                meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-            );
-            let key = match known.get(&path) {
-                Some(k) if k.size == size && k.modified == modified => k.key.clone(),
-                _ => match media::key(&path) {
-                    Ok(key) => {
-                        known.insert(
-                            path.clone(),
-                            Known {
-                                size,
-                                modified,
-                                key: key.clone(),
-                            },
-                        );
-                        changed = true;
-                        key
+        let total = files.len();
+        *self.progress.lock().unwrap() = Some(Scanning { done: 0, total });
+        let result = self.look_at(&files);
+        *self.progress.lock().unwrap() = None;
+        result
+    }
+
+    /// Each film keyed (from the index where it hasn't changed) and probed (from the cache where it was before),
+    /// `READERS` at a time. The clips found join the list as they come; at the end the list is exactly the films
+    /// there, each film under the first place it was found.
+    fn look_at(&self, files: &[(usize, String, PathBuf)]) -> Result<usize> {
+        let known = Mutex::new(self.known.lock().unwrap().clone());
+        let changed = AtomicBool::new(false);
+        let next = AtomicUsize::new(0);
+        let done = AtomicUsize::new(0);
+        let saved = Mutex::new(Instant::now());
+        let results: Vec<Mutex<Option<(String, Clip)>>> =
+            files.iter().map(|_| Mutex::new(None)).collect();
+        std::thread::scope(|s| {
+            for _ in 0..READERS.min(files.len()) {
+                s.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some((root, rel, path)) = files.get(i) else {
+                            break;
+                        };
+                        if let Some(found) = self.look_at_one(*root, rel, path, &known, &changed) {
+                            self.entries
+                                .write()
+                                .unwrap()
+                                .entry(found.0.clone())
+                                .or_insert_with(|| found.1.clone());
+                            *results[i].lock().unwrap() = Some(found);
+                        }
+                        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                        if let Some(p) = self.progress.lock().unwrap().as_mut() {
+                            p.done = p.done.max(n);
+                        }
+                        let mut at = saved.lock().unwrap();
+                        if at.elapsed() >= SAVE_EVERY && changed.load(Ordering::Relaxed) {
+                            *at = Instant::now();
+                            if let Err(e) = self.save_index(&known.lock().unwrap()) {
+                                tracing::warn!("the videos' index: {e:#}");
+                            }
+                        }
                     }
-                    Err(e) => {
-                        tracing::warn!("{}: {e:#}", path.display());
-                        continue;
-                    }
-                },
-            };
-            if found.contains_key(&key) {
-                continue; // the same film twice: the first place it was found
+                });
             }
-            let cache = self.cache.join("probe").join(format!("{key}.json"));
-            let clip = match std::fs::read(&cache)
-                .ok()
-                .and_then(|b| serde_json::from_slice::<Clip>(&b).ok())
-            {
-                Some(mut c) => {
-                    (c.root, c.rel) = (root, rel.clone());
-                    c.name = rel.rsplit('/').next().unwrap_or(&rel).to_string();
-                    c
-                }
-                None => match media::probe(&path, root, &rel, key.clone()) {
-                    Ok(c) => {
-                        std::fs::write(&cache, serde_json::to_vec_pretty(&c)?)?;
-                        c
-                    }
-                    Err(e) => {
-                        tracing::warn!("{rel}: {e:#}");
-                        continue;
-                    }
-                },
-            };
-            found.insert(key, clip);
+        });
+        let mut found = BTreeMap::new();
+        for r in results {
+            if let Some((key, clip)) = r.into_inner().unwrap() {
+                // The same film twice: the first place it was found.
+                found.entry(key).or_insert(clip);
+            }
         }
-        let gone = known.len();
+        let mut known = known.into_inner().unwrap();
+        let before = known.len();
         known.retain(|p, _| p.exists());
-        if changed || known.len() != gone {
-            std::fs::write(self.cache.join("index.json"), serde_json::to_vec(&known)?)?;
+        if changed.into_inner() || known.len() != before {
+            self.save_index(&known)?;
         }
         *self.known.lock().unwrap() = known;
+        self.failed.lock().unwrap().retain(|p, _| p.exists());
         let n = found.len();
         *self.entries.write().unwrap() = found;
         Ok(n)
+    }
+
+    /// One film's key and clip, or `None` where it can't be read (said once, until it changes).
+    fn look_at_one(
+        &self,
+        root: usize,
+        rel: &str,
+        path: &Path,
+        known: &Mutex<HashMap<PathBuf, Known>>,
+        changed: &AtomicBool,
+    ) -> Option<(String, Clip)> {
+        let meta = std::fs::metadata(path).ok()?;
+        let stamp = (
+            meta.len(),
+            meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        );
+        if self.failed.lock().unwrap().get(path) == Some(&stamp) {
+            return None;
+        }
+        let fail = |e: anyhow::Error| {
+            tracing::warn!("{rel}: {e:#}");
+            self.failed
+                .lock()
+                .unwrap()
+                .insert(path.to_path_buf(), stamp);
+            None
+        };
+        let was = known.lock().unwrap().get(path).cloned();
+        let key = match was {
+            Some(k) if (k.size, k.modified) == stamp => k.key,
+            _ => match media::key(path) {
+                Ok(key) => {
+                    let (size, modified) = stamp;
+                    known.lock().unwrap().insert(
+                        path.to_path_buf(),
+                        Known {
+                            size,
+                            modified,
+                            key: key.clone(),
+                        },
+                    );
+                    changed.store(true, Ordering::Relaxed);
+                    key
+                }
+                Err(e) => return fail(e),
+            },
+        };
+        let cache = self.cache.join("probe").join(format!("{key}.json"));
+        let clip = match std::fs::read(&cache)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Clip>(&b).ok())
+        {
+            Some(mut c) => {
+                (c.root, c.rel) = (root, rel.to_string());
+                c.name = rel.rsplit('/').next().unwrap_or(rel).to_string();
+                c
+            }
+            None => match media::probe(path, root, rel, key.clone()) {
+                Ok(c) => {
+                    let written = serde_json::to_vec_pretty(&c)
+                        .map_err(anyhow::Error::from)
+                        .and_then(|b| Ok(std::fs::write(&cache, b)?));
+                    if let Err(e) = written {
+                        tracing::warn!("{}: {e:#}", cache.display());
+                    }
+                    c
+                }
+                Err(e) => return fail(e),
+            },
+        };
+        Some((key, clip))
+    }
+
+    /// The keys made so far, written whole and then put in place.
+    fn save_index(&self, known: &HashMap<PathBuf, Known>) -> Result<()> {
+        let to = self.cache.join("index.json");
+        let tmp = self.cache.join(".index.json.part");
+        std::fs::write(&tmp, serde_json::to_vec(known)?)?;
+        std::fs::rename(&tmp, &to)?;
+        Ok(())
     }
 }
 
@@ -313,5 +428,51 @@ mod tests {
             .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, ["B.MP4", "developed.mov"]);
+    }
+
+    /// A folder looked through: each film a clip once, its copy under the first place it was found, a broken film
+    /// left out and not read again; the keys kept for the next start; no scan while one is under way.
+    #[test]
+    fn a_scan_finds_each_film_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        std::fs::create_dir_all(films.join("b")).unwrap();
+        for (name, seconds) in [("a/one.mp4", 1), ("b/two.mp4", 2), ("c/three.mp4", 3)] {
+            std::fs::create_dir_all(films.join(name).parent().unwrap()).unwrap();
+            let Some(made) = crate::ffmpeg::tests::make_clip(
+                dir.path(),
+                "made.mp4",
+                media::Colour::Sdr,
+                seconds,
+            ) else {
+                return;
+            };
+            std::fs::rename(made, films.join(name)).unwrap();
+        }
+        std::fs::copy(films.join("a/one.mp4"), films.join("b/one-again.mp4")).unwrap();
+        std::fs::write(films.join("b/broken.mov"), b"not a film").unwrap();
+        let cache = dir.path().join("cache");
+        let lib = Library::new(vec![films.clone()], cache.clone()).unwrap();
+        assert_eq!(lib.scan().unwrap(), 3);
+        assert_eq!(lib.scanning(), None);
+        let mut rels: Vec<_> = lib.list().into_iter().map(|c| c.rel).collect();
+        rels.sort();
+        assert_eq!(rels, ["a/one.mp4", "b/two.mp4", "c/three.mp4"]);
+        assert!(
+            lib.failed
+                .lock()
+                .unwrap()
+                .contains_key(&films.join("b/broken.mov"))
+        );
+        // Kept for the next start: every film keyed, the broken one too.
+        let index: HashMap<PathBuf, Known> =
+            serde_json::from_slice(&std::fs::read(cache.join("index.json")).unwrap()).unwrap();
+        assert_eq!(index.len(), 5);
+        let again = Library::new(vec![films.clone()], cache).unwrap();
+        assert_eq!(again.scan().unwrap(), 3);
+        // A scan under way: another isn't started, and the list is what it has so far.
+        let _under_way = lib.scanning.lock().unwrap();
+        assert!(lib.scan_if_idle().is_none());
+        assert_eq!(lib.list().len(), 3);
     }
 }

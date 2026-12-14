@@ -39,6 +39,8 @@ pub mod model_masks;
 pub mod models;
 pub mod needs;
 pub mod overlays;
+#[cfg(feature = "video-steady")]
+pub mod steady;
 #[cfg(feature = "film")]
 pub mod stocks;
 #[cfg(feature = "video-editor")]
@@ -1294,6 +1296,8 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/video/outbox/{job}/{file}", get(video::outbox_file));
     #[cfg(feature = "video-editor")]
     let routes = routes.route("/v1/video/timeline", post(timeline::export_handler));
+    #[cfg(feature = "video-steady")]
+    let routes = routes.route("/v1/video/steady", post(steady::handler));
     routes.with_state(worker)
 }
 
@@ -1725,6 +1729,114 @@ mod tests {
         assert!(
             (contrast[0] - base[0]).abs() < 2e-3 && (contrast[63] - base[63]).abs() < 2e-3,
             "with its ends fixed"
+        );
+    }
+
+    /// Module `video-steady`: a still film shaken by a crop that jumps about, measured by its picture, and rendered through
+    /// the steadying: measured again, the render shakes a twentieth as much or less (0.4 pixels a frame against 47).
+    #[cfg(feature = "video-steady")]
+    #[tokio::test]
+    async fn a_shaken_film_is_measured_and_rendered_steady() {
+        use tonality_video::edit::ClipEdit;
+        use tonality_video::media::{self, Colour};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("shaken.mp4");
+        let made = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=640x360:rate=30:duration=3")
+            .args([
+                "-vf",
+                // One frame held (testsrc2's own picture moves), cut out where it jumps about, to the pixel.
+                &format!(
+                    "loop=loop=-1:size=1,format=yuv444p,crop=480:270:x='80+24*sin(n*2.1)':y='45+12*cos(n*1.7)',\
+                     format=yuv420p10le,setparams={}",
+                    Colour::Hlg.tags(false).unwrap()
+                ),
+            ])
+            .args(["-c:v", "libsvtav1", "-preset", "12", "-crf", "20", "-t", "3"])
+            .arg(&src)
+            .env("SVT_LOG", "1")
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let clip = media::probe(&src, 0, "shaken.mp4", media::key(&src).unwrap()).unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let measure = |path: std::path::PathBuf, clip: media::Clip| {
+            let tx = tx.clone();
+            steady::measure(
+                &steady::SteadyRequest {
+                    job_id: String::new(),
+                    path,
+                    clip,
+                    budget: Some(0.16),
+                    previous: None,
+                },
+                &tx,
+            )
+            .unwrap()
+        };
+        let s = measure(src.clone(), clip.clone());
+        assert!(
+            !s.by_motion() && s.is_whole() && s.times.len() >= 89,
+            "{}",
+            s.times.len()
+        );
+        assert!(s.zoom > 1.05 && s.zoom <= 1.2, "zoom {}", s.zoom);
+        // How much a film shakes: its frames' shifts' jumps, in pixels of its width, on average.
+        let shaking = |s: &tonality_video::edit::Steadying| {
+            let n = s.dx.len();
+            (11..n - 10)
+                .map(|k| {
+                    480.0 * ((s.dx[k] - s.dx[k - 1]).abs() + (s.dy[k] - s.dy[k - 1]).abs()) as f64
+                })
+                .sum::<f64>()
+                / (n - 21) as f64
+        };
+        let before = shaking(&s);
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let req = video::RenderRequest {
+            job_id: "0123456789abcdef0123456789abcdef".into(),
+            file_name: "steady.mp4".into(),
+            clip: video::ClipRequest {
+                path: src.clone(),
+                clip: clip.clone(),
+                edit: ClipEdit {
+                    steady: Some(s),
+                    ..Default::default()
+                },
+            },
+        };
+        let outbox = tmp.path().join("cache/outbox");
+        let (tx2, _rx2) = tokio::sync::mpsc::unbounded_channel();
+        let o2 = outbox.clone();
+        let done = tokio::task::spawn_blocking(move || video::render(&kit, &req, &o2, &tx2))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(
+                done,
+                export::Progress::Done {
+                    width: 480,
+                    height: 270,
+                    ..
+                }
+            ),
+            "{done:?}"
+        );
+        let film = outbox.join("0123456789abcdef0123456789abcdef/steady.mp4");
+        let out = media::probe(&film, 0, "steady.mp4", media::key(&film).unwrap()).unwrap();
+        let after = shaking(&measure(film, out));
+        assert!(
+            after < before / 20.0,
+            "steadied, it shakes {after} px a frame, against {before}"
         );
     }
 

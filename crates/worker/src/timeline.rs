@@ -116,6 +116,8 @@ pub fn export(
                 break;
             };
             let linear = kit.video.to_linear(&kit.gpu, raw, size, &params)?;
+            let at = clip.edit.in_s + written as f64 * f64::from(fps.1) / f64::from(fps.0);
+            let linear = crate::video::steadied(kit, c, &clip.edit, size, at, linear);
             let developed = developer.develop(linear)?;
             let mut hlg = kit.video.to_hlg(&kit.gpu, &developed)?;
             let got = [developed.width(), developed.height()];
