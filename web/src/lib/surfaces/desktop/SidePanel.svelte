@@ -23,6 +23,8 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	import { cameraLine } from '$lib/editor/photo-info';
 	import { subtitle, type GroupId, type Tool, type ToolId } from '$lib/editor/catalog';
 	import type { Editor } from '$lib/editor/editor.svelte';
+	import { page } from '$app/state';
+	import { backHref, backLabel } from '$lib/editor/back';
 
 	let { ed }: { ed: Editor } = $props();
 
@@ -95,6 +97,9 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		e.preventDefault();
 		keep();
 	}
+
+	/** Home, or the clip whose grade this still is (module `video`). */
+	const back = $derived(backHref(page.url));
 </script>
 
 {#snippet tool(t: Tool, nested: boolean)}
@@ -141,7 +146,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	></div>
 	<header class="grid gap-2 px-4 pt-3 pb-2">
 		<div class="flex items-start gap-2">
-			<a href="/" class="-ml-2 grid min-h-8 min-w-8 shrink-0 place-items-center rounded-full text-fg hover:bg-raised" aria-label="Back to Tonalité" title="Back to Tonalité"><Icon name="back" /></a>
+			<a href={back} class="-ml-2 grid min-h-8 min-w-8 shrink-0 place-items-center rounded-full text-fg hover:bg-raised" aria-label={backLabel(back)} title={backLabel(back)}><Icon name="back" /></a>
 			<div class="min-w-0 flex-1">
 				<p class="truncate text-sm text-fg">{ed.meta?.fileName ?? ''}{#if ed.session.copy}<span class="text-fg-2"> — {ed.session.copy.name}</span>{/if}</p>
 				{#if ed.meta}<p class="truncate text-xs text-fg-2">{cameraLine(ed.meta.info)}</p>{/if}

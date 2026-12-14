@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! The footage this server knows: its folders (read only), each clip keyed and probed once (`media`), the probes
+//! cached by key. From Tonalité NLE's prototype (`crates/nle`); the proxies it queued here are the worker's now,
+//! which owns the machine's heavy work (docs/VIDEO.md).
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, RwLock};
+use std::time::SystemTime;
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+
+use crate::media::{self, Clip};
+
+/// The files a folder's clips are, by extension. A phone's take keeps its packed mosaic as `.mosaic`, which is not
+/// a film until it is developed (docs/VIDEO.md, step 4).
+const EXTENSIONS: [&str; 6] = ["mov", "mp4", "m4v", "mts", "m2ts", "mkv"];
+
+/// What a file was keyed as, with the size and time it had then: a file that has neither changed is not read
+/// again.
+#[derive(Clone, Serialize, Deserialize)]
+struct Known {
+    size: u64,
+    modified: SystemTime,
+    key: String,
+}
+
+pub struct Library {
+    pub folders: Vec<PathBuf>,
+    /// Where probes and the index are kept (the worker's cache directory is the worker's; this is the api's).
+    cache: PathBuf,
+    entries: RwLock<BTreeMap<String, Clip>>,
+    known: Mutex<HashMap<PathBuf, Known>>,
+    /// One scan at a time: two pages opened together would key the same new films twice.
+    scanning: Mutex<()>,
+}
+
+impl Library {
+    pub fn new(folders: Vec<PathBuf>, cache: PathBuf) -> Result<Self> {
+        std::fs::create_dir_all(cache.join("probe"))?;
+        let known = std::fs::read(cache.join("index.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        Ok(Library {
+            folders,
+            cache,
+            entries: RwLock::new(BTreeMap::new()),
+            known: Mutex::new(known),
+            scanning: Mutex::new(()),
+        })
+    }
+
+    pub fn source_path(&self, c: &Clip) -> PathBuf {
+        self.folders[c.root].join(&c.rel)
+    }
+
+    /// Every clip, the latest first (by when it was recorded, else by name).
+    pub fn list(&self) -> Vec<Clip> {
+        let mut v: Vec<Clip> = self.entries.read().unwrap().values().cloned().collect();
+        v.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| a.rel.cmp(&b.rel)));
+        v
+    }
+
+    pub fn get(&self, key: &str) -> Option<Clip> {
+        self.entries.read().unwrap().get(key).cloned()
+    }
+
+    /// Walk the folders, key and probe what is new, and forget what is gone. Blocking: a new film is read in part to
+    /// be keyed. Returns how many clips there are.
+    pub fn scan(&self) -> Result<usize> {
+        let _one = self.scanning.lock().unwrap();
+        let mut files = Vec::new();
+        for (i, folder) in self.folders.iter().enumerate() {
+            if let Err(e) = walk(folder, folder, i, &mut files) {
+                tracing::warn!("{}: {e:#}", folder.display());
+            }
+        }
+        let mut found = BTreeMap::new();
+        let mut known = self.known.lock().unwrap().clone();
+        let mut changed = false;
+        for (root, rel, path) in files {
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
+            let (size, modified) = (
+                meta.len(),
+                meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+            );
+            let key = match known.get(&path) {
+                Some(k) if k.size == size && k.modified == modified => k.key.clone(),
+                _ => match media::key(&path) {
+                    Ok(key) => {
+                        known.insert(
+                            path.clone(),
+                            Known {
+                                size,
+                                modified,
+                                key: key.clone(),
+                            },
+                        );
+                        changed = true;
+                        key
+                    }
+                    Err(e) => {
+                        tracing::warn!("{}: {e:#}", path.display());
+                        continue;
+                    }
+                },
+            };
+            if found.contains_key(&key) {
+                continue; // the same film twice: the first place it was found
+            }
+            let cache = self.cache.join("probe").join(format!("{key}.json"));
+            let clip = match std::fs::read(&cache)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Clip>(&b).ok())
+            {
+                Some(mut c) => {
+                    (c.root, c.rel) = (root, rel.clone());
+                    c.name = rel.rsplit('/').next().unwrap_or(&rel).to_string();
+                    c
+                }
+                None => match media::probe(&path, root, &rel, key.clone()) {
+                    Ok(c) => {
+                        std::fs::write(&cache, serde_json::to_vec_pretty(&c)?)?;
+                        c
+                    }
+                    Err(e) => {
+                        tracing::warn!("{rel}: {e:#}");
+                        continue;
+                    }
+                },
+            };
+            found.insert(key, clip);
+        }
+        let gone = known.len();
+        known.retain(|p, _| p.exists());
+        if changed || known.len() != gone {
+            std::fs::write(self.cache.join("index.json"), serde_json::to_vec(&known)?)?;
+        }
+        *self.known.lock().unwrap() = known;
+        let n = found.len();
+        *self.entries.write().unwrap() = found;
+        Ok(n)
+    }
+}
+
+/// The films under `dir`, as (folder, path inside it, path). Hidden files and folders are left out (a videos
+/// folder's `.incoming`, among them), and so is a take's packed mosaic, whatever it is named: a folder with a
+/// `mosaic.json` names its movie there (`movie`), `mosaic.mov` before it did.
+fn walk(root: &Path, dir: &Path, i: usize, out: &mut Vec<(usize, String, PathBuf)>) -> Result<()> {
+    let mut items: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
+    items.sort_by_key(|e| e.file_name());
+    let mosaic = mosaic_movie(dir);
+    for e in items {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || mosaic.as_deref() == Some(name.as_str()) {
+            continue;
+        }
+        let path = e.path();
+        let ft = e.file_type()?;
+        if ft.is_dir() {
+            walk(root, &path, i, out)?;
+        } else if ft.is_file() {
+            let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+            if EXTENSIONS.contains(&ext.as_str()) {
+                let rel = path
+                    .strip_prefix(root)?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                out.push((i, rel, path));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The packed mosaic's file name in a take's folder, if it is one.
+fn mosaic_movie(dir: &Path) -> Option<String> {
+    let layout: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("mosaic.json")).ok()?).ok()?;
+    Some(layout["movie"].as_str().unwrap_or("mosaic.mov").to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A take's packed mosaic is not a clip, whatever it is named; the film developed beside it is.
+    #[test]
+    fn a_takes_mosaic_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let take = dir.path().join("2026/2026-12-12/take-01");
+        std::fs::create_dir_all(&take).unwrap();
+        std::fs::write(take.join("mosaic.json"), r#"{"version":4}"#).unwrap();
+        for name in ["mosaic.mov", "developed.mov", "notes.txt"] {
+            std::fs::write(take.join(name), b"x").unwrap();
+        }
+        let older = dir.path().join("older");
+        std::fs::create_dir_all(&older).unwrap();
+        std::fs::write(
+            older.join("mosaic.json"),
+            r#"{"version":4,"movie":"20261212-114726.mosaic"}"#,
+        )
+        .unwrap();
+        std::fs::write(older.join("mosaic.mov"), b"x").unwrap();
+        std::fs::create_dir_all(dir.path().join(".incoming")).unwrap();
+        std::fs::write(dir.path().join(".incoming/part.mov"), b"x").unwrap();
+        let mut out = Vec::new();
+        walk(dir.path(), dir.path(), 0, &mut out).unwrap();
+        let rels: Vec<_> = out.iter().map(|(_, r, _)| r.as_str()).collect();
+        assert_eq!(
+            rels,
+            ["2026/2026-12-12/take-01/developed.mov", "older/mosaic.mov"]
+        );
+    }
+}

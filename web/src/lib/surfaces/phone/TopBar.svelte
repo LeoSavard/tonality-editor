@@ -9,12 +9,17 @@ the tools are at the bottom. -->
 	import StatusLine from '$lib/editor/StatusLine.svelte';
 	import { cameraLine } from '$lib/editor/photo-info';
 	import type { Editor } from '$lib/editor/editor.svelte';
+	import { page } from '$app/state';
+	import { backHref, backLabel } from '$lib/editor/back';
 
 	let { ed }: { ed: Editor } = $props();
+
+	/** Home, or the clip whose grade this still is (module `video`). */
+	const back = $derived(backHref(page.url));
 </script>
 
 <header class="flex min-h-12 items-center gap-1 bg-panel px-1 pt-[env(safe-area-inset-top)]">
-	<a href="/" class="grid min-h-control min-w-control shrink-0 place-items-center rounded-control text-fg" aria-label="Back to Tonalité" title="Back to Tonalité"><Icon name="back" class="size-[18px]" /></a>
+	<a href={back} class="grid min-h-control min-w-control shrink-0 place-items-center rounded-control text-fg" aria-label={backLabel(back)} title={backLabel(back)}><Icon name="back" class="size-[18px]" /></a>
 	<div class="min-w-0 flex-1">
 		<p class="truncate text-sm leading-5 text-fg" title={ed.meta ? `${ed.meta.fileName} · ${cameraLine(ed.meta.info)}` : undefined}>
 			{ed.meta?.fileName ?? ''}{#if ed.session.copy}<span class="text-fg-2"> — {ed.session.copy.name}</span>{/if}

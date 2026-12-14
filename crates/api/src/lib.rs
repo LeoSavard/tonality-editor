@@ -36,6 +36,8 @@ pub mod signin;
 #[cfg(feature = "film")]
 pub mod stocks;
 pub mod store;
+#[cfg(feature = "video")]
+pub mod video;
 
 use anyhow::Result;
 use axum::{
@@ -70,15 +72,27 @@ pub struct App {
     /// Paired phones (module `devices`): failed attempts and last uses, in memory.
     #[cfg(feature = "devices")]
     pub devices: devices::Devices,
+    /// The footage this server reads (module `video`).
+    #[cfg(feature = "video")]
+    pub video: tonality_video::library::Library,
 }
 
 impl App {
-    pub fn new(config: Config) -> Result<Arc<Self>> {
+    pub fn new(#[allow(unused_mut)] mut config: Config) -> Result<Arc<Self>> {
+        // The stills a clip's grade is made on (module `video`): a root of the server's own.
+        #[cfg(feature = "video")]
+        {
+            let root = video::stills_root(&config);
+            std::fs::create_dir_all(&root.mount)?;
+            config.roots.push(root);
+        }
         let store = Store::new(config.server.state_dir.clone())?;
         #[cfg(feature = "immich")]
         let signin = signin::SignIn::new(&config.immich, &config.server.state_dir)?;
         #[cfg(feature = "devices")]
         let devices = devices::Devices::new(&config.server.state_dir)?;
+        #[cfg(feature = "video")]
+        let video = video::library(&config)?;
         Ok(Arc::new(Self {
             config,
             http: reqwest::Client::new(),
@@ -88,6 +102,8 @@ impl App {
             signin,
             #[cfg(feature = "devices")]
             devices,
+            #[cfg(feature = "video")]
+            video,
         }))
     }
 
@@ -499,6 +515,8 @@ pub const MODULES: &[&str] = &[
     "depth",
     #[cfg(feature = "devices")]
     "devices",
+    #[cfg(feature = "video")]
+    "video",
 ];
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
@@ -1179,6 +1197,31 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
                 .layer(axum::extract::DefaultBodyLimit::disable()),
         )
         .route("/api/device/footage/take", get(footage::take));
+    // Video: the footage, each clip's edit, its poster, preview and render.
+    #[cfg(feature = "video")]
+    let api = api
+        .route("/api/video/clips", get(video::list))
+        .route("/api/video/clips/{key}", get(video::one))
+        .route(
+            "/api/video/clips/{key}/edit",
+            axum::routing::put(video::put_edit),
+        )
+        .route("/api/video/clips/{key}/poster", get(video::poster))
+        .route(
+            "/api/video/clips/{key}/still",
+            axum::routing::post(video::still),
+        )
+        .route(
+            "/api/video/clips/{key}/proxy",
+            axum::routing::post(video::proxy),
+        )
+        .route("/api/video/clips/{key}/proxy.mp4", get(video::proxy_file))
+        .route("/api/video/clips/{key}/source", get(video::source))
+        .route(
+            "/api/video/clips/{key}/render",
+            axum::routing::post(video::render),
+        )
+        .route("/api/video/renders/{id}/file", get(video::render_file));
     api
 }
 
@@ -1260,6 +1303,10 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
                     tower_http::compression::predicate::SizeAbove::new(1024).and(
                         tower_http::compression::predicate::NotForContentType::new(
                             "text/event-stream",
+                        )
+                        // A film is compressed already, and sought by ranges a compressed body can't answer.
+                        .and(
+                            tower_http::compression::predicate::NotForContentType::new("video/"),
                         ),
                     ),
                 ),
@@ -1341,7 +1388,8 @@ mod tests {
             feature = "immich",
             feature = "masks",
             feature = "depth",
-            feature = "devices"
+            feature = "devices",
+            feature = "video"
         )))]
         assert!(MODULES.is_empty(), "the core build answers an empty list");
         let out = with_modules(serde_json::json!({ "gpu": true, "adapter": null }), MODULES);

@@ -23,6 +23,10 @@ pub struct Config {
     #[cfg(feature = "devices")]
     #[serde(default)]
     pub devices: crate::devices::DevicesConfig,
+    /// Footage read from folders (module `video`). Without the module, `[video]` is ignored.
+    #[cfg(feature = "video")]
+    #[serde(default)]
+    pub video: crate::video::VideoConfig,
 }
 
 /// The lensfun database, fetched for lenses whose files carry no correction (DESIGN.md §15). Not shipped in

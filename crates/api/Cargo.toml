@@ -31,8 +31,15 @@ depth = ["masks"]
 # calls is under `/api/device/`, which a login proxy can let through. The QR code for pairing is drawn here. Footage
 # is filed in the videos folder by a storage template (`tonality-template`), as a root's photos are.
 devices = ["dep:sha2", "dep:qrcodegen", "dep:rustix", "dep:tonality-template"]
+# Video (docs/VIDEO.md): `/api/video`, the footage of `[video] folders` and the phone's videos folder, read only; a
+# clip's own edit (length, angle, sound, grade), its poster, preview and render, which the worker makes with ffmpeg.
+video = ["dep:tonality-video", "dep:tower"]
 
 [dependencies]
+# Footage: probing, keys, a clip's edit (module `video`).
+tonality-video = { workspace = true, optional = true }
+# A film served with ranges (module `video`), as the tests already call a router.
+tower = { version = "0.5", features = ["util"], optional = true }
 # Sealing the Immich API keys kept for sessions (module `immich`).
 chacha20poly1305 = { workspace = true, optional = true }
 # Storage templates (modules `intake`, `immich`, `devices`): where an uploaded photo or a take is filed; finding a

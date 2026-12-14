@@ -1,0 +1,646 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! Module `video` (docs/VIDEO.md): a clip's frames through the photo editor's develop. The api knows the clips and
+//! their edits (`tonality_video`); it sends each request here with the clip's path and probe, as it does a photo's.
+//!
+//! - **A poster**: one frame at the clip's grade, SDR, a JPEG (`/v1/video/poster`).
+//! - **A proxy**: what the browser plays, made in the background, one at a time (`/v1/video/proxy`).
+//! - **A render**: every frame from the clip's in to its out, turned, through the develop for an HLG screen's
+//!   headroom, the grade's crop and straighten, back to HLG, into a 10-bit AV1 film with its sound
+//!   (`/v1/video/render`); progress as an export's, the film in the outbox, served with ranges.
+//!
+//! A grade is a photo's edit with every effect a photo has except the ML module's: one needing a model's mask or
+//! depth is refused, naming what it needs, whatever this build has (docs/VIDEO.md, "Not in a video grade").
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use anyhow::{Result, bail};
+use axum::Json;
+use axum::extract::{Path as UrlPath, Request, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc::UnboundedSender as Sender;
+use tonality_color::needs::Need;
+use tonality_color::{DisplaySpace, EditParams};
+use tonality_engine::video::VideoParams;
+use tonality_video::edit::ClipEdit;
+use tonality_video::ffmpeg::{FrameReader, FrameWriter};
+use tonality_video::media::{self, Clip, Colour};
+use tonality_video::transfer;
+
+use crate::Worker;
+use crate::export::{Kit, Progress, Rendering};
+
+/// The modules whose effects a video grade can't have: they come from models (docs/VIDEO.md).
+pub const NOT_IN_A_GRADE: &[&str] = &["masks", "depth"];
+
+/// A clip, as the api sends it: where it is, what it is, and its edit.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipRequest {
+    pub path: PathBuf,
+    pub clip: Clip,
+    #[serde(default)]
+    pub edit: ClipEdit,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PosterRequest {
+    #[serde(flatten)]
+    pub clip: ClipRequest,
+    /// Seconds into the file; the clip's in point when absent.
+    pub at: Option<f64>,
+    #[serde(default = "poster_edge")]
+    pub long_edge: u32,
+}
+
+fn poster_edge() -> u32 {
+    480
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenderRequest {
+    pub job_id: String,
+    pub file_name: String,
+    #[serde(flatten)]
+    pub clip: ClipRequest,
+}
+
+/// A frame kept for the clip's grade (`/v1/video/still`): `out`, a PNG the api names, in a folder it makes a root.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StillRequest {
+    #[serde(flatten)]
+    pub clip: ClipRequest,
+    /// Seconds into the file.
+    pub at: f64,
+    pub out: PathBuf,
+}
+
+/// Where a clip's proxy stands.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum Proxy {
+    Queued,
+    Making {
+        progress: f64,
+    },
+    Ready,
+    Failed {
+        error: String,
+    },
+    /// What can't have one yet (ProRes RAW, a colour not known).
+    None {
+        reason: String,
+    },
+}
+
+/// The proxies being made, by clip key; one at a time.
+#[derive(Default)]
+pub struct Proxies {
+    states: Mutex<HashMap<String, Proxy>>,
+    turn: tokio::sync::Mutex<()>,
+}
+
+/// The colour of a linear Rec. 2020 picture, as a developed photo's: what a frame is once `VideoPass::to_linear` has
+/// read it.
+fn rec2020() -> tonality_color::camera::CameraColor {
+    tonality_color::camera::CameraColor {
+        as_shot_mul: [1.0, 1.0, 1.0],
+        calibrations: vec![tonality_color::camera::Calibration {
+            temperature_k: 6504.0,
+            xyz_to_camera: tonality_color::mat::XYZ_TO_REC2020,
+        }],
+        baseline_exposure: None,
+        profile: None,
+    }
+}
+
+const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+/// The input pass's uniform for a clip, or why it can't be read yet.
+pub(crate) fn params_for(c: &Clip) -> Result<VideoParams> {
+    let Some(code) = transfer::code(c.colour) else {
+        bail!("{} footage isn't developed yet", c.colour.label());
+    };
+    let to_work = if c.colour == Colour::Sdr {
+        &transfer::BT709_TO_BT2020
+    } else {
+        &IDENTITY
+    };
+    Ok(VideoParams::new(code, to_work))
+}
+
+/// What a grade needs that a video can't have, or this build lacks; empty when it renders.
+pub fn missing(grade: &EditParams) -> Vec<Need> {
+    let mut out: Vec<Need> = grade
+        .needs()
+        .into_iter()
+        .filter(|n| matches!(n, Need::Module { name } if NOT_IN_A_GRADE.contains(&name.as_str())))
+        .collect();
+    for n in crate::needs::missing(grade) {
+        if !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+fn refuse(edit: &ClipEdit) -> Option<Response> {
+    let missing = missing(edit.grade.as_ref()?);
+    (!missing.is_empty()).then(|| {
+        (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "message": "This grade needs what a film can't have here (a model's mask or depth, or a module this \
+                            install lacks), so it isn't rendered.",
+                "missing": missing,
+            })),
+        )
+            .into_response()
+    })
+}
+
+/// A size of `size`'s shape whose long edge is at most `edge`, even both ways (what YUV 4:2:0 asks).
+fn fit(size: [u32; 2], edge: u32) -> [u32; 2] {
+    let long = size[0].max(size[1]).max(1);
+    let scale = (f64::from(edge) / f64::from(long)).min(1.0);
+    size.map(|v| (((f64::from(v) * scale).round() as u32) & !1).max(2))
+}
+
+/// One frame through the develop: linear in, `edit`'s grade (for `headroom`; 0 for SDR) in `display`, its crop and
+/// straighten. Without a grade, the frame as it came.
+struct Developer<'a> {
+    kit: &'a Kit,
+    rendering: Rendering,
+    grade: Option<EditParams>,
+    packed: Option<tonality_color::params::Packed>,
+    look: Option<crate::luts::Loaded>,
+    slide: Option<crate::stocks::Ready>,
+    masks: Vec<Option<wgpu::Texture>>,
+}
+
+impl<'a> Developer<'a> {
+    fn new(
+        kit: &'a Kit,
+        edit: &ClipEdit,
+        display: DisplaySpace,
+        headroom: f64,
+        size: [u32; 2],
+    ) -> Result<Self> {
+        let rendering = Rendering::developed(rec2020());
+        let grade = edit.grade.clone();
+        let packed = grade
+            .as_ref()
+            .map(|g| rendering.pack_for(g, display, headroom));
+        let look = match &grade {
+            Some(g) => crate::luts::for_edit(g, display)?,
+            None => None,
+        };
+        let slide = grade.as_ref().and_then(crate::stocks::slide_for_edit);
+        let masks = match &grade {
+            Some(g) => rendering.mask_textures(kit, g, &[], 0, size),
+            None => Vec::new(),
+        };
+        Ok(Self {
+            kit,
+            rendering,
+            grade,
+            packed,
+            look,
+            slide,
+            masks,
+        })
+    }
+
+    fn develop(&self, mut source: wgpu::Texture) -> Result<wgpu::Texture> {
+        let (Some(grade), Some(packed)) = (&self.grade, &self.packed) else {
+            return Ok(source);
+        };
+        let kit = self.kit;
+        if let Some(retouched) = crate::export::retouch(kit, &self.rendering, grade, &source, 0) {
+            source = retouched;
+        }
+        let settings = crate::export::detail_settings(grade);
+        if !settings.is_noop() {
+            let noise = kit.detail.noise(&kit.gpu, &source)?;
+            let frame = [0.0, 0.0, source.width() as f32, source.height() as f32];
+            let layer_masks = tonality_engine::detail::DetailMasks {
+                textures: self.masks.iter().map(Option::as_ref).collect(),
+                frame,
+            };
+            source = kit
+                .detail
+                .apply(&kit.gpu, source, &noise, &settings, Some(&layer_masks));
+        }
+        let developed = kit.develop.render(
+            &kit.gpu,
+            &source,
+            &packed.uniform,
+            &packed.lut,
+            &crate::export::masks_for(
+                packed,
+                &self.masks,
+                [0.0; 4],
+                self.look.as_ref(),
+                self.slide.as_ref(),
+            ),
+        )?;
+        Ok(match self.rendering.warp(kit, grade, &developed, 0) {
+            Some(warped) => warped,
+            None => developed,
+        })
+    }
+
+    /// The picture's size once developed: the grade's crop and straighten change it.
+    fn output_size(&self, size: [u32; 2]) -> [u32; 2] {
+        match self
+            .grade
+            .as_ref()
+            .and_then(|g| g.geometry.as_ref())
+            .filter(|g| !g.is_identity())
+        {
+            Some(g) => tonality_color::geometry::output_size(g, size),
+            None => size,
+        }
+    }
+}
+
+/// A poster: the frame at `at` (the clip's in point when absent), graded, SDR in sRGB, as a JPEG.
+pub fn poster(kit: &Kit, req: &PosterRequest) -> Result<Vec<u8>> {
+    let c = &req.clip.clip;
+    let edit = &req.clip.edit;
+    let params = params_for(c)?;
+    let size = fit(
+        edit.turned([c.width, c.height]),
+        req.long_edge.clamp(64, 4096),
+    );
+    let at = req.at.unwrap_or(edit.in_s);
+    let frame = FrameReader::frame_at(&req.clip.path, c, edit, at, size)?;
+    let linear = kit.video.to_linear(&kit.gpu, &frame, size, &params)?;
+    // A clip as it came is developed at the defaults, which shows a developed picture as it is, for sRGB.
+    let graded = ClipEdit {
+        grade: Some(edit.grade.clone().unwrap_or_default()),
+        ..edit.clone()
+    };
+    let out = Developer::new(kit, &graded, DisplaySpace::Srgb, 0.0, size)?.develop(linear)?;
+    let img = tonality_engine::read_rgba16(&kit.gpu, &out)?;
+    crate::export::jpeg_bytes(&img, 85, DisplaySpace::Srgb)
+}
+
+/// The frame at `at`, turned as the clip is and not graded, as the light a render develops (`VideoPass::to_linear`),
+/// kept as a 16-bit PNG in PQ with its `cICP` (BT.2020, PQ): `SourceSpace::Rec2100Pq`, which the photo editor opens as
+/// any developed photo. Answers the still's size.
+pub fn still(kit: &Kit, req: &StillRequest) -> Result<[u32; 2]> {
+    let c = &req.clip.clip;
+    let turned = ClipEdit {
+        turns: req.clip.edit.turns,
+        ..ClipEdit::default()
+    };
+    let params = params_for(c)?;
+    let size = fit(turned.turned([c.width, c.height]), 8192);
+    let frame = FrameReader::frame_at(&req.clip.path, c, &turned, req.at, size)?;
+    let linear = kit.video.to_linear(&kit.gpu, &frame, size, &params)?;
+    let img = tonality_engine::read_rgba16(&kit.gpu, &linear)?;
+    let tmp = req.out.with_extension("png.part");
+    write_pq_png(&img, &tmp)?;
+    std::fs::rename(&tmp, &req.out)?;
+    Ok(size)
+}
+
+/// Linear Rec. 2020 light (1 the reference white) as a 16-bit RGB PNG in PQ, tagged by its `cICP` chunk.
+pub fn write_pq_png(img: &tonality_engine::RgbaF32, path: &Path) -> Result<()> {
+    let mut data = Vec::with_capacity(img.width as usize * img.height as usize * 6);
+    for px in img.data.as_chunks::<4>().0 {
+        for &v in &px[..3] {
+            let e = transfer::linear_to_pq(f64::from(v));
+            data.extend_from_slice(&((e * 65535.0).round() as u16).to_be_bytes());
+        }
+    }
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut enc = png::Encoder::new(file, img.width, img.height);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Sixteen);
+    enc.set_compression(png::Compression::Fast);
+    let mut w = enc.write_header()?;
+    // cICP (PNG 3rd edition): BT.2020 primaries, PQ, RGB (no matrix), full range.
+    w.write_chunk(png::chunk::ChunkType(*b"cICP"), &[9, 16, 0, 1])?;
+    w.write_image_data(&data)?;
+    w.finish()?;
+    Ok(())
+}
+
+/// A clip rendered: every frame from its in to its out, through its grade for an HLG screen, into the outbox.
+pub fn render(
+    kit: &Kit,
+    req: &RenderRequest,
+    outbox: &Path,
+    tx: &Sender<Progress>,
+) -> Result<Progress> {
+    let c = &req.clip.clip;
+    let edit = &req.clip.edit;
+    let params = params_for(c)?;
+    let stage = |name: &str, overall: f32| {
+        let _ = tx.send(Progress::Stage {
+            stage: name.into(),
+            overall,
+        });
+    };
+    stage("decode", 0.01);
+    let size = fit(edit.turned([c.width, c.height]), 8192);
+    let developer = Developer::new(
+        kit,
+        edit,
+        DisplaySpace::Rec2020,
+        transfer::HLG_HEADROOM,
+        size,
+    )?;
+    let out_size = developer.output_size(size).map(|v| (v & !1).max(2));
+    let dir = outbox.join(&req.job_id);
+    std::fs::create_dir_all(&dir)?;
+    let out = dir.join(&req.file_name);
+    let tmp = dir.join(format!(".{}.tmp", req.file_name));
+    let mut reader = FrameReader::open(&req.clip.path, c, edit, size)?;
+    let mut writer = FrameWriter::create(&tmp, out_size, c, &req.clip.path, edit)?;
+    let (num, den) = tonality_video::ffmpeg::rate(c);
+    let total = (edit.length(c.duration) * f64::from(num) / f64::from(den)).max(1.0);
+    while let Some(frame) = reader.read_frame()? {
+        let linear = kit.video.to_linear(&kit.gpu, frame, size, &params)?;
+        let developed = developer.develop(linear)?;
+        let mut hlg = kit.video.to_hlg(&kit.gpu, &developed)?;
+        if [developed.width(), developed.height()] != out_size {
+            hlg = crop_even(&hlg, [developed.width(), developed.height()], out_size);
+        }
+        writer.write(&hlg)?;
+        if writer.frames % 12 == 0 {
+            stage(
+                "frames",
+                (0.02 + 0.95 * writer.frames as f64 / total).min(0.97) as f32,
+            );
+        }
+    }
+    reader.finish()?;
+    let frames = writer.frames;
+    stage("encode", 0.98);
+    writer.finish()?;
+    if frames == 0 {
+        bail!("the clip has no frames between its in and its out");
+    }
+    std::fs::rename(&tmp, &out)?;
+    Ok(Progress::Done {
+        file: req.file_name.clone(),
+        sha1: tonality_xmp::sha1_file(&out)?,
+        bytes: std::fs::metadata(&out)?.len(),
+        width: out_size[0],
+        height: out_size[1],
+    })
+}
+
+/// The top left `to` of a `from`-sized rgba64le frame: an odd crop made even for YUV 4:2:0.
+fn crop_even(frame: &[u8], from: [u32; 2], to: [u32; 2]) -> Vec<u8> {
+    let row = from[0] as usize * 8;
+    (0..to[1] as usize)
+        .flat_map(|y| frame[y * row..y * row + to[0] as usize * 8].iter().copied())
+        .collect()
+}
+
+fn cache_dir(w: &Worker, kind: &str) -> PathBuf {
+    w.cache.join("video").join(kind)
+}
+
+fn proxy_path(w: &Worker, key: &str) -> PathBuf {
+    cache_dir(w, "proxies").join(format!("{key}.mp4"))
+}
+
+fn no_gpu() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        "This worker has no GPU; video needs one.",
+    )
+        .into_response()
+}
+
+fn failed(e: anyhow::Error) -> Response {
+    (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response()
+}
+
+/// `POST /v1/video/poster`: a frame at the clip's grade, a JPEG, cached by everything that makes it.
+pub async fn poster_handler(
+    State(w): State<Arc<Worker>>,
+    Json(req): Json<PosterRequest>,
+) -> Response {
+    if let Some(refused) = refuse(&req.clip.edit) {
+        return refused;
+    }
+    let Some(kit) = w.gpu.clone() else {
+        return no_gpu();
+    };
+    let id = {
+        use sha1::Digest;
+        let mut h = sha1::Sha1::new();
+        h.update(req.clip.clip.key.as_bytes());
+        h.update(serde_json::to_vec(&req.clip.edit).unwrap_or_default());
+        h.update(format!("{:?}{}", req.at, req.long_edge));
+        hex::encode(h.finalize())
+    };
+    let cached = cache_dir(&w, "posters").join(format!("{id}.jpg"));
+    if let Ok(bytes) = tokio::fs::read(&cached).await {
+        return ([("content-type", "image/jpeg")], bytes).into_response();
+    }
+    let _slot = w.export_slot.acquire().await;
+    match tokio::task::spawn_blocking(move || poster(&kit, &req)).await {
+        Ok(Ok(bytes)) => {
+            if let Some(dir) = cached.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&cached, &bytes);
+            ([("content-type", "image/jpeg")], bytes).into_response()
+        }
+        Ok(Err(e)) => failed(e),
+        Err(e) => failed(e.into()),
+    }
+}
+
+/// `POST /v1/video/proxy`: where the clip's proxy stands, starting it when there is none.
+pub async fn proxy_handler(State(w): State<Arc<Worker>>, Json(req): Json<ClipRequest>) -> Response {
+    let key = req.clip.key.clone();
+    if !media::is_key(&key) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if !req.clip.colour.proxyable() {
+        return Json(Proxy::None {
+            reason: format!("{} footage has no preview yet", req.clip.colour.label()),
+        })
+        .into_response();
+    }
+    if proxy_path(&w, &key).exists() {
+        return Json(Proxy::Ready).into_response();
+    }
+    {
+        let mut states = w.proxies.states.lock().unwrap();
+        match states.get(&key) {
+            Some(p @ (Proxy::Queued | Proxy::Making { .. })) => {
+                return Json(p.clone()).into_response();
+            }
+            _ => {
+                states.insert(key.clone(), Proxy::Queued);
+            }
+        }
+    }
+    let w2 = w.clone();
+    tokio::spawn(async move {
+        let _turn = w2.proxies.turn.lock().await;
+        let out = proxy_path(&w2, &key);
+        let tmp = out.with_extension("mp4.part");
+        let set = |p: Proxy| {
+            w2.proxies.states.lock().unwrap().insert(key.clone(), p);
+        };
+        set(Proxy::Making { progress: 0.0 });
+        let made = async {
+            tokio::fs::create_dir_all(cache_dir(&w2, "proxies")).await?;
+            let args = media::proxy_args(&req.clip, &req.path, &tmp);
+            tonality_video::ffmpeg::run(args, req.clip.duration, |p| {
+                set(Proxy::Making { progress: p })
+            })
+            .await?;
+            tokio::fs::rename(&tmp, &out).await?;
+            anyhow::Ok(())
+        }
+        .await;
+        match made {
+            Ok(()) => set(Proxy::Ready),
+            Err(e) => {
+                tracing::warn!("proxy {}: {e:#}", req.clip.rel);
+                let _ = tokio::fs::remove_file(&tmp).await;
+                set(Proxy::Failed {
+                    error: format!("{e:#}"),
+                });
+            }
+        }
+    });
+    Json(Proxy::Queued).into_response()
+}
+
+/// A file, with ranges, as a film needs to be played and sought.
+async fn serve(path: PathBuf, content_type: &'static str, req: Request) -> Response {
+    use tower::ServiceExt;
+    if !path.is_file() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match tower_http::services::ServeFile::new_with_mime(path, &content_type.parse().unwrap())
+        .oneshot(req)
+        .await
+    {
+        Ok(r) => r.into_response(),
+        Err(never) => match never {},
+    }
+}
+
+/// `GET /v1/video/proxy/{key}`: the proxy, with ranges.
+pub async fn proxy_file(
+    State(w): State<Arc<Worker>>,
+    UrlPath(key): UrlPath<String>,
+    req: Request,
+) -> Response {
+    if !media::is_key(&key) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    serve(proxy_path(&w, &key), "video/mp4", req).await
+}
+
+/// `GET /v1/video/outbox/{job}/{file}`: a rendered film, with ranges.
+pub async fn outbox_file(
+    State(w): State<Arc<Worker>>,
+    UrlPath((job, file)): UrlPath<(String, String)>,
+    req: Request,
+) -> Response {
+    let Some(dir) = crate::outbox_dir(&w, &job) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if file.contains('/') || file.starts_with('.') {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    serve(dir.join(file), "video/mp4", req).await
+}
+
+/// `POST /v1/video/still`: the frame kept for the clip's grade, as `still` writes it; answers its size.
+pub async fn still_handler(
+    State(w): State<Arc<Worker>>,
+    Json(req): Json<StillRequest>,
+) -> Response {
+    let Some(kit) = w.gpu.clone() else {
+        return no_gpu();
+    };
+    if req.out.extension().and_then(|e| e.to_str()) != Some("png") || !req.at.is_finite() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let _slot = w.export_slot.acquire().await;
+    match tokio::task::spawn_blocking(move || still(&kit, &req)).await {
+        Ok(Ok([width, height])) => {
+            Json(serde_json::json!({ "width": width, "height": height })).into_response()
+        }
+        Ok(Err(e)) => failed(e),
+        Err(e) => failed(e.into()),
+    }
+}
+
+/// `POST /v1/video/render`: the clip rendered into the outbox, its progress streamed as an export's.
+pub async fn render_handler(
+    State(w): State<Arc<Worker>>,
+    Json(req): Json<RenderRequest>,
+) -> Response {
+    if let Some(refused) = refuse(&req.clip.edit) {
+        return refused;
+    }
+    let Some(kit) = w.gpu.clone() else {
+        return no_gpu();
+    };
+    if crate::outbox_dir(&w, &req.job_id).is_none()
+        || req.file_name.contains('/')
+        || req.file_name.starts_with('.')
+    {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Progress>();
+    let w2 = w.clone();
+    tokio::spawn(async move {
+        // The GPU is shared with photos: one render at a time, as an export.
+        let _slot = w2.export_slot.acquire().await;
+        let outbox = w2.cache.join("outbox");
+        let tx2 = tx.clone();
+        let result = tokio::task::spawn_blocking(move || render(&kit, &req, &outbox, &tx2)).await;
+        let last = match result {
+            Ok(Ok(done)) => done,
+            Ok(Err(e)) => Progress::Failed {
+                message: format!("{e:#}"),
+            },
+            Err(e) => Progress::Failed {
+                message: format!("render crashed: {e}"),
+            },
+        };
+        if let Progress::Failed { message } = &last {
+            tracing::error!("video render failed: {message}");
+        }
+        let _ = tx.send(last);
+    });
+    use futures_util::StreamExt;
+    let lines = tokio_stream::wrappers::UnboundedReceiverStream::new(rx)
+        .map(|p| Ok::<_, std::convert::Infallible>(serde_json::to_string(&p).unwrap() + "\n"));
+    (
+        [("content-type", "application/x-ndjson")],
+        axum::body::Body::from_stream(lines),
+    )
+        .into_response()
+}
+
+/// What this worker can do with video, for `/v1/capabilities`.
+pub fn capabilities() -> serde_json::Value {
+    static FFMPEG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let ffmpeg = *FFMPEG.get_or_init(tonality_video::ffmpeg::available);
+    serde_json::json!({ "ffmpeg": ffmpeg })
+}

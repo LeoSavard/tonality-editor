@@ -41,6 +41,8 @@ pub mod needs;
 pub mod overlays;
 #[cfg(feature = "film")]
 pub mod stocks;
+#[cfg(feature = "video")]
+pub mod video;
 /// Without the `film` module there is no stock to load: an edit naming one keeps it and renders without it
 /// (docs/MODULES.md).
 #[cfg(not(feature = "film"))]
@@ -157,6 +159,9 @@ pub struct Worker {
     /// without it.
     #[cfg(feature = "masks")]
     ml: Option<Arc<ml::Ml>>,
+    /// Clips' proxies being made (module `video`).
+    #[cfg(feature = "video")]
+    proxies: video::Proxies,
 }
 
 /// What this worker provides beyond the core when it packs an edit (`tonality_color::params::Provided`).
@@ -246,6 +251,8 @@ impl Worker {
             let retouch = tonality_engine::retouch::RetouchPass::new(&gpu)?;
             #[cfg(feature = "depth")]
             let depth = tonality_engine::depth::DepthPass::new(&gpu)?;
+            #[cfg(feature = "video")]
+            let video = tonality_engine::video::VideoPass::new(&gpu)?;
             Ok(export::Kit {
                 gpu,
                 ingest,
@@ -257,6 +264,8 @@ impl Worker {
                 retouch,
                 #[cfg(feature = "depth")]
                 depth,
+                #[cfg(feature = "video")]
+                video,
                 lensfun: lensfun.clone(),
             })
         });
@@ -294,6 +303,8 @@ impl Worker {
             #[cfg(feature = "masks")]
             // Warmed in the background when the models changed since the last start (`Ml::warm_in_background`).
             ml: ml::Ml::discover(&cache_for_ml).map(Arc::new).inspect(|ml| ml.warm_in_background()),
+            #[cfg(feature = "video")]
+            proxies: Default::default(),
         }))
     }
 
@@ -1270,6 +1281,14 @@ pub fn router(worker: Arc<Worker>) -> Router {
             .delete(lut_delete)
             .layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
     );
+    #[cfg(feature = "video")]
+    let routes = routes
+        .route("/v1/video/poster", post(video::poster_handler))
+        .route("/v1/video/proxy", post(video::proxy_handler))
+        .route("/v1/video/proxy/{key}", get(video::proxy_file))
+        .route("/v1/video/render", post(video::render_handler))
+        .route("/v1/video/still", post(video::still_handler))
+        .route("/v1/video/outbox/{job}/{file}", get(video::outbox_file));
     routes.with_state(worker)
 }
 
@@ -1353,8 +1372,15 @@ async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
     let models = w.gpu.is_some() && w.ml.is_some();
     #[cfg(not(feature = "masks"))]
     let models = false;
-    Json(serde_json::json!({ "gpu": w.gpu.is_some(), "adapter": adapter, "models": models }))
-        .into_response()
+    #[allow(unused_mut)]
+    let mut caps =
+        serde_json::json!({ "gpu": w.gpu.is_some(), "adapter": adapter, "models": models });
+    // `video`: ffmpeg is here, with the AV1 encoder a render needs (module `video`).
+    #[cfg(feature = "video")]
+    {
+        caps["video"] = video::capabilities();
+    }
+    Json(caps).into_response()
 }
 
 /// Each model Tonalité can run and where this server stands with it (`models::status`; module `masks`).
@@ -1694,6 +1720,169 @@ mod tests {
         assert!(
             (contrast[0] - base[0]).abs() < 2e-3 && (contrast[63] - base[63]).abs() < 2e-3,
             "with its ends fixed"
+        );
+    }
+
+    /// Module `video`, end to end on a clip ffmpeg makes: a graded render, turned and cut, is an HLG film of the
+    /// turned size and the cut's length with its sound; its poster is a JPEG; a grade with depth effects is refused.
+    #[cfg(feature = "video")]
+    #[tokio::test]
+    async fn a_clip_renders_through_its_grade() {
+        use tonality_video::edit::ClipEdit;
+        use tonality_video::media::{self, Colour};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("clip.mp4");
+        let made = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=320x180:rate=30:duration=2")
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=2"])
+            .args([
+                "-vf",
+                &format!(
+                    "format=yuv420p10le,setparams={}",
+                    Colour::Hlg.tags(false).unwrap()
+                ),
+            ])
+            .args([
+                "-c:v",
+                "libsvtav1",
+                "-preset",
+                "12",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
+            .arg(&src)
+            .env("SVT_LOG", "1")
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let clip = media::probe(&src, 0, "clip.mp4", media::key(&src).unwrap()).unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let mut grade = tonality_color::EditParams::default();
+        grade.exposure.ev = 0.5;
+        grade.saturation = 30.0;
+        let edit = ClipEdit {
+            in_s: 0.5,
+            out_s: Some(1.5),
+            turns: 1,
+            grade: Some(grade.clone()),
+            ..Default::default()
+        };
+        let req = video::RenderRequest {
+            job_id: "0123456789abcdef0123456789abcdef".into(),
+            file_name: "clip-graded.mp4".into(),
+            clip: video::ClipRequest {
+                path: src.clone(),
+                clip: clip.clone(),
+                edit: edit.clone(),
+            },
+        };
+        let outbox = tmp.path().join("cache/outbox");
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (k2, o2) = (kit.clone(), outbox.clone());
+        let done = tokio::task::spawn_blocking(move || video::render(&k2, &req, &o2, &tx))
+            .await
+            .unwrap()
+            .unwrap();
+        let mut stages = 0;
+        while rx.try_recv().is_ok() {
+            stages += 1;
+        }
+        assert!(stages >= 3, "progress was reported ({stages})");
+        let export::Progress::Done { width, height, .. } = done else {
+            panic!("{done:?}")
+        };
+        assert_eq!((width, height), (180, 320));
+        let film = outbox.join("0123456789abcdef0123456789abcdef/clip-graded.mp4");
+        let probed = media::probe(&film, 0, "f", "k".into()).unwrap();
+        assert_eq!(
+            (probed.colour, probed.width, probed.height, probed.has_audio),
+            (Colour::Hlg, 180, 320, true)
+        );
+        assert!((probed.duration - 1.0).abs() < 0.1, "{}", probed.duration);
+
+        // The grade's still: the frame turned, not graded, the light a render develops, as a PQ PNG that decodes
+        // back to that light.
+        let out = tmp.path().join("still.png");
+        let still = video::StillRequest {
+            clip: video::ClipRequest {
+                path: src.clone(),
+                clip: clip.clone(),
+                edit: edit.clone(),
+            },
+            at: 0.5,
+            out: out.clone(),
+        };
+        let k3 = kit.clone();
+        let size = tokio::task::spawn_blocking(move || video::still(&k3, &still))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(size, [180, 320]);
+        let space = tonality_raw::decoded::png_cicp_space(&out);
+        assert_eq!(space, Some(tonality_raw::SourceSpace::Rec2100Pq));
+        let kept = tonality_raw::decoded::decode(&out, 0, space.unwrap()).unwrap();
+        let turned = ClipEdit {
+            turns: 1,
+            ..Default::default()
+        };
+        let frame =
+            tonality_video::ffmpeg::FrameReader::frame_at(&src, &clip, &turned, 0.5, size).unwrap();
+        let params = video::params_for(&clip).unwrap();
+        let seen = kit
+            .video
+            .to_linear(&kit.gpu, &frame, size, &params)
+            .unwrap();
+        let seen = tonality_engine::read_rgba16(&kit.gpu, &seen).unwrap();
+        let (mut worst, mut sum) = (0f32, 0f32);
+        for (a, b) in kept
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(seen.data.as_chunks::<4>().0)
+        {
+            for i in 0..3 {
+                let d = (a[i] - b[i]).abs() / (b[i].abs() + 0.01);
+                worst = worst.max(d);
+                sum += d;
+            }
+        }
+        let mean = sum / (kept.rgba.len() / 4 * 3) as f32;
+        assert!(
+            mean < 2e-3 && worst < 2e-2,
+            "the still is the render's light: mean {mean}, worst {worst}"
+        );
+
+        let poster = video::PosterRequest {
+            clip: video::ClipRequest {
+                path: src.clone(),
+                clip: clip.clone(),
+                edit,
+            },
+            at: None,
+            long_edge: 160,
+        };
+        let jpeg = tokio::task::spawn_blocking(move || video::poster(&kit, &poster))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&jpeg[..2], &[0xff, 0xd8]);
+
+        grade.haze = 20.0;
+        assert!(
+            video::missing(&grade).contains(&tonality_color::needs::Need::Module {
+                name: "depth".into()
+            }),
+            "depth effects are not in a video grade, whatever the build"
         );
     }
 

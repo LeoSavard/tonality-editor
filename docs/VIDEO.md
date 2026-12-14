@@ -72,8 +72,9 @@ the server can't render refuses the job, as above.
 
 ## The pipeline of a frame
 
-ffmpeg decodes the clip to 16-bit RGB in its own transfer and primaries (`-pix_fmt rgb48le`, the frame's matrix
-undone by ffmpeg). On the GPU, a WGSL pass takes it to the working space (linear Rec. 2020, 1 the reference white:
+ffmpeg decodes the clip to 16-bit RGBA in its own transfer and primaries (`rgba64le`, the frame's matrix and range
+undone by ffmpeg's `scale` with both named, never guessed; `-noautorotate`, the clip's quarter turns by `transpose`;
+a constant frame rate at the clip's own). On the GPU, a WGSL pass takes it to the working space (linear Rec. 2020, 1 the reference white:
 203 cd/m² for HLG and PQ as ITU-R BT.2408 places it, SDR white for BT.709); the develop runs as on an exported photo,
 with the grade's `EditParams` and the headroom of the output (1000 / 203 for HLG); a WGSL pass encodes HLG (BT.2100)
 back to 16-bit; ffmpeg encodes it with its colour tags and the sound. One frame at a time goes up and comes down: the
@@ -84,10 +85,14 @@ Encoders: AV1 (SVT-AV1, BSD) 10-bit in every video build; HEVC 10-bit on the GPU
 
 ## ffmpeg in the image
 
-A separate program, never linked (ONE-SERVER.md, "Licensing, carried over"). The image builds ffmpeg from its
-release, pinned by SHA-256, as LGPL: no `--enable-gpl`, no `--enable-nonfree`, no x264 or x265. With it: dav1d and
-SVT-AV1 (BSD), the NVIDIA codec headers (MIT) and VA-API (MIT). Its licence goes in `/usr/share/doc/tonality/`. Only a
-build with `video` has it; the core image is unchanged. The dev image takes Debian's ffmpeg, for development only.
+A separate program, never linked (ONE-SERVER.md, "Licensing, carried over"). The image builds ffmpeg 7.1.3 from its
+release, pinned by SHA-256 (its signature checked against FFmpeg's release key when the pin was taken), as LGPL: no
+`--enable-gpl`, no `--enable-nonfree`, no x264 or x265, and the build stops if its configuration says otherwise. With
+it: dav1d and SVT-AV1 (BSD), Debian's; `--disable-autodetect`, so nothing else is picked up. Its licence goes in
+`/usr/share/doc/tonality/ffmpeg/`. Only a build with `video` has it (`--build-arg VIDEO=1`, which the installer passes
+with the module; the `ffmpeg-0` stage is empty); the core image is unchanged. The dev image takes Debian's ffmpeg,
+for development only. *Not yet:* the NVIDIA codec headers and VA-API, for encoding on the GPU (`video-formats`'s HEVC
+first).
 
 ## The pages
 
@@ -103,6 +108,13 @@ timeline** above the clips.
 **A clip**: the player, the clip's length (**Set in**, **Set out** at the playhead), **Rotate** (a quarter turn),
 **Sound** (Level, Mute), **Grade** (the frame under the playhead opened in the photo editor, as on the phone), and
 **Render** with its progress, then the movie to play or download. With `video-steady`, **Steady**.
+
+*Built in step 3.* The player plays the worker's AV1 preview (made once per clip, ≤ 1080p, by ranges), turned as the
+clip is; while paused, the graded frame under the playhead is drawn over it (the worker's poster, through the clip's
+edit). **Grade this frame** keeps the frame under the playhead as a still and opens it in the photo editor, whose way
+back is the clip; from then on the still's edit is the grade, read from its sidecar for each poster and render. A
+grade can also be a **Paste look** (a look copied in the photo editor, its sections onto the default edit) or a
+**preset**; **As it came** takes it off.
 
 **A timeline** (`video-editor`): the phone's page in the web's kit: the viewer, the storyline, Set in and Set out,
 Earlier, Remove, Later, Add a clip, Export, the exports.
@@ -120,7 +132,20 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
    override, all 43 are the same to the bit as before, and the browser's parity passes.
 3. **`tonality-video` and module `video`, the clip.** ffmpeg (probe, decode, encode), the frame pipeline above, a
    clip's edit and its render as a worker job, the routes, the Videos and clip pages, Home in two zones, ffmpeg in
-   both images.
+   both images. *Done.* The api's routes: `GET /api/video/clips` (a scan, then the list), `GET
+   /api/video/clips/{key}` (the clip and the person's edit), `PUT …/edit` (made sane, kept per person in the state
+   directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4`, `GET …/source`, `POST …/render` (a job answered
+   at `/api/exports/{id}` and its events, as an export's), `GET /api/video/renders/{id}/file` (`?download=1`). Films
+   are served by ranges and never compressed. The folders: `[video] folders`, and `[devices] videos`; the installer
+   asks for the first and mounts them read only at `/films/N`. The worker test renders a film ffmpeg makes;
+   `web/scripts/video-smoke.mjs` drives the pages.
+   - **3c, the grade's still.** *Done.* `POST /api/video/clips/{key}/still` keeps the frame, turned and not graded,
+     as the worker's `VideoPass::to_linear` sees it, in a 16-bit PNG in **PQ** with its `cICP` (9, 16, 0, 1): PQ
+     rather than HLG because PQ is a curve per channel, so the photo decoder's table reads it back exactly
+     (`SourceSpace::Rec2100Pq`, 203 cd/m² its 1), where HLG's system gamma mixes the channels. The worker's test
+     reads the still back within 0.2 % of the light a render develops. The stills are kept in `video/stills` in the
+     state directory, a root of its own ("Video stills") so their sidecars can be written; the clip's edit names its
+     still (`still`, an asset key) and the api reads the grade from that sidecar.
 4. **Developing a take.** `nle-shaders` and `nle-develop` with their history, as `tonality-capture`; the job, the
    phone's route, Develop on the Videos page.
 5. **The phone's offload.** The `/api/device/video/` routes above, and a pull request to tonalite-ios that documents

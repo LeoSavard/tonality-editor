@@ -1,0 +1,5 @@
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+# Video (module `video`), for video-smoke.mjs: a folder of films ffmpeg makes for the run (dev/release-check). Filled in
+# by dev/release-check.
+[video]
+folders = ["@DATA@/films"]

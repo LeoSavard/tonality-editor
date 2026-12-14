@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+// Video (module `video`, docs/VIDEO.md): Home in two zones, the Videos page, and a clip's page: its preview played,
+// its length set at the playhead, a quarter turn, its sound muted, then rendered, the movie played from the page and
+// served by ranges. The edit is put back as it came at the end.
+//
+//   node web/scripts/video-smoke.mjs <base-url> [clip name]
+//
+// Run inside the dev container with --network host, against `./dev/serve` with the module built in and a folder of
+// films in `[video] folders` (TONALITY_CONFIG). The clip is the first listed, or the one named.
+import { chromium } from 'playwright';
+
+const [base, wanted] = process.argv.slice(2);
+if (!base) throw new Error('usage: video-smoke.mjs <base-url> [clip name]');
+const steps = [];
+const check = (ok, what) => {
+	if (!ok) throw new Error(`failed: ${what}`);
+	steps.push(what);
+	console.log(`ok  ${what}`);
+};
+
+const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+let key;
+try {
+	const caps = await (await fetch(`${base}/api/capabilities`)).json();
+	check(caps.modules?.includes('video'), 'the server reports the module');
+	check(caps.video?.ffmpeg === true, 'and its worker has ffmpeg with SVT-AV1');
+
+	const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+	const failures = [];
+	page.on('pageerror', (e) => failures.push(e.message));
+	await page.goto(base, { waitUntil: 'networkidle' });
+	check(await page.getByRole('link', { name: /^Photos/ }).isVisible(), 'Home shows Photos');
+	await page.getByRole('link', { name: /^Videos/ }).click();
+	await page.waitForURL(/\/videos$/);
+	await page.getByRole('heading', { name: 'Clips' }).waitFor({ timeout: 60000 });
+	const tiles = page.locator('a[href^="/videos/"]');
+	const tile = wanted ? tiles.filter({ hasText: wanted }) : tiles.first();
+	check((await tiles.count()) > 0, `Videos lists the clips (${await tiles.count()})`);
+	await tile.click();
+	await page.waitForURL(/\/videos\/[0-9a-f]{40}$/);
+	key = page.url().split('/').pop();
+	const { clip } = await (await fetch(`${base}/api/video/clips/${key}`)).json();
+	check(clip.duration > 1, `the clip's page: ${clip.name}, ${clip.duration.toFixed(1)} s`);
+
+	await page.getByRole('button', { name: 'Play' }).and(page.locator(':not([disabled])')).waitFor({ timeout: 120000 });
+	check(true, 'its preview is made, and plays');
+	const video = page.locator('main video').first();
+	const ready = await video.evaluate((v) => new Promise((ok) => {
+		if (v.readyState >= 1) return ok(true);
+		v.addEventListener('loadedmetadata', () => ok(true), { once: true });
+		v.addEventListener('error', () => ok(false), { once: true });
+		setTimeout(() => ok(false), 30000);
+	}));
+	check(ready, 'the browser reads the preview');
+	const proxy = await fetch(`${base}/api/video/clips/${key}/proxy.mp4`, { headers: { range: 'bytes=0-99' } });
+	check(proxy.status === 206 && proxy.headers.get('content-range')?.startsWith('bytes 0-99/'), 'the preview is served by ranges');
+
+	const playhead = page.getByRole('slider', { name: 'Playhead' });
+	await playhead.fill('0.5');
+	await page.getByRole('button', { name: 'Set in' }).click();
+	await playhead.fill(String(Math.min(clip.duration - 0.2, 2)));
+	await page.getByRole('button', { name: 'Set out' }).click();
+	await page.getByRole('button', { name: 'Rotate ↻' }).click();
+	if (clip.hasAudio) await page.getByRole('button', { name: 'Mute' }).click();
+	await page.waitForTimeout(1200);
+	const kept = (await (await fetch(`${base}/api/video/clips/${key}`)).json()).edit;
+	check(Math.abs(kept.inS - 0.5) < 0.05 && kept.outS > 1.5 && kept.turns === 1 && kept.muted === clip.hasAudio, 'Set in, Set out, Rotate and Mute are kept');
+	const box = await page.locator('main > div.relative').first().boundingBox();
+	check(box && box.height > box.width, 'the player is turned upright');
+
+	await page.getByRole('button', { name: 'Render', exact: true }).click();
+	await page.getByRole('progressbar').waitFor({ timeout: 10000 });
+	check(true, 'Render shows its progress');
+	const done = page.getByRole('link', { name: 'Download' });
+	await done.waitFor({ timeout: 300000 });
+	const href = await done.getAttribute('href');
+	const movie = await fetch(`${base}${href}`, { headers: { range: 'bytes=0-15' } });
+	const head = Buffer.from(await movie.arrayBuffer());
+	check(movie.status === 206 && head.subarray(4, 8).toString() === 'ftyp', 'the movie is an MP4, served by ranges');
+	check(/attachment/.test(movie.headers.get('content-disposition') ?? ''), 'Download offers it as a file');
+	const played = page.locator('section video');
+	const size = await played.evaluate((v) => new Promise((ok) => {
+		const say = () => ok([v.videoWidth, v.videoHeight, v.duration]);
+		v.readyState >= 1 ? say() : v.addEventListener('loadedmetadata', say, { once: true });
+		v.addEventListener('error', () => ok(null), { once: true });
+		setTimeout(() => ok(null), 30000);
+	}));
+	check(size && size[1] > size[0], `it plays on the page, turned (${size?.[0]} × ${size?.[1]}, ${size?.[2]?.toFixed(2)} s)`);
+	check(size && Math.abs(size[2] - (kept.outS - kept.inS)) < 0.2, 'for the clip\'s length');
+
+	// The grade made on a frame in the photo editor, which comes back to the clip.
+	await page.getByRole('slider', { name: 'Playhead' }).fill('1');
+	await page.getByRole('button', { name: 'Grade this frame' }).click();
+	await page.waitForURL(/\/edit\/[0-9a-f]{40}\?back=/, { timeout: 60000 });
+	const still = new URL(page.url()).pathname.split('/').pop();
+	const meta = await fetch(`${base}/api/assets/${still}/meta`);
+	const opened = (await (await fetch(`${base}/api/recent`)).json()).find((r) => r.assetKey === still);
+	check(meta.ok && opened?.fileName.endsWith('ms.png'), `Grade this frame opens the frame in the photo editor (${opened?.fileName})`);
+	const graded = await (await fetch(`${base}/api/video/clips/${key}`)).json();
+	check(graded.edit.still === still && graded.grade, 'its edit is the clip\'s grade');
+	const back = page.getByRole('link', { name: 'Back to the clip' }).first();
+	await back.waitFor({ timeout: 30000 });
+	await back.click();
+	await page.waitForURL(new RegExp(`/videos/${key}$`));
+	await page.getByText(/Made on the frame at/).waitFor({ timeout: 10000 });
+	check(true, 'and the way back is the clip, graded on it');
+	check(!failures.length, `no page errors${failures.length ? `: ${failures.join('; ')}` : ''}`);
+	console.log(`${steps.length} checks passed`);
+} finally {
+	if (key) {
+		await fetch(`${base}/api/video/clips/${key}/edit`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}' });
+	}
+	await browser.close();
+}

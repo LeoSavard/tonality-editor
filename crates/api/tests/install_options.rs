@@ -171,7 +171,8 @@ fn the_options_are_what_capabilities_report() {
         feature = "immich",
         feature = "masks",
         feature = "depth",
-        feature = "devices"
+        feature = "devices",
+        feature = "video"
     )) {
         assert_eq!(built, ids);
     }

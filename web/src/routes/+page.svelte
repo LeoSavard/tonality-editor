@@ -1,90 +1,23 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-Home: the photos opened lately, and the folders Tonalité is configured for. -->
+Home. With module `video`, two zones, Photos and Videos, each opening its page (docs/VIDEO.md, "The pages"), as the
+phone's Home does; without it, the photos themselves, as before. -->
 <script lang="ts">
-	import { api } from '$lib/api';
-	import SelectionBar from '$lib/ui/SelectionBar.svelte';
-	import FolderBrowser from '$lib/ui/FolderBrowser.svelte';
-	import OpenLink from '$lib/modules/immich/OpenLink.svelte';
-	import Intake from '$lib/modules/intake/Intake.svelte';
-	import Info from '$lib/ui/kit/Info.svelte';
+	import { onMount } from 'svelte';
+	import { hasModule, type ModuleCapabilities } from '$lib/modules';
+	import Photos from '$lib/ui/Photos.svelte';
+	import Zones from '$lib/modules/video/Zones.svelte';
 
-	type Recent = { assetKey: string; fileName: string; openedAt: string };
-	let recent = $state<Recent[] | null>(null);
-	let error = $state('');
-
-	// ---------- choosing several photos, to give them all one look (`SelectionBar`)
-	let selecting = $state(false);
-	let selected = $state<string[]>([]);
-	/** Bumped per photo a batch changed, so its thumbnail is fetched again. */
-	let thumbVersion = $state<Record<string, number>>({});
-	function toggleSelect(e: MouseEvent, key: string) {
-		if (!selecting) return;
-		e.preventDefault();
-		selected = selected.includes(key) ? selected.filter((k) => k !== key) : [...selected, key];
-	}
-	function stopSelecting() {
-		(selecting = false), (selected = []);
-	}
-
-	$effect(() => {
-		api('/api/recent')
-			.then((r) => r.json())
-			.then((r) => (recent = r))
-			.catch((e) => (error = e instanceof Error ? e.message : String(e)));
+	/** Which modules this server has; until it answers, nothing is drawn, so neither Home flashes before the other. */
+	let capabilities = $state<ModuleCapabilities | null>(null);
+	onMount(() => {
+		fetch('/api/capabilities')
+			.then((r) => (r.ok ? r.json() : null))
+			.then((c) => (capabilities = c ?? { modules: [] }))
+			.catch(() => (capabilities = { modules: [] }));
 	});
-
-	const names = $derived(Object.fromEntries((recent ?? []).map((x) => [x.assetKey, x.fileName])));
-	/** The photo as its edit renders it. */
-	/** Thumbnails that have arrived: until then a shimmer stands in (docs/UX-PLAN.md, B3). */
-	let shown = $state<Record<string, boolean>>({});
-	const thumb = (assetKey: string) => `/api/assets/${assetKey}/thumb${thumbVersion[assetKey] ? `?v=${thumbVersion[assetKey]}` : ''}`;
 </script>
 
-<svelte:head><title>Tonalité</title></svelte:head>
-
-<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
-	<header class="flex items-center justify-between gap-2">
-		<h1 class="text-xl">Tonalité</h1>
-		<nav class="flex gap-1" aria-label="Tonalité">
-			<a href="/help/glossary" class="inline-flex min-h-control items-center rounded-control px-3 text-sm text-fg-2 hover:bg-panel">Glossary</a>
-			<a href="/settings" class="inline-flex min-h-control items-center rounded-control px-3 text-sm text-fg-2 hover:bg-panel">Settings</a>
-		</nav>
-	</header>
-	<p class="mt-2 text-sm text-fg-2">
-		Develop your photos: open one from a folder and edit it. The edit is kept in an XMP sidecar beside the photo; the photo itself is never changed.
-		<Info term="xmp-sidecar" label="an XMP sidecar" />
-	</p>
-	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
-	<OpenLink />
-	<Intake />
-
-	{#if recent && !recent.length}
-		<!-- A first visit: nothing opened yet, so the folders are the way in. -->
-		<FolderBrowser />
-	{/if}
-	{#if recent?.length}
-		<div class="mt-8 mb-3 flex items-center gap-2">
-			<h2 class="text-sm font-medium text-fg-2">Recent</h2>
-			<button type="button" aria-pressed={selecting} class="ml-auto inline-flex min-h-control items-center px-2 text-sm text-fg-2 underline underline-offset-4" onclick={() => (selecting ? stopSelecting() : (selecting = true))}>{selecting ? 'Cancel' : 'Select'}</button>
-		</div>
-		<ul class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-			{#each recent as r (r.assetKey)}
-				<li>
-					<a href="/edit/{r.assetKey}" class="relative block overflow-hidden rounded bg-panel hover:bg-raised {selected.includes(r.assetKey) ? 'ring-2 ring-fg' : ''}" onclick={(e) => toggleSelect(e, r.assetKey)}>
-						{#if selecting}
-							<span class="absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full text-xs {selected.includes(r.assetKey) ? 'bg-fg text-ground' : 'bg-ground text-transparent ring-1 ring-fg-2'}" aria-hidden="true">✓</span>
-							<span class="sr-only">{selected.includes(r.assetKey) ? 'Selected:' : 'Not selected:'}</span>
-						{/if}
-						<img src={thumb(r.assetKey)} alt="" class="aspect-[3/2] w-full object-cover {shown[r.assetKey] ? 'bg-raised' : 'animate-pulse bg-raised'}" loading="lazy" onload={() => (shown = { ...shown, [r.assetKey]: true })} />
-						<span class="block truncate p-2 text-sm">{r.fileName}</span>
-					</a>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-	{#if selecting && selected.length}
-		<SelectionBar keys={selected} {names} onclear={stopSelecting} ondone={(changed) => (thumbVersion = { ...thumbVersion, ...Object.fromEntries(changed.map((k) => [k, Date.now()])) })} />
-	{/if}
-	{#if !recent || recent.length}<FolderBrowser />{/if}
-</main>
+{#if capabilities}
+	{#if hasModule(capabilities, 'video')}<Zones />{:else}<Photos />{/if}
+{/if}

@@ -1,0 +1,21 @@
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+[package]
+name = "tonality-video"
+description = "Module `video`: what a clip is, where the footage is, a clip's edit, and ffmpeg run as a separate program"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+# A clip's grade is a photo's edit.
+tonality-color.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

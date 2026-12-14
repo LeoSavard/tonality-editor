@@ -1139,6 +1139,7 @@ fn measure(
         SourceSpace::AdobeRgb => "adobe-rgb",
         SourceSpace::DisplayP3 => "display-p3",
         SourceSpace::Srgb => "srgb",
+        SourceSpace::Rec2100Pq => "rec2100-pq",
     };
     if records {
         // The scene with the lens's falloff left in, and the falloff on its own: the gain a profile applies, read

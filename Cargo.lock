@@ -7160,6 +7160,7 @@ dependencies = [
  "tonality-color",
  "tonality-raw",
  "tonality-template",
+ "tonality-video",
  "tonality-xmp",
  "tower",
  "tower-http",
@@ -7415,6 +7416,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tonality-video"
+version = "0.1.2"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "sha1",
+ "tempfile",
+ "tokio",
+ "tonality-color",
+ "tracing",
+]
+
+[[package]]
 name = "tonality-worker"
 version = "0.1.2"
 dependencies = [
@@ -7424,10 +7439,12 @@ dependencies = [
  "bytemuck",
  "futures-util",
  "half",
+ "hex",
  "jpeg-encoder",
  "png",
  "serde",
  "serde_json",
+ "sha1",
  "tempfile",
  "tiff",
  "tokio",
@@ -7436,7 +7453,10 @@ dependencies = [
  "tonality-color",
  "tonality-engine",
  "tonality-raw",
+ "tonality-video",
  "tonality-xmp",
+ "tower",
+ "tower-http",
  "tracing",
  "wgpu",
 ]

@@ -439,6 +439,11 @@ questions() {
         "${S[videos_template]:-$by_day}" ok
     fi
   fi
+  if in_list video "${S[modules]}"; then
+    say ""
+    ask films "Folders of films to read, separated by : (read only; none: only the phone's videos folder)" \
+      "${S[films]:-}" check_dir_or_none
+  fi
   if in_list film "${S[modules]}"; then
     say ""
     ask stocks "A folder of stock files to import (optional)" \
@@ -523,6 +528,11 @@ write_toml() {
       echo "videos = \"/videos\""
       [[ -n "${S[videos_template]:-}" ]] && echo "videos_template = $(quoted "${S[videos_template]}")"
     fi
+    if in_list video "${S[modules]}" && [[ -n "${S[films]:-}" ]]; then
+      echo ""
+      echo "[video]"
+      echo "folders = [$(film_mounts | sed 's/.*/"&"/' | paste -sd, - | sed 's/,/, /g')]"
+    fi
   } > "$f.tmp"
   mv "$f.tmp" "$f"
 }
@@ -536,11 +546,21 @@ ro_for() {
   printf ':ro'
 }
 
+# Where each folder of films is mounted (module `video`): /films/1, /films/2… in the order given.
+film_mounts() {
+  local i=1 f films
+  IFS=: read -ra films <<< "${S[films]:-}"
+  for f in "${films[@]}"; do [[ -n "$f" ]] && echo "/films/$i" && i=$((i + 1)); done
+}
+
 # With --config, the configuration is the owner's: say so when it doesn't name the videos folder where it is mounted.
 videos_configured() {
   if [[ -n "${S[config]:-}" ]] && in_list devices "${S[modules]}" && [[ -n "${S[videos]:-}" ]] \
     && [[ "$(config_videos "${S[config]}")" != /videos ]]; then
     say "The videos folder is mounted at /videos: set videos = \"/videos\" under [devices] in ${S[config]}, or no footage is taken."
+  fi
+  if [[ -n "${S[config]:-}" ]] && in_list video "${S[modules]}" && [[ -n "${S[films]:-}" ]]; then
+    say "The folders of films are mounted at $(film_mounts | paste -sd' ' -): name them in folders = [...] under [video] in ${S[config]}."
   fi
 }
 
@@ -577,6 +597,10 @@ write_compose() {
     fi
     if in_list devices "${S[modules]}" && [[ -n "${S[videos]:-}" ]]; then
       echo "      - $(quoted "${S[videos]}:/videos")    # the videos folder: takes from the phone, read-write"
+    fi
+    if in_list video "${S[modules]}" && [[ -n "${S[films]:-}" ]]; then
+      local films f n=1; IFS=: read -ra films <<< "${S[films]}"
+      for f in "${films[@]}"; do echo "      - $(quoted "$f:/films/$n:ro")    # films, read only"; n=$((n + 1)); done
     fi
     if in_list immich "${S[modules]}" && [[ -n "${S[immich_key]:-}" ]]; then
       local at="/run/secrets/immich_admin_key"
@@ -815,7 +839,7 @@ else
     v="${preset[$k]}"; [[ "$v" == - ]] && v=""
     case "$k" in
       port) check_port "$v" ;; gpu) check_gpu "$v" ;; user) check_user "$v" ;; photos) check_dirs "$v" ;;
-      address) check_address "$v" ;; videos) check_dir_or_none "$v" ;; project) die "The project's name is pinned (${S[project]}): it names the volumes." ;;
+      address) check_address "$v" ;; videos|films) check_dir_or_none "$v" ;; project) die "The project's name is pinned (${S[project]}): it names the volumes." ;;
     esac || die "--set $k=${preset[$k]}: not a usable answer."
     S[$k]="$v"
   done
@@ -846,6 +870,8 @@ for id in "${ticked[@]}"; do
   [[ "${opt_ml[$id]}" == true ]] && target=ml
 done
 build_args=(--build-arg "FEATURES=$features" --target "$target")
+# ffmpeg in the image, for module `video` only (Dockerfile, the `ffmpeg` stages).
+if [[ "${S[mode]}" == all ]] || in_list video "${S[modules]}"; then build_args+=(--build-arg VIDEO=1); fi
 for id in "${sw_ids[@]}"; do
   k="$(key_of "$id")"
   if [[ "${S[$k]:-0}" == 1 ]]; then build_args+=(--build-arg "${sw_arg[$id]}=${sw_on[$id]}")

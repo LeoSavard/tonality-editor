@@ -202,6 +202,21 @@ separate program, the same boundary as ExifTool, so no LGPL code is linked into 
 redistributing an image built that way also inherits HEVC patent-pool obligations, which are independent of
 this copyright licence.
 
+## FFmpeg — LGPL-2.1-or-later
+
+Module `video` (docs/VIDEO.md) runs `ffmpeg` and `ffprobe` as separate programs: to read a film's streams, decode its
+frames, and encode a render. Tonalité never links FFmpeg. An image built with `--build-arg VIDEO=1` holds FFmpeg 7.1.3,
+built from its release (pinned by SHA-256) without `--enable-gpl`, `--enable-nonfree` or `--enable-version3`, so
+under the LGPL 2.1 or later; its `COPYING.LGPLv2.1` and `LICENSE.md` are in `/usr/share/doc/tonality/ffmpeg/`, and its
+source is the release named in the Dockerfile. Other images hold no FFmpeg. HEVC, which the iPhone records, is under
+patent pools whatever the decoder's licence; decoding it is that build's consequence (docs/VIDEO.md).
+
+## SVT-AV1 — BSD-3-Clause-Clear (with the Alliance for Open Media Patent License 1.0); dav1d — BSD-2-Clause
+
+The AV1 encoder and decoder the module's FFmpeg is built with, Debian's packages (`libsvtav1enc2`, `libdav1d7`), only in
+images built with `--build-arg VIDEO=1`. Their copyright files are in `/usr/share/doc/libsvtav1enc2/` and
+`/usr/share/doc/libdav1d7/`.
+
 ## MPL-2.0 crates: buildid, colored
 Used unmodified from crates.io through burn and CubeCL. MPL-2.0 applies to these crates' own files; their source
 is at https://crates.io/crates/buildid and https://crates.io/crates/colored.

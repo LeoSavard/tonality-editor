@@ -629,13 +629,29 @@ pub fn exif(path: &Path) -> Exif {
         focal_length_mm: number("FocalLength") as f32,
         captured_unix: captured_unix(&text("DateTimeOriginal")),
         orientation_flip,
-        space: SourceSpace::from_tags(
-            &text("ProfileDescription"),
-            number("ColorSpace") as u32,
-            &text("InteropIndex"),
-        ),
+        // A PNG's `cICP` says more than any profile: a film's still is PQ (module `video`).
+        space: png_cicp_space(path).unwrap_or_else(|| {
+            SourceSpace::from_tags(
+                &text("ProfileDescription"),
+                number("ColorSpace") as u32,
+                &text("InteropIndex"),
+            )
+        }),
         af_point: crate::af::from_tags(tags, orientation_flip),
     }
+}
+
+/// The space a PNG's `cICP` chunk names, where it names one this reads: BT.2020 with PQ (9, 16, full range), a film's
+/// still (`SourceSpace::Rec2100Pq`). The chunk comes before the pixels, so only the header is read.
+pub fn png_cicp_space(path: &Path) -> Option<SourceSpace> {
+    if kind(path) != "png" {
+        return None;
+    }
+    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let reader = png::Decoder::new(file).read_info().ok()?;
+    let c = reader.info().coding_independent_code_points.as_ref()?;
+    (c.color_primaries == 9 && c.transfer_function == 16 && c.matrix_coefficients == 0)
+        .then_some(SourceSpace::Rec2100Pq)
 }
 
 /// `YYYY:MM:DD HH:MM:SS` in the camera's own local time, which is all EXIF records — read as if it were UTC,

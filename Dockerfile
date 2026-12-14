@@ -4,6 +4,8 @@
 # GPU renderer). The same binary runs outside a container; see docs/INSTALL.md.
 # `--build-arg FEATURES=…` picks the modules compiled in (docs/MODULES.md): none is the core, `full` all of them.
 # `--target ml` adds `tonality-ml` and the models' weights for the `masks` module (build it with that module).
+# `--build-arg VIDEO=1` adds ffmpeg, which the `video` module runs (build it with that module; the installer does).
+ARG VIDEO=0
 # The models tonality-ml runs, pinned by SHA-256, converted to ONNX that burn-onnx imports. Two need a Python
 # tool each; `dev/ml-models` builds `ml-onnx` from here too, so there is one list of what the models are.
 # The conversions are pinned by hash as well: the code in crates/ml-models/ is generated from exactly
@@ -93,7 +95,35 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
  && cp target/release/tonality-ml /usr/local/bin/tonality-ml \
  && rm -r /models/src
 
+# ffmpeg for module `video` (docs/VIDEO.md, "ffmpeg in the image"), run as a separate program and never linked. Built
+# from its release, pinned by SHA-256 (its signature checked against FFmpeg's release key when the pin was taken), as
+# LGPL: no --enable-gpl, no --enable-nonfree, so no x264 or x265. With dav1d and SVT-AV1 (BSD), Debian's. Its own
+# decoders read the iPhone's HEVC and ProRes; AAC is its own encoder.
+FROM debian:trixie-slim AS ffmpeg-1
+ARG FFMPEG_VERSION=7.1.3
+ARG FFMPEG_SHA256=f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential nasm pkg-config curl ca-certificates \
+      xz-utils libsvtav1enc-dev libdav1d-dev \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+RUN curl -fsSLo ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
+ && echo "${FFMPEG_SHA256}  ffmpeg.tar.xz" | sha256sum -c - \
+ && tar xf ffmpeg.tar.xz && cd "ffmpeg-${FFMPEG_VERSION}" \
+ && ./configure --prefix=/opt/ffmpeg --disable-debug --disable-doc --disable-ffplay --disable-network \
+      --disable-autodetect --enable-libsvtav1 --enable-libdav1d \
+ && make -j"$(nproc)" && make install \
+ && ! ./ffmpeg -hide_banner -buildconf | grep -E -e '--enable-(gpl|nonfree|version3)' \
+ && mkdir -p /opt/ffmpeg/share/doc/tonality/ffmpeg && cp COPYING.LGPLv2.1 LICENSE.md /opt/ffmpeg/share/doc/tonality/ffmpeg/ \
+ && rm -rf /opt/ffmpeg/include /opt/ffmpeg/lib /opt/ffmpeg/share/ffmpeg
+
+# Without the module, nothing.
+FROM debian:trixie-slim AS ffmpeg-0
+RUN mkdir -p /opt/ffmpeg
+
+FROM ffmpeg-${VIDEO} AS ffmpeg
+
 FROM debian:trixie-slim AS runtime
+ARG VIDEO=0
 ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Tonalité" \
@@ -121,6 +151,14 @@ ARG HEIF=0
 RUN if [ "$HEIF" = "1" ]; then \
       apt-get update && apt-get install -y --no-install-recommends libheif-examples \
    && rm -rf /var/lib/apt/lists/*; \
+    fi
+# ffmpeg (module `video`): the program, its licence beside Tonalité's, and the two BSD libraries it was built with.
+COPY --from=ffmpeg /opt/ffmpeg/ /usr/local/
+RUN if [ "$VIDEO" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends libsvtav1enc2 libdav1d7 \
+   && rm -rf /var/lib/apt/lists/* \
+   && mv /usr/local/share/doc/tonality /usr/share/doc/tonality \
+   && ffmpeg -hide_banner -encoders | grep -q libsvtav1; \
     fi
 COPY --from=build /usr/local/bin/tonality /usr/local/bin/tonality
 COPY --from=build /src/web/build /usr/share/tonality/web
