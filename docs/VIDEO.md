@@ -271,7 +271,9 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
    override, all 43 are the same to the bit as before, and the browser's parity passes.
 3. **`tonality-video` and module `video`, the clip.** ffmpeg (probe, decode, encode), the frame pipeline above, a
    clip's edit and its render as a worker job, the routes, the Videos and clip pages, Home in two zones, ffmpeg in
-   both images. *Done.* The api's routes: `GET /api/video/clips` (a scan, then the list), `GET
+   both images. *Done.* The api's routes: `GET /api/video/clips` (a scan, then the list; a first look at a large folder takes minutes, so after 1.5 s it
+   answers with the clips found so far and `scanning`, `{ done, total }`, and the Videos page asks again: four films
+   are keyed and probed at once, and the keys are kept every 10 s, so a restart doesn't read them again), `GET
    /api/video/clips/{key}` (the clip and the person's edit), `PUT …/edit` (made sane, kept per person in the state
    directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4`, `GET …/source`, `POST …/render` (a job answered
    at `/api/exports/{id}` and its events, as an export's), `GET /api/video/renders/{id}/file` (`?download=1`). Films

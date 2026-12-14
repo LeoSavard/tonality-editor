@@ -9,10 +9,13 @@ latest first, each opening its page. -->
 	import { goto } from '$app/navigation';
 	import { HttpError } from '$lib/api';
 	import * as timelines from '$lib/modules/video/timeline';
-	import { clips as load, clock, colourLabel, develop, DEVELOPED, follow, takes as loadTakes, type Clip, type DevelopSize, type RenderEvent, type Take } from '$lib/modules/video/video';
+	import { clips as load, clock, colourLabel, develop, DEVELOPED, follow, takes as loadTakes, type Clip, type DevelopSize, type RenderEvent, type Scanning, type Take } from '$lib/modules/video/video';
 
 	let clips = $state<Clip[] | null>(null);
 	let folders = $state(0);
+	/** The server's look through its folders, while it runs; the clips are those found so far. */
+	let scanning = $state<Scanning | null>(null);
+	let again: ReturnType<typeof setTimeout> | undefined;
 	let error = $state('');
 	/** Posters that have arrived: until then a shimmer stands in. */
 	let shown = $state<Record<string, boolean>>({});
@@ -44,13 +47,29 @@ latest first, each opening its page. -->
 
 	async function refresh() {
 		try {
-			[{ clips, folders }, takes, lines] = await Promise.all([load(), loadTakes(), loadLines()]);
+			[{ clips, folders, scanning }, takes, lines] = await Promise.all([load(), loadTakes(), loadLines()]);
+			if (scanning) look();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
 	}
+	/** The clips again in a moment, while the server is still looking through its folders. */
+	function look() {
+		clearTimeout(again);
+		again = setTimeout(async () => {
+			try {
+				({ clips, folders, scanning } = await load());
+				if (scanning) look();
+			} catch (e) {
+				error = e instanceof Error ? e.message : String(e);
+			}
+		}, 2000);
+	}
 	onMount(refresh);
-	onDestroy(() => stops.forEach((s) => s()));
+	onDestroy(() => {
+		clearTimeout(again);
+		stops.forEach((s) => s());
+	});
 
 	async function developTake(t: Take, size: DevelopSize) {
 		error = '';
@@ -157,12 +176,17 @@ latest first, each opening its page. -->
 
 	{#if !clips && !error}
 		<p class="mt-4 text-sm text-fg-2">Looking through the folders…</p>
+	{:else if scanning && clips && !clips.length}
+		<p class="mt-4 text-sm text-fg-2 tabular-nums">Looking through the folders… {scanning.done.toLocaleString()} of {scanning.total.toLocaleString()} films</p>
 	{:else if clips && !folders}
 		<p class="mt-4 text-sm text-fg-2">This server has no folder of films yet: <code>[video] folders</code> in its configuration, or the phone's videos folder (<code>[devices] videos</code>).</p>
 	{:else if clips && !clips.length}
 		<p class="mt-4 text-sm text-fg-2">No films in the folders yet.</p>
 	{:else if clips}
 		<h2 class="mt-6 mb-3 text-sm font-medium text-fg-2">Clips</h2>
+		{#if scanning}
+			<p class="-mt-1 mb-3 text-xs text-muted tabular-nums">Still looking through the folders: {scanning.done.toLocaleString()} of {scanning.total.toLocaleString()} films so far. The clips found are here as they come.</p>
+		{/if}
 		<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
 			{#each clips as c (c.key)}
 				<li>

@@ -122,14 +122,23 @@ async fn resolved(app: &Arc<App>, mut edit: ClipEdit) -> ClipEdit {
     edit
 }
 
-/// `GET /api/video/clips`: every clip, the latest first.
+/// How long `GET /api/video/clips` waits for its scan before it answers with what is found so far.
+const LIST_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// `GET /api/video/clips`: every clip, the latest first. It looks through the folders again (in the background, one
+/// scan at a time) and answers once that is done or after `LIST_WAIT`: a first look at a large folder takes minutes,
+/// and until it ends the answer is the clips found so far with `scanning` (`{ done, total }`), for the page to ask
+/// again.
 pub async fn list(State(app): State<Arc<App>>) -> Response {
-    if let Err(e) = scan(&app).await {
+    let a = app.clone();
+    let looking = tokio::task::spawn_blocking(move || a.video.scan_if_idle());
+    if let Ok(Ok(Some(Err(e)))) = tokio::time::timeout(LIST_WAIT, looking).await {
         return crate::internal(e);
     }
     Json(json!({
         "clips": app.video.list(),
         "folders": app.video.folders.len(),
+        "scanning": app.video.scanning(),
     }))
     .into_response()
 }

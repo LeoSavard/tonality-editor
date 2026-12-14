@@ -385,7 +385,7 @@ impl FrameWriter {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A test clip, made by ffmpeg itself: `seconds` of its test pattern at 30 fps in `colour`, with a tone.

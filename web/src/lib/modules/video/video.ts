@@ -80,7 +80,15 @@ export type Proxy =
 	| { state: 'failed'; error: string }
 	| { state: 'none'; reason: string };
 
-export async function clips(): Promise<{ clips: Clip[]; folders: number }> {
+/** How far the server's look through its folders has gone, while it runs: films looked at, of how many. */
+export interface Scanning {
+	done: number;
+	total: number;
+}
+
+/** Every clip, the latest first; while the server is still looking through its folders (a first look at a large one
+ * takes minutes), the clips found so far and `scanning`, to ask again. */
+export async function clips(): Promise<{ clips: Clip[]; folders: number; scanning: Scanning | null }> {
 	return (await api('/api/video/clips')).json();
 }
 

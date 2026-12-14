@@ -182,10 +182,16 @@ and the rate; Export with its progress, then the film to play or download. Every
 	// ---------- adding a clip
 	let adding = $state(false);
 	let library = $state<Clip[] | null>(null);
+	/** The server was still looking through its folders: the library is what it had found, asked again next time. */
+	let partial = $state(false);
 	async function openAdd() {
 		adding = true;
 		try {
-			library ??= (await loadClips()).clips;
+			if (!library || partial) {
+				const r = await loadClips();
+				library = r.clips;
+				partial = !!r.scanning;
+			}
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -376,6 +382,9 @@ and the rate; Export with its progress, then the film to play or download. Every
 			{:else if !library.length}
 				<p class="text-sm text-fg-2">No films in the folders yet.</p>
 			{:else}
+				{#if partial}
+					<p class="mb-3 text-xs text-muted">Still looking through the folders: these are the clips found so far.</p>
+				{/if}
 				<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
 					{#each library as c (c.key)}
 						<li>
