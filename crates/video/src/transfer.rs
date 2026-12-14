@@ -69,16 +69,9 @@ pub fn linear_to_hlg(rgb: [f64; 3]) -> [f64; 3] {
     f.map(|c| hlg_oetf((c * gain).min(1.0)))
 }
 
-/// PQ's EOTF: the signal → cd/m² (0…10000), then relative to reference white.
-pub fn pq_to_linear(e: f64) -> f64 {
-    const M1: f64 = 2610.0 / 16384.0;
-    const M2: f64 = 2523.0 / 4096.0 * 128.0;
-    const C1: f64 = 3424.0 / 4096.0;
-    const C2: f64 = 2413.0 / 4096.0 * 32.0;
-    const C3: f64 = 2392.0 / 4096.0 * 32.0;
-    let p = e.max(0.0).powf(1.0 / M2);
-    10000.0 * ((p - C1).max(0.0) / (C2 - C3 * p)).powf(1.0 / M1) / REFERENCE_WHITE
-}
+/// PQ's EOTF: the signal → cd/m² (0…10000), then relative to reference white (the colour crate's, which a still's
+/// decoding shares).
+pub use tonality_color::camera::{linear_to_pq, pq_to_linear};
 
 /// BT.1886's EOTF on a display with a black of zero: a power of 2.4. SDR's white is reference white.
 pub fn sdr_to_linear(e: f64) -> f64 {

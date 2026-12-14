@@ -78,7 +78,14 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(config: Config) -> Result<Arc<Self>> {
+    pub fn new(#[allow(unused_mut)] mut config: Config) -> Result<Arc<Self>> {
+        // The stills a clip's grade is made on (module `video`): a root of the server's own.
+        #[cfg(feature = "video")]
+        {
+            let root = video::stills_root(&config);
+            std::fs::create_dir_all(&root.mount)?;
+            config.roots.push(root);
+        }
         let store = Store::new(config.server.state_dir.clone())?;
         #[cfg(feature = "immich")]
         let signin = signin::SignIn::new(&config.immich, &config.server.state_dir)?;
@@ -1200,6 +1207,10 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             axum::routing::put(video::put_edit),
         )
         .route("/api/video/clips/{key}/poster", get(video::poster))
+        .route(
+            "/api/video/clips/{key}/still",
+            axum::routing::post(video::still),
+        )
         .route(
             "/api/video/clips/{key}/proxy",
             axum::routing::post(video::proxy),

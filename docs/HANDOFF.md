@@ -30,8 +30,9 @@ headroom of step 2 (a poster, an AV1 preview, a render as an HLG AV1 movie with 
 routes, each person's clip edits in the state directory, renders as jobs answered at `/api/exports/{id}`; Home in
 two zones, the Videos page and a clip's page; `[video] folders` beside the phone's videos folder; the installer's
 question and read-only mounts; ffmpeg 7.1.3 built as LGPL in the image (`--build-arg VIDEO=1`). Tests: the worker's
-`a_clip_renders_through_its_grade`, `web/scripts/video-smoke.mjs` (release-check's `video` profile). Not yet: the
-grade's still in the photo editor (3c), developing a take (step 4), the phone's offload routes (step 5).
+`a_clip_renders_through_its_grade`, `web/scripts/video-smoke.mjs` (release-check's `video` profile). The grade is
+made on a still of the clip in the photo editor (3c): a PQ PNG with its `cICP`, in the server's own "Video stills"
+root. Not yet: developing a take (step 4), the phone's offload routes (step 5).
 
 ## Video (2026-12-13), a plan, branch `video-plan`
 

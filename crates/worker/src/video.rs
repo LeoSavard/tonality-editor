@@ -71,6 +71,17 @@ pub struct RenderRequest {
     pub clip: ClipRequest,
 }
 
+/// A frame kept for the clip's grade (`/v1/video/still`): `out`, a PNG the api names, in a folder it makes a root.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StillRequest {
+    #[serde(flatten)]
+    pub clip: ClipRequest,
+    /// Seconds into the file.
+    pub at: f64,
+    pub out: PathBuf,
+}
+
 /// Where a clip's proxy stands.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
@@ -113,7 +124,7 @@ fn rec2020() -> tonality_color::camera::CameraColor {
 const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// The input pass's uniform for a clip, or why it can't be read yet.
-fn params_for(c: &Clip) -> Result<VideoParams> {
+pub(crate) fn params_for(c: &Clip) -> Result<VideoParams> {
     let Some(code) = transfer::code(c.colour) else {
         bail!("{} footage isn't developed yet", c.colour.label());
     };
@@ -280,6 +291,48 @@ pub fn poster(kit: &Kit, req: &PosterRequest) -> Result<Vec<u8>> {
     let out = Developer::new(kit, &graded, DisplaySpace::Srgb, 0.0, size)?.develop(linear)?;
     let img = tonality_engine::read_rgba16(&kit.gpu, &out)?;
     crate::export::jpeg_bytes(&img, 85, DisplaySpace::Srgb)
+}
+
+/// The frame at `at`, turned as the clip is and not graded, as the light a render develops (`VideoPass::to_linear`),
+/// kept as a 16-bit PNG in PQ with its `cICP` (BT.2020, PQ): `SourceSpace::Rec2100Pq`, which the photo editor opens as
+/// any developed photo. Answers the still's size.
+pub fn still(kit: &Kit, req: &StillRequest) -> Result<[u32; 2]> {
+    let c = &req.clip.clip;
+    let turned = ClipEdit {
+        turns: req.clip.edit.turns,
+        ..ClipEdit::default()
+    };
+    let params = params_for(c)?;
+    let size = fit(turned.turned([c.width, c.height]), 8192);
+    let frame = FrameReader::frame_at(&req.clip.path, c, &turned, req.at, size)?;
+    let linear = kit.video.to_linear(&kit.gpu, &frame, size, &params)?;
+    let img = tonality_engine::read_rgba16(&kit.gpu, &linear)?;
+    let tmp = req.out.with_extension("png.part");
+    write_pq_png(&img, &tmp)?;
+    std::fs::rename(&tmp, &req.out)?;
+    Ok(size)
+}
+
+/// Linear Rec. 2020 light (1 the reference white) as a 16-bit RGB PNG in PQ, tagged by its `cICP` chunk.
+pub fn write_pq_png(img: &tonality_engine::RgbaF32, path: &Path) -> Result<()> {
+    let mut data = Vec::with_capacity(img.width as usize * img.height as usize * 6);
+    for px in img.data.as_chunks::<4>().0 {
+        for &v in &px[..3] {
+            let e = transfer::linear_to_pq(f64::from(v));
+            data.extend_from_slice(&((e * 65535.0).round() as u16).to_be_bytes());
+        }
+    }
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut enc = png::Encoder::new(file, img.width, img.height);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Sixteen);
+    enc.set_compression(png::Compression::Fast);
+    let mut w = enc.write_header()?;
+    // cICP (PNG 3rd edition): BT.2020 primaries, PQ, RGB (no matrix), full range.
+    w.write_chunk(png::chunk::ChunkType(*b"cICP"), &[9, 16, 0, 1])?;
+    w.write_image_data(&data)?;
+    w.finish()?;
+    Ok(())
 }
 
 /// A clip rendered: every frame from its in to its out, through its grade for an HLG screen, into the outbox.
@@ -513,6 +566,27 @@ pub async fn outbox_file(
         return StatusCode::NOT_FOUND.into_response();
     }
     serve(dir.join(file), "video/mp4", req).await
+}
+
+/// `POST /v1/video/still`: the frame kept for the clip's grade, as `still` writes it; answers its size.
+pub async fn still_handler(
+    State(w): State<Arc<Worker>>,
+    Json(req): Json<StillRequest>,
+) -> Response {
+    let Some(kit) = w.gpu.clone() else {
+        return no_gpu();
+    };
+    if req.out.extension().and_then(|e| e.to_str()) != Some("png") || !req.at.is_finite() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let _slot = w.export_slot.acquire().await;
+    match tokio::task::spawn_blocking(move || still(&kit, &req)).await {
+        Ok(Ok([width, height])) => {
+            Json(serde_json::json!({ "width": width, "height": height })).into_response()
+        }
+        Ok(Err(e)) => failed(e),
+        Err(e) => failed(e.into()),
+    }
 }
 
 /// `POST /v1/video/render`: the clip rendered into the outbox, its progress streamed as an export's.

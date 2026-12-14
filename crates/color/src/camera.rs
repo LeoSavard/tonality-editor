@@ -80,7 +80,8 @@ impl CameraColor {
 }
 
 /// The colour space a developed (non-RAW) image already lives in, decoded by the worker or by the browser. All
-/// have a D65 white; sRGB and Display P3 share the sRGB transfer function, Adobe RGB (1998) has its own.
+/// have a D65 white; sRGB and Display P3 share the sRGB transfer function, Adobe RGB (1998) has its own, and a film's
+/// still (`Rec2100Pq`) is PQ.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum SourceSpace {
@@ -88,6 +89,31 @@ pub enum SourceSpace {
     Srgb,
     DisplayP3,
     AdobeRgb,
+    /// A still kept from a film for its grade (module `video`, docs/VIDEO.md): BT.2020 primaries and PQ (a PNG's
+    /// `cICP` 9, 16), with 203 cd/m², ITU-R BT.2408's reference white, the develop's 1. It holds the light the film's
+    /// render develops, so a grade made on it in the photo editor is the grade of every frame.
+    Rec2100Pq,
+}
+
+/// ITU-R BT.2408's reference white, in cd/m²: a PQ still's 1.
+pub const REFERENCE_WHITE: f64 = 203.0;
+
+const PQ_M1: f64 = 2610.0 / 16384.0;
+const PQ_M2: f64 = 2523.0 / 4096.0 * 128.0;
+const PQ_C1: f64 = 3424.0 / 4096.0;
+const PQ_C2: f64 = 2413.0 / 4096.0 * 32.0;
+const PQ_C3: f64 = 2392.0 / 4096.0 * 32.0;
+
+/// PQ's EOTF (SMPTE ST 2084): the signal, 0…1 → light relative to reference white (10000 cd/m² is 49.3).
+pub fn pq_to_linear(e: f64) -> f64 {
+    let p = e.max(0.0).powf(1.0 / PQ_M2);
+    10000.0 * ((p - PQ_C1).max(0.0) / (PQ_C2 - PQ_C3 * p)).powf(1.0 / PQ_M1) / REFERENCE_WHITE
+}
+
+/// PQ's inverse EOTF: light relative to reference white → the signal, 0…1.
+pub fn linear_to_pq(l: f64) -> f64 {
+    let y = (l * REFERENCE_WHITE / 10000.0).clamp(0.0, 1.0).powf(PQ_M1);
+    ((PQ_C1 + PQ_C2 * y) / (1.0 + PQ_C3 * y)).powf(PQ_M2)
 }
 
 impl SourceSpace {
@@ -130,6 +156,7 @@ impl SourceSpace {
                 }
             }
             Self::AdobeRgb => v.max(0.0).powf(563.0 / 256.0),
+            Self::Rec2100Pq => pq_to_linear(f64::from(v)) as f32,
         }
     }
 
@@ -140,6 +167,7 @@ impl SourceSpace {
             Self::Srgb => mat::mul(&mat::REC2020_TO_SRGB, &mat::XYZ_TO_REC2020),
             Self::DisplayP3 => mat::mul(&mat::REC2020_TO_P3, &mat::XYZ_TO_REC2020),
             Self::AdobeRgb => mat::inverse(&mat::rgb_to_xyz(mat::ADOBE_RGB_PRIMARIES, mat::D65)),
+            Self::Rec2100Pq => mat::XYZ_TO_REC2020,
         }
     }
 
@@ -441,6 +469,14 @@ mod tests {
         );
         assert!((SourceSpace::AdobeRgb.decode(0.5) - 0.5f32.powf(2.199_218_8)).abs() < 1e-6);
         assert!((SourceSpace::Srgb.decode(0.5) - 0.214_041).abs() < 1e-5);
+        // PQ: reference white (203 cd/m², signal 0.5806) is 1, and the signal goes there and back.
+        assert!((SourceSpace::Rec2100Pq.decode(0.580_688) - 1.0).abs() < 1e-4);
+        for l in [0.0, 0.01, 0.5, 1.0, 4.926, 20.0] {
+            assert!(
+                (pq_to_linear(linear_to_pq(l)) - l).abs() < 1e-6 * (1.0 + l),
+                "{l}"
+            );
+        }
     }
 
     #[test]

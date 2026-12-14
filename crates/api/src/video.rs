@@ -44,6 +44,15 @@ pub fn folders(config: &crate::config::Config) -> Vec<PathBuf> {
     out
 }
 
+/// The folder a clip's stills are kept in, a root of its own so the photo editor opens them and writes their
+/// sidecars there: `video/stills` in the state directory.
+pub fn stills_root(config: &crate::config::Config) -> crate::config::Root {
+    crate::config::Root::new(STILLS, config.server.state_dir.join("video/stills"))
+}
+
+/// The stills' root's name, as the folders list it.
+pub const STILLS: &str = "Video stills";
+
 /// The library of footage, its probes kept in the state directory.
 pub fn library(config: &crate::config::Config) -> anyhow::Result<Library> {
     Library::new(folders(config), config.server.state_dir.join("video"))
@@ -86,6 +95,26 @@ fn clip_body(app: &App, clip: &Clip, edit: &ClipEdit) -> serde_json::Value {
     json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit })
 }
 
+/// The edit with its grade as it stands: a still's edit, read from its sidecar, when the grade is made on one.
+async fn resolved(app: &Arc<App>, mut edit: ClipEdit) -> ClipEdit {
+    let Some(key) = edit.still.clone() else {
+        return edit;
+    };
+    let Some(rec) = crate::asset_for(app, &key).await else {
+        return edit;
+    };
+    let read = tokio::task::spawn_blocking(move || {
+        tonality_xmp::SidecarDoc::load(&rec.path).and_then(|d| d.edit_for(None))
+    })
+    .await;
+    match read {
+        Ok(Ok(grade)) => edit.grade = Some(grade),
+        Ok(Err(e)) => tracing::warn!("the grade's still {key}: {e:#}"),
+        Err(e) => tracing::warn!("the grade's still {key}: {e}"),
+    }
+    edit
+}
+
 /// `GET /api/video/clips`: every clip, the latest first.
 pub async fn list(State(app): State<Arc<App>>) -> Response {
     if let Err(e) = scan(&app).await {
@@ -104,7 +133,71 @@ pub async fn one(State(app): State<Arc<App>>, Path(key): Path<String>) -> Respon
         return StatusCode::NOT_FOUND.into_response();
     };
     let edit = edit_of(&app, &clip).await;
-    Json(json!({ "clip": clip, "edit": edit })).into_response()
+    let grade = resolved(&app, edit.clone()).await.grade;
+    Json(json!({ "clip": clip, "edit": edit, "grade": grade })).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct StillBody {
+    /// Seconds into the file.
+    at: f64,
+}
+
+/// `POST /api/video/clips/{key}/still`: the frame at `at` kept as the grade's still, in the stills' root, and opened
+/// as a photo: answered with its asset key, for the photo editor. The clip's grade is that photo's edit from now on.
+pub async fn still(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    Json(body): Json<StillBody>,
+) -> Response {
+    let Some(clip) = clip_for(&app, &key).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !clip.colour.renderable() {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("{} footage can't be graded yet", clip.colour.label()),
+        )
+            .into_response();
+    }
+    if !body.at.is_finite() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let at = body.at.clamp(0.0, clip.duration.max(0.0));
+    let mut edit = edit_of(&app, &clip).await;
+    let stem = clip
+        .name
+        .rsplit_once('.')
+        .map_or(clip.name.as_str(), |(s, _)| s);
+    let dir = stills_root(&app.config).mount.join(&clip.key);
+    let name = format!("{stem}-{:.0}ms.png", at * 1000.0);
+    let out = dir.join(&name);
+    if let Err(e) = tokio::fs::create_dir_all(&dir).await {
+        return crate::internal(e.into());
+    }
+    let mut req = clip_body(&app, &clip, &edit);
+    req["at"] = json!(at);
+    req["out"] = json!(out);
+    let made = app
+        .http
+        .post(app.worker("/v1/video/still"))
+        .json(&req)
+        .send()
+        .await;
+    match made {
+        Ok(r) if r.status().is_success() => {}
+        other => return crate::relay(other).await,
+    }
+    let asset = match crate::admit(&app, out, name).await {
+        Ok(k) => k,
+        Err(e) => return crate::internal(e),
+    };
+    edit.still = Some(asset.clone());
+    edit.grade_from = Some(at);
+    if let Err(e) = app.store.put(EDITS, &edit_id(&clip.key), &edit).await {
+        return crate::internal(e);
+    }
+    Json(json!({ "assetKey": asset, "edit": edit })).into_response()
 }
 
 /// `PUT /api/video/clips/{key}/edit`: the clip's edit, made sane and kept; answered with what was kept.
@@ -149,7 +242,7 @@ pub async fn poster(
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let edit = edit_of(&app, &clip).await;
+    let edit = resolved(&app, edit_of(&app, &clip).await).await;
     let mut body = clip_body(&app, &clip, &edit);
     body["at"] = json!(q.at.filter(|t| t.is_finite() && *t >= 0.0));
     body["longEdge"] = json!(q.long_edge.unwrap_or(480).clamp(64, 2048));
@@ -285,7 +378,7 @@ pub async fn render(State(app): State<Arc<App>>, Path(key): Path<String>) -> Res
         )
             .into_response();
     }
-    let edit = edit_of(&app, &clip).await;
+    let edit = resolved(&app, edit_of(&app, &clip).await).await;
     let stem = clip
         .name
         .rsplit_once('.')

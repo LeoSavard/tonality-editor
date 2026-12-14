@@ -109,11 +109,12 @@ timeline** above the clips.
 **Sound** (Level, Mute), **Grade** (the frame under the playhead opened in the photo editor, as on the phone), and
 **Render** with its progress, then the movie to play or download. With `video-steady`, **Steady**.
 
-*Built in step 3:* all of it but the grade's still. The player plays the worker's AV1 preview (made once per clip,
-≤ 1080p, by ranges), turned as the clip is; while paused, the graded frame under the playhead is drawn over it (the
-worker's poster, through the clip's edit). A grade is set by **Paste look** (a look copied in the photo editor, its
-sections onto the default edit) or a **preset**, and taken off with **As it came**. The frame opened in the photo
-editor is the next step (3c, below).
+*Built in step 3.* The player plays the worker's AV1 preview (made once per clip, ≤ 1080p, by ranges), turned as the
+clip is; while paused, the graded frame under the playhead is drawn over it (the worker's poster, through the clip's
+edit). **Grade this frame** keeps the frame under the playhead as a still and opens it in the photo editor, whose way
+back is the clip; from then on the still's edit is the grade, read from its sidecar for each poster and render. A
+grade can also be a **Paste look** (a look copied in the photo editor, its sections onto the default edit) or a
+**preset**; **As it came** takes it off.
 
 **A timeline** (`video-editor`): the phone's page in the web's kit: the viewer, the storyline, Set in and Set out,
 Earlier, Remove, Later, Add a clip, Export, the exports.
@@ -131,16 +132,20 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
    override, all 43 are the same to the bit as before, and the browser's parity passes.
 3. **`tonality-video` and module `video`, the clip.** ffmpeg (probe, decode, encode), the frame pipeline above, a
    clip's edit and its render as a worker job, the routes, the Videos and clip pages, Home in two zones, ffmpeg in
-   both images. *Done but 3c.* The api's routes: `GET /api/video/clips` (a scan, then the list), `GET
+   both images. *Done.* The api's routes: `GET /api/video/clips` (a scan, then the list), `GET
    /api/video/clips/{key}` (the clip and the person's edit), `PUT …/edit` (made sane, kept per person in the state
    directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4`, `GET …/source`, `POST …/render` (a job answered
    at `/api/exports/{id}` and its events, as an export's), `GET /api/video/renders/{id}/file` (`?download=1`). Films
    are served by ranges and never compressed. The folders: `[video] folders`, and `[devices] videos`; the installer
    asks for the first and mounts them read only at `/films/N`. The worker test renders a film ffmpeg makes;
    `web/scripts/video-smoke.mjs` drives the pages.
-   - **3c, the grade's still.** The frame under the playhead kept as a 16-bit PNG, HLG (its `cICP`), in a folder of
-     the server's own made a root; opened in the photo editor as a developed file in linear Rec. 2020; its sidecar the
-     clip's grade.
+   - **3c, the grade's still.** *Done.* `POST /api/video/clips/{key}/still` keeps the frame, turned and not graded,
+     as the worker's `VideoPass::to_linear` sees it, in a 16-bit PNG in **PQ** with its `cICP` (9, 16, 0, 1): PQ
+     rather than HLG because PQ is a curve per channel, so the photo decoder's table reads it back exactly
+     (`SourceSpace::Rec2100Pq`, 203 cd/m² its 1), where HLG's system gamma mixes the channels. The worker's test
+     reads the still back within 0.2 % of the light a render develops. The stills are kept in `video/stills` in the
+     state directory, a root of its own ("Video stills") so their sidecars can be written; the clip's edit names its
+     still (`still`, an asset key) and the api reads the grade from that sidecar.
 4. **Developing a take.** `nle-shaders` and `nle-develop` with their history, as `tonality-capture`; the job, the
    phone's route, Develop on the Videos page.
 5. **The phone's offload.** The `/api/device/video/` routes above, and a pull request to tonalite-ios that documents

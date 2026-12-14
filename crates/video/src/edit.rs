@@ -26,6 +26,9 @@ pub struct ClipEdit {
     pub grade: Option<EditParams>,
     /// Where in the file the still the grade was made on is, in seconds.
     pub grade_from: Option<f64>,
+    /// The still the grade is made on (the server's `video` module): a photo's asset key there, opened in the photo
+    /// editor; while it is set, its edit is the grade.
+    pub still: Option<String>,
 }
 
 impl ClipEdit {

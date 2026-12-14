@@ -1287,6 +1287,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/video/proxy", post(video::proxy_handler))
         .route("/v1/video/proxy/{key}", get(video::proxy_file))
         .route("/v1/video/render", post(video::render_handler))
+        .route("/v1/video/still", post(video::still_handler))
         .route("/v1/video/outbox/{job}/{file}", get(video::outbox_file));
     routes.with_state(worker)
 }
@@ -1807,6 +1808,59 @@ mod tests {
             (Colour::Hlg, 180, 320, true)
         );
         assert!((probed.duration - 1.0).abs() < 0.1, "{}", probed.duration);
+
+        // The grade's still: the frame turned, not graded, the light a render develops, as a PQ PNG that decodes
+        // back to that light.
+        let out = tmp.path().join("still.png");
+        let still = video::StillRequest {
+            clip: video::ClipRequest {
+                path: src.clone(),
+                clip: clip.clone(),
+                edit: edit.clone(),
+            },
+            at: 0.5,
+            out: out.clone(),
+        };
+        let k3 = kit.clone();
+        let size = tokio::task::spawn_blocking(move || video::still(&k3, &still))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(size, [180, 320]);
+        let space = tonality_raw::decoded::png_cicp_space(&out);
+        assert_eq!(space, Some(tonality_raw::SourceSpace::Rec2100Pq));
+        let kept = tonality_raw::decoded::decode(&out, 0, space.unwrap()).unwrap();
+        let turned = ClipEdit {
+            turns: 1,
+            ..Default::default()
+        };
+        let frame =
+            tonality_video::ffmpeg::FrameReader::frame_at(&src, &clip, &turned, 0.5, size).unwrap();
+        let params = video::params_for(&clip).unwrap();
+        let seen = kit
+            .video
+            .to_linear(&kit.gpu, &frame, size, &params)
+            .unwrap();
+        let seen = tonality_engine::read_rgba16(&kit.gpu, &seen).unwrap();
+        let (mut worst, mut sum) = (0f32, 0f32);
+        for (a, b) in kept
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(seen.data.as_chunks::<4>().0)
+        {
+            for i in 0..3 {
+                let d = (a[i] - b[i]).abs() / (b[i].abs() + 0.01);
+                worst = worst.max(d);
+                sum += d;
+            }
+        }
+        let mean = sum / (kept.rgba.len() / 4 * 3) as f32;
+        assert!(
+            mean < 2e-3 && worst < 2e-2,
+            "the still is the render's light: mean {mean}, worst {worst}"
+        );
 
         let poster = video::PosterRequest {
             clip: video::ClipRequest {

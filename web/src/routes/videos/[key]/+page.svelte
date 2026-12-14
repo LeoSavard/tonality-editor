@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 A clip (module `video`, docs/VIDEO.md, "The pages"): the player, the clip's length (Set in, Set out at the playhead),
-its angle (Rotate, a quarter turn), its sound (Level, Mute), its grade (a look pasted from a photo, or a preset), and
+its angle (Rotate, a quarter turn), its sound (Level, Mute), its grade (the frame under the playhead graded in the photo editor, a look pasted from a photo,
+or a preset), and
 Render with its progress, then the movie to play or download. Every change is kept as it is made. -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
@@ -12,7 +13,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import * as presets from '$lib/state/presets';
 	import { applySections, readLookClipboard, type LookClipboard } from '$lib/state/look-clipboard';
 	import type { EditParams } from '$lib/types';
-	import { clip as load, clock, colourLabel, follow, IDENTITY, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, VOLUME_DB, type Clip, type ClipEdit, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { goto } from '$app/navigation';
+	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, VOLUME_DB, type Clip, type ClipEdit, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 
 	const key = $derived(page.params.key ?? '');
 
@@ -21,6 +23,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 	let edit = $state<ClipEdit>({ ...IDENTITY });
 	/** The edit as the server last kept it: what its posters show. */
 	let kept = $state<ClipEdit>({ ...IDENTITY });
+	/** The grade as it stands: the still's edit where the grade is made on one, as the server reads it. */
+	let grade = $state<EditParams | null>(null);
 	let error = $state('');
 
 	// ---------- the preview: the worker's AV1 proxy, made once
@@ -41,6 +45,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 			clip = r.clip;
 			edit = r.edit;
 			kept = r.edit;
+			grade = r.grade;
 			time = r.edit.inS;
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
@@ -70,6 +75,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 		try {
 			const back = await saveEdit(key, sent);
 			kept = back;
+			grade = back.still ? grade : back.grade;
 			// A change made while this was on its way stays; otherwise take the server's (in and out made sane).
 			if (JSON.stringify($state.snapshot(edit)) === JSON.stringify(sent)) edit = back;
 		} catch (e) {
@@ -122,7 +128,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 	let showGrade = $state(true);
 	let defaults: EditParams | null = null;
 	async function base(): Promise<EditParams> {
-		if (edit.grade) return structuredClone($state.snapshot(edit.grade) as EditParams);
+		const now = edit.still ? grade : edit.grade;
+		if (now) return structuredClone($state.snapshot(now) as EditParams);
 		if (!defaults) {
 			const { ColorPacker } = await import('$lib/color/pack');
 			defaults = (await ColorPacker.load()).defaultEdit();
@@ -134,14 +141,30 @@ Render with its progress, then the movie to play or download. Every change is ke
 		if (!look) return;
 		const grade = await base();
 		applySections(grade, look.edit, look.sections);
-		change({ grade, gradeFrom: time });
+		change({ grade, gradeFrom: time, still: null });
 	}
 	async function applyPreset() {
 		const p = presetList.find((x) => x.id === presetId);
 		if (!p) return;
 		const grade = await base();
 		presets.apply(grade, $state.snapshot(p) as presets.Preset);
-		change({ grade, gradeFrom: time });
+		change({ grade, gradeFrom: time, still: null });
+	}
+
+	/** The frame under the playhead kept as the grade's still and opened in the photo editor, which comes back here. */
+	let opening = $state(false);
+	async function gradeInEditor() {
+		opening = true;
+		clearTimeout(saveTimer);
+		await save();
+		video?.pause();
+		try {
+			const r = await makeStill(key, time);
+			await goto(`/edit/${r.assetKey}?back=${encodeURIComponent(`/videos/${key}`)}`);
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+		opening = false;
 	}
 
 	// ---------- the render
@@ -167,8 +190,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 	/** The worker's stages, as they are said here. */
 	const STAGES: Record<string, string> = { decode: 'Reading the film', frames: 'Developing the frames', encode: 'Finishing the movie' };
 	const level = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
-	const graded = $derived(!!kept.grade);
-	const posterNow = $derived(clip ? posterUrl(key, kept, playing ? undefined : time, 1280) : '');
+	const graded = $derived(!!grade || !!kept.grade);
+	const posterNow = $derived(clip ? posterUrl(key, kept, grade, playing ? undefined : time, 1280) : '');
 </script>
 
 <svelte:head><title>{clip?.name ?? 'Clip'} · Tonalité</title></svelte:head>
@@ -213,7 +236,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 		</div>
 
 		<div class="mt-3 flex items-center gap-2">
-			<Button variant="primary" disabled={preview?.state !== 'ready'} onclick={play}>{playing ? 'Pause' : 'Play'}</Button>
+			<Button disabled={preview?.state !== 'ready'} onclick={play}>{playing ? 'Pause' : 'Play'}</Button>
 			<span class="text-sm text-fg-2 tabular-nums">{clock(time)} / {clock(clip.duration)}</span>
 			{#if graded}<Chip class="ml-auto" pressed={showGrade} onclick={() => (showGrade = !showGrade)}>Graded frame</Chip>{/if}
 		</div>
@@ -257,7 +280,15 @@ Render with its progress, then the movie to play or download. Every change is ke
 
 		<section class="mt-5">
 			<h2 class="text-sm font-medium">Grade</h2>
-			<p class="mt-1 text-sm text-fg-2">{graded ? 'Every frame goes through this grade, as an exported photo goes through its edit.' : 'As it came: no grade yet.'}</p>
+			<p class="mt-1 text-sm text-fg-2">
+				{#if edit.still}Made on the frame at {clock(edit.gradeFrom ?? 0)} in the photo editor: every frame goes through its edit, as an exported photo does.
+				{:else if graded}Every frame goes through this grade, as an exported photo goes through its edit.
+				{:else}As it came: no grade yet.{/if}
+			</p>
+			<div class="mt-2 flex flex-wrap items-center gap-2">
+				<Button disabled={opening} onclick={gradeInEditor}>{opening ? 'Keeping the frame…' : 'Grade this frame'}</Button>
+				{#if edit.still}<a href="/edit/{edit.still}?back={encodeURIComponent(`/videos/${key}`)}" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg">Open the grade</a>{/if}
+			</div>
 			<div class="mt-2 flex flex-wrap items-center gap-2">
 				<Button disabled={!look} title={look ? `The look copied from ${look.from}` : 'Copy a look in the photo editor first'} onclick={pasteLook}>{look ? `Paste look from ${look.from}` : 'Paste look'}</Button>
 				{#if presetList.length}
@@ -267,7 +298,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 					</select>
 					<Button disabled={!presetId} onclick={applyPreset}>Apply preset</Button>
 				{/if}
-				<Button variant="quiet" disabled={!edit.grade} onclick={() => change({ grade: null, gradeFrom: null })}>As it came</Button>
+				<Button variant="quiet" disabled={!edit.grade && !edit.still} onclick={() => { grade = null; change({ grade: null, gradeFrom: null, still: null }); }}>As it came</Button>
 			</div>
 		</section>
 

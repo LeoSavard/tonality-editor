@@ -42,12 +42,14 @@ export type ClipEdit = {
 	muted: boolean;
 	grade: EditParams | null;
 	gradeFrom: number | null;
+	/** The still the grade is made on, a photo's asset key: while set, that photo's edit is the grade. */
+	still: string | null;
 };
 
 /** The sound's level, in dB, as the phone's slider (`VOLUME_DB`). */
 export const VOLUME_DB = { min: -40, max: 12 };
 
-export const IDENTITY: ClipEdit = { inS: 0, outS: null, turns: 0, volumeDb: 0, muted: false, grade: null, gradeFrom: null };
+export const IDENTITY: ClipEdit = { inS: 0, outS: null, turns: 0, volumeDb: 0, muted: false, grade: null, gradeFrom: null, still: null };
 
 /** Where a clip's preview stands (`tonality_worker::video::Proxy`). */
 export type Proxy =
@@ -61,8 +63,15 @@ export async function clips(): Promise<{ clips: Clip[]; folders: number }> {
 	return (await api('/api/video/clips')).json();
 }
 
-export async function clip(key: string): Promise<{ clip: Clip; edit: ClipEdit }> {
+/** The clip, the person's edit, and the grade as it stands (the still's edit, where the grade is made on one). */
+export async function clip(key: string): Promise<{ clip: Clip; edit: ClipEdit; grade: EditParams | null }> {
 	return (await api(`/api/video/clips/${key}`)).json();
+}
+
+/** The frame at `at` kept as the grade's still and opened as a photo; its asset key, for the photo editor. */
+export async function makeStill(key: string, at: number): Promise<{ assetKey: string; edit: ClipEdit }> {
+	const r = await api(`/api/video/clips/${key}/still`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ at }) });
+	return r.json();
 }
 
 /** Keep `edit`; answered with what the server kept (in and out inside the film, the level in range). */
@@ -83,9 +92,10 @@ export function version(edit: ClipEdit): string {
 	return (h >>> 0).toString(36);
 }
 
-/** A frame of the clip through its edit; `at` seconds into the film, else its in point. */
-export function posterUrl(key: string, edit: ClipEdit, at?: number, longEdge = 480): string {
-	const q = new URLSearchParams({ v: version(edit), longEdge: String(longEdge) });
+/** A frame of the clip through its edit (with `grade`, the grade as it stands); `at` seconds into the film, else its
+ *  in point. */
+export function posterUrl(key: string, edit: ClipEdit, grade: EditParams | null, at?: number, longEdge = 480): string {
+	const q = new URLSearchParams({ v: version({ ...edit, grade }), longEdge: String(longEdge) });
 	if (at !== undefined) q.set('at', at.toFixed(3));
 	return `/api/video/clips/${key}/poster?${q}`;
 }
