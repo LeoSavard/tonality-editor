@@ -4,8 +4,8 @@
 //! NLE's camera), sent into the videos folder, `[devices] videos`, filed by day and take:
 //! `<videos>/<the day's folders>/<take>/<file>`. The day's folders are `[devices] videos_template`, a storage template
 //! as a root's (`{{y}}/{{y}}-{{MM}}-{{dd}}` unless set; `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}` files takes beside a
-//! library's own videos). Tonalité itself never opens them: the folder is a root for Tonalité NLE's server, which reads
-//! it.
+//! library's own videos). With module `video`, the folder is read as footage, and a take's mosaic is developed there
+//! (docs/VIDEO.md, "A take's develop").
 //!
 //! A take can be tens of gigabytes, sent over a phone's connection that comes and goes, so each file is uploaded in
 //! pieces that pick up where the last one stopped: `POST` says what is coming (its take, name, size, SHA-256 and
@@ -143,6 +143,18 @@ fn hex_ok(s: &str) -> bool {
 
 fn refuse(status: StatusCode, why: &str) -> Response {
     (status, why.to_string()).into_response()
+}
+
+/// Where a take's file is filed here (`file` empty: the take's folder), if the names are sound and there is a videos
+/// folder (module `video`'s routes for the phone).
+#[cfg(feature = "video")]
+pub(crate) fn filed(app: &App, day: &str, take: &str, file: &str) -> Option<PathBuf> {
+    let videos = videos(app)?;
+    if !take_ok(take) || !day_ok(day) || !(file.is_empty() || segment(file)) {
+        return None;
+    }
+    let dir = place(&app.config.devices, videos, day, take)?;
+    Some(if file.is_empty() { dir } else { dir.join(file) })
 }
 
 fn videos(app: &App) -> Option<&FsPath> {
@@ -521,8 +533,8 @@ pub async fn cancel(
 
 #[derive(Deserialize)]
 pub struct TakeQuery {
-    day: String,
-    take: String,
+    pub day: String,
+    pub take: String,
 }
 
 /// `GET /api/device/footage/take?day=…&take=…` — the files of a take filed here, with their sizes, so the phone

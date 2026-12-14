@@ -2,7 +2,7 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Video (module `video`, docs/VIDEO.md): the footage this server reads, each clip's own edit, and its render. The
 //! folders are `[video] folders` and the phone's videos folder (`[devices] videos`), read only: nothing here writes
-//! beside a film. A clip's edit is kept per person in the state directory; the worker makes its poster, its proxy
+//! beside a film but a take's develop, beside its mosaic in the videos folder (`takes`). A clip's edit is kept per person in the state directory; the worker makes its poster, its proxy
 //! and its render, and the render waits in the worker's outbox to be played or downloaded, as an export does.
 
 use std::path::PathBuf;
@@ -22,6 +22,11 @@ use tonality_video::library::Library;
 use tonality_video::media::{self, Clip};
 
 use crate::App;
+
+#[cfg(feature = "devices")]
+pub mod takes;
+#[cfg(feature = "video-editor")]
+pub mod timelines;
 
 /// `[video]` in `tonality.toml`.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -298,11 +303,15 @@ pub async fn source(
     Path(key): Path<String>,
     req: Request,
 ) -> Response {
-    use tower::ServiceExt;
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let path = app.video.source_path(&clip);
+    serve_film(app.video.source_path(&clip), req).await
+}
+
+/// A film on disk served with the request's range.
+async fn serve_film(path: PathBuf, req: Request) -> Response {
+    use tower::ServiceExt;
     let kind = match path
         .extension()
         .and_then(|e| e.to_str())
@@ -359,7 +368,7 @@ async fn relay_ranged(app: &App, path: &str, headers: &HeaderMap) -> Response {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Started {
+pub(crate) struct Started {
     job_id: String,
     file: String,
 }
@@ -371,14 +380,27 @@ pub async fn render(State(app): State<Arc<App>>, Path(key): Path<String>) -> Res
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let edit = resolved(&app, edit_of(&app, &clip).await).await;
+    match start_render(&app, &clip, edit, "/api/video/renders") {
+        Ok(started) => (StatusCode::ACCEPTED, Json(started)).into_response(),
+        Err(refused) => refused.into_response(),
+    }
+}
+
+/// A render of `clip` through `edit` started as a job; its movie is `<files>/{id}/file` once done.
+fn start_render(
+    app: &Arc<App>,
+    clip: &Clip,
+    edit: ClipEdit,
+    files: &str,
+) -> Result<Started, (StatusCode, String)> {
     if !clip.colour.renderable() {
-        return (
+        return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
             format!("{} footage can't be rendered yet", clip.colour.label()),
-        )
-            .into_response();
+        ));
     }
-    let edit = resolved(&app, edit_of(&app, &clip).await).await;
+    let edit = edit.clamped(clip.duration);
     let stem = clip
         .name
         .rsplit_once('.')
@@ -386,9 +408,10 @@ pub async fn render(State(app): State<Arc<App>>, Path(key): Path<String>) -> Res
     let file = format!("{stem}-edit.mp4");
     let job = app.jobs.start();
     job.push("queued", json!({ "file": file }));
-    let mut body = clip_body(&app, &clip, &edit);
+    let mut body = clip_body(app, clip, &edit);
     body["jobId"] = json!(job.id);
     body["fileName"] = json!(file);
+    let download = format!("{files}/{}/file", job.id);
     let (app2, job2, file2) = (app.clone(), job.clone(), file.clone());
     crate::person::spawn(async move {
         let outcome = async {
@@ -406,7 +429,7 @@ pub async fn render(State(app): State<Arc<App>>, Path(key): Path<String>) -> Res
                 "done",
                 json!({
                     "file": file2, "bytes": done["bytes"], "width": done["width"], "height": done["height"],
-                    "download": format!("/api/video/renders/{}/file", job2.id),
+                    "download": download,
                 }),
             );
             anyhow::Ok(())
@@ -420,14 +443,10 @@ pub async fn render(State(app): State<Arc<App>>, Path(key): Path<String>) -> Res
             );
         }
     });
-    (
-        StatusCode::ACCEPTED,
-        Json(Started {
-            job_id: job.id.clone(),
-            file,
-        }),
-    )
-        .into_response()
+    Ok(Started {
+        job_id: job.id.clone(),
+        file,
+    })
 }
 
 #[derive(Deserialize)]
@@ -443,23 +462,300 @@ pub async fn render_file(
     Query(q): Query<FileQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(job) = crate::export::job_for(&app, &id) else {
+    movie(&app, &id, q.download.is_some(), &headers).await
+}
+
+/// A render's movie, with ranges, if whoever asks started it; `download`: offered as a file.
+async fn movie(app: &App, id: &str, download: bool, headers: &HeaderMap) -> Response {
+    let Some(job) = crate::export::job_for(app, id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Some(name) = job
-        .done()
-        .and_then(|d| d["file"].as_str().map(String::from))
-    else {
+    let Some(done) = job.done() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let mut resp = relay_ranged(&app, &format!("/v1/video/outbox/{id}/{name}"), &headers).await;
-    if q.download.is_some() {
+    let Some(name) = done["file"].as_str().map(String::from) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    // A take's develop is a clip in its folder, not a file in the worker's outbox.
+    let mut resp = match done["key"].as_str() {
+        Some(key) => {
+            let Some(clip) = app.video.get(key) else {
+                return StatusCode::NOT_FOUND.into_response();
+            };
+            let mut req = Request::new(Body::empty());
+            for name in [header::RANGE, header::IF_RANGE] {
+                if let Some(v) = headers.get(&name) {
+                    req.headers_mut().insert(name, v.clone());
+                }
+            }
+            serve_film(app.video.source_path(&clip), req).await
+        }
+        None => relay_ranged(app, &format!("/v1/video/outbox/{id}/{name}"), headers).await,
+    };
+    if download {
         resp.headers_mut().insert(
             header::CONTENT_DISPOSITION,
             crate::export::attachment(&name),
         );
     }
     resp
+}
+
+/// The phone's video routes (module `devices` with `video`, docs/VIDEO.md, "Running the phone's compute here"): under
+/// `/api/device/video/`, behind the devices layer, run as the person who paired the phone. A job is answered with
+/// its id at once; its progress is a `GET` the phone polls; its result a file it downloads with ranges.
+#[cfg(feature = "devices")]
+pub mod device {
+    use super::*;
+
+    /// Which clip: a film of a take the phone sent (`day`, `take`, `file`, as footage files it), or any clip's key.
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    pub enum Which {
+        Key {
+            key: String,
+        },
+        Take {
+            day: String,
+            take: String,
+            file: String,
+        },
+    }
+
+    #[derive(Deserialize)]
+    pub struct RenderBody {
+        #[serde(flatten)]
+        which: Which,
+        /// The clip's edit as the phone keeps it, in this server's form (`ClipEdit`, camelCase): the phone translates
+        /// its recipe into `EditParams` for `grade`, as it does for an export. Read as JSON first, so a part this
+        /// server can't render yet is refused rather than left out.
+        #[serde(default)]
+        edit: serde_json::Value,
+    }
+
+    /// The parts of a phone's edit this server doesn't render yet, each with what would: a render without them would
+    /// not be the clip the phone made.
+    const NOT_YET: &[(&str, &str)] = &[(
+        "steady",
+        "This server can't steady a clip yet (module video-steady).",
+    )];
+
+    /// The phone's edit as this server renders it, or why it can't be.
+    pub(crate) fn edit_from(v: serde_json::Value) -> Result<ClipEdit, String> {
+        if v.is_null() {
+            return Ok(ClipEdit::default());
+        }
+        for (field, why) in NOT_YET {
+            if v.get(field).is_some_and(|f| !f.is_null()) {
+                return Err((*why).into());
+            }
+        }
+        let edit: ClipEdit =
+            serde_json::from_value(v).map_err(|e| format!("The clip's edit can't be read: {e}"))?;
+        // A still is this server's, not the phone's: the phone sends its grade.
+        Ok(ClipEdit {
+            still: None,
+            ..edit
+        })
+    }
+
+    async fn find(app: &Arc<App>, which: &Which) -> Option<Clip> {
+        match which {
+            Which::Key { key } => clip_for(app, key).await,
+            Which::Take { day, take, file } => {
+                let path = crate::footage::filed(app, day, take, file)?;
+                by_content(app, vec![path])
+                    .await
+                    .into_iter()
+                    .next()
+                    .map(|(_, c)| c)
+            }
+        }
+    }
+
+    /// The clips of these files, by their content: a film filed twice (a take also copied into a `[video]` folder)
+    /// is one clip, kept under whichever path was scanned first, so a path alone may not find it.
+    pub(crate) async fn by_content(app: &Arc<App>, paths: Vec<PathBuf>) -> Vec<(PathBuf, Clip)> {
+        let keyed = tokio::task::spawn_blocking(move || {
+            paths
+                .into_iter()
+                .filter_map(|p| Some((tonality_video::media::key(&p).ok()?, p)))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        let mut out = Vec::new();
+        for (key, path) in keyed {
+            if let Some(c) = clip_for(app, &key).await {
+                out.push((path, c));
+            }
+        }
+        out
+    }
+
+    /// `GET /api/device/video/clips?day=…&take=…`: the films of a take filed here, as clips (their keys, lengths and
+    /// colour), so the phone can name one. A take's packed mosaic is not a clip until it is developed.
+    pub async fn take_clips(
+        State(app): State<Arc<App>>,
+        Query(q): Query<crate::footage::TakeQuery>,
+    ) -> Response {
+        let Some(dir) = crate::footage::filed(&app, &q.day, &q.take, "") else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let films = match tonality_video::library::films_in(&dir) {
+            Ok(f) => f,
+            Err(_) if !dir.exists() => Vec::new(),
+            Err(e) => return crate::internal(e),
+        };
+        // Each with `file`, its name in the take, which a render names it by: the clip's own name is the copy's
+        // that was scanned first.
+        let clips: Vec<serde_json::Value> = by_content(&app, films)
+            .await
+            .into_iter()
+            .map(|(path, clip)| {
+                let mut v = json!(clip);
+                v["file"] = json!(path.file_name().map(|n| n.to_string_lossy()));
+                v
+            })
+            .collect();
+        Json(json!({ "day": q.day, "take": q.take, "clips": clips })).into_response()
+    }
+
+    /// `POST /api/device/video/clips/render`: `{ key } | { day, take, file }`, with `edit`: the clip rendered through
+    /// it, as the editor's Render does. `202` with the job.
+    pub async fn render(State(app): State<Arc<App>>, Json(body): Json<RenderBody>) -> Response {
+        let edit = match edit_from(body.edit) {
+            Ok(e) => e,
+            Err(why) => return (StatusCode::UNPROCESSABLE_ENTITY, why).into_response(),
+        };
+        let Some(clip) = find(&app, &body.which).await else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        match start_render(&app, &clip, edit, "/api/device/video/jobs") {
+            Ok(started) => (StatusCode::ACCEPTED, Json(started)).into_response(),
+            Err(refused) => refused.into_response(),
+        }
+    }
+
+    #[derive(Deserialize)]
+    pub struct DevelopBody {
+        day: String,
+        take: String,
+        #[serde(default)]
+        size: super::takes::Size,
+        #[serde(default)]
+        force: bool,
+    }
+
+    /// `POST /api/device/video/takes/develop`: `{ day, take, size, force }`, a take the phone sent, developed here
+    /// beside its mosaic (`developed.mp4`, or `developed-half.mp4` at half size). `202` with the job; done, the film
+    /// is the job's file, and a clip (`key`) to render.
+    pub async fn develop(State(app): State<Arc<App>>, Json(body): Json<DevelopBody>) -> Response {
+        if app.config.devices.videos.is_none() {
+            return super::takes::no_videos();
+        }
+        let Some(dir) = crate::footage::filed(&app, &body.day, &body.take, "") else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        super::takes::respond(super::takes::start(
+            &app,
+            dir,
+            body.size,
+            body.force,
+            "/api/device/video/jobs",
+        ))
+    }
+
+    #[cfg(feature = "video-editor")]
+    #[derive(Deserialize)]
+    pub struct TimelineBody {
+        /// The phone's project, as it keeps it (`Cut/Project.swift`), its items' grades already `EditParams`.
+        project: tonality_video::timeline::Timeline,
+        /// Each clip's own edit, by key, in this server's form, as a render's `edit`.
+        #[serde(default)]
+        edits: std::collections::BTreeMap<String, serde_json::Value>,
+    }
+
+    /// `POST /api/device/video/timelines/export`: `{ project, edits }`, the phone's timeline exported here, each clip
+    /// with the edit the phone sends for it. `202` with the job, polled and fetched as a render's.
+    #[cfg(feature = "video-editor")]
+    pub async fn export_timeline(
+        State(app): State<Arc<App>>,
+        Json(body): Json<TimelineBody>,
+    ) -> Response {
+        let mut edits = std::collections::BTreeMap::new();
+        for (key, v) in body.edits {
+            match edit_from(v) {
+                Ok(e) => {
+                    edits.insert(key, e);
+                }
+                Err(why) => return (StatusCode::UNPROCESSABLE_ENTITY, why).into_response(),
+            }
+        }
+        let mut clips = std::collections::BTreeMap::new();
+        for item in &body.project.items {
+            if clips.contains_key(&item.key) {
+                continue;
+            }
+            let Some(c) = clip_for(&app, &item.key).await else {
+                return (
+                    StatusCode::NOT_FOUND,
+                    format!("This server hasn't the clip {}.", item.key),
+                )
+                    .into_response();
+            };
+            clips.insert(item.key.clone(), c);
+        }
+        super::timelines::respond(super::timelines::start(
+            &app,
+            &body.project,
+            &clips,
+            &edits,
+            "/api/device/video/jobs",
+        ))
+    }
+
+    /// `GET /api/device/video/jobs/{id}`: where a job stands, for polling: `state` (`queued`, `running`, `done`,
+    /// `failed`), `stage` and `done` (0…1) while it runs, then `file` and `bytes`, or `error`.
+    pub async fn job(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+        let Some(job) = crate::export::job_for(&app, &id) else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let Some((kind, data)) = job.last() else {
+            return Json(json!({ "jobId": id, "state": "queued", "done": 0.0 })).into_response();
+        };
+        let out = match kind.as_str() {
+            "progress" => {
+                json!({ "jobId": id, "state": "running", "stage": data["stage"], "done": data["overall"] })
+            }
+            "done" => json!({
+                "jobId": id, "state": "done", "done": 1.0, "file": data["file"], "bytes": data["bytes"],
+                "width": data["width"], "height": data["height"], "download": data["download"],
+                "key": data["key"],
+            }),
+            "failed" => json!({ "jobId": id, "state": "failed", "error": data["message"] }),
+            _ => json!({ "jobId": id, "state": "queued", "done": 0.0 }),
+        };
+        Json(out).into_response()
+    }
+
+    /// `GET /api/device/video/jobs/{id}/file`: the result, with ranges, offered as a file.
+    pub async fn job_file(
+        State(app): State<Arc<App>>,
+        Path(id): Path<String>,
+        headers: HeaderMap,
+    ) -> Response {
+        movie(&app, &id, true, &headers).await
+    }
+
+    /// What `GET /api/device/capabilities` says of video: each piece of the phone's video work this server takes.
+    pub fn capabilities(app: &App) -> serde_json::Value {
+        let _ = app;
+        json!({
+            "render": true, "develop": true, "steady": false,
+            "timelines": cfg!(feature = "video-editor"), "formats": false,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -481,6 +777,26 @@ mod tests {
         }
         let n = folders(&config).len();
         assert_eq!(n, config.video.folders.len());
+    }
+
+    /// The phone's edit is read as the server keeps one, and what it can't render yet is refused, not dropped.
+    #[cfg(feature = "devices")]
+    #[test]
+    fn a_phones_edit_is_read_or_refused() {
+        use device::edit_from;
+        let e =
+            edit_from(json!({ "inS": 1.0, "turns": 1, "volumeDb": -6.0, "still": "abc" })).unwrap();
+        assert_eq!(
+            (e.in_s, e.turns, e.volume_db, e.still),
+            (1.0, 1, -6.0, None)
+        );
+        assert!(edit_from(json!(null)).unwrap().is_identity());
+        assert!(edit_from(json!({ "steady": null })).is_ok());
+        let why = edit_from(
+            json!({ "steady": { "times": [0.0], "dx": [0.0], "dy": [0.0], "zoom": 1.0 } }),
+        );
+        assert!(why.unwrap_err().contains("video-steady"));
+        assert!(edit_from(json!({ "turns": "four" })).is_err());
     }
 
     /// A person's edits are their own: the record's id is theirs and the clip's.

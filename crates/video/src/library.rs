@@ -148,6 +148,53 @@ impl Library {
     }
 }
 
+/// The takes under `dir`: every folder with a `mosaic.json`, hidden folders left out, as paths inside `dir`, in
+/// order. A take's own folders are not looked in.
+pub fn takes_in(dir: &Path) -> Result<Vec<String>> {
+    fn look(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {
+        if dir.join("mosaic.json").is_file() {
+            let rel = dir.strip_prefix(root)?.to_string_lossy().replace('\\', "/");
+            out.push(rel);
+            return Ok(());
+        }
+        let mut items: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
+        items.sort_by_key(|e| e.file_name());
+        for e in items {
+            let hidden = e.file_name().to_string_lossy().starts_with('.');
+            if !hidden && e.file_type().is_ok_and(|t| t.is_dir()) {
+                look(root, &e.path(), out)?;
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    if dir.is_dir() {
+        look(dir, dir, &mut out)?;
+    }
+    Ok(out)
+}
+
+/// The films in `dir` itself, not its folders, as a walk keeps them: a take's films, leaving out its packed mosaic.
+pub fn films_in(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mosaic = mosaic_movie(dir);
+    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            !name.starts_with('.') && mosaic.as_deref() != Some(name.as_str()) && is_film(&name)
+        })
+        .map(|e| e.path())
+        .collect();
+    out.sort();
+    Ok(out)
+}
+
+fn is_film(name: &str) -> bool {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    EXTENSIONS.contains(&ext.as_str())
+}
+
 /// The films under `dir`, as (folder, path inside it, path). Hidden files and folders are left out (a videos
 /// folder's `.incoming`, among them), and so is a take's packed mosaic, whatever it is named: a folder with a
 /// `mosaic.json` names its movie there (`movie`), `mosaic.mov` before it did.
@@ -164,15 +211,12 @@ fn walk(root: &Path, dir: &Path, i: usize, out: &mut Vec<(usize, String, PathBuf
         let ft = e.file_type()?;
         if ft.is_dir() {
             walk(root, &path, i, out)?;
-        } else if ft.is_file() {
-            let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-            if EXTENSIONS.contains(&ext.as_str()) {
-                let rel = path
-                    .strip_prefix(root)?
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                out.push((i, rel, path));
-            }
+        } else if ft.is_file() && is_film(&name) {
+            let rel = path
+                .strip_prefix(root)?
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push((i, rel, path));
         }
     }
     Ok(())
@@ -216,5 +260,58 @@ mod tests {
             rels,
             ["2026/2026-12-12/take-01/developed.mov", "older/mosaic.mov"]
         );
+    }
+
+    /// The takes of a videos folder: the folders with a layout, wherever they are filed, hidden ones left out.
+    #[test]
+    fn takes_are_the_folders_with_a_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        for (folder, layout) in [
+            ("2026/2026-12-14/take-02", true),
+            ("2026/2026-12-14/take-01", true),
+            ("2026/2026-12-14/take-01/ref", true),
+            ("2026/12.December/2026-12-15/run-1/take-01", true),
+            ("2026/2026-12-14/stills", false),
+            (".incoming/take-09", true),
+        ] {
+            let d = dir.path().join(folder);
+            std::fs::create_dir_all(&d).unwrap();
+            if layout {
+                std::fs::write(d.join("mosaic.json"), "{}").unwrap();
+            }
+        }
+        assert_eq!(
+            takes_in(dir.path()).unwrap(),
+            [
+                "2026/12.December/2026-12-15/run-1/take-01",
+                "2026/2026-12-14/take-01",
+                "2026/2026-12-14/take-02"
+            ]
+        );
+        assert!(takes_in(&dir.path().join("absent")).unwrap().is_empty());
+    }
+
+    /// A take's own films, as the phone asks for them: the same rules, without its folders.
+    #[test]
+    fn a_takes_films_are_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("mosaic.json"), r#"{"version":4}"#).unwrap();
+        for name in [
+            "mosaic.mov",
+            "developed.mov",
+            "B.MP4",
+            ".part.mov",
+            "notes.txt",
+        ] {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        std::fs::create_dir_all(dir.path().join("inner")).unwrap();
+        std::fs::write(dir.path().join("inner/other.mov"), b"x").unwrap();
+        let names: Vec<_> = films_in(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["B.MP4", "developed.mov"]);
     }
 }

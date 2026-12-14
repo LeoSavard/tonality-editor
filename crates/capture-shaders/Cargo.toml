@@ -1,0 +1,27 @@
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+[package]
+name = "tonality-capture-shaders"
+description = "The phone's capture WGSL beside Tonalité's: composition, uniforms, and the iPhone's Metal (MSL by naga)"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "tonality-capture-msl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+bytemuck.workspace = true
+naga = { workspace = true, features = ["msl-out"] }
+serde_json.workspace = true
+tonality-shaders.workspace = true
+tonality-uniform.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true
+tonality-color.workspace = true
+tonality-engine.workspace = true
+wgpu.workspace = true

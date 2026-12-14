@@ -108,7 +108,18 @@ impl FrameReader {
     /// evened out, as the film it goes into has one), turned by `edit`, at `size` once turned (the clip's own, or
     /// smaller, the same shape).
     pub fn open(path: &Path, c: &Clip, edit: &ClipEdit, size: [u32; 2]) -> Result<Self> {
-        let (num, den) = rate(c);
+        Self::open_at(path, c, edit, size, rate(c))
+    }
+
+    /// As `open`, at the rate `fps` (a timeline's): the clip's frames conformed to it by their times.
+    pub fn open_at(
+        path: &Path,
+        c: &Clip,
+        edit: &ClipEdit,
+        size: [u32; 2],
+        fps: (u32, u32),
+    ) -> Result<Self> {
+        let (num, den) = fps;
         let mut vf = Vec::new();
         if let Some(t) = edit.turn_filter() {
             vf.push(t.to_string());
@@ -199,6 +210,12 @@ impl FrameReader {
         Ok(Some(&self.buf))
     }
 
+    /// Stop reading before the end: ffmpeg is stopped, whatever it had left.
+    pub fn stop(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
     /// Wait for ffmpeg, failing with what it said if it failed.
     pub fn finish(self) -> Result<()> {
         drop(self.out);
@@ -229,7 +246,17 @@ impl FrameWriter {
         source: &Path,
         edit: &ClipEdit,
     ) -> Result<Self> {
-        let (num, den) = rate(c);
+        Self::create_with(out, size, rate(c), Some((c, source, edit)))
+    }
+
+    /// Frames at `fps` into a film; with `sound`, the clip's from its file, as `create` has it; without, none.
+    pub fn create_with(
+        out: &Path,
+        size: [u32; 2],
+        fps: (u32, u32),
+        sound: Option<(&Clip, &Path, &ClipEdit)>,
+    ) -> Result<Self> {
+        let (num, den) = fps;
         let mut cmd = Command::new(program());
         // SVT-AV1 logs on its own, whatever ffmpeg's level: errors only.
         cmd.env("SVT_LOG", "1");
@@ -246,8 +273,7 @@ impl FrameWriter {
                 "bt2020nc",
             ])
             .args(["-color_range", "pc", "-i", "pipe:0"]);
-        let sound = c.has_audio && !edit.muted;
-        if sound {
+        if let Some((_, source, edit)) = sound.filter(|(c, _, e)| c.has_audio && !e.muted) {
             if edit.in_s > 0.0 {
                 cmd.args(["-ss", &format!("{:.6}", edit.in_s)]);
             }
