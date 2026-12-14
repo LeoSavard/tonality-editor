@@ -157,12 +157,28 @@ fn sky(
 /// The share of the photo, farthest first, whose colour is the airlight.
 const AIRLIGHT_SHARE: f64 = 0.03;
 
+/// The nearness the farthest `share` of `depth` lies at or under: the level a sort of the map would put at that
+/// rank, counted over the map's 256 levels instead, with nothing copied or sorted.
+fn farthest_cut(depth: &[u8], share: f64) -> u8 {
+    let mut levels = [0usize; 256];
+    for &d in depth {
+        levels[d as usize] += 1;
+    }
+    let rank = (depth.len().saturating_sub(1) as f64 * share) as usize;
+    let mut seen = 0;
+    for (level, n) in levels.iter().enumerate() {
+        seen += n;
+        if seen > rank {
+            return level as u8;
+        }
+    }
+    255
+}
+
 /// The mean camera RGB of the proxy over the farthest `AIRLIGHT_SHARE` of the depth map (both in the same
 /// frame, at their own sizes).
 fn airlight(proxy: &tonality_engine::RgbaF32, depth: &[u8], dw: u32, dh: u32) -> [f32; 3] {
-    let mut sorted = depth.to_vec();
-    sorted.sort_unstable();
-    let cut = sorted[((sorted.len() - 1) as f64 * AIRLIGHT_SHARE) as usize];
+    let cut = farthest_cut(depth, AIRLIGHT_SHARE);
     let (mut sum, mut n) = ([0f64; 3], 0u64);
     for y in 0..dh {
         for x in 0..dw {
@@ -629,5 +645,26 @@ mod tests {
         let patch = grey_png(100, 100, &patch).unwrap();
         assert!((coverage(&patch).unwrap() - 0.05).abs() < 1e-6);
         assert!(coverage(&patch).unwrap() >= PRESENT);
+    }
+
+    /// The histogram's cut is the sorted map's element at the same rank, for maps of every shape.
+    #[test]
+    fn the_farthest_cut_is_the_sorted_maps_rank() {
+        let mut x: u32 = 0x9E37_79B9;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            (x >> 24) as u8
+        };
+        for (len, share) in [(1usize, 0.03), (2, 0.03), (97, 0.03), (518 * 518, 0.03), (1000, 0.5), (1000, 1.0)] {
+            let depth: Vec<u8> = (0..len).map(|_| next()).collect();
+            let mut sorted = depth.clone();
+            sorted.sort_unstable();
+            let expected = sorted[((len - 1) as f64 * share) as usize];
+            assert_eq!(super::farthest_cut(&depth, share), expected, "{len} levels, share {share}");
+        }
+        assert_eq!(super::farthest_cut(&[7; 50], 0.03), 7);
+        assert_eq!(super::farthest_cut(&[], 0.03), 255);
     }
 }
