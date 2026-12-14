@@ -48,6 +48,10 @@ impl Store {
 
     pub async fn put<T: Serialize>(&self, kind: &str, id: &str, value: &T) -> Result<()> {
         let path = self.path(kind, id).context("invalid id")?;
+        // A module's kind (`clip-edits`) has its folder made with its first record.
+        if let Some(dir) = path.parent() {
+            tokio::fs::create_dir_all(dir).await?;
+        }
         write_atomic(&path, &serde_json::to_vec_pretty(value)?).await
     }
 
@@ -117,6 +121,15 @@ pub fn random_hex(bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A kind no one made a folder for is written all the same (module `video`'s `clip-edits`).
+    #[tokio::test]
+    async fn a_new_kind_has_its_folder_made() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().to_path_buf()).unwrap();
+        store.put("clip-edits", "local_k", &1u8).await.unwrap();
+        assert_eq!(store.get::<u8>("clip-edits", "local_k").await, Some(1));
+    }
 
     #[tokio::test]
     async fn concurrent_writes_of_one_record_all_succeed() {

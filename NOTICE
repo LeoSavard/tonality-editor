@@ -25,6 +25,11 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
   lenses whose files carry no correction; not shipped in the image. The lensfun library is not used.
 - libheif — Dirk Farin (LGPL-3.0-or-later), only in images built with `--build-arg HEIF=1`, never linked:
   Tonalité runs a HEIF decoder as a separate program. The published image ships none.
+- FFmpeg — the FFmpeg developers (LGPL-2.1-or-later), only in images built with module `video` (`--build-arg
+  VIDEO=1`), never linked: Tonalité runs `ffmpeg` and `ffprobe` as separate programs. Built from its release without
+  `--enable-gpl` or `--enable-nonfree`; its licence is in /usr/share/doc/tonality/ffmpeg/.
+- SVT-AV1 — the Alliance for Open Media and the SVT-AV1 contributors (BSD-3-Clause-Clear), and dav1d — VideoLAN and
+  the dav1d authors (BSD-2-Clause): the AV1 encoder and decoder that image's ffmpeg is built with, Debian's.
 - jpeg-encoder — this software is based in part on the work of the Independent JPEG Group.
 - libjpeg-turbo — the libjpeg-turbo Project and the Independent JPEG Group (IJG licence, BSD-3-Clause, Zlib):
   LibRaw decodes lossy DNGs through it. Linked into the released single file; a system library in the image.

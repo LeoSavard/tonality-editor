@@ -37,6 +37,7 @@
 #   intake     full, sharing, picks and importing (stand-in with two photos of one name)
 #   rawimport  full, an editing folder that takes imports and no sign-in: a RAW decoded in the browser
 #   uploads    the module intake alone (no Immich code): an editing folder with no limit
+#   video      full, with a folder of films ffmpeg makes for the run (an HLG take with sound, an SDR clip)
 # DEV_EXTRA adds container options to the servers too, e.g. built add-ons for the mask cases:
 #   DEV_EXTRA="-e TONALITY_ADD_ONS=/src/testdata/cache/addons" ./dev/release-check --only masks-on-request
 set -uo pipefail
@@ -57,7 +58,7 @@ while [ $# -gt 0 ]; do
 done
 has() { case ",$1," in *",$2,"*) return 0 ;; *) return 1 ;; esac; }
 
-PROFILE_ORDER="none full standards core software signin source intake rawimport uploads"
+PROFILE_ORDER="none full standards core software signin source intake rawimport uploads video"
 cases() { grep -v '^#' dev/release/smoke.tsv | grep -v '^\s*$'; }
 selected() { # name profile → 0 when the case runs
   has "$stages" smoke || return 1
@@ -179,6 +180,16 @@ stage_data() { # profile → fresh copies of the fixtures under $run/<profile>
     mkdir -p "$(dirname "$d/$dest")"; cp --reflink=auto "$fixtures/$src" "$d/$dest"
   done < dev/release/fixtures.tsv
   mkdir -p "$d/immich"; printf 'stub-key-a' > "$d/immich/admin.key"
+  # Films for the video profile, made here: no film is a fixture. The dev image's ffmpeg (x265 for the take, as a
+  # phone's HEVC; never in a published image).
+  if [ "$1" = video ]; then
+    ./dev/run bash -c "mkdir -p $d/films/day && cd $d/films/day \
+      && ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x720:r=30:d=4 -f lavfi -i sine=f=440:d=4 -c:v libx265 \
+        -pix_fmt yuv420p10le -x265-params log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc \
+        -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc -tag:v hvc1 -c:a aac -shortest take-hlg.mov \
+      && ffmpeg -v error -y -f lavfi -i smptebars=s=960x540:r=25:d=3 -c:v libsvtav1 \
+        -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 street-sdr.mp4" > /dev/null 2>&1
+  fi
 }
 serve_name="tonality-serve-$TONALITY_WORKTREE"
 stub_name="sidecar-core-release-stub-$TONALITY_WORKTREE"

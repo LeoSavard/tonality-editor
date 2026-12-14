@@ -78,6 +78,16 @@ impl Job {
         self.notify.notify_waiters();
     }
 
+    /// What the job's `done` event said, once it has.
+    pub(crate) fn done(&self) -> Option<Value> {
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|e| e.kind == "done")
+            .map(|e| e.data.clone())
+    }
+
     fn finished(&self) -> bool {
         self.events
             .lock()
@@ -100,6 +110,23 @@ pub struct Jobs {
 const JOB_TTL: Duration = Duration::from_secs(24 * 3600);
 
 impl Jobs {
+    /// A job for whoever is asking, kept as an export's: `/api/exports/{id}` and its events answer it, and the
+    /// sweep drops it a day after it ends. Other modules' jobs (`video`) are started here.
+    pub(crate) fn start(&self) -> Arc<Job> {
+        let job = Arc::new(Job {
+            id: random_hex(16),
+            person: crate::person::id(),
+            created: std::time::Instant::now(),
+            events: Mutex::new(Vec::new()),
+            notify: tokio::sync::Notify::new(),
+        });
+        self.by_id
+            .lock()
+            .unwrap()
+            .insert(job.id.clone(), job.clone());
+        job
+    }
+
     /// Forget finished jobs older than `JOB_TTL`. Nothing else ever removed one, so every export since the
     /// api started stayed in memory with its whole event log.
     pub fn sweep(&self) -> usize {
@@ -270,18 +297,7 @@ pub async fn create(
             )
         });
 
-    let job = Arc::new(Job {
-        id: random_hex(16),
-        person: crate::person::id(),
-        created: std::time::Instant::now(),
-        events: Mutex::new(Vec::new()),
-        notify: tokio::sync::Notify::new(),
-    });
-    app.jobs
-        .by_id
-        .lock()
-        .unwrap()
-        .insert(job.id.clone(), job.clone());
+    let job = app.jobs.start();
     if let Some(k) = idem {
         app.jobs
             .by_idempotency
@@ -343,27 +359,7 @@ async fn run(
     if !resp.status().is_success() {
         bail!("{}", resp.text().await.unwrap_or_default());
     }
-    // Relay worker progress.
-    let mut stream = resp.bytes_stream();
-    let mut buf = Vec::new();
-    let mut done: Option<Value> = None;
-    while let Some(chunk) = stream.next().await {
-        buf.extend_from_slice(&chunk?);
-        while let Some(nl) = buf.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = buf.drain(..=nl).collect();
-            let v: Value = serde_json::from_slice(&line)?;
-            match v["event"].as_str() {
-                Some("stage") => job.push(
-                    "progress",
-                    json!({ "stage": v["stage"], "overall": v["overall"] }),
-                ),
-                Some("done") => done = Some(v),
-                Some("failed") => bail!("{}", v["message"].as_str().unwrap_or("render failed")),
-                _ => {}
-            }
-        }
-    }
-    let done = done.context("the worker stopped before finishing")?;
+    let done = relay_progress(resp, job).await?;
     let delivered = crate::hooks::deliver(app, job, rec, req, file_name, recorded.as_ref()).await?;
 
     // Nothing to record when the entry already says everything this export did; a delivery that has just given
@@ -419,8 +415,32 @@ async fn run(
     Ok(())
 }
 
+/// The worker's progress (ndjson: `stage`, `done`, `failed`) relayed into `job`, until its `done`, which is returned.
+pub(crate) async fn relay_progress(resp: reqwest::Response, job: &Job) -> Result<Value> {
+    let mut stream = resp.bytes_stream();
+    let mut buf = Vec::new();
+    let mut done: Option<Value> = None;
+    while let Some(chunk) = stream.next().await {
+        buf.extend_from_slice(&chunk?);
+        while let Some(nl) = buf.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = buf.drain(..=nl).collect();
+            let v: Value = serde_json::from_slice(&line)?;
+            match v["event"].as_str() {
+                Some("stage") => job.push(
+                    "progress",
+                    json!({ "stage": v["stage"], "overall": v["overall"] }),
+                ),
+                Some("done") => done = Some(v),
+                Some("failed") => bail!("{}", v["message"].as_str().unwrap_or("render failed")),
+                _ => {}
+            }
+        }
+    }
+    done.context("the worker stopped before finishing")
+}
+
 /// Job `id`, if whoever is asking started it.
-fn job_for(app: &App, id: &str) -> Option<Arc<Job>> {
+pub(crate) fn job_for(app: &App, id: &str) -> Option<Arc<Job>> {
     let job = app.jobs.by_id.lock().unwrap().get(id).cloned()?;
     (job.person == crate::person::id()).then_some(job)
 }
@@ -493,13 +513,7 @@ pub async fn file(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respon
     let Some(job) = job_for(&app, &id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let done = job
-        .events
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|e| e.kind == "done")
-        .map(|e| e.data.clone());
+    let done = job.done();
     let Some(name) = done
         .as_ref()
         .and_then(|d| d["file"].as_str())
@@ -529,7 +543,7 @@ pub async fn file(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respon
 /// `Content-Disposition` for a download named after the original. The quoted `filename` alone mangled any
 /// non-ASCII name (browsers read it as Latin-1) and broke on a `"`; RFC 6266 has browsers prefer the UTF-8
 /// `filename*`, and the plain one stays as an ASCII fallback.
-fn attachment(name: &str) -> axum::http::HeaderValue {
+pub(crate) fn attachment(name: &str) -> axum::http::HeaderValue {
     let fallback: String = name
         .chars()
         .map(|c| {

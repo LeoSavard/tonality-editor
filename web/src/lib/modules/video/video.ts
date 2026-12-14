@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+/**
+ * Video (module `video`, docs/VIDEO.md): the footage the server reads, a clip's own edit, and its render. Mirrors
+ * `tonality_video::{media::Clip, edit::ClipEdit}` and `tonality_api::video`.
+ */
+import { api } from '$lib/api';
+import type { EditParams } from '$lib/types';
+
+export type Colour = 'hlg' | 'pq' | 'sdr' | 'apple-log-2' | 'apple-log' | 'pro-res-raw' | 'unknown';
+
+/** Mirrors `tonality_video::media::Clip`. */
+export type Clip = {
+	key: string;
+	rel: string;
+	root: number;
+	name: string;
+	size: number;
+	duration: number;
+	width: number;
+	height: number;
+	fpsNum: number;
+	fpsDen: number;
+	codec: string;
+	codecTag: string;
+	bits: number;
+	fullRange: boolean;
+	colour: Colour;
+	rotation: number;
+	hasAudio: boolean;
+	timecode: string | null;
+	created: string | null;
+	camera: string | null;
+};
+
+/** Mirrors `tonality_video::edit::ClipEdit`. */
+export type ClipEdit = {
+	inS: number;
+	outS: number | null;
+	turns: number;
+	volumeDb: number;
+	muted: boolean;
+	grade: EditParams | null;
+	gradeFrom: number | null;
+};
+
+/** The sound's level, in dB, as the phone's slider (`VOLUME_DB`). */
+export const VOLUME_DB = { min: -40, max: 12 };
+
+export const IDENTITY: ClipEdit = { inS: 0, outS: null, turns: 0, volumeDb: 0, muted: false, grade: null, gradeFrom: null };
+
+/** Where a clip's preview stands (`tonality_worker::video::Proxy`). */
+export type Proxy =
+	| { state: 'queued' }
+	| { state: 'making'; progress: number }
+	| { state: 'ready' }
+	| { state: 'failed'; error: string }
+	| { state: 'none'; reason: string };
+
+export async function clips(): Promise<{ clips: Clip[]; folders: number }> {
+	return (await api('/api/video/clips')).json();
+}
+
+export async function clip(key: string): Promise<{ clip: Clip; edit: ClipEdit }> {
+	return (await api(`/api/video/clips/${key}`)).json();
+}
+
+/** Keep `edit`; answered with what the server kept (in and out inside the film, the level in range). */
+export async function saveEdit(key: string, edit: ClipEdit): Promise<ClipEdit> {
+	const r = await api(`/api/video/clips/${key}/edit`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(edit) });
+	return r.json();
+}
+
+export async function proxy(key: string): Promise<Proxy> {
+	return (await api(`/api/video/clips/${key}/proxy`, { method: 'POST' })).json();
+}
+
+/** A short name for `edit`, so a poster's URL changes with it and the browser can keep each. */
+export function version(edit: ClipEdit): string {
+	const s = JSON.stringify(edit);
+	let h = 2166136261;
+	for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+	return (h >>> 0).toString(36);
+}
+
+/** A frame of the clip through its edit; `at` seconds into the film, else its in point. */
+export function posterUrl(key: string, edit: ClipEdit, at?: number, longEdge = 480): string {
+	const q = new URLSearchParams({ v: version(edit), longEdge: String(longEdge) });
+	if (at !== undefined) q.set('at', at.toFixed(3));
+	return `/api/video/clips/${key}/poster?${q}`;
+}
+
+export async function render(key: string): Promise<{ jobId: string; file: string }> {
+	return (await api(`/api/video/clips/${key}/render`, { method: 'POST' })).json();
+}
+
+export type RenderEvent =
+	| { kind: 'progress'; stage: string; overall: number }
+	| { kind: 'done'; file: string; bytes: number; width: number; height: number; download: string }
+	| { kind: 'failed'; message: string };
+
+/** A render's progress, as an export's (`/api/exports/{id}/events`). Returns a function that stops listening. */
+export function follow(jobId: string, on: (e: RenderEvent) => void): () => void {
+	const source = new EventSource(`/api/exports/${jobId}/events`);
+	source.addEventListener('progress', (m) => on({ kind: 'progress', ...JSON.parse((m as MessageEvent).data) }));
+	source.addEventListener('done', (m) => {
+		on({ kind: 'done', ...JSON.parse((m as MessageEvent).data) });
+		source.close();
+	});
+	source.addEventListener('failed', (m) => {
+		on({ kind: 'failed', ...JSON.parse((m as MessageEvent).data) });
+		source.close();
+	});
+	return () => source.close();
+}
+
+/** What a clip's colour is called on its page. */
+export function colourLabel(c: Colour): string {
+	return ({ hlg: 'HLG', pq: 'PQ', sdr: 'SDR', 'apple-log-2': 'Apple Log 2', 'apple-log': 'Apple Log', 'pro-res-raw': 'ProRes RAW' } as Record<string, string>)[c] ?? 'Unknown colour';
+}
+
+/** Seconds as `m:ss.s`. */
+export function clock(s: number): string {
+	if (!Number.isFinite(s)) return '–';
+	const m = Math.floor(s / 60);
+	const r = s - m * 60;
+	return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`;
+}
+
+/** The clip's size once turned, as `W × H`. */
+export function sizeOf(c: Clip, turns: number): string {
+	return turns % 2 ? `${c.height} × ${c.width}` : `${c.width} × ${c.height}`;
+}

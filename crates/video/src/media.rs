@@ -72,8 +72,9 @@ impl Colour {
     }
 }
 
-/// One clip of the library, as probed.
+/// One clip of the library, as probed. Its JSON is the api's, camelCase.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Clip {
     pub key: String,
     /// The path inside its root.

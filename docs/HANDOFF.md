@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-08.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-14.
 
 ## What this repository is
 
@@ -21,6 +21,17 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 [part 2](INTEGRATION-PLAN-2.md), [part 3](INTEGRATION-PLAN-3.md), the installer). Production is an installed build
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
+
+## Video, step 3: the clip (2026-12-14), branch `video-clips`
+
+Module `video` (VIDEO.md, step 3): `tonality-video` (tonality-nle's media library, with its history, fitted here: keys,
+probes, a clip's edit, HLG and PQ, ffmpeg run as a separate program); the worker's frames through the develop with the
+headroom of step 2 (a poster, an AV1 preview, a render as an HLG AV1 movie with its sound); the api's `/api/video/`
+routes, each person's clip edits in the state directory, renders as jobs answered at `/api/exports/{id}`; Home in
+two zones, the Videos page and a clip's page; `[video] folders` beside the phone's videos folder; the installer's
+question and read-only mounts; ffmpeg 7.1.3 built as LGPL in the image (`--build-arg VIDEO=1`). Tests: the worker's
+`a_clip_renders_through_its_grade`, `web/scripts/video-smoke.mjs` (release-check's `video` profile). Not yet: the
+grade's still in the photo editor (3c), developing a take (step 4), the phone's offload routes (step 5).
 
 ## Video (2026-12-13), a plan, branch `video-plan`
 

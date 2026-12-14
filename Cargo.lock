@@ -7160,6 +7160,7 @@ dependencies = [
  "tonality-color",
  "tonality-raw",
  "tonality-template",
+ "tonality-video",
  "tonality-xmp",
  "tower",
  "tower-http",

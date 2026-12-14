@@ -91,6 +91,14 @@ feature = "devices"
 requires = []
 ml = false
 
+[[option]]
+id = "video"
+title = "Video"
+about = "Films from your folders and the phone's: trim, turn, set the sound and grade a clip, then render it as an HLG movie (with ffmpeg)."
+feature = "video"
+requires = []
+ml = false
+
 [[switch]]
 id = "heif"
 title = "HEIC"
