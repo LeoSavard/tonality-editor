@@ -21,6 +21,7 @@ pub use tonality_color::noise;
 pub mod pyramid;
 pub mod retouch;
 pub mod sky;
+pub mod video;
 pub mod warp;
 pub use develop::{DevelopPass, Masks, needs_density_map, needs_haze_map, needs_local_map};
 pub use focus::focus_energy;
@@ -260,6 +261,11 @@ pub fn read_rgba16(gpu: &Gpu, tex: &wgpu::Texture) -> Result<RgbaF32> {
     Ok(RgbaF32::from_f16_bytes(tex.width(), tex.height(), &bytes))
 }
 
+/// Read an RGBA16Uint texture back to the CPU, as it is: eight bytes a texel, little-endian (ffmpeg's `rgba64le`).
+pub fn read_rgba16_uint(gpu: &Gpu, tex: &wgpu::Texture) -> Result<Vec<u8>> {
+    read_texels(gpu, tex, 8)
+}
+
 /// Read an RGBA32F texture back to the CPU.
 pub fn read_rgba32(gpu: &Gpu, tex: &wgpu::Texture) -> Result<RgbaF32> {
     let bytes = read_texels(gpu, tex, 16)?;
@@ -388,6 +394,7 @@ mod uniforms {
                 R::of::<crate::pyramid::PyramidParams>(),
                 R::of::<crate::guided::GuidedParams>(),
                 R::of::<crate::haze::HazeParams>(),
+                R::of::<crate::video::VideoParams>(),
             ],
         );
     }

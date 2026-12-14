@@ -117,6 +117,8 @@ pub const SERVER_ENTRIES: &[&str] = &[
     "detail/rl_apply.wgsl",
     "detail/crop.wgsl",
     "server/warp.wgsl",
+    "server/video_in.wgsl",
+    "server/video_out.wgsl",
 ];
 
 /// File name used for a composed entry, e.g. `client/develop.wgsl` -> `client_develop.wgsl`.

@@ -80,6 +80,9 @@ pub struct Kit {
     /// Lens blur and haze by distance (module `depth`).
     #[cfg(feature = "depth")]
     pub depth: tonality_engine::depth::DepthPass,
+    /// A video frame in and out of the develop (module `video`).
+    #[cfg(feature = "video")]
+    pub video: tonality_engine::video::VideoPass,
     pub lensfun: std::sync::Arc<crate::lensfun::Lensfun>,
 }
 
