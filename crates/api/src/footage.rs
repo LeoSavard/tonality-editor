@@ -145,6 +145,18 @@ fn refuse(status: StatusCode, why: &str) -> Response {
     (status, why.to_string()).into_response()
 }
 
+/// Where a take's file is filed here (`file` empty: the take's folder), if the names are sound and there is a videos
+/// folder (module `video`'s routes for the phone).
+#[cfg(feature = "video")]
+pub(crate) fn filed(app: &App, day: &str, take: &str, file: &str) -> Option<PathBuf> {
+    let videos = videos(app)?;
+    if !take_ok(take) || !day_ok(day) || !(file.is_empty() || segment(file)) {
+        return None;
+    }
+    let dir = place(&app.config.devices, videos, day, take)?;
+    Some(if file.is_empty() { dir } else { dir.join(file) })
+}
+
 fn videos(app: &App) -> Option<&FsPath> {
     app.config.devices.videos.as_deref()
 }
@@ -521,8 +533,8 @@ pub async fn cancel(
 
 #[derive(Deserialize)]
 pub struct TakeQuery {
-    day: String,
-    take: String,
+    pub day: String,
+    pub take: String,
 }
 
 /// `GET /api/device/footage/take?day=…&take=…` — the files of a take filed here, with their sizes, so the phone
