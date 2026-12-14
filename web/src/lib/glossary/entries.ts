@@ -105,7 +105,7 @@ export const ENTRIES: Entry[] = [
 		code: [
 			{ file: 'shaders/develop/light.wgsl', symbol: 'fn light_ramp' },
 			{ file: 'crates/color/src/params.rs', symbol: 'LIGHT_SLOPE_RANGE' },
-			{ file: 'crates/color/src/params.rs', symbol: 'fn light_uniform' }
+			{ file: 'crates/color/src/params/pack.rs', symbol: 'fn light_uniform' }
 		],
 		related: ['contrast', 'clarity', 'whites-blacks']
 	},
@@ -252,7 +252,7 @@ export const ENTRIES: Entry[] = [
 		code: [
 			{ file: 'shaders/develop/mixer.wgsl', symbol: 'fn color_mixer' },
 			{ file: 'shaders/develop/look.wgsl', symbol: 'fn scene_look' },
-			{ file: 'crates/color/src/params.rs', symbol: 'fn mixer_params' }
+			{ file: 'crates/color/src/params/pack.rs', symbol: 'fn mixer_params' }
 		],
 		related: ['hue-chroma-luminance', 'vibrance', 'primaries']
 	},
