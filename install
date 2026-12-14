@@ -214,6 +214,26 @@ check_port() { [[ "$1" =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 65535 )) || { say "
 check_address() { [[ "$1" =~ ^[0-9.]+$|^\[?[0-9a-fA-F:]+\]?$ ]] || { say "  An IP address: 127.0.0.1 for this machine only, 0.0.0.0 for every address."; return 1; }; }
 check_gpu() { [[ "$1" == nvidia || "$1" == dri || "$1" == none ]] || { say "  nvidia, dri or none."; return 1; }; }
 check_user() { [[ "$1" =~ ^[0-9]+:[0-9]+$ ]] || { say "  UID:GID, numbers (id -u, id -g)."; return 1; }; }
+# A git repository, by its address or its folder, and a branch, tag or commit after `#`: none when empty.
+check_source_or_none() {
+  [[ -z "$1" || "$1" =~ ^(https://|ssh://|git@|/)[^\ \"]+$ ]] \
+    || { say "  A git repository, as https://… or a folder, with #branch if not its default."; return 1; }
+}
+# The source `$1` (as check_source_or_none takes it) checked out in the folder `$2`, fetched again if there; its
+# commit printed.
+fetch_source() {
+  local url="${1%%#*}" ref="" into="$2"
+  [[ "$1" == *#* ]] && ref="${1#*#}"
+  if [[ -d "$into/.git" ]]; then
+    git -C "$into" remote set-url origin "$url" && git -C "$into" fetch -q --tags origin || return 1
+  else
+    rm -rf "$into" && git clone -q --no-checkout "$url" "$into" || return 1
+  fi
+  if [[ -z "$ref" ]]; then git -C "$into" checkout -q --detach origin/HEAD
+  else git -C "$into" checkout -q --detach "origin/$ref" 2>/dev/null || git -C "$into" checkout -q --detach "$ref"
+  fi || return 1
+  git -C "$into" rev-parse HEAD
+}
 check_url_or_none() { [[ -z "$1" || "$1" =~ ^https?://[^\ \"]+$ ]] || { say "  An address such as http://immich_server:2283."; return 1; }; }
 check_network_or_none() { [[ -z "$1" || "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { say "  A Docker network's name (docker network ls)."; return 1; }; }
 check_project() {
@@ -839,12 +859,14 @@ else
     v="${preset[$k]}"; [[ "$v" == - ]] && v=""
     case "$k" in
       port) check_port "$v" ;; gpu) check_gpu "$v" ;; user) check_user "$v" ;; photos) check_dirs "$v" ;;
-      address) check_address "$v" ;; videos|films) check_dir_or_none "$v" ;; project) die "The project's name is pinned (${S[project]}): it names the volumes." ;;
+      address) check_address "$v" ;; videos|films) check_dir_or_none "$v" ;; prores_raw) check_source_or_none "$v" ;; project) die "The project's name is pinned (${S[project]}): it names the volumes." ;;
     esac || die "--set $k=${preset[$k]}: not a usable answer."
     S[$k]="$v"
   done
   if [[ -n "${preset[config]+x}" ]]; then S[config]="${preset[config]}"; [[ "${S[config]}" != - ]] || S[config]=""; fi
 fi
+# No question asks for a decoder's source: it is checked here, however it was given.
+check_source_or_none "${S[prores_raw]:-}" || die "--set prores_raw=${S[prores_raw]}: not a usable answer."
 # Whatever the questions were, anything the build needs and nothing answered: ask now.
 for k in project port gpu user address; do [[ -n "${S[$k]:-}" ]] || { questions; break; }; done
 [[ -n "${S[photos]:-}${S[mounts]:-}" ]] || questions
@@ -874,6 +896,19 @@ build_args=(--build-arg "FEATURES=$features" --target "$target")
 if [[ "${S[mode]}" == all ]] || in_list video "${S[modules]}"; then build_args+=(--build-arg VIDEO=1); fi
 # Its encoders on the GPU (NVENC, VA-API) for module `video-formats`' HEVC.
 if [[ "${S[mode]}" == all ]] || in_list video-formats "${S[modules]}"; then build_args+=(--build-arg FORMATS=1); fi
+# A ProRes RAW decoder for `video-formats`, where this server keeps one: the setting `prores_raw`, a git repository
+# (`--set prores_raw=https://…#branch`). None is in this repository (Dockerfile, the `prores-raw` stages); it is
+# fetched into the install's folder and built into the image, which is then never the published one.
+prores_raw="" prores_raw_commit=""
+if [[ -n "${S[prores_raw]:-}" ]] && { [[ "${S[mode]}" == all ]] || in_list video-formats "${S[modules]}"; }; then
+  prores_raw="$dir/prores-raw"
+  if (( ! print )); then
+    say "Fetching the ProRes RAW decoder (${S[prores_raw]}) …"
+    prores_raw_commit="$(fetch_source "${S[prores_raw]}" "$prores_raw")" \
+      || die "The ProRes RAW decoder couldn't be fetched from ${S[prores_raw]}: check the address and its access, or --set prores_raw=- to build without it."
+  fi
+  build_args+=(--build-context "prores-raw=$prores_raw")
+fi
 for id in "${sw_ids[@]}"; do
   k="$(key_of "$id")"
   if [[ "${S[$k]:-0}" == 1 ]]; then build_args+=(--build-arg "${sw_arg[$id]}=${sw_on[$id]}")
@@ -881,7 +916,7 @@ for id in "${sw_ids[@]}"; do
 done
 version="$(awk -F'"' '/^\[workspace.package\]/ { p = 1 } p && /^version = / { print $2; exit }' "$here/Cargo.toml")"
 revision="$(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-hash="$(printf '%s\n' "${build_args[@]}" | sha256sum | cut -c1-10)"
+hash="$(printf '%s\n' "${build_args[@]}" "$prores_raw_commit" | sha256sum | cut -c1-10)"
 tag="tonality:${version:-dev}-$hash"
 S[seen]="$(every_id)"
 S[version]="$version"
@@ -910,7 +945,7 @@ if (( ! build )); then
     k="$(key_of "$id")"; d=0; [[ "${sw_default[$id]}" == true ]] && d=1
     [[ "${S[$k]:-$d}" == "$d" ]] || plain=0
   done
-  if [[ "$release" == "v$version" ]] && (( plain )); then
+  if [[ "$release" == "v$version" ]] && (( plain )) && [[ -z "$prores_raw" ]]; then
     if [[ -z "$features" && "$target" == runtime ]]; then published="$registry:$release"
     elif [[ "$features" == full && "$target" == ml ]]; then published="$registry:$release-full"; fi
   fi

@@ -89,7 +89,7 @@ run() {
 answers=(--set "photos=$work/photos/a" --set port=18080 --set gpu=none --set user=1000:1000
   --set address=127.0.0.1 --set read_only=0 --set stocks=- --set status_a=- --set iso_daylight=-
   --set immich_url=- --set immich_key=- --set immich_secure=0 --set immich_network=- --set immich_path_0=-
-  --set intake_folder=- --set videos=-)
+  --set intake_folder=- --set videos=- --set films=-)
 
 # 1. A first run, "everything".
 all="$work/all"
@@ -303,6 +303,32 @@ run "$addon" '' --yes || cat "$work/err"
 check "add-on: rebuilt with the image on the next run" grep -q -- "addons/depth-da3/Dockerfile" "$STUB_LOG"
 run "$addon" '' --yes --add-on none || cat "$work/err"
 check "add-on: none stops mounting it" lacks "$addon/compose.yaml" "/addons"
+
+# A ProRes RAW decoder from a repository of the server's own (docs/VIDEO.md, "ProRes RAW"), here a stand-in: fetched
+# into the install's folder and given to the build, for module video-formats only; a new commit makes a new image.
+src="$work/prr-src"; prr="$work/prr"
+git init -q "$src" && echo '[package]' > "$src/Cargo.toml"
+commit() { git -C "$src" add -A && git -C "$src" -c user.name=t -c user.email=t@example.invalid commit -q -m "$1"; }
+commit one
+: > "$STUB_LOG"
+run "$prr" '' --modules video-formats "${answers[@]}" --set heif=0 --set browser_raw=1 --set project=t-prr \
+  --set "prores_raw=$src" || { cat "$work/err"; exit 1; }
+check "ProRes RAW: fetched into the install's folder" [ -f "$prr/prores-raw/Cargo.toml" ]
+check "ProRes RAW: given to the build" grep -q -- "--build-context prores-raw=$prr/prores-raw" <<< "$(last_build)"
+check "ProRes RAW: remembered" [ "$(setting "$prr" prores_raw)" = "$src" ]
+prr_build="$(last_build)"
+echo two >> "$src/Cargo.toml"; commit two
+run "$prr" '' --yes || { cat "$work/err"; exit 1; }
+check "ProRes RAW: fetched again" grep -q two "$prr/prores-raw/Cargo.toml"
+check "ProRes RAW: a new commit, a new image" [ "$(last_build)" != "$prr_build" ]
+run "$prr" '' --yes --set prores_raw=- || { cat "$work/err"; exit 1; }
+check "ProRes RAW: - builds without it" lacks <(last_build) "prores-raw"
+run "$work/prr-core" '' --core "${answers[@]}" --set heif=0 --set browser_raw=1 --set project=t-prr-core \
+  --set "prores_raw=$src" || { cat "$work/err"; exit 1; }
+check "ProRes RAW: not without video-formats" lacks <(last_build) "prores-raw"
+if run "$work/prr-bad" '' --core "${answers[@]}" --set project=t-prr-bad --set "prores_raw=not a source"; then
+  check "ProRes RAW: a source that isn't one is refused" false
+else check "ProRes RAW: a source that isn't one is refused" has "$work/err" "prores_raw=not a source"; fi
 
 # Without a terminal, a question without its answer fails rather than taking a default.
 if run "$work/no-answers" '' --core; then check "a missing answer fails" false

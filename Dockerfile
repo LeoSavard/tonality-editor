@@ -6,6 +6,8 @@
 # `--target ml` adds `tonality-ml` and the models' weights for the `masks` module (build it with that module).
 # `--build-arg VIDEO=1` adds ffmpeg, which the `video` module runs (build it with that module; the installer does).
 # `--build-arg FORMATS=1` builds that ffmpeg with the GPU's HEVC encoders, NVENC and VA-API, for `video-formats`.
+# `--build-context prores-raw=DIR` builds a ProRes RAW decoder's program from DIR into the image (the `prores-raw`
+# stages below). No decoder is in this repository: without it, the image has none.
 ARG VIDEO=0
 ARG FORMATS=0
 # The models tonality-ml runs, pinned by SHA-256, converted to ONNX that burn-onnx imports. Two need a Python
@@ -97,6 +99,22 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
  && cp target/release/tonality-ml /usr/local/bin/tonality-ml \
  && rm -r /models/src
 
+# A ProRes RAW decoder for module `video-formats` (docs/VIDEO.md, "Formats"), run as a separate program, as ffmpeg is.
+# This repository holds none: the stage `prores-raw` is empty, and the image gets no decoder, unless the build is given
+# a decoder's source in its place (`--build-context prores-raw=DIR`; the installer's `prores_raw` setting). The source
+# is a Cargo package whose binary `tonality-prores-raw`, built with features `cli` and `gpu`, speaks the protocol of
+# docs/VIDEO.md ("ProRes RAW").
+FROM scratch AS prores-raw
+FROM rust:1-trixie AS prores-raw-build
+COPY --from=prores-raw / /prr/
+RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/prr-target \
+    mkdir -p /out \
+ && if [ -f /prr/Cargo.toml ]; then \
+      cd /prr && CARGO_TARGET_DIR=/prr-target cargo build --release --locked --features cli,gpu \
+        --bin tonality-prores-raw \
+   && cp /prr-target/release/tonality-prores-raw /out/; \
+    fi
+
 # ffmpeg for module `video` (docs/VIDEO.md, "ffmpeg in the image"), run as a separate program and never linked. Built
 # from its release, pinned by SHA-256 (its signature checked against FFmpeg's release key when the pin was taken), as
 # LGPL: no --enable-gpl, no --enable-nonfree, so no x264 or x265. With dav1d and SVT-AV1 (BSD), Debian's. Its own
@@ -177,6 +195,8 @@ RUN if [ "$VIDEO" = "1" ]; then \
         && ffmpeg -hide_banner -encoders | grep -q hevc_vaapi; fi; \
     fi
 COPY --from=build /usr/local/bin/tonality /usr/local/bin/tonality
+# The ProRes RAW decoder's program, where the build was given one (the `prores-raw` stages); nothing otherwise.
+COPY --from=prores-raw-build /out/ /usr/local/bin/
 COPY --from=build /src/web/build /usr/share/tonality/web
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/doc/tonality/
 COPY third_party/libraw/LICENSE.CDDL /usr/share/doc/tonality/LibRaw-LICENSE.CDDL

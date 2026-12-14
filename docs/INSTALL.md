@@ -131,6 +131,7 @@ starts the previous image with its own settings; run it again to return.
 | `--add-on depth-da3,subject-hr` | Also builds these [add-ons](#add-ons). `--add-on none` stops using them. |
 | `--set KEY=VALUE` | Answers a question in advance. The keys are those in `tonality.install` (`port`, `gpu`, `photos`, …). Repeat it for several. |
 | `--set writable=/a:/b` | With read-only folders, keeps these ones writable: an editing folder beside read-only archives, for example. |
+| `--set prores_raw=SOURCE` | With module Video formats, builds a ProRes RAW decoder into the image from a git repository of your own (`https://…`, `git@…` or a folder, with `#branch` if not its default). This repository has none (docs/VIDEO.md, "ProRes RAW"). The image is then always built, never pulled. `--set prores_raw=-` builds without it again. |
 | `--config FILE` | Uses an existing `tonality.toml` as it is, instead of the folder questions. It then asks which folder of this machine each of its folders comes from. |
 | `--dir DIR` | Keeps the compose file and the answers in `DIR` instead of `deploy/installed/`. |
 | `--yes` | Keeps the current answers without asking. It fails on a first install. |

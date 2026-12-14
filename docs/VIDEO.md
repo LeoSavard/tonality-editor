@@ -256,8 +256,27 @@ and the round trip on both of its pieces, and the primaries to the ACES configur
 (OpenColorIO-Config-ACES, Bradford to ACES 2065-1); the engine's `apple_log_is_scene_light` holds the GPU to it. A
 clip's proxy, which the browser plays, is the log picture as it is (flat): its poster and renders are graded.
 
-**ProRes RAW** waits for the clean room's step (ONE-SERVER.md, step 2): its decoder is written apart, from the
-specification, by someone who hasn't read ffmpeg's or proresraw_rs; until then such footage is listed and refused.
+**ProRes RAW** is decoded by a program of its own, `tonality-prores-raw`, which this repository doesn't hold. The
+owner's clean-room decoder stays in a private repository for now (ProRes RAW may be under patents, which a clean room
+doesn't answer: ONE-SERVER.md, "ProRes RAW's patents"), and only an image built with it has it: the installer's
+`prores_raw` setting fetches it and hands it to the build (Dockerfile, the `prores-raw` stages; INSTALL.md). It is run
+as ffmpeg is, in a process of its own, so that the server links none of it:
+
+- `tonality-prores-raw probe <movie>` writes one JSON object, `{ "tracks": [ … ] }`: each ProRes RAW video track's
+  `id`, `codec` (`aprn` or `aprh`), `width`, `height`, `timeScale`, `frames`, `duration` and `frameDuration` (in the
+  time scale), `matrix` (the track header's, QuickTime's fixed point), and `first`, its first frame's header.
+- `tonality-prores-raw decode <movie> [--track ID] [--from N] [--count N] [--step N] [--eighth] [--cpu]` writes the
+  frames to its output, each as `PRRF`, a 32-bit little-endian length, a JSON object (`index`, `width`, `height`,
+  `damaged`, `header`; or `index` and `error`, with a size of 0), then `width × height` 16-bit little-endian sensels,
+  row by row, as stored: linear, black and white as the header says.
+- A header is `version`, `vendor`, `width`, `height`, `pattern` (`RGGB`, `GRBG`, `GBRG` or `BGGR`), `black`, `white`,
+  `crop` (`left`, `right`, `top`, `bottom`), `wbRed`, `wbBlue`, `matrix` (camera RGB to XYZ, D65, row by row), `gain`
+  and `colourTemperature`.
+
+It decodes on the GPU where it can, else on the processor. On the owner's server the decoder takes 4224 × 3024 frames
+at about 130 a second on the GPU and 39 on the processor; the program adds each frame's copy back from the GPU and
+through the pipe. The server doesn't run it yet: until it does, such footage is listed and
+refused.
 
 The worker's `apple_log_renders_into_hevc` renders a film taken for Apple Log 2 into HEVC and reads it back (HEVC,
 `hvc1`, 10-bit, HLG, with its sound); `a_take_from_the_phone_develops_beside_its_mosaic` also develops a take into
