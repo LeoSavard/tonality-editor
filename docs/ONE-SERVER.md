@@ -5,6 +5,10 @@
 *Planned 2026-12-12 at the owner's word, and answered by the owner the same day ("Decided by the owner", at the end).
 Not built.*
 
+*Revised 2026-12-13: the owner split video into a core and modules. [VIDEO.md](VIDEO.md) holds the split (`video`,
+`video-editor`, `video-steady`, `video-formats`, in place of the three parts below) and the order of the work; the
+history, the clean room and the licensing here still stand.*
+
 The owner asked for Tonalité for iPhone and Tonalité NLE's iPhone app to become **one app**, talking to **one
 server**, and for Tonalité and Tonalité NLE's server to become **one program**. This repository and
 [LeoSavard/tonalite-ios](https://github.com/LeoSavard/tonalite-ios) carry the project from here. Tonalité NLE

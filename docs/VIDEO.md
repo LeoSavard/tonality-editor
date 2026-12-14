@@ -1,0 +1,137 @@
+# Video
+
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
+
+*Planned 2026-12-13 at the owner's word. It revises [ONE-SERVER.md](ONE-SERVER.md)'s three parts and sets the order
+of the work. The phone's side is tonalite-ios's docs/PORT.md and docs/VIDEO-EDITOR.md.*
+
+The owner (2026-12-13): video is "a core set of components that are required to demosaic the footage, edit the audio
+levels, angle (rotation), length and colour grade a movie, whilst any additional parts need a module, the non-linear
+editor for example". The editor "will be able to apply colour grading and any available effect (except the ones
+enabled by the ML module) to movies". Whatever the phone does, the server does the same or more, and any compute the
+phone does can be sent to the server.
+
+## The modules
+
+| Module | Feature | What it holds | Needs |
+|---|---|---|---|
+| **Video** | `video` | The core of video. Footage: the videos folder (`[devices] videos`) and footage roots, read only, probed and keyed. **Developing a take**: a phone's `.mosaic` demosaiced on the GPU into a film (`tonality-capture`). **A clip's own edit**: its length (in and out), its angle (quarter turns, and the grade's straighten and crop), its sound (level, mute) and its grade, which is the photo editor's develop with every effect a photo has except the ML module's. **A clip rendered** into a movie, HLG, with its sound. The Videos page and a clip's page; the phone's routes for all of it. | ffmpeg, run as a separate program |
+| **Timelines** | `video-editor` | The non-linear editor: timelines (Tonalité NLE's storyline and its project JSON, which the phone already reads and writes), a timeline's export, the timeline page. | `video` |
+| **Steadying** | `video-steady` | A clip steadied: by the phone's motion where a take carries it (`motion.csv`, `frames.csv`, `stats.json`), else by the picture. The analysis and the warp. | `video` |
+| **Advanced formats** | `video-formats` | What carries its own consequences: HEVC encoding (patent pools), ProRes RAW through the clean-room decoder, Apple Log. | `video` |
+
+`full` lists all four. The phone app's video editor is the same split: what the phone does with one clip is the
+core; timelines and steadying are modules here because a server can do without them.
+
+**Not in a video grade: the ML module's effects.** A grade is an `EditParams`. Fields that need module `masks` or
+`depth` (`tonality_color::needs`) are not rendered on a movie. As MODULES.md asks of any edit a build can't render, the
+clip isn't rendered as something it isn't: the render is refused, naming the effect, until the grade does without it.
+
+**What changes from ONE-SERVER.md.** The camera part (`video-camera`) is folded into `video`: developing a take is
+demosaicing footage, which the owner puts in the core. The editor part becomes `video` (one clip) and `video-editor`
+(timelines). Steadying is new. The advanced formats stay as planned. HEVC *decoding* stays in every video build, since
+the iPhone records HEVC (the owner, 2026-12-12).
+
+## What the phone does, and the server
+
+From tonalite-ios's PORT.md ("The phone's own", "To bring to the web editor and the server") and VIDEO-EDITOR.md.
+
+| The phone | Where | The server | Module |
+|---|---|---|---|
+| Develop a take: `.mosaic` → `developed.mov`, at full or half size | Capture's `MosaicDevelop` | `tonality-capture` from tonality-nle's `nle-develop`, which runs the phone's own WGSL on wgpu; a worker job; `POST /api/device/video/takes/develop` | `video` |
+| Takes: where each is, Send, Free up space once the server has checked a take | `TakesView`, Server's `FootageQueue` | Built (#38, #41): the videos folder, resumable uploads. Takes listed on the Videos page | `video` |
+| A clip's grade: a still opened in the photo editor; its edit grades every frame | `ClipEditor`, `Export/VideoGrade.swift` | The same: the still kept in a folder of the server's own, opened in the photo editor, its sidecar the grade; every frame through the same develop as an exported photo | `video` |
+| Sound: level −40…+12 dB, mute | `ClipEdit` | The same, rendered by ffmpeg's `volume` | `video` |
+| — (a storyline item's in and out) | `Project` | A clip's own in and out, and the timeline's | `video` |
+| — (a take's rotation, as recorded) | `MosaicLayout.rotation` | Quarter turns of a clip, and the grade's straighten | `video` |
+| HDR: developed for an HLG screen's headroom (1000 cd/m² over 203) | `Develop.swift`, `Tone.swift` | The develop's headroom ported (one uniform; at 1, every photo is as before) | `video` |
+| Timelines: the storyline, Set in and out, Earlier, Later, Remove, Export | `VideoEditor`, `StorylineComposition` | tonality-nle's `crates/nle` (projects, the storyline's export), each clip through its own edit | `video-editor` |
+| Steadying by the phone's motion; by the picture | `Cut/MotionSteadying.swift`, `Export/SteadyAnalysis.swift` | Ported step for step: the motion's homographies; the picture's shifts by phase correlation on the GPU | `video-steady` |
+| Home in two zones, Photos and Videos | `HomeView`, `PhotosPage`, `VideosPage` | The same: Home names the two, each its page; without `video`, Home is the Photos page as today | `video` |
+| Photo mode's DNG with depth; merges and the guided panorama (Stitch) | `PhotoCamera`, `Still`, `Stitch` | Not yet: photos, not video. Written down for the photo side (tonalite-ios's server document) | — |
+
+## Running the phone's compute here
+
+The phone keeps its token and its one address (DEVICES.md). Every video route it calls is under `/api/device/video/`,
+so the proxy rule already lets it through and the `devices` layer checks it. A job is answered with its id at once;
+its progress is a `GET` the phone polls; its result is a file the phone downloads with ranges.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/device/video/takes/develop` | `{ day, take, size: "full" \| "half" }`: develop a take filed here; the job's id |
+| GET | `/api/device/video/jobs/{id}` | A job's progress (`stage`, `done` 0…1), then its result's name and size, or its error |
+| GET | `/api/device/video/jobs/{id}/file` | The result, with ranges: a developed take, a rendered clip, an exported timeline |
+| POST | `/api/device/video/clips/render` | `{ day, take, file } \| { key }`, with a clip's edit as the phone keeps it (`grade`, `volume_db`, `muted`, `steady`), and `in_s`, `out_s`, `rotation`: the clip rendered |
+| POST | `/api/device/video/clips/steady` | The same clip: its steadying measured here, returned as the phone keeps it (`Steadying`) |
+| POST | `/api/device/video/timelines/export` | A project as the phone keeps it, with its clips' edits: the timeline rendered (`video-editor`) |
+
+`GET /api/device/capabilities` gains `video`: `{ develop, render, steady, timelines, formats }`, each `true` only where
+this server has it, so the phone offers the server where it can do the work. A grade sent by the phone is its
+`EditRecipe` (the same slider units as `EditParams`, which it was ported from), converted field by field; a field
+the server can't render refuses the job, as above.
+
+## The pipeline of a frame
+
+ffmpeg decodes the clip to 16-bit RGB in its own transfer and primaries (`-pix_fmt rgb48le`, the frame's matrix
+undone by ffmpeg). On the GPU, a WGSL pass takes it to the working space (linear Rec. 2020, 1 the reference white:
+203 cd/m² for HLG and PQ as ITU-R BT.2408 places it, SDR white for BT.709); the develop runs as on an exported photo,
+with the grade's `EditParams` and the headroom of the output (1000 / 203 for HLG); a WGSL pass encodes HLG (BT.2100)
+back to 16-bit; ffmpeg encodes it with its colour tags and the sound. One frame at a time goes up and comes down: the
+worker owns the GPU, and a video job yields to an open photo between frames.
+
+Encoders: AV1 (SVT-AV1, BSD) 10-bit in every video build; HEVC 10-bit on the GPU (NVENC, VA-API) with
+`video-formats`. The sound: AAC, ffmpeg's own.
+
+## ffmpeg in the image
+
+A separate program, never linked (ONE-SERVER.md, "Licensing, carried over"). The image builds ffmpeg from its
+release, pinned by SHA-256, as LGPL: no `--enable-gpl`, no `--enable-nonfree`, no x264 or x265. With it: dav1d and
+SVT-AV1 (BSD), the NVIDIA codec headers (MIT) and VA-API (MIT). Its licence goes in `/usr/share/doc/tonality/`. Only a
+build with `video` has it; the core image is unchanged. The dev image takes Debian's ffmpeg, for development only.
+
+## The pages
+
+**Home**, with `video`: two zones, **Photos** and **Videos**, each with a word on what developing means there, and
+each opening its page; Glossary and Settings at the top, as now. The Photos page is today's Home. Without `video`,
+Home is the Photos page, unchanged. Everything follows STYLE.md: designed at 390 × 844 first, the kit's controls, the
+tokens.
+
+**Videos**: Takes (from the phone: each take, developed or not, and **Develop**), and Clips (the films developed, and
+the footage roots' videos), the latest first, each opening its page. With `video-editor`, Timelines and **New
+timeline** above the clips.
+
+**A clip**: the player, the clip's length (**Set in**, **Set out** at the playhead), **Rotate** (a quarter turn),
+**Sound** (Level, Mute), **Grade** (the frame under the playhead opened in the photo editor, as on the phone), and
+**Render** with its progress, then the movie to play or download. With `video-steady`, **Steady**.
+
+**A timeline** (`video-editor`): the phone's page in the web's kit: the viewer, the storyline, Set in and Set out,
+Earlier, Remove, Later, Add a clip, Export, the exports.
+
+## The order
+
+Each step is a pull request. The history of tonality-nle's pieces comes with the step that needs them
+(ONE-SERVER.md, "The history, piece by piece"); the research and the clean room come after these, as their own steps.
+
+1. **This plan.**
+2. **The develop's headroom.** One uniform, `headroom`, as the phone's `Tone.swift` extends the shoulder: at 1, every
+   photo is the same to the bit (the parity cases, the uniform test).
+3. **`tonality-video` and module `video`, the clip.** ffmpeg (probe, decode, encode), the frame pipeline above, a
+   clip's edit and its render as a worker job, the routes, the Videos and clip pages, Home in two zones, ffmpeg in
+   both images.
+4. **Developing a take.** `nle-shaders` and `nle-develop` with their history, as `tonality-capture`; the job, the
+   phone's route, Develop on the Videos page.
+5. **The phone's offload.** The `/api/device/video/` routes above, and a pull request to tonalite-ios that documents
+   them for the app.
+6. **`video-editor`.** `crates/nle`'s projects and exports with their history, each clip through its edit; the
+   timeline page.
+7. **`video-steady`.** The phone's two steadyings, ported.
+8. **`video-formats`.** HEVC encoding; then ProRes RAW, after the clean room's step (ONE-SERVER.md, step 2).
+
+## Open questions for the owner
+
+- **An SDR clip in an HLG render.** The phone lets AVFoundation convert it (its grey comes out darker); tonality-nle
+  placed SDR white at 203 cd/m². The server does as tonality-nle did, until the owner chooses by eye.
+- **The HDR shoulder.** The headroom's extension is the phone's placeholder ("until the owner chooses by eye"),
+  ported as it is.
+- **Where a clip's render goes.** Beside the clip in the videos folder (`<take>/graded.mov`, which Immich would
+  import), or in the server's cache to download. The cache, until the owner says otherwise.

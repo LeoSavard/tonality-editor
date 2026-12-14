@@ -22,6 +22,13 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
+## Video (2026-12-13), a plan, branch `video-plan`
+
+The owner asked for video as a core of components (demosaic the footage, a clip's sound level, angle, length and
+grade) and modules for the rest (timelines first), the server at least as able as the phone, and the phone's compute
+sent here where it can be. [VIDEO.md](VIDEO.md) is the plan: modules `video`, `video-editor`, `video-steady` and
+`video-formats`, the phone's features against the server's, the routes the phone will call, and eight steps.
+
 ## One server and one app (2026-12-12), a plan, branch `one-server`
 
 The owner asked for Tonalité for iPhone and Tonalité NLE's iPhone app to become one app talking to one server, and
