@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: raw/btp2.wgsl
 // A 'btp2' frame as the camera gives it (BGGR: blue at a block's (0, 0), red at its (1, 1)), read a 2 × 2 block at a
 // time, as raw/half.wgsl and raw/grey.wgsl read a mosaic: each sensel normalised, 0 at black and 1 at the sensor's

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! A take's frames as numbers, for study outside the develop: the reference frames the recorder keeps as the camera
 //! gave them (`MosaicQuality.swift` writes them), NumPy files of sensels, and how far a frame of the mosaic is from
 //! its reference, which is what a bit rate costs.
@@ -153,7 +153,8 @@ mod tests {
 
     #[test]
     fn a_numpy_file_has_its_header() {
-        let path = std::env::temp_dir().join(format!("nle-develop-{}.npy", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("tonality-capture-{}.npy", std::process::id()));
         write_npy(&path, &[1, 2, 3, 4, 5, 6], 3, 2).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         std::fs::remove_file(&path).unwrap();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: video/hlg.wgsl
 // A 2 × 2 block of HLG BT.2020 Y′CbCr, 10 bits in the top ten of sixteen as the iPhone's biplanar buffers hold
 // them, in any of their three chroma layouts. The entry says where the block's camera RGB comes from,

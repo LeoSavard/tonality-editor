@@ -1,7 +1,7 @@
-# Part of Tonalité NLE, by LeoSavard on GitHub.
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 [package]
-name = "nle-shaders"
-description = "This project's WGSL beside Tonalité's: composition, uniforms, and the iPhone's Metal (MSL by naga)"
+name = "tonality-capture-shaders"
+description = "The phone's capture WGSL beside Tonalité's: composition, uniforms, and the iPhone's Metal (MSL by naga)"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -9,19 +9,19 @@ repository.workspace = true
 publish = false
 
 [[bin]]
-name = "nle-msl"
+name = "tonality-capture-msl"
 path = "src/main.rs"
 
 [dependencies]
-anyhow = "1"
-bytemuck = { version = "1", features = ["derive"] }
-naga = { version = "=30.0.1", features = ["wgsl-in", "msl-out"] }
-serde_json = "1"
-tonality-shaders = { path = "../../third_party/tonality/crates/shaders" }
-tonality-uniform = { path = "../../third_party/tonality/crates/uniform" }
+anyhow.workspace = true
+bytemuck.workspace = true
+naga = { workspace = true, features = ["msl-out"] }
+serde_json.workspace = true
+tonality-shaders.workspace = true
+tonality-uniform.workspace = true
 
 [dev-dependencies]
-pollster = "0.4"
-tonality-color = { path = "../../third_party/tonality/crates/color" }
-tonality-engine = { path = "../../third_party/tonality/crates/engine" }
-wgpu = "30.0.1"
+pollster.workspace = true
+tonality-color.workspace = true
+tonality-engine.workspace = true
+wgpu.workspace = true

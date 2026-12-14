@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
-//! The develop on this machine's GPU (`NLE_GPU` names another; `software` is Mesa's lavapipe), on drawn frames
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! The develop on this machine's GPU (`TONALITY_CAPTURE_GPU` names another; `software` is Mesa's lavapipe), on drawn frames
 //! small enough for a software renderer. What is checked: the mosaic gives its sensels back, the half-size kernels
 //! give what the same arithmetic gives on the CPU, the three half-size kernels agree with each other, and the full
 //! size, whose pixels are Tonalité's, covers its whole picture and agrees with the half size where no demosaic can
 //! be wrong.
 
-use nle_develop::develop::{self, Chroma, Developer, Mosaic, Size};
-use nle_develop::gpu;
-use nle_develop::synth::{self, Scene};
-use nle_develop::take::{MosaicFrame, MosaicLayout, btp2_pack};
+use tonality_capture::develop::{self, Chroma, Developer, Mosaic, Size};
+use tonality_capture::gpu;
+use tonality_capture::synth::{self, Scene};
+use tonality_capture::take::{MosaicFrame, MosaicLayout, btp2_pack};
 use tonality_engine::Gpu;
 
 fn open() -> Option<Gpu> {
-    match gpu::open(std::env::var("NLE_GPU").ok().as_deref()) {
+    match gpu::open(std::env::var("TONALITY_CAPTURE_GPU").ok().as_deref()) {
         Ok(g) => Some(g),
         Err(e) => {
             eprintln!("skipped, with no GPU: {e:#}");
@@ -284,8 +284,13 @@ fn the_picture_is_each_sensel_where_the_sensor_has_it() {
             developer.develop(input, &frame, &mut got).unwrap();
             codes(&got)
         };
-        let (largest, mean) = apart(&develop(&layout, &picture), &develop(&planes_layout, &planes));
-        eprintln!("{size:?}: the picture and the planes {largest} codes apart at worst, {mean:.3} on average");
+        let (largest, mean) = apart(
+            &develop(&layout, &picture),
+            &develop(&planes_layout, &planes),
+        );
+        eprintln!(
+            "{size:?}: the picture and the planes {largest} codes apart at worst, {mean:.3} on average"
+        );
         // The picture rounds red and blue on the luma plane's scale, the planes on the chroma plane's: a code's
         // difference, which RCD's choice of direction in this noisy scene can make a few more at an edge.
         let allowed = if size == Size::Full { 12 } else { 4 };

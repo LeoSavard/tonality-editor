@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/mosaic_params.wgsl
 //! requires: raw/btp2.wgsl
 //! requires: ios/mosaic_curve.wgsl
@@ -14,7 +14,7 @@
 // shows, the sensor's 2 × 2 pattern in it where the scene has colour.
 // Each sensel through the square root of mosaic_curve.wgsl, from `P.curve_zero`. One invocation packs one 2 × 2 block.
 //
-// The differences (docs/research/OPEN-GATE.md, "12 bits in 10: the curve"): red and blue each sit between four
+// The differences (tonality-nle's docs/research/OPEN-GATE.md, "12 bits in 10: the curve"): red and blue each sit between four
 // greens, and in most of a picture follow them, so what is left of them once the greens are taken away is small and
 // smooth, and costs the codec less. The chroma plane then holds the middle of `P.chroma_range`, plus the red or blue's
 // code on the luma plane's scale less the mean of its four greens' codes as the luma plane holds them, squeezed beyond

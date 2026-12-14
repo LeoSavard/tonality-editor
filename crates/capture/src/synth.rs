@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! A take with no phone: a drawn scene as the sensor's sensels, packed by the phone's own capture kernel and encoded
-//! by ffmpeg. It is what the tests develop, and what `nle-develop synth` writes for trying the tool on a machine
+//! by ffmpeg. It is what the tests develop, and what `tonality-capture synth` writes for trying the tool on a machine
 //! before a real take reaches it. The scene is made to exercise the develop, not to look like anything: smooth
 //! colour, fine dark lines, a patch clipped to white, and noise that grows with the light as a sensor's does.
 

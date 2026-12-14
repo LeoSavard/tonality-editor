@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
-// Generated from `nle_shaders::MonitorParams` by #[derive(Uniform)].
-// Do not edit: change the Rust struct, then run `NLE_WRITE_UNIFORMS=1 cargo test -p nle-shaders`.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+// Generated from `tonality_capture_shaders::MonitorParams` by #[derive(Uniform)].
+// Do not edit: change the Rust struct, then run `TONALITY_WRITE_UNIFORMS=1 cargo test -p tonality-capture-shaders`.
 
 struct MonitorParams {
   // The frame's size in 2 × 2 blocks: half the sensor's (2112 × 1512 for 4224 × 3024).

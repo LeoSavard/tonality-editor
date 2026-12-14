@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/monitor_params.wgsl
 //! requires: raw/btp2.wgsl
 //! requires: video/hlg.wgsl
 //! requires: video/waveform.wgsl
-// The camera screen's monitor while the mosaic records (docs/research/OPEN-GATE.md, "Exposing by the sensor"): a
+// The camera screen's monitor while the mosaic records (tonality-nle's docs/research/OPEN-GATE.md, "Exposing by the sensor"): a
 // 'btp2' frame as the camera gives it (BGGR; its rows bound as 32-bit words, as in btp2_mosaic.wgsl), shown small with
 // what an operator exposes by. Each pixel of the picture covers `P.scale` × `P.scale` of the frame's 2 × 2 blocks,
 // every sensel of them read once: their reds, greens and blues averaged (0 at black, 1 at the sensor's white; the

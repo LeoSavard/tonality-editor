@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: raw/btp2.wgsl
 //! requires: uniforms/btp2_params.wgsl
 //! requires: ingest/normalize_half_tile.wgsl

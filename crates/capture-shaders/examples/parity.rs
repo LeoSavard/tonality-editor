@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The open-gate recorder's Metal path against the server's, on one OpenGateLab dump:
 //!
 //! 1. the 'btp2' unpacking: this project's WGSL kernel under wgpu against the layout written out on the CPU;
 //! 2. the developed frame: Tonalité's own ingest (`Ingest::demosaic`, wgpu) against what `opengate-develop rgb`
 //!    wrote from the same dump through the MSL naga made (`--clip` as printed here, so both clip alike).
 //!
-//! `cargo run --release -p nle-shaders --example parity -- <frame.data.bin> <frame.json> [<metal.f32>]`
+//! `cargo run --release -p tonality-capture-shaders --example parity -- <frame.data.bin> <frame.json> [<metal.f32>]`
 
 use anyhow::{Context, Result, bail};
 use tonality_engine::{Gpu, Ingest, MosaicInput};
 
-/// The layout measured on the phone (docs/research/OPEN-GATE.md), written out plainly: two sensels in three
+/// The layout measured on the phone (tonality-nle's docs/research/OPEN-GATE.md), written out plainly: two sensels in three
 /// bytes, high bytes first, then both low nibbles, the first sensel's in the low half.
 fn unpack_cpu(bytes: &[u8], width: usize, height: usize, bytes_per_row: usize) -> Vec<u16> {
     let mut out = vec![0u16; width * height];
@@ -36,7 +36,7 @@ fn unpack_gpu(
 ) -> Result<Vec<u32>> {
     use wgpu::util::DeviceExt;
     let d = &gpu.device;
-    let src = nle_shaders::compose("ios/btp2_mosaic.wgsl")?;
+    let src = tonality_capture_shaders::compose("ios/btp2_mosaic.wgsl")?;
     let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("btp2_mosaic"),
         source: wgpu::ShaderSource::Wgsl(src.into()),
@@ -73,7 +73,7 @@ fn unpack_gpu(
     );
     let out =
         tonality_engine::compute::texture(gpu, size[0], size[1], wgpu::TextureFormat::R32Uint);
-    let params = nle_shaders::Btp2Params {
+    let params = tonality_capture_shaders::Btp2Params {
         out_size: size,
         origin,
     };
@@ -215,6 +215,7 @@ fn main() -> Result<()> {
         white,
         pattern: std::array::from_fn(|y| std::array::from_fn(|x| [[2, 3], [1, 0]][y % 2][x % 2])),
         period: 2,
+        crop: None,
     };
     let ingest = Ingest::new(&gpu)?;
     let t0 = std::time::Instant::now();

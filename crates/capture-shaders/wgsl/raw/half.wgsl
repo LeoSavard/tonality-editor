@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
-// The half-size develop (docs/research/OPEN-GATE.md, "Half size, no demosaic"): one pixel of the picture for each
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+// The half-size develop (tonality-nle's docs/research/OPEN-GATE.md, "Half size, no demosaic"): one pixel of the picture for each
 // 2 × 2 block of a Bayer mosaic. A block holds a red, a blue and two greens of its own, so no colour is
 // interpolated across the picture and RCD, half of the full develop's time, does not run. 4224 × 3024 gives
 // 2112 × 1512.

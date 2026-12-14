@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The way back from video/hlg.wgsl's codes, to look at what was recorded: 10-bit narrow-range BT.2020 Y′CbCr →
 // HLG R′G′B′, the signal a screen that shows HLG takes.
 

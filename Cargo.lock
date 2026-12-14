@@ -7183,6 +7183,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "tonality-capture"
+version = "0.1.2"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "naga",
+ "pollster",
+ "serde",
+ "serde_json",
+ "tonality-capture-shaders",
+ "tonality-engine",
+ "wgpu",
+]
+
+[[package]]
+name = "tonality-capture-shaders"
+version = "0.1.2"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "naga",
+ "pollster",
+ "serde_json",
+ "tonality-color",
+ "tonality-engine",
+ "tonality-shaders",
+ "tonality-uniform",
+ "wgpu",
+]
+
+[[package]]
 name = "tonality-color"
 version = "0.1.2"
 dependencies = [

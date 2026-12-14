@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
-//! A whole take through ffmpeg (`NLE_FFMPEG`, or the one on the path; skipped where there is none): a drawn take
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! A whole take through ffmpeg (`TONALITY_FFMPEG`, or the one on the path; skipped where there is none): a drawn take
 //! is written with a lossless mosaic, developed into a lossless movie, and every code of that movie is the code the
 //! develop gives the same frame with no ffmpeg between. So the pipes change nothing, the frames come in order, and
 //! each is paired with its own gain and matrix.
 
-use nle_develop::develop::{Chroma, Developer, Mosaic, Size};
-use nle_develop::ffmpeg::{Codec, Tools};
-use nle_develop::movie::{self, Options};
-use nle_develop::synth::{self, Rate, Scene};
-use nle_develop::take::{self, MosaicLayout, Take, btp2_pack};
-use nle_develop::{analysis, gpu};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tonality_capture::develop::{Chroma, Developer, Mosaic, Size};
+use tonality_capture::ffmpeg::{Codec, Tools};
+use tonality_capture::movie::{self, Options};
+use tonality_capture::synth::{self, Rate, Scene};
+use tonality_capture::take::{self, MosaicLayout, Take, btp2_pack};
+use tonality_capture::{analysis, gpu};
 use tonality_engine::Gpu;
 
 fn ready() -> Option<(Gpu, Tools)> {
@@ -23,7 +23,7 @@ fn ready() -> Option<(Gpu, Tools)> {
             return None;
         }
     };
-    match gpu::open(std::env::var("NLE_GPU").ok().as_deref()) {
+    match gpu::open(std::env::var("TONALITY_CAPTURE_GPU").ok().as_deref()) {
         Ok(g) => Some((g, tools)),
         Err(e) => {
             eprintln!("skipped, with no GPU: {e:#}");
@@ -317,7 +317,8 @@ fn what_a_rate_costs_is_measured_against_the_reference_frames() {
         // The reference's own frame of the movie, unpacked, against the reference.
         let take = Take::open(&dir).unwrap();
         let mosaic = Mosaic::new(&gpu, &layout).unwrap();
-        let mut decoder = nle_develop::ffmpeg::Decoder::open(&tools, &take.movie(), &layout).unwrap();
+        let mut decoder =
+            tonality_capture::ffmpeg::Decoder::open(&tools, &take.movie(), &layout).unwrap();
         let mut planes = Vec::new();
         for _ in 0..=4 {
             assert!(decoder.read(&mut planes).unwrap());

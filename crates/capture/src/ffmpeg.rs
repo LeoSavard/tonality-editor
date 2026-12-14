@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
-//! ffmpeg, run as a separate program and never linked (CLAUDE.md): it decodes the mosaic's HEVC into raw frames on
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! ffmpeg, run as a separate program and never linked (docs/VIDEO.md, "ffmpeg in the image"): it decodes the mosaic's HEVC into raw frames on
 //! a pipe, and encodes the developed frames from another. Frames cross the pipes in the decoder's and the
 //! encoder's own planar layout (`yuv422p10le` and its kin), so that ffmpeg converts nothing: every code that
 //! reaches a kernel is the code HEVC decoded, and every code a kernel wrote is the code encoded.
@@ -20,12 +20,12 @@ pub struct Tools {
 }
 
 impl Tools {
-    /// `given`, else the environment's `NLE_FFMPEG`, else `ffmpeg` on the path; ffprobe beside it, else on the path.
+    /// `given`, else the environment's `TONALITY_FFMPEG`, else `ffmpeg` on the path; ffprobe beside it, else on the path.
     pub fn find(given: Option<&str>) -> Result<Self> {
         let ffmpeg = PathBuf::from(
             given
                 .map(str::to_string)
-                .or_else(|| std::env::var("NLE_FFMPEG").ok())
+                .or_else(|| std::env::var("TONALITY_FFMPEG").ok())
                 .unwrap_or_else(|| "ffmpeg".to_string()),
         );
         let beside = ffmpeg.with_file_name("ffprobe");
@@ -41,7 +41,7 @@ impl Tools {
             .status();
         if !ok.is_ok_and(|s| s.success()) {
             bail!(
-                "ffmpeg does not run ({}): install it, or give its path with --ffmpeg or NLE_FFMPEG",
+                "ffmpeg does not run ({}): install it, or give its path with --ffmpeg or TONALITY_FFMPEG",
                 ffmpeg.display()
             );
         }
@@ -161,7 +161,12 @@ pub fn biplanar_from_planar(
 
 /// The other way, for writing a mosaic as the phone's encoder is given it: the kernels' two planes →
 /// `yuv422p10le` or `yuv420p10le` (`chroma`).
-pub fn planar_from_biplanar(biplanar: &[u8], width: usize, height: usize, chroma: Chroma) -> Vec<u8> {
+pub fn planar_from_biplanar(
+    biplanar: &[u8],
+    width: usize,
+    height: usize,
+    chroma: Chroma,
+) -> Vec<u8> {
     let luma = 2 * width * height;
     let [cw, ch] = chroma.plane([width as u32, height as u32]);
     assert_eq!(biplanar.len(), luma + 4 * (cw * ch) as usize);
@@ -193,7 +198,11 @@ impl Decoder {
     /// `movie` must be as `layout` says: what the phone's capture stage writes, 4:2:2 10-bit for the four planes,
     /// 4:2:0 for the picture.
     pub fn open(tools: &Tools, movie: &Path, layout: &MosaicLayout) -> Result<Self> {
-        let (width, height, chroma) = (layout.movie_width, layout.movie_height, layout.movie_chroma());
+        let (width, height, chroma) = (
+            layout.movie_width,
+            layout.movie_height,
+            layout.movie_chroma(),
+        );
         let (pix_fmt, w, h) = tools.video(movie)?;
         if pix_fmt != chroma.pix_fmt() || (w, h) != (width, height) {
             bail!(
@@ -223,7 +232,7 @@ impl Decoder {
             .spawn()
             .with_context(|| format!("running {}", tools.ffmpeg.display()))?;
         let out = child.stdout.take().expect("a piped stdout");
-        let frame = chroma.frame_bytes([width as u32, height as u32]);
+        let frame = chroma.frame_bytes([width, height]);
         Ok(Self {
             child,
             out,

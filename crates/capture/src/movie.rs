@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! A take's mosaic developed into a movie: what `MosaicDevelop.run` does on the phone, with ffmpeg at both ends. The
 //! decoder, the GPU and the encoder each work on their own thread, a few frames apart, so the slowest of the three
 //! sets the pace and the others wait for it.
@@ -152,7 +152,8 @@ pub fn develop_take(gpu: &Gpu, tools: &Tools, folder: &Path, options: &Options) 
     let total = options.frames.map_or(total, |n| n.min(total));
     let whole = options.skip == 0 && options.frames.is_none();
     // Played at another rate than it was recorded at, the sound would not match: it stays in the mosaic.
-    let sound = options.sound && whole && layout.plays_at() == layout.fps && tools.has_sound(&take.movie());
+    let sound =
+        options.sound && whole && layout.plays_at() == layout.fps && tools.has_sound(&take.movie());
     let output = Output {
         size: developer.output,
         chroma: options.chroma,
@@ -314,8 +315,8 @@ pub fn develop_take(gpu: &Gpu, tools: &Tools, folder: &Path, options: &Options) 
     report.waited_for_decoder = decoder_wait.as_secs_f64();
     report.waited_for_encoder = encoder_wait.as_secs_f64();
     report.bytes = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
-    report.mbit_per_second =
-        report.bytes as f64 * 8.0 * f64::from(layout.plays_at().max(1)) / ((frames + filled) as f64 * 1e6);
+    report.mbit_per_second = report.bytes as f64 * 8.0 * f64::from(layout.plays_at().max(1))
+        / ((frames + filled) as f64 * 1e6);
     if options.out.is_none() {
         let _ = std::fs::write(
             folder.join("develop-linux.json"),

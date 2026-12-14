@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
-// Capture now, develop later (docs/research/OPEN-GATE.md, "The mosaic, recorded"): a linear sensel ↔ a 10-bit code,
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+// Capture now, develop later (tonality-nle's docs/research/OPEN-GATE.md, "The mosaic, recorded"): a linear sensel ↔ a 10-bit code,
 // 12 bits in 10, through the square root of (sensel − zero). With black − zero = r / a for the sensor's noise
 // (variance r + a × (sensel − black)), it is the noise's generalised Anscombe transform: every code is the same
 // fraction of the noise from black to white, so neither the 10-bit rounding nor the codec's loss falls more on the

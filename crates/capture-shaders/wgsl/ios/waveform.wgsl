@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/waveform_params.wgsl
 //! requires: video/waveform.wgsl
 // The waveforms ios/preview.wgsl or ios/monitor.wgsl counted, drawn into an image `WAVE_COLUMNS` × `WAVE_LEVELS` for a

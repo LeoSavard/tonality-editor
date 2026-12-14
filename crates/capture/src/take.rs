@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
-//! A take folder as the phone writes it (docs/CAPTURE.md, "A take folder"): `mosaic.mov`, its layout in
-//! `mosaic.json` and each frame's gain and colour matrix in `mosaic-frames.jsonl`. The names and fields are
-//! `MosaicCodec.swift`'s (`MosaicLayout`, `MosaicFrame`); a change there is a change here.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! A take folder as the phone writes it (tonality-nle's docs/CAPTURE.md, "A take folder"): the mosaic's movie, its
+//! layout in `mosaic.json` and each frame's gain and colour matrix in `mosaic-frames.jsonl`. The movie is named in
+//! the layout (`movie`, `yyyyMMdd-HHmmss.mosaic` since 2026-12-12), else `mosaic.mov`. The names and fields are
+//! `MosaicCodec.swift`'s (`MosaicLayout`, `MosaicFrame`, tonalite-ios's Capture); a change there is a change here.
 
-use anyhow::{Context, Result, bail};
 use crate::develop::Chroma;
-use nle_shaders::MosaicParams;
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use tonality_capture_shaders::MosaicParams;
 
 pub const LAYOUT_NAME: &str = "mosaic.json";
+/// The movie's name in a take written before the layout named it (`MosaicLayout::movie`).
 pub const MOVIE_NAME: &str = "mosaic.mov";
 pub const FRAMES_NAME: &str = "mosaic-frames.jsonl";
 
@@ -83,9 +85,26 @@ pub struct MosaicLayout {
     pub bits_per_second: u64,
     #[serde(default)]
     pub packing: String,
+    /// The mosaic movie's name in the take (`20261213-101530.mosaic`): `.mosaic`, so that no player or library
+    /// takes it for a movie to show. Absent in a take written before then: `mosaic.mov`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub movie: Option<String>,
 }
 
 impl MosaicLayout {
+    /// The mosaic movie's name in the take: the layout's, if it is a plain file name, else `mosaic.mov`.
+    pub fn movie_name(&self) -> Result<&str> {
+        match self.movie.as_deref() {
+            None => Ok(MOVIE_NAME),
+            Some(name)
+                if !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']) =>
+            {
+                Ok(name)
+            }
+            Some(name) => bail!("the layout names its movie {name:?}, not a file of the take"),
+        }
+    }
+
     /// The rate the developed movie plays at.
     pub fn plays_at(&self) -> u32 {
         self.playback_fps.filter(|&r| r > 0).unwrap_or(self.fps)
@@ -120,6 +139,7 @@ impl MosaicLayout {
             codec: "hevc422".to_string(),
             bits_per_second: 0,
             packing: String::new(),
+            movie: None,
         }
     }
 
@@ -293,8 +313,9 @@ pub struct Take {
 impl Take {
     pub fn open(folder: &Path) -> Result<Self> {
         let layout = MosaicLayout::read(folder)?;
-        if !folder.join(MOVIE_NAME).is_file() {
-            bail!("{} has no {MOVIE_NAME}", folder.display());
+        let name = layout.movie_name()?;
+        if !folder.join(name).is_file() {
+            bail!("{} has no {name}", folder.display());
         }
         let frames = match std::fs::read_to_string(folder.join(FRAMES_NAME)) {
             Ok(text) => text
@@ -312,7 +333,8 @@ impl Take {
     }
 
     pub fn movie(&self) -> PathBuf {
-        self.folder.join(MOVIE_NAME)
+        self.folder
+            .join(self.layout.movie_name().unwrap_or(MOVIE_NAME))
     }
 
     /// The frame's line whose time is nearest `t`, as the phone's develop chooses it; the frames come in order,
@@ -340,7 +362,10 @@ impl Take {
             if depth > 3 {
                 return;
             }
-            if dir.join(LAYOUT_NAME).is_file() && dir.join(MOVIE_NAME).is_file() {
+            let movie = MosaicLayout::read(dir)
+                .ok()
+                .and_then(|l| l.movie_name().ok().map(|n| dir.join(n)));
+            if movie.is_some_and(|m| m.is_file()) {
                 out.push(dir.to_path_buf());
             }
             let Ok(items) = std::fs::read_dir(dir) else {
@@ -361,7 +386,7 @@ impl Take {
 
 /// A 'btp2' frame's sensels, as the phone's `ref/frameNNNNN.bin` keeps them: two sensels in three bytes, the
 /// first's high eight bits, the second's, then both low nibbles, the first's in the low half
-/// (docs/research/OPEN-GATE.md, "The frames: format").
+/// (tonality-nle's docs/research/OPEN-GATE.md, "The frames: format").
 pub fn btp2_unpack(
     bytes: &[u8],
     width: usize,
@@ -421,6 +446,7 @@ mod tests {
             "lumaRange":[64,940],"movieHeight":1512,"movieWidth":4224,"packing":"…","pattern":3,"rotation":90,
             "sensorHeight":3024,"sensorWidth":4224,"version":3,"white":4095}"#;
         let l: MosaicLayout = serde_json::from_str(phone).unwrap();
+        assert_eq!(l.movie_name().unwrap(), MOVIE_NAME);
         l.check().unwrap();
         assert!(l.differences());
         assert_eq!(l.plane_size(), [2112, 1512]);
@@ -469,5 +495,27 @@ mod tests {
         assert_eq!(take.nearest(0.03).gain, 1.0);
         take.frames.clear();
         assert_eq!(take.nearest(1.0).gain, 1.0);
+    }
+
+    /// A take since 2026-12-12 names its movie (`.mosaic`); one before has `mosaic.mov`; a name that leaves the take
+    /// is refused.
+    #[test]
+    fn the_movie_is_the_one_the_layout_names() {
+        let dir =
+            std::env::temp_dir().join(format!("tonality-capture-take-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut layout = MosaicLayout::new([64, 64], 16.0, 4095.0, 30, false);
+        layout.movie = Some("20261213-101530.mosaic".into());
+        std::fs::write(dir.join(LAYOUT_NAME), serde_json::to_vec(&layout).unwrap()).unwrap();
+        assert!(Take::open(&dir).is_err(), "its movie isn't there yet");
+        std::fs::write(dir.join("20261213-101530.mosaic"), b"x").unwrap();
+        let take = Take::open(&dir).unwrap();
+        assert_eq!(take.movie(), dir.join("20261213-101530.mosaic"));
+        assert_eq!(Take::find(&dir), std::slice::from_ref(&dir));
+        for bad in ["../x.mosaic", ".hidden", "a/b.mosaic", ""] {
+            layout.movie = Some(bad.into());
+            assert!(layout.movie_name().is_err(), "{bad:?}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

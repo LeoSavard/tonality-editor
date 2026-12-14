@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
-//! This project's WGSL (`shaders/` at the repository's root) and Tonalité's, composed the way Tonalité composes
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! The phone's capture WGSL (`wgsl/`, from tonality-nle) and Tonalité's, composed the way Tonalité composes
 //! its own (`//! requires:`, this project's modules first), and translated by naga into the Metal Shading
-//! Language for the iPhone (docs/PLAN.md §4.10). Every pixel operation is written once, in WGSL; nothing here
+//! Language for the iPhone. Every pixel operation is written once, in WGSL; nothing here
 //! writes MSL by hand.
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -230,11 +230,11 @@ pub fn uniforms() -> Vec<tonality_uniform::Requirement> {
 /// The generated file for a uniform struct: Tonalité's declaration, under this project's header.
 pub fn uniform_file(r: &tonality_uniform::Requirement) -> String {
     let mut out = String::from(
-        "// SPDX-License-Identifier: Apache-2.0\n// Part of Tonalité NLE, by LeoSavard on GitHub.\n",
+        "// SPDX-License-Identifier: Apache-2.0\n// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor\n",
     );
     out.push_str(&format!(
         "// Generated from `{}` by #[derive(Uniform)].\n\
-         // Do not edit: change the Rust struct, then run `NLE_WRITE_UNIFORMS=1 cargo test -p nle-shaders`.\n",
+         // Do not edit: change the Rust struct, then run `TONALITY_WRITE_UNIFORMS=1 cargo test -p tonality-capture-shaders`.\n",
         r.source
     ));
     for dep in (r.requires)() {
@@ -245,19 +245,23 @@ pub fn uniform_file(r: &tonality_uniform::Requirement) -> String {
     out
 }
 
-/// `shaders/` at the repository's root.
+/// This crate's WGSL, `wgsl/`, where the uniforms' generated files are written.
 pub fn shaders_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("wgsl")
 }
 
-/// The source of a module, by its path under `shaders/`: this project's own, else Tonalité's.
+mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/files.rs"));
+}
+
+/// The source of a module, by its path under `wgsl/`: the phone's own, else Tonalité's. Both are embedded at build
+/// time.
 pub fn source(path: &str) -> Result<String> {
-    let own = shaders_dir().join(path);
-    if own.is_file() {
-        return std::fs::read_to_string(&own).with_context(|| own.display().to_string());
+    if let Some((_, s)) = embedded::FILES.iter().find(|(p, _)| *p == path) {
+        return Ok((*s).to_string());
     }
     Ok(tonality_shaders::source(path)
-        .with_context(|| format!("{path}: neither this project's nor Tonalité's"))?
+        .with_context(|| format!("{path}: neither the phone's nor Tonalité's"))?
         .to_string())
 }
 

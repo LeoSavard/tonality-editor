@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: raw/half.wgsl
-// The grey map and the combined picture (docs/research/OPEN-GATE.md, "A grey map at full size"). Every sensel is
+// The grey map and the combined picture (tonality-nle's docs/research/OPEN-GATE.md, "A grey map at full size"). Every sensel is
 // read as grey: its value times its colour's correction, so that a grey subject reads the same through red, green
 // and blue. Each pixel of the map is then one measurement, at the sensor's full size, with nothing interpolated.
 // The frames arrive white-balanced, so the corrections are close to 1; they are estimated from the subject, from

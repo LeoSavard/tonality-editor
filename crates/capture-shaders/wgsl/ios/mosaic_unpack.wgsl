@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/mosaic_params.wgsl
 //! requires: ios/mosaic_curve.wgsl
 // The develop stage's first pass: a decoded frame of mosaic_pack.wgsl's (its 16-bit luma and chroma planes, the

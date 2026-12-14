@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! One frame of a take's mosaic → HLG planes, on wgpu. The passes, their sizes and their uniforms are the phone's
 //! (`RawDeveloper.swift` with its tiles and every optimisation, after `MosaicCodec.swift`'s unpacking), which are
-//! Tonalité's ingest (`third_party/tonality/crates/engine/src/ingest.rs`): a change there is a change here. The
-//! pixels are all the WGSL's.
+//! Tonalité's ingest: a change there is a change here. The pixels are all the WGSL's.
+//!
+//! The full size runs Tonalité's ingest as this server has it (`Ingest::demosaic_texture`, its passes), not the
+//! phone's tiles: the tiles (`ios/rcd_hlg_biplanar.wgsl` after `ingest/rcd_conv_tile.wgsl`, as the phone's kernels
+//! were built from Tonalité's `perf/rcd-fill-tile`) swap red and blue at green pixels, which a flat colour shows
+//! (`the_full_size_of_one_colour_is_that_colour`). The passes are what the tiles were made to equal to the bit.
 //!
 //! | Size | Passes | Picture from 4224 × 3024 |
 //! |---|---|---|
-//! | full | unpack, normalise, highlight pyramid, RCD, HLG | 4216 × 3016 |
+//! | full | unpack, Tonalité's ingest (normalise, highlight pyramid, RCD), HLG | 4216 × 3016 |
 //! | half, highlights | unpack, normalise, highlight pyramid, `half_hlg` | 2112 × 1512 |
 //! | half | `mosaic_half_hlg` alone | 2112 × 1512 |
 //! | grey, combined | `mosaic_combined_hlg` alone (`shaders/raw/grey.wgsl`) | 4224 × 3024 |
@@ -16,7 +20,7 @@ use crate::gpu::{self, Kernels, Readback};
 use crate::take::{MosaicFrame, MosaicLayout};
 use anyhow::{Result, bail};
 use bytemuck::bytes_of;
-use nle_shaders::{Btp2Params, GreyParams, HalfParams, OutputParams};
+use tonality_capture_shaders::{Btp2Params, GreyParams, HalfParams, OutputParams};
 use tonality_engine::Gpu;
 use tonality_engine::ingest::IngestParams;
 use wgpu::TextureFormat as F;
@@ -148,8 +152,12 @@ struct Ingest {
     cfa: wgpu::Texture,
     levels: Vec<wgpu::Texture>,
     assembled: Vec<wgpu::Texture>,
-    /// RCD's own, for the full size.
-    rcd: Option<(wgpu::Texture, wgpu::Texture)>,
+}
+
+/// The full size: the unpacked mosaic, and Tonalité's ingest that develops it.
+struct Full {
+    sensels: wgpu::Texture,
+    ingest: tonality_engine::ingest::Ingest,
 }
 
 fn view(t: &wgpu::Texture) -> wgpu::TextureView {
@@ -181,6 +189,7 @@ pub struct Developer<'g> {
     src_luma: wgpu::Texture,
     src_chroma: wgpu::Texture,
     ingest: Option<Ingest>,
+    full: Option<Full>,
     luma: wgpu::Texture,
     chroma_plane: wgpu::Texture,
     read_luma: Readback,
@@ -218,7 +227,7 @@ impl<'g> Developer<'g> {
         }
         let sfx = chroma.suffix();
         let last = match size {
-            Size::Full => format!("rcd_hlg_{sfx}"),
+            Size::Full => format!("hlg_{sfx}"),
             Size::Half {
                 highlights: true, ..
             } => format!("half_hlg_{sfx}"),
@@ -228,13 +237,16 @@ impl<'g> Developer<'g> {
             Size::Grey { .. } => format!("mosaic_combined_hlg_{sfx}"),
         };
         let mut names: Vec<&str> = vec![&last];
-        let passes = !matches!(
+        let passes = matches!(
             size,
             Size::Half {
-                highlights: false,
+                highlights: true,
                 ..
-            } | Size::Grey { .. }
+            }
         );
+        if size == Size::Full {
+            names.push("mosaic_unpack");
+        }
         if passes {
             names.extend([
                 "mosaic_unpack",
@@ -245,10 +257,14 @@ impl<'g> Developer<'g> {
                 "hilite_doub",
             ]);
         }
-        if size == Size::Full {
-            names.push("rcd_conv_tile");
-        }
         let kernels = Kernels::new(gpu, &names)?;
+        let full = match size {
+            Size::Full => Some(Full {
+                sensels: gpu::texture(gpu, w, h, F::R32Uint),
+                ingest: tonality_engine::ingest::Ingest::new(gpu)?,
+            }),
+            _ => None,
+        };
 
         let ingest = passes.then(|| {
             // The pyramid: half size, then halved (rounding up) while both sides exceed 1, fifteen levels at most.
@@ -268,14 +284,6 @@ impl<'g> Developer<'g> {
                 cfa: gpu::texture(gpu, w, h, F::R32Float),
                 levels,
                 assembled,
-                // The discriminators, and RCD's diagonal discriminator and low-pass green together in a texture
-                // of the red and blue pixels only, half as wide (`ingest/rcd_conv_tile.wgsl`).
-                rcd: (size == Size::Full).then(|| {
-                    (
-                        gpu::texture(gpu, w, h, F::R32Float),
-                        gpu::texture(gpu, w.div_ceil(2), h, F::Rg32Float),
-                    )
-                }),
             }
         });
 
@@ -302,6 +310,7 @@ impl<'g> Developer<'g> {
                 gpu::upload(gpu, cw, ch, F::Rg16Uint)
             },
             ingest,
+            full,
             read_luma: Readback::new(gpu, &luma),
             read_chroma: Readback::new(gpu, &chroma_plane),
             luma,
@@ -401,7 +410,6 @@ impl<'g> Developer<'g> {
             return;
         };
 
-        let base = self.ingest_params([w, h], [w, h]);
         let with = |i: [u32; 2], o: [u32; 2]| self.ingest_params(i, o);
         let size = |t: &wgpu::Texture| [t.width(), t.height()];
         let (hw, hh) = (w / 2, h / 2);
@@ -470,8 +478,8 @@ impl<'g> Developer<'g> {
             );
         }
 
-        match (self.size, &t.rcd) {
-            (Size::Half { aligned, .. }, _) => {
+        match self.size {
+            Size::Half { aligned, .. } => {
                 let p = HalfParams {
                     plane_size: plane,
                     in_size: [w, h],
@@ -492,33 +500,65 @@ impl<'g> Developer<'g> {
                     half_grid,
                 );
             }
-            (Size::Full, Some((vh, pqlp))) => {
-                let (vh, pqlp) = (view(vh), view(pqlp));
-                k.get("rcd_conv_tile").dispatch(
-                    gpu,
-                    enc,
-                    &[bytes_of(&base)],
-                    &[&cfa, &vh, &pqlp],
-                    tiles(w, h, 16),
-                );
-                let o = OutputParams {
-                    in_size: [w, h],
-                    out_size: self.output,
-                    origin: [BORDER; 2],
-                    _pad: [0; 2],
-                    to_output,
-                };
-                k.get(&format!("rcd_hlg_{sfx}")).dispatch(
-                    gpu,
-                    enc,
-                    &[bytes_of(&base), bytes_of(&o)],
-                    &[&cfa, &vh, &pqlp, &luma, &chroma],
-                    tiles(self.output[0], self.output[1], 32),
-                );
-            }
-            // The grey sizes run in one pass, without these.
-            (Size::Full, None) | (Size::Grey { .. }, _) => unreachable!(),
+            // The full size runs Tonalité's ingest (`develop_full`); the grey sizes run in one pass.
+            Size::Full | Size::Grey { .. } => unreachable!(),
         }
+    }
+
+    /// The full size: the mosaic unpacked on the RGGB phase, Tonalité's ingest on it at the take's clip level
+    /// (normalisation, highlight reconstruction, RCD), then the HLG output, encoded into `enc`.
+    fn develop_full(
+        &self,
+        full: &Full,
+        enc: &mut wgpu::CommandEncoder,
+        frame: &MosaicFrame,
+    ) -> Result<()> {
+        let (gpu, k, l) = (self.gpu, &self.kernels, &self.layout);
+        let [w, h] = self.developed;
+        let mut unpack = gpu.device.create_command_encoder(&Default::default());
+        k.get("mosaic_unpack").dispatch(
+            gpu,
+            &mut unpack,
+            &[bytes_of(&l.params(MosaicLayout::ORIGIN, [w, h]))],
+            &[
+                &view(&self.src_luma),
+                &view(&self.src_chroma),
+                &view(&full.sensels),
+            ],
+            l.plane_size(),
+        );
+        gpu.queue.submit([unpack.finish()]);
+        let (black, white) = l.levels();
+        let rgb = full.ingest.demosaic_texture(
+            gpu,
+            &tonality_engine::ingest::MosaicTexture {
+                texture: &full.sensels,
+                black: [black; 4],
+                white,
+                // R G / G2 B: the unpacked mosaic starts on red (`MosaicLayout::ORIGIN`).
+                pattern: std::array::from_fn(|y| {
+                    std::array::from_fn(|x| [[0, 1], [3, 2]][y % 2][x % 2])
+                }),
+                period: 2,
+            },
+            [1.0; 3],
+            self.clip,
+        )?;
+        let o = OutputParams {
+            in_size: [rgb.width(), rgb.height()],
+            out_size: self.output,
+            origin: [BORDER; 2],
+            _pad: [0; 2],
+            to_output: to_output(&frame.matrix, frame.gain, self.exposure),
+        };
+        k.get(&format!("hlg_{}", self.chroma.suffix())).dispatch(
+            gpu,
+            enc,
+            &[bytes_of(&o)],
+            &[&view(&rgb), &view(&self.luma), &view(&self.chroma_plane)],
+            [self.output[0] / 2, self.output[1] / 2],
+        );
+        Ok(())
     }
 
     /// Develops one frame: `planes` is the mosaic's decoded frame (`input_bytes()` in the phone's two planes, as
@@ -536,7 +576,10 @@ impl<'g> Developer<'g> {
         gpu::fill(self.gpu, &self.src_luma, &planes[..luma_bytes]);
         gpu::fill(self.gpu, &self.src_chroma, &planes[luma_bytes..]);
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
-        self.encode(&mut enc, frame);
+        match &self.full {
+            Some(full) => self.develop_full(full, &mut enc, frame)?,
+            None => self.encode(&mut enc, frame),
+        }
         self.read_luma.copy(&mut enc, &self.luma);
         self.read_chroma.copy(&mut enc, &self.chroma_plane);
         self.gpu.queue.submit([enc.finish()]);

@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The grey map (`shaders/raw/grey.wgsl`) on this machine's GPU, on drawn frames: each sensel is its value times its
 //! colour's correction; the corrections undo a colour cast on a grey subject and are left at 1 where nothing is grey;
 //! local corrections take the mosaic's pattern off a patch of colour; and the combined picture is the grey's where
 //! the subject is grey.
 
-use nle_develop::develop::{Chroma, Developer, Mosaic, Size};
-use nle_develop::gpu;
-use nle_develop::grey::{Corrections, Maps};
-use nle_develop::synth::{self, Scene};
-use nle_develop::take::{MosaicLayout, btp2_pack};
+use tonality_capture::develop::{Chroma, Developer, Mosaic, Size};
+use tonality_capture::gpu;
+use tonality_capture::grey::{Corrections, Maps};
+use tonality_capture::synth::{self, Scene};
+use tonality_capture::take::{MosaicLayout, btp2_pack};
 use tonality_engine::Gpu;
 
 fn open() -> Option<Gpu> {
-    match gpu::open(std::env::var("NLE_GPU").ok().as_deref()) {
+    match gpu::open(std::env::var("TONALITY_CAPTURE_GPU").ok().as_deref()) {
         Ok(g) => Some(g),
         Err(e) => {
             eprintln!("skipped, with no GPU: {e:#}");

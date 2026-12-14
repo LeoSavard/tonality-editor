@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
-//! `nle-develop`: the recorder's takes developed on a Linux machine (docs/CAPTURE.md, "On a Linux machine").
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! `tonality-capture`: the recorder's takes developed on a Linux machine (tonality-nle's docs/CAPTURE.md, "On a Linux machine").
 
 use anyhow::{Context, Result, bail};
-use nle_develop::develop::{Chroma, Developer, Mosaic, Size};
-use nle_develop::ffmpeg::{Codec, Decoder, Tools};
-use nle_develop::movie::{self, Options};
-use nle_develop::synth::{self, Rate, Scene};
-use nle_develop::take::{self, MosaicFrame, MosaicLayout, Take};
-use nle_develop::{analysis, gpu, grey};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+use tonality_capture::develop::{Chroma, Developer, Mosaic, Size};
+use tonality_capture::ffmpeg::{Codec, Decoder, Tools};
+use tonality_capture::movie::{self, Options};
+use tonality_capture::synth::{self, Rate, Scene};
+use tonality_capture::take::{self, MosaicFrame, MosaicLayout, Take};
+use tonality_capture::{analysis, gpu, grey};
 
 const USAGE: &str = "\
-nle-develop: the open-gate recorder's takes, developed on this machine's GPU.
+tonality-capture: the open-gate recorder's takes, developed on this machine's GPU.
 
-  nle-develop develop <take or folder of takes>... [options]
+  tonality-capture develop <take or folder of takes>... [options]
       Each take's mosaic.mov → developed-<size>.mov beside it.
       --size full | half | half-highlights | grey | combined
                            full: every sensel a pixel, demosaiced (4216 × 3016 from the open gate).
@@ -42,25 +42,25 @@ nle-develop: the open-gate recorder's takes, developed on this machine's GPU.
       --out FILE           one take only: where the movie goes
       --no-sound  --force (write again a movie already there)
 
-  nle-develop info <take>...                 what a take holds, and its size a minute
-  nle-develop frames <take> [--every N] [--skip N] [--frames N] [--out DIR]
+  tonality-capture info <take>...                 what a take holds, and its size a minute
+  tonality-capture frames <take> [--every N] [--skip N] [--frames N] [--out DIR]
       Frames of the mosaic as numbers: DIR/frameNNNNN.npy, 16-bit sensels of the whole sensor (NumPy),
       16 times the camera's values, and frames.json describing them. Default DIR: <take>/frames.
-  nle-develop maps <take> [--every N] [--frames N] [--out DIR] [--unaligned] [--global]
+  tonality-capture maps <take> [--every N] [--frames N] [--out DIR] [--unaligned] [--global]
       The grey map and the colour beside it, for a program to measure: DIR/grey/frameNNNNN.png (16-bit
       grey, the sensor's size), DIR/colour/frameNNNNN.png (16-bit camera RGB, half the size) and
       maps.json describing them. The corrections are the take's grey.json, estimated and written there
       if missing. Default DIR: the take.
-  nle-develop ref <take> [--out DIR] [--no-compare]
+  tonality-capture ref <take> [--out DIR] [--no-compare]
       The take's reference frames (ref/frameNNNNN.bin, as the camera gave them) as .npy in the camera's own
       values, and what the recording lost: each compared with its frame of the mosaic (ref-compare.json).
-  nle-develop bench [--size ...] [--chroma ...] [--sensor WxH] [--frames N]
+  tonality-capture bench [--size ...] [--chroma ...] [--sensor WxH] [--frames N]
       The develop alone on a drawn frame, with no ffmpeg: milliseconds a frame on this GPU.
-  nle-develop synth <folder> [--sensor WxH] [--frames N] [--fps N] [--mbit N] [--differences | --picture] [--ref N]
+  tonality-capture synth <folder> [--sensor WxH] [--frames N] [--fps N] [--mbit N] [--differences | --picture] [--ref N]
       Writes a drawn take, to try the tool before a real take reaches this machine.
-  nle-develop gpus                           the GPUs this machine offers
+  tonality-capture gpus                           the GPUs this machine offers
 
-  Everywhere: --gpu NAME (part of a name from `gpus`, or `software`), --ffmpeg PATH (or NLE_FFMPEG).
+  Everywhere: --gpu NAME (part of a name from `gpus`, or `software`), --ffmpeg PATH (or TONALITY_FFMPEG).
 ";
 
 /// Options that take a value; every other `--name` is a switch.
@@ -114,7 +114,9 @@ impl Args {
             } else if SWITCHES.contains(&name) {
                 out.switches.push(name.to_string());
             } else {
-                bail!("--{name} is not an option of nle-develop (see nle-develop --help)");
+                bail!(
+                    "--{name} is not an option of tonality-capture (see tonality-capture --help)"
+                );
             }
         }
         Ok(out)
@@ -196,7 +198,7 @@ impl Args {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Err(e) = run(&args) {
-        eprintln!("nle-develop: {e:#}");
+        eprintln!("tonality-capture: {e:#}");
         std::process::exit(1);
     }
 }
@@ -226,7 +228,9 @@ fn run(args: &[String]) -> Result<()> {
             }
             Ok(())
         }
-        other => bail!("{other} is not a command of nle-develop (see nle-develop --help)"),
+        other => {
+            bail!("{other} is not a command of tonality-capture (see tonality-capture --help)")
+        }
     }
 }
 
@@ -234,7 +238,7 @@ fn open_gpu(a: &Args) -> Result<tonality_engine::Gpu> {
     let wanted = a
         .text("gpu")
         .map(str::to_string)
-        .or_else(|| std::env::var("NLE_GPU").ok());
+        .or_else(|| std::env::var("TONALITY_CAPTURE_GPU").ok());
     let gpu = gpu::open(wanted.as_deref())?;
     eprintln!(
         "GPU: {} ({:?})",
@@ -339,7 +343,7 @@ fn develop(a: &Args) -> Result<()> {
     Ok(())
 }
 
-/// The files of a take a workstation develops from and measures with (docs/CAPTURE.md, "A take folder").
+/// The files of a take a workstation develops from and measures with (tonality-nle's docs/CAPTURE.md, "A take folder").
 const CARRIED: [&str; 10] = [
     "mosaic.mov",
     "mosaic.json",
@@ -399,7 +403,7 @@ fn info(a: &Args) -> Result<()> {
                 take.frames.len(),
                 analysis::references(&folder).len()
             );
-            // The depth beside it, if the take has any (docs/CAPTURE.md, "Depth").
+            // The depth beside it, if the take has any (tonality-nle's docs/CAPTURE.md, "Depth").
             if let Ok(index) = std::fs::read_to_string(folder.join("depth.jsonl")) {
                 let maps = index.lines().filter(|l| !l.trim().is_empty()).count();
                 let bytes = std::fs::metadata(folder.join("depth.bin")).map_or(0, |m| m.len());

@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 
-use nle_shaders::{
+use tonality_capture_shaders::{
     RECORDER, compose, files, licence, msl, notice, shaders_dir, uniform_file, uniforms,
 };
 
 /// `shaders/uniforms/` holds the uniform structs as WGSL, generated from them, and naga lays each out as Rust
-/// does. `NLE_WRITE_UNIFORMS=1` rewrites the files instead.
+/// does. `TONALITY_WRITE_UNIFORMS=1` rewrites the files instead.
 #[test]
 fn uniforms_match_their_structs() {
-    let write = std::env::var_os("NLE_WRITE_UNIFORMS").is_some();
+    let write = std::env::var_os("TONALITY_WRITE_UNIFORMS").is_some();
     for r in uniforms() {
         let path = shaders_dir().join(r.path());
         let want = uniform_file(&r);
         if std::fs::read_to_string(&path).unwrap_or_default() != want {
             assert!(
                 write,
-                "shaders/{} is stale: run NLE_WRITE_UNIFORMS=1 cargo test -p nle-shaders",
+                "shaders/{} is stale: run TONALITY_WRITE_UNIFORMS=1 cargo test -p tonality-capture-shaders",
                 r.path()
             );
             std::fs::write(&path, &want).unwrap();
@@ -53,6 +53,9 @@ fn every_shader_has_its_header() {
     }
     let mut files = Vec::new();
     walk(&shaders_dir(), &mut files);
+    // `ingest/` is Tonalité's own ingest as the phone's kernels were built from it, each file with its own header
+    // (vkdt's, for RCD's).
+    files.retain(|f| !f.starts_with(shaders_dir().join("ingest")));
     assert!(!files.is_empty());
     for f in files {
         let s = std::fs::read_to_string(&f).unwrap();
@@ -65,7 +68,9 @@ fn every_shader_has_its_header() {
         );
         assert_eq!(
             lines.next(),
-            Some("// Part of Tonalité NLE, by LeoSavard on GitHub."),
+            Some(
+                "// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor"
+            ),
             "{}",
             f.display()
         );
@@ -123,16 +128,16 @@ fn translated_msl_keeps_the_notices() {
     }
 }
 
-/// The committed MSL and its table are what the WGSL gives today (run
-/// `nle-msl ios/NLEKit/Sources/TonalityMetal/Kernels`).
+/// The phone's MSL and its table are what the WGSL gives today, when a checkout of tonalite-ios is named
+/// (`TONALITY_IOS_KERNELS=…/Packages/TonaliteKit/Sources/MetalKernels/Kernels`; `tonality-capture-msl <that folder>`
+/// writes them).
 #[test]
 fn committed_msl_is_current() {
-    let dir = shaders_dir().join("../ios/NLEKit/Sources/TonalityMetal/Kernels");
-    if !dir.is_dir() {
+    let Some(dir) = std::env::var_os("TONALITY_IOS_KERNELS").map(std::path::PathBuf::from) else {
         return;
-    }
+    };
     for (name, text) in msl::outputs(RECORDER).unwrap() {
         let have = std::fs::read_to_string(dir.join(&name)).unwrap_or_default();
-        assert_eq!(have, text, "{name} is stale: run nle-msl");
+        assert_eq!(have, text, "{name} is stale: run tonality-capture-msl");
     }
 }

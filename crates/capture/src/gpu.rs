@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! The GPU and the kernels on wgpu: what `TonalityMetal`'s `Kernels.swift` is on the phone. A kernel is named as
-//! the phone names it (`nle_shaders::RECORDER`), composed from the same WGSL, and given its uniforms and textures
+//! the phone names it (`tonality_capture_shaders::RECORDER`), composed from the same WGSL, and given its uniforms and textures
 //! in binding order. Its bind group layout is read from the WGSL by naga, so nothing about a kernel is written
 //! here twice.
 
@@ -58,7 +58,7 @@ pub fn open(wanted: Option<&str>) -> Result<Gpu> {
         ..wgpu::Limits::default()
     };
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("nle-develop"),
+        label: Some("tonality-capture"),
         required_limits: limits,
         ..Default::default()
     }))
@@ -104,18 +104,18 @@ fn storage_format(f: naga::StorageFormat) -> Result<wgpu::TextureFormat> {
 }
 
 impl Kernel {
-    /// The kernel of that name in `nle_shaders::RECORDER`.
+    /// The kernel of that name in `tonality_capture_shaders::RECORDER`.
     pub fn named(gpu: &Gpu, name: &str) -> Result<Self> {
-        let kernel = nle_shaders::RECORDER
+        let kernel = tonality_capture_shaders::RECORDER
             .iter()
             .find(|k| k.name == name)
             .with_context(|| format!("no kernel {name} among the recorder's"))?;
         Self::new(gpu, kernel).with_context(|| name.to_string())
     }
 
-    pub fn new(gpu: &Gpu, kernel: &nle_shaders::Kernel) -> Result<Self> {
-        let source = nle_shaders::compose(kernel.entry)?;
-        let (module, _) = nle_shaders::module(kernel.entry)?;
+    pub fn new(gpu: &Gpu, kernel: &tonality_capture_shaders::Kernel) -> Result<Self> {
+        let source = tonality_capture_shaders::compose(kernel.entry)?;
+        let (module, _) = tonality_capture_shaders::module(kernel.entry)?;
         let entry = module
             .entry_points
             .iter()

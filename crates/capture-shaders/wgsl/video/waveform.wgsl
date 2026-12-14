@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Waveforms: for each column of a picture, how many of its pixels sit at each signal level, in four channels (R′,
 // G′, B′, then Y′). ios/preview.wgsl counts them into an array of `WAVE_BINS` counters, ios/waveform.wgsl draws
 // them; the array is laid out channel by channel, then level by level (0 at the bottom), then column by column.

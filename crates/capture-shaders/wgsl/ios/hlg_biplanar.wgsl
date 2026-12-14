@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/output_params.wgsl
 //! requires: video/hlg_block.wgsl
 // Developed camera RGB (Tonalité's ingest: white-balanced, 1 at the clip level) → HLG BT.2020, 10-bit, into the two

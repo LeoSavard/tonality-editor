@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Part of Tonalité NLE, by LeoSavard on GitHub.
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! requires: uniforms/mosaic_params.wgsl
 //! requires: ios/mosaic_curve.wgsl
 // A take's mosaic as its movie holds it (mosaic_pack.wgsl), read a 2 × 2 block at a time, as raw/half.wgsl and
