@@ -7,7 +7,7 @@
 import { api, HttpError } from '$lib/api';
 import type { EditParams } from '$lib/types';
 
-export type Colour = 'hlg' | 'pq' | 'sdr' | 'apple-log-2' | 'apple-log' | 'pro-res-raw' | 'unknown';
+export type Colour = 'hlg' | 'pq' | 'sdr' | 'apple-log2' | 'apple-log' | 'pro-res-raw' | 'unknown';
 
 /** Mirrors `tonality_video::media::Clip`. */
 export type Clip = {
@@ -240,7 +240,7 @@ export async function develop(path: string, size: DevelopSize, force: boolean, c
 
 /** What a clip's colour is called on its page. */
 export function colourLabel(c: Colour): string {
-	return ({ hlg: 'HLG', pq: 'PQ', sdr: 'SDR', 'apple-log-2': 'Apple Log 2', 'apple-log': 'Apple Log', 'pro-res-raw': 'ProRes RAW' } as Record<string, string>)[c] ?? 'Unknown colour';
+	return ({ hlg: 'HLG', pq: 'PQ', sdr: 'SDR', 'apple-log2': 'Apple Log 2', 'apple-log': 'Apple Log', 'pro-res-raw': 'ProRes RAW' } as Record<string, string>)[c] ?? 'Unknown colour';
 }
 
 /** Seconds as `m:ss.s`. */

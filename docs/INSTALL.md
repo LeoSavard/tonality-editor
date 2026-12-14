@@ -83,9 +83,9 @@ Then only the questions those parts need. Each one proposes an answer; press Ent
 
 | Question | What to answer |
 |---|---|
-| Photo folders | The full paths of your photo folders, separated by `:`. |
+| Photo folders | The full paths of your photo folders, separated by `:`. With the video module, none (`-`) is an answer: a server of films alone, which then needs a folder of films or the phone's videos folder. |
 | Read-only? | Answer yes only if Tonalité must not write to the folders. It then can't save your edits there, and the editor says so. |
-| The account that owns the photos | The `UID:GID` that owns your photo files (proposed from the first folder). Tonalité runs as this account, so the `.xmp` files it writes are yours. |
+| The account that owns the photos | The `UID:GID` that owns your photo files (proposed from the first folder; for films alone, from the videos folder or the first folder of films). Tonalité runs as this account, so the `.xmp` files it writes are yours. |
 | Port | Proposed: the first free port from 8080. |
 | Address | `127.0.0.1` keeps it on this machine. Read [Using it from other devices](#using-it-from-other-devices) before changing it. |
 | GPU | `nvidia`, `dri` (Intel or AMD) or `none`. The installer detects which you have. |

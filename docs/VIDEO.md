@@ -84,6 +84,12 @@ so a take's file always names it. A render with a grade that needs the ML module
 fails, its error naming what it needs. The phone's video routes need both modules, `devices` and `video`; built with
 only `devices`, `capabilities` says `"video": null`.
 
+**Films alone.** A server needs a photo folder or a folder of footage, not both: `serve` starts with `[video] folders`
+or `[devices] videos` and no `[[roots]]`, and the installer takes none for the photo folders where the `video` module
+is in (then a folder of films, or the phone's videos folder). `GET /api/capabilities` says `photos: false`, and Home's
+Photos zone says the server has none and opens nothing; a clip's stills are still kept and graded (their root is
+the server's own).
+
 `GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats, codecs }`, each `true` only
 where this server has it (`render` and `develop`, `timelines` with `video-editor`, `steady` with `video-steady`,
 `formats` with `video-formats`), and `codecs`, what a film can be encoded as here (`["av1"]`, or `["av1", "hevc"]` where
@@ -258,7 +264,7 @@ decodes no HEVC 4:2:2, which doesn't matter here: AV1 is SVT-AV1 on the processo
 the processor.
 An Apple Log 2 clip from an iPhone (HEVC 4:2:2, 10-bit, 4.4 s, 4K) rendered there through VA-API in 32 s, graded, HEVC
 Main 10 HLG. To run the image so on Fedora with rootless Podman: `--device /dev/dri/renderD128`, `:z` on bind mounts
-(SELinux), `--init`, and a folder for `serve` besides the configuration's `[video] folders` (it needs one to edit in).
+(SELinux) and `--init`. A configuration with `[video] folders` and no `[[roots]]` is a server of films alone.
 
 **Apple Log and Apple Log 2.** Read as scene light: Apple Log's curve (the Apple Log Profile white paper, 2023, which
 Apple Log 2's of 2025 keeps: a parabola from black, then a log; a grey card is 0.488 of the signal, a 90 % white

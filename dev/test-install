@@ -331,6 +331,25 @@ if run "$work/prr-bad" '' --core "${answers[@]}" --set project=t-prr-bad --set "
   check "ProRes RAW: a source that isn't one is refused" false
 else check "ProRes RAW: a source that isn't one is refused" has "$work/err" "prores_raw=not a source"; fi
 
+# A server of films alone: no photo folder, where module `video` is in.
+mkdir -p "$work/films"
+films_only="$work/films-only"
+run "$films_only" $'1\nn' "${answers[@]}" --set project=t-films --set photos=- --set "films=$work/films" \
+  || { cat "$work/err"; exit 1; }
+check "films alone: no photo folder remembered" [ -z "$(setting "$films_only" photos)" ]
+check "films alone: no photo folder mounted" lacks "$films_only/compose.yaml" ":/photos/"
+check "films alone: the films are" has "$films_only/compose.yaml" "$work/films:/films/1:ro"
+check "films alone: no [[roots]] written" lacks "$films_only/tonality.toml" "[[roots]]"
+check "films alone: no upload folder asked" [ -z "$(setting "$films_only" intake_folder)" ]
+run "$films_only" '' || { cat "$work/err"; exit 1; }
+check "films alone: kept on the next run, nothing asked" bash -c '[ "$(grep -c "]: \|^Enter or e: " "$1")" = 1 ]' _ "$work/err"
+if run "$work/nothing" $'1\nn' "${answers[@]}" --set project=t-nothing --set photos=-; then
+  check "films alone: with no films either, refused" false
+else check "films alone: with no films either, refused" has "$work/err" "films=-: not an answer"; fi
+if run "$work/core-none" '' --core "${answers[@]}" --set project=t-core-none --set photos=-; then
+  check "films alone: not without module video" false
+else check "films alone: not without module video" has "$work/err" "photos=-: not an answer"; fi
+
 # Without a terminal, a question without its answer fails rather than taking a default.
 if run "$work/no-answers" '' --core; then check "a missing answer fails" false
 else check "a missing answer fails, saying which" has "$work/err" 'No answer to "Photo folders'; fi

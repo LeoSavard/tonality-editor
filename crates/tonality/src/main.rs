@@ -292,7 +292,8 @@ async fn main() -> Result<()> {
     if let Some(state) = state {
         config.server.state_dir = state;
     }
-    if folders.is_empty() && config.roots.is_empty() {
+    // A plain run edits the pictures folder; a configuration of footage alone is served as it is.
+    if folders.is_empty() && !config.has_folders() {
         folders.extend(pictures());
     }
     for folder in folders {
@@ -306,8 +307,9 @@ async fn main() -> Result<()> {
         config.roots.push(Root::new(name, mount));
     }
     anyhow::ensure!(
-        !config.roots.is_empty(),
-        "no folders to edit in: name one (`tonality serve ~/Pictures`) or list `[[roots]]` in the configuration"
+        config.has_folders(),
+        "no folders to edit in: name one (`tonality serve ~/Pictures`), or list `[[roots]]` (or, with the video \
+         module, `[video] folders`) in the configuration"
     );
 
     let cache = cache.unwrap_or_else(|| user_dir("XDG_CACHE_HOME", ".cache"));

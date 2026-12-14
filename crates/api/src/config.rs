@@ -29,6 +29,18 @@ pub struct Config {
     pub video: crate::video::VideoConfig,
 }
 
+impl Config {
+    /// Whether there is anything to serve: a photo folder, or (module `video`) a folder of footage. A server of
+    /// footage alone has no photo folder.
+    pub fn has_folders(&self) -> bool {
+        #[cfg(feature = "video")]
+        if !crate::video::folders(self).is_empty() {
+            return true;
+        }
+        !self.roots.is_empty()
+    }
+}
+
 /// The lensfun database, fetched for lenses whose files carry no correction (DESIGN.md §15). Not shipped in
 /// the image: downloaded at run time, CC BY-SA 3.0, credited in the notices.
 #[derive(Clone, Debug, Deserialize)]

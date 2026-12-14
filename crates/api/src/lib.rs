@@ -78,6 +78,19 @@ pub struct App {
 }
 
 impl App {
+    /// Whether the server has a photo folder of the person's: one of footage alone has none (the stills a clip's
+    /// grade is made on are a root of the server's own, not one).
+    pub fn has_photo_folders(&self) -> bool {
+        #[cfg(feature = "video")]
+        let stills = Some(video::stills_root(&self.config).mount);
+        #[cfg(not(feature = "video"))]
+        let stills: Option<std::path::PathBuf> = None;
+        self.config
+            .roots
+            .iter()
+            .any(|r| Some(&r.mount) != stills.as_ref())
+    }
+
     pub fn new(#[allow(unused_mut)] mut config: Config) -> Result<Arc<Self>> {
         // The stills a clip's grade is made on (module `video`): a root of the server's own.
         #[cfg(feature = "video")]
@@ -533,7 +546,11 @@ async fn capabilities(State(app): State<Arc<App>>) -> Response {
         other => return relay(other).await,
     };
     match resp.json::<serde_json::Value>().await {
-        Ok(worker) => Json(with_modules(worker, MODULES)).into_response(),
+        Ok(worker) => {
+            let mut out = with_modules(worker, MODULES);
+            out["photos"] = serde_json::json!(app.has_photo_folders());
+            Json(out).into_response()
+        }
         Err(e) => (
             StatusCode::BAD_GATEWAY,
             format!("The worker's capabilities didn't parse: {e}"),
@@ -1337,6 +1354,11 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
             axum::routing::post(parity_upload)
                 .layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
         );
+    // An api path this build doesn't have is a 404, never the web app's page: a page tells a module left out by it.
+    let api = api.route(
+        "/api/{*rest}",
+        axum::routing::any(|| async { (StatusCode::NOT_FOUND, "No such api in this server.") }),
+    );
     let routes = module_routes(&app, api).fallback_service(web);
     // Immich (module `immich`): a photo opened from Immich, then — around everything, so it runs first — every
     // request signed in, and run as its person.

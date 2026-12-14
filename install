@@ -200,6 +200,8 @@ check_dirs() {
   done
 }
 check_dir_or_none() { [[ -z "$1" ]] || check_dirs "$1"; }
+# The photo folders: at least one, or none where module `video` is in (a server of films alone).
+check_photo_dirs() { [[ -z "$1" ]] && in_list video "${S[modules]}" && return 0; check_dirs "$1"; }
 # One of the photo folders just given, or none (module `intake`: the folder uploads go into).
 check_photo_folder_or_none() {
   [[ -z "$1" || ":${S[photos]}:" == *":$1:"* ]] || { say "  One of the photo folders above, as given: ${S[photos]//:/, }."; return 1; }
@@ -402,7 +404,8 @@ questions() {
     done
     S[mounts]="$mounts"; S[photos]=""
   else
-    ask photos "Photo folders, separated by : (the whole paths)" "${S[photos]:-}" check_dirs
+    local none=""; in_list video "${S[modules]}" && none="; none: films alone"
+    ask photos "Photo folders, separated by : (the whole paths$none)" "${S[photos]:-}" check_photo_dirs
     if in_list immich "${S[modules]}"; then
       local p prefixes="" i=0 cur
       IFS=: read -ra cur <<< "${S[immich_paths]:-}"
@@ -414,7 +417,7 @@ questions() {
       done
       S[immich_paths]="$prefixes"
     fi
-    if in_list intake "${S[modules]}"; then
+    if in_list intake "${S[modules]}" && [[ -n "${S[photos]}" ]]; then
       ask intake_folder "The folder photos uploaded from a phone or computer go into, one of those above (none: no uploads)" \
         "${S[intake_folder]:-}" check_photo_folder_or_none
       if [[ -n "${S[intake_folder]}" ]]; then
@@ -423,8 +426,12 @@ questions() {
       fi
     fi
   fi
-  local first_photo="${S[photos]%%:*}"; [[ -n "$first_photo" ]] || first_photo="${S[mounts]%%:*}"
-  yes_no read_only "Mount the photo folders read-only? Edits then can't be saved beside the photos" "${S[read_only]:-0}"
+  [[ -n "${S[photos]}${S[mounts]:-}" ]] || S[intake_folder]=""
+  # The folder whose owner is the default account: the first photo folder, else (films alone) the films'.
+  local first_photo="${S[photos]%%:*}" mounts="${S[mounts]:-}" films="${S[films]:-}"
+  [[ -n "$first_photo" ]] || first_photo="${mounts%%:*}"
+  [[ -n "$first_photo" ]] || first_photo="${S[videos]:-${films%%:*}}"
+  [[ -z "${S[photos]}${S[mounts]:-}" ]] || yes_no read_only "Mount the photo folders read-only? Edits then can't be saved beside the photos" "${S[read_only]:-0}"
   ask user "The account that owns the photos, UID:GID (edits are saved as .xmp beside them)" \
     "${S[user]:-$(owner_of "$first_photo")}" check_user
   ask port "The port" "${S[port]:-$(free_port)}" check_port
@@ -463,6 +470,10 @@ questions() {
     say ""
     ask films "Folders of films to read, separated by : (read only; none: only the phone's videos folder)" \
       "${S[films]:-}" check_dir_or_none
+    if [[ -z "${S[photos]}${S[mounts]:-}${S[videos]:-}${S[films]}" ]]; then
+      say "  No photo folder, so at least one folder of films."
+      ask films "Folders of films to read, separated by : (read only)" "" check_dirs
+    fi
   fi
   if in_list film "${S[modules]}"; then
     say ""
@@ -619,8 +630,8 @@ write_compose() {
       echo "      - $(quoted "${S[videos]}:/videos")    # the videos folder: takes from the phone, read-write"
     fi
     if in_list video "${S[modules]}" && [[ -n "${S[films]:-}" ]]; then
-      local films f n=1; IFS=: read -ra films <<< "${S[films]}"
-      for f in "${films[@]}"; do echo "      - $(quoted "$f:/films/$n:ro")    # films, read only"; n=$((n + 1)); done
+      local films film n=1; IFS=: read -ra films <<< "${S[films]}"
+      for film in "${films[@]}"; do echo "      - $(quoted "$film:/films/$n:ro")    # films, read only"; n=$((n + 1)); done
     fi
     if in_list immich "${S[modules]}" && [[ -n "${S[immich_key]:-}" ]]; then
       local at="/run/secrets/immich_admin_key"
@@ -829,7 +840,7 @@ else
     edit=0
   else
     say "Tonalité is installed with: $(describe)."
-    where="${S[photos]:-}"; [[ -n "$where" ]] || where="${S[config]:-}"
+    where="${S[photos]:-}"; [[ -n "$where" ]] || where="${S[config]:-none}"
     say "Photos: ${where//:/, }   Port: ${S[port]:-?}   GPU: $(gpu_name "${S[gpu]:-none}")"
     say ""
     say "  Enter) Keep these settings"
@@ -861,7 +872,7 @@ else
     [[ "$k" == config ]] && continue
     v="${preset[$k]}"; [[ "$v" == - ]] && v=""
     case "$k" in
-      port) check_port "$v" ;; gpu) check_gpu "$v" ;; user) check_user "$v" ;; photos) check_dirs "$v" ;;
+      port) check_port "$v" ;; gpu) check_gpu "$v" ;; user) check_user "$v" ;; photos) check_photo_dirs "$v" ;;
       address) check_address "$v" ;; videos|films) check_dir_or_none "$v" ;; prores_raw) check_source_or_none "$v" ;; project) die "The project's name is pinned (${S[project]}): it names the volumes." ;;
     esac || die "--set $k=${preset[$k]}: not a usable answer."
     S[$k]="$v"
@@ -872,7 +883,11 @@ fi
 check_source_or_none "${S[prores_raw]:-}" || die "--set prores_raw=${S[prores_raw]}: not a usable answer."
 # Whatever the questions were, anything the build needs and nothing answered: ask now.
 for k in project port gpu user address; do [[ -n "${S[$k]:-}" ]] || { questions; break; }; done
-[[ -n "${S[photos]:-}${S[mounts]:-}" ]] || questions
+# Something to serve: a photo folder, or (module `video`) a folder of films; a server of films alone has no photos.
+if [[ -z "${S[photos]:-}${S[mounts]:-}" ]]; then
+  in_list video "${S[modules]}" && [[ -n "${S[films]:-}" ]] \
+    || { in_list devices "${S[modules]}" && [[ -n "${S[videos]:-}" ]]; } || questions
+fi
 
 # Add-ons (addons/README.md), checked before anything is built: each a folder of addons/ with its recipe.
 if [[ -n "$add_ons_flag" ]]; then
