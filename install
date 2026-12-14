@@ -663,6 +663,9 @@ write_compose() {
     if in_list immich "${S[modules]}" && [[ -n "${S[immich_network]:-}" ]]; then
       echo "    networks: [default, immich]"
     fi
+    echo "    # An init as PID 1: the server stops on SIGTERM at once (as PID 1 it would ignore it and be killed after 10 s),"
+    echo "    # and the programs it runs (ffmpeg, tonality-ml, …) are reaped."
+    echo "    init: true"
     echo "    restart: unless-stopped"
     echo ""
     echo "volumes:"

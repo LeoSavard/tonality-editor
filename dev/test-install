@@ -99,6 +99,7 @@ check "1. and remembers mode=all" [ "$(setting "$all" mode)" = all ]
 check "1. HEIC asked on its own, and off" [ "$(setting "$all" heif)" = 0 ]
 check "1. the server's modules were checked" has "$work/err" "The server reports the modules ticked"
 first_build="$(last_build)"
+check "1. an init runs as PID 1, so the server stops on SIGTERM" grep -q '^    init: true$' "$all/compose.yaml"
 check "1. a loopback address is written with the port" grep -q '"127.0.0.1:18080:8080"' "$all/compose.yaml"
 # "Every address" is written without one, so Docker listens on IPv6 too (a tailnet proxy may dial over it).
 every="$work/every"; cp -a "$all" "$every"

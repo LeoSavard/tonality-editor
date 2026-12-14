@@ -28,6 +28,8 @@ services:
     #   resources:
     #     reservations:
     #       devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
+    # An init as PID 1: the server stops on SIGTERM at once, and the programs it runs are reaped.
+    init: true
     restart: unless-stopped
 
 volumes:
