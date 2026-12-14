@@ -15,7 +15,7 @@ phone does can be sent to the server.
 
 | Module | Feature | What it holds | Needs |
 |---|---|---|---|
-| **Video** | `video` | The core of video. Footage: the videos folder (`[devices] videos`) and footage roots, read only, probed and keyed. **Developing a take**: a phone's `.mosaic` demosaiced on the GPU into a film (`tonality-capture`). **A clip's own edit**: its length (in and out), its angle (quarter turns, and the grade's straighten and crop), its sound (level, mute) and its grade, which is the photo editor's develop with every effect a photo has except the ML module's. **A clip rendered** into a movie, HLG, with its sound. The Videos page and a clip's page; the phone's routes for all of it. | ffmpeg, run as a separate program |
+| **Video** | `video` | The core of video. Footage: the videos folder (`[devices] videos`) and footage roots, read only (a take's develop is the one film written, beside its mosaic), probed and keyed. **Developing a take**: a phone's `.mosaic` demosaiced on the GPU into a film (`tonality-capture`). **A clip's own edit**: its length (in and out), its angle (quarter turns, and the grade's straighten and crop), its sound (level, mute) and its grade, which is the photo editor's develop with every effect a photo has except the ML module's. **A clip rendered** into a movie, HLG, with its sound. The Videos page and a clip's page; the phone's routes for all of it. | ffmpeg, run as a separate program |
 | **Timelines** | `video-editor` | The non-linear editor: timelines (Tonalité NLE's storyline and its project JSON, which the phone already reads and writes), a timeline's export, the timeline page. | `video` |
 | **Steadying** | `video-steady` | A clip steadied: by the phone's motion where a take carries it (`motion.csv`, `frames.csv`, `stats.json`), else by the picture. The analysis and the warp. | `video` |
 | **Advanced formats** | `video-formats` | What carries its own consequences: HEVC encoding (patent pools), ProRes RAW through the clean-room decoder, Apple Log. | `video` |
@@ -38,7 +38,7 @@ From tonalite-ios's PORT.md ("The phone's own", "To bring to the web editor and 
 
 | The phone | Where | The server | Module |
 |---|---|---|---|
-| Develop a take: `.mosaic` → `developed.mov`, at full or half size | Capture's `MosaicDevelop` | `tonality-capture` from tonality-nle's `nle-develop`, which runs the phone's own WGSL on wgpu; a worker job; `POST /api/device/video/takes/develop` | `video` |
+| Develop a take: `.mosaic` → `developed.mov`, at full or half size | Capture's `MosaicDevelop` | Built (step 4): `tonality-capture`, from tonality-nle's `nle-develop` with its history, which runs the phone's own WGSL on wgpu, the full size through the engine's demosaic; a worker job writing `developed.mp4` beside the mosaic; Develop on the Videos page and `POST /api/device/video/takes/develop` ("A take's develop") | `video` |
 | Takes: where each is, Send, Free up space once the server has checked a take | `TakesView`, Server's `FootageQueue` | Built (#38, #41): the videos folder, resumable uploads. Takes listed on the Videos page | `video` |
 | A clip's grade: a still opened in the photo editor; its edit grades every frame | `ClipEditor`, `Export/VideoGrade.swift` | The same: the still kept in a folder of the server's own, opened in the photo editor, its sidecar the grade; every frame through the same develop as an exported photo | `video` |
 | Sound: level −40…+12 dB, mute | `ClipEdit` | The same, rendered by ffmpeg's `volume` | `video` |
@@ -60,9 +60,9 @@ its progress is a `GET` the phone polls; its result is a file the phone download
 |---|---|---|---|
 | GET | `/api/device/video/clips?day=…&take=…` | The films of a take filed here as clips: each a `Clip` (`key`, `duration`, `size`, `colour`, …) with `file`, its name in the take. A take's packed mosaic is left out | Step 5 |
 | POST | `/api/device/video/clips/render` | `{ day, take, file } \| { key }`, with `edit`: the clip rendered through it. `202` with `{ jobId, file }` | Step 5 |
-| GET | `/api/device/video/jobs/{id}` | A job: `state` (`queued`, `running`, `done`, `failed`); while it runs `stage` and `done` (0…1); then `file`, `bytes`, `width`, `height`, or `error` | Step 5 |
-| GET | `/api/device/video/jobs/{id}/file` | The result, with ranges, as an attachment: a rendered clip; later a developed take or an exported timeline | Step 5 |
-| POST | `/api/device/video/takes/develop` | `{ day, take, size: "full" \| "half" }`: develop a take filed here; the job's id | Step 4 |
+| GET | `/api/device/video/jobs/{id}` | A job: `state` (`queued`, `running`, `done`, `failed`); while it runs `stage` and `done` (0…1); then `file`, `bytes`, `width`, `height`, or `error`; a take's develop adds `key`, the clip it made | Step 5 |
+| GET | `/api/device/video/jobs/{id}/file` | The result, with ranges, as an attachment: a rendered clip or a developed take; later an exported timeline | Step 5 |
+| POST | `/api/device/video/takes/develop` | `{ day, take, size: "full" \| "half", force }`: a take filed here developed beside its mosaic. `202` with `{ jobId, file }`; `409` while it is being developed, or where its folder can't be written | Step 4 |
 | POST | `/api/device/video/clips/steady` | The same clip: its steadying measured here, returned as the phone keeps it (`Steadying`) | Step 7 |
 | POST | `/api/device/video/timelines/export` | A project as the phone keeps it, with its clips' edits: the timeline rendered (`video-editor`) | Step 6 |
 
@@ -79,7 +79,7 @@ fails, its error naming what it needs. The phone's video routes need both module
 only `devices`, `capabilities` says `"video": null`.
 
 `GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats }`, each `true` only where
-this server has it (today `render`), so the phone offers the server where it can do the work. A grade sent by the
+this server has it (today `render` and `develop`), so the phone offers the server where it can do the work. A grade sent by the
 phone is its `EditRecipe` (the same slider units as `EditParams`, which it was ported from), converted field by field;
 a field the server can't render refuses the job, as above. `web/scripts/video-device-smoke.mjs` pairs a phone and
 goes through it all (dev/release-check, profile `video`).
@@ -96,6 +96,38 @@ worker owns the GPU, and a video job yields to an open photo between frames.
 
 Encoders: AV1 (SVT-AV1, BSD) 10-bit in every video build; HEVC 10-bit on the GPU (NVENC, VA-API) with
 `video-formats`. The sound: AAC, ffmpeg's own.
+
+## A take's develop
+
+A take the phone sent is a folder of the videos folder (`[devices] videos`, filed by day and take, FOOTAGE in
+DEVICES.md) with its packed mosaic, `mosaic.json` (which names the mosaic, `movie`: a `.mosaic` file, so Immich, which
+may scan the folder, leaves it alone) and `mosaic-frames.jsonl`. The worker develops it with `tonality-capture`
+(`crates/capture`, from tonality-nle's `nle-develop`, its history kept; its shaders in `crates/capture-shaders`, the
+phone's own WGSL) beside the mosaic, into `developed.mp4` at full size or `developed-half.mp4` at half: 10-bit HLG
+(BT.2020), AV1 4:2:0 at CRF 24, the take's sound copied (re-encoded to AAC where an MP4 can't carry it). The library
+then reads it as any clip, to grade, cut and render. AV1, because the image's ffmpeg is LGPL and has no HEVC encoder;
+an HEVC `developed.mov` as the phone writes comes with `video-formats`. The phone's own `developed.mov`, where it sent
+one, is left as it is: both are clips of the take.
+
+- **Full size** demosaics every sensel with the engine's own passes (`Ingest::demosaic_texture`, RCD, as a photo's
+  RAW), then the capture's HLG output pass: the sensor's frame less the border the demosaic needs. The phone's tile
+  kernels (`rcd_conv_tile`, `rcd_hlg_biplanar`, from tonality-editor's unmerged `perf/rcd-fill-tile`) swap red and
+  blue at green sensels: tonality-nle's own tests fail on it (a flat colour 8 codes off, 44 codes between full and
+  half size). The server doesn't run them; the phone's full-size develop is likely to show it.
+- **Half size** takes each quad of sensels as a pixel, as the phone's, with its highlight reconstruction.
+- The videos folder is the one folder of footage the server writes in (it files the phone's takes there). A develop
+  never touches the mosaic, never writes over a film unless asked (`force`; asked again without, it answers with the
+  film there), and is refused (`409`) while the take is being developed or where the folder can't be written.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/video/takes` | The takes in the videos folder, the latest first: `path` (in the folder), `movie`, `movieBytes`, `sensor`, `fps`, `rotation`, `films` (each `file` and its clip's `key`), `developing`; `{ videos: false }` without a videos folder |
+| POST | `/api/video/takes/develop` | `{ path, size, force }`: as the phone's, its progress an export's (`/api/exports/{id}/events`); done, `file`, `width`, `height`, `bytes` and `key` |
+| POST | `/v1/video/develop` (worker) | `{ take, size, fileName, force }`: the develop itself, its progress streamed as an export's |
+
+The routes need `video` and `devices` (the videos folder is the phone's). `web/scripts/video-develop-smoke.mjs`
+develops a synthetic take (`tonality-capture synth`, its mosaic renamed `.mosaic` as the phone names it) from both
+sides (dev/release-check, profile `video`).
 
 ## ffmpeg in the image
 
@@ -160,8 +192,8 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
      reads the still back within 0.2 % of the light a render develops. The stills are kept in `video/stills` in the
      state directory, a root of its own ("Video stills") so their sidecars can be written; the clip's edit names its
      still (`still`, an asset key) and the api reads the grade from that sidecar.
-4. **Developing a take.** `nle-shaders` and `nle-develop` with their history, as `tonality-capture`; the job, the
-   phone's route, Develop on the Videos page.
+4. **Developing a take.** *Done.* `nle-shaders` and `nle-develop` with their history, as `tonality-capture` and
+   `tonality-capture-shaders`; the worker's job, the phone's route, Develop on the Videos page ("A take's develop").
 5. **The phone's offload.** *Done.* A take's clips, a render through the phone's edit, the job polled, its movie by
    ranges (the routes above marked step 5), and a pull request to tonalite-ios that documents them for the app, with
    the phone's heavy work that has no route yet.
