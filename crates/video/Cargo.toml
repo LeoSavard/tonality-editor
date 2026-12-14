@@ -13,6 +13,9 @@ serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
 tokio.workspace = true
+# A take's depth maps (`depth`): 16-bit floats, each map packed with DEFLATE.
+flate2 = "1"
+half.workspace = true
 tracing.workspace = true
 # A clip's grade is a photo's edit.
 tonality-color.workspace = true

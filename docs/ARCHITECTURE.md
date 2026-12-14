@@ -27,8 +27,8 @@ tonality (the binary: `tonality serve`, or `tonality` alone; the web app optiona
 
 tonality-color        the hub: EditParams, white balance, camera matrices and DNG profiles, curve LUTs, lens model,
                      geometry and Upright, spectra for black and white, clip levels (`levels`), auto, and
-                     `pack()` — EditParams → the develop uniform. Also compiled to wasm (tonality-color-wasm) so
-                     the browser packs uniforms with the same code.
+                     `pack()` (`params/pack.rs`) — EditParams → the develop uniform. Also compiled to wasm
+                     (tonality-color-wasm) so the browser packs uniforms with the same code.
 tonality-shaders      embeds shaders/ and composes `//! requires:`; its binary writes the browser's WGSL
 tonality-uniform      `#[derive(Uniform)]` (tonality-uniform-derive): a uniform struct's WGSL, written from Rust
                      into shaders/uniforms/; used by tonality-color and tonality-engine
@@ -98,7 +98,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | Depth effects (module `depth`): lens blur and haze by distance | `crates/color/src/depth.rs`, `crates/engine/src/depth.rs`, `shaders/depth/effects.wgsl`, `shaders/client/depth_{down,gather,refine,compose}.wgsl`, `crates/worker/src/depth.rs`, `web/src/lib/modules/depth/` |
 | A mask's range, strokes and edge | `shaders/client/{brush_composite,brush,mask_edge}.wgsl`, `crates/engine/src/brush.rs`, `web/src/lib/gpu/brush.ts` |
 | Black and white: spectra, film types, filters | `crates/color/src/spectral.rs` (+ `spectral_data.rs`), `shaders/develop/mono.wgsl` |
-| The light controls (Highlights, Shadows, Contrast; Highlights below 0 by region) | `shaders/develop/light.wgsl`, `light_uniform` in `crates/color/src/params.rs`, `local_detail` in `shaders/develop/local.wgsl` |
+| The light controls (Highlights, Shadows, Contrast; Highlights below 0 by region) | `shaders/develop/light.wgsl`, `light_uniform` in `crates/color/src/params/pack.rs`, `local_detail` in `shaders/develop/local.wgsl` |
 | Grain | `Grain` in `crates/color/src/params.rs`, `shaders/develop/grain.wgsl`, the Black and white section |
 | Film stocks as data, developers (module `film`) | `crates/color/src/{stock,developer}.rs`, `shaders/develop/{stock,developer}.wgsl`, `client/density_blur.wgsl`, `crates/{api,worker}/src/stocks.rs`, `web/src/lib/modules/film/`; [`STOCKS.md`](STOCKS.md), `tools/stocks/` |
 | Colour film (module `film`): per-channel curves, halation, grain per dye layer, colour reversal stocks | `crates/color/src/slide.rs`, `Film` and `Grain.layered` in `params.rs`, `shaders/develop/{film,slide,grain}.wgsl`, the worker's profiles in `crates/worker/src/stocks.rs`, `web/src/lib/modules/film/{FilmRendering,LayeredGrain}.svelte` (handed to `MonoSection` as snippets) |
@@ -125,9 +125,10 @@ ranged, painted and edged by the brush passes before develop samples them.
 The global Saturation slider (PR #4: one commit for the core, one for the UI) is the worked example. In order:
 
 1. `crates/color/src/params.rs` — the field on `EditParams` (or a sub-struct), its default, and
-   `#[serde(skip_serializing_if = …)]` at the default so existing edits keep their ETag.
+   `#[serde(skip_serializing_if = …)]` at the default so existing edits keep their ETag. The model lives there;
+   its packing is `crates/color/src/params/pack.rs`.
 2. If the shader needs it: the `DevelopParams` (or `MaskParams`) field — use padding before growing the struct —
-   set in `pack()`, then `npm run uniforms` in `web/` (part of `npm run generate`), which rewrites
+   set in `pack()` (`params/pack.rs`), then `npm run uniforms` in `web/` (part of `npm run generate`), which rewrites
    `shaders/uniforms/develop_params.wgsl` from the struct; commit it. The field's doc comment becomes its comment
    in the WGSL. The `uniforms` test fails while the file is stale, and checks every offset with naga. A
    `mat3x3f` field needs `#[uniform(wgsl = "mat3x3f")]`, since `[[f32; 4]; 3]` could also be an array of
@@ -136,7 +137,7 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
    `sc_develop_uniform_bytes` on load, and the engine takes its size from Rust.
 3. The stage in `shaders/develop/` taking the value as an argument; only `shaders/client/develop.wgsl` reads
    the uniform. Results at the default must be bit-identical to before.
-4. Tests in `params.rs`: the packing scale, and that the field is omitted at its default.
+4. Tests: the packing scale in `params/pack.rs`, and that the field is omitted at its default in `params.rs`.
 5. `npm run types` in `web/` (part of `npm run generate`) regenerates `web/src/lib/generated/` from the Rust
    types; commit the result — CI fails on drift. A field serde leaves out at its default also needs
    `#[cfg_attr(feature = "ts", ts(as = "Option<…>", optional))]`, so the TypeScript says it can be absent.
