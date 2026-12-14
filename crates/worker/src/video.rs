@@ -153,7 +153,7 @@ pub fn missing(grade: &EditParams) -> Vec<Need> {
     out
 }
 
-fn refuse(edit: &ClipEdit) -> Option<Response> {
+pub(crate) fn refuse(edit: &ClipEdit) -> Option<Response> {
     let missing = missing(edit.grade.as_ref()?);
     (!missing.is_empty()).then(|| {
         (
@@ -177,7 +177,7 @@ fn fit(size: [u32; 2], edge: u32) -> [u32; 2] {
 
 /// One frame through the develop: linear in, `edit`'s grade (for `headroom`; 0 for SDR) in `display`, its crop and
 /// straighten. Without a grade, the frame as it came.
-struct Developer<'a> {
+pub(crate) struct Developer<'a> {
     kit: &'a Kit,
     rendering: Rendering,
     grade: Option<EditParams>,
@@ -188,7 +188,7 @@ struct Developer<'a> {
 }
 
 impl<'a> Developer<'a> {
-    fn new(
+    pub(crate) fn new(
         kit: &'a Kit,
         edit: &ClipEdit,
         display: DisplaySpace,
@@ -220,7 +220,7 @@ impl<'a> Developer<'a> {
         })
     }
 
-    fn develop(&self, mut source: wgpu::Texture) -> Result<wgpu::Texture> {
+    pub(crate) fn develop(&self, mut source: wgpu::Texture) -> Result<wgpu::Texture> {
         let (Some(grade), Some(packed)) = (&self.grade, &self.packed) else {
             return Ok(source);
         };
@@ -260,7 +260,7 @@ impl<'a> Developer<'a> {
     }
 
     /// The picture's size once developed: the grade's crop and straighten change it.
-    fn output_size(&self, size: [u32; 2]) -> [u32; 2] {
+    pub(crate) fn output_size(&self, size: [u32; 2]) -> [u32; 2] {
         match self
             .grade
             .as_ref()
@@ -404,7 +404,7 @@ pub fn render(
 }
 
 /// The top left `to` of a `from`-sized rgba64le frame: an odd crop made even for YUV 4:2:0.
-fn crop_even(frame: &[u8], from: [u32; 2], to: [u32; 2]) -> Vec<u8> {
+pub(crate) fn crop_even(frame: &[u8], from: [u32; 2], to: [u32; 2]) -> Vec<u8> {
     let row = from[0] as usize * 8;
     (0..to[1] as usize)
         .flat_map(|y| frame[y * row..y * row + to[0] as usize * 8].iter().copied())
@@ -419,7 +419,7 @@ fn proxy_path(w: &Worker, key: &str) -> PathBuf {
     cache_dir(w, "proxies").join(format!("{key}.mp4"))
 }
 
-fn no_gpu() -> Response {
+pub(crate) fn no_gpu() -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
         "This worker has no GPU; video needs one.",

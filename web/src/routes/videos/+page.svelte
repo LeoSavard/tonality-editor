@@ -1,10 +1,14 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-Videos (module `video`): the phone's takes, developed here (with module `devices`), and the films of the server's
-footage folders and the phone's videos folder, the latest first, each opening its page. -->
+Videos (module `video`): the phone's takes, developed here (with module `devices`), the timelines (with module
+`video-editor`) and New timeline, and the films of the server's footage folders and the phone's videos folder, the
+latest first, each opening its page. -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
+	import { goto } from '$app/navigation';
+	import { HttpError } from '$lib/api';
+	import * as timelines from '$lib/modules/video/timeline';
 	import { clips as load, clock, colourLabel, develop, DEVELOPED, follow, takes as loadTakes, type Clip, type DevelopSize, type RenderEvent, type Take } from '$lib/modules/video/video';
 
 	let clips = $state<Clip[] | null>(null);
@@ -17,10 +21,30 @@ footage folders and the phone's videos folder, the latest first, each opening it
 	/** Each take's develop under way here, by its path, and where it stands. */
 	let developing = $state<Record<string, { size: DevelopSize; event: RenderEvent | null }>>({});
 	const stops: (() => void)[] = [];
+	/** The person's timelines; `null` without module `video-editor`. */
+	let lines = $state<timelines.Summary[] | null>(null);
+
+	async function loadLines(): Promise<timelines.Summary[] | null> {
+		try {
+			return await timelines.list();
+		} catch (e) {
+			if (e instanceof HttpError && e.status === 404) return null;
+			throw e;
+		}
+	}
+	async function newTimeline() {
+		error = '';
+		try {
+			const t = await timelines.create('');
+			await goto(`/videos/timelines/${t.id}`);
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
 
 	async function refresh() {
 		try {
-			[{ clips, folders }, takes] = await Promise.all([load(), loadTakes()]);
+			[{ clips, folders }, takes, lines] = await Promise.all([load(), loadTakes(), loadLines()]);
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -103,6 +127,32 @@ footage folders and the phone's videos folder, the latest first, each opening it
 				</li>
 			{/each}
 		</ul>
+	{/if}
+
+	{#if lines}
+		<div class="mt-6 mb-3 flex items-center gap-2">
+			<h2 class="text-sm font-medium text-fg-2">Timelines</h2>
+			<Button class="ml-auto" variant="primary" onclick={newTimeline}>New timeline</Button>
+		</div>
+		{#if lines.length}
+			<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+				{#each lines as t (t.id)}
+					<li>
+						<a href="/videos/timelines/{t.id}" class="block overflow-hidden rounded-card bg-panel hover:bg-raised">
+							{#if t.first}
+								<img src="/api/video/clips/{t.first}/poster?longEdge=480" alt="" class="aspect-video w-full rounded-photo bg-raised object-cover" loading="lazy" />
+							{:else}
+								<span class="block aspect-video w-full rounded-photo bg-raised"></span>
+							{/if}
+							<span class="block truncate px-2 pt-2 text-sm">{t.name}</span>
+							<span class="block truncate px-2 pb-2 text-xs text-muted tabular-nums">{clock(t.duration)} · {t.items} {t.items === 1 ? 'clip' : 'clips'} · {t.height > t.width ? 'upright' : t.width >= 3840 ? '4K' : 'HD'}</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="text-sm text-fg-2">No timelines yet: one cuts clips together, each with its own grade, sound and angle, into one movie.</p>
+		{/if}
 	{/if}
 
 	{#if !clips && !error}

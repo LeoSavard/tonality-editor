@@ -22,6 +22,42 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
+## Video, where it stands (2026-12-14)
+
+The owner's request: video as a core of components (demosaic the footage; a clip's sound level, angle, length and
+grade), everything else a module (the non-linear editor first); new pages in the style guide, Home split into Photos
+and Videos; server hooks to develop the phone's footage; the editor with every effect but the ML modules'; whatever the
+phone does, the server the same or more; any compute of the phone's sent to the server, and where there is no route
+yet, a pull request on tonalite-ios that documents it. The plan is docs/VIDEO.md, "The order".
+
+The branches stack, each a pull request on the one before:
+
+| Step | Branch | Pull request | State |
+|---|---|---|---|
+| 1, 2 | (main) | #43, #44 | Merged: the plan, the develop's headroom |
+| 3 | `video-clips` | #45 | Merged into main: module `video`, a clip, its edit, its grade on a still, its render; Home in two zones |
+| 5 | `video-offload` | #46 | Merged into its base, `video-clips`, after #45 had gone in: **not on main yet**. Its commits are in `video-develop` too, so they reach main with #47 |
+| 4 | `video-develop` | #47 | A take's develop: `tonality-capture` with tonality-nle's history, the worker, the api, the Videos page's Takes, the phone's route. Its base is still `video-offload`: retarget it to main (it then carries step 5 as well), then merge |
+| 6 | `video-editor` | #50 | Module `video-editor`: timelines kept per person, their export (each clip through its own edit, fitted into the frame at the timeline's rate, the sound with it), the timeline page, Timelines on the Videos page, the phone's export route |
+| 7 | | | `video-steady`: the phone's two steadyings, ported; a clip's `steady` rendered; `/api/device/video/clips/steady` |
+| 8 | | | `video-formats`: HEVC encoding (and `developed.mov` as the phone writes it), then ProRes RAW after the clean room |
+
+On tonalite-ios, #6 (`server-offload`, stacked on #5) is docs/SERVER-OFFLOAD.md: how the app sends its video work
+(the render and, since #47, a take's develop), the `EditRecipe` → `EditParams` translation still to write, and the
+phone's heavy work with no route yet (steadying, a timeline's export, formats, masks, exports and batches, merges,
+photo mode's shots). It also reports a defect for the app: its full-size develop's tile kernels swap red and blue at
+green sensels (VIDEO.md, "A take's develop"). Update it as step 7 adds routes (step 6's timeline export is in it).
+
+Next is step 7 (`video-steady`), on a branch from `video-editor`. Each step's tests: the crate's own
+(`cargo test -p tonality-video --features timeline`, `cargo test -p tonality-worker --features video-editor`), clippy
+`-D warnings` with and without `tonality/full`, the smoke scripts against `./dev/serve` with
+`TONALITY_FEATURES=video,devices` and a `[video]`/`[devices] videos` configuration as dev/release/config/video.toml has
+it, and `./dev/release-check --only video` where the photo fixtures are. `./dev/run` takes `TONALITY_GPU=none` for
+Mesa's software Vulkan when the GPU isn't available; the video tests run on it, slower.
+
+For the owner, still open: the merges above; deploying with the installer (`video`, `[video] folders`, `[devices]
+videos`); the open questions in VIDEO.md; colour and tone, by eye.
+
 ## Video, step 4: a take's develop (2026-12-14), branch `video-develop`
 
 tonality-nle's `nle-develop` and `nle-shaders`, their history kept (filter-branch onto `crates/capture` and

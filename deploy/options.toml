@@ -99,6 +99,14 @@ feature = "video"
 requires = []
 ml = false
 
+[[option]]
+id = "video-editor"
+title = "Video timelines"
+about = "Cut clips into a timeline, each with its own grade, sound and angle, and export it as one HLG movie."
+feature = "video-editor"
+requires = ["video"]
+ml = false
+
 [[switch]]
 id = "heif"
 title = "HEIC"

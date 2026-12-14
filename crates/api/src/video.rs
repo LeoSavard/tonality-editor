@@ -25,6 +25,8 @@ use crate::App;
 
 #[cfg(feature = "devices")]
 pub mod takes;
+#[cfg(feature = "video-editor")]
+pub mod timelines;
 
 /// `[video]` in `tonality.toml`.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -664,6 +666,55 @@ pub mod device {
         ))
     }
 
+    #[cfg(feature = "video-editor")]
+    #[derive(Deserialize)]
+    pub struct TimelineBody {
+        /// The phone's project, as it keeps it (`Cut/Project.swift`), its items' grades already `EditParams`.
+        project: tonality_video::timeline::Timeline,
+        /// Each clip's own edit, by key, in this server's form, as a render's `edit`.
+        #[serde(default)]
+        edits: std::collections::BTreeMap<String, serde_json::Value>,
+    }
+
+    /// `POST /api/device/video/timelines/export`: `{ project, edits }`, the phone's timeline exported here, each clip
+    /// with the edit the phone sends for it. `202` with the job, polled and fetched as a render's.
+    #[cfg(feature = "video-editor")]
+    pub async fn export_timeline(
+        State(app): State<Arc<App>>,
+        Json(body): Json<TimelineBody>,
+    ) -> Response {
+        let mut edits = std::collections::BTreeMap::new();
+        for (key, v) in body.edits {
+            match edit_from(v) {
+                Ok(e) => {
+                    edits.insert(key, e);
+                }
+                Err(why) => return (StatusCode::UNPROCESSABLE_ENTITY, why).into_response(),
+            }
+        }
+        let mut clips = std::collections::BTreeMap::new();
+        for item in &body.project.items {
+            if clips.contains_key(&item.key) {
+                continue;
+            }
+            let Some(c) = clip_for(&app, &item.key).await else {
+                return (
+                    StatusCode::NOT_FOUND,
+                    format!("This server hasn't the clip {}.", item.key),
+                )
+                    .into_response();
+            };
+            clips.insert(item.key.clone(), c);
+        }
+        super::timelines::respond(super::timelines::start(
+            &app,
+            &body.project,
+            &clips,
+            &edits,
+            "/api/device/video/jobs",
+        ))
+    }
+
     /// `GET /api/device/video/jobs/{id}`: where a job stands, for polling: `state` (`queued`, `running`, `done`,
     /// `failed`), `stage` and `done` (0…1) while it runs, then `file` and `bytes`, or `error`.
     pub async fn job(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
@@ -700,7 +751,10 @@ pub mod device {
     /// What `GET /api/device/capabilities` says of video: each piece of the phone's video work this server takes.
     pub fn capabilities(app: &App) -> serde_json::Value {
         let _ = app;
-        json!({ "render": true, "develop": true, "steady": false, "timelines": false, "formats": false })
+        json!({
+            "render": true, "develop": true, "steady": false,
+            "timelines": cfg!(feature = "video-editor"), "formats": false,
+        })
     }
 }
 
