@@ -1288,6 +1288,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/video/proxy/{key}", get(video::proxy_file))
         .route("/v1/video/render", post(video::render_handler))
         .route("/v1/video/still", post(video::still_handler))
+        .route("/v1/video/develop", post(video::develop_handler))
         .route("/v1/video/outbox/{job}/{file}", get(video::outbox_file));
     routes.with_state(worker)
 }
@@ -1721,6 +1722,135 @@ mod tests {
             (contrast[0] - base[0]).abs() < 2e-3 && (contrast[63] - base[63]).abs() < 2e-3,
             "with its ends fixed"
         );
+    }
+
+    /// Module `video`, a take from the phone: its mosaic (named `.mosaic`, as the phone names it) developed at full
+    /// and at half size into 10-bit HLG AV1 films beside it, of the develop's sizes and the take's length.
+    #[cfg(feature = "video")]
+    #[tokio::test]
+    async fn a_take_from_the_phone_develops_beside_its_mosaic() {
+        use tonality_capture::{ffmpeg::Tools, synth, take};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        // The mosaic is HEVC, as the phone's: x265 makes it here, where ffmpeg has it (the dev image's).
+        let encoders = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-encoders"])
+            .output()
+            .unwrap();
+        if !String::from_utf8_lossy(&encoders.stdout).contains("libx265") {
+            return eprintln!("skipping: no x265 to make a take with");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("2026/2026-12-14/take-01");
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let tools = Tools::find(None).unwrap();
+        let scene = synth::Scene::new(256, 192);
+        let layout = scene.layout(30, false);
+        synth::write_take(
+            &kit.gpu,
+            &tools,
+            &folder,
+            &scene,
+            &layout,
+            12,
+            synth::Rate::Mbit(20.0),
+            0,
+        )
+        .unwrap();
+        let mosaic = "20261214-120000.mosaic";
+        std::fs::rename(folder.join(take::MOVIE_NAME), folder.join(mosaic)).unwrap();
+        let mut written = take::MosaicLayout::read(&folder).unwrap();
+        written.movie = Some(mosaic.into());
+        std::fs::write(
+            folder.join(take::LAYOUT_NAME),
+            serde_json::to_vec(&written).unwrap(),
+        )
+        .unwrap();
+
+        for (size, file, want) in [
+            ("full", "developed.mp4", [248, 184]),
+            ("half", "developed-half.mp4", [128, 96]),
+        ] {
+            let req = video::DevelopRequest {
+                take: folder.clone(),
+                size: size.into(),
+                file_name: file.into(),
+                force: false,
+            };
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let k2 = kit.clone();
+            let done = tokio::task::spawn_blocking(move || video::develop(&k2, &req, &tx))
+                .await
+                .unwrap()
+                .unwrap();
+            let export::Progress::Done {
+                width,
+                height,
+                bytes,
+                ..
+            } = done
+            else {
+                panic!("{size}: {done:?}")
+            };
+            assert_eq!([width, height], want, "{size}");
+            let film = folder.join(file);
+            assert_eq!(std::fs::metadata(&film).unwrap().len(), bytes);
+            let clip = tonality_video::media::probe(
+                &film,
+                0,
+                file,
+                tonality_video::media::key(&film).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                (clip.codec.as_str(), clip.bits, clip.colour),
+                ("av1", 10, tonality_video::media::Colour::Hlg),
+                "{size}"
+            );
+            assert_eq!([clip.width, clip.height], want, "{size}");
+            assert!(
+                (clip.duration - 12.0 / 30.0).abs() < 0.05,
+                "{size}: {} s",
+                clip.duration
+            );
+        }
+        // A develop doesn't write over a film already there, unless asked.
+        let again = video::DevelopRequest {
+            take: folder.clone(),
+            size: "half".into(),
+            file_name: "developed-half.mp4".into(),
+            force: false,
+        };
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let before = std::fs::metadata(folder.join("developed-half.mp4"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        let done = tokio::task::spawn_blocking(move || video::develop(&kit, &again, &tx))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(
+                done,
+                export::Progress::Done {
+                    width: 128,
+                    height: 96,
+                    ..
+                }
+            ),
+            "{done:?}"
+        );
+        let after = std::fs::metadata(folder.join("developed-half.mp4"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(before, after);
     }
 
     /// Module `video`, end to end on a clip ffmpeg makes: a graded render, turned and cut, is an HLG film of the

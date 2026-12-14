@@ -32,7 +32,8 @@ tonality-capture: the open-gate recorder's takes, developed on this machine's GP
                            default the colour where it lies corrects it as well, so that a patch of
                            colour reads as grey
       --chroma 420|422|444 the movie's chroma layout. Default 420.
-      --codec x265|nvenc|prores               Default x265 (any machine); nvenc is NVIDIA's hardware.
+      --codec x265|nvenc|prores|av1           Default x265 (any machine); nvenc is NVIDIA's hardware;
+                           av1 (SVT-AV1, 4:2:0, into an .mp4) is what the server's own ffmpeg has.
       --mbit N             mean rate in Mbit/s. Default 0.12 bit a pixel at 30 frames a second.
       --crf N              constant quality instead of a rate (x265: 0 is lossless, 18 very good)
       --preset NAME        the encoder's speed setting (x265: medium; nvenc: p5)
@@ -283,7 +284,8 @@ fn develop(a: &Args) -> Result<()> {
         (None, "x265") => Codec::X265,
         (None, "nvenc") => Codec::Nvenc,
         (None, "prores") => Codec::ProRes,
-        (None, other) => bail!("--codec {other}: x265, nvenc or prores"),
+        (None, "av1") => Codec::SvtAv1,
+        (None, other) => bail!("--codec {other}: x265, nvenc, prores or av1"),
     };
     let options = Options {
         size: a.size()?,
@@ -298,7 +300,7 @@ fn develop(a: &Args) -> Result<()> {
         sound: !a.has("no-sound"),
         out,
         force: a.has("force"),
-        progress: Some(progress),
+        progress: Some(movie::Progress::new(progress)),
     };
     let tools = Tools::find(a.text("ffmpeg"))?;
     let gpu = open_gpu(a)?;

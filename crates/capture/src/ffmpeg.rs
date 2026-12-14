@@ -66,6 +66,27 @@ impl Tools {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
+    /// The first sound stream's codec (`aac`, `pcm_s16le`, …), if the movie has sound.
+    pub fn audio_codec(&self, movie: &Path) -> Result<Option<String>> {
+        let text = self.probe(
+            &[
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "stream=codec_name",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+            ],
+            movie,
+        )?;
+        Ok(text
+            .lines()
+            .next()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string))
+    }
+
     /// The first video stream's pixel format and size.
     pub fn video(&self, movie: &Path) -> Result<(String, u32, u32)> {
         let text = self.probe(
@@ -291,6 +312,9 @@ pub enum Codec {
     Nvenc,
     /// ProRes 422 HQ or 4444 (`prores_ks`), all intra and large.
     ProRes,
+    /// AV1 by SVT-AV1 (`libsvtav1`), 10-bit 4:2:0: what the server's own ffmpeg has (an LGPL build with no HEVC
+    /// encoder, docs/VIDEO.md, "ffmpeg in the image"), as its clip renders do. For an `.mp4`.
+    SvtAv1,
     /// These arguments to ffmpeg instead, as they are: another encoder and its settings.
     Custom(Vec<String>),
 }
@@ -397,6 +421,17 @@ impl Output {
                 ]);
                 push(&["-vendor", "apl0"]);
             }
+            Codec::SvtAv1 => {
+                if self.chroma != Chroma::C420 {
+                    bail!("SVT-AV1 takes 4:2:0 only: ask for --chroma 420");
+                }
+                push(&["-c:v", "libsvtav1", "-pix_fmt", planar]);
+                push(&["-preset", self.preset.as_deref().unwrap_or("6")]);
+                match self.crf {
+                    Some(crf) => push(&["-crf", &crf.round().to_string()]),
+                    None => push(&["-b:v", &rate]),
+                }
+            }
             Codec::Custom(args) => a.extend(args.iter().cloned()),
         }
         Ok(a)
@@ -413,6 +448,8 @@ pub struct Encoder {
 impl Encoder {
     pub fn open(tools: &Tools, output: &Output, path: &Path) -> Result<Self> {
         let mut cmd = Command::new(&tools.ffmpeg);
+        // SVT-AV1 writes its settings to stderr unless asked for errors only.
+        cmd.env("SVT_LOG", "1");
         cmd.args(["-v", "error", "-nostdin", "-y", "-f", "rawvideo"])
             .args(["-pix_fmt", output.chroma.pix_fmt()])
             .args([
@@ -438,8 +475,16 @@ impl Encoder {
             cmd.arg("-i").arg(sound);
         }
         cmd.args(["-map", "0:v:0"]);
-        if output.sound.is_some() {
-            cmd.args(["-map", "1:a:0", "-c:a", "copy"]);
+        if let Some(sound) = &output.sound {
+            cmd.args(["-map", "1:a:0"]);
+            // An MP4 holds AAC as it is; other sound (a QuickTime's PCM) is encoded to AAC by ffmpeg's own encoder.
+            let copy = output.codec != Codec::SvtAv1
+                || tools.audio_codec(sound).ok().flatten().as_deref() == Some("aac");
+            if copy {
+                cmd.args(["-c:a", "copy"]);
+            } else {
+                cmd.args(["-c:a", "aac", "-b:a", "256k"]);
+            }
         }
         cmd.args(output.codec_args()?);
         if output.hlg {

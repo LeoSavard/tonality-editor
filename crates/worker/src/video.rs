@@ -8,6 +8,8 @@
 //! - **A render**: every frame from the clip's in to its out, turned, through the develop for an HLG screen's
 //!   headroom, the grade's crop and straighten, back to HLG, into a 10-bit AV1 film with its sound
 //!   (`/v1/video/render`); progress as an export's, the film in the outbox, served with ranges.
+//! - **A take's develop**: the phone's mosaic developed as the phone develops it (`tonality-capture`, its own WGSL),
+//!   into a 10-bit HLG AV1 film filed beside the mosaic (`/v1/video/develop`); progress as an export's.
 //!
 //! A grade is a photo's edit with every effect a photo has except the ML module's: one needing a model's mask or
 //! depth is refused, naming what it needs, whatever this build has (docs/VIDEO.md, "Not in a video grade").
@@ -625,6 +627,137 @@ pub async fn render_handler(
         };
         if let Progress::Failed { message } = &last {
             tracing::error!("video render failed: {message}");
+        }
+        let _ = tx.send(last);
+    });
+    use futures_util::StreamExt;
+    let lines = tokio_stream::wrappers::UnboundedReceiverStream::new(rx)
+        .map(|p| Ok::<_, std::convert::Infallible>(serde_json::to_string(&p).unwrap() + "\n"));
+    (
+        [("content-type", "application/x-ndjson")],
+        axum::body::Body::from_stream(lines),
+    )
+        .into_response()
+}
+
+/// A take to develop, as the api sends it.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevelopRequest {
+    /// The take's folder: its `mosaic.json` and its mosaic movie.
+    pub take: PathBuf,
+    /// `full` (every sensel a pixel, demosaiced) or `half` (a pixel for each 2 × 2 block, the highlights
+    /// reconstructed), as the phone's Develop offers them.
+    pub size: String,
+    /// The film's name in the take's folder (`developed.mp4`).
+    pub file_name: String,
+    /// Develop again over a film already there.
+    #[serde(default)]
+    pub force: bool,
+}
+
+fn develop_size(name: &str) -> Option<tonality_capture::develop::Size> {
+    use tonality_capture::develop::Size;
+    match name {
+        "full" => Some(Size::Full),
+        "half" => Some(Size::Half {
+            highlights: true,
+            aligned: true,
+        }),
+        _ => None,
+    }
+}
+
+/// The take developed into `file_name` in its folder: 10-bit HLG AV1 (SVT-AV1 at the renders' quality) with the
+/// take's sound, written under another name until it is whole.
+pub fn develop(kit: &Kit, req: &DevelopRequest, tx: &Sender<Progress>) -> Result<Progress> {
+    use tonality_capture::{develop::Chroma, ffmpeg, movie};
+    let Some(size) = develop_size(&req.size) else {
+        bail!("a take develops at full or half size, not {:?}", req.size);
+    };
+    let tools = ffmpeg::Tools::find(None)?;
+    let out = req.take.join(&req.file_name);
+    let tx2 = tx.clone();
+    let options = movie::Options {
+        size,
+        chroma: Chroma::C420,
+        codec: ffmpeg::Codec::SvtAv1,
+        crf: Some(24.0),
+        out: Some(out.clone()),
+        force: req.force,
+        progress: Some(movie::Progress::new(move |done, total| {
+            let overall = if total > 0 {
+                0.98 * done as f32 / total as f32
+            } else {
+                0.5
+            };
+            let _ = tx2.send(Progress::Stage {
+                stage: "develop".into(),
+                overall,
+            });
+        })),
+        ..movie::Options::default()
+    };
+    let _ = tx.send(Progress::Stage {
+        stage: "develop".into(),
+        overall: 0.0,
+    });
+    let report = movie::develop_take(&kit.gpu, &tools, &req.take, &options)?;
+    if report.skipped {
+        // Developed before, and not asked again: the film there is the answer.
+        let key = tonality_video::media::key(&out)?;
+        let film = tonality_video::media::probe(&out, 0, &req.file_name, key)?;
+        return Ok(Progress::Done {
+            file: req.file_name.clone(),
+            sha1: String::new(),
+            bytes: film.size,
+            width: film.width,
+            height: film.height,
+        });
+    }
+    Ok(Progress::Done {
+        file: req.file_name.clone(),
+        sha1: String::new(),
+        bytes: std::fs::metadata(&out)
+            .map(|m| m.len())
+            .unwrap_or(report.bytes),
+        width: report.width,
+        height: report.height,
+    })
+}
+
+/// `POST /v1/video/develop`: a take developed beside its mosaic, its progress streamed as an export's.
+pub async fn develop_handler(
+    State(w): State<Arc<Worker>>,
+    Json(req): Json<DevelopRequest>,
+) -> Response {
+    let Some(kit) = w.gpu.clone() else {
+        return no_gpu();
+    };
+    let name_ok = !req.file_name.contains('/')
+        && !req.file_name.starts_with('.')
+        && req.file_name.ends_with(".mp4");
+    if !name_ok || develop_size(&req.size).is_none() || !req.take.is_absolute() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Progress>();
+    let w2 = w.clone();
+    tokio::spawn(async move {
+        // The GPU is shared with photos: one develop at a time, as an export.
+        let _slot = w2.export_slot.acquire().await;
+        let tx2 = tx.clone();
+        let result = tokio::task::spawn_blocking(move || develop(&kit, &req, &tx2)).await;
+        let last = match result {
+            Ok(Ok(done)) => done,
+            Ok(Err(e)) => Progress::Failed {
+                message: format!("{e:#}"),
+            },
+            Err(e) => Progress::Failed {
+                message: format!("the develop crashed: {e}"),
+            },
+        };
+        if let Progress::Failed { message } = &last {
+            tracing::error!("take develop failed: {message}");
         }
         let _ = tx.send(last);
     });

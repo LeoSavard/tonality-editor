@@ -36,7 +36,23 @@ pub struct Options {
     /// Whether a movie already there is written again.
     pub force: bool,
     /// Told the frames done and the take's total (0 if unknown) about twice a second.
-    pub progress: Option<fn(u64, u64)>,
+    pub progress: Option<Progress>,
+}
+
+/// Told the frames done and the take's total: the command line's line, or the worker's job.
+#[derive(Clone)]
+pub struct Progress(pub std::sync::Arc<dyn Fn(u64, u64) + Send + Sync>);
+
+impl Progress {
+    pub fn new(f: impl Fn(u64, u64) + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(f))
+    }
+}
+
+impl std::fmt::Debug for Progress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Progress")
+    }
 }
 
 impl Default for Options {
@@ -275,10 +291,10 @@ pub fn develop_take(gpu: &Gpu, tools: &Tools, folder: &Path, options: &Options) 
                 encoder_wait += waiting.elapsed();
                 frames += 1;
                 filled += fill;
-                if let Some(progress) = options.progress
+                if let Some(progress) = &options.progress
                     && told.elapsed() > Duration::from_millis(500)
                 {
-                    progress(frames, total);
+                    (progress.0)(frames, total);
                     told = Instant::now();
                 }
             }

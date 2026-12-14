@@ -7481,6 +7481,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tokio-util",
+ "tonality-capture",
  "tonality-color",
  "tonality-engine",
  "tonality-raw",
