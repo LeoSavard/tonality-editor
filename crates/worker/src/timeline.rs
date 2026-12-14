@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use tokio::sync::mpsc::UnboundedSender as Sender;
 use tonality_color::DisplaySpace;
-use tonality_video::ffmpeg::{FrameReader, FrameWriter};
+use tonality_video::ffmpeg::{Codec, FrameReader, FrameWriter};
 use tonality_video::timeline::{self, Sound, Timeline};
 use tonality_video::transfer;
 
@@ -31,6 +31,9 @@ use crate::video::{ClipRequest, Developer, crop_even, params_for};
 pub struct TimelineRequest {
     pub job_id: String,
     pub file_name: String,
+    /// AV1 unless asked for HEVC (module `video-formats`).
+    #[serde(default)]
+    pub codec: Codec,
     pub timeline: Timeline,
     /// Each item's clip, in the storyline's order, its edit as the item cuts it (`timeline::Item::edit`).
     pub clips: Vec<ClipRequest>,
@@ -88,12 +91,12 @@ pub fn export(
     let fps = (t.fps_num, t.fps_den);
     let dir = outbox.join(&req.job_id);
     std::fs::create_dir_all(&dir)?;
-    let picture = dir.join(".picture.mp4");
+    let picture = dir.join(format!(".picture.{}", req.codec.extension()));
     let sound = dir.join(".sound.m4a");
     let out = dir.join(&req.file_name);
     let total = t.frames().max(1) as f64;
     stage("frames", 0.01);
-    let mut writer = FrameWriter::create_with(&picture, frame, fps, None)?;
+    let mut writer = FrameWriter::create_with(&picture, frame, fps, None, req.codec)?;
     for (item, clip) in t.items.iter().zip(&req.clips) {
         let c = &clip.clip;
         let params = params_for(c)?;
@@ -161,7 +164,7 @@ pub fn export(
     timeline::run(&timeline::sound_args(&sounds, &sound))?;
     stage("join", 0.98);
     let tmp = dir.join(format!(".{}.tmp", req.file_name));
-    timeline::run(&timeline::mux_args(&picture, &sound, &tmp))?;
+    timeline::run(&timeline::mux_args(&picture, &sound, &tmp, req.codec))?;
     std::fs::rename(&tmp, &out)?;
     let _ = std::fs::remove_file(&picture);
     let _ = std::fs::remove_file(&sound);
@@ -183,6 +186,9 @@ pub async fn export_handler(
         if let Some(refused) = crate::video::refuse(&clip.edit) {
             return refused;
         }
+    }
+    if let Some(refused) = crate::video::refuse_codec(req.codec) {
+        return refused;
     }
     let Some(kit) = w.gpu.clone() else {
         return crate::video::no_gpu();

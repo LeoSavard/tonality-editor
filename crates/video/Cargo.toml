@@ -12,6 +12,8 @@ repository.workspace = true
 timeline = []
 # Module `video-steady`: a clip's shaking measured (by the phone's motion, or by the picture) and the warp against it.
 steady = ["dep:rayon"]
+# Module `video-formats`: Apple Log and Apple Log 2 read; HEVC written on the GPU (NVENC or VA-API).
+formats = []
 
 [dependencies]
 anyhow.workspace = true

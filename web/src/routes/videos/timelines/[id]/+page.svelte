@@ -11,8 +11,9 @@ and the rate; Export with its progress, then the film to play or download. Every
 	import { goto } from '$app/navigation';
 	import Button from '$lib/ui/kit/Button.svelte';
 	import Sheet from '$lib/ui/kit/Sheet.svelte';
+	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import type { EditParams } from '$lib/types';
-	import { clip as loadClip, clips as loadClips, clock, follow, posterUrl, proxy as askProxy, type Clip, type ClipEdit, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { clip as loadClip, clips as loadClips, clock, follow, posterUrl, proxy as askProxy, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import * as tl from '$lib/modules/video/timeline';
 	import type { Timeline } from '$lib/modules/video/timeline';
 
@@ -217,13 +218,14 @@ and the rate; Export with its progress, then the film to play or download. Every
 	let job = $state<{ id: string; file: string } | null>(null);
 	let progress = $state<RenderEvent | null>(null);
 	let stopFollowing: (() => void) | undefined;
+	let codec = $state<Codec>('av1');
 	async function exportFilm() {
 		clearTimeout(saveTimer);
 		await save();
 		error = '';
 		progress = null;
 		try {
-			const started = await tl.exportTimeline(id);
+			const started = await tl.exportTimeline(id, codec);
 			job = { id: started.jobId, file: started.file };
 			stopFollowing?.();
 			stopFollowing = follow(started.jobId, (e) => (progress = e));
@@ -350,7 +352,8 @@ and the rate; Export with its progress, then the film to play or download. Every
 
 		<section class="mt-6 rounded-card bg-panel p-4">
 			<h2 class="text-base">Export</h2>
-			<p class="mt-1 text-sm text-fg-2">An HDR movie (HLG, AV1 10-bit, with its sound), {timeline.width} × {timeline.height} at {tl.fps(timeline)} fps, {clock(tl.duration(timeline))} long.</p>
+			<p class="mt-1 text-sm text-fg-2">An HDR movie (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit, with its sound), {timeline.width} × {timeline.height} at {tl.fps(timeline)} fps, {clock(tl.duration(timeline))} long.</p>
+			<CodecChoice bind:value={codec} />
 			<Button class="mt-3" variant="primary" disabled={exporting || !timeline.items.length} onclick={exportFilm}>{exporting ? 'Exporting…' : 'Export'}</Button>
 			{#if progress?.kind === 'progress' || (job && !progress)}
 				{@const overall = progress?.kind === 'progress' ? progress.overall : 0}

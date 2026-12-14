@@ -521,6 +521,8 @@ pub const MODULES: &[&str] = &[
     "video-editor",
     #[cfg(feature = "video-steady")]
     "video-steady",
+    #[cfg(feature = "video-formats")]
+    "video-formats",
 ];
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with

@@ -5,7 +5,9 @@
 # `--build-arg FEATURES=…` picks the modules compiled in (docs/MODULES.md): none is the core, `full` all of them.
 # `--target ml` adds `tonality-ml` and the models' weights for the `masks` module (build it with that module).
 # `--build-arg VIDEO=1` adds ffmpeg, which the `video` module runs (build it with that module; the installer does).
+# `--build-arg FORMATS=1` builds that ffmpeg with the GPU's HEVC encoders, NVENC and VA-API, for `video-formats`.
 ARG VIDEO=0
+ARG FORMATS=0
 # The models tonality-ml runs, pinned by SHA-256, converted to ONNX that burn-onnx imports. Two need a Python
 # tool each; `dev/ml-models` builds `ml-onnx` from here too, so there is one list of what the models are.
 # The conversions are pinned by hash as well: the code in crates/ml-models/ is generated from exactly
@@ -98,22 +100,29 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
 # ffmpeg for module `video` (docs/VIDEO.md, "ffmpeg in the image"), run as a separate program and never linked. Built
 # from its release, pinned by SHA-256 (its signature checked against FFmpeg's release key when the pin was taken), as
 # LGPL: no --enable-gpl, no --enable-nonfree, so no x264 or x265. With dav1d and SVT-AV1 (BSD), Debian's. Its own
-# decoders read the iPhone's HEVC and ProRes; AAC is its own encoder.
+# decoders read the iPhone's HEVC and ProRes; AAC is its own encoder. With FORMATS=1 (module `video-formats`), the
+# GPU's HEVC encoders too: NVENC through NVIDIA's codec headers (MIT; the driver's own library is loaded when it
+# runs) and VA-API through libva (MIT). Neither is nonfree to ffmpeg; HEVC itself is under patent pools.
 FROM debian:trixie-slim AS ffmpeg-1
 ARG FFMPEG_VERSION=7.1.3
 ARG FFMPEG_SHA256=f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe
+ARG FORMATS=0
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential nasm pkg-config curl ca-certificates \
       xz-utils libsvtav1enc-dev libdav1d-dev \
+ && if [ "$FORMATS" = "1" ]; then apt-get install -y --no-install-recommends libffmpeg-nvenc-dev libva-dev; fi \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 RUN curl -fsSLo ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
  && echo "${FFMPEG_SHA256}  ffmpeg.tar.xz" | sha256sum -c - \
  && tar xf ffmpeg.tar.xz && cd "ffmpeg-${FFMPEG_VERSION}" \
+ && gpu="" && if [ "$FORMATS" = "1" ]; then gpu="--enable-ffnvcodec --enable-nvenc --enable-vaapi"; fi \
  && ./configure --prefix=/opt/ffmpeg --disable-debug --disable-doc --disable-ffplay --disable-network \
-      --disable-autodetect --enable-libsvtav1 --enable-libdav1d \
+      --disable-autodetect --enable-libsvtav1 --enable-libdav1d $gpu \
  && make -j"$(nproc)" && make install \
  && ! ./ffmpeg -hide_banner -buildconf | grep -E -e '--enable-(gpl|nonfree|version3)' \
  && mkdir -p /opt/ffmpeg/share/doc/tonality/ffmpeg && cp COPYING.LGPLv2.1 LICENSE.md /opt/ffmpeg/share/doc/tonality/ffmpeg/ \
+ && if [ "$FORMATS" = "1" ]; then \
+      cp /usr/share/doc/libffmpeg-nvenc-dev/copyright /opt/ffmpeg/share/doc/tonality/ffmpeg/nv-codec-headers.copyright; fi \
  && rm -rf /opt/ffmpeg/include /opt/ffmpeg/lib /opt/ffmpeg/share/ffmpeg
 
 # Without the module, nothing.
@@ -124,6 +133,7 @@ FROM ffmpeg-${VIDEO} AS ffmpeg
 
 FROM debian:trixie-slim AS runtime
 ARG VIDEO=0
+ARG FORMATS=0
 ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Tonalité" \
@@ -154,18 +164,25 @@ RUN if [ "$HEIF" = "1" ]; then \
     fi
 # ffmpeg (module `video`): the program, its licence beside Tonalité's, and the two BSD libraries it was built with.
 COPY --from=ffmpeg /opt/ffmpeg/ /usr/local/
+# With FORMATS=1, libva and the VA-API drivers for Intel and AMD (Mesa's, Intel's media driver); NVENC's library
+# comes with NVIDIA's driver, which the container toolkit passes in (`video` among its capabilities, below).
 RUN if [ "$VIDEO" = "1" ]; then \
       apt-get update && apt-get install -y --no-install-recommends libsvtav1enc2 libdav1d7 \
+   && if [ "$FORMATS" = "1" ]; then \
+        apt-get install -y --no-install-recommends libva2 libva-drm2 mesa-va-drivers intel-media-va-driver; fi \
    && rm -rf /var/lib/apt/lists/* \
    && mv /usr/local/share/doc/tonality /usr/share/doc/tonality \
-   && ffmpeg -hide_banner -encoders | grep -q libsvtav1; \
+   && ffmpeg -hide_banner -encoders | grep -q libsvtav1 \
+   && if [ "$FORMATS" = "1" ]; then ffmpeg -hide_banner -encoders | grep -q hevc_nvenc \
+        && ffmpeg -hide_banner -encoders | grep -q hevc_vaapi; fi; \
     fi
 COPY --from=build /usr/local/bin/tonality /usr/local/bin/tonality
 COPY --from=build /src/web/build /usr/share/tonality/web
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/doc/tonality/
 COPY third_party/libraw/LICENSE.CDDL /usr/share/doc/tonality/LibRaw-LICENSE.CDDL
 COPY assets/icc/LICENSE /usr/share/doc/tonality/Compact-ICC-Profiles-LICENSE
-ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
+# `video`: NVENC's library, for module `video-formats`' HEVC (asked for whatever the build; unused without it).
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics,video
 USER tonality
 ENTRYPOINT ["tonality"]
 # There is no sign-in: publish the port to loopback, or put your own authenticating proxy in front.

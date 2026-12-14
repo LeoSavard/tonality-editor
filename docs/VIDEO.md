@@ -18,7 +18,7 @@ phone does can be sent to the server.
 | **Video** | `video` | The core of video. Footage: the videos folder (`[devices] videos`) and footage roots, read only (a take's develop is the one film written, beside its mosaic), probed and keyed. **Developing a take**: a phone's `.mosaic` demosaiced on the GPU into a film (`tonality-capture`). **A clip's own edit**: its length (in and out), its angle (quarter turns, and the grade's straighten and crop), its sound (level, mute) and its grade, which is the photo editor's develop with every effect a photo has except the ML module's. **A clip rendered** into a movie, HLG, with its sound. The Videos page and a clip's page; the phone's routes for all of it. | ffmpeg, run as a separate program |
 | **Timelines** | `video-editor` | The non-linear editor: timelines (Tonalité NLE's storyline and its project JSON, which the phone already reads and writes), a timeline's export, the timeline page. | `video` |
 | **Steadying** | `video-steady` | A clip steadied: by the phone's motion where a take carries it (`motion.csv`, `frames.csv`, `stats.json`), else by the picture. The analysis and the warp. | `video` |
-| **Advanced formats** | `video-formats` | What carries its own consequences: HEVC encoding (patent pools), ProRes RAW through the clean-room decoder, Apple Log. | `video` |
+| **Advanced formats** | `video-formats` | What carries its own consequences: HEVC encoding on the GPU (patent pools), Apple Log and Apple Log 2 ("Formats"); ProRes RAW through the clean-room decoder, later. | `video` |
 
 `full` lists all four. The phone app's video editor is the same split: what the phone does with one clip is the
 core; timelines and steadying are modules here because a server can do without them.
@@ -48,6 +48,7 @@ From tonalite-ios's PORT.md ("The phone's own", "To bring to the web editor and 
 | — (a take's rotation, as recorded) | `MosaicLayout.rotation` | Quarter turns of a clip, and the grade's straighten | `video` |
 | HDR: developed for an HLG screen's headroom (1000 cd/m² over 203) | `Develop.swift`, `Tone.swift` | The develop's headroom ported (one uniform; at 1, every photo is as before) | `video` |
 | Timelines: the storyline, Set in and out, Earlier, Later, Remove, Export | `VideoEditor`, `StorylineComposition` | tonality-nle's `crates/nle` (projects, the storyline's export), each clip through its own edit | `video-editor` |
+| A take's develop and an export in HEVC, as AVFoundation writes them; Apple Log and Apple Log 2 footage | Capture's `MosaicDevelop`, `Export/VideoExport.swift` | Built (step 8, "Formats"): HEVC 10-bit on the GPU (NVENC or VA-API) for every render, timeline and develop, beside AV1; both log curves read, Apple Wide Gamut taken to Rec. 2020 | `video-formats` |
 | Steadying by the phone's motion; by the picture | `Cut/MotionSteadying.swift`, `Export/SteadyAnalysis.swift` | Built (step 7, "Steadying"): the motion's homographies ported step for step; the picture's shifts by phase correlation (on the CPU, to a share of a pixel, where Vision finds whole ones); applied by the warp pass | `video-steady` |
 | Home in two zones, Photos and Videos | `HomeView`, `PhotosPage`, `VideosPage` | The same: Home names the two, each its page; without `video`, Home is the Photos page as today | `video` |
 | Depth beside a take: the LiDAR's maps as the take records, with their times and the scanner's calibration (`depth.json`, `depth.jsonl`, `depth.bin`) | Capture's `DepthLog`, `DepthPass` | Sent with the take's other sidecars (#41). Read here by `tonality_video::depth`, which also makes of a map's metres the nearness module `depth` takes. Not in a take's grade yet: each frame's map has to be brought onto the frame and refined against it (`client/depth_refine.wgsl`, as a photo's is), a worker step still to build | `video` |
@@ -82,8 +83,10 @@ so a take's file always names it. A render with a grade that needs the ML module
 fails, its error naming what it needs. The phone's video routes need both modules, `devices` and `video`; built with
 only `devices`, `capabilities` says `"video": null`.
 
-`GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats }`, each `true` only where
-this server has it (today `render` and `develop`, `timelines` with `video-editor`, `steady` with `video-steady`), so the phone offers the server where it can do the work. A grade sent by the
+`GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats, codecs }`, each `true` only
+where this server has it (`render` and `develop`, `timelines` with `video-editor`, `steady` with `video-steady`,
+`formats` with `video-formats`), and `codecs`, what a film can be encoded as here (`["av1"]`, or `["av1", "hevc"]` where
+the GPU encodes HEVC), so the phone offers the server where it can do the work. A grade sent by the
 phone is its `EditRecipe` (the same slider units as `EditParams`, which it was ported from), converted field by field;
 a field the server can't render refuses the job, as above. `web/scripts/video-device-smoke.mjs` pairs a phone and
 goes through it all (dev/release-check, profile `video`).
@@ -98,8 +101,8 @@ with the grade's `EditParams` and the headroom of the output (1000 / 203 for HLG
 back to 16-bit; ffmpeg encodes it with its colour tags and the sound. One frame at a time goes up and comes down: the
 worker owns the GPU, and a video job yields to an open photo between frames.
 
-Encoders: AV1 (SVT-AV1, BSD) 10-bit in every video build; HEVC 10-bit on the GPU (NVENC, VA-API) with
-`video-formats`. The sound: AAC, ffmpeg's own.
+Encoders: AV1 (SVT-AV1, BSD) 10-bit in MP4 in every video build; HEVC 10-bit on the GPU (NVENC, VA-API) in a
+QuickTime movie with `video-formats` ("Formats"). The sound: AAC, ffmpeg's own.
 
 ## A take's develop
 
@@ -109,9 +112,10 @@ may scan the folder, leaves it alone) and `mosaic-frames.jsonl`. The worker deve
 (`crates/capture`, from tonality-nle's `nle-develop`, its history kept; its shaders in `crates/capture-shaders`, the
 phone's own WGSL) beside the mosaic, into `developed.mp4` at full size or `developed-half.mp4` at half: 10-bit HLG
 (BT.2020), AV1 4:2:0 at CRF 24, the take's sound copied (re-encoded to AAC where an MP4 can't carry it). The library
-then reads it as any clip, to grade, cut and render. AV1, because the image's ffmpeg is LGPL and has no HEVC encoder;
-an HEVC `developed.mov` as the phone writes comes with `video-formats`. The phone's own `developed.mov`, where it sent
-one, is left as it is: both are clips of the take.
+then reads it as any clip, to grade, cut and render. AV1, because the image's ffmpeg is LGPL and has no HEVC encoder
+on the processor; with `video-formats`, `codec: "hevc"` develops on the GPU into `developed.mov` (`developed-half.mov`)
+as the phone writes it ("Formats"). The phone's own `developed.mov`, where it sent one, is left as it is (a develop
+never writes over a film unless asked): both are clips of the take.
 
 - **Full size** demosaics every sensel with the engine's own passes (`Ingest::demosaic_texture`, RCD, as a photo's
   RAW), then the capture's HLG output pass: the sensor's frame less the border the demosaic needs. The phone's tile
@@ -222,6 +226,45 @@ keep a pan's course to its ends.
 `web/scripts/video-steady-smoke.mjs` steadies a shaken film from its page and renders it, then sends a take the
 camera's motion files and steadies its film for the phone (dev/release-check, profile `video`).
 
+## Formats
+
+Module `video-formats` (step 8): what carries its own consequences.
+
+**HEVC on the GPU.** The image's ffmpeg is LGPL and has no HEVC encoder on the processor (x265 is GPL), so HEVC is
+encoded on the GPU: NVIDIA's NVENC, else VA-API (Intel and AMD, through Mesa's or Intel's driver), whichever encodes
+a short film of ffmpeg's test pattern when the worker starts (`tonality_video::ffmpeg::hevc`; logged as "HEVC is
+encoded by …"). 10-bit 4:2:0 (Main 10), HLG BT.2020 and tagged so, `hvc1` as Apple's players want, in a QuickTime
+movie, as the phone writes: NVENC at its `p6` preset, `hq`, constant quality 20; VA-API at a constant QP of 22; a
+take's develop at QP 20 on either. Every render can be HEVC: a clip's (`POST /api/video/clips/{key}/render` and the
+phone's render take `codec`, `av1` or `hevc`, AV1 when not said), a timeline's export (`…/export`, the same), and a
+take's develop (`codec: "hevc"` writes `developed.mov` or `developed-half.mov`, the names the phone gives its own).
+Where no encoder works (no GPU passed to the container, or its driver lacks the encoder), HEVC is refused (`409`),
+never made AV1 instead, and the pages offer no choice; AV1 stays everywhere. The pages offer **AV1** or **HEVC**
+beside Render, Export and the takes' Develop, remembered on the device. `GET /api/capabilities` says which encoder
+(`video.hevc`: `nvenc`, `vaapi` or `null`); the phone's capabilities, `codecs`. HEVC is under patent pools whatever
+the encoder's licence: encoding it is this module's consequence (NOTICE, THIRD_PARTY_NOTICES.md).
+
+**Apple Log and Apple Log 2.** Read as scene light: Apple Log's curve (the Apple Log Profile white paper, 2023, which
+Apple Log 2's of 2025 keeps: a parabola from black, then a log; a grey card is 0.488 of the signal, a 90 % white
+0.682, and the top of the signal is twelve times white), 1 a white of 100 % reflectance, taken as reference white as
+BT.2408 places diffuse white. Apple Log is BT.2020; Apple Log 2 is Apple Wide Gamut (red 0.725, 0.301; green 0.221,
+0.814; blue 0.068, −0.076; D65), taken to Rec. 2020 through XYZ. Both are told apart by the sample description's
+`logs` atom, as before; the YCbCr matrix read is BT.2020's. The develop then grades them as any footage, with the
+headroom of an HLG render, so a log clip comes out graded, not flat. Without the module they are refused by name
+("Apple Log footage needs module video-formats"). `transfer`'s tests hold the curve to colour-science's check value
+and the round trip on both of its pieces, and the primaries to the ACES configuration's own matrix for Apple Log 2
+(OpenColorIO-Config-ACES, Bradford to ACES 2065-1); the engine's `apple_log_is_scene_light` holds the GPU to it. A
+clip's proxy, which the browser plays, is the log picture as it is (flat): its poster and renders are graded.
+
+**ProRes RAW** waits for the clean room's step (ONE-SERVER.md, step 2): its decoder is written apart, from the
+specification, by someone who hasn't read ffmpeg's or proresraw_rs; until then such footage is listed and refused.
+
+The worker's `apple_log_renders_into_hevc` renders a film taken for Apple Log 2 into HEVC and reads it back (HEVC,
+`hvc1`, 10-bit, HLG, with its sound); `a_take_from_the_phone_develops_beside_its_mosaic` also develops a take into
+`developed.mov` where the GPU encodes HEVC. `web/scripts/video-formats-smoke.mjs` renders a clip in HEVC from its
+page, develops a take into `developed-half.mov`, exports a timeline in HEVC and has a paired phone render one; where
+there is no encoder, it checks that HEVC is refused and not offered (dev/release-check, profile `video`).
+
 ## ffmpeg in the image
 
 A separate program, never linked (ONE-SERVER.md, "Licensing, carried over"). The image builds ffmpeg 7.1.3 from its
@@ -230,8 +273,11 @@ release, pinned by SHA-256 (its signature checked against FFmpeg's release key w
 it: dav1d and SVT-AV1 (BSD), Debian's; `--disable-autodetect`, so nothing else is picked up. Its licence goes in
 `/usr/share/doc/tonality/ffmpeg/`. Only a build with `video` has it (`--build-arg VIDEO=1`, which the installer passes
 with the module; the `ffmpeg-0` stage is empty); the core image is unchanged. The dev image takes Debian's ffmpeg,
-for development only. *Not yet:* the NVIDIA codec headers and VA-API, for encoding on the GPU (`video-formats`'s HEVC
-first).
+for development only. With `video-formats` (`--build-arg FORMATS=1`, which the installer passes with the module), the
+same ffmpeg is built with the GPU's HEVC encoders: NVIDIA's codec headers (MIT, Debian's `libffmpeg-nvenc-dev`; the
+driver's own encoder library is loaded when it runs, the container toolkit passing it in with the `video` capability,
+which the image asks for) and VA-API through libva (MIT), with Mesa's and Intel's VA-API drivers in the image. The
+build checks that both encoders are there, and still that nothing is GPL or nonfree.
 
 ## The pages
 
@@ -298,9 +344,16 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
 7. **`video-steady`.** *Done.* The phone's two steadyings, ported ("Steadying"): the analysis and the warp, the
    worker's measuring job, the api's route and the phone's (`capabilities.video.steady`), Steadying on the clip page,
    the module in the build and the installer.
-8. **`video-formats`.** HEVC encoding; then ProRes RAW, after the clean room's step (ONE-SERVER.md, step 2).
+8. **`video-formats`.** *Done*, but for ProRes RAW ("Formats"): HEVC on the GPU for every render, timeline and
+   develop, `developed.mov` as the phone writes it, the codec on the routes and the phone's (`capabilities.video.codecs`),
+   the choice on the pages; Apple Log and Apple Log 2 read; ffmpeg built with NVENC and VA-API; the module in the
+   build and the installer. ProRes RAW follows the clean room's step (ONE-SERVER.md, step 2).
 
 ## Open questions for the owner
+
+- **Apple Log's white.** Log footage is scene light, and its 100 % white is taken as reference white (203 cd/m² in an
+  HLG render), as BT.2408 places diffuse white; an HLG clip's grey card comes out about half a stop darker than a log
+  clip's of the same scene. Until the owner chooses by eye.
 
 - **An SDR clip in an HLG render.** The phone lets AVFoundation convert it (its grey comes out darker); tonality-nle
   placed SDR white at 203 cd/m². The server does as tonality-nle did, until the owner chooses by eye.

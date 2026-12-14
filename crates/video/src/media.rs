@@ -48,9 +48,10 @@ impl Colour {
         !matches!(self, Colour::ProResRaw | Colour::Unknown)
     }
 
-    /// Whether the develop can take it (`crate::transfer`): the log curves and RAW come later (docs/VIDEO.md).
+    /// Whether the develop can take it (`crate::transfer`): Apple Log and Apple Log 2 with module `video-formats`;
+    /// ProRes RAW waits for the clean-room decoder (docs/VIDEO.md).
     pub fn renderable(self) -> bool {
-        matches!(self, Colour::Hlg | Colour::Pq | Colour::Sdr)
+        crate::transfer::code(self).is_some()
     }
 
     /// The `setparams` values that tag frames of this colour, where ffmpeg's own tags can't be trusted (some
