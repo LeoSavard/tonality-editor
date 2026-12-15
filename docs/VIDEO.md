@@ -360,12 +360,30 @@ frame rate, length (under 10 s, to 1 min, to 5 min, over), colour, and the year 
 | GET | `/api/video/folders/{root}/list?dir=` | One level: `folders` (`name`, `take`), `films` (`name`, `size`, `clip` once read, `unreadable`), `pending` (films being read, in the background), `truncated` (past 5,000) |
 | GET | `/api/video/clips?offset=&limit=&q=&make=…` | A page of the clips known (`limit` 120 by default, at most 500) with each tag asked for (`make`, `model`, `orientation`, `resolution`, `rate`, `length`, `colour`, `year`): `clips`, `total`, `facets` (each tag's values and counts), `known`, `scanning` |
 
+**Immich's copies** (module `immich`, `crate::immich_copies`; the owner's decision, 2026-12-15). Immich makes a
+thumbnail of every film it imports and, with its usual settings, a 720p encode. Where it has them, they are what is
+shown rather than the server making its own: a clip not edited is shown by Immich's thumbnail (its first frame,
+`…/poster` without `at`), and a clip plays from Immich's encode (`POST …/proxy` answers `{ state: "ready", upright:
+true }` at once, and `…/proxy.mp4` relays Immich's playback, by ranges). Immich's encode plays upright, so the page
+turns it by the edit's own turns alone. What is graded is always the server's: a poster at a time or through an edit,
+and every render, come from the film itself. Immich's encode of an HDR clip is its own SDR, and of a log clip flat,
+as the server's own proxy of one is.
+- A film is found in Immich as the person asking, with their key, so what they can't see there isn't shown either.
+  A film in a root is found by the path Immich gives it (the root's `immich_prefix`). A folder of footage Immich
+  scans under a path of its own is found without one: by the film's name, then the asset whose path ends with the
+  film's path in the folder (dated folders make that one); the folder's place in Immich is then known, and the next
+  film is asked by its path.
+- An encode is told from the film itself by the size Immich's playback gives: a film Immich plays as it is has no
+  encode, and gets the worker's preview. A film Immich doesn't have is asked about again after ten minutes, as it may
+  have imported it meanwhile.
+- A photo not edited is shown by Immich's thumbnail in the same way (`…/thumb`): its preview, for a tile of 480.
+
 **A clip**: the player, the clip's length (**Set in**, **Set out** at the playhead), **Rotate** (a quarter turn),
 **Sound** (Level, Mute), **Grade** (the frame under the playhead opened in the photo editor, as on the phone), and
 **Render** with its progress, then the movie to play or download. With `video-steady`, **Steady**.
 
-*Built in step 3.* The player plays the worker's AV1 preview (made once per clip, ≤ 1080p, by ranges), turned as the
-clip is; while paused, the graded frame under the playhead is drawn over it (the worker's poster, through the clip's
+*Built in step 3.* The player plays Immich's own encode of the clip where Immich has one (module `immich`; below),
+else the worker's AV1 preview (made once per clip, ≤ 1080p, by ranges), turned as the clip is; while paused, the graded frame under the playhead is drawn over it (the worker's poster, through the clip's
 edit). **Grade this frame** keeps the frame under the playhead as a still and opens it in the photo editor, whose way
 back is the clip; from then on the still's edit is the grade, read from its sidecar for each poster and render. A
 grade can also be a **Paste look** (a look copied in the photo editor, its sections onto the default edit) or a

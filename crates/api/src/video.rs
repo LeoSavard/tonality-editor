@@ -406,7 +406,27 @@ pub struct PosterQuery {
     v: Option<String>,
 }
 
-/// `GET /api/video/clips/{key}/poster`: a frame of the clip through its edit, as a JPEG.
+/// Immich's own copy of a clip (module `immich`, `crate::immich_copies`), where it has one.
+#[cfg(feature = "immich")]
+async fn immich_copy(app: &App, clip: &Clip) -> Option<(PathBuf, crate::immich_copies::Asset)> {
+    let folder = app.video.folders.get(clip.root)?;
+    let path = app.video.source_path(clip);
+    let a = crate::immich_copies::asset_of(app, &path, Some((folder, &clip.rel))).await?;
+    Some((path, a))
+}
+
+/// Immich's encode of a clip, to play instead of a proxy of the server's own. A log clip's is flat, as the
+/// server's own proxy of it is; its poster and renders are graded. An HDR clip's is Immich's SDR.
+#[cfg(feature = "immich")]
+async fn immich_encode(app: &App, clip: &Clip) -> Option<(PathBuf, crate::immich_copies::Asset)> {
+    let (path, a) = immich_copy(app, clip).await?;
+    crate::immich_copies::encoded(app, &path, &a, clip.size)
+        .await
+        .then_some((path, a))
+}
+
+/// `GET /api/video/clips/{key}/poster`: a frame of the clip through its edit, as a JPEG. A clip not edited, at
+/// its first frame, is shown by Immich's own thumbnail where Immich has one.
 pub async fn poster(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
@@ -416,6 +436,15 @@ pub async fn poster(
         return StatusCode::NOT_FOUND.into_response();
     };
     let edit = resolved(&app, edit_of(&app, &clip).await).await;
+    #[cfg(feature = "immich")]
+    if edit.is_identity()
+        && q.at.is_none()
+        && let Some((path, a)) = immich_copy(&app, &clip).await
+        && let Some(r) =
+            crate::immich_copies::thumbnail(&app, &path, &a, q.long_edge.unwrap_or(480)).await
+    {
+        return r;
+    }
     let mut body = clip_body(&app, &clip, &edit);
     body["at"] = json!(q.at.filter(|t| t.is_finite() && *t >= 0.0));
     body["longEdge"] = json!(q.long_edge.unwrap_or(480).clamp(64, 2048));
@@ -437,11 +466,16 @@ pub async fn poster(
     resp
 }
 
-/// `POST /api/video/clips/{key}/proxy`: where the clip's preview stands, starting it when there is none.
+/// `POST /api/video/clips/{key}/proxy`: where the clip's preview stands, starting it when there is none. Where
+/// Immich has encoded the clip, that is its preview, ready at once and upright (`{ state: "ready", upright }`).
 pub async fn proxy(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    #[cfg(feature = "immich")]
+    if immich_encode(&app, &clip).await.is_some() {
+        return Json(json!({ "state": "ready", "upright": true })).into_response();
+    }
     let body = clip_body(&app, &clip, &ClipEdit::default());
     crate::relay(
         app.http
@@ -461,6 +495,13 @@ pub async fn proxy_file(
 ) -> Response {
     if !media::is_key(&key) {
         return StatusCode::NOT_FOUND.into_response();
+    }
+    #[cfg(feature = "immich")]
+    if let Some(clip) = clip_for(&app, &key).await
+        && let Some((path, a)) = immich_encode(&app, &clip).await
+        && let Some(r) = crate::immich_copies::playback(&app, &path, &a, &headers).await
+    {
+        return r;
     }
     relay_ranged(&app, &format!("/v1/video/proxy/{key}"), &headers).await
 }

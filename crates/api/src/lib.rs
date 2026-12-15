@@ -17,6 +17,8 @@ pub(crate) mod hooks;
 #[cfg(feature = "immich")]
 pub mod immich;
 #[cfg(feature = "immich")]
+pub(crate) mod immich_copies;
+#[cfg(feature = "immich")]
 pub(crate) mod immich_source;
 #[cfg(feature = "intake")]
 mod intake;
@@ -444,6 +446,7 @@ async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response
         return StatusCode::NOT_FOUND.into_response();
     };
     let path = rec.path.clone();
+    let for_copy = copy.is_some();
     let Ok(edit) = tokio::task::spawn_blocking(move || {
         SidecarDoc::load(&path)
             .and_then(|d| d.edit_for(copy.as_deref()))
@@ -453,6 +456,17 @@ async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response
     else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
+    // A photo not edited is shown by Immich's own thumbnail where Immich has one (`immich_copies`).
+    #[cfg(feature = "immich")]
+    if !for_copy
+        && tonality_xmp::etag_of(&edit) == tonality_xmp::etag_of(&EditParams::default())
+        && let Some(a) = crate::immich_copies::asset_of(&app, &rec.path, None).await
+        && let Some(r) = crate::immich_copies::thumbnail(&app, &rec.path, &a, THUMB_EDGE).await
+    {
+        return r;
+    }
+    #[cfg(not(feature = "immich"))]
+    let _ = for_copy;
     let req = serde_json::json!({
         "key": key,
         "path": rec.path,

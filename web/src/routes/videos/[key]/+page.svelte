@@ -15,7 +15,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import type { EditParams } from '$lib/types';
 	import { goto } from '$app/navigation';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
-	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, playTurns, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import { hasModule } from '$lib/modules';
 
 	const key = $derived(page.params.key ?? '');
@@ -100,6 +100,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 	/** Turns of the stored picture, as the preview is: the clip's upright ones and the edit's. */
 	const shown = $derived(clip ? turnsOf(clip, edit) : 0);
 	const odd = $derived(shown % 2 === 1);
+	/** Turns of the playing preview, which may be upright already (Immich's encode). */
+	const played = $derived(clip ? playTurns(clip, edit, preview) : 0);
 	/** The picture's width over its height, once turned. */
 	const aspect = $derived(clip ? (odd ? clip.height / clip.width : clip.width / clip.height) : 16 / 9);
 
@@ -270,7 +272,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 					bind:this={video}
 					src="/api/video/clips/{key}/proxy.mp4"
 					class="absolute top-1/2 left-1/2"
-					style="width: {odd ? 100 / aspect : 100}%; height: {odd ? 100 * aspect : 100}%; transform: translate(-50%, -50%) rotate({shown * 90}deg)"
+					style="width: {played % 2 ? 100 / aspect : 100}%; height: {played % 2 ? 100 * aspect : 100}%; transform: translate(-50%, -50%) rotate({played * 90}deg)"
 					playsinline
 					preload="metadata"
 					onloadedmetadata={() => seek(time)}

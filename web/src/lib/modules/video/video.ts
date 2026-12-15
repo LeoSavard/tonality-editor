@@ -117,7 +117,8 @@ export const IDENTITY: ClipEdit = {
 export type Proxy =
   | { state: "queued" }
   | { state: "making"; progress: number }
-  | { state: "ready" }
+  /** `upright`: Immich's encode, which plays upright: only the edit's own turns are left to make. */
+  | { state: "ready"; upright?: boolean }
   | { state: "failed"; error: string }
   | { state: "none"; reason: string };
 
@@ -452,6 +453,11 @@ export function clock(s: number): string {
  *  edit's own. A preview is the stored picture, as the server's worker reads it. */
 export function turnsOf(c: Clip, edit: ClipEdit): number {
   return ((c.upright ?? 0) + edit.turns) % 4;
+}
+
+/** The turns the playing preview needs: Immich's encode is upright already, the server's own is as stored. */
+export function playTurns(c: Clip, edit: ClipEdit, p: Proxy | null | undefined): number {
+  return p?.state === "ready" && p.upright ? edit.turns % 4 : turnsOf(c, edit);
 }
 
 /** The clip's size once turned (`turnsOf`), as `W × H`. */

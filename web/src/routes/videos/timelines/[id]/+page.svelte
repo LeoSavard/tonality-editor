@@ -14,7 +14,7 @@ and the rate; Export with its progress, then the film to play or download. Every
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import type { EditParams } from '$lib/types';
 	import ClipBrowser from '$lib/modules/video/ClipBrowser.svelte';
-	import { clip as loadClip, clock, library as loadLibrary, type Library, follow, posterUrl, proxy as askProxy, turnsOf, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { clip as loadClip, clock, library as loadLibrary, type Library, follow, playTurns, posterUrl, proxy as askProxy, turnsOf, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import * as tl from '$lib/modules/video/timeline';
 	import type { Timeline } from '$lib/modules/video/timeline';
 
@@ -116,6 +116,8 @@ and the rate; Export with its progress, then the film to play or download. Every
 	const frameAspect = $derived(timeline ? timeline.width / timeline.height : 16 / 9);
 	const clipAspect = $derived(clip ? (odd ? clip.height / clip.width : clip.width / clip.height) : frameAspect);
 	const ready = $derived(!!item && previews[item.key]?.state === 'ready');
+	/** Turns of the playing preview, which may be upright already (Immich's encode). */
+	const played = $derived(clip && own && item ? playTurns(clip, own.edit, previews[item.key]) : 0);
 	const grade = $derived(item ? (item.grade ?? (own?.edit.still ? own.grade : own?.edit.grade) ?? null) : null);
 	const poster = $derived(item && own ? posterUrl(item.key, own.edit, grade as EditParams | null, time, 1280) : '');
 
@@ -265,7 +267,7 @@ and the rate; Export with its progress, then the film to play or download. Every
 							bind:this={video}
 							src="/api/video/clips/{item.key}/proxy.mp4"
 							class="absolute top-1/2 left-1/2"
-							style="width: {odd ? 100 / clipAspect : 100}%; height: {odd ? 100 * clipAspect : 100}%; transform: translate(-50%, -50%) rotate({turns * 90}deg)"
+							style="width: {played % 2 ? 100 / clipAspect : 100}%; height: {played % 2 ? 100 * clipAspect : 100}%; transform: translate(-50%, -50%) rotate({played * 90}deg)"
 							playsinline
 							preload="metadata"
 							onloadedmetadata={onloaded}
