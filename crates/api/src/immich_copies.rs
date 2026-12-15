@@ -311,6 +311,7 @@ mod tests {
             email: String::new(),
             api_key: "k".into(),
             storage_label: None,
+            admin: false,
         };
         crate::person::run_as(me, async {
             let rel = |n: &str| format!("2022/05.May/2022-05-12/{n}");

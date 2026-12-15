@@ -22,6 +22,8 @@ pub struct Person {
     pub api_key: String,
     /// Their folder's name in Immich's internal library, when they have a storage label.
     pub storage_label: Option<String>,
+    /// An Immich administrator: who may change this server's own settings (`administers`).
+    pub admin: bool,
 }
 
 tokio::task_local! {
@@ -38,6 +40,17 @@ pub fn id() -> String {
 /// The signed-in person, when there is sign-in.
 pub fn current() -> Option<Person> {
     PERSON.try_with(Clone::clone).ok()
+}
+
+/// Whether whoever is asking may change this server's own settings, those of no one person (the phone footage's
+/// allowance): an Immich administrator, or anyone where there is no sign-in.
+pub fn administers(app: &App) -> bool {
+    #[cfg(feature = "immich")]
+    if app.signin.is_some() {
+        return current().is_some_and(|p| p.admin);
+    }
+    let _ = app;
+    true
 }
 
 /// Run `f` as `p`.
@@ -111,6 +124,7 @@ mod tests {
             email: String::new(),
             api_key: "k".into(),
             storage_label: None,
+            admin: false,
         };
         assert_eq!(run_as(p, async { id() }).await, "u1");
         assert_eq!(id(), LOCAL);

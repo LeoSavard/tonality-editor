@@ -354,7 +354,9 @@ videos_quota = 500        # GB the phone's footage may take here, its takes' fol
 
 The room left is shown where it matters: on the Videos page and in Settings → Devices ("Phone footage: 120 GB used
 of the 500 GB it may take here · 380 GB left"), and to the phone before it sends, which is refused a take that
-would go past the allowance.
+would go past the allowance. The server's administrator (an Immich administrator; anyone, without sign-in) can
+change the allowance in Settings → Devices; that one is kept in the state directory and goes over `videos_quota`
+until *Use the configuration's* takes it back.
 
 Each file arrives in 64 MB pieces that resume where they stopped, is checked against its SHA-256 and only then
 moved into place. Tonalité never opens these files; Tonalité NLE's server reads the folder. Without `videos`, the

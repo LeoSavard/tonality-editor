@@ -94,7 +94,7 @@ and a way to remove it, and Connect a phone, which shows a pairing code as a QR 
 		phone's library; the phone sends a copy for that work, and nothing is written into this server's folders. A device allowed to open this
 		server's library also browses and edits its photos and films, on proxies, as here: the edits are the same ones, kept beside the files.
 	</p>
-	<FootageSpace class="mt-2" />
+	<FootageSpace class="mt-2" editable />
 	{#if devices?.length}
 		<ul class="mt-3 grid gap-2" aria-label="Paired devices">
 			{#each devices as d (d.id)}

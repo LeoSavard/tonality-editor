@@ -46,6 +46,25 @@ const PIECE: u64 = 64 << 20;
 
 /// The store's kind for the take folders footage was filed in (one record, `all`): what the allowance counts.
 const TAKES: &str = "device-takes";
+/// The allowance as set in Settings → Devices (kind and id): over `[devices] videos_quota` while there is one.
+const ALLOWANCE: (&str, &str) = ("device-settings", "footage");
+
+/// The phone footage's allowance set here, in gigabytes.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Allowance {
+    quota_gb: u64,
+}
+
+/// The allowance in force, in gigabytes (0: none but the disk's), and whether it was set here rather than in the
+/// configuration.
+async fn allowance(app: &App) -> (u64, bool) {
+    match app.store.get::<Allowance>(ALLOWANCE.0, ALLOWANCE.1).await {
+        Some(a) => (a.quota_gb, true),
+        None => (app.config.devices.videos_quota, false),
+    }
+}
+
 /// How long the bytes the takes hold are taken as known before they are counted again.
 const RECOUNT: Duration = Duration::from_secs(60);
 
@@ -287,7 +306,7 @@ pub async fn space(app: &App) -> Option<Space> {
     let free = free_bytes(videos)
         .unwrap_or(0)
         .saturating_sub(c.videos_reserve << 30);
-    let quota = c.videos_quota << 30;
+    let quota = allowance(app).await.0 << 30;
     let used = used_bytes(app, videos).await;
     let left = if quota > 0 {
         free.min(quota.saturating_sub(used))
@@ -311,17 +330,58 @@ fn gb(n: u64) -> String {
     }
 }
 
-/// `GET /api/devices/footage` — where the videos folder stands (`Space`), for the pages that show it: `{ videos:
-/// false }` without one.
+/// `GET /api/devices/footage` — where the videos folder stands (`Space`), for the pages that show it, with the
+/// allowance as set (`quotaGb`), whether it was set here rather than in the configuration (`setHere`, and the
+/// configuration's, `configGb`), and whether whoever is asking may change it (`mayChange`): `{ videos: false }`
+/// without a videos folder.
 pub async fn footage_space(State(app): State<Arc<App>>) -> Response {
-    match space(&app).await {
-        Some(s) => {
-            let mut v = serde_json::to_value(s).unwrap_or_default();
-            v["videos"] = json!(true);
-            Json(v).into_response()
-        }
-        None => Json(json!({ "videos": false })).into_response(),
+    let Some(s) = space(&app).await else {
+        return Json(json!({ "videos": false })).into_response();
+    };
+    let (quota_gb, set_here) = allowance(&app).await;
+    let mut v = serde_json::to_value(s).unwrap_or_default();
+    v["videos"] = json!(true);
+    v["quotaGb"] = json!(quota_gb);
+    v["setHere"] = json!(set_here);
+    v["configGb"] = json!(app.config.devices.videos_quota);
+    v["mayChange"] = json!(crate::person::administers(&app));
+    Json(v).into_response()
+}
+
+/// `PUT /api/devices/footage { quotaGb }`: the phone footage's allowance, in gigabytes (0: none but the disk's), set
+/// over the configuration's; `null` goes back to the configuration's. This server's administrator's alone (an
+/// Immich administrator; anyone without sign-in). Answered as `GET`.
+pub async fn set_allowance(
+    State(app): State<Arc<App>>,
+    Json(body): Json<AllowanceBody>,
+) -> Response {
+    if !crate::person::administers(&app) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "Only this server's administrator sets how much room phone footage may take.",
+        );
     }
+    let done = match body.quota_gb {
+        Some(quota_gb) => {
+            app.store
+                .put(ALLOWANCE.0, ALLOWANCE.1, &Allowance { quota_gb })
+                .await
+        }
+        None => {
+            app.store.delete(ALLOWANCE.0, ALLOWANCE.1).await;
+            Ok(())
+        }
+    };
+    if let Err(e) = done {
+        return crate::internal(e);
+    }
+    footage_space(State(app)).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AllowanceBody {
+    quota_gb: Option<u64>,
 }
 
 /// Bytes free for this process on the videos folder's filesystem.
@@ -447,7 +507,7 @@ pub async fn start(
         Some(_) => std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0),
         None => 0,
     };
-    let quota = app.config.devices.videos_quota << 30;
+    let quota = allowance(&app).await.0 << 30;
     let needed = upload.size - offset;
     if quota > 0 {
         let used = used_bytes(&app, videos).await;
@@ -456,7 +516,7 @@ pub async fn start(
                 StatusCode::INSUFFICIENT_STORAGE,
                 &format!(
                     "The phone's footage has used {} of the {} it may take here, and this file needs {}: free some, \
-                     or raise [devices] videos_quota.",
+                     or raise the allowance (Settings → Devices).",
                     gb(used),
                     gb(quota),
                     gb(needed)

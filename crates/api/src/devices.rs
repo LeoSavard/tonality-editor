@@ -201,6 +201,8 @@ impl Owner {
                 email: self.email.clone(),
                 api_key: s.open_key(sealed).ok_or(())?,
                 storage_label: self.storage_label.clone(),
+                // A device changes no server setting.
+                admin: false,
             }));
         }
         let _ = app;
@@ -824,6 +826,7 @@ mod tests {
             email: String::new(),
             api_key: String::new(),
             storage_label: None,
+            admin: false,
         };
         let (r2, g) = (routes.clone(), grants(true));
         let resp = person::run_as(someone, async move { r2.oneshot(g).await.unwrap() }).await;
@@ -1025,9 +1028,107 @@ mod tests {
                 .to_vec(),
         )
         .unwrap();
-        assert!(why.contains("videos_quota"), "{why}");
+        assert!(why.contains("Settings → Devices"), "{why}");
         let resp = routes.clone().oneshot(upload(1000)).await.unwrap();
         assert_eq!(resp.status(), StatusCode::CREATED, "what fits is taken");
+
+        // Raised in Settings → Devices: over the configuration's, and the larger file fits; taken back, the
+        // configuration's again.
+        let settings = Router::new()
+            .route(
+                "/api/devices/footage",
+                get(footage::footage_space).put(footage::set_allowance),
+            )
+            .with_state(app.clone());
+        let set = |gb: serde_json::Value| {
+            request(
+                "PUT",
+                "/api/devices/footage",
+                None,
+                Some(serde_json::json!({ "quotaGb": gb })),
+            )
+        };
+        let v = json(settings.clone().oneshot(set(10.into())).await.unwrap()).await;
+        assert_eq!(
+            (
+                &v["quotaGb"],
+                &v["setHere"],
+                &v["configGb"],
+                &v["mayChange"]
+            ),
+            (&10.into(), &true.into(), &3.into(), &true.into())
+        );
+        assert_eq!(v["quota"], 10u64 << 30);
+        let resp = routes.clone().oneshot(upload(2 << 30)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let v = json(
+            settings
+                .clone()
+                .oneshot(set(serde_json::Value::Null))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!((&v["quotaGb"], &v["setHere"]), (&3.into(), &false.into()));
+    }
+
+    /// With sign-in, only an Immich administrator changes the allowance; anyone signed in sees it.
+    #[cfg(feature = "immich")]
+    #[tokio::test]
+    async fn only_the_administrator_sets_the_footage_allowance() {
+        use crate::footage;
+        let tmp = tempfile::tempdir().unwrap();
+        let videos = tmp.path().join("videos");
+        std::fs::create_dir_all(&videos).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.immich.url = "http://127.0.0.1:9".into();
+        config.devices.videos = Some(videos);
+        let app = App::new(config).unwrap();
+        let settings = Router::new()
+            .route(
+                "/api/devices/footage",
+                get(footage::footage_space).put(footage::set_allowance),
+            )
+            .with_state(app.clone());
+        let person = |admin: bool| person::Person {
+            id: "u1".into(),
+            name: String::new(),
+            email: String::new(),
+            api_key: String::new(),
+            storage_label: None,
+            admin,
+        };
+        let put = || {
+            request(
+                "PUT",
+                "/api/devices/footage",
+                None,
+                Some(serde_json::json!({ "quotaGb": 50 })),
+            )
+        };
+        let r = settings.clone();
+        let resp = person::run_as(
+            person(false),
+            async move { r.oneshot(put()).await.unwrap() },
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        let r = settings.clone();
+        let v = person::run_as(person(false), async move {
+            json(
+                r.oneshot(request("GET", "/api/devices/footage", None, None))
+                    .await
+                    .unwrap(),
+            )
+            .await
+        })
+        .await;
+        assert_eq!((&v["mayChange"], &v["quotaGb"]), (&false.into(), &0.into()));
+        let r = settings.clone();
+        let resp =
+            person::run_as(person(true), async move { r.oneshot(put()).await.unwrap() }).await;
+        assert_eq!(json(resp).await["quotaGb"], 50);
     }
 
     #[tokio::test]
@@ -1434,6 +1535,7 @@ mod tests {
             email: String::new(),
             api_key: String::new(),
             storage_label: None,
+            admin: false,
         };
         let routes2 = routes.clone();
         let path = format!("/api/devices/{id}");

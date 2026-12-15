@@ -202,7 +202,11 @@ the same token, the same prefix and its limits.
   began are found once by their `mosaic.json`. Counted at most once a minute, and again after each file is filed.
   `GET /api/devices/footage` gives it to the web (the Videos page, Settings → Devices), and capabilities to the
   phone, as `{ free, quota, used, left }` in bytes: `free` the disk's room less the reserve, `quota` 0 for none,
-  `left` what can still be sent, the lesser of the two.
+  `left` what can still be sent, the lesser of the two. The web's also has `quotaGb`, `setHere`, `configGb` and
+  `mayChange`.
+- **Set in Settings → Devices** by the server's administrator (an Immich administrator; anyone, without sign-in):
+  `PUT /api/devices/footage { quotaGb }`, kept in the state directory over `[devices] videos_quota`; `quotaGb: null`
+  goes back to the configuration's. It is one allowance for the server, every phone's takes together.
 - **Already there:** a file filed under the same take and name with the same size is answered as done; one of
   another size is a conflict, never overwritten.
 

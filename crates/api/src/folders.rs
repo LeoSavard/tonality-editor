@@ -374,6 +374,7 @@ mod tests {
             email: String::new(),
             api_key: "k".into(),
             storage_label: Some("ann".into()),
+            admin: false,
         };
         async fn body(r: Response) -> (StatusCode, String) {
             let status = r.status();

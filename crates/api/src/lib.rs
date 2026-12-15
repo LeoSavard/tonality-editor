@@ -1295,7 +1295,10 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             axum::routing::post(devices::make_pairing),
         )
         .route("/api/devices", get(devices::list))
-        .route("/api/devices/footage", get(footage::footage_space))
+        .route(
+            "/api/devices/footage",
+            get(footage::footage_space).put(footage::set_allowance),
+        )
         .route("/api/devices/{id}", axum::routing::delete(devices::revoke))
         .route(
             "/api/devices/{id}/grants",
