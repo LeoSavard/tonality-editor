@@ -1204,6 +1204,10 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         )
         .route("/api/devices", get(devices::list))
         .route("/api/devices/{id}", axum::routing::delete(devices::revoke))
+        .route(
+            "/api/devices/{id}/grants",
+            axum::routing::put(devices::set_grants),
+        )
         .route(devices::PAIR, axum::routing::post(devices::pair))
         .route("/api/device/capabilities", get(devices::capabilities))
         .route("/api/device/self", axum::routing::delete(devices::forget))
@@ -1366,6 +1370,8 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
         "/api/{*rest}",
         axum::routing::any(|| async { (StatusCode::NOT_FOUND, "No such api in this server.") }),
     );
+    #[cfg(feature = "devices")]
+    let api = api.merge(device_library());
     let routes = module_routes(&app, api).fallback_service(web);
     // Immich (module `immich`): a photo opened from Immich, then — around everything, so it runs first — every
     // request signed in, and run as its person.
@@ -1405,6 +1411,55 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
                 ),
         )
         .with_state(app)
+}
+
+/// Library mode (docs/DEVICES.md): the browser's own routes for the photos and films of this server, under
+/// `/api/device/library/`, for a device whose person allowed it (`devices::LIBRARY`). Each runs as in the browser,
+/// as the device's person: the same folders, the same edits and histories, Recent kept as theirs.
+#[cfg(feature = "devices")]
+fn device_library() -> Router<Arc<App>> {
+    use axum::routing::post;
+    const AT: &str = "/api/device/library";
+    let r = Router::new()
+        .route(&format!("{AT}/folders"), get(folders::roots))
+        .route(&format!("{AT}/folders/{{root}}/list"), get(folders::list))
+        .route(&format!("{AT}/folders/{{root}}/open"), post(folders::open))
+        .route(&format!("{AT}/recent"), get(recent))
+        .route(&format!("{AT}/assets/{{key}}/meta"), get(meta))
+        .route(&format!("{AT}/assets/{{key}}/proxy"), get(proxy))
+        .route(&format!("{AT}/assets/{{key}}/thumb"), get(thumb))
+        .route(
+            &format!("{AT}/assets/{{key}}/edit"),
+            get(get_edit).put(put_edit),
+        )
+        .route(&format!("{AT}/assets/{{key}}/history"), get(get_history));
+    // The films (module `video`): browsed and listed as on the Videos page; a clip, its edit, poster and preview.
+    #[cfg(feature = "video")]
+    let r = r
+        .route(&format!("{AT}/video/library"), get(video::library_get))
+        .route(
+            &format!("{AT}/video/folders/{{root}}/list"),
+            get(video::folder_list),
+        )
+        .route(&format!("{AT}/video/clips"), get(video::list))
+        .route(&format!("{AT}/video/clips/{{key}}"), get(video::one))
+        .route(
+            &format!("{AT}/video/clips/{{key}}/edit"),
+            axum::routing::put(video::put_edit),
+        )
+        .route(
+            &format!("{AT}/video/clips/{{key}}/poster"),
+            get(video::poster),
+        )
+        .route(
+            &format!("{AT}/video/clips/{{key}}/proxy"),
+            post(video::proxy),
+        )
+        .route(
+            &format!("{AT}/video/clips/{{key}}/proxy.mp4"),
+            get(video::proxy_file),
+        );
+    r.route_layer(axum::middleware::from_fn(devices::library_gate))
 }
 
 #[cfg(test)]

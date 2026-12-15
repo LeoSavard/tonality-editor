@@ -28,10 +28,36 @@ port of this editor's develop math (its "Process 1").
 - **Helper mode, first.** The photo stays in the phone's library. The phone uploads the original, asks for
   jobs on it, and takes the results home: a mask, or an exported file. Nothing is written into the server's photo
   folders, and no sidecar is made.
-- **Library mode, later.** The phone browses the server's folders and edits a photo there. It develops on the phone
-  from the server's proxy (`GET /api/assets/{key}/proxy`, as the browser does), and saves into the photo's own
-  history (`PUT /api/assets/{key}/edit` with `If-Match`). A `412` becomes a branch, not a lost edit. It is a
-  separate grant: a device paired for helper mode can't see the folders.
+- **Library mode.** The phone browses the server's folders and edits a photo there, and its films. It develops on the
+  phone from the server's proxy, as the browser does, and saves into the photo's own history (the versioned body,
+  `{ edit, base, checkpoint, session }`; a save from a stale version is a branch, not a lost edit). It is a separate
+  grant, `library`, off until the device's person allows it (Settings → Devices, `PUT /api/devices/{id}/grants
+  { library }`): a device paired for helper mode can't see the folders.
+
+### Library mode's routes
+
+Each is the browser's own route, run as the device's person: the same folders (those that person may browse), the
+same edits, histories and Recent (opening a photo records it there, as in the browser). Refused (`403`) without the
+grant, behind the token as everything under the prefix.
+
+| Method | Path | The browser's |
+|---|---|---|
+| GET | `/api/device/library/folders` | `/api/folders` |
+| GET | `/api/device/library/folders/{root}/list?dir=` | `/api/folders/{root}/list` |
+| POST | `/api/device/library/folders/{root}/open` `{ path }` | `/api/folders/{root}/open`: `{ key }`, and the photo joins Recent |
+| GET | `/api/device/library/recent` | `/api/recent` |
+| GET | `/api/device/library/assets/{key}/meta` | `/api/assets/{key}/meta` |
+| GET | `/api/device/library/assets/{key}/proxy?long_edge=` | `/api/assets/{key}/proxy`: RGBA16F, compressed as `Accept-Encoding` asks (br, gzip; zstd only when asked) |
+| GET | `/api/device/library/assets/{key}/thumb` | `/api/assets/{key}/thumb` |
+| GET, PUT | `/api/device/library/assets/{key}/edit` | `/api/assets/{key}/edit` |
+| GET | `/api/device/library/assets/{key}/history` | `/api/assets/{key}/history` |
+| GET | `/api/device/library/video/library` | `/api/video/library` (module `video`; the scan's choice stays the browser's) |
+| GET | `/api/device/library/video/folders/{root}/list?dir=` | `/api/video/folders/{root}/list` |
+| GET | `/api/device/library/video/clips?offset=&limit=&q=&<tag>=` | `/api/video/clips` |
+| GET | `/api/device/library/video/clips/{key}` | `/api/video/clips/{key}`: the clip, the edit, the grade |
+| PUT | `/api/device/library/video/clips/{key}/edit` | `/api/video/clips/{key}/edit` |
+| GET | `/api/device/library/video/clips/{key}/poster` | `/api/video/clips/{key}/poster` |
+| POST, GET | `/api/device/library/video/clips/{key}/proxy`, `…/proxy.mp4` | the preview made, then played by ranges |
 
 ## Module `devices`
 
@@ -206,7 +232,7 @@ it, `tonality_video::depth`) is docs/VIDEO.md's.
      here" and "A take's develop"); steadying and timelines follow there.
 2. **Masks:** claims, uploads and masks.
 3. **Exports:** exports from an edit, then batches.
-4. **Library mode:** a grant of its own.
+4. **Library mode:** a grant of its own. Built (`devices::LIBRARY`, `device_library` in `crates/api/src/lib.rs`).
 5. **Merges**, once the editor has them.
 
 ## Tests

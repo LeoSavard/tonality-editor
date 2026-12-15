@@ -216,7 +216,8 @@ pub struct Device {
     pub paired_at: String,
     #[serde(default)]
     pub last_used: Option<String>,
-    /// What it may do: `helper` (docs/DEVICES.md, "Two modes").
+    /// What it may do: `helper` (docs/DEVICES.md, "Two modes"), and `library` where its person allowed it to open
+    /// this server's photos and films (`LIBRARY`).
     pub grants: Vec<String>,
     owner: Owner,
     /// Its token's SHA-256, so revoking it finds the token's record.
@@ -534,6 +535,85 @@ pub async fn list(State(app): State<Arc<App>>) -> Response {
     Json(listed).into_response()
 }
 
+/// The grant that lets a device browse and edit this server's photos and films, as its person does in the browser
+/// (docs/DEVICES.md, "Library mode"): `/api/device/library/…`. Off until its person allows it in Settings → Devices.
+pub const LIBRARY: &str = "library";
+
+#[derive(Deserialize)]
+pub struct GrantsBody {
+    library: bool,
+}
+
+/// `PUT /api/devices/{id}/grants { library }` — whether a device of whoever is asking may open this server's
+/// library. Answered with the device as listed.
+pub async fn set_grants(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(body): Json<GrantsBody>,
+) -> Response {
+    let me = person::id();
+    let device = match app.store.get::<Device>(DEVICES, &id).await {
+        Some(d) if d.owner.id == me => d,
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    // Removed meanwhile: the record written back is deleted again, as `layer` does.
+    let mut gone = false;
+    let updated = app
+        .store
+        .update(DEVICES, &id, |found: Option<Device>| {
+            let mut d = found.unwrap_or_else(|| {
+                gone = true;
+                device.clone()
+            });
+            d.grants.retain(|g| g != LIBRARY);
+            if body.library {
+                d.grants.push(LIBRARY.into());
+            }
+            d
+        })
+        .await;
+    if gone {
+        app.store.delete(DEVICES, &id).await;
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match updated {
+        Ok(d) => {
+            tracing::info!(
+                "devices: {} ({}) may {}open the library",
+                d.name,
+                d.id,
+                if body.library { "" } else { "no longer " }
+            );
+            Json(Listed {
+                id: &d.id,
+                name: &d.name,
+                paired_at: &d.paired_at,
+                last_used: d.last_used.as_deref(),
+                grants: &d.grants,
+            })
+            .into_response()
+        }
+        Err(e) => crate::internal(e),
+    }
+}
+
+/// Every route under `/api/device/library/`: refused (`403`) unless the device holds `LIBRARY`. Runs inside
+/// [`layer`], which has checked the token and runs the request as the device's person.
+pub async fn library_gate(req: Request, next: Next) -> Response {
+    let allowed = req
+        .extensions()
+        .get::<Device>()
+        .is_some_and(|d| d.grants.iter().any(|g| g == LIBRARY));
+    if !allowed {
+        return (
+            StatusCode::FORBIDDEN,
+            "This device may not open the server's library. Allow it in the server's Settings → Devices.",
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
 /// `DELETE /api/devices/{id}` — a device of whoever is asking removed: its token stops working at once.
 pub async fn revoke(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     let Some(device) = app.store.get::<Device>(DEVICES, &id).await else {
@@ -700,8 +780,90 @@ mod tests {
             .route(PAIR, axum::routing::post(pair))
             .route("/api/device/capabilities", get(capabilities))
             .route("/api/device/self", axum::routing::delete(forget))
+            .route("/api/devices/{id}/grants", axum::routing::put(set_grants))
+            .merge(crate::device_library())
             .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
             .with_state(app.clone())
+    }
+
+    /// The library is closed to a device until its person opens it, and only its person can; closed again, it is
+    /// refused at once.
+    #[tokio::test]
+    async fn the_library_is_open_to_a_device_only_when_its_person_allows_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
+        let recent = || request("GET", "/api/device/library/recent", Some(&token), None);
+        assert_eq!(
+            routes.clone().oneshot(recent()).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        let grants = |on: bool| {
+            request(
+                "PUT",
+                &format!("/api/devices/{id}/grants"),
+                None,
+                Some(serde_json::json!({ "library": on })),
+            )
+        };
+        // Someone else can't open it.
+        let someone = person::Person {
+            id: "u2".into(),
+            name: String::new(),
+            email: String::new(),
+            api_key: String::new(),
+            storage_label: None,
+        };
+        let (r2, g) = (routes.clone(), grants(true));
+        let resp = person::run_as(someone, async move { r2.oneshot(g).await.unwrap() }).await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            routes.clone().oneshot(recent()).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+
+        let listed = json(routes.clone().oneshot(grants(true)).await.unwrap()).await;
+        assert_eq!(listed["grants"], serde_json::json!(["helper", LIBRARY]));
+        let resp = routes.clone().oneshot(recent()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(json(resp).await, serde_json::json!([]));
+        let caps = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "GET",
+                    "/api/device/capabilities",
+                    Some(&token),
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(
+            caps["device"]["grants"],
+            serde_json::json!(["helper", LIBRARY])
+        );
+        // Twice on is still one grant; off closes it at once.
+        let listed = json(routes.clone().oneshot(grants(true)).await.unwrap()).await;
+        assert_eq!(listed["grants"], serde_json::json!(["helper", LIBRARY]));
+        json(routes.clone().oneshot(grants(false)).await.unwrap()).await;
+        assert_eq!(
+            routes.clone().oneshot(recent()).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        // Still behind the token.
+        let anon = request("GET", "/api/device/library/recent", None, None);
+        assert_eq!(
+            routes.clone().oneshot(anon).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
     }
 
     fn request(
