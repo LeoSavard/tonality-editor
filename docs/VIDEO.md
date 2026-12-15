@@ -17,7 +17,7 @@ phone does can be sent to the server.
 |---|---|---|---|
 | **Video** | `video` | The core of video. Footage: the videos folder (`[devices] videos`) and footage roots, read only (a take's develop is the one film written, beside its mosaic), probed and keyed. **Developing a take**: a phone's `.mosaic` demosaiced on the GPU into a film (`tonality-capture`). **A clip's own edit**: its length (in and out), its angle (quarter turns, and the grade's straighten and crop), its sound (level, mute) and its grade, which is the photo editor's develop with every effect a photo has except the ML module's. **A clip rendered** into a movie, HLG, with its sound. The Videos page and a clip's page; the phone's routes for all of it. | ffmpeg, run as a separate program |
 | **Timelines** | `video-editor` | The non-linear editor: timelines (Tonalité NLE's storyline and its project JSON, which the phone already reads and writes), a timeline's export, the timeline page. | `video` |
-| **Steadying** | `video-steady` | A clip steadied: by the phone's motion where a take carries it (`motion.csv`, `frames.csv`, `stats.json`), else by the picture. The analysis and the warp. | `video` |
+| **Steadying** | `video-steady` | A clip steadied: by the phone's motion where a take carries it (`motion.csv`, `frames.csv`), else by the picture. The analysis and the warp. | `video` |
 | **Advanced formats** | `video-formats` | What carries its own consequences: HEVC encoding on the GPU (patent pools), Apple Log and Apple Log 2 ("Formats"); ProRes RAW through the clean-room decoder, later. | `video` |
 
 `full` lists all four. The phone app's video editor is the same split: what the phone does with one clip is the
@@ -197,8 +197,9 @@ steadyings, ported from `Cut/ClipEdit.swift`, `Cut/MotionSteadying.swift` and `E
 the phone's tests. The result is the phone's `Steadying`, field for field (`times`, `dx`, `dy`, `zoom`,
 `homographies`, `size`), kept in the clip's edit as `steady`, so a steadying made on either side is read on the other.
 
-- **By the phone's motion**, where a take's `motion.csv`, `frames.csv` and `stats.json` sit beside its film (the
-  phone sends them with the take): where the camera looked at each frame, from Core Motion's attitude at the frame's
+- **By the phone's motion**, where a take's `motion.csv` and `frames.csv` sit beside its film (the phone sends them
+  with the take; the sensor's size is `stats.json`'s `captureSize`, else `mosaic.json`'s, else the film's, since a
+  take whose stop was cut short has no `stats.json`): where the camera looked at each frame, from Core Motion's attitude at the frame's
   capture time, that path smoothed (a Gaussian of 0.6 s, narrowed at the ends), and each frame turned from where it
   looked to where the smooth path looks: a homography per frame, which undoes turns and tilts about all three axes,
   the roll included. The picture is enlarged so the turned frames cover it nine frames in ten, at most a fifth; a

@@ -64,7 +64,7 @@ pub fn frame(
     kit.warp.apply(&kit.gpu, &frame, &params)
 }
 
-/// The take's motion beside the film, if its three files are there and read.
+/// The take's motion beside the film, if its files are there and read.
 fn motion_beside(path: &Path, c: &Clip) -> Option<Result<TakeMotion>> {
     let dir = path.parent()?;
     if !steady::MOTION_FILES.iter().all(|f| dir.join(f).is_file()) {
@@ -73,8 +73,7 @@ fn motion_beside(path: &Path, c: &Clip) -> Option<Result<TakeMotion>> {
     Some((|| {
         let motion = std::fs::read_to_string(dir.join("motion.csv"))?;
         let frames = std::fs::read_to_string(dir.join("frames.csv"))?;
-        let stats = std::fs::read_to_string(dir.join("stats.json"))?;
-        let sensor = TakeMotion::sensor_of(&stats).unwrap_or((c.width, c.height));
+        let sensor = TakeMotion::sensor_beside(dir, (c.width, c.height));
         TakeMotion::parse(&motion, &frames, sensor)
     })())
 }
