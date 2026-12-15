@@ -251,6 +251,11 @@ impl Clip {
     }
 }
 
+/// Who made a camera, from its model alone: a probe kept from before the make was read.
+pub fn make_of_model(model: Option<&str>) -> Option<String> {
+    make_of(&serde_json::Value::Null, model)
+}
+
 /// Who made a camera, from a file's tags: the make it names, else what its model or brand tells.
 fn make_of(tags: &serde_json::Value, model: Option<&str>) -> Option<String> {
     let named = [

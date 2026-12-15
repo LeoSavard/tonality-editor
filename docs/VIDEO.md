@@ -338,11 +338,15 @@ opens, those of that folder only, the page asking again for that folder alone wh
 clips the server knows, the latest first, a page at a time (**Show more**), found by words in their path or camera
 and filtered by their tags, each tag's values counted among the clips with the other tags chosen.
 
-**Scan the library** is the server's choice, off at first: on, every film of every folder is read in the background
-(four at a time, the keys kept every 10 s), so every clip is known and can be filtered; off, the clips known are
-those of the folders opened. Either way, the clips known before are known at once when the server starts, from the
-keys and probes it kept, without reading a film; a film is read again where it has changed or its probe is older
-than this server's (`media::PROBE`). A phone's take and a develop name their films, which are read on their own: no
+**Scan the library** is the server's choice, off at first: on, every film of every folder not known yet is read in
+the background (four at a time, the keys kept every 10 s), so every clip is known and can be filtered; off, the
+clips known are those of the folders opened. Turning it off stops the scan under way, and what it found stays known.
+While it is on, the page asking starts a scan again at most every ten minutes, for films that arrived since. Either
+way, the clips known before are known at once when the server starts, from the keys and probes it kept, without
+reading a film. A scan reads a film again only where it has changed, or its colour couldn't be told: not because
+its probe is older than this server's (`media::PROBE`), which would read the whole library again for a little more
+(the make, worked out from the camera's model meanwhile). Opening a folder reads its films with an older probe
+again. A phone's take and a develop name their films, which are read on their own: no
 lookup scans. A film linked into a folder is one of its films; a linked folder isn't followed.
 
 Each clip's **tags** (`media::Tags`): make (as the file says, `com.apple.quicktime.make` and the like, else as its
@@ -351,8 +355,8 @@ frame rate, length (under 10 s, to 1 min, to 5 min, over), colour, and the year 
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/video/library` | `{ scan, known, scanning, folders }`: the choice, the clips known, the scan under way (`{ done, total }`), the folders by name (the phone's videos folder as *From the phone*); with the scan on, a scan is started if none is under way |
-| PUT | `/api/video/library` | `{ scan }`: the choice kept, the server's; on, a scan starts |
+| GET | `/api/video/library` | `{ scan, known, scanning, folders }`: the choice, the clips known, the scan under way (`{ done, total }`), the folders by name (the phone's videos folder as *From the phone*); with the scan on, a scan is started if none is under way and none ended in the last ten minutes |
+| PUT | `/api/video/library` | `{ scan }`: the choice kept, the server's; on, a scan starts; off, the scan under way stops |
 | GET | `/api/video/folders/{root}/list?dir=` | One level: `folders` (`name`, `take`), `films` (`name`, `size`, `clip` once read, `unreadable`), `pending` (films being read, in the background), `truncated` (past 5,000) |
 | GET | `/api/video/clips?offset=&limit=&q=&make=…` | A page of the clips known (`limit` 120 by default, at most 500) with each tag asked for (`make`, `model`, `orientation`, `resolution`, `rate`, `length`, `colour`, `year`): `clips`, `total`, `facets` (each tag's values and counts), `known`, `scanning` |
 

@@ -54,6 +54,10 @@ pub struct Library {
     scanning: Mutex<()>,
     /// Where the scan under way stands; `None` between scans.
     progress: Mutex<Option<Scanning>>,
+    /// The scan under way is asked to stop (the library's scan turned off).
+    stop: AtomicBool,
+    /// When the last scan ended, so the page asking again doesn't walk the library each time.
+    last_scan: Mutex<Option<Instant>>,
     /// The folders being looked through on their own (`look_at_dir`), one look each at a time.
     looking: Mutex<HashSet<PathBuf>>,
 }
@@ -116,6 +120,8 @@ impl Library {
             failed: Mutex::new(HashMap::new()),
             scanning: Mutex::new(()),
             progress: Mutex::new(None),
+            stop: AtomicBool::new(false),
+            last_scan: Mutex::new(None),
             looking: Mutex::new(HashSet::new()),
         })
     }
@@ -151,7 +157,7 @@ impl Library {
             if found.contains_key(&k.key) {
                 continue;
             }
-            let Some(c) = self.kept_probe(&k.key, root, &rel, false) else {
+            let Some(c) = self.kept_probe(&k.key, root, &rel, Want::Any) else {
                 continue;
             };
             found.insert(k.key, c);
@@ -401,7 +407,23 @@ impl Library {
         Some(self.scan_now())
     }
 
+    /// Stop the scan under way, if there is one: the films it has looked at stay known, nothing is forgotten.
+    pub fn stop_scan(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Take back a `stop_scan` the scan under way hasn't acted on yet (turned off and on again quickly).
+    pub fn keep_scanning(&self) {
+        self.stop.store(false, Ordering::Relaxed);
+    }
+
+    /// How long ago the last whole scan ended; `None` before the first.
+    pub fn since_scan(&self) -> Option<Duration> {
+        self.last_scan.lock().unwrap().map(|t| t.elapsed())
+    }
+
     fn scan_now(&self) -> Result<usize> {
+        self.stop.store(false, Ordering::Relaxed);
         let mut files = Vec::new();
         for (i, folder) in self.folders.iter().enumerate() {
             if let Err(e) = walk(folder, folder, i, &mut files) {
@@ -412,14 +434,20 @@ impl Library {
         *self.progress.lock().unwrap() = Some(Scanning { done: 0, total });
         let result = self.look_at(&files, true);
         *self.progress.lock().unwrap() = None;
+        if !self.stop.load(Ordering::Relaxed) {
+            *self.last_scan.lock().unwrap() = Some(Instant::now());
+        }
         result
     }
 
     /// Each film keyed (from the index where it hasn't changed) and probed (from the cache where it was before),
     /// `READERS` at a time. The clips found join the list as they come. After a `whole` look (every film of every
     /// folder) the list is exactly the films there, each under the first place it was found; after another, the
-    /// films looked at have joined it.
+    /// films looked at have joined it. A whole look takes a film's kept probe whatever version made it: only a
+    /// folder opened reads its films again for what a newer probe tells (`Want`). A whole look stopped halfway
+    /// (`stop_scan`) is as another: what it found has joined, and nothing is forgotten.
     fn look_at(&self, files: &[(usize, String, PathBuf)], whole: bool) -> Result<usize> {
+        let want = if whole { Want::Known } else { Want::Current };
         let known = &self.known;
         let changed = AtomicBool::new(false);
         let next = AtomicUsize::new(0);
@@ -431,11 +459,16 @@ impl Library {
             for _ in 0..READERS.min(files.len()) {
                 s.spawn(|| {
                     loop {
+                        if whole && self.stop.load(Ordering::Relaxed) {
+                            break;
+                        }
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some((root, rel, path)) = files.get(i) else {
                             break;
                         };
-                        if let Some(found) = self.look_at_one(*root, rel, path, known, &changed) {
+                        if let Some(found) =
+                            self.look_at_one(*root, rel, path, known, &changed, want)
+                        {
                             // A film filed twice stays under the first place it was found; one probed
                             // again at its place takes the new probe.
                             let mut entries = self.entries.write().unwrap();
@@ -470,6 +503,7 @@ impl Library {
             }
         }
         let n = found.len();
+        let whole = whole && !self.stop.load(Ordering::Relaxed);
         let mut known = self.known.lock().unwrap();
         let before = known.len();
         if whole {
@@ -494,6 +528,7 @@ impl Library {
         path: &Path,
         known: &Mutex<HashMap<PathBuf, Known>>,
         changed: &AtomicBool,
+        want: Want,
     ) -> Option<(String, Clip)> {
         let meta = std::fs::metadata(path).ok()?;
         let stamp = (
@@ -531,7 +566,7 @@ impl Library {
                 Err(e) => return fail(e),
             },
         };
-        let clip = match self.kept_probe(&key, root, rel, true) {
+        let clip = match self.kept_probe(&key, root, rel, want) {
             Some(c) => c,
             None => match media::probe(path, root, rel, key.clone()) {
                 Ok(c) => {
@@ -550,16 +585,16 @@ impl Library {
         Some((key, clip))
     }
 
-    /// The probe kept for `key`, as the clip at `rel` in folder `root`. `current`: only one as this server probes
-    /// (`media::PROBE`), and not one whose colour couldn't be told (the classifier may have learned it since, as an
-    /// iPhone's SDR ProRes, once taken for unknown); else any, for a clip known before its film is looked at again.
-    fn kept_probe(&self, key: &str, root: usize, rel: &str, current: bool) -> Option<Clip> {
+    /// The probe kept for `key`, as the clip at `rel` in folder `root`, if it is one `want` takes.
+    fn kept_probe(&self, key: &str, root: usize, rel: &str, want: Want) -> Option<Clip> {
         let cache = self.cache.join("probe").join(format!("{key}.json"));
         let mut c = std::fs::read(&cache)
             .ok()
             .and_then(|b| serde_json::from_slice::<Clip>(&b).ok())
-            .filter(|c| {
-                !current || (c.colour != media::Colour::Unknown && c.probed == media::PROBE)
+            .filter(|c| match want {
+                Want::Any => true,
+                Want::Known => c.colour != media::Colour::Unknown,
+                Want::Current => c.colour != media::Colour::Unknown && c.probed == media::PROBE,
             })?;
         (c.root, c.rel) = (root, rel.to_string());
         c.name = rel.rsplit('/').next().unwrap_or(rel).to_string();
@@ -576,8 +611,26 @@ impl Library {
     }
 }
 
+/// Which kept probes a look takes instead of reading the film again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Want {
+    /// Any: a clip known before its film is looked at again (a server started).
+    Any,
+    /// Any version, but not one whose colour couldn't be told (the classifier may have learned it since, as an
+    /// iPhone's SDR ProRes, once taken for unknown): a scan, which must not read every film again because a
+    /// newer probe would tell a little more.
+    Known,
+    /// Only one as this server probes (`media::PROBE`), colour told: a folder opened, a few films read for all
+    /// there is to know.
+    Current,
+}
+
 /// A clip as it is read: what is worked out each time, not kept with its probe (one kept from before had none).
 fn ready(mut c: Clip) -> Clip {
+    if c.make.is_none() && c.probed < media::PROBE {
+        // A probe from before the make was read: what the camera's model tells, until the film is read again.
+        c.make = media::make_of_model(c.camera.as_deref());
+    }
     c.upright = c.flag_turns();
     c.tags = c.tags();
     c
@@ -783,6 +836,53 @@ mod tests {
         let again = Library::new(vec![films], cache).unwrap();
         again.scan().unwrap();
         assert_eq!(again.list()[0].colour, media::Colour::Sdr);
+    }
+
+    /// A scan doesn't read a film again because a newer probe would tell more (here, the make): it takes the
+    /// probe it has, the make told by the model. Opening the film's folder reads it again for all of it. A scan
+    /// turned off stops, and forgets nothing.
+    #[test]
+    fn a_scan_keeps_older_probes_and_stops_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        std::fs::create_dir_all(&films).unwrap();
+        let Some(made) =
+            crate::ffmpeg::tests::make_clip(dir.path(), "made.mp4", media::Colour::Sdr, 1)
+        else {
+            return;
+        };
+        std::fs::rename(made, films.join("one.mp4")).unwrap();
+        let cache = dir.path().join("cache");
+        let lib = Library::new(vec![films.clone()], cache.clone()).unwrap();
+        lib.scan().unwrap();
+        let key = lib.list()[0].key.clone();
+        // As the first probe left it: no make, no version.
+        let probe = cache.join("probe").join(format!("{key}.json"));
+        let mut cached: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&probe).unwrap()).unwrap();
+        cached["camera"] = "iPhone 12".into();
+        cached.as_object_mut().unwrap().remove("make");
+        cached.as_object_mut().unwrap().remove("probed");
+        let old = serde_json::to_vec(&cached).unwrap();
+        std::fs::write(&probe, &old).unwrap();
+
+        let again = Library::new(vec![films.clone()], cache).unwrap();
+        again.scan().unwrap();
+        let clip = again.get(&key).unwrap();
+        assert_eq!((clip.probed, clip.make.as_deref()), (0, Some("Apple")));
+        assert_eq!(std::fs::read(&probe).unwrap(), old, "not read again");
+        assert!(again.since_scan().is_some());
+
+        again.look_at_dir(0, "").unwrap().unwrap();
+        assert_eq!(again.get(&key).unwrap().probed, media::PROBE);
+
+        // Stopped before it began: nothing looked at, and nothing forgotten.
+        let files = vec![(0, "one.mp4".to_string(), films.join("one.mp4"))];
+        again.stop_scan();
+        assert_eq!(again.look_at(&files, true).unwrap(), 0);
+        assert_eq!(again.known(), 1);
+        again.keep_scanning();
+        assert_eq!(again.look_at(&files, true).unwrap(), 1);
     }
 
     #[test]

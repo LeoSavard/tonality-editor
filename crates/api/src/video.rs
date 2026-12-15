@@ -146,8 +146,9 @@ pub(crate) fn start(app: &Arc<App>) {
 /// `GET /api/video/library`: the choice, how many clips are known, the scan under way, and the folders by name.
 pub async fn library_get(State(app): State<Arc<App>>) -> Response {
     let choice = library_choice(&app).await;
-    if choice.scan {
-        // Looked through again each time the page asks: films that arrived since join.
+    // Looked through again when the page asks, at most every `RESCAN`: films that arrived since join. A scan
+    // reads only new or changed films, but walking thousands of them on every poll is no way to wait.
+    if choice.scan && app.video.since_scan().is_none_or(|d| d >= RESCAN) {
         scan_in_background(&app);
     }
     Json(json!({
@@ -159,7 +160,11 @@ pub async fn library_get(State(app): State<Arc<App>>) -> Response {
     .into_response()
 }
 
-/// `PUT /api/video/library` `{ scan }`: the choice kept; turned on, a scan starts.
+/// How often the page asking starts a scan again (`library_get`).
+const RESCAN: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// `PUT /api/video/library` `{ scan }`: the choice kept; turned on, a scan starts, and turned off, the scan under
+/// way stops (what it found stays known).
 pub async fn library_put(
     State(app): State<Arc<App>>,
     Json(choice): Json<LibraryChoice>,
@@ -168,7 +173,10 @@ pub async fn library_put(
         return crate::internal(e);
     }
     if choice.scan {
+        app.video.keep_scanning();
         scan_in_background(&app);
+    } else {
+        app.video.stop_scan();
     }
     library_get(State(app)).await
 }
