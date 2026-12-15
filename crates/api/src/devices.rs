@@ -68,6 +68,10 @@ pub struct DevicesConfig {
     pub footage_limit: u64,
     /// Gigabytes the videos folder's disk keeps free: a file that would leave less is refused before it is sent.
     pub videos_reserve: u64,
+    /// Gigabytes the phone's footage may take in the videos folder, its takes' folders counted whole (with what is
+    /// developed there); 0 for no allowance but the disk's. Needed where the folder is a Docker volume of its own,
+    /// which has no size of its own to stop at.
+    pub videos_quota: u64,
 }
 
 impl Default for DevicesConfig {
@@ -82,6 +86,7 @@ impl Default for DevicesConfig {
             videos_month_locale: "en".into(),
             footage_limit: 256,
             videos_reserve: 20,
+            videos_quota: 0,
         }
     }
 }
@@ -742,7 +747,7 @@ pub async fn capabilities(
             "device": c.device_limit << 20,
             "keepDays": c.keep_days,
         },
-        "footage": crate::footage::capabilities(&app),
+        "footage": crate::footage::capabilities(&app).await,
         // The phone's video work this server takes (module `video`); absent without it.
         "video": video_capabilities(&app),
     }))
@@ -940,6 +945,91 @@ mod tests {
             .unwrap()
     }
 
+    /// With an allowance, the phone's footage already here counts (its takes found by their `mosaic.json`), the
+    /// phone is told what is left, and a file that would go past it is refused before it is sent.
+    #[tokio::test]
+    async fn footage_past_its_allowance_is_refused() {
+        use crate::footage;
+        let tmp = tempfile::tempdir().unwrap();
+        let videos = tmp.path().join("videos");
+        let earlier = videos.join("2026/2026-12-01/run-20261201-090000/take-01");
+        std::fs::create_dir_all(&earlier).unwrap();
+        std::fs::write(earlier.join("mosaic.json"), "{}").unwrap();
+        // Two gigabytes, sparse: counted as the phone's, taking no room.
+        std::fs::File::create(earlier.join("mosaic.mosaic"))
+            .unwrap()
+            .set_len(2 << 30)
+            .unwrap();
+        // A film of the library's own, not a take: not counted.
+        std::fs::write(videos.join("2026/clip.mov"), vec![0u8; 1000]).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        config.devices.videos_quota = 3;
+        let app = App::new(config).unwrap();
+        let routes = Router::new()
+            .route("/api/devices/pairings", axum::routing::post(make_pairing))
+            .route(PAIR, axum::routing::post(pair))
+            .route("/api/device/capabilities", get(capabilities))
+            .route(
+                "/api/device/footage/uploads",
+                axum::routing::post(footage::start),
+            )
+            .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+            .with_state(app.clone());
+        let code = code(&routes).await;
+        let token = json(paired(&routes, &code).await).await["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let caps = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "GET",
+                    "/api/device/capabilities",
+                    Some(&token),
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let space = &caps["footage"]["space"];
+        assert_eq!(space["quota"], 3u64 << 30);
+        assert_eq!(
+            space["used"],
+            (2u64 << 30) + 2,
+            "the take whole, and nothing else"
+        );
+        assert_eq!(space["left"], (1u64 << 30) - 2);
+
+        let upload = |size: u64| {
+            request(
+                "POST",
+                "/api/device/footage/uploads",
+                Some(&token),
+                Some(serde_json::json!({
+                    "take": "run-20261215-100000/take-01", "name": "mosaic.mosaic", "size": size,
+                    "sha256": "0".repeat(64), "day": "2026-12-15",
+                })),
+            )
+        };
+        let resp = routes.clone().oneshot(upload(2 << 30)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::INSUFFICIENT_STORAGE);
+        let why = String::from_utf8(
+            axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(why.contains("videos_quota"), "{why}");
+        let resp = routes.clone().oneshot(upload(1000)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED, "what fits is taken");
+    }
+
     #[tokio::test]
     async fn footage_arrives_in_pieces_resumes_and_is_filed_by_day_and_take() {
         use crate::footage;
@@ -987,6 +1077,11 @@ mod tests {
         )
         .await;
         assert_eq!(caps["footage"]["videos"], true);
+        assert_eq!(
+            caps["footage"]["space"]["quota"], 0,
+            "no allowance but the disk's"
+        );
+        assert!(caps["footage"]["space"]["left"].as_u64().unwrap() > 0);
 
         let file: Vec<u8> = (0..100_000u32).map(|i| (i * 7 % 251) as u8).collect();
         let sha = hex::encode(Sha256::digest(&file));

@@ -208,6 +208,27 @@ check "footage, --config: a configuration without it is pointed out" has "$work/
 printf '\n[devices]\nvideos = "/videos"\n' >> "$work/vid-cfg/tonality.toml"
 run "$work/vid-cfg" '' --print || { cat "$work/err"; exit 1; }
 check "footage, --config: one that names it, not" lacks "$work/err" 'set videos = "/videos"'
+check "footage: a folder's allowance is none unless given" lacks "$work/vid/tonality.toml" 'videos_quota'
+
+# Footage in a Docker volume of its own: mounted and declared, with the allowance it needs, which must be more than 0.
+run "$work/vid-vol" '' --modules devices "${answers[@]}" --set videos=volume --set videos_quota=500 \
+  --set heif=0 --set browser_raw=1 --set project=t-vid-vol --print || { cat "$work/err"; exit 1; }
+check "footage, volume: mounted" has "$work/vid-vol/compose.yaml" '- videos:/videos'
+check "footage, volume: declared" grep -q '^  videos: {}$' "$work/vid-vol/compose.yaml"
+check "footage, volume: its allowance" grep -q '^videos_quota = 500$' "$work/vid-vol/tonality.toml"
+check "footage, volume: remembered" [ "$(setting "$work/vid-vol" videos)" = volume ]
+if run "$work/vid-vol0" $'0\n' --modules devices "${answers[@]}" --set videos=volume --set heif=0 --set browser_raw=1 \
+  --set project=t-vid-vol0 --print; then check "footage, volume: no allowance is refused" false
+else check "footage, volume: no allowance is refused" has "$work/err" 'more than 0'; fi
+run "$work/vid-quota" '' --modules devices "${answers[@]}" --set "videos=$work/videos" --set videos_quota=200 \
+  --set heif=0 --set browser_raw=1 --set project=t-vid-quota --print || { cat "$work/err"; exit 1; }
+check "footage: a folder's allowance when given" grep -q '^videos_quota = 200$' "$work/vid-quota/tonality.toml"
+mkdir -p "$work/vid-cfg-vol"
+printf '[[roots]]\nname = "a"\nmount = "/photos/a"\n\n[devices]\nvideos = "/videos"\n' > "$work/vid-cfg-vol/tonality.toml"
+run "$work/vid-cfg-vol" '' --modules devices --config "$work/vid-cfg-vol/tonality.toml" "${answers[@]}" \
+  --set "mount_0=$work/photos/a" --set videos=volume --set heif=0 --set browser_raw=1 --set project=t-vid-cfg-vol \
+  --print || { cat "$work/err"; exit 1; }
+check "footage, --config, volume: a configuration without an allowance is pointed out" has "$work/err" 'set videos_quota'
 
 # --config with the configuration where a generated tonality.toml would go: kept, used as it is.
 mkdir -p "$work/cfg"

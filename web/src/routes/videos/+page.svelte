@@ -9,6 +9,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import { goto } from '$app/navigation';
 	import { HttpError } from '$lib/api';
+	import FootageSpace from '$lib/modules/devices/FootageSpace.svelte';
 	import * as timelines from '$lib/modules/video/timeline';
 	import ClipBrowser from '$lib/modules/video/ClipBrowser.svelte';
 	import { clock, develop, developedFile, follow, library as loadLibrary, setScan, takes as loadTakes, type Codec, type DevelopSize, type Library, type RenderEvent, type Take } from '$lib/modules/video/video';
@@ -108,6 +109,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 <main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
 	<a href="/" class="inline-flex min-h-control items-center text-sm text-fg-2">← Tonalité</a>
 	<h1 class="mt-3 text-xl">Videos</h1>
+	<FootageSpace class="mt-1" />
 	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
 
 	{#if takes?.length}

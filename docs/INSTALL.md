@@ -348,15 +348,25 @@ videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
 videos_month_locale = "en"  # the language of {{MMMM}}
 footage_limit = 256       # the largest file, in GB
 videos_reserve = 20       # GB the disk keeps free: a file that would leave less is refused before it is sent
+videos_quota = 500        # GB the phone's footage may take here, its takes' folders counted whole; 0 (unset): no
+                          # allowance but the disk's. Needed for a volume of its own, which has no size to stop at.
 ```
+
+The room left is shown where it matters: on the Videos page and in Settings → Devices ("Phone footage: 120 GB used
+of the 500 GB it may take here · 380 GB left"), and to the phone before it sends, which is refused a take that
+would go past the allowance.
 
 Each file arrives in 64 MB pieces that resume where they stopped, is checked against its SHA-256 and only then
 moved into place. Tonalité never opens these files; Tonalité NLE's server reads the folder. Without `videos`, the
 phone is told this server takes no footage.
 
 With `./install`, module Devices asks for the videos folder (or `--set videos=/srv/videos`), mounts it read-write at
-`/videos` and names it in the configuration it writes, with the template asked after it (`--set videos_template=…`).
-With `--config`, the configuration is yours: add `videos = "/videos"` under `[devices]`, as the installer reminds you.
+`/videos` and names it in the configuration it writes, with the template and the allowance asked after it (`--set
+videos_template=…`, `--set videos_quota=…`, 0 for none). With Immich, give the folder Immich's external library
+scans, with Immich's storage template, and the phone's takes are filed beside its videos. Without a folder to give,
+`volume` (`--set videos=volume`) keeps the footage in a Docker volume of its own, `videos`; the allowance is then
+required. With `--config`, the configuration is yours: add `videos = "/videos"` under `[devices]` (and
+`videos_quota` for a volume), as the installer reminds you.
 
 ## What each way needs
 

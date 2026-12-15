@@ -195,7 +195,14 @@ the same token, the same prefix and its limits.
   the file is filed; a file that does not match is thrown away, never filed. Until then it waits in
   `<videos>/.incoming/`, on the same disk, so filing it is a rename.
 - **Room:** a file larger than `footage_limit` (256 GB) is refused, and so is one that would leave the disk with
-  less than `videos_reserve` (20 GB) free, before a byte is sent.
+  less than `videos_reserve` (20 GB) free, or take the phone's footage past `videos_quota` (when set), before a
+  byte is sent: `507`, saying how much is used and what the file needs.
+- **The allowance** counts the phone's takes' folders whole (what the server develops there included) and what is
+  arriving in `.incoming`. The takes are those footage was filed in, recorded as it is; those sent before the record
+  began are found once by their `mosaic.json`. Counted at most once a minute, and again after each file is filed.
+  `GET /api/devices/footage` gives it to the web (the Videos page, Settings → Devices), and capabilities to the
+  phone, as `{ free, quota, used, left }` in bytes: `free` the disk's room less the reserve, `quota` 0 for none,
+  `left` what can still be sent, the lesser of the two.
 - **Already there:** a file filed under the same take and name with the same size is answered as done; one of
   another size is a conflict, never overwritten.
 
@@ -207,8 +214,8 @@ the same token, the same prefix and its limits.
 | DELETE | `/api/device/footage/uploads/{id}` | Give up an upload: what arrived is removed |
 | GET | `/api/device/footage/take?day=…&take=…` | The files of a take filed here, with their sizes |
 
-`/api/device/capabilities` says whether this server takes footage (`footage.videos`), the largest file and the piece
-size. A device sees only its own uploads. The intake never opens the files: no probe, no proxy, no sidecar. What the
+`/api/device/capabilities` says whether this server takes footage (`footage.videos`), the largest file, the piece
+size, and the room left (`footage.space`, as above), so the phone can say so before it sends. A device sees only its own uploads. The intake never opens the files: no probe, no proxy, no sidecar. What the
 video module reads of a filed take afterwards (its developed film as a clip; the depth maps the phone recorded beside
 it, `tonality_video::depth`) is docs/VIDEO.md's.
 

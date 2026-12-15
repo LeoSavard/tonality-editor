@@ -200,6 +200,11 @@ check_dirs() {
   done
 }
 check_dir_or_none() { [[ -z "$1" ]] || check_dirs "$1"; }
+# The videos folder: a folder of this machine, `volume` (a Docker volume of its own), or none.
+check_videos() { [[ -z "$1" || "$1" == volume ]] || check_dirs "$1"; }
+# Gigabytes the phone's footage may take: 0 for none but the disk's, or (`positive`) more than 0.
+check_gb() { [[ "$1" =~ ^[0-9]+$ ]] || { say "  A number of gigabytes."; return 1; }; }
+check_gb_positive() { [[ "$1" =~ ^[0-9]+$ && "$1" -gt 0 ]] || { say "  A number of gigabytes, more than 0: a volume has no size of its own to stop at."; return 1; }; }
 # The photo folders: at least one, or none where module `video` is in (a server of films alone).
 check_photo_dirs() { [[ -z "$1" ]] && in_list video "${S[modules]}" && return 0; check_dirs "$1"; }
 # One of the photo folders just given, or none (module `intake`: the folder uploads go into).
@@ -430,7 +435,8 @@ questions() {
   # The folder whose owner is the default account: the first photo folder, else (films alone) the films'.
   local first_photo="${S[photos]%%:*}" mounts="${S[mounts]:-}" films="${S[films]:-}"
   [[ -n "$first_photo" ]] || first_photo="${mounts%%:*}"
-  [[ -n "$first_photo" ]] || first_photo="${S[videos]:-${films%%:*}}"
+  [[ -n "$first_photo" || "${S[videos]:-}" != /* ]] || first_photo="${S[videos]}"
+  [[ -n "$first_photo" ]] || first_photo="${films%%:*}"
   [[ -z "${S[photos]}${S[mounts]:-}" ]] || yes_no read_only "Mount the photo folders read-only? Edits then can't be saved beside the photos" "${S[read_only]:-0}"
   ask user "The account that owns the photos, UID:GID (edits are saved as .xmp beside them)" \
     "${S[user]:-$(owner_of "$first_photo")}" check_user
@@ -458,12 +464,18 @@ questions() {
   fi
   if in_list devices "${S[modules]}"; then
     say ""
-    ask videos "The videos folder: takes from the phone's camera are filed in it, read-write (none: no footage)" \
-      "${S[videos]:-}" check_dir_or_none
+    ask videos "The videos folder: takes from the phone's camera are filed in it, read-write (volume: a Docker volume of its own; none: no footage)" \
+      "${S[videos]:-}" check_videos
     if [[ -n "${S[videos]}" && -z "${S[config]:-}" ]]; then
       local by_day='{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}'
       ask videos_template "How a day's takes are filed in it, as a storage template ({{y}}/{{MM}}.{{MMMM}}/… for by month)" \
         "${S[videos_template]:-$by_day}" ok
+      if [[ "${S[videos]}" == volume ]]; then
+        ask videos_quota "The most the phone's footage may take in it, in GB" "${S[videos_quota]:-}" check_gb_positive
+      else
+        ask videos_quota "The most the phone's footage may take in it, in GB (0: as much as the disk has)" \
+          "${S[videos_quota]:-0}" check_gb
+      fi
     fi
   fi
   if in_list video "${S[modules]}"; then
@@ -558,6 +570,7 @@ write_toml() {
       echo "[devices]"
       echo "videos = \"/videos\""
       [[ -n "${S[videos_template]:-}" ]] && echo "videos_template = $(quoted "${S[videos_template]}")"
+      [[ "${S[videos_quota]:-0}" =~ ^[1-9][0-9]*$ ]] && echo "videos_quota = ${S[videos_quota]}"
     fi
     if in_list video "${S[modules]}" && [[ -n "${S[films]:-}" ]]; then
       echo ""
@@ -589,6 +602,10 @@ videos_configured() {
   if [[ -n "${S[config]:-}" ]] && in_list devices "${S[modules]}" && [[ -n "${S[videos]:-}" ]] \
     && [[ "$(config_videos "${S[config]}")" != /videos ]]; then
     say "The videos folder is mounted at /videos: set videos = \"/videos\" under [devices] in ${S[config]}, or no footage is taken."
+  fi
+  if [[ -n "${S[config]:-}" ]] && in_list devices "${S[modules]}" && [[ "${S[videos]:-}" == volume ]] \
+    && ! grep -q '^[[:space:]]*videos_quota[[:space:]]*=' "${S[config]}"; then
+    say "The videos folder is a volume, which has no size of its own: set videos_quota (in GB) under [devices] in ${S[config]}."
   fi
   if [[ -n "${S[config]:-}" ]] && in_list video "${S[modules]}" && [[ -n "${S[films]:-}" ]]; then
     say "The folders of films are mounted at $(film_mounts | paste -sd' ' -): name them in folders = [...] under [video] in ${S[config]}."
@@ -626,7 +643,9 @@ write_compose() {
     if [[ -n "${S[add_ons]:-}" ]]; then
       echo "      - $(quoted "$dir/addons:/addons:ro")    # the add-ons this server built (./install --add-on)"
     fi
-    if in_list devices "${S[modules]}" && [[ -n "${S[videos]:-}" ]]; then
+    if in_list devices "${S[modules]}" && [[ "${S[videos]:-}" == volume ]]; then
+      echo "      - videos:/videos               # the videos folder, a volume of its own: takes from the phone"
+    elif in_list devices "${S[modules]}" && [[ -n "${S[videos]:-}" ]]; then
       echo "      - $(quoted "${S[videos]}:/videos")    # the videos folder: takes from the phone, read-write"
     fi
     if in_list video "${S[modules]}" && [[ -n "${S[films]:-}" ]]; then
@@ -682,6 +701,9 @@ write_compose() {
     echo "volumes:"
     echo "  cache: {}"
     echo "  state: {}"
+    if in_list devices "${S[modules]}" && [[ "${S[videos]:-}" == volume ]]; then
+      echo "  videos: {}"
+    fi
     if in_list immich "${S[modules]}" && [[ -n "${S[immich_network]:-}" ]]; then
       echo ""
       echo "networks:"
@@ -873,7 +895,7 @@ else
     v="${preset[$k]}"; [[ "$v" == - ]] && v=""
     case "$k" in
       port) check_port "$v" ;; gpu) check_gpu "$v" ;; user) check_user "$v" ;; photos) check_photo_dirs "$v" ;;
-      address) check_address "$v" ;; videos|films) check_dir_or_none "$v" ;; prores_raw) check_source_or_none "$v" ;; project) die "The project's name is pinned (${S[project]}): it names the volumes." ;;
+      address) check_address "$v" ;; videos) check_videos "$v" ;; films) check_dir_or_none "$v" ;; prores_raw) check_source_or_none "$v" ;; project) die "The project's name is pinned (${S[project]}): it names the volumes." ;;
     esac || die "--set $k=${preset[$k]}: not a usable answer."
     S[$k]="$v"
   done

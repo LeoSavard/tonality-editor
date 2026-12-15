@@ -161,14 +161,15 @@ LABEL org.opencontainers.image.title="Tonalité" \
       org.opencontainers.image.version="${VERSION}"
 # libEGL, libXext and libX11 are needed by NVIDIA's Vulkan driver inside containers; mesa-vulkan-drivers is
 # the open driver for Intel and AMD GPUs (pass /dev/dri) and the software renderer when there is no GPU.
-# /cache, /state and /photos exist in the image, owned by the user Tonalité runs as: Docker takes a fresh
-# volume's ownership from the image's directory at that path, and a root-owned one could not be written.
+# /cache, /state, /photos and /videos exist in the image, owned by the user Tonalité runs as: Docker takes a
+# fresh volume's ownership from the image's directory at that path, and a root-owned one could not be written
+# (/videos is a volume of its own where the installer is told `videos=volume`).
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libvulkan1 mesa-vulkan-drivers libegl1 libxext6 libx11-6 libgomp1 libjpeg62-turbo zlib1g \
       libimage-exiftool-perl ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 1000 --create-home tonality \
- && mkdir -p /cache /state /photos && chown tonality:tonality /cache /state /photos
+ && mkdir -p /cache /state /photos /videos && chown tonality:tonality /cache /state /photos /videos
 
 # Opt-in HEIC support, off in the published image. Every HEIF decoder worth having is LGPL (libheif), which
 # an Apache-2.0 image can't link, and HEVC carries patent-pool royalties regardless of the decoder's copyright

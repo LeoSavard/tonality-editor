@@ -5,6 +5,7 @@ and a way to remove it, and Connect a phone, which shows a pairing code as a QR 
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
+	import FootageSpace from './FootageSpace.svelte';
 
 	/** Mirrors `tonality_api::devices::Listed`. */
 	type Device = { id: string; name: string; pairedAt: string; lastUsed: string | null; grants: string[] };
@@ -93,6 +94,7 @@ and a way to remove it, and Connect a phone, which shows a pairing code as a QR 
 		phone's library; the phone sends a copy for that work, and nothing is written into this server's folders. A device allowed to open this
 		server's library also browses and edits its photos and films, on proxies, as here: the edits are the same ones, kept beside the files.
 	</p>
+	<FootageSpace class="mt-2" />
 	{#if devices?.length}
 		<ul class="mt-3 grid gap-2" aria-label="Paired devices">
 			{#each devices as d (d.id)}
