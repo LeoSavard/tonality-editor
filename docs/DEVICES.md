@@ -46,6 +46,7 @@ grant, behind the token as everything under the prefix.
 | GET | `/api/device/library/folders` | `/api/folders` |
 | GET | `/api/device/library/folders/{root}/list?dir=` | `/api/folders/{root}/list` |
 | POST | `/api/device/library/folders/{root}/open` `{ path }` | `/api/folders/{root}/open`: `{ key }`, and the photo joins Recent |
+| GET | `/api/device/library/folders/{root}/thumb?path=&longEdge=` | `/api/folders/{root}/thumb`: a photo found by browsing as a tile (at most 256), without opening it |
 | GET | `/api/device/library/recent` | `/api/recent` |
 | GET | `/api/device/library/assets/{key}/meta` | `/api/assets/{key}/meta` |
 | GET | `/api/device/library/assets/{key}/proxy?long_edge=` | `/api/assets/{key}/proxy`: RGBA16F, compressed as `Accept-Encoding` asks (br, gzip; zstd only when asked) |

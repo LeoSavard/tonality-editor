@@ -137,9 +137,18 @@ impl App {
         &self,
         path: &std::path::Path,
     ) -> reqwest::Result<reqwest::Response> {
+        self.ingest_for(path, true).await
+    }
+
+    /// `ingest`; `warm` false for a photo only shown as a tile, whose editor's proxy isn't built ahead.
+    pub(crate) async fn ingest_for(
+        &self,
+        path: &std::path::Path,
+        warm: bool,
+    ) -> reqwest::Result<reqwest::Response> {
         self.http
             .post(self.worker("/v1/ingest"))
-            .json(&serde_json::json!({ "path": path }))
+            .json(&serde_json::json!({ "path": path, "warm": warm }))
             .send()
             .await
     }
@@ -230,18 +239,10 @@ pub(crate) async fn admit(
     path: std::path::PathBuf,
     file_name: String,
 ) -> Result<String> {
-    let resp = app.ingest(&path).await?;
-    if !resp.status().is_success() {
-        anyhow::bail!("{}", resp.text().await.unwrap_or_default());
-    }
-    let meta: serde_json::Value = resp.json().await?;
-    let key = meta["assetKey"].as_str().unwrap_or_default().to_string();
-    let rec = AssetRecord { path, file_name };
-    app.store.put("assets", &key, &rec).await?;
-    crate::person::admitted(app, &key).await;
+    let key = admit_for(app, path, file_name.clone(), true).await?;
     let item = RecentItem {
         asset_key: key.clone(),
-        file_name: rec.file_name,
+        file_name,
         opened_at: tonality_xmp::utc_now(),
     };
     app.store
@@ -253,6 +254,27 @@ pub(crate) async fn admit(
             d
         })
         .await?;
+    Ok(key)
+}
+
+/// A photo known by its key, for the person asking, without being opened: not in Recent. `warm`: its editor's
+/// proxy built ahead, as a photo opened wants.
+pub(crate) async fn admit_for(
+    app: &Arc<App>,
+    path: std::path::PathBuf,
+    file_name: String,
+    warm: bool,
+) -> Result<String> {
+    let resp = app.ingest_for(&path, warm).await?;
+    if !resp.status().is_success() {
+        anyhow::bail!("{}", resp.text().await.unwrap_or_default());
+    }
+    let meta: serde_json::Value = resp.json().await?;
+    let key = meta["assetKey"].as_str().unwrap_or_default().to_string();
+    anyhow::ensure!(!key.is_empty(), "the worker gave no key");
+    let rec = AssetRecord { path, file_name };
+    app.store.put("assets", &key, &rec).await?;
+    crate::person::admitted(app, &key).await;
     Ok(key)
 }
 
@@ -467,13 +489,32 @@ async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response
     }
     #[cfg(not(feature = "immich"))]
     let _ = for_copy;
+    let mut out = render_thumb(&app, &key, &rec.path, &edit, THUMB_EDGE).await;
+    if out.status().is_success() {
+        out.headers_mut().insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("private, max-age=3600"),
+        );
+    }
+    out
+}
+
+/// A photo the worker knows rendered through `edit` at `edge`, as JPEG; the grey tile for an edit this install
+/// can't render completely.
+pub(crate) async fn render_thumb(
+    app: &App,
+    key: &str,
+    path: &std::path::Path,
+    edit: &EditParams,
+    edge: u32,
+) -> Response {
     let req = serde_json::json!({
         "key": key,
-        "path": rec.path,
+        "path": path,
         "edit": edit,
-        "longEdge": THUMB_EDGE,
+        "longEdge": edge,
     });
-    let mut out = relay(
+    let out = relay(
         app.http
             .post(app.worker("/v1/preview"))
             .json(&req)
@@ -492,12 +533,6 @@ async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response
             INCOMPLETE_THUMB,
         )
             .into_response();
-    }
-    if out.status().is_success() {
-        out.headers_mut().insert(
-            header::CACHE_CONTROL,
-            header::HeaderValue::from_static("private, max-age=3600"),
-        );
     }
     out
 }
@@ -1389,6 +1424,7 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
             "/api/folders/{root}/open",
             axum::routing::post(folders::open),
         )
+        .route("/api/folders/{root}/thumb", get(folders::thumb))
         .route("/open", get(folders::open_path))
         .route("/api/presets", get(presets::list).post(presets::create))
         .route("/api/presets/{id}", axum::routing::delete(presets::remove))
@@ -1481,6 +1517,7 @@ fn device_library() -> Router<Arc<App>> {
         .route(&format!("{AT}/folders"), get(folders::roots))
         .route(&format!("{AT}/folders/{{root}}/list"), get(folders::list))
         .route(&format!("{AT}/folders/{{root}}/open"), post(folders::open))
+        .route(&format!("{AT}/folders/{{root}}/thumb"), get(folders::thumb))
         .route(&format!("{AT}/recent"), get(recent))
         .route(&format!("{AT}/assets/{{key}}/meta"), get(meta))
         .route(&format!("{AT}/assets/{{key}}/proxy"), get(proxy))

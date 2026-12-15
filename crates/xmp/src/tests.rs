@@ -759,6 +759,36 @@ mod history {
             Some(conflict.theirs.as_str())
         );
         assert_eq!(h.edit_of(&h.head).unwrap(), saturated(ev(0.5), 10.0));
+
+        // Sent again (the answer was lost): nothing new, and the same answer.
+        let count = h.nodes.len();
+        let again = h
+            .commit(
+                &Commit {
+                    edit: &saturated(ev(0.5), 10.0),
+                    base: &conflict.theirs,
+                    checkpoint: false,
+                    session: Some("desk"),
+                    user: None,
+                    resolves: Some(&conflict.yours),
+                },
+                &[],
+            )
+            .unwrap();
+        assert_eq!(h.nodes.len(), count, "no duplicate");
+        assert_eq!(again.merged.unwrap(), merged);
+    }
+
+    /// A save sent again after its answer was lost adds nothing.
+    #[test]
+    fn a_save_sent_again_adds_nothing() {
+        let mut h = History::begin(&EditParams::default());
+        let first = save_as(&mut h, &ev(1.0), ORIGINAL, "phone");
+        let count = h.nodes.len();
+        let again = save_as(&mut h, &ev(1.0), ORIGINAL, "phone");
+        assert_eq!(h.nodes.len(), count);
+        assert_eq!(again.head, first.head);
+        assert!(!again.forked && again.merged.is_none() && again.conflict.is_none());
     }
 
     /// A clash reads as the setting the editor shows: temperature on one side and tint on the other are one

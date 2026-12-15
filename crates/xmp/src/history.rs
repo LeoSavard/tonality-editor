@@ -555,6 +555,23 @@ impl History {
             return Ok(plain(self.head.clone()));
         }
 
+        // The head already is this edit: a save sent again (a retry after a dropped answer, a resolve resent).
+        // Nothing is added; the answer is the one the first time gave, as far as it can be told.
+        if c.base != self.head && self.node(&self.head).is_some_and(|h| h.etag == etag) {
+            let head = self.node(&self.head).expect("checked");
+            let merged = match (&head.merged, &head.parent) {
+                (Some(other), Some(parent)) => Some(Merged {
+                    node: head.id.clone(),
+                    from: [parent.clone(), other.clone()],
+                }),
+                _ => None,
+            };
+            return Ok(Committed {
+                merged,
+                ..plain(self.head.clone())
+            });
+        }
+
         if c.base != self.head {
             return self.merge_in(c, kind, exported);
         }

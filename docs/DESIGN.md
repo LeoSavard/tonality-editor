@@ -1228,6 +1228,7 @@ whose originals it moves).
 | GET | `/api/recent` | Photos opened lately |
 | GET | `/api/folders`, `/api/folders/{root}/list?dir=` | The roots, and one folder's photos and subfolders |
 | POST | `/api/folders/{root}/open` | Admit a photo, `{ assetKey }` |
+| GET | `/api/folders/{root}/thumb?path=&longEdge=` | A photo found by browsing, as a tile (at most 256 px): as its edit renders it, or Immich's thumbnail where it isn't edited and Immich has it. Not opened (not in Recent), and only a tile-sized proxy is built (no editor's proxy ahead). An ETag of the photo and its edit, so an unchanged tile is a 304 |
 | GET | `/open?path=` | Admit by absolute path, `303` to the editor |
 | GET, POST, DELETE | `/api/presets`, `/api/presets/{id}` | Presets |
 | GET | `/api/assets/{key}/meta`, `camera`, `focus`, `thumb` | Metadata and colour model, the camera's own rendering, the AF point, a thumbnail |
