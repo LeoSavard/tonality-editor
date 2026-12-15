@@ -332,7 +332,7 @@ pub async fn still(
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if !clip.colour.renderable() {
+    if !renderable(&clip) {
         return unrenderable(&clip).into_response();
     }
     if !body.at.is_finite() {
@@ -603,10 +603,21 @@ pub(crate) fn encoding(body: &[u8]) -> Result<Codec, (StatusCode, String)> {
 
 /// Why `clip` can't be rendered: Apple Log without module `video-formats`, or ProRes RAW, which waits for the
 /// clean-room decoder.
+/// Whether this server renders `clip`: its colour, or ProRes RAW, which is developed into a film first (module
+/// `video-formats` and the decoder's program; the worker's `as_developed`).
+pub(crate) fn renderable(clip: &Clip) -> bool {
+    clip.colour.renderable()
+        || clip.colour == media::Colour::ProResRaw && tonality_video::ffmpeg::prores_raw()
+}
+
 pub(crate) fn unrenderable(clip: &Clip) -> (StatusCode, String) {
     let why = match clip.colour {
         media::Colour::AppleLog | media::Colour::AppleLog2 => {
             format!("{} footage needs module video-formats", clip.colour.label())
+        }
+        media::Colour::ProResRaw => {
+            "ProRes RAW footage needs module video-formats and this server's ProRes RAW decoder"
+                .into()
         }
         _ => format!("{} footage can't be rendered yet", clip.colour.label()),
     };
@@ -654,7 +665,7 @@ fn start_render(
     codec: Codec,
     files: &str,
 ) -> Result<Started, (StatusCode, String)> {
-    if !clip.colour.renderable() {
+    if !renderable(clip) {
         return Err(unrenderable(clip));
     }
     if let Some(refused) = unencodable(codec) {

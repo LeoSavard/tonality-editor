@@ -596,6 +596,163 @@ impl<'g> Developer<'g> {
     }
 }
 
+/// A Bayer mosaic of the sensor's own values developed at full size: ProRes RAW's frames, as its decoder program gives
+/// them (`crate::prores`). The same passes as a take's full size (`Developer`, `Size::Full`): the mosaic cropped to
+/// start on red, Tonalité's ingest on it (normalisation, highlight reconstruction, RCD) at the frame's own levels, and
+/// the HLG output through the frame's matrix and gain, RCD's border left out.
+pub struct SensorDeveloper<'g> {
+    gpu: &'g Gpu,
+    kernels: Kernels,
+    pub chroma: Chroma,
+    /// See `Developer::clip`.
+    pub clip: f32,
+    /// Stops of exposure on top of the camera's gain.
+    pub exposure: f32,
+    /// The sensor's frame, and where the first red sensel is in it (column, row).
+    pub sensor: [u32; 2],
+    pub red_at: [u32; 2],
+    developed: [u32; 2],
+    /// The picture written.
+    pub output: [u32; 2],
+    full: Full,
+    luma: wgpu::Texture,
+    chroma_plane: wgpu::Texture,
+    read_luma: Readback,
+    read_chroma: Readback,
+    /// The cropped mosaic, as the texture takes it.
+    staged: std::cell::RefCell<Vec<u8>>,
+}
+
+impl<'g> SensorDeveloper<'g> {
+    /// The develop of a `sensor`-sized mosaic whose first red sensel is at `red_at` (column, row; each 0 or 1).
+    pub fn new(gpu: &'g Gpu, sensor: [u32; 2], red_at: [u32; 2], chroma: Chroma) -> Result<Self> {
+        if red_at.iter().any(|&v| v > 1) {
+            bail!("red is at {red_at:?} of a 2 × 2 cell");
+        }
+        let developed = [
+            sensor[0].saturating_sub(red_at[0]) / 2 * 2,
+            sensor[1].saturating_sub(red_at[1]) / 2 * 2,
+        ];
+        let output = [
+            developed[0].saturating_sub(2 * BORDER) / 2 * 2,
+            developed[1].saturating_sub(2 * BORDER) / 2 * 2,
+        ];
+        if output[0] < 2 || output[1] < 2 {
+            bail!("a {} × {} mosaic is too small", sensor[0], sensor[1]);
+        }
+        let last = format!("hlg_{}", chroma.suffix());
+        let kernels = Kernels::new(gpu, &[last.as_str()])?;
+        let luma = gpu::texture(gpu, output[0], output[1], F::R32Uint);
+        let [cw, ch] = chroma.plane(output);
+        let chroma_plane = gpu::texture(gpu, cw, ch, F::Rg32Uint);
+        Ok(Self {
+            gpu,
+            kernels,
+            chroma,
+            clip: 0.98,
+            exposure: 0.0,
+            sensor,
+            red_at,
+            developed,
+            output,
+            full: Full {
+                sensels: gpu::upload(gpu, developed[0], developed[1], F::R32Uint),
+                ingest: tonality_engine::ingest::Ingest::new(gpu)?,
+            },
+            read_luma: Readback::new(gpu, &luma),
+            read_chroma: Readback::new(gpu, &chroma_plane),
+            luma,
+            chroma_plane,
+            staged: std::cell::RefCell::new(Vec::new()),
+        })
+    }
+
+    /// The bytes of a developed frame, in `chroma.pix_fmt()`.
+    pub fn output_bytes(&self) -> usize {
+        self.chroma.frame_bytes(self.output)
+    }
+
+    /// Develops one frame: `sensels` the sensor's values row by row (`sensor` in size), `black` and `white` their
+    /// levels, `frame` its gain and matrix (camera RGB, white-balanced, → XYZ); `out` receives the picture
+    /// (`output_bytes()` of `chroma.pix_fmt()`). It waits for the GPU.
+    pub fn develop(
+        &self,
+        sensels: &[u16],
+        black: f32,
+        white: f32,
+        frame: &MosaicFrame,
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
+        let [sw, sh] = self.sensor;
+        if sensels.len() != (sw * sh) as usize {
+            bail!(
+                "a frame of {} sensels, where the sensor has {} × {}",
+                sensels.len(),
+                sw,
+                sh
+            );
+        }
+        let gpu = self.gpu;
+        let [w, h] = self.developed;
+        {
+            let mut staged = self.staged.borrow_mut();
+            staged.clear();
+            staged.reserve(4 * (w * h) as usize);
+            for y in 0..h {
+                let row = ((y + self.red_at[1]) * sw + self.red_at[0]) as usize;
+                for &v in &sensels[row..row + w as usize] {
+                    staged.extend_from_slice(&u32::from(v).to_le_bytes());
+                }
+            }
+            gpu::fill(gpu, &self.full.sensels, &staged);
+        }
+        let rgb = self.full.ingest.demosaic_texture(
+            gpu,
+            &tonality_engine::ingest::MosaicTexture {
+                texture: &self.full.sensels,
+                black: [black; 4],
+                white,
+                // R G / G2 B: the crop starts on red.
+                pattern: std::array::from_fn(|y| {
+                    std::array::from_fn(|x| [[0, 1], [3, 2]][y % 2][x % 2])
+                }),
+                period: 2,
+            },
+            [1.0; 3],
+            self.clip,
+        )?;
+        let o = OutputParams {
+            in_size: [rgb.width(), rgb.height()],
+            out_size: self.output,
+            origin: [BORDER; 2],
+            _pad: [0; 2],
+            to_output: to_output(&frame.matrix, frame.gain, self.exposure),
+        };
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        self.kernels
+            .get(&format!("hlg_{}", self.chroma.suffix()))
+            .dispatch(
+                gpu,
+                &mut enc,
+                &[bytes_of(&o)],
+                &[&view(&rgb), &view(&self.luma), &view(&self.chroma_plane)],
+                [self.output[0] / 2, self.output[1] / 2],
+            );
+        self.read_luma.copy(&mut enc, &self.luma);
+        self.read_chroma.copy(&mut enc, &self.chroma_plane);
+        gpu.queue.submit([enc.finish()]);
+        out.resize(self.output_bytes(), 0);
+        picture(
+            gpu,
+            &self.read_luma,
+            &self.read_chroma,
+            self.output,
+            self.chroma,
+            out,
+        )
+    }
+}
+
 /// A developed picture read back as ffmpeg's planar frame (`Chroma::pix_fmt`): the luma plane, Cb's, then Cr's.
 /// The kernels write 32-bit texels (the only unsigned ones every WGSL target can write) holding each 10-bit code in
 /// the top ten bits of sixteen, as the phone's buffers want it; here the code itself is kept.

@@ -454,7 +454,7 @@ pub(crate) fn start(
     let mut sent = Vec::new();
     for item in &t.items {
         let clip = &clips[&item.key];
-        if !clip.colour.renderable() {
+        if !super::renderable(clip) {
             let (status, why) = super::unrenderable(clip);
             return Err((status, format!("{}: {why}", clip.name)));
         }

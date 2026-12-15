@@ -193,6 +193,16 @@ pub async fn export_handler(
     let Some(kit) = w.gpu.clone() else {
         return crate::video::no_gpu();
     };
+    let mut req = req;
+    for clip in &mut req.clips {
+        if let Err(e) = crate::video::as_developed(&w, &mut clip.path, &mut clip.clip) {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("{}: {e:#}", clip.clip.name),
+            )
+                .into_response();
+        }
+    }
     if crate::outbox_dir(&w, &req.job_id).is_none()
         || req.file_name.contains('/')
         || req.file_name.starts_with('.')

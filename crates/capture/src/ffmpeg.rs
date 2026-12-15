@@ -326,7 +326,9 @@ pub enum Codec {
 pub struct Output {
     pub size: [u32; 2],
     pub chroma: Chroma,
+    /// The rate, `fps / fps_den` frames a second (`fps_den` 1 for a whole number).
     pub fps: u32,
+    pub fps_den: u32,
     /// Degrees clockwise a player turns the picture upright (the take's `rotation`).
     pub rotation: i32,
     pub codec: Codec,
@@ -473,7 +475,10 @@ impl Encoder {
                 "-video_size",
                 &format!("{}x{}", output.size[0], output.size[1]),
             ])
-            .args(["-framerate", &output.fps.to_string()]);
+            .args([
+                "-framerate",
+                &format!("{}/{}", output.fps, output.fps_den.max(1)),
+            ]);
         if output.hlg {
             cmd.args(HLG_TAGS);
         }
@@ -580,6 +585,7 @@ mod tests {
             size: [64, 64],
             chroma: Chroma::C420,
             fps: 30,
+            fps_den: 1,
             rotation: 0,
             codec: Codec::ProRes,
             mbit: 1.0,

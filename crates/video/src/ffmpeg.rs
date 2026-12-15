@@ -173,6 +173,20 @@ pub fn hevc() -> Option<Hevc> {
     })
 }
 
+/// Whether ProRes RAW can be developed here (docs/VIDEO.md, "ProRes RAW"): module `video-formats`, and the decoder's
+/// program, which this repository doesn't hold: `TONALITY_PRORES_RAW`, else `tonality-prores-raw` on the `PATH`.
+pub fn prores_raw() -> bool {
+    if !cfg!(feature = "formats") {
+        return false;
+    }
+    if let Some(p) = std::env::var_os("TONALITY_PRORES_RAW") {
+        return std::path::Path::new(&p).is_file();
+    }
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|d| d.join("tonality-prores-raw").is_file())
+    })
+}
+
 /// Whether ffmpeg is here and can encode AV1 (SVT-AV1): what module `video` needs to render.
 pub fn available() -> bool {
     Command::new(program())

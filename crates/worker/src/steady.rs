@@ -155,9 +155,12 @@ fn run(req: &SteadyRequest, outbox: &Path, tx: &Sender<Progress>) -> Result<Prog
 /// `POST /v1/video/steady`: the clip's shaking measured, its progress streamed as an export's, the steadying in the
 /// outbox as `steady.json`. On the CPU (and ffmpeg's decoding): no GPU needed, but one at a time with the GPU's work,
 /// as it reads every frame.
-pub async fn handler(State(w): State<Arc<Worker>>, Json(req): Json<SteadyRequest>) -> Response {
+pub async fn handler(State(w): State<Arc<Worker>>, Json(mut req): Json<SteadyRequest>) -> Response {
     if crate::outbox_dir(&w, &req.job_id).is_none() || !req.path.is_absolute() {
         return StatusCode::BAD_REQUEST.into_response();
+    }
+    if let Err(e) = crate::video::as_developed(&w, &mut req.path, &mut req.clip) {
+        return (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response();
     }
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Progress>();
     let w2 = w.clone();

@@ -174,6 +174,7 @@ pub fn develop_take(gpu: &Gpu, tools: &Tools, folder: &Path, options: &Options) 
         size: developer.output,
         chroma: options.chroma,
         fps: layout.plays_at(),
+        fps_den: 1,
         rotation: layout.rotation,
         codec: options.codec.clone(),
         mbit: options

@@ -320,8 +320,30 @@ as ffmpeg is, in a process of its own, so that the server links none of it:
 
 It decodes on the GPU where it can, else on the processor. On the owner's server the decoder takes 4224 × 3024 frames
 at about 130 a second on the GPU and 39 on the processor; the program adds each frame's copy back from the GPU and
-through the pipe. The server doesn't run it yet: until it does, such footage is listed and
-refused.
+through the pipe.
+
+**A ProRes RAW clip is developed once into a film**, and is that film from then on (with module `video-formats` and
+the program; `tonality_video::ffmpeg::prores_raw`):
+- **The develop** is a take's at full size (`tonality_capture::prores`, `develop::SensorDeveloper`): each frame's
+  sensels cropped to start on red, Tonalité's ingest on them at the frame's own levels (normalisation, highlight
+  reconstruction, RCD), and the HLG output through the frame's matrix (camera RGB, white-balanced, → XYZ: the
+  iPhone's and the Blackmagic app's frames arrive white-balanced; other factors are folded into the matrix) and its
+  gain, as a take's frame is. So a ProRes RAW clip and a take from the phone come out alike. RCD's border of three
+  sensels is left out, as a take's is.
+- **The film** is 10-bit HLG at the movie's own rate (a fraction, as its time scale says), HEVC on the GPU where the
+  worker encodes it (`.mov`, constant QP 18) or AV1 (`.mp4`, CRF 20), with the movie's sound, in the worker's cache
+  (`video/prores-raw/<key>`), never beside the movie: a folder of films is read only. A frame the decoder can't read
+  is the frame before it again, so the film keeps its length and its sound stays in step. It is as the sensor stored
+  it: the clip's own turns stand it up, as they do any clip's.
+- **Making the clip's preview develops it**: `POST …/proxy` on a ProRes RAW clip with no film yet develops it (four
+  fifths of the preview's progress), then makes the preview from the film. Everything else (posters, the grade's
+  still, renders, steadying, a timeline's export) reads the film in the clip's place (`as_developed` in the worker),
+  and before there is one says to open the clip's page.
+
+`tonality-capture`'s `a_prores_raw_movie_develops_from_the_decoders_frames` runs the develop with a stand-in for the
+program (a script writing its protocol): every frame there, one it can't read as the one before, each the colour it
+was, at the movie's rate; and `a_sensors_mosaic_of_one_colour_is_that_colour_on_every_pattern` holds the develop to
+one colour on the four Bayer patterns.
 
 The worker's `apple_log_renders_into_hevc` renders a film taken for Apple Log 2 into HEVC and reads it back (HEVC,
 `hvc1`, 10-bit, HLG, with its sound); `a_take_from_the_phone_develops_beside_its_mosaic` also develops a take into

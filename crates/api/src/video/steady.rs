@@ -25,7 +25,7 @@ pub(crate) fn start(
     ask: Ask,
     keep: bool,
 ) -> Result<Started, (StatusCode, String)> {
-    if !clip.colour.renderable() {
+    if !super::renderable(clip) {
         return Err(super::unrenderable(clip));
     }
     let file = "steady.json".to_string();
