@@ -91,7 +91,7 @@ scanned. A clip opens its page, or with `onpick`, is chosen. -->
 {#snippet tile(c: Clip)}
 	{#snippet inner()}
 		{#if failed[c.key]}
-			<span class="flex aspect-video w-full items-center justify-center rounded-photo bg-raised px-2 text-center text-xs text-muted">No picture yet: {c.tags?.colour ?? 'this film'} can't be shown here</span>
+			<span class="flex aspect-video w-full items-center justify-center rounded-photo bg-raised px-2 text-center text-xs text-muted">{c.colour === 'pro-res-raw' ? 'ProRes RAW: open it to develop it, and its picture shows' : `No picture yet: ${c.tags?.colour ?? 'this film'} can't be shown here`}</span>
 		{:else}
 			<img
 				src="/api/video/clips/{c.key}/poster?longEdge=480"
