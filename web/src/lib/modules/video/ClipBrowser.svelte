@@ -18,6 +18,8 @@ scanned. A clip opens its page, or with `onpick`, is chosen. -->
 	let error = $state('');
 	/** Posters that have arrived: until then a shimmer stands in. */
 	let shown = $state<Record<string, boolean>>({});
+	/** Posters the server couldn't make (a film it can't decode yet, as ProRes RAW): a plain tile instead. */
+	let failed = $state<Record<string, boolean>>({});
 
 	// ---------- folders
 	let root = $state<number | null>(null);
@@ -88,7 +90,18 @@ scanned. A clip opens its page, or with `onpick`, is chosen. -->
 
 {#snippet tile(c: Clip)}
 	{#snippet inner()}
-		<img src="/api/video/clips/{c.key}/poster?longEdge=480" alt="" class="aspect-video w-full rounded-photo object-cover {shown[c.key] ? 'bg-raised' : 'animate-pulse bg-raised'}" loading="lazy" onload={() => (shown = { ...shown, [c.key]: true })} />
+		{#if failed[c.key]}
+			<span class="flex aspect-video w-full items-center justify-center rounded-photo bg-raised px-2 text-center text-xs text-muted">No picture yet: {c.tags?.colour ?? 'this film'} can't be shown here</span>
+		{:else}
+			<img
+				src="/api/video/clips/{c.key}/poster?longEdge=480"
+				alt=""
+				class="aspect-video w-full rounded-photo object-cover {shown[c.key] ? 'bg-raised' : 'animate-pulse bg-raised'}"
+				loading="lazy"
+				onload={() => (shown = { ...shown, [c.key]: true })}
+				onerror={() => (failed = { ...failed, [c.key]: true })}
+			/>
+		{/if}
 		<span class="block truncate px-2 pt-2 text-sm">{c.name}</span>
 		<span class="block truncate px-2 text-xs text-muted tabular-nums">{clock(c.duration)}{c.tags?.year ? ` · ${c.created ? new Date(c.created).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : c.tags.year}` : ''}</span>
 		<span class="line-clamp-2 px-2 pb-2 text-xs text-muted">{tagLine(c)}</span>
@@ -167,8 +180,8 @@ scanned. A clip opens its page, or with `onpick`, is chosen. -->
 				{@const values = page.facets[t.id] ?? []}
 				{#if values.length > 1 || asked[t.id]}
 					<div class="flex items-center gap-2">
-						<span class="w-24 shrink-0 text-xs text-muted">{t.label}</span>
-						<div class="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+						<span class="w-20 shrink-0 text-xs text-muted sm:w-24">{t.label}</span>
+						<div class="-my-1 flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain py-1 [scrollbar-width:none]">
 							{#each values.slice(0, 12) as [v, n] (v)}
 								<Chip pressed={asked[t.id] === v} onclick={() => choose(t.id, v)}>{v} <span class="ml-1 text-xs text-muted tabular-nums">{n.toLocaleString()}</span></Chip>
 							{/each}
