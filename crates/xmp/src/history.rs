@@ -4,8 +4,9 @@
 //!
 //! The root is the untouched original, holding the complete default parameters it was created with; every
 //! other node holds only what differs from its parent. Saving from an older node starts a branch instead of
-//! discarding what came after it, and two devices saving from the same node fork rather than one overwriting
-//! the other. `head` is the node `sc:Edit` currently holds — `sc:Edit` stays the full, current edit, so
+//! discarding what came after it. A device that saves from a node someone else has since moved past is merged,
+//! as git merges: what each side changed since their common ancestor is put together, and when both changed the
+//! same setting to different values the save forks instead and the clash is handed back to be chosen. `head` is the node `sc:Edit` currently holds — `sc:Edit` stays the full, current edit, so
 //! anything that reads only it (an older Tonalité, an export) is unaffected. See DESIGN.md §4, "Edit history".
 
 use crate::{SidecarDoc, SidecarError, etag_of, merge, utc_now};
@@ -97,6 +98,10 @@ pub struct Node {
     /// a removal can't live in `delta`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<String>,
+    /// A merge's other side: the save it put together with `parent`. Only ancestry reads it; the delta is
+    /// against `parent` alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -131,6 +136,9 @@ pub struct Commit<'a> {
     pub checkpoint: bool,
     pub session: Option<&'a str>,
     pub user: Option<&'a str>,
+    /// The conflicting save this one settles: the node a conflict answered as `yours`. Sent with `base` set to
+    /// the conflict's `theirs`, the save goes on top of it as the person chose, without merging again.
+    pub resolves: Option<&'a str>,
 }
 
 /// What `delete_after` took away, so it can be said.
@@ -146,12 +154,68 @@ pub struct Deleted {
     pub photo_moved: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Committed {
     pub head: String,
-    /// The save branched off a node that was no longer the head: someone else saved in between. Nothing was
-    /// lost; both are in the tree.
+    /// The save branched off a node that was no longer the head: someone else saved in between, and changed a
+    /// setting this save changed too. Nothing was lost; both are in the tree, and `conflict` says what clashed.
     pub forked: bool,
+    /// Someone else saved in between and the two were put together: `head` is the merge.
+    pub merged: Option<Merged>,
+    pub conflict: Option<Conflict>,
+}
+
+/// A save made from an older version, put together with what was saved since.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Merged {
+    /// The node the edit now is.
+    pub node: String,
+    /// What it put together: the head the save found, then the save's own node.
+    pub from: [String; 2],
+}
+
+/// A save made from an older version that changed a setting the newer one also changed, differently. The save
+/// is kept as its own branch and is the head; the person picks, and saves the result with `resolves`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conflict {
+    /// The common ancestor both changed from.
+    pub base: String,
+    /// The head the save found.
+    pub theirs: String,
+    /// The save's own node.
+    pub yours: String,
+    pub settings: Vec<Clash>,
+}
+
+/// One setting both sides changed to different values. A value is `null` where the setting is at its default.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Clash {
+    /// As `setting` names it: `whiteBalance`, `exposure.ev`, `mixer.orange.saturation`.
+    pub path: String,
+    pub base: Value,
+    pub theirs: Value,
+    pub yours: Value,
+}
+
+/// The value at a dotted path, `null` when it isn't there (left out at its default).
+fn value_at(v: &Value, dotted: &str) -> Value {
+    dotted
+        .split('.')
+        .try_fold(v, |at, k| at.get(k))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// Does a change at `a` touch a change at `b`: the same path, or one inside the other.
+fn overlaps(a: &str, b: &str) -> bool {
+    let inside = |long: &str, short: &str| {
+        long.strip_prefix(short)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    inside(a, b) || inside(b, a)
 }
 
 fn canonical(edit: &EditParams) -> Value {
@@ -281,6 +345,7 @@ impl History {
             session: None,
             delta: canonical(&original),
             removed: Vec::new(),
+            merged: None,
         };
         let mut h = History {
             head: ORIGINAL.into(),
@@ -433,6 +498,7 @@ impl History {
             session: session.map(String::from),
             delta,
             removed,
+            merged: None,
         });
         Ok(id)
     }
@@ -451,7 +517,33 @@ impl History {
             bail!(SidecarError::UnknownVersion { id: c.base.into() });
         }
         let etag = etag_of(c.edit);
-        let forked = c.base != self.head;
+        let kind = if c.checkpoint {
+            NodeKind::Auto
+        } else {
+            NodeKind::Save
+        };
+        let plain = |head: String| Committed {
+            head,
+            forked: false,
+            merged: None,
+            conflict: None,
+        };
+
+        // The person's choice after a conflict, made on top of `theirs`, while their own branch is still the head.
+        if let Some(yours) = c.resolves.filter(|y| *y == self.head && *y != c.base) {
+            let yours = yours.to_string();
+            let node = self.push(c.base, c.edit, NodeKind::Save, c.session, c.user)?;
+            self.node_mut(&node).expect("just pushed").merged = Some(yours.clone());
+            self.head = node.clone();
+            self.prune(exported);
+            return Ok(Committed {
+                merged: Some(Merged {
+                    node,
+                    from: [c.base.to_string(), yours],
+                }),
+                ..plain(self.head.clone())
+            });
+        }
 
         // Nothing changed since the base: the save moves the head there (a return to an older version) or,
         // for a save the person asked for, seals the checkpoint it would otherwise have amended.
@@ -460,18 +552,14 @@ impl History {
             if !c.checkpoint && self.amendable(c, exported) {
                 self.node_mut(c.base).expect("checked").kind = NodeKind::Save;
             }
-            return Ok(Committed {
-                head: self.head.clone(),
-                forked: false,
-            });
+            return Ok(plain(self.head.clone()));
         }
 
-        let kind = if c.checkpoint {
-            NodeKind::Auto
-        } else {
-            NodeKind::Save
-        };
-        if !forked && self.amendable(c, exported) && self.same_controls(c)? {
+        if c.base != self.head {
+            return self.merge_in(c, kind, exported);
+        }
+
+        if self.amendable(c, exported) && self.same_controls(c)? {
             let parent = self
                 .node(c.base)
                 .and_then(|n| n.parent.clone())
@@ -481,10 +569,7 @@ impl History {
                 // Undone back to where the step began: the step goes, rather than staying as "no changes".
                 self.nodes.retain(|n| n.id != c.base);
                 self.head = parent;
-                return Ok(Committed {
-                    head: self.head.clone(),
-                    forked: false,
-                });
+                return Ok(plain(self.head.clone()));
             }
             let n = self.node_mut(c.base).expect("checked");
             (n.delta, n.removed, n.etag, n.kind) = (delta, removed, etag, kind);
@@ -492,9 +577,140 @@ impl History {
             self.head = self.push(c.base, c.edit, kind, c.session, c.user)?;
         }
         self.prune(exported);
+        Ok(plain(self.head.clone()))
+    }
+
+    /// Every node `id` comes from, itself included, through merges' other sides too.
+    fn ancestry(&self, id: &str) -> Vec<String> {
+        let mut seen: Vec<String> = Vec::new();
+        let mut queue = std::collections::VecDeque::from([id.to_string()]);
+        while let Some(at) = queue.pop_front() {
+            if seen.contains(&at) {
+                continue;
+            }
+            if let Some(n) = self.node(&at) {
+                queue.extend(n.parent.iter().chain(n.merged.iter()).cloned());
+                seen.push(at);
+            }
+        }
+        seen
+    }
+
+    /// The nearest node both `a` and `b` come from. There is always one: the original.
+    fn common_ancestor(&self, a: &str, b: &str) -> String {
+        let of_a = self.ancestry(a);
+        self.ancestry(b)
+            .into_iter()
+            .find(|n| of_a.contains(n))
+            .unwrap_or_else(|| ORIGINAL.to_string())
+    }
+
+    /// A save from `c.base`, which someone else has moved past: put the two together. What each side changed
+    /// since their common ancestor is taken; a setting both changed to different values is a clash, and then
+    /// nothing is put together — the save is kept as its own branch, made the head, and the clashes go back.
+    fn merge_in(&mut self, c: &Commit, kind: NodeKind, exported: &[String]) -> Result<Committed> {
+        let theirs = self.head.clone();
+        let ancestor = self.common_ancestor(c.base, &theirs);
+        let before = canonical(&self.edit_of(&ancestor)?);
+        let (theirs_edit, yours_edit) = (canonical(&self.edit_of(&theirs)?), canonical(c.edit));
+        let changes = |to: &Value| {
+            let (mut delta, mut removed) = (Map::new(), Vec::new());
+            diff(&before, to, "", &mut delta, &mut removed);
+            (Value::Object(delta), removed)
+        };
+        let (their_delta, their_removed) = changes(&theirs_edit);
+        let (your_delta, your_removed) = changes(&yours_edit);
+        let theirs_touched: Vec<String> = touched(&their_delta, &their_removed)
+            .iter()
+            .map(|p| setting(p).to_string())
+            .collect();
+
+        let yours = self.push(c.base, c.edit, kind, c.session, c.user)?;
+        // Nothing happened on their side since the save's base (the head went back to an older version, say):
+        // the save simply goes on.
+        if theirs_touched.is_empty() {
+            self.head = yours;
+            self.prune(exported);
+            return Ok(Committed {
+                head: self.head.clone(),
+                forked: false,
+                merged: None,
+                conflict: None,
+            });
+        }
+
+        let mut clashes: Vec<String> = Vec::new();
+        for y in touched(&your_delta, &your_removed) {
+            let y = setting(&y);
+            for t in theirs_touched.iter().filter(|t| overlaps(t, y)) {
+                let at = if t.len() <= y.len() { t.as_str() } else { y };
+                if !clashes.iter().any(|c| c == at) {
+                    clashes.push(at.to_string());
+                }
+            }
+        }
+        // Both set it to the same thing: no clash.
+        clashes.retain(|p| value_at(&theirs_edit, p) != value_at(&yours_edit, p));
+        // A clash inside another is said once, as the outer one.
+        let outer: Vec<String> = clashes
+            .iter()
+            .filter(|p| {
+                !clashes
+                    .iter()
+                    .any(|q| q != *p && overlaps(q, p) && q.len() < p.len())
+            })
+            .cloned()
+            .collect();
+
+        if !outer.is_empty() {
+            self.head = yours.clone();
+            self.prune(exported);
+            return Ok(Committed {
+                head: self.head.clone(),
+                forked: true,
+                merged: None,
+                conflict: Some(Conflict {
+                    settings: outer
+                        .iter()
+                        .map(|p| Clash {
+                            path: p.clone(),
+                            base: value_at(&before, p),
+                            theirs: value_at(&theirs_edit, p),
+                            yours: value_at(&yours_edit, p),
+                        })
+                        .collect(),
+                    base: ancestor,
+                    theirs,
+                    yours,
+                }),
+            });
+        }
+
+        let mut together = theirs_edit;
+        merge(&mut together, your_delta);
+        for r in &your_removed {
+            clear(&mut together, r);
+        }
+        let together: EditParams =
+            serde_json::from_value(together).context("putting two saves together")?;
+        // Everything the save changed, the head already had: it stays where it is.
+        let node = if etag_of(&together) == self.node(&theirs).expect("the head").etag {
+            theirs.clone()
+        } else {
+            let node = self.push(&theirs, &together, NodeKind::Save, c.session, c.user)?;
+            self.node_mut(&node).expect("just pushed").merged = Some(yours.clone());
+            node
+        };
+        self.head = node.clone();
+        self.prune(exported);
         Ok(Committed {
             head: self.head.clone(),
-            forked,
+            forked: false,
+            merged: Some(Merged {
+                node,
+                from: [theirs, yours],
+            }),
+            conflict: None,
         })
     }
 
@@ -613,6 +829,10 @@ impl History {
                 n.kind != NodeKind::Original
                     && n.id != self.head
                     && !self.copies.iter().any(|c| c.head == n.id)
+                    && !self
+                        .nodes
+                        .iter()
+                        .any(|m| m.merged.as_deref() == Some(n.id.as_str()))
                     && n.label.is_none()
                     && !exported.contains(&n.etag)
                     && self
@@ -689,7 +909,11 @@ impl SidecarDoc {
         let exported = self.exported_etags();
         let done = h.with_copy(copy, |h| h.commit(c, &exported))?;
         if copy.is_none() {
-            self.set_edit(c.edit, source_sha1)?;
+            match done.merged {
+                // The head is the two put together, not what was sent.
+                Some(_) => self.set_edit(&h.edit_of(&h.head)?, source_sha1)?,
+                None => self.set_edit(c.edit, source_sha1)?,
+            }
         }
         self.set_history(&h)?;
         Ok(done)

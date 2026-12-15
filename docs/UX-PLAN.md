@@ -280,7 +280,7 @@ editor meets (`lib/state/edit-session.svelte.ts`), and what covers it:
 | Folder read-only, or not allowed | Save offered, can't work | Kept on this device as a draft | Export; Discard this device's changes |
 | Another device saved since this device's draft | **Draft dropped silently** (`load()` uses a draft only when its `baseEtag` matches) | — | Keep mine (saved on the draft's base, so it forks beside theirs in History) or Discard |
 | Unsaved changes restored on this device | A note | Saved like any change | Discard this device's changes |
-| Saved elsewhere while open | Both kept (`forked`), a note | Same | See History |
+| Saved elsewhere while open | Merged (`merged`), a note; a clash keeps both (`forked`, `conflict`), a note | Same; a clash is shown as a diff to choose from | See History |
 | A version you want to name | — | — | Take snapshot (exists) |
 | Edited by a newer Tonalité | Read-only | — | None: update Tonalité |
 

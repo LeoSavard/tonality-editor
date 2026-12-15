@@ -30,7 +30,8 @@ port of this editor's develop math (its "Process 1").
   folders, and no sidecar is made.
 - **Library mode.** The phone browses the server's folders and edits a photo there, and its films. It develops on the
   phone from the server's proxy, as the browser does, and saves into the photo's own history (the versioned body,
-  `{ edit, base, checkpoint, session }`; a save from a stale version is a branch, not a lost edit). It is a separate
+  `{ edit, base, checkpoint, session, resolves? }`; a save from a stale version is merged with what came since, or
+  answered with the settings that clash, never lost: DESIGN.md §4, "Merging"). It is a separate
   grant, `library`, off until the device's person allows it (Settings → Devices, `PUT /api/devices/{id}/grants
   { library }`): a device paired for helper mode can't see the folders.
 

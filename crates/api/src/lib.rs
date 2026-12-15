@@ -645,6 +645,14 @@ struct EditState {
     /// This save branched: another device had saved since the version it was made from. Both are kept.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     forked: bool,
+    /// This save was made from an older version and put together with what was saved since: `edit` is the two
+    /// together, and is what the editor should now show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    merged: Option<tonality_xmp::Merged>,
+    /// This save was made from an older version and changed a setting the newer one changed too: it is kept
+    /// as its own branch (`forked`), and these are the settings to choose between.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conflict: Option<tonality_xmp::Conflict>,
     /// The SHA-1 this sidecar was saved for, when it isn't this photo's: the file beside it was renamed into
     /// place or rewritten since (DESIGN.md §4, `sc:SourceSHA1`). The edit is still shown — a DNG rewritten by
     /// another program is the same picture — and the next save ties the sidecar to this file.
@@ -692,6 +700,8 @@ impl EditState {
             write,
             exports: doc.exports(),
             forked,
+            merged: None,
+            conflict: None,
             saved_for,
             copy: this,
             copies: history.copies,
@@ -737,15 +747,42 @@ async fn get_edit(State(app): State<Arc<App>>, Path(key): Path<String>) -> Respo
 #[error("the edit changed since it was loaded")]
 struct Stale;
 
+/// What a change to a sidecar did to its history, beyond the edit it leaves: a save forked, merged, or clashed.
+#[derive(Default)]
+struct Outcome {
+    forked: bool,
+    merged: Option<tonality_xmp::Merged>,
+    conflict: Option<tonality_xmp::Conflict>,
+}
+
+impl From<bool> for Outcome {
+    fn from(forked: bool) -> Self {
+        Outcome {
+            forked,
+            ..Outcome::default()
+        }
+    }
+}
+
+impl From<tonality_xmp::Committed> for Outcome {
+    fn from(c: tonality_xmp::Committed) -> Self {
+        Outcome {
+            forked: c.forked,
+            merged: c.merged,
+            conflict: c.conflict,
+        }
+    }
+}
+
 /// Change a photo's sidecar through the guarded writer, off the async runtime, and answer with the edit state
-/// it leaves. `change` returns whether the save forked. The failures a person can act on carry their own
+/// it leaves. `change` says what it did to the history (`Outcome`; a bare `bool` is whether it forked). The failures a person can act on carry their own
 /// message and status; anything else is a bug here and goes to the log as one.
-async fn write_sidecar(
+async fn write_sidecar<O: Into<Outcome>>(
     app: &Arc<App>,
     key: &str,
     copy: Option<String>,
     rec: &AssetRecord,
-    mut change: impl FnMut(&mut SidecarDoc) -> anyhow::Result<bool> + Send + 'static,
+    mut change: impl FnMut(&mut SidecarDoc) -> anyhow::Result<O> + Send + 'static,
 ) -> Response {
     let roots = app.config.canonical_mounts();
     let path = rec.path.clone();
@@ -755,8 +792,10 @@ async fn write_sidecar(
         let write = tonality_xmp::write_access_beside(&path);
         let mut state = None;
         let saved = tonality_xmp::update(&path, &roots, |doc| {
-            let forked = change(doc)?;
-            state = Some(EditState::of(doc, &key, copy.as_deref(), write, forked)?);
+            let done: Outcome = change(doc)?.into();
+            let mut s = EditState::of(doc, &key, copy.as_deref(), write, done.forked)?;
+            (s.merged, s.conflict) = (done.merged, done.conflict);
+            state = Some(s);
             Ok(())
         });
         let stale = || {
@@ -805,8 +844,9 @@ async fn write_sidecar(
 }
 
 /// `PUT /api/assets/{key}/edit`. The editor sends the history node it edited from as `base`: a save from a
-/// node that is no longer the head forks instead of failing, and a `checkpoint` (sent after a pause) folds
-/// into the checkpoint before it. A bare edit, from a client that predates history, still needs `If-Match`.
+/// node that is no longer the head is merged with what was saved since (`merged`), or, when both changed a
+/// setting differently, kept as a branch with the clashes listed (`conflict`) — never refused. A `checkpoint`
+/// (sent after a pause) folds into the checkpoint before it. A bare edit, from a client that predates history, still needs `If-Match`.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum SaveBody {
@@ -823,6 +863,9 @@ struct Save {
     checkpoint: bool,
     #[serde(default)]
     session: Option<String>,
+    /// The conflicting save this one settles (a conflict's `yours`), sent with `base` set to its `theirs`.
+    #[serde(default)]
+    resolves: Option<String>,
 }
 
 async fn put_edit(
@@ -866,18 +909,17 @@ async fn put_edit(
                     anyhow::bail!(Stale);
                 }
                 let base = doc.history().head;
-                Ok(doc
-                    .commit(
-                        &Commit {
-                            edit: &edit,
-                            base: &base,
-                            checkpoint: false,
-                            session: None,
-                            user: None,
-                        },
-                        &key,
-                    )?
-                    .forked)
+                doc.commit(
+                    &Commit {
+                        edit: &edit,
+                        base: &base,
+                        checkpoint: false,
+                        session: None,
+                        user: None,
+                        resolves: None,
+                    },
+                    &key,
+                )
             })
             .await;
         }
@@ -890,8 +932,9 @@ async fn put_edit(
             checkpoint: save.checkpoint,
             session: save.session.as_deref(),
             user: None,
+            resolves: save.resolves.as_deref(),
         };
-        Ok(doc.commit_to(into.as_deref(), &c, &key)?.forked)
+        doc.commit_to(into.as_deref(), &c, &key)
     })
     .await
 }
@@ -1599,6 +1642,7 @@ mod tests {
                 checkpoint: false,
                 session: None,
                 user: None,
+                resolves: None,
             };
             d.commit_to(None, &c, "aaaa").map(|_| ())
         })

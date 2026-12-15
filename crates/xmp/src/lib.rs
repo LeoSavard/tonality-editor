@@ -17,7 +17,9 @@ use tonality_color::params::{EditParams, PROCESS_VERSION};
 use xmp_toolkit::{IterOptions, OpenFileOptions, ToStringOptions, XmpFile, XmpMeta, XmpValue};
 
 pub mod history;
-pub use history::{Commit, Committed, Deleted, History, Node, NodeKind, VirtualCopy};
+pub use history::{
+    Clash, Commit, Committed, Conflict, Deleted, History, Merged, Node, NodeKind, VirtualCopy,
+};
 
 /// Tonalité's XMP namespace. Never change it once sidecars exist.
 pub const NS: &str = "https://sidecar.ls-tech.ca/ns/1.0/";

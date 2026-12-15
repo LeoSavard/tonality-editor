@@ -129,8 +129,8 @@ the editing folder.
   history) and any `sc:` elements written by a newer Tonalité.
 - **Concurrency.** An edit's ETag is the SHA-256 of its canonicalized parameters. It leaves out `sc:Exports`, so a
   finishing export never makes the editor's next save conflict. A save names the history node it was edited from
-  (`base`). When that node is no longer the head, because another device saved in between, the save forks instead
-  of failing, and the editor says both were kept (see "Edit history"). A bare edit without `base`, from a client that
+  (`base`). When that node is no longer the head, because another device saved in between, the save is merged with
+  what came since, or kept as a branch when the two clash; it never fails (see "Edit history", "Merging"). A bare edit without `base`, from a client that
   predates the history, still needs `If-Match`, and gets `412` with the current state.
 - **`sc:ProcessVersion`** records the rendering an edit was made under (§8, "An edit and the rendering it was made
   under"). A sidecar with a newer ProcessVersion than the running app opens read-only, saying "Update Tonalité to
@@ -175,15 +175,34 @@ Immich's storage template, and is the same on every device. `sc:Edit` stays the 
 head, so anything that reads only `sc:Edit` is unaffected.
 
 - **Nodes.** Each node has an `id` (12 hex digits), a `parent`, an `etag` (of its full edit), `created`, a `kind`
-  (`original`, `imported`, `save` or `auto`), an optional `label`, `user` and `session`, and a `delta`. The root
+  (`original`, `imported`, `save` or `auto`), an optional `label`, `user` and `session`, a `delta`, and on a merge
+  `merged`, the other side it put together (read only for ancestry). The root
   (`id = original`) holds the complete default parameters it was created with. Every other node holds only the
   fields that differ from its parent: objects recurse, and arrays and scalars are replaced whole. XMP has no null, so
   the fields a node turns off are listed in `removed`. A node takes a few hundred bytes; five versions of an iPhone
   HEIC's edit came to a 12 KB sidecar. Ids, ETags and labels are in the XMP reader's list of strings, since hex like
   `12e456…` would otherwise come back as a float.
-- **Saving.** `PUT …/edit { edit, base, checkpoint, session }`. From the head, a save adds a child. From an older
-  node, it adds a child there: editing an old version makes a branch and discards nothing. A save identical to its
-  base just moves the head there.
+- **Saving.** `PUT …/edit { edit, base, checkpoint, session, resolves? }`. From the head, a save adds a child. A
+  save identical to its base just moves the head there. Opening an older version (a checkout) makes it the head, so
+  editing it makes a branch and discards nothing.
+- **Merging** (the owner's rule: the server holds the master list of edits, and devices push to it and pull from it,
+  merging as git does). A save whose `base` someone else has since moved past is merged with what was saved since:
+  - Its own node is added under `base`, as it was made. The common ancestor of `base` and the head is found, through
+    merges' other sides too, and what each side changed since then is compared setting by setting, as History names
+    settings (Temperature and Tint are one white balance).
+  - No setting changed on both sides to different values: a merge node is added under the head, holding the head's
+    edit with the save's changes on top, its `merged` naming the save's node. It becomes the head and `sc:Edit`. The
+    answer carries `merged: { node, from: [the head it found, the save's node] }`, and `edit` is the two together,
+    which the editor shows from then on. When the save brought nothing new, `node` is the head as it was.
+  - A setting both changed differently is a clash, and nothing is put together: the save's node is the head (a
+    fork, `forked: true`, as before merging existed), and the answer carries `conflict: { base, theirs, yours,
+    settings: [{ path, base, theirs, yours }] }`, each value `null` where the setting is at its default. A setting
+    both set to the same value isn't listed.
+  - The person picks per setting and saves the result with `base` set to `theirs` and `resolves` set to `yours`. It
+    goes on top of `theirs` without merging again, recorded as a merge of the two (`merged.from = [theirs, yours]`).
+  - Nothing is lost either way: both sides' saves stay in the tree. The phone shows a conflict as a diff to choose
+    from; the web editor adopts a merged edit (one more undo step) and says so, and treats a conflict as the fork it
+    always showed.
 - **Checkpoints.** The editor saves four seconds after a gesture ends. A checkpoint folds into the head instead of
   adding a node when the head is this session's own checkpoint, under three minutes old, unlabelled, not exported
   and without children, and when the new changes go on adjusting a setting that checkpoint already adjusted.
@@ -215,8 +234,8 @@ head, so anything that reads only `sc:Edit` is unaffected.
   - `sc:Exports` is kept, because it is about files that exist outside the sidecar.
   - In the editor, it is *Delete later versions* on a version's menu, with a confirmation that names the copies and
     snapshots it takes, and says it can't be undone.
-- **Pruning.** Past 300 nodes, the oldest node that isn't the original, the head, labelled, exported or a fork point
-  is squashed into its only child. Exports record the ETag they were made from, so the version behind every export
+- **Pruning.** Past 300 nodes, the oldest node that isn't the original, the head, labelled, exported, a fork point
+  or a merge's other side is squashed into its only child. Exports record the ETag they were made from, so the version behind every export
   stays reachable.
 - **In the editor.** The History tool shows the tree like git does: the current version's ancestry in the first
   lane, and each branch in its own. Each step has a plain-language summary ("Exposure +0.30 EV · Whites −12"), read
