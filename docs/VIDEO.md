@@ -340,6 +340,12 @@ the program; `tonality_video::ffmpeg::prores_raw`):
   still, renders, steadying, a timeline's export) reads the film in the clip's place (`as_developed` in the worker),
   and before there is one says to open the clip's page.
 
+`tonality-capture prores-raw <movie> --out FILE` runs the same develop from the command line (the take's options:
+`--codec`, `--crf`, `--frames`, `--exposure`, …) and says where the time went. On the owner's server, at 4224 × 2240
+on the GPU with NVENC, it takes about 75 ms a frame, 12.5 frames a second: the GPU's part (the copy up, Tonalité's
+ingest, the read back) sets the pace, the decoder and the encoder wait for it. A take's full size takes 58 ms at
+that size; the difference is the sensels' copy up as 32-bit values.
+
 `tonality-capture`'s `a_prores_raw_movie_develops_from_the_decoders_frames` runs the develop with a stand-in for the
 program (a script writing its protocol): every frame there, one it can't read as the one before, each the colour it
 was, at the movie's rate; and `a_sensors_mosaic_of_one_colour_is_that_colour_on_every_pattern` holds the develop to

@@ -620,7 +620,7 @@ pub struct SensorDeveloper<'g> {
     read_luma: Readback,
     read_chroma: Readback,
     /// The cropped mosaic, as the texture takes it.
-    staged: std::cell::RefCell<Vec<u8>>,
+    staged: std::cell::RefCell<Vec<u32>>,
 }
 
 impl<'g> SensorDeveloper<'g> {
@@ -695,16 +695,17 @@ impl<'g> SensorDeveloper<'g> {
         let gpu = self.gpu;
         let [w, h] = self.developed;
         {
+            // Row by row, widened in place: a loop the compiler vectorises (one sensel at a time into bytes took
+            // half again the GPU's own time for a frame).
             let mut staged = self.staged.borrow_mut();
-            staged.clear();
-            staged.reserve(4 * (w * h) as usize);
-            for y in 0..h {
-                let row = ((y + self.red_at[1]) * sw + self.red_at[0]) as usize;
-                for &v in &sensels[row..row + w as usize] {
-                    staged.extend_from_slice(&u32::from(v).to_le_bytes());
+            staged.resize((w * h) as usize, 0);
+            for (y, dst) in staged.chunks_exact_mut(w as usize).enumerate() {
+                let row = ((y as u32 + self.red_at[1]) * sw + self.red_at[0]) as usize;
+                for (d, &s) in dst.iter_mut().zip(&sensels[row..row + w as usize]) {
+                    *d = u32::from(s);
                 }
             }
-            gpu::fill(gpu, &self.full.sensels, &staged);
+            gpu::fill(gpu, &self.full.sensels, bytemuck::cast_slice(&staged));
         }
         let rgb = self.full.ingest.demosaic_texture(
             gpu,
