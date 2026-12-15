@@ -81,22 +81,162 @@ async fn edit_of(app: &App, clip: &Clip) -> ClipEdit {
         .clamped(clip.duration)
 }
 
-/// The clip behind `key`, scanning once more if it isn't known yet (a film that has just arrived).
+/// The clip behind `key`, if it is known: found by a folder opened, a film named (a phone's take), a scan, or kept
+/// from before the server started. No key opens a film that was never looked at.
 async fn clip_for(app: &Arc<App>, key: &str) -> Option<Clip> {
     if !media::is_key(key) {
         return None;
     }
-    if let Some(c) = app.video.get(key) {
-        return Some(c);
-    }
-    scan(app).await.ok()?;
     app.video.get(key)
 }
 
-async fn scan(app: &Arc<App>) -> anyhow::Result<usize> {
+/// The clips of these films (in the folders), each looked at where it is new: the phone's take (module `devices`).
+#[cfg(feature = "devices")]
+pub(crate) async fn clips_of(app: &Arc<App>, paths: Vec<PathBuf>) -> Vec<(PathBuf, Clip)> {
     let app = app.clone();
-    tokio::task::spawn_blocking(move || app.video.scan()).await?
+    tokio::task::spawn_blocking(move || app.video.clips_of(&paths))
+        .await
+        .unwrap_or_default()
 }
+
+/// Where the library's choice is kept in the store: the server's, not a person's.
+const LIBRARY: (&str, &str) = ("video", "library");
+
+/// The library's choice: whether the server reads every film of its folders in the background (a scan), so every
+/// clip is known and can be filtered by its tags, or only the films of the folders opened, as photos are browsed.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct LibraryChoice {
+    #[serde(default)]
+    pub scan: bool,
+}
+
+async fn library_choice(app: &App) -> LibraryChoice {
+    app.store
+        .get(LIBRARY.0, LIBRARY.1)
+        .await
+        .unwrap_or_default()
+}
+
+/// A scan in the background, unless one is under way; the clips known join the list as it goes.
+fn scan_in_background(app: &Arc<App>) {
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || {
+        if let Some(Err(e)) = app.video.scan_if_idle() {
+            tracing::warn!("the videos' scan: {e:#}");
+        }
+    });
+}
+
+/// At start: the clips known from before, at once and without reading a film; then, where the library is scanned,
+/// a scan.
+pub(crate) fn start(app: &Arc<App>) {
+    let app = app.clone();
+    tokio::spawn(async move {
+        let a = app.clone();
+        match tokio::task::spawn_blocking(move || a.video.restore()).await {
+            Ok(n) => tracing::info!("videos: {n} clips known from before"),
+            Err(e) => tracing::warn!("the videos' index: {e}"),
+        }
+        if library_choice(&app).await.scan {
+            scan_in_background(&app);
+        }
+    });
+}
+
+/// `GET /api/video/library`: the choice, how many clips are known, the scan under way, and the folders by name.
+pub async fn library_get(State(app): State<Arc<App>>) -> Response {
+    let choice = library_choice(&app).await;
+    if choice.scan {
+        // Looked through again each time the page asks: films that arrived since join.
+        scan_in_background(&app);
+    }
+    Json(json!({
+        "scan": choice.scan,
+        "known": app.video.known(),
+        "scanning": app.video.scanning(),
+        "folders": folder_names(&app),
+    }))
+    .into_response()
+}
+
+/// `PUT /api/video/library` `{ scan }`: the choice kept; turned on, a scan starts.
+pub async fn library_put(
+    State(app): State<Arc<App>>,
+    Json(choice): Json<LibraryChoice>,
+) -> Response {
+    if let Err(e) = app.store.put(LIBRARY.0, LIBRARY.1, &choice).await {
+        return crate::internal(e);
+    }
+    if choice.scan {
+        scan_in_background(&app);
+    }
+    library_get(State(app)).await
+}
+
+/// The folders of footage by name, as the page lists them: each folder's own name, the phone's videos folder as
+/// such; two of one name told apart by their number.
+fn folder_names(app: &App) -> Vec<serde_json::Value> {
+    #[cfg(feature = "devices")]
+    let phone = app.config.devices.videos.clone();
+    #[cfg(not(feature = "devices"))]
+    let phone: Option<PathBuf> = None;
+    let mut seen = std::collections::HashMap::<String, usize>::new();
+    app.video
+        .folders
+        .iter()
+        .enumerate()
+        .map(|(index, f)| {
+            let mut name = if phone.as_ref() == Some(f) {
+                "From the phone".to_string()
+            } else {
+                f.file_name().map_or_else(
+                    || f.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                )
+            };
+            let n = seen.entry(name.clone()).or_default();
+            *n += 1;
+            if *n > 1 {
+                name = format!("{name} ({n})");
+            }
+            json!({ "index": index, "name": name })
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
+pub struct DirQuery {
+    #[serde(default)]
+    dir: String,
+}
+
+/// `GET /api/video/folders/{root}/list?dir=…`: one level of a folder of footage, its folders and its films, each
+/// film's clip where it is known. Films not yet looked at are read in the background (`pending`), for the page to
+/// ask again; nothing else is.
+pub async fn folder_list(
+    State(app): State<Arc<App>>,
+    Path(root): Path<usize>,
+    Query(q): Query<DirQuery>,
+) -> Response {
+    let a = app.clone();
+    let dir = q.dir.clone();
+    let Ok(Some(listing)) = tokio::task::spawn_blocking(move || a.video.list_dir(root, &dir)).await
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if listing.pending > 0 {
+        let a = app.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Some(Err(e)) = a.video.look_at_dir(root, &q.dir) {
+                tracing::warn!("the videos' folder {}: {e:#}", q.dir);
+            }
+        });
+    }
+    Json(listing).into_response()
+}
+
+/// The most clips one page of `GET /api/video/clips` holds.
+const PAGE_MAX: usize = 500;
 
 /// What the worker is sent for a clip: where it is, what it is, and its edit, turned as the stored picture is
 /// (`ClipEdit::of_stored`: the worker reads a film without its rotation flag).
@@ -124,25 +264,36 @@ async fn resolved(app: &Arc<App>, mut edit: ClipEdit) -> ClipEdit {
     edit
 }
 
-/// How long `GET /api/video/clips` waits for its scan before it answers with what is found so far.
-const LIST_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
-
-/// `GET /api/video/clips`: every clip, the latest first. It looks through the folders again (in the background, one
-/// scan at a time) and answers once that is done or after `LIST_WAIT`: a first look at a large folder takes minutes,
-/// and until it ends the answer is the clips found so far with `scanning` (`{ done, total }`), for the page to ask
-/// again.
-pub async fn list(State(app): State<Arc<App>>) -> Response {
+/// `GET /api/video/clips?offset=&limit=&q=&<tag>=…`: a page of the clips known (every film of the folders where the
+/// library is scanned, else those of the folders opened), the latest first, those with each tag asked for
+/// (`make=Apple&orientation=portrait`); with `total`, and `facets`: each tag's values and how many clips have each.
+pub async fn list(
+    State(app): State<Arc<App>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let number = |k: &str| q.get(k).and_then(|v| v.parse::<usize>().ok());
+    let (offset, limit) = (
+        number("offset").unwrap_or(0),
+        number("limit").unwrap_or(120).min(PAGE_MAX),
+    );
+    let text = q.get("q").cloned().unwrap_or_default();
+    let mut asked: Vec<(String, String)> = q
+        .iter()
+        .filter(|(n, v)| media::TAG_NAMES.contains(&n.as_str()) && !v.is_empty())
+        .map(|(n, v)| (n.clone(), v.clone()))
+        .collect();
+    asked.sort();
     let a = app.clone();
-    let looking = tokio::task::spawn_blocking(move || a.video.scan_if_idle());
-    if let Ok(Ok(Some(Err(e)))) = tokio::time::timeout(LIST_WAIT, looking).await {
-        return crate::internal(e);
+    let page =
+        tokio::task::spawn_blocking(move || a.video.query(&asked, &text, offset, limit)).await;
+    match page {
+        Ok(page) => Json(json!({
+            "clips": page.clips, "total": page.total, "facets": page.facets,
+            "known": app.video.known(), "scanning": app.video.scanning(),
+        }))
+        .into_response(),
+        Err(e) => crate::internal(anyhow::anyhow!("{e}")),
     }
-    Json(json!({
-        "clips": app.video.list(),
-        "folders": app.video.folders.len(),
-        "scanning": app.video.scanning(),
-    }))
-    .into_response()
 }
 
 /// `GET /api/video/clips/{key}`: the clip and the person's edit of it.
@@ -641,21 +792,7 @@ pub mod device {
     /// The clips of these files, by their content: a film filed twice (a take also copied into a `[video]` folder)
     /// is one clip, kept under whichever path was scanned first, so a path alone may not find it.
     pub(crate) async fn by_content(app: &Arc<App>, paths: Vec<PathBuf>) -> Vec<(PathBuf, Clip)> {
-        let keyed = tokio::task::spawn_blocking(move || {
-            paths
-                .into_iter()
-                .filter_map(|p| Some((tonality_video::media::key(&p).ok()?, p)))
-                .collect::<Vec<_>>()
-        })
-        .await
-        .unwrap_or_default();
-        let mut out = Vec::new();
-        for (key, path) in keyed {
-            if let Some(c) = clip_for(app, &key).await {
-                out.push((path, c));
-            }
-        }
-        out
+        super::clips_of(app, paths).await
     }
 
     /// `GET /api/device/video/clips?day=…&take=…`: the films of a take filed here, as clips (their keys, lengths and

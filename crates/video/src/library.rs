@@ -4,7 +4,7 @@
 //! cached by key. From Tonalité NLE's prototype (`crates/nle`); the proxies it queued here are the worker's now,
 //! which owns the machine's heavy work (docs/VIDEO.md).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, RwLock};
@@ -39,6 +39,8 @@ pub struct Scanning {
 const READERS: usize = 4;
 /// How often a scan keeps the keys it has made, so that a server stopped halfway doesn't read them again.
 const SAVE_EVERY: Duration = Duration::from_secs(10);
+/// The most a folder's listing holds, folders and films together.
+const MAX_ENTRIES: usize = 5000;
 
 pub struct Library {
     pub folders: Vec<PathBuf>,
@@ -52,6 +54,51 @@ pub struct Library {
     scanning: Mutex<()>,
     /// Where the scan under way stands; `None` between scans.
     progress: Mutex<Option<Scanning>>,
+    /// The folders being looked through on their own (`look_at_dir`), one look each at a time.
+    looking: Mutex<HashSet<PathBuf>>,
+}
+
+/// One folder of footage, one level of it: its folders and its films, each film's clip where it is known.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listing {
+    pub folders: Vec<Folder>,
+    pub films: Vec<Film>,
+    /// Films here not yet looked at (no clip yet): `look_at_dir` reads them.
+    pub pending: usize,
+    /// More than `MAX_ENTRIES`: the first are listed.
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Folder {
+    pub name: String,
+    /// A phone's take (a `mosaic.json` in it).
+    pub take: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Film {
+    pub name: String,
+    pub size: u64,
+    /// Its clip, once the film has been looked at; a film that can't be read has none.
+    pub clip: Option<Clip>,
+    /// Looked at and not a film that can be read.
+    pub unreadable: bool,
+}
+
+/// A page of the clips known, those with every tag asked for (`Library::query`).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    pub clips: Vec<Clip>,
+    /// How many have the tags asked for, of which `clips` is a page.
+    pub total: usize,
+    /// For each tag (`media::TAG_NAMES`), its values and how many clips have each, among those with the other tags
+    /// asked for: what choosing one would leave. The most first.
+    pub facets: BTreeMap<String, Vec<(String, usize)>>,
 }
 
 impl Library {
@@ -69,7 +116,255 @@ impl Library {
             failed: Mutex::new(HashMap::new()),
             scanning: Mutex::new(()),
             progress: Mutex::new(None),
+            looking: Mutex::new(HashSet::new()),
         })
+    }
+
+    /// The clips known from before, without reading a film: each film in the index whose size and time haven't
+    /// changed, with its kept probe. A server started again knows them at once; a film is read again only when
+    /// asked (its folder opened, a scan). Returns how many clips there are.
+    pub fn restore(&self) -> usize {
+        let mut known: Vec<(PathBuf, Known)> = self
+            .known
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(p, k)| (p.clone(), k.clone()))
+            .collect();
+        // The first place a film was found, as a scan takes it: folder by folder, by path.
+        known.sort_by_key(|(p, _)| (self.place_of(p).map(|(i, _)| i), p.clone()));
+        let mut found = BTreeMap::new();
+        for (path, k) in known {
+            let Some((root, rel)) = self.place_of(&path) else {
+                continue;
+            };
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
+            if (
+                meta.len(),
+                meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+            ) != (k.size, k.modified)
+            {
+                continue;
+            }
+            if found.contains_key(&k.key) {
+                continue;
+            }
+            let Some(c) = self.kept_probe(&k.key, root, &rel, false) else {
+                continue;
+            };
+            found.insert(k.key, c);
+        }
+        let mut entries = self.entries.write().unwrap();
+        for (key, c) in found {
+            entries.entry(key).or_insert(c);
+        }
+        entries.len()
+    }
+
+    /// How many clips are known.
+    pub fn known(&self) -> usize {
+        self.entries.read().unwrap().len()
+    }
+
+    /// The folder `dir` (a path inside folder `root`, `/`-separated, empty for the folder itself), if it is one and
+    /// is inside it.
+    fn dir_of(&self, root: usize, dir: &str) -> Option<PathBuf> {
+        let base = self.folders.get(root)?.canonicalize().ok()?;
+        let rel = dir.trim_matches('/');
+        if rel
+            .split('/')
+            .any(|p| p == ".." || p.starts_with('.') && !p.is_empty())
+        {
+            return None;
+        }
+        let real = base.join(rel).canonicalize().ok()?;
+        (real.starts_with(&base) && real.is_dir()).then_some(real)
+    }
+
+    /// Which folder a path is in, and the path inside it.
+    fn place_of(&self, path: &Path) -> Option<(usize, String)> {
+        self.folders.iter().enumerate().find_map(|(i, f)| {
+            let rel = path.strip_prefix(f).ok()?;
+            Some((i, rel.to_string_lossy().replace('\\', "/")))
+        })
+    }
+
+    /// The clip a film is, if it is known and hasn't changed since.
+    fn clip_at(&self, path: &Path, size: u64, modified: SystemTime) -> Option<Clip> {
+        let key = {
+            let known = self.known.lock().unwrap();
+            let k = known.get(path)?;
+            ((k.size, k.modified) == (size, modified)).then(|| k.key.clone())?
+        };
+        self.entries.read().unwrap().get(&key).cloned()
+    }
+
+    /// One level of folder `root` at `dir`: its folders (dated ones newest first, as a library is filed, then the
+    /// others by name) and its films by name, each with its clip where it is known. Nothing is read but the folder.
+    pub fn list_dir(&self, root: usize, dir: &str) -> Option<Listing> {
+        let at = self.dir_of(root, dir)?;
+        let mosaic = mosaic_movie(&at);
+        let (mut folders, mut films, mut truncated) = (Vec::new(), Vec::new(), false);
+        for e in std::fs::read_dir(&at).ok()?.flatten() {
+            if folders.len() + films.len() >= MAX_ENTRIES {
+                truncated = true;
+                break;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || mosaic.as_deref() == Some(name.as_str()) {
+                continue;
+            }
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                let take = e.path().join("mosaic.json").is_file();
+                folders.push(Folder { name, take });
+            } else if is_file(&e) && is_film(&name) {
+                let Ok(meta) = std::fs::metadata(e.path()) else {
+                    continue;
+                };
+                let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                let path = e.path();
+                let clip = self.clip_at(&path, meta.len(), modified);
+                let unreadable = clip.is_none()
+                    && self.failed.lock().unwrap().get(&path) == Some(&(meta.len(), modified));
+                films.push(Film {
+                    name,
+                    size: meta.len(),
+                    clip,
+                    unreadable,
+                });
+            }
+        }
+        let dated = |f: &str| f.starts_with(|c: char| c.is_ascii_digit());
+        folders.sort_by(|a, b| match (dated(&a.name), dated(&b.name)) {
+            (true, true) => b.name.cmp(&a.name),
+            (false, false) => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+        });
+        films.sort_by_key(|f| f.name.to_lowercase());
+        let pending = films
+            .iter()
+            .filter(|f| f.clip.is_none() && !f.unreadable)
+            .count();
+        Some(Listing {
+            folders,
+            films,
+            pending,
+            truncated,
+        })
+    }
+
+    /// The films of folder `root` at `dir` itself (not its folders) looked at: keyed and probed where they are new,
+    /// joining the clips known. One look per folder at a time: `None` at once while one is under way. Blocking.
+    pub fn look_at_dir(&self, root: usize, dir: &str) -> Option<Result<usize>> {
+        let at = self.dir_of(root, dir)?;
+        if !self.looking.lock().unwrap().insert(at.clone()) {
+            return None;
+        }
+        let files: Vec<(usize, String, PathBuf)> = films_in(&at)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| {
+                let (i, rel) = self.place_of(&p).or_else(|| {
+                    // A folder given by a link: the path as listed under the folder.
+                    let rel = p.strip_prefix(&at).ok()?.to_string_lossy().into_owned();
+                    let d = dir.trim_matches('/');
+                    Some((
+                        root,
+                        if d.is_empty() {
+                            rel
+                        } else {
+                            format!("{d}/{rel}")
+                        },
+                    ))
+                })?;
+                Some((i, rel, p))
+            })
+            .collect();
+        let result = self.look_at(&files, false);
+        self.looking.lock().unwrap().remove(&at);
+        Some(result)
+    }
+
+    /// The clips of these files (each in one of the folders), looked at where they are new: the phone's take, its
+    /// films named. A film filed twice is one clip, under the first place it was found. Blocking.
+    pub fn clips_of(&self, paths: &[PathBuf]) -> Vec<(PathBuf, Clip)> {
+        let files: Vec<(usize, String, PathBuf)> = paths
+            .iter()
+            .filter_map(|p| {
+                let (i, rel) = self.place_of(p)?;
+                Some((i, rel, p.clone()))
+            })
+            .collect();
+        if let Err(e) = self.look_at(&files, false) {
+            tracing::warn!("the videos' index: {e:#}");
+        }
+        paths
+            .iter()
+            .filter_map(|p| {
+                let meta = std::fs::metadata(p).ok()?;
+                let clip = self.clip_at(
+                    p,
+                    meta.len(),
+                    meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                )?;
+                Some((p.clone(), clip))
+            })
+            .collect()
+    }
+
+    /// The clips known with every tag in `asked` (a tag's name, `media::TAG_NAMES`, and its value) and, where
+    /// `text` is given, with it in their path or camera (any case): the latest first, `limit` from `offset`.
+    pub fn query(
+        &self,
+        asked: &[(String, String)],
+        text: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Page {
+        let text = text.trim().to_lowercase();
+        let entries = self.entries.read().unwrap();
+        let has = |c: &Clip, skip: Option<&str>| {
+            asked
+                .iter()
+                .filter(|(n, _)| Some(n.as_str()) != skip)
+                .all(|(n, v)| c.tags.get(n) == Some(v.as_str()))
+                && (text.is_empty()
+                    || c.rel.to_lowercase().contains(&text)
+                    || c.camera
+                        .as_deref()
+                        .is_some_and(|m| m.to_lowercase().contains(&text)))
+        };
+        let mut facets = BTreeMap::new();
+        for name in media::TAG_NAMES {
+            let mut counts: HashMap<&str, usize> = HashMap::new();
+            for c in entries.values().filter(|c| has(c, Some(name))) {
+                if let Some(v) = c.tags.get(name) {
+                    *counts.entry(v).or_default() += 1;
+                }
+            }
+            let mut counts: Vec<(String, usize)> = counts
+                .into_iter()
+                .map(|(v, n)| (v.to_string(), n))
+                .collect();
+            counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            facets.insert(name.to_string(), counts);
+        }
+        let mut clips: Vec<&Clip> = entries.values().filter(|c| has(c, None)).collect();
+        clips.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| a.rel.cmp(&b.rel)));
+        Page {
+            total: clips.len(),
+            clips: clips
+                .into_iter()
+                .skip(offset)
+                .take(limit)
+                .cloned()
+                .collect(),
+            facets,
+        }
     }
 
     pub fn source_path(&self, c: &Clip) -> PathBuf {
@@ -115,16 +410,17 @@ impl Library {
         }
         let total = files.len();
         *self.progress.lock().unwrap() = Some(Scanning { done: 0, total });
-        let result = self.look_at(&files);
+        let result = self.look_at(&files, true);
         *self.progress.lock().unwrap() = None;
         result
     }
 
     /// Each film keyed (from the index where it hasn't changed) and probed (from the cache where it was before),
-    /// `READERS` at a time. The clips found join the list as they come; at the end the list is exactly the films
-    /// there, each film under the first place it was found.
-    fn look_at(&self, files: &[(usize, String, PathBuf)]) -> Result<usize> {
-        let known = Mutex::new(self.known.lock().unwrap().clone());
+    /// `READERS` at a time. The clips found join the list as they come. After a `whole` look (every film of every
+    /// folder) the list is exactly the films there, each under the first place it was found; after another, the
+    /// films looked at have joined it.
+    fn look_at(&self, files: &[(usize, String, PathBuf)], whole: bool) -> Result<usize> {
+        let known = &self.known;
         let changed = AtomicBool::new(false);
         let next = AtomicUsize::new(0);
         let done = AtomicUsize::new(0);
@@ -139,16 +435,20 @@ impl Library {
                         let Some((root, rel, path)) = files.get(i) else {
                             break;
                         };
-                        if let Some(found) = self.look_at_one(*root, rel, path, &known, &changed) {
-                            self.entries
-                                .write()
-                                .unwrap()
-                                .entry(found.0.clone())
-                                .or_insert_with(|| found.1.clone());
+                        if let Some(found) = self.look_at_one(*root, rel, path, known, &changed) {
+                            // A film filed twice stays under the first place it was found; one probed
+                            // again at its place takes the new probe.
+                            let mut entries = self.entries.write().unwrap();
+                            match entries.get(&found.0) {
+                                Some(c) if (c.root, &c.rel) != (found.1.root, &found.1.rel) => {}
+                                _ => {
+                                    entries.insert(found.0.clone(), found.1.clone());
+                                }
+                            }
                             *results[i].lock().unwrap() = Some(found);
                         }
                         let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                        if let Some(p) = self.progress.lock().unwrap().as_mut() {
+                        if whole && let Some(p) = self.progress.lock().unwrap().as_mut() {
                             p.done = p.done.max(n);
                         }
                         let mut at = saved.lock().unwrap();
@@ -169,16 +469,20 @@ impl Library {
                 found.entry(key).or_insert(clip);
             }
         }
-        let mut known = known.into_inner().unwrap();
+        let n = found.len();
+        let mut known = self.known.lock().unwrap();
         let before = known.len();
-        known.retain(|p, _| p.exists());
+        if whole {
+            known.retain(|p, _| p.exists());
+        }
         if changed.into_inner() || known.len() != before {
             self.save_index(&known)?;
         }
-        *self.known.lock().unwrap() = known;
-        self.failed.lock().unwrap().retain(|p, _| p.exists());
-        let n = found.len();
-        *self.entries.write().unwrap() = found;
+        drop(known);
+        if whole {
+            self.failed.lock().unwrap().retain(|p, _| p.exists());
+            *self.entries.write().unwrap() = found;
+        }
         Ok(n)
     }
 
@@ -227,35 +531,39 @@ impl Library {
                 Err(e) => return fail(e),
             },
         };
-        let cache = self.cache.join("probe").join(format!("{key}.json"));
-        // A film whose colour couldn't be told is probed again: the classifier may have learned it since (an
-        // iPhone's SDR ProRes, once taken for unknown). The others keep their probe.
-        let mut clip = match std::fs::read(&cache)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Clip>(&b).ok())
-            .filter(|c| c.colour != media::Colour::Unknown)
-        {
-            Some(mut c) => {
-                (c.root, c.rel) = (root, rel.to_string());
-                c.name = rel.rsplit('/').next().unwrap_or(rel).to_string();
-                c
-            }
+        let clip = match self.kept_probe(&key, root, rel, true) {
+            Some(c) => c,
             None => match media::probe(path, root, rel, key.clone()) {
                 Ok(c) => {
+                    let cache = self.cache.join("probe").join(format!("{key}.json"));
                     let written = serde_json::to_vec_pretty(&c)
                         .map_err(anyhow::Error::from)
                         .and_then(|b| Ok(std::fs::write(&cache, b)?));
                     if let Err(e) = written {
                         tracing::warn!("{}: {e:#}", cache.display());
                     }
-                    c
+                    ready(c)
                 }
                 Err(e) => return fail(e),
             },
         };
-        // Worked out on every read, not kept with the probe: a cached probe from before it had none.
-        clip.upright = clip.flag_turns();
         Some((key, clip))
+    }
+
+    /// The probe kept for `key`, as the clip at `rel` in folder `root`. `current`: only one as this server probes
+    /// (`media::PROBE`), and not one whose colour couldn't be told (the classifier may have learned it since, as an
+    /// iPhone's SDR ProRes, once taken for unknown); else any, for a clip known before its film is looked at again.
+    fn kept_probe(&self, key: &str, root: usize, rel: &str, current: bool) -> Option<Clip> {
+        let cache = self.cache.join("probe").join(format!("{key}.json"));
+        let mut c = std::fs::read(&cache)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Clip>(&b).ok())
+            .filter(|c| {
+                !current || (c.colour != media::Colour::Unknown && c.probed == media::PROBE)
+            })?;
+        (c.root, c.rel) = (root, rel.to_string());
+        c.name = rel.rsplit('/').next().unwrap_or(rel).to_string();
+        Some(ready(c))
     }
 
     /// The keys made so far, written whole and then put in place.
@@ -266,6 +574,13 @@ impl Library {
         std::fs::rename(&tmp, &to)?;
         Ok(())
     }
+}
+
+/// A clip as it is read: what is worked out each time, not kept with its probe (one kept from before had none).
+fn ready(mut c: Clip) -> Clip {
+    c.upright = c.flag_turns();
+    c.tags = c.tags();
+    c
 }
 
 /// The takes under `dir`: every folder with a `mosaic.json`, hidden folders left out, as paths inside `dir`, in
@@ -299,7 +614,7 @@ pub fn films_in(dir: &Path) -> Result<Vec<PathBuf>> {
     let mosaic = mosaic_movie(dir);
     let mut out: Vec<PathBuf> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(is_file)
         .filter(|e| {
             let name = e.file_name().to_string_lossy().to_string();
             !name.starts_with('.') && mosaic.as_deref() != Some(name.as_str()) && is_film(&name)
@@ -308,6 +623,12 @@ pub fn films_in(dir: &Path) -> Result<Vec<PathBuf>> {
         .collect();
     out.sort();
     Ok(out)
+}
+
+/// A file, or a link to one: a film linked into a folder is one of its films. A linked folder is not followed.
+fn is_file(e: &std::fs::DirEntry) -> bool {
+    e.file_type()
+        .is_ok_and(|t| t.is_file() || t.is_symlink() && e.path().is_file())
 }
 
 fn is_film(name: &str) -> bool {
@@ -331,7 +652,7 @@ fn walk(root: &Path, dir: &Path, i: usize, out: &mut Vec<(usize, String, PathBuf
         let ft = e.file_type()?;
         if ft.is_dir() {
             walk(root, &path, i, out)?;
-        } else if ft.is_file() && is_film(&name) {
+        } else if is_file(&e) && is_film(&name) {
             let rel = path
                 .strip_prefix(root)?
                 .to_string_lossy()
@@ -506,5 +827,104 @@ mod tests {
         let _under_way = lib.scanning.lock().unwrap();
         assert!(lib.scan_if_idle().is_none());
         assert_eq!(lib.list().len(), 3);
+    }
+
+    /// Browsing reads one folder at a time: a listing reads nothing but the folder, its films are looked at on
+    /// their own, the rest stay unread; a server started again knows them without reading a film; the clips known
+    /// are filtered by their tags.
+    #[test]
+    fn a_folder_is_browsed_without_a_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        for (name, seconds) in [
+            ("2025/a.mp4", 1),
+            ("2026/12/b.mp4", 2),
+            ("2026/12/c.mp4", 12),
+        ] {
+            std::fs::create_dir_all(films.join(name).parent().unwrap()).unwrap();
+            let Some(made) = crate::ffmpeg::tests::make_clip(
+                dir.path(),
+                "made.mp4",
+                media::Colour::Sdr,
+                seconds,
+            ) else {
+                return;
+            };
+            std::fs::rename(made, films.join(name)).unwrap();
+        }
+        std::fs::write(films.join("2026/12/broken.mov"), b"not a film").unwrap();
+        std::fs::create_dir_all(films.join("2026/12/take-01")).unwrap();
+        std::fs::write(films.join("2026/12/take-01/mosaic.json"), "{}").unwrap();
+        std::fs::create_dir_all(films.join("Other")).unwrap();
+        let cache = dir.path().join("cache");
+        let lib = Library::new(vec![films.clone()], cache.clone()).unwrap();
+
+        let top = lib.list_dir(0, "").unwrap();
+        let names: Vec<_> = top.folders.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["2026", "2025", "Other"],
+            "dated folders newest first"
+        );
+        assert!(top.films.is_empty());
+        assert!(lib.list_dir(0, "../").is_none() && lib.list_dir(0, "nowhere").is_none());
+        assert!(lib.list_dir(1, "").is_none());
+
+        let month = lib.list_dir(0, "2026/12").unwrap();
+        assert_eq!((month.pending, month.films.len()), (3, 3));
+        assert!(month.folders[0].take);
+        assert_eq!(lib.known(), 0, "listing reads no film");
+
+        assert_eq!(lib.look_at_dir(0, "2026/12").unwrap().unwrap(), 2);
+        let month = lib.list_dir(0, "2026/12").unwrap();
+        assert_eq!(month.pending, 0);
+        let broken = month.films.iter().find(|f| f.name == "broken.mov").unwrap();
+        assert!(broken.unreadable && broken.clip.is_none());
+        let b = month
+            .films
+            .iter()
+            .find(|f| f.name == "b.mp4")
+            .unwrap()
+            .clip
+            .clone()
+            .unwrap();
+        assert_eq!(
+            (b.rel.as_str(), b.tags.orientation.as_str()),
+            ("2026/12/b.mp4", "landscape")
+        );
+        assert_eq!(lib.known(), 2, "the other folders stay unread");
+
+        // Started again: known at once, no film read.
+        let again = Library::new(vec![films.clone()], cache).unwrap();
+        assert_eq!(again.restore(), 2);
+        assert!(again.get(&b.key).is_some());
+        assert_eq!(
+            again.list_dir(0, "2026/12").unwrap().pending,
+            1,
+            "only the broken film, said again"
+        );
+
+        // A film named by path (a phone's take): looked at on its own.
+        let a = films.join("2025/a.mp4");
+        let named = again.clips_of(std::slice::from_ref(&a));
+        assert_eq!(named.len(), 1);
+        assert_eq!(named[0].1.rel, "2025/a.mp4");
+
+        // Filtered by tags, with what each choice would leave.
+        let all = again.query(&[], "", 0, 10);
+        assert_eq!(all.total, 3);
+        let long = again.query(&[("length".into(), "10 s – 1 min".into())], "", 0, 10);
+        assert_eq!(long.total, 1);
+        assert_eq!(long.clips[0].name, "c.mp4");
+        let lengths = &long.facets["length"];
+        assert_eq!(
+            lengths.iter().map(|(_, n)| n).sum::<usize>(),
+            3,
+            "a tag's own choice doesn't narrow it"
+        );
+        assert_eq!(long.facets["orientation"], [("landscape".to_string(), 1)]);
+        assert_eq!(again.query(&[], "2025/", 0, 10).total, 1);
+        let paged = again.query(&[], "", 2, 10);
+        assert_eq!((paged.total, paged.clips.len()), (3, 1));
     }
 }

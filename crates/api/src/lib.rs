@@ -1224,6 +1224,11 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
     #[cfg(feature = "video")]
     let api = api
         .route("/api/video/clips", get(video::list))
+        .route(
+            "/api/video/library",
+            get(video::library_get).put(video::library_put),
+        )
+        .route("/api/video/folders/{root}/list", get(video::folder_list))
         .route("/api/video/clips/{key}", get(video::one))
         .route(
             "/api/video/clips/{key}/edit",
@@ -1310,6 +1315,8 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
 pub fn router(app: Arc<App>, web: Router<()>) -> Router {
     app.start_housekeeping();
     app.start_lensfun_sync();
+    #[cfg(feature = "video")]
+    video::start(&app);
     let api = Router::new()
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/capabilities", get(capabilities))

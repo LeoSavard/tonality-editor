@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Videos (module `video`): the phone's takes, developed here (with module `devices`), the timelines (with module
-`video-editor`) and New timeline, and the films of the server's footage folders and the phone's videos folder, the
-latest first, each opening its page. -->
+`video-editor`) and New timeline, and the clips (`ClipBrowser`): by folder, or all those known by their tags. The
+library's choice: scan it (every film read in the background) or not (a folder's films read as it opens). -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
@@ -10,16 +10,13 @@ latest first, each opening its page. -->
 	import { goto } from '$app/navigation';
 	import { HttpError } from '$lib/api';
 	import * as timelines from '$lib/modules/video/timeline';
-	import { clips as load, clock, colourLabel, develop, developedFile, follow, takes as loadTakes, type Clip, type Codec, type DevelopSize, type RenderEvent, type Scanning, type Take } from '$lib/modules/video/video';
+	import ClipBrowser from '$lib/modules/video/ClipBrowser.svelte';
+	import { clock, develop, developedFile, follow, library as loadLibrary, setScan, takes as loadTakes, type Codec, type DevelopSize, type Library, type RenderEvent, type Take } from '$lib/modules/video/video';
 
-	let clips = $state<Clip[] | null>(null);
-	let folders = $state(0);
-	/** The server's look through its folders, while it runs; the clips are those found so far. */
-	let scanning = $state<Scanning | null>(null);
+	/** The library: its folders, whether it is scanned, and the scan under way. */
+	let library = $state<Library | null>(null);
 	let again: ReturnType<typeof setTimeout> | undefined;
 	let error = $state('');
-	/** Posters that have arrived: until then a shimmer stands in. */
-	let shown = $state<Record<string, boolean>>({});
 	/** The phone's takes; `null` without a videos folder. */
 	let takes = $state<Take[] | null>(null);
 	/** Each take's develop under way here, by its path, and where it stands. */
@@ -50,23 +47,32 @@ latest first, each opening its page. -->
 
 	async function refresh() {
 		try {
-			[{ clips, folders, scanning }, takes, lines] = await Promise.all([load(), loadTakes(), loadLines()]);
-			if (scanning) look();
+			[library, takes, lines] = await Promise.all([loadLibrary(), loadTakes(), loadLines()]);
+			if (library.scanning) look();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
 	}
-	/** The clips again in a moment, while the server is still looking through its folders. */
+	/** Where the scan stands, again in a few seconds while it runs: a count, never the clips themselves. */
 	function look() {
 		clearTimeout(again);
 		again = setTimeout(async () => {
 			try {
-				({ clips, folders, scanning } = await load());
-				if (scanning) look();
+				library = await loadLibrary();
+				if (library.scanning) look();
 			} catch (e) {
 				error = e instanceof Error ? e.message : String(e);
 			}
-		}, 2000);
+		}, 3000);
+	}
+	async function chooseScan(scan: boolean) {
+		error = '';
+		try {
+			library = await setScan(scan);
+			if (scan) look();
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
 	}
 	onMount(refresh);
 	onDestroy(() => {
@@ -91,7 +97,6 @@ latest first, each opening its page. -->
 		}
 	}
 
-	const day = (c: Clip) => (c.created ? new Date(c.created).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 	/** A take's name: its last two folders (the day's, then the take's). */
 	const takeName = (t: Take) => t.path.split('/').slice(-2).join(' · ');
 	const busy = (t: Take) => t.developing || (!!developing[t.path] && (!developing[t.path].event || developing[t.path].event?.kind === 'progress'));
@@ -178,29 +183,27 @@ latest first, each opening its page. -->
 		{/if}
 	{/if}
 
-	{#if !clips && !error}
-		<p class="mt-4 text-sm text-fg-2">Looking through the folders…</p>
-	{:else if scanning && clips && !clips.length}
-		<p class="mt-4 text-sm text-fg-2 tabular-nums">Looking through the folders… {scanning.done.toLocaleString()} of {scanning.total.toLocaleString()} films</p>
-	{:else if clips && !folders}
-		<p class="mt-4 text-sm text-fg-2">This server has no folder of films yet: <code>[video] folders</code> in its configuration, or the phone's videos folder (<code>[devices] videos</code>).</p>
-	{:else if clips && !clips.length}
-		<p class="mt-4 text-sm text-fg-2">No films in the folders yet.</p>
-	{:else if clips}
-		<h2 class="mt-6 mb-3 text-sm font-medium text-fg-2">Clips</h2>
-		{#if scanning}
-			<p class="-mt-1 mb-3 text-xs text-muted tabular-nums">Still looking through the folders: {scanning.done.toLocaleString()} of {scanning.total.toLocaleString()} films so far. The clips found are here as they come.</p>
-		{/if}
-		<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-			{#each clips as c (c.key)}
-				<li>
-					<a href="/videos/{c.key}" class="block overflow-hidden rounded-card bg-panel hover:bg-raised">
-						<img src="/api/video/clips/{c.key}/poster?longEdge=480" alt="" class="aspect-video w-full rounded-photo object-cover {shown[c.key] ? 'bg-raised' : 'animate-pulse bg-raised'}" loading="lazy" onload={() => (shown = { ...shown, [c.key]: true })} />
-						<span class="block truncate px-2 pt-2 text-sm">{c.name}</span>
-						<span class="block truncate px-2 pb-2 text-xs text-muted tabular-nums">{clock(c.duration)} · {colourLabel(c.colour)}{day(c) ? ` · ${day(c)}` : ''}</span>
-					</a>
-				</li>
-			{/each}
-		</ul>
+	{#if library}
+		<div class="mt-6 mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+			<h2 class="text-sm font-medium text-fg-2">Clips</h2>
+			{#if library.folders.length}
+				<label class="ml-auto inline-flex min-h-control items-center gap-2 text-sm">
+					<input type="checkbox" checked={library.scan} onchange={(e) => chooseScan(e.currentTarget.checked)} />
+					Scan the library
+				</label>
+			{/if}
+		</div>
+		<p class="-mt-1 mb-3 text-xs text-muted tabular-nums">
+			{#if library.scanning}
+				Scanning: {library.scanning.done.toLocaleString()} of {library.scanning.total.toLocaleString()} films read. Each clip found can be filtered by its tags under All clips.
+			{:else if library.scan}
+				The library is scanned: every film is read in the background, {library.known.toLocaleString()} clips known.
+			{:else}
+				Not scanned: a folder's films are read as it opens, as photos are browsed. Scan the library to read every film and filter them all by camera, orientation and more.
+			{/if}
+		</p>
+		<ClipBrowser {library} />
+	{:else if !error}
+		<p class="mt-4 text-sm text-fg-2">Opening the library…</p>
 	{/if}
 </main>

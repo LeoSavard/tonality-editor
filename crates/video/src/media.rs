@@ -96,14 +96,78 @@ pub struct Clip {
     /// The rotation the file's display matrix asks for, in degrees, as ffprobe gives it (−90: a quarter turn
     /// clockwise).
     pub rotation: i32,
-    /// Quarter turns clockwise that stand the stored picture upright (`Clip::flag_turns`). A clip's own turns (`crate::edit::ClipEdit::turns`) are on top of these. Worked out
-    /// each time the clip is read, never kept from an older probe.
+    /// Quarter turns clockwise that stand the stored picture upright (`Clip::flag_turns`). A clip's own turns
+    /// (`crate::edit::ClipEdit::turns`) are on top of these. Worked out each time the clip is read, never kept from
+    /// an older probe.
     #[serde(default)]
     pub upright: u8,
     pub has_audio: bool,
     pub timecode: Option<String>,
     pub created: Option<String>,
+    /// The camera's model as the file names it, with the phone app's name where one wrote it (`iPhone 15 Pro ·
+    /// Blackmagic Camera`).
     pub camera: Option<String>,
+    /// Who made the camera, as the file says (`Apple`, `SONY`, `DJI`), else as its model or brand tells.
+    #[serde(default)]
+    pub make: Option<String>,
+    /// The probe's version (`PROBE`): a probe kept from an older one is made again when the film is looked at.
+    #[serde(default)]
+    pub probed: u32,
+    /// What the clip is, in words, to show and to filter by (`Clip::tags`). Worked out each time the clip is read.
+    #[serde(default)]
+    pub tags: Tags,
+}
+
+/// The probe's version: 2 reads the camera's make.
+pub const PROBE: u32 = 2;
+
+/// A clip's tags: each one word or a few, as the Videos page shows them and filters by.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tags {
+    pub make: Option<String>,
+    pub model: Option<String>,
+    /// `portrait`, `landscape` or `square`, as it is shown (stood upright).
+    pub orientation: String,
+    /// `4K`, `1080p`… by the long edge.
+    pub resolution: String,
+    /// The frame rate, as `30 fps`, `29.97 fps`.
+    pub rate: String,
+    /// How long, in a few spans: `under 10 s`, `10 s – 1 min`, `1 – 5 min`, `over 5 min`.
+    pub length: String,
+    /// Its colour's name (`Colour::label`).
+    pub colour: String,
+    /// The year it was recorded, where it says.
+    pub year: Option<String>,
+}
+
+/// The tags one can filter by, as the api names them.
+pub const TAG_NAMES: [&str; 8] = [
+    "make",
+    "model",
+    "orientation",
+    "resolution",
+    "rate",
+    "length",
+    "colour",
+    "year",
+];
+
+impl Tags {
+    /// The tag named `name` (one of `TAG_NAMES`), if the clip has it.
+    pub fn get(&self, name: &str) -> Option<&str> {
+        match name {
+            "make" => self.make.as_deref(),
+            "model" => self.model.as_deref(),
+            "orientation" => Some(&self.orientation),
+            "resolution" => Some(&self.resolution),
+            "rate" => Some(&self.rate),
+            "length" => Some(&self.length),
+            "colour" => Some(&self.colour),
+            "year" => self.year.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 impl Clip {
@@ -122,6 +186,101 @@ impl Clip {
             return 0;
         }
         turns_of(-self.rotation)
+    }
+
+    /// The clip's tags, from what it is and from `upright` (set first).
+    pub fn tags(&self) -> Tags {
+        let [w, h] = if self.upright % 2 == 1 {
+            [self.height, self.width]
+        } else {
+            [self.width, self.height]
+        };
+        let long = w.max(h);
+        let resolution = match long {
+            7680.. => "8K",
+            6144.. => "6K",
+            5120.. => "5K",
+            3840.. => "4K",
+            2560.. => "2.7K",
+            1920.. => "1080p",
+            1280.. => "720p",
+            _ => "SD",
+        };
+        let fps = if self.fps_den > 0 {
+            self.fps_num as f64 / self.fps_den as f64
+        } else {
+            0.0
+        };
+        let rate = if fps <= 0.0 {
+            "unknown rate".to_string()
+        } else if (fps - fps.round()).abs() < 0.005 {
+            format!("{} fps", fps.round())
+        } else {
+            format!("{:.2} fps", (fps * 100.0).floor() / 100.0)
+        };
+        let length = match self.duration {
+            d if d < 10.0 => "under 10 s",
+            d if d < 60.0 => "10 s – 1 min",
+            d if d < 300.0 => "1 – 5 min",
+            _ => "over 5 min",
+        };
+        let model = self
+            .camera
+            .as_deref()
+            .map(|c| c.split(" · ").next().unwrap_or(c).trim().to_string())
+            .filter(|m| !m.is_empty());
+        Tags {
+            make: self.make.clone(),
+            model,
+            orientation: match w.cmp(&h) {
+                std::cmp::Ordering::Less => "portrait",
+                std::cmp::Ordering::Greater => "landscape",
+                std::cmp::Ordering::Equal => "square",
+            }
+            .into(),
+            resolution: resolution.into(),
+            rate,
+            length: length.into(),
+            colour: self.colour.label().into(),
+            year: self
+                .created
+                .as_deref()
+                .filter(|c| c.len() >= 4 && c[..4].bytes().all(|b| b.is_ascii_digit()))
+                .map(|c| c[..4].to_string()),
+        }
+    }
+}
+
+/// Who made a camera, from a file's tags: the make it names, else what its model or brand tells.
+fn make_of(tags: &serde_json::Value, model: Option<&str>) -> Option<String> {
+    let named = [
+        "com.apple.quicktime.make",
+        "make",
+        "com.android.manufacturer",
+        "manufacturer",
+    ]
+    .iter()
+    .find_map(|k| tags[*k].as_str())
+    .map(str::trim)
+    .filter(|m| !m.is_empty());
+    if let Some(m) = named {
+        return Some(m.to_string());
+    }
+    let model = model.unwrap_or("");
+    let brand = tags["major_brand"].as_str().unwrap_or("");
+    let encoder = tags["encoder"].as_str().unwrap_or("");
+    if model.starts_with("iPhone") || model.starts_with("iPad") {
+        Some("Apple".into())
+    } else if brand == "XAVC" {
+        Some("Sony".into())
+    } else if model.contains("Blackmagic") || encoder.contains("Blackmagic") {
+        Some("Blackmagic Design".into())
+    } else if encoder.starts_with("DJI") {
+        Some("DJI".into())
+    } else if encoder.contains("GoPro") {
+        Some("GoPro".into())
+    } else {
+        None
     }
 }
 
@@ -232,6 +391,7 @@ pub fn from_probe(
     let model = tags["com.apple.quicktime.model"]
         .as_str()
         .map(str::to_string);
+    let make = make_of(tags, model.as_deref());
     let software = tags["com.apple.quicktime.software"].as_str();
     let camera = match (model, software) {
         (Some(m), Some(sw)) if !sw.chars().all(|c| c.is_ascii_digit() || c == '.') => {
@@ -263,6 +423,9 @@ pub fn from_probe(
         timecode,
         created: tags["creation_time"].as_str().map(str::to_string),
         camera,
+        make,
+        probed: PROBE,
+        tags: Tags::default(),
     })
 }
 
@@ -450,6 +613,9 @@ mod tests {
             timecode: None,
             created: None,
             camera: camera.map(str::to_string),
+            make: None,
+            probed: PROBE,
+            tags: Tags::default(),
         }
     }
 
@@ -473,6 +639,71 @@ mod tests {
         assert_eq!(
             film("aprn", Colour::ProResRaw, -90, Some("Apple")).flag_turns(),
             1
+        );
+    }
+
+    /// A clip's tags read as it is shown: a phone held upright is a portrait, its size the turned one's.
+    #[test]
+    fn tags_say_what_a_clip_is() {
+        let mut c = film(
+            "hvc1",
+            Colour::Hlg,
+            -90,
+            Some("iPhone 15 Pro · Blackmagic Camera"),
+        );
+        (c.fps_num, c.fps_den, c.duration) = (30000, 1001, 42.0);
+        c.created = Some("2026-12-14T21:04:32Z".into());
+        c.make = Some("Apple".into());
+        c.upright = c.flag_turns();
+        let t = c.tags();
+        assert_eq!(t.orientation, "portrait");
+        assert_eq!(t.resolution, "4K");
+        assert_eq!(t.rate, "29.97 fps");
+        assert_eq!(t.length, "10 s – 1 min");
+        assert_eq!(t.colour, "HLG");
+        assert_eq!(t.year.as_deref(), Some("2026"));
+        assert_eq!(t.model.as_deref(), Some("iPhone 15 Pro"));
+        assert_eq!(t.get("make"), Some("Apple"));
+        c.upright = 0;
+        (c.fps_num, c.fps_den, c.duration, c.width, c.height) = (25, 1, 400.0, 1920, 1080);
+        let t = c.tags();
+        assert_eq!(
+            (
+                t.orientation.as_str(),
+                t.resolution.as_str(),
+                t.rate.as_str()
+            ),
+            ("landscape", "1080p", "25 fps")
+        );
+        assert_eq!(t.length, "over 5 min");
+    }
+
+    #[test]
+    fn a_cameras_make_is_read_or_told() {
+        let tags = serde_json::json!({ "com.apple.quicktime.make": "Apple" });
+        assert_eq!(
+            make_of(&tags, Some("iPhone 15 Pro")).as_deref(),
+            Some("Apple")
+        );
+        assert_eq!(
+            make_of(&serde_json::json!({}), Some("iPhone")).as_deref(),
+            Some("Apple")
+        );
+        assert_eq!(
+            make_of(&serde_json::json!({ "major_brand": "XAVC" }), None).as_deref(),
+            Some("Sony")
+        );
+        assert_eq!(
+            make_of(&serde_json::json!({ "encoder": "DJI OsmoPocket3" }), None).as_deref(),
+            Some("DJI")
+        );
+        assert_eq!(
+            make_of(&serde_json::json!({ "make": " Panasonic " }), None).as_deref(),
+            Some("Panasonic")
+        );
+        assert_eq!(
+            make_of(&serde_json::json!({ "encoder": "Lavf60" }), None),
+            None
         );
     }
 

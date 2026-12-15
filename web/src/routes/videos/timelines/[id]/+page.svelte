@@ -13,7 +13,8 @@ and the rate; Export with its progress, then the film to play or download. Every
 	import Sheet from '$lib/ui/kit/Sheet.svelte';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import type { EditParams } from '$lib/types';
-	import { clip as loadClip, clips as loadClips, clock, follow, posterUrl, proxy as askProxy, turnsOf, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import ClipBrowser from '$lib/modules/video/ClipBrowser.svelte';
+	import { clip as loadClip, clock, library as loadLibrary, type Library, follow, posterUrl, proxy as askProxy, turnsOf, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import * as tl from '$lib/modules/video/timeline';
 	import type { Timeline } from '$lib/modules/video/timeline';
 
@@ -182,17 +183,11 @@ and the rate; Export with its progress, then the film to play or download. Every
 
 	// ---------- adding a clip
 	let adding = $state(false);
-	let library = $state<Clip[] | null>(null);
-	/** The server was still looking through its folders: the library is what it had found, asked again next time. */
-	let partial = $state(false);
+	let library = $state<Library | null>(null);
 	async function openAdd() {
 		adding = true;
 		try {
-			if (!library || partial) {
-				const r = await loadClips();
-				library = r.clips;
-				partial = !!r.scanning;
-			}
+			library ??= await loadLibrary();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -381,24 +376,9 @@ and the rate; Export with its progress, then the film to play or download. Every
 	{#if adding}
 		<Sheet title="Add a clip" wide onclose={() => (adding = false)}>
 			{#if !library}
-				<p class="text-sm text-fg-2">Looking through the folders…</p>
-			{:else if !library.length}
-				<p class="text-sm text-fg-2">No films in the folders yet.</p>
+				<p class="text-sm text-fg-2">Opening the library…</p>
 			{:else}
-				{#if partial}
-					<p class="mb-3 text-xs text-muted">Still looking through the folders: these are the clips found so far.</p>
-				{/if}
-				<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-					{#each library as c (c.key)}
-						<li>
-							<button type="button" class="block w-full overflow-hidden rounded-card bg-panel text-left hover:bg-raised" onclick={() => addClip(c)}>
-								<img src="/api/video/clips/{c.key}/poster?longEdge=480" alt="" class="aspect-video w-full rounded-photo bg-raised object-cover" loading="lazy" />
-								<span class="block truncate px-2 pt-2 text-sm">{c.name}</span>
-								<span class="block px-2 pb-2 text-xs text-muted tabular-nums">{clock(c.duration)}</span>
-							</button>
-						</li>
-					{/each}
-				</ul>
+				<ClipBrowser {library} onpick={addClip} />
 			{/if}
 		</Sheet>
 	{/if}

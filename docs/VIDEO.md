@@ -327,9 +327,34 @@ each opening its page; Glossary and Settings at the top, as now. The Photos page
 Home is the Photos page, unchanged. Everything follows STYLE.md: designed at 390 × 844 first, the kit's controls, the
 tokens.
 
-**Videos**: Takes (from the phone: each take, developed or not, and **Develop**), and Clips (the films developed, and
-the footage roots' videos), the latest first, each opening its page. With `video-editor`, Timelines and **New
-timeline** above the clips.
+**Videos**: Takes (from the phone: each take, developed or not, and **Develop**), and Clips (the library, below),
+each opening its page. With `video-editor`, Timelines and **New timeline** above the clips.
+
+### The library
+
+The clips are browsed as photos are: **Folders**, one level at a time as they are filed (dated folders newest first,
+then the others by name; a phone's take marked as such), and a folder's films are read (keyed and probed) as it
+opens, those of that folder only, the page asking again for that folder alone while they are. **All clips**: the
+clips the server knows, the latest first, a page at a time (**Show more**), found by words in their path or camera
+and filtered by their tags, each tag's values counted among the clips with the other tags chosen.
+
+**Scan the library** is the server's choice, off at first: on, every film of every folder is read in the background
+(four at a time, the keys kept every 10 s), so every clip is known and can be filtered; off, the clips known are
+those of the folders opened. Either way, the clips known before are known at once when the server starts, from the
+keys and probes it kept, without reading a film; a film is read again where it has changed or its probe is older
+than this server's (`media::PROBE`). A phone's take and a develop name their films, which are read on their own: no
+lookup scans. A film linked into a folder is one of its films; a linked folder isn't followed.
+
+Each clip's **tags** (`media::Tags`): make (as the file says, `com.apple.quicktime.make` and the like, else as its
+model or brand tells), camera (its model), orientation (as shown, stood upright), resolution (by the long edge),
+frame rate, length (under 10 s, to 1 min, to 5 min, over), colour, and the year it was recorded.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/video/library` | `{ scan, known, scanning, folders }`: the choice, the clips known, the scan under way (`{ done, total }`), the folders by name (the phone's videos folder as *From the phone*); with the scan on, a scan is started if none is under way |
+| PUT | `/api/video/library` | `{ scan }`: the choice kept, the server's; on, a scan starts |
+| GET | `/api/video/folders/{root}/list?dir=` | One level: `folders` (`name`, `take`), `films` (`name`, `size`, `clip` once read, `unreadable`), `pending` (films being read, in the background), `truncated` (past 5,000) |
+| GET | `/api/video/clips?offset=&limit=&q=&make=…` | A page of the clips known (`limit` 120 by default, at most 500) with each tag asked for (`make`, `model`, `orientation`, `resolution`, `rate`, `length`, `colour`, `year`): `clips`, `total`, `facets` (each tag's values and counts), `known`, `scanning` |
 
 **A clip**: the player, the clip's length (**Set in**, **Set out** at the playhead), **Rotate** (a quarter turn),
 **Sound** (Level, Mute), **Grade** (the frame under the playhead opened in the photo editor, as on the phone), and
@@ -358,9 +383,7 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
    override, all 43 are the same to the bit as before, and the browser's parity passes.
 3. **`tonality-video` and module `video`, the clip.** ffmpeg (probe, decode, encode), the frame pipeline above, a
    clip's edit and its render as a worker job, the routes, the Videos and clip pages, Home in two zones, ffmpeg in
-   both images. *Done.* The api's routes: `GET /api/video/clips` (a scan, then the list; a first look at a large folder takes minutes, so after 1.5 s it
-   answers with the clips found so far and `scanning`, `{ done, total }`, and the Videos page asks again: four films
-   are keyed and probed at once, and the keys are kept every 10 s, so a restart doesn't read them again), `GET
+   both images. *Done.* The api's routes: `GET /api/video/clips` (now a page of the clips known, by their tags: "The library"), `GET
    /api/video/clips/{key}` (the clip and the person's edit), `PUT …/edit` (made sane, kept per person in the state
    directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4`, `GET …/source`, `POST …/render` (a job answered
    at `/api/exports/{id}` and its events, as an export's), `GET /api/video/renders/{id}/file` (`?download=1`). Films
