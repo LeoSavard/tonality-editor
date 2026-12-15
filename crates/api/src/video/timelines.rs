@@ -3,7 +3,9 @@
 //! Timelines (module `video-editor`, docs/VIDEO.md, "Timelines"): a person's timelines, kept in the state directory,
 //! and their export. A timeline is Tonalité NLE's project, as the phone keeps it (`tonality_video::timeline`); each
 //! item is its clip with the clip's own edit, cut by the item. The worker exports it (`/v1/video/timeline`) as a job
-//! answered at once, its progress an export's, its film in the worker's outbox as a render's.
+//! answered at once, its progress an export's, its film in the worker's outbox as a render's. Each timeline has its
+//! versions (`super::versions`), kept beside it: a save names the version it was made from (`If-Match`, the
+//! version's id as `GET` gives it in `ETag` and `head`), and one made from a version since moved past is merged.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -11,7 +13,7 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
@@ -22,12 +24,67 @@ use tonality_video::media::Clip;
 use tonality_video::timeline::{Timeline, is_id};
 
 use super::Started;
+use super::versions::Versions;
 use crate::App;
 
 /// The store's kind: each person's timelines, one record for each person (the store has no listing), by id.
 const TIMELINES: &str = "video-timelines";
 
 type Kept = BTreeMap<String, Timeline>;
+
+/// The store's kind for a timeline's versions: one record for each person's timeline, `<person>_<timeline>`.
+const VERSIONS: &str = "video-timeline-versions";
+
+fn versions_id(id: &str) -> String {
+    format!("{}_{id}", crate::person::id())
+}
+
+/// What is versioned of a timeline: all of it but when it was saved.
+fn content(t: &Timeline) -> serde_json::Value {
+    let mut v = serde_json::to_value(t).unwrap_or_default();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("updated");
+    }
+    v
+}
+
+/// A timeline's versions, begun from it as it stands where it has none yet.
+async fn versions_of(app: &App, t: &Timeline) -> Versions {
+    app.store
+        .get::<Versions>(VERSIONS, &versions_id(&t.id))
+        .await
+        .unwrap_or_else(|| Versions::begin(&content(t), t.updated))
+}
+
+/// A timeline as answered: the timeline itself, with the version it is (`head`), and what a save did; its `ETag`
+/// the version.
+fn answer(t: &Timeline, saved: &super::versions::Saved) -> Response {
+    let mut v = serde_json::to_value(t).unwrap_or_default();
+    v["head"] = json!(saved.head);
+    if saved.forked {
+        v["forked"] = json!(true);
+    }
+    if let Some(m) = &saved.merged {
+        v["merged"] = json!(m);
+    }
+    if let Some(c) = &saved.conflict {
+        v["conflict"] = json!(c);
+    }
+    ([(header::ETAG, format!("\"{}\"", saved.head))], Json(v)).into_response()
+}
+
+/// The version a save names (`If-Match`), its quotes taken off.
+fn base_of(headers: &HeaderMap) -> Option<String> {
+    let v = headers.get(header::IF_MATCH)?.to_str().ok()?.trim();
+    let v = v.strip_prefix("W/").unwrap_or(v).trim_matches('"');
+    (!v.is_empty() && v != "*").then(|| v.to_string())
+}
+
+/// The editing session a save comes from (`X-Tonality-Session`): its saves within minutes are one version.
+fn session_of(headers: &HeaderMap) -> Option<String> {
+    let v = headers.get("x-tonality-session")?.to_str().ok()?.trim();
+    (!v.is_empty() && v.len() <= 64).then(|| v.to_string())
+}
 
 async fn kept(app: &App) -> Kept {
     app.store
@@ -98,20 +155,42 @@ async fn clips_of(app: &Arc<App>, t: &Timeline) -> BTreeMap<String, Clip> {
     out
 }
 
-/// `GET /api/video/timelines/{id}`: the timeline, and the clips it names (their names, lengths, sizes), by key.
+/// `GET /api/video/timelines/{id}`: the timeline, the version it is (`head`, also its `ETag`), and the clips it names
+/// (their names, lengths, sizes), by key.
 pub async fn one(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     let Some(t) = kept(&app).await.remove(&id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let head = versions_of(&app, &t).await.head;
     let clips = clips_of(&app, &t).await;
-    Json(json!({ "timeline": t, "clips": clips })).into_response()
+    (
+        [(header::ETAG, format!("\"{head}\""))],
+        Json(json!({ "timeline": t, "head": head, "clips": clips })),
+    )
+        .into_response()
+}
+
+/// Keep `t` as the person's timeline of its id.
+async fn keep(app: &App, t: &Timeline) -> anyhow::Result<()> {
+    let kept = t.clone();
+    app.store
+        .update::<Kept>(TIMELINES, &crate::person::id(), move |k| {
+            let mut k = k.unwrap_or_default();
+            k.insert(kept.id.clone(), kept);
+            k
+        })
+        .await
+        .map(|_| ())
 }
 
 /// `PUT /api/video/timelines/{id}`: the timeline, checked as the prototype checks it against the clips here, and
-/// kept; answered with what was kept (stamped now).
+/// kept as a version; answered with what was kept (stamped now), with `head`, and `merged` or `conflict` and
+/// `forked` where it was made from a version since moved past (`If-Match`). A save from a version not here (deleted)
+/// is `412`, with the timeline as it stands.
 pub async fn put(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     Json(mut t): Json<Timeline>,
 ) -> Response {
     if t.id != id || !is_id(&id) {
@@ -130,17 +209,154 @@ pub async fn put(
         t.name = "Untitled".into();
     }
     t.updated = now_ms();
-    let kept = t.clone();
-    let saved = app
+    let Some(before) = kept(&app).await.remove(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let begun = Versions::begin(&content(&before), before.updated);
+    let (base, session, now, sent) = (
+        base_of(&headers),
+        session_of(&headers),
+        t.updated,
+        content(&t),
+    );
+    let mut outcome = None;
+    let recorded = app
         .store
-        .update::<Kept>(TIMELINES, &crate::person::id(), move |k| {
-            let mut k = k.unwrap_or_default();
-            k.insert(kept.id.clone(), kept);
-            k
+        .update::<Versions>(VERSIONS, &versions_id(&id), |v| {
+            let mut v = v.unwrap_or(begun);
+            outcome = v
+                .save(&sent, base.as_deref(), session.as_deref(), now)
+                .map(|s| (s, v.content_of(&v.head)));
+            v
         })
         .await;
-    match saved {
-        Ok(_) => Json(t).into_response(),
+    if let Err(e) = recorded {
+        return crate::internal(e);
+    }
+    let Some((saved, Some(now_is))) = outcome else {
+        let head = versions_of(&app, &before).await.head;
+        return (
+            StatusCode::PRECONDITION_FAILED,
+            [(header::ETAG, format!("\"{head}\""))],
+            Json(json!({ "timeline": before, "head": head })),
+        )
+            .into_response();
+    };
+    // Where it was merged, the timeline is the two together.
+    let mut t = match serde_json::from_value::<Timeline>(now_is) {
+        Ok(t) => t,
+        Err(e) => return crate::internal(e.into()),
+    };
+    t.updated = now;
+    match keep(&app, &t).await {
+        Ok(()) => answer(&t, &saved),
+        Err(e) => crate::internal(e),
+    }
+}
+
+/// `GET /api/video/timelines/{id}/history`: its versions, oldest first, each with what it is in brief (`name`,
+/// `width`, `height`, `fps`, `items`, `duration`), and the one current (`head`).
+pub async fn history(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    let Some(t) = kept(&app).await.remove(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let v = versions_of(&app, &t).await;
+    let nodes: Vec<serde_json::Value> = v
+        .nodes
+        .iter()
+        .map(|n| {
+            let mut out = json!({
+                "id": n.id, "parent": n.parent, "merged": n.merged, "created": n.created, "label": n.label,
+            });
+            if let Some(t) = v
+                .content_of(&n.id)
+                .and_then(|c| serde_json::from_value::<Timeline>(c).ok())
+            {
+                out["name"] = json!(t.name);
+                out["width"] = json!(t.width);
+                out["height"] = json!(t.height);
+                out["fps"] = json!(t.fps());
+                out["items"] = json!(t.items.len());
+                out["duration"] = json!(t.duration());
+            }
+            out
+        })
+        .collect();
+    Json(json!({ "head": v.head, "nodes": nodes })).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct CheckoutBody {
+    node: String,
+}
+
+/// `POST /api/video/timelines/{id}/history/checkout { node }`: that version made current again; nothing is removed.
+/// Answered as a save.
+pub async fn checkout(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(body): Json<CheckoutBody>,
+) -> Response {
+    let Some(before) = kept(&app).await.remove(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let begun = Versions::begin(&content(&before), before.updated);
+    let mut found = None;
+    let recorded = app
+        .store
+        .update::<Versions>(VERSIONS, &versions_id(&id), |v| {
+            let mut v = v.unwrap_or(begun);
+            found = v.checkout(&body.node);
+            v
+        })
+        .await;
+    if let Err(e) = recorded {
+        return crate::internal(e);
+    }
+    let Some(Ok(mut t)) = found.map(serde_json::from_value::<Timeline>) else {
+        return (StatusCode::NOT_FOUND, "No such version.").into_response();
+    };
+    t.updated = now_ms();
+    match keep(&app, &t).await {
+        Ok(()) => answer(
+            &t,
+            &super::versions::Saved {
+                head: body.node,
+                ..Default::default()
+            },
+        ),
+        Err(e) => crate::internal(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct LabelBody {
+    label: Option<String>,
+}
+
+/// `PUT /api/video/timelines/{id}/history/{node}/label { label }`: a version named (`null` or empty: unnamed). A named
+/// version is never folded into or squashed.
+pub async fn label(
+    State(app): State<Arc<App>>,
+    Path((id, node)): Path<(String, String)>,
+    Json(body): Json<LabelBody>,
+) -> Response {
+    let Some(before) = kept(&app).await.remove(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let begun = Versions::begin(&content(&before), before.updated);
+    let mut found = false;
+    let recorded = app
+        .store
+        .update::<Versions>(VERSIONS, &versions_id(&id), |v| {
+            let mut v = v.unwrap_or(begun);
+            found = v.set_label(&node, body.label.clone());
+            v
+        })
+        .await;
+    match recorded {
+        Ok(_) if found => StatusCode::NO_CONTENT.into_response(),
+        Ok(_) => (StatusCode::NOT_FOUND, "No such version.").into_response(),
         Err(e) => crate::internal(e),
     }
 }
@@ -157,7 +373,10 @@ pub async fn delete(State(app): State<Arc<App>>, Path(id): Path<String>) -> Resp
         })
         .await;
     match done {
-        Ok(_) if found => StatusCode::NO_CONTENT.into_response(),
+        Ok(_) if found => {
+            app.store.delete(VERSIONS, &versions_id(&id)).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Ok(_) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => crate::internal(e),
     }
@@ -298,5 +517,146 @@ mod tests {
         assert_eq!(file_name(&t, Codec::Av1), "timeline.mp4");
         t.name = "Été".into();
         assert_eq!(file_name(&t, Codec::Hevc), "Été.mov");
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::Request;
+    use axum::routing::{get, post};
+    use tower::ServiceExt;
+
+    async fn call(
+        r: &Router,
+        method: &str,
+        uri: &str,
+        if_match: Option<&str>,
+        body: Option<serde_json::Value>,
+    ) -> (StatusCode, Option<String>, serde_json::Value) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("x-tonality-session", "test");
+        if let Some(m) = if_match {
+            req = req.header(header::IF_MATCH, format!("\"{m}\""));
+        }
+        let req = match body {
+            Some(b) => req
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        let resp = r.clone().oneshot(req).await.unwrap();
+        let status = resp.status();
+        let etag = resp
+            .headers()
+            .get(header::ETAG)
+            .map(|v| v.to_str().unwrap().trim_matches('"').to_string());
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            etag,
+            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+        )
+    }
+
+    /// Saves are versions; one from a version since moved past is merged, or kept apart with its clash; one from a
+    /// version not here is refused with the timeline as it stands; a version is named and opened again.
+    #[tokio::test]
+    async fn a_timeline_keeps_its_versions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        let app = App::new(config).unwrap();
+        let r = Router::new()
+            .route("/t", post(create))
+            .route("/t/{id}", get(one).put(put).delete(delete))
+            .route("/t/{id}/history", get(history))
+            .route("/t/{id}/history/checkout", post(checkout))
+            .route("/t/{id}/history/{node}/label", axum::routing::put(label))
+            .with_state(app);
+        let (s, _, t) = call(&r, "POST", "/t", None, Some(json!({ "name": "Trip" }))).await;
+        assert_eq!(s, StatusCode::CREATED);
+        let id = t["id"].as_str().unwrap().to_string();
+        let at = format!("/t/{id}");
+        let (_, etag, got) = call(&r, "GET", &at, None, None).await;
+        let first = got["head"].as_str().unwrap().to_string();
+        assert_eq!(etag.as_deref(), Some(first.as_str()));
+
+        // One tab renames it; another, from the same version, makes it 1080p: both.
+        let mut renamed = got["timeline"].clone();
+        renamed["name"] = json!("Summer");
+        let (s, _, one_tab) = call(&r, "PUT", &at, Some(&first), Some(renamed)).await;
+        assert_eq!(s, StatusCode::OK);
+        let mut smaller = got["timeline"].clone();
+        (smaller["width"], smaller["height"]) = (json!(1920), json!(1080));
+        let (_, etag, two_tab) = call(&r, "PUT", &at, Some(&first), Some(smaller.clone())).await;
+        assert_eq!(
+            (&two_tab["name"], &two_tab["width"]),
+            (&json!("Summer"), &json!(1920)),
+            "{two_tab}"
+        );
+        assert_eq!(two_tab["merged"]["from"][0], one_tab["head"]);
+        assert_eq!(etag.as_deref(), two_tab["head"].as_str());
+
+        // A third, from the first version, renames it otherwise: kept apart, the clash said.
+        let mut other = got["timeline"].clone();
+        other["name"] = json!("Winter");
+        let (_, _, three) = call(&r, "PUT", &at, Some(&first), Some(other)).await;
+        assert_eq!(three["forked"], true);
+        assert_eq!(three["conflict"]["settings"][0]["path"], "name");
+        assert_eq!(three["conflict"]["settings"][0]["theirs"], "Summer");
+        assert_eq!(three["name"], "Winter");
+
+        // From a version not here: refused, with the timeline as it stands.
+        let (s, _, stale) = call(&r, "PUT", &at, Some("gone"), Some(smaller)).await;
+        assert_eq!(s, StatusCode::PRECONDITION_FAILED);
+        assert_eq!(stale["timeline"]["name"], "Winter");
+
+        // Named, and opened again.
+        let merged = two_tab["head"].as_str().unwrap().to_string();
+        let (s, _, _) = call(
+            &r,
+            "PUT",
+            &format!("{at}/history/{merged}/label"),
+            None,
+            Some(json!({ "label": "Cut 1" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        let (_, _, h) = call(&r, "GET", &format!("{at}/history"), None, None).await;
+        let nodes = h["nodes"].as_array().unwrap();
+        let named = nodes.iter().find(|n| n["id"] == merged).unwrap();
+        assert_eq!(
+            (&named["label"], &named["name"]),
+            (&json!("Cut 1"), &json!("Summer"))
+        );
+        let (_, etag, back) = call(
+            &r,
+            "POST",
+            &format!("{at}/history/checkout"),
+            None,
+            Some(json!({ "node": merged })),
+        )
+        .await;
+        assert_eq!(
+            (&back["name"], &back["width"]),
+            (&json!("Summer"), &json!(1920))
+        );
+        assert_eq!(etag.as_deref(), Some(merged.as_str()));
+        let (_, _, now) = call(&r, "GET", &at, None, None).await;
+        assert_eq!(now["timeline"]["name"], "Summer");
+
+        // Deleted: its versions go with it.
+        let (s, _, _) = call(&r, "DELETE", &at, None, None).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        let (s, _, _) = call(&r, "GET", &format!("{at}/history"), None, None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
     }
 }

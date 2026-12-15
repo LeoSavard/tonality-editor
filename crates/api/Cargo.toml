@@ -35,7 +35,7 @@ devices = ["dep:sha2", "dep:qrcodegen", "dep:rustix", "dep:tonality-template"]
 # clip's own edit (length, angle, sound, grade), its poster, preview and render, which the worker makes with ffmpeg.
 video = ["dep:tonality-video", "dep:tower"]
 # Timelines (docs/VIDEO.md, "Timelines"): a person's timelines, kept, and their export, which the worker makes.
-video-editor = ["video", "tonality-video/timeline"]
+video-editor = ["video", "tonality-video/timeline", "dep:sha2"]
 # Steadying (docs/VIDEO.md, "Steadying"): a clip's shaking measured by the worker and kept in its edit; the phone's too.
 video-steady = ["video"]
 # Module `video-formats`: Apple Log and Apple Log 2 rendered, and films in HEVC (on the GPU) beside AV1.

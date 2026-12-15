@@ -177,9 +177,12 @@ api's `video/timelines.rs` the rest:
 |---|---|---|
 | GET | `/api/video/timelines` | The person's timelines, the last saved first: `id`, `name`, `width`, `height`, `fps`, `items`, `duration`, `updated`, `first` (the first clip's key, for a poster) |
 | POST | `/api/video/timelines` | `{ name }`: a new, empty timeline (4K, 60 fps, as the phone's). `201` |
-| GET | `/api/video/timelines/{id}` | The timeline, and the clips it names, by key |
-| PUT | `/api/video/timelines/{id}` | The timeline, checked against the clips here (`422` with the reason), kept and stamped |
-| DELETE | `/api/video/timelines/{id}` | `204` |
+| GET | `/api/video/timelines/{id}` | The timeline, the version it is (`head`, and its `ETag`), and the clips it names, by key |
+| PUT | `/api/video/timelines/{id}` | The timeline, checked against the clips here (`422` with the reason), kept and stamped as a version: made from the version `If-Match` names (the head without it), by the editing session `X-Tonality-Session`. Answered with the timeline kept and `head`, and `merged` or `forked` and `conflict` where the version it was made from had been moved past; `412` with `{ timeline, head }` where that version isn't kept |
+| GET | `/api/video/timelines/{id}/history` | Its versions, oldest first (`id`, `parent`, `merged`, `created`, `label`, and in brief `name`, `width`, `height`, `fps`, `items`, `duration`), and `head` |
+| POST | `/api/video/timelines/{id}/history/checkout` | `{ node }`: that version made current again, nothing removed; answered as a save |
+| PUT | `/api/video/timelines/{id}/history/{node}/label` | `{ label }`: a version named (`null`: unnamed); `204` |
+| DELETE | `/api/video/timelines/{id}` | `204`, its versions with it |
 | POST | `/api/video/timelines/{id}/export` | The export, each clip with the person's edit of it (a still's grade read from its sidecar): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline |
 | POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, timeline, clips }`, each item's clip with its edit as the item cuts it |
 
@@ -189,6 +192,25 @@ by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_i
 `web/scripts/video-timeline-smoke.mjs` (dev/release-check, profile `video`): a timeline of the two films made,
 refused where a cut leaves its clip, reordered on its page, exported and fetched; the phone's project exported with
 its edits, a steadied one refused; the timeline deleted.
+
+**A timeline's history** (the owner's decision, 2026-12-15: the same kind of history as a photo's). Each timeline has
+its versions, one record of the store beside it (`video-timeline-versions`, by person and timeline;
+`api::video::versions`), as a photo's edit has them (DESIGN.md §4, "Edit history"):
+- The first version holds the whole timeline; each other only what differs from its parent, objects recursing and
+  the storyline replaced whole. What is versioned is the timeline less when it was saved.
+- One editing session's saves (`X-Tonality-Session`, a tab) within three minutes are one version, as a photo's
+  checkpoints are; a named version, one with versions after it, or a merge is never folded into. A save that
+  undoes its version back to its parent removes it. Past 300 versions, the oldest with nothing of its own (not the
+  first, the current, a named one, a fork point or a merge's other side) is squashed into its only child.
+- A save made from a version someone else has since moved past (another tab, another device) is merged as a
+  photo's edit is ("Merging"): what each side changed since their common ancestor is put together, setting by
+  setting — the name, the frame (width and height together), the rate, and the storyline as one. Both changing
+  one setting differently is a clash: the save is kept as its own branch and made current (`forked`), and
+  `conflict` lists the clash with its three values. A save sent again adds nothing.
+- The page names the version it edits from in `If-Match`, says what a save met (put together with another's
+  change, or kept apart from it), and lists the versions under **History**: each one's time or name, its frame,
+  rate, clips and length, with **Open** (made current again; what is waiting to be saved is saved first) and
+  **Name**.
 
 ## Steadying
 

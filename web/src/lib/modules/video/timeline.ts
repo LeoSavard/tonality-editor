@@ -31,13 +31,52 @@ export async function create(name: string): Promise<Timeline> {
 	return (await api('/api/video/timelines', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) })).json();
 }
 
-export async function get(id: string): Promise<{ timeline: Timeline; clips: Record<string, Clip> }> {
+/** `head`: the version the timeline is, which the next save names as the one it was made from. */
+export async function get(id: string): Promise<{ timeline: Timeline; head: string; clips: Record<string, Clip> }> {
 	return (await api(`/api/video/timelines/${id}`)).json();
 }
 
-/** Keep `t`; answered with what the server kept. */
-export async function save(t: Timeline): Promise<Timeline> {
-	return (await api(`/api/video/timelines/${t.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(t) })).json();
+/** What a save did (`tonality_api::video::versions::Saved`): the version it made, and where it was made from a version
+ *  since moved past, the two put together (`merged`), or kept apart with what clashed (`forked`, `conflict`). */
+export type Saved = {
+	timeline: Timeline;
+	head: string;
+	forked?: boolean;
+	merged?: { node: string; from: [string, string] };
+	conflict?: { base: string; theirs: string; yours: string; settings: { path: string; base: unknown; theirs: unknown; yours: unknown }[] };
+};
+
+/** One version, in brief. */
+export type Version = { id: string; parent?: string | null; merged?: string | null; created: number; label?: string | null; name?: string; width?: number; height?: number; fps?: number; items?: number; duration?: number };
+
+function saved(body: Record<string, unknown>): Saved {
+	const { head, forked, merged, conflict, ...timeline } = body;
+	return { timeline: timeline as Timeline, head: head as string, forked: forked as boolean | undefined, merged: merged as Saved['merged'], conflict: conflict as Saved['conflict'] };
+}
+
+/** Keep `t`, made from version `base` by editing session `session`: what the server kept and did, or, where `base`
+ *  is a version no longer there, the timeline as it stands (`stale`). */
+export async function saveVersion(t: Timeline, base: string, session: string): Promise<{ stale: false; saved: Saved } | { stale: true; timeline: Timeline; head: string }> {
+	const r = await api(`/api/video/timelines/${t.id}`, {
+		method: 'PUT',
+		headers: { 'content-type': 'application/json', 'if-match': `"${base}"`, 'x-tonality-session': session },
+		body: JSON.stringify(t)
+	});
+	const body = await r.json();
+	return r.status === 412 ? { stale: true, timeline: body.timeline, head: body.head } : { stale: false, saved: saved(body) };
+}
+
+export async function history(id: string): Promise<{ head: string; nodes: Version[] }> {
+	return (await api(`/api/video/timelines/${id}/history`)).json();
+}
+
+/** Make version `node` current again; nothing is removed. */
+export async function checkout(id: string, node: string): Promise<Saved> {
+	return saved(await (await api(`/api/video/timelines/${id}/history/checkout`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ node }) })).json());
+}
+
+export async function nameVersion(id: string, node: string, label: string): Promise<void> {
+	await api(`/api/video/timelines/${id}/history/${node}/label`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: label.trim() || null }) });
 }
 
 export async function remove(id: string): Promise<void> {

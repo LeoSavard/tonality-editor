@@ -1366,6 +1366,18 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         .route(
             "/api/video/timelines/{id}/export",
             axum::routing::post(video::timelines::export),
+        )
+        .route(
+            "/api/video/timelines/{id}/history",
+            get(video::timelines::history),
+        )
+        .route(
+            "/api/video/timelines/{id}/history/checkout",
+            axum::routing::post(video::timelines::checkout),
+        )
+        .route(
+            "/api/video/timelines/{id}/history/{node}/label",
+            axum::routing::put(video::timelines::label),
         );
     // Steadying (module `video-steady`).
     #[cfg(feature = "video-steady")]

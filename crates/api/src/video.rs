@@ -30,6 +30,8 @@ pub mod steady;
 pub mod takes;
 #[cfg(feature = "video-editor")]
 pub mod timelines;
+#[cfg(feature = "video-editor")]
+pub mod versions;
 
 /// `[video]` in `tonality.toml`.
 #[derive(Clone, Debug, Default, Deserialize)]

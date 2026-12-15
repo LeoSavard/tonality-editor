@@ -4,7 +4,9 @@ A timeline (module `video-editor`, docs/VIDEO.md, "The pages"): the phone's time
 kit. The viewer plays the storyline from each clip's preview, the selected item from its in to its out and on to the
 next; the storyline lists the items, each its clip with the clip's own edit (its grade, sound and angle, made on the
 clip's page), cut by the item. Set in, Set out and Split at the playhead; Earlier, Later, Remove; Add a clip; the frame
-and the rate; Export with its progress, then the film to play or download. Every change is kept as it is made. -->
+and the rate; Export with its progress, then the film to play or download. Every change is kept as it is made, as a
+version (History): a change made here while another tab or device changed it too is put together with theirs, or kept
+apart from it where both changed the same thing. -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
@@ -26,6 +28,14 @@ and the rate; Export with its progress, then the film to play or download. Every
 	let edits = $state<Record<string, { edit: ClipEdit; grade: EditParams | null }>>({});
 	let previews = $state<Record<string, Proxy>>({});
 	let error = $state('');
+	/** The version on screen: what the next save names as the one it was made from. */
+	let head = '';
+	/** This tab, so its saves within minutes are one version and another tab's never are. */
+	const session = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+	/** What the last save met: another tab or device's change, put together with this one's or kept apart. */
+	let notice = $state('');
+	let versions = $state<{ head: string; nodes: tl.Version[] } | null>(null);
+	let naming = $state<{ id: string; label: string } | null>(null);
 	let sel = $state(0);
 	/** The playhead, in seconds of the selected item's clip. */
 	let time = $state(0);
@@ -64,6 +74,7 @@ and the rate; Export with its progress, then the film to play or download. Every
 		try {
 			const r = await tl.get(id);
 			timeline = r.timeline;
+			head = r.head;
 			clips = r.clips;
 			time = r.timeline.items[0]?.in_s ?? 0;
 			await Promise.all([...new Set(r.timeline.items.map((i) => i.key))].map(know));
@@ -88,16 +99,80 @@ and the rate; Export with its progress, then the film to play or download. Every
 	}
 	async function save() {
 		if (!timeline) return;
+		saveTimer = undefined;
 		const sent = $state.snapshot(timeline) as Timeline;
 		saving = true;
 		try {
-			const back = await tl.save(sent);
-			if (JSON.stringify($state.snapshot(timeline)) === JSON.stringify(sent)) timeline = back;
+			const r = await tl.saveVersion(sent, head, session);
+			if (r.stale) {
+				// Made from a version no longer there: the timeline as it stands, said so.
+				timeline = r.timeline;
+				head = r.head;
+				notice = 'This timeline was changed elsewhere from a version no longer kept, so it now shows the latest; the change just made here was not kept.';
+			} else {
+				const s = r.saved;
+				const unchanged = JSON.stringify($state.snapshot(timeline)) === JSON.stringify(sent);
+				head = s.head;
+				if (unchanged) timeline = s.timeline;
+				// Changed again while this was out: go on from this tab's own side, so the next save meets only
+				// what the other side did and is put together with it again.
+				else if (s.merged) head = s.merged.from[1];
+				if (s.forked && s.conflict) {
+					const what = s.conflict.settings.map((c) => CHANGED[c.path] ?? c.path).join(', ');
+					notice = `Also changed elsewhere, in the same place (${what}): this tab's version is current, the other is in History.`;
+				} else if (s.merged) notice = 'Also changed elsewhere: those changes were added to this one.';
+			}
 			error = '';
+			if (versions) loadVersions();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
 		saving = false;
+	}
+
+	/** What a clash's setting is called here. */
+	const CHANGED: Record<string, string> = { name: 'the name', size: 'the frame', rate: 'the rate', items: 'the storyline' };
+
+	// ---------- the versions
+	async function loadVersions() {
+		try {
+			versions = await tl.history(id);
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
+	async function openVersion(node: string) {
+		// What is waiting to be kept is kept first, so opening another version loses nothing.
+		if (saveTimer) {
+			clearTimeout(saveTimer);
+			saveTimer = undefined;
+			await save();
+		}
+		try {
+			const s = await tl.checkout(id, node);
+			timeline = s.timeline;
+			head = s.head;
+			sel = 0;
+			time = s.timeline.items[0]?.in_s ?? 0;
+			await Promise.all([...new Set(s.timeline.items.map((i) => i.key))].map(know));
+			notice = '';
+			await loadVersions();
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
+	async function nameIt() {
+		if (!naming) return;
+		try {
+			await tl.nameVersion(id, naming.id, naming.label);
+			naming = null;
+			await loadVersions();
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
+	function when(ms: number): string {
+		return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 	}
 	function select(i: number, t?: number) {
 		if (!timeline?.items[i]) return;
@@ -252,6 +327,12 @@ and the rate; Export with its progress, then the film to play or download. Every
 		<span class="ml-auto truncate text-sm text-fg-2">{saving ? 'Saving' : ''}</span>
 	</header>
 	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
+	{#if notice}
+		<p class="mt-2 rounded-card bg-panel p-3 text-sm text-fg-2" role="status">
+			{notice}
+			<button type="button" class="underline" onclick={() => { notice = ''; loadVersions(); }}>See History</button>
+		</p>
+	{/if}
 
 	{#if timeline}
 		<input class="mt-2 min-h-control w-full rounded-control border border-line bg-raised px-3 text-base text-fg" aria-label="Name" value={timeline.name} onchange={(e) => timeline && change({ ...timeline, name: e.currentTarget.value })} />
@@ -367,6 +448,41 @@ and the rate; Export with its progress, then the film to play or download. Every
 					<a href="{progress.download}?download=1" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg">Download</a>
 					<span class="text-xs text-muted tabular-nums">{progress.file} · {(progress.bytes / 1e6).toFixed(1)} MB</span>
 				</div>
+			{/if}
+		</section>
+
+		<section class="mt-6 rounded-card bg-panel p-4" aria-labelledby="versions-heading">
+			<div class="flex items-center justify-between gap-2">
+				<h2 id="versions-heading" class="text-base">History</h2>
+				{#if !versions}<Button onclick={loadVersions}>Show versions</Button>{/if}
+			</div>
+			<p class="mt-1 text-sm text-fg-2">Every change is kept as a version; a few minutes of changes here make one. Opening an earlier one removes nothing.</p>
+			{#if versions}
+				<ol class="mt-3 space-y-2">
+					{#each [...versions.nodes].reverse() as v (v.id)}
+						{@const current = v.id === versions.head}
+						<li class="rounded-control border border-line bg-raised p-3 text-sm {current ? 'border-pick' : ''}">
+							{#if naming?.id === v.id}
+								<form class="flex flex-wrap items-center gap-2" onsubmit={(e) => { e.preventDefault(); nameIt(); }}>
+									<input class="min-h-control min-w-0 flex-1 rounded-control border border-line bg-ground px-2 text-base text-fg" aria-label="The version's name" bind:value={naming.label} />
+									<Button type="submit">Save</Button>
+									<Button onclick={() => (naming = null)}>Cancel</Button>
+								</form>
+							{:else}
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<span class="min-w-0">
+										<span class="block truncate">{v.label ?? when(v.created)}{current ? ' · current' : ''}{v.merged ? ' · put together' : ''}</span>
+										<span class="block text-xs text-fg-2 tabular-nums">{v.label ? `${when(v.created)} · ` : ''}{v.name ?? ''} · {v.width} × {v.height} · {Math.round((v.fps ?? 0) * 100) / 100} fps · {v.items ?? 0} {v.items === 1 ? 'clip' : 'clips'} · {clock(v.duration ?? 0)}</span>
+									</span>
+									<span class="flex gap-2">
+										{#if !current}<Button onclick={() => openVersion(v.id)}>Open</Button>{/if}
+										<Button onclick={() => (naming = { id: v.id, label: v.label ?? '' })}>Name</Button>
+									</span>
+								</div>
+							{/if}
+						</li>
+					{/each}
+				</ol>
 			{/if}
 		</section>
 
