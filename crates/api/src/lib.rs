@@ -1569,6 +1569,32 @@ fn device_library() -> Router<Arc<App>> {
             &format!("{AT}/video/clips/{{key}}/proxy.mp4"),
             get(video::proxy_file),
         );
+    // The person's timelines (module `video-editor`), with their versions: a cut started on the phone is finished in
+    // a browser, and the other way, each save merged as the web's are (docs/VIDEO.md, "A timeline's history").
+    #[cfg(feature = "video-editor")]
+    let r = r
+        .route(
+            &format!("{AT}/video/timelines"),
+            get(video::timelines::list).post(video::timelines::create),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}"),
+            get(video::timelines::one)
+                .put(video::timelines::put)
+                .delete(video::timelines::delete),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/history"),
+            get(video::timelines::history),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/history/checkout"),
+            post(video::timelines::checkout),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/history/{{node}}/label"),
+            axum::routing::put(video::timelines::label),
+        );
     r.route_layer(axum::middleware::from_fn(devices::library_gate))
 }
 

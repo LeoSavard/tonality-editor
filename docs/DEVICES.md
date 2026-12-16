@@ -60,6 +60,9 @@ grant, behind the token as everything under the prefix.
 | PUT | `/api/device/library/video/clips/{key}/edit` | `/api/video/clips/{key}/edit` |
 | GET | `/api/device/library/video/clips/{key}/poster` | `/api/video/clips/{key}/poster` |
 | POST, GET | `/api/device/library/video/clips/{key}/proxy`, `…/proxy.mp4` | the preview made, then played by ranges |
+| GET, POST | `/api/device/library/video/timelines` | `/api/video/timelines` (module `video-editor`): the person's timelines, one made |
+| GET, PUT, DELETE | `/api/device/library/video/timelines/{id}` | `/api/video/timelines/{id}`: its version as `head` and `ETag`; a save names the version it was made from (`If-Match`) and its session (`X-Tonality-Session`), and one from a version since moved past is merged, or kept apart with its clash (VIDEO.md, "A timeline's history") |
+| GET, POST, PUT | `/api/device/library/video/timelines/{id}/history`, `…/history/checkout`, `…/history/{node}/label` | its versions, one made current again, one named |
 
 ## Module `devices`
 

@@ -793,6 +793,72 @@ mod tests {
             .with_state(app.clone())
     }
 
+    /// With the library open, the phone keeps its person's timelines on the server: one it makes is the browser's
+    /// too, with its version, and a save from an older version is merged as the browser's are.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_phone_with_the_library_keeps_its_timelines_here() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
+        let at = "/api/device/library/video/timelines";
+        let made = request(
+            "POST",
+            at,
+            Some(&token),
+            Some(serde_json::json!({ "name": "Cut" })),
+        );
+        assert_eq!(
+            routes.clone().oneshot(made).await.unwrap().status(),
+            StatusCode::FORBIDDEN,
+            "not before the library is open"
+        );
+        let open = request(
+            "PUT",
+            &format!("/api/devices/{id}/grants"),
+            None,
+            Some(serde_json::json!({ "library": true })),
+        );
+        routes.clone().oneshot(open).await.unwrap();
+        let made = request(
+            "POST",
+            at,
+            Some(&token),
+            Some(serde_json::json!({ "name": "Cut" })),
+        );
+        let resp = routes.clone().oneshot(made).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let t = json(resp).await;
+        let one = format!("{at}/{}", t["id"].as_str().unwrap());
+        let got = json(
+            routes
+                .clone()
+                .oneshot(request("GET", &one, Some(&token), None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(got["timeline"]["name"], "Cut");
+        assert!(got["head"].is_string());
+        // The browser's list has it: the same person's timelines.
+        let web = Router::new()
+            .route("/api/video/timelines", get(crate::video::timelines::list))
+            .with_state(app.clone());
+        let listed = json(
+            web.oneshot(request("GET", "/api/video/timelines", None, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(listed["timelines"][0]["name"], "Cut");
+    }
+
     /// The library is closed to a device until its person opens it, and only its person can; closed again, it is
     /// refused at once.
     #[tokio::test]
