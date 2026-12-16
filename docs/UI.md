@@ -88,11 +88,15 @@ owner's call, and until then neither side changes to match the other.
   storyline): this tab's version is current, the other is in History."). See the timeline page and VIDEO.md
   "Versions".
 - **Open 2:** whether the web asks per setting, as the phone does.
-- **A timeline version's name:** the phone names each one by what changed: "Clip 2 trimmed", "Clip added", "Clips
-  moved", "Clip 1 cut in two", "Clip 2's sound separated", "Sound moved", "Renamed “X”" (ios:
-  `Packages/TonaliteKit/Sources/History/TimelineHistory.swift`). The web lists versions by time and device.
-- **Open 3:** whether the web names versions in the phone's words. That would mean naming them on the server, so
-  that both show the same names.
+- **A timeline's History (agreed; the owner, 2026-12-16):** the video editor has the photo editor's History. Undo and
+  redo sit at the start of the transport row, and History beside it (on the phone beside Export). History is the
+  photo editor's tree, each version named by what changed: "Clip 2 trimmed", "Clip added", "Clips moved", "Clip 1 cut
+  in two", "Clip 2's sound separated", "Sound moved", "Renamed “X”". A version's menu has *Open*, *Name…* (or
+  *Rename…*) and *Delete later versions…*, and a version saved elsewhere reads "From another device". The phone names
+  versions itself (ios: `Packages/TonaliteKit/Sources/History/TimelineHistory.swift`, `App/Tonalite/TimelineHistory.swift`);
+  the server names its own in the same words (`summary`, `tonality_video::timeline::summary`), which the web shows
+  (`routes/videos/timelines/[id]`, `lib/ui/VersionTree.svelte`, the tree the photo's History draws too). The phone
+  keeps its own tree of a timeline's versions; the server's history is the server's.
 
 ### Masks
 
@@ -125,6 +129,10 @@ owner's call, and until then neither side changes to match the other.
   - the storyline is the first row, and separated sounds go in rows below it;
   - a tap selects (a yellow outline, with brackets outside the ends), dragging a bracket trims, and holding a clip
     moves it.
+  - a drag scrolls across or up and down, never both, with the ruler pinned; each clip's sound is drawn under its
+    picture as a waveform where the rows leave room; while trimming, the picture shows the frame at the edge; holding
+    still while trimming or scrubbing zooms in about the edge or the playhead, and the zoom goes back half a second
+    after letting go (the owner, 2026-12-16).
 
   The web has the storyline as a list, a strip of the clips, and the separated sound in lanes below
   (`routes/videos/timelines/[id]`). **Open 6:** how far the web goes towards the phone's tracks layout.
@@ -157,7 +165,8 @@ owner's call, and until then neither side changes to match the other.
 
 1. The web's History takes up the phone's version menu, folding in snapshots and looks.
 2. Timeline conflicts on the web ask per setting, as on the phone.
-3. Timeline versions are named by what changed, in the phone's words, on both.
+3. Settled 2026-12-16: timeline versions are named by what changed, in the phone's words, on both ("A timeline's
+   History").
 4. *Refine edges* comes to the phone.
 5. The web's clip tags become one compact row of menus.
 6. How far the web's timeline page goes towards the phone's tracks.

@@ -5,14 +5,18 @@ kit. The viewer plays the storyline from each clip's preview, the selected item 
 next; the storyline lists the items, each its clip with the clip's own edit (its grade, sound and angle, made on the
 clip's page), cut by the item. Set in, Set out and Split at the playhead; Earlier, Later, Remove; Add a clip; the frame
 and the rate; Export with its progress, then the film to play or download. Every change is kept as it is made, as a
-version (History): a change made here while another tab or device changed it too is put together with theirs, or kept
-apart from it where both changed the same thing. -->
+version: a change made here while another tab or device changed it too is put together with theirs, or kept apart from
+it where both changed the same thing. Undo and redo at the start of the transport row and History beside it, as the
+iPhone app's video editor has them (docs/UI.md, "A timeline's History"): the photo's version tree, each version named
+by what changed, its menu Open, Name… and Delete later versions…. -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import Button from '$lib/ui/kit/Button.svelte';
 	import Sheet from '$lib/ui/kit/Sheet.svelte';
+	import VersionTree from '$lib/ui/VersionTree.svelte';
+	import IconButton from '$lib/ui/kit/IconButton.svelte';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import type { EditParams } from '$lib/types';
 	import ClipBrowser from '$lib/modules/video/ClipBrowser.svelte';
@@ -35,7 +39,14 @@ apart from it where both changed the same thing. -->
 	/** What the last save met: another tab or device's change, put together with this one's or kept apart. */
 	let notice = $state('');
 	let versions = $state<{ head: string; nodes: tl.Version[] } | null>(null);
+	/** History's sheet open, and the version chosen in it, its name being typed, or its later versions' deletion asked. */
+	let showingHistory = $state(false);
+	let chosen = $state<string | null>(null);
 	let naming = $state<{ id: string; label: string } | null>(null);
+	let deleting = $state(false);
+	/** This tab's undo and redo: the timeline as it was before each change, and as it was before each undo. */
+	let undoStack = $state<Timeline[]>([]);
+	let redoStack = $state<Timeline[]>([]);
 	let sel = $state(0);
 	/** The playhead, in seconds of the selected item's clip. */
 	let time = $state(0);
@@ -109,6 +120,9 @@ apart from it where both changed the same thing. -->
 			if (busy()) return;
 			timeline = r.timeline;
 			head = r.head;
+			// Another device's change: undo here would take theirs back too.
+			undoStack = [];
+			redoStack = [];
 			clips = { ...clips, ...r.clips };
 			if (sel >= r.timeline.items.length) sel = 0;
 			knowAll(r.timeline);
@@ -122,8 +136,12 @@ apart from it where both changed the same thing. -->
 	// ---------- keeping the timeline: each change, a moment after the last
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
 	let saving = $state(false);
-	function change(next: Timeline | null) {
+	function change(next: Timeline | null, undoable = true) {
 		if (!next) return;
+		if (undoable && timeline) {
+			undoStack = [...undoStack.slice(-99), $state.snapshot(timeline) as Timeline];
+			redoStack = [];
+		}
 		timeline = next;
 		clearTimeout(saveTimer);
 		saveTimer = setTimeout(save, 400);
@@ -208,14 +226,39 @@ apart from it where both changed the same thing. -->
 			await save();
 		}
 		try {
-			const s = await tl.checkout(id, node);
-			timeline = tl.withIds(s.timeline);
-			head = s.head;
-			sel = 0;
-			time = s.timeline.items[0]?.in_s ?? 0;
-			await Promise.all([...new Set(s.timeline.items.map((i) => i.key))].map(know));
-			notice = '';
-			await loadVersions();
+			const before = timeline ? ($state.snapshot(timeline) as Timeline) : null;
+			await shown(await tl.checkout(id, node));
+			// Undoable, as a change made here.
+			if (before) {
+				undoStack = [...undoStack.slice(-99), before];
+				redoStack = [];
+			}
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
+	/** A version the server made current (opened, or its later versions deleted): shown. */
+	async function shown(s: tl.Saved) {
+		timeline = tl.withIds(s.timeline);
+		head = s.head;
+		sel = 0;
+		time = s.timeline.items[0]?.in_s ?? 0;
+		await Promise.all([...new Set(s.timeline.items.map((i) => i.key))].map(know));
+		notice = '';
+		await loadVersions();
+	}
+	async function deleteLater(node: string) {
+		if (saveTimer) {
+			clearTimeout(saveTimer);
+			saveTimer = undefined;
+			await save();
+		}
+		try {
+			await shown(await tl.deleteAfter(id, node));
+			deleting = false;
+			// What undo held may be among what went: it starts again from here.
+			undoStack = [];
+			redoStack = [];
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -230,8 +273,70 @@ apart from it where both changed the same thing. -->
 			error = e instanceof Error ? e.message : String(e);
 		}
 	}
-	function when(ms: number): string {
-		return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+	function openHistory() {
+		showingHistory = true;
+		chosen = null;
+		naming = null;
+		deleting = false;
+		loadVersions();
+	}
+	/** A version's name: its own, else what changed from the one before (the iPhone app's words), else the empty timeline. */
+	function versionTitle(v: tl.Version): string {
+		return v.label ?? v.summary ?? (v.parent ? 'Changed' : 'Empty timeline');
+	}
+	function versionDetail(v: tl.Version): string {
+		const parts = [ago(v.created)];
+		if (v.merged) parts.push('Put together');
+		else if (v.parent) parts.push(v.session && v.session !== session ? 'From another device' : 'Saved');
+		if (v.label) parts.push('Named');
+		return parts.join(' · ');
+	}
+	function ago(ms: number): string {
+		const s = (Date.now() - ms) / 1000;
+		if (s < 60) return 'just now';
+		if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+		if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+		return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+	}
+	/** The versions after `node`, on every branch: what deleting after it takes. */
+	function later(node: string): number {
+		if (!versions) return 0;
+		const inside = new Set([node]);
+		let n = 0;
+		for (const v of versions.nodes)
+			if ((v.parent && inside.has(v.parent)) || (v.merged && inside.has(v.merged))) {
+				inside.add(v.id);
+				n++;
+			}
+		return n;
+	}
+
+	// ---------- undo and redo, this tab's own changes
+	function undo() {
+		const before = undoStack.at(-1);
+		if (!before || !timeline) return;
+		redoStack = [...redoStack, $state.snapshot(timeline) as Timeline];
+		undoStack = undoStack.slice(0, -1);
+		change(before, false);
+		knowAll(before);
+		if (sel >= before.items.length) sel = 0;
+	}
+	function redo() {
+		const after = redoStack.at(-1);
+		if (!after || !timeline) return;
+		undoStack = [...undoStack, $state.snapshot(timeline) as Timeline];
+		redoStack = redoStack.slice(0, -1);
+		change(after, false);
+		knowAll(after);
+		if (sel >= after.items.length) sel = 0;
+	}
+	function keys(e: KeyboardEvent) {
+		const target = e.target as HTMLElement | null;
+		if (target?.closest('input, textarea, select, [contenteditable]')) return;
+		if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
+		e.preventDefault();
+		if (e.shiftKey) redo();
+		else undo();
 	}
 	function select(i: number, t?: number) {
 		if (!timeline?.items[i]) return;
@@ -418,6 +523,7 @@ apart from it where both changed the same thing. -->
 </script>
 
 <svelte:head><title>{timeline?.name ?? 'Timeline'} · Tonalité</title></svelte:head>
+<svelte:window onkeydown={keys} />
 
 <main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
 	<header class="flex items-center gap-2">
@@ -428,7 +534,7 @@ apart from it where both changed the same thing. -->
 	{#if notice}
 		<p class="mt-2 rounded-card bg-panel p-3 text-sm text-fg-2" role="status">
 			{notice}
-			<button type="button" class="underline" onclick={() => { notice = ''; loadVersions(); }}>See History</button>
+			<button type="button" class="underline" onclick={() => { notice = ''; openHistory(); }}>See History</button>
 		</p>
 	{/if}
 
@@ -464,10 +570,14 @@ apart from it where both changed the same thing. -->
 			{/if}
 		</div>
 
+		<!-- Undo and redo at the start, History at the end, as the iPhone app's video editor has them (docs/UI.md). -->
 		<div class="mt-3 flex items-center gap-2">
+			<IconButton icon="undo" label="Undo" tone="quiet" disabled={!undoStack.length} onclick={undo} />
+			<IconButton icon="redo" label="Redo" tone="quiet" disabled={!redoStack.length} onclick={redo} />
 			<Button disabled={!ready} onclick={play}>{playing ? 'Pause' : 'Play'}</Button>
 			<span class="text-sm text-fg-2 tabular-nums">{clock(at)} / {clock(tl.duration(timeline))}</span>
-			<span class="ml-auto text-xs text-muted tabular-nums">{timeline.width} × {timeline.height} · {tl.fps(timeline)} fps</span>
+			<span class="ml-auto hidden text-xs text-muted tabular-nums sm:inline">{timeline.width} × {timeline.height} · {tl.fps(timeline)} fps</span>
+			<IconButton class="max-sm:ml-auto" icon="history" label="History" show onclick={openHistory} />
 		</div>
 		{#if item && clip}
 			<input type="range" class="mt-2 w-full accent-pick" min="0" max={clip.duration} step="0.01" value={time} aria-label="Playhead in the clip" oninput={(e) => { time = +e.currentTarget.value; if (video) video.currentTime = time; }} />
@@ -592,44 +702,71 @@ apart from it where both changed the same thing. -->
 			{/if}
 		</section>
 
-		<section class="mt-6 rounded-card bg-panel p-4" aria-labelledby="versions-heading">
-			<div class="flex items-center justify-between gap-2">
-				<h2 id="versions-heading" class="text-base">History</h2>
-				{#if !versions}<Button onclick={loadVersions}>Show versions</Button>{/if}
-			</div>
-			<p class="mt-1 text-sm text-fg-2">Every change is kept as a version; a few minutes of changes here make one. Opening an earlier one removes nothing.</p>
-			{#if versions}
-				<ol class="mt-3 space-y-2">
-					{#each [...versions.nodes].reverse() as v (v.id)}
+		<Button class="mt-6" variant="quiet" onclick={deleteTimeline}>Delete this timeline</Button>
+	{:else if !error}
+		<p class="mt-4 text-sm text-fg-2">Opening the timeline…</p>
+	{/if}
+
+	{#if showingHistory}
+		<Sheet title="History" onclose={() => (showingHistory = false)}>
+			{#if !versions}
+				<p class="text-sm text-fg-2">Opening the versions…</p>
+			{:else}
+				{@const v = chosen ? versions.nodes.find((n) => n.id === chosen) : undefined}
+				<div class="grid gap-2">
+					<span class="text-xs text-fg-2">{versions.nodes.length} {versions.nodes.length === 1 ? 'version' : 'versions'}</span>
+					{#if v}
 						{@const current = v.id === versions.head}
-						<li class="rounded-control border border-line bg-raised p-3 text-sm {current ? 'border-pick' : ''}">
+						{@const after = later(v.id)}
+						<!-- The chosen version's menu: Open, Name or Rename, Delete later versions (the iPhone app's). -->
+						<div class="grid gap-2 rounded bg-raised p-2 text-xs" role="group" aria-label="This version">
 							{#if naming?.id === v.id}
-								<form class="flex flex-wrap items-center gap-2" onsubmit={(e) => { e.preventDefault(); nameIt(); }}>
-									<input class="min-h-control min-w-0 flex-1 rounded-control border border-line bg-ground px-2 text-base text-fg" aria-label="The version's name" bind:value={naming.label} />
+								<form class="flex items-center gap-2" onsubmit={(e) => { e.preventDefault(); nameIt(); }}>
+									<input class="min-h-control min-w-0 flex-1 rounded-control bg-panel px-2 text-base text-fg" aria-label="Version name" placeholder="Name this version" bind:value={naming.label} {@attach (el) => el.focus()} />
 									<Button type="submit">Save</Button>
 									<Button onclick={() => (naming = null)}>Cancel</Button>
 								</form>
 							{:else}
-								<div class="flex flex-wrap items-center justify-between gap-2">
-									<span class="min-w-0">
-										<span class="block truncate">{v.label ?? when(v.created)}{current ? ' · current' : ''}{v.merged ? ' · put together' : ''}</span>
-										<span class="block text-xs text-fg-2 tabular-nums">{v.label ? `${when(v.created)} · ` : ''}{v.name ?? ''} · {v.width} × {v.height} · {Math.round((v.fps ?? 0) * 100) / 100} fps · {v.items ?? 0} {v.items === 1 ? 'clip' : 'clips'} · {clock(v.duration ?? 0)}</span>
-									</span>
-									<span class="flex gap-2">
-										{#if !current}<Button onclick={() => openVersion(v.id)}>Open</Button>{/if}
-										<Button onclick={() => (naming = { id: v.id, label: v.label ?? '' })}>Name</Button>
-									</span>
+								<span class="truncate text-sm font-medium text-fg">{versionTitle(v)}</span>
+								<div class="flex flex-wrap gap-1.5">
+									<Button variant="primary" disabled={current} onclick={() => openVersion(v.id)}>{current ? 'Current' : 'Open'}</Button>
+									<Button onclick={() => (naming = { id: v.id, label: v.label ?? '' })}>{v.label ? 'Rename…' : 'Name…'}</Button>
+									{#if after > 0}<Button class="text-danger" onclick={() => (deleting = true)}>Delete later versions…</Button>{/if}
 								</div>
 							{/if}
-						</li>
-					{/each}
-				</ol>
+							{#if deleting && after > 0}
+								<div class="grid gap-2 rounded border border-danger/60 p-2" role="alertdialog" aria-label="Delete later versions">
+									<p class="text-fg">Every version after this one goes, on every branch, and this one opens.</p>
+									<p class="font-medium text-fg">This cannot be undone.</p>
+									<div class="flex gap-1.5">
+										<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-danger px-2.5 py-1 text-ground" onclick={() => deleteLater(v.id)}>Delete {after === 1 ? '1 version' : `${after} versions`}</button>
+										<Button onclick={() => (deleting = false)}>Cancel</Button>
+									</div>
+								</div>
+							{/if}
+						</div>
+					{/if}
+					<VersionTree
+						nodes={versions.nodes}
+						head={versions.head}
+						selected={chosen}
+						onselect={(id) => {
+							chosen = id;
+							naming = null;
+							deleting = false;
+						}}
+					>
+						{#snippet row(n: tl.Version)}
+							<span class="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm">
+								<span class="truncate {n.id === versions?.head ? 'font-medium text-fg' : 'text-fg'}">{versionTitle(n)}</span>
+								{#if n.id === versions?.head}<span class="shrink-0 rounded bg-fg px-1 text-xs text-ground">Current</span>{/if}
+							</span>
+							<span class="truncate text-xs text-muted">{versionDetail(n)}</span>
+						{/snippet}
+					</VersionTree>
+				</div>
 			{/if}
-		</section>
-
-		<Button class="mt-6" variant="quiet" onclick={deleteTimeline}>Delete this timeline</Button>
-	{:else if !error}
-		<p class="mt-4 text-sm text-fg-2">Opening the timeline…</p>
+		</Sheet>
 	{/if}
 
 	{#if adding}

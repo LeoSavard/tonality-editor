@@ -311,9 +311,13 @@ its versions, one record of the store beside it (`video-timeline-versions`, by p
   `rate`, `items` and `audio` whole. Where nothing clashed the answer is `merged` (`{ node, from: [theirs, yours] }`),
   its `items` the two put together.
 - The page names the version it edits from in `If-Match`, says what a save met (put together with another's
-  change, or kept apart from it), and lists the versions under **History**: each one's time or name, its frame,
-  rate, clips and length, with **Open** (made current again; what is waiting to be saved is saved first) and
-  **Name**. It gives a new item its id when it adds it (and the second half of a cut its own), gives ids to a
+  change, or kept apart from it), and has the iPhone app's History (UI.md, "A timeline's History"): **Undo** and
+  **Redo** at the start of the transport row (this tab's own changes; a version opened is undone as one, another
+  device's change heard clears them; Ctrl or ⌘ Z, with Shift to redo), and **History** beside them, a sheet with the
+  photo's version tree (`VersionTree.svelte`), each version named by what changed (`summary`) or by its name, with
+  when, "From another device" for another session's save, "Put together" for a merge. A version chosen has **Open**
+  (made current again; what is waiting to be saved is saved first), **Name…** and **Delete later versions…** (asked
+  again; every version after it goes, on every branch, and it opens). It gives a new item its id when it adds it (and the second half of a cut its own), gives ids to a
   timeline that has none when it opens it, and names a clash by the clip it is about ("the in point of the clip
   “IMG_1.MOV”").
 - Tests: `versions`' unit tests (two trims of different clips put together, one field changed on both a clash,
