@@ -473,12 +473,24 @@ pub fn develop_movie(
         written.and(outcome)
     });
 
-    let early = result.is_err() || frames + filled < track.frames;
+    // Stopped on purpose (a failure here, or `frames` reached): the programs are stopped, which is no failure of
+    // theirs. Otherwise each is waited for, and one that failed fails the develop, as a film short of the movie does.
+    let early = result.is_err() || !whole;
     let decoded = frames_in
         .into_iter()
         .map(|f| f.close(early))
         .fold(Ok(()), Result::and);
-    if let Err(e) = result.and(decoded) {
+    let short = if whole && frames + filled < track.frames {
+        Err(anyhow::anyhow!(
+            "the ProRes RAW decoder gave {} of {}'s {} frames",
+            frames + filled,
+            movie.display(),
+            track.frames
+        ))
+    } else {
+        Ok(())
+    };
+    if let Err(e) = result.and(decoded).and(short) {
         encoder.abandon();
         let _ = std::fs::remove_file(&partial);
         return Err(e);

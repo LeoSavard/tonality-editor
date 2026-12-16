@@ -402,6 +402,11 @@ fn another_encoder_can_be_asked_for() {
 /// A stand-in for the ProRes RAW decoder program (`prores::Program`): a Python script that says a movie of `frames`
 /// frames of one colour on a BGGR sensor, and writes them as the program does, the third one undecodable.
 fn fake_decoder(dir: &Path, sensor: [u32; 2], frames: u32) -> Option<PathBuf> {
+    fake_decoder_dying(dir, sensor, frames, frames)
+}
+
+/// `fake_decoder`, whose decode fails (exit 3) at frame `dies_at`, though its probe says `frames`.
+fn fake_decoder_dying(dir: &Path, sensor: [u32; 2], frames: u32, dies_at: u32) -> Option<PathBuf> {
     if Command::new("python3").arg("--version").output().is_err() {
         eprintln!("skipped, with no python3");
         return None;
@@ -412,6 +417,7 @@ fn fake_decoder(dir: &Path, sensor: [u32; 2], frames: u32) -> Option<PathBuf> {
         r#"#!/usr/bin/env python3
 import json, struct, sys
 W, H, N = {w}, {h}, {frames}
+DIES_AT = {dies_at}
 header = {{"version": 1, "vendor": "test", "width": W, "height": H, "pattern": "BGGR", "black": 256, "white": 65520,
           "crop": {{"left": 0, "right": 0, "top": 0, "bottom": 0}}, "wbRed": 1, "wbBlue": 1,
           "matrix": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "gain": 1, "colourTemperature": 6500}}
@@ -426,6 +432,8 @@ picture = b"".join(rows[y % 2] for y in range(H))
 out = sys.stdout.buffer
 option = lambda name: int(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else None
 for i in range(option("--from") or 0, N, option("--step") or 1):
+    if i >= DIES_AT:
+        sys.exit(3)
     if i == 2:
         info = {{"index": i, "width": 0, "height": 0, "error": "a damaged frame"}}
         body = b""
@@ -503,4 +511,27 @@ fn a_prores_raw_movie_develops_from_the_decoders_frames() {
     )
     .unwrap();
     assert!(again.skipped);
+}
+
+/// A decoder program that stops partway fails the develop: no film shorter than its movie is left behind.
+#[test]
+fn a_decoder_that_stops_partway_fails_the_develop() {
+    use tonality_capture::prores::{self, Program};
+    let Some((gpu, tools)) = ready() else { return };
+    let dir = folder("prores-raw-dies");
+    let Some(path) = fake_decoder_dying(&dir, [96, 64], 12, 7) else {
+        return;
+    };
+    let movie = dir.join("A001_C002.mov");
+    std::fs::write(&movie, b"a movie only the stand-in reads").unwrap();
+    let out = dir.join("developed.mov");
+    let options = Options {
+        chroma: Chroma::C444,
+        codec: Codec::X265,
+        crf: Some(0.0),
+        ..Options::default()
+    };
+    let failed = prores::develop_movie(&gpu, &tools, &Program { path }, &movie, &out, &options);
+    assert!(failed.is_err(), "a short film was kept: {failed:?}");
+    assert!(!out.exists(), "nothing filed");
 }
