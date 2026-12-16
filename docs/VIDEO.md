@@ -200,6 +200,10 @@ timeline, just for the audio"), as the phone writes it in its project:
   clip, starting `at_s` seconds into the timeline. Any clip's, not only one the storyline holds; sounds may overlap
   (the lanes the phone stacks them in aren't kept). Each plays at its clip's own level and mute (`volume_db`,
   `muted`), and is cut at the storyline's end.
+- **Shared timelines** (every timeline is shared between the person's devices and the web): a save keeps items and
+  sounds whose clip this server doesn't hold (another device's, not sent yet), checking their cut only where the clip
+  is here; `GET` names them in `missing`, and an export refuses them by name (`404`) until they are sent. A device says
+  where such a clip is from the item's `from`, the device's own field.
 - A timeline, its items and its sounds also keep the fields this server doesn't know (a device's own, as the phone's
   `from`), written back as they came.
 - Kept as they come by `GET`/`PUT` and the versions, checked as items are (a clip the server has, cut within it), and

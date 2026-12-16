@@ -171,8 +171,34 @@ impl Timeline {
         self.frames() as f64 / self.fps()
     }
 
-    /// The prototype's checks before a save or an export, against each clip's length (`None`: no such clip).
+    /// The prototype's checks before an export, against each clip's length (`None`: no such clip, refused).
     pub fn validate(&self, duration_of: impl Fn(&str) -> Option<f64>) -> Result<()> {
+        self.check(duration_of, false)
+    }
+
+    /// The checks before a save, where a timeline is shared between devices: a clip this server doesn't hold
+    /// (`None`) is kept as it is, its cut checked only where the clip is here (`missing` names them).
+    pub fn validate_held(&self, duration_of: impl Fn(&str) -> Option<f64>) -> Result<()> {
+        self.check(duration_of, true)
+    }
+
+    /// The clips the timeline names (its items' and its sounds'), each once, that `held` says aren't here.
+    pub fn missing(&self, held: impl Fn(&str) -> bool) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for key in self
+            .items
+            .iter()
+            .map(|i| &i.key)
+            .chain(self.audio.iter().map(|s| &s.key))
+        {
+            if !held(key) && !out.contains(key) {
+                out.push(key.clone());
+            }
+        }
+        out
+    }
+
+    fn check(&self, duration_of: impl Fn(&str) -> Option<f64>, allow_missing: bool) -> Result<()> {
         ensure!(is_id(&self.id), "id");
         ensure!(
             self.width.is_multiple_of(2) && (16..=8192).contains(&self.width),
@@ -188,7 +214,9 @@ impl Timeline {
         );
         for (i, it) in self.items.iter().enumerate() {
             let Some(d) = duration_of(&it.key) else {
-                anyhow::bail!("item {i}: no such clip");
+                ensure!(allow_missing, "item {i}: no such clip");
+                ensure!(it.in_s >= 0.0 && it.out_s > it.in_s, "item {i}: in and out");
+                continue;
             };
             ensure!(
                 it.in_s >= 0.0 && it.out_s > it.in_s && it.out_s <= d + 0.05,
@@ -196,8 +224,14 @@ impl Timeline {
             );
         }
         for (i, s) in self.audio.iter().enumerate() {
+            ensure!(
+                s.at_s.is_finite() && s.at_s >= 0.0,
+                "sound {i}: where it starts"
+            );
             let Some(d) = duration_of(&s.key) else {
-                anyhow::bail!("sound {i}: no such clip");
+                ensure!(allow_missing, "sound {i}: no such clip");
+                ensure!(s.in_s >= 0.0 && s.out_s > s.in_s, "sound {i}: in and out");
+                continue;
             };
             ensure!(
                 s.in_s >= 0.0 && s.out_s > s.in_s && s.out_s <= d + 0.05,
@@ -642,6 +676,12 @@ mod tests {
         assert!(far.validate(lengths).is_err(), "past its clip's end");
         let mut gone = t.clone();
         gone.audio[0].key = "c".into();
-        assert!(gone.validate(lengths).is_err(), "a clip the server hasn't");
+        assert!(
+            gone.validate(lengths).is_err(),
+            "a clip the server hasn't, at export"
+        );
+        assert!(gone.validate_held(lengths).is_ok(), "kept in a save");
+        assert_eq!(gone.missing(|k| lengths(k).is_some()), ["c"]);
+        assert!(t.missing(|k| lengths(k).is_some()).is_empty());
     }
 }
