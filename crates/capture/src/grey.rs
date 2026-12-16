@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-//! The grey map at full size and the colour beside it (tonality-nle's docs/research/OPEN-GATE.md, "A grey map at full size"), as the
+//! The grey map at full size and the colour beside it (docs/research/OPEN-GATE.md, "A grey map at full size"), as the
 //! phone and the Mac make them (`ios/NLEKit/Sources/NLECapture/GreyMaps.swift`): every sensel read as grey, its value
 //! times its colour's correction (`shaders/raw/grey.wgsl`), and the half size's colour a pixel for each 2 × 2 block.
 //! The corrections are estimated from the subject the phone's way, from the blocks that look grey in a frame a second

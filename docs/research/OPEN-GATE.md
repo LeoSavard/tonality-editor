@@ -1,7 +1,9 @@
 # Open gate without ProRes RAW's size
 
-*Part of Tonalité NLE, by LeoSavard on GitHub. Investigated 2026-12-08; the test app was run on the owner's iPhone 17
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub; begun in Tonalité NLE. Investigated 2026-12-08; the test app was run on the owner's iPhone 17
 Pro (iOS 27.2.1) on 2026-12-09: [Results](#results-2026-12-09).*
+
+*Brought from tonality-nle with its history on 2026-12-16 (ONE-SERVER.md, step 1); tonality-nle is archived. Its PLAN.md, HANDOFF.md, MODULES.md and INSTALL.md, named below, stayed there: the video plan is now [VIDEO.md](../VIDEO.md) and [ONE-SERVER.md](../ONE-SERVER.md); the app's documents (APP.md) are tonalite-ios's; the ProRes RAW decoder's clean room and specification are its own, private (VIDEO.md, "ProRes RAW").*
 
 ## The question
 
@@ -693,7 +695,7 @@ probably already lightly processed. Ten bits are then not lavish. From black to 
 | | Log, ln(x + k) | Square root, √(x + k) |
 |---|---|---|
 | Idea | the same number of codes in every stop | as many codes in each stop as the noise lets it hold; with k = r / a, the generalised Anscombe transform: noise of variance r + a·x becomes constant |
-| Used by | video and cinema logs, made for developed pictures: Apple Log about 87 codes a stop in 10 bits, S-Log3 79, LogC3 78, LogC4 66. Apple's ProRes RAW curve on this iPhone ([PRORES-RAW.md](../specs/PRORES-RAW.md) §8, clip C024) is also log above about 60 DN, finest at black, over 16 bits | Nikon's lossy NEF (12 bits into 683 levels), square-root coding of photon-counting instruments; this recorder since 2026-12-10, midday |
+| Used by | video and cinema logs, made for developed pictures: Apple Log about 87 codes a stop in 10 bits, S-Log3 79, LogC3 78, LogC4 66. Apple's ProRes RAW curve on this iPhone (the decoder's specification, §8, clip C024) is also log above about 60 DN, finest at black, over 16 bits | Nikon's lossy NEF (12 bits into 683 levels), square-root coding of photon-counting instruments; this recorder since 2026-12-10, midday |
 | In the shadows | many codes on levels the noise blurs (about 80 for the stop from 4 to 8 DN, which holds about 5) | about as many as there are levels |
 | Near white | too few: about 72 codes for the top stop, which holds about 167 | about 255 |
 

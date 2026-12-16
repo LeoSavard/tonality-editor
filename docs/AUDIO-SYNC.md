@@ -1,6 +1,8 @@
 # Audio sync — an external microphone and the camera's scratch audio
 
-*Part of Tonalité NLE, by LeoSavard on GitHub. A plan; nothing is built yet.*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub; begun in Tonalité NLE. A plan; nothing is built yet.*
+
+*Brought from tonality-nle with its history on 2026-12-16 (ONE-SERVER.md, step 1); tonality-nle is archived. Its PLAN.md, HANDOFF.md, MODULES.md and INSTALL.md, named below, stayed there: the video plan is now [VIDEO.md](VIDEO.md) and [ONE-SERVER.md](ONE-SERVER.md); the app's documents (APP.md) are tonalite-ios's; the ProRes RAW decoder's clean room and specification are its own, private (VIDEO.md, "ProRes RAW").*
 
 The owner's most important feature. A camera or phone records picture with **scratch audio** from its own
 microphone; a separate **external recorder** (a wireless lavalier's internal recording, a field recorder, a second

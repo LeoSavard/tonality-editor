@@ -1,7 +1,9 @@
 # Capture: pictures and movies from the iPhone
 
-*Part of Tonalité NLE, by LeoSavard on GitHub. Planned 2026-12-10 at the owner's word: OpenGateLab's recorder becomes
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub; begun in Tonalité NLE. Planned 2026-12-10 at the owner's word: OpenGateLab's recorder becomes
 the NLE's capture module, on Tonalité's rendering, as simple and modular as Tonalité's own modules.*
+
+*Brought from tonality-nle with its history on 2026-12-16 (ONE-SERVER.md, step 1); tonality-nle is archived. Its PLAN.md, HANDOFF.md, MODULES.md and INSTALL.md, named below, stayed there: the video plan is now [VIDEO.md](VIDEO.md) and [ONE-SERVER.md](ONE-SERVER.md); the app's documents (APP.md) are tonalite-ios's; the ProRes RAW decoder's clean room and specification are its own, private (VIDEO.md, "ProRes RAW").*
 
 [research/OPEN-GATE.md](research/OPEN-GATE.md) is the research: why open gate, what the phone can do, what was
 measured. This page is the module's design: what it is made of, how it plugs into the NLE and into Tonalité, and the
@@ -161,7 +163,7 @@ nle-develop gpus                                     # the GPUs it can use
 nle-develop synth /tmp/drawn && nle-develop develop /tmp/drawn --size half   # a drawn take, to try it
 ```
 
-[INSTALL.md](INSTALL.md) has the same from a git bundle, and the Mac's side.
+tonality-nle's INSTALL.md had the same from a git bundle, and the Mac's side.
 
 **Use.** A take is copied from the phone as its folder; `nle-develop info <take>` says what it holds and what must
 be carried (the mosaic, its sidecars and any depth).
@@ -222,7 +224,7 @@ a still button. Nothing in the pipeline changes.
 | 5 | Tonalité: the ingest from a GPU texture at a given clip level: [pull request #36](https://github.com/LeoSavard/tonality-editor/pull/36), opened 2026-12-10 | its pull request open, its tests passing |
 | 6 | `nle`: take folders as clips (the core reads them: done 2026-12-10); feature `capture`, developed on the server | a take recorded on the phone plays in the prototype's page |
 | 7 | Pictures | a still from the camera screen opens in Tonalité |
-| 8 | The NLE's iPhone app links `NLECapture`, and sends takes to the server's videos folder ([APP.md](APP.md)) | phase 3 (PLAN.md §10) |
+| 8 | The NLE's iPhone app links `NLECapture`, and sends takes to the server's videos folder (tonalite-ios's APP.md) | phase 3 (PLAN.md §10) |
 
 ### The recorder (step 4, next)
 

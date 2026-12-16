@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-//! The capture module off the phone (tonality-nle's docs/CAPTURE.md, "On the server"): a take's mosaic developed on a Linux
+//! The capture module off the phone (docs/CAPTURE.md, "On the server"): a take's mosaic developed on a Linux
 //! machine's GPU, through the WGSL the phone runs. `take` reads a take folder, `gpu` runs the recorder's kernels on
 //! wgpu, `develop` is the develop itself (full size, or half with no demosaic), `ffmpeg` decodes the mosaic and
 //! encodes the picture, as a separate program (docs/VIDEO.md, "ffmpeg in the image"), and `movie` puts the three together for a whole take.

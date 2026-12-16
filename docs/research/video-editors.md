@@ -1,6 +1,8 @@
 # Research: is there already a free editor that does this?
 
-*Part of Tonalité NLE, by LeoSavard on GitHub. Surveyed 2026-12-05.*
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub; begun in Tonalité NLE. Surveyed 2026-12-05.*
+
+*Brought from tonality-nle with its history on 2026-12-16 (ONE-SERVER.md, step 1); tonality-nle is archived. Its PLAN.md, HANDOFF.md, MODULES.md and INSTALL.md, named below, stayed there: the video plan is now [VIDEO.md](../VIDEO.md) and [ONE-SERVER.md](../ONE-SERVER.md); the app's documents (APP.md) are tonalite-ios's; the ProRes RAW decoder's clean room and specification are its own, private (VIDEO.md, "ProRes RAW").*
 
 ## What was asked for
 

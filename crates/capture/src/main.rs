@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-//! `tonality-capture`: the recorder's takes developed on a Linux machine (tonality-nle's docs/CAPTURE.md, "On a Linux machine").
+//! `tonality-capture`: the recorder's takes developed on a Linux machine (docs/CAPTURE.md, "On a Linux machine").
 
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
@@ -391,7 +391,7 @@ fn develop(a: &Args) -> Result<()> {
     Ok(())
 }
 
-/// The files of a take a workstation develops from and measures with (tonality-nle's docs/CAPTURE.md, "A take folder").
+/// The files of a take a workstation develops from and measures with (docs/CAPTURE.md, "A take folder").
 const CARRIED: [&str; 10] = [
     "mosaic.mov",
     "mosaic.json",
@@ -451,7 +451,7 @@ fn info(a: &Args) -> Result<()> {
                 take.frames.len(),
                 analysis::references(&folder).len()
             );
-            // The depth beside it, if the take has any (tonality-nle's docs/CAPTURE.md, "Depth").
+            // The depth beside it, if the take has any (docs/CAPTURE.md, "Depth").
             if let Ok(index) = std::fs::read_to_string(folder.join("depth.jsonl")) {
                 let maps = index.lines().filter(|l| !l.trim().is_empty()).count();
                 let bytes = std::fs::metadata(folder.join("depth.bin")).map_or(0, |m| m.len());
