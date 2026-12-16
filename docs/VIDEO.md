@@ -342,9 +342,21 @@ the program; `tonality_video::ffmpeg::prores_raw`):
 
 `tonality-capture prores-raw <movie> --out FILE` runs the same develop from the command line (the take's options:
 `--codec`, `--crf`, `--frames`, `--exposure`, …) and says where the time went. On the owner's server, at 4224 × 2240
-on the GPU with NVENC, it takes about 75 ms a frame, 12.5 frames a second: the GPU's part (the copy up, Tonalité's
-ingest, the read back) sets the pace, the decoder and the encoder wait for it. A take's full size takes 58 ms at
-that size; the difference is the sensels' copy up as 32-bit values.
+on the GPU with NVENC, it develops about 27 frames a second, where it developed 12.5:
+
+- The ingest keeps its textures from one frame to the next (`tonality_engine::ingest::Scratch`). Making some thirty
+  anew for each frame, 600 MB of them, took 27 ms on the calling thread, and the GPU, which clears a new texture,
+  27 ms for passes that take 8. A take's full size gained as much: 26 ms a frame at that size, from 61.
+- The sensels go up as they come, 16 bits each, the crop to red being where the upload starts: 5 ms, from 8.
+- Three frames are on the GPU at once (`SensorDeveloper::begin` and `finish`), so it works while the calling thread
+  uploads the next frame and reads the one before.
+- Three decoder programs run at once, each on a third of the frames (`--from`, `--step`). One program gives about 16
+  frames a second at that size, most of it the frames' way back from its GPU and through its pipe.
+
+The calling thread now spends about 22 ms on a frame, half of it reading the picture back, and waits in turn for the
+decoders and the encoder, which share the GPU with the develop. The pictures are the same to the code:
+`a_sensors_frames_develop_to_the_same_bytes_as_before` holds the develop to the bytes it gave before, on the four
+Bayer patterns, for frames in flight together.
 
 `tonality-capture`'s `a_prores_raw_movie_develops_from_the_decoders_frames` runs the develop with a stand-in for the
 program (a script writing its protocol): every frame there, one it can't read as the one before, each the colour it

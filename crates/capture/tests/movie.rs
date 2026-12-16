@@ -424,7 +424,8 @@ level = lambda v: int(round(256 + v * (65520 - 256)))
 rows = [b"".join(struct.pack("<H", level([{b}, {g}][x % 2] if y % 2 == 0 else [{g}, {r}][x % 2])) for x in range(W)) for y in range(2)]
 picture = b"".join(rows[y % 2] for y in range(H))
 out = sys.stdout.buffer
-for i in range(N):
+option = lambda name: int(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else None
+for i in range(option("--from") or 0, N, option("--step") or 1):
     if i == 2:
         info = {{"index": i, "width": 0, "height": 0, "error": "a damaged frame"}}
         body = b""

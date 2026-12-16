@@ -4,17 +4,19 @@
 //! developed at full size through Tonalité's ingest (`develop::SensorDeveloper`), then encoded with the movie's sound.
 //!
 //! The decoder isn't in this repository (docs/VIDEO.md, "ProRes RAW"). It is a program of its own,
-//! `tonality-prores-raw`, run as ffmpeg is: `probe <movie>` writes one JSON object, and `decode <movie>` writes each
+//! `tonality-prores-raw`, run as ffmpeg is: `probe <movie>` writes one JSON object, and `decode <movie>` (every
+//! `--step`th frame from `--from` on, for several to share a movie) writes each
 //! frame as `PRRF`, a 32-bit little-endian length, a JSON object (`index`, `width`, `height`, `damaged`, `header`;
 //! or `index` and `error` with a size of 0), then `width × height` 16-bit little-endian sensels, as stored. Where no
 //! such program is found, there is nothing to develop with.
 
-use crate::develop::{SensorDeveloper, Size};
+use crate::develop::{Pending, SensorDeveloper, Size};
 use crate::ffmpeg::{Encoder, Output, Tools};
 use crate::movie::{Options, Report, default_mbit};
 use crate::take::MosaicFrame;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
+use std::collections::VecDeque;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -61,10 +63,17 @@ impl Program {
 
     /// The frames of track `track`, as they are decoded.
     pub fn frames(&self, movie: &Path, track: u32) -> Result<Frames> {
+        self.frames_from(movie, track, 0, 1)
+    }
+
+    /// Every `step`th frame of track `track` from frame `from` on, as they are decoded.
+    pub fn frames_from(&self, movie: &Path, track: u32, from: u64, step: u64) -> Result<Frames> {
         let mut child = Command::new(&self.path)
             .arg("decode")
             .arg(movie)
             .args(["--track", &track.to_string()])
+            .args(["--from", &from.to_string()])
+            .args(["--step", &step.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -202,17 +211,13 @@ impl Frames {
         let mut json = vec![0u8; len];
         self.out.read_exact(&mut json)?;
         let info: FrameInfo = serde_json::from_slice(&json).context("a frame's description")?;
-        let n = info.width as usize * info.height as usize;
-        let mut bytes = vec![0u8; 2 * n];
-        self.out.read_exact(&mut bytes)?;
-        sensels.clear();
-        sensels.extend(
-            bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|b| u16::from_le_bytes(*b)),
-        );
+        // Read where they will lie: a 4224 × 2240 frame is 19 MB, and a copy of it for each frame is time the
+        // decoder waits at its pipe.
+        sensels.resize(info.width as usize * info.height as usize, 0);
+        self.out.read_exact(bytemuck::cast_slice_mut(sensels))?;
+        for s in sensels.iter_mut() {
+            *s = u16::from_le(*s);
+        }
         Ok(Some(info))
     }
 
@@ -234,6 +239,15 @@ impl Frames {
         Ok(())
     }
 }
+
+/// The frames kept on the GPU at once: while one is read back and the next uploaded, the GPU has another to work
+/// on. Their order is kept, and each is developed as it would be alone.
+const IN_FLIGHT: usize = 3;
+
+/// The decoder programs run at once, each on its share of the frames (`--from`, `--step`). One program gives a
+/// 4224 × 2240 movie's frames at about 16 a second, most of it the frames' way back from its GPU and through its
+/// pipe, on one thread; the develop takes more.
+const DECODERS: u64 = 3;
 
 /// Develops ProRes RAW `movie` (its first ProRes RAW track) into `out`, at full size (the only size it has), with its
 /// sound. `options.size`, `skip` and `out` are not read; `frames` limits how many are developed. Written under another
@@ -313,7 +327,11 @@ pub fn develop_movie(
         "partial.{}",
         out.extension().and_then(|e| e.to_str()).unwrap_or("mov")
     ));
-    let mut frames_in = program.frames(movie, track.id)?;
+    // Decoder `k` of `n` reads frames k, k + n, k + 2n…
+    let decoders = DECODERS.min(total.max(1));
+    let mut frames_in = (0..decoders)
+        .map(|k| program.frames_from(movie, track.id, k, decoders))
+        .collect::<Result<Vec<Frames>>>()?;
     let mut encoder = Encoder::open(tools, &output, &partial)?;
     let started = Instant::now();
     let (mut gpu_time, mut decoder_wait, mut encoder_wait) =
@@ -322,26 +340,32 @@ pub fn develop_movie(
     let seconds_per_frame = f64::from(fps_den) / f64::from(fps.max(1));
 
     let result: Result<()> = std::thread::scope(|scope| {
-        let (decoded_tx, decoded_rx) = sync_channel::<Result<(FrameInfo, Vec<u16>)>>(2);
-        let (spare_tx, spare_rx) = sync_channel::<Vec<u16>>(3);
         let (picture_tx, picture_rx) = sync_channel::<(Vec<u8>, u64)>(2);
         let (used_tx, used_rx) = sync_channel::<Vec<u8>>(3);
-        let frames_in = &mut frames_in;
         let encoder = &mut encoder;
-        scope.spawn(move || {
-            loop {
-                let mut sensels = spare_rx.try_recv().unwrap_or_default();
-                let message = match frames_in.next(&mut sensels) {
-                    Ok(Some(info)) => Ok((info, sensels)),
-                    Ok(None) => break,
-                    Err(e) => Err(e),
-                };
-                let failed = message.is_err();
-                if decoded_tx.send(message).is_err() || failed {
-                    break;
+        // Each decoder's frames, and the frames' buffers given back to it.
+        let mut decoded = Vec::new();
+        let mut spare = Vec::new();
+        for frames_in in &mut frames_in {
+            let (decoded_tx, decoded_rx) = sync_channel::<Result<(FrameInfo, Vec<u16>)>>(1);
+            let (spare_tx, spare_rx) = sync_channel::<Vec<u16>>(2);
+            decoded.push(decoded_rx);
+            spare.push(spare_tx);
+            scope.spawn(move || {
+                loop {
+                    let mut sensels = spare_rx.try_recv().unwrap_or_default();
+                    let message = match frames_in.next(&mut sensels) {
+                        Ok(Some(info)) => Ok((info, sensels)),
+                        Ok(None) => break,
+                        Err(e) => Err(e),
+                    };
+                    let failed = message.is_err();
+                    if decoded_tx.send(message).is_err() || failed {
+                        break;
+                    }
                 }
-            }
-        });
+            });
+        }
         let writer = scope.spawn(move || -> Result<()> {
             let mut last: Vec<u8> = Vec::new();
             for (picture, fill) in picture_rx {
@@ -357,17 +381,56 @@ pub fn develop_movie(
         // A frame the decoder couldn't read takes the place of the next good one's picture, so the film keeps its
         // length and its sound stays in step.
         let mut owed = 0u64;
+        // The frames on the GPU, each with the unread frames before it, oldest first; and how many frames of the
+        // film they and the ones finished make.
+        let mut in_flight: VecDeque<(Pending, u64)> = VecDeque::new();
+        let mut begun = 0u64;
+        let mut ended = false;
+        // The decoder the next frame comes from: each in turn, which is the movie's order.
+        let mut turn = 0usize;
         let outcome: Result<()> = (|| {
             loop {
-                if frames + filled >= total {
-                    break;
+                let more = !ended && begun < total;
+                if in_flight.len() >= IN_FLIGHT || !more {
+                    let Some((pending, fill)) = in_flight.pop_front() else {
+                        break;
+                    };
+                    let on_gpu = Instant::now();
+                    let mut picture = used_rx.try_recv().unwrap_or_default();
+                    developer.finish(pending, &mut picture)?;
+                    gpu_time += on_gpu.elapsed();
+                    // Frames the decoder couldn't read are the frame before them again (the writer's fill), or,
+                    // before the first good one, this one.
+                    let waiting = Instant::now();
+                    let sent = if frames == 0 {
+                        (0..fill).all(|_| picture_tx.send((picture.clone(), 0)).is_ok())
+                            && picture_tx.send((picture, 0)).is_ok()
+                    } else {
+                        picture_tx.send((picture, fill)).is_ok()
+                    };
+                    if !sent {
+                        break;
+                    }
+                    encoder_wait += waiting.elapsed();
+                    frames += 1;
+                    filled += fill;
+                    if let Some(progress) = &options.progress
+                        && told.elapsed() > Duration::from_millis(500)
+                    {
+                        (progress.0)(frames + filled, total);
+                        told = Instant::now();
+                    }
+                    continue;
                 }
                 let waiting = Instant::now();
-                let Ok(decoded) = decoded_rx.recv() else {
-                    break;
+                let from = turn;
+                turn = (turn + 1) % decoded.len();
+                let Ok(message) = decoded[from].recv() else {
+                    ended = true;
+                    continue;
                 };
                 decoder_wait += waiting.elapsed();
-                let (info, sensels) = decoded?;
+                let (info, sensels) = message?;
                 let Some(header) = info.header.as_ref().filter(|_| info.error.is_none()) else {
                     tracing_note(&format!(
                         "{}: frame {}: {}",
@@ -393,50 +456,28 @@ pub fn develop_movie(
                     );
                 }
                 let on_gpu = Instant::now();
-                let mut picture = used_rx.try_recv().unwrap_or_default();
                 let t = info.index as f64 * seconds_per_frame;
-                developer.develop(
-                    &sensels,
-                    header.black,
-                    header.white,
-                    &header.frame(t),
-                    &mut picture,
-                )?;
+                let pending =
+                    developer.begin(&sensels, header.black, header.white, &header.frame(t))?;
                 gpu_time += on_gpu.elapsed();
-                let _ = spare_tx.try_send(sensels);
-                // Frames the decoder couldn't read are the frame before them again (the writer's fill), or, before
-                // the first good one, this one.
+                let _ = spare[from].try_send(sensels);
                 let fill = std::mem::take(&mut owed);
-                let waiting = Instant::now();
-                let sent = if frames == 0 {
-                    (0..fill).all(|_| picture_tx.send((picture.clone(), 0)).is_ok())
-                        && picture_tx.send((picture, 0)).is_ok()
-                } else {
-                    picture_tx.send((picture, fill)).is_ok()
-                };
-                if !sent {
-                    break;
-                }
-                encoder_wait += waiting.elapsed();
-                frames += 1;
-                filled += fill;
-                if let Some(progress) = &options.progress
-                    && told.elapsed() > Duration::from_millis(500)
-                {
-                    (progress.0)(frames + filled, total);
-                    told = Instant::now();
-                }
+                in_flight.push_back((pending, fill));
+                begun += 1 + fill;
             }
             Ok(())
         })();
         drop(picture_tx);
-        drop(decoded_rx);
+        drop(decoded);
         let written = writer.join().expect("the encoder's thread");
         written.and(outcome)
     });
 
     let early = result.is_err() || frames + filled < track.frames;
-    let decoded = frames_in.close(early);
+    let decoded = frames_in
+        .into_iter()
+        .map(|f| f.close(early))
+        .fold(Ok(()), Result::and);
     if let Err(e) = result.and(decoded) {
         encoder.abandon();
         let _ = std::fs::remove_file(&partial);
