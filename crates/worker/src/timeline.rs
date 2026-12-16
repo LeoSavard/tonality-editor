@@ -78,9 +78,11 @@ pub fn export(
     if t.items.len() != req.clips.len() {
         bail!("each item of the timeline needs its clip");
     }
+    // The storyline's clips and the separated sounds' (a sound's clip need not be in the storyline).
     t.validate(|key| {
         req.clips
             .iter()
+            .chain(&req.audio)
             .find(|c| c.clip.key == key)
             .map(|c| c.clip.duration)
     })?;

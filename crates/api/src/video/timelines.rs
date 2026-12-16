@@ -172,9 +172,11 @@ pub async fn one(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respons
     };
     let head = versions_of(&app, &t).await.head;
     let clips = clips_of(&app, &t).await;
+    // The clips it names that this server doesn't hold (another device's, shared): their items keep `from`.
+    let missing = t.missing(|k| clips.contains_key(k));
     (
         [(header::ETAG, format!("\"{head}\""))],
-        Json(json!({ "timeline": t, "head": head, "clips": clips })),
+        Json(json!({ "timeline": t, "head": head, "clips": clips, "missing": missing })),
     )
         .into_response()
 }
@@ -210,7 +212,7 @@ pub async fn put(
             .into_response();
     }
     let clips = clips_of(&app, &t).await;
-    if let Err(e) = t.validate(|k| clips.get(k).map(|c| c.duration)) {
+    if let Err(e) = t.validate_held(|k| clips.get(k).map(|c| c.duration)) {
         return (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response();
     }
     t.name = t.name.trim().chars().take(80).collect();
@@ -477,6 +479,17 @@ pub(crate) fn start(
             "The timeline has no clips.".into(),
         ));
     }
+    // A shared timeline may name clips another device holds: kept in a save, not exportable until they are here.
+    let missing = t.missing(|k| clips.contains_key(k));
+    if !missing.is_empty() {
+        return Err((
+            StatusCode::NOT_FOUND,
+            format!(
+                "This server hasn't the clips {}: send them from the device that holds them.",
+                missing.join(", ")
+            ),
+        ));
+    }
     if let Err(e) = t.validate(|k| clips.get(k).map(|c| c.duration)) {
         return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")));
     }
@@ -619,6 +632,7 @@ mod version_tests {
             .route("/t/{id}/history", get(history))
             .route("/t/{id}/history/checkout", post(checkout))
             .route("/t/{id}/history/{node}/label", axum::routing::put(label))
+            .route("/t/{id}/export", post(export))
             .with_state(app);
         let (s, _, t) = call(&r, "POST", "/t", None, Some(json!({ "name": "Trip" }))).await;
         assert_eq!(s, StatusCode::CREATED);
@@ -691,6 +705,19 @@ mod version_tests {
         assert_eq!(etag.as_deref(), Some(merged.as_str()));
         let (_, _, now) = call(&r, "GET", &at, None, None).await;
         assert_eq!(now["timeline"]["name"], "Summer");
+
+        // Shared from another device: a clip this server hasn't is kept in a save, named as missing, and the
+        // export refuses it by name.
+        let mut shared = now["timeline"].clone();
+        shared["items"] = json!([{ "key": "f".repeat(40), "in_s": 0.0, "out_s": 2.0, "from": { "device": "iPhone" } }]);
+        let (_, head, _) = call(&r, "GET", &at, None, None).await;
+        let (s, _, kept) = call(&r, "PUT", &at, head.as_deref(), Some(shared)).await;
+        assert_eq!(s, StatusCode::OK, "{kept}");
+        assert_eq!(kept["items"][0]["from"]["device"], "iPhone");
+        let (_, _, got) = call(&r, "GET", &at, None, None).await;
+        assert_eq!(got["missing"], json!(["f".repeat(40)]));
+        let (s, _, _) = call(&r, "POST", &format!("{at}/export"), None, None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
 
         // Deleted: its versions go with it.
         let (s, _, _) = call(&r, "DELETE", &at, None, None).await;
