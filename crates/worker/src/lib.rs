@@ -86,6 +86,8 @@ use tonality_raw::{RawFile, RawInfo};
 /// Proxy sizes built together from one decode: a quick first paint, and the phone-sized proxy.
 pub const PREVIEW_EDGE: u32 = 768;
 pub const DEFAULT_EDGE: u32 = 2560;
+/// A folder's tile (`GET …/folders/{root}/thumb`): its proxy is built alone, without the preview size.
+pub const TILE_EDGE: u32 = 256;
 
 /// What the cached proxy and focus mask were *decoded* by. Bump this whenever a change alters the pixels
 /// ingest produces from the same original — demosaic, hot pixels, highlight reconstruction, orientation,
@@ -139,6 +141,14 @@ pub struct Meta {
 #[derive(Deserialize)]
 pub struct IngestRequest {
     pub path: PathBuf,
+    /// Build the editor's proxy ahead, as a photo opened will want it (the default). Off for a photo only
+    /// shown as a tile: a folder of them would fill the cache with proxies no one edits from.
+    #[serde(default = "yes")]
+    pub warm: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 pub struct Worker {
@@ -489,9 +499,10 @@ impl Worker {
         // Orientation and colour space for a developed file, as ingest already read them — rather than
         // running ExifTool again for every proxy.
         let info = self.cached_meta(key).await.ok().map(|m| m.info);
-        // `edge` is the preview size when the client asks for the first paint: build it once, not twice.
+        // `edge` is the preview size when the client asks for the first paint: build it once, not twice. A
+        // tile's is built alone: a folder of them shown is not a folder of photos opened.
         let mut wanted = vec![edge];
-        if edge != PREVIEW_EDGE {
+        if edge != PREVIEW_EDGE && edge > TILE_EDGE {
             wanted.push(PREVIEW_EDGE);
         }
         let edges: Vec<(u32, PathBuf, PathBuf)> = wanted
@@ -1485,11 +1496,13 @@ async fn ingest(State(w): State<Arc<Worker>>, Json(req): Json<IngestRequest>) ->
     match w.ingest(req.path).await {
         Ok(meta) => {
             let (w2, key) = (w.clone(), meta.asset_key.clone());
-            tokio::spawn(async move {
-                if let Err(e) = w2.proxy(&key, DEFAULT_EDGE).await {
-                    tracing::warn!("pre-building proxy for {key}: {e:#}");
-                }
-            });
+            if req.warm {
+                tokio::spawn(async move {
+                    if let Err(e) = w2.proxy(&key, DEFAULT_EDGE).await {
+                        tracing::warn!("pre-building proxy for {key}: {e:#}");
+                    }
+                });
+            }
             Json(meta).into_response()
         }
         Err(e) => internal(e),

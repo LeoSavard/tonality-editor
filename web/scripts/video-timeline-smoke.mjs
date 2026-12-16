@@ -10,6 +10,7 @@
 // Run inside the dev container with --network host, against `./dev/serve` with `video-editor` and `devices` built in
 // and the two films in `[video] folders` (dev/release-check's `video` profile: take-hlg.mov and street-sdr.mp4).
 import { chromium } from 'playwright';
+import { scanned } from './video-library.mjs';
 
 const [base, firstName, secondName] = process.argv.slice(2);
 if (!secondName) throw new Error('usage: video-timeline-smoke.mjs <base-url> <first film> <second film>');
@@ -25,6 +26,7 @@ const put = (t) => fetch(`${base}/api/video/timelines/${t.id}`, { method: 'PUT',
 
 const caps = await (await fetch(`${base}/api/capabilities`)).json();
 check(caps.modules?.includes('video-editor'), 'the server reports the module');
+await scanned(base, 2);
 const { clips } = await (await fetch(`${base}/api/video/clips`)).json();
 const first = clips.find((c) => c.name === firstName);
 const second = clips.find((c) => c.name === secondName);

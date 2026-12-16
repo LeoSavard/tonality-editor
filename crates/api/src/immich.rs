@@ -128,6 +128,25 @@ impl Immich {
         Ok(serde_json::from_value(v["assets"]["items"].clone())?)
     }
 
+    /// `GET /api/assets/{id}/{what}` as it comes, `headers` passed on (a range): Immich's own copies of an asset,
+    /// its thumbnail (`thumbnail?size=…`) and its encoded video (`video/playback`). Needs `asset.view`.
+    pub async fn fetch(
+        &self,
+        key: &str,
+        id: &str,
+        what: &str,
+        headers: &[(&str, &[u8])],
+    ) -> Result<reqwest::Response> {
+        let mut req = self
+            .http
+            .get(self.url(&format!("/assets/{id}/{what}")))
+            .header("x-api-key", key);
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        req.send().await.context("reaching Immich")
+    }
+
     /// `GET /api/assets/{id}/thumbnail?size=thumbnail` — needs `asset.view`.
     pub async fn thumbnail(&self, key: &str, id: &str) -> Result<reqwest::Response> {
         let r = self

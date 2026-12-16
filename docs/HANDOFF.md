@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-14.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-15.
 
 ## What this repository is
 
@@ -21,6 +21,44 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 [part 2](INTEGRATION-PLAN-2.md), [part 3](INTEGRATION-PLAN-3.md), the installer). Production is an installed build
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
+
+## Branch `video-prores-raw` (2026-12-15), stacked on #53
+
+Not yet a pull request; deployed to production, at the owner's request, as each piece was finished. It brings:
+
+- **ProRes RAW** (step 6's last part). The owner decided the clean-room decoder stays private (ONE-SERVER.md,
+  "ProRes RAW's patents"): it is a program of its own that only the owner's image holds (the installer's `prores_raw`
+  setting, the Dockerfile's `prores-raw` stages), run as ffmpeg is. A ProRes RAW clip's first preview develops it
+  once into an HLG film in the worker's cache (`tonality_capture::prores`, a take's full size through Tonalité's
+  ingest), and everything else reads that film (VIDEO.md, "ProRes RAW"). `tonality-capture prores-raw` runs it by
+  hand. About 27 frames a second at 4224 × 2240 (VIDEO.md says where the time goes): the decoder programs and the
+  encoder now set the pace with the develop (a possible next step: the encoder given the GPU's own layout, P010,
+  which ffmpeg converts the planar frames to on one thread).
+- **Clips stood upright by their rotation flag**, but Blackmagic's ProRes RAW, whose flag doesn't describe the picture.
+- **A server of films alone** (no photo folder), in the server and the installer.
+- **The video library** browsed by folder as photos are; films read only when their folder opens, or by a scan the
+  owner turns on (stoppable, and re-reading only new films); every clip tagged (make, model, orientation,
+  resolution, rate, length, colour, year) and filtered by its tags (VIDEO.md, "The library").
+- **Library mode** for a paired phone (DEVICES.md): the server's photos, films and timelines through
+  `/api/device/library/…`, behind a grant the device's person gives in Settings → Devices; folder tiles by path.
+- **Merging** (the owner's rule: the server holds the master history, devices push and pull, conflicts shown as
+  diffs, as git does): a photo edit saved from an older version is merged setting by setting, or kept as a branch with
+  its clashes (DESIGN.md §4, "Merging"); a save sent again adds nothing. Timelines have the same history and merging
+  (VIDEO.md, "A timeline's history"), with History on their page.
+- **Immich's copies**: where Immich has them, its thumbnails show photos and clips not yet edited, and its encodes
+  play clips (VIDEO.md, "Immich's copies"). Confirmed by the owner on the live server.
+- **The phone footage's allowance** (`[devices] videos_quota`, or Settings → Devices by the administrator): the room
+  left shown on the Videos page, in Settings and to the phone; a take that wouldn't fit refused before it is sent;
+  the installer offers a Docker volume for the videos folder, with an allowance (INSTALL.md).
+- Fixes: a render no longer fails where a film's sound ends before its picture; a take is steadied by its motion
+  without `stats.json`; the release check's video profile files its take where the smoke scripts look.
+
+Checked: the release check's gates and installer stages, and its `video` profile's seven smoke cases, all passing at
+the branch's head. The phone's side (tonalite-ios `video-editor`) reads the merge answers, the footage room and the
+folder tiles; it hasn't yet taken up server timelines or Immich's encodes.
+
+For the owner: the merges (#51 to #53, then this branch); the phone's `library` grant; an allowance for phone footage if
+wanted; colour and tone by eye, ProRes RAW's included.
 
 ## Video, where it stands (2026-12-14)
 
@@ -42,7 +80,7 @@ The branches stack, each a pull request on the one before:
 | 4–6 | `video-editor` | #51 | Steps 4, 5 and 6 onto main (the stacked merges above landed in their bases, not main), main's #48 and #49 merged in |
 | 7 | `video-steady` | #52 | Module `video-steady`: the phone's two steadyings ported (by its motion, by the picture), applied by the warp pass in renders, posters and timeline exports; Steadying on the clip page; `/api/device/video/clips/steady`. Stacked on #51 |
 | 7 | `video-steady` | #52 | Also: a first look through a large videos folder no longer holds the Videos page (the clips listed as they are found, the keys kept every 10 s) |
-| 8 | `video-formats` | #53 | Module `video-formats`: HEVC on the GPU (NVENC, VA-API) for renders, timeline exports and a take's `developed.mov`, the choice on the pages and the phone's `codec`; Apple Log and Apple Log 2 read; ffmpeg built with the GPU's encoders. Stacked on #52. ProRes RAW still waits for the clean room |
+| 8 | `video-formats` | #53 | Module `video-formats`: HEVC on the GPU (NVENC, VA-API) for renders, timeline exports and a take's `developed.mov`, the choice on the pages and the phone's `codec`; Apple Log and Apple Log 2 read; ffmpeg built with the GPU's encoders. Stacked on #52. ProRes RAW came later, on `video-prores-raw` (above) |
 
 On tonalite-ios, #6 (`server-offload`, stacked on #5) is docs/SERVER-OFFLOAD.md: how the app sends its video work
 (the render, a take's develop, a timeline's export, steadying since step 7, and the `codec` and `codecs` of step 8),

@@ -44,6 +44,12 @@ another file, a save that branched. Each says what happened and what can be done
 			instead; the earlier versions stay in History.
 		</p>
 	{/if}
+	{#if ed.session.merged && !ed.session.forked}
+		<p class={box}>
+			This photo was also saved somewhere else since you opened it. Its changes were added to yours —
+			<button type="button" class="underline" onclick={() => { ed.section = 'history'; ed.session.merged = false; }}>see History</button>.
+		</p>
+	{/if}
 	{#if ed.session.forked}
 		<p class={box}>
 			This photo was also saved somewhere else since you opened it. Both versions are kept —

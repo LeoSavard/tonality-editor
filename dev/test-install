@@ -89,7 +89,7 @@ run() {
 answers=(--set "photos=$work/photos/a" --set port=18080 --set gpu=none --set user=1000:1000
   --set address=127.0.0.1 --set read_only=0 --set stocks=- --set status_a=- --set iso_daylight=-
   --set immich_url=- --set immich_key=- --set immich_secure=0 --set immich_network=- --set immich_path_0=-
-  --set intake_folder=- --set videos=-)
+  --set intake_folder=- --set videos=- --set films=-)
 
 # 1. A first run, "everything".
 all="$work/all"
@@ -99,6 +99,7 @@ check "1. and remembers mode=all" [ "$(setting "$all" mode)" = all ]
 check "1. HEIC asked on its own, and off" [ "$(setting "$all" heif)" = 0 ]
 check "1. the server's modules were checked" has "$work/err" "The server reports the modules ticked"
 first_build="$(last_build)"
+check "1. an init runs as PID 1, so the server stops on SIGTERM" grep -q '^    init: true$' "$all/compose.yaml"
 check "1. a loopback address is written with the port" grep -q '"127.0.0.1:18080:8080"' "$all/compose.yaml"
 # "Every address" is written without one, so Docker listens on IPv6 too (a tailnet proxy may dial over it).
 every="$work/every"; cp -a "$all" "$every"
@@ -207,6 +208,27 @@ check "footage, --config: a configuration without it is pointed out" has "$work/
 printf '\n[devices]\nvideos = "/videos"\n' >> "$work/vid-cfg/tonality.toml"
 run "$work/vid-cfg" '' --print || { cat "$work/err"; exit 1; }
 check "footage, --config: one that names it, not" lacks "$work/err" 'set videos = "/videos"'
+check "footage: a folder's allowance is none unless given" lacks "$work/vid/tonality.toml" 'videos_quota'
+
+# Footage in a Docker volume of its own: mounted and declared, with the allowance it needs, which must be more than 0.
+run "$work/vid-vol" '' --modules devices "${answers[@]}" --set videos=volume --set videos_quota=500 \
+  --set heif=0 --set browser_raw=1 --set project=t-vid-vol --print || { cat "$work/err"; exit 1; }
+check "footage, volume: mounted" has "$work/vid-vol/compose.yaml" '- videos:/videos'
+check "footage, volume: declared" grep -q '^  videos: {}$' "$work/vid-vol/compose.yaml"
+check "footage, volume: its allowance" grep -q '^videos_quota = 500$' "$work/vid-vol/tonality.toml"
+check "footage, volume: remembered" [ "$(setting "$work/vid-vol" videos)" = volume ]
+if run "$work/vid-vol0" $'0\n' --modules devices "${answers[@]}" --set videos=volume --set heif=0 --set browser_raw=1 \
+  --set project=t-vid-vol0 --print; then check "footage, volume: no allowance is refused" false
+else check "footage, volume: no allowance is refused" has "$work/err" 'more than 0'; fi
+run "$work/vid-quota" '' --modules devices "${answers[@]}" --set "videos=$work/videos" --set videos_quota=200 \
+  --set heif=0 --set browser_raw=1 --set project=t-vid-quota --print || { cat "$work/err"; exit 1; }
+check "footage: a folder's allowance when given" grep -q '^videos_quota = 200$' "$work/vid-quota/tonality.toml"
+mkdir -p "$work/vid-cfg-vol"
+printf '[[roots]]\nname = "a"\nmount = "/photos/a"\n\n[devices]\nvideos = "/videos"\n' > "$work/vid-cfg-vol/tonality.toml"
+run "$work/vid-cfg-vol" '' --modules devices --config "$work/vid-cfg-vol/tonality.toml" "${answers[@]}" \
+  --set "mount_0=$work/photos/a" --set videos=volume --set heif=0 --set browser_raw=1 --set project=t-vid-cfg-vol \
+  --print || { cat "$work/err"; exit 1; }
+check "footage, --config, volume: a configuration without an allowance is pointed out" has "$work/err" 'set videos_quota'
 
 # --config with the configuration where a generated tonality.toml would go: kept, used as it is.
 mkdir -p "$work/cfg"
@@ -303,6 +325,51 @@ run "$addon" '' --yes || cat "$work/err"
 check "add-on: rebuilt with the image on the next run" grep -q -- "addons/depth-da3/Dockerfile" "$STUB_LOG"
 run "$addon" '' --yes --add-on none || cat "$work/err"
 check "add-on: none stops mounting it" lacks "$addon/compose.yaml" "/addons"
+
+# A ProRes RAW decoder from a repository of the server's own (docs/VIDEO.md, "ProRes RAW"), here a stand-in: fetched
+# into the install's folder and given to the build, for module video-formats only; a new commit makes a new image.
+src="$work/prr-src"; prr="$work/prr"
+git init -q "$src" && echo '[package]' > "$src/Cargo.toml"
+commit() { git -C "$src" add -A && git -C "$src" -c user.name=t -c user.email=t@example.invalid commit -q -m "$1"; }
+commit one
+: > "$STUB_LOG"
+run "$prr" '' --modules video-formats "${answers[@]}" --set heif=0 --set browser_raw=1 --set project=t-prr \
+  --set "prores_raw=$src" || { cat "$work/err"; exit 1; }
+check "ProRes RAW: fetched into the install's folder" [ -f "$prr/prores-raw/Cargo.toml" ]
+check "ProRes RAW: given to the build" grep -q -- "--build-context prores-raw=$prr/prores-raw" <<< "$(last_build)"
+check "ProRes RAW: remembered" [ "$(setting "$prr" prores_raw)" = "$src" ]
+prr_build="$(last_build)"
+echo two >> "$src/Cargo.toml"; commit two
+run "$prr" '' --yes || { cat "$work/err"; exit 1; }
+check "ProRes RAW: fetched again" grep -q two "$prr/prores-raw/Cargo.toml"
+check "ProRes RAW: a new commit, a new image" [ "$(last_build)" != "$prr_build" ]
+run "$prr" '' --yes --set prores_raw=- || { cat "$work/err"; exit 1; }
+check "ProRes RAW: - builds without it" lacks <(last_build) "prores-raw"
+run "$work/prr-core" '' --core "${answers[@]}" --set heif=0 --set browser_raw=1 --set project=t-prr-core \
+  --set "prores_raw=$src" || { cat "$work/err"; exit 1; }
+check "ProRes RAW: not without video-formats" lacks <(last_build) "prores-raw"
+if run "$work/prr-bad" '' --core "${answers[@]}" --set project=t-prr-bad --set "prores_raw=not a source"; then
+  check "ProRes RAW: a source that isn't one is refused" false
+else check "ProRes RAW: a source that isn't one is refused" has "$work/err" "prores_raw=not a source"; fi
+
+# A server of films alone: no photo folder, where module `video` is in.
+mkdir -p "$work/films"
+films_only="$work/films-only"
+run "$films_only" $'1\nn' "${answers[@]}" --set project=t-films --set photos=- --set "films=$work/films" \
+  || { cat "$work/err"; exit 1; }
+check "films alone: no photo folder remembered" [ -z "$(setting "$films_only" photos)" ]
+check "films alone: no photo folder mounted" lacks "$films_only/compose.yaml" ":/photos/"
+check "films alone: the films are" has "$films_only/compose.yaml" "$work/films:/films/1:ro"
+check "films alone: no [[roots]] written" lacks "$films_only/tonality.toml" "[[roots]]"
+check "films alone: no upload folder asked" [ -z "$(setting "$films_only" intake_folder)" ]
+run "$films_only" '' || { cat "$work/err"; exit 1; }
+check "films alone: kept on the next run, nothing asked" bash -c '[ "$(grep -c "]: \|^Enter or e: " "$1")" = 1 ]' _ "$work/err"
+if run "$work/nothing" $'1\nn' "${answers[@]}" --set project=t-nothing --set photos=-; then
+  check "films alone: with no films either, refused" false
+else check "films alone: with no films either, refused" has "$work/err" "films=-: not an answer"; fi
+if run "$work/core-none" '' --core "${answers[@]}" --set project=t-core-none --set photos=-; then
+  check "films alone: not without module video" false
+else check "films alone: not without module video" has "$work/err" "photos=-: not an answer"; fi
 
 # Without a terminal, a question without its answer fails rather than taking a default.
 if run "$work/no-answers" '' --core; then check "a missing answer fails" false

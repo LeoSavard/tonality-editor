@@ -4,7 +4,9 @@ A timeline (module `video-editor`, docs/VIDEO.md, "The pages"): the phone's time
 kit. The viewer plays the storyline from each clip's preview, the selected item from its in to its out and on to the
 next; the storyline lists the items, each its clip with the clip's own edit (its grade, sound and angle, made on the
 clip's page), cut by the item. Set in, Set out and Split at the playhead; Earlier, Later, Remove; Add a clip; the frame
-and the rate; Export with its progress, then the film to play or download. Every change is kept as it is made. -->
+and the rate; Export with its progress, then the film to play or download. Every change is kept as it is made, as a
+version (History): a change made here while another tab or device changed it too is put together with theirs, or kept
+apart from it where both changed the same thing. -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
@@ -13,7 +15,8 @@ and the rate; Export with its progress, then the film to play or download. Every
 	import Sheet from '$lib/ui/kit/Sheet.svelte';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import type { EditParams } from '$lib/types';
-	import { clip as loadClip, clips as loadClips, clock, follow, posterUrl, proxy as askProxy, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import ClipBrowser from '$lib/modules/video/ClipBrowser.svelte';
+	import { clip as loadClip, clock, library as loadLibrary, type Library, follow, playTurns, posterUrl, proxy as askProxy, turnsOf, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import * as tl from '$lib/modules/video/timeline';
 	import type { Timeline } from '$lib/modules/video/timeline';
 
@@ -25,6 +28,14 @@ and the rate; Export with its progress, then the film to play or download. Every
 	let edits = $state<Record<string, { edit: ClipEdit; grade: EditParams | null }>>({});
 	let previews = $state<Record<string, Proxy>>({});
 	let error = $state('');
+	/** The version on screen: what the next save names as the one it was made from. */
+	let head = '';
+	/** This tab, so its saves within minutes are one version and another tab's never are. */
+	const session = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+	/** What the last save met: another tab or device's change, put together with this one's or kept apart. */
+	let notice = $state('');
+	let versions = $state<{ head: string; nodes: tl.Version[] } | null>(null);
+	let naming = $state<{ id: string; label: string } | null>(null);
 	let sel = $state(0);
 	/** The playhead, in seconds of the selected item's clip. */
 	let time = $state(0);
@@ -63,6 +74,7 @@ and the rate; Export with its progress, then the film to play or download. Every
 		try {
 			const r = await tl.get(id);
 			timeline = r.timeline;
+			head = r.head;
 			clips = r.clips;
 			time = r.timeline.items[0]?.in_s ?? 0;
 			await Promise.all([...new Set(r.timeline.items.map((i) => i.key))].map(know));
@@ -85,18 +97,97 @@ and the rate; Export with its progress, then the film to play or download. Every
 		clearTimeout(saveTimer);
 		saveTimer = setTimeout(save, 400);
 	}
-	async function save() {
+	/** Saves go one after another: each names the version the one before it made, so a tab never meets its own save
+	 *  as another device's. */
+	let saveQueue: Promise<void> = Promise.resolve();
+	function save(): Promise<void> {
+		saveTimer = undefined;
+		saveQueue = saveQueue.then(saveNow);
+		return saveQueue;
+	}
+	/** The clips of what the server answered that this page hasn't read yet: another device's, put together here. */
+	function knowAll(t: Timeline) {
+		Promise.all([...new Set(t.items.map((i) => i.key))].map(know));
+	}
+	async function saveNow() {
 		if (!timeline) return;
 		const sent = $state.snapshot(timeline) as Timeline;
 		saving = true;
 		try {
-			const back = await tl.save(sent);
-			if (JSON.stringify($state.snapshot(timeline)) === JSON.stringify(sent)) timeline = back;
+			const r = await tl.saveVersion(sent, head, session);
+			if (r.stale) {
+				// Made from a version no longer there: the timeline as it stands, said so.
+				timeline = r.timeline;
+				head = r.head;
+				knowAll(r.timeline);
+				notice = 'This timeline was changed elsewhere from a version no longer kept, so it now shows the latest; the change just made here was not kept.';
+			} else {
+				const s = r.saved;
+				const unchanged = JSON.stringify($state.snapshot(timeline)) === JSON.stringify(sent);
+				head = s.head;
+				if (unchanged) {
+					timeline = s.timeline;
+					knowAll(s.timeline);
+				}
+				// Changed again while this was out: go on from this tab's own side, so the next save meets only
+				// what the other side did and is put together with it again.
+				else if (s.merged) head = s.merged.from[1];
+				if (s.forked && s.conflict) {
+					const what = s.conflict.settings.map((c) => CHANGED[c.path] ?? c.path).join(', ');
+					notice = `Also changed elsewhere, in the same place (${what}): this tab's version is current, the other is in History.`;
+				} else if (s.merged) notice = 'Also changed elsewhere: those changes were added to this one.';
+			}
 			error = '';
+			if (versions) loadVersions();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
 		saving = false;
+	}
+
+	/** What a clash's setting is called here. */
+	const CHANGED: Record<string, string> = { name: 'the name', size: 'the frame', rate: 'the rate', items: 'the storyline' };
+
+	// ---------- the versions
+	async function loadVersions() {
+		try {
+			versions = await tl.history(id);
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
+	async function openVersion(node: string) {
+		// What is waiting to be kept is kept first, so opening another version loses nothing.
+		if (saveTimer) {
+			clearTimeout(saveTimer);
+			saveTimer = undefined;
+			await save();
+		}
+		try {
+			const s = await tl.checkout(id, node);
+			timeline = s.timeline;
+			head = s.head;
+			sel = 0;
+			time = s.timeline.items[0]?.in_s ?? 0;
+			await Promise.all([...new Set(s.timeline.items.map((i) => i.key))].map(know));
+			notice = '';
+			await loadVersions();
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
+	async function nameIt() {
+		if (!naming) return;
+		try {
+			await tl.nameVersion(id, naming.id, naming.label);
+			naming = null;
+			await loadVersions();
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
+	function when(ms: number): string {
+		return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 	}
 	function select(i: number, t?: number) {
 		if (!timeline?.items[i]) return;
@@ -110,11 +201,13 @@ and the rate; Export with its progress, then the film to play or download. Every
 	let playing = $state(false);
 	/** Playing on into the next item once this one's preview has loaded. */
 	let goingOn = false;
-	const turns = $derived(own?.edit.turns ?? 0);
+	const turns = $derived(clip && own ? turnsOf(clip, own.edit) : 0);
 	const odd = $derived(turns % 2 === 1);
 	const frameAspect = $derived(timeline ? timeline.width / timeline.height : 16 / 9);
 	const clipAspect = $derived(clip ? (odd ? clip.height / clip.width : clip.width / clip.height) : frameAspect);
 	const ready = $derived(!!item && previews[item.key]?.state === 'ready');
+	/** Turns of the playing preview, which may be upright already (Immich's encode). */
+	const played = $derived(clip && own && item ? playTurns(clip, own.edit, previews[item.key]) : 0);
 	const grade = $derived(item ? (item.grade ?? (own?.edit.still ? own.grade : own?.edit.grade) ?? null) : null);
 	const poster = $derived(item && own ? posterUrl(item.key, own.edit, grade as EditParams | null, time, 1280) : '');
 
@@ -182,17 +275,11 @@ and the rate; Export with its progress, then the film to play or download. Every
 
 	// ---------- adding a clip
 	let adding = $state(false);
-	let library = $state<Clip[] | null>(null);
-	/** The server was still looking through its folders: the library is what it had found, asked again next time. */
-	let partial = $state(false);
+	let library = $state<Library | null>(null);
 	async function openAdd() {
 		adding = true;
 		try {
-			if (!library || partial) {
-				const r = await loadClips();
-				library = r.clips;
-				partial = !!r.scanning;
-			}
+			library ??= await loadLibrary();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -255,6 +342,12 @@ and the rate; Export with its progress, then the film to play or download. Every
 		<span class="ml-auto truncate text-sm text-fg-2">{saving ? 'Saving' : ''}</span>
 	</header>
 	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
+	{#if notice}
+		<p class="mt-2 rounded-card bg-panel p-3 text-sm text-fg-2" role="status">
+			{notice}
+			<button type="button" class="underline" onclick={() => { notice = ''; loadVersions(); }}>See History</button>
+		</p>
+	{/if}
 
 	{#if timeline}
 		<input class="mt-2 min-h-control w-full rounded-control border border-line bg-raised px-3 text-base text-fg" aria-label="Name" value={timeline.name} onchange={(e) => timeline && change({ ...timeline, name: e.currentTarget.value })} />
@@ -270,7 +363,7 @@ and the rate; Export with its progress, then the film to play or download. Every
 							bind:this={video}
 							src="/api/video/clips/{item.key}/proxy.mp4"
 							class="absolute top-1/2 left-1/2"
-							style="width: {odd ? 100 / clipAspect : 100}%; height: {odd ? 100 * clipAspect : 100}%; transform: translate(-50%, -50%) rotate({turns * 90}deg)"
+							style="width: {played % 2 ? 100 / clipAspect : 100}%; height: {played % 2 ? 100 * clipAspect : 100}%; transform: translate(-50%, -50%) rotate({played * 90}deg)"
 							playsinline
 							preload="metadata"
 							onloadedmetadata={onloaded}
@@ -373,6 +466,41 @@ and the rate; Export with its progress, then the film to play or download. Every
 			{/if}
 		</section>
 
+		<section class="mt-6 rounded-card bg-panel p-4" aria-labelledby="versions-heading">
+			<div class="flex items-center justify-between gap-2">
+				<h2 id="versions-heading" class="text-base">History</h2>
+				{#if !versions}<Button onclick={loadVersions}>Show versions</Button>{/if}
+			</div>
+			<p class="mt-1 text-sm text-fg-2">Every change is kept as a version; a few minutes of changes here make one. Opening an earlier one removes nothing.</p>
+			{#if versions}
+				<ol class="mt-3 space-y-2">
+					{#each [...versions.nodes].reverse() as v (v.id)}
+						{@const current = v.id === versions.head}
+						<li class="rounded-control border border-line bg-raised p-3 text-sm {current ? 'border-pick' : ''}">
+							{#if naming?.id === v.id}
+								<form class="flex flex-wrap items-center gap-2" onsubmit={(e) => { e.preventDefault(); nameIt(); }}>
+									<input class="min-h-control min-w-0 flex-1 rounded-control border border-line bg-ground px-2 text-base text-fg" aria-label="The version's name" bind:value={naming.label} />
+									<Button type="submit">Save</Button>
+									<Button onclick={() => (naming = null)}>Cancel</Button>
+								</form>
+							{:else}
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<span class="min-w-0">
+										<span class="block truncate">{v.label ?? when(v.created)}{current ? ' · current' : ''}{v.merged ? ' · put together' : ''}</span>
+										<span class="block text-xs text-fg-2 tabular-nums">{v.label ? `${when(v.created)} · ` : ''}{v.name ?? ''} · {v.width} × {v.height} · {Math.round((v.fps ?? 0) * 100) / 100} fps · {v.items ?? 0} {v.items === 1 ? 'clip' : 'clips'} · {clock(v.duration ?? 0)}</span>
+									</span>
+									<span class="flex gap-2">
+										{#if !current}<Button onclick={() => openVersion(v.id)}>Open</Button>{/if}
+										<Button onclick={() => (naming = { id: v.id, label: v.label ?? '' })}>Name</Button>
+									</span>
+								</div>
+							{/if}
+						</li>
+					{/each}
+				</ol>
+			{/if}
+		</section>
+
 		<Button class="mt-6" variant="quiet" onclick={deleteTimeline}>Delete this timeline</Button>
 	{:else if !error}
 		<p class="mt-4 text-sm text-fg-2">Opening the timeline…</p>
@@ -381,24 +509,9 @@ and the rate; Export with its progress, then the film to play or download. Every
 	{#if adding}
 		<Sheet title="Add a clip" wide onclose={() => (adding = false)}>
 			{#if !library}
-				<p class="text-sm text-fg-2">Looking through the folders…</p>
-			{:else if !library.length}
-				<p class="text-sm text-fg-2">No films in the folders yet.</p>
+				<p class="text-sm text-fg-2">Opening the library…</p>
 			{:else}
-				{#if partial}
-					<p class="mb-3 text-xs text-muted">Still looking through the folders: these are the clips found so far.</p>
-				{/if}
-				<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-					{#each library as c (c.key)}
-						<li>
-							<button type="button" class="block w-full overflow-hidden rounded-card bg-panel text-left hover:bg-raised" onclick={() => addClip(c)}>
-								<img src="/api/video/clips/{c.key}/poster?longEdge=480" alt="" class="aspect-video w-full rounded-photo bg-raised object-cover" loading="lazy" />
-								<span class="block truncate px-2 pt-2 text-sm">{c.name}</span>
-								<span class="block px-2 pb-2 text-xs text-muted tabular-nums">{clock(c.duration)}</span>
-							</button>
-						</li>
-					{/each}
-				</ul>
+				<ClipBrowser {library} onpick={addClip} />
 			{/if}
 		</Sheet>
 	{/if}

@@ -17,7 +17,7 @@ phone does can be sent to the server.
 |---|---|---|---|
 | **Video** | `video` | The core of video. Footage: the videos folder (`[devices] videos`) and footage roots, read only (a take's develop is the one film written, beside its mosaic), probed and keyed. **Developing a take**: a phone's `.mosaic` demosaiced on the GPU into a film (`tonality-capture`). **A clip's own edit**: its length (in and out), its angle (quarter turns, and the grade's straighten and crop), its sound (level, mute) and its grade, which is the photo editor's develop with every effect a photo has except the ML module's. **A clip rendered** into a movie, HLG, with its sound. The Videos page and a clip's page; the phone's routes for all of it. | ffmpeg, run as a separate program |
 | **Timelines** | `video-editor` | The non-linear editor: timelines (Tonalité NLE's storyline and its project JSON, which the phone already reads and writes), a timeline's export, the timeline page. | `video` |
-| **Steadying** | `video-steady` | A clip steadied: by the phone's motion where a take carries it (`motion.csv`, `frames.csv`, `stats.json`), else by the picture. The analysis and the warp. | `video` |
+| **Steadying** | `video-steady` | A clip steadied: by the phone's motion where a take carries it (`motion.csv`, `frames.csv`), else by the picture. The analysis and the warp. | `video` |
 | **Advanced formats** | `video-formats` | What carries its own consequences: HEVC encoding on the GPU (patent pools), Apple Log and Apple Log 2 ("Formats"); ProRes RAW through the clean-room decoder, later. | `video` |
 
 `full` lists all four. The phone app's video editor is the same split: what the phone does with one clip is the
@@ -71,7 +71,8 @@ its progress is a `GET` the phone polls; its result is a file the phone download
 | POST | `/api/device/video/timelines/export` | `{ project, edits }`: the phone's project as it keeps it (its items' grades `EditParams`), and each clip's edit by key, read as a render's (a `steady` refused without `video-steady`): the timeline exported (`video-editor`). `202` with `{ jobId, file }`, polled and fetched as a render's | Step 6 |
 
 The edit a render takes is the server's `ClipEdit`, camelCase: `inS`, `outS` (seconds, `null` for the end), `turns`
-(quarter turns clockwise, 0…3), `volumeDb` (−40…+12), `muted`, and `grade`, an `EditParams` as a photo's sidecar holds
+(quarter turns clockwise, 0…3, on top of those that stand the clip upright: 0 is the clip as a player shows it),
+`volumeDb` (−40…+12), `muted`, and `grade`, an `EditParams` as a photo's sidecar holds
 it (`null` for the footage as it came), and `steady`, the phone's `Steadying` as it keeps it (`null`: as it was
 shot). A field left out is the identity. The phone converts its `ClipEdit` and
 `EditRecipe` into it, field by field, as it does for an export. A still is the server's: the phone sends its grade.
@@ -82,6 +83,12 @@ Two copies of one film (a take filed by the phone, copied into a `[video]` folde
 so a take's file always names it. A render with a grade that needs the ML modules (a model's mask, depth or haze)
 fails, its error naming what it needs. The phone's video routes need both modules, `devices` and `video`; built with
 only `devices`, `capabilities` says `"video": null`.
+
+**Films alone.** A server needs a photo folder or a folder of footage, not both: `serve` starts with `[video] folders`
+or `[devices] videos` and no `[[roots]]`, and the installer takes none for the photo folders where the `video` module
+is in (then a folder of films, or the phone's videos folder). `GET /api/capabilities` says `photos: false`, and Home's
+Photos zone says the server has none and opens nothing; a clip's stills are still kept and graded (their root is
+the server's own).
 
 `GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats, codecs }`, each `true` only
 where this server has it (`render` and `develop`, `timelines` with `video-editor`, `steady` with `video-steady`,
@@ -94,8 +101,15 @@ goes through it all (dev/release-check, profile `video`).
 ## The pipeline of a frame
 
 ffmpeg decodes the clip to 16-bit RGBA in its own transfer and primaries (`rgba64le`, the frame's matrix and range
-undone by ffmpeg's `scale` with both named, never guessed; `-noautorotate`, the clip's quarter turns by `transpose`;
-a constant frame rate at the clip's own). On the GPU, a WGSL pass takes it to the working space (linear Rec. 2020, 1 the reference white:
+undone by ffmpeg's `scale` with both named, never guessed; `-noautorotate`, the clip's quarter turns by `transpose`: those that stand it upright and then its edit's;
+a constant frame rate at the clip's own).
+
+**Its angle.** A film is stood upright by its rotation flag (its display matrix), as every player does: a phone held
+upright stores its picture on its side and says so, and so does a take developed here. A clip's `upright` (quarter
+turns clockwise, as the API lists it) is the flag's, worked out each time the clip is read; its edit's `turns` are on
+top of them, and the worker is given both together (`ClipEdit::of_stored`). One flag isn't trusted: Blackmagic
+Camera's ProRes RAW carries one that doesn't match its picture, which is stood as stored. The preview is the stored
+picture, turned on the page the same way. On the GPU, a WGSL pass takes it to the working space (linear Rec. 2020, 1 the reference white:
 203 cd/m² for HLG and PQ as ITU-R BT.2408 places it, SDR white for BT.709); the develop runs as on an exported photo,
 with the grade's `EditParams` and the headroom of the output (1000 / 203 for HLG); a WGSL pass encodes HLG (BT.2100)
 back to 16-bit; ffmpeg encodes it with its colour tags and the sound. One frame at a time goes up and comes down: the
@@ -163,9 +177,12 @@ api's `video/timelines.rs` the rest:
 |---|---|---|
 | GET | `/api/video/timelines` | The person's timelines, the last saved first: `id`, `name`, `width`, `height`, `fps`, `items`, `duration`, `updated`, `first` (the first clip's key, for a poster) |
 | POST | `/api/video/timelines` | `{ name }`: a new, empty timeline (4K, 60 fps, as the phone's). `201` |
-| GET | `/api/video/timelines/{id}` | The timeline, and the clips it names, by key |
-| PUT | `/api/video/timelines/{id}` | The timeline, checked against the clips here (`422` with the reason), kept and stamped |
-| DELETE | `/api/video/timelines/{id}` | `204` |
+| GET | `/api/video/timelines/{id}` | The timeline, the version it is (`head`, and its `ETag`), and the clips it names, by key |
+| PUT | `/api/video/timelines/{id}` | The timeline, checked against the clips here (`422` with the reason), kept and stamped as a version: made from the version `If-Match` names (the head without it), by the editing session `X-Tonality-Session`. Answered with the timeline kept and `head`, and `merged` or `forked` and `conflict` where the version it was made from had been moved past; `412` with `{ timeline, head }` where that version isn't kept |
+| GET | `/api/video/timelines/{id}/history` | Its versions, oldest first (`id`, `parent`, `merged`, `created`, `label`, and in brief `name`, `width`, `height`, `fps`, `items`, `duration`), and `head` |
+| POST | `/api/video/timelines/{id}/history/checkout` | `{ node }`: that version made current again, nothing removed; answered as a save |
+| PUT | `/api/video/timelines/{id}/history/{node}/label` | `{ label }`: a version named (`null`: unnamed); `204` |
+| DELETE | `/api/video/timelines/{id}` | `204`, its versions with it |
 | POST | `/api/video/timelines/{id}/export` | The export, each clip with the person's edit of it (a still's grade read from its sidecar): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline |
 | POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, timeline, clips }`, each item's clip with its edit as the item cuts it |
 
@@ -176,6 +193,25 @@ by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_i
 refused where a cut leaves its clip, reordered on its page, exported and fetched; the phone's project exported with
 its edits, a steadied one refused; the timeline deleted.
 
+**A timeline's history** (the owner's decision, 2026-12-15: the same kind of history as a photo's). Each timeline has
+its versions, one record of the store beside it (`video-timeline-versions`, by person and timeline;
+`api::video::versions`), as a photo's edit has them (DESIGN.md §4, "Edit history"):
+- The first version holds the whole timeline; each other only what differs from its parent, objects recursing and
+  the storyline replaced whole. What is versioned is the timeline less when it was saved.
+- One editing session's saves (`X-Tonality-Session`, a tab) within three minutes are one version, as a photo's
+  checkpoints are; a named version, one with versions after it, or a merge is never folded into. A save that
+  undoes its version back to its parent removes it. Past 300 versions, the oldest with nothing of its own (not the
+  first, the current, a named one, a fork point or a merge's other side) is squashed into its only child.
+- A save made from a version someone else has since moved past (another tab, another device) is merged as a
+  photo's edit is ("Merging"): what each side changed since their common ancestor is put together, setting by
+  setting — the name, the frame (width and height together), the rate, and the storyline as one. Both changing
+  one setting differently is a clash: the save is kept as its own branch and made current (`forked`), and
+  `conflict` lists the clash with its three values. A save sent again adds nothing.
+- The page names the version it edits from in `If-Match`, says what a save met (put together with another's
+  change, or kept apart from it), and lists the versions under **History**: each one's time or name, its frame,
+  rate, clips and length, with **Open** (made current again; what is waiting to be saved is saved first) and
+  **Name**.
+
 ## Steadying
 
 Module `video-steady` (`tonality_video::steady`, the worker's `steady.rs`, the api's `video/steady.rs`): the phone's two
@@ -183,8 +219,9 @@ steadyings, ported from `Cut/ClipEdit.swift`, `Cut/MotionSteadying.swift` and `E
 the phone's tests. The result is the phone's `Steadying`, field for field (`times`, `dx`, `dy`, `zoom`,
 `homographies`, `size`), kept in the clip's edit as `steady`, so a steadying made on either side is read on the other.
 
-- **By the phone's motion**, where a take's `motion.csv`, `frames.csv` and `stats.json` sit beside its film (the
-  phone sends them with the take): where the camera looked at each frame, from Core Motion's attitude at the frame's
+- **By the phone's motion**, where a take's `motion.csv` and `frames.csv` sit beside its film (the phone sends them
+  with the take; the sensor's size is `stats.json`'s `captureSize`, else `mosaic.json`'s, else the film's, since a
+  take whose stop was cut short has no `stats.json`): where the camera looked at each frame, from Core Motion's attitude at the frame's
   capture time, that path smoothed (a Gaussian of 0.6 s, narrowed at the ends), and each frame turned from where it
   looked to where the smooth path looks: a homography per frame, which undoes turns and tilts about all three axes,
   the roll included. The picture is enlarged so the turned frames cover it nine frames in ten, at most a fifth; a
@@ -243,6 +280,14 @@ never made AV1 instead, and the pages offer no choice; AV1 stays everywhere. The
 beside Render, Export and the takes' Develop, remembered on the device. `GET /api/capabilities` says which encoder
 (`video.hevc`: `nvenc`, `vaapi` or `null`); the phone's capabilities, `codecs`. HEVC is under patent pools whatever
 the encoder's licence: encoding it is this module's consequence (NOTICE, THIRD_PARTY_NOTICES.md).
+Both encoders were checked on hardware (2026-12-14): NVENC on the owner's server (the worker's tests and the smoke
+test above), VA-API on an AMD integrated GPU through Mesa, in the image built with `FORMATS=1`: the server chose it ("HEVC
+is encoded by Vaapi") and ffmpeg encoded HEVC Main 10, `hvc1`, at its settings above. That GPU has no AV1 at all and
+decodes no HEVC 4:2:2, which doesn't matter here: AV1 is SVT-AV1 on the processor, and footage is decoded by ffmpeg on
+the processor.
+An Apple Log 2 clip from an iPhone (HEVC 4:2:2, 10-bit, 4.4 s, 4K) rendered there through VA-API in 32 s, graded, HEVC
+Main 10 HLG. To run the image so on Fedora with rootless Podman: `--device /dev/dri/renderD128`, `:z` on bind mounts
+(SELinux) and `--init`. A configuration with `[video] folders` and no `[[roots]]` is a server of films alone.
 
 **Apple Log and Apple Log 2.** Read as scene light: Apple Log's curve (the Apple Log Profile white paper, 2023, which
 Apple Log 2's of 2025 keeps: a parabola from black, then a log; a grey card is 0.488 of the signal, a 90 % white
@@ -256,8 +301,67 @@ and the round trip on both of its pieces, and the primaries to the ACES configur
 (OpenColorIO-Config-ACES, Bradford to ACES 2065-1); the engine's `apple_log_is_scene_light` holds the GPU to it. A
 clip's proxy, which the browser plays, is the log picture as it is (flat): its poster and renders are graded.
 
-**ProRes RAW** waits for the clean room's step (ONE-SERVER.md, step 2): its decoder is written apart, from the
-specification, by someone who hasn't read ffmpeg's or proresraw_rs; until then such footage is listed and refused.
+**ProRes RAW** is decoded by a program of its own, `tonality-prores-raw`, which this repository doesn't hold. The
+owner's clean-room decoder stays in a private repository for now (ProRes RAW may be under patents, which a clean room
+doesn't answer: ONE-SERVER.md, "ProRes RAW's patents"), and only an image built with it has it: the installer's
+`prores_raw` setting fetches it and hands it to the build (Dockerfile, the `prores-raw` stages; INSTALL.md). It is run
+as ffmpeg is, in a process of its own, so that the server links none of it:
+
+- `tonality-prores-raw probe <movie>` writes one JSON object, `{ "tracks": [ … ] }`: each ProRes RAW video track's
+  `id`, `codec` (`aprn` or `aprh`), `width`, `height`, `timeScale`, `frames`, `duration` and `frameDuration` (in the
+  time scale), `matrix` (the track header's, QuickTime's fixed point), and `first`, its first frame's header.
+- `tonality-prores-raw decode <movie> [--track ID] [--from N] [--count N] [--step N] [--eighth] [--cpu]` writes the
+  frames to its output, each as `PRRF`, a 32-bit little-endian length, a JSON object (`index`, `width`, `height`,
+  `damaged`, `header`; or `index` and `error`, with a size of 0), then `width × height` 16-bit little-endian sensels,
+  row by row, as stored: linear, black and white as the header says.
+- A header is `version`, `vendor`, `width`, `height`, `pattern` (`RGGB`, `GRBG`, `GBRG` or `BGGR`), `black`, `white`,
+  `crop` (`left`, `right`, `top`, `bottom`), `wbRed`, `wbBlue`, `matrix` (camera RGB to XYZ, D65, row by row), `gain`
+  and `colourTemperature`.
+
+It decodes on the GPU where it can, else on the processor. On the owner's server the decoder takes 4224 × 3024 frames
+at about 130 a second on the GPU and 39 on the processor; the program adds each frame's copy back from the GPU and
+through the pipe.
+
+**A ProRes RAW clip is developed once into a film**, and is that film from then on (with module `video-formats` and
+the program; `tonality_video::ffmpeg::prores_raw`):
+- **The develop** is a take's at full size (`tonality_capture::prores`, `develop::SensorDeveloper`): each frame's
+  sensels cropped to start on red, Tonalité's ingest on them at the frame's own levels (normalisation, highlight
+  reconstruction, RCD), and the HLG output through the frame's matrix (camera RGB, white-balanced, → XYZ: the
+  iPhone's and the Blackmagic app's frames arrive white-balanced; other factors are folded into the matrix) and its
+  gain, as a take's frame is. So a ProRes RAW clip and a take from the phone come out alike. RCD's border of three
+  sensels is left out, as a take's is.
+- **The film** is 10-bit HLG at the movie's own rate (a fraction, as its time scale says), HEVC on the GPU where the
+  worker encodes it (`.mov`, constant QP 18) or AV1 (`.mp4`, CRF 20), with the movie's sound, in the worker's cache
+  (`video/prores-raw/<key>`), never beside the movie: a folder of films is read only. A frame the decoder can't read
+  is the frame before it again, so the film keeps its length and its sound stays in step. It is as the sensor stored
+  it: the clip's own turns stand it up, as they do any clip's.
+- **Making the clip's preview develops it**: `POST …/proxy` on a ProRes RAW clip with no film yet develops it (four
+  fifths of the preview's progress), then makes the preview from the film. Everything else (posters, the grade's
+  still, renders, steadying, a timeline's export) reads the film in the clip's place (`as_developed` in the worker),
+  and before there is one says to open the clip's page.
+
+`tonality-capture prores-raw <movie> --out FILE` runs the same develop from the command line (the take's options:
+`--codec`, `--crf`, `--frames`, `--exposure`, …) and says where the time went. On the owner's server, at 4224 × 2240
+on the GPU with NVENC, it develops about 27 frames a second, where it developed 12.5:
+
+- The ingest keeps its textures from one frame to the next (`tonality_engine::ingest::Scratch`). Making some thirty
+  anew for each frame, 600 MB of them, took 27 ms on the calling thread, and the GPU, which clears a new texture,
+  27 ms for passes that take 8. A take's full size gained as much: 26 ms a frame at that size, from 61.
+- The sensels go up as they come, 16 bits each, the crop to red being where the upload starts: 5 ms, from 8.
+- Three frames are on the GPU at once (`SensorDeveloper::begin` and `finish`), so it works while the calling thread
+  uploads the next frame and reads the one before.
+- Three decoder programs run at once, each on a third of the frames (`--from`, `--step`). One program gives about 16
+  frames a second at that size, most of it the frames' way back from its GPU and through its pipe.
+
+The calling thread now spends about 22 ms on a frame, half of it reading the picture back, and waits in turn for the
+decoders and the encoder, which share the GPU with the develop. The pictures are the same to the code:
+`a_sensors_frames_develop_to_the_same_bytes_as_before` holds the develop to the bytes it gave before, on the four
+Bayer patterns, for frames in flight together.
+
+`tonality-capture`'s `a_prores_raw_movie_develops_from_the_decoders_frames` runs the develop with a stand-in for the
+program (a script writing its protocol): every frame there, one it can't read as the one before, each the colour it
+was, at the movie's rate; and `a_sensors_mosaic_of_one_colour_is_that_colour_on_every_pattern` holds the develop to
+one colour on the four Bayer patterns.
 
 The worker's `apple_log_renders_into_hevc` renders a film taken for Apple Log 2 into HEVC and reads it back (HEVC,
 `hvc1`, 10-bit, HLG, with its sound); `a_take_from_the_phone_develops_beside_its_mosaic` also develops a take into
@@ -286,16 +390,63 @@ each opening its page; Glossary and Settings at the top, as now. The Photos page
 Home is the Photos page, unchanged. Everything follows STYLE.md: designed at 390 × 844 first, the kit's controls, the
 tokens.
 
-**Videos**: Takes (from the phone: each take, developed or not, and **Develop**), and Clips (the films developed, and
-the footage roots' videos), the latest first, each opening its page. With `video-editor`, Timelines and **New
-timeline** above the clips.
+**Videos**: Takes (from the phone: each take, developed or not, and **Develop**), and Clips (the library, below),
+each opening its page. With `video-editor`, Timelines and **New timeline** above the clips.
+
+### The library
+
+The clips are browsed as photos are: **Folders**, one level at a time as they are filed (dated folders newest first,
+then the others by name; a phone's take marked as such), and a folder's films are read (keyed and probed) as it
+opens, those of that folder only, the page asking again for that folder alone while they are. **All clips**: the
+clips the server knows, the latest first, a page at a time (**Show more**), found by words in their path or camera
+and filtered by their tags, each tag's values counted among the clips with the other tags chosen.
+
+**Scan the library** is the server's choice, off at first: on, every film of every folder not known yet is read in
+the background (four at a time, the keys kept every 10 s), so every clip is known and can be filtered; off, the
+clips known are those of the folders opened. Turning it off stops the scan under way, and what it found stays known.
+While it is on, the page asking starts a scan again at most every ten minutes, for films that arrived since. Either
+way, the clips known before are known at once when the server starts, from the keys and probes it kept, without
+reading a film. A scan reads a film again only where it has changed, or its colour couldn't be told: not because
+its probe is older than this server's (`media::PROBE`), which would read the whole library again for a little more
+(the make, worked out from the camera's model meanwhile). Opening a folder reads its films with an older probe
+again. A phone's take and a develop name their films, which are read on their own: no
+lookup scans. A film linked into a folder is one of its films; a linked folder isn't followed.
+
+Each clip's **tags** (`media::Tags`): make (as the file says, `com.apple.quicktime.make` and the like, else as its
+model or brand tells), camera (its model), orientation (as shown, stood upright), resolution (by the long edge),
+frame rate, length (under 10 s, to 1 min, to 5 min, over), colour, and the year it was recorded.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/video/library` | `{ scan, known, scanning, folders }`: the choice, the clips known, the scan under way (`{ done, total }`), the folders by name (the phone's videos folder as *From the phone*); with the scan on, a scan is started if none is under way and none ended in the last ten minutes |
+| PUT | `/api/video/library` | `{ scan }`: the choice kept, the server's; on, a scan starts; off, the scan under way stops |
+| GET | `/api/video/folders/{root}/list?dir=` | One level: `folders` (`name`, `take`), `films` (`name`, `size`, `clip` once read, `unreadable`), `pending` (films being read, in the background), `truncated` (past 5,000) |
+| GET | `/api/video/clips?offset=&limit=&q=&make=…` | A page of the clips known (`limit` 120 by default, at most 500) with each tag asked for (`make`, `model`, `orientation`, `resolution`, `rate`, `length`, `colour`, `year`): `clips`, `total`, `facets` (each tag's values and counts), `known`, `scanning` |
+
+**Immich's copies** (module `immich`, `crate::immich_copies`; the owner's decision, 2026-12-15). Immich makes a
+thumbnail of every film it imports and, with its usual settings, a 720p encode. Where it has them, they are what is
+shown rather than the server making its own: a clip not edited is shown by Immich's thumbnail (its first frame,
+`…/poster` without `at`), and a clip plays from Immich's encode (`POST …/proxy` answers `{ state: "ready", upright:
+true }` at once, and `…/proxy.mp4` relays Immich's playback, by ranges). Immich's encode plays upright, so the page
+turns it by the edit's own turns alone. What is graded is always the server's: a poster at a time or through an edit,
+and every render, come from the film itself. Immich's encode of an HDR clip is its own SDR, and of a log clip flat,
+as the server's own proxy of one is.
+- A film is found in Immich as the person asking, with their key, so what they can't see there isn't shown either.
+  A film in a root is found by the path Immich gives it (the root's `immich_prefix`). A folder of footage Immich
+  scans under a path of its own is found without one: by the film's name, then the asset whose path ends with the
+  film's path in the folder (dated folders make that one); the folder's place in Immich is then known, and the next
+  film is asked by its path.
+- An encode is told from the film itself by the size Immich's playback gives: a film Immich plays as it is has no
+  encode, and gets the worker's preview. A film Immich doesn't have is asked about again after ten minutes, as it may
+  have imported it meanwhile.
+- A photo not edited is shown by Immich's thumbnail in the same way (`…/thumb`): its preview, for a tile of 480.
 
 **A clip**: the player, the clip's length (**Set in**, **Set out** at the playhead), **Rotate** (a quarter turn),
 **Sound** (Level, Mute), **Grade** (the frame under the playhead opened in the photo editor, as on the phone), and
 **Render** with its progress, then the movie to play or download. With `video-steady`, **Steady**.
 
-*Built in step 3.* The player plays the worker's AV1 preview (made once per clip, ≤ 1080p, by ranges), turned as the
-clip is; while paused, the graded frame under the playhead is drawn over it (the worker's poster, through the clip's
+*Built in step 3.* The player plays Immich's own encode of the clip where Immich has one (module `immich`; below),
+else the worker's AV1 preview (made once per clip, ≤ 1080p, by ranges), turned as the clip is; while paused, the graded frame under the playhead is drawn over it (the worker's poster, through the clip's
 edit). **Grade this frame** keeps the frame under the playhead as a still and opens it in the photo editor, whose way
 back is the clip; from then on the still's edit is the grade, read from its sidecar for each poster and render. A
 grade can also be a **Paste look** (a look copied in the photo editor, its sections onto the default edit) or a
@@ -317,9 +468,7 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
    override, all 43 are the same to the bit as before, and the browser's parity passes.
 3. **`tonality-video` and module `video`, the clip.** ffmpeg (probe, decode, encode), the frame pipeline above, a
    clip's edit and its render as a worker job, the routes, the Videos and clip pages, Home in two zones, ffmpeg in
-   both images. *Done.* The api's routes: `GET /api/video/clips` (a scan, then the list; a first look at a large folder takes minutes, so after 1.5 s it
-   answers with the clips found so far and `scanning`, `{ done, total }`, and the Videos page asks again: four films
-   are keyed and probed at once, and the keys are kept every 10 s, so a restart doesn't read them again), `GET
+   both images. *Done.* The api's routes: `GET /api/video/clips` (now a page of the clips known, by their tags: "The library"), `GET
    /api/video/clips/{key}` (the clip and the person's edit), `PUT …/edit` (made sane, kept per person in the state
    directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4`, `GET …/source`, `POST …/render` (a job answered
    at `/api/exports/{id}` and its events, as an export's), `GET /api/video/renders/{id}/file` (`?download=1`). Films

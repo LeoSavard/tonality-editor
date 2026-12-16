@@ -194,7 +194,8 @@ stage_data() { # profile → fresh copies of the fixtures under $run/<profile>
       && ffmpeg -v error -y -f lavfi -i testsrc2=s=1600x900:r=30:d=3 -t 3 -c:v libsvtav1 -pix_fmt yuv420p \
         -vf \"loop=loop=-1:size=1,format=yuv444p,crop=1280:720:x='160+40*sin(n*2.1)':y='90+20*cos(n*1.7)'\" \
         -color_primaries bt709 -color_trc bt709 -colorspace bt709 shaken.mp4 \
-      && mkdir -p $d/takes/2026/2026-12-14/take-01 && cp take-hlg.mov $d/takes/2026/2026-12-14/take-01/developed.mov \
+      && cd /src && mkdir -p $d/takes/2026/2026-12-14/take-01 \
+      && cp $d/films/day/take-hlg.mov $d/takes/2026/2026-12-14/take-01/developed.mov \
       && t=$d/takes/2026/2026-12-14/take-02 && cd /src && cargo run -q -p tonality-capture -- synth \$t --sensor 512x384 --frames 24 --mbit 20 \
       && cd \$t && mv mosaic.mov 20261214-120000.mosaic \
       && node -e 'const f=\"mosaic.json\",fs=require(\"fs\"),l=JSON.parse(fs.readFileSync(f));l.movie=\"20261214-120000.mosaic\";fs.writeFileSync(f,JSON.stringify(l))'" \

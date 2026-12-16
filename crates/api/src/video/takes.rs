@@ -241,7 +241,7 @@ pub(crate) fn start(
             // The film is a clip now: read it, so its key opens it in the editor.
             let film = dir.join(&file2);
             let key = tokio::task::spawn_blocking(move || tonality_video::media::key(&film)).await??;
-            super::scan(&app2).await?;
+            super::clips_of(&app2, vec![dir.join(&file2)]).await;
             job2.push(
                 "done",
                 json!({

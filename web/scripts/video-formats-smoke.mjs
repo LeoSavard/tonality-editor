@@ -11,6 +11,7 @@
 // Against `./dev/serve` with `video-formats` and `devices` (and `video-editor` for the timeline), the films and the
 // synthesized take of dev/release-check's `video` profile (`take-hlg`, day 2026-12-14, `take-02`).
 import { chromium } from 'playwright';
+import { scanned } from './video-library.mjs';
 
 const [base, wanted, day, take] = process.argv.slice(2);
 if (!take) throw new Error('usage: video-formats-smoke.mjs <base-url> <clip name> <day> <take>');
@@ -47,6 +48,7 @@ check(caps.modules?.includes('video-formats'), 'the server reports the module');
 const hevc = caps.video?.hevc ?? null;
 console.log(`    the GPU's HEVC encoder: ${hevc ?? 'none'}`);
 
+await scanned(base, 1);
 const { clips } = await (await fetch(`${base}/api/video/clips`)).json();
 const clip = clips.find((c) => c.name.startsWith(wanted));
 check(clip, `the clip is listed (${clip?.name})`);

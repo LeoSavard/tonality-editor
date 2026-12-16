@@ -683,8 +683,10 @@ pub struct TakeMotion {
     pub sensor: (u32, u32),
 }
 
-/// The motion files beside a take's film, as Capture's `Motion.swift` writes them.
-pub const MOTION_FILES: [&str; 3] = ["motion.csv", "frames.csv", "stats.json"];
+/// The motion files beside a take's film, as Capture's `Motion.swift` writes them: all a take needs to be steadied
+/// by its motion. The sensor's size is read beside them where it can be (`TakeMotion::sensor_beside`): a take whose
+/// stop was cut short has no `stats.json`.
+pub const MOTION_FILES: [&str; 2] = ["motion.csv", "frames.csv"];
 
 impl TakeMotion {
     /// The picture's axes from the phone's (camera ← phone): x the phone's -y, y its -x, the lens along -z.
@@ -776,6 +778,23 @@ impl TakeMotion {
     }
 
     /// The sensor's size from `stats.json`, if it says.
+    /// The sensor's size from a take's `mosaic.json` (`sensorWidth`, `sensorHeight`).
+    pub fn sensor_of_mosaic(layout: &str) -> Option<(u32, u32)> {
+        let v: serde_json::Value = serde_json::from_str(layout).ok()?;
+        let size = |k: &str| v.get(k)?.as_u64().and_then(|n| u32::try_from(n).ok());
+        Some((size("sensorWidth")?, size("sensorHeight")?)).filter(|&(w, h)| w > 0 && h > 0)
+    }
+
+    /// The sensor's size for the take in `dir`: `stats.json`'s `captureSize`, else `mosaic.json`'s, else `film`'s
+    /// own (a film developed at the sensor's size).
+    pub fn sensor_beside(dir: &std::path::Path, film: (u32, u32)) -> (u32, u32) {
+        let read = |f: &str| std::fs::read_to_string(dir.join(f)).ok();
+        read("stats.json")
+            .and_then(|s| Self::sensor_of(&s))
+            .or_else(|| read("mosaic.json").and_then(|s| Self::sensor_of_mosaic(&s)))
+            .unwrap_or(film)
+    }
+
     pub fn sensor_of(stats: &str) -> Option<(u32, u32)> {
         let v: serde_json::Value = serde_json::from_str(stats).ok()?;
         let s = v.get("captureSize")?.as_array()?;
@@ -1363,6 +1382,30 @@ mod tests {
             Some((4224, 3024))
         );
         assert_eq!(TakeMotion::sensor_of("{}"), None);
+    }
+
+    /// A take whose stop was cut short has no `stats.json`: its sensor's size is `mosaic.json`'s, else the film's.
+    #[test]
+    fn the_sensors_size_is_read_from_whatever_the_take_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let film = (1920, 1440);
+        assert_eq!(TakeMotion::sensor_beside(dir.path(), film), film);
+        std::fs::write(
+            dir.path().join("mosaic.json"),
+            r#"{"sensorWidth":4224,"sensorHeight":3024,"fps":30}"#,
+        )
+        .unwrap();
+        assert_eq!(TakeMotion::sensor_beside(dir.path(), film), (4224, 3024));
+        std::fs::write(
+            dir.path().join("stats.json"),
+            r#"{"captureSize":[4032,3024]}"#,
+        )
+        .unwrap();
+        assert_eq!(TakeMotion::sensor_beside(dir.path(), film), (4032, 3024));
+        assert_eq!(
+            TakeMotion::sensor_of_mosaic(r#"{"sensorWidth":0,"sensorHeight":3024}"#),
+            None
+        );
     }
 
     #[test]

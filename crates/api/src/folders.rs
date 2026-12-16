@@ -10,7 +10,7 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
@@ -176,6 +176,107 @@ pub async fn open(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThumbQuery {
+    path: String,
+    /// At most `TILE_EDGE`.
+    long_edge: Option<u32>,
+}
+
+/// The largest tile `thumb` makes: the worker builds its proxy alone at this size (`tonality_worker::TILE_EDGE`).
+const TILE_EDGE: u32 = 256;
+
+/// `GET /api/folders/{root}/thumb?path=…&longEdge=` — a photo found by browsing, as a tile: as its edit renders it,
+/// or Immich's own thumbnail where it isn't edited and Immich has it. It isn't opened (not in Recent), and its
+/// editor's proxy isn't built ahead; a small one is, once, and then each tile is a develop pass over it. Answered
+/// with an ETag of the photo and its edit, so a tile asked again unchanged is a 304.
+pub async fn thumb(
+    State(app): State<Arc<App>>,
+    Path(index): Path<usize>,
+    Query(q): Query<ThumbQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let Some((_, folder)) = browsable(&app, index) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(path) = inside(&folder, &q.path).filter(|p| p.is_file()) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !tonality_raw::formats::is_editable(&path) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let edge = q.long_edge.unwrap_or(TILE_EDGE).clamp(64, TILE_EDGE);
+    let p = path.clone();
+    let Ok(edit) = tokio::task::spawn_blocking(move || {
+        tonality_xmp::SidecarDoc::load(&p)
+            .and_then(|d| d.edit_for(None))
+            .unwrap_or_default()
+    })
+    .await
+    else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let edit_tag = tonality_xmp::etag_of(&edit);
+    // Not edited: Immich's own thumbnail, where Immich has the photo. Asked again each time as the render is (its
+    // ETag the file's time), so the tile of a photo edited since isn't Immich's from a cache.
+    #[cfg(feature = "immich")]
+    if edit_tag == tonality_xmp::etag_of(&tonality_color::params::EditParams::default()) {
+        let modified = std::fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
+        let tag = format!("\"immich.{modified}.{edge}\"");
+        let unchanged = headers
+            .get(header::IF_NONE_MATCH)
+            .is_some_and(|v| v.as_bytes() == tag.as_bytes());
+        if let Some(a) = crate::immich_copies::asset_of(&app, &path, None).await {
+            if unchanged {
+                return (StatusCode::NOT_MODIFIED, [(header::ETAG, tag)]).into_response();
+            }
+            if let Some(mut r) = crate::immich_copies::thumbnail(&app, &path, &a, edge).await {
+                let h = r.headers_mut();
+                h.insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("private, no-cache"),
+                );
+                if let Ok(v) = HeaderValue::from_str(&tag) {
+                    h.insert(header::ETAG, v);
+                }
+                return r;
+            }
+        }
+    }
+    let file_name = path
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let key = match crate::admit_for(&app, path.clone(), file_name, false).await {
+        Ok(key) => key,
+        Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response(),
+    };
+    let tag = format!("\"{key}.{edit_tag}.{edge}\"");
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|v| v.as_bytes() == tag.as_bytes())
+    {
+        return (StatusCode::NOT_MODIFIED, [(header::ETAG, tag)]).into_response();
+    }
+    let mut out = crate::render_thumb(&app, &key, &path, &edit, edge).await;
+    if out.status().is_success() {
+        let h = out.headers_mut();
+        h.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-cache"),
+        );
+        if let Ok(v) = HeaderValue::from_str(&tag) {
+            h.insert(header::ETAG, v);
+        }
+    }
+    out
+}
+
 /// Root `index` and the part of it whoever is asking may browse, if they may.
 fn browsable(app: &App, index: usize) -> Option<(&Root, PathBuf)> {
     let root = app.config.roots.get(index)?;
@@ -296,6 +397,7 @@ mod tests {
             email: String::new(),
             api_key: "k".into(),
             storage_label: Some("ann".into()),
+            admin: false,
         };
         async fn body(r: Response) -> (StatusCode, String) {
             let status = r.status();

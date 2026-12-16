@@ -44,6 +44,66 @@ pub const OFFSET: &str = "upload-offset";
 /// The piece size the phone is told to send: small enough to lose little when the connection drops.
 const PIECE: u64 = 64 << 20;
 
+/// The store's kind for the take folders footage was filed in (one record, `all`): what the allowance counts.
+const TAKES: &str = "device-takes";
+/// The allowance as set in Settings → Devices (kind and id): over `[devices] videos_quota` while there is one.
+const ALLOWANCE: (&str, &str) = ("device-settings", "footage");
+
+/// The phone footage's allowance set here, in gigabytes.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Allowance {
+    quota_gb: u64,
+}
+
+/// The allowance in force, in gigabytes (0: none but the disk's), and whether it was set here rather than in the
+/// configuration.
+async fn allowance(app: &App) -> (u64, bool) {
+    match app.store.get::<Allowance>(ALLOWANCE.0, ALLOWANCE.1).await {
+        Some(a) => (a.quota_gb, true),
+        None => (app.config.devices.videos_quota, false),
+    }
+}
+
+/// How long the bytes the takes hold are taken as known before they are counted again.
+const RECOUNT: Duration = Duration::from_secs(60);
+
+/// The take folders footage was filed in, within the videos folder.
+#[derive(Default, Serialize, Deserialize)]
+struct Takes {
+    dirs: Vec<String>,
+}
+
+/// The uploads under way and their sizes, by id: what they will still take counts toward the allowance before it is
+/// written, so two started together can't both fit in room there is for one.
+static OPEN: LazyLock<Mutex<std::collections::HashMap<String, (PathBuf, u64)>>> =
+    LazyLock::new(Default::default);
+
+/// Held while an upload is checked against the allowance and counted among the open ones.
+static ADMITTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// What the uploads under way other than `except` will still write.
+fn still_to_come(except: &str) -> u64 {
+    OPEN.lock()
+        .unwrap()
+        .iter()
+        .filter(|(id, _)| id.as_str() != except)
+        // Its part gone (swept, unfinished past `keep_days`): no longer under way.
+        .filter_map(|(_, (part, size))| {
+            Some(size.saturating_sub(std::fs::metadata(part).ok()?.len()))
+        })
+        .sum()
+}
+
+/// An upload no longer under way: filed, thrown away or given up.
+fn closed(id: &str) {
+    OPEN.lock().unwrap().remove(id);
+}
+
+/// The bytes the phone's footage holds, when last counted, by videos folder.
+static USED: LazyLock<Mutex<std::collections::HashMap<PathBuf, (std::time::Instant, u64)>>> =
+    LazyLock::new(Default::default);
+
 /// Uploads being written to now, by id: a second piece for the same file waits its turn by being refused.
 static WRITING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 
@@ -166,6 +226,188 @@ fn no_videos() -> Response {
         StatusCode::NOT_FOUND,
         "This server has no videos folder ([devices] videos).",
     )
+}
+
+/// The take folders the phone's footage is in. Before the first is recorded, those already here are found once by
+/// their `mosaic.json`, so footage sent before the allowance existed counts too.
+async fn take_dirs(app: &App, videos: &FsPath) -> Vec<String> {
+    if let Some(t) = app.store.get::<Takes>(TAKES, "all").await {
+        return t.dirs;
+    }
+    let v = videos.to_path_buf();
+    let dirs = tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        find_takes(&v, &v, 0, &mut out);
+        out.sort();
+        out
+    })
+    .await
+    .unwrap_or_default();
+    if let Err(e) = app
+        .store
+        .put(TAKES, "all", &Takes { dirs: dirs.clone() })
+        .await
+    {
+        tracing::warn!("footage: recording the takes: {e:#}");
+    }
+    dirs
+}
+
+/// The folders under `dir` holding a take's `mosaic.json`, hidden folders left out; a take's own aren't looked in.
+fn find_takes(videos: &FsPath, dir: &FsPath, depth: usize, out: &mut Vec<String>) {
+    if dir.join("mosaic.json").is_file() {
+        if let Ok(rel) = dir.strip_prefix(videos) {
+            out.push(rel.to_string_lossy().into_owned());
+        }
+        return;
+    }
+    if depth >= 8 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let hidden = e.file_name().to_string_lossy().starts_with('.');
+        if !hidden && e.file_type().is_ok_and(|t| t.is_dir()) {
+            find_takes(videos, &e.path(), depth + 1, out);
+        }
+    }
+}
+
+/// Everything under `dir`, in bytes.
+fn bytes_under(dir: &FsPath) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => bytes_under(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The bytes the phone's footage takes in the videos folder: its takes' folders, and what is arriving.
+async fn used_bytes(app: &App, videos: &FsPath) -> u64 {
+    if let Some((at, n)) = USED.lock().unwrap().get(videos).copied()
+        && at.elapsed() < RECOUNT
+    {
+        return n;
+    }
+    let dirs = take_dirs(app, videos).await;
+    let v = videos.to_path_buf();
+    let n = tokio::task::spawn_blocking(move || {
+        dirs.iter().map(|d| bytes_under(&v.join(d))).sum::<u64>() + bytes_under(&v.join(INCOMING))
+    })
+    .await
+    .unwrap_or(0);
+    USED.lock()
+        .unwrap()
+        .insert(videos.to_path_buf(), (std::time::Instant::now(), n));
+    n
+}
+
+/// Where the videos folder stands: its disk's room (less what is kept free), the phone's allowance and how much of it
+/// is used, and what is left to send — the lesser of the two.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Space {
+    /// Bytes the disk has for footage, what `[devices] videos_reserve` keeps free taken off.
+    pub free: u64,
+    /// The allowance in bytes, 0 for none.
+    pub quota: u64,
+    /// Bytes the phone's footage takes.
+    pub used: u64,
+    /// Bytes that can still be sent.
+    pub left: u64,
+}
+
+/// `Space` of the videos folder, if there is one.
+pub async fn space(app: &App) -> Option<Space> {
+    let videos = videos(app)?;
+    let c = &app.config.devices;
+    let free = free_bytes(videos)
+        .unwrap_or(0)
+        .saturating_sub(c.videos_reserve << 30);
+    let quota = allowance(app).await.0 << 30;
+    let used = used_bytes(app, videos).await;
+    let left = if quota > 0 {
+        free.min(quota.saturating_sub(used))
+    } else {
+        free
+    };
+    Some(Space {
+        free,
+        quota,
+        used,
+        left,
+    })
+}
+
+fn gb(n: u64) -> String {
+    let g = n as f64 / (1u64 << 30) as f64;
+    if g < 10.0 {
+        format!("{g:.1} GB")
+    } else {
+        format!("{g:.0} GB")
+    }
+}
+
+/// `GET /api/devices/footage` — where the videos folder stands (`Space`), for the pages that show it, with the
+/// allowance as set (`quotaGb`), whether it was set here rather than in the configuration (`setHere`, and the
+/// configuration's, `configGb`), and whether whoever is asking may change it (`mayChange`): `{ videos: false }`
+/// without a videos folder.
+pub async fn footage_space(State(app): State<Arc<App>>) -> Response {
+    let Some(s) = space(&app).await else {
+        return Json(json!({ "videos": false })).into_response();
+    };
+    let (quota_gb, set_here) = allowance(&app).await;
+    let mut v = serde_json::to_value(s).unwrap_or_default();
+    v["videos"] = json!(true);
+    v["quotaGb"] = json!(quota_gb);
+    v["setHere"] = json!(set_here);
+    v["configGb"] = json!(app.config.devices.videos_quota);
+    v["mayChange"] = json!(crate::person::administers(&app));
+    Json(v).into_response()
+}
+
+/// `PUT /api/devices/footage { quotaGb }`: the phone footage's allowance, in gigabytes (0: none but the disk's), set
+/// over the configuration's; `null` goes back to the configuration's. This server's administrator's alone (an
+/// Immich administrator; anyone without sign-in). Answered as `GET`.
+pub async fn set_allowance(
+    State(app): State<Arc<App>>,
+    Json(body): Json<AllowanceBody>,
+) -> Response {
+    if !crate::person::administers(&app) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "Only this server's administrator sets how much room phone footage may take.",
+        );
+    }
+    let done = match body.quota_gb {
+        Some(quota_gb) => {
+            app.store
+                .put(ALLOWANCE.0, ALLOWANCE.1, &Allowance { quota_gb })
+                .await
+        }
+        None => {
+            app.store.delete(ALLOWANCE.0, ALLOWANCE.1).await;
+            Ok(())
+        }
+    };
+    if let Err(e) = done {
+        return crate::internal(e);
+    }
+    footage_space(State(app)).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AllowanceBody {
+    quota_gb: Option<u64>,
 }
 
 /// Bytes free for this process on the videos folder's filesystem.
@@ -291,6 +533,24 @@ pub async fn start(
         Some(_) => std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0),
         None => 0,
     };
+    let quota = allowance(&app).await.0 << 30;
+    let needed = upload.size - offset;
+    let _admitting = ADMITTING.lock().await;
+    if quota > 0 {
+        let used = used_bytes(&app, videos).await + still_to_come(&id);
+        if used.saturating_add(needed) > quota {
+            return refuse(
+                StatusCode::INSUFFICIENT_STORAGE,
+                &format!(
+                    "The phone's footage has used {} of the {} it may take here, and this file needs {}: free some, \
+                     or raise the allowance (Settings → Devices).",
+                    gb(used),
+                    gb(quota),
+                    gb(needed)
+                ),
+            );
+        }
+    }
     let reserve = app.config.devices.videos_reserve << 30;
     match free_bytes(videos) {
         Some(free) if free < (upload.size - offset).saturating_add(reserve) => {
@@ -329,6 +589,9 @@ pub async fn start(
             "The upload could not be recorded.",
         );
     }
+    OPEN.lock()
+        .unwrap()
+        .insert(id.clone(), (part.clone(), upload.size));
     let status = if offset == 0 {
         StatusCode::CREATED
     } else {
@@ -472,6 +735,7 @@ pub async fn append(
     if !matches {
         let _ = std::fs::remove_file(&part);
         app.store.delete(FOOTAGE, &u.id).await;
+        closed(&u.id);
         tracing::warn!(
             "footage: {} from {} did not match its SHA-256; thrown away",
             u.relative(c),
@@ -495,6 +759,30 @@ pub async fn append(
         );
     }
     app.store.delete(FOOTAGE, &u.id).await;
+    closed(&u.id);
+    // The take's folder counts toward the allowance from now on.
+    if let Some(dir) = place
+        .parent()
+        .and_then(|d| d.strip_prefix(&videos).ok())
+        .map(|d| d.to_string_lossy().into_owned())
+    {
+        take_dirs(&app, &videos).await;
+        let kept = app
+            .store
+            .update(TAKES, "all", |t: Option<Takes>| {
+                let mut t = t.unwrap_or_default();
+                if !t.dirs.contains(&dir) {
+                    t.dirs.push(dir);
+                    t.dirs.sort();
+                }
+                t
+            })
+            .await;
+        if let Err(e) = kept {
+            tracing::warn!("footage: recording the take: {e:#}");
+        }
+    }
+    USED.lock().unwrap().remove(&videos);
     tracing::info!(
         "footage: {} from {} filed ({} bytes)",
         u.relative(c),
@@ -528,6 +816,7 @@ pub async fn cancel(
     };
     let _ = std::fs::remove_file(u.part(videos));
     app.store.delete(FOOTAGE, &u.id).await;
+    closed(&u.id);
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -571,11 +860,13 @@ pub async fn take(
 }
 
 /// What `GET /api/device/capabilities` says of footage: whether there is a videos folder, the largest file, the piece
-/// size to send.
-pub fn capabilities(app: &App) -> serde_json::Value {
+/// size to send, and the folder's `Space`, so the phone can say how much room is left before it sends.
+pub async fn capabilities(app: &App) -> serde_json::Value {
     let c = &app.config.devices;
-    match &c.videos {
-        Some(_) => json!({ "videos": true, "limit": c.footage_limit << 30, "piece": PIECE }),
+    match space(app).await {
+        Some(space) => {
+            json!({ "videos": true, "limit": c.footage_limit << 30, "piece": PIECE, "space": space })
+        }
         None => json!({ "videos": false }),
     }
 }

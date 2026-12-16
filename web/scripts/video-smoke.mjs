@@ -9,6 +9,7 @@
 // Run inside the dev container with --network host, against `./dev/serve` with the module built in and a folder of
 // films in `[video] folders` (TONALITY_CONFIG). The clip is the first listed, or the one named.
 import { chromium } from 'playwright';
+import { scanned } from './video-library.mjs';
 
 const [base, wanted] = process.argv.slice(2);
 if (!base) throw new Error('usage: video-smoke.mjs <base-url> [clip name]');
@@ -31,10 +32,14 @@ try {
 	page.on('pageerror', (e) => failures.push(e.message));
 	await page.goto(base, { waitUntil: 'networkidle' });
 	check(await page.getByRole('link', { name: /^Photos/ }).isVisible(), 'Home shows Photos');
+	await scanned(base, 1);
 	await page.getByRole('link', { name: /^Videos/ }).click();
 	await page.waitForURL(/\/videos$/);
 	await page.getByRole('heading', { name: 'Clips' }).waitFor({ timeout: 60000 });
-	const tiles = page.locator('a[href^="/videos/"]');
+	// Every clip the scan found, under All clips (Folders lists the folders first).
+	await page.getByRole('tab', { name: 'All clips' }).click();
+	const tiles = page.locator('a[href^="/videos/"]:not([href^="/videos/timelines"])');
+	await tiles.first().waitFor({ timeout: 30000 });
 	const tile = wanted ? tiles.filter({ hasText: wanted }) : tiles.first();
 	check((await tiles.count()) > 0, `Videos lists the clips (${await tiles.count()})`);
 	await tile.click();

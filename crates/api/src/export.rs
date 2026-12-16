@@ -712,6 +712,7 @@ mod tests {
             email: String::new(),
             api_key: String::new(),
             storage_label: None,
+            admin: false,
         };
         let app2 = app.clone();
         assert!(

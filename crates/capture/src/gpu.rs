@@ -366,12 +366,30 @@ pub fn fill(gpu: &Gpu, texture: &wgpu::Texture, bytes: &[u8]) {
         u64::from(texture.width()) * u64::from(texture.height()) * u64::from(texel),
         "the plane is not the texture's size"
     );
+    fill_from(gpu, texture, bytes, texture.width() * texel);
+}
+
+/// Fills `texture` (made by `upload`) with a window of a larger plane: `bytes` starts at the window's first texel,
+/// and each row of the plane is `stride` bytes after the one before. Nothing is copied on the way: the texture's
+/// rows are taken from the plane where they lie.
+pub fn fill_from(gpu: &Gpu, texture: &wgpu::Texture, bytes: &[u8], stride: u32) {
+    let texel = texture
+        .format()
+        .block_copy_size(None)
+        .expect("an uncompressed format");
+    let row = u64::from(texture.width()) * u64::from(texel);
+    assert!(
+        u64::from(stride) >= row
+            && bytes.len() as u64
+                >= u64::from(stride) * u64::from(texture.height().saturating_sub(1)) + row,
+        "the plane does not hold the texture's rows"
+    );
     gpu.queue.write_texture(
         texture.as_image_copy(),
         bytes,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(texture.width() * texel),
+            bytes_per_row: Some(stride),
             rows_per_image: None,
         },
         texture.size(),
@@ -425,11 +443,25 @@ impl Readback {
         );
     }
 
-    /// Once the commands are submitted: each row's bytes, in order.
-    pub fn rows(&self, gpu: &Gpu, mut each: impl FnMut(&[u8])) -> Result<()> {
+    /// Once the commands are submitted: each row's bytes, in order. It waits for all the GPU was given.
+    pub fn rows(&self, gpu: &Gpu, each: impl FnMut(&[u8])) -> Result<()> {
+        self.rows_after(gpu, None, each)
+    }
+
+    /// `rows`, waiting only for `submission` (what `Queue::submit` returned for the commands that hold the copy)
+    /// where one is given: the frames submitted after it stay on the GPU while this one is read.
+    pub fn rows_after(
+        &self,
+        gpu: &Gpu,
+        submission: Option<&wgpu::SubmissionIndex>,
+        mut each: impl FnMut(&[u8]),
+    ) -> Result<()> {
         let slice = self.buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
-        gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
+        gpu.device.poll(wgpu::PollType::Wait {
+            submission_index: submission.cloned(),
+            timeout: None,
+        })?;
         {
             let mapped = slice
                 .get_mapped_range()

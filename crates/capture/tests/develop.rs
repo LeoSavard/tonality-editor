@@ -548,3 +548,236 @@ fn a_frame_line_is_read_as_the_phone_writes_it() {
     assert_eq!(f.gain, 2.5);
     assert_eq!(f.matrix[8], 0.9);
 }
+
+/// ProRes RAW's frames, developed from the sensor's own values (`SensorDeveloper`): one colour stays that colour on
+/// every Bayer pattern, whichever corner red is in, at the decoder's levels.
+#[test]
+fn a_sensors_mosaic_of_one_colour_is_that_colour_on_every_pattern() {
+    let Some(gpu) = open() else { return };
+    let frame = synth::frame(0.0);
+    let ycc = hlg_ycc(
+        Scene::FLAT,
+        &develop::to_output(&frame.matrix, frame.gain, 0.0),
+    );
+    let wanted = [luma_code(ycc[0]), chroma_code(ycc[1]), chroma_code(ycc[2])];
+    let (black, white) = (256.0f32, 65520.0f32);
+    let [w, h] = SENSOR;
+    for pattern in 0..4u32 {
+        // Red at site `pattern` of each 2 × 2 cell, blue on its diagonal (the decoder's §4.2).
+        let red_at = [pattern % 2, pattern / 2];
+        let sensels: Vec<u16> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let site = 2 * (y % 2) + x % 2;
+                let c = if site == pattern {
+                    0
+                } else if site == 3 - pattern {
+                    2
+                } else {
+                    1
+                };
+                (black + Scene::FLAT[c] * (white - black)).round() as u16
+            })
+            .collect();
+        let developer = develop::SensorDeveloper::new(&gpu, SENSOR, red_at, Chroma::C420).unwrap();
+        let mut got = Vec::new();
+        developer
+            .develop(&sensels, black, white, &frame, &mut got)
+            .unwrap();
+        let (y, cb, cr) = planes(&got, developer.output, Chroma::C420);
+        for (name, plane, want) in [
+            ("luma", &y, wanted[0]),
+            ("Cb", &cb, wanted[1]),
+            ("Cr", &cr, wanted[2]),
+        ] {
+            let worst = plane.iter().map(|c| c.abs_diff(want)).max().unwrap();
+            assert!(
+                worst <= 1,
+                "pattern {pattern}: {name} should be {want} everywhere and is {worst} codes from it somewhere"
+            );
+        }
+    }
+}
+
+/// `SensorDeveloper`'s frame as it was developed before the sensels went to the GPU as they come and the ingest
+/// kept its textures: cropped and widened to 32 bits here, through `Ingest::demosaic_texture` with textures of its
+/// own, then the HLG kernel, each step waited for.
+fn sensor_reference(
+    gpu: &Gpu,
+    sensor: [u32; 2],
+    red_at: [u32; 2],
+    sensels: &[u16],
+    (black, white): (f32, f32),
+    frame: &MosaicFrame,
+) -> Vec<u8> {
+    use tonality_engine::ingest::{Ingest, MosaicTexture};
+    use wgpu::TextureFormat as F;
+    let [w, h] = [
+        (sensor[0] - red_at[0]) / 2 * 2,
+        (sensor[1] - red_at[1]) / 2 * 2,
+    ];
+    let size = [(w - 6) / 2 * 2, (h - 6) / 2 * 2];
+    let cropped: Vec<u32> = (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .map(|(x, y)| u32::from(sensels[((y + red_at[1]) * sensor[0] + x + red_at[0]) as usize]))
+        .collect();
+    let mosaic = gpu::upload(gpu, w, h, F::R32Uint);
+    gpu::fill(gpu, &mosaic, bytemuck::cast_slice(&cropped));
+    let rgb = Ingest::new(gpu)
+        .unwrap()
+        .demosaic_texture(
+            gpu,
+            &MosaicTexture {
+                texture: &mosaic,
+                black: [black; 4],
+                white,
+                pattern: std::array::from_fn(|y| {
+                    std::array::from_fn(|x| [[0, 1], [3, 2]][y % 2][x % 2])
+                }),
+                period: 2,
+            },
+            [1.0; 3],
+            0.98,
+        )
+        .unwrap();
+    let params = tonality_capture_shaders::OutputParams {
+        in_size: [w, h],
+        out_size: size,
+        origin: [3; 2],
+        _pad: [0; 2],
+        to_output: develop::to_output(&frame.matrix, frame.gain, 0.0),
+    };
+    let luma = gpu::texture(gpu, size[0], size[1], F::R32Uint);
+    let chroma = gpu::texture(gpu, size[0] / 2, size[1] / 2, F::Rg32Uint);
+    let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    gpu::Kernels::new(gpu, &["hlg_p010"])
+        .unwrap()
+        .get("hlg_p010")
+        .dispatch(
+            gpu,
+            &mut enc,
+            &[bytemuck::bytes_of(&params)],
+            &[&view(&rgb), &view(&luma), &view(&chroma)],
+            [size[0] / 2, size[1] / 2],
+        );
+    let (read_luma, read_chroma) = (
+        gpu::Readback::new(gpu, &luma),
+        gpu::Readback::new(gpu, &chroma),
+    );
+    read_luma.copy(&mut enc, &luma);
+    read_chroma.copy(&mut enc, &chroma);
+    gpu.queue.submit([enc.finish()]);
+    // A texel's low sixteen bits hold the code in their top ten.
+    let code = |lo: u8, hi: u8| (u16::from_le_bytes([lo, hi]) >> 6).to_le_bytes();
+    let (mut y, mut cb, mut cr) = (Vec::new(), Vec::new(), Vec::new());
+    read_luma
+        .rows(gpu, |row| {
+            for texel in row.as_chunks::<4>().0 {
+                y.extend(code(texel[0], texel[1]));
+            }
+        })
+        .unwrap();
+    read_chroma
+        .rows(gpu, |row| {
+            for texel in row.as_chunks::<8>().0 {
+                cb.extend(code(texel[0], texel[1]));
+                cr.extend(code(texel[4], texel[5]));
+            }
+        })
+        .unwrap();
+    [y, cb, cr].concat()
+}
+
+/// A mosaic no two of whose neighbours agree: a scene's slopes under noise, with a patch blown past white for the
+/// highlights' reconstruction to fill. `seed` makes another frame of it.
+fn rough_sensels(
+    [w, h]: [u32; 2],
+    red_at: [u32; 2],
+    (black, white): (f32, f32),
+    seed: u32,
+) -> Vec<u16> {
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let mut n = (x.wrapping_mul(0x9E37_79B9) ^ y.wrapping_mul(0x85EB_CA6B))
+                .wrapping_add(seed.wrapping_mul(0xC2B2_AE35));
+            n ^= n >> 15;
+            n = n.wrapping_mul(0x2C1B_3C6D);
+            n ^= n >> 12;
+            let noise = (n % 4096) as f32 / 4096.0 - 0.5;
+            let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
+            // 0 red, 1 green, 2 blue at this site.
+            let c = match ((x + red_at[0]) % 2, (y + red_at[1]) % 2) {
+                (0, 0) => 0,
+                (1, 1) => 2,
+                _ => 1,
+            };
+            let level = [0.1 + 0.7 * u, 0.9 - 0.6 * v, 0.2 + 0.5 * u * v][c] + 0.05 * noise;
+            let blown = (u - 0.6 - 0.1 * seed as f32).abs() < 0.12 && (v - 0.4).abs() < 0.15;
+            let level = if blown { 1.2 + 0.2 * noise } else { level };
+            (black + level * (white - black))
+                .round()
+                .clamp(0.0, 65535.0) as u16
+        })
+        .collect()
+}
+
+/// The develop of a sensor's frames gives the bytes it gave before it was made faster (`sensor_reference`), on every
+/// Bayer pattern, on a sensor with a column and a row to spare, for frames in flight together and for one that
+/// follows them through the same textures.
+#[test]
+fn a_sensors_frames_develop_to_the_same_bytes_as_before() {
+    let Some(gpu) = open() else { return };
+    let levels = (256.0f32, 65520.0f32);
+    for sensor in [SENSOR, [SENSOR[0] + 1, SENSOR[1] + 1]] {
+        for pattern in 0..4u32 {
+            let red_at = [pattern % 2, pattern / 2];
+            let developer =
+                develop::SensorDeveloper::new(&gpu, sensor, red_at, Chroma::C420).unwrap();
+            // Each frame its own gain, so that a frame read as another would show.
+            let frames: Vec<(Vec<u16>, MosaicFrame)> = (0..3)
+                .map(|i| {
+                    let mut frame = synth::frame(f64::from(i));
+                    frame.gain *= 1.0 + 0.25 * i as f32;
+                    (rough_sensels(sensor, red_at, levels, i), frame)
+                })
+                .collect();
+            let want: Vec<Vec<u8>> = frames
+                .iter()
+                .map(|(sensels, frame)| {
+                    sensor_reference(&gpu, sensor, red_at, sensels, levels, frame)
+                })
+                .collect();
+            let begin = |i: usize| {
+                developer
+                    .begin(&frames[i].0, levels.0, levels.1, &frames[i].1)
+                    .unwrap()
+            };
+            let mut got = vec![Vec::new(); 3];
+            let (first, second) = (begin(0), begin(1));
+            developer.finish(first, &mut got[0]).unwrap();
+            let third = begin(2);
+            developer.finish(second, &mut got[1]).unwrap();
+            developer.finish(third, &mut got[2]).unwrap();
+            for i in 0..3 {
+                assert_eq!(got[i].len(), developer.output_bytes());
+                assert!(
+                    got[i] == want[i],
+                    "{sensor:?}, pattern {pattern}, frame {i}: {} bytes differ",
+                    got[i].iter().zip(&want[i]).filter(|(a, b)| a != b).count()
+                );
+            }
+            // Not a flat picture, and not three of the same.
+            let (y, _, _) = planes(&got[0], developer.output, Chroma::C420);
+            assert!(y.iter().max().unwrap() - y.iter().min().unwrap() > 200);
+            assert!(got[0] != got[1] && got[1] != got[2]);
+            // One at a time gives the same.
+            let mut alone = Vec::new();
+            developer
+                .develop(&frames[1].0, levels.0, levels.1, &frames[1].1, &mut alone)
+                .unwrap();
+            assert!(alone == want[1], "{sensor:?}, pattern {pattern}: alone");
+        }
+    }
+}

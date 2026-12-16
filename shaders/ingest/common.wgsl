@@ -84,7 +84,8 @@ fn hilite_fill(u: vec3f, sum: vec3f, n: vec3f, top: vec3f, wb: vec3f, clip: f32)
   if (short.g > short[c]) { c = 1u; }
   if (short.b > short[c]) { c = 2u; }
   if (any(got) && short[c] > 0.0) {
-    k[c] = 1.0;
+    // Component `c` set by a choice, not a store by a computed index (see rcd_rb_green.wgsl).
+    k = select(k, vec3f(1.0), vec3u(0u, 1u, 2u) == vec3u(c));
     let ab = hilite_solve(uw, t, k);
     est = ab.x * uw + vec3f(ab.y);
   }

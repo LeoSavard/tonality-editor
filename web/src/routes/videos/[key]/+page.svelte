@@ -15,7 +15,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import type { EditParams } from '$lib/types';
 	import { goto } from '$app/navigation';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
-	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, playTurns, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import { hasModule } from '$lib/modules';
 
 	const key = $derived(page.params.key ?? '');
@@ -97,7 +97,11 @@ Render with its progress, then the movie to play or download. Every change is ke
 	let time = $state(0);
 	let playing = $state(false);
 	const end = $derived(edit.outS ?? clip?.duration ?? 0);
-	const odd = $derived(edit.turns % 2 === 1);
+	/** Turns of the stored picture, as the preview is: the clip's upright ones and the edit's. */
+	const shown = $derived(clip ? turnsOf(clip, edit) : 0);
+	const odd = $derived(shown % 2 === 1);
+	/** Turns of the playing preview, which may be upright already (Immich's encode). */
+	const played = $derived(clip ? playTurns(clip, edit, preview) : 0);
 	/** The picture's width over its height, once turned. */
 	const aspect = $derived(clip ? (odd ? clip.height / clip.width : clip.width / clip.height) : 16 / 9);
 
@@ -268,7 +272,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 					bind:this={video}
 					src="/api/video/clips/{key}/proxy.mp4"
 					class="absolute top-1/2 left-1/2"
-					style="width: {odd ? 100 / aspect : 100}%; height: {odd ? 100 * aspect : 100}%; transform: translate(-50%, -50%) rotate({edit.turns * 90}deg)"
+					style="width: {played % 2 ? 100 / aspect : 100}%; height: {played % 2 ? 100 * aspect : 100}%; transform: translate(-50%, -50%) rotate({played * 90}deg)"
 					playsinline
 					preload="metadata"
 					onloadedmetadata={() => seek(time)}
@@ -315,7 +319,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 			<h2 class="text-sm font-medium">Angle</h2>
 			<div class="mt-2 flex items-center gap-2">
 				<Button onclick={() => change({ turns: (edit.turns + 1) % 4 })}>Rotate ↻</Button>
-				<span class="text-sm text-fg-2 tabular-nums">{edit.turns * 90}° · {sizeOf(clip, edit.turns)}</span>
+				<span class="text-sm text-fg-2 tabular-nums">{edit.turns * 90}° · {sizeOf(clip, shown)}</span>
 			</div>
 		</section>
 
@@ -388,7 +392,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 
 		<section class="mt-6 rounded-card bg-panel p-4">
 			<h2 class="text-base">Render</h2>
-			<p class="mt-1 text-sm text-fg-2">An HDR movie (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit{clip.hasAudio && !edit.muted ? ', with its sound' : ''}), {sizeOf(clip, edit.turns)}, {colourLabel(clip.colour)} footage in.</p>
+			<p class="mt-1 text-sm text-fg-2">An HDR movie (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit{clip.hasAudio && !edit.muted ? ', with its sound' : ''}), {sizeOf(clip, shown)}, {colourLabel(clip.colour)} footage in.</p>
 			<CodecChoice bind:value={codec} />
 			<Button class="mt-3" variant="primary" disabled={rendering} onclick={render}>{rendering ? 'Rendering…' : 'Render'}</Button>
 			{#if progress?.kind === 'progress' || (job && !progress)}

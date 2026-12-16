@@ -169,6 +169,7 @@ async fn person_from(parts: &Parts, app: &App, s: &SignIn) -> Option<Person> {
         email: rec.email,
         api_key: open(&s.secret, &rec.api_key_sealed)?,
         storage_label: rec.storage_label,
+        admin: rec.is_admin,
     })
 }
 
@@ -400,6 +401,7 @@ mod tests {
             email: String::new(),
             api_key: String::new(),
             storage_label: label.map(String::from),
+            admin: false,
         };
         let plain = crate::config::Root::new("Plain", "/photos");
         assert_eq!(browsable_folder(&plain, &p(None)), Some("/photos".into()));

@@ -64,7 +64,7 @@ pub fn frame(
     kit.warp.apply(&kit.gpu, &frame, &params)
 }
 
-/// The take's motion beside the film, if its three files are there and read.
+/// The take's motion beside the film, if its files are there and read.
 fn motion_beside(path: &Path, c: &Clip) -> Option<Result<TakeMotion>> {
     let dir = path.parent()?;
     if !steady::MOTION_FILES.iter().all(|f| dir.join(f).is_file()) {
@@ -73,8 +73,7 @@ fn motion_beside(path: &Path, c: &Clip) -> Option<Result<TakeMotion>> {
     Some((|| {
         let motion = std::fs::read_to_string(dir.join("motion.csv"))?;
         let frames = std::fs::read_to_string(dir.join("frames.csv"))?;
-        let stats = std::fs::read_to_string(dir.join("stats.json"))?;
-        let sensor = TakeMotion::sensor_of(&stats).unwrap_or((c.width, c.height));
+        let sensor = TakeMotion::sensor_beside(dir, (c.width, c.height));
         TakeMotion::parse(&motion, &frames, sensor)
     })())
 }
@@ -156,9 +155,12 @@ fn run(req: &SteadyRequest, outbox: &Path, tx: &Sender<Progress>) -> Result<Prog
 /// `POST /v1/video/steady`: the clip's shaking measured, its progress streamed as an export's, the steadying in the
 /// outbox as `steady.json`. On the CPU (and ffmpeg's decoding): no GPU needed, but one at a time with the GPU's work,
 /// as it reads every frame.
-pub async fn handler(State(w): State<Arc<Worker>>, Json(req): Json<SteadyRequest>) -> Response {
+pub async fn handler(State(w): State<Arc<Worker>>, Json(mut req): Json<SteadyRequest>) -> Response {
     if crate::outbox_dir(&w, &req.job_id).is_none() || !req.path.is_absolute() {
         return StatusCode::BAD_REQUEST.into_response();
+    }
+    if let Err(e) = crate::video::as_developed(&w, &mut req.path, &mut req.clip) {
+        return (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response();
     }
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Progress>();
     let w2 = w.clone();
