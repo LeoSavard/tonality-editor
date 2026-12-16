@@ -793,6 +793,65 @@ mod tests {
             .with_state(app.clone())
     }
 
+    /// A photo's model masks are open to the phone only with the library, as the rest of it is.
+    #[cfg(feature = "masks")]
+    #[tokio::test]
+    async fn masks_are_the_librarys() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
+        let key = "0".repeat(40);
+        let asks = [
+            ("GET", format!("/api/device/library/assets/{key}/masks")),
+            (
+                "GET",
+                format!("/api/device/library/assets/{key}/masks/subject"),
+            ),
+            (
+                "POST",
+                format!("/api/device/library/assets/{key}/masks/refine"),
+            ),
+            ("GET", "/api/device/library/models".to_string()),
+        ];
+        for (method, uri) in &asks {
+            let resp = routes
+                .clone()
+                .oneshot(request(method, uri, Some(&token), None))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "{method} {uri} before the library is open"
+            );
+        }
+        let open = request(
+            "PUT",
+            &format!("/api/devices/{id}/grants"),
+            None,
+            Some(serde_json::json!({ "library": true })),
+        );
+        routes.clone().oneshot(open).await.unwrap();
+        for (method, uri) in &asks[..3] {
+            let resp = routes
+                .clone()
+                .oneshot(request(method, uri, Some(&token), None))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::NOT_FOUND,
+                "{method} {uri}: a photo this server doesn't know"
+            );
+        }
+    }
+
     /// With the library open, the phone keeps its person's timelines on the server: one it makes is the browser's
     /// too, with its version, and a save from an older version is merged as the browser's are.
     #[cfg(feature = "video-editor")]

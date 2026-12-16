@@ -24,7 +24,7 @@ ROADMAP.md.
 
 ## Branch `video-prores-raw` (2026-12-15), stacked on #53
 
-Not yet a pull request; deployed to production, at the owner's request, as each piece was finished. It brings:
+Pull request #54; deployed to production, at the owner's request, as each piece was finished. It brings:
 
 - **ProRes RAW** (step 6's last part). The owner decided the clean-room decoder stays private (ONE-SERVER.md,
   "ProRes RAW's patents"): it is a program of its own that only the owner's image holds (the installer's `prores_raw`

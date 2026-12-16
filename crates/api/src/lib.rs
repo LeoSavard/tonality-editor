@@ -1569,6 +1569,21 @@ fn device_library() -> Router<Arc<App>> {
             &format!("{AT}/video/clips/{{key}}/proxy.mp4"),
             get(video::proxy_file),
         );
+    // A photo's model masks (module `masks`), made by the server's models for the phone in place of its own:
+    // `masks::list` (`{ available, names, faces, airlight, madeBy, refined, refinable }`), each mask a greyscale PNG
+    // in the proxy's frame, the subject's edge refined, and the models this server has.
+    #[cfg(feature = "masks")]
+    let r = r
+        .route(&format!("{AT}/assets/{{key}}/masks"), get(masks::list))
+        .route(
+            &format!("{AT}/assets/{{key}}/masks/refine"),
+            post(masks::refine),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/masks/{{name}}"),
+            get(masks::one),
+        )
+        .route(&format!("{AT}/models"), get(masks::models));
     // The person's timelines (module `video-editor`), with their versions: a cut started on the phone is finished in
     // a browser, and the other way, each save merged as the web's are (docs/VIDEO.md, "A timeline's history").
     #[cfg(feature = "video-editor")]
