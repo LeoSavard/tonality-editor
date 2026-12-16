@@ -44,6 +44,9 @@ const MAX_ENTRIES: usize = 5000;
 
 pub struct Library {
     pub folders: Vec<PathBuf>,
+    /// How many of `folders` are walked and listed; those after are held: a film there is read only when it is named
+    /// (`clips_of`), is never listed nor queried, and stays known across a scan (films a person keeps in Immich).
+    scanned: usize,
     /// Where probes and the index are kept (the worker's cache directory is the worker's; this is the api's).
     cache: PathBuf,
     entries: RwLock<BTreeMap<String, Clip>>,
@@ -110,6 +113,21 @@ pub struct Page {
 
 impl Library {
     pub fn new(folders: Vec<PathBuf>, cache: PathBuf) -> Result<Self> {
+        Self::with_held(folders, Vec::new(), cache)
+    }
+
+    /// As `new`, with folders `held` after them: never walked nor listed, a film there read only when named.
+    pub fn with_held(
+        mut folders: Vec<PathBuf>,
+        held: Vec<PathBuf>,
+        cache: PathBuf,
+    ) -> Result<Self> {
+        let scanned = folders.len();
+        for h in held {
+            if !folders.contains(&h) {
+                folders.push(h);
+            }
+        }
         std::fs::create_dir_all(cache.join("probe"))?;
         let known = std::fs::read(cache.join("index.json"))
             .ok()
@@ -117,6 +135,7 @@ impl Library {
             .unwrap_or_default();
         Ok(Library {
             folders,
+            scanned,
             cache,
             entries: RwLock::new(BTreeMap::new()),
             known: Mutex::new(known),
@@ -194,6 +213,9 @@ impl Library {
     /// The folder `dir` (a path inside folder `root`, `/`-separated, empty for the folder itself), if it is one and
     /// is inside it.
     fn dir_of(&self, root: usize, dir: &str) -> Option<PathBuf> {
+        if root >= self.scanned {
+            return None;
+        }
         let base = self.folders.get(root)?.canonicalize().ok()?;
         let rel = dir.trim_matches('/');
         if rel
@@ -351,10 +373,11 @@ impl Library {
         let text = text.trim().to_lowercase();
         let entries = self.entries.read().unwrap();
         let has = |c: &Clip, skip: Option<&str>| {
-            asked
-                .iter()
-                .filter(|(n, _)| Some(n.as_str()) != skip)
-                .all(|(n, v)| c.tags.get(n) == Some(v.as_str()))
+            !self.is_held(c)
+                && asked
+                    .iter()
+                    .filter(|(n, _)| Some(n.as_str()) != skip)
+                    .all(|(n, v)| c.tags.get(n) == Some(v.as_str()))
                 && (text.is_empty()
                     || c.rel.to_lowercase().contains(&text)
                     || c.camera
@@ -390,6 +413,11 @@ impl Library {
         }
     }
 
+    /// Whether a clip's film is in a held folder (`with_held`): known by its key only, never listed.
+    pub fn is_held(&self, c: &Clip) -> bool {
+        c.root >= self.scanned
+    }
+
     pub fn source_path(&self, c: &Clip) -> PathBuf {
         self.folders[c.root].join(&c.rel)
     }
@@ -397,7 +425,14 @@ impl Library {
     /// Every clip, the latest first (by when it was recorded, else by name). While a scan runs, the clips it has
     /// found so far.
     pub fn list(&self) -> Vec<Clip> {
-        let mut v: Vec<Clip> = self.entries.read().unwrap().values().cloned().collect();
+        let mut v: Vec<Clip> = self
+            .entries
+            .read()
+            .unwrap()
+            .values()
+            .filter(|c| !self.is_held(c))
+            .cloned()
+            .collect();
         v.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| a.rel.cmp(&b.rel)));
         v
     }
@@ -445,7 +480,7 @@ impl Library {
         // `stop` is left as it is: turned off just before this began, the scan must stop at once. Turning the scan on
         // takes it back (`keep_scanning`).
         let mut files = Vec::new();
-        for (i, folder) in self.folders.iter().enumerate() {
+        for (i, folder) in self.folders.iter().enumerate().take(self.scanned) {
             if let Err(e) = walk(folder, folder, i, &mut files) {
                 tracing::warn!("{}: {e:#}", folder.display());
             }
@@ -492,8 +527,11 @@ impl Library {
                             // A film filed twice stays under the first place it was found; one probed
                             // again at its place takes the new probe.
                             let mut entries = self.entries.write().unwrap();
+                            // A film no longer where it was found (moved) takes its new place.
                             match entries.get(&found.0) {
-                                Some(c) if (c.root, &c.rel) != (found.1.root, &found.1.rel) => {}
+                                Some(c)
+                                    if (c.root, &c.rel) != (found.1.root, &found.1.rel)
+                                        && self.source_path(c).exists() => {}
                                 _ => {
                                     entries.insert(found.0.clone(), found.1.clone());
                                 }
@@ -535,7 +573,12 @@ impl Library {
         drop(known);
         if whole {
             self.failed.lock().unwrap().retain(|p, _| p.exists());
-            *self.entries.write().unwrap() = found;
+            let mut entries = self.entries.write().unwrap();
+            // The held folders' films are not walked: they stay as they were.
+            for (k, c) in entries.iter().filter(|(_, c)| c.root >= self.scanned) {
+                found.entry(k.clone()).or_insert_with(|| c.clone());
+            }
+            *entries = found;
         }
         Ok(n)
     }
@@ -704,7 +747,8 @@ fn is_file(e: &std::fs::DirEntry) -> bool {
         .is_ok_and(|t| t.is_file() || t.is_symlink() && e.path().is_file())
 }
 
-fn is_film(name: &str) -> bool {
+/// Whether a file is a film, by its name.
+pub fn is_film(name: &str) -> bool {
     let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     EXTENSIONS.contains(&ext.as_str())
 }
@@ -947,6 +991,44 @@ mod tests {
         let _under_way = lib.scanning.lock().unwrap();
         assert!(lib.scan_if_idle().is_none());
         assert_eq!(lib.list().len(), 3);
+    }
+
+    /// A held folder (films a person keeps in Immich) is never walked nor listed: a film there is known only once
+    /// named, stays known across a scan and a start, and, moved (Immich files it again), takes its new place.
+    #[test]
+    fn a_held_folders_films_are_known_only_when_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let (films, held) = (dir.path().join("films"), dir.path().join("held"));
+        std::fs::create_dir_all(&films).unwrap();
+        std::fs::create_dir_all(held.join("ann")).unwrap();
+        let Some(made) =
+            crate::ffmpeg::tests::make_clip(dir.path(), "made.mp4", media::Colour::Sdr, 1)
+        else {
+            return;
+        };
+        std::fs::rename(made, held.join("ann/kept.mp4")).unwrap();
+        let cache = dir.path().join("cache");
+        let lib =
+            Library::with_held(vec![films.clone()], vec![held.clone()], cache.clone()).unwrap();
+        assert_eq!(lib.scan().unwrap(), 0, "not walked");
+        let found = lib.clips_of(&[held.join("ann/kept.mp4")]);
+        let clip = found[0].1.clone();
+        assert!(lib.is_held(&clip));
+        assert_eq!(lib.get(&clip.key).unwrap().rel, "ann/kept.mp4");
+        assert!(
+            lib.list().is_empty() && lib.query(&[], "", 0, 10).total == 0,
+            "never listed"
+        );
+        assert!(lib.list_dir(1, "").is_none(), "nor browsed");
+        lib.scan().unwrap();
+        assert!(lib.get(&clip.key).is_some(), "kept across a scan");
+        let again = Library::with_held(vec![films], vec![held.clone()], cache).unwrap();
+        again.restore();
+        assert!(again.get(&clip.key).is_some(), "and a start");
+        std::fs::create_dir_all(held.join("ann/2026")).unwrap();
+        std::fs::rename(held.join("ann/kept.mp4"), held.join("ann/2026/kept.mp4")).unwrap();
+        again.clips_of(&[held.join("ann/2026/kept.mp4")]);
+        assert_eq!(again.get(&clip.key).unwrap().rel, "ann/2026/kept.mp4");
     }
 
     /// Browsing reads one folder at a time: a listing reads nothing but the folder, its films are looked at on

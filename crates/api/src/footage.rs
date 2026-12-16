@@ -118,11 +118,60 @@ struct Upload {
     name: String,
     size: u64,
     sha256: String,
+    /// Sent on to Immich rather than filed (`immich_footage`): where that stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    immich: Option<Sent>,
+}
+
+/// A file sent on to the person's Immich: being sent, sent (its asset and its clip's key), or failed (why; asked
+/// about again, it is tried again).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Sent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failed: Option<String>,
+}
+
+impl Sent {
+    fn standing(&self) -> serde_json::Value {
+        let state = if self.asset.is_some() {
+            "sent"
+        } else if self.failed.is_some() {
+            "failed"
+        } else {
+            "sending"
+        };
+        json!({ "state": state, "asset": self.asset, "key": self.key, "message": self.failed })
+    }
 }
 
 impl Upload {
     fn part(&self, videos: &FsPath) -> PathBuf {
         videos.join(INCOMING).join(format!("{}.part", self.id))
+    }
+
+    /// The whole file, checked, while it is sent on to Immich.
+    #[cfg(all(feature = "immich", feature = "video"))]
+    fn staged(&self, videos: &FsPath) -> PathBuf {
+        videos.join(INCOMING).join(format!("{}.send", self.id))
+    }
+
+    /// A video brought in from the phone's Photos or Files rather than recorded as a take (take `imported/…`).
+    #[cfg(all(feature = "immich", feature = "video"))]
+    fn imported(&self) -> bool {
+        self.take == "imported" || self.take.starts_with("imported/")
+    }
+
+    /// Whether it goes to Immich where footage does: a video brought in, or a film developed from a take (the
+    /// phone's `developed.mov`), never a take's mosaic or its sidecars.
+    #[cfg(all(feature = "immich", feature = "video"))]
+    fn for_immich(&self) -> bool {
+        self.imported()
+            || (self.name.starts_with("developed") && tonality_video::library::is_film(&self.name))
     }
 
     fn place(&self, c: &DevicesConfig, videos: &FsPath) -> Option<PathBuf> {
@@ -215,6 +264,18 @@ pub(crate) fn filed(app: &App, day: &str, take: &str, file: &str) -> Option<Path
     }
     let dir = place(&app.config.devices, videos, day, take)?;
     Some(if file.is_empty() { dir } else { dir.join(file) })
+}
+
+/// A take's path in the videos folder, as the films of it kept in Immich are recorded by.
+#[cfg(all(feature = "immich", feature = "video"))]
+pub(crate) fn take_path(app: &App, day: &str, take: &str) -> Option<String> {
+    let dir = filed(app, day, take, "")?;
+    Some(
+        dir.strip_prefix(videos(app)?)
+            .ok()?
+            .to_string_lossy()
+            .into_owned(),
+    )
 }
 
 fn videos(app: &App) -> Option<&FsPath> {
@@ -439,7 +500,10 @@ async fn sweep(app: &App, videos: &FsPath) {
     };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let Some(id) = name.strip_suffix(".part") else {
+        let Some(id) = name
+            .strip_suffix(".part")
+            .or_else(|| name.strip_suffix(".send"))
+        else {
             continue;
         };
         if app.store.get::<Upload>(FOOTAGE, id).await.is_none() {
@@ -507,10 +571,25 @@ pub async fn start(
         name: n.name,
         size: n.size,
         sha256,
+        immich: None,
     };
     let Some(place) = upload.place(&app.config.devices, videos) else {
         return bad_template();
     };
+    // Sent on to Immich already, or being sent: nothing to send again.
+    if let Some(sent) = app
+        .store
+        .get::<Upload>(FOOTAGE, &id)
+        .await
+        .and_then(|u| u.immich)
+    {
+        return Json(standing(
+            upload.size,
+            upload.size,
+            json!({ "id": id, "immich": sent.standing() }),
+        ))
+        .into_response();
+    }
     // Filed already: the same size is taken as the same file (its hash was checked when it was filed).
     if let Ok(m) = std::fs::metadata(&place) {
         return if m.len() == upload.size {
@@ -621,10 +700,115 @@ pub async fn status(
     let Some(u) = upload_of(&app, &device, &id).await else {
         return refuse(StatusCode::NOT_FOUND, "No such upload.");
     };
+    if let Some(sent) = &u.immich {
+        // Failed, or cut off by a restart: tried again now.
+        #[cfg(all(feature = "immich", feature = "video"))]
+        if sent.asset.is_none()
+            && u.staged(videos).is_file()
+            && !SENDING.lock().unwrap().contains(&u.id)
+        {
+            send_on(&app, u.clone(), videos.to_path_buf()).await;
+        }
+        let sent = upload_of(&app, &device, &id)
+            .await
+            .and_then(|u| u.immich)
+            .unwrap_or_else(|| sent.clone());
+        return Json(standing(
+            u.size,
+            u.size,
+            json!({ "id": u.id, "immich": sent.standing() }),
+        ))
+        .into_response();
+    }
     let offset = std::fs::metadata(u.part(videos))
         .map(|m| m.len())
         .unwrap_or(0);
     Json(standing(offset, u.size, json!({ "id": u.id }))).into_response()
+}
+
+/// Files being sent on to Immich now, by upload id.
+#[cfg(all(feature = "immich", feature = "video"))]
+static SENDING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// Send upload `u`'s file, whole and checked (`Upload::staged`), on to the person's Immich in the background: a
+/// video brought in under its own name, a take's film under its take's (`immich_footage::name_for_take`), recorded
+/// with the take so its motion is found. Answers where it stands at once; the upload's record says how it ended, and
+/// once sent the staged file is gone and the film is read where Immich keeps it.
+#[cfg(all(feature = "immich", feature = "video"))]
+async fn send_on(app: &Arc<App>, mut u: Upload, videos: PathBuf) -> Sent {
+    let sending = Sent::default();
+    u.immich = Some(sending.clone());
+    if let Err(e) = app.store.put(FOOTAGE, &u.id, &u).await {
+        tracing::warn!("footage: recording upload {}: {e:#}", u.id);
+    }
+    if !SENDING.lock().unwrap().insert(u.id.clone()) {
+        return sending;
+    }
+    let app = app.clone();
+    crate::person::spawn(async move {
+        let staged = u.staged(&videos);
+        let c = &app.config.devices;
+        let take = u
+            .place(c, FsPath::new(""))
+            .and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        let (name, from_take) = if u.imported() {
+            (u.name.clone(), None)
+        } else {
+            (
+                crate::immich_footage::name_for_take(&take, &u.name),
+                Some((take.as_str(), u.name.as_str())),
+            )
+        };
+        // Immich reads when a video was made from the film itself; the day it was recorded stands in where it can't.
+        let captured = format!("{}T12:00:00.000Z", u.day);
+        let outcome = match crate::immich_footage::target(&app).await {
+            Some((immich, p)) => {
+                crate::immich_footage::send(&app, &immich, &p, &staged, &name, &captured, from_take)
+                    .await
+            }
+            None => Err(anyhow::anyhow!(
+                "footage no longer goes to Immich here (Settings → Devices)"
+            )),
+        };
+        let sent = match &outcome {
+            Ok((key, asset, duplicate)) => {
+                tracing::info!(
+                    "footage: {name} sent to Immich as {asset}{}",
+                    if *duplicate {
+                        ", which had it already"
+                    } else {
+                        ""
+                    }
+                );
+                Sent {
+                    asset: Some(asset.clone()),
+                    key: Some(key.clone()),
+                    failed: None,
+                }
+            }
+            Err(e) => {
+                tracing::warn!("footage: sending {name} to Immich: {e:#}");
+                Sent {
+                    failed: Some(format!("{e:#}")),
+                    ..Sent::default()
+                }
+            }
+        };
+        u.immich = Some(sent);
+        if let Err(e) = app.store.put(FOOTAGE, &u.id, &u).await {
+            tracing::warn!("footage: recording upload {}: {e:#}", u.id);
+        }
+        if let Ok((key, _, _)) = outcome {
+            let _ = std::fs::remove_file(&staged);
+            SENDING.lock().unwrap().remove(&u.id);
+            // Read where Immich files it, once it has: a device asking for it by its key finds it.
+            crate::immich_footage::settle(&app, &key, Duration::from_secs(600)).await;
+        } else {
+            SENDING.lock().unwrap().remove(&u.id);
+        }
+    });
+    sending
 }
 
 /// Ends writing `id` however the handler leaves.
@@ -745,6 +929,34 @@ pub async fn append(
             StatusCode::UNPROCESSABLE_ENTITY,
             "The file did not match its SHA-256 and was thrown away: send it again.",
         );
+    }
+    #[cfg(all(feature = "immich", feature = "video"))]
+    if u.for_immich() && crate::immich_footage::target(&app).await.is_some() {
+        if let Err(e) = std::fs::rename(&part, u.staged(&videos)) {
+            tracing::warn!("footage: staging {}: {e}", part.display());
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "The file arrived but could not be kept to send on to Immich.",
+            );
+        }
+        closed(&u.id);
+        let sent = send_on(&app, u.clone(), videos.clone()).await;
+        tracing::info!(
+            "footage: {} from {} arrived, for Immich ({} bytes)",
+            u.relative(c),
+            device.name,
+            u.size
+        );
+        return (
+            StatusCode::OK,
+            [(OFFSET, u.size.to_string())],
+            Json(standing(
+                u.size,
+                u.size,
+                json!({ "id": u.id, "immich": sent.standing() }),
+            )),
+        )
+            .into_response();
     }
     let filed = place
         .parent()
@@ -872,6 +1084,17 @@ pub async fn take(
                 .collect()
         })
         .unwrap_or_default();
+    // Its films kept in the person's Immich: here too, as far as the phone need know.
+    #[cfg(all(feature = "immich", feature = "video"))]
+    if let Some(take) = take_path(&app, &q.day, &q.take) {
+        for f in crate::immich_footage::take_films(&app, &take).await {
+            if !files.iter().any(|v| v["name"] == f.file.as_str()) {
+                files.push(
+                    json!({ "name": f.file, "size": f.size, "immich": f.asset, "key": f.key }),
+                );
+            }
+        }
+    }
     files.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     Json(json!({ "day": q.day, "take": q.take, "files": files })).into_response()
 }
@@ -882,7 +1105,15 @@ pub async fn capabilities(app: &App) -> serde_json::Value {
     let c = &app.config.devices;
     match space(app).await {
         Some(space) => {
-            json!({ "videos": true, "limit": c.footage_limit << 30, "piece": PIECE, "space": space })
+            // Whether a video brought in, and a take's developed film, go to the person's Immich.
+            #[cfg(all(feature = "immich", feature = "video"))]
+            let in_immich = crate::immich_footage::target(app).await.is_some();
+            #[cfg(not(all(feature = "immich", feature = "video")))]
+            let in_immich = false;
+            json!({
+                "videos": true, "limit": c.footage_limit << 30, "piece": PIECE, "space": space,
+                "inImmich": in_immich,
+            })
         }
         None => json!({ "videos": false }),
     }
@@ -957,6 +1188,7 @@ mod tests {
             name: "mosaic.mov".into(),
             size: 1,
             sha256: "a".repeat(64),
+            immich: None,
         };
         c.videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}".into();
         c.videos_month_locale = "en".into();

@@ -350,6 +350,8 @@ footage_limit = 256       # the largest file, in GB
 videos_reserve = 20       # GB the disk keeps free: a file that would leave less is refused before it is sent
 videos_quota = 500        # GB the phone's footage may take here, its takes' folders counted whole; 0 (unset): no
                           # allowance but the disk's. Needed for a volume of its own, which has no size to stop at.
+videos_in_immich = false  # with Immich: videos brought in from a phone, and films developed from takes, go to each
+                          # person's Immich instead (docs/DEVICES.md, "Footage in Immich"); also in Settings → Devices
 ```
 
 The room left is shown where it matters: on the Videos page and in Settings → Devices ("Phone footage: 120 GB used

@@ -65,7 +65,13 @@ pub const STILLS: &str = "Video stills";
 
 /// The library of footage, its probes kept in the state directory.
 pub fn library(config: &crate::config::Config) -> anyhow::Result<Library> {
-    Library::new(folders(config), config.server.state_dir.join("video"))
+    // The folders Immich keeps a person's films in are held: a film there is read only when named (footage in Immich,
+    // `immich_footage`), never listed, nor scanned.
+    #[cfg(all(feature = "devices", feature = "immich"))]
+    let held = crate::immich_footage::held_folders(config);
+    #[cfg(not(all(feature = "devices", feature = "immich")))]
+    let held = Vec::new();
+    Library::with_held(folders(config), held, config.server.state_dir.join("video"))
 }
 
 /// Where a person's edits of clips are kept in the store, one record each.
@@ -92,14 +98,22 @@ async fn clip_for(app: &Arc<App>, key: &str) -> Option<Clip> {
     // Just after a start, the clips known from before are still being restored: one not known yet may be among
     // them, so it is waited for (a minute at most) rather than answered as gone.
     let started = std::time::Instant::now();
-    loop {
+    let known = loop {
         if let Some(c) = app.video.get(key) {
-            return Some(c);
+            break Some(c);
         }
         if !app.video.restoring() || started.elapsed() > std::time::Duration::from_secs(60) {
-            return None;
+            break None;
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    };
+    // A film kept in a person's Immich is theirs alone, and is read again where Immich has moved it.
+    match known {
+        Some(c) if !app.video.is_held(&c) => Some(c),
+        #[cfg(all(feature = "devices", feature = "immich"))]
+        known => crate::immich_footage::clip(app, key, known).await,
+        #[cfg(not(all(feature = "devices", feature = "immich")))]
+        _ => None,
     }
 }
 
@@ -753,7 +767,7 @@ pub async fn render_file(
 }
 
 /// A render's movie, with ranges, if whoever asks started it; `download`: offered as a file.
-async fn movie(app: &App, id: &str, download: bool, headers: &HeaderMap) -> Response {
+async fn movie(app: &Arc<App>, id: &str, download: bool, headers: &HeaderMap) -> Response {
     let Some(job) = crate::export::job_for(app, id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -766,7 +780,7 @@ async fn movie(app: &App, id: &str, download: bool, headers: &HeaderMap) -> Resp
     // A take's develop is a clip in its folder, not a file in the worker's outbox.
     let mut resp = match done["key"].as_str() {
         Some(key) => {
-            let Some(clip) = app.video.get(key) else {
+            let Some(clip) = clip_for(app, key).await else {
                 return StatusCode::NOT_FOUND.into_response();
             };
             let mut req = Request::new(Body::empty());
@@ -857,6 +871,16 @@ pub mod device {
             Which::Key { key } => clip_for(app, key).await,
             Which::Take { day, take, file } => {
                 let path = crate::footage::filed(app, day, take, file)?;
+                // A film of the take kept in the person's Immich, by the name it would have in the take.
+                #[cfg(feature = "immich")]
+                if !path.is_file() {
+                    let take = crate::footage::take_path(app, day, take)?;
+                    let f = crate::immich_footage::take_films(app, &take)
+                        .await
+                        .into_iter()
+                        .find(|f| &f.file == file)?;
+                    return clip_for(app, &f.key).await;
+                }
                 by_content(app, vec![path])
                     .await
                     .into_iter()
@@ -888,7 +912,8 @@ pub mod device {
         };
         // Each with `file`, its name in the take, which a render names it by: the clip's own name is the copy's
         // that was scanned first.
-        let clips: Vec<serde_json::Value> = by_content(&app, films)
+        #[allow(unused_mut)]
+        let mut clips: Vec<serde_json::Value> = by_content(&app, films)
             .await
             .into_iter()
             .map(|(path, clip)| {
@@ -897,6 +922,21 @@ pub mod device {
                 v
             })
             .collect();
+        // Its films kept in the person's Immich, by the names they would have in the take.
+        #[cfg(feature = "immich")]
+        if let Some(take) = crate::footage::take_path(&app, &q.day, &q.take) {
+            for f in crate::immich_footage::take_films(&app, &take).await {
+                if clips.iter().any(|v| v["file"] == f.file.as_str()) {
+                    continue;
+                }
+                if let Some(clip) = clip_for(&app, &f.key).await {
+                    let mut v = json!(clip);
+                    v["file"] = json!(f.file);
+                    v["inImmich"] = json!(true);
+                    clips.push(v);
+                }
+            }
+        }
         Json(json!({ "day": q.day, "take": q.take, "clips": clips })).into_response()
     }
 

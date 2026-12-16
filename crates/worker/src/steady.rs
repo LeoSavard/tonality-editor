@@ -41,6 +41,9 @@ pub struct SteadyRequest {
     /// again without reading the film.
     #[serde(default)]
     pub previous: Option<Steadying>,
+    /// The take's folder, where its motion is, when the film is kept elsewhere (in Immich); else beside the film.
+    #[serde(default)]
+    pub motion: Option<std::path::PathBuf>,
 }
 
 /// `frame`, a texture of `size` (the clip decoded, turned by `edit`), steadied at `time` seconds of the file.
@@ -64,9 +67,8 @@ pub fn frame(
     kit.warp.apply(&kit.gpu, &frame, &params)
 }
 
-/// The take's motion beside the film, if its files are there and read.
-fn motion_beside(path: &Path, c: &Clip) -> Option<Result<TakeMotion>> {
-    let dir = path.parent()?;
+/// The take's motion in `dir`, if its files are there and read.
+fn motion_in(dir: &Path, c: &Clip) -> Option<Result<TakeMotion>> {
     if !steady::MOTION_FILES.iter().all(|f| dir.join(f).is_file()) {
         return None;
     }
@@ -88,7 +90,8 @@ pub fn measure(req: &SteadyRequest, tx: &Sender<Progress>) -> Result<Steadying> 
         });
     };
     let budget = steady::budget(req.budget);
-    match motion_beside(&req.path, c) {
+    let dir = req.motion.as_deref().or_else(|| req.path.parent());
+    match dir.and_then(|d| motion_in(d, c)) {
         Some(Ok(take)) => {
             stage("motion", 0.5);
             return Ok(steady::from_motion(

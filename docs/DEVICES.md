@@ -227,12 +227,52 @@ the same token, the same prefix and its limits.
 | GET | `/api/device/footage/uploads/{id}` | How much is here |
 | PATCH | `/api/device/footage/uploads/{id}` | A piece, at `Upload-Offset` (else `409` with where the file stands); the last one files it (`422` if its SHA-256 differs) |
 | DELETE | `/api/device/footage/uploads/{id}` | Give up an upload: what arrived is removed |
-| GET | `/api/device/footage/take?day=…&take=…` | The files of a take filed here, with their sizes |
+| GET | `/api/device/footage/take?day=…&take=…` | The files of a take filed here, with their sizes (and its films in the person's Immich, `immich` and `key`) |
+| POST | `/api/device/footage/immich/check` | `{ sha1: [...] }`: which whole files the person's Immich holds already, each `{ sha1, asset }` (footage in Immich only) |
 
 `/api/device/capabilities` says whether this server takes footage (`footage.videos`), the largest file, the piece
 size, and the room left (`footage.space`, as above), so the phone can say so before it sends. A device sees only its own uploads. The intake never opens the files: no probe, no proxy, no sidecar. What the
 video module reads of a filed take afterwards (its developed film as a clip; the depth maps the phone recorded beside
 it, `tonality_video::depth`) is docs/VIDEO.md's.
+
+### Footage in Immich
+
+*Asked by the owner on 2026-12-16: "I want the developed files to show up in my immich library and I am okay with the
+imports using the same folder structure as immich so my files stay organised. The sidecar files still need to follow
+and be in the right place." Opt-in; the default stays the videos folder. Their answer on the sidecars: they stay with
+the take. Built: `crates/api/src/immich_footage.rs`.*
+
+With modules `devices`, `immich` and `video`, the server's administrator can send phone videos to Immich:
+`[devices] videos_in_immich = true`, or *Send phone videos to Immich* in Settings → Devices (`GET`/`PUT
+/api/devices/footage/immich { on }`, kept in the state directory over the configuration; `on: null` goes back to it).
+Off, nothing changes. On, for a person signed in with Immich:
+
+- **A video brought in** from the phone's Photos or Files (sent as take `imported`, or `imported/…`) and **a film
+  developed from a take** (the phone's own `developed….mov`, or one developed here) go into the person's own Immich
+  library, through Immich's API under their key (`POST /api/assets`), so Immich files them by its storage template
+  as it does everything sent to it. The videos folder keeps none of them. A brought-in video keeps its name; a take's
+  film is named by the take's folders (`run-20261212-114726-camera-take-01.mp4`, `…-half.mp4` for half size).
+- **A take's mosaic and sidecars stay in its folder** (`mosaic.json`, `motion.csv`, `frames.csv`, the depth maps):
+  nothing of Tonalité's is written inside Immich's library. Each film sent is recorded by its key, with the take it
+  came from and the name it would have there, so the take still lists it (`inImmich`), a phone still names it by
+  `{ day, take, file }`, and steadying still finds the take's motion.
+- **The server still uses it:** it reads the film where Immich keeps it, through a root Immich reads (`[[roots]]` with
+  `immich_prefix`; Immich's own library must be mounted, as for photos), asking Immich again where it is when Immich
+  has moved it. It is graded, steadied, cut and rendered as any clip, by its person only: another person's key
+  doesn't open it, and the clip browser lists only the folders' own films. A film Immich hasn't filed yet in a
+  folder this server sees (Immich's upload folder, before its storage template moves it) is opened once it has.
+- **Arriving:** the last piece is checked as any file's, then the file waits in `.incoming` while it is sent on in
+  the background. The answers (`PATCH`, and `GET` of the upload, `POST` of it again) carry `immich: { state, asset,
+  key, message }`, `state` `sending`, `sent` or `failed`; a failed one is tried again when asked about. The phone
+  frees its copy once it is `sent`.
+- **A take's develop here** writes the film in `.incoming`, not in the take (Immich's scan of the videos folder would
+  take it as well), sends it, and removes it; the job's `done` has `inImmich` and `asset`. Asked again without
+  `force`, a film of the take already in Immich is the answer.
+- **Already in Immich:** `POST /api/device/footage/immich/check { sha1: [...] }` answers which whole files the
+  person's Immich holds (`POST /api/assets/bulk-upload-check`), so a video Immich's own app backed up needn't be sent.
+  Immich keys a file it reads from a folder of its own by its path, not its content, so those aren't found; and an
+  upload of a file Immich has already is answered by Immich as a duplicate, never a second copy.
+- Capabilities say so to the phone (`footage.inImmich`).
 
 ## On the phone
 

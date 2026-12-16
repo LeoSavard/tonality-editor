@@ -1,0 +1,165 @@
+# Tonalité — one interface on the web and the iPhone
+
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
+
+The owner asked on 2026-12-16: "Share design decisions between parts of the project so the UI/UX is consistent
+between platforms." This is the one record of those decisions. It sits in tonality-editor, and tonalite-ios links to
+it rather than copying it (the owner's choice: "One doc in tonality-editor that tonalite-ios links to"). Details only
+the phone has (the camera, its gestures) stay in tonalite-ios's own docs, which point back here. A decision the owner
+makes in either project's chat is added here with its date.
+
+Each entry names where it is recorded: a file and section in this repository, or `ios:` and a path in tonalite-ios.
+**Agreed** entries hold on both. **Open** entries are where the two differ today. Which way each one goes is the
+owner's call, and until then neither side changes to match the other.
+
+## Foundations (agreed)
+
+- **The look.** Neutral greys around the photo, and one soft blue for what is selected (`pick` #8FB3E8, its fill
+  `pick-ground` #2F3F55). The layout is the same on both: a top bar, the photo on mid-grey, the open group's sheet,
+  and the tool strip. Every control is one height and a rounded rectangle, never a pill. STYLE.md (tokens,
+  principles); ios: `App/Tonalite/Style.swift`, DESIGN.md "Look".
+- **The typeface.** IBM Plex Sans on the web; the system typeface on the phone, as IBM Plex's licence isn't one the
+  app takes. STYLE.md "Type"; ios: DESIGN.md "Look". This is agreed: the two differ only in the typeface.
+- **The port rule.** The phone has the web's screens, words, defaults and rules, and goes native only where the web
+  has a stand-in. Two exceptions are native but use the web's operations and maths: the camera, and the video
+  editor. ios: DESIGN.md "The port", ONE-APP.md "What this changes".
+- **Sliders, thumb first.** Touching a slider doesn't make it jump. Moving the finger up off the row makes it finer.
+  The default is a detent, and a double tap resets. The web types a value and steps with the arrow keys. The phone
+  holds for a fine mode and gives a haptic at the detent, where Safari gives the web none. DESIGN.md §11 "Sliders";
+  ios: DESIGN.md "Look".
+- **Saving.** A draft is kept a moment after a change, a checkpoint after a gesture, and a save on leaving. History is
+  a tree, with the same rules on both. DESIGN.md §4 "Edit history"; ios: DESIGN.md "Saving".
+- **Words.** Precise terms stay, each with its ⓘ. An error is a whole sentence that says what to do. The phone shows
+  the server's refusals as they come, so the server writes them as sentences too (for example "This server hasn't
+  the clips …: send them from the device that holds them."). STYLE.md principle 5; ios: the error sentences below.
+
+## Interaction rules
+
+- **A second tap turns it off** (the owner, 2026-12-12): no separate Off or None button. Exclusive pickers are used
+  only where a value must always be chosen. The phone applies this to masks' Paint/Erase, Retouch's Heal/Clone/Red
+  eye, View's chips and the server's clip tags. ios: ONE-APP.md; PORT.md rows Masks, Retouch, View. The web follows
+  it in the clip browser's tags (`ClipBrowser.svelte`, `choose`). **Open:** the web still has Off or None in these
+  places:
+  - Masks' Off/Paint/Erase (`MasksPanel.svelte`);
+  - Monochrome's None (`sections/MonoSection.svelte`);
+  - the lens correction's On/Off button (`sections/LensSection.svelte`);
+  - the film stock's and the rendering's None (`modules/film/StockControls.svelte`, `FilmRendering.svelte`);
+  - the LUT's None (`modules/luts/LutControls.svelte`).
+- **Two-tap menus**, as in Final Cut Camera (the owner): a control opens its row of values, and tapping the chosen
+  value again returns to the camera's own. This is the camera's, and so the phone's only. ios: PHOTO-MODE.md
+  "two-tap".
+- **Removing.** A second tap on the same button confirms it: "Remove" becomes "Remove?", and "Delete" becomes
+  "Delete?". This applies to presets, virtual copies, LUTs and intake folders, on both. A system confirmation is used
+  only where much is lost: a whole timeline, later versions, and a paired device on the web. Web:
+  `LookTools.svelte`, `VirtualCopies.svelte`, `Intake.svelte`, the timeline page and `Devices.svelte`; ios: PORT.md
+  rows LookTools, VirtualCopies, LUT.
+- **Undo** is in the photo editor's top bar. *Back to original* is a version like any other, so it can be undone.
+  HistoryPanel; ios: PORT.md "HistoryPanel".
+- **Scrolling rows** scroll rather than squeeze. Where more is hidden past an edge, that edge says so: the web fades
+  it out over 72 px, and the phone darkens it (the owner, 2026-12-16). STYLE.md "Components"; ios:
+  `ContentView.swift`, `edgeShade`. This is agreed in intent; the two draw it a little differently.
+- **Design for the worst case:** a hot phone on its charger, with the screen on, recording long takes. ios:
+  ONE-APP.md.
+- **A tool panel takes the sheet's full width** (the owner, 2026-12-16). With no LUT chosen, the LUT panel explains
+  what a LUT is. ios: `LutPanel.swift`.
+
+## Shared features
+
+### Versions and History
+
+- **Photos, the web:** History lists the versions, with *Compare*, *Use its …* (a section of it), *Delete later
+  versions…* (a system confirmation: "This cannot be undone.") and *Back to original*. Hold the photo to see a
+  version. Snapshots (*Take snapshot*, *Open*, *Side by side*) and looks (*Copy…*, *Paste*, *Save as preset…*,
+  *Import…*, *Export*) have bars of their own. `HistoryPanel.svelte`, `SnapshotsBar.svelte`, `LookTools.svelte`.
+- **Photos, the phone** (the owner, 2026-12-16): each version has a menu, from its ⋯ or a press and hold. The menu
+  has *Open*, *Compare*, *Side by side*, *Take snapshot…* (on the current version) or *Name…*/*Rename…*, *Copy
+  look…*, *Save as preset…*, *New virtual copy…*, *Use a section of it* and *Delete later versions…*. The header
+  keeps the count, *Paste* once a look is copied, and a ⋯ menu for presets and *Back to original*. A snapshot is a
+  named version in the tree, marked "Snapshot"; there is no separate list. *Compare* replaced the press and hold.
+  ios: `HistoryPanel.swift`; PORT.md rows HistoryPanel, SnapshotsBar, LookTools.
+- **Open 1:** whether the web takes up the phone's version menu and folds its snapshots and look bars into it.
+- **Conflicts on a photo's edit:** both show a diff per setting (base, theirs, yours) to resolve, as the server
+  answers it. ios: SYNC.md step 7, `ConflictSheet`.
+- **Conflicts on a timeline:** the server answers which settings both changed (the name, the frame, the rate, the
+  storyline, the separated sound). The phone asks "Changed on another device too: choose what to keep", with "This
+  iPhone's" or "The other device's" for each setting, and keeps the choice as the next version (ios:
+  VIDEO-EDITOR.md "Shared with your server", `ConflictTimelineSheet`). The web asks nothing: the tab's own version
+  stays current, the other goes into History, and a line says so ("Also changed elsewhere, in the same place (the
+  storyline): this tab's version is current, the other is in History."). See the timeline page and VIDEO.md
+  "Versions".
+- **Open 2:** whether the web asks per setting, as the phone does.
+- **A timeline version's name:** the phone names each one by what changed: "Clip 2 trimmed", "Clip added", "Clips
+  moved", "Clip 1 cut in two", "Clip 2's sound separated", "Sound moved", "Renamed “X”" (ios:
+  `Packages/TonaliteKit/Sources/History/TimelineHistory.swift`). The web lists versions by time and device.
+- **Open 3:** whether the web names versions in the phone's words. That would mean naming them on the server, so
+  that both show the same names.
+
+### Masks
+
+- *ML-assisted masks*, then "Finding…", then the masks with their models named. A retry is "Try again", on both.
+  A photo from the server uses the server's masks ("Your server finds the subject, sky, skin, hair and clothes in
+  this photo with its models, as its editor does."). `MasksPanel.svelte`; ios: `MasksPanel.swift`, PORT.md
+  "Masks".
+- *Refine edges* (ViTMatte) is on the web, in Masks, either "As a second step" or "With the first" (Settings →
+  Models). **Open 4:** whether the phone has it (an open decision for the owner). `ModelsSettings.svelte`.
+
+### Videos
+
+- **Clips from the server.** The search's prompt is "Name, folder or camera" on both. The count reads "N clips with
+  these, of the K known". A chosen tag value shows as chosen, and choosing it again turns it off.
+  `ClipBrowser.svelte`; ios: `ServerVideos.swift`.
+- **The tags.** The web shows a row of chips under each tag. The phone shows one row of menus (Make, Camera,
+  Orientation, Resolution, Frame rate, Length, Colour, Year), each value with its count, and typing offers matching
+  values. **Open 5:** whether the web makes its tags one compact row, as the phone does (the owner, in the phone's
+  chat: tags as a compact control, not a block that pushes the results down).
+- **Takes.** On the phone a take is marked "Phone", "Sending, 40 %", "Phone and server" or "Server". *Free up space*
+  is offered only for what is on both, and the room left on the server shows under *Send* (ios: APP.md "Where each
+  file is"). The web shows the room in the same words ("Phone footage: 120 GB used of the 500 GB it may take here ·
+  380 GB left"), on the Videos page and in Settings → Devices, where the administrator sets the allowance and
+  chooses *Send phone videos to Immich*. `FootageSpace.svelte`, `FootageInImmich.svelte`; DEVICES.md "Footage" and
+  "Footage in Immich".
+- **The timeline's page.** The phone's (the owner, 2026-12-16) never scrolls:
+  - the picture (a tap plays), then the time with *Play* and *Export*, then the tools (+, *Edit clip*, cut at the
+    playhead, separate the sound, remove), then the timeline;
+  - the playhead stays in the middle: scrolling scrubs, a pinch zooms, and the timeline opens fitted;
+  - the storyline is the first row, and separated sounds go in rows below it;
+  - a tap selects (a yellow outline, with brackets outside the ends), dragging a bracket trims, and holding a clip
+    moves it.
+
+  The web has the storyline as a list, a strip of the clips, and the separated sound in lanes below
+  (`routes/videos/timelines/[id]`). **Open 6:** how far the web goes towards the phone's tracks layout.
+- **Separated sound.** Both use the shape agreed with the server: an item's `sound_apart`, and the timeline's
+  `audio`. On the phone, the same button separates a clip's sound and brings it back. VIDEO.md "Timelines".
+- **A clip the server hasn't.** Every timeline is shared (the owner). The phone shows "On your server · N clips not
+  there yet", and a sheet, "Not on your server yet", that says for each clip how it gets there ("On this iPhone:
+  it sends the take on its own…", "On <device>: open Tonalité there…"). A clip it can't play is named "On
+  <device>: <name>" and plays black (ios: `TimelineSync.swift`). The web gets the clips' keys in `missing` from the
+  server, but doesn't show them that way yet. **Open 7:** whether the web shows a missing clip in the phone's words.
+- **Export.** The phone offers "On this iPhone" or "On your server", and its server sheet lists each clip with why
+  it can't go yet (ios: `TimelineOnServer.swift`). The web exports on the server and offers the codec (AV1, or HEVC
+  where the GPU encodes it; `CodecChoice.svelte`), described as "An HDR movie (HLG, AV1 10-bit, with its sound),
+  1920 × 1080 at 30 fps, 1:02 long."
+- **Progress.** The phone shows one line under the transport ("Waiting on your server…", "On your server, <stage>,
+  40 %", "Bringing it back, 40 % of 1.2 GB", "Back from your server: <file>", "Failed: <sentence>"; ios:
+  `ServerJobs.swift`). The web shows a job's stage and share where it was started (the export sheet, the Videos
+  page's develop). This is agreed in substance, and the words are the phone's where both say the same thing.
+
+### Error sentences (agreed pattern)
+
+- "Pair a server first (Settings → Your server)."
+- "Your server doesn't let this iPhone have its masks. Turn on Library for it in the server's Settings → Devices."
+  The same sentence is used for videos.
+- "Your server has no models to make masks with. Its Settings → Models installs them."
+- The server's own refusals are full sentences that name what to do and where (for example "The phone's footage has
+  used … : free some, or raise the allowance (Settings → Devices)."), and are shown as they come.
+
+## Open, for the owner
+
+1. The web's History takes up the phone's version menu, folding in snapshots and looks.
+2. Timeline conflicts on the web ask per setting, as on the phone.
+3. Timeline versions are named by what changed, in the phone's words, on both.
+4. *Refine edges* comes to the phone.
+5. The web's clip tags become one compact row of menus.
+6. How far the web's timeline page goes towards the phone's tracks.
+7. The web shows a missing clip as "On <device>: <name>", with the phone's instructions.
+8. The web's Off and None buttons follow the second-tap rule (see "A second tap turns it off").

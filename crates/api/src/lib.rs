@@ -18,6 +18,8 @@ pub(crate) mod hooks;
 pub mod immich;
 #[cfg(feature = "immich")]
 pub(crate) mod immich_copies;
+#[cfg(all(feature = "devices", feature = "immich", feature = "video"))]
+pub mod immich_footage;
 #[cfg(feature = "immich")]
 pub(crate) mod immich_source;
 #[cfg(feature = "intake")]
@@ -1320,6 +1322,17 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
                 .layer(axum::extract::DefaultBodyLimit::disable()),
         )
         .route("/api/device/footage/take", get(footage::take));
+    // Footage into the person's Immich rather than the videos folder, where the administrator turns it on.
+    #[cfg(all(feature = "devices", feature = "immich", feature = "video"))]
+    let api = api
+        .route(
+            "/api/devices/footage/immich",
+            get(immich_footage::get_setting).put(immich_footage::put_setting),
+        )
+        .route(
+            "/api/device/footage/immich/check",
+            axum::routing::post(immich_footage::check),
+        );
     // Video: the footage, each clip's edit, its poster, preview and render.
     #[cfg(feature = "video")]
     let api = api

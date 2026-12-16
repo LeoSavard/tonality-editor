@@ -1,0 +1,17 @@
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+# Footage into Immich (modules `devices`, `immich` and `video`), for video-immich-smoke.mjs: a videos folder with a
+# take in it, and the stand-in (web/scripts/immich-stub.mjs) as the Immich a take's film and a phone's import are sent
+# to; the root is the stand-in's library, where it files them. Filled in by dev/release-check.
+[immich]
+url = "@STUB@"
+secure_cookies = false
+
+[[roots]]
+name = "immich"
+mount = "@DATA@/immich-library"
+immich_prefix = "/data/library"
+moves_files = true
+
+[devices]
+videos = "@DATA@/takes"
+videos_in_immich = true

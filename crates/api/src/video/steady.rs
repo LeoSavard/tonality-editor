@@ -15,6 +15,18 @@ pub(crate) struct Ask {
     pub path: PathBuf,
     pub budget: Option<f32>,
     pub previous: Option<Steadying>,
+    /// The take's folder, where its motion is, for a film kept elsewhere (in the person's Immich).
+    pub motion: Option<PathBuf>,
+}
+
+/// Where the take of a film kept in the person's Immich is, so its motion is found though the film isn't beside it.
+pub(crate) async fn motion_of(app: &Arc<App>, clip: &Clip) -> Option<PathBuf> {
+    #[cfg(all(feature = "devices", feature = "immich"))]
+    if app.video.is_held(clip) {
+        return crate::immich_footage::take_dir(app, &clip.key).await;
+    }
+    let _ = (app, clip);
+    None
 }
 
 /// The measuring of `clip` started as a job: its progress an export's, its result the steadying, kept in the
@@ -33,6 +45,7 @@ pub(crate) fn start(
     job.push("queued", json!({ "file": file }));
     let body = json!({
         "jobId": job.id, "path": ask.path, "clip": clip, "budget": ask.budget, "previous": ask.previous,
+        "motion": ask.motion,
     });
     let (app2, job2, clip2) = (app.clone(), job.clone(), clip.clone());
     crate::person::spawn(async move {
@@ -130,6 +143,7 @@ pub async fn steady(
         path: app.video.source_path(&clip),
         budget: body.budget,
         previous,
+        motion: motion_of(&app, &clip).await,
     };
     respond(start(&app, &clip, ask, true))
 }
@@ -160,7 +174,7 @@ pub async fn device(State(app): State<Arc<App>>, Json(body): Json<DeviceBody>) -
     // copied into a footage folder) is one clip, kept under whichever path was read first.
     let path = match &which {
         super::device::Which::Take { day, take, file } => {
-            crate::footage::filed(&app, day, take, file)
+            crate::footage::filed(&app, day, take, file).filter(|p| p.is_file())
         }
         super::device::Which::Key { .. } => None,
     }
@@ -169,6 +183,7 @@ pub async fn device(State(app): State<Arc<App>>, Json(body): Json<DeviceBody>) -
         path,
         budget: body.budget,
         previous: body.steady,
+        motion: motion_of(&app, &clip).await,
     };
     respond(start(&app, &clip, ask, false))
 }

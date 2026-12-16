@@ -345,6 +345,9 @@ export type RenderEvent =
       key?: string;
       byMotion?: boolean;
       zoom?: number;
+      /** A take's film sent to the person's Immich (footage in Immich), its asset there. */
+      inImmich?: boolean;
+      asset?: string;
     }
   | { kind: "failed"; message: string };
 
@@ -379,7 +382,8 @@ export type Take = {
   fps: number;
   rotation: number;
   /** Its films, each with its clip's key once the server has read it. */
-  films: { file: string; key: string | null }[];
+  /** `inImmich`: kept in the person's Immich rather than the take's folder (footage in Immich). */
+  films: { file: string; key: string | null; inImmich?: boolean }[];
   developing: boolean;
 };
 

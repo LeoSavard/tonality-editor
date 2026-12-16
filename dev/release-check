@@ -60,7 +60,7 @@ while [ $# -gt 0 ]; do
 done
 has() { case ",$1," in *",$2,"*) return 0 ;; *) return 1 ;; esac; }
 
-PROFILE_ORDER="none full standards core software signin source intake rawimport uploads video"
+PROFILE_ORDER="none full standards core software signin source intake rawimport uploads video videoimmich"
 cases() { grep -v '^#' dev/release/smoke.tsv | grep -v '^\s*$'; }
 selected() { # name profile → 0 when the case runs
   has "$stages" smoke || return 1
@@ -201,6 +201,14 @@ stage_data() { # profile → fresh copies of the fixtures under $run/<profile>
       && node -e 'const f=\"mosaic.json\",fs=require(\"fs\"),l=JSON.parse(fs.readFileSync(f));l.movie=\"20261214-120000.mosaic\";fs.writeFileSync(f,JSON.stringify(l))'" \
       > /dev/null 2>&1
   fi
+  # Footage into Immich: a take with its mosaic, and the stand-in's library for what is sent to it.
+  if [ "$1" = videoimmich ]; then
+    mkdir -p "$d/immich-library"
+    ./dev/run bash -c "t=$d/takes/2026/2026-12-14/take-02 && cargo run -q -p tonality-capture -- synth \$t --sensor 512x384 --frames 24 --mbit 20 \
+      && cd \$t && mv mosaic.mov 20261214-120000.mosaic \
+      && node -e 'const f=\"mosaic.json\",fs=require(\"fs\"),l=JSON.parse(fs.readFileSync(f));l.movie=\"20261214-120000.mosaic\";fs.writeFileSync(f,JSON.stringify(l))'" \
+      > /dev/null 2>&1
+  fi
 }
 serve_name="tonality-serve-$TONALITY_WORKTREE"
 stub_name="sidecar-core-release-stub-$TONALITY_WORKTREE"
@@ -240,9 +248,10 @@ for profile in $PROFILE_ORDER; do
     if [ "$profile" = standards ]; then
       serve_extra="$serve_extra -e TONALITY_STATUS_A=$DATA/standins/densitometer.csv -e TONALITY_ISO_DAYLIGHT=$DATA/standins/light.csv"
     fi
-    case "$profile" in signin|source|intake)
+    case "$profile" in signin|source|intake|videoimmich)
       stub_port="$(free_port 18283)"; STUB="http://127.0.0.1:$stub_port"
       stub_lib=""; [ "$profile" = source ] && stub_lib="$LIB/smoke/immich"; [ "$profile" = intake ] && stub_lib="$LIB/smoke/immich-intake"
+      [ "$profile" = videoimmich ] && stub_lib="$DATA/immich-library"
       TONALITY_DEV_EXTRA="--network host --name $stub_name" ./dev/run node web/scripts/immich-stub.mjs "$stub_port" $stub_lib \
         > "$run/logs/stub-$profile.log" 2>&1 < /dev/null &
       stub_pid=$!

@@ -851,6 +851,10 @@ pub struct DevelopRequest {
     /// Develop again over a film already there.
     #[serde(default)]
     pub force: bool,
+    /// Where the film goes instead, absolute (its name still `file_name`'s kind): a film the server sends on to Immich
+    /// is written outside the take, where Immich's scan of the folder won't take it too.
+    #[serde(default)]
+    pub out: Option<PathBuf>,
 }
 
 fn develop_size(name: &str) -> Option<tonality_capture::develop::Size> {
@@ -899,7 +903,10 @@ pub fn develop(kit: &Kit, req: &DevelopRequest, tx: &Sender<Progress>) -> Result
         ),
     };
     let tools = ffmpeg::Tools::find(None)?;
-    let out = req.take.join(&req.file_name);
+    let out = req
+        .out
+        .clone()
+        .unwrap_or_else(|| req.take.join(&req.file_name));
     let tx2 = tx.clone();
     let options = movie::Options {
         size,
@@ -968,7 +975,10 @@ pub async fn develop_handler(
     if let Some(refused) = develop_codec(&req.file_name).and_then(refuse_codec) {
         return refused;
     }
-    if !name_ok || develop_size(&req.size).is_none() || !req.take.is_absolute() {
+    let out_ok = req.out.as_ref().is_none_or(|o| {
+        o.is_absolute() && o.extension() == std::path::Path::new(&req.file_name).extension()
+    });
+    if !name_ok || !out_ok || develop_size(&req.size).is_none() || !req.take.is_absolute() {
         return StatusCode::BAD_REQUEST.into_response();
     }
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Progress>();
