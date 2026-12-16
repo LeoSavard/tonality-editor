@@ -5,10 +5,17 @@
 //! what differs from its parent, objects recursing and arrays (the storyline) replaced whole. One editing session's
 //! saves within three minutes fold into one version, as a photo's checkpoints do. A save made from a version someone
 //! else has since moved past is merged as a photo's is ("Merging"): what each side changed since their common
-//! ancestor is put together, setting by setting (the name, the size, the rate, the storyline), and when both changed
-//! one setting differently the save is kept as its own branch, made current, with the clash said.
+//! ancestor is put together, setting by setting (the name, the size, the rate), and when both changed one setting
+//! differently the save is kept as its own branch, made current, with the clash said.
+//!
+//! The storyline (`items`) and the separated sounds (`audio`) are put together entry by entry, by each entry's `id`:
+//! every save gives an id to an entry without one (`with_ids`), so two devices trimming different clips don't clash.
+//! Where one of the three sides has an entry without an id (a version saved before ids were kept, a device that
+//! doesn't keep them), that list is one setting, replaced whole, as before.
 //!
 //! Generic over JSON: what is versioned is the timeline as JSON, less when it was saved.
+
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -243,6 +250,267 @@ fn new_id(seed: &str) -> String {
     hex::encode(&sha2::Sha256::digest(s.as_bytes())[..6])
 }
 
+/// The lists put together entry by entry, by each entry's `id`, and whether their order counts: the storyline's
+/// does; the separated sounds' doesn't, each being laid by its `at_s`.
+const LISTS: [(&str, bool); 2] = [("items", true), ("audio", false)];
+
+/// The longest id kept as given, in bytes (a UUID is 36).
+const MAX_ID: usize = 64;
+
+/// An entry's id, where it has one that can be kept: a string of 1 to `MAX_ID` bytes.
+fn id_of(entry: &Value) -> Option<&str> {
+    entry
+        .get("id")?
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= MAX_ID)
+}
+
+/// A list of the timeline (`items`, `audio`); absent is empty.
+fn list<'a>(content: &'a Value, key: &str) -> &'a [Value] {
+    content
+        .get(key)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// Whether every entry of a list has an id, none used twice: what putting it together entry by entry needs.
+fn identified(entries: &[Value]) -> bool {
+    let mut seen = HashSet::new();
+    entries
+        .iter()
+        .all(|e| id_of(e).is_some_and(|id| seen.insert(id)))
+}
+
+/// A new entry's id: a random UUID (version 4), as the phone makes them.
+fn new_entry_id() -> String {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).expect("system randomness");
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h = hex::encode(b);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..]
+    )
+}
+
+/// An entry less its id, to say whether two are the same but for it.
+fn without_id(entry: &Value) -> Value {
+    let mut e = entry.clone();
+    if let Some(o) = e.as_object_mut() {
+        o.remove("id");
+    }
+    e
+}
+
+/// A list less its entries' ids.
+fn bare(entries: &[Value]) -> Vec<Value> {
+    entries.iter().map(without_id).collect()
+}
+
+/// `content` with an id on every item and sound. An id given is kept; an entry without one (or with one its list
+/// used before it) takes the id of an entry of `known` (the version the save was made from, then the current one) it
+/// is the same as but for the id, where that id isn't otherwise used, so a device that doesn't keep ids doesn't
+/// change them; any other gets a new one.
+fn with_ids(content: &Value, known: &[&Value]) -> Value {
+    let mut out = content.clone();
+    for (key, _) in LISTS {
+        let Some(entries) = out.get_mut(key).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        let mut used: HashSet<String> = HashSet::new();
+        let lacking: Vec<usize> = (0..entries.len())
+            .filter(|&i| {
+                entries[i].is_object()
+                    && !id_of(&entries[i]).is_some_and(|id| used.insert(id.to_string()))
+            })
+            .collect();
+        let mut was: Vec<(String, Value)> = Vec::new();
+        for e in known.iter().flat_map(|k| list(k, key)) {
+            if let Some(id) = id_of(e)
+                && !used.contains(id)
+                && !was.iter().any(|(w, _)| w == id)
+            {
+                was.push((id.to_string(), without_id(e)));
+            }
+        }
+        for i in lacking {
+            let bare = without_id(&entries[i]);
+            let id = match was.iter().position(|(_, e)| *e == bare) {
+                Some(at) => was.remove(at).0,
+                None => new_entry_id(),
+            };
+            entries[i]["id"] = Value::String(id);
+        }
+    }
+    out
+}
+
+/// One entry put together from both sides, field by field: each field as the side that changed it has it. `Err`
+/// with the fields both changed differently.
+fn merge_entry(base: &Value, theirs: &Value, yours: &Value) -> Result<Value, Vec<String>> {
+    if theirs == base {
+        return Ok(yours.clone());
+    }
+    if yours == base || theirs == yours {
+        return Ok(theirs.clone());
+    }
+    let empty = Map::new();
+    let field = |v: &Value| v.as_object().unwrap_or(&empty).clone();
+    let (b, t, y) = (field(base), field(theirs), field(yours));
+    let mut keys: Vec<&String> = t.keys().collect();
+    keys.extend(y.keys().filter(|k| !t.contains_key(*k)));
+    let (mut out, mut clashing) = (Map::new(), Vec::new());
+    for k in keys {
+        let (bv, tv, yv) = (b.get(k), t.get(k), y.get(k));
+        let v = if tv == bv {
+            yv
+        } else if yv == bv || tv == yv {
+            tv
+        } else {
+            clashing.push(k.clone());
+            continue;
+        };
+        if let Some(v) = v {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    if clashing.is_empty() {
+        Ok(Value::Object(out))
+    } else {
+        Err(clashing)
+    }
+}
+
+/// A list (`name`, each entry with an id on all three sides) put together entry by entry: an entry one side added
+/// is kept, after the entry before it on that side; one removed on one side and left as it was on the other goes;
+/// one changed on both is put together field by field. Where `ordered`, the order of the entries all three hold is
+/// the side's that changed it. What clashed, by path: `<name>/<id>` (removed on one side, changed on the other),
+/// `<name>/<id>/<field>`, `<name>/order`.
+fn merge_list(
+    name: &str,
+    ordered: bool,
+    base: &[Value],
+    theirs: &[Value],
+    yours: &[Value],
+) -> (Vec<Value>, Vec<Clash>) {
+    fn by_id(l: &[Value]) -> HashMap<&str, &Value> {
+        l.iter().filter_map(|e| Some((id_of(e)?, e))).collect()
+    }
+    fn ids(l: &[Value]) -> Vec<&str> {
+        l.iter().filter_map(id_of).collect()
+    }
+    let (b, t, y) = (by_id(base), by_id(theirs), by_id(yours));
+    let (b_ids, t_ids, y_ids) = (ids(base), ids(theirs), ids(yours));
+    let mut every: Vec<&str> = Vec::new();
+    for id in t_ids.iter().chain(&y_ids).chain(&b_ids) {
+        if !every.contains(id) {
+            every.push(id);
+        }
+    }
+    let mut clashes = Vec::new();
+    let mut kept: HashMap<&str, Value> = HashMap::new();
+    let none = Value::Object(Map::new());
+    for id in every {
+        match (b.get(id).copied(), t.get(id).copied(), y.get(id).copied()) {
+            (bv, Some(tv), Some(yv)) => {
+                let bv = bv.unwrap_or(&none);
+                match merge_entry(bv, tv, yv) {
+                    Ok(v) => {
+                        kept.insert(id, v);
+                    }
+                    Err(fields) => clashes.extend(fields.into_iter().map(|f| Clash {
+                        path: format!("{name}/{id}/{f}"),
+                        base: bv.get(&f).cloned().unwrap_or(Value::Null),
+                        theirs: tv.get(&f).cloned().unwrap_or(Value::Null),
+                        yours: yv.get(&f).cloned().unwrap_or(Value::Null),
+                    })),
+                }
+            }
+            // Removed on one side: gone, unless the other changed it.
+            (Some(bv), Some(tv), None) if tv != bv => clashes.push(Clash {
+                path: format!("{name}/{id}"),
+                base: bv.clone(),
+                theirs: tv.clone(),
+                yours: Value::Null,
+            }),
+            (Some(bv), None, Some(yv)) if yv != bv => clashes.push(Clash {
+                path: format!("{name}/{id}"),
+                base: bv.clone(),
+                theirs: Value::Null,
+                yours: yv.clone(),
+            }),
+            // Added on one side.
+            (None, Some(v), None) | (None, None, Some(v)) => {
+                kept.insert(id, v.clone());
+            }
+            _ => {}
+        }
+    }
+    // The order of what all three hold: the side's that changed it.
+    let held = |l: &[&'_ str]| -> Vec<String> {
+        l.iter()
+            .filter(|id| b.contains_key(*id) && t.contains_key(*id) && y.contains_key(*id))
+            .map(|id| id.to_string())
+            .collect()
+    };
+    let (in_b, in_t, in_y) = (held(&b_ids), held(&t_ids), held(&y_ids));
+    let order = if !ordered || in_y == in_b || in_t == in_y {
+        in_t
+    } else if in_t == in_b {
+        in_y
+    } else {
+        clashes.push(Clash {
+            path: format!("{name}/order"),
+            base: Value::from(b_ids.clone()),
+            theirs: Value::from(t_ids.clone()),
+            yours: Value::from(y_ids.clone()),
+        });
+        in_t
+    };
+    let mut out: Vec<&str> = order
+        .iter()
+        .filter_map(|id| kept.get_key_value(id.as_str()).map(|(k, _)| *k))
+        .collect();
+    // What one side added, after the entry before it on that side (and after what theirs added there); where the
+    // order means nothing, what this save added goes last.
+    let mut added_by_them: HashSet<&str> = HashSet::new();
+    for (side, theirs_side) in [(&t_ids, true), (&y_ids, false)] {
+        let mut after: Option<&str> = None;
+        for &id in side {
+            if out.contains(&id) {
+                after = Some(id);
+                continue;
+            }
+            if !kept.contains_key(id) {
+                continue;
+            }
+            let mut at = after.map_or(0, |a| {
+                out.iter()
+                    .position(|o| *o == a)
+                    .map_or(out.len(), |p| p + 1)
+            });
+            if !theirs_side && !ordered {
+                at = out.len();
+            } else if !theirs_side {
+                while at < out.len() && added_by_them.contains(out[at]) {
+                    at += 1;
+                }
+            } else {
+                added_by_them.insert(id);
+            }
+            out.insert(at, id);
+            after = Some(id);
+        }
+    }
+    let merged = out.iter().filter_map(|id| kept.remove(id)).collect();
+    (merged, clashes)
+}
+
 impl Versions {
     /// A history begun from `content`, the timeline as it stands.
     pub fn begin(content: &Value, now: u64) -> Self {
@@ -312,8 +580,8 @@ impl Versions {
         Some(id)
     }
 
-    /// Record `content` as saved from version `base` (the head where `None`) by `session`. `None` where `base`
-    /// isn't a version here.
+    /// Record `content` as saved from version `base` (the head where `None`) by `session`, each of its items and
+    /// sounds with an id (`with_ids`). `None` where `base` isn't a version here.
     pub fn save(
         &mut self,
         content: &Value,
@@ -322,7 +590,16 @@ impl Versions {
         now: u64,
     ) -> Option<Saved> {
         let base = base.unwrap_or(&self.head).to_string();
-        self.node(&base)?;
+        // The lists sent with an id on every entry: those put together entry by entry where both sides changed them.
+        let identified_lists: Vec<&str> = LISTS
+            .iter()
+            .map(|(key, _)| *key)
+            .filter(|key| identified(list(content, key)))
+            .collect();
+        let content = &with_ids(
+            content,
+            &[&self.content_of(&base)?, &self.content_of(&self.head)?],
+        );
         let plain = |head: String| Saved {
             head,
             ..Saved::default()
@@ -344,7 +621,7 @@ impl Versions {
             });
         }
         if base != self.head {
-            return self.merge_in(content, &base, session, now);
+            return self.merge_in(content, &base, &identified_lists, session, now);
         }
         let head = self.node(&self.head)?.clone();
         let amend = head.parent.is_some()
@@ -386,10 +663,13 @@ impl Versions {
         seen
     }
 
+    /// A save from `base`, since moved past, put together with the head. `identified_lists`: the lists the save sent
+    /// with an id on every entry.
     fn merge_in(
         &mut self,
         content: &Value,
         base: &str,
+        identified_lists: &[&str],
         session: Option<&str>,
         now: u64,
     ) -> Option<Saved> {
@@ -402,11 +682,43 @@ impl Versions {
             .unwrap_or_else(|| ORIGINAL.to_string());
         let before = self.content_of(&ancestor)?;
         let theirs_content = self.content_of(&theirs)?;
+        // The lists every side has ids for are put together entry by entry; any other is one setting, in which ids
+        // given where there were none are no change.
+        let by_entry: Vec<(&str, bool)> = LISTS
+            .into_iter()
+            .filter(|(key, _)| {
+                identified_lists.contains(key)
+                    && identified(list(&before, key))
+                    && identified(list(&theirs_content, key))
+            })
+            .collect();
+        let whole: Vec<&str> = LISTS
+            .iter()
+            .map(|(key, _)| *key)
+            .filter(|key| !by_entry.iter().any(|(k, _)| k == key))
+            .collect();
+        let ids_only = |a: &Value, b: &Value| -> Vec<String> {
+            whole
+                .iter()
+                .filter(|key| {
+                    list(a, key) != list(b, key) && bare(list(a, key)) == bare(list(b, key))
+                })
+                .map(|key| key.to_string())
+                .collect()
+        };
         let (their_delta, their_removed) = changes(&before, &theirs_content);
-        let (your_delta, your_removed) = changes(&before, content);
+        let (mut your_delta, mut your_removed) = changes(&before, content);
+        let their_ids_only = ids_only(&before, &theirs_content);
+        for key in ids_only(&before, content) {
+            if let Some(d) = your_delta.as_object_mut() {
+                d.remove(&key);
+            }
+            your_removed.retain(|r| *r != key);
+        }
         let theirs_set: Vec<String> = touched(&their_delta, &their_removed)
             .iter()
             .map(|p| setting(p).to_string())
+            .filter(|s| !their_ids_only.contains(s))
             .collect();
         let yours = self.push(base, content, session, now)?;
         if theirs_set.is_empty() {
@@ -424,8 +736,40 @@ impl Versions {
             .collect();
         clashes.sort();
         clashes.dedup();
-        clashes.retain(|s| setting_value(&theirs_content, s) != setting_value(content, s));
-        if !clashes.is_empty() {
+        let both_changed: Vec<(&str, bool)> = by_entry
+            .into_iter()
+            .filter(|(key, _)| clashes.iter().any(|s| s == key))
+            .collect();
+        clashes.retain(|s| !both_changed.iter().any(|(key, _)| s == key));
+        clashes.retain(|s| {
+            if whole.contains(&s.as_str()) {
+                bare(list(&theirs_content, s)) != bare(list(content, s))
+            } else {
+                setting_value(&theirs_content, s) != setting_value(content, s)
+            }
+        });
+        let mut settings: Vec<Clash> = clashes
+            .iter()
+            .map(|s| Clash {
+                path: s.clone(),
+                base: setting_value(&before, s),
+                theirs: setting_value(&theirs_content, s),
+                yours: setting_value(content, s),
+            })
+            .collect();
+        let mut lists = Vec::new();
+        for (key, ordered) in both_changed {
+            let (merged, clashed) = merge_list(
+                key,
+                ordered,
+                list(&before, key),
+                list(&theirs_content, key),
+                list(content, key),
+            );
+            settings.extend(clashed);
+            lists.push((key, merged));
+        }
+        if !settings.is_empty() {
             self.head = yours.clone();
             self.prune();
             return Some(Saved {
@@ -433,22 +777,26 @@ impl Versions {
                 forked: true,
                 merged: None,
                 conflict: Some(Conflict {
-                    settings: clashes
-                        .iter()
-                        .map(|s| Clash {
-                            path: s.clone(),
-                            base: setting_value(&before, s),
-                            theirs: setting_value(&theirs_content, s),
-                            yours: setting_value(content, s),
-                        })
-                        .collect(),
+                    settings,
                     base: ancestor,
                     theirs,
                     yours,
                 }),
             });
         }
-        let together = apply(&theirs_content, &your_delta, &your_removed);
+        let mut together = apply(&theirs_content, &your_delta, &your_removed);
+        if let Some(t) = together.as_object_mut() {
+            for (key, merged) in lists {
+                // A list neither side writes when empty (the sounds) stays unwritten.
+                if merged.is_empty()
+                    && !(theirs_content.get(key).is_some() && content.get(key).is_some())
+                {
+                    t.remove(key);
+                } else {
+                    t.insert(key.to_string(), Value::Array(merged));
+                }
+            }
+        }
         let node = if together == theirs_content {
             theirs.clone()
         } else {
@@ -539,6 +887,18 @@ mod tests {
             "items": items.iter().map(|k| json!({ "key": k, "in_s": 0.0, "out_s": 1.0 })).collect::<Vec<_>>() })
     }
 
+    /// A timeline less the ids its items and sounds were given.
+    fn plain(mut v: Value) -> Value {
+        for key in ["items", "audio"] {
+            if let Some(l) = v.get_mut(key).and_then(Value::as_array_mut) {
+                l.iter_mut().filter_map(Value::as_object_mut).for_each(|e| {
+                    e.remove("id");
+                });
+            }
+        }
+        v
+    }
+
     #[test]
     fn saves_fold_by_session_and_versions_rebuild() {
         let mut v = Versions::begin(&tl("A", &[]), 0);
@@ -560,8 +920,11 @@ mod tests {
             )
             .unwrap();
         assert_ne!(c.head, b.head, "past the window, a new version");
-        assert_eq!(v.content_of(&b.head).unwrap(), tl("A", &["x", "y"]));
-        assert_eq!(v.content_of(&c.head).unwrap(), tl("A", &["x", "y", "z"]));
+        assert_eq!(plain(v.content_of(&b.head).unwrap()), tl("A", &["x", "y"]));
+        assert_eq!(
+            plain(v.content_of(&c.head).unwrap()),
+            tl("A", &["x", "y", "z"])
+        );
         // Undone back to where the version began: it goes.
         let d = v.save(
             &tl("A", &["x", "y"]),
@@ -592,7 +955,10 @@ mod tests {
             .unwrap();
         let m = two.merged.expect("merged");
         assert_eq!(m.from[0], one.head);
-        assert_eq!(v.content_of(&v.head).unwrap(), tl("Trip", &["x", "y"]));
+        assert_eq!(
+            plain(v.content_of(&v.head).unwrap()),
+            tl("Trip", &["x", "y"])
+        );
         // Both changed the storyline: a branch, and the clash.
         let three = v
             .save(&tl("A", &["z"]), Some(&m.from[1]), Some("two"), 3)
@@ -601,7 +967,7 @@ mod tests {
             three.conflict.is_none(),
             "going on from its own side meets only the rename: {three:?}"
         );
-        assert_eq!(v.content_of(&v.head).unwrap(), tl("Trip", &["z"]));
+        assert_eq!(plain(v.content_of(&v.head).unwrap()), tl("Trip", &["z"]));
         let head = v.head.clone();
         let four = v
             .save(&tl("Trip", &["w"]), Some(ORIGINAL), Some("three"), 4)
@@ -628,6 +994,350 @@ mod tests {
         );
     }
 
+    /// A timeline whose items have ids: each `(id, key, in, out)`.
+    fn cut(items: &[(&str, &str, f64, f64)]) -> Value {
+        let mut t = tl("A", &[]);
+        t["items"] = items
+            .iter()
+            .map(|(id, k, i, o)| json!({ "id": id, "key": k, "in_s": i, "out_s": o }))
+            .collect();
+        t
+    }
+
+    fn abc() -> Value {
+        cut(&[
+            ("a", "k1", 0.0, 1.0),
+            ("b", "k2", 0.0, 1.0),
+            ("c", "k3", 0.0, 1.0),
+        ])
+    }
+
+    fn ids(v: &Value) -> Vec<&str> {
+        list(v, "items").iter().filter_map(id_of).collect()
+    }
+
+    #[test]
+    fn two_trims_of_different_clips_merge() {
+        let mut v = Versions::begin(&abc(), 0);
+        let one = v
+            .save(
+                &cut(&[
+                    ("a", "k1", 0.5, 1.0),
+                    ("b", "k2", 0.0, 1.0),
+                    ("c", "k3", 0.0, 1.0),
+                ]),
+                None,
+                Some("phone"),
+                1,
+            )
+            .unwrap();
+        let two = v
+            .save(
+                &cut(&[
+                    ("a", "k1", 0.0, 1.0),
+                    ("b", "k2", 0.0, 0.8),
+                    ("c", "k3", 0.0, 1.0),
+                ]),
+                Some(ORIGINAL),
+                Some("tab"),
+                2,
+            )
+            .unwrap();
+        assert!(two.conflict.is_none(), "{two:?}");
+        assert_eq!(two.merged.unwrap().from[0], one.head);
+        assert_eq!(
+            v.content_of(&v.head).unwrap(),
+            cut(&[
+                ("a", "k1", 0.5, 1.0),
+                ("b", "k2", 0.0, 0.8),
+                ("c", "k3", 0.0, 1.0)
+            ])
+        );
+        // One clip, its in point on one side and its out point on the other: both.
+        let head = v.head.clone();
+        v.save(
+            &cut(&[
+                ("a", "k1", 0.25, 1.0),
+                ("b", "k2", 0.0, 0.8),
+                ("c", "k3", 0.0, 1.0),
+            ]),
+            None,
+            Some("phone"),
+            3,
+        )
+        .unwrap();
+        let s = v
+            .save(
+                &cut(&[
+                    ("a", "k1", 0.5, 0.75),
+                    ("b", "k2", 0.0, 0.8),
+                    ("c", "k3", 0.0, 1.0),
+                ]),
+                Some(&head),
+                Some("tab"),
+                4,
+            )
+            .unwrap();
+        assert!(s.conflict.is_none(), "{s:?}");
+        assert_eq!(
+            list(&v.content_of(&v.head).unwrap(), "items")[0],
+            json!({ "id": "a", "key": "k1", "in_s": 0.25, "out_s": 0.75 })
+        );
+    }
+
+    #[test]
+    fn one_field_changed_on_both_sides_clashes() {
+        let mut v = Versions::begin(&abc(), 0);
+        let mut graded = abc();
+        graded["items"][2]["grade"] = json!({ "exposure": 0.5 });
+        graded["items"][0]["in_s"] = json!(0.5);
+        let one = v.save(&graded, None, Some("phone"), 1).unwrap();
+        let mut other = abc();
+        other["items"][0]["in_s"] = json!(0.25);
+        other["items"][1]["sound_apart"] = json!(true);
+        let s = v.save(&other, Some(ORIGINAL), Some("tab"), 2).unwrap();
+        assert!(s.forked);
+        let c = s.conflict.unwrap();
+        assert_eq!(c.theirs, one.head);
+        assert_eq!(
+            c.settings,
+            [Clash {
+                path: "items/a/in_s".into(),
+                base: json!(0.0),
+                theirs: json!(0.5),
+                yours: json!(0.25)
+            }]
+        );
+        assert_eq!(v.head, c.yours, "the save is its own branch, current");
+        assert_eq!(
+            v.content_of(&v.head).unwrap(),
+            other,
+            "as it was sent, nothing of the other side's"
+        );
+    }
+
+    #[test]
+    fn removed_on_one_side_and_trimmed_on_the_other_clashes() {
+        let mut v = Versions::begin(&abc(), 0);
+        let without_b = cut(&[("a", "k1", 0.0, 1.0), ("c", "k3", 0.0, 1.0)]);
+        v.save(&without_b, None, Some("phone"), 1).unwrap();
+        let b_trimmed = cut(&[
+            ("a", "k1", 0.0, 1.0),
+            ("b", "k2", 0.5, 1.0),
+            ("c", "k3", 0.0, 1.0),
+        ]);
+        let s = v.save(&b_trimmed, Some(ORIGINAL), Some("tab"), 2).unwrap();
+        let c = s.conflict.unwrap();
+        assert_eq!(c.settings.len(), 1);
+        assert_eq!(c.settings[0].path, "items/b");
+        assert_eq!(c.settings[0].theirs, Value::Null);
+        assert_eq!(c.settings[0].yours["in_s"], 0.5);
+        // Removed on one side, another trimmed on the other: it goes, the trim stays.
+        let mut v = Versions::begin(&abc(), 0);
+        v.save(&without_b, None, Some("phone"), 1).unwrap();
+        let a_trimmed = cut(&[
+            ("a", "k1", 0.5, 1.0),
+            ("b", "k2", 0.0, 1.0),
+            ("c", "k3", 0.0, 1.0),
+        ]);
+        let s = v.save(&a_trimmed, Some(ORIGINAL), Some("tab"), 2).unwrap();
+        assert!(s.conflict.is_none());
+        assert_eq!(
+            v.content_of(&v.head).unwrap(),
+            cut(&[("a", "k1", 0.5, 1.0), ("c", "k3", 0.0, 1.0)])
+        );
+    }
+
+    #[test]
+    fn an_insert_on_one_side_and_a_reorder_on_the_other_merge() {
+        let mut v = Versions::begin(&abc(), 0);
+        let inserted = cut(&[
+            ("a", "k1", 0.0, 1.0),
+            ("x", "k9", 0.0, 2.0),
+            ("b", "k2", 0.0, 1.0),
+            ("c", "k3", 0.0, 1.0),
+        ]);
+        v.save(&inserted, None, Some("phone"), 1).unwrap();
+        let reordered = cut(&[
+            ("c", "k3", 0.0, 1.0),
+            ("a", "k1", 0.0, 1.0),
+            ("b", "k2", 0.0, 1.0),
+        ]);
+        let s = v.save(&reordered, Some(ORIGINAL), Some("tab"), 2).unwrap();
+        assert!(s.conflict.is_none(), "{s:?}");
+        assert_eq!(ids(&v.content_of(&v.head).unwrap()), ["c", "a", "x", "b"]);
+        // Both added after the same clip: theirs first, then this save's.
+        let head = v.head.clone();
+        let mut more = v.content_of(&head).unwrap();
+        more["items"].as_array_mut().unwrap().insert(
+            1,
+            json!({ "id": "y", "key": "k8", "in_s": 0.0, "out_s": 1.0 }),
+        );
+        v.save(&more, None, Some("phone"), 3).unwrap();
+        let mut mine = v.content_of(&head).unwrap();
+        mine["items"].as_array_mut().unwrap().insert(
+            1,
+            json!({ "id": "z", "key": "k7", "in_s": 0.0, "out_s": 1.0 }),
+        );
+        v.save(&mine, Some(&head), Some("tab"), 4).unwrap();
+        assert_eq!(
+            ids(&v.content_of(&v.head).unwrap()),
+            ["c", "y", "z", "a", "x", "b"]
+        );
+        // Both reordered, differently: the order clashes, said by ids.
+        let mut v = Versions::begin(&abc(), 0);
+        v.save(
+            &cut(&[
+                ("b", "k2", 0.0, 1.0),
+                ("a", "k1", 0.0, 1.0),
+                ("c", "k3", 0.0, 1.0),
+            ]),
+            None,
+            Some("phone"),
+            1,
+        )
+        .unwrap();
+        let s = v.save(&reordered, Some(ORIGINAL), Some("tab"), 2).unwrap();
+        let c = s.conflict.unwrap();
+        assert_eq!(c.settings.len(), 1);
+        assert_eq!(c.settings[0].path, "items/order");
+        assert_eq!(
+            (
+                &c.settings[0].base,
+                &c.settings[0].theirs,
+                &c.settings[0].yours
+            ),
+            (
+                &json!(["a", "b", "c"]),
+                &json!(["b", "a", "c"]),
+                &json!(["c", "a", "b"])
+            )
+        );
+    }
+
+    #[test]
+    fn sounds_merge_by_id_in_any_order() {
+        let laid = |sounds: &[(&str, f64)]| {
+            let mut t = abc();
+            t["audio"] = sounds
+                .iter()
+                .map(|(id, at)| json!({ "id": id, "key": "k1", "in_s": 0.0, "out_s": 1.0, "at_s": at }))
+                .collect();
+            t
+        };
+        let mut v = Versions::begin(&laid(&[("s1", 0.0), ("s2", 1.0)]), 0);
+        v.save(&laid(&[("s2", 1.0), ("s1", 0.5)]), None, Some("phone"), 1)
+            .unwrap();
+        let s = v
+            .save(
+                &laid(&[("s1", 0.0), ("s2", 1.0), ("s3", 2.0)]),
+                Some(ORIGINAL),
+                Some("tab"),
+                2,
+            )
+            .unwrap();
+        assert!(s.conflict.is_none(), "{s:?}");
+        assert_eq!(
+            v.content_of(&v.head).unwrap(),
+            laid(&[("s2", 1.0), ("s1", 0.5), ("s3", 2.0)])
+        );
+        let head = v.head.clone();
+        v.save(
+            &laid(&[("s2", 1.0), ("s1", 0.75), ("s3", 2.0)]),
+            None,
+            Some("phone"),
+            3,
+        )
+        .unwrap();
+        let s = v
+            .save(
+                &laid(&[("s1", 0.25), ("s2", 1.0), ("s3", 2.0)]),
+                Some(&head),
+                Some("tab"),
+                4,
+            )
+            .unwrap();
+        assert_eq!(s.conflict.unwrap().settings[0].path, "audio/s1/at_s");
+    }
+
+    #[test]
+    fn a_save_gives_ids_to_items_without_and_keeps_them() {
+        let mut v = Versions::begin(&tl("A", &["x"]), 0);
+        let s = v.save(&tl("A", &["x", "y"]), None, Some("tab"), 1).unwrap();
+        let kept = v.content_of(&s.head).unwrap();
+        let given = ids(&kept);
+        assert_eq!(given.len(), 2);
+        assert!(
+            given
+                .iter()
+                .all(|id| id.len() == 36 && id.as_bytes()[14] == b'4'),
+            "{given:?}"
+        );
+        assert_ne!(given[0], given[1]);
+        // Sent again by a device that doesn't keep ids: the same version, the same ids.
+        let n = v.nodes.len();
+        let again = v
+            .save(&tl("A", &["x", "y"]), None, Some("phone"), 2)
+            .unwrap();
+        assert_eq!((again.head, v.nodes.len()), (s.head.clone(), n));
+        // An id given is kept; one used twice is given a new one the second time; one without takes the id of the
+        // item of its base it is the same as.
+        let mut sent = kept.clone();
+        sent["items"][1]["in_s"] = json!(0.5);
+        sent["items"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": given[1], "key": "z", "in_s": 0.0, "out_s": 1.0 }));
+        sent["items"][0].as_object_mut().unwrap().remove("id");
+        let after = with_ids(&sent, &[&kept]);
+        let now = ids(&after);
+        assert_eq!(
+            now[0], given[0],
+            "the same as its base's first, whose id nobody else uses"
+        );
+        assert_eq!(now[1], given[1]);
+        assert!(now[2] != given[0] && now[2] != given[1]);
+    }
+
+    #[test]
+    fn without_ids_the_storyline_is_one_setting() {
+        // Saved before ids were kept: the first version's items have none.
+        let mut v = Versions::begin(&tl("A", &["x", "y"]), 0);
+        let mut one = tl("A", &["x", "y"]);
+        one["items"][0]["in_s"] = json!(0.5);
+        v.save(&one, None, Some("phone"), 1).unwrap();
+        let mut two = tl("A", &["x", "y"]);
+        two["items"][1]["out_s"] = json!(0.5);
+        let s = v.save(&two, Some(ORIGINAL), Some("tab"), 2).unwrap();
+        let c = s.conflict.unwrap();
+        assert_eq!(c.settings.len(), 1);
+        assert_eq!(c.settings[0].path, "items");
+        // From then on the versions have ids; a save sent without them is still the whole storyline.
+        let mut v = Versions::begin(&abc(), 0);
+        v.save(
+            &cut(&[
+                ("a", "k1", 0.5, 1.0),
+                ("b", "k2", 0.0, 1.0),
+                ("c", "k3", 0.0, 1.0),
+            ]),
+            None,
+            Some("phone"),
+            1,
+        )
+        .unwrap();
+        let mut bare = abc();
+        bare["items"][1]["out_s"] = json!(0.5);
+        bare["items"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .for_each(|i| {
+                i.as_object_mut().unwrap().remove("id");
+            });
+        let s = v.save(&bare, Some(ORIGINAL), Some("tab"), 2).unwrap();
+        assert_eq!(s.conflict.unwrap().settings[0].path, "items");
+    }
+
     #[test]
     fn an_unchanged_save_from_an_older_version_undoes_nothing() {
         let mut v = Versions::begin(&tl("A", &[]), 0);
@@ -652,10 +1362,10 @@ mod tests {
         assert!(v.nodes.len() <= MAX_NODES);
         assert_eq!(v.node(&first).unwrap().label.as_deref(), Some("Rough cut"));
         let last = v.head.clone();
-        assert_eq!(v.checkout(&first).unwrap(), tl("A", &["a"]));
+        assert_eq!(plain(v.checkout(&first).unwrap()), tl("A", &["a"]));
         assert_eq!(v.head, first);
         assert_eq!(
-            v.content_of(&last).unwrap(),
+            plain(v.content_of(&last).unwrap()),
             tl("A", &["a", &(MAX_NODES + 19).to_string()])
         );
         assert!(v.save(&tl("B", &[]), Some("nowhere"), None, 0).is_none());

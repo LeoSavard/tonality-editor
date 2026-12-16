@@ -4,13 +4,15 @@
 // Node's own test runner: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { add, duration, locate, move, removeAt, split, starts, trim } from '../src/lib/modules/video/storyline.ts';
+import { add, duration, locate, move, removeAt, split, starts, trim, withIds } from '../src/lib/modules/video/storyline.ts';
 
 const empty = { id: 'p1', name: 'T', width: 1920, height: 1080, fps_num: 30, fps_den: 1, items: [], updated: 0 };
 const two = add(add(empty, 'a', 2), 'b', 1);
+/** Items less their ids, which are random. */
+const cuts = (t) => t.items.map(({ id, ...rest }) => rest);
 
 test('clips are added whole, in order, and the storyline is their lengths', () => {
-	assert.deepEqual(two.items, [{ key: 'a', in_s: 0, out_s: 2 }, { key: 'b', in_s: 0, out_s: 1 }]);
+	assert.deepEqual(cuts(two), [{ key: 'a', in_s: 0, out_s: 2 }, { key: 'b', in_s: 0, out_s: 1 }]);
 	assert.deepEqual(starts(two), [0, 2]);
 	assert.equal(duration(two), 3);
 	assert.equal(add(two, 'c', 1, 0).items[0].key, 'c');
@@ -42,8 +44,25 @@ test('a cut stays in its clip and a frame long at least', () => {
 
 test('an item splits at the playhead, not within a frame of a cut', () => {
 	const t = split(two, 0.5);
-	assert.deepEqual(t.items.slice(0, 2), [{ key: 'a', in_s: 0, out_s: 0.5 }, { key: 'a', in_s: 0.5, out_s: 2 }]);
+	assert.deepEqual(cuts(t).slice(0, 2), [{ key: 'a', in_s: 0, out_s: 0.5 }, { key: 'a', in_s: 0.5, out_s: 2 }]);
 	assert.equal(duration(t), 3);
 	assert.equal(split(two, 2.01), null);
 	assert.equal(split(two, 0.01), null);
+});
+
+test('each item has its own id, kept through its edits; the second half of a cut is a new item', () => {
+	const [a, b] = two.items.map((i) => i.id);
+	assert.match(a, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+	assert.notEqual(a, b);
+	assert.deepEqual(move(two, 1, 0).items.map((i) => i.id), [b, a]);
+	assert.equal(trim(two, 0, { in_s: 0.5 }, 2).items[0].id, a);
+	const halves = split(two, 0.5).items.map((i) => i.id);
+	assert.equal(halves[0], a);
+	assert.ok(halves[1] && halves[1] !== a && halves[1] !== b);
+	assert.equal(halves[2], b);
+	const old = { ...empty, items: [{ key: 'a', in_s: 0, out_s: 1 }, { id: 'kept', key: 'b', in_s: 0, out_s: 1 }], audio: [{ key: 'a', in_s: 0, out_s: 1, at_s: 0 }] };
+	const given = withIds(old);
+	assert.ok(given.items[0].id && given.audio[0].id);
+	assert.equal(given.items[1].id, 'kept');
+	assert.equal(withIds(given), given, 'where all have one, the timeline itself');
 });

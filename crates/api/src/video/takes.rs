@@ -27,6 +27,12 @@ use crate::App;
 /// The takes being developed now, by folder: a second develop of one waits for the first by being refused.
 static DEVELOPING: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
 
+/// Whether the take in `dir` is being developed now (a timeline's export waits for it).
+#[cfg(feature = "video-editor")]
+pub(crate) fn developing(dir: &FsPath) -> bool {
+    DEVELOPING.lock().unwrap().contains(dir)
+}
+
 /// A develop's size, and the film it writes.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]

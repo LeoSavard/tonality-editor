@@ -10,15 +10,37 @@
 type Grade = Record<string, unknown>;
 
 /** Mirrors `tonality_video::timeline::Item`: its keys are the prototype's, snake case. */
-/** `sound_apart`: its sound was separated into the timeline's `audio`, and its picture plays silent. */
-export type Item = { key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean };
+/** `id`: the item's own, made when it is (a UUID) and kept through its edits, so two saves are put together item by
+ *  item (docs/VIDEO.md, "A timeline's history"). `sound_apart`: its sound was separated into the timeline's `audio`,
+ *  and its picture plays silent. */
+export type Item = { id?: string; key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean };
 
 /** A clip's sound laid on the timeline on its own (`tonality_video::timeline::SeparatedSound`): kept here as the phone
- *  writes it; the page doesn't show or change it yet. */
-export type SeparatedSound = { key: string; in_s: number; out_s: number; at_s: number };
+ *  writes it; the page doesn't show or change it yet. `id` as an item's. */
+export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: number; at_s: number };
 
 /** Mirrors `tonality_video::timeline::Timeline`. */
 export type Timeline = { id: string; name: string; width: number; height: number; fps_num: number; fps_den: number; items: Item[]; audio?: SeparatedSound[]; updated: number };
+
+/** A new item's or sound's id: a random UUID (version 4), as the phone makes them; made by hand where the page isn't
+ *  served securely and `randomUUID` isn't offered. */
+export function newId(): string {
+	if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+	const b = globalThis.crypto.getRandomValues(new Uint8Array(16));
+	b[6] = (b[6] & 0x0f) | 0x40;
+	b[8] = (b[8] & 0x3f) | 0x80;
+	const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+	return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** `t` with an id on every item and sound (a timeline saved before ids were kept has none); `t` itself where all
+ *  have one. */
+export function withIds(t: Timeline): Timeline {
+	const lacking = t.items.some((it) => !it.id) || (t.audio ?? []).some((s) => !s.id);
+	if (!lacking) return t;
+	const audio = t.audio?.map((s) => (s.id ? s : { ...s, id: newId() }));
+	return { ...t, items: t.items.map((it) => (it.id ? it : { ...it, id: newId() })), ...(audio ? { audio } : {}) };
+}
 
 export const fps = (t: Timeline) => t.fps_num / Math.max(t.fps_den, 1);
 /** One frame of the timeline, seconds: the shortest a cut may be. */
@@ -47,10 +69,10 @@ export function locate(t: Timeline, time: number): { index: number; offset: numb
 	return null;
 }
 
-/** A clip added whole at `index` (the end if absent). */
+/** A clip added whole at `index` (the end if absent), a new item with its own id. */
 export function add(t: Timeline, key: string, clipDuration: number, index?: number): Timeline {
 	const items = [...t.items];
-	items.splice(Math.min(Math.max(0, index ?? items.length), items.length), 0, { key, in_s: 0, out_s: Math.max(clipDuration, frame(t)) });
+	items.splice(Math.min(Math.max(0, index ?? items.length), items.length), 0, { id: newId(), key, in_s: 0, out_s: Math.max(clipDuration, frame(t)) });
 	return { ...t, items };
 }
 
@@ -81,7 +103,8 @@ export function trim(t: Timeline, index: number, cut: { in_s?: number; out_s?: n
 	return { ...t, items };
 }
 
-/** The item at `time` cut in two there; `null` within a frame of a cut. */
+/** The item at `time` cut in two there: the first half keeps the item's id, the second is a new item with its own;
+ *  `null` within a frame of a cut. */
 export function split(t: Timeline, time: number): Timeline | null {
 	const at = locate(t, time);
 	if (!at) return null;
@@ -90,6 +113,6 @@ export function split(t: Timeline, time: number): Timeline | null {
 	if (at.offset < f || length(it) - at.offset < f) return null;
 	const items = [...t.items];
 	const cut = it.in_s + at.offset;
-	items.splice(at.index, 1, { ...it, out_s: cut }, { ...it, in_s: cut });
+	items.splice(at.index, 1, { ...it, out_s: cut }, { ...it, id: newId(), in_s: cut });
 	return { ...t, items };
 }

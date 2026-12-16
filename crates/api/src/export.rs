@@ -88,6 +88,19 @@ impl Job {
             .map(|e| (e.kind.clone(), e.data.clone()))
     }
 
+    /// The job's events after the first `after`: each kind and what it said (a job followed by another, as a
+    /// timeline's export follows a take's develop).
+    #[cfg(all(feature = "devices", feature = "video-editor"))]
+    pub(crate) fn since(&self, after: usize) -> Vec<(String, Value)> {
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .skip(after)
+            .map(|e| (e.kind.clone(), e.data.clone()))
+            .collect()
+    }
+
     /// What the job's `done` event said, once it has.
     pub(crate) fn done(&self) -> Option<Value> {
         self.events
@@ -427,6 +440,17 @@ async fn run(
 
 /// The worker's progress (ndjson: `stage`, `done`, `failed`) relayed into `job`, until its `done`, which is returned.
 pub(crate) async fn relay_progress(resp: reqwest::Response, job: &Job) -> Result<Value> {
+    relay_progress_within(resp, job, 0.0, 1.0).await
+}
+
+/// `relay_progress`, for a job of which the worker's part is one step: its `overall` is placed in the job's from
+/// `from`, over `share` of it.
+pub(crate) async fn relay_progress_within(
+    resp: reqwest::Response,
+    job: &Job,
+    from: f64,
+    share: f64,
+) -> Result<Value> {
     let mut stream = resp.bytes_stream();
     let mut buf = Vec::new();
     let mut done: Option<Value> = None;
@@ -436,10 +460,15 @@ pub(crate) async fn relay_progress(resp: reqwest::Response, job: &Job) -> Result
             let line: Vec<u8> = buf.drain(..=nl).collect();
             let v: Value = serde_json::from_slice(&line)?;
             match v["event"].as_str() {
-                Some("stage") => job.push(
-                    "progress",
-                    json!({ "stage": v["stage"], "overall": v["overall"] }),
-                ),
+                Some("stage") => {
+                    let overall = v["overall"]
+                        .as_f64()
+                        .map_or(v["overall"].clone(), |o| json!(from + share * o));
+                    job.push(
+                        "progress",
+                        json!({ "stage": v["stage"], "overall": overall }),
+                    )
+                }
                 Some("done") => done = Some(v),
                 Some("failed") => bail!("{}", v["message"].as_str().unwrap_or("render failed")),
                 _ => {}

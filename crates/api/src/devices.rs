@@ -627,6 +627,16 @@ pub async fn library_gate(req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
+/// Whether device `id` is still paired and may open the library: asked again while a long answer (the event stream)
+/// stays open, so a device removed or closed out stops hearing.
+#[cfg(feature = "video-editor")]
+pub(crate) async fn library_open(app: &App, id: &str) -> bool {
+    app.store
+        .get::<Device>(DEVICES, id)
+        .await
+        .is_some_and(|d| d.grants.iter().any(|g| g == LIBRARY))
+}
+
 /// `DELETE /api/devices/{id}` — a device of whoever is asking removed: its token stops working at once.
 pub async fn revoke(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     let Some(device) = app.store.get::<Device>(DEVICES, &id).await else {
@@ -758,6 +768,8 @@ pub async fn capabilities(
         "footage": crate::footage::capabilities(&app).await,
         // The phone's video work this server takes (module `video`); absent without it.
         "video": video_capabilities(&app),
+        // The event stream, in library mode (module `video-editor`); absent without it.
+        "events": events_capabilities(),
     }))
     .into_response()
 }
@@ -769,6 +781,16 @@ fn video_capabilities(app: &App) -> serde_json::Value {
 
 #[cfg(not(feature = "video"))]
 fn video_capabilities(_app: &App) -> serde_json::Value {
+    serde_json::Value::Null
+}
+
+#[cfg(feature = "video-editor")]
+fn events_capabilities() -> serde_json::Value {
+    crate::events::capabilities()
+}
+
+#[cfg(not(feature = "video-editor"))]
+fn events_capabilities() -> serde_json::Value {
     serde_json::Value::Null
 }
 

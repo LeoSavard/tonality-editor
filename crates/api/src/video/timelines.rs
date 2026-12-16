@@ -27,6 +27,9 @@ use super::Started;
 use super::versions::Versions;
 use crate::App;
 
+#[cfg(feature = "devices")]
+mod pending;
+
 /// The store's kind: each person's timelines, one record for each person (the store has no listing), by id.
 const TIMELINES: &str = "video-timelines";
 
@@ -140,6 +143,9 @@ pub async fn create(State(app): State<Arc<App>>, Json(body): Json<CreateBody>) -
             k
         })
         .await;
+    if made.is_ok() {
+        crate::events::timeline(&app, &t.id, super::versions::ORIGINAL, t.updated, false);
+    }
     match made {
         Ok(_) => (StatusCode::CREATED, Json(t)).into_response(),
         Err(e) => crate::internal(e),
@@ -172,11 +178,22 @@ pub async fn one(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respons
     };
     let head = versions_of(&app, &t).await.head;
     let clips = clips_of(&app, &t).await;
-    // The clips it names that this server doesn't hold (another device's, shared): their items keep `from`.
-    let missing = t.missing(|k| clips.contains_key(k));
+    // The clips it names that this server doesn't hold (another device's, shared): their items keep `from`. Those
+    // the device says are films of its takes filed here are `pending`, developed here as an export begins.
+    let mut missing = t.missing(|k| clips.contains_key(k));
+    #[cfg(feature = "devices")]
+    let pending: Vec<String> = pending::find(&app, &t, &missing)
+        .into_iter()
+        .map(|p| p.key)
+        .collect();
+    #[cfg(not(feature = "devices"))]
+    let pending: Vec<String> = Vec::new();
+    missing.retain(|k| !pending.contains(k));
     (
         [(header::ETAG, format!("\"{head}\""))],
-        Json(json!({ "timeline": t, "head": head, "clips": clips, "missing": missing })),
+        Json(
+            json!({ "timeline": t, "head": head, "clips": clips, "missing": missing, "pending": pending }),
+        ),
     )
         .into_response()
 }
@@ -260,7 +277,11 @@ pub async fn put(
         Err(e) => return crate::internal(e.into()),
     };
     t.updated = now;
-    match keep(&app, &t).await {
+    let kept = keep(&app, &t).await;
+    if kept.is_ok() {
+        crate::events::timeline(&app, &id, &saved.head, t.updated, false);
+    }
+    match kept {
         Ok(()) => answer(&t, &saved),
         Err(e) => crate::internal(e),
     }
@@ -330,7 +351,11 @@ pub async fn checkout(
         return (StatusCode::NOT_FOUND, "No such version.").into_response();
     };
     t.updated = now_ms();
-    match keep(&app, &t).await {
+    let kept = keep(&app, &t).await;
+    if kept.is_ok() {
+        crate::events::timeline(&app, &id, &body.node, t.updated, false);
+    }
+    match kept {
         Ok(()) => answer(
             &t,
             &super::versions::Saved {
@@ -389,7 +414,10 @@ pub async fn delete(State(app): State<Arc<App>>, Path(id): Path<String>) -> Resp
         .await;
     match done {
         Ok(_) if found => {
+            let last = app.store.get::<Versions>(VERSIONS, &versions_id(&id)).await;
             app.store.delete(VERSIONS, &versions_id(&id)).await;
+            let head = last.map_or_else(|| super::versions::ORIGINAL.into(), |v| v.head);
+            crate::events::timeline(&app, &id, &head, now_ms(), true);
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(_) => StatusCode::NOT_FOUND.into_response(),
@@ -433,6 +461,14 @@ async fn export_to(app: Arc<App>, id: String, body: axum::body::Bytes, files: &s
         let edit = super::resolved(&app, super::edit_of(&app, clip).await).await;
         edits.insert(key.clone(), edit);
     }
+    // Clips the device says are films of its takes filed here: each developed here first, in the same job.
+    #[cfg(feature = "devices")]
+    {
+        let pending = pending::find(&app, &t, &t.missing(|k| clips.contains_key(k)));
+        if !pending.is_empty() {
+            return respond(pending::start(&app, t, clips, edits, codec, files, pending));
+        }
+    }
     respond(start(&app, &t, &clips, &edits, codec, files))
 }
 
@@ -470,6 +506,44 @@ pub(crate) fn start(
     codec: Codec,
     files: &str,
 ) -> Result<Started, (StatusCode, String)> {
+    let body = prepare(app, t, clips, edits, codec)?;
+    let file = file_name(t, codec);
+    let job = app.jobs.start();
+    job.push("queued", json!({ "file": file }));
+    let download = format!("{files}/{}/file", job.id);
+    let (app2, job2) = (app.clone(), job.clone());
+    crate::person::spawn(async move {
+        let outcome = export_in(&app2, &job2, body, &download, 0.0).await;
+        if let Err(e) = outcome {
+            fail(&job2, &format!("{e:#}"), true);
+        }
+    });
+    Ok(Started {
+        job_id: job.id.clone(),
+        file,
+    })
+}
+
+/// Why an export can't be made of a timeline naming clips this server hasn't.
+fn not_here(missing: &[String]) -> (StatusCode, String) {
+    (
+        StatusCode::NOT_FOUND,
+        format!(
+            "This server hasn't the clips {}: send them from the device that holds them.",
+            missing.join(", ")
+        ),
+    )
+}
+
+/// What the worker is sent to export `t` (all but the job's id), each item's clip with `edits`' edit of it; or why it
+/// can't be exported.
+fn prepare(
+    app: &Arc<App>,
+    t: &Timeline,
+    clips: &BTreeMap<String, Clip>,
+    edits: &BTreeMap<String, ClipEdit>,
+    codec: Codec,
+) -> Result<serde_json::Value, (StatusCode, String)> {
     if let Some(refused) = super::unencodable(codec) {
         return Err(refused);
     }
@@ -482,13 +556,7 @@ pub(crate) fn start(
     // A shared timeline may name clips another device holds: kept in a save, not exportable until they are here.
     let missing = t.missing(|k| clips.contains_key(k));
     if !missing.is_empty() {
-        return Err((
-            StatusCode::NOT_FOUND,
-            format!(
-                "This server hasn't the clips {}: send them from the device that holds them.",
-                missing.join(", ")
-            ),
-        ));
+        return Err(not_here(&missing));
     }
     if let Err(e) = t.validate(|k| clips.get(k).map(|c| c.duration)) {
         return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")));
@@ -513,48 +581,45 @@ pub(crate) fn start(
             json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip) })
         })
         .collect();
-    let file = file_name(t, codec);
-    let job = app.jobs.start();
-    job.push("queued", json!({ "file": file }));
-    let body = json!({
-        "jobId": job.id, "fileName": file, "codec": codec, "timeline": t, "clips": sent, "audio": audio,
-    });
-    let download = format!("{files}/{}/file", job.id);
-    let (app2, job2, file2) = (app.clone(), job.clone(), file.clone());
-    crate::person::spawn(async move {
-        let outcome = async {
-            let resp = app2
-                .http
-                .post(app2.worker("/v1/video/timeline"))
-                .json(&body)
-                .send()
-                .await?;
-            if !resp.status().is_success() {
-                anyhow::bail!("{}", resp.text().await.unwrap_or_default());
-            }
-            let done = crate::export::relay_progress(resp, &job2).await?;
-            job2.push(
-                "done",
-                json!({
-                    "file": file2, "bytes": done["bytes"], "width": done["width"], "height": done["height"],
-                    "download": download,
-                }),
-            );
-            anyhow::Ok(())
-        }
-        .await;
-        if let Err(e) = outcome {
-            tracing::error!("timeline export {}: {e:#}", job2.id);
-            job2.push(
-                "failed",
-                json!({ "message": format!("{e:#}"), "retryable": true }),
-            );
-        }
-    });
-    Ok(Started {
-        job_id: job.id.clone(),
-        file,
-    })
+    Ok(json!({
+        "fileName": file_name(t, codec), "codec": codec, "timeline": t, "clips": sent, "audio": audio,
+    }))
+}
+
+/// The worker's export of `body` (as `prepare` makes it) in `job`, its progress from `from` of the job's on, then
+/// the film's `done`, fetched at `download`.
+async fn export_in(
+    app: &App,
+    job: &crate::export::Job,
+    mut body: serde_json::Value,
+    download: &str,
+    from: f64,
+) -> anyhow::Result<()> {
+    body["jobId"] = json!(job.id);
+    let resp = app
+        .http
+        .post(app.worker("/v1/video/timeline"))
+        .json(&body)
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        anyhow::bail!("{}", resp.text().await.unwrap_or_default());
+    }
+    let done = crate::export::relay_progress_within(resp, job, from, 1.0 - from).await?;
+    job.push(
+        "done",
+        json!({
+            "file": body["fileName"], "bytes": done["bytes"], "width": done["width"], "height": done["height"],
+            "download": download,
+        }),
+    );
+    Ok(())
+}
+
+/// `job` failed, saying why; `retryable` where asking again may answer otherwise.
+fn fail(job: &crate::export::Job, why: &str, retryable: bool) {
+    tracing::error!("timeline export {}: {why}", job.id);
+    job.push("failed", json!({ "message": why, "retryable": retryable }));
 }
 
 #[cfg(test)]
@@ -724,5 +789,85 @@ mod version_tests {
         assert_eq!(s, StatusCode::NO_CONTENT);
         let (s, _, _) = call(&r, "GET", &format!("{at}/history"), None, None).await;
         assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    /// A save from one editing session (`call`'s are all one).
+    async fn save_as(
+        r: &Router,
+        at: &str,
+        base: &str,
+        session: &str,
+        body: serde_json::Value,
+    ) -> serde_json::Value {
+        let req = Request::builder()
+            .method("PUT")
+            .uri(at)
+            .header("x-tonality-session", session)
+            .header(header::IF_MATCH, format!("\"{base}\""))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = r.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    /// Each item gets an id when saved; two devices trimming different clips from one version are put together,
+    /// and the same cut of one clip changed on both is a clash named by the item's id.
+    #[tokio::test]
+    async fn items_are_put_together_by_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        let r = Router::new()
+            .route("/t", post(create))
+            .route("/t/{id}", get(one).put(put))
+            .with_state(App::new(config).unwrap());
+        let (_, _, t) = call(&r, "POST", "/t", None, Some(json!({ "name": "Trip" }))).await;
+        let at = format!("/t/{}", t["id"].as_str().unwrap());
+        let (_, head, got) = call(&r, "GET", &at, None, None).await;
+        // Clips another device holds, so the save keeps them unchecked; sent without ids.
+        let mut two = got["timeline"].clone();
+        two["items"] = json!([
+            { "key": "a".repeat(40), "in_s": 0.0, "out_s": 2.0 },
+            { "key": "b".repeat(40), "in_s": 0.0, "out_s": 2.0 }
+        ]);
+        let (s, head, saved) = call(&r, "PUT", &at, head.as_deref(), Some(two)).await;
+        assert_eq!(s, StatusCode::OK, "{saved}");
+        let ids: Vec<String> = (0..2)
+            .map(|i| saved["items"][i]["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_ne!(ids[0], ids[1]);
+        let mut from = saved.clone();
+        for k in ["head", "merged", "forked", "conflict", "updated"] {
+            from.as_object_mut().unwrap().remove(k);
+        }
+        let mut phone = from.clone();
+        phone["items"][0]["in_s"] = json!(0.5);
+        let head = head.unwrap();
+        save_as(&r, &at, &head, "phone", phone).await;
+        let mut tab = from.clone();
+        tab["items"][1]["out_s"] = json!(1.5);
+        let both = save_as(&r, &at, &head, "tab", tab).await;
+        assert!(both["conflict"].is_null(), "{both}");
+        assert_eq!(
+            (&both["items"][0]["in_s"], &both["items"][1]["out_s"]),
+            (&json!(0.5), &json!(1.5))
+        );
+        assert_eq!(both["items"][0]["id"], ids[0].as_str());
+        // The same in point, set otherwise: a clash, by the item's id.
+        let mut late = from;
+        late["items"][0]["in_s"] = json!(0.25);
+        let clash = save_as(&r, &at, &head, "laptop", late).await;
+        assert_eq!(clash["forked"], true);
+        assert_eq!(
+            clash["conflict"]["settings"][0]["path"],
+            format!("items/{}/in_s", ids[0])
+        );
+        assert_eq!(clash["conflict"]["settings"][0]["theirs"], 0.5);
+        assert_eq!(clash["conflict"]["settings"][0]["yours"], 0.25);
     }
 }

@@ -5,17 +5,19 @@
 //! develop gives the same frame with no ffmpeg between. So the pipes change nothing, the frames come in order, and
 //! each is paired with its own gain and matrix.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tonality_capture::analysis;
 use tonality_capture::develop::{Chroma, Developer, Mosaic, Size};
 use tonality_capture::ffmpeg::{Codec, Tools};
 use tonality_capture::movie::{self, Options};
 use tonality_capture::synth::{self, Rate, Scene};
 use tonality_capture::take::{self, MosaicLayout, Take, btp2_pack};
-use tonality_capture::{analysis, gpu};
 use tonality_engine::Gpu;
 
-fn ready() -> Option<(Gpu, Tools)> {
+fn ready() -> Option<(common::Turn, Tools)> {
     let tools = match Tools::find(None) {
         Ok(t) => t,
         Err(e) => {
@@ -23,13 +25,7 @@ fn ready() -> Option<(Gpu, Tools)> {
             return None;
         }
     };
-    match gpu::open(std::env::var("TONALITY_CAPTURE_GPU").ok().as_deref()) {
-        Ok(g) => Some((g, tools)),
-        Err(e) => {
-            eprintln!("skipped, with no GPU: {e:#}");
-            None
-        }
-    }
+    Some((common::open()?, tools))
 }
 
 /// A folder of this test's own, emptied.

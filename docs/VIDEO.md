@@ -161,8 +161,8 @@ sides (dev/release-check, profile `video`).
 Module `video-editor` (step 6). A timeline is Tonalité NLE's project as its prototype kept it (tonality-nle's
 `crates/nle/src/project.rs`, whose only history is the prototype's commit, already in this repository's) and as the
 phone reads and writes it (`Cut/Project.swift`): `id`, `name`, `width`, `height`, `fps_num`, `fps_den`, `items` (each
-`key`, `in_s`, `out_s`, and `grade` where the phone gave the item one), `updated`, snake case, so a project moves
-between the phone and the server as it is. Its checks are the prototype's (`Timeline::validate`).
+its own `id` (see "A timeline's history"), `key`, `in_s`, `out_s`, and `grade` where the phone gave the item one),
+`updated`, snake case, so a project moves between the phone and the server as it is. Its checks are the prototype's (`Timeline::validate`).
 
 Each item is its clip used with the clip's own edit (angle, sound, grade, crop and straighten), cut by the item's in
 and out; an item's own `grade` is the grade there (`Item::edit`). The export (`/v1/video/timeline`, the worker's
@@ -182,13 +182,13 @@ api's `video/timelines.rs` the rest:
 |---|---|---|
 | GET | `/api/video/timelines` | The person's timelines, the last saved first: `id`, `name`, `width`, `height`, `fps`, `items`, `duration`, `updated`, `first` (the first clip's key, for a poster) |
 | POST | `/api/video/timelines` | `{ name }`: a new, empty timeline (4K, 60 fps, as the phone's). `201` |
-| GET | `/api/video/timelines/{id}` | The timeline, the version it is (`head`, and its `ETag`), and the clips it names, by key |
+| GET | `/api/video/timelines/{id}` | The timeline, the version it is (`head`, and its `ETag`), the clips it names, by key, and those it names that aren't here: `pending` (films of a device's takes filed here, developed here as an export begins) and `missing` (the rest), each a list of keys ("Shared timelines" below) |
 | PUT | `/api/video/timelines/{id}` | The timeline, checked against the clips here (`422` with the reason), kept and stamped as a version: made from the version `If-Match` names (the head without it), by the editing session `X-Tonality-Session`. Answered with the timeline kept and `head`, and `merged` or `forked` and `conflict` where the version it was made from had been moved past; `412` with `{ timeline, head }` where that version isn't kept |
 | GET | `/api/video/timelines/{id}/history` | Its versions, oldest first (`id`, `parent`, `merged`, `created`, `label`, and in brief `name`, `width`, `height`, `fps`, `items`, `duration`), and `head` |
 | POST | `/api/video/timelines/{id}/history/checkout` | `{ node }`: that version made current again, nothing removed; answered as a save |
 | PUT | `/api/video/timelines/{id}/history/{node}/label` | `{ label }`: a version named (`null`: unnamed); `204` |
 | DELETE | `/api/video/timelines/{id}` | `204`, its versions with it |
-| POST | `/api/video/timelines/{id}/export` | The export, each clip with the person's edit of it (a still's grade read from its sidecar): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline |
+| POST | `/api/video/timelines/{id}/export` | The export, each clip with the person's edit of it (a still's grade read from its sidecar): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
 | POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, timeline, clips }`, each item's clip with its edit as the item cuts it |
 
 A person's timelines are one record of the state directory's store (`video-timelines`, by person). The page is
@@ -196,19 +196,44 @@ A person's timelines are one record of the state directory's store (`video-timel
 by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_in_its_frame`, and
 `web/scripts/video-timeline-smoke.mjs` (dev/release-check, profile `video`): a timeline of the two films made,
 refused where a cut leaves its clip, reordered on its page, exported and fetched; the phone's project exported with
-its edits, a steadied one refused; the timeline deleted.
+its edits, a steadied one refused; the timeline deleted. `web/scripts/video-pending-smoke.mjs` (profile `video`, on the
+synthesized take): the phone's timeline naming its own film of the take, `pending`, developed and exported in one
+job, exported again by the phone by id, and a cut past the film refused.
 
 **Separated sound** (the owner's request, 2026-12-16: "the audio can be split from the clips and then lives in a second
 timeline, just for the audio"), as the phone writes it in its project:
 - An item's `sound_apart: true` (written only when true): its picture plays silent, its sound having been separated.
-- The timeline's `audio: [{ key, in_s, out_s, at_s }]`: a clip's sound cut by `in_s` and `out_s` in seconds of the
+- The timeline's `audio: [{ id, key, in_s, out_s, at_s }]`: a clip's sound cut by `in_s` and `out_s` in seconds of the
   clip, starting `at_s` seconds into the timeline. Any clip's, not only one the storyline holds; sounds may overlap
   (the lanes the phone stacks them in aren't kept). Each plays at its clip's own level and mute (`volume_db`,
   `muted`), and is cut at the storyline's end.
 - **Shared timelines** (every timeline is shared between the person's devices and the web): a save keeps items and
   sounds whose clip this server doesn't hold (another device's, not sent yet), checking their cut only where the clip
-  is here; `GET` names them in `missing`, and an export refuses them by name (`404`) until they are sent. A device says
-  where such a clip is from the item's `from`, the device's own field.
+  is here. A device says where such a clip is from in the item's `from`, the device's own field; the phone's
+  `from.take`, `{ day, take, size }` (`yyyy-mm-dd`, the take as the phone names it, `full` or `half`), says the clip is
+  its own develop of a take it has sent. `GET` names those whose take is filed here (a folder of the videos folder
+  with its `mosaic.json`, as footage files it) in `pending`: they need a develop here. The others are in `missing`, and
+  an export refuses them by name (`404`) until they are sent.
+- **Develop before export** (module `devices`, `video/timelines/pending.rs`): an export of a timeline with `pending`
+  clips is one job, polled as any export (and by the phone at `/api/device/video/jobs/{id}`). Each pending take is
+  developed here at its `size` as "A take's develop" does (AV1; into the take, or with footage in Immich into the
+  person's Immich; a develop of it already running is waited for), unless the take has a film of that size developed
+  here before (`developed.mp4` or `developed.mov`, `developed-half.*` at half size, in the take or in the person's
+  Immich), which is taken. Its progress is `{ stage: "develop", overall, clip }` (`clip` the device's key), over the
+  job's first half, shared between the takes developed; then the export's own stages over the rest. The export then
+  runs with each pending clip's key made the server's film's, in the copy exported only: the timeline kept still names
+  the device's film. The same mosaic developed here is as many frames as the device's film, but its length may round
+  otherwise: a cut past the film's end by up to two frames (or the 0.05 s a save allows) is brought to its end, and one
+  further fails the job (`The clip of take <take> (<day>), developed here, is 0.800 s long: the timeline cuts it from
+  0.000 s to 5.000 s.`, `retryable: false`). A develop that fails fails the job too (`The clip of take <take> (<day>)
+  couldn't be developed here: <why>`). Without pending clips the export is as it was.
+- **Changes arrive as events.** Each new head of a person's timeline (made, saved, merged or forked, a version made
+  current again, deleted) is an event on the person's stream (`crates/api/src/events.rs`): `GET /api/events` for the
+  browser, `GET /api/device/library/events` for a device in library mode, Server-Sent Events, resumable from the last
+  id heard (DEVICES.md, "The event stream"). `event: timeline`, `data: { id, head, updated, deleted, at }`. The
+  timeline page listens: a change from elsewhere (its `head` and `updated` not what the page shows) is fetched again
+  and shown, saying so; while the page has a change waiting or being saved it lets that save meet the other's and be
+  merged with it instead.
 - A timeline, its items and its sounds also keep the fields this server doesn't know (a device's own, as the phone's
   `from`), written back as they came.
 - Kept as they come by `GET`/`PUT` and the versions, checked as items are (a clip the server has, cut within it), and
@@ -221,20 +246,78 @@ timeline, just for the audio"), as the phone writes it in its project:
 its versions, one record of the store beside it (`video-timeline-versions`, by person and timeline;
 `api::video::versions`), as a photo's edit has them (DESIGN.md §4, "Edit history"):
 - The first version holds the whole timeline; each other only what differs from its parent, objects recursing and
-  the storyline replaced whole. What is versioned is the timeline less when it was saved.
+  the storyline replaced whole (a version stores it whole; merging goes by item, below). What is versioned is the
+  timeline less when it was saved.
 - One editing session's saves (`X-Tonality-Session`, a tab) within three minutes are one version, as a photo's
   checkpoints are; a named version, one with versions after it, or a merge is never folded into. A save that
   undoes its version back to its parent removes it. Past 300 versions, the oldest with nothing of its own (not the
   first, the current, a named one, a fork point or a merge's other side) is squashed into its only child.
 - A save made from a version someone else has since moved past (another tab, another device) is merged as a
   photo's edit is ("Merging"): what each side changed since their common ancestor is put together, setting by
-  setting — the name, the frame (width and height together), the rate, and the storyline as one. Both changing
-  one setting differently is a clash: the save is kept as its own branch and made current (`forked`), and
-  `conflict` lists the clash with its three values. A save sent again adds nothing.
+  setting — the name, the frame (width and height together), the rate, any other top-level field by its name — and
+  the storyline and the separated sounds entry by entry (below). Both changing one thing differently is a clash: the
+  save is kept as its own branch and made current (`forked`), nothing of the other side's put into it, and
+  `conflict` lists every clash with its three values. A save sent again adds nothing.
+- **Item ids** (2026-12-16, so two devices trimming different clips don't clash). Each item and each separated sound
+  has an `id`, a string of 1 to 64 bytes; a device makes a UUID (version 4, lowercase, as `crypto.randomUUID()` and
+  `UUID().uuidString.lowercased()` make it), and any such string is kept as given (one longer, or not a string, is
+  replaced):
+
+  ```json
+  { "id": "6f1c2a9e-3b7d-4e0a-9c55-0d8e4b1a7f20", "key": "<clip key>", "in_s": 0.5, "out_s": 2.0,
+    "grade": { … }, "sound_apart": true, "from": { … } }
+  { "id": "b2d4e6f8-1a3c-4e5f-8a9b-c0d1e2f3a4b5", "key": "<clip key>", "in_s": 0.5, "out_s": 1.5, "at_s": 2.25 }
+  ```
+
+  (an item, then a sound in `audio`; `grade`, `sound_apart` and the device's own fields as before). A device gives a
+  new item or sound its id when it makes it, keeps it through every edit (trim, move, grade, separating its sound),
+  and never reuses one: an item cut in two keeps its id on the first half, the second half being a new item with a
+  new id; a duplicated item gets a new id. Every save gives an id to an item or sound without one (or with one its list
+  used before it): the id of the entry of the version the save names (then the current one) that it is the same as
+  but for the id, where that id isn't otherwise used, so a device that doesn't keep ids doesn't change them; else a
+  new UUID. So every version saved from then on has ids, and every answer (`GET`, `PUT`) carries them: a device
+  should take them from the answer.
+- **Merging by id.** Where the save sent an id on every entry of a list, and the common ancestor and the current
+  version have one on every entry of it too, that list is put together entry by entry; where any of the three has an
+  entry without one (a version saved before ids were kept, a device that doesn't send them), the list is one setting,
+  replaced whole, as before (`conflict` path `items` or `audio`), ids given where there were none counting as no
+  change. Entry by entry, against the common ancestor:
+  - added on one side: kept, after the entry before it on that side (both sides adding after the same item: theirs
+    first, then this save's);
+  - removed on one side and left as it was on the other: removed; removed on one side and changed on the other: a
+    clash, `items/<id>` (the side that removed it has `null`);
+  - changed on both: put together field by field (`key`, `in_s`, `out_s`, `grade`, `sound_apart`, `at_s`, a
+    device's own fields, each whole), each field as the side that changed it has it; a field both changed
+    differently is a clash, `items/<id>/<field>` (`audio/<id>/<field>` for a sound);
+  - the order of the storyline, the order of the items all three still hold: the side's that changed it; both
+    changed it differently, a clash, `items/order`, its values each side's ids in order. A sound's place is its
+    `at_s`, so the order of `audio` is never a clash: a merge keeps the current version's, this save's new sounds
+    after it.
+- A clash's values are the clashing values: a field's three values, an item whole (`null` where removed), or the
+  three orders of ids. Two trims of one clip, from one version, by the phone and then a tab, and the tab's answer:
+
+  ```json
+  { "id": "p1765700000000", "name": "Walk", "items": [ … ], "head": "4f0c1d2e3a5b", "forked": true,
+    "conflict": { "base": "9a8b7c6d5e4f", "theirs": "1e2d3c4b5a69", "yours": "4f0c1d2e3a5b", "settings": [
+      { "path": "items/6f1c2a9e-3b7d-4e0a-9c55-0d8e4b1a7f20/in_s", "base": 0.0, "theirs": 0.5, "yours": 0.25 } ] } }
+  ```
+
+  Other paths: `{ "path": "items/<id>", "base": { "id": "<id>", "key": …, "in_s": 0.0, "out_s": 2.0 }, "theirs":
+  null, "yours": { "id": "<id>", "key": …, "in_s": 0.5, "out_s": 2.0 } }` (removed there, trimmed here);
+  `{ "path": "items/order", "base": ["a", "b", "c"], "theirs": ["b", "a", "c"], "yours": ["c", "a", "b"] }`;
+  `{ "path": "audio/<id>/at_s", "base": 0.0, "theirs": 0.75, "yours": 0.25 }`; and as before `name`, `size`,
+  `rate`, `items` and `audio` whole. Where nothing clashed the answer is `merged` (`{ node, from: [theirs, yours] }`),
+  its `items` the two put together.
 - The page names the version it edits from in `If-Match`, says what a save met (put together with another's
   change, or kept apart from it), and lists the versions under **History**: each one's time or name, its frame,
   rate, clips and length, with **Open** (made current again; what is waiting to be saved is saved first) and
-  **Name**.
+  **Name**. It gives a new item its id when it adds it (and the second half of a cut its own), gives ids to a
+  timeline that has none when it opens it, and names a clash by the clip it is about ("the in point of the clip
+  “IMG_1.MOV”").
+- Tests: `versions`' unit tests (two trims of different clips put together, one field changed on both a clash,
+  removed against trimmed a clash, an insert on one side and a reorder on the other, the order changed on both,
+  sounds by id, ids given on save, a list without ids one setting), `timelines`' `items_are_put_together_by_id`
+  through the API, and `video-timeline-smoke.mjs`, two sessions trimming different clips of one version.
 
 ## Steadying
 

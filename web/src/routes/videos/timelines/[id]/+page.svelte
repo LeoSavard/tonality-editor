@@ -73,7 +73,7 @@ apart from it where both changed the same thing. -->
 	onMount(async () => {
 		try {
 			const r = await tl.get(id);
-			timeline = r.timeline;
+			timeline = tl.withIds(r.timeline);
 			head = r.head;
 			clips = r.clips;
 			time = r.timeline.items[0]?.in_s ?? 0;
@@ -81,12 +81,43 @@ apart from it where both changed the same thing. -->
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
+		stopHearing = tl.changes(heard);
 	});
 	onDestroy(() => {
 		timers.forEach(clearTimeout);
 		clearTimeout(saveTimer);
 		stopFollowing?.();
+		stopHearing?.();
 	});
+
+	// ---------- another tab or device's change, heard: the timeline fetched again. Not while this page has a change
+	// waiting or going out: its save meets the other's and is put together with it. Its own saves, heard back, are
+	// the version and time it already shows.
+	let stopHearing: (() => void) | undefined;
+	function busy() {
+		return saveTimer !== undefined || saving;
+	}
+	async function heard(e: tl.Changed | null) {
+		if (!timeline || (e && e.id !== id) || busy()) return;
+		if (e?.deleted) {
+			error = 'This timeline was deleted elsewhere.';
+			return;
+		}
+		if (e && e.head === head && e.updated === timeline.updated) return;
+		try {
+			const r = await tl.get(id);
+			if (busy()) return;
+			timeline = r.timeline;
+			head = r.head;
+			clips = { ...clips, ...r.clips };
+			if (sel >= r.timeline.items.length) sel = 0;
+			knowAll(r.timeline);
+			if (e) notice = 'Changed elsewhere: this is the latest.';
+			if (versions) loadVersions();
+		} catch {
+			/* Gone meanwhile: the next event says so. */
+		}
+	}
 
 	// ---------- keeping the timeline: each change, a moment after the last
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -117,7 +148,7 @@ apart from it where both changed the same thing. -->
 			const r = await tl.saveVersion(sent, head, session);
 			if (r.stale) {
 				// Made from a version no longer there: the timeline as it stands, said so.
-				timeline = r.timeline;
+				timeline = tl.withIds(r.timeline);
 				head = r.head;
 				knowAll(r.timeline);
 				notice = 'This timeline was changed elsewhere from a version no longer kept, so it now shows the latest; the change just made here was not kept.';
@@ -133,7 +164,7 @@ apart from it where both changed the same thing. -->
 				// what the other side did and is put together with it again.
 				else if (s.merged) head = s.merged.from[1];
 				if (s.forked && s.conflict) {
-					const what = s.conflict.settings.map((c) => CHANGED[c.path] ?? c.path).join(', ');
+					const what = [...new Set(s.conflict.settings.map((c) => clashed(c.path)))].join(', ');
 					notice = `Also changed elsewhere, in the same place (${what}): this tab's version is current, the other is in History.`;
 				} else if (s.merged) notice = 'Also changed elsewhere: those changes were added to this one.';
 			}
@@ -146,7 +177,20 @@ apart from it where both changed the same thing. -->
 	}
 
 	/** What a clash's setting is called here. */
-	const CHANGED: Record<string, string> = { name: 'the name', size: 'the frame', rate: 'the rate', items: 'the storyline', audio: 'the separated sound' };
+	const CHANGED: Record<string, string> = { name: 'the name', size: 'the frame', rate: 'the rate', items: 'the storyline', audio: 'the separated sound', 'items/order': 'the storyline’s order' };
+	/** What an item's or a sound's clashing field is called here. */
+	const FIELDS: Record<string, string> = { in_s: 'in point', out_s: 'out point', at_s: 'place', key: 'clip', grade: 'grade', sound_apart: 'sound' };
+	/** A clash said: a setting (`name`, `items`), the storyline's order (`items/order`), an item or sound removed on one
+	 *  side and changed on the other (`items/<id>`), or one of its fields changed on both (`items/<id>/in_s`). */
+	function clashed(path: string): string {
+		if (CHANGED[path]) return CHANGED[path];
+		const [list, entry, field] = path.split('/');
+		if (list !== 'items' && list !== 'audio') return path;
+		const found = list === 'items' ? timeline?.items.find((i) => i.id === entry) : timeline?.audio?.find((s) => s.id === entry);
+		const name = found ? clips[found.key]?.name : undefined;
+		const what = list === 'items' ? (name ? `the clip “${name}”` : 'a clip') : name ? `the sound of “${name}”` : 'a separated sound';
+		return field ? `the ${FIELDS[field] ?? field} of ${what}` : `${what}, removed on one side`;
+	}
 
 	// ---------- the versions
 	async function loadVersions() {
@@ -165,7 +209,7 @@ apart from it where both changed the same thing. -->
 		}
 		try {
 			const s = await tl.checkout(id, node);
-			timeline = s.timeline;
+			timeline = tl.withIds(s.timeline);
 			head = s.head;
 			sel = 0;
 			time = s.timeline.items[0]?.in_s ?? 0;
