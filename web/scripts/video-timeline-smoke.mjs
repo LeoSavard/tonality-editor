@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Timelines (module `video-editor`, docs/VIDEO.md, "Timelines"): a timeline of two films made, refused where a cut
-// leaves its clip, its storyline reordered on its page, exported at its frame and rate and fetched by ranges; then the
+// leaves its clip, its storyline reordered on its page, trimmed from one version by two devices at once (different
+// clips put together, the same cut a clash), exported at its frame and rate and fetched by ranges; then the
 // phone exports the same project with its own edits (a steadied one refused without `video-steady`), and the timeline
 // is deleted.
 //
@@ -68,6 +69,23 @@ try {
 } finally {
 	await browser.close();
 }
+
+// ---------- two devices at once: trims of different clips put together, item by item
+const now = await (await fetch(`${base}/api/video/timelines/${t.id}`)).json();
+const ids = now.timeline.items.map((it) => it.id);
+check(ids.length === 2 && ids.every((id) => typeof id === 'string' && id) && ids[0] !== ids[1], 'each item has its own id');
+const from = now.head;
+const saveAs = async (session, cut) => {
+	const items = now.timeline.items.map((it, i) => (cut[i] ? { ...it, ...cut[i] } : it));
+	const r = await fetch(`${base}/api/video/timelines/${t.id}`, { method: 'PUT', headers: { ...json, 'if-match': `"${from}"`, 'x-tonality-session': session }, body: JSON.stringify({ ...now.timeline, items }) });
+	return r.json();
+};
+await saveAs('smoke-phone', { 0: { out_s: 0.75 } });
+const both = await saveAs('smoke-tab', { 1: { in_s: 0.75 } });
+check(!both.conflict && both.merged && both.items[0].out_s === 0.75 && both.items[1].in_s === 0.75 && both.items[1].id === ids[1], 'two devices trimming different clips from one version are put together');
+const clash = await saveAs('smoke-laptop', { 1: { in_s: 0.6 } });
+const said = clash.conflict?.settings ?? [];
+check(clash.forked && said.length === 1 && said[0].path === `items/${ids[1]}/in_s` && said[0].theirs === 0.75 && said[0].yours === 0.6, 'the same cut changed on both is a clash named by the item');
 
 // ---------- the export
 const started = await fetch(`${base}/api/video/timelines/${t.id}/export`, { method: 'POST' });
