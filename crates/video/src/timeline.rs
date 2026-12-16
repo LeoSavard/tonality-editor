@@ -253,6 +253,140 @@ impl Timeline {
     }
 }
 
+/// What changed from `a` to `b`, as a version's name in the timeline's history (docs/VIDEO.md, "A timeline's
+/// history"): the first two things, in the words Tonalité for iPhone uses (`TimelineStep.summary` in
+/// `TimelineHistory.swift`), so a version reads the same on the phone and in a browser: "Clip 2 trimmed",
+/// "Clip added", "Clips moved", "Clip 1 cut in two", "Renamed “Walk”". "Changed" where none of those says it.
+pub fn summary(a: &Timeline, b: &Timeline) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let (n, m) = (a.items.len(), b.items.len());
+    if !a
+        .items
+        .iter()
+        .map(|i| &i.key)
+        .eq(b.items.iter().map(|i| &i.key))
+    {
+        if m == n + 1
+            && let Some(i) = cut_in_two(a, b)
+        {
+            parts.push(format!("Clip {} cut in two", i + 1));
+        } else if m > n {
+            parts.push(if m - n == 1 {
+                "Clip added".into()
+            } else {
+                format!("{} clips added", m - n)
+            });
+        } else if m < n {
+            parts.push(if n - m == 1 {
+                "Clip removed".into()
+            } else {
+                format!("{} clips removed", n - m)
+            });
+        } else {
+            parts.push("Clips moved".into());
+        }
+    } else {
+        let pairs = || a.items.iter().zip(&b.items).enumerate();
+        let trimmed: Vec<usize> = pairs()
+            .filter(|(_, (x, y))| x.in_s != y.in_s || x.out_s != y.out_s)
+            .map(|(i, _)| i)
+            .collect();
+        match trimmed.as_slice() {
+            [] => {}
+            [i] => parts.push(format!("Clip {} trimmed", i + 1)),
+            _ => parts.push("Clips trimmed".into()),
+        }
+        for (i, (x, y)) in pairs() {
+            if x.sound_apart != y.sound_apart {
+                parts.push(if y.sound_apart {
+                    format!("Clip {}'s sound separated", i + 1)
+                } else {
+                    format!("Clip {}'s sound brought back", i + 1)
+                });
+            }
+        }
+    }
+    // A sound's length, as the phone's `duration`: its cut, unclamped.
+    let length = |s: &SeparatedSound| s.out_s - s.in_s;
+    if a.audio.len() > b.audio.len() {
+        if !parts.iter().any(|p| p.contains("sound")) {
+            parts.push("Sound removed".into());
+        }
+    } else if a.audio.len() == b.audio.len() {
+        let mut pairs = a.audio.iter().zip(&b.audio);
+        if pairs
+            .clone()
+            .any(|(x, y)| x.at_s != y.at_s && length(x) == length(y))
+        {
+            parts.push("Sound moved".into());
+        }
+        if pairs.any(|(x, y)| x.in_s != y.in_s || x.out_s != y.out_s) {
+            parts.push("Sound trimmed".into());
+        }
+    }
+    if a.name != b.name {
+        parts.push(format!("Renamed “{}”", b.name));
+    }
+    if a.width != b.width || a.height != b.height {
+        parts.push(format!("Frame {} × {}", b.width, b.height));
+    }
+    if a.fps_num != b.fps_num || a.fps_den != b.fps_den {
+        parts.push(format!("Frame rate {}", formatted(b.fps())));
+    }
+    if a.other.get("encoding") != b.other.get("encoding") {
+        parts.push("Export settings".into());
+    }
+    if parts.is_empty() {
+        "Changed".into()
+    } else {
+        parts.truncate(2);
+        parts.join(" · ")
+    }
+}
+
+/// The clip of `a` that `b` has in two, back to back, if one is (the phone's `cutInTwo`). Items are compared but for
+/// their ids: the first half keeps the clip's, the second takes a new one.
+fn cut_in_two(a: &Timeline, b: &Timeline) -> Option<usize> {
+    let same = |x: &Item, y: &Item| {
+        x.key == y.key
+            && x.in_s == y.in_s
+            && x.out_s == y.out_s
+            && x.grade == y.grade
+            && x.sound_apart == y.sound_apart
+            && x.other == y.other
+    };
+    let mut i = 0;
+    while i < a.items.len() && b.items.get(i).is_some_and(|y| same(&a.items[i], y)) {
+        i += 1;
+    }
+    let (whole, first, second) = (a.items.get(i)?, b.items.get(i)?, b.items.get(i + 1)?);
+    let joined = first.key == whole.key
+        && second.key == whole.key
+        && first.in_s == whole.in_s
+        && second.out_s == whole.out_s;
+    (joined && (first.out_s - second.in_s).abs() < 1e-6).then_some(i)
+}
+
+/// A number as the phone's `formatted()` writes it in English: at most six decimals, none trailing, thousands
+/// grouped by commas (30 → "30", 29.97 → "29.97", 30000/1001 → "29.97003").
+fn formatted(x: f64) -> String {
+    let s = format!("{x:.6}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    let (whole, fraction) = s.split_once('.').map_or((s, None), |(w, f)| (w, Some(f)));
+    let (sign, digits) = whole.strip_prefix('-').map_or(("", whole), |d| ("-", d));
+    let mut grouped = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    match fraction {
+        Some(f) => format!("{sign}{grouped}.{f}"),
+        None => format!("{sign}{grouped}"),
+    }
+}
+
 /// `size` scaled to fit inside `frame`, its shape kept, even both ways (what YUV 4:2:0 asks).
 pub fn fit_inside(size: [u32; 2], frame: [u32; 2]) -> [u32; 2] {
     let scale = (f64::from(frame[0]) / f64::from(size[0].max(1)))
@@ -700,5 +834,243 @@ mod tests {
         assert!(gone.validate_held(lengths).is_ok(), "kept in a save");
         assert_eq!(gone.missing(|k| lengths(k).is_some()), ["c"]);
         assert!(t.missing(|k| lengths(k).is_some()).is_empty());
+    }
+
+    /// A timeline of clips, each `(key, length)`, cut whole, each item with its own id; at 30 frames a second.
+    fn walk(clips: &[(&str, f64)]) -> Timeline {
+        let mut t = Timeline::create("Walk", 1);
+        t.fps_num = 30;
+        for (k, d) in clips {
+            add(&mut t, k, *d);
+        }
+        t
+    }
+
+    /// A clip added at the end, whole (the phone's `Project.add`).
+    fn add(t: &mut Timeline, key: &str, duration: f64) {
+        let id = format!("id-{key}-{}", t.items.len());
+        t.items.push(Item {
+            id: Some(id),
+            key: key.into(),
+            in_s: 0.0,
+            out_s: duration,
+            grade: None,
+            sound_apart: false,
+            other: Default::default(),
+        });
+    }
+
+    /// The storyline cut at `at` seconds of the timeline (the phone's `Project.split`): the item there in two, the
+    /// first half keeping its id, the second with a new one.
+    fn split(t: &mut Timeline, at: f64) {
+        let mut start = 0.0;
+        for i in 0..t.items.len() {
+            let d = t.items[i].duration();
+            if at > start && at < start + d {
+                let mut second = t.items[i].clone();
+                second.id = Some("id-second-half".into());
+                second.in_s = t.items[i].in_s + (at - start);
+                t.items[i].out_s = second.in_s;
+                t.items.insert(i + 1, second);
+                return;
+            }
+            start += d;
+        }
+    }
+
+    /// An item's sound laid on its own at the timeline's second track (the phone's `Project.separateSound`).
+    fn separate(t: &mut Timeline, i: usize) {
+        let at_s: f64 = t.items[..i].iter().map(Item::duration).sum();
+        let it = &mut t.items[i];
+        it.sound_apart = true;
+        t.audio.push(SeparatedSound {
+            id: Some(format!("sound-{i}")),
+            key: it.key.clone(),
+            in_s: it.in_s,
+            out_s: it.out_s,
+            at_s,
+            other: Default::default(),
+        });
+    }
+
+    /// The phone's test (`aTimelinesTrimsFoldAndItsStepsAreNamed`): each step named as the phone names it.
+    #[test]
+    fn a_timelines_steps_are_named_as_the_phone_names_them() {
+        let p0 = walk(&[("a", 10.0), ("b", 6.0)]);
+        // Trimming clip 1 three times, then clip 2: two steps.
+        let mut p1 = p0.clone();
+        for out in [9.0, 8.0, 7.0] {
+            p1.items[0].out_s = out;
+        }
+        let mut p = p1.clone();
+        p.items[1].in_s = 1.0;
+        assert_eq!(
+            [summary(&p0, &p1), summary(&p1, &p)],
+            ["Clip 1 trimmed", "Clip 2 trimmed"]
+        );
+
+        let mut q = p.clone();
+        add(&mut q, "c", 3.0);
+        assert_eq!(summary(&p, &q), "Clip added");
+        let mut r = q.clone();
+        let moved = r.items.remove(2);
+        r.items.insert(0, moved);
+        assert_eq!(summary(&q, &r), "Clips moved");
+        let mut t = q.clone();
+        split(&mut t, 2.0);
+        assert_eq!(summary(&q, &t), "Clip 1 cut in two");
+        let mut u = q.clone();
+        separate(&mut u, 1);
+        assert_eq!(summary(&q, &u), "Clip 2's sound separated");
+        u.name = "Walk, cut".into();
+        assert_eq!(
+            summary(&q, &u),
+            "Clip 2's sound separated · Renamed “Walk, cut”"
+        );
+    }
+
+    /// The storyline's words: clips added, removed, moved, cut in two, trimmed, their sound apart or back.
+    #[test]
+    fn the_storylines_changes_have_their_words() {
+        let a = walk(&[("a", 4.0), ("b", 4.0), ("c", 4.0)]);
+        let mut more = a.clone();
+        add(&mut more, "d", 1.0);
+        add(&mut more, "e", 1.0);
+        assert_eq!(summary(&a, &more), "2 clips added");
+        assert_eq!(summary(&more, &a), "2 clips removed");
+        let mut less = a.clone();
+        less.items.remove(1);
+        assert_eq!(summary(&a, &less), "Clip removed");
+        // The same clips, another order, though one of them was trimmed too.
+        let mut moved = a.clone();
+        moved.items.swap(0, 2);
+        moved.items[1].out_s = 3.0;
+        assert_eq!(summary(&a, &moved), "Clips moved");
+        // One clip twice over is a clip added, not moved.
+        let mut twice = a.clone();
+        let again = twice.items[1].clone();
+        twice.items.insert(2, again);
+        assert_eq!(summary(&a, &twice), "Clip added");
+
+        // Cut in two: back to back, each half of the whole; ids aside.
+        let mut cut = a.clone();
+        split(&mut cut, 6.0);
+        assert_eq!(cut.items[1].id, a.items[1].id);
+        assert_ne!(cut.items[2].id, a.items[1].id);
+        assert_eq!(summary(&a, &cut), "Clip 2 cut in two");
+        let mut renumbered = cut.clone();
+        renumbered.items[0].id = Some("another".into());
+        assert_eq!(
+            summary(&a, &renumbered),
+            "Clip 2 cut in two",
+            "an item is the same but for its id"
+        );
+        let mut gap = cut.clone();
+        gap.items[2].in_s += 0.5;
+        assert_eq!(summary(&a, &gap), "Clip added", "not back to back");
+        let mut short = cut.clone();
+        short.items[2].out_s -= 0.5;
+        assert_eq!(summary(&a, &short), "Clip added", "not the whole clip");
+        let mut graded = cut.clone();
+        graded.items[0]
+            .other
+            .insert("from".into(), serde_json::json!({ "device": "iPhone" }));
+        assert_eq!(
+            summary(&a, &graded),
+            "Clip added",
+            "a clip before it changed too"
+        );
+
+        let mut trimmed = a.clone();
+        trimmed.items[2].in_s = 1.0;
+        assert_eq!(summary(&a, &trimmed), "Clip 3 trimmed");
+        trimmed.items[0].out_s = 3.0;
+        assert_eq!(summary(&a, &trimmed), "Clips trimmed");
+
+        let mut apart = a.clone();
+        separate(&mut apart, 0);
+        separate(&mut apart, 2);
+        assert_eq!(
+            summary(&a, &apart),
+            "Clip 1's sound separated · Clip 3's sound separated"
+        );
+        let mut back = apart.clone();
+        back.items[0].sound_apart = false;
+        back.audio.remove(0);
+        assert_eq!(
+            summary(&apart, &back),
+            "Clip 1's sound brought back",
+            "the sound that went with it isn't said again"
+        );
+    }
+
+    /// The sounds' words, and the timeline's own: its name, frame, rate and export settings; two at most, and
+    /// "Changed" where nothing else says it.
+    #[test]
+    fn the_sounds_and_settings_have_their_words() {
+        let mut a = walk(&[("a", 4.0), ("b", 4.0)]);
+        separate(&mut a, 0);
+        separate(&mut a, 1);
+        let mut gone = a.clone();
+        gone.audio.remove(1);
+        assert_eq!(summary(&a, &gone), "Sound removed");
+        let mut moved = a.clone();
+        moved.audio[1].at_s = 6.0;
+        assert_eq!(summary(&a, &moved), "Sound moved");
+        let mut trimmed = a.clone();
+        trimmed.audio[0].out_s = 3.0;
+        assert_eq!(summary(&a, &trimmed), "Sound trimmed");
+        // Moved by its start being trimmed: trimmed, not moved, its length being another.
+        trimmed.audio[1].at_s = 5.0;
+        trimmed.audio[1].in_s = 1.0;
+        assert_eq!(summary(&a, &trimmed), "Sound trimmed");
+        // Moved and trimmed, each sound one way.
+        moved.audio[0].in_s = 0.5;
+        assert_eq!(summary(&a, &moved), "Sound moved · Sound trimmed");
+
+        let b = walk(&[("a", 4.0)]);
+        let mut framed = b.clone();
+        (framed.width, framed.height) = (1920, 1080);
+        assert_eq!(summary(&b, &framed), "Frame 1920 × 1080");
+        let mut rated = b.clone();
+        (rated.fps_num, rated.fps_den) = (2997, 100);
+        assert_eq!(summary(&b, &rated), "Frame rate 29.97");
+        assert_eq!(summary(&rated, &b), "Frame rate 30");
+        (rated.fps_num, rated.fps_den) = (60, 2);
+        assert_eq!(
+            summary(&b, &rated),
+            "Frame rate 30",
+            "the same rate, written otherwise"
+        );
+        let mut encoded = b.clone();
+        encoded
+            .other
+            .insert("encoding".into(), serde_json::json!({ "codec": "hevc" }));
+        assert_eq!(summary(&b, &encoded), "Export settings");
+        let mut reencoded = encoded.clone();
+        reencoded.other["encoding"]["codec"] = "av1".into();
+        assert_eq!(summary(&encoded, &reencoded), "Export settings");
+        let mut many = b.clone();
+        many.name = "Trip".into();
+        (many.width, many.height) = (1080, 1920);
+        many.other.insert("encoding".into(), serde_json::json!({}));
+        assert_eq!(summary(&b, &many), "Renamed “Trip” · Frame 1080 × 1920");
+
+        let mut graded = b.clone();
+        graded.items[0].grade = Some(EditParams::default());
+        assert_eq!(summary(&b, &graded), "Changed");
+        assert_eq!(summary(&b, &b), "Changed");
+    }
+
+    /// Numbers as the phone's `formatted()` writes them.
+    #[test]
+    fn numbers_are_written_as_the_phone_writes_them() {
+        assert_eq!(formatted(30.0), "30");
+        assert_eq!(formatted(29.97), "29.97");
+        assert_eq!(formatted(30000.0 / 1001.0), "29.97003");
+        assert_eq!(formatted(24000.0 / 1001.0), "23.976024");
+        assert_eq!(formatted(0.5), "0.5");
+        assert_eq!(formatted(1000.0), "1,000");
+        assert_eq!(formatted(1234567.25), "1,234,567.25");
     }
 }
