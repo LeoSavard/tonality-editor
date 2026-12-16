@@ -1031,6 +1031,21 @@ pub mod device {
                 clips.insert(key.clone(), c);
             }
         }
+        // Clips the phone says are films of its takes filed here: each developed here first, in the same job, as an
+        // export by id does.
+        let missing = body.project.missing(|k| clips.contains_key(k));
+        let pending = super::timelines::pending::find(&app, &body.project, &missing);
+        if !pending.is_empty() {
+            return super::timelines::respond(super::timelines::pending::start(
+                &app,
+                body.project,
+                clips,
+                edits,
+                body.codec,
+                "/api/device/video/jobs",
+                pending,
+            ));
+        }
         super::timelines::respond(super::timelines::start(
             &app,
             &body.project,

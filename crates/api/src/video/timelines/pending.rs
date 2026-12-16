@@ -41,7 +41,7 @@ struct FromTake {
 }
 
 /// A clip a timeline names that waits on a develop here.
-pub(super) struct Pending {
+pub(crate) struct Pending {
     /// The key of the device's film, as the timeline names it.
     pub key: String,
     day: String,
@@ -64,7 +64,7 @@ fn from_take(other: &serde_json::Map<String, serde_json::Value>) -> Option<FromT
 
 /// Of the clips `missing` names, those whose item or sound says they are films of a take filed here, each once, in
 /// the timeline's order.
-pub(super) fn find(app: &App, t: &Timeline, missing: &[String]) -> Vec<Pending> {
+pub(crate) fn find(app: &App, t: &Timeline, missing: &[String]) -> Vec<Pending> {
     let named = t
         .items
         .iter()
@@ -97,7 +97,7 @@ pub(super) fn find(app: &App, t: &Timeline, missing: &[String]) -> Vec<Pending> 
 /// The export of `t`, whose `pending` clips are developed first, as one job: refused at once where `super::start`
 /// would be (a clip neither here nor pending, an encoder this server hasn't, no items), else `202`; a develop that
 /// fails, or a film developed here too short for its cut, fails the job saying which clip and why.
-pub(super) fn start(
+pub(crate) fn start(
     app: &Arc<App>,
     t: Timeline,
     mut clips: BTreeMap<String, Clip>,
