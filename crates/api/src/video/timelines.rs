@@ -402,6 +402,22 @@ pub async fn export(
     Path(id): Path<String>,
     body: axum::body::Bytes,
 ) -> Response {
+    export_to(app, id, body, "/api/video/renders").await
+}
+
+/// `POST /api/device/library/video/timelines/{id}/export`: `export`, for a device in library mode, its job polled
+/// as the device's other video jobs are (`/api/device/video/jobs/{id}`, the film at `…/file`): the saved timeline
+/// exported without the device sending it again.
+#[cfg(feature = "devices")]
+pub async fn export_for_device(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    export_to(app, id, body, "/api/device/video/jobs").await
+}
+
+async fn export_to(app: Arc<App>, id: String, body: axum::body::Bytes, files: &str) -> Response {
     let codec = match super::encoding(&body) {
         Ok(c) => c,
         Err(refused) => return refused.into_response(),
@@ -415,7 +431,7 @@ pub async fn export(
         let edit = super::resolved(&app, super::edit_of(&app, clip).await).await;
         edits.insert(key.clone(), edit);
     }
-    respond(start(&app, &t, &clips, &edits, codec, "/api/video/renders"))
+    respond(start(&app, &t, &clips, &edits, codec, files))
 }
 
 pub(crate) fn respond(started: Result<Started, (StatusCode, String)>) -> Response {

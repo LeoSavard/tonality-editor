@@ -1609,6 +1609,10 @@ fn device_library() -> Router<Arc<App>> {
         .route(
             &format!("{AT}/video/timelines/{{id}}/history/{{node}}/label"),
             axum::routing::put(video::timelines::label),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/export"),
+            post(video::timelines::export_for_device),
         );
     r.route_layer(axum::middleware::from_fn(devices::library_gate))
 }

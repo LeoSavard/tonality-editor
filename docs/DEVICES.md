@@ -67,6 +67,7 @@ grant, behind the token as everything under the prefix.
 | GET, POST | `/api/device/library/video/timelines` | `/api/video/timelines` (module `video-editor`): the person's timelines, one made |
 | GET, PUT, DELETE | `/api/device/library/video/timelines/{id}` | `/api/video/timelines/{id}`: its version as `head` and `ETag`; a save names the version it was made from (`If-Match`) and its session (`X-Tonality-Session`), and one from a version since moved past is merged, or kept apart with its clash (VIDEO.md, "A timeline's history") |
 | GET, POST, PUT | `/api/device/library/video/timelines/{id}/history`, `…/history/checkout`, `…/history/{node}/label` | its versions, one made current again, one named |
+| POST | `/api/device/library/video/timelines/{id}/export` | `/api/video/timelines/{id}/export` (`{ codec }`): the saved timeline exported without the device sending it again; `202` with `{ jobId, file }`, polled at `/api/device/video/jobs/{id}` and fetched at `…/file`, as the device's other video jobs |
 
 ## Module `devices`
 
@@ -216,6 +217,9 @@ the same token, the same prefix and its limits.
   goes back to the configuration's. It is one allowance for the server, every phone's takes together.
 - **Already there:** a file filed under the same take and name with the same size is answered as done; one of
   another size is a conflict, never overwritten.
+- **Known at once:** with module `video`, a film filed (not a take's packed mosaic, nor its sidecars) joins the video
+  library as it is filed, so its key (`tonality_video::media::key`) answers at once, before its folder is opened or a
+  scan reaches it.
 
 | Method | Path | Purpose |
 |---|---|---|
