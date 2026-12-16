@@ -13,6 +13,7 @@
 // four seconds at 30 fps (dev/release-check's `video` profile: shaken.mp4, day 2026-12-14, take `take-01`).
 import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
+import { scanned } from './video-library.mjs';
 
 const [base, shakenName, day, take] = process.argv.slice(2);
 if (!take) throw new Error('usage: video-steady-smoke.mjs <base-url> <shaken film> <day> <take>');
@@ -37,6 +38,7 @@ const exportLast = (id) => until(async () => (await (await fetch(`${base}/api/ex
 
 const caps = await (await fetch(`${base}/api/capabilities`)).json();
 check(caps.modules?.includes('video-steady'), 'the server reports the module');
+await scanned(base, 1);
 const { clips } = await (await fetch(`${base}/api/video/clips`)).json();
 const shaken = clips.find((c) => c.name === shakenName);
 check(shaken, `the shaken film is a clip (${shakenName})`);
