@@ -418,7 +418,7 @@ frame rate, length (under 10 s, to 1 min, to 5 min, over), colour, and the year 
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/video/library` | `{ scan, known, scanning, folders }`: the choice, the clips known, the scan under way (`{ done, total }`), the folders by name (the phone's videos folder as *From the phone*); with the scan on, a scan is started if none is under way and none ended in the last ten minutes |
+| GET | `/api/video/library` | `{ scan, known, scanning, folders }`: the choice, the clips known, the scan under way (`{ done, total }`), the folders by name (`index`, `name`, `phones`: the videos folder, `[devices] videos`, as *Videos*, with `phones` true, since the phone's takes are filed there beside whatever else is kept there, each take marked `take` in its listing); with the scan on, a scan is started if none is under way and none ended in the last ten minutes |
 | PUT | `/api/video/library` | `{ scan }`: the choice kept, the server's; on, a scan starts; off, the scan under way stops |
 | GET | `/api/video/folders/{root}/list?dir=` | One level: `folders` (`name`, `take`), `films` (`name`, `size`, `clip` once read, `unreadable`), `pending` (films being read, in the background), `truncated` (past 5,000) |
 | GET | `/api/video/clips?offset=&limit=&q=&make=…` | A page of the clips known (`limit` 120 by default, at most 500) with each tag asked for (`make`, `model`, `orientation`, `resolution`, `rate`, `length`, `colour`, `year`): `clips`, `total`, `facets` (each tag's values and counts), `known`, `scanning` |

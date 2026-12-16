@@ -195,8 +195,10 @@ pub async fn library_put(
     library_get(State(app)).await
 }
 
-/// The folders of footage by name, as the page lists them: each folder's own name, the phone's videos folder as
-/// such; two of one name told apart by their number.
+/// The folders of footage by name, as the page lists them: each folder's own name; the videos folder (`[devices]
+/// videos`) as *Videos*, with `phones`: the phone's takes are filed there, beside whatever else is kept there (often a
+/// whole library of videos), each take marked in its listing (`take`). Not "From the phone": the folder is rarely only
+/// that. Two of one name are told apart by their number.
 fn folder_names(app: &App) -> Vec<serde_json::Value> {
     #[cfg(feature = "devices")]
     let phone = app.config.devices.videos.clone();
@@ -208,8 +210,9 @@ fn folder_names(app: &App) -> Vec<serde_json::Value> {
         .iter()
         .enumerate()
         .map(|(index, f)| {
-            let mut name = if phone.as_ref() == Some(f) {
-                "From the phone".to_string()
+            let phones = phone.as_ref() == Some(f);
+            let mut name = if phones {
+                "Videos".to_string()
             } else {
                 f.file_name().map_or_else(
                     || f.display().to_string(),
@@ -221,7 +224,7 @@ fn folder_names(app: &App) -> Vec<serde_json::Value> {
             if *n > 1 {
                 name = format!("{name} ({n})");
             }
-            json!({ "index": index, "name": name })
+            json!({ "index": index, "name": name, "phones": phones })
         })
         .collect()
 }
