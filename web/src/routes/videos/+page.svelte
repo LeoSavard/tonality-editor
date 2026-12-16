@@ -114,7 +114,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 
 	{#if takes?.length}
 		<h2 class="mt-6 mb-1 text-sm font-medium text-fg-2">Takes from the phone</h2>
-		<p class="mb-3 text-xs text-muted">Each take's mosaic, developed here into an HDR film (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit) beside it, to grade and render as any clip.</p>
+		<p class="mb-3 text-xs text-muted">Each take's mosaic, developed here into an HDR film (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit) beside it, or into your Immich where phone videos go there, to grade and render as any clip.</p>
 		<div class="-mt-1 mb-4"><CodecChoice bind:value={codec} /></div>
 		<ul class="space-y-3">
 			{#each takes as t (t.path)}
@@ -128,7 +128,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 						<div class="mt-2 flex flex-wrap gap-2">
 							{#each t.films as f (f.file)}
 								{#if f.key}
-									<a href="/videos/{f.key}" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg hover:bg-panel">{f.file}</a>
+									<a href="/videos/{f.key}" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg hover:bg-panel">{f.file}{#if f.inImmich}<span class="ml-1 text-xs text-muted">· in Immich</span>{/if}</a>
 								{:else}
 									<span class="inline-flex min-h-control items-center px-1 text-sm text-fg-2">{f.file}</span>
 								{/if}
@@ -152,7 +152,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 					{:else if d?.event?.kind === 'failed'}
 						<p class="mt-3 text-sm text-danger" role="alert">{d.event.message}</p>
 					{:else if d?.event?.kind === 'done'}
-						<p class="mt-3 text-xs text-muted tabular-nums">{d.event.file} · {d.event.width} × {d.event.height} · {mb(d.event.bytes)}</p>
+						<p class="mt-3 text-xs text-muted tabular-nums">{d.event.file} · {d.event.width} × {d.event.height} · {mb(d.event.bytes)}{d.event.inImmich ? ' · sent to your Immich' : ''}</p>
 					{/if}
 				</li>
 			{/each}

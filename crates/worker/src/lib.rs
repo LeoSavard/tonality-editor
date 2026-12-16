@@ -1789,6 +1789,7 @@ mod tests {
                     clip,
                     budget: Some(0.16),
                     previous: None,
+                    motion: None,
                 },
                 &tx,
             )
@@ -2040,6 +2041,7 @@ mod tests {
                 size: size.into(),
                 file_name: file.into(),
                 force: false,
+                out: None,
             };
             let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
             let k2 = kit.clone();
@@ -2084,7 +2086,9 @@ mod tests {
             size: "half".into(),
             file_name: "developed-half.mp4".into(),
             force: false,
+            out: None,
         };
+        let kit2 = kit.clone();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let before = std::fs::metadata(folder.join("developed-half.mp4"))
             .unwrap()
@@ -2110,6 +2114,36 @@ mod tests {
             .modified()
             .unwrap();
         assert_eq!(before, after);
+        // Written elsewhere (a film sent on to Immich): there, and nothing new in the take.
+        let elsewhere = tmp.path().join("staged/developed-half.mp4");
+        std::fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
+        let listed = |d: &std::path::Path| {
+            let mut v: Vec<_> = std::fs::read_dir(d)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            v.sort();
+            v
+        };
+        let in_take = listed(&folder);
+        let out = video::DevelopRequest {
+            take: folder.clone(),
+            size: "half".into(),
+            file_name: "developed-half.mp4".into(),
+            force: true,
+            out: Some(elsewhere.clone()),
+        };
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let done = tokio::task::spawn_blocking(move || video::develop(&kit2, &out, &tx))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(done, export::Progress::Done { width: 128, .. }),
+            "{done:?}"
+        );
+        assert!(std::fs::metadata(&elsewhere).unwrap().len() > 0);
+        assert_eq!(listed(&folder), in_take);
     }
 
     /// Module `video-formats`: Apple Log 2 footage (Apple Wide Gamut) renders, into HEVC on the GPU in a QuickTime

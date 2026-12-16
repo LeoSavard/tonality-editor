@@ -67,3 +67,4 @@ video-develop	video	video	video-develop-smoke.mjs	$BASE 2026-12-14 take-02
 video-timeline	video	video-editor	video-timeline-smoke.mjs	$BASE take-hlg.mov street-sdr.mp4
 video-steady	video	video-steady	video-steady-smoke.mjs	$BASE shaken.mp4 2026-12-14 take-01
 video-formats	video	video-formats	video-formats-smoke.mjs	$BASE take-hlg 2026-12-14 take-02
+video-immich	videoimmich	video	video-immich-smoke.mjs	$BASE $STUB $DATA 2026-12-14 take-02

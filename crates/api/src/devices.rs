@@ -72,6 +72,11 @@ pub struct DevicesConfig {
     /// developed there); 0 for no allowance but the disk's. Needed where the folder is a Docker volume of its own,
     /// which has no size of its own to stop at.
     pub videos_quota: u64,
+    /// Footage in Immich (module `immich`; docs/DEVICES.md, "Footage in Immich"): a video a phone brought in from its
+    /// Photos or Files, and the films developed here from its takes, go into the person's Immich library rather than
+    /// the videos folder; a take's mosaic and sidecars stay in its folder. Off unless set, here or in Settings →
+    /// Devices.
+    pub videos_in_immich: bool,
 }
 
 impl Default for DevicesConfig {
@@ -87,6 +92,7 @@ impl Default for DevicesConfig {
             footage_limit: 256,
             videos_reserve: 20,
             videos_quota: 0,
+            videos_in_immich: false,
         }
     }
 }
@@ -1085,6 +1091,250 @@ mod tests {
             routes.clone().oneshot(anon).await.unwrap().status(),
             StatusCode::UNAUTHORIZED
         );
+    }
+
+    /// Footage into Immich: a video the phone brought in goes to its person's Immich (a stub here) rather than the
+    /// videos folder, is known by its key where Immich keeps it, to that person only, and is never listed with the
+    /// library's own films. A SHA-1 Immich holds is answered with its asset.
+    #[cfg(all(feature = "video", feature = "immich"))]
+    #[tokio::test]
+    async fn an_imported_video_goes_to_its_persons_immich() {
+        use crate::{footage, immich_footage};
+        use std::sync::Mutex as StdMutex;
+        let tmp = tempfile::tempdir().unwrap();
+        let film = tmp.path().join("made.mp4");
+        let made = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=160x90:rate=10:duration=1")
+            .args(["-c:v", "libsvtav1", "-preset", "12"])
+            .arg(&film)
+            .status();
+        if !made.is_ok_and(|s| s.success()) {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let bytes = std::fs::read(&film).unwrap();
+        let key = tonality_video::media::key(&film).unwrap();
+
+        // The stub: an upload is filed in its library under the person's folder; the asset says where.
+        let library = tmp.path().join("immich-library");
+        let uploads: Arc<StdMutex<Vec<(String, String)>>> = Arc::default();
+        let stub = {
+            let (library, uploads, want) = (library.clone(), uploads.clone(), bytes.clone());
+            Router::new()
+                .route(
+                    "/api/assets",
+                    axum::routing::post(
+                        move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+                            let (library, uploads, want) =
+                                (library.clone(), uploads.clone(), want.clone());
+                            async move {
+                                let key = headers["x-api-key"].to_str().unwrap().to_string();
+                                assert!(body.windows(want.len()).any(|w| w == want), "the whole film");
+                                let text = String::from_utf8_lossy(&body);
+                                assert!(text.contains("2026-12-16T12:00:00.000Z"));
+                                let mut u = uploads.lock().unwrap();
+                                let status = if u.is_empty() { "created" } else { "duplicate" };
+                                u.push((key, status.into()));
+                                let dir = library.join("ann/2026");
+                                std::fs::create_dir_all(&dir).unwrap();
+                                std::fs::write(dir.join("made.mp4"), &want).unwrap();
+                                Json(serde_json::json!({ "id": "asset-1", "status": status }))
+                            }
+                        },
+                    ),
+                )
+                .route(
+                    "/api/assets/{id}",
+                    get(|axum::extract::Path(id): axum::extract::Path<String>| async move {
+                        Json(serde_json::json!({
+                            "id": id, "originalPath": "/data/library/ann/2026/made.mp4",
+                            "originalFileName": "made.mp4",
+                        }))
+                    }),
+                )
+                .route(
+                    "/api/assets/bulk-upload-check",
+                    axum::routing::post(|Json(v): Json<serde_json::Value>| async move {
+                        let results: Vec<_> = v["assets"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|a| {
+                                if a["checksum"] == "a".repeat(40) {
+                                    serde_json::json!({ "id": a["id"], "action": "reject", "reason": "duplicate", "assetId": "asset-1" })
+                                } else {
+                                    serde_json::json!({ "id": a["id"], "action": "accept" })
+                                }
+                            })
+                            .collect();
+                        Json(serde_json::json!({ "results": results }))
+                    }),
+                )
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, stub).await.unwrap() });
+
+        let videos = tmp.path().join("videos");
+        std::fs::create_dir_all(&videos).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        config.devices.videos_in_immich = true;
+        config.immich.url = url;
+        let mut internal = crate::config::Root::new("internal", &library);
+        internal.immich_prefix = Some("/data/library".into());
+        config.roots.push(internal);
+        let app = App::new(config).unwrap();
+        let s = app.signin.as_ref().unwrap();
+        let rec = serde_json::json!({
+            "userId": "ann", "name": "ann", "email": "", "isAdmin": false,
+            "apiKeySealed": s.seal_key("key-ann"), "createdAt": "",
+        });
+        app.store.put("sessions", "sa", &rec).await.unwrap();
+        let routes = Router::new()
+            .route("/api/devices/pairings", axum::routing::post(make_pairing))
+            .route(PAIR, axum::routing::post(pair))
+            .route(
+                "/api/device/footage/uploads",
+                axum::routing::post(footage::start),
+            )
+            .route(
+                "/api/device/footage/uploads/{id}",
+                get(footage::status).patch(footage::append),
+            )
+            .route(
+                "/api/device/footage/immich/check",
+                axum::routing::post(immich_footage::check),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                app.clone(),
+                crate::signin::layer,
+            ))
+            .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+            .with_state(app.clone());
+        let mut pairing = request("POST", "/api/devices/pairings", None, None);
+        pairing
+            .headers_mut()
+            .insert(header::COOKIE, "tonality_session=sa".parse().unwrap());
+        let v = json(routes.clone().oneshot(pairing).await.unwrap()).await;
+        let code = v["code"].as_str().unwrap().to_string();
+        let token = json(paired(&routes, &code).await).await["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Already in Immich, by its SHA-1: needn't be sent.
+        let v = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "POST",
+                    "/api/device/footage/immich/check",
+                    Some(&token),
+                    Some(serde_json::json!({ "sha1": ["a".repeat(40), "b".repeat(40)] })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(v["results"][0]["asset"], "asset-1");
+        assert!(v["results"][1]["asset"].is_null());
+
+        let new = serde_json::json!({
+            "take": "imported", "name": "made.mp4", "size": bytes.len(),
+            "sha256": hex::encode(Sha256::digest(&bytes)), "day": "2026-12-16",
+        });
+        let start = || {
+            request(
+                "POST",
+                "/api/device/footage/uploads",
+                Some(&token),
+                Some(new.clone()),
+            )
+        };
+        let v = json(routes.clone().oneshot(start()).await.unwrap()).await;
+        let id = v["id"].as_str().unwrap().to_string();
+        let v = json(
+            routes
+                .clone()
+                .oneshot(piece(&id, &token, 0, &bytes))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(v["done"], true);
+        assert!(v["immich"]["state"] == "sending" || v["immich"]["state"] == "sent");
+        let mut sent = serde_json::Value::Null;
+        for _ in 0..200 {
+            sent = json(
+                routes
+                    .clone()
+                    .oneshot(request(
+                        "GET",
+                        &format!("/api/device/footage/uploads/{id}"),
+                        Some(&token),
+                        None,
+                    ))
+                    .await
+                    .unwrap(),
+            )
+            .await;
+            if sent["immich"]["state"] != "sending" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(sent["immich"]["state"], "sent", "{sent}");
+        assert_eq!(sent["immich"]["asset"], "asset-1");
+        assert_eq!(sent["immich"]["key"], key.as_str());
+        assert_eq!(
+            uploads.lock().unwrap().as_slice(),
+            &[("key-ann".to_string(), "created".to_string())],
+            "sent once, with its person's key"
+        );
+        // Nothing of it is left in the videos folder.
+        let left: Vec<_> = walk(&videos).into_iter().filter(|p| p.is_file()).collect();
+        assert!(left.is_empty(), "{left:?}");
+        // Asked to send it again: nothing to send.
+        let v = json(routes.clone().oneshot(start()).await.unwrap()).await;
+        assert_eq!(v["done"], true);
+        assert_eq!(v["immich"]["state"], "sent");
+
+        // Its person finds it by its key, where Immich keeps it; another person doesn't; no listing shows it.
+        let ann = crate::person::Person {
+            id: "ann".into(),
+            name: "ann".into(),
+            email: String::new(),
+            api_key: "key-ann".into(),
+            storage_label: None,
+            admin: false,
+        };
+        let bob = crate::person::Person {
+            id: "bob".into(),
+            api_key: "key-bob".into(),
+            ..ann.clone()
+        };
+        let found = crate::person::run_as(
+            ann,
+            immich_footage::settle(&app, &key, std::time::Duration::from_secs(5)),
+        )
+        .await
+        .expect("ann's film, read where Immich keeps it");
+        assert_eq!(
+            app.video.source_path(&found),
+            library.join("ann/2026/made.mp4")
+        );
+        assert!(app.video.is_held(&found));
+        assert!(
+            crate::person::run_as(bob, immich_footage::clip(&app, &key, app.video.get(&key)))
+                .await
+                .is_none(),
+            "another person's film is not theirs to open"
+        );
+        assert!(app.video.list().is_empty());
+        assert_eq!(app.video.query(&[], "", 0, 10).total, 0);
     }
 
     fn request(

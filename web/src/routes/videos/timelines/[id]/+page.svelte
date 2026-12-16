@@ -146,7 +146,7 @@ apart from it where both changed the same thing. -->
 	}
 
 	/** What a clash's setting is called here. */
-	const CHANGED: Record<string, string> = { name: 'the name', size: 'the frame', rate: 'the rate', items: 'the storyline' };
+	const CHANGED: Record<string, string> = { name: 'the name', size: 'the frame', rate: 'the rate', items: 'the storyline', audio: 'the separated sound' };
 
 	// ---------- the versions
 	async function loadVersions() {

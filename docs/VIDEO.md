@@ -140,12 +140,17 @@ never writes over a film unless asked): both are clips of the take.
 - The videos folder is the one folder of footage the server writes in (it files the phone's takes there). A develop
   never touches the mosaic, never writes over a film unless asked (`force`; asked again without, it answers with the
   film there), and is refused (`409`) while the take is being developed or where the folder can't be written.
+- **Footage in Immich** (DEVICES.md, where the administrator turns it on): the film is written in the videos
+  folder's `.incoming` rather than the take, sent to the person's Immich under the take's name and removed here; the
+  take lists it (`inImmich`), its clip is read where Immich keeps it, and steadying finds the take's motion in the
+  take's folder. `web/scripts/video-immich-smoke.mjs` develops one against the Immich stand-in (profile
+  `videoimmich`).
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/video/takes` | The takes in the videos folder, the latest first: `path` (in the folder), `movie`, `movieBytes`, `sensor`, `fps`, `rotation`, `films` (each `file` and its clip's `key`), `developing`; `{ videos: false }` without a videos folder |
 | POST | `/api/video/takes/develop` | `{ path, size, force }`: as the phone's, its progress an export's (`/api/exports/{id}/events`); done, `file`, `width`, `height`, `bytes` and `key` |
-| POST | `/v1/video/develop` (worker) | `{ take, size, fileName, force }`: the develop itself, its progress streamed as an export's |
+| POST | `/v1/video/develop` (worker) | `{ take, size, fileName, force, out }`: the develop itself, into the take, or `out` where given; its progress streamed as an export's |
 
 The routes need `video` and `devices` (the videos folder is the phone's). `web/scripts/video-develop-smoke.mjs`
 develops a synthetic take (`tonality-capture synth`, its mosaic renamed `.mosaic` as the phone names it) from both
