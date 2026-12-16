@@ -1908,6 +1908,7 @@ mod tests {
             in_s,
             out_s,
             grade: None,
+            sound_apart: false,
         };
         t.items = vec![item(0.0, 1.0), item(1.0, 1.5)];
         let own = ClipEdit {
@@ -1938,6 +1939,7 @@ mod tests {
             codec: Default::default(),
             timeline: t,
             clips,
+            audio: Vec::new(),
         };
         let outbox = tmp.path().join("cache/outbox");
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();

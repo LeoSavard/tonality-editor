@@ -980,18 +980,20 @@ pub mod device {
             }
         }
         let mut clips = std::collections::BTreeMap::new();
-        for item in &body.project.items {
-            if clips.contains_key(&item.key) {
+        // The storyline's clips, and the separated sounds' (`audio`).
+        let keys = body.project.items.iter().map(|i| &i.key);
+        for key in keys.chain(body.project.audio.iter().map(|s| &s.key)) {
+            if clips.contains_key(key) {
                 continue;
             }
-            let Some(c) = clip_for(&app, &item.key).await else {
+            let Some(c) = clip_for(&app, key).await else {
                 return (
                     StatusCode::NOT_FOUND,
-                    format!("This server hasn't the clip {}.", item.key),
+                    format!("This server hasn't the clip {key}."),
                 )
                     .into_response();
             };
-            clips.insert(item.key.clone(), c);
+            clips.insert(key.clone(), c);
         }
         super::timelines::respond(super::timelines::start(
             &app,
