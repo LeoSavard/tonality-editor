@@ -240,8 +240,47 @@ apart from it where both changed the same thing. -->
 	$effect(() => {
 		if (!video || !own) return;
 		video.volume = Math.min(1, 10 ** (own.edit.volumeDb / 20));
-		video.muted = own.edit.muted;
+		// An item whose sound was separated plays silent; its sound is the Sound lanes' (heard in the export).
+		video.muted = own.edit.muted || !!item?.sound_apart;
 	});
+
+	// ---------- separated sound (the phone's): shown on lanes, heard in the export
+	const total = $derived(timeline ? tl.duration(timeline) : 0);
+	/** Each separated sound's lane: the first whose last sound has ended where this one starts, as the phone stacks them. */
+	const lanes = $derived.by(() => {
+		const sounds = timeline?.audio ?? [];
+		const order = sounds.map((_, i) => i).sort((a, b) => sounds[a].at_s - sounds[b].at_s);
+		const ends: number[] = [];
+		const lane: number[] = [];
+		for (const i of order) {
+			const s = sounds[i];
+			let l = ends.findIndex((e) => e <= s.at_s + 1e-6);
+			if (l < 0) l = ends.push(0) - 1;
+			ends[l] = s.at_s + Math.max(0, s.out_s - s.in_s);
+			lane[i] = l;
+		}
+		return { lane, count: ends.length };
+	});
+	/** A separated sound's clip and its edit (for its level), read without asking for a preview. */
+	async function knowSound(key: string) {
+		if (edits[key]) return;
+		try {
+			const r = await loadClip(key);
+			clips = { ...clips, [key]: r.clip };
+			edits = { ...edits, [key]: { edit: r.edit, grade: r.grade } };
+		} catch {
+			/* A clip gone from the folders: its row says so. */
+		}
+	}
+	$effect(() => {
+		for (const s of timeline?.audio ?? []) knowSound(s.key);
+	});
+	function level(key: string): string {
+		const e = edits[key]?.edit;
+		if (!e) return '';
+		if (e.muted) return 'muted';
+		return e.volumeDb === 0 ? 'its own level' : `${e.volumeDb > 0 ? '+' : ''}${e.volumeDb.toFixed(1)} dB`;
+	}
 
 	// ---------- the storyline
 	function setIn() {
@@ -421,13 +460,56 @@ apart from it where both changed the same thing. -->
 							{/if}
 							<span class="min-w-0 flex-1">
 								<span class="block truncate text-sm">{c?.name ?? 'A clip no longer in the folders'}</span>
-								<span class="block text-xs text-muted tabular-nums">{clock(starts[i] ?? 0)} · {clock(it.in_s)}–{clock(it.out_s)} · {tl.length(it).toFixed(1)} s</span>
+								<span class="block text-xs text-muted tabular-nums">{clock(starts[i] ?? 0)} · {clock(it.in_s)}–{clock(it.out_s)} · {tl.length(it).toFixed(1)} s{it.sound_apart ? ' · sound separated' : ''}</span>
 							</span>
 						</button>
 					</li>
 				{/each}
 			</ol>
 		</section>
+
+		{#if timeline.audio?.length}
+			<section class="mt-6" aria-labelledby="sound-heading">
+				<div class="flex items-center gap-2">
+					<h2 id="sound-heading" class="text-sm font-medium">Sound</h2>
+					<span class="text-xs text-muted tabular-nums">{timeline.audio.length} separated {timeline.audio.length === 1 ? 'sound' : 'sounds'}</span>
+				</div>
+				<p class="mt-1 text-xs text-muted">Sound separated from its clip on the phone, laid on the timeline on its own. The export mixes it in; the preview here plays the pictures and their own sound.</p>
+				<!-- The lanes, along the storyline's length: what the list below says, drawn. -->
+				<div class="mt-3 space-y-1" aria-hidden="true">
+					{#each Array.from({ length: lanes.count }, (_, l) => l) as l (l)}
+						<div class="relative h-7 overflow-hidden rounded-control bg-panel">
+							{#each timeline.audio as s, i (i)}
+								{#if lanes.lane[i] === l && total > 0 && s.at_s < total}
+									{@const width = Math.min(s.out_s - s.in_s, total - s.at_s)}
+									<span
+										class="absolute inset-y-0.5 truncate rounded-control bg-raised px-1.5 text-xs leading-6 text-fg ring-1 ring-pick"
+										style="left: {(s.at_s / total) * 100}%; width: {(width / total) * 100}%"
+										title={clips[s.key]?.name ?? s.key}>{clips[s.key]?.name ?? ''}</span
+									>
+								{/if}
+							{/each}
+						</div>
+					{/each}
+				</div>
+				<ol class="mt-3 space-y-2">
+					{#each timeline.audio as s, i (i)}
+						{@const end = Math.min(s.at_s + s.out_s - s.in_s, total)}
+						<li class="rounded-card bg-panel p-2 text-sm">
+							<span class="block truncate">{clips[s.key]?.name ?? 'A clip no longer in the folders'}</span>
+							<span class="block text-xs text-muted tabular-nums">
+								{#if s.at_s >= total}
+									after the storyline's end, not heard
+								{:else}
+									{clock(s.at_s)}–{clock(end)} of the timeline · {clock(s.in_s)}–{clock(s.out_s)} of the clip{s.at_s + s.out_s - s.in_s > total ? ', cut at the end' : ''}
+								{/if}
+								{level(s.key) ? ` · ${level(s.key)}` : ''}
+							</span>
+						</li>
+					{/each}
+				</ol>
+			</section>
+		{/if}
 
 		<section class="mt-6 rounded-card bg-panel p-4">
 			<h2 class="text-base">Frame and rate</h2>
