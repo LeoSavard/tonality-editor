@@ -3,7 +3,8 @@
 // Timelines (module `video-editor`, docs/VIDEO.md, "Timelines"): a timeline of two films made, refused where a cut
 // leaves its clip, its storyline reordered on its page, exported at its frame and rate and fetched by ranges; then the
 // phone exports the same project with its own edits (a steadied one refused without `video-steady`), and the timeline
-// is deleted.
+// is deleted. Changes made elsewhere arrive as events (docs/DEVICES.md, "The event stream"): the open page shows a
+// save made outside it, and the phone, in library mode, hears a save, then a `reset` for an id it can't follow on from.
 //
 //   node web/scripts/video-timeline-smoke.mjs <base-url> <first film> <second film>
 //
@@ -23,6 +24,46 @@ const check = (ok, what) => {
 const json = { 'content-type': 'application/json' };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const put = (t) => fetch(`${base}/api/video/timelines/${t.id}`, { method: 'PUT', headers: json, body: JSON.stringify(t) });
+/** A save from elsewhere: the timeline as it stands, with `change`, named as made from its head. */
+const saveElsewhere = async (id, change) => {
+	const { timeline, head } = await (await fetch(`${base}/api/video/timelines/${id}`)).json();
+	const r = await fetch(`${base}/api/video/timelines/${id}`, { method: 'PUT', headers: { ...json, 'if-match': `"${head}"` }, body: JSON.stringify({ ...timeline, ...change }) });
+	return r.json();
+};
+/** A Server-Sent Events stream read event by event: `next(ms)` is the next `{ id, event, data }`, or null. */
+const sse = (response) => {
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	let buf = '';
+	let pending = null;
+	return {
+		async next(ms) {
+			const until = Date.now() + ms;
+			for (;;) {
+				let end;
+				while ((end = buf.indexOf('\n\n')) >= 0) {
+					const block = buf.slice(0, end);
+					buf = buf.slice(end + 2);
+					const f = {};
+					for (const line of block.split('\n')) {
+						const at = line.indexOf(': ');
+						if (at > 0) f[line.slice(0, at)] = line.slice(at + 2);
+					}
+					if (f.event) return { id: f.id, event: f.event, data: JSON.parse(f.data ?? 'null') };
+				}
+				const left = until - Date.now();
+				if (left <= 0) return null;
+				pending ??= reader.read();
+				const got = await Promise.race([pending, wait(left).then(() => null)]);
+				if (!got) return null;
+				pending = null;
+				if (got.done) return null;
+				buf += decoder.decode(got.value, { stream: true });
+			}
+		},
+		close: () => reader.cancel()
+	};
+};
 
 const caps = await (await fetch(`${base}/api/capabilities`)).json();
 check(caps.modules?.includes('video-editor'), 'the server reports the module');
@@ -64,6 +105,13 @@ try {
 		if (order[0] === second.key) break;
 	}
 	check(order[0] === second.key && order[1] === first.key, 'Later moves the first clip after the second, and it is kept');
+	// Saved elsewhere (another tab, the phone): the page hears it and shows it, then the name goes back.
+	await wait(500);
+	await saveElsewhere(t.id, { name: 'Smoke cut, elsewhere' });
+	await page.waitForFunction(() => document.title.startsWith('Smoke cut, elsewhere'), null, { timeout: 15000 });
+	check(true, 'the open page shows a save made elsewhere');
+	await saveElsewhere(t.id, { name: 'Smoke cut' });
+	await page.waitForFunction(() => document.title.startsWith('Smoke cut ·'), null, { timeout: 15000 });
 	check(failures.length === 0, `no page errors${failures.length ? `: ${failures.join('; ')}` : ''}`);
 } finally {
 	await browser.close();
@@ -96,6 +144,27 @@ token = (await paired.json()).token;
 try {
 	const dcaps = await (await device('/api/device/capabilities')).json();
 	check(dcaps.video?.timelines === true, 'its capabilities offer timelines');
+	// The event stream, in library mode: a save heard with its head; an id it can't follow on from is a reset.
+	check(dcaps.events?.path === '/api/device/library/events' && dcaps.events.kinds.includes('timeline'), 'its capabilities name the event stream');
+	const grants = await fetch(`${base}/api/devices/${dcaps.device.id}/grants`, { method: 'PUT', headers: json, body: JSON.stringify({ library: true }) });
+	check(grants.ok, 'the library is opened to it');
+	const stream = await device('/api/device/library/events');
+	check(stream.ok && stream.headers.get('content-type') === 'text/event-stream', 'it listens for events');
+	const events = sse(stream);
+	try {
+		const ready = await events.next(5000);
+		check(ready?.event === 'ready' && /^[0-9a-f]+-\d+$/.test(ready.id), `it is told where it starts (${ready?.id})`);
+		const saved = await saveElsewhere(t.id, { fps_num: 25 });
+		const heard = await events.next(5000);
+		check(heard?.event === 'timeline' && heard.data.id === t.id && heard.data.head === saved.head && heard.data.deleted === false, `it hears the save, at its head (${heard?.data?.head})`);
+		const stale = await device(`/api/device/library/events?since=00000000-${ready.id.split('-')[1]}`);
+		const reset = sse(stale);
+		const said = await reset.next(5000);
+		reset.close();
+		check(said?.event === 'reset' && said.data.reason === 'restarted', 'an id from another start is a reset');
+	} finally {
+		events.close();
+	}
 	const project = { id: 'p1765700000000', name: 'From the phone', width: 1080, height: 1920, fps_num: 30, fps_den: 1, items: [{ key: second.key, in_s: 0, out_s: 1, grade_from: 'shared:abc' }], updated: 0 };
 	const exportOn = (edits) => device('/api/device/video/timelines/export', { method: 'POST', headers: json, body: JSON.stringify({ project, edits }) });
 	const steadied = await exportOn({ [second.key]: { muted: true, steady: { times: [0], dx: [0], dy: [0], zoom: 1 } } });

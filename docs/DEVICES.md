@@ -68,6 +68,48 @@ grant, behind the token as everything under the prefix.
 | GET, PUT, DELETE | `/api/device/library/video/timelines/{id}` | `/api/video/timelines/{id}`: its version as `head` and `ETag`; a save names the version it was made from (`If-Match`) and its session (`X-Tonality-Session`), and one from a version since moved past is merged, or kept apart with its clash (VIDEO.md, "A timeline's history") |
 | GET, POST, PUT | `/api/device/library/video/timelines/{id}/history`, `…/history/checkout`, `…/history/{node}/label` | its versions, one made current again, one named |
 | POST | `/api/device/library/video/timelines/{id}/export` | `/api/video/timelines/{id}/export` (`{ codec }`): the saved timeline exported without the device sending it again; `202` with `{ jobId, file }`, polled at `/api/device/video/jobs/{id}` and fetched at `…/file`, as the device's other video jobs |
+| GET | `/api/device/library/events[?since=]` | `/api/events` (module `video-editor`): the event stream, below |
+
+### The event stream
+
+`GET /api/device/library/events` (module `video-editor`; `crates/api/src/events.rs`) tells the phone, as it
+happens, that one of its person's timelines changed: on this phone, on another, or in a browser. Without it a device
+learns of another's change only by fetching. The browser has the same stream at `GET /api/events`, for the signed-in
+person; the timeline page listens to it.
+
+- **Auth.** As every library route: the device's token (`Authorization: Bearer`), over HTTPS, and the `library`
+  grant (`403` without). It runs as the device's person and carries only that person's events, never another's. A
+  device removed, or its library closed, stops hearing within 30 seconds: the stream ends.
+- **The answer.** `200`, `text/event-stream`, open until the client closes it. A comment line (`: keep-alive`) every
+  25 seconds keeps proxies from closing a quiet stream; ignore it. Behind nginx, `X-Accel-Buffering: no` keeps it
+  unbuffered.
+- **Events.** Each has an `id:` (below), an `event:` and one `data:` line of JSON:
+
+  | `event:` | `data:` | When |
+  |---|---|---|
+  | `ready` | `{}` | First, on a connection without `since`: its `id` is where the stream starts; keep it as the last id heard |
+  | `timeline` | `{ "id": "<timeline id>", "head": "<version id>", "updated": <ms>, "deleted": false, "at": <ms> }` | A timeline of the person's has a new head: made (`head` is `original`), saved (a merge and a fork too), a version made current again (`…/history/checkout`); naming a version sends none |
+  | `timeline` | the same, `"deleted": true` | It was deleted: `head` the last it was, `updated` when |
+  | `reset` | `{ "reason": "restarted" \| "too-old" \| "unknown" }` | What came after `since` can't be told: fetch the list and any open timeline again, then go on with this stream |
+
+  `updated` is the timeline's own `updated` (milliseconds since 1970), as `GET` and a save answer it; `at` is when
+  the event was made. A device's own saves come back to it too: one whose `head` and `updated` are what it already
+  holds is its own, or already seen. Compare both: an editing session's saves within three minutes amend one version
+  in place (VIDEO.md, "A timeline's history"), so `head` stays and `updated` moves. Photos may join with events of
+  their own; skip an `event:` you don't know.
+- **Ids.** `<epoch>-<n>`: `epoch` is random at each start of the server, `n` counts up from 1 across every person's
+  events (so a person's own ids have gaps). Keep the last id heard, of any event; compare ids only for equality.
+- **Resuming.** Reconnect with `?since=<last id>` or the standard `Last-Event-ID: <last id>` header (an
+  `EventSource` sends it by itself; the header wins over `since`). The server holds the last 1000 events of all
+  persons, for a day at most, in memory: the person's events after `since` that it holds are sent first, in order,
+  then the stream goes on live. Nothing missed and nothing new: nothing is sent.
+- **Reset.** One `reset` event, then the stream goes on live from it (its `id` is the new place to resume from),
+  where `since`:
+  - is from another start of the server (`restarted`: its epoch is not this one's);
+  - is past one of the person's events no longer held (`too-old`), or the stream itself fell that far behind;
+  - doesn't parse, or names an event not made yet (`unknown`).
+
+  After a reset, fetch everything again (`GET …/video/timelines`, and `GET …/video/timelines/{id}` for one open).
 
 ## Module `devices`
 
@@ -135,7 +177,7 @@ in the editor are already there.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/device/pair` | A pairing code for a token (above) |
-| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do |
+| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream |
 | DELETE | `/api/device/self` | Unpaired on the phone: the device is removed here too, and its token stops working |
 | POST | `/api/device/assets/{key}/claim` | "I have this photo": a challenge, or `404` if the server doesn't have it (below) |
 | PUT | `/api/device/assets/{key}` | Upload the original. The server checks that its SHA-1 is `key` |

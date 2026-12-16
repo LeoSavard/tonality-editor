@@ -87,3 +87,17 @@ export async function remove(id: string): Promise<void> {
 export async function exportTimeline(id: string, codec: Codec = 'av1'): Promise<{ jobId: string; file: string }> {
 	return (await api(`/api/video/timelines/${id}/export`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ codec }) })).json();
 }
+
+/** A timeline of this person's at a new version (`tonality_api::events`): made, saved, a version made current again,
+ *  or deleted. A tab's saves within minutes amend one version, so `updated` changes where `head` may not. */
+export type Changed = { id: string; head: string; updated: number; deleted: boolean };
+
+/** Hear this person's timelines change (`/api/events`): `on` with each change, and with `null` where the server
+ *  can't say what was missed (restarted, or too long away), so everything should be fetched again. The browser
+ *  reconnects by itself, from the last event it heard. Answers the function that stops it. */
+export function changes(on: (e: Changed | null) => void): () => void {
+	const source = new EventSource('/api/events');
+	source.addEventListener('timeline', (m) => on(JSON.parse((m as MessageEvent).data)));
+	source.addEventListener('reset', () => on(null));
+	return () => source.close();
+}

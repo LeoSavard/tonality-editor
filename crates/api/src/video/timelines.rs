@@ -140,6 +140,9 @@ pub async fn create(State(app): State<Arc<App>>, Json(body): Json<CreateBody>) -
             k
         })
         .await;
+    if made.is_ok() {
+        crate::events::timeline(&app, &t.id, super::versions::ORIGINAL, t.updated, false);
+    }
     match made {
         Ok(_) => (StatusCode::CREATED, Json(t)).into_response(),
         Err(e) => crate::internal(e),
@@ -260,7 +263,11 @@ pub async fn put(
         Err(e) => return crate::internal(e.into()),
     };
     t.updated = now;
-    match keep(&app, &t).await {
+    let kept = keep(&app, &t).await;
+    if kept.is_ok() {
+        crate::events::timeline(&app, &id, &saved.head, t.updated, false);
+    }
+    match kept {
         Ok(()) => answer(&t, &saved),
         Err(e) => crate::internal(e),
     }
@@ -330,7 +337,11 @@ pub async fn checkout(
         return (StatusCode::NOT_FOUND, "No such version.").into_response();
     };
     t.updated = now_ms();
-    match keep(&app, &t).await {
+    let kept = keep(&app, &t).await;
+    if kept.is_ok() {
+        crate::events::timeline(&app, &id, &body.node, t.updated, false);
+    }
+    match kept {
         Ok(()) => answer(
             &t,
             &super::versions::Saved {
@@ -389,7 +400,10 @@ pub async fn delete(State(app): State<Arc<App>>, Path(id): Path<String>) -> Resp
         .await;
     match done {
         Ok(_) if found => {
+            let last = app.store.get::<Versions>(VERSIONS, &versions_id(&id)).await;
             app.store.delete(VERSIONS, &versions_id(&id)).await;
+            let head = last.map_or_else(|| super::versions::ORIGINAL.into(), |v| v.head);
+            crate::events::timeline(&app, &id, &head, now_ms(), true);
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(_) => StatusCode::NOT_FOUND.into_response(),
