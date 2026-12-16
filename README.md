@@ -75,7 +75,7 @@ Everything builds and runs in a container. Run `./dev/bootstrap` once, then `./d
 or `./dev/serve` for a local server (it prints its address). Start with [docs/HANDOFF.md](docs/HANDOFF.md), which
 says where the work stands. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) maps the code,
 [docs/DESIGN.md](docs/DESIGN.md) is the specification, and [docs/STYLE.md](docs/STYLE.md) is the style guide every
-screen follows.
+screen follows; [docs/UI.md](docs/UI.md) keeps what the web and the iPhone app share.
 
 ## Who made what
 

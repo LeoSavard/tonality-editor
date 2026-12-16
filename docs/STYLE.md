@@ -147,6 +147,11 @@ Both use the same tokens.
   is a column beside the photo, and the photo's column of buttons stays at its right edge.
 - **A desktop:** the mouse sizes, the side panel, and the same column of buttons on the photo.
 
+## The iPhone app
+
+Tonalité for iPhone follows this guide, and the decisions the two share (words, interaction rules, how each shared
+feature looks and behaves) are kept in one place, [UI.md](UI.md), with the places where the two still differ.
+
 ## Changing this guide
 
 The owner decides changes to this guide. A new screen or control is built from the kit and the tokens; if it needs a
