@@ -149,11 +149,16 @@ pub async fn create(State(app): State<Arc<App>>, Json(body): Json<CreateBody>) -
 /// The clips a timeline names, by key, each once.
 async fn clips_of(app: &Arc<App>, t: &Timeline) -> BTreeMap<String, Clip> {
     let mut out = BTreeMap::new();
-    for item in &t.items {
-        if !out.contains_key(&item.key)
-            && let Some(c) = super::clip_for(app, &item.key).await
+    let keys = t
+        .items
+        .iter()
+        .map(|i| &i.key)
+        .chain(t.audio.iter().map(|s| &s.key));
+    for key in keys {
+        if !out.contains_key(key)
+            && let Some(c) = super::clip_for(app, key).await
         {
-            out.insert(item.key.clone(), c);
+            out.insert(key.clone(), c);
         }
     }
     out
@@ -469,11 +474,21 @@ pub(crate) fn start(
         let edit = item.edit(&edits.get(&item.key).cloned().unwrap_or_default());
         sent.push(json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip) }));
     }
+    // Each separated sound's clip, with the clip's own edit: its level and mute (the sound is cut where it is laid).
+    let audio: Vec<serde_json::Value> = t
+        .audio
+        .iter()
+        .map(|s| {
+            let clip = &clips[&s.key];
+            let edit = edits.get(&s.key).cloned().unwrap_or_default();
+            json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip) })
+        })
+        .collect();
     let file = file_name(t, codec);
     let job = app.jobs.start();
     job.push("queued", json!({ "file": file }));
     let body = json!({
-        "jobId": job.id, "fileName": file, "codec": codec, "timeline": t, "clips": sent,
+        "jobId": job.id, "fileName": file, "codec": codec, "timeline": t, "clips": sent, "audio": audio,
     });
     let download = format!("{files}/{}/file", job.id);
     let (app2, job2, file2) = (app.clone(), job.clone(), file.clone());

@@ -36,6 +36,9 @@ pub struct Timeline {
     /// The storyline: clips in order, each cut by its in and out points.
     #[serde(default)]
     pub items: Vec<Item>,
+    /// Sounds separated from their clips, the timeline's second track, just for sound.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<SeparatedSound>,
     /// Milliseconds since 1970, when last saved.
     #[serde(default)]
     pub updated: u64,
@@ -64,6 +67,29 @@ pub struct Item {
     /// The grade here, where the phone gave the item one; otherwise the clip's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grade: Option<EditParams>,
+    /// The item's sound was separated (into the timeline's `audio`): its picture plays silent. Written only when true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sound_apart: bool,
+}
+
+/// A clip's sound laid on the timeline on its own (the phone's separated audio): cut by `in_s` and `out_s` in seconds
+/// of the clip, starting `at_s` seconds into the timeline, at its clip's own level and mute (`ClipEdit::volume_db`,
+/// `muted`). Sounds may overlap; the lanes the phone stacks them in aren't kept. A sound past the storyline's end is
+/// cut there.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeparatedSound {
+    /// The clip's key: any clip's, not only one the storyline holds.
+    pub key: String,
+    pub in_s: f64,
+    pub out_s: f64,
+    /// Where it starts, in seconds of the timeline.
+    pub at_s: f64,
+}
+
+impl SeparatedSound {
+    pub fn duration(&self) -> f64 {
+        (self.out_s - self.in_s).max(0.0)
+    }
 }
 
 impl Item {
@@ -110,6 +136,7 @@ impl Timeline {
             height: default_height(),
             fps_num: default_fps_num(),
             fps_den: default_fps_den(),
+            audio: Vec::new(),
             items: Vec::new(),
             updated: now_ms,
         }
@@ -158,6 +185,19 @@ impl Timeline {
                 "item {i}: in and out must lie in the clip ({d:.3} s)"
             );
         }
+        for (i, s) in self.audio.iter().enumerate() {
+            let Some(d) = duration_of(&s.key) else {
+                anyhow::bail!("sound {i}: no such clip");
+            };
+            ensure!(
+                s.in_s >= 0.0 && s.out_s > s.in_s && s.out_s <= d + 0.05,
+                "sound {i}: in and out must lie in the clip ({d:.3} s)"
+            );
+            ensure!(
+                s.at_s.is_finite() && s.at_s >= 0.0,
+                "sound {i}: where it starts"
+            );
+        }
         Ok(())
     }
 }
@@ -194,17 +234,29 @@ pub fn letterbox(picture: &[u8], size: [u32; 2], frame: [u32; 2]) -> Vec<u8> {
 }
 
 /// One stretch of a timeline's sound: the clip's file, what it is, its edit as the item cuts it, and how long the
-/// item's frames last.
+/// item's frames last. `silent`: its sound was separated (`Item::sound_apart`), and it is silence here.
 pub struct Sound<'a> {
     pub path: &'a Path,
     pub clip: &'a Clip,
     pub edit: &'a ClipEdit,
     pub seconds: f64,
+    pub silent: bool,
+}
+
+/// A separated sound as it is mixed in (`SeparatedSound`): its clip's file, what it is, the clip's own edit (its
+/// level and mute), and where it is cut and laid.
+pub struct Laid<'a> {
+    pub path: &'a Path,
+    pub clip: &'a Clip,
+    pub edit: &'a ClipEdit,
+    pub sound: &'a SeparatedSound,
 }
 
 /// The `ffmpeg` arguments that make a timeline's sound: each item's, cut to its in and out at its clip's level, or
-/// silence (no sound, or muted), each exactly as long as its frames, one after another, 48 kHz stereo AAC into `out`.
-pub fn sound_args(items: &[Sound], out: &Path) -> Vec<String> {
+/// silence (no sound, muted, or separated), each exactly as long as its frames, one after another; then each
+/// separated sound mixed in where it is laid, at its clip's level, the whole as long as the storyline. 48 kHz stereo
+/// AAC into `out`.
+pub fn sound_args(items: &[Sound], laid: &[Laid], out: &Path) -> Vec<String> {
     let mut a: Vec<String> = ["-hide_banner", "-v", "error", "-nostdin", "-y"]
         .map(String::from)
         .into();
@@ -212,7 +264,7 @@ pub fn sound_args(items: &[Sound], out: &Path) -> Vec<String> {
     let mut input = 0;
     for (i, it) in items.iter().enumerate() {
         let d = format!("{:.6}", it.seconds);
-        if it.clip.has_audio && !it.edit.muted {
+        if it.clip.has_audio && !it.edit.muted && !it.silent {
             a.extend([
                 "-ss".into(),
                 format!("{:.6}", it.edit.in_s),
@@ -237,7 +289,43 @@ pub fn sound_args(items: &[Sound], out: &Path) -> Vec<String> {
         }
     }
     let joined: String = (0..items.len()).map(|i| format!("[a{i}]")).collect();
-    chains.push(format!("{joined}concat=n={}:v=0:a=1[sound]", items.len()));
+    let mut mixed = Vec::new();
+    for (j, l) in laid.iter().enumerate() {
+        if !l.clip.has_audio || l.edit.muted || l.sound.duration() <= 0.0 {
+            continue;
+        }
+        let d = format!("{:.6}", l.sound.duration());
+        a.extend([
+            "-ss".into(),
+            format!("{:.6}", l.sound.in_s),
+            "-t".into(),
+            d.clone(),
+        ]);
+        a.extend(["-i".into(), l.path.display().to_string()]);
+        let level = l
+            .edit
+            .volume_filter()
+            .map(|v| format!("{v},"))
+            .unwrap_or_default();
+        let delay = (l.sound.at_s.max(0.0) * 1000.0).round() as u64;
+        chains.push(format!(
+            "[{input}:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,{level}\
+             atrim=duration={d},asetpts=PTS-STARTPTS,adelay=delays={delay}:all=1[l{j}]"
+        ));
+        mixed.push(format!("[l{j}]"));
+        input += 1;
+    }
+    if mixed.is_empty() {
+        chains.push(format!("{joined}concat=n={}:v=0:a=1[sound]", items.len()));
+    } else {
+        // The storyline's sound sets the length (`duration=first`): a separated sound past its end is cut there.
+        chains.push(format!("{joined}concat=n={}:v=0:a=1[story]", items.len()));
+        chains.push(format!(
+            "[story]{}amix=inputs={}:duration=first:normalize=0[sound]",
+            mixed.concat(),
+            mixed.len() + 1
+        ));
+    }
     a.extend(["-filter_complex".into(), chains.join(";")]);
     a.extend(
         [
@@ -328,6 +416,7 @@ mod tests {
             in_s: 0.5,
             out_s: 2.0,
             grade: None,
+            sound_apart: false,
         }];
         let lengths = |k: &str| (k == "k").then_some(2.0);
         t.validate(lengths).unwrap();
@@ -338,6 +427,7 @@ mod tests {
             in_s: 0.0,
             out_s: 1.0,
             grade: None,
+            sound_apart: false,
         };
         assert!(t.validate(lengths).is_err());
         t.items.clear();
@@ -356,6 +446,7 @@ mod tests {
             in_s,
             out_s,
             grade: None,
+            sound_apart: false,
         };
         t.items = vec![it(0.0, 1.0), it(0.0, 0.51), it(0.0, 0.001)];
         assert_eq!(
@@ -379,6 +470,7 @@ mod tests {
             in_s: 1.0,
             out_s: 2.0,
             grade: None,
+            sound_apart: false,
         };
         let e = item.edit(&clip);
         assert_eq!(
@@ -403,5 +495,133 @@ mod tests {
         let out = letterbox(&picture, [2, 2], [4, 2]);
         let px = |x: usize| out[x * 8];
         assert_eq!([px(0), px(1), px(2), px(3)], [0, 0xff, 0xff, 0]);
+    }
+
+    /// The phone's separated sound: an item whose sound was separated is silence, a sound laid half a second in is
+    /// heard from there, and one running past the storyline's end is cut with it.
+    #[test]
+    fn separated_sound_is_mixed_where_it_is_laid() {
+        use crate::media::{self, Colour};
+        let dir = tempfile::tempdir().unwrap();
+        let Some(src) = crate::ffmpeg::tests::make_clip(dir.path(), "tone.mp4", Colour::Sdr, 3)
+        else {
+            return;
+        };
+        let clip = media::probe(&src, 0, "tone.mp4", "k".into()).unwrap();
+        assert!(clip.has_audio);
+        let plain = ClipEdit::default();
+        let items = [Sound {
+            path: &src,
+            clip: &clip,
+            edit: &plain,
+            seconds: 1.0,
+            silent: true,
+        }];
+        let laid_at = SeparatedSound {
+            key: "k".into(),
+            in_s: 0.0,
+            out_s: 2.5,
+            at_s: 0.5,
+        };
+        let laid = [Laid {
+            path: &src,
+            clip: &clip,
+            edit: &plain,
+            sound: &laid_at,
+        }];
+        let out = dir.path().join("sound.mp4");
+        run(&sound_args(&items, &laid, &out)).unwrap();
+        let length: f64 = String::from_utf8_lossy(
+            &std::process::Command::new(crate::ffmpeg::probe_program())
+                .args([
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "format=duration",
+                    "-of",
+                    "csv=p=0",
+                ])
+                .arg(&out)
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .trim()
+        .parse()
+        .unwrap();
+        assert!(
+            (length - 1.0).abs() < 0.06,
+            "as long as the storyline: {length} s"
+        );
+        // The mean level of a stretch, in dB.
+        let level = |from: f64, to: f64| -> f64 {
+            let o = std::process::Command::new(crate::ffmpeg::program())
+                .args([
+                    "-hide_banner",
+                    "-nostdin",
+                    "-ss",
+                    &from.to_string(),
+                    "-t",
+                    &(to - from).to_string(),
+                    "-i",
+                ])
+                .arg(&out)
+                .args(["-af", "volumedetect", "-f", "null", "-"])
+                .output()
+                .unwrap();
+            let err = String::from_utf8_lossy(&o.stderr);
+            err.lines()
+                .find_map(|l| l.split("mean_volume:").nth(1))
+                .and_then(|v| v.trim().trim_end_matches(" dB").parse().ok())
+                .unwrap_or(-200.0)
+        };
+        assert!(
+            level(0.05, 0.4) < -80.0,
+            "silence before it is laid: {} dB",
+            level(0.05, 0.4)
+        );
+        assert!(
+            level(0.6, 0.95) > -50.0,
+            "heard once laid: {} dB",
+            level(0.6, 0.95)
+        );
+        // Without it, the item's own sound (not separated) is heard from the start.
+        let items = [Sound {
+            silent: false,
+            ..items.into_iter().next().unwrap()
+        }];
+        run(&sound_args(&items, &[], &out)).unwrap();
+        assert!(level(0.05, 0.4) > -50.0);
+    }
+
+    /// The phone's separated sound is kept as the phone writes it: `sound_apart` only where true, `audio` only where
+    /// there is some, and a sound's clip must be one the server has, cut within it.
+    #[test]
+    fn separated_sound_round_trips_and_is_checked() {
+        let json = serde_json::json!({
+            "id": "p1", "name": "Cut", "width": 1920, "height": 1080, "fps_num": 30, "fps_den": 1,
+            "items": [{ "key": "a", "in_s": 0.0, "out_s": 2.0, "sound_apart": true }, { "key": "b", "in_s": 0.0, "out_s": 1.0 }],
+            "audio": [{ "key": "a", "in_s": 0.5, "out_s": 1.5, "at_s": 2.25 }],
+            "updated": 0
+        });
+        let t: Timeline = serde_json::from_value(json.clone()).unwrap();
+        assert!(t.items[0].sound_apart && !t.items[1].sound_apart);
+        assert_eq!(
+            serde_json::to_value(&t).unwrap(),
+            json,
+            "written back as it came"
+        );
+        let lengths = |k: &str| match k {
+            "a" => Some(3.0),
+            "b" => Some(1.0),
+            _ => None,
+        };
+        assert!(t.validate(lengths).is_ok());
+        let mut far = t.clone();
+        far.audio[0].out_s = 4.0;
+        assert!(far.validate(lengths).is_err(), "past its clip's end");
+        let mut gone = t.clone();
+        gone.audio[0].key = "c".into();
+        assert!(gone.validate(lengths).is_err(), "a clip the server hasn't");
     }
 }

@@ -19,7 +19,7 @@ use serde::Deserialize;
 use tokio::sync::mpsc::UnboundedSender as Sender;
 use tonality_color::DisplaySpace;
 use tonality_video::ffmpeg::{Codec, FrameReader, FrameWriter};
-use tonality_video::timeline::{self, Sound, Timeline};
+use tonality_video::timeline::{self, Laid, Sound, Timeline};
 use tonality_video::transfer;
 
 use crate::Worker;
@@ -37,6 +37,9 @@ pub struct TimelineRequest {
     pub timeline: Timeline,
     /// Each item's clip, in the storyline's order, its edit as the item cuts it (`timeline::Item::edit`).
     pub clips: Vec<ClipRequest>,
+    /// Each separated sound's clip (`Timeline::audio`, in its order), with the clip's own edit: its level and mute.
+    #[serde(default)]
+    pub audio: Vec<ClipRequest>,
 }
 
 /// The size to read an item's frames at so that, once developed (the grade's crop and straighten change the size),
@@ -159,9 +162,21 @@ pub fn export(
             clip: &clip.clip,
             edit: &clip.edit,
             seconds: t.frames_of(item) as f64 / t.fps(),
+            silent: item.sound_apart,
         })
         .collect();
-    timeline::run(&timeline::sound_args(&sounds, &sound))?;
+    let laid: Vec<Laid> = t
+        .audio
+        .iter()
+        .zip(&req.audio)
+        .map(|(s, clip)| Laid {
+            path: &clip.path,
+            clip: &clip.clip,
+            edit: &clip.edit,
+            sound: s,
+        })
+        .collect();
+    timeline::run(&timeline::sound_args(&sounds, &laid, &sound))?;
     stage("join", 0.98);
     let tmp = dir.join(format!(".{}.tmp", req.file_name));
     timeline::run(&timeline::mux_args(&picture, &sound, &tmp, req.codec))?;

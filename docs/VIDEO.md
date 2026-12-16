@@ -193,6 +193,19 @@ by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_i
 refused where a cut leaves its clip, reordered on its page, exported and fetched; the phone's project exported with
 its edits, a steadied one refused; the timeline deleted.
 
+**Separated sound** (the owner's request, 2026-12-16: "the audio can be split from the clips and then lives in a second
+timeline, just for the audio"), as the phone writes it in its project:
+- An item's `sound_apart: true` (written only when true): its picture plays silent, its sound having been separated.
+- The timeline's `audio: [{ key, in_s, out_s, at_s }]`: a clip's sound cut by `in_s` and `out_s` in seconds of the
+  clip, starting `at_s` seconds into the timeline. Any clip's, not only one the storyline holds; sounds may overlap
+  (the lanes the phone stacks them in aren't kept). Each plays at its clip's own level and mute (`volume_db`,
+  `muted`), and is cut at the storyline's end.
+- Kept as they come by `GET`/`PUT` and the versions, checked as items are (a clip the server has, cut within it), and
+  rendered by an export: the storyline's sound with a separated item silent, each separated sound mixed in where it is
+  laid (`timeline::sound_args`, `Laid`). The web's timeline page keeps them but doesn't show or change them yet.
+  `timeline`'s `separated_sound_is_mixed_where_it_is_laid` hears silence before a sound is laid and the sound after,
+  the whole as long as the storyline.
+
 **A timeline's history** (the owner's decision, 2026-12-15: the same kind of history as a photo's). Each timeline has
 its versions, one record of the store beside it (`video-timeline-versions`, by person and timeline;
 `api::video::versions`), as a photo's edit has them (DESIGN.md §4, "Edit history"):
