@@ -1909,6 +1909,7 @@ mod tests {
             out_s,
             grade: None,
             sound_apart: false,
+            other: Default::default(),
         };
         t.items = vec![item(0.0, 1.0), item(1.0, 1.5)];
         let own = ClipEdit {

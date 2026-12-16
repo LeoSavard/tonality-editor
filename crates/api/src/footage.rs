@@ -783,6 +783,23 @@ pub async fn append(
         }
     }
     USED.lock().unwrap().remove(&videos);
+    // A film among them (not a take's packed mosaic or its sidecars) joins the video library at once, as a folder
+    // opened reads its films, so a device asking for it by its key finds it.
+    #[cfg(feature = "video")]
+    if let Some(dir) = place.parent() {
+        let (app2, dir, filed) = (app.clone(), dir.to_path_buf(), place.clone());
+        tokio::spawn(async move {
+            let films =
+                tokio::task::spawn_blocking(move || tonality_video::library::films_in(&dir))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or_default();
+            if films.contains(&filed) {
+                crate::video::clips_of(&app2, vec![filed]).await;
+            }
+        });
+    }
     tracing::info!(
         "footage: {} from {} filed ({} bytes)",
         u.relative(c),

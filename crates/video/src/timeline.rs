@@ -42,6 +42,9 @@ pub struct Timeline {
     /// Milliseconds since 1970, when last saved.
     #[serde(default)]
     pub updated: u64,
+    /// Fields this server doesn't know (a device's own: the phone's `from`), kept and written back as they came.
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
 }
 
 fn default_width() -> u32 {
@@ -70,6 +73,9 @@ pub struct Item {
     /// The item's sound was separated (into the timeline's `audio`): its picture plays silent. Written only when true.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sound_apart: bool,
+    /// Fields this server doesn't know (a device's own: the phone's `from`), kept and written back as they came.
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
 }
 
 /// A clip's sound laid on the timeline on its own (the phone's separated audio): cut by `in_s` and `out_s` in seconds
@@ -84,6 +90,9 @@ pub struct SeparatedSound {
     pub out_s: f64,
     /// Where it starts, in seconds of the timeline.
     pub at_s: f64,
+    /// Fields this server doesn't know (a device's own: the phone's `from`), kept and written back as they came.
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
 }
 
 impl SeparatedSound {
@@ -139,6 +148,7 @@ impl Timeline {
             audio: Vec::new(),
             items: Vec::new(),
             updated: now_ms,
+            other: Default::default(),
         }
     }
 
@@ -417,6 +427,7 @@ mod tests {
             out_s: 2.0,
             grade: None,
             sound_apart: false,
+            other: Default::default(),
         }];
         let lengths = |k: &str| (k == "k").then_some(2.0);
         t.validate(lengths).unwrap();
@@ -428,6 +439,7 @@ mod tests {
             out_s: 1.0,
             grade: None,
             sound_apart: false,
+            other: Default::default(),
         };
         assert!(t.validate(lengths).is_err());
         t.items.clear();
@@ -447,6 +459,7 @@ mod tests {
             out_s,
             grade: None,
             sound_apart: false,
+            other: Default::default(),
         };
         t.items = vec![it(0.0, 1.0), it(0.0, 0.51), it(0.0, 0.001)];
         assert_eq!(
@@ -471,6 +484,7 @@ mod tests {
             out_s: 2.0,
             grade: None,
             sound_apart: false,
+            other: Default::default(),
         };
         let e = item.edit(&clip);
         assert_eq!(
@@ -522,6 +536,7 @@ mod tests {
             in_s: 0.0,
             out_s: 2.5,
             at_s: 0.5,
+            other: Default::default(),
         };
         let laid = [Laid {
             path: &src,
@@ -600,17 +615,22 @@ mod tests {
     fn separated_sound_round_trips_and_is_checked() {
         let json = serde_json::json!({
             "id": "p1", "name": "Cut", "width": 1920, "height": 1080, "fps_num": 30, "fps_den": 1,
-            "items": [{ "key": "a", "in_s": 0.0, "out_s": 2.0, "sound_apart": true }, { "key": "b", "in_s": 0.0, "out_s": 1.0 }],
-            "audio": [{ "key": "a", "in_s": 0.5, "out_s": 1.5, "at_s": 2.25 }],
-            "updated": 0
+            "items": [
+                { "key": "a", "in_s": 0.0, "out_s": 2.0, "sound_apart": true, "from": { "device": "iPhone", "name": "IMG_1.MOV" } },
+                { "key": "b", "in_s": 0.0, "out_s": 1.0 }
+            ],
+            "audio": [{ "key": "a", "in_s": 0.5, "out_s": 1.5, "at_s": 2.25, "lane": 1 }],
+            "updated": 0,
+            "made_on": "phone"
         });
         let t: Timeline = serde_json::from_value(json.clone()).unwrap();
         assert!(t.items[0].sound_apart && !t.items[1].sound_apart);
         assert_eq!(
             serde_json::to_value(&t).unwrap(),
             json,
-            "written back as it came"
+            "written back as it came, the fields this server doesn't know too"
         );
+        assert_eq!(t.items[0].other["from"]["device"], "iPhone");
         let lengths = |k: &str| match k {
             "a" => Some(3.0),
             "b" => Some(1.0),
