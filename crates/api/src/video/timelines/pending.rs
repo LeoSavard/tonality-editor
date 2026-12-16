@@ -135,9 +135,15 @@ pub(crate) fn start(
                 .map_err(|why| (why, true))?;
             let mut t = t;
             put_in(&mut t, &films, &pending).map_err(|why| (why, false))?;
-            for film in films.values() {
-                let edit =
-                    super::super::resolved(&app2, super::super::edit_of(&app2, film).await).await;
+            for (device_key, film) in &films {
+                // The device's own edit of its film, where it sent one, else the edit kept here of this film.
+                let edit = match edits.get(device_key) {
+                    Some(given) => given.clone(),
+                    None => {
+                        super::super::resolved(&app2, super::super::edit_of(&app2, film).await)
+                            .await
+                    }
+                };
                 edits.insert(film.key.clone(), edit);
                 clips.insert(film.key.clone(), film.clone());
             }
@@ -422,6 +428,26 @@ mod tests {
         config.server.state_dir = tmp.path().join("state");
         config.devices.videos = Some(videos.clone());
         config.devices.videos_reserve = 0;
+        // A stand-in worker: what an export sends it is kept, and every ask refused, saying where it went.
+        let sent: Arc<std::sync::Mutex<Vec<serde_json::Value>>> = Arc::default();
+        let worker = {
+            let sent = sent.clone();
+            Router::new().fallback(move |uri: axum::http::Uri, body: axum::body::Bytes| {
+                let sent = sent.clone();
+                async move {
+                    if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
+                        sent.lock().unwrap().push(v);
+                    }
+                    (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        format!("stand-in worker: {}", uri.path()),
+                    )
+                }
+            })
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        config.server.worker_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, worker).await.unwrap() });
         let app = App::new(config).unwrap();
         let (day, take) = ("2026-12-14", "run-1/take-02");
         let dir = crate::footage::filed(&app, day, take, "").unwrap();
@@ -537,6 +563,24 @@ mod tests {
             why.contains("/v1/video/timeline") && !why.contains("developed here"),
             "it reached the worker's export: {why}"
         );
+        // The device's own edit of its film, given with the export: the server's film is exported with it.
+        let (_, started) = call(
+            "POST",
+            &format!("{at}/export"),
+            Some(json!({ "edits": { phone.clone(): { "muted": true } } })),
+        )
+        .await;
+        let (kind, _) = ended(started["jobId"].as_str().unwrap().into()).await;
+        assert_eq!(kind, "failed");
+        let last = sent.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(last["clips"][0]["edit"]["muted"], true, "{last}");
+        let (s, why) = call(
+            "POST",
+            &format!("{at}/export"),
+            Some(json!({ "edits": { phone.clone(): { "steady": "shaky" } } })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
         shared["items"][0]["out_s"] = json!(1.5);
         let (s, _) = call("PUT", &at, Some(shared.clone())).await;
         assert_eq!(s, StatusCode::OK);

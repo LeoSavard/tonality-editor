@@ -506,12 +506,19 @@ async fn export_to(app: Arc<App>, id: String, body: axum::body::Bytes, files: &s
         Ok(c) => c,
         Err(refused) => return refused.into_response(),
     };
+    // A device's own edits of clips, which it keeps itself: each used in place of the edit kept here.
+    let mut edits = match given_edits(&body) {
+        Ok(e) => e,
+        Err(refused) => return refused.into_response(),
+    };
     let Some(t) = kept(&app).await.remove(&id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let clips = clips_of(&app, &t).await;
-    let mut edits = BTreeMap::new();
     for (key, clip) in &clips {
+        if edits.contains_key(key) {
+            continue;
+        }
         let edit = super::resolved(&app, super::edit_of(&app, clip).await).await;
         edits.insert(key.clone(), edit);
     }
@@ -524,6 +531,36 @@ async fn export_to(app: Arc<App>, id: String, body: axum::body::Bytes, files: &s
         }
     }
     respond(start(&app, &t, &clips, &edits, codec, files))
+}
+
+/// An export's `edits` (`{ key: ClipEdit }`, a device's own edits of its clips, in the form its body export sends), if
+/// it gives any: refused where one can't be rendered, as the body export refuses it.
+fn given_edits(body: &[u8]) -> Result<BTreeMap<String, ClipEdit>, (StatusCode, String)> {
+    #[derive(serde::Deserialize, Default)]
+    struct Given {
+        #[serde(default)]
+        edits: BTreeMap<String, serde_json::Value>,
+    }
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(BTreeMap::new());
+    }
+    let given: Given =
+        serde_json::from_slice(body).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let mut out = BTreeMap::new();
+    for (key, v) in given.edits {
+        #[cfg(feature = "devices")]
+        let edit =
+            super::device::edit_from(v).map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, why))?;
+        #[cfg(not(feature = "devices"))]
+        let edit: ClipEdit = serde_json::from_value(v).map_err(|e| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("The clip's edit can't be read: {e}"),
+            )
+        })?;
+        out.insert(key, edit);
+    }
+    Ok(out)
 }
 
 pub(crate) fn respond(started: Result<Started, (StatusCode, String)>) -> Response {
