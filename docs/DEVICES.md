@@ -53,6 +53,10 @@ grant, behind the token as everything under the prefix.
 | GET | `/api/device/library/assets/{key}/thumb` | `/api/assets/{key}/thumb` |
 | GET, PUT | `/api/device/library/assets/{key}/edit` | `/api/assets/{key}/edit` |
 | GET | `/api/device/library/assets/{key}/history` | `/api/assets/{key}/history` |
+| GET | `/api/device/library/assets/{key}/masks[?refine=1]` | `/api/assets/{key}/masks` (module `masks`): `{ available, names, faces, airlight, madeBy, refined, refinable }`, made on first use |
+| GET | `/api/device/library/assets/{key}/masks/{name}` | `/api/assets/{key}/masks/{name}`: one mask, a greyscale PNG in the proxy's frame (the whole upright picture, before any crop), at its model's own size: scale it to the picture |
+| POST | `/api/device/library/assets/{key}/masks/refine` | `/api/assets/{key}/masks/refine`: the subject's edge refined (ViTMatte), the mask set as it then is |
+| GET | `/api/device/library/models` | `/api/models`: the models this server has |
 | GET | `/api/device/library/video/library` | `/api/video/library` (module `video`; the scan's choice stays the browser's) |
 | GET | `/api/device/library/video/folders/{root}/list?dir=` | `/api/video/folders/{root}/list` |
 | GET | `/api/device/library/video/clips?offset=&limit=&q=&<tag>=` | `/api/video/clips` |
