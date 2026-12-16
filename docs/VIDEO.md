@@ -202,7 +202,7 @@ timeline, just for the audio"), as the phone writes it in its project:
   `muted`), and is cut at the storyline's end.
 - Kept as they come by `GET`/`PUT` and the versions, checked as items are (a clip the server has, cut within it), and
   rendered by an export: the storyline's sound with a separated item silent, each separated sound mixed in where it is
-  laid (`timeline::sound_args`, `Laid`). The web's timeline page keeps them but doesn't show or change them yet.
+  laid (`timeline::sound_args`, `Laid`). The web's timeline page shows them: an item whose sound was separated says so and plays silent in its viewer, and under the storyline, *Sound* draws each separated sound on lanes along the timeline (stacked where they overlap, as the phone stacks them) and lists where it is laid, what of its clip it plays, and its clip's level. The preview there doesn't play them; the export does. The page doesn't change them yet.
   `timeline`'s `separated_sound_is_mixed_where_it_is_laid` hears silence before a sound is laid and the sound after,
   the whole as long as the storyline.
 
