@@ -5,7 +5,7 @@
 // names it as pending, and a clip of nowhere here as missing; the export refuses the missing one by name; without it
 // the export is one job, which develops the take here (its stages `develop`, then the export's) and exports with the
 // server's film in its place, the timeline kept as the phone saved it. Then the phone exports it again by id (the film
-// developed now taken), and a cut further than the film developed here fails the job, saying so.
+// developed now taken), and sent whole, and a cut further than the film developed here fails the job, saying so.
 //
 //   node web/scripts/video-pending-smoke.mjs <base-url> <day> <take>
 //
@@ -122,6 +122,12 @@ try {
 	check(asked.status === 202, 'the phone asks for the export by id');
 	let state = await poll((await asked.json()).jobId);
 	check(state.state === 'done' && state.width === 640, `polled to its end, the film developed before taken (${state.state}${state.error ? `: ${state.error}` : ''})`);
+
+	// The same timeline sent whole (the phone's export of one not saved here yet): its pending clip is taken as well.
+	const sent = await device('/api/device/video/timelines/export', { method: 'POST', headers: json, body: JSON.stringify({ project: got.timeline }) });
+	check(sent.status === 202, 'the phone sends the timeline whole for its export');
+	state = await poll((await sent.json()).jobId);
+	check(state.state === 'done' && state.width === 640, `its pending clip is the film developed here (${state.state}${state.error ? `: ${state.error}` : ''})`);
 
 	// A cut further than the film developed here: the job fails, saying which clip and why.
 	check(await save([{ ...pendingItem, out_s: 5 }]), 'a cut past the take’s length is kept (the server can’t tell until it develops)');

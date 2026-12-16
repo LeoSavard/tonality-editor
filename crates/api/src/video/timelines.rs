@@ -28,7 +28,7 @@ use super::versions::Versions;
 use crate::App;
 
 #[cfg(feature = "devices")]
-mod pending;
+pub(crate) mod pending;
 
 /// The store's kind: each person's timelines, one record for each person (the store has no listing), by id.
 const TIMELINES: &str = "video-timelines";

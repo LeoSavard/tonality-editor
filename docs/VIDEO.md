@@ -226,7 +226,9 @@ timeline, just for the audio"), as the phone writes it in its project:
   otherwise: a cut past the film's end by up to two frames (or the 0.05 s a save allows) is brought to its end, and one
   further fails the job (`The clip of take <take> (<day>), developed here, is 0.800 s long: the timeline cuts it from
   0.000 s to 5.000 s.`, `retryable: false`). A develop that fails fails the job too (`The clip of take <take> (<day>)
-  couldn't be developed here: <why>`). Without pending clips the export is as it was.
+  couldn't be developed here: <why>`). Without pending clips the export is as it was. The phone's export of a
+  timeline sent whole (`POST /api/device/video/timelines/export`, one not saved here yet) takes its pending clips the
+  same way.
 - **Changes arrive as events.** Each new head of a person's timeline (made, saved, merged or forked, a version made
   current again, deleted) is an event on the person's stream (`crates/api/src/events.rs`): `GET /api/events` for the
   browser, `GET /api/device/library/events` for a device in library mode, Server-Sent Events, resumable from the last
