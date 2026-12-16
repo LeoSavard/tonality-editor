@@ -81,12 +81,43 @@ apart from it where both changed the same thing. -->
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
+		stopHearing = tl.changes(heard);
 	});
 	onDestroy(() => {
 		timers.forEach(clearTimeout);
 		clearTimeout(saveTimer);
 		stopFollowing?.();
+		stopHearing?.();
 	});
+
+	// ---------- another tab or device's change, heard: the timeline fetched again. Not while this page has a change
+	// waiting or going out: its save meets the other's and is put together with it. Its own saves, heard back, are
+	// the version and time it already shows.
+	let stopHearing: (() => void) | undefined;
+	function busy() {
+		return saveTimer !== undefined || saving;
+	}
+	async function heard(e: tl.Changed | null) {
+		if (!timeline || (e && e.id !== id) || busy()) return;
+		if (e?.deleted) {
+			error = 'This timeline was deleted elsewhere.';
+			return;
+		}
+		if (e && e.head === head && e.updated === timeline.updated) return;
+		try {
+			const r = await tl.get(id);
+			if (busy()) return;
+			timeline = r.timeline;
+			head = r.head;
+			clips = { ...clips, ...r.clips };
+			if (sel >= r.timeline.items.length) sel = 0;
+			knowAll(r.timeline);
+			if (e) notice = 'Changed elsewhere: this is the latest.';
+			if (versions) loadVersions();
+		} catch {
+			/* Gone meanwhile: the next event says so. */
+		}
+	}
 
 	// ---------- keeping the timeline: each change, a moment after the last
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
