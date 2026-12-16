@@ -62,6 +62,10 @@ fn default_fps_den() -> u32 {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Item {
+    /// The item's own id (a device makes a UUID), the same through its edits; a save gives one to an item without
+    /// (docs/VIDEO.md, "A timeline's history"). Two saves are put together item by item by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     /// The clip's key.
     pub key: String,
     /// Seconds of the clip.
@@ -84,6 +88,9 @@ pub struct Item {
 /// cut there.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SeparatedSound {
+    /// The sound's own id, as an item's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     /// The clip's key: any clip's, not only one the storyline holds.
     pub key: String,
     pub in_s: f64,
@@ -456,6 +463,7 @@ mod tests {
         let mut t = Timeline::create("  A walk ", 1);
         assert_eq!((t.name.as_str(), t.id.as_str()), ("A walk", "p1"));
         t.items = vec![Item {
+            id: None,
             key: "k".into(),
             in_s: 0.5,
             out_s: 2.0,
@@ -468,6 +476,7 @@ mod tests {
         t.items[0].out_s = 2.2;
         assert!(t.validate(lengths).is_err());
         t.items[0] = Item {
+            id: None,
             key: "gone".into(),
             in_s: 0.0,
             out_s: 1.0,
@@ -488,6 +497,7 @@ mod tests {
         let mut t = Timeline::create("x", 1);
         t.fps_num = 30;
         let it = |in_s, out_s| Item {
+            id: None,
             key: "k".into(),
             in_s,
             out_s,
@@ -513,6 +523,7 @@ mod tests {
             ..ClipEdit::default()
         };
         let mut item = Item {
+            id: None,
             key: "k".into(),
             in_s: 1.0,
             out_s: 2.0,
@@ -566,6 +577,7 @@ mod tests {
             silent: true,
         }];
         let laid_at = SeparatedSound {
+            id: None,
             key: "k".into(),
             in_s: 0.0,
             out_s: 2.5,
@@ -650,15 +662,20 @@ mod tests {
         let json = serde_json::json!({
             "id": "p1", "name": "Cut", "width": 1920, "height": 1080, "fps_num": 30, "fps_den": 1,
             "items": [
-                { "key": "a", "in_s": 0.0, "out_s": 2.0, "sound_apart": true, "from": { "device": "iPhone", "name": "IMG_1.MOV" } },
+                { "id": "6f1c2a9e-3b7d-4e0a-9c55-0d8e4b1a7f20", "key": "a", "in_s": 0.0, "out_s": 2.0, "sound_apart": true, "from": { "device": "iPhone", "name": "IMG_1.MOV" } },
                 { "key": "b", "in_s": 0.0, "out_s": 1.0 }
             ],
-            "audio": [{ "key": "a", "in_s": 0.5, "out_s": 1.5, "at_s": 2.25, "lane": 1 }],
+            "audio": [{ "id": "b2d4e6f8-1a3c-4e5f-8a9b-c0d1e2f3a4b5", "key": "a", "in_s": 0.5, "out_s": 1.5, "at_s": 2.25, "lane": 1 }],
             "updated": 0,
             "made_on": "phone"
         });
         let t: Timeline = serde_json::from_value(json.clone()).unwrap();
         assert!(t.items[0].sound_apart && !t.items[1].sound_apart);
+        assert_eq!(
+            (t.items[0].id.as_deref(), t.items[1].id.as_deref()),
+            (Some("6f1c2a9e-3b7d-4e0a-9c55-0d8e4b1a7f20"), None),
+            "an item's id kept, and none written where it had none"
+        );
         assert_eq!(
             serde_json::to_value(&t).unwrap(),
             json,
