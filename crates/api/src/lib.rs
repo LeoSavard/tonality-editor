@@ -9,6 +9,8 @@ pub mod config;
 mod copies;
 #[cfg(feature = "devices")]
 pub mod devices;
+#[cfg(feature = "video-editor")]
+pub mod events;
 pub mod export;
 mod folders;
 #[cfg(feature = "devices")]
@@ -79,6 +81,9 @@ pub struct App {
     /// The footage this server reads (module `video`).
     #[cfg(feature = "video")]
     pub video: tonality_video::library::Library,
+    /// What changed of each person's timelines, held for the event stream (module `video-editor`).
+    #[cfg(feature = "video-editor")]
+    pub events: events::Events,
 }
 
 impl App {
@@ -121,6 +126,8 @@ impl App {
             devices,
             #[cfg(feature = "video")]
             video,
+            #[cfg(feature = "video-editor")]
+            events: events::Events::default(),
         }))
     }
 
@@ -1433,6 +1440,9 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         "/api/device/video/timelines/export",
         axum::routing::post(video::device::export_timeline),
     );
+    // The event stream (module `video-editor`): the signed-in person's timelines changed elsewhere.
+    #[cfg(feature = "video-editor")]
+    let api = api.route("/api/events", get(events::web));
     api
 }
 
@@ -1626,7 +1636,9 @@ fn device_library() -> Router<Arc<App>> {
         .route(
             &format!("{AT}/video/timelines/{{id}}/export"),
             post(video::timelines::export_for_device),
-        );
+        )
+        // The event stream: the person's timelines changed elsewhere, as Server-Sent Events (docs/DEVICES.md).
+        .route(&format!("{AT}/events"), get(events::device));
     r.route_layer(axum::middleware::from_fn(devices::library_gate))
 }
 

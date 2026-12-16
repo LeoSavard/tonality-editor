@@ -209,6 +209,13 @@ timeline, just for the audio"), as the phone writes it in its project:
   sounds whose clip this server doesn't hold (another device's, not sent yet), checking their cut only where the clip
   is here; `GET` names them in `missing`, and an export refuses them by name (`404`) until they are sent. A device says
   where such a clip is from the item's `from`, the device's own field.
+- **Changes arrive as events.** Each new head of a person's timeline (made, saved, merged or forked, a version made
+  current again, deleted) is an event on the person's stream (`crates/api/src/events.rs`): `GET /api/events` for the
+  browser, `GET /api/device/library/events` for a device in library mode, Server-Sent Events, resumable from the last
+  id heard (DEVICES.md, "The event stream"). `event: timeline`, `data: { id, head, updated, deleted, at }`. The
+  timeline page listens: a change from elsewhere (its `head` and `updated` not what the page shows) is fetched again
+  and shown, saying so; while the page has a change waiting or being saved it lets that save meet the other's and be
+  merged with it instead.
 - A timeline, its items and its sounds also keep the fields this server doesn't know (a device's own, as the phone's
   `from`), written back as they came.
 - Kept as they come by `GET`/`PUT` and the versions, checked as items are (a clip the server has, cut within it), and
