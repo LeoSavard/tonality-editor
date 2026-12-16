@@ -779,6 +779,21 @@ mod history {
         assert_eq!(again.merged.unwrap(), merged);
     }
 
+    /// A save from an older version that changed nothing leaves what came since in place: it doesn't take the photo
+    /// back (that is a checkout), and answers with the head, as a merge that brought nothing.
+    #[test]
+    fn an_unchanged_save_from_an_older_version_undoes_nothing() {
+        let mut h = History::begin(&EditParams::default());
+        let phone = save_as(&mut h, &ev(1.0), ORIGINAL, "phone");
+        let count = h.nodes.len();
+        let desk = save_as(&mut h, &EditParams::default(), ORIGINAL, "desk");
+        assert_eq!(h.head, phone.head, "the phone's save is still current");
+        assert_eq!(h.nodes.len(), count);
+        let m = desk.merged.expect("answered as a merge");
+        assert_eq!(m.node, phone.head);
+        assert!(!desk.forked && desk.conflict.is_none());
+    }
+
     /// A save sent again after its answer was lost adds nothing.
     #[test]
     fn a_save_sent_again_adds_nothing() {

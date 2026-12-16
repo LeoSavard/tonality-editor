@@ -1097,6 +1097,26 @@ mod tests {
         assert!(why.contains("Settings → Devices"), "{why}");
         let resp = routes.clone().oneshot(upload(1000)).await.unwrap();
         assert_eq!(resp.status(), StatusCode::CREATED, "what fits is taken");
+        // Two started together count together: the first is still to come when the second asks.
+        let another = |name: &str| {
+            request(
+                "POST",
+                "/api/device/footage/uploads",
+                Some(&token),
+                Some(serde_json::json!({
+                    "take": "run-20261215-110000/take-01", "name": name, "size": 600u64 << 20,
+                    "sha256": "1".repeat(64), "day": "2026-12-15",
+                })),
+            )
+        };
+        let resp = routes.clone().oneshot(another("a.mosaic")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let resp = routes.clone().oneshot(another("b.mosaic")).await.unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::INSUFFICIENT_STORAGE,
+            "the first one's 600 MB still to come"
+        );
 
         // Raised in Settings → Devices: over the configuration's, and the larger file fits; taken back, the
         // configuration's again.

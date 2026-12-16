@@ -58,6 +58,9 @@ pub struct Library {
     stop: AtomicBool,
     /// When the last scan ended, so the page asking again doesn't walk the library each time.
     last_scan: Mutex<Option<Instant>>,
+    /// The clips known from before are being restored (`begin_restore`, then `restore`): a clip not known yet may be
+    /// one of them.
+    restoring: AtomicBool,
     /// The folders being looked through on their own (`look_at_dir`), one look each at a time.
     looking: Mutex<HashSet<PathBuf>>,
 }
@@ -122,8 +125,19 @@ impl Library {
             progress: Mutex::new(None),
             stop: AtomicBool::new(false),
             last_scan: Mutex::new(None),
+            restoring: AtomicBool::new(false),
             looking: Mutex::new(HashSet::new()),
         })
+    }
+
+    /// Say that `restore` is coming, before it runs in the background: until it ends, `restoring` is true.
+    pub fn begin_restore(&self) {
+        self.restoring.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the clips known from before are still being restored.
+    pub fn restoring(&self) -> bool {
+        self.restoring.load(Ordering::Relaxed)
     }
 
     /// The clips known from before, without reading a film: each film in the index whose size and time haven't
@@ -166,7 +180,10 @@ impl Library {
         for (key, c) in found {
             entries.entry(key).or_insert(c);
         }
-        entries.len()
+        let n = entries.len();
+        drop(entries);
+        self.restoring.store(false, Ordering::Relaxed);
+        n
     }
 
     /// How many clips are known.
@@ -407,12 +424,14 @@ impl Library {
         Some(self.scan_now())
     }
 
-    /// Stop the scan under way, if there is one: the films it has looked at stay known, nothing is forgotten.
+    /// Stop the scan under way, and any about to begin, until `keep_scanning`: the films looked at stay known, nothing
+    /// is forgotten.
     pub fn stop_scan(&self) {
         self.stop.store(true, Ordering::Relaxed);
     }
 
-    /// Take back a `stop_scan` the scan under way hasn't acted on yet (turned off and on again quickly).
+    /// Scans may run again: taken back, a `stop_scan` the scan under way hasn't acted on yet (turned off and on again
+    /// quickly) is as if it never was.
     pub fn keep_scanning(&self) {
         self.stop.store(false, Ordering::Relaxed);
     }
@@ -423,7 +442,8 @@ impl Library {
     }
 
     fn scan_now(&self) -> Result<usize> {
-        self.stop.store(false, Ordering::Relaxed);
+        // `stop` is left as it is: turned off just before this began, the scan must stop at once. Turning the scan on
+        // takes it back (`keep_scanning`).
         let mut files = Vec::new();
         for (i, folder) in self.folders.iter().enumerate() {
             if let Err(e) = walk(folder, folder, i, &mut files) {

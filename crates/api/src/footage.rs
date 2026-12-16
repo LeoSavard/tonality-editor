@@ -74,6 +74,32 @@ struct Takes {
     dirs: Vec<String>,
 }
 
+/// The uploads under way and their sizes, by id: what they will still take counts toward the allowance before it is
+/// written, so two started together can't both fit in room there is for one.
+static OPEN: LazyLock<Mutex<std::collections::HashMap<String, (PathBuf, u64)>>> =
+    LazyLock::new(Default::default);
+
+/// Held while an upload is checked against the allowance and counted among the open ones.
+static ADMITTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// What the uploads under way other than `except` will still write.
+fn still_to_come(except: &str) -> u64 {
+    OPEN.lock()
+        .unwrap()
+        .iter()
+        .filter(|(id, _)| id.as_str() != except)
+        // Its part gone (swept, unfinished past `keep_days`): no longer under way.
+        .filter_map(|(_, (part, size))| {
+            Some(size.saturating_sub(std::fs::metadata(part).ok()?.len()))
+        })
+        .sum()
+}
+
+/// An upload no longer under way: filed, thrown away or given up.
+fn closed(id: &str) {
+    OPEN.lock().unwrap().remove(id);
+}
+
 /// The bytes the phone's footage holds, when last counted, by videos folder.
 static USED: LazyLock<Mutex<std::collections::HashMap<PathBuf, (std::time::Instant, u64)>>> =
     LazyLock::new(Default::default);
@@ -509,8 +535,9 @@ pub async fn start(
     };
     let quota = allowance(&app).await.0 << 30;
     let needed = upload.size - offset;
+    let _admitting = ADMITTING.lock().await;
     if quota > 0 {
-        let used = used_bytes(&app, videos).await;
+        let used = used_bytes(&app, videos).await + still_to_come(&id);
         if used.saturating_add(needed) > quota {
             return refuse(
                 StatusCode::INSUFFICIENT_STORAGE,
@@ -562,6 +589,9 @@ pub async fn start(
             "The upload could not be recorded.",
         );
     }
+    OPEN.lock()
+        .unwrap()
+        .insert(id.clone(), (part.clone(), upload.size));
     let status = if offset == 0 {
         StatusCode::CREATED
     } else {
@@ -705,6 +735,7 @@ pub async fn append(
     if !matches {
         let _ = std::fs::remove_file(&part);
         app.store.delete(FOOTAGE, &u.id).await;
+        closed(&u.id);
         tracing::warn!(
             "footage: {} from {} did not match its SHA-256; thrown away",
             u.relative(c),
@@ -728,6 +759,7 @@ pub async fn append(
         );
     }
     app.store.delete(FOOTAGE, &u.id).await;
+    closed(&u.id);
     // The take's folder counts toward the allowance from now on.
     if let Some(dir) = place
         .parent()
@@ -784,6 +816,7 @@ pub async fn cancel(
     };
     let _ = std::fs::remove_file(u.part(videos));
     app.store.delete(FOOTAGE, &u.id).await;
+    closed(&u.id);
     StatusCode::NO_CONTENT.into_response()
 }
 

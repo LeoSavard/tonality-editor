@@ -183,7 +183,9 @@ head, so anything that reads only `sc:Edit` is unaffected.
   HEIC's edit came to a 12 KB sidecar. Ids, ETags and labels are in the XMP reader's list of strings, since hex like
   `12e456…` would otherwise come back as a float.
 - **Saving.** `PUT …/edit { edit, base, checkpoint, session, resolves? }`. From the head, a save adds a child. A
-  save identical to its base just moves the head there. Opening an older version (a checkout) makes it the head, so
+  save identical to its base changes nothing: from the head it seals a checkpoint, and from an older version someone
+  has since moved past it leaves the head where it is (answered as a merge that brought nothing, so the client
+  takes the head's edit), since moving it back would undo their save. Opening an older version (a checkout) makes it the head, so
   editing it makes a branch and discards nothing.
 - **Merging** (the owner's rule: the server holds the master list of edits, and devices push to it and pull from it,
   merging as git does). A save whose `base` someone else has since moved past is merged with what was saved since:

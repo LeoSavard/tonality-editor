@@ -89,7 +89,18 @@ async fn clip_for(app: &Arc<App>, key: &str) -> Option<Clip> {
     if !media::is_key(key) {
         return None;
     }
-    app.video.get(key)
+    // Just after a start, the clips known from before are still being restored: one not known yet may be among
+    // them, so it is waited for (a minute at most) rather than answered as gone.
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(c) = app.video.get(key) {
+            return Some(c);
+        }
+        if !app.video.restoring() || started.elapsed() > std::time::Duration::from_secs(60) {
+            return None;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
 }
 
 /// The clips of these films (in the folders), each looked at where it is new: the phone's take (module `devices`).
@@ -132,6 +143,7 @@ fn scan_in_background(app: &Arc<App>) {
 /// At start: the clips known from before, at once and without reading a film; then, where the library is scanned,
 /// a scan.
 pub(crate) fn start(app: &Arc<App>) {
+    app.video.begin_restore();
     let app = app.clone();
     tokio::spawn(async move {
         let a = app.clone();
@@ -601,8 +613,6 @@ pub(crate) fn encoding(body: &[u8]) -> Result<Codec, (StatusCode, String)> {
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
 }
 
-/// Why `clip` can't be rendered: Apple Log without module `video-formats`, or ProRes RAW, which waits for the
-/// clean-room decoder.
 /// Whether this server renders `clip`: its colour, or ProRes RAW, which is developed into a film first (module
 /// `video-formats` and the decoder's program; the worker's `as_developed`).
 pub(crate) fn renderable(clip: &Clip) -> bool {
@@ -610,6 +620,8 @@ pub(crate) fn renderable(clip: &Clip) -> bool {
         || clip.colour == media::Colour::ProResRaw && tonality_video::ffmpeg::prores_raw()
 }
 
+/// Why `clip` can't be rendered: Apple Log without module `video-formats`, ProRes RAW without it or the decoder's
+/// program, or a colour that can't be told.
 pub(crate) fn unrenderable(clip: &Clip) -> (StatusCode, String) {
     let why = match clip.colour {
         media::Colour::AppleLog | media::Colour::AppleLog2 => {

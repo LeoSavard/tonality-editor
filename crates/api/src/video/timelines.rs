@@ -32,6 +32,10 @@ const TIMELINES: &str = "video-timelines";
 
 type Kept = BTreeMap<String, Timeline>;
 
+/// Held while a timeline's versions and the timeline itself are written: the two are separate records, and two
+/// saves at once must not leave the timeline kept out of step with its head.
+static WRITES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// The store's kind for a timeline's versions: one record for each person's timeline, `<person>_<timeline>`.
 const VERSIONS: &str = "video-timeline-versions";
 
@@ -209,6 +213,7 @@ pub async fn put(
         t.name = "Untitled".into();
     }
     t.updated = now_ms();
+    let _writing = WRITES.lock().await;
     let Some(before) = kept(&app).await.remove(&id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -297,6 +302,7 @@ pub async fn checkout(
     Path(id): Path<String>,
     Json(body): Json<CheckoutBody>,
 ) -> Response {
+    let _writing = WRITES.lock().await;
     let Some(before) = kept(&app).await.remove(&id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -341,6 +347,7 @@ pub async fn label(
     Path((id, node)): Path<(String, String)>,
     Json(body): Json<LabelBody>,
 ) -> Response {
+    let _writing = WRITES.lock().await;
     let Some(before) = kept(&app).await.remove(&id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -363,6 +370,7 @@ pub async fn label(
 
 /// `DELETE /api/video/timelines/{id}`.
 pub async fn delete(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    let _writing = WRITES.lock().await;
     let mut found = false;
     let done = app
         .store

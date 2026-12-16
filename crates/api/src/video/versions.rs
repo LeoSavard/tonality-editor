@@ -331,10 +331,17 @@ impl Versions {
         if self.content_of(&self.head).as_ref() == Some(content) {
             return Some(plain(self.head.clone()));
         }
-        // The same as its base (where the base isn't the head): a return to it.
+        // The same as its base, someone having moved past it: nothing to add, and the head stays (moving it back
+        // would undo their save; going back is `checkout`'s). Answered as a merge that brought nothing, so the
+        // client takes the head's timeline.
         if self.content_of(&base).as_ref() == Some(content) {
-            self.head = base;
-            return Some(plain(self.head.clone()));
+            return Some(Saved {
+                merged: Some(Merged {
+                    node: self.head.clone(),
+                    from: [self.head.clone(), base],
+                }),
+                ..plain(self.head.clone())
+            });
         }
         if base != self.head {
             return self.merge_in(content, &base, session, now);
@@ -619,6 +626,18 @@ mod tests {
             c.settings[0].theirs,
             json!({ "width": 1920, "height": 2160 })
         );
+    }
+
+    #[test]
+    fn an_unchanged_save_from_an_older_version_undoes_nothing() {
+        let mut v = Versions::begin(&tl("A", &[]), 0);
+        let renamed = v.save(&tl("B", &[]), None, Some("phone"), 1).unwrap();
+        let stale = v
+            .save(&tl("A", &[]), Some(ORIGINAL), Some("tab"), 2)
+            .unwrap();
+        assert_eq!(v.head, renamed.head);
+        assert_eq!(v.content_of(&v.head).unwrap(), tl("B", &[]));
+        assert_eq!(stale.merged.unwrap().node, renamed.head);
     }
 
     #[test]

@@ -545,10 +545,20 @@ impl History {
             });
         }
 
-        // Nothing changed since the base: the save moves the head there (a return to an older version) or,
-        // for a save the person asked for, seals the checkpoint it would otherwise have amended.
+        // Nothing changed since the base. From the head: a save the person asked for seals the checkpoint it would
+        // otherwise have amended. From an older version someone has since moved past: nothing to add, and the head
+        // stays (moving it back would undo their save; going back is `checkout`'s). The answer is a merge that
+        // brought nothing, so the client takes the head's edit.
         if self.node(c.base).is_some_and(|b| b.etag == etag) {
-            self.head = c.base.to_string();
+            if c.base != self.head {
+                return Ok(Committed {
+                    merged: Some(Merged {
+                        node: self.head.clone(),
+                        from: [self.head.clone(), c.base.to_string()],
+                    }),
+                    ..plain(self.head.clone())
+                });
+            }
             if !c.checkpoint && self.amendable(c, exported) {
                 self.node_mut(c.base).expect("checked").kind = NodeKind::Save;
             }

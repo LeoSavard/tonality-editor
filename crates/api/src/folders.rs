@@ -218,12 +218,35 @@ pub async fn thumb(
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let edit_tag = tonality_xmp::etag_of(&edit);
+    // Not edited: Immich's own thumbnail, where Immich has the photo. Asked again each time as the render is (its
+    // ETag the file's time), so the tile of a photo edited since isn't Immich's from a cache.
     #[cfg(feature = "immich")]
-    if edit_tag == tonality_xmp::etag_of(&tonality_color::params::EditParams::default())
-        && let Some(a) = crate::immich_copies::asset_of(&app, &path, None).await
-        && let Some(r) = crate::immich_copies::thumbnail(&app, &path, &a, edge).await
-    {
-        return r;
+    if edit_tag == tonality_xmp::etag_of(&tonality_color::params::EditParams::default()) {
+        let modified = std::fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
+        let tag = format!("\"immich.{modified}.{edge}\"");
+        let unchanged = headers
+            .get(header::IF_NONE_MATCH)
+            .is_some_and(|v| v.as_bytes() == tag.as_bytes());
+        if let Some(a) = crate::immich_copies::asset_of(&app, &path, None).await {
+            if unchanged {
+                return (StatusCode::NOT_MODIFIED, [(header::ETAG, tag)]).into_response();
+            }
+            if let Some(mut r) = crate::immich_copies::thumbnail(&app, &path, &a, edge).await {
+                let h = r.headers_mut();
+                h.insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("private, no-cache"),
+                );
+                if let Ok(v) = HeaderValue::from_str(&tag) {
+                    h.insert(header::ETAG, v);
+                }
+                return r;
+            }
+        }
     }
     let file_name = path
         .file_name()

@@ -97,9 +97,20 @@ apart from it where both changed the same thing. -->
 		clearTimeout(saveTimer);
 		saveTimer = setTimeout(save, 400);
 	}
-	async function save() {
-		if (!timeline) return;
+	/** Saves go one after another: each names the version the one before it made, so a tab never meets its own save
+	 *  as another device's. */
+	let saveQueue: Promise<void> = Promise.resolve();
+	function save(): Promise<void> {
 		saveTimer = undefined;
+		saveQueue = saveQueue.then(saveNow);
+		return saveQueue;
+	}
+	/** The clips of what the server answered that this page hasn't read yet: another device's, put together here. */
+	function knowAll(t: Timeline) {
+		Promise.all([...new Set(t.items.map((i) => i.key))].map(know));
+	}
+	async function saveNow() {
+		if (!timeline) return;
 		const sent = $state.snapshot(timeline) as Timeline;
 		saving = true;
 		try {
@@ -108,12 +119,16 @@ apart from it where both changed the same thing. -->
 				// Made from a version no longer there: the timeline as it stands, said so.
 				timeline = r.timeline;
 				head = r.head;
+				knowAll(r.timeline);
 				notice = 'This timeline was changed elsewhere from a version no longer kept, so it now shows the latest; the change just made here was not kept.';
 			} else {
 				const s = r.saved;
 				const unchanged = JSON.stringify($state.snapshot(timeline)) === JSON.stringify(sent);
 				head = s.head;
-				if (unchanged) timeline = s.timeline;
+				if (unchanged) {
+					timeline = s.timeline;
+					knowAll(s.timeline);
+				}
 				// Changed again while this was out: go on from this tab's own side, so the next save meets only
 				// what the other side did and is put together with it again.
 				else if (s.merged) head = s.merged.from[1];
