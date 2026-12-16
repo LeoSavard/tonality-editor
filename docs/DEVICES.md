@@ -250,7 +250,8 @@ Off, nothing changes. On, for a person signed in with Immich:
 - **A video brought in** from the phone's Photos or Files (sent as take `imported`, or `imported/…`) and **a film
   developed from a take** (the phone's own `developed….mov`, or one developed here) go into the person's own Immich
   library, through Immich's API under their key (`POST /api/assets`), so Immich files them by its storage template
-  as it does everything sent to it. The videos folder keeps none of them. A brought-in video keeps its name; a take's
+  as it does everything sent to it, in its own library, apart from any external library it scans (the owner,
+  2026-12-16: kept so, rather than filed into the external library's folders). The videos folder keeps none of them. A brought-in video keeps its name; a take's
   film is named by the take's folders (`run-20261212-114726-camera-take-01.mp4`, `…-half.mp4` for half size).
 - **A take's mosaic and sidecars stay in its folder** (`mosaic.json`, `motion.csv`, `frames.csv`, the depth maps):
   nothing of Tonalité's is written inside Immich's library. Each film sent is recorded by its key, with the take it
