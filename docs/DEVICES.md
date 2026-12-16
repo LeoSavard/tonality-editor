@@ -67,7 +67,7 @@ grant, behind the token as everything under the prefix.
 | GET, POST | `/api/device/library/video/timelines` | `/api/video/timelines` (module `video-editor`): the person's timelines, one made |
 | GET, PUT, DELETE | `/api/device/library/video/timelines/{id}` | `/api/video/timelines/{id}`: its version as `head` and `ETag`; a save names the version it was made from (`If-Match`) and its session (`X-Tonality-Session`), and one from a version since moved past is merged, or kept apart with its clash (VIDEO.md, "A timeline's history") |
 | GET, POST, PUT | `/api/device/library/video/timelines/{id}/history`, `…/history/checkout`, `…/history/{node}/label` | its versions, one made current again, one named |
-| POST | `/api/device/library/video/timelines/{id}/export` | `/api/video/timelines/{id}/export` (`{ codec }`): the saved timeline exported without the device sending it again; `202` with `{ jobId, file }`, polled at `/api/device/video/jobs/{id}` and fetched at `…/file`, as the device's other video jobs |
+| POST | `/api/device/library/video/timelines/{id}/export` | `/api/video/timelines/{id}/export` (`{ codec }`): the saved timeline exported without the device sending it again; `202` with `{ jobId, file }`, polled at `/api/device/video/jobs/{id}` and fetched at `…/file`, as the device's other video jobs. A clip `GET` names as `pending` (the phone's own film of a take it sent, `from.take`) is developed here first, in the same job (stage `develop`; VIDEO.md, "Timelines") |
 | GET | `/api/device/library/events[?since=]` | `/api/events` (module `video-editor`): the event stream, below |
 
 ### The event stream

@@ -182,13 +182,13 @@ api's `video/timelines.rs` the rest:
 |---|---|---|
 | GET | `/api/video/timelines` | The person's timelines, the last saved first: `id`, `name`, `width`, `height`, `fps`, `items`, `duration`, `updated`, `first` (the first clip's key, for a poster) |
 | POST | `/api/video/timelines` | `{ name }`: a new, empty timeline (4K, 60 fps, as the phone's). `201` |
-| GET | `/api/video/timelines/{id}` | The timeline, the version it is (`head`, and its `ETag`), and the clips it names, by key |
+| GET | `/api/video/timelines/{id}` | The timeline, the version it is (`head`, and its `ETag`), the clips it names, by key, and those it names that aren't here: `pending` (films of a device's takes filed here, developed here as an export begins) and `missing` (the rest), each a list of keys ("Shared timelines" below) |
 | PUT | `/api/video/timelines/{id}` | The timeline, checked against the clips here (`422` with the reason), kept and stamped as a version: made from the version `If-Match` names (the head without it), by the editing session `X-Tonality-Session`. Answered with the timeline kept and `head`, and `merged` or `forked` and `conflict` where the version it was made from had been moved past; `412` with `{ timeline, head }` where that version isn't kept |
 | GET | `/api/video/timelines/{id}/history` | Its versions, oldest first (`id`, `parent`, `merged`, `created`, `label`, and in brief `name`, `width`, `height`, `fps`, `items`, `duration`), and `head` |
 | POST | `/api/video/timelines/{id}/history/checkout` | `{ node }`: that version made current again, nothing removed; answered as a save |
 | PUT | `/api/video/timelines/{id}/history/{node}/label` | `{ label }`: a version named (`null`: unnamed); `204` |
 | DELETE | `/api/video/timelines/{id}` | `204`, its versions with it |
-| POST | `/api/video/timelines/{id}/export` | The export, each clip with the person's edit of it (a still's grade read from its sidecar): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline |
+| POST | `/api/video/timelines/{id}/export` | The export, each clip with the person's edit of it (a still's grade read from its sidecar): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
 | POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, timeline, clips }`, each item's clip with its edit as the item cuts it |
 
 A person's timelines are one record of the state directory's store (`video-timelines`, by person). The page is
@@ -196,7 +196,9 @@ A person's timelines are one record of the state directory's store (`video-timel
 by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_in_its_frame`, and
 `web/scripts/video-timeline-smoke.mjs` (dev/release-check, profile `video`): a timeline of the two films made,
 refused where a cut leaves its clip, reordered on its page, exported and fetched; the phone's project exported with
-its edits, a steadied one refused; the timeline deleted.
+its edits, a steadied one refused; the timeline deleted. `web/scripts/video-pending-smoke.mjs` (profile `video`, on the
+synthesized take): the phone's timeline naming its own film of the take, `pending`, developed and exported in one
+job, exported again by the phone by id, and a cut past the film refused.
 
 **Separated sound** (the owner's request, 2026-12-16: "the audio can be split from the clips and then lives in a second
 timeline, just for the audio"), as the phone writes it in its project:
@@ -207,8 +209,24 @@ timeline, just for the audio"), as the phone writes it in its project:
   `muted`), and is cut at the storyline's end.
 - **Shared timelines** (every timeline is shared between the person's devices and the web): a save keeps items and
   sounds whose clip this server doesn't hold (another device's, not sent yet), checking their cut only where the clip
-  is here; `GET` names them in `missing`, and an export refuses them by name (`404`) until they are sent. A device says
-  where such a clip is from the item's `from`, the device's own field.
+  is here. A device says where such a clip is from in the item's `from`, the device's own field; the phone's
+  `from.take`, `{ day, take, size }` (`yyyy-mm-dd`, the take as the phone names it, `full` or `half`), says the clip is
+  its own develop of a take it has sent. `GET` names those whose take is filed here (a folder of the videos folder
+  with its `mosaic.json`, as footage files it) in `pending`: they need a develop here. The others are in `missing`, and
+  an export refuses them by name (`404`) until they are sent.
+- **Develop before export** (module `devices`, `video/timelines/pending.rs`): an export of a timeline with `pending`
+  clips is one job, polled as any export (and by the phone at `/api/device/video/jobs/{id}`). Each pending take is
+  developed here at its `size` as "A take's develop" does (AV1; into the take, or with footage in Immich into the
+  person's Immich; a develop of it already running is waited for), unless the take has a film of that size developed
+  here before (`developed.mp4` or `developed.mov`, `developed-half.*` at half size, in the take or in the person's
+  Immich), which is taken. Its progress is `{ stage: "develop", overall, clip }` (`clip` the device's key), over the
+  job's first half, shared between the takes developed; then the export's own stages over the rest. The export then
+  runs with each pending clip's key made the server's film's, in the copy exported only: the timeline kept still names
+  the device's film. The same mosaic developed here is as many frames as the device's film, but its length may round
+  otherwise: a cut past the film's end by up to two frames (or the 0.05 s a save allows) is brought to its end, and one
+  further fails the job (`The clip of take <take> (<day>), developed here, is 0.800 s long: the timeline cuts it from
+  0.000 s to 5.000 s.`, `retryable: false`). A develop that fails fails the job too (`The clip of take <take> (<day>)
+  couldn't be developed here: <why>`). Without pending clips the export is as it was.
 - **Changes arrive as events.** Each new head of a person's timeline (made, saved, merged or forked, a version made
   current again, deleted) is an event on the person's stream (`crates/api/src/events.rs`): `GET /api/events` for the
   browser, `GET /api/device/library/events` for a device in library mode, Server-Sent Events, resumable from the last

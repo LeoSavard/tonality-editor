@@ -27,6 +27,9 @@ use super::Started;
 use super::versions::Versions;
 use crate::App;
 
+#[cfg(feature = "devices")]
+mod pending;
+
 /// The store's kind: each person's timelines, one record for each person (the store has no listing), by id.
 const TIMELINES: &str = "video-timelines";
 
@@ -175,11 +178,22 @@ pub async fn one(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respons
     };
     let head = versions_of(&app, &t).await.head;
     let clips = clips_of(&app, &t).await;
-    // The clips it names that this server doesn't hold (another device's, shared): their items keep `from`.
-    let missing = t.missing(|k| clips.contains_key(k));
+    // The clips it names that this server doesn't hold (another device's, shared): their items keep `from`. Those
+    // the device says are films of its takes filed here are `pending`, developed here as an export begins.
+    let mut missing = t.missing(|k| clips.contains_key(k));
+    #[cfg(feature = "devices")]
+    let pending: Vec<String> = pending::find(&app, &t, &missing)
+        .into_iter()
+        .map(|p| p.key)
+        .collect();
+    #[cfg(not(feature = "devices"))]
+    let pending: Vec<String> = Vec::new();
+    missing.retain(|k| !pending.contains(k));
     (
         [(header::ETAG, format!("\"{head}\""))],
-        Json(json!({ "timeline": t, "head": head, "clips": clips, "missing": missing })),
+        Json(
+            json!({ "timeline": t, "head": head, "clips": clips, "missing": missing, "pending": pending }),
+        ),
     )
         .into_response()
 }
@@ -447,6 +461,14 @@ async fn export_to(app: Arc<App>, id: String, body: axum::body::Bytes, files: &s
         let edit = super::resolved(&app, super::edit_of(&app, clip).await).await;
         edits.insert(key.clone(), edit);
     }
+    // Clips the device says are films of its takes filed here: each developed here first, in the same job.
+    #[cfg(feature = "devices")]
+    {
+        let pending = pending::find(&app, &t, &t.missing(|k| clips.contains_key(k)));
+        if !pending.is_empty() {
+            return respond(pending::start(&app, t, clips, edits, codec, files, pending));
+        }
+    }
     respond(start(&app, &t, &clips, &edits, codec, files))
 }
 
@@ -484,6 +506,44 @@ pub(crate) fn start(
     codec: Codec,
     files: &str,
 ) -> Result<Started, (StatusCode, String)> {
+    let body = prepare(app, t, clips, edits, codec)?;
+    let file = file_name(t, codec);
+    let job = app.jobs.start();
+    job.push("queued", json!({ "file": file }));
+    let download = format!("{files}/{}/file", job.id);
+    let (app2, job2) = (app.clone(), job.clone());
+    crate::person::spawn(async move {
+        let outcome = export_in(&app2, &job2, body, &download, 0.0).await;
+        if let Err(e) = outcome {
+            fail(&job2, &format!("{e:#}"), true);
+        }
+    });
+    Ok(Started {
+        job_id: job.id.clone(),
+        file,
+    })
+}
+
+/// Why an export can't be made of a timeline naming clips this server hasn't.
+fn not_here(missing: &[String]) -> (StatusCode, String) {
+    (
+        StatusCode::NOT_FOUND,
+        format!(
+            "This server hasn't the clips {}: send them from the device that holds them.",
+            missing.join(", ")
+        ),
+    )
+}
+
+/// What the worker is sent to export `t` (all but the job's id), each item's clip with `edits`' edit of it; or why it
+/// can't be exported.
+fn prepare(
+    app: &Arc<App>,
+    t: &Timeline,
+    clips: &BTreeMap<String, Clip>,
+    edits: &BTreeMap<String, ClipEdit>,
+    codec: Codec,
+) -> Result<serde_json::Value, (StatusCode, String)> {
     if let Some(refused) = super::unencodable(codec) {
         return Err(refused);
     }
@@ -496,13 +556,7 @@ pub(crate) fn start(
     // A shared timeline may name clips another device holds: kept in a save, not exportable until they are here.
     let missing = t.missing(|k| clips.contains_key(k));
     if !missing.is_empty() {
-        return Err((
-            StatusCode::NOT_FOUND,
-            format!(
-                "This server hasn't the clips {}: send them from the device that holds them.",
-                missing.join(", ")
-            ),
-        ));
+        return Err(not_here(&missing));
     }
     if let Err(e) = t.validate(|k| clips.get(k).map(|c| c.duration)) {
         return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")));
@@ -527,48 +581,45 @@ pub(crate) fn start(
             json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip) })
         })
         .collect();
-    let file = file_name(t, codec);
-    let job = app.jobs.start();
-    job.push("queued", json!({ "file": file }));
-    let body = json!({
-        "jobId": job.id, "fileName": file, "codec": codec, "timeline": t, "clips": sent, "audio": audio,
-    });
-    let download = format!("{files}/{}/file", job.id);
-    let (app2, job2, file2) = (app.clone(), job.clone(), file.clone());
-    crate::person::spawn(async move {
-        let outcome = async {
-            let resp = app2
-                .http
-                .post(app2.worker("/v1/video/timeline"))
-                .json(&body)
-                .send()
-                .await?;
-            if !resp.status().is_success() {
-                anyhow::bail!("{}", resp.text().await.unwrap_or_default());
-            }
-            let done = crate::export::relay_progress(resp, &job2).await?;
-            job2.push(
-                "done",
-                json!({
-                    "file": file2, "bytes": done["bytes"], "width": done["width"], "height": done["height"],
-                    "download": download,
-                }),
-            );
-            anyhow::Ok(())
-        }
-        .await;
-        if let Err(e) = outcome {
-            tracing::error!("timeline export {}: {e:#}", job2.id);
-            job2.push(
-                "failed",
-                json!({ "message": format!("{e:#}"), "retryable": true }),
-            );
-        }
-    });
-    Ok(Started {
-        job_id: job.id.clone(),
-        file,
-    })
+    Ok(json!({
+        "fileName": file_name(t, codec), "codec": codec, "timeline": t, "clips": sent, "audio": audio,
+    }))
+}
+
+/// The worker's export of `body` (as `prepare` makes it) in `job`, its progress from `from` of the job's on, then
+/// the film's `done`, fetched at `download`.
+async fn export_in(
+    app: &App,
+    job: &crate::export::Job,
+    mut body: serde_json::Value,
+    download: &str,
+    from: f64,
+) -> anyhow::Result<()> {
+    body["jobId"] = json!(job.id);
+    let resp = app
+        .http
+        .post(app.worker("/v1/video/timeline"))
+        .json(&body)
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        anyhow::bail!("{}", resp.text().await.unwrap_or_default());
+    }
+    let done = crate::export::relay_progress_within(resp, job, from, 1.0 - from).await?;
+    job.push(
+        "done",
+        json!({
+            "file": body["fileName"], "bytes": done["bytes"], "width": done["width"], "height": done["height"],
+            "download": download,
+        }),
+    );
+    Ok(())
+}
+
+/// `job` failed, saying why; `retryable` where asking again may answer otherwise.
+fn fail(job: &crate::export::Job, why: &str, retryable: bool) {
+    tracing::error!("timeline export {}: {why}", job.id);
+    job.push("failed", json!({ "message": why, "retryable": retryable }));
 }
 
 #[cfg(test)]
