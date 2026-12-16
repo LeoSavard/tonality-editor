@@ -6,21 +6,13 @@
 //! size, whose pixels are Tonalité's, covers its whole picture and agrees with the half size where no demosaic can
 //! be wrong.
 
+mod common;
+
 use tonality_capture::develop::{self, Chroma, Developer, Mosaic, Size};
 use tonality_capture::gpu;
 use tonality_capture::synth::{self, Scene};
 use tonality_capture::take::{MosaicFrame, MosaicLayout, btp2_pack};
 use tonality_engine::Gpu;
-
-fn open() -> Option<Gpu> {
-    match gpu::open(std::env::var("TONALITY_CAPTURE_GPU").ok().as_deref()) {
-        Ok(g) => Some(g),
-        Err(e) => {
-            eprintln!("skipped, with no GPU: {e:#}");
-            None
-        }
-    }
-}
 
 fn codes(bytes: &[u8]) -> Vec<u16> {
     bytes
@@ -175,7 +167,7 @@ fn packed(gpu: &Gpu, scene: &Scene, layout: &MosaicLayout) -> (Vec<u16>, Vec<u8>
 
 #[test]
 fn the_mosaic_gives_its_sensels_back() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let scene = Scene::new(SENSOR[0], SENSOR[1]);
     for differences in [false, true] {
         let layout = scene.layout(30, differences);
@@ -210,7 +202,7 @@ fn the_mosaic_gives_its_sensels_back() {
 
 #[test]
 fn the_picture_is_each_sensel_where_the_sensor_has_it() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let scene = Scene::new(SENSOR[0], SENSOR[1]);
     let layout = scene.picture_layout(30);
     layout.check().unwrap();
@@ -303,7 +295,7 @@ fn the_picture_is_each_sensel_where_the_sensor_has_it() {
 
 #[test]
 fn the_half_size_kernel_is_the_arithmetic() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let scene = Scene::new(SENSOR[0], SENSOR[1]);
     let layout = scene.layout(30, false);
     let (sensels, btp2, _) = packed(&gpu, &scene, &layout);
@@ -338,7 +330,7 @@ fn the_half_size_kernel_is_the_arithmetic() {
 
 #[test]
 fn aligning_red_and_blue_changes_the_picture() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let scene = Scene::new(SENSOR[0], SENSOR[1]);
     let layout = scene.layout(30, false);
     let (_, btp2, _) = packed(&gpu, &scene, &layout);
@@ -350,7 +342,7 @@ fn aligning_red_and_blue_changes_the_picture() {
 
 #[test]
 fn the_half_size_from_the_mosaic_is_the_half_size_from_the_camera() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let scene = Scene::new(SENSOR[0], SENSOR[1]);
     let frame = synth::frame(0.0);
     for differences in [false, true] {
@@ -381,7 +373,7 @@ fn the_half_size_from_the_mosaic_is_the_half_size_from_the_camera() {
 
 #[test]
 fn the_half_size_after_the_highlights_is_the_half_size_where_nothing_clips() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let scene = Scene::smooth(SENSOR[0], SENSOR[1]);
     let layout = scene.layout(30, false);
     let (_, _, mosaic) = packed(&gpu, &scene, &layout);
@@ -417,7 +409,7 @@ fn the_half_size_after_the_highlights_is_the_half_size_where_nothing_clips() {
 
 #[test]
 fn every_develop_covers_its_whole_picture() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     // Sizes that are not whole tiles: the last tile of each pass hangs over the edge.
     for sensor in [[328u32, 248u32], [264, 196]] {
         let scene = Scene::new(sensor[0], sensor[1]);
@@ -456,7 +448,7 @@ fn every_develop_covers_its_whole_picture() {
 
 #[test]
 fn the_full_size_of_one_colour_is_that_colour() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let scene = Scene::flat(SENSOR[0], SENSOR[1]);
     let layout = scene.layout(30, false);
     let (_, _, mosaic) = packed(&gpu, &scene, &layout);
@@ -497,7 +489,7 @@ fn the_full_size_of_one_colour_is_that_colour() {
 
 #[test]
 fn the_full_size_agrees_with_the_half_size() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let scene = Scene::smooth(SENSOR[0], SENSOR[1]);
     let layout = scene.layout(30, false);
     let (_, _, mosaic) = packed(&gpu, &scene, &layout);
@@ -553,7 +545,7 @@ fn a_frame_line_is_read_as_the_phone_writes_it() {
 /// every Bayer pattern, whichever corner red is in, at the decoder's levels.
 #[test]
 fn a_sensors_mosaic_of_one_colour_is_that_colour_on_every_pattern() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let frame = synth::frame(0.0);
     let ycc = hlg_ycc(
         Scene::FLAT,
@@ -728,7 +720,7 @@ fn rough_sensels(
 /// follows them through the same textures.
 #[test]
 fn a_sensors_frames_develop_to_the_same_bytes_as_before() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let levels = (256.0f32, 65520.0f32);
     for sensor in [SENSOR, [SENSOR[0] + 1, SENSOR[1] + 1]] {
         for pattern in 0..4u32 {
