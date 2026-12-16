@@ -10,10 +10,15 @@
 type Grade = Record<string, unknown>;
 
 /** Mirrors `tonality_video::timeline::Item`: its keys are the prototype's, snake case. */
-export type Item = { key: string; in_s: number; out_s: number; grade?: Grade | null };
+/** `sound_apart`: its sound was separated into the timeline's `audio`, and its picture plays silent. */
+export type Item = { key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean };
+
+/** A clip's sound laid on the timeline on its own (`tonality_video::timeline::SeparatedSound`): kept here as the phone
+ *  writes it; the page doesn't show or change it yet. */
+export type SeparatedSound = { key: string; in_s: number; out_s: number; at_s: number };
 
 /** Mirrors `tonality_video::timeline::Timeline`. */
-export type Timeline = { id: string; name: string; width: number; height: number; fps_num: number; fps_den: number; items: Item[]; updated: number };
+export type Timeline = { id: string; name: string; width: number; height: number; fps_num: number; fps_den: number; items: Item[]; audio?: SeparatedSound[]; updated: number };
 
 export const fps = (t: Timeline) => t.fps_num / Math.max(t.fps_den, 1);
 /** One frame of the timeline, seconds: the shortest a cut may be. */
