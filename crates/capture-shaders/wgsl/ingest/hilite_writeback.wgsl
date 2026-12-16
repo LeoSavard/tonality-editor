@@ -32,9 +32,12 @@ fn hilite_writeback(ipos: vec2i, estimate: vec3f, sensor: u32, clip: f32, wb_in:
       at(o + vec2i(1, 0)), at(o + vec2i(1, 1)), at(o + vec2i(1, 2)),
       at(o + vec2i(2, 0)), at(o + vec2i(2, 1)), at(o + vec2i(2, 2)));
     var ch = array<u32, 9>(1u, 0u, 1u, 2u, 1u, 2u, 1u, 0u, 1u);
-    var sum = vec3f(0.0);
-    var n = vec3f(0.0);
-    var top = vec3f(0.0);
+    // Arrays, not vectors: a store to a vector's component by a computed index is compiled by a desktop Vulkan driver,
+    // in some kernels, to a store to another component (rcd_rb_at_g.wgsl's red and blue were swapped so). Valid WGSL
+    // either way; this way every driver gets it right.
+    var sum: array<f32, 3>;
+    var n: array<f32, 3>;
+    var top: array<f32, 3>;
     for (var i = 0; i < 9; i++) {
       let k = ch[i];
       top[k] = max(top[k], c[i]);
@@ -43,8 +46,9 @@ fn hilite_writeback(ipos: vec2i, estimate: vec3f, sensor: u32, clip: f32, wb_in:
         n[k] += 1.0;
       }
     }
-    if (max(top.r, max(top.g, top.b)) > softw) {
-      let est = hilite_fill(upsm, sum, n, top, wb, white);
+    if (max(top[0], max(top[1], top[2])) > softw) {
+      let est = hilite_fill(
+        upsm, vec3f(sum[0], sum[1], sum[2]), vec3f(n[0], n[1], n[2]), vec3f(top[0], top[1], top[2]), wb, white);
       for (var i = 0; i < 9; i++) {
         c[i] = mix(c[i], max(est[ch[i]], c[i]), smoothstep(softw, white, c[i]));
       }
