@@ -1398,6 +1398,10 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         .route(
             "/api/video/timelines/{id}/history/{node}/label",
             axum::routing::put(video::timelines::label),
+        )
+        .route(
+            "/api/video/timelines/{id}/history/{node}/after",
+            axum::routing::delete(video::timelines::delete_after),
         );
     // Steadying (module `video-steady`).
     #[cfg(feature = "video-steady")]
@@ -1632,6 +1636,10 @@ fn device_library() -> Router<Arc<App>> {
         .route(
             &format!("{AT}/video/timelines/{{id}}/history/{{node}}/label"),
             axum::routing::put(video::timelines::label),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/history/{{node}}/after"),
+            axum::routing::delete(video::timelines::delete_after),
         )
         .route(
             &format!("{AT}/video/timelines/{{id}}/export"),

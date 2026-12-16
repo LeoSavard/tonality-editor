@@ -824,6 +824,32 @@ impl Versions {
         Some(v)
     }
 
+    /// Delete every version after `id`, on every branch (its descendants: a merge goes where its `parent` does, its
+    /// other side being ancestry only), named ones too, make `id` current, and return the timeline it is. Only
+    /// descendants go: every other version is kept as what differs from its parent, so removing one with anything
+    /// after it would change what those mean. A merge kept whose other side went no longer names it. `None` where
+    /// `id` isn't a version here.
+    pub fn delete_after(&mut self, id: &str) -> Option<Value> {
+        let v = self.content_of(id)?;
+        let mut gone: HashSet<String> = HashSet::new();
+        let mut inside: HashSet<&str> = HashSet::from([id]);
+        // A node always comes after its parent, so one pass finds every descendant.
+        for n in &self.nodes {
+            if n.parent.as_deref().is_some_and(|p| inside.contains(p)) {
+                inside.insert(&n.id);
+                gone.insert(n.id.clone());
+            }
+        }
+        self.nodes.retain(|n| !gone.contains(&n.id));
+        for n in &mut self.nodes {
+            if n.merged.as_ref().is_some_and(|m| gone.contains(m)) {
+                n.merged = None;
+            }
+        }
+        self.head = id.to_string();
+        Some(v)
+    }
+
     pub fn set_label(&mut self, id: &str, label: Option<String>) -> bool {
         let Some(n) = self.node_mut(id) else {
             return false;
@@ -1369,5 +1395,106 @@ mod tests {
             tl("A", &["a", &(MAX_NODES + 19).to_string()])
         );
         assert!(v.save(&tl("B", &[]), Some("nowhere"), None, 0).is_none());
+    }
+
+    /// Everything after a version goes, on every branch, named versions too, and it is current; a merge goes with
+    /// its `parent`, not its other side.
+    #[test]
+    fn deleting_after_a_version_takes_its_descendants() {
+        let mut v = Versions::begin(&tl("A", &["x"]), 0);
+        // Renamed in one tab; cut from the first version in another, put together with the rename.
+        let one = v
+            .save(&tl("Trip", &["x"]), None, Some("one"), 1)
+            .unwrap()
+            .head;
+        let two = v
+            .save(&tl("A", &["x", "y"]), Some(ORIGINAL), Some("two"), 2)
+            .unwrap();
+        let m = two.merged.expect("merged");
+        let yours = m.from[1].clone();
+        assert_eq!(
+            v.node(&m.node).unwrap().parent.as_deref(),
+            Some(one.as_str())
+        );
+        // Then on from the merge, named.
+        let after = v
+            .save(&tl("Trip", &["x", "y", "z"]), None, Some("two"), 3)
+            .unwrap()
+            .head;
+        assert!(v.set_label(&after, Some("Cut 2".into())));
+        let n = v.nodes.len();
+
+        // After the cut's own side: nothing comes from it, the merge's parent being the rename.
+        let mut w = v.clone();
+        assert_eq!(plain(w.delete_after(&yours).unwrap()), tl("A", &["x", "y"]));
+        assert_eq!((w.head.as_str(), w.nodes.len()), (yours.as_str(), n));
+        assert_eq!(
+            w.node(&m.node).unwrap().merged.as_deref(),
+            Some(yours.as_str())
+        );
+
+        // After the rename: the merge and what came after it go, the name with them; the cut's side stays.
+        let mut w = v.clone();
+        assert_eq!(plain(w.delete_after(&one).unwrap()), tl("Trip", &["x"]));
+        assert_eq!(w.head, one);
+        let left: Vec<&str> = w.nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(left, [ORIGINAL, one.as_str(), yours.as_str()]);
+        assert!(w.nodes.iter().all(|n| n.label.is_none()));
+        assert_eq!(plain(w.content_of(&yours).unwrap()), tl("A", &["x", "y"]));
+        // A save goes on from it.
+        let next = w
+            .save(&tl("Trip", &["q"]), None, Some("one"), 9_999_999)
+            .unwrap();
+        assert_eq!(
+            w.node(&next.head).unwrap().parent.as_deref(),
+            Some(one.as_str())
+        );
+
+        // After the last version: nothing to delete, and it is current.
+        let mut w = v.clone();
+        w.checkout(ORIGINAL);
+        assert_eq!(
+            plain(w.delete_after(&after).unwrap()),
+            tl("Trip", &["x", "y", "z"])
+        );
+        assert_eq!((w.head.as_str(), w.nodes.len()), (after.as_str(), n));
+
+        // After the first: everything else.
+        let mut w = v.clone();
+        assert_eq!(plain(w.delete_after(ORIGINAL).unwrap()), tl("A", &["x"]));
+        assert_eq!((w.head.as_str(), w.nodes.len()), (ORIGINAL, 1));
+
+        // Not a version here: nothing changes.
+        let mut w = v.clone();
+        assert!(w.delete_after("nowhere").is_none());
+        assert_eq!(w, v);
+
+        // A merge kept whose other side went: it stays as it was, and no longer names it.
+        let mut v = Versions::begin(&tl("A", &["x"]), 0);
+        let cut = v
+            .save(&tl("A", &["x", "y"]), None, Some("one"), 1)
+            .unwrap()
+            .head;
+        v.checkout(ORIGINAL);
+        let one = v
+            .save(&tl("Trip", &["x"]), None, Some("two"), 2)
+            .unwrap()
+            .head;
+        let m = v
+            .save(&tl("A", &["x", "y", "z"]), Some(&cut), Some("one"), 3)
+            .unwrap()
+            .merged
+            .expect("merged");
+        assert_eq!(m.from[0], one);
+        let before = v.content_of(&m.node).unwrap();
+        assert_eq!(plain(before.clone()), tl("Trip", &["x", "y", "z"]));
+        v.delete_after(&cut).unwrap();
+        assert!(v.node(&m.from[1]).is_none());
+        let kept = v.node(&m.node).unwrap();
+        assert_eq!(
+            (kept.parent.as_deref(), kept.merged.as_deref()),
+            (Some(one.as_str()), None)
+        );
+        assert_eq!(v.content_of(&m.node).unwrap(), before);
     }
 }
