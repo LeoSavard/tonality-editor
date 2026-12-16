@@ -739,4 +739,84 @@ mod version_tests {
         let (s, _, _) = call(&r, "GET", &format!("{at}/history"), None, None).await;
         assert_eq!(s, StatusCode::NOT_FOUND);
     }
+
+    /// A save from one editing session (`call`'s are all one).
+    async fn save_as(
+        r: &Router,
+        at: &str,
+        base: &str,
+        session: &str,
+        body: serde_json::Value,
+    ) -> serde_json::Value {
+        let req = Request::builder()
+            .method("PUT")
+            .uri(at)
+            .header("x-tonality-session", session)
+            .header(header::IF_MATCH, format!("\"{base}\""))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = r.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    /// Each item gets an id when saved; two devices trimming different clips from one version are put together,
+    /// and the same cut of one clip changed on both is a clash named by the item's id.
+    #[tokio::test]
+    async fn items_are_put_together_by_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        let r = Router::new()
+            .route("/t", post(create))
+            .route("/t/{id}", get(one).put(put))
+            .with_state(App::new(config).unwrap());
+        let (_, _, t) = call(&r, "POST", "/t", None, Some(json!({ "name": "Trip" }))).await;
+        let at = format!("/t/{}", t["id"].as_str().unwrap());
+        let (_, head, got) = call(&r, "GET", &at, None, None).await;
+        // Clips another device holds, so the save keeps them unchecked; sent without ids.
+        let mut two = got["timeline"].clone();
+        two["items"] = json!([
+            { "key": "a".repeat(40), "in_s": 0.0, "out_s": 2.0 },
+            { "key": "b".repeat(40), "in_s": 0.0, "out_s": 2.0 }
+        ]);
+        let (s, head, saved) = call(&r, "PUT", &at, head.as_deref(), Some(two)).await;
+        assert_eq!(s, StatusCode::OK, "{saved}");
+        let ids: Vec<String> = (0..2)
+            .map(|i| saved["items"][i]["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_ne!(ids[0], ids[1]);
+        let mut from = saved.clone();
+        for k in ["head", "merged", "forked", "conflict", "updated"] {
+            from.as_object_mut().unwrap().remove(k);
+        }
+        let mut phone = from.clone();
+        phone["items"][0]["in_s"] = json!(0.5);
+        let head = head.unwrap();
+        save_as(&r, &at, &head, "phone", phone).await;
+        let mut tab = from.clone();
+        tab["items"][1]["out_s"] = json!(1.5);
+        let both = save_as(&r, &at, &head, "tab", tab).await;
+        assert!(both["conflict"].is_null(), "{both}");
+        assert_eq!(
+            (&both["items"][0]["in_s"], &both["items"][1]["out_s"]),
+            (&json!(0.5), &json!(1.5))
+        );
+        assert_eq!(both["items"][0]["id"], ids[0].as_str());
+        // The same in point, set otherwise: a clash, by the item's id.
+        let mut late = from;
+        late["items"][0]["in_s"] = json!(0.25);
+        let clash = save_as(&r, &at, &head, "laptop", late).await;
+        assert_eq!(clash["forked"], true);
+        assert_eq!(
+            clash["conflict"]["settings"][0]["path"],
+            format!("items/{}/in_s", ids[0])
+        );
+        assert_eq!(clash["conflict"]["settings"][0]["theirs"], 0.5);
+        assert_eq!(clash["conflict"]["settings"][0]["yours"], 0.25);
+    }
 }

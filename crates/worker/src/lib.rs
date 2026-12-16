@@ -1905,6 +1905,7 @@ mod tests {
         let mut t = Timeline::create("Two cuts", 1);
         (t.width, t.height, t.fps_num) = (256, 144, 24);
         let item = |in_s, out_s| Item {
+            id: None,
             key: clip.key.clone(),
             in_s,
             out_s,
