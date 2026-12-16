@@ -31,8 +31,9 @@ Not yet a pull request; deployed to production, at the owner's request, as each 
   setting, the Dockerfile's `prores-raw` stages), run as ffmpeg is. A ProRes RAW clip's first preview develops it
   once into an HLG film in the worker's cache (`tonality_capture::prores`, a take's full size through Tonalité's
   ingest), and everything else reads that film (VIDEO.md, "ProRes RAW"). `tonality-capture prores-raw` runs it by
-  hand. About 12.5 frames a second at 4224 × 2240: the GPU's part sets the pace (a possible next step: the sensels
-  widened on the GPU, frames in flight).
+  hand. About 27 frames a second at 4224 × 2240 (VIDEO.md says where the time goes): the decoder programs and the
+  encoder now set the pace with the develop (a possible next step: the encoder given the GPU's own layout, P010,
+  which ffmpeg converts the planar frames to on one thread).
 - **Clips stood upright by their rotation flag**, but Blackmagic's ProRes RAW, whose flag doesn't describe the picture.
 - **A server of films alone** (no photo folder), in the server and the installer.
 - **The video library** browsed by folder as photos are; films read only when their folder opens, or by a scan the

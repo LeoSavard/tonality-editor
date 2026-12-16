@@ -85,6 +85,36 @@ pub struct Ingest {
     sampler: wgpu::Sampler,
 }
 
+/// The textures `Ingest::encode_demosaic`'s passes write, kept from one frame to the next. A frame's passes ask
+/// for the same textures in the same order as the frame before, and each pass writes every texel of its own, so
+/// nothing of an earlier frame is read. Making them anew for each frame cost a 4224 × 2240 video frame more time
+/// than its passes took on the GPU: some thirty textures, 600 MB, made, cleared and dropped.
+#[derive(Default)]
+pub struct Scratch {
+    textures: Vec<wgpu::Texture>,
+    next: usize,
+}
+
+impl Scratch {
+    /// The next texture of a frame: the one the frame before had at this place, if it is of this size and format.
+    fn texture(&mut self, gpu: &Gpu, w: u32, h: u32, format: F) -> wgpu::Texture {
+        let kept = self
+            .textures
+            .get(self.next)
+            .filter(|t| (t.width(), t.height(), t.format()) == (w, h, format));
+        let t = match kept {
+            Some(t) => t.clone(),
+            None => {
+                self.textures.truncate(self.next);
+                self.textures.push(texture(gpu, w, h, format));
+                self.textures[self.next].clone()
+            }
+        };
+        self.next += 1;
+        t
+    }
+}
+
 /// Crop offsets that put the mosaic on the phase the shaders expect, and the resulting crop size.
 /// `IngestParams::clip` for a mosaic: `tonality_color::levels::ingest_clip` from the brightest sample and each
 /// CFA colour's top of range. `web/src/lib/gpu/levels.ts` is the browser's copy.
@@ -383,6 +413,26 @@ impl Ingest {
         wb: [f32; 3],
         clip: f32,
     ) -> Result<wgpu::Texture> {
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let rgb = self.encode_demosaic(gpu, &mut enc, &mut Scratch::default(), m, wb, clip)?;
+        gpu.queue.submit([enc.finish()]);
+        Ok(rgb)
+    }
+
+    /// `demosaic_texture`'s passes added to `enc`, for the caller to submit, with their textures taken from
+    /// `scratch`. A video gives every frame the same `scratch`: its frames then write the textures the first one
+    /// made. The texture returned is one of them, and holds this frame until the next call's passes run.
+    pub fn encode_demosaic(
+        &self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        scratch: &mut Scratch,
+        m: &MosaicTexture,
+        wb: [f32; 3],
+        clip: f32,
+    ) -> Result<wgpu::Texture> {
+        scratch.next = 0;
+        let mut texture = |gpu: &Gpu, w: u32, h: u32, format: F| scratch.texture(gpu, w, h, format);
         let (ox, oy, w, h, sensor) =
             phase(m.texture.width(), m.texture.height(), &m.pattern, m.period)?;
         ensure!(
@@ -413,11 +463,10 @@ impl Ingest {
             ..base
         };
 
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
         let norm = texture(gpu, w, h, F::R32Float);
         self.normalize.run(
             gpu,
-            &mut enc,
+            enc,
             &base,
             base.out_size,
             &[Res::View(&view(m.texture)), Res::View(&view(&norm))],
@@ -429,7 +478,7 @@ impl Ingest {
         let half = texture(gpu, hw, hh, F::Rgba32Float);
         self.half.run(
             gpu,
-            &mut enc,
+            enc,
             &with([w, h], [hw, hh]),
             [hw, hh],
             &[Res::View(&view(&norm)), Res::View(&view(&half))],
@@ -445,7 +494,7 @@ impl Ingest {
             let t = texture(gpu, cw, ch, F::Rgba32Float);
             self.reduce.run(
                 gpu,
-                &mut enc,
+                enc,
                 &with([pw, ph], [cw, ch]),
                 [cw, ch],
                 &[Res::View(&view(prev)), Res::View(&view(&t))],
@@ -457,7 +506,7 @@ impl Ingest {
             let out = texture(gpu, fine.width(), fine.height(), F::Rgba32Float);
             self.assemble.run(
                 gpu,
-                &mut enc,
+                enc,
                 &with(
                     [coarse.width(), coarse.height()],
                     [fine.width(), fine.height()],
@@ -474,7 +523,7 @@ impl Ingest {
         let cfa = texture(gpu, w, h, F::R32Float);
         self.doub.run(
             gpu,
-            &mut enc,
+            enc,
             &with([w, h], [hw, hh]),
             [hw, hh],
             &[
@@ -501,7 +550,7 @@ impl Ingest {
             );
             self.rcd_conv.run(
                 gpu,
-                &mut enc,
+                enc,
                 &base,
                 base.out_size,
                 &[
@@ -514,7 +563,7 @@ impl Ingest {
             let g = texture(gpu, w, h, F::R32Float);
             self.rcd_green.run(
                 gpu,
-                &mut enc,
+                enc,
                 &base,
                 base.out_size,
                 &[
@@ -527,7 +576,7 @@ impl Ingest {
             let rb = texture(gpu, w, h, F::Rgba32Float);
             self.rcd_diag.run(
                 gpu,
-                &mut enc,
+                enc,
                 &base,
                 base.out_size,
                 &[
@@ -540,7 +589,7 @@ impl Ingest {
             let out = texture(gpu, w, h, F::Rgba16Float);
             self.rcd_final.run(
                 gpu,
-                &mut enc,
+                enc,
                 &base,
                 base.out_size,
                 &[
@@ -556,7 +605,7 @@ impl Ingest {
             let out = texture(gpu, hw, hh, F::Rgba16Float);
             self.xtrans_bin.run(
                 gpu,
-                &mut enc,
+                enc,
                 &with([w, h], [hw, hh]),
                 [hw, hh],
                 &[
@@ -567,7 +616,6 @@ impl Ingest {
             );
             out
         };
-        gpu.queue.submit([enc.finish()]);
         Ok(rgb)
     }
 
