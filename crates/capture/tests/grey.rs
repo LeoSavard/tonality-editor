@@ -5,22 +5,13 @@
 //! local corrections take the mosaic's pattern off a patch of colour; and the combined picture is the grey's where
 //! the subject is grey.
 
+mod common;
+
 use tonality_capture::develop::{Chroma, Developer, Mosaic, Size};
-use tonality_capture::gpu;
 use tonality_capture::grey::{Corrections, Maps};
 use tonality_capture::synth::{self, Scene};
 use tonality_capture::take::{MosaicLayout, btp2_pack};
 use tonality_engine::Gpu;
-
-fn open() -> Option<Gpu> {
-    match gpu::open(std::env::var("TONALITY_CAPTURE_GPU").ok().as_deref()) {
-        Ok(g) => Some(g),
-        Err(e) => {
-            eprintln!("skipped, with no GPU: {e:#}");
-            None
-        }
-    }
-}
 
 const SENSOR: [u32; 2] = [256, 192];
 
@@ -71,7 +62,7 @@ fn layout(differences: bool) -> MosaicLayout {
 
 #[test]
 fn the_grey_map_is_each_sensel_times_its_correction() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let scene = Scene::new(SENSOR[0], SENSOR[1]);
     let sensels = scene.sensels(0);
     let gains = [1.08, 0.99, 1.01, 0.93];
@@ -121,7 +112,7 @@ fn the_grey_map_is_each_sensel_times_its_correction() {
 
 #[test]
 fn the_corrections_undo_a_cast_on_a_grey_subject() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let cast = [0.90, 1.0, 1.0, 1.08];
     let l = layout(false);
     let planes = mosaic(&gpu, &l, &grey_subject(cast, tiled));
@@ -173,7 +164,7 @@ fn the_corrections_undo_a_cast_on_a_grey_subject() {
 
 #[test]
 fn nothing_is_corrected_where_nothing_is_grey() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     // The flat scene's blue is 0.57 of its green: no block of it looks grey.
     let scene = Scene::flat(SENSOR[0], SENSOR[1]);
     let l = layout(false);
@@ -188,7 +179,7 @@ fn nothing_is_corrected_where_nothing_is_grey() {
 
 #[test]
 fn local_corrections_take_the_pattern_off_a_patch_of_colour() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let scene = Scene::flat(SENSOR[0], SENSOR[1]);
     for differences in [false, true] {
         let l = layout(differences);
@@ -232,7 +223,7 @@ fn local_corrections_take_the_pattern_off_a_patch_of_colour() {
 /// is.)
 #[test]
 fn the_combined_picture_is_the_grey_where_the_subject_is_grey() {
-    let Some(gpu) = open() else { return };
+    let Some(gpu) = common::open() else { return };
     let l = layout(false);
     let planes = mosaic(&gpu, &l, &grey_subject([1.0; 4], smooth));
     let frame = synth::frame(0.0);
