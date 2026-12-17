@@ -90,10 +90,11 @@ is in (then a folder of films, or the phone's videos folder). `GET /api/capabili
 Photos zone says the server has none and opens nothing; a clip's stills are still kept and graded (their root is
 the server's own).
 
-`GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats, codecs }`, each `true` only
+`GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats, codecs, transform }`, each `true` only
 where this server has it (`render` and `develop`, `timelines` with `video-editor`, `steady` with `video-steady`,
 `formats` with `video-formats`), and `codecs`, what a film can be encoded as here (`["av1"]`, or `["av1", "hevc"]` where
-the GPU encodes HEVC), so the phone offers the server where it can do the work. A grade sent by the
+the GPU encodes HEVC), and `transform` (with `video-editor`: a timeline's export places each picture by its item's
+`transform` and the timeline's `fill`, "Placing a picture"), so the phone offers the server where it can do the work. A grade sent by the
 phone is its `EditRecipe` (the same slider units as `EditParams`, which it was ported from), converted field by field;
 a field the server can't render refuses the job, as above. `web/scripts/video-device-smoke.mjs` pairs a phone and
 goes through it all (dev/release-check, profile `video`).
@@ -168,14 +169,15 @@ Each item is its clip used with the clip's own edit (angle, sound, grade, crop a
 and out; an item's own `grade` is the grade there (`Item::edit`). The export (`/v1/video/timeline`, the worker's
 `timeline.rs`) runs each item's frames through the clip's grade as a clip's render does, read at the timeline's rate
 (conformed by the frames' times, as the prototype did) and at the size that fills the frame once developed, then
-placed in the middle of the frame with black around. Each item takes exactly its length in frames (its last frame
+placed in the middle of the frame with black around (or filling it, or where the item's `transform` puts it: "Placing
+a picture" below). Each item takes exactly its length in frames (its last frame
 held if the clip falls a frame short), so the sound, made in one pass (each item's at its clip's level, or silence
 for a clip without sound or muted, each exactly as long as its frames, joined, AAC), stays with its picture. The
 picture is 10-bit HLG AV1 (SVT-AV1), as a render's; the two are put together without encoding again. Frames offered:
 3840 × 2160, 1920 × 1080 and both upright (`timeline::FRAMES`); any even size from 16 to 8192 is accepted.
 
 Built in step 6. `tonality_video::timeline` (cargo feature `timeline`) holds the model, its checks, an item's edit,
-fitting and letterboxing, and the sound's and the join's ffmpeg arguments; the worker's `timeline.rs` the export; the
+fitting and letterboxing, an item's transform (`tonality_video::transform`), and the sound's and the join's ffmpeg arguments; the worker's `timeline.rs` the export; the
 api's `video/timelines.rs` the rest:
 
 | Method | Path | Purpose |
@@ -194,7 +196,8 @@ api's `video/timelines.rs` the rest:
 
 A person's timelines are one record of the state directory's store (`video-timelines`, by person). The page is
 `/videos/timelines/{id}`; the storyline's edits are the phone's own (`web/src/lib/modules/video/storyline.ts`, tested
-by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_in_its_frame`, and
+by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_in_its_frame` and
+`a_timeline_places_each_picture_as_its_transform_says`, and
 `web/scripts/video-timeline-smoke.mjs` (dev/release-check, profile `video`): a timeline of the two films made,
 refused where a cut leaves its clip, reordered on its page, exported and fetched; the phone's project exported with
 its edits, a steadied one refused; the timeline deleted. `web/scripts/video-pending-smoke.mjs` (profile `video`, on the
@@ -244,6 +247,36 @@ timeline, just for the audio"), as the phone writes it in its project:
   laid (`timeline::sound_args`, `Laid`). The web's timeline page shows them: an item whose sound was separated says so and plays silent in its viewer, and under the storyline, *Sound* draws each separated sound on lanes along the timeline (stacked where they overlap, as the phone stacks them) and lists where it is laid, what of its clip it plays, and its clip's level. The preview there doesn't play them; the export does. The page doesn't change them yet.
   `timeline`'s `separated_sound_is_mixed_where_it_is_laid` hears silence before a sound is laid and the sound after,
   the whole as long as the storyline.
+
+**Placing a picture** (the phone's clip geometry, 2026-12-16: "moving the position of clips in the image"), as the
+phone writes it (`Cut/Transform.swift`) and the export renders it:
+- An item's `transform`: `{ "x": 0, "y": 0, "scale": 1, "rotation": 0, "crop": { "left": 0, "top": 0, "right": 0,
+  "bottom": 0 } }`, in this use of the clip only, left out when it moves nothing; a missing key is its default (shown).
+  `x` and `y` move the picture's centre, in fractions of the frame's width and height, right and down; `scale` 1 is
+  the picture as the timeline fits or fills it; `rotation` turns it clockwise, in degrees, about the frame's centre;
+  `crop` cuts off each side, in fractions of the picture's width and height, the rest staying where it was (not
+  fitted again), each way keeping at least a hundredth. The field stays among the item's own (`other`), kept and
+  written back as it came; `tonality_video::transform::Transform::of` reads it (one that can't be read is none, as the
+  phone reads it).
+- The timeline's `fill` (the phone's export setting, `false` by default, beside its `colour_space` and codecs): a
+  picture of another shape fills the frame, cropped about its middle, instead of fitting into it with black around.
+- The matrix is the phone's, in pixels, y down, from the upright developed picture (`sw` × `sh`, after the clip's own
+  turn and its grade's crop and straighten) to the frame (`fw` × `fh`): move by (−sw/2, −sh/2), scale by fit ×
+  `scale` (fit = min(fw/sw, fh/sh), the max where the timeline fills), turn clockwise by `rotation`, move by (fw/2 +
+  x·fw, fh/2 + y·fh). The crop is the part of the picture kept, in its pixels, before the matrix (`Transform::kept`;
+  `Transform::corners` is the outline the phone's viewer draws).
+- The export (the worker's `timeline.rs`) reads such an item's frames at about the size the picture shows at in the
+  frame (no larger than the footage, unless that is smaller than the fitted picture, nor than the GPU's textures),
+  and places the developed frame on the GPU before it is read back (`server/video_place.wgsl`): each frame pixel's
+  centre taken back through the matrix, read bilinearly in linear light within the part kept, black around it, the
+  kept part's edge softened over one frame pixel (the phone's Core Image compositor samples linearly too). An item
+  with no transform in a timeline that doesn't fill is letterboxed as before, byte for byte. At 3840 × 2160 the
+  placing and its read back take about 60 ms a frame, no more than the letterbox's; a whole export runs at the same
+  speed with or without a transform.
+- Tests: `transform`'s (the phone's numbers, from its `TransformTests` and `TransformRenderTests`), the engine's
+  `a_picture_is_placed_texel_for_texel_with_black_around`, and the worker's
+  `a_timeline_places_each_picture_as_its_transform_says` (moved, scaled, cropped, turned and filling, pixels read back
+  from the film).
 
 **A timeline's history** (the owner's decision, 2026-12-15: the same kind of history as a photo's). Each timeline has
 its versions, one record of the store beside it (`video-timeline-versions`, by person and timeline;
@@ -327,6 +360,12 @@ its versions, one record of the store beside it (`video-timeline-versions`, by p
     "session": "<X-Tonality-Session>", "summary": "Clip 1 trimmed", "name": "Walk", "width": 3840,
     "height": 2160, "fps": 60.0, "items": 3, "duration": 12.5 }
   ```
+- **The first version is the timeline as it was made:** a save made from it while the timeline has no clip and no
+  separated sound yet (its name, frame or rate chosen) goes into it rather than making a version of its own, so
+  opening it never brings back a frame chosen against (as the phone's tree does, the owner's report of 2026-12-16).
+  One editing session's only: another session's save from it was made from the timeline as it was made, kept in the
+  node (`made`), so the first session's settings become a version of their own first and the two are put together.
+  Opening a version (`…/history/checkout`) adds no version.
 - **Deleting later versions** (as a photo's "Delete later versions…"): `DELETE …/history/{node}/after` deletes
   every version after `node`, on every branch: its descendants, a merge going where its `parent` does (a merge kept
   whose other side went no longer names it in `merged`), named ones with them. `node` is made current and the

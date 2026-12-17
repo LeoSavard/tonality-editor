@@ -395,6 +395,7 @@ mod uniforms {
                 R::of::<crate::guided::GuidedParams>(),
                 R::of::<crate::haze::HazeParams>(),
                 R::of::<crate::video::VideoParams>(),
+                R::of::<crate::video::PlaceParams>(),
             ],
         );
     }

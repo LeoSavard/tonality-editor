@@ -1978,6 +1978,244 @@ mod tests {
         assert_eq!(leftovers, ["two-cuts.mp4"]);
     }
 
+    /// Module `video-editor`: each item's picture placed as its transform says (moved, scaled, cropped, turned) and
+    /// filling the frame where the timeline fills it, black around it; an item without one letterboxed as before.
+    /// Pixels read back from the film: red on the picture's left, green on its right.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_timeline_places_each_picture_as_its_transform_says() {
+        use tonality_video::edit::ClipEdit;
+        use tonality_video::media::{self, Colour};
+        use tonality_video::timeline::{Item, Timeline};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let ffmpeg = tonality_video::ffmpeg::program();
+        // A second of `graph`'s picture, 10-bit HLG AV1.
+        let make = |name: &str, graph: &str| {
+            let src = tmp.path().join(name);
+            let made = std::process::Command::new(&ffmpeg)
+                .args(["-hide_banner", "-v", "error", "-y", "-filter_complex"])
+                .arg(format!(
+                    "{graph},format=yuv420p10le,setparams={}",
+                    Colour::Hlg.tags(false).unwrap()
+                ))
+                .args(["-c:v", "libsvtav1", "-preset", "12", "-crf", "20"])
+                .arg(&src)
+                .env("SVT_LOG", "1")
+                .status()
+                .unwrap();
+            assert!(made.success());
+            let clip = media::probe(&src, 0, name, media::key(&src).unwrap()).unwrap();
+            (src, clip)
+        };
+        let halves = make(
+            "halves.mp4",
+            "color=c=red:s=160x180:r=24:d=1[a];color=c=lime:s=160x180:r=24:d=1[b];[a][b]hstack",
+        );
+        let white = make("white.mp4", "color=c=white:s=512x256:r=24:d=1");
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let outbox = tmp.path().join("cache/outbox");
+        // `t` (a quarter of a second, six frames, an item) exported, and each item's fourth frame as RGB.
+        let export = |t: Timeline, (src, clip): &(std::path::PathBuf, media::Clip)| {
+            let clips = t
+                .items
+                .iter()
+                .map(|it| video::ClipRequest {
+                    path: src.clone(),
+                    clip: clip.clone(),
+                    edit: it.edit(&ClipEdit::default()),
+                })
+                .collect();
+            let [width, height] = [t.width as usize, t.height as usize];
+            let n = t.items.len();
+            let req = timeline::TimelineRequest {
+                job_id: "0123456789abcdef0123456789abcdef".into(),
+                file_name: "placed.mp4".into(),
+                codec: Default::default(),
+                timeline: t,
+                clips,
+                audio: Vec::new(),
+            };
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            timeline::export(&kit, &req, &outbox, &tx).unwrap();
+            let film = outbox.join("0123456789abcdef0123456789abcdef/placed.mp4");
+            let raw = std::process::Command::new(&ffmpeg)
+                .args(["-hide_banner", "-v", "error", "-i"])
+                .arg(&film)
+                .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+                .output()
+                .unwrap();
+            assert!(raw.status.success());
+            let frame = width * height * 3;
+            assert_eq!(raw.stdout.len(), frame * 6 * n);
+            (0..n)
+                .map(|i| raw.stdout[(6 * i + 3) * frame..(6 * i + 4) * frame].to_vec())
+                .map(move |f| {
+                    move |x: usize, y: usize| {
+                        let at = (y * width + x) * 3;
+                        [f[at], f[at + 1], f[at + 2]]
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        let timeline = |size: [u32; 2], transforms: &[serde_json::Value], key: &str| {
+            let mut t = Timeline::create("Placed", 1);
+            (t.width, t.height, t.fps_num) = (size[0], size[1], 24);
+            t.items = transforms
+                .iter()
+                .enumerate()
+                .map(|(i, transform)| Item {
+                    id: None,
+                    key: key.into(),
+                    in_s: i as f64 * 0.25,
+                    out_s: (i + 1) as f64 * 0.25,
+                    grade: None,
+                    sound_apart: false,
+                    other: match transform {
+                        serde_json::Value::Null => Default::default(),
+                        t => [("transform".to_string(), t.clone())].into_iter().collect(),
+                    },
+                })
+                .collect();
+            t
+        };
+        let black = |p: [u8; 3]| p.iter().all(|&v| v < 40);
+        let red = |p: [u8; 3]| p[0] > 100 && p[1] < 60;
+        let green = |p: [u8; 3]| p[1] > 100 && p[0] < 60;
+        let is = |what: &str, ok: bool, p: [u8; 3], at: (usize, usize)| {
+            assert!(ok, "{what} at {at:?}: {p:?}");
+        };
+
+        // 320 × 180 in 256 × 144: fitted, the whole frame.
+        use serde_json::json;
+        let frames = export(
+            timeline(
+                [256, 144],
+                &[
+                    // Half its size, a quarter of the frame right: x 128 to 256, y 36 to 108.
+                    json!({"x": 0.25, "scale": 0.5}),
+                    // And its left half and top quarter cut off: the green half, from y 54.
+                    json!({"x": 0.25, "scale": 0.5, "crop": {"left": 0.5, "top": 0.25}}),
+                    // A quarter turn clockwise: 144 wide in the middle, its left (red) at the top.
+                    json!({"rotation": 90}),
+                    serde_json::Value::Null,
+                ],
+                &halves.1.key,
+            ),
+            &halves,
+        );
+        let checks: [&[(&str, (usize, usize))]; 4] = [
+            &[
+                ("black", (64, 72)),
+                ("red", (160, 72)),
+                ("green", (224, 72)),
+                ("black", (192, 20)),
+                ("black", (192, 124)),
+            ],
+            &[
+                ("black", (160, 72)),
+                ("green", (224, 80)),
+                ("black", (224, 44)),
+                ("black", (64, 72)),
+            ],
+            &[
+                ("red", (128, 30)),
+                ("green", (128, 114)),
+                ("black", (20, 72)),
+                ("black", (236, 72)),
+            ],
+            &[("red", (20, 72)), ("green", (236, 72))],
+        ];
+        for (at, checks) in frames.iter().zip(checks) {
+            for &(what, (x, y)) in checks {
+                let p = at(x, y);
+                let ok = match what {
+                    "black" => black(p),
+                    "red" => red(p),
+                    _ => green(p),
+                };
+                is(what, ok, p, (x, y));
+            }
+        }
+        // Where the picture begins along the middle row, to a pixel: x 128 moved and scaled, 56 turned.
+        let begins = |at: &dyn Fn(usize, usize) -> [u8; 3]| (0..256).find(|&x| !black(at(x, 72)));
+        assert!(
+            matches!(begins(&frames[0]), Some(127..=129)),
+            "{:?}",
+            begins(&frames[0])
+        );
+        assert!(
+            matches!(begins(&frames[1]), Some(191..=193)),
+            "{:?}",
+            begins(&frames[1])
+        );
+        assert!(
+            matches!(begins(&frames[2]), Some(55..=57)),
+            "{:?}",
+            begins(&frames[2])
+        );
+
+        // The phone's own case (`aMovedScaledAndCroppedPictureLandsWhereItsCornersSay`), four times the size: white
+        // 512 × 256 in 256 × 256, half its size, a quarter right, its top half cropped: x 128 to 256, y 128 to 160.
+        let frames = export(
+            timeline(
+                [256, 256],
+                &[json!({"x": 0.25, "scale": 0.5, "crop": {"top": 0.5}})],
+                &white.1.key,
+            ),
+            &white,
+        );
+        let at = &frames[0];
+        is(
+            "white",
+            at(192, 144).iter().all(|&v| v > 150),
+            at(192, 144),
+            (192, 144),
+        );
+        for (x, y) in [(192, 112), (64, 144), (192, 176)] {
+            is("black", black(at(x, y)), at(x, y), (x, y));
+        }
+
+        // Filling a square frame: 256 × 144 about the middle, red to x 72, green after; then half that size,
+        // x 8 to 136 and y 36 to 108, black above.
+        let mut t = timeline(
+            [144, 144],
+            &[serde_json::Value::Null, json!({"scale": 0.5})],
+            &halves.1.key,
+        );
+        t.other.insert("fill".into(), true.into());
+        let frames = export(t, &halves);
+        for (what, (x, y)) in [
+            ("red", (10, 72)),
+            ("green", (134, 72)),
+            ("red", (36, 6)),
+            ("green", (108, 138)),
+        ] {
+            let p = frames[0](x, y);
+            is(
+                what,
+                if what == "red" { red(p) } else { green(p) },
+                p,
+                (x, y),
+            );
+        }
+        for (what, (x, y)) in [("black", (72, 20)), ("red", (40, 72)), ("green", (104, 72))] {
+            let p = frames[1](x, y);
+            let ok = match what {
+                "black" => black(p),
+                "red" => red(p),
+                _ => green(p),
+            };
+            is(what, ok, p, (x, y));
+        }
+    }
+
     /// Module `video`, a take from the phone: its mosaic (named `.mosaic`, as the phone names it) developed at full
     /// and at half size into 10-bit HLG AV1 films beside it, of the develop's sizes and the take's length.
     #[cfg(feature = "video")]

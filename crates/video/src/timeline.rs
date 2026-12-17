@@ -296,6 +296,26 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
             [i] => parts.push(format!("Clip {} trimmed", i + 1)),
             _ => parts.push("Clips trimmed".into()),
         }
+        // Where a clip sits in the frame (the item's `transform`, the phone's), none being the identity.
+        let framed: Vec<usize> = pairs()
+            .filter(|(_, (x, y))| placement(x) != placement(y))
+            .map(|(i, _)| i)
+            .collect();
+        match framed.as_slice() {
+            [] => {}
+            [i] => {
+                let (x, y) = (placement(&a.items[*i]), placement(&b.items[*i]));
+                let what = if y == IDENTITY {
+                    "reset in the frame"
+                } else if x[..4] == y[..4] {
+                    "cropped"
+                } else {
+                    "placed"
+                };
+                parts.push(format!("Clip {} {what}", i + 1));
+            }
+            _ => parts.push("Clips placed".into()),
+        }
         for (i, (x, y)) in pairs() {
             if x.sound_apart != y.sound_apart {
                 parts.push(if y.sound_apart {
@@ -333,7 +353,17 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
     if a.fps_num != b.fps_num || a.fps_den != b.fps_den {
         parts.push(format!("Frame rate {}", formatted(b.fps())));
     }
-    if a.other.get("encoding") != b.other.get("encoding") {
+    // The phone's export settings, top-level fields of its timeline.
+    const ENCODING: [&str; 7] = [
+        "colour_space",
+        "video_codec",
+        "video_mbps",
+        "audio_codec",
+        "audio_sample_rate",
+        "audio_kbps",
+        "fill",
+    ];
+    if ENCODING.iter().any(|k| a.other.get(*k) != b.other.get(*k)) {
         parts.push("Export settings".into());
     }
     if parts.is_empty() {
@@ -342,6 +372,31 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
         parts.truncate(2);
         parts.join(" · ")
     }
+}
+
+/// No move, scale, turn or crop: `placement`'s identity.
+const IDENTITY: [f64; 8] = [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+
+/// Where an item's picture sits in the frame, as its `transform` says (the phone's: `x`, `y`, `scale`, `rotation`,
+/// then `crop`'s `left`, `top`, `right`, `bottom`), a missing key its default: compared, not drawn.
+fn placement(item: &Item) -> [f64; 8] {
+    let t = item.other.get("transform");
+    let at = |v: Option<&serde_json::Value>, k: &str, d: f64| {
+        v.and_then(|v| v.get(k))
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(d)
+    };
+    let crop = t.and_then(|t| t.get("crop"));
+    [
+        at(t, "x", 0.0),
+        at(t, "y", 0.0),
+        at(t, "scale", 1.0),
+        at(t, "rotation", 0.0),
+        at(crop, "left", 0.0),
+        at(crop, "top", 0.0),
+        at(crop, "right", 0.0),
+        at(crop, "bottom", 0.0),
+    ]
 }
 
 /// The clip of `a` that `b` has in two, back to back, if one is (the phone's `cutInTwo`). Items are compared but for
@@ -1042,19 +1097,42 @@ mod tests {
             "Frame rate 30",
             "the same rate, written otherwise"
         );
+        // The phone's export settings: top-level fields of its timeline.
         let mut encoded = b.clone();
         encoded
             .other
-            .insert("encoding".into(), serde_json::json!({ "codec": "hevc" }));
+            .insert("video_codec".into(), serde_json::json!("hevc"));
         assert_eq!(summary(&b, &encoded), "Export settings");
-        let mut reencoded = encoded.clone();
-        reencoded.other["encoding"]["codec"] = "av1".into();
-        assert_eq!(summary(&encoded, &reencoded), "Export settings");
+        let mut filled = encoded.clone();
+        filled.other.insert("fill".into(), true.into());
+        assert_eq!(summary(&encoded, &filled), "Export settings");
         let mut many = b.clone();
         many.name = "Trip".into();
         (many.width, many.height) = (1080, 1920);
-        many.other.insert("encoding".into(), serde_json::json!({}));
+        many.other.insert("fill".into(), true.into());
         assert_eq!(summary(&b, &many), "Renamed “Trip” · Frame 1080 × 1920");
+
+        // Where a clip sits in the frame: placed, cropped, reset (the phone's TimelineHistoryTests).
+        let mut placed = b.clone();
+        placed.items[0].other.insert(
+            "transform".into(),
+            serde_json::json!({ "x": 0.2, "scale": 0.5 }),
+        );
+        assert_eq!(summary(&b, &placed), "Clip 1 placed");
+        let mut cropped = placed.clone();
+        cropped.items[0].other["transform"]["crop"] = serde_json::json!({ "left": 0.1 });
+        assert_eq!(summary(&placed, &cropped), "Clip 1 cropped");
+        assert_eq!(summary(&cropped, &b), "Clip 1 reset in the frame");
+        let mut identity = b.clone();
+        identity.items[0].other.insert(
+            "transform".into(),
+            serde_json::json!({ "x": 0, "scale": 1, "crop": {} }),
+        );
+        assert_eq!(
+            summary(&b, &identity),
+            "Changed",
+            "an identity transform moves nothing"
+        );
 
         let mut graded = b.clone();
         graded.items[0].grade = Some(EditParams::default());

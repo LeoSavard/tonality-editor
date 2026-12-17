@@ -13,14 +13,27 @@ type Grade = Record<string, unknown>;
 /** `id`: the item's own, made when it is (a UUID) and kept through its edits, so two saves are put together item by
  *  item (docs/VIDEO.md, "A timeline's history"). `sound_apart`: its sound was separated into the timeline's `audio`,
  *  and its picture plays silent. */
-export type Item = { id?: string; key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean };
+export type Item = { id?: string; key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean; transform?: Transform };
+
+/** Where an item's picture sits in the frame, the phone's (docs/UI.md, "Clip geometry"; `Cut/Transform.swift`): its
+ *  centre moved (`x`, `y`, fractions of the frame, right and down), its size (`scale`, 1 as the timeline fits or fills
+ *  it), turned clockwise (`rotation`, degrees) and cropped (`crop`, the fraction cut off each side, the rest left
+ *  where it was). A missing key is its default; none moves nothing. */
+export type Transform = { x?: number; y?: number; scale?: number; rotation?: number; crop?: { left?: number; top?: number; right?: number; bottom?: number } };
+
+/** An item's transform with its defaults, each crop kept to at least a hundredth of the picture, as the phone's. */
+export function placed(t: Transform | undefined) {
+	const c = t?.crop ?? {};
+	const side = (v: number | undefined) => Math.min(Math.max(v ?? 0, 0), 0.99);
+	return { x: t?.x ?? 0, y: t?.y ?? 0, scale: t?.scale ?? 1, rotation: t?.rotation ?? 0, crop: { left: side(c.left), top: side(c.top), right: side(c.right), bottom: side(c.bottom) } };
+}
 
 /** A clip's sound laid on the timeline on its own (`tonality_video::timeline::SeparatedSound`): kept here as the phone
  *  writes it; the page doesn't show or change it yet. `id` as an item's. */
 export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: number; at_s: number };
 
 /** Mirrors `tonality_video::timeline::Timeline`. */
-export type Timeline = { id: string; name: string; width: number; height: number; fps_num: number; fps_den: number; items: Item[]; audio?: SeparatedSound[]; updated: number };
+export type Timeline = { id: string; name: string; width: number; height: number; fps_num: number; fps_den: number; items: Item[]; audio?: SeparatedSound[]; updated: number; /** A clip of another shape fills the frame (cropped about its middle) rather than fitting in it: the phone's setting. */ fill?: boolean };
 
 /** A new item's or sound's id: a random UUID (version 4), as the phone makes them; made by hand where the page isn't
  *  served securely and `randomUUID` isn't offered. */

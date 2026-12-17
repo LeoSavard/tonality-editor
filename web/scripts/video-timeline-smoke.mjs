@@ -133,6 +133,17 @@ try {
 	check(true, 'the open page shows a save made elsewhere');
 	await saveElsewhere(t.id, { name: 'Smoke cut' });
 	await page.waitForFunction(() => document.title.startsWith('Smoke cut ·'), null, { timeout: 15000 });
+	// Where a clip sits in the frame (the phone's `transform`): kept by the server, placed so by the page, named so.
+	const placedNow = (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline;
+	// Both clips, so the one the page shows is placed whichever it is.
+	const moved = placedNow.items.map((it) => ({ ...it, transform: { x: 0.25, scale: 0.5, crop: { left: 0.1 } } }));
+	await saveElsewhere(t.id, { items: moved });
+	const keptTransform = (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.items[0].transform;
+	check(keptTransform?.x === 0.25 && keptTransform?.scale === 0.5 && keptTransform?.crop?.left === 0.1, 'the server keeps an item’s transform');
+	await page.waitForFunction(() => [...document.querySelectorAll('[style*="clip-path"]')].some((e) => e.getAttribute('style').includes('scale(0.5)') && e.getAttribute('style').includes('inset(0% 0% 0% 10%)')), null, { timeout: 15000 });
+	check(true, 'the page places the picture by it: moved, half the size, cropped');
+	const placedHistory = await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json();
+	check(placedHistory.nodes.some((n) => n.summary === 'Clips placed'), 'History names it “Clips placed”');
 	check(failures.length === 0, `no page errors${failures.length ? `: ${failures.join('; ')}` : ''}`);
 } finally {
 	await browser.close();

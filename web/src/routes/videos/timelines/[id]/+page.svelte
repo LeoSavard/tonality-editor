@@ -205,6 +205,11 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		const [list, entry, field] = path.split('/');
 		if (list !== 'items' && list !== 'audio') return path;
 		const found = list === 'items' ? timeline?.items.find((i) => i.id === entry) : timeline?.audio?.find((s) => s.id === entry);
+		// The phone's words for where a clip sits in the frame.
+		if (list === 'items' && field === 'transform') {
+			const n = timeline ? timeline.items.findIndex((i) => i.id === entry) : -1;
+			return n >= 0 ? `where clip ${n + 1} sits in the frame` : 'where a clip sits in the frame';
+		}
 		const name = found ? clips[found.key]?.name : undefined;
 		const what = list === 'items' ? (name ? `the clip “${name}”` : 'a clip') : name ? `the sound of “${name}”` : 'a separated sound';
 		return field ? `the ${FIELDS[field] ?? field} of ${what}` : `${what}, removed on one side`;
@@ -354,6 +359,16 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	const odd = $derived(turns % 2 === 1);
 	const frameAspect = $derived(timeline ? timeline.width / timeline.height : 16 / 9);
 	const clipAspect = $derived(clip ? (odd ? clip.height / clip.width : clip.width / clip.height) : frameAspect);
+	/** Where the item's picture sits in the frame (its `transform`), and whether the timeline fills the frame. */
+	const where = $derived(tl.placed(item?.transform));
+	const fills = $derived(!!timeline?.fill);
+	/** A fraction as a percentage, to a thousandth. */
+	const pc = (v: number) => Math.round(v * 100000) / 1000;
+	/** The viewer's width, in pixels: a move is a fraction of the frame's. */
+	let viewerWidth = $state(0);
+	const placement = $derived(
+		`transform: translate(-50%, -50%) translate(${where.x * viewerWidth}px, ${(where.y * viewerWidth) / frameAspect}px) rotate(${where.rotation}deg) scale(${where.scale}); clip-path: inset(${pc(where.crop.top)}% ${pc(where.crop.right)}% ${pc(where.crop.bottom)}% ${pc(where.crop.left)}%)`
+	);
 	const ready = $derived(!!item && previews[item.key]?.state === 'ready');
 	/** Turns of the playing preview, which may be upright already (Immich's encode). */
 	const played = $derived(clip && own && item ? playTurns(clip, own.edit, previews[item.key]) : 0);
@@ -542,9 +557,10 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		<input class="mt-2 min-h-control w-full rounded-control border border-line bg-raised px-3 text-base text-fg" aria-label="Name" value={timeline.name} onchange={(e) => timeline && change({ ...timeline, name: e.currentTarget.value })} />
 
 		<!-- The viewer: the timeline's frame, the selected item's clip fitted in it, turned as the clip is. -->
-		<div class="relative mx-auto mt-3 overflow-hidden rounded-card bg-black" style="aspect-ratio: {frameAspect}; width: min(100%, calc(55dvh * {frameAspect}))">
+		<div class="relative mx-auto mt-3 overflow-hidden rounded-card bg-black" style="aspect-ratio: {frameAspect}; width: min(100%, calc(55dvh * {frameAspect}))" bind:clientWidth={viewerWidth}>
 			{#if item && clip}
-				<div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" style="aspect-ratio: {clipAspect}; {clipAspect > frameAspect ? 'width: 100%' : 'height: 100%'}">
+				<!-- The picture fitted in the frame (or filling it), then placed by the item's transform, as the export does. -->
+				<div class="absolute top-1/2 left-1/2" style="aspect-ratio: {clipAspect}; {clipAspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%'}; {placement}">
 					{#if ready}
 						<!-- A film of one's own has no captions to give. -->
 						<!-- svelte-ignore a11y_media_has_caption -->
