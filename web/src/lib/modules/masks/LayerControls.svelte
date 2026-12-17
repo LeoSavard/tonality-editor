@@ -35,7 +35,7 @@ distance. -->
 {#if layer.mask === DEPTH}
 	{@const r = layer.range ?? { from: 0, to: 100, feather: 0 }}
 	<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Distance</p>
-	<Help>0 is the farthest part of the photo, 100 the nearest. Show the mask to see the band.</Help>
+	<Help>0 farthest, 100 nearest. Show the mask to see the band.</Help>
 	<Slider id="mask-depth-near" label="Near edge" value={r.to} min={0} max={100} defaultValue={100} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { range: { ...r, to: v } })} {oncommit} />
 	<Slider id="mask-depth-far" label="Far edge" value={r.from} min={0} max={100} defaultValue={50} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { range: { ...r, from: v } })} {oncommit} />
 	<Slider id="mask-depth-feather" label="Feather" value={r.feather} min={0} max={50} defaultValue={15} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { range: { ...r, feather: v } })} {oncommit} />

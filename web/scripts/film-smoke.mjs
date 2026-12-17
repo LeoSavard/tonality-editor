@@ -166,7 +166,7 @@ try {
 	} else {
 		await panel.waitFor({ timeout: 30000 });
 		check((await panel.innerText()).includes(`“${ID}”`), 'without the standards the photo is not shown, and the panel names the stock');
-		check((await section.locator('..').innerText()).includes("can't render it"), 'the section says why: no standards to measure it through');
+		check((await section.locator('..').innerText()).includes('needs two standards files'), 'the section says why: no standards to measure it through');
 		check((await preview(edit)).status() === 409, 'the worker refuses to render it');
 		await page.screenshot({ path: '/src/testdata/cache/shots/phase5c-stock-unmeasured.png' });
 		await panel.getByRole('button', { name: 'Edit without it' }).click();

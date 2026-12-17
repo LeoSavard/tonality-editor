@@ -98,6 +98,13 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
   beside it and Out-of-gamut colour under both. The pad's side is the smaller of the row's height and its width less
   the fields.
 - **Sheet**: `panel`, with `rounded-card` on its top corners and a 16 px title.
+- **ⓘ** (`lib/ui/kit/Info.svelte`): opens its glossary entry. On a touch screen it is a sheet. With a mouse it is a
+  popover beside the ⓘ: under it, or over it where there is no room below, 8 px from it and from the screen's edges,
+  `panel` with a `line` border, and nothing dimmed behind it. An ⓘ never sits inside an uppercase heading: it goes
+  beside the heading, since its popover would take the heading's capitals.
+- **The side panel** (a desktop): it starts at 18 % of the screen's width, between 320 and 480 px. Its inner edge
+  drags it from 280 px to 60 % of the screen (720 px at most), and the arrow keys move that edge too. A double click
+  on the edge brings back the usual width. The width is remembered per device.
 - **Scrolling rows** (the tool strip, tabs, chip rows): they scroll rather than squeeze, along their length only. At an
   edge where more is hidden, and on that edge only, they fade out over 72 px.
 
@@ -105,11 +112,12 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
 
 ```
 ┌──────────────────────────────┐
-│ ←  name · Saved     ↶  ↷  ⇪  │  bar: 48, quiet 36 px icons
+│ ←  name · Saved ‹ › ↶  ↷  ⇪  │  bar: 48, quiet 36 px icons
 ├──────────────────────────────┤
 │ [loupe]       [histogram] ▣  │  the column on the right edge, top down:
-│                           ◱  │  hide everything, histogram, loupe, view
-│           PHOTO           ◐  │  the histogram opens left of it
+│                           ◱  │  hide everything, histogram, loupe,
+│           PHOTO           ◐  │  focus peaking, view
+│                           ⩘  │  the histogram opens left of it
 │                           ⤢  │  the loupe in the top-left corner
 ├──────────────────────────────┤
 │ Light   Texture…   Curve     │  the open tool's sheet (tabs at the control height)
@@ -120,6 +128,8 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
 └──────────────────────────────┘
 ```
 
+- **The bar:** ‹ and › open the previous and next photo of the folder or list the photo was opened from, as a
+  sideways swipe on the photo does; they are there only when it was opened from one.
 - **On the photo:** one column of icon buttons at the right edge. "Hide everything" clears the column, the histogram,
   the loupe, the zoom readout and the tools' sheet in one tap, and shows the photo as it will be exported, without
   clip warnings. A single faint button in the same corner brings it all back. The histogram opens to the left of the

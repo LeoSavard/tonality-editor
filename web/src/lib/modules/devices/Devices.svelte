@@ -91,9 +91,7 @@ and a way to remove it, and Connect a phone, which shows a pairing code as a QR 
 <section class="mt-8" aria-labelledby="devices-heading">
 	<h2 id="devices-heading" class="text-sm font-medium">Devices</h2>
 	<p class="mt-1 text-sm text-fg-2">
-		Tonalité for iPhone can hand this server the work a phone does poorly: masks from the models, and full-size exports. A photo stays in the
-		phone's library; the phone sends a copy for that work, and nothing is written into this server's folders. A device allowed to open this
-		server's library also browses and edits its photos and films, on proxies, as here: the edits are the same ones, kept beside the files.
+		Your iPhone can ask this server for masks and full-size exports, and open its library.
 	</p>
 	<FootageSpace class="mt-2" editable />
 	<FootageInImmich class="mt-3" />

@@ -1225,7 +1225,7 @@ whose originals it moves).
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/health`, `/api/capabilities` | Liveness; whether the worker has a GPU, and which adapter (PORTABILITY.md) |
+| GET | `/api/health`, `/api/capabilities` | Liveness; whether the worker has a GPU, and which adapter (PORTABILITY.md); with the `masks` module and its models, the masks they can make (`maskNames`), offered before any is made |
 | GET, PUT | `/api/settings` | The person's settings |
 | GET | `/api/recent` | Photos opened lately |
 | GET | `/api/folders`, `/api/folders/{root}/list?dir=` | The roots, and one folder's photos and subfolders |

@@ -19,7 +19,7 @@ here. A LUT is known by its file's hash, so another file is another look and is 
 		error = '';
 		try {
 			const info = await upload(file);
-			if (info.id !== need.id) error = `That file is another LUT (“${info.name}”): this edit was made with “${need.name}”. It is kept with your LUTs.`;
+			if (info.id !== need.id) error = `That’s another LUT (“${info.name}”), now kept with your LUTs; this edit uses “${need.name}”.`;
 			else {
 				forget(need.id);
 				onloaded();

@@ -216,6 +216,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		<div class="flex gap-2">
 			<IconButton icon="undo" label="Undo" title="Undo (⌘Z)" disabled={!ed.session.canUndo || ed.readOnly} onclick={() => ed.session.undo()} />
 			<IconButton icon="redo" label="Redo" title="Redo (⇧⌘Z)" disabled={!ed.session.canRedo || ed.readOnly} onclick={() => ed.session.redo()} />
+			{#if ed.lookCopied && !ed.readOnly}<IconButton icon="paste" label="Paste look" show title="Paste the look from {ed.lookCopied.from} (⌘V)" disabled={!ed.edit} onclick={() => ed.pasteLook()} />{/if}
 			<!-- The previous and next photo of the folder or list it was opened from; ← → and [ ] too. -->
 			{#if ed.inList}
 				<IconButton icon="previous" label="Previous photo" title="Previous photo (← or [)" class="ml-auto" disabled={!ed.previousPhoto || ed.stepping} onclick={() => ed.step(-1)} />

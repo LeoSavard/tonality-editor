@@ -45,7 +45,7 @@ try {
 	const state = async () => (await page.request.get(`${base}/api/assets/${key}/edit`)).json();
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
 	await open();
-	const mode = (await page.getByText('This browser has no WebGPU').count()) ? 'fallback' : 'webgpu';
+	const mode = (await page.getByText('No WebGPU here').count()) ? 'fallback' : 'webgpu';
 	log('mode:', mode);
 	if (mode === 'webgpu' && fallback) throw new Error('expected the fallback');
 	if (mode === 'fallback' && !fallback) throw new Error('no WebGPU adapter: run on the GPU host, or pass --fallback');
@@ -255,9 +255,11 @@ try {
 		await page.getByText('Loading history…').waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
 	});
 	await step('copy and paste look', async () => {
-		await click('Copy…');
-		await click('Copy these');
+		// Copy takes the sections chosen last time at once; "…" beside it chooses them.
+		await click('Copy');
 		await click('Paste');
+		await click('Choose what to copy');
+		await click('Copy these');
 	});
 	const saved = (await state()).edit;
 
@@ -291,8 +293,8 @@ try {
 		const savedNode = history.nodes.filter((n) => n.kind === 'save').at(-1);
 		const row = await visible(page.getByRole('button', { name: /Exposure \+0\.50 EV/ }));
 		if (!row) throw new Error('no history row for the saved version');
-		await row.click();
-		await click('Open');
+		// A double tap on a row opens that version (its actions, Open among them, open under it on one tap).
+		await row.dblclick();
 		const now = await headBecomes(savedNode.id);
 		versions.reopened = canonical(now.edit) === canonical(savedNode.edit);
 		versions.reopenedShown = await shownExposure('0.5');

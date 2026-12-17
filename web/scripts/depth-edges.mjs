@@ -72,7 +72,7 @@ try {
 	const key = await open();
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
 	await open();
-	if (await page.getByText('This browser has no WebGPU').count()) throw new Error('no WebGPU adapter');
+	if (await page.getByText('No WebGPU here').count()) throw new Error('no WebGPU adapter');
 
 	const masks = await (await page.request.get(`${base}/api/assets/${key}/masks`)).json();
 	log('masks:', JSON.stringify(masks).slice(0, 200));

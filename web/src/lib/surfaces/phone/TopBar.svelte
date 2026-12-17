@@ -2,9 +2,9 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 The phone's top bar, 48 px under the safe area (docs/STYLE.md): the way back, the photo's name with whether it is saved,
 the previous and next photo of the folder or list it was opened from (a swipe on the photo does the same), and undo,
-redo and export as quiet icon buttons of the control height. Undo and redo are a thumb's reach from the photo; the
-tools are at the bottom. On its side the bar is the tool column's top, too narrow for all of them and the name: the
-name goes under the buttons. -->
+redo and export as quiet icon buttons of the control height, with Paste before them while a look is copied. Undo and
+redo are a thumb's reach from the photo; the tools are at the bottom. On its side the bar is the tool column's top,
+too narrow for all of them and the name: the name goes under the buttons. -->
 <script lang="ts">
 	import IconButton from '$lib/ui/kit/IconButton.svelte';
 	import Icon from '$lib/ui/kit/Icon.svelte';
@@ -34,6 +34,7 @@ name goes under the buttons. -->
 		<IconButton icon="previous" label="Previous photo" tone="quiet" class={stacked ? 'ml-auto' : ''} disabled={!ed.previousPhoto || ed.stepping} onclick={() => ed.step(-1)} />
 		<IconButton icon="next" label="Next photo" tone="quiet" disabled={!ed.nextPhoto || ed.stepping} onclick={() => ed.step(1)} />
 	{/if}
+	{#if ed.lookCopied && !ed.readOnly}<IconButton icon="paste" label="Paste the look from {ed.lookCopied.from}" tone="quiet" disabled={!ed.edit} onclick={() => ed.pasteLook()} />{/if}
 	<IconButton icon="undo" label="Undo" tone="quiet" disabled={!ed.session.canUndo || ed.readOnly} onclick={() => ed.session.undo()} />
 	<IconButton icon="redo" label="Redo" tone="quiet" disabled={!ed.session.canRedo || ed.readOnly} onclick={() => ed.session.redo()} />
 	<IconButton icon="export" label="Export" tone="quiet" disabled={!ed.edit} onclick={() => (ed.exporting = true)} />

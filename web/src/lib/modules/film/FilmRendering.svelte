@@ -96,7 +96,7 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 </script>
 
 {#if developed}
-	{#if film}<Help>Film rendering works on a RAW's light; this photo is a developed file, so it is shown without.</Help>{/if}
+	{#if film}<Help>Film rendering acts on RAW files; this one is developed.</Help>{/if}
 {:else}
 	{#if film}
 		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Colour stock</p>
@@ -107,17 +107,17 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 			{/each}
 		</div>
 		{#if unmeasured}
-			<p class="text-xs text-warning" role="status">This install has the file for “{chosen?.name ?? named}” but can't render it: a colour stock is measured through two published standards its operator supplies (<a class="underline" href="/help/stocks">how</a>), and none are configured. The photo isn't shown until they are, or the edit goes on without the stock.</p>
+			<p class="text-xs text-warning" role="status">“{chosen?.name ?? named}” needs two standards files this server lacks (<a class="underline" href="/help/stocks">how</a>): edit without it meanwhile.</p>
 		{:else if named && !chosen && listed}
-			<p class="text-xs text-warning" role="status">This edit names the stock “{named}”, which this install doesn't have: the photo isn't shown until its file is imported, or the edit goes on without it.</p>
+			<p class="text-xs text-warning" role="status">“{named}” isn't on this server: import its file, or edit without it.</p>
 		{:else if chosen}
 			<Help>
-				{chosen.maker}, from {chosen.sheet.title}{chosen.sheet.publication ? ` (${chosen.sheet.publication})` : ''}, {chosen.sheet.date}: each layer's spectral sensitivity and characteristic curve, the dyes those densities call for, and the slide seen on a light table. It keeps a slide's density, so it reads darker than the neutral rendering.
+				{chosen.maker}, from {chosen.sheet.title}{chosen.sheet.publication ? ` (${chosen.sheet.publication})` : ''}, {chosen.sheet.date}. As a slide on a light table: darker than neutral.
 				<a class="underline" href={fileUrl(chosen.id)} download>Export the file</a> ·
 				<button type="button" class="underline disabled:opacity-40" disabled={busy} onclick={() => remove(chosen.id)}>Remove from this install</button>
 			</Help>
 		{:else}
-			<Help>Without a stock, film's way with light and not any one film: each channel through its own curve. A stock is read from its maker's datasheet into a stock file and imported here; Tonalité ships none (<a class="underline" href="/help/stocks">how to make one</a>).</Help>
+			<Help>Film's response in general. Import a stock for one film (<a class="underline" href="/help/stocks">how to make one</a>).</Help>
 		{/if}
 		<div class="flex items-center gap-2 text-xs">
 			<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import a stock file…</button>
@@ -133,13 +133,12 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 					<button type="button" role="radio" aria-checked={on} class={choice(on)} onclick={() => setLight(l.id)}>{l.label}</button>
 				{/each}
 			</div>
-			<Help>Colour film is not white balanced: it sees the surface's own colour times the light. The stock's own curves set the tones; Blacks and Whites then place what comes out, as you would a scanned slide.</Help>
+			<Help>Colour film isn't white balanced; set Blacks and Whites as for a scanned slide.</Help>
 		{:else}
 			<More name="film" label="Interlayer effects, halation">
 				<Slider id="film-interlayer" term="interlayer-effects" label="Interlayer effects" value={film.interlayer} min={0} max={100} defaultValue={45} format={(v) => decimals(v)} onchange={(v) => onchange((e) => { if (e.film) e.film.interlayer = v; })} {oncommit} />
 				<Slider id="film-halation" term="halation" label="Halation" value={film.halation ?? 0} min={0} max={100} defaultValue={0} format={(v) => decimals(v)} onchange={(v) => onchange((e) => { if (!e.film) return; if (v === 0) delete e.film.halation; else e.film.halation = v; })} {oncommit} />
 			</More>
-			<Help>Each colour gets its own tone curve, so highlights fade to white and midtones gain colour. Interlayer effects spread colours apart as film's layers hold each other back; greys stay grey. Halation is light that crossed the film, reflected off the back of its base and exposed the red layer again: a red glow just beside bright things. 100 is a film with no anti-halation backing.</Help>
 		{/if}
 	{/if}
 {/if}

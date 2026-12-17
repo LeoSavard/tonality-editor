@@ -72,10 +72,14 @@ owner's call, and until then neither side changes to match the other.
 
 ### Versions and History
 
-- **Photos, the web:** History lists the versions, with *Compare*, *Use its …* (a section of it), *Delete later
-  versions…* (a system confirmation: "This cannot be undone.") and *Back to original*. Hold the photo to see a
-  version. Snapshots (*Take snapshot*, *Open*, *Side by side*) and looks (*Copy…*, *Paste*, *Save as preset…*,
-  *Import…*, *Export*) have bars of their own. `HistoryPanel.svelte`, `SnapshotsBar.svelte`, `LookTools.svelte`.
+- **Photos, the web:** History lists the versions first. A version's actions open under its row: *Open*,
+  *Compare*, *Use its …* (a section of it) and *Delete later versions…* (a system confirmation: "This cannot be
+  undone."); a double tap on a row opens it. *Back to original* is beside the count. Hold the photo to see a
+  version. Under the versions, snapshots (*Take snapshot*, taken at once as "Snapshot N", then *Open*, *Side by
+  side*, *Rename*) and looks (*Copy*, the sections chosen last, with *…* to choose them, *Paste*, *Save as preset…*,
+  *Import…*, *Export*) have bars of their own. While a look is copied, *Paste* is also beside Undo in the top bar,
+  and ⌘V / Ctrl+V pastes it. `HistoryPanel.svelte`, `VersionTree.svelte`, `SnapshotsBar.svelte`,
+  `LookTools.svelte`.
 - **Photos, the phone** (the owner, 2026-12-16): each version has a menu, from its ⋯ or a press and hold. The menu
   has *Open*, *Compare*, *Side by side*, *Take snapshot…* (on the current version) or *Name…*/*Rename…*, *Copy
   look…*, *Save as preset…*, *New virtual copy…*, *Use a section of it* and *Delete later versions…*. The header
@@ -106,6 +110,9 @@ owner's call, and until then neither side changes to match the other.
 ### Masks
 
 - *ML-assisted masks*, then "Finding…", then the masks with their models named. A retry is "Try again", on both.
+  The web lists the masks the server's models can make (Subject, Skin, …, Sky) under Add from the start: choosing
+  one runs the models, once per photo, and adds it when they are done, the time waited on its button; *Find them
+  now* runs them without adding a mask (for focus peaking's faces and subject).
   A photo from the server uses the server's masks ("Your server finds the subject, sky, skin, hair and clothes in
   this photo with its models, as its editor does."). `MasksPanel.svelte`; ios: `MasksPanel.swift`, PORT.md
   "Masks".

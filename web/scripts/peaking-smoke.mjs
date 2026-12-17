@@ -36,12 +36,12 @@ try {
 	await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });
 	await page.getByRole('slider', { name: 'Exposure' }).first().waitFor({ state: 'attached', timeout: 60000 });
 	// The eyes and the subject come from the models, which make nothing until asked (the owner, 2026-12-01):
-	// "ML-assisted masks" in Masks first.
+	// Masks' "Find them now" first, which adds no mask.
 	const masks = page.locator('summary').filter({ hasText: /^Masks$/ }).last();
 	await masks.evaluate((s) => {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});
-	await page.getByRole('button', { name: 'ML-assisted masks', exact: true }).click();
+	await page.getByRole('button', { name: 'Find them now', exact: true }).click();
 	await page.getByRole('button', { name: 'Focus peaking' }).click();
 	const eye = page.getByRole('img', { name: /eye of face 1/ }).first();
 	await eye.waitFor({ timeout: 180000 });

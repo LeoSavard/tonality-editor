@@ -1023,6 +1023,7 @@ the photo's version tree, each version named by what changed, its menu Open, Nam
 						nodes={versions.nodes}
 						head={versions.head}
 						selected={chosen}
+						onopen={(id) => id !== versions?.head && openVersion(id)}
 						onselect={(id) => {
 							chosen = id;
 							naming = null;
