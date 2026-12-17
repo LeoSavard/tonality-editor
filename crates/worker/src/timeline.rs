@@ -178,8 +178,11 @@ fn still(
     fill: bool,
 ) -> Result<wgpu::Texture> {
     use tonality_raw::decoded;
+    if !decoded::is_supported(path) && tonality_raw::formats::is_raw(path) {
+        return raw_still(kit, path, edit, frame, placed, fill);
+    }
     if !decoded::is_supported(path) {
-        bail!("it isn't a picture this server opens (JPEG, HEIC, PNG or TIFF)");
+        bail!("it isn't a picture this server opens (JPEG, HEIC, PNG, TIFF or a camera's RAW)");
     }
     let exif = decoded::exif(path);
     let d = decoded::decode(path, exif.orientation_flip, exif.space)?;
@@ -219,6 +222,68 @@ fn still(
         size,
     )?
     .develop(linear)
+}
+
+/// A RAW picture overlay's still (a DNG, an iPhone's ProRAW among them, or a camera's RAW; docs/VIDEO.md,
+/// "Overlays"): developed as the photo editor shows the photo never edited, by the photo export's own develop
+/// (`export::develop`: its decode and demosaic, white balance as shot, the default tone rendering, the lens
+/// correction the file or lensfun provides and the exposure the camera intended, `Rendering::unedited`), for an SDR
+/// screen in Rec. 2020: linear light, its white the reference white, as `still` gives a JPEG's. An edit of the same
+/// photo on this server isn't used: a picture carries none yet. Kept on the GPU: box-reduced to about as large as it
+/// shows in the frame, turned upright as the RAW says, then developed with `edit` where it has a grade, as `still`
+/// develops a picture.
+fn raw_still(
+    kit: &Kit,
+    path: &Path,
+    edit: &ClipEdit,
+    frame: [u32; 2],
+    placed: &Transform,
+    fill: bool,
+) -> Result<wgpu::Texture> {
+    use crate::export;
+    let (source, flip, rendering) = export::full_source_for(kit, path)?;
+    let unedited = rendering.unedited();
+    let developed = export::develop(
+        kit,
+        &rendering,
+        &unedited,
+        &[],
+        None,
+        source,
+        flip,
+        DisplaySpace::Rec2020,
+        |_, _| {},
+    )?;
+    // Frame pixels to one of the picture's, as it is placed: no more of its pixels than show.
+    let upright = export::oriented_size([developed.width(), developed.height()], flip);
+    let source = upright.map(f64::from);
+    let shown = Transform::fit(source, frame.map(f64::from), fill) * placed.scale.abs();
+    let long = upright[0].max(upright[1]);
+    let developed = if shown < 1.0 {
+        let edge = ((f64::from(long) * shown).ceil() as u32).max(2);
+        kit.ingest.downsample(&kit.gpu, developed, edge)
+    } else {
+        developed
+    };
+    // Upright: the warp's identity geometry, turned and mirrored as the file says (each texel read where it lies).
+    let picture = if flip == 0 {
+        developed
+    } else {
+        let size = export::oriented_size([developed.width(), developed.height()], flip);
+        let g = tonality_color::geometry::Geometry::default();
+        let params =
+            tonality_color::geometry::warp_params(&g, size, flip, size, [0.0; 2], size, [0.0; 2]);
+        kit.warp.apply(&kit.gpu, &developed, &params)
+    };
+    let size = [picture.width(), picture.height()];
+    Developer::new(
+        kit,
+        edit,
+        DisplaySpace::Rec2020,
+        transfer::HLG_HEADROOM,
+        size,
+    )?
+    .develop(picture)
 }
 
 /// A frame of black, the bottom of a stack of layers: linear RGBA16F, nothing in it.

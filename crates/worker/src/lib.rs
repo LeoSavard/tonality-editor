@@ -2726,6 +2726,182 @@ mod tests {
         );
     }
 
+    /// A RAW from the fixtures (`TONALITY_FIXTURES`, else `testdata/cache`, as the release check finds them): `None`,
+    /// and the test skips, without it.
+    #[cfg(feature = "video-editor")]
+    fn raw_fixture(rel: &str) -> Option<std::path::PathBuf> {
+        let root = std::env::var_os("TONALITY_FIXTURES")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/cache")
+            });
+        let path = root.join(rel);
+        path.is_file().then_some(path)
+    }
+
+    /// A red storyline of a second at 256 × 144, 24 fps, with `picture` over all of it on lane 0, fitted: the film's
+    /// frames, decoded.
+    #[cfg(feature = "video-editor")]
+    fn picture_over_red(
+        kit: &export::Kit,
+        outbox: &std::path::Path,
+        red: &(std::path::PathBuf, tonality_video::media::Clip),
+        picture: &std::path::Path,
+    ) -> Vec<u8> {
+        use serde_json::json;
+        use tonality_video::timeline::{Item, Timeline};
+        let key = tonality_video::media::key(picture).unwrap();
+        let mut t = Timeline::create("Over", 1);
+        (t.width, t.height, t.fps_num) = (256, 144, 24);
+        t.items = vec![Item {
+            id: None,
+            key: red.1.key.clone(),
+            in_s: 0.0,
+            out_s: 1.0,
+            grade: None,
+            sound_apart: false,
+            other: Default::default(),
+        }];
+        let laid = json!({ "id": "p", "kind": "picture", "key": key, "in_s": 0.0, "out_s": 1.0, "at_s": 0.0,
+                           "lane": 0 });
+        t.other.insert("overlays".into(), json!([laid]));
+        let o = &tonality_video::overlay::of(&t)[0];
+        let sent: timeline::OverlayRequest = serde_json::from_value(json!({
+            "path": picture, "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
+            "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(),
+        }))
+        .unwrap();
+        rgb_frames(&export_timeline(kit, outbox, red, t, vec![sent]))
+    }
+
+    /// Module `video-editor`: a RAW picture overlay is developed as the photo editor shows the photo unedited
+    /// (docs/VIDEO.md, "Overlays"): the film's picture is not black, and block by block it is the photo export's own
+    /// of that RAW (the edit a photo never edited opens with, a 16-bit sRGB TIFF) laid over the same storyline as a
+    /// picture: the same colours, the same way up. From the fixtures, each skipped where it is absent: a camera's CR2;
+    /// a Nikon's NEF turned a quarter (its orientation 8, turned on the GPU); and a small linear DNG as an iPhone's
+    /// ProRAW is, whose saturated magentas lie outside sRGB, where the TIFF holds them in, so it is let differ more.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_raw_picture_lies_as_the_photo_export_of_it() {
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=1",
+            false,
+        );
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let mut checked = 0;
+        for (n, (rel, within)) in [
+            ("library/2019/03.March/2019-03-12/IMG_1768.CR2", 4.0),
+            ("library/audit34/10/_D5N5327.nef", 4.0),
+            ("library/crawl/2026/raw/interop.dng", 10.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let Some(raw) = raw_fixture(rel) else {
+                eprintln!("skipping {rel}: not among the fixtures");
+                continue;
+            };
+            let dir = tmp.path().join(format!("cache/{n}"));
+            raw_lies_as_its_photo_export(&kit, &dir, &red, &raw, within);
+            checked += 1;
+        }
+        eprintln!("checked {checked} RAW pictures");
+    }
+
+    /// `raw` laid over `red` as a picture, and its photo export (as the editor shows it unedited) laid the same way:
+    /// the overlay's 4 × 4 blocks within `within` of each other (of 255) on the first, middle and last frames, and the
+    /// RAW's picture not black. Both films made under `dir`.
+    #[cfg(feature = "video-editor")]
+    fn raw_lies_as_its_photo_export(
+        kit: &export::Kit,
+        dir: &std::path::Path,
+        red: &(std::path::PathBuf, tonality_video::media::Clip),
+        raw: &std::path::Path,
+        within: f64,
+    ) {
+        let name = raw.file_name().unwrap().to_string_lossy();
+        let info = kit
+            .lensfun
+            .described(raw, tonality_raw::RawFile::metadata(raw).unwrap());
+        let req = export::RenderRequest {
+            job_id: "fedcba9876543210fedcba9876543210".into(),
+            path: raw.to_path_buf(),
+            file_name: "photo.tif".into(),
+            edit: export::Rendering::of(&info).unedited(),
+            format: export::Format::Tiff,
+            color_space: tonality_color::DisplaySpace::Srgb,
+            quality: 95,
+            long_edge: Some(1024),
+            sidecar: serde_json::json!({}),
+            key: String::new(),
+        };
+        let outbox = dir.join("outbox-photo");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let export::Progress::Done { width, height, .. } =
+            export::render(kit, &req, &[], None, &outbox, &tx).unwrap()
+        else {
+            panic!("{name}: the photo isn't exported");
+        };
+        let photo = outbox.join(&req.job_id).join("photo.tif");
+        let from_raw = picture_over_red(kit, &dir.join("outbox-raw"), red, raw);
+        let from_photo = picture_over_red(kit, &dir.join("outbox-tif"), red, &photo);
+        assert_eq!(
+            from_raw.len(),
+            256 * 144 * 3 * 24,
+            "the storyline's 24 frames"
+        );
+        assert_eq!(from_photo.len(), from_raw.len());
+        // Where the picture lies, fitted into the frame; read a little inside its edges, in a 4 × 4 grid of blocks.
+        let fit = (256.0 / f64::from(width)).min(144.0 / f64::from(height));
+        let (w, h) = (f64::from(width) * fit, f64::from(height) * fit);
+        let (x0, y0) = ((256.0 - w) / 2.0 + 3.0, (144.0 - h) / 2.0 + 3.0);
+        let (bw, bh) = ((w - 6.0) / 4.0, (h - 6.0) / 4.0);
+        let block = |frames: &[u8], n: usize, i: usize, j: usize| {
+            let (xa, ya) = (x0 + bw * i as f64, y0 + bh * j as f64);
+            let mut sum = [0.0; 3];
+            let mut count = 0.0;
+            for y in ya.ceil() as usize..(ya + bh).floor() as usize {
+                for x in xa.ceil() as usize..(xa + bw).floor() as usize {
+                    let at = n * 256 * 144 * 3 + (y * 256 + x) * 3;
+                    for (k, s) in sum.iter_mut().enumerate() {
+                        *s += f64::from(frames[at + k]);
+                    }
+                    count += 1.0;
+                }
+            }
+            sum.map(|s| s / count)
+        };
+        for n in [0, 12, 23] {
+            let mut mean = [0.0; 3];
+            for j in 0..4 {
+                for i in 0..4 {
+                    let (a, b) = (block(&from_raw, n, i, j), block(&from_photo, n, i, j));
+                    assert!(
+                        (0..3).all(|k| (a[k] - b[k]).abs() <= within),
+                        "{name}, frame {n}, block ({i}, {j}): from the RAW {a:?}, from its photo export {b:?}"
+                    );
+                    for (m, v) in mean.iter_mut().zip(a) {
+                        *m += v / 16.0;
+                    }
+                }
+            }
+            assert!(
+                mean.iter().sum::<f64>() > 60.0,
+                "{name}, frame {n}: the RAW's picture is all but black: {mean:?}"
+            );
+        }
+    }
+
     /// Module `video-editor`: a video overlay's sound is heard while it lasts, mixed in as a separated sound is,
     /// over a storyline without sound, and cut with the storyline.
     #[cfg(feature = "video-editor")]
