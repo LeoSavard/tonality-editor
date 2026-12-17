@@ -13,6 +13,7 @@ import {
 	addTitle,
 	compactLanes,
 	endOf,
+	frameFor,
 	freeLane,
 	itemToLane,
 	laneToStoryline,
@@ -22,6 +23,7 @@ import {
 	moveSound,
 	overlayLanes,
 	placeInStoryline,
+	ratioLabel,
 	placeOver,
 	rejoinSound,
 	remove,
@@ -30,6 +32,7 @@ import {
 	removeSound,
 	restyle,
 	separateSound,
+	shapeOf,
 	setChosenFades,
 	setFades,
 	setOpacity,
@@ -394,4 +397,18 @@ test('times read as the phone writes them', () => {
 	assert.equal(time(6.5), '0:06.50');
 	assert.equal(time(26.37), '0:26.37');
 	assert.equal(time(75), '1:15.00');
+});
+
+test('the frame takes a shape (the phone’s TimelineSettings)', () => {
+	assert.equal(shapeOf(3840, 2160), 'landscape');
+	assert.equal(ratioLabel(3840, 2160), '16:9');
+	let f = frameFor('open-gate', 4216, { width: 3840, height: 2160 });
+	assert.deepEqual(f, { width: 4216, height: 3016 });
+	assert.deepEqual([shapeOf(f.width, f.height), ratioLabel(f.width, f.height)], ['open-gate', '1.40:1']);
+	f = frameFor('open-gate-portrait', 4216, f);
+	assert.deepEqual([f.width, f.height, shapeOf(f.width, f.height)], [3016, 4216, 'open-gate-portrait']);
+	assert.deepEqual(frameFor('portrait', 3840, f), { width: 2160, height: 3840 });
+	assert.deepEqual(frameFor('square', 1081, f), { width: 1080, height: 1080 });
+	f = frameFor('custom', 0, { width: 2001, height: 1000 });
+	assert.deepEqual([f.width, f.height, shapeOf(f.width, f.height), ratioLabel(f.width, f.height)], [2000, 1000, 'custom', '2:1']);
 });

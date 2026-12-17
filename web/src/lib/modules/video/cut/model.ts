@@ -407,6 +407,8 @@ export function setChosenFades(t: Timeline, s: Sel, fades: { in?: number; out?: 
 // ---------- titles (the owner, 2026-12-16)
 
 export type TitleStyle = 'lower-third' | 'centred' | 'caption' | 'plain';
+/** A title with every field read: what the editor shows. */
+export type FullTitle = Required<Title> & { style: TitleStyle };
 /** The styles, as the phone names them. */
 export const TITLE_STYLES: { id: TitleStyle; label: string }[] = [
 	{ id: 'lower-third', label: 'Lower third' },
@@ -416,8 +418,8 @@ export const TITLE_STYLES: { id: TitleStyle; label: string }[] = [
 ];
 
 /** A title as its style comes: its words, size, box and place in the frame (none: the middle). */
-export function titlePreset(style: TitleStyle): { title: Required<Title>; place: Transform | undefined } {
-	const t = (text: string, size: number, more: Partial<Title> = {}): Required<Title> => ({ text, style, size, colour: '#ffffff', box: false, bold: false, align: 'centre', ...more }) as Required<Title>;
+export function titlePreset(style: TitleStyle): { title: FullTitle; place: Transform | undefined } {
+	const t = (text: string, size: number, more: Partial<Title> = {}): FullTitle => ({ text, style, size, colour: '#ffffff', box: false, bold: false, align: 'centre', ...more }) as FullTitle;
 	switch (style) {
 		case 'lower-third':
 			return { title: t('Name\nWhat they do', 0.045, { box: true, bold: true, align: 'leading' }), place: { x: -0.22, y: 0.3 } };
@@ -431,7 +433,7 @@ export function titlePreset(style: TitleStyle): { title: Required<Title>; place:
 }
 
 /** A title's words and look as read: what is left out is its default (plain, 0.06 of the frame's height, white). */
-export function titleOf(title: Title | undefined): Required<Title> {
+export function titleOf(title: Title | undefined): FullTitle {
 	const style = (TITLE_STYLES.some((s) => s.id === title?.style) ? title!.style : 'plain') as TitleStyle;
 	return {
 		text: title?.text ?? '',
@@ -471,7 +473,7 @@ export function setTitle(t: Timeline, k: number, title: Title): Timeline {
 /** Another style for a title: its size, box, weight and alignment, the words kept (a preset's own words replace only
  *  another preset's placeholder) and the colour; and the style's place, where the title wasn't moved since its last
  *  style placed it (`place`: undefined, leave it where it is). */
-export function restyle(title: Title, style: TitleStyle, transform: Transform | undefined): { title: Required<Title>; place: Transform | undefined | null } {
+export function restyle(title: Title, style: TitleStyle, transform: Transform | undefined): { title: FullTitle; place: Transform | undefined | null } {
 	const now = titleOf(title);
 	const unmoved = sameTransform(transform, titlePreset(now.style).place);
 	const next = { ...titlePreset(style).title };
@@ -590,6 +592,77 @@ export function storylinePlace(t: Timeline, at: number): number {
 	const s = starts(t);
 	for (let i = 0; i < t.items.length; i++) if (at < s[i] + length(t.items[i])) return at - s[i] > length(t.items[i]) / 2 ? i + 1 : i;
 	return t.items.length;
+}
+
+// ---------- the frame (the phone's `Project.Shape`, TimelineSettingsView)
+
+/** The frame of Tonalité's camera at its open gate, for a timeline with no clip yet to take the shape from. */
+export const CAMERA_FRAME = { width: 4216, height: 3016 };
+export type Shape = 'open-gate' | 'open-gate-portrait' | 'landscape' | 'portrait' | 'square' | 'custom';
+export const SHAPES: { id: Shape; label: string }[] = [
+	{ id: 'open-gate', label: 'Open gate' },
+	{ id: 'open-gate-portrait', label: 'Open gate, portrait' },
+	{ id: 'landscape', label: 'Landscape 16:9' },
+	{ id: 'portrait', label: 'Portrait 9:16' },
+	{ id: 'square', label: 'Square 1:1' },
+	{ id: 'custom', label: 'Custom' }
+];
+/** The long edges offered, and the frame rates. */
+export const LONG_EDGES: { edge: number; label: string }[] = [
+	{ edge: CAMERA_FRAME.width, label: `Camera's (${CAMERA_FRAME.width})` },
+	{ edge: 3840, label: '4K (3840)' },
+	{ edge: 2560, label: '2560' },
+	{ edge: 1920, label: 'HD (1920)' },
+	{ edge: 1280, label: '1280' }
+];
+export const FRAME_RATES = [24, 25, 30, 48, 50, 60, 120];
+
+/** The shape `width` × `height` is, against the open gate's frame. */
+export function shapeOf(width: number, height: number): Shape {
+	if (!(width > 0 && height > 0)) return 'custom';
+	const r = width / height;
+	const near = (x: number) => Math.abs(r - x) < 0.005;
+	if (near(CAMERA_FRAME.width / CAMERA_FRAME.height)) return 'open-gate';
+	if (near(CAMERA_FRAME.height / CAMERA_FRAME.width)) return 'open-gate-portrait';
+	if (near(16 / 9)) return 'landscape';
+	if (near(9 / 16)) return 'portrait';
+	if (near(1)) return 'square';
+	return 'custom';
+}
+
+/** A frame of `shape` with its long edge `longEdge` pixels, both sides even and 16 to 8192 (the server's bounds); a
+ *  custom shape keeps `current`, made even. */
+export function frameFor(shape: Shape, longEdge: number, current: { width: number; height: number }): { width: number; height: number } {
+	// Rounded half to even, as the phone's Swift does.
+	const even = (x: number) => {
+		const h = x / 2;
+		const r = Math.abs(h - Math.trunc(h)) === 0.5 ? 2 * Math.round(h / 2) : Math.round(h);
+		return Math.min(Math.max(16, r * 2), 8192);
+	};
+	const long = even(longEdge);
+	const gate = CAMERA_FRAME.height / CAMERA_FRAME.width;
+	switch (shape) {
+		case 'open-gate':
+			return { width: long, height: even(long * gate) };
+		case 'open-gate-portrait':
+			return { width: even(long * gate), height: long };
+		case 'landscape':
+			return { width: long, height: even((long * 9) / 16) };
+		case 'portrait':
+			return { width: even((long * 9) / 16), height: long };
+		case 'square':
+			return { width: long, height: long };
+		default:
+			return { width: even(current.width), height: even(current.height) };
+	}
+}
+
+/** The frame's ratio as words: "16:9", "4:3", "1.40:1". */
+export function ratioLabel(width: number, height: number): string {
+	const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+	const g = Math.max(1, gcd(width, height));
+	const [a, b] = [width / g, height / g];
+	return a <= 32 && b <= 32 ? `${a}:${b}` : `${(width / height).toFixed(2)}:1`;
 }
 
 // ---------- words
