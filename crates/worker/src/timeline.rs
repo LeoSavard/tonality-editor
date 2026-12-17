@@ -2,8 +2,9 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 //! Module `video-editor` (docs/VIDEO.md, "Timelines"): a timeline's export. The api sends the timeline with each
 //! item's clip (where it is, what it is, and its edit as the item cuts it); each item's frames go through the clip's
-//! grade as a clip's render does (`video::render`), fitted into the timeline's frame with black around, at the
-//! timeline's rate, one item after another into one 10-bit HLG AV1 picture. The sound follows its picture: each
+//! grade as a clip's render does (`video::render`), fitted into the timeline's frame with black around (or filling
+//! it, or placed by the item's transform: `tonality_video::transform`), at the timeline's rate, one item after
+//! another into one 10-bit HLG AV1 picture. The sound follows its picture: each
 //! item's, at its clip's level, or silence, exactly as long as its frames, joined and encoded once (AAC). The film
 //! waits in the outbox, as a render's.
 
@@ -21,6 +22,7 @@ use tonality_color::DisplaySpace;
 use tonality_video::ffmpeg::{Codec, FrameReader, FrameWriter};
 use tonality_video::timeline::{self, Laid, Sound, Timeline};
 use tonality_video::transfer;
+use tonality_video::transform::{self, Transform};
 
 use crate::Worker;
 use crate::export::{Kit, Progress};
@@ -64,6 +66,66 @@ fn read_size(kit: &Kit, clip: &ClipRequest, frame: [u32; 2]) -> Result<[u32; 2]>
     Ok(first.map(|v| (((f64::from(v) * scale).round() as u32) & !1).clamp(2, 16384)))
 }
 
+/// The size to read an item's frames at when its picture is placed (moved, scaled, turned or cropped by its
+/// transform, or filling the frame): once developed, about as large as it shows in the frame, so that it is read
+/// back pixel for pixel, but no larger than the footage holds (unless that is smaller than the fitted picture, as
+/// `read_size` reads it) nor than the GPU's textures.
+fn place_size(
+    kit: &Kit,
+    clip: &ClipRequest,
+    frame: [u32; 2],
+    placed: &Transform,
+    fill: bool,
+) -> Result<[u32; 2]> {
+    let c = &clip.clip;
+    let turned = clip.edit.turned([c.width, c.height]);
+    let first = timeline::fit_inside(turned, frame);
+    let dev = Developer::new(
+        kit,
+        &clip.edit,
+        DisplaySpace::Rec2020,
+        transfer::HLG_HEADROOM,
+        first,
+    )?;
+    let out = match dev.output_size(first) {
+        [0, _] | [_, 0] => first,
+        out => out,
+    };
+    // Frame pixels to one of the developed picture's, as it is placed.
+    let shown = Transform::fit(out.map(f64::from), frame.map(f64::from), fill) * placed.scale.abs();
+    let footage = (f64::from(turned[0]) / f64::from(first[0])).max(1.0);
+    let texture = f64::from(kit.gpu.device.limits().max_texture_dimension_2d)
+        / f64::from(first[0].max(first[1]));
+    let scale = shown.min(footage).min(texture);
+    Ok(first.map(|v| (((f64::from(v) * scale).round() as u32) & !1).max(2)))
+}
+
+/// A developed frame placed in the timeline's `frame` by the item's transform (and the timeline's `fill`), black
+/// around it, on the GPU: HLG R'G'B' at 16 bits, `rgba64le`, as `timeline::letterbox` gives a fitted one.
+fn place(
+    kit: &Kit,
+    developed: &wgpu::Texture,
+    frame: [u32; 2],
+    placed: &Transform,
+    fill: bool,
+) -> Result<Vec<u8>> {
+    let source = [developed.width(), developed.height()].map(f64::from);
+    let frame_f = frame.map(f64::from);
+    // A picture scaled to nothing is nowhere: black.
+    let Some(back) = placed.matrix(source, frame_f, fill).inverted() else {
+        return Ok(vec![0; frame[0] as usize * frame[1] as usize * 8]);
+    };
+    let [x, y, w, h] = placed.kept(source);
+    let params = tonality_engine::video::PlaceParams::new(
+        &back.rows(),
+        [x, y, x + w, y + h],
+        Transform::fit(source, frame_f, fill) * placed.scale.abs(),
+        frame,
+    );
+    let framed = kit.video.place(&kit.gpu, developed, &params);
+    kit.video.to_hlg(&kit.gpu, &framed)
+}
+
 /// A timeline exported into the outbox.
 pub fn export(
     kit: &Kit,
@@ -100,12 +162,20 @@ pub fn export(
     let sound = dir.join(".sound.m4a");
     let out = dir.join(&req.file_name);
     let total = t.frames().max(1) as f64;
+    let fill = transform::fills(t);
     stage("frames", 0.01);
     let mut writer = FrameWriter::create_with(&picture, frame, fps, None, req.codec)?;
     for (item, clip) in t.items.iter().zip(&req.clips) {
         let c = &clip.clip;
         let params = params_for(c)?;
-        let size = read_size(kit, clip, frame)?;
+        let placed = Transform::of(item);
+        // Fitted in the middle, as most items are: letterboxed after the read back.
+        let fitted = placed.is_identity() && !fill;
+        let size = if fitted {
+            read_size(kit, clip, frame)?
+        } else {
+            place_size(kit, clip, frame, &placed, fill)?
+        };
         let developer = Developer::new(
             kit,
             &clip.edit,
@@ -127,12 +197,16 @@ pub fn export(
             let at = clip.edit.in_s + written as f64 * f64::from(fps.1) / f64::from(fps.0);
             let linear = crate::video::steadied(kit, c, &clip.edit, size, at, linear);
             let developed = developer.develop(linear)?;
-            let mut hlg = kit.video.to_hlg(&kit.gpu, &developed)?;
-            let got = [developed.width(), developed.height()];
-            if got != shown {
-                hlg = crop_even(&hlg, got, shown);
-            }
-            let boxed = timeline::letterbox(&hlg, shown, frame);
+            let boxed = if fitted {
+                let mut hlg = kit.video.to_hlg(&kit.gpu, &developed)?;
+                let got = [developed.width(), developed.height()];
+                if got != shown {
+                    hlg = crop_even(&hlg, got, shown);
+                }
+                timeline::letterbox(&hlg, shown, frame)
+            } else {
+                place(kit, &developed, frame, &placed, fill)?
+            };
             writer.write(&boxed)?;
             last = Some(boxed);
             written += 1;
