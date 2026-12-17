@@ -331,8 +331,22 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   (the same open tone call: SDR white at HLG's reference white, nothing expanded). It is made about as large as it
   shows in the frame (no larger than the file, nor than the GPU's textures), put on the GPU once, and used for every
   frame it lies over. **An HDR still is shown as its SDR picture for now**: the decoder doesn't read a gain map (an
-  iPhone HEIC's, or an Ultra HDR JPEG's), so its highlights aren't lifted as the phone lifts them. A RAW (a DNG) isn't
-  drawn (the export fails saying so), nor is a PNG's transparency (it is opaque).
+  iPhone HEIC's, or an Ultra HDR JPEG's), so its highlights aren't lifted as the phone lifts them. A PNG's
+  transparency isn't drawn (it is opaque).
+- **RAW pictures.** A RAW brought in as a picture (an iPhone's ProRAW DNG, or a camera's RAW: any extension the photos
+  open, `tonality_raw::formats::RAW_EXTENSIONS`, which `footage::is_picture` takes) is recorded by its key as a JPEG
+  is, and drawn as the photo editor shows the photo **never edited**: the worker develops it with the photo export's
+  own develop (`export::develop`: the same decode and demosaic, a linear DNG such as ProRAW read as the photos read it,
+  white balance as shot, the default tone rendering and colour, the lens correction the file or lensfun provides at
+  full strength, and the exposure the camera intended, as the editor opens a photo: `Rendering::unedited`), for an SDR
+  screen in Rec. 2020's primaries rather than the photo export's sRGB or Display P3, so nothing is clipped to a
+  smaller gamut. That is linear light with the rendering's display white at 1, the reference white, as a JPEG's still
+  is, so it goes into the HLG film as any SDR still does. It stays on the GPU: box-reduced to about the size it shows
+  in the frame, turned upright as the RAW says (its orientation; the warp pass, identity crop), then laid as above.
+  **An edit of that photo on this server isn't used**, even one kept under the same key: a picture carries no edit
+  yet. The overlay request leaves room for one (its `edit`, which a picture would take with a grade), but nothing
+  sends it. Checked by `a_raw_picture_lies_as_the_photo_export_of_it` (worker): a CR2, a NEF turned a quarter and a
+  linear DNG, each laid as a picture, block by block as their own photo exports (a 16-bit sRGB TIFF) laid the same way.
 - **The worker** (`timeline.rs`): an item under an overlay for any of its frames is placed (fitted too) and kept on the
   GPU as the bottom of the stack; each overlay lying over a frame has its own reader of its clip open (opened at its
   first frame, closed after its last; a picture its still, decoded at its first frame and let go after its last), its
