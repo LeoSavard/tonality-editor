@@ -4,7 +4,8 @@
 //! 16-bit R'G'B' to linear Rec. 2020 over reference white (`server/video_in.wgsl`), and the developed frame to HLG at
 //! 16 bits (`server/video_out.wgsl`). Frames cross as `Rgba16Uint`, the bytes of ffmpeg's `rgba64le`. A timeline's
 //! picture is placed in its frame on the way out (`server/video_place.wgsl`, module `video-editor`), and an overlay's
-//! laid over the layers under it (`server/video_over.wgsl`).
+//! laid over the layers under it (`server/video_over.wgsl`; a picture with its own transparency,
+//! `server/video_over_premultiplied.wgsl`).
 
 use anyhow::{Result, ensure};
 use tonality_uniform::Uniform;
@@ -90,6 +91,7 @@ pub struct VideoPass {
     output: Kernel,
     place: Kernel,
     over: Kernel,
+    over_premultiplied: Kernel,
 }
 
 impl VideoPass {
@@ -113,6 +115,11 @@ impl VideoPass {
             over: Kernel::new(
                 gpu,
                 "server/video_over.wgsl",
+                &[B::Uniform, B::Tex, B::Tex, B::Store(F::Rgba16Float)],
+            )?,
+            over_premultiplied: Kernel::new(
+                gpu,
+                "server/video_over_premultiplied.wgsl",
                 &[B::Uniform, B::Tex, B::Tex, B::Store(F::Rgba16Float)],
             )?,
         })
@@ -215,15 +222,39 @@ impl VideoPass {
         under: &wgpu::Texture,
         params: &PlaceParams,
     ) -> wgpu::Texture {
+        Self::lay(&self.over, gpu, developed, under, params)
+    }
+
+    /// As `over`, for a picture with its own transparency: `picture` carries its alpha (0 transparent to 1 opaque)
+    /// and its colour premultiplied by it, read bilinearly as it is (so no dark fringe about what is opaque), and
+    /// covers `under` by its alpha times `params.opacity`.
+    pub fn over_premultiplied(
+        &self,
+        gpu: &Gpu,
+        picture: &wgpu::Texture,
+        under: &wgpu::Texture,
+        params: &PlaceParams,
+    ) -> wgpu::Texture {
+        Self::lay(&self.over_premultiplied, gpu, picture, under, params)
+    }
+
+    /// `picture` laid over `under` by `kernel`, one of the overlaying passes.
+    fn lay(
+        kernel: &Kernel,
+        gpu: &Gpu,
+        picture: &wgpu::Texture,
+        under: &wgpu::Texture,
+        params: &PlaceParams,
+    ) -> wgpu::Texture {
         let out = texture(gpu, params.out_size[0], params.out_size[1], F::Rgba16Float);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        self.over.run(
+        kernel.run(
             gpu,
             &mut enc,
             params,
             params.out_size,
             &[
-                Res::View(&view(developed)),
+                Res::View(&view(picture)),
                 Res::View(&view(under)),
                 Res::View(&view(&out)),
             ],
@@ -327,6 +358,63 @@ mod tests {
         assert_eq!(at(3, 3), [0.25, 1.5, 0.0, 1.0], "three quarters over");
         assert_eq!(at(0, 0), [1.0, 0.0, 0.0, 1.0], "around it, as it was");
         assert_eq!(at(6, 6), [1.0, 0.0, 0.0, 1.0]);
+    }
+
+    /// A picture with its own transparency (premultiplied): it covers what is under it by its alpha times the
+    /// overlay's opacity, not at all where it is transparent, and read between a transparent texel and an opaque
+    /// one it is a mix of the two layers, never darker (no fringe).
+    #[test]
+    fn a_picture_covers_by_its_own_alpha() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = VideoPass::new(gpu).unwrap();
+        let under = crate::upload_rgba16(
+            gpu,
+            &crate::RgbaF32 {
+                width: 8,
+                height: 1,
+                data: (0..8).flat_map(|_| [1.0, 0.0, 0.0, 1.0]).collect(),
+            },
+        );
+        // Four texels: transparent (black), opaque green, half transparent green (premultiplied), transparent.
+        let picture = crate::upload_rgba16(
+            gpu,
+            &crate::RgbaF32 {
+                width: 4,
+                height: 1,
+                data: [
+                    [0.0, 0.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0, 1.0],
+                    [0.0, 0.5, 0.0, 0.5],
+                    [0.0, 0.0, 0.0, 0.0],
+                ]
+                .concat(),
+            },
+        );
+        let read = |to_picture: [[f64; 3]; 3], opacity: f64| {
+            let params =
+                PlaceParams::new(&to_picture, [0.0, 0.0, 4.0, 1.0], 1.0, [8, 1]).covering(opacity);
+            let out = crate::read_rgba16(
+                gpu,
+                &pass.over_premultiplied(gpu, &picture, &under, &params),
+            )
+            .unwrap();
+            move |x: usize| [out.data[x * 4], out.data[x * 4 + 1], out.data[x * 4 + 2]]
+        };
+        // Texel for texel, 2 right.
+        let at = read([[1.0, 0.0, -2.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 1.0);
+        assert_eq!(at(2), [1.0, 0.0, 0.0], "transparent: what is under it");
+        assert_eq!(at(3), [0.0, 1.0, 0.0], "opaque");
+        assert_eq!(at(4), [0.5, 0.5, 0.0], "half transparent: half over");
+        assert_eq!(at(5), [1.0, 0.0, 0.0]);
+        assert_eq!(at(0), [1.0, 0.0, 0.0], "around it, as it was");
+        let at = read([[1.0, 0.0, -2.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 0.5);
+        assert_eq!(at(3), [0.5, 0.5, 0.0], "opaque at half opacity");
+        assert_eq!(at(4), [0.75, 0.25, 0.0], "half transparent at half opacity");
+        // Half a texel along: between the transparent texel and the opaque one, half of each layer.
+        let at = read([[1.0, 0.0, -1.5], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 1.0);
+        assert_eq!(at(2), [0.5, 0.5, 0.0], "between transparent and opaque");
     }
 
     const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
