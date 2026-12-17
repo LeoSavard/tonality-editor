@@ -68,7 +68,16 @@ try {
 			// — in a group of several — the tool's tab.
 			const strip = page.locator('nav[aria-label="Tools"]').getByRole('button', { name: group.label, exact: true });
 			if ((await strip.getAttribute('aria-pressed')) !== 'true') await strip.click();
-			if (group.tools.length > 1) await page.getByRole('tab', tool.id === 'mono' ? { name: /^(Black and white|B&W and film)$/ } : { name: tool.short, exact: true }).click();
+			// A group reopens on the tool last chosen in it: the curve, last in Light, fills the sheet, and its corner's
+			// Back brings the tabs. A group this server offers one tool of has no tabs (Effects without the depth model).
+			const tab = page.getByRole('tab', tool.id === 'mono' ? { name: /^(Black and white|B&W and film)$/ } : { name: tool.short, exact: true });
+			if (group.tools.length < 2) return;
+			const curveBack = page.locator('section').getByRole('button', { name: 'Back', exact: true });
+			if (await curveBack.count()) {
+				if (tool.id === 'curve') return;
+				await curveBack.click();
+			}
+			if (await tab.waitFor({ timeout: 2000 }).then(() => true, () => false)) await tab.click();
 			return;
 		}
 		// The section's own header (a group can share its name, as Light does), opened with the group around it.
@@ -95,7 +104,13 @@ try {
 
 	const steps = [];
 	const step = async (name, run) => {
-		await run();
+		try {
+			await run();
+		} catch (e) {
+			// Which step failed, not only what timed out.
+			e.message = `${name}: ${e.message}`;
+			throw e;
+		}
 		steps.push(name);
 	};
 
@@ -169,10 +184,37 @@ try {
 		await set('sharpen', 20);
 		await set('denoise-luma', 10);
 	});
+	await step('a group opens on its tool', async () => {
+		if (narrow) {
+			// The phone's strip reopens a group on the tool last chosen in it (Mixer, chosen above): one tap.
+			await page.locator('nav[aria-label="Tools"]').getByRole('button', { name: 'Colour', exact: true }).click();
+			const on = await page.locator('[role=tab][aria-selected=true]').first().textContent();
+			if (on?.trim() !== 'Mixer') throw new Error(`Colour reopened on ${on}, not Mixer`);
+			return;
+		}
+		// The desktop's panel: opening a closed group opens its tool too, so a tool is one click.
+		const group = page.locator('#group-detail');
+		await group.evaluate((g) => {
+			for (const d of g.querySelectorAll('details')) d.open = false;
+			g.open = false;
+		});
+		await group.locator('summary').first().click();
+		if (!(await group.locator('details[open]').count())) throw new Error('opening Detail opened none of its tools');
+	});
+	await step('focus peaking', async () => {
+		// On a phone it has its own button on the photo, a second tap turning it off; on a desktop, its chip.
+		const peak = await visible(page.getByRole('button', { name: 'Focus peaking', exact: true }));
+		await peak.click();
+		if ((await peak.getAttribute('aria-pressed')) !== 'true') throw new Error('focus peaking did not turn on');
+		await peak.click();
+		if ((await peak.getAttribute('aria-pressed')) !== 'false') throw new Error('a second tap did not turn focus peaking off');
+	});
 	await step('crop', async () => {
 		await section('Crop and straighten');
-		// The proportions are folded into one pill: open it, then choose.
-		await (await visible(page.locator('[aria-controls="crop-proportions"]'))).click();
+		// On a phone the proportions are folded into one pill: open it, then choose. A desktop shows them as a row.
+		const pill = page.locator('[aria-controls="crop-proportions"]');
+		if (narrow) await (await visible(pill)).click();
+		else if (await pill.count()) throw new Error('the desktop folds the crop proportions away');
 		await (await visible(page.getByRole('radio', { name: '1:1' }))).click();
 		await set('geo-angle', 2);
 	});
