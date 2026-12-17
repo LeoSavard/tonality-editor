@@ -99,7 +99,8 @@ negative's inversion at the top, and colour film as a third look beside colour a
 	</div>
 	{#if edit.monochrome}
 		{@const mono = edit.monochrome}
-		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Film type <Info term="spectral-sensitivity" label="a film type" /></p>
+		<!-- The ⓘ beside the heading, not in it: its sheet would take the heading's capitals. -->
+		<div class="flex items-center pt-1"><p class="text-xs font-medium tracking-wide text-muted uppercase">Film type</p><Info term="spectral-sensitivity" label="a film type" /></div>
 		<div class="grid gap-1 text-xs" role="radiogroup" aria-label="Film type">
 			{#each FILMS as f (f.id)}
 				{@const on = mono.film === f.id}
