@@ -706,6 +706,12 @@ fn prepare(
     // one (`edit`, its grade) where one comes.
     let mut overlays = Vec::new();
     for (i, o) in overlay::of(t).iter().enumerate() {
+        if o.kind == overlay::Kind::Title {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "This server doesn't draw titles yet: export the timeline on the iPhone.".into(),
+            ));
+        }
         if o.kind == overlay::Kind::Picture {
             let Some(path) = pictures.get(&o.key) else {
                 return Err(not_here(std::slice::from_ref(&o.key)));

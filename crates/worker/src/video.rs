@@ -276,6 +276,18 @@ impl<'a> Developer<'a> {
         })
     }
 
+    /// `texture` cropped and straightened as the grade crops and straightens what it develops (as it is without
+    /// a grade, or where the grade moves nothing): a picture's alpha, kept beside it, follows its picture.
+    pub(crate) fn warped(&self, texture: wgpu::Texture) -> wgpu::Texture {
+        match &self.grade {
+            Some(grade) => self
+                .rendering
+                .warp(self.kit, grade, &texture, 0)
+                .unwrap_or(texture),
+            None => texture,
+        }
+    }
+
     /// The picture's size once developed: the grade's crop and straighten change it.
     pub(crate) fn output_size(&self, size: [u32; 2]) -> [u32; 2] {
         match self

@@ -330,9 +330,49 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   white: the light an SDR clip's frames hold once read, so an SDR still goes into the HLG film as an SDR clip does
   (the same open tone call: SDR white at HLG's reference white, nothing expanded). It is made about as large as it
   shows in the frame (no larger than the file, nor than the GPU's textures), put on the GPU once, and used for every
-  frame it lies over. **An HDR still is shown as its SDR picture for now**: the decoder doesn't read a gain map (an
-  iPhone HEIC's, or an Ultra HDR JPEG's), so its highlights aren't lifted as the phone lifts them. A PNG's
-  transparency isn't drawn (it is opaque).
+  frame it lies over.
+- **Transparency** (the owner, 2026-12-16): a picture with its own alpha (a PNG's, a palette's transparent colours,
+  a TIFF's, associated or not; a HEIC's where its decoder writes one) is laid by it, as the phone's Core Image lays
+  it ("source over" with premultiplied alpha): what is under it shows where it is transparent, and it covers by its
+  alpha times the overlay's `opacity` (and the kept part's softened edge). The decoder keeps the file's alpha beside
+  the picture, straight (`Decoded::alpha`; the pixels' own alpha stays the photos' clipping fraction, zero); the
+  worker multiplies it into the colour in linear light as soon as it is decoded, before the still is resized,
+  turned, taken to Rec. 2020 and placed, so that every resampling (the area resize on the CPU, the bilinear read on
+  the GPU) is of premultiplied values and a transparent pixel's colour never darkens an edge. Laid by
+  `server/video_over_premultiplied.wgsl`: colour × coverage + under × (1 − alpha × coverage). With a grade, the
+  colour is made straight again for the develop and multiplied by the alpha after it (the alpha cropped and
+  straightened as the picture is). A picture whose every pixel is opaque, or whose file has no alpha, is laid as
+  before, byte for byte, as are video overlays.
+- **HDR stills.** A photo with a gain map is laid as its HDR rendition, as the phone lays it (Core Image's
+  `expandToHDR`), its highlights in HLG's headroom (`decoded::decode_hdr`, `tonality_raw::gainmap`, from the published
+  formats only):
+  - **Which.** An Ultra HDR JPEG (Google's format: the gain map a second JPEG after the picture, found by its
+    Multi-Picture Format index or its XMP `Container:Directory`, its metadata Adobe's `hdrgm:` XMP); an iPhone's HEIC
+    (the primary image's auxiliary image `urn:com:apple:photo:2020:aux:hdrgainmap`) or JPEG (the same image as its
+    second picture), the headroom from Apple's maker note (tags 33 and 48, by Apple's formula) or else the gain map's
+    XMP (`HDRGainMap:HDRGainMapHeadroom`, which on the photos checked is the formula's result). ISO 21496-1's binary
+    metadata (an Ultra HDR v1.1 JPEG's APP2, a HEIC's `tmap` item) isn't read: its syntax is in the ISO standard,
+    which isn't public. The phones' files checked carry it beside one of the above (an iPhone HEIC's `tmap` takes
+    Apple's gain map as its input), which is read; a file with ISO 21496-1 metadata alone is laid as its SDR picture.
+  - **How.** The picture is decoded as before (linear light in its own primaries, SDR white at 1), then each pixel
+    becomes `(SDR + offset_sdr) · 2^(log_boost · w) − offset_hdr` (Adobe's maths; `log_boost` between `GainMapMin`
+    and `GainMapMax` by the map's value to the power 1 / `Gamma`) or `SDR · (1 + (H − 1) · g)^w` (Apple's, `g` the
+    map linearised by BT.709's curve, `H` the headroom), the map stretched over the picture bilinearly, in the
+    picture's own primaries; then to Rec. 2020 as an SDR still is. A HEIC's gain map is decoded by the install's HEIF
+    decoder, from a copy of the file whose primary item is the gain map (two bytes changed: `pitm`, and the item's
+    hidden flag), turned as its own `irot` says (an iPhone's says the picture's).
+  - **The weight `w`, a choice made here.** The rendition for HLG's display: a headroom of 1000 / 203 = 4.93 over
+    SDR white (`transfer::HLG_HEADROOM`), 2.30 stops. Adobe's weight is `(log2 4.93 − HDRCapacityMin) /
+    (HDRCapacityMax − HDRCapacityMin)`, clamped to 0…1: all of the map where the photo reaches no further than HLG's
+    peak, a share in stops where it reaches further. Apple's formula has none (it renders the photo's whole
+    headroom); here it gets the same in stops, `w = min(1, log2 4.93 / log2 H)`, so an iPhone photo's brightest
+    lands at HLG's peak, not past it. Highlights above the reference white stay above it through the placing and the
+    layering (linear, RGBA16F, nothing clamps) and HLG's output keeps them up to its peak (`linear_to_hlg`: 1 is
+    HLG's 75 % signal, 4.93 its 100 %); only what is beyond the peak is clipped, a channel at a time. Whether the
+    rendition should be lighter (Core Image on a phone's screen uses that screen's headroom, often less) is the
+    owner's call by eye.
+  - A picture without a gain map, or whose gain map can't be read (the reason logged), is laid exactly as before. The
+    photo editor's decode is unchanged: only the export's stills read gain maps.
 - **RAW pictures.** A RAW brought in as a picture (an iPhone's ProRAW DNG, or a camera's RAW: any extension the photos
   open, `tonality_raw::formats::RAW_EXTENSIONS`, which `footage::is_picture` takes) is recorded by its key as a JPEG
   is, and drawn as the photo editor shows the photo **never edited**: the worker develops it with the photo export's
@@ -342,7 +382,8 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   screen in Rec. 2020's primaries rather than the photo export's sRGB or Display P3, so nothing is clipped to a
   smaller gamut. That is linear light with the rendering's display white at 1, the reference white, as a JPEG's still
   is, so it goes into the HLG film as any SDR still does. It stays on the GPU: box-reduced to about the size it shows
-  in the frame, turned upright as the RAW says (its orientation; the warp pass, identity crop), then laid as above.
+  in the frame, turned upright as the RAW says (its orientation; the warp pass, identity crop), then laid as above:
+  opaque (a RAW has no transparency), and as its SDR rendering (it has no gain map to read).
   **An edit of that photo on this server isn't used**, even one kept under the same key: a picture carries no edit
   yet. The overlay request leaves room for one (its `edit`, which a picture would take with a grade), but nothing
   sends it. Checked by `a_raw_picture_lies_as_the_photo_export_of_it` (worker): a CR2, a NEF turned a quarter and a
@@ -351,7 +392,8 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   GPU as the bottom of the stack; each overlay lying over a frame has its own reader of its clip open (opened at its
   first frame, closed after its last; a picture its still, decoded at its first frame and let go after its last), its
   frames graded with its developer and laid over the stack
-  (`server/video_over.wgsl`: placed as `video_place.wgsl` places a picture, then "source over" at its opacity), and the
+  (`server/video_over.wgsl`: placed as `video_place.wgsl` places a picture, then "source over" at its opacity; a
+  picture with transparency by `video_over_premultiplied.wgsl`), and the
   stack read back once as HLG. A timeline without overlays, or an item no overlay lies over, is exported as before,
   byte for byte. An overlay's reader is ffmpeg of its own, so its decode runs beside the storyline's: at 3840 × 2160,
 four seconds of a graded clip under a graded overlay (at half the frame's size, or the whole frame turned) export at
@@ -360,12 +402,21 @@ the footage's decode and scaling on the CPU take most of the time (a release bui
 - `GET /api/device/capabilities` says `video.overlays: true` where the export does this (module `video-editor`); the
   phone exports a timeline with overlays on the server only then.
 - Tests: `overlay`'s (the phone's format read, the keys named as missing, the checks), the engine's
-  `an_overlay_covers_what_is_under_it_by_its_opacity`, the worker's `overlays_lie_over_the_storyline_while_they_last`
+  `an_overlay_covers_what_is_under_it_by_its_opacity` and `a_picture_covers_by_its_own_alpha`, the decoder's
+  `the_decode_keeps_a_pictures_alpha`, the worker's `overlays_lie_over_the_storyline_while_they_last`
   (a red storyline, a green overlay at half its size, a blue one half covering it on the lane above, and one cut at
   the storyline's end: pixels read back from the film), `a_picture_lies_over_the_storyline_as_an_sdr_clip_of_it_would`
   and `a_picture_at_half_opacity_is_half_over_what_is_under_it` (a PNG, green and white, at half its size over a red
   storyline while it lasts, at full and half opacity, each film read back against the same export with an SDR clip of
-  that picture in its place: alike within 6 levels in 255), `an_overlays_sound_is_heard_while_it_lasts`, the api's
+  that picture in its place: alike within 6 levels in 255), `a_picture_with_transparency_is_laid_by_its_alpha` (a PNG
+  at scale 1 over a red storyline, a green disc on transparent black and a band of blue at 128 of 255: the red as it
+  was where it is transparent, the band as an opaque blue at that opacity gives, no block across the disc's edge
+  darker than both colours; and the same with a grade), `a_pictures_gain_map_lifts_its_highlights_into_hlgs_headroom`
+  (an Ultra HDR JPEG made in the test, white, a full 2-stop map on its right half: SDR white where the map is nought,
+  as without the map, and near HLG's peak under it), `tonality-raw`'s `gainmap` tests (the specifications' maths
+  and numbers, an Ultra HDR JPEG and an iPhone JPEG made in the test and read back, an iPhone HEIC's boxes built by
+  hand, and a real iPhone HEIC from the release check's fixtures where they are there; no HEIC with a gain map can be
+  written in the dev image, which has no HEIF encoder), `an_overlays_sound_is_heard_while_it_lasts`, the api's
   `a_picture_brought_in_is_sent_to_the_worker_with_its_file`, `pending`'s
   `a_clip_of_a_take_here_is_pending_and_developed_for_its_export` (a pending video overlay sent with the film
   developed here; a picture missing and refused), and `video-timeline-smoke.mjs` (the phone's project exported with an

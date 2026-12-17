@@ -13,6 +13,7 @@ pub mod af;
 pub mod decoded;
 pub mod dng_write;
 pub mod formats;
+pub mod gainmap;
 pub mod intent;
 pub mod lens;
 pub mod lensfun;

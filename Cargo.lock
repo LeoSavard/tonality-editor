@@ -7398,6 +7398,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "half",
+ "jpeg-encoder",
  "jxl-oxide",
  "png",
  "rayon",
