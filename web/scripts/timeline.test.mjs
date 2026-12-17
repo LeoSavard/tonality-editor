@@ -100,3 +100,9 @@ test('the timeline runs to its last frame, whatever holds it (the owner, 2026-12
 	// A picture in the storyline keeps speed 1 whatever it says.
 	assert.equal(length({ kind: 'picture', key: 'p', in_s: 0, out_s: 3, speed: 2 }), 3);
 });
+
+test('a lane clip at its speed is as long as its cut at that speed; a picture or a title stays at 1', () => {
+	const t = { ...add(empty, 'a', 2), overlays: [{ kind: 'video', key: 'v', in_s: 0, out_s: 4, at_s: 1, lane: 0, speed: 2 }] };
+	assert.equal(duration(t), 3);
+	assert.equal(duration({ ...t, overlays: [{ kind: 'picture', key: 'p', in_s: 0, out_s: 4, at_s: 1, lane: 0, speed: 2 }] }), 5);
+});

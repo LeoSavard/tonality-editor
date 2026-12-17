@@ -424,7 +424,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	const overlays = $derived(
 		(timeline?.overlays ?? []).map((o) => {
 			const at_s = o.at_s ?? 0;
-			const length = Math.max(0, o.out_s - (o.in_s ?? 0));
+			const length = tl.overlayLength(o);
 			return { ...o, at_s, length, lane: Math.round(o.lane ?? 0), opacity: Math.min(Math.max(o.opacity ?? 1, 0), 1), fade_in: o.fade_in, fade_out: o.fade_out };
 		})
 	);
@@ -442,7 +442,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		overlays
 			.filter((o) => o.kind !== 'picture' && o.kind !== 'title' && at >= o.at_s && at < o.at_s + o.length && at < total && edits[o.key])
 			.sort((a, b) => a.lane - b.lane)
-			.map((o) => ({ ...o, t: (o.in_s ?? 0) + (at - o.at_s), opacity: o.opacity * tl.faded(at - o.at_s, o.length, o.fade_in, o.fade_out) }))
+			.map((o) => ({ ...o, t: (o.in_s ?? 0) + (at - o.at_s) * tl.speedOf(o), opacity: o.opacity * tl.faded(at - o.at_s, o.length, o.fade_in, o.fade_out) }))
 	);
 	/** An overlay's picture placed in the viewer as the export places it: fitted (or filling) by its clip's shape, then
 	 *  its transform, at its opacity. */
@@ -755,7 +755,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 						<li class="rounded-card bg-panel p-2 text-sm">
 							<span class="block truncate">{overlayName(o)}{o.kind === 'picture' ? ' · picture' : o.kind === 'title' ? ' · title' : ''}</span>
 							<span class="block text-xs text-muted tabular-nums">
-								{clock(o.at_s)}–{clock(o.at_s + o.length)} of the timeline · {o.lane < 0 ? `lane ${-o.lane} under the storyline` : `lane ${o.lane + 1}`}{o.opacity < 1 ? ` · ${Math.round(o.opacity * 100)} %` : ''}
+								{clock(o.at_s)}–{clock(o.at_s + o.length)} of the timeline · {o.lane < 0 ? `lane ${-o.lane} under the storyline` : `lane ${o.lane + 1}`}{(o.kind ?? 'video') === 'video' && tl.speedOf(o) !== 1 ? ` · ${tl.speedOf(o)}×` : ''}{o.sound_apart ? ' · sound separated' : ''}{o.opacity < 1 ? ` · ${Math.round(o.opacity * 100)} %` : ''}
 							</span>
 						</li>
 					{/each}
