@@ -131,6 +131,12 @@ export function move(t: Timeline, from: number, to: number): Timeline {
 	return { ...t, items };
 }
 
+/** Where an item dragged from `from` lands when let go at `y`: `mids` are every row's middles, in the same units, as
+ *  they lay when the drag began. The place among the others is how many of their middles lie above `y`. */
+export function dropIndex(mids: number[], from: number, y: number): number {
+	return mids.reduce((n, m, i) => (i !== from && y > m ? n + 1 : n), 0);
+}
+
 export function removeAt(t: Timeline, index: number): Timeline {
 	if (index < 0 || index >= t.items.length) return t;
 	return { ...t, items: t.items.filter((_, i) => i !== index) };
@@ -163,4 +169,13 @@ export function split(t: Timeline, time: number): Timeline | null {
 	const cut = it.in_s + at.offset * speedOf(it);
 	items.splice(at.index, 1, { ...it, out_s: cut }, { ...it, id: newId(), in_s: cut });
 	return { ...t, items };
+}
+
+/** The versions Undo steps back to once a page has none of its own changes left (after a reload): `node`'s parents,
+ *  nearest first, `most` at most. A merge's parent is the side it was saved from. */
+export function ancestry(nodes: { id: string; parent?: string | null }[], node: string, most = 99): string[] {
+	const byId = new Map(nodes.map((n) => [n.id, n]));
+	const out: string[] = [];
+	for (let at = byId.get(node)?.parent; at && out.length < most && !out.includes(at); at = byId.get(at)?.parent) out.push(at);
+	return out;
 }

@@ -342,6 +342,30 @@ pub async fn history(State(app): State<Arc<App>>, Path(id): Path<String>) -> Res
     Json(json!({ "head": v.head, "nodes": nodes })).into_response()
 }
 
+/// `GET /api/video/timelines/{id}/history/{node}`: what that version holds (`timeline`, stamped with when the version
+/// was made), without making it current: what the page's Undo steps back to along the current version's parents once
+/// it has none of its own changes left to undo (after a reload).
+pub async fn version(
+    State(app): State<Arc<App>>,
+    Path((id, node)): Path<(String, String)>,
+) -> Response {
+    let Some(t) = kept(&app).await.remove(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let v = versions_of(&app, &t).await;
+    let found = v.nodes.iter().find(|n| n.id == node).map(|n| n.created);
+    let (Some(created), Some(held)) = (found, v.content_of(&node)) else {
+        return (StatusCode::NOT_FOUND, "No such version.").into_response();
+    };
+    match serde_json::from_value::<Timeline>(held) {
+        Ok(mut t) => {
+            t.updated = created;
+            Json(json!({ "timeline": t })).into_response()
+        }
+        Err(e) => crate::internal(e.into()),
+    }
+}
+
 #[derive(Deserialize)]
 pub struct CheckoutBody {
     node: String,
@@ -1181,6 +1205,7 @@ mod version_tests {
             .route("/t/{id}", get(one).put(put).delete(delete))
             .route("/t/{id}/history", get(history))
             .route("/t/{id}/history/checkout", post(checkout))
+            .route("/t/{id}/history/{node}", get(version))
             .route("/t/{id}/history/{node}/label", axum::routing::put(label))
             .route(
                 "/t/{id}/history/{node}/after",
@@ -1248,6 +1273,17 @@ mod version_tests {
             (&named["label"], &named["name"]),
             (&json!("Cut 1"), &json!("Summer"))
         );
+        // A version read without opening it: what it holds, the current one left as it is.
+        let (s, _, held) = call(&r, "GET", &format!("{at}/history/{merged}"), None, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            (&held["timeline"]["name"], &held["timeline"]["width"]),
+            (&json!("Summer"), &json!(1920))
+        );
+        let (_, _, still) = call(&r, "GET", &at, None, None).await;
+        assert_eq!(still["timeline"]["name"], "Winter");
+        let (s, _, _) = call(&r, "GET", &format!("{at}/history/gone"), None, None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
         let (_, etag, back) = call(
             &r,
             "POST",

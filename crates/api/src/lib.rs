@@ -1396,6 +1396,10 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             axum::routing::post(video::timelines::checkout),
         )
         .route(
+            "/api/video/timelines/{id}/history/{node}",
+            get(video::timelines::version),
+        )
+        .route(
             "/api/video/timelines/{id}/history/{node}/label",
             axum::routing::put(video::timelines::label),
         )
@@ -1632,6 +1636,10 @@ fn device_library() -> Router<Arc<App>> {
         .route(
             &format!("{AT}/video/timelines/{{id}}/history/checkout"),
             post(video::timelines::checkout),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/history/{{node}}"),
+            get(video::timelines::version),
         )
         .route(
             &format!("{AT}/video/timelines/{{id}}/history/{{node}}/label"),

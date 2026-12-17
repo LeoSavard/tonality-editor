@@ -70,7 +70,7 @@ configuration's `[devices] videos_quota`. -->
 </script>
 
 {#if space?.videos}
-	<p class="text-sm {full ? 'text-warning' : 'text-fg-2'} {klass}" role="status">
+	<p class="max-w-prose text-sm {full ? 'text-warning' : 'text-fg-2'} {klass}" role="status">
 		{#if space.quota > 0}
 			Phone footage: {size(space.used)} used of the {size(space.quota)} it may take here · {size(space.left)} left{full ? ': new takes are refused until some are removed or the allowance is raised' : ''}.
 		{:else}
@@ -100,7 +100,7 @@ configuration's `[devices] videos_quota`. -->
 				<Button type="button" disabled={saving} onclick={() => set(null)}>Use the configuration's ({space.configGb ? `${space.configGb} GB` : 'none'})</Button>
 			{/if}
 		</form>
-		<p id="footage-allowance-hint" class="mt-1 text-xs text-muted">
+		<p id="footage-allowance-hint" class="mt-1 max-w-prose text-xs text-muted">
 			0 for no allowance but the disk's. Counts every phone's takes, and what is developed beside them; a take that would go past it is refused before it is sent.
 		</p>
 		{#if error}<p class="mt-1 text-sm text-warning" role="alert">{error}</p>{/if}

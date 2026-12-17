@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-A sheet: a bottom sheet on a touch screen, a dialog beside the pointer's reach on a desktop. Modal; Escape, the close
-button and a tap outside close it; focus moves into it on opening and back where it was on closing. Given an `anchor`
-(the ⓘ that opened it), on a desktop it is a popover beside that control instead, kept on the screen. -->
+A sheet: a bottom sheet on a touch screen, a dialog beside the pointer's reach on a desktop (`wide`: one that lists
+pictures, wider still on a wide screen). Modal; Escape, the close button and a tap outside close it; focus moves into
+it on opening and back where it was on closing. Given an `anchor` (the ⓘ that opened it), on a desktop it is a popover
+beside that control instead, kept on the screen. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { onMount, tick } from 'svelte';
@@ -60,7 +61,7 @@ button and a tap outside close it; focus moves into it on opening and back where
 		aria-modal="true"
 		aria-labelledby={id}
 		tabindex="-1"
-		class="max-h-[85dvh] w-full overflow-y-auto rounded-t-card bg-panel p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm pointer-fine:rounded-card {wide ? 'pointer-fine:max-w-2xl' : 'pointer-fine:max-w-md'} {popover ? 'fixed border border-line' : ''}"
+		class="max-h-[85dvh] w-full overflow-y-auto rounded-t-card bg-panel p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm pointer-fine:rounded-card {wide ? 'pointer-fine:max-w-2xl pointer-fine:xl:max-w-5xl pointer-fine:2xl:max-w-7xl' : 'pointer-fine:max-w-md'} {popover ? 'fixed border border-line' : ''}"
 		style={at ? `left: ${at.left}px; top: ${at.top}px` : undefined}
 		onclick={(e) => e.stopPropagation()}
 		onkeydown={key}
