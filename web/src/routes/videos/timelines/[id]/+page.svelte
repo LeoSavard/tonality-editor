@@ -91,7 +91,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 			head = r.head;
 			clips = r.clips;
 			time = r.timeline.items[0]?.in_s ?? 0;
-			await Promise.all([...new Set(r.timeline.items.map((i) => i.key))].map(know));
+			await Promise.all([...new Set(r.timeline.items.filter((i) => i.kind !== 'picture').map((i) => i.key))].map(know));
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -159,7 +159,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	}
 	/** The clips of what the server answered that this page hasn't read yet: another device's, put together here. */
 	function knowAll(t: Timeline) {
-		Promise.all([...new Set(t.items.map((i) => i.key))].map(know));
+		Promise.all([...new Set(t.items.filter((i) => i.kind !== 'picture').map((i) => i.key))].map(know));
 	}
 	async function saveNow() {
 		if (!timeline) return;
@@ -252,7 +252,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		head = s.head;
 		sel = 0;
 		time = s.timeline.items[0]?.in_s ?? 0;
-		await Promise.all([...new Set(s.timeline.items.map((i) => i.key))].map(know));
+		await Promise.all([...new Set(s.timeline.items.filter((i) => i.kind !== 'picture').map((i) => i.key))].map(know));
 		notice = '';
 		await loadVersions();
 	}
@@ -425,11 +425,18 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		(timeline?.overlays ?? []).map((o) => {
 			const at_s = o.at_s ?? 0;
 			const length = Math.max(0, o.out_s - (o.in_s ?? 0));
-			return { ...o, at_s, length, lane: Math.max(0, o.lane ?? 0), opacity: Math.min(Math.max(o.opacity ?? 1, 0), 1), fade_in: o.fade_in, fade_out: o.fade_out };
+			return { ...o, at_s, length, lane: Math.round(o.lane ?? 0), opacity: Math.min(Math.max(o.opacity ?? 1, 0), 1), fade_in: o.fade_in, fade_out: o.fade_out };
 		})
 	);
-	/** One lane above the highest used; drawn highest at the top. */
-	const overlayLanes = $derived(overlays.reduce((n, o) => Math.max(n, o.lane + 1), 0));
+	/** The lanes in use, highest first: those over the storyline (0 up), then those under it (−1 down, the owner's
+	 *  lanes below, 2026-12-17), the storyline drawn between them. */
+	const lanesOver = $derived.by(() => {
+		const n = overlays.reduce((m, o) => Math.max(m, o.lane + 1), 0);
+		return Array.from({ length: n }, (_, i) => n - 1 - i);
+	});
+	const lanesUnder = $derived(Array.from({ length: overlays.reduce((n, o) => Math.max(n, -o.lane), 0) }, (_, i) => -1 - i));
+	/** A layer's place in the viewer's stack: lanes below under the storyline's picture, lanes over above it. */
+	const zOf = (lane: number) => (lane < 0 ? 10 + lane : 20 + lane);
 	/** The video overlays showing at the playhead, low lane to high, each with where in its clip it is. */
 	const showing = $derived(
 		overlays
@@ -439,14 +446,14 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	);
 	/** An overlay's picture placed in the viewer as the export places it: fitted (or filling) by its clip's shape, then
 	 *  its transform, at its opacity. */
-	function layer(o: { key: string; transform?: tl.Transform; opacity: number }): string {
+	function layer(o: { key: string; transform?: tl.Transform; opacity: number; lane: number }): string {
 		const c = clips[o.key];
 		const e = edits[o.key];
 		const turned = c && e ? turnsOf(c, e.edit) % 2 === 1 : false;
 		const aspect = c ? (turned ? c.height / c.width : c.width / c.height) : frameAspect;
 		const w = tl.placed(o.transform);
 		const size = aspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%';
-		return `aspect-ratio: ${aspect}; ${size}; opacity: ${o.opacity}; transform: translate(-50%, -50%) translate(${w.x * viewerWidth}px, ${(w.y * viewerWidth) / frameAspect}px) rotate(${w.rotation}deg) scale(${w.scale}); clip-path: inset(${pc(w.crop.top)}% ${pc(w.crop.right)}% ${pc(w.crop.bottom)}% ${pc(w.crop.left)}%)`;
+		return `z-index: ${zOf(o.lane)}; aspect-ratio: ${aspect}; ${size}; opacity: ${o.opacity}; transform: translate(-50%, -50%) translate(${w.x * viewerWidth}px, ${(w.y * viewerWidth) / frameAspect}px) rotate(${w.rotation}deg) scale(${w.scale}); clip-path: inset(${pc(w.crop.top)}% ${pc(w.crop.right)}% ${pc(w.crop.bottom)}% ${pc(w.crop.left)}%)`;
 	}
 	// The titles' own typeface, loaded once the timeline has a title.
 	$effect(() => {
@@ -462,7 +469,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	/** A title drawn as the phone's TitleRenderer draws it: at its own size (the font a share of the frame's height),
 	 *  wrapped at 0.9 of the frame's width less its padding, with its box, centred on the frame, then scaled, turned
 	 *  and moved by its transform, at its opacity, in Inter Display as on the phone and in the export. */
-	function titleStyle(o: { title?: tl.Title; transform?: tl.Transform; opacity: number }): string {
+	function titleStyle(o: { title?: tl.Title; transform?: tl.Transform; opacity: number; lane: number }): string {
 		const t = o.title ?? {};
 		const frameHeight = viewerWidth / frameAspect;
 		const font = Math.min(Math.max(t.size ?? 0.06, 0.01), 0.5) * frameHeight;
@@ -471,6 +478,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		const align = t.align === 'leading' ? 'left' : t.align === 'trailing' ? 'right' : 'center';
 		const colour = /^#[0-9a-f]{6}$/i.test(t.colour ?? '') ? t.colour : '#ffffff';
 		return [
+			`z-index: ${zOf(o.lane)}`,
 			`font-family: ${TITLE_FONT}`,
 			`font-size: ${font}px`,
 			`line-height: 1.2`,
@@ -486,6 +494,11 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		]
 			.filter(Boolean)
 			.join('; ');
+	}
+	/** A storyline item's name: its clip's, or a picture's file name. */
+	function itemName(it: tl.Item): string {
+		if (it.kind === 'picture') return typeof it.from?.path === 'string' ? `${(it.from.path as string).split('/').pop()} · picture` : 'A picture';
+		return clips[it.key]?.name ?? 'A clip no longer in the folders';
 	}
 	function overlayName(o: tl.Overlay): string {
 		if (o.kind === 'title') return `“${(o.title?.text ?? '').split('\n')[0] || 'Title'}”`;
@@ -644,7 +657,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		<div class="relative mx-auto mt-3 overflow-hidden rounded-card bg-black" style="aspect-ratio: {frameAspect}; width: min(100%, calc(55dvh * {frameAspect}))" bind:clientWidth={viewerWidth}>
 			{#if item && clip}
 				<!-- The picture fitted in the frame (or filling it), then placed by the item's transform, as the export does. -->
-				<div class="absolute top-1/2 left-1/2" style="aspect-ratio: {clipAspect}; {clipAspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%'}; {placement}; opacity: {faded}">
+				<div class="absolute top-1/2 left-1/2" style="aspect-ratio: {clipAspect}; {clipAspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%'}; {placement}; opacity: {faded}; z-index: 10">
 					{#if ready}
 						<!-- A film of one's own has no captions to give. -->
 						<!-- svelte-ignore a11y_media_has_caption -->
@@ -689,7 +702,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 			<IconButton icon="undo" label="Undo" tone="quiet" disabled={!undoStack.length} onclick={undo} />
 			<IconButton icon="redo" label="Redo" tone="quiet" disabled={!redoStack.length} onclick={redo} />
 			<Button disabled={!ready} onclick={play}>{playing ? 'Pause' : 'Play'}</Button>
-			<span class="text-sm text-fg-2 tabular-nums">{clock(at)} / {clock(tl.duration(timeline))}</span>
+			<span class="text-sm text-fg-2 tabular-nums">{clock(at)} / {clock(total)}</span>
 			<span class="ml-auto hidden text-xs text-muted tabular-nums sm:inline">{timeline.width} × {timeline.height} · {tl.fps(timeline)} fps</span>
 			<IconButton class="max-sm:ml-auto" icon="history" label="History" show onclick={openHistory} />
 		</div>
@@ -716,9 +729,13 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 					<span class="text-xs text-muted tabular-nums">{overlays.length} {overlays.length === 1 ? 'overlay' : 'overlays'}</span>
 				</div>
 				<p class="mt-1 text-xs text-muted">Videos and pictures over the storyline, laid on the phone, each keeping its own time; a higher lane is drawn over a lower one. The viewer shows the videos at the playhead.</p>
-				<!-- The lanes, highest at the top, along the storyline's length. -->
+				<!-- The lanes, highest at the top, along the timeline's length: those over the storyline, the storyline's
+				     place, then those under it. -->
 				<div class="mt-3 space-y-1" aria-hidden="true">
-					{#each Array.from({ length: overlayLanes }, (_, l) => overlayLanes - 1 - l) as l (l)}
+					{#each [...lanesOver, 'storyline' as const, ...lanesUnder] as l (l)}
+						{#if l === 'storyline'}
+							<div class="relative h-3 overflow-hidden rounded-control bg-raised"><span class="absolute inset-y-0 left-0 bg-pick/40" style="width: {total > 0 ? (tl.storyline(timeline) / total) * 100 : 0}%"></span></div>
+						{:else}
 						<div class="relative h-7 overflow-hidden rounded-control bg-panel">
 							{#each overlays as o, i (i)}
 								{#if o.lane === l && total > 0 && o.at_s < total}
@@ -730,6 +747,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 								{/if}
 							{/each}
 						</div>
+						{/if}
 					{/each}
 				</div>
 				<ol class="mt-3 space-y-2">
@@ -737,11 +755,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 						<li class="rounded-card bg-panel p-2 text-sm">
 							<span class="block truncate">{overlayName(o)}{o.kind === 'picture' ? ' · picture' : o.kind === 'title' ? ' · title' : ''}</span>
 							<span class="block text-xs text-muted tabular-nums">
-								{#if o.at_s >= total}
-									after the storyline's end, not shown
-								{:else}
-									{clock(o.at_s)}–{clock(Math.min(o.at_s + o.length, total))} of the timeline · lane {o.lane + 1}{o.opacity < 1 ? ` · ${Math.round(o.opacity * 100)} %` : ''}{o.at_s + o.length > total ? ', cut at the end' : ''}
-								{/if}
+								{clock(o.at_s)}–{clock(o.at_s + o.length)} of the timeline · {o.lane < 0 ? `lane ${-o.lane} under the storyline` : `lane ${o.lane + 1}`}{o.opacity < 1 ? ` · ${Math.round(o.opacity * 100)} %` : ''}
 							</span>
 						</li>
 					{/each}
@@ -767,7 +781,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 								<span class="aspect-video w-24 shrink-0 rounded-photo bg-raised"></span>
 							{/if}
 							<span class="min-w-0 flex-1">
-								<span class="block truncate text-sm">{c?.name ?? 'A clip no longer in the folders'}</span>
+								<span class="block truncate text-sm">{itemName(it)}</span>
 								<span class="block text-xs text-muted tabular-nums">{clock(starts[i] ?? 0)} · {clock(it.in_s)}–{clock(it.out_s)} · {tl.length(it).toFixed(1)} s{tl.speedOf(it) !== 1 ? ` · ${tl.speedOf(it)}×` : ''}{it.fade_in || it.fade_out ? ' · fades' : ''}{it.sound_apart ? ' · sound separated' : ''}</span>
 							</span>
 						</button>
@@ -806,11 +820,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 						<li class="rounded-card bg-panel p-2 text-sm">
 							<span class="block truncate">{clips[s.key]?.name ?? 'A clip no longer in the folders'}</span>
 							<span class="block text-xs text-muted tabular-nums">
-								{#if s.at_s >= total}
-									after the storyline's end, not heard
-								{:else}
-									{clock(s.at_s)}–{clock(end)} of the timeline · {clock(s.in_s)}–{clock(s.out_s)} of the clip{s.at_s + (s.out_s - s.in_s) / tl.speedOf(s) > total ? ', cut at the end' : ''}
-								{/if}
+								{clock(s.at_s)}–{clock(end)} of the timeline · {clock(s.in_s)}–{clock(s.out_s)} of the clip
 								{level(s.key) ? ` · ${level(s.key)}` : ''}
 							</span>
 						</li>

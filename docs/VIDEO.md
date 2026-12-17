@@ -165,8 +165,9 @@ sides (dev/release-check, profile `video`).
 Module `video-editor` (step 6). A timeline is Tonalité NLE's project as its prototype kept it (tonality-nle's
 `crates/nle/src/project.rs`, whose only history is the prototype's commit, already in this repository's) and as the
 phone reads and writes it (`Cut/Project.swift`): `id`, `name`, `width`, `height`, `fps_num`, `fps_den`, `items` (each
-its own `id` (see "A timeline's history"), `key`, `in_s`, `out_s`, `grade` where the phone gave the item one, and
-`speed`, `fade_in` and `fade_out` where it set them: "Speed and fades" below),
+its own `id` (see "A timeline's history"), `key`, `in_s`, `out_s`, `grade` where the phone gave the item one,
+`speed`, `fade_in` and `fade_out` where it set them: "Speed and fades" below, and `kind: "picture"` for a picture:
+"Pictures in the storyline" below),
 `updated`, snake case, so a project moves between the phone and the server as it is. Its checks are the prototype's (`Timeline::validate`).
 
 Each item is its clip used with the clip's own edit (angle, sound, grade, crop and straighten), cut by the item's in
@@ -186,7 +187,7 @@ api's `video/timelines.rs` the rest:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/video/timelines` | The person's timelines, the last saved first: `id`, `name`, `width`, `height`, `fps`, `items`, `duration`, `updated`, `first` (the first clip's key, for a poster) |
+| GET | `/api/video/timelines` | The person's timelines, the last saved first: `id`, `name`, `width`, `height`, `fps`, `items`, `duration` (from its first frame to its last: "The timeline's length" below), `updated`, `first` (the first clip's key, not a picture's, for a poster) |
 | POST | `/api/video/timelines` | `{ name }`: a new, empty timeline (4K, 60 fps, as the phone's). `201` |
 | GET | `/api/video/timelines/{id}` | The timeline, the version it is (`head`, and its `ETag`), the clips it names, by key, and those it names that aren't here: `pending` (films of a device's takes filed here, developed here as an export begins) and `missing` (the rest), each a list of keys ("Shared timelines" below) |
 | PUT | `/api/video/timelines/{id}` | The timeline, checked against the clips here (`422` with the reason), kept and stamped as a version: made from the version `If-Match` names (the head without it), by the editing session `X-Tonality-Session`. Answered with the timeline kept and `head`, and `merged` or `forked` and `conflict` where the version it was made from had been moved past; `412` with `{ timeline, head }` where that version isn't kept |
@@ -196,7 +197,7 @@ api's `video/timelines.rs` the rest:
 | DELETE | `/api/video/timelines/{id}/history/{node}/after` | Every version after that one deleted, on every branch, named ones too, and it made current; answered as `checkout` (`404`: no such timeline or version) |
 | DELETE | `/api/video/timelines/{id}` | `204`, its versions with it |
 | POST | `/api/video/timelines/{id}/export` | `{ codec, edits }`, both optional: the export, each clip with the person's edit of it (a still's grade read from its sidecar), or with the one `edits` gives for its key (`{ key: ClipEdit }`, a device's own edit of a clip it keeps itself, in the body export's form; a pending clip's applies to the film developed for it; one that can't be rendered is refused, `422`): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
-| POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, codec, timeline, clips, audio, overlays }`: each item's clip with its edit as the item cuts it, each separated sound's clip with the clip's own edit, and each overlay with its clip and the clip's own edit, or a picture's file, or a title's words and look ("Overlays"; left out where there are none) |
+| POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, codec, timeline, clips, pictures, audio, overlays }`: each clip item's clip with its edit as the item cuts it, each picture of the storyline's file (`{ key, path }`, "Pictures in the storyline"; left out where there are none), each separated sound's clip with the clip's own edit, and each overlay with its clip and the clip's own edit, or a picture's file, or a title's words and look ("Overlays"; left out where there are none) |
 
 A person's timelines are one record of the state directory's store (`video-timelines`, by person). The page is
 `/videos/timelines/{id}`; the storyline's edits are the phone's own (`web/src/lib/modules/video/storyline.ts`, tested
@@ -214,7 +215,7 @@ timeline, just for the audio"), as the phone writes it in its project:
 - The timeline's `audio: [{ id, key, in_s, out_s, at_s }]`: a clip's sound cut by `in_s` and `out_s` in seconds of the
   clip, starting `at_s` seconds into the timeline. Any clip's, not only one the storyline holds; sounds may overlap
   (the lanes the phone stacks them in aren't kept). Each plays at its clip's own level and mute (`volume_db`,
-  `muted`), and is cut at the storyline's end.
+  `muted`), to its end, past the storyline's too ("The timeline's length").
 - **Shared timelines** (every timeline is shared between the person's devices and the web): a save keeps items and
   sounds whose clip this server doesn't hold (another device's, not sent yet), checking their cut only where the clip
   is here. A device says where such a clip is from in the item's `from`, the device's own field; the phone's
@@ -250,7 +251,7 @@ timeline, just for the audio"), as the phone writes it in its project:
   rendered by an export: the storyline's sound with a separated item silent, each separated sound mixed in where it is
   laid (`timeline::sound_args`, `Laid`). The web's timeline page shows them: an item whose sound was separated says so and plays silent in its viewer, and under the storyline, *Sound* draws each separated sound on lanes along the timeline (stacked where they overlap, as the phone stacks them) and lists where it is laid, what of its clip it plays, and its clip's level. The preview there doesn't play them; the export does. The page doesn't change them yet.
   `timeline`'s `separated_sound_is_mixed_where_it_is_laid` hears silence before a sound is laid and the sound after,
-  the whole as long as the storyline.
+  on past the storyline's end to the sound's own, the whole as long as the timeline.
 
 **Placing a picture** (the phone's clip geometry, 2026-12-16: "moving the position of clips in the image"), as the
 phone writes it (`Cut/Transform.swift`) and the export renders it:
@@ -298,7 +299,8 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
 
   `kind` `video` (where left out) or `picture`; a video's `in_s` and `out_s` its cut of its clip, a picture's 0 and
   how long it shows; `at_s` where it starts on the timeline, in seconds; `lane` from 0, just above the storyline, a
-  higher lane drawn over a lower one (two overlays never overlap on one lane); `transform` as an item's ("Placing a
+  higher lane drawn over a lower one, or below 0, under the storyline ("Lanes under the storyline" below; two
+  overlays never overlap on one lane); `transform` as an item's ("Placing a
   picture"); `opacity` 0 to 1, 1 where left out; `from` the device's own, as an item's. An entry that can't be read
   (no `key` or `out_s`) is left out of the export, as the phone leaves it out.
 - **The export composes as the phone does.** Each stretch between any start or end of a clip or an overlay is a stack
@@ -308,9 +310,10 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   and laid over the layers under it "source over" at its opacity, all over black, in linear light (display light over
   reference white, as the developed frames are), then written as HLG. An overlay lies over the frames whose time is
   within it (from the first at or after `at_s`, its clip read from the time that frame falls on); a clip a frame short
-  of its cut holds its last frame. Overlays are cut at the storyline's end: nothing plays past its length.
+  of its cut holds its last frame. Nothing is cut at the storyline's end: an overlay past it lies over black, and the
+  timeline lasts until it ends ("The timeline's length").
 - **Its sound.** A video overlay's sound plays from `at_s` for its length, at its clip's level and mute, mixed in as a
-  separated sound is (`timeline::sound_args`, `Laid`; `Overlay::sound`), and is cut at the storyline's end too.
+  separated sound is (`timeline::sound_args`, `Laid`; `Overlay::sound`), to its end, past the storyline's too.
 - **What the export needs** (`prepare` in `video/timelines.rs`): each video overlay's clip, found by key as an item's
   is, with the device's own edit for that key where the export gives one (`edits`), else the edit kept here. The worker
   is sent, for each overlay, `{ path, clip, edit, kind, key, in_s, out_s, at_s, lane, opacity, transform }` (the edit the
@@ -441,8 +444,8 @@ the footage's decode and scaling on the CPU take most of the time (a release bui
 - Tests: `overlay`'s (the phone's format read, the keys named as missing, the checks), the engine's
   `an_overlay_covers_what_is_under_it_by_its_opacity` and `a_picture_covers_by_its_own_alpha`, the decoder's
   `the_decode_keeps_a_pictures_alpha`, the worker's `overlays_lie_over_the_storyline_while_they_last`
-  (a red storyline, a green overlay at half its size, a blue one half covering it on the lane above, and one cut at
-  the storyline's end: pixels read back from the film), `a_picture_lies_over_the_storyline_as_an_sdr_clip_of_it_would`
+  (a red storyline, a green overlay at half its size, a blue one half covering it on the lane above, and one going
+  on past the storyline's end, over black there: pixels read back from the film), `a_picture_lies_over_the_storyline_as_an_sdr_clip_of_it_would`
   and `a_picture_at_half_opacity_is_half_over_what_is_under_it` (a PNG, green and white, at half its size over a red
   storyline while it lasts, at full and half opacity, each film read back against the same export with an SDR clip of
   that picture in its place: alike within 6 levels in 255), `a_picture_with_transparency_is_laid_by_its_alpha` (a PNG
@@ -479,8 +482,8 @@ the footage's decode and scaling on the CPU take most of the time (a release bui
 - **Speed.** The cut (`in_s` to `out_s`, seconds of the clip) plays at that rate: its length on the timeline is
   (`out_s` − `in_s`) / `speed` (`Item::duration`; `Item::cut` is the clip's seconds). Every length on the timeline
   takes it: an item's frames (`Timeline::frames_of`), the timeline's duration, where each item starts
-  (`Timeline::starts`), a separated sound's length and where it is cut, and so the overlays cut at the storyline's
-  end. A cut and its checks stay in the clip's own seconds (`Timeline::validate`, and a pending clip's cut fitted to
+  (`Timeline::starts`), a separated sound's length, and so the timeline's length ("The timeline's length"). A cut
+  and its checks stay in the clip's own seconds (`Timeline::validate`, and a pending clip's cut fitted to
   the film developed here, `pending.rs`'s `fit`, which needs no change). The clip's time at `t` seconds of the
   timeline is `in_s` + (`t` − start) × `speed`, where its steadying is read too (the phone's `Layer`).
 - **Fades.** Over `fade_in` from its start and `fade_out` to its end, the entry is multiplied by k = min(1,
@@ -489,7 +492,7 @@ the footage's decode and scaling on the CPU take most of the time (a release bui
   down alike where they add up to more). The phone keeps them so when they are set; the export keeps them so too, for
   a timeline trimmed shorter since. A storyline clip fades from and to black, an overlay or a title in its opacity,
   a sound in its level, from silence to its clip's level and back. An overlay's and a separated sound's length is
-  what lies over the storyline (cut at its end), as the phone cuts it, so a fade out ends there.
+  its own, past the storyline's end too (nothing is cut there), so a fade out ends where it does.
 - **How the export does it** (the worker's `timeline.rs`):
   - *Frames at a speed.* The item's clip is read with its times divided by its speed and conformed to the timeline's
     rate by ffmpeg's `fps` filter with `round=up` (`FrameReader::open_at_speed`): the film's frame `n` is the clip's
@@ -535,6 +538,86 @@ the footage's decode and scaling on the CPU take most of the time (a release bui
   clip's expected one, the fade's first frame black and its end as an unfaded frame, the sound's pitch kept and its
   fade from silence) and `an_overlay_fades_in_its_opacity` (half way into its fade as the same overlay at half
   opacity); the api's `a_title_is_sent_to_the_worker_and_not_refused` (an overlay's fades sent, the capabilities).
+
+**The timeline's length** (the owner, 2026-12-17: a picture after the storyline's end was cut away; the phone's
+`Project.length`):
+- A timeline runs from its first frame to its last, whatever holds it: the latest of the storyline's end, every
+  overlay's `at_s` plus its length, and every separated sound's `at_s` plus its length at its speed. In frames
+  (`Timeline::length_frames`): the storyline's, or, for something past it, every frame whose time is before its end
+  (⌈end × fps⌉, as an overlay lies over the frames whose time is within it); in seconds, `Timeline::length`.
+- Nothing is cut at the storyline's end any more (overlays and sounds were, and the export was as long as the
+  storyline). Past it the picture is black but for the overlays lying there, on any lane, and the sound is silence
+  but for the separated sounds and video overlays' sounds heard there: the storyline's sound is followed by silence
+  to the timeline's end (`timeline::sound_args`' `length`), into which they are mixed. A picture overlay that starts
+  after the storyline shows.
+- A timeline whose overlays and sounds end within its storyline is exported as before, byte for byte: the films of
+  every timeline test of the worker, hashed alone before and after (2026-12-17), are the same but for the two whose
+  overlay ran past the storyline's end, `overlays_lie_over_the_storyline_while_they_last` and
+  `an_overlays_sound_is_heard_while_it_lasts`, which now go on to its end. A timeline of overlays or sounds alone, no
+  storyline, is exported too, black where nothing lies; one with nothing in it is refused as before ("The timeline
+  has no clips.").
+- The list's `duration` and the history's are this length.
+- Tests: `timeline`'s `the_timeline_runs_to_its_last_frame_whatever_holds_it` and
+  `separated_sound_is_mixed_where_it_is_laid`; the worker's `a_picture_after_the_storylines_end_is_part_of_the_timeline`
+  (the phone's `aPictureAfterTheStorylinesEndIsPartOfTheTimeline`: a grey storyline of 2 s and a white picture from
+  2.5 s for a second, a film of 3.5 s, black between, the picture showing), `a_sound_past_the_storylines_end_is_heard_there`
+  (a sound laid from 0.5 s for a second after a silent storyline of a second: heard to 1.5 s, the film as long, black
+  after the storyline), and the two above.
+
+**Lanes under the storyline** (the owner, 2026-12-17: "the second video can't go under the first one"; the phone's
+`Overlay.swift`, `lanesBelow`):
+- An overlay's `lane` may be negative: −1 just under the storyline, −2 under that, and so on, read as the phone reads
+  it (a whole number kept to −16…16; `Overlay::below`), of any kind. No two overlap on a lane and the lanes close up
+  toward the storyline on both sides (the phone's `freeLane` and `compactLanes`): the phone keeps that; the server
+  draws what it is given.
+- **The stack.** Each stretch, bottom first, over black: the lanes under the storyline, the farthest first (−2, then
+  −1), then the storyline's layer, then lanes 0, 1, … as before (`overlay::drawn`, the phone's
+  `StorylineComposition`). Every layer, the storyline's too, is placed (fitted or filling, then by its transform) and
+  laid "source over" by its coverage at its opacity through its fades, as the phone's `FrameGrader.compose` lays each
+  layer over those under it. So a lane under the storyline shows wherever the storyline's layer doesn't cover: past
+  the storyline's end, around a clip cropped or made smaller (outside the part kept, whose edge is softened over a
+  frame pixel), and through a fade (the storyline's clip at k over what is under it rather than over black).
+- **How the export does it** (the worker's `timeline.rs`): where an overlay on a lane under the storyline lies over a
+  frame, those lanes are laid over black (`Overlays::under`), the storyline's developed frame is laid over them as an
+  overlay is (`server/video_over.wgsl`, placed, at its fade's k: `storyline_over`), and the lanes over it after. Where
+  none does, the storyline's frame is laid as before (over black, or letterboxed), byte for byte.
+- `GET /api/device/capabilities` says `video.lanesBelow: true` where the export does this (module `video-editor`).
+- Tests: `overlay`'s `lanes_under_the_storyline_are_drawn_beneath_it_the_farthest_first`; the worker's
+  `a_lane_under_the_storyline_and_a_picture_in_it` (below), `the_lanes_under_the_storyline_lie_beneath_it_the_farthest_first`
+  (a blue clip on lane −2 over all the frame, a green one on −1 at three quarters of its size, the red storyline at
+  half, a white one on lane 0 at a quarter: from the middle out white, red, green, blue) and
+  `a_lane_under_the_storyline_shows_through_its_fade` (a red storyline clip fading in over a second over a green one
+  on −1: green at its first frame, both half way in, red once in).
+
+**Pictures in the storyline** (the owner, 2026-12-17: "I cannot place an image on the same timeline as the video";
+the phone's `Project.Item.kind`, `addPicture`, `itemToLane` and `laneToStoryline`):
+- An item's `"kind": "picture"` (left out for a clip; a title's, or anything else, read as a clip, as the phone reads
+  it), kept among the item's own fields (`Item::is_picture`): `key` the picture's content key, as a picture
+  overlay's (brought in from the phone, filed in the videos folder's `imported` or in the person's Immich:
+  `footage::picture`); `in_s` 0 and `out_s` how long it shows; `transform`, `fade_in` and `fade_out` as an item's;
+  its speed 1 whatever it says (`Item::speed`).
+
+  ```json
+  { "id": "<uuid>", "kind": "picture", "key": "<picture key>", "in_s": 0, "out_s": 4, "fade_in": 0.5 }
+  ```
+
+- It takes a stretch of the storyline as a clip does, as many frames as its length; that stretch's layer is the
+  still, decoded once as a picture overlay's is (`still`: its gain map, its own alpha, a RAW developed unedited;
+  "Overlays", Pictures), placed by its transform (fitted or filling as the timeline says), through its fades from and
+  to what is under it (black, or the lanes under the storyline). No film, and silence: its stretch of the storyline's
+  sound is silent.
+- **The api.** A picture of the storyline is never looked up as a clip (no `clip_for`, no probe:
+  `Timeline::clip_keys`), never `pending` (even where its `from` names a take filed here), and checked only for its
+  length (`in_s` ≥ 0, `out_s` > `in_s`). `missing` names its key where this server hasn't the picture, and an export
+  is refused as for a picture overlay. The worker is sent each such picture once, `pictures: [{ key, path }]`, with
+  the storyline's clips alone in `clips` and the timeline whole.
+- `GET /api/device/capabilities` says `video.storylinePictures: true` where the export does this (module
+  `video-editor`).
+- Tests: `timeline`'s `a_picture_in_the_storyline_takes_its_stretch_and_is_no_clip`; the worker's
+  `a_lane_under_the_storyline_and_a_picture_in_it` (the phone's `aLaneUnderTheStorylineAndAPictureInIt`: a red clip of
+  2 s at half its size, with its sound, over a green clip on lane −1, then a white picture for a second: the green
+  around the red, the red in the middle, then the picture over the whole frame, silent); the api's
+  `a_picture_in_the_storyline_is_sent_with_its_file_and_is_no_clip`.
 
 **A timeline's history** (the owner's decision, 2026-12-15: the same kind of history as a photo's). Each timeline has
 its versions, one record of the store beside it (`video-timeline-versions`, by person and timeline;

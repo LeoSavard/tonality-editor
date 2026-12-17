@@ -108,12 +108,13 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// What the list says of a timeline: enough to show it, not its storyline.
+/// What the list says of a timeline: enough to show it, not its storyline. Its `duration` from its first frame to
+/// its last (`Timeline::length`); `first`, its first clip's key (not a picture's), for a poster.
 fn summary(t: &Timeline) -> serde_json::Value {
     json!({
         "id": t.id, "name": t.name, "width": t.width, "height": t.height,
-        "fps": t.fps(), "items": t.items.len(), "duration": t.duration(), "updated": t.updated,
-        "first": t.items.first().map(|i| &i.key),
+        "fps": t.fps(), "items": t.items.len(), "duration": t.length(), "updated": t.updated,
+        "first": t.items.iter().find(|i| !i.is_picture()).map(|i| &i.key),
     })
 }
 
@@ -154,37 +155,27 @@ pub async fn create(State(app): State<Arc<App>>, Json(body): Json<CreateBody>) -
     }
 }
 
-/// The clips a timeline names (its items', its sounds' and its video overlays'), by key, each once.
+/// The clips a timeline names (its storyline's clips, its sounds' and its video overlays'), by key, each once. A
+/// picture of the storyline isn't a clip: never looked up as one (`pictures_of`).
 async fn clips_of(app: &Arc<App>, t: &Timeline) -> BTreeMap<String, Clip> {
     let mut out = BTreeMap::new();
-    let overlays = overlay::clips(t);
-    let keys = t
-        .items
-        .iter()
-        .map(|i| &i.key)
-        .chain(t.audio.iter().map(|s| &s.key))
-        .chain(&overlays);
-    for key in keys {
-        if !out.contains_key(key)
-            && let Some(c) = super::clip_for(app, key).await
-        {
-            out.insert(key.clone(), c);
+    for key in t.clip_keys() {
+        if let Some(c) = super::clip_for(app, &key).await {
+            out.insert(key, c);
         }
     }
     out
 }
 
-/// The timeline's picture overlays this server has (filed here, or in the person's Immich): where each is, by key.
+/// The timeline's pictures this server has, in its storyline and over it (filed here, or in the person's Immich):
+/// where each is, by key.
 pub(crate) async fn pictures_of(app: &Arc<App>, t: &Timeline) -> BTreeMap<String, PathBuf> {
     #[allow(unused_mut)]
     let mut out = BTreeMap::new();
     #[cfg(feature = "devices")]
-    for o in tonality_video::overlay::of(t) {
-        if o.kind == tonality_video::overlay::Kind::Picture
-            && !out.contains_key(&o.key)
-            && let Some(path) = crate::footage::picture(app, &o.key).await
-        {
-            out.insert(o.key, path);
+    for key in t.picture_keys() {
+        if let Some(path) = crate::footage::picture(app, &key).await {
+            out.insert(key, path);
         }
     }
     let _ = (app, t);
@@ -340,7 +331,7 @@ pub async fn history(State(app): State<Arc<App>>, Path(id): Path<String>) -> Res
                 out["height"] = json!(t.height);
                 out["fps"] = json!(t.fps());
                 out["items"] = json!(t.items.len());
-                out["duration"] = json!(t.duration());
+                out["duration"] = json!(t.length());
                 if let Some(before) = n.parent.as_deref().and_then(|p| timelines.get(p)) {
                     out["summary"] = json!(tonality_video::timeline::summary(before, t));
                 }
@@ -666,7 +657,7 @@ fn prepare(
     if let Some(refused) = super::unencodable(codec) {
         return Err(refused);
     }
-    if t.items.is_empty() {
+    if is_empty(t) {
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
             "The timeline has no clips.".into(),
@@ -681,7 +672,18 @@ fn prepare(
         return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")));
     }
     let mut sent = Vec::new();
+    // Each picture of the storyline, once: its file (brought in from the phone, as a picture overlay's), no clip.
+    let mut stills: Vec<serde_json::Value> = Vec::new();
     for item in &t.items {
+        if item.is_picture() {
+            let Some(path) = pictures.get(&item.key) else {
+                return Err(not_here(std::slice::from_ref(&item.key)));
+            };
+            if !stills.iter().any(|s| s["key"] == item.key.as_str()) {
+                stills.push(json!({ "key": item.key, "path": path }));
+            }
+            continue;
+        }
         let clip = &clips[&item.key];
         if !super::renderable(clip) {
             let (status, why) = super::unrenderable(clip);
@@ -762,7 +764,16 @@ fn prepare(
     if !overlays.is_empty() {
         body["overlays"] = json!(overlays);
     }
+    if !stills.is_empty() {
+        body["pictures"] = json!(stills);
+    }
     Ok(body)
+}
+
+/// Nothing to export: no clip or picture in the storyline, no separated sound, no overlay. (A timeline of lanes
+/// alone runs from its first overlay's start to its last's end, black where nothing lies.)
+pub(crate) fn is_empty(t: &Timeline) -> bool {
+    t.items.is_empty() && t.audio.is_empty() && overlay::of(t).is_empty()
 }
 
 /// What the worker is sent of an overlay, with its fades (`fade_in`, `fade_out`, as the phone read them: none below
@@ -902,6 +913,84 @@ mod tests {
         );
     }
 
+    /// A picture in the storyline (the owner, 2026-12-17: an item's `"kind": "picture"`) is no clip: it is never
+    /// looked up as one nor pending (even where its `from` names a take filed here), it is missing until it is brought
+    /// in, and then the export sends the worker its file (`pictures`), the storyline's clips alone in `clips`, and the
+    /// timeline whole; an overlay on a lane under the storyline is sent with its lane.
+    #[cfg(feature = "devices")]
+    #[tokio::test]
+    async fn a_picture_in_the_storyline_is_sent_with_its_file_and_is_no_clip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let videos = tmp.path().join("videos");
+        let filed = videos.join("2026/2026-12-17/imported/picture-1.jpg");
+        std::fs::create_dir_all(filed.parent().unwrap()).unwrap();
+        let bytes: Vec<u8> = (0..50_000u32).map(|i| (i * 11 % 251) as u8).collect();
+        std::fs::write(&filed, &bytes).unwrap();
+        let key = tonality_video::media::key(&filed).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        let app = App::new(config).unwrap();
+        let (day, take) = ("2026-12-17", "run-1/take-01");
+        let dir = crate::footage::filed(&app, day, take, "").unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("mosaic.json"), "{}").unwrap();
+
+        let clip: Clip = serde_json::from_value(json!({
+            "key": "a".repeat(40), "rel": "red.mp4", "root": 0, "name": "red.mp4", "size": 1, "duration": 4.0,
+            "width": 1920, "height": 1080, "fpsNum": 30, "fpsDen": 1, "codec": "hevc", "codecTag": "hvc1",
+            "bits": 10, "fullRange": false, "colour": "hlg", "rotation": 0, "hasAudio": false, "timecode": null,
+            "created": null, "camera": null,
+        }))
+        .unwrap();
+        let mut t = Timeline::create("Pictured", 1);
+        t.items = serde_json::from_value(json!([
+            { "key": clip.key, "in_s": 0.0, "out_s": 4.0 },
+            { "kind": "picture", "key": key, "in_s": 0, "out_s": 2, "fade_out": 0.5,
+              "from": { "device": "iPhone", "take": { "day": day, "take": take } } },
+            { "kind": "picture", "key": key, "in_s": 0, "out_s": 1 }
+        ]))
+        .unwrap();
+        t.other.insert(
+            "overlays".into(),
+            json!([{ "id": "u", "key": clip.key, "in_s": 0, "out_s": 2, "at_s": 6.5, "lane": -1 }]),
+        );
+        assert_eq!(
+            t.clip_keys(),
+            std::slice::from_ref(&clip.key),
+            "never looked up as a clip"
+        );
+        assert_eq!(
+            t.length(),
+            8.5,
+            "to the lane's end, past the storyline's 7 s"
+        );
+        let missing = t.missing(|k| k == clip.key);
+        assert_eq!(missing, std::slice::from_ref(&key));
+        assert!(
+            pending::find(&app, &t, &missing).is_empty(),
+            "a picture is never pending"
+        );
+        let clips = BTreeMap::from([(clip.key.clone(), clip)]);
+        let edits = BTreeMap::new();
+        // Not brought in yet: refused by its key.
+        let (status, why) =
+            prepare(&app, &t, &clips, &edits, &BTreeMap::new(), Codec::Av1).unwrap_err();
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(why.contains(&key), "{why}");
+
+        crate::footage::know_picture(&app, &filed).await;
+        let pictures = pictures_of(&app, &t).await;
+        assert_eq!(pictures.get(&key), Some(&filed));
+        let body = prepare(&app, &t, &clips, &edits, &pictures, Codec::Av1).unwrap();
+        assert_eq!(body["pictures"], json!([{ "key": key, "path": filed }]));
+        assert_eq!(body["clips"].as_array().unwrap().len(), 1, "{body}");
+        assert_eq!(body["timeline"]["items"][1]["kind"], "picture");
+        assert_eq!(body["timeline"]["items"][1]["fade_out"], 0.5);
+        assert_eq!(body["overlays"][0]["lane"], -1);
+    }
+
     /// A title is sent to the worker to draw, not refused: its words and look (a field missing taking the phone's
     /// default), where and how long it lies, its lane, opacity and transform; no file, no clip. The server says it
     /// draws titles (`video.titles`).
@@ -1012,6 +1101,10 @@ mod tests {
             assert_eq!(
                 (&said["titles"], &said["speed"], &said["fades"]),
                 (&json!(true), &json!(true), &json!(true))
+            );
+            assert_eq!(
+                (&said["lanesBelow"], &said["storylinePictures"]),
+                (&json!(true), &json!(true))
             );
         }
     }

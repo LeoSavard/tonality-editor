@@ -4,14 +4,17 @@
 //! item's clip (where it is, what it is, and its edit as the item cuts it); each item's frames go through the clip's
 //! grade as a clip's render does (`video::render`), fitted into the timeline's frame with black around (or filling
 //! it, or placed by the item's transform: `tonality_video::transform`), at the timeline's rate, one item after
-//! another into one 10-bit HLG AV1 picture. Overlays (`tonality_video::overlay`) lie over the storyline while they
-//! last: each of a video's frames graded with its clip's edit, or a picture decoded once, placed by its transform and
-//! laid over the layers under it by lane, at its opacity, in linear light; a title's words drawn once
-//! (`crate::title`), at their own size, and laid by their coverage. The sound follows its picture: each
-//! item's, at its clip's level, or silence, exactly as long as its frames, joined and encoded once (AAC), with each
-//! separated sound and each video overlay's mixed in where it is laid. An item plays at its speed (its frames the
-//! clip's at its own time, its sound stretched keeping its pitch) and fades from and to black; an overlay fades in
-//! its opacity, a sound in its level (docs/VIDEO.md, "Speed and fades"). The film waits in the outbox, as a render's.
+//! another into one 10-bit HLG AV1 picture; an item that is a picture shows its still for its stretch, silent.
+//! Overlays (`tonality_video::overlay`) lie over the storyline while they last, or under it on the lanes below it:
+//! each of a video's frames graded with its clip's edit, or a picture decoded once, placed by its transform and laid
+//! over the layers under it by lane, at its opacity, in linear light; a title's words drawn once (`crate::title`), at
+//! their own size, and laid by their coverage. The storyline's layer is laid over the lanes under it by its coverage
+//! and its fade, all over black. The timeline runs to its last frame, whatever holds it: past the storyline's end,
+//! black but for what lies there. The sound follows its picture: each item's, at its clip's level, or silence,
+//! exactly as long as its frames, joined and encoded once (AAC), with each separated sound and each video overlay's
+//! mixed in where it is laid, to the timeline's end. An item plays at its speed (its frames the clip's at its own
+//! time, its sound stretched keeping its pitch) and fades from and to black; an overlay fades in its opacity, a
+//! sound in its level (docs/VIDEO.md, "Speed and fades"). The film waits in the outbox, as a render's.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,7 +31,7 @@ use tonality_engine::video::{PlaceParams, VideoParams};
 use tonality_video::edit::ClipEdit;
 use tonality_video::ffmpeg::{Codec, FrameReader, FrameWriter};
 use tonality_video::media::Clip;
-use tonality_video::overlay::{Kind, Overlay};
+use tonality_video::overlay::{self, Kind, Overlay};
 use tonality_video::timeline::{self, Fades, Laid, SeparatedSound, Sound, Timeline};
 use tonality_video::transfer;
 use tonality_video::transform::{self, Transform};
@@ -46,14 +49,26 @@ pub struct TimelineRequest {
     #[serde(default)]
     pub codec: Codec,
     pub timeline: Timeline,
-    /// Each item's clip, in the storyline's order, its edit as the item cuts it (`timeline::Item::edit`).
+    /// Each item's clip, in the storyline's order, its edit as the item cuts it (`timeline::Item::edit`); a picture
+    /// in the storyline (`timeline::Item::is_picture`) has none, but its file in `pictures`.
     pub clips: Vec<ClipRequest>,
+    /// The storyline's pictures, each once: its key and its file. None for a timeline without.
+    #[serde(default)]
+    pub pictures: Vec<PictureRequest>,
     /// Each separated sound's clip (`Timeline::audio`, in its order), with the clip's own edit: its level and mute.
     #[serde(default)]
     pub audio: Vec<ClipRequest>,
     /// The overlays, each with its clip and the clip's own edit; none for a timeline without.
     #[serde(default)]
     pub overlays: Vec<OverlayRequest>,
+}
+
+/// A picture in the storyline as the api sends it: its key (the item's) and where its file is (brought in from the
+/// phone: `footage::picture`).
+#[derive(Debug, Deserialize)]
+pub struct PictureRequest {
+    pub key: String,
+    pub path: PathBuf,
 }
 
 /// An overlay as the api sends it: the timeline's (`kind`, `key`, `in_s`, `out_s`, `at_s`, `lane`, `opacity`,
@@ -473,12 +488,11 @@ fn title_params(drawn: &wgpu::Texture, frame: [u32; 2], placed: &Transform) -> O
 /// read, graded and steadied as an item's is, or its picture, or its title.
 struct Layer<'a> {
     req: &'a OverlayRequest,
-    /// The frames it lies over, `from` to `to` (not included): those whose time is within it, none past the
-    /// storyline's end.
+    /// The frames it lies over, `from` to `to` (not included): those whose time is within it (the timeline runs
+    /// to the last of them).
     from: u64,
     to: u64,
-    /// Its fades, kept within how long it lies over the storyline (cut at its end, as the phone cuts it), and that
-    /// length; none where it has none.
+    /// Its fades, kept within how long it lies on the timeline, and that length; none where it has none.
     fades: Fades,
     length: f64,
     open: Option<Open<'a>>,
@@ -649,9 +663,11 @@ impl<'a> Layer<'a> {
     }
 }
 
-/// The overlays over the storyline's frames, lane by lane.
+/// The overlays over the timeline's frames, lane by lane: those on the lanes under the storyline beneath its layer,
+/// the others over it.
 struct Overlays<'a> {
-    /// Low lane first; on a lane, in the order they start.
+    /// In the order they are drawn (`overlay::drawn`): low lane first, the lanes under the storyline before those
+    /// over it; on a lane, in the order they start.
     layers: Vec<Layer<'a>>,
     frame: [u32; 2],
     fps: (u32, u32),
@@ -662,10 +678,10 @@ impl<'a> Overlays<'a> {
     fn new(t: &Timeline, overlays: &'a [OverlayRequest]) -> Self {
         let mut layers: Vec<Layer> = overlays
             .iter()
-            .map(|o| Layer::new(o, t.fps(), t.frames()))
+            .map(|o| Layer::new(o, t.fps(), t.length_frames()))
             .filter(|l| l.from < l.to)
             .collect();
-        layers.sort_by_key(|l| (l.req.overlay.lane, l.from));
+        layers.sort_by(|a, b| overlay::drawn(&a.req.overlay, &b.req.overlay));
         Self {
             layers,
             frame: [t.width, t.height],
@@ -679,6 +695,13 @@ impl<'a> Overlays<'a> {
         self.layers.iter().any(|l| l.from < to && from < l.to)
     }
 
+    /// Whether an overlay on a lane under the storyline lies over frame `n`.
+    fn below_at(&self, n: u64) -> bool {
+        self.layers
+            .iter()
+            .any(|l| l.req.overlay.below() && l.covers(n))
+    }
+
     /// The overlays that ended before frame `n` closed: their readers stopped.
     fn retire(&mut self, n: u64) {
         for layer in self.layers.iter_mut().filter(|l| l.to <= n) {
@@ -686,15 +709,19 @@ impl<'a> Overlays<'a> {
         }
     }
 
-    /// Frame `n`: each overlay lying over it laid over `under` (the storyline's frame, linear), lane by lane, low
-    /// to high; then HLG R'G'B' at 16 bits, `rgba64le`, read back for the encoder. Overlays that have ended are
-    /// closed, and one that starts here opened.
-    fn over(&mut self, kit: &'a Kit, n: u64, under: wgpu::Texture) -> Result<Vec<u8>> {
+    /// Frame `n`'s overlays on the lanes under the storyline (`below`), or on those over it, laid over `stack`
+    /// (linear), lane by lane, low to high. Overlays that have ended are closed, and one that starts here opened.
+    fn lay(
+        &mut self,
+        kit: &'a Kit,
+        n: u64,
+        mut stack: wgpu::Texture,
+        below: bool,
+    ) -> Result<wgpu::Texture> {
         self.retire(n);
         let (frame, fps, fill) = (self.frame, self.fps, self.fill);
-        let mut stack = under;
         for layer in &mut self.layers {
-            if !layer.covers(n) {
+            if layer.req.overlay.below() != below || !layer.covers(n) {
                 continue;
             }
             if layer.open.is_none() {
@@ -718,6 +745,21 @@ impl<'a> Overlays<'a> {
                 };
             }
         }
+        Ok(stack)
+    }
+
+    /// What lies under the storyline at frame `n`: black, with the overlays on the lanes under it laid over it, the
+    /// farthest first.
+    fn under(&mut self, kit: &'a Kit, n: u64) -> Result<wgpu::Texture> {
+        let frame = self.frame;
+        self.lay(kit, n, black(kit, frame), true)
+    }
+
+    /// Frame `n`: each overlay over the storyline lying over it laid over `under` (the storyline's frame over what
+    /// is under it, linear), lane by lane, low to high; then HLG R'G'B' at 16 bits, `rgba64le`, read back for the
+    /// encoder.
+    fn over(&mut self, kit: &'a Kit, n: u64, under: wgpu::Texture) -> Result<Vec<u8>> {
+        let stack = self.lay(kit, n, under, false)?;
         kit.video.to_hlg(&kit.gpu, &stack)
     }
 
@@ -728,6 +770,45 @@ impl<'a> Overlays<'a> {
     }
 }
 
+/// The storyline's layer at frame `n` (a developed frame of its clip, or its picture's still) over what is under it
+/// (docs/VIDEO.md, "Lanes under the storyline"), as the phone composes it: placed by its transform and
+/// laid "source over" at `k` (its fade) by its coverage, so that what is under it shows wherever it doesn't cover
+/// (around it where it is cropped or made smaller, through its fade); `transparent`, a picture with its own alpha,
+/// laid by it too. Under it, the lanes under the storyline over black. Where no lane under it lies over that frame,
+/// an opaque layer is laid over black as before (`bottom_faded`).
+#[allow(clippy::too_many_arguments)]
+fn storyline_over<'a>(
+    kit: &'a Kit,
+    overlays: &mut Overlays<'a>,
+    n: u64,
+    layer: &wgpu::Texture,
+    transparent: bool,
+    placed: &Transform,
+    fill: bool,
+    k: f64,
+) -> Result<wgpu::Texture> {
+    let frame = overlays.frame;
+    if !transparent && !overlays.below_at(n) {
+        return Ok(bottom_faded(kit, layer, frame, placed, fill, k));
+    }
+    let under = overlays.under(kit, n)?;
+    Ok(match place_params(layer, frame, placed, fill) {
+        Some(params) if transparent => {
+            kit.video
+                .over_premultiplied(&kit.gpu, layer, &under, &params.covering(k))
+        }
+        Some(params) => kit.video.over(&kit.gpu, layer, &under, &params.covering(k)),
+        // Scaled to nothing: what is under it.
+        None => under,
+    })
+}
+
+/// What a stretch of the storyline shows: an item's clip, or a picture's file.
+enum Source<'r> {
+    Clip(&'r ClipRequest),
+    Picture(&'r Path),
+}
+
 /// A timeline exported into the outbox.
 pub fn export(
     kit: &Kit,
@@ -736,10 +817,28 @@ pub fn export(
     tx: &Sender<Progress>,
 ) -> Result<Progress> {
     let t = &req.timeline;
-    if t.items.is_empty() {
-        bail!("the timeline has no clips");
+    // The timeline from its first frame to its last, whatever holds it: the storyline, or what lies past it.
+    let total = t.length_frames();
+    if total == 0 || (t.items.is_empty() && req.overlays.is_empty() && t.audio.is_empty()) {
+        bail!("the timeline has nothing in it");
     }
-    if t.items.len() != req.clips.len() {
+    // Each stretch's clip, in order, or its picture's file, by its key.
+    let mut clips = req.clips.iter();
+    let mut sources = Vec::with_capacity(t.items.len());
+    for item in &t.items {
+        sources.push(if item.is_picture() {
+            match req.pictures.iter().find(|p| p.key == item.key) {
+                Some(p) => Source::Picture(&p.path),
+                None => bail!("the picture {} needs its file", item.key),
+            }
+        } else {
+            match clips.next() {
+                Some(c) => Source::Clip(c),
+                None => bail!("each item of the timeline needs its clip"),
+            }
+        });
+    }
+    if clips.next().is_some() {
         bail!("each item of the timeline needs its clip");
     }
     // The storyline's clips and the separated sounds' (a sound's clip need not be in the storyline).
@@ -762,6 +861,15 @@ pub fn export(
             overall: overall as f32,
         });
     };
+    // Every twelfth frame written, how far the frames are.
+    let tick = |written: u64| {
+        if written.is_multiple_of(12) {
+            stage(
+                "frames",
+                (0.01 + 0.9 * written as f64 / total as f64).min(0.91),
+            );
+        }
+    };
     let frame = [t.width, t.height];
     let fps = (t.fps_num, t.fps_den);
     let dir = outbox.join(&req.job_id);
@@ -769,24 +877,50 @@ pub fn export(
     let picture = dir.join(format!(".picture.{}", req.codec.extension()));
     let sound = dir.join(".sound.m4a");
     let out = dir.join(&req.file_name);
-    let total = t.frames().max(1) as f64;
     let fill = transform::fills(t);
+    // Seconds `n` frames last.
+    let seconds = |n: u64| n as f64 * f64::from(fps.1) / f64::from(fps.0);
     stage("frames", 0.01);
     let mut writer = FrameWriter::create_with(&picture, frame, fps, None, req.codec)?;
     let mut overlays = Overlays::new(t, &req.overlays);
-    for (item, clip) in t.items.iter().zip(&req.clips) {
-        let c = &clip.clip;
-        let params = params_for(c)?;
+    for (item, source) in t.items.iter().zip(&sources) {
         let placed = Transform::of(item);
         let wanted = t.frames_of(item);
-        let speed = item.speed();
         // Its fades over its frames: how much of it shows at its `n`th, from black.
-        let seconds = |n: u64| n as f64 * f64::from(fps.1) / f64::from(fps.0);
         let fades = item.fades().within(seconds(wanted));
         let shows = |n: u64| fades.at(seconds(n), seconds(wanted));
         overlays.retire(writer.frames);
+        let clip = match source {
+            Source::Clip(clip) => *clip,
+            // A picture (docs/VIDEO.md, "Pictures in the storyline"): its still decoded once, as a picture overlay's,
+            // and laid as the storyline's layer of each of its frames, placed by its transform, through its fades.
+            Source::Picture(path) => {
+                let still = still(kit, path, &ClipEdit::default(), frame, &placed, fill)
+                    .with_context(|| format!("the picture {}", item.key))?;
+                for n in 0..wanted {
+                    let at = writer.frames;
+                    let under = storyline_over(
+                        kit,
+                        &mut overlays,
+                        at,
+                        &still.texture,
+                        still.transparent,
+                        &placed,
+                        fill,
+                        shows(n),
+                    )?;
+                    writer.write(&overlays.over(kit, at, under)?)?;
+                    tick(writer.frames);
+                }
+                continue;
+            }
+        };
+        let c = &clip.clip;
+        let params = params_for(c)?;
+        let speed = item.speed();
         // Under an overlay for any of its frames: each of its frames the bottom of a stack, placed (fitted too) and
-        // kept on the GPU for the overlays to be laid over it. One that fades is laid over black so too.
+        // kept on the GPU for the overlays to be laid over it (and over those under it). One that fades is laid over
+        // black so too.
         let stacked = overlays.within(writer.frames, writer.frames + wanted);
         let layered = stacked || !fades.is_none();
         // Fitted in the middle, as most items are: letterboxed after the read back.
@@ -819,10 +953,20 @@ pub fn export(
             let linear = crate::video::steadied(kit, c, &clip.edit, size, at, linear);
             let developed = developer.develop(linear)?;
             let boxed = if layered {
-                let under = bottom_faded(kit, &developed, frame, &placed, fill, shows(written));
+                let n = writer.frames;
+                let under = storyline_over(
+                    kit,
+                    &mut overlays,
+                    n,
+                    &developed,
+                    false,
+                    &placed,
+                    fill,
+                    shows(written),
+                )?;
                 last_developed = Some(developed);
                 if stacked {
-                    overlays.over(kit, writer.frames, under)?
+                    overlays.over(kit, n, under)?
                 } else {
                     kit.video.to_hlg(&kit.gpu, &under)?
                 }
@@ -839,12 +983,7 @@ pub fn export(
             writer.write(&boxed)?;
             last = Some(boxed);
             written += 1;
-            if writer.frames % 12 == 0 {
-                stage(
-                    "frames",
-                    (0.01 + 0.9 * writer.frames as f64 / total).min(0.91),
-                );
-            }
+            tick(writer.frames);
         }
         reader.stop();
         // A clip a frame or two short of its cut at this rate: its last frame held, so the sound stays with it.
@@ -855,9 +994,19 @@ pub fn export(
             match &last_developed {
                 // The overlays go on over the frame held, and its fade.
                 Some(developed) => {
-                    let under = bottom_faded(kit, developed, frame, &placed, fill, shows(n));
+                    let at = writer.frames;
+                    let under = storyline_over(
+                        kit,
+                        &mut overlays,
+                        at,
+                        developed,
+                        false,
+                        &placed,
+                        fill,
+                        shows(n),
+                    )?;
                     let boxed = if stacked {
-                        overlays.over(kit, writer.frames, under)?
+                        overlays.over(kit, at, under)?
                     } else {
                         kit.video.to_hlg(&kit.gpu, &under)?
                     };
@@ -867,22 +1016,38 @@ pub fn export(
             }
         }
     }
+    // Past the storyline's end, to the timeline's (the owner, 2026-12-17): black, with what lies there, on the lanes
+    // under the storyline and over it.
+    while writer.frames < total {
+        let n = writer.frames;
+        let under = overlays.under(kit, n)?;
+        writer.write(&overlays.over(kit, n, under)?)?;
+        tick(writer.frames);
+    }
     overlays.close();
     stage("encode", 0.92);
     writer.finish()?;
     stage("sound", 0.95);
+    // A picture's stretch is silence: no clip.
+    let none = ClipEdit::default();
     let sounds: Vec<Sound> = t
         .items
         .iter()
-        .zip(&req.clips)
-        .map(|(item, clip)| Sound {
-            path: &clip.path,
-            clip: &clip.clip,
-            edit: &clip.edit,
-            seconds: t.frames_of(item) as f64 / t.fps(),
-            silent: item.sound_apart,
-            speed: item.speed(),
-            fades: item.fades(),
+        .zip(&sources)
+        .map(|(item, source)| {
+            let (path, clip, edit) = match source {
+                Source::Clip(clip) => (clip.path.as_path(), Some(&clip.clip), &clip.edit),
+                Source::Picture(_) => (Path::new(""), None, &none),
+            };
+            Sound {
+                path,
+                clip,
+                edit,
+                seconds: t.frames_of(item) as f64 / t.fps(),
+                silent: item.sound_apart,
+                speed: item.speed(),
+                fades: item.fades(),
+            }
         })
         .collect();
     // A video overlay's sound is mixed in as a separated sound is: where it starts, at its clip's level and mute.
@@ -915,7 +1080,9 @@ pub fn export(
             sound: s,
         }))
         .collect();
-    timeline::run(&timeline::sound_args(&sounds, &laid, &sound))?;
+    // As long as the picture: the timeline's length.
+    let length = total as f64 / t.fps();
+    timeline::run(&timeline::sound_args(&sounds, &laid, length, &sound))?;
     stage("join", 0.98);
     let tmp = dir.join(format!(".{}.tmp", req.file_name));
     timeline::run(&timeline::mux_args(&picture, &sound, &tmp, req.codec))?;

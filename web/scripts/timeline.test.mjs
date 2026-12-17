@@ -4,7 +4,7 @@
 // Node's own test runner: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { add, duration, faded, length, locate, move, removeAt, split, starts, trim, withIds } from '../src/lib/modules/video/storyline.ts';
+import { add, duration, faded, length, locate, storyline, move, removeAt, split, starts, trim, withIds } from '../src/lib/modules/video/storyline.ts';
 
 const empty = { id: 'p1', name: 'T', width: 1920, height: 1080, fps_num: 30, fps_den: 1, items: [], updated: 0 };
 const two = add(add(empty, 'a', 2), 'b', 1);
@@ -87,4 +87,16 @@ test('a fade is linear in time, both scaled down where they would overlap', () =
 	// 3 s of fades on a 2 s clip: each scaled by 2/3.
 	assert.ok(Math.abs(faded(0.5, 2, 1.5, 1.5) - 0.5) < 1e-9);
 	assert.equal(faded(1, 2), 1, 'no fade: whole');
+});
+
+test('the timeline runs to its last frame, whatever holds it (the owner, 2026-12-17)', () => {
+	// A 2 s storyline and a picture over it from 2.5 to 3.5 s: 3.5 s long, the picture after the storyline's end.
+	const t = { ...add(empty, 'a', 2), overlays: [{ kind: 'picture', key: 'p', in_s: 0, out_s: 1, at_s: 2.5, lane: -1 }] };
+	assert.equal(storyline(t), 2);
+	assert.equal(duration(t), 3.5);
+	// A sound going on past it too, at its speed.
+	assert.equal(duration({ ...t, audio: [{ key: 's', in_s: 0, out_s: 4, at_s: 1, speed: 2 }] }), 3.5);
+	assert.equal(duration({ ...t, audio: [{ key: 's', in_s: 0, out_s: 6, at_s: 1, speed: 2 }] }), 4);
+	// A picture in the storyline keeps speed 1 whatever it says.
+	assert.equal(length({ kind: 'picture', key: 'p', in_s: 0, out_s: 3, speed: 2 }), 3);
 });

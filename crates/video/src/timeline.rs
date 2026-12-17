@@ -9,7 +9,9 @@
 //! Each clip of the storyline is used with its own edit (`ClipEdit`: its angle, its sound, its grade), cut by the
 //! item's in and out; an item's own `grade`, where the phone gave one, is the grade there. The export renders each
 //! item fitted into the frame at the timeline's rate, one after another; the sound follows its picture, and a clip
-//! without sound (or muted) is silence.
+//! without sound (or muted) is silence. An item may be a picture (`Item::is_picture`): a still shown for its stretch,
+//! silent. The timeline runs from its first frame to its last, whatever holds it (`Timeline::length_frames`): the
+//! storyline, or an overlay or a separated sound past its end.
 
 use std::path::Path;
 
@@ -66,9 +68,9 @@ pub struct Item {
     /// (docs/VIDEO.md, "A timeline's history"). Two saves are put together item by item by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// The clip's key.
+    /// The clip's key; a picture's (`is_picture`), as a picture overlay's.
     pub key: String,
-    /// Seconds of the clip.
+    /// Seconds of the clip; a picture's 0 and how long it shows.
     pub in_s: f64,
     pub out_s: f64,
     /// The grade here, where the phone gave the item one; otherwise the clip's own.
@@ -84,8 +86,8 @@ pub struct Item {
 
 /// A clip's sound laid on the timeline on its own (the phone's separated audio): cut by `in_s` and `out_s` in seconds
 /// of the clip, starting `at_s` seconds into the timeline, at its clip's own level and mute (`ClipEdit::volume_db`,
-/// `muted`). Sounds may overlap; the lanes the phone stacks them in aren't kept. A sound past the storyline's end is
-/// cut there.
+/// `muted`). Sounds may overlap; the lanes the phone stacks them in aren't kept. A sound past the storyline's end
+/// plays on there: the timeline lasts until it ends (`Timeline::length_frames`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SeparatedSound {
     /// The sound's own id, as an item's.
@@ -136,9 +138,21 @@ impl Item {
     }
 
     /// How fast its clip plays (the phone's `speed`, kept among its own fields): 2 twice as fast, half as long on the
-    /// timeline; 1 where left out. Kept to 0.1…16 as the phone reads it; 1 where it isn't a number.
+    /// timeline; 1 where left out. Kept to 0.1…16 as the phone reads it; 1 where it isn't a number. A picture's is
+    /// always 1: it shows for its length.
     pub fn speed(&self) -> f64 {
+        if self.is_picture() {
+            return 1.0;
+        }
         speed_of(&self.other)
+    }
+
+    /// A picture in the storyline (the phone's `"kind": "picture"`, kept among its own fields; the owner,
+    /// 2026-12-17): a still, its `key` the picture's content key as a picture overlay's, shown from its start for
+    /// `out_s` − `in_s` seconds, with no film and no sound. Anything else (`kind` left out, or a title's, which the
+    /// phone reads as a clip) is a clip.
+    pub fn is_picture(&self) -> bool {
+        self.other.get("kind").and_then(serde_json::Value::as_str) == Some("picture")
     }
 
     /// Seconds of the timeline over which its picture comes from black and its sound from silence, and goes to them
@@ -321,6 +335,27 @@ impl Timeline {
         self.frames() as f64 / self.fps()
     }
 
+    /// The timeline's length, in frames: from its first frame to its last, whatever holds it (the owner, 2026-12-17;
+    /// the phone's `length`): the storyline, or an overlay or a separated sound that goes on past it, to the last
+    /// frame whose time is within it. Nothing is cut at the storyline's end: past it, the picture is black but for
+    /// the overlays lying there, and the sound silence but for what is heard there.
+    pub fn length_frames(&self) -> u64 {
+        let fps = self.fps();
+        self.audio
+            .iter()
+            .map(|s| s.at_s.max(0.0) + s.duration())
+            .chain(crate::overlay::of(self).iter().map(|o| o.end_s()))
+            .filter(|end| end.is_finite())
+            // The frames whose time is before its end (a hair's leeway for a time written in decimals).
+            .map(|end| (end * fps - 1e-6).ceil().max(0.0) as u64)
+            .fold(self.frames(), u64::max)
+    }
+
+    /// The timeline's length, in seconds, frame for frame as an export has it (`length_frames`).
+    pub fn length(&self) -> f64 {
+        self.length_frames() as f64 / self.fps()
+    }
+
     /// Where each item starts on the storyline, in seconds, frame for frame as an export has it (the phone's
     /// `starts`): each item takes its length at its speed.
     pub fn starts(&self) -> Vec<f64> {
@@ -346,8 +381,50 @@ impl Timeline {
         self.check(duration_of, true)
     }
 
-    /// The clips the timeline names (its items', its sounds' and its overlays': a video's clip, a picture's key),
-    /// each once, that `held` says aren't here.
+    /// The clips the timeline names to be read as clips: its storyline's (not its pictures), its sounds' and its
+    /// video overlays', each once, in that order.
+    pub fn clip_keys(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for key in self
+            .items
+            .iter()
+            .filter(|i| !i.is_picture())
+            .map(|i| &i.key)
+            .chain(self.audio.iter().map(|s| &s.key))
+            .chain(&crate::overlay::clips(self))
+        {
+            if !out.contains(key) {
+                out.push(key.clone());
+            }
+        }
+        out
+    }
+
+    /// The pictures the timeline names: its storyline's and its picture overlays', each once, in that order.
+    pub fn picture_keys(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let overlays = crate::overlay::of(self);
+        for key in self
+            .items
+            .iter()
+            .filter(|i| i.is_picture())
+            .map(|i| &i.key)
+            .chain(
+                overlays
+                    .iter()
+                    .filter(|o| o.kind == crate::overlay::Kind::Picture)
+                    .map(|o| &o.key),
+            )
+        {
+            if !out.contains(key) {
+                out.push(key.clone());
+            }
+        }
+        out
+    }
+
+    /// The clips the timeline names (its items': a clip, or a picture's key; its sounds'; and its overlays': a
+    /// video's clip, a picture's key), each once, that `held` says aren't here.
     pub fn missing(&self, held: impl Fn(&str) -> bool) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let overlays = crate::overlay::of(self);
@@ -386,6 +463,14 @@ impl Timeline {
             "frame rate"
         );
         for (i, it) in self.items.iter().enumerate() {
+            // A picture shows for its length: no clip to lie in (`missing` names one this server hasn't).
+            if it.is_picture() {
+                ensure!(
+                    it.in_s >= 0.0 && it.out_s > it.in_s,
+                    "item {i}: how long the picture shows"
+                );
+                continue;
+            }
             let Some(d) = duration_of(&it.key) else {
                 ensure!(allow_missing, "item {i}: no such clip");
                 ensure!(it.in_s >= 0.0 && it.out_s > it.in_s, "item {i}: in and out");
@@ -701,11 +786,12 @@ pub fn letterbox(picture: &[u8], size: [u32; 2], frame: [u32; 2]) -> Vec<u8> {
 }
 
 /// One stretch of a timeline's sound: the clip's file, what it is, its edit as the item cuts it, and how long the
-/// item's frames last. `silent`: its sound was separated (`Item::sound_apart`), and it is silence here. `speed` and
-/// `fades`, the item's (`Item::speed`, `Item::fades`).
+/// item's frames last. `silent`: its sound was separated (`Item::sound_apart`), and it is silence here; a stretch
+/// with no clip (`clip` none: a picture in the storyline) is silence too. `speed` and `fades`, the item's
+/// (`Item::speed`, `Item::fades`).
 pub struct Sound<'a> {
     pub path: &'a Path,
-    pub clip: &'a Clip,
+    pub clip: Option<&'a Clip>,
     pub edit: &'a ClipEdit,
     pub seconds: f64,
     pub silent: bool,
@@ -723,13 +809,15 @@ pub struct Laid<'a> {
 }
 
 /// The `ffmpeg` arguments that make a timeline's sound: each item's, cut to its in and out at its clip's level, or
-/// silence (no sound, muted, or separated), each exactly as long as its frames, one after another; then each
-/// separated sound mixed in where it is laid, at its clip's level, the whole as long as the storyline. 48 kHz stereo
-/// AAC into `out`. A sound at another speed is its clip's seconds for its length at that speed, stretched or
-/// squeezed keeping its pitch (`tempo_filters`); one with fades ramps from silence and back to it over them
-/// (`Fades::sound_filters`), a separated sound's over what is heard of it (cut at the storyline's end, as the phone
-/// cuts it). Without either, the arguments are as they were.
-pub fn sound_args(items: &[Sound], laid: &[Laid], out: &Path) -> Vec<String> {
+/// silence (no sound, muted, separated, or a picture), each exactly as long as its frames, one after another, then
+/// silence to the timeline's end where something lies past the storyline's (`length`, the timeline's length in
+/// seconds: `Timeline::length_frames`); then each separated sound mixed in where it is laid, at its clip's level,
+/// the whole `length` long. 48 kHz stereo AAC into `out`. A sound at another speed is its clip's seconds for its
+/// length at that speed, stretched or squeezed keeping its pitch (`tempo_filters`); one with fades ramps from
+/// silence and back to it over them (`Fades::sound_filters`), a separated sound's over what is heard of it (to the
+/// timeline's end, as the phone plays it). A timeline whose sounds end within its storyline, without speeds or
+/// fades, has the arguments it had before.
+pub fn sound_args(items: &[Sound], laid: &[Laid], length: f64, out: &Path) -> Vec<String> {
     let mut a: Vec<String> = ["-hide_banner", "-v", "error", "-nostdin", "-y"]
         .map(String::from)
         .into();
@@ -737,7 +825,7 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], out: &Path) -> Vec<String> {
     let mut input = 0;
     for (i, it) in items.iter().enumerate() {
         let d = format!("{:.6}", it.seconds);
-        if it.clip.has_audio && !it.edit.muted && !it.silent {
+        if it.clip.is_some_and(|c| c.has_audio) && !it.edit.muted && !it.silent {
             // The clip's seconds that fill its frames at its speed.
             let read = if it.speed == 1.0 {
                 d.clone()
@@ -773,9 +861,20 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], out: &Path) -> Vec<String> {
             ));
         }
     }
-    let joined: String = (0..items.len()).map(|i| format!("[a{i}]")).collect();
-    // The storyline's end, where a separated sound is cut.
+    // The storyline's end; past it, silence to the timeline's end, where something lies there.
     let end: f64 = items.iter().map(|i| i.seconds).sum();
+    let tail = length - end;
+    let tailed = tail >= 0.5e-6;
+    if tailed {
+        chains.push(format!(
+            "anullsrc=r=48000:cl=stereo,atrim=duration={tail:.6},asetpts=PTS-STARTPTS[a{}]",
+            items.len()
+        ));
+    }
+    let pieces = items.len() + usize::from(tailed);
+    let joined: String = (0..pieces).map(|i| format!("[a{i}]")).collect();
+    // Where what is heard ends: the timeline's end.
+    let until = if tailed { length } else { end };
     let mut mixed = Vec::new();
     for (j, l) in laid.iter().enumerate() {
         if !l.clip.has_audio || l.edit.muted || l.sound.duration() <= 0.0 {
@@ -797,8 +896,12 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], out: &Path) -> Vec<String> {
             .unwrap_or_default();
         let delay = (l.sound.at_s.max(0.0) * 1000.0).round() as u64;
         let tempo = tempo_filters(speed);
-        // Its fades over what is heard of it: cut at the storyline's end.
-        let heard = l.sound.duration().min(end - l.sound.at_s.max(0.0)).max(0.0);
+        // Its fades over what is heard of it, to the timeline's end.
+        let heard = l
+            .sound
+            .duration()
+            .min(until - l.sound.at_s.max(0.0))
+            .max(0.0);
         let fades = l.sound.fades().sound_filters(heard);
         chains.push(format!(
             "[{input}:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,{level}{tempo}\
@@ -808,10 +911,10 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], out: &Path) -> Vec<String> {
         input += 1;
     }
     if mixed.is_empty() {
-        chains.push(format!("{joined}concat=n={}:v=0:a=1[sound]", items.len()));
+        chains.push(format!("{joined}concat=n={pieces}:v=0:a=1[sound]"));
     } else {
-        // The storyline's sound sets the length (`duration=first`): a separated sound past its end is cut there.
-        chains.push(format!("{joined}concat=n={}:v=0:a=1[story]", items.len()));
+        // The storyline's sound, with the silence after it, sets the length (`duration=first`): the timeline's.
+        chains.push(format!("{joined}concat=n={pieces}:v=0:a=1[story]"));
         chains.push(format!(
             "[story]{}amix=inputs={}:duration=first:normalize=0[sound]",
             mixed.concat(),
@@ -954,6 +1057,81 @@ mod tests {
         assert_eq!(t.frames(), 46);
     }
 
+    /// The timeline runs from its first frame to its last, whatever holds it (the owner, 2026-12-17; the phone's
+    /// `length`): the storyline, or an overlay (a picture's too) or a separated sound past its end, to the last frame
+    /// whose time is within it. The phone's `aPictureAfterTheStorylinesEndIsPartOfTheTimeline`: a storyline of 2 s
+    /// and a picture from 2.5 s for a second is 3.5 s long.
+    #[test]
+    fn the_timeline_runs_to_its_last_frame_whatever_holds_it() {
+        let mut t: Timeline = serde_json::from_value(serde_json::json!({
+            "id": "p1", "name": "x", "fps_num": 30, "items": [{ "key": "grey", "in_s": 0, "out_s": 2 }],
+        }))
+        .unwrap();
+        assert_eq!((t.length_frames(), t.length()), (60, 2.0), "the storyline");
+        t.other.insert(
+            "overlays".into(),
+            serde_json::json!([{ "kind": "picture", "key": "white", "in_s": 0, "out_s": 1, "at_s": 2.5, "lane": 0 }]),
+        );
+        assert_eq!((t.length_frames(), t.length()), (105, 3.5));
+        assert_eq!(t.duration(), 2.0, "the storyline's own length is as it was");
+        // A sound past them both, at its speed; one ending a frame and a bit later takes that frame too.
+        t.audio = serde_json::from_value(serde_json::json!([
+            { "key": "s", "in_s": 0, "out_s": 2, "at_s": 2.0, "speed": 0.5 }
+        ]))
+        .unwrap();
+        assert_eq!(t.length_frames(), 180);
+        t.audio[0].at_s = 2.0 + 0.4 / 30.0;
+        assert_eq!(t.length_frames(), 181);
+        // Within the storyline, nothing changes.
+        t.audio[0].at_s = 0.0;
+        t.audio[0].other.clear();
+        t.other.clear();
+        assert_eq!(t.length_frames(), t.frames());
+    }
+
+    /// A picture in the storyline (the owner, 2026-12-17; the phone's `"kind": "picture"`): it takes a stretch of
+    /// the storyline as long as it shows, at no speed but 1; it isn't a clip, so it isn't checked against one, nor
+    /// read as one (`clip_keys`), and `missing` names it where the server hasn't the picture, as a picture
+    /// overlay's.
+    #[test]
+    fn a_picture_in_the_storyline_takes_its_stretch_and_is_no_clip() {
+        let t: Timeline = serde_json::from_value(serde_json::json!({
+            "id": "p1", "name": "x", "fps_num": 30, "items": [
+                { "key": "grey", "in_s": 0, "out_s": 2 },
+                { "kind": "picture", "key": "white", "in_s": 0, "out_s": 1, "speed": 4, "fade_in": 0.25 },
+                { "kind": "title", "key": "grey", "in_s": 1, "out_s": 2 }
+            ],
+            "audio": [{ "key": "s", "in_s": 0, "out_s": 1, "at_s": 0 }],
+            "overlays": [
+                { "kind": "picture", "key": "p", "out_s": 1 },
+                { "key": "v", "out_s": 1, "lane": -1 },
+                { "kind": "picture", "key": "white", "out_s": 1, "lane": 1 }
+            ]
+        }))
+        .unwrap();
+        let picture = &t.items[1];
+        assert!(picture.is_picture() && !t.items[0].is_picture() && !t.items[2].is_picture());
+        assert_eq!((picture.speed(), picture.duration()), (1.0, 1.0));
+        assert_eq!(picture.fades().fade_in, 0.25);
+        assert_eq!(t.starts(), [0.0, 2.0, 3.0]);
+        assert_eq!(t.frames(), 60 + 30 + 30);
+        assert_eq!(t.clip_keys(), ["grey", "s", "v"]);
+        assert_eq!(t.picture_keys(), ["white", "p"]);
+        assert_eq!(t.missing(|k| k != "white"), ["white"]);
+        assert_eq!(t.missing(|k| k == "grey" || k == "s"), ["white", "p", "v"]);
+        // Checked as a picture: no clip's length, only that it shows for a while.
+        let clips = |k: &str| (k == "grey" || k == "s").then_some(4.0);
+        assert!(t.validate(clips).is_ok());
+        let mut nothing = t.clone();
+        nothing.items[1].out_s = 0.0;
+        assert!(nothing.validate(clips).is_err());
+        // Kept as it came: `kind` among the item's own fields.
+        let back = serde_json::to_value(&t).unwrap();
+        assert_eq!(back["items"][1]["kind"], "picture");
+        assert_eq!(back["items"][1]["speed"], 4);
+        assert!(back["items"][0].get("kind").is_none());
+    }
+
     #[test]
     fn an_items_edit_is_its_clips_cut_by_it() {
         let clip = ClipEdit {
@@ -998,7 +1176,8 @@ mod tests {
     }
 
     /// The phone's separated sound: an item whose sound was separated is silence, a sound laid half a second in is
-    /// heard from there, and one running past the storyline's end is cut with it.
+    /// heard from there, and on past the storyline's end to its own, where the timeline ends (the owner,
+    /// 2026-12-17: nothing is cut at the storyline's end).
     #[test]
     fn separated_sound_is_mixed_where_it_is_laid() {
         use crate::media::{self, Colour};
@@ -1012,7 +1191,7 @@ mod tests {
         let plain = ClipEdit::default();
         let items = [Sound {
             path: &src,
-            clip: &clip,
+            clip: Some(&clip),
             edit: &plain,
             seconds: 1.0,
             silent: true,
@@ -1034,7 +1213,7 @@ mod tests {
             sound: &laid_at,
         }];
         let out = dir.path().join("sound.mp4");
-        run(&sound_args(&items, &laid, &out)).unwrap();
+        run(&sound_args(&items, &laid, 3.0, &out)).unwrap();
         let length: f64 = String::from_utf8_lossy(
             &std::process::Command::new(crate::ffmpeg::probe_program())
                 .args([
@@ -1054,8 +1233,8 @@ mod tests {
         .parse()
         .unwrap();
         assert!(
-            (length - 1.0).abs() < 0.06,
-            "as long as the storyline: {length} s"
+            (length - 3.0).abs() < 0.06,
+            "as long as the timeline, to the sound's end: {length} s"
         );
         // The mean level of a stretch, in dB.
         let level = |from: f64, to: f64| -> f64 {
@@ -1089,12 +1268,17 @@ mod tests {
             "heard once laid: {} dB",
             level(0.6, 0.95)
         );
+        assert!(
+            level(1.2, 2.9) > -50.0,
+            "heard past the storyline's end: {} dB",
+            level(1.2, 2.9)
+        );
         // Without it, the item's own sound (not separated) is heard from the start.
         let items = [Sound {
             silent: false,
             ..items.into_iter().next().unwrap()
         }];
-        run(&sound_args(&items, &[], &out)).unwrap();
+        run(&sound_args(&items, &[], 1.0, &out)).unwrap();
         assert!(level(0.05, 0.4) > -50.0);
     }
 
@@ -1484,7 +1668,7 @@ mod tests {
         };
         let sound = |edit, seconds, silent| Sound {
             path: &p,
-            clip: &clip,
+            clip: Some(&clip),
             edit,
             seconds,
             silent,
@@ -1563,8 +1747,8 @@ mod tests {
                 "/o.m4a",
             ],
         ];
-        assert_eq!(sound_args(&items, &laid, out), before[0]);
-        assert_eq!(sound_args(&items, &[], out), before[1]);
+        assert_eq!(sound_args(&items, &laid, 1.5, out), before[0]);
+        assert_eq!(sound_args(&items, &[], 1.5, out), before[1]);
     }
 
     /// The phone's `aClipsSpeedSetsItsLengthAndCutsStayInItsOwnSeconds`: a clip's length on the timeline is its cut
@@ -1789,7 +1973,7 @@ mod tests {
         let items = [
             Sound {
                 path: &src,
-                clip: &clip,
+                clip: Some(&clip),
                 edit: &whole,
                 seconds: 2.0,
                 silent: false,
@@ -1801,7 +1985,7 @@ mod tests {
             },
             Sound {
                 path: &src,
-                clip: &clip,
+                clip: Some(&clip),
                 edit: &whole,
                 seconds: 2.0,
                 silent: true,
@@ -1821,7 +2005,7 @@ mod tests {
             sound: &slow,
         }];
         let out = dir.path().join("sound.m4a");
-        let args = sound_args(&items, &laid, &out);
+        let args = sound_args(&items, &laid, 4.0, &out);
         assert!(
             args.iter()
                 .any(|a| a.contains("atempo=2.000000") && a.contains("atempo=0.500000"))

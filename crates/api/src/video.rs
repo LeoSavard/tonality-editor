@@ -1020,19 +1020,11 @@ pub mod device {
             }
         }
         let mut clips = std::collections::BTreeMap::new();
-        // The storyline's clips, the separated sounds' (`audio`) and the video overlays'.
-        let overlays = tonality_video::overlay::clips(&body.project);
-        let keys = body.project.items.iter().map(|i| &i.key);
-        for key in keys
-            .chain(body.project.audio.iter().map(|s| &s.key))
-            .chain(&overlays)
-        {
-            if clips.contains_key(key) {
-                continue;
-            }
+        // The storyline's clips (not its pictures), the separated sounds' (`audio`) and the video overlays'.
+        for key in body.project.clip_keys() {
             // One this server hasn't is named, with any others, by the export's own check.
-            if let Some(c) = clip_for(&app, key).await {
-                clips.insert(key.clone(), c);
+            if let Some(c) = clip_for(&app, &key).await {
+                clips.insert(key, c);
             }
         }
         // Clips the phone says are films of its takes filed here: each developed here first, in the same job, as an
@@ -1101,7 +1093,10 @@ pub mod device {
     /// encoded as here (`hevc` where the GPU encodes it); `transform`: a timeline's export places each picture by its
     /// item's `transform` and the timeline's `fill`, as the phone does; `overlays`: it lays the timeline's overlays
     /// over the storyline as the phone composes them (docs/VIDEO.md, "Overlays"); `speed` and `fades`: it plays each
-    /// clip at its speed and fades clips, sounds and overlays as the phone does (docs/VIDEO.md, "Speed and fades").
+    /// clip at its speed and fades clips, sounds and overlays as the phone does (docs/VIDEO.md, "Speed and fades");
+    /// `lanesBelow`: it lays overlays on lanes under the storyline (a negative `lane`) beneath it; `storylinePictures`:
+    /// it shows a picture in the storyline (an item's `"kind": "picture"`) for its stretch (docs/VIDEO.md, "Lanes
+    /// under the storyline" and "Pictures in the storyline").
     pub fn capabilities(app: &App) -> serde_json::Value {
         let _ = app;
         let codecs: Vec<Codec> = [Codec::Av1, Codec::Hevc]
@@ -1114,6 +1109,7 @@ pub mod device {
             "codecs": codecs, "transform": cfg!(feature = "video-editor"),
             "overlays": cfg!(feature = "video-editor"), "titles": cfg!(feature = "video-editor"),
             "speed": cfg!(feature = "video-editor"), "fades": cfg!(feature = "video-editor"),
+            "lanesBelow": cfg!(feature = "video-editor"), "storylinePictures": cfg!(feature = "video-editor"),
         })
     }
 }
