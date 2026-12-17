@@ -177,8 +177,11 @@ owner's call, and until then neither side changes to match the other.
   frame, then scaled, turned and moved by its transform (not fitted to the frame), at its opacity, its white the
   picture's white (HLG reference white). The presets: lower third ("Name\nWhat they do", 0.045, box, bold, leading;
   x −0.22, y 0.3), centred ("Title", 0.1, bold), caption ("Caption", 0.04, box; y 0.38), plain ("Text", 0.06).
-  History's word: "Title changed". The typeface is each side's own sans serif (the system font on the phone, the
-  web's sans serif in a browser, the export's own on the server): close, not identical. The web shows titles in its viewer; the server's
+  History's word: "Title changed". The typeface is Inter Display on the phone and the server alike (the owner,
+  2026-12-17: one open font everywhere); the web's viewer shows titles in its own sans serif until it loads the same
+  files. On the phone (the owner, 2026-12-17): the + menu has one "Text" entry ("Aa") adding plain text, its style
+  chosen afterwards (Edit clip → Style); a title restyled that hasn't been moved since its last style placed it takes
+  the new style's place (a lower third moves to the lower left). The web shows titles in its viewer; the server's
   export draws them in Inter Display, as the phone's renderer lays them out, and says so with `video.titles`. ios: `Cut/Title.swift`, `Export/TitleRenderer.swift`.
 - **A clip's speed and fades** (the owner, 2026-12-17; the phone's, tonalite-ios 06715d8). An item and a
   separated sound take `speed` (0.1 to 16, 1 where left out), `fade_in` and `fade_out` (seconds of the timeline, 0
@@ -222,9 +225,9 @@ owner's call, and until then neither side changes to match the other.
 - Merges on both the phone and the server.
 - A drive as the library, before merges.
 - SDR in an HDR timeline decided by an A/B, before the drive.
-- One open font for titles on every device. The server bundles Inter (OFL-1.1); the phone's licence rule allows only
-  MIT, Apache-2.0, BSD, ISC, Zlib and CC0, so whether to allow OFL for font files, or to choose a font both can take,
-  is with the owner.
+- One open font for titles on every device: settled, the owner allowing OFL-1.1 for font files only. Inter Display,
+  Regular and Bold 4.001, the same files on the phone and the server (`assets/fonts/`, its licence beside them), so
+  titles match but for rasterising.
 
 ## Open, for the owner
 
