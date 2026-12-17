@@ -424,7 +424,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	/** The video overlays showing at the playhead, low lane to high, each with where in its clip it is. */
 	const showing = $derived(
 		overlays
-			.filter((o) => o.kind !== 'picture' && at >= o.at_s && at < o.at_s + o.length && at < total && edits[o.key])
+			.filter((o) => o.kind !== 'picture' && o.kind !== 'title' && at >= o.at_s && at < o.at_s + o.length && at < total && edits[o.key])
 			.sort((a, b) => a.lane - b.lane)
 			.map((o) => ({ ...o, t: (o.in_s ?? 0) + (at - o.at_s) }))
 	);
@@ -439,7 +439,37 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		const size = aspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%';
 		return `aspect-ratio: ${aspect}; ${size}; opacity: ${o.opacity}; transform: translate(-50%, -50%) translate(${w.x * viewerWidth}px, ${(w.y * viewerWidth) / frameAspect}px) rotate(${w.rotation}deg) scale(${w.scale}); clip-path: inset(${pc(w.crop.top)}% ${pc(w.crop.right)}% ${pc(w.crop.bottom)}% ${pc(w.crop.left)}%)`;
 	}
+	/** The titles showing at the playhead, low lane to high. */
+	const titling = $derived(overlays.filter((o) => o.kind === 'title' && at >= o.at_s && at < o.at_s + o.length && at < total).sort((a, b) => a.lane - b.lane));
+	/** A title drawn as the phone's TitleRenderer draws it: at its own size (the font a share of the frame's height),
+	 *  wrapped at 0.9 of the frame's width less its padding, with its box, centred on the frame, then scaled, turned
+	 *  and moved by its transform, at its opacity. The typeface is the web's own sans serif, close to the phone's. */
+	function titleStyle(o: { title?: tl.Title; transform?: tl.Transform; opacity: number }): string {
+		const t = o.title ?? {};
+		const frameHeight = viewerWidth / frameAspect;
+		const font = Math.min(Math.max(t.size ?? 0.06, 0.01), 0.5) * frameHeight;
+		const pad = font * (t.box ? 0.45 : 0.15);
+		const w = tl.placed(o.transform);
+		const align = t.align === 'leading' ? 'left' : t.align === 'trailing' ? 'right' : 'center';
+		const colour = /^#[0-9a-f]{6}$/i.test(t.colour ?? '') ? t.colour : '#ffffff';
+		return [
+			`font-size: ${font}px`,
+			`line-height: 1.2`,
+			`padding: ${pad}px`,
+			`max-width: ${0.9 * viewerWidth}px`,
+			`color: ${colour}`,
+			`font-weight: ${t.bold ? 700 : 400}`,
+			`text-align: ${align}`,
+			t.box ? `background: rgb(0 0 0 / 0.55); border-radius: ${0.6 * pad}px` : '',
+			`opacity: ${o.opacity}`,
+			`transform: translate(-50%, -50%) translate(${w.x * viewerWidth}px, ${w.y * frameHeight}px) rotate(${w.rotation}deg) scale(${w.scale})`,
+			`clip-path: inset(${pc(w.crop.top)}% ${pc(w.crop.right)}% ${pc(w.crop.bottom)}% ${pc(w.crop.left)}%)`
+		]
+			.filter(Boolean)
+			.join('; ');
+	}
 	function overlayName(o: tl.Overlay): string {
+		if (o.kind === 'title') return `“${(o.title?.text ?? '').split('\n')[0] || 'Title'}”`;
 		if (o.kind === 'picture') return typeof o.from?.path === 'string' ? (o.from.path as string).split('/').pop()! : 'A picture';
 		return clips[o.key]?.name ?? 'A clip this server hasn’t';
 	}
@@ -472,7 +502,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	}
 	$effect(() => {
 		for (const s of timeline?.audio ?? []) knowSound(s.key);
-		for (const o of timeline?.overlays ?? []) if (o.kind !== 'picture') knowSound(o.key);
+		for (const o of timeline?.overlays ?? []) if (o.kind !== 'picture' && o.kind !== 'title') knowSound(o.key);
 	});
 	function level(key: string): string {
 		const e = edits[key]?.edit;
@@ -629,6 +659,10 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 					style={layer(o)}
 				/>
 			{/each}
+			<!-- The titles showing at the playhead, over the overlays below them. -->
+			{#each titling as o (o.id ?? `title-${o.at_s}`)}
+				<div class="pointer-events-none absolute top-1/2 left-1/2 w-max break-words whitespace-pre-wrap" style={titleStyle(o)}>{o.title?.text ?? ''}</div>
+			{/each}
 		</div>
 
 		<!-- Undo and redo at the start, History at the end, as the iPhone app's video editor has them (docs/UI.md). -->
@@ -682,7 +716,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 				<ol class="mt-3 space-y-2">
 					{#each overlays as o, i (i)}
 						<li class="rounded-card bg-panel p-2 text-sm">
-							<span class="block truncate">{overlayName(o)}{o.kind === 'picture' ? ' · picture' : ''}</span>
+							<span class="block truncate">{overlayName(o)}{o.kind === 'picture' ? ' · picture' : o.kind === 'title' ? ' · title' : ''}</span>
 							<span class="block text-xs text-muted tabular-nums">
 								{#if o.at_s >= total}
 									after the storyline's end, not shown

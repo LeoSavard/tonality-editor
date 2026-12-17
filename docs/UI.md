@@ -167,6 +167,19 @@ owner's call, and until then neither side changes to match the other.
   "Overlay’s opacity"; two devices' changes put together overlay by overlay (`overlays/<id>/<field>`). The web shows
   the lanes, highest at the top, and the videos over the storyline in its viewer; laying and moving them there is to
   come. ios: `Cut/Overlay.swift`, `Export/StorylineComposition.swift`.
+- **Titles** (the owner, 2026-12-16: ready-made styles first, then plain text, each style an object moved on the
+  canvas; the phone's, tonalite-ios 3437bb1). An overlay of `kind: "title"`, its `key` `title` (no clip's, never
+  missing), with `title: { text, style, size, colour, box, bold, align }`: `text` its words (`\n` between lines);
+  `style` the preset it was made from (`lower-third`, `centred`, `caption`, `plain`), naming it only; `size` the
+  font a share of the frame's height (0.06); `colour` `#rrggbb` (white); `box` black at 55 % behind the words, its
+  corners rounded by 0.6 × the padding; `bold`; `align` leading, centre or trailing (centre). Drawn at its own size,
+  wrapped at 0.9 of the frame's width less its padding (0.45 × the font with a box, 0.15 without), centred on the
+  frame, then scaled, turned and moved by its transform (not fitted to the frame), at its opacity, its white the
+  picture's white (HLG reference white). The presets: lower third ("Name\nWhat they do", 0.045, box, bold, leading;
+  x −0.22, y 0.3), centred ("Title", 0.1, bold), caption ("Caption", 0.04, box; y 0.38), plain ("Text", 0.06).
+  History's word: "Title changed". The typeface is each side's own sans serif (the system font on the phone, IBM
+  Plex Sans on the web and the server): close, not identical. The web shows titles in its viewer; the server's
+  export draws them once `video.titles` says so. ios: `Cut/Title.swift`, `Export/TitleRenderer.swift`.
 - **A timeline's first version** is the timeline as it was made: settings chosen before its first clip (the name,
   the frame, the rate) go into it, so opening it never brings back a frame chosen against, and opening a version adds
   no step (the owner's report, 2026-12-16; the phone's tree and the server's history alike).
