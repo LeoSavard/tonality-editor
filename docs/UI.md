@@ -190,6 +190,22 @@ owner's call, and until then neither side changes to match the other.
   they would overlap: a storyline clip from and to black, an overlay or a title in opacity, a sound in level. History's
   words: "Clip 2 at 2×", "Fades". The web's timeline page plays each clip at its speed and shows its fades in its
   viewer; the server's export says `video.speed` and `video.fades` once it renders them. ios: `Cut/Project.swift`.
+- **Clips around the storyline** (the owner, 2026-12-17; the phone's, tonalite-ios 114fb1b):
+  - **The timeline runs to its last frame**, whatever holds it: the storyline's end, an overlay's or a separated
+    sound's. Nothing is cut at the storyline's end any more (this replaces "overlays are cut at the storyline's end"
+    and the sound mixed only as long as the storyline): what goes on past it plays over black.
+  - **Lanes under the storyline:** an overlay's `lane` may be negative, −1 just under the storyline, −2 under that.
+    Per stretch the stack is the lanes below (farthest first), the storyline, then the lanes over it (0 up); a lane
+    below shows wherever the storyline doesn't cover (a gap, past its end, a clip cropped, scaled down or faded). No
+    overlaps on a lane; lanes close up toward the storyline on both sides.
+  - **Pictures in the storyline:** an item may be `"kind": "picture"` (its key the picture's content key, `in_s` 0,
+    `out_s` how long it shows, `speed` always 1): a stretch of the storyline showing the still, placed by its
+    transform, with its fades, silent.
+  - On the phone: a storyline clip held and dropped over or under the storyline goes onto a lane there, at its time;
+    a lane's clip or picture dropped on the storyline goes in among its clips; where the rows don't fill the timeline
+    the storyline sits in the middle, leaving room to drop onto new lanes above and below. The web's timeline page
+    shows the lanes above and below the storyline, the storyline's pictures, and the timeline to its last frame; the
+    server's export says `video.lanesBelow` and `video.storylinePictures` once it composes them.
 - **A timeline's first version** is the timeline as it was made: settings chosen before its first clip (the name,
   the frame, the rate) go into it, so opening it never brings back a frame chosen against, and opening a version adds
   no step (the owner's report, 2026-12-16; the phone's tree and the server's history alike).

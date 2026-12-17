@@ -13,7 +13,7 @@ type Grade = Record<string, unknown>;
 /** `id`: the item's own, made when it is (a UUID) and kept through its edits, so two saves are put together item by
  *  item (docs/VIDEO.md, "A timeline's history"). `sound_apart`: its sound was separated into the timeline's `audio`,
  *  and its picture plays silent. */
-export type Item = { id?: string; key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean; transform?: Transform; speed?: number; fade_in?: number; fade_out?: number };
+export type Item = { id?: string; kind?: 'picture'; from?: Record<string, unknown>; key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean; transform?: Transform; speed?: number; fade_in?: number; fade_out?: number };
 
 /** Where an item's picture sits in the frame, the phone's (docs/UI.md, "Clip geometry"; `Cut/Transform.swift`): its
  *  centre moved (`x`, `y`, fractions of the frame, right and down), its size (`scale`, 1 as the timeline fits or fills
@@ -68,7 +68,7 @@ export const fps = (t: Timeline) => t.fps_num / Math.max(t.fps_den, 1);
 /** One frame of the timeline, seconds: the shortest a cut may be. */
 export const frame = (t: Timeline) => Math.max(t.fps_den, 1) / Math.max(t.fps_num, 1);
 /** An item's speed, the phone's (0.1 to 16; 1 where left out): its cut plays that much faster. */
-export const speedOf = (it: { speed?: number }) => Math.min(Math.max(it.speed ?? 1, 0.1), 16);
+export const speedOf = (it: { speed?: number; kind?: string }) => (it.kind === 'picture' ? 1 : Math.min(Math.max(it.speed ?? 1, 0.1), 16));
 /** An item's length on the timeline: its cut at its speed. */
 export const length = (it: Item) => Math.max(0, it.out_s - it.in_s) / speedOf(it);
 /** How much of a layer shows `t` seconds into a stretch `length` long that fades in and out (the phone's `faded`):
@@ -81,7 +81,16 @@ export function faded(t: number, length: number, fadeIn = 0, fadeOut = 0): numbe
 	if (b > 0) k = Math.min(k, (length - t) / b);
 	return Math.min(Math.max(k, 0), 1);
 }
-export const duration = (t: Timeline) => t.items.reduce((s, it) => s + length(it), 0);
+/** The storyline's length: its items one after another. */
+export const storyline = (t: Timeline) => t.items.reduce((s, it) => s + length(it), 0);
+/** The timeline's length, from its first frame to its last, whatever holds it (the owner, 2026-12-17): the storyline,
+ *  an overlay or a separated sound going on past it, over black. */
+export function duration(t: Timeline): number {
+	const ends = [storyline(t)];
+	for (const o of t.overlays ?? []) ends.push((o.at_s ?? 0) + Math.max(0, o.out_s - (o.in_s ?? 0)));
+	for (const s of t.audio ?? []) ends.push(s.at_s + Math.max(0, s.out_s - s.in_s) / speedOf(s));
+	return Math.max(...ends);
+}
 
 /** Where each item starts on the storyline, seconds. */
 export function starts(t: Timeline): number[] {
