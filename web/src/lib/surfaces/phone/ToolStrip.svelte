@@ -10,12 +10,13 @@ the photo the screen. Upright it is a row; on its side, a column at the screen's
 	import { subtitle } from '$lib/editor/catalog';
 	import type { Editor } from '$lib/editor/editor.svelte';
 
-	let { ed, vertical = false }: { ed: Editor; vertical?: boolean } = $props();
+	/** `left`: on its side, the column is at the left edge (Settings → Hand), clear of the notch's inset there. */
+	let { ed, vertical = false, left = false }: { ed: Editor; vertical?: boolean; left?: boolean } = $props();
 	const current = $derived(ed.groupOf(ed.section));
 </script>
 
 <nav
-	class="flex shrink-0 bg-strip [scrollbar-width:none] {vertical ? 'flex-col touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain pr-[env(safe-area-inset-right)]' : 'touch-pan-x overflow-x-auto overflow-y-hidden overscroll-contain pb-[env(safe-area-inset-bottom)]'}"
+	class="flex shrink-0 bg-strip [scrollbar-width:none] {vertical ? `flex-col touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain ${left ? 'pl-[env(safe-area-inset-left)]' : 'pr-[env(safe-area-inset-right)]'}` : 'touch-pan-x overflow-x-auto overflow-y-hidden overscroll-contain pb-[env(safe-area-inset-bottom)]'}"
 	aria-label="Tools"
 	data-fade={vertical ? 'vertical' : undefined}
 	{@attach fade}
