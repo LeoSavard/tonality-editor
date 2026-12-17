@@ -136,6 +136,18 @@ owner's call, and until then neither side changes to match the other.
 
   The web has the storyline as a list, a strip of the clips, and the separated sound in lanes below
   (`routes/videos/timelines/[id]`). **Open 6:** how far the web goes towards the phone's tracks layout.
+- **Clip geometry** (the owner, 2026-12-16). Position, size, rotation and crop belong to each use of a clip in a
+  timeline, not to the clip's own edit: an item's `transform` (`{ x, y, scale, rotation, crop: { left, top, right,
+  bottom } }`, left out where it moves nothing; VIDEO.md, "Timelines"). Overlays (videos, pictures, titles) will go on
+  free lanes above the storyline, as the separated sounds do below it, with box selection: hold a blank space and drag
+  to choose every clip of a lane the box covers. The transform comes first, then overlays; the phone first, the
+  server's export and the web after (the phone proposes the overlays' timeline format before writing it). History's
+  words: "Clip 2 placed", "Clip 2 cropped", "Clip 2 reset in the frame"; a clash on it reads "Where clip 2 sits in
+  the frame". The web's timeline page shows each picture where its transform puts it; editing it there is to come.
+  ios: `Cut/Transform.swift`, `App/Tonalite/TransformOverlay.swift`.
+- **A timeline's first version** is the timeline as it was made: settings chosen before its first clip (the name,
+  the frame, the rate) go into it, so opening it never brings back a frame chosen against, and opening a version adds
+  no step (the owner's report, 2026-12-16; the phone's tree and the server's history alike).
 - **Separated sound.** Both use the shape agreed with the server: an item's `sound_apart`, and the timeline's
   `audio`. On the phone, the same button separates a clip's sound and brings it back. VIDEO.md "Timelines".
 - **A clip the server hasn't.** Every timeline is shared (the owner). The phone shows "On your server · N clips not

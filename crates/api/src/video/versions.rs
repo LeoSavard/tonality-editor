@@ -47,6 +47,10 @@ pub struct Node {
     /// Dotted paths the parent had and this version doesn't.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<String>,
+    /// The first version only, once settings chosen before the first clip went into it: the timeline as it was made,
+    /// what another session's save from it was made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made: Option<Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -525,6 +529,7 @@ impl Versions {
                 session: None,
                 delta: content.clone(),
                 removed: Vec::new(),
+                made: None,
             }],
         }
     }
@@ -576,8 +581,37 @@ impl Versions {
             session: session.map(String::from),
             delta,
             removed,
+            made: None,
         });
         Some(id)
+    }
+
+    /// The first version's settings taken from one session (`Node::made`) made a version of their own, after the
+    /// timeline as it was made, where another `session` saves from it.
+    fn split_first(&mut self, session: Option<&str>, now: u64) {
+        let Some(root) = self.node(ORIGINAL).cloned() else {
+            return;
+        };
+        let (Some(made), Some(by)) = (root.made.clone(), root.session.clone()) else {
+            return;
+        };
+        if session == Some(by.as_str()) {
+            return;
+        }
+        let taken = root.delta.clone();
+        let n = self.node_mut(ORIGINAL).expect("the first version");
+        (n.delta, n.made, n.session) = (made, None, None);
+        if let Some(id) = self.push(ORIGINAL, &taken, Some(&by), now) {
+            if self.head == ORIGINAL {
+                self.head = id.clone();
+            }
+            // The first version's children are made from it as it was: they hang from the settings' version.
+            for n in self.nodes.iter_mut() {
+                if n.parent.as_deref() == Some(ORIGINAL) && n.id != id {
+                    n.parent = Some(id.clone());
+                }
+            }
+        }
     }
 
     /// Record `content` as saved from version `base` (the head where `None`) by `session`, each of its items and
@@ -590,6 +624,12 @@ impl Versions {
         now: u64,
     ) -> Option<Saved> {
         let base = base.unwrap_or(&self.head).to_string();
+        // Another session's save from a first version that took one session's settings: made from the timeline as
+        // it was made, so those settings become a version of their own first, and the save is put together with
+        // them.
+        if base == ORIGINAL {
+            self.split_first(session, now);
+        }
         // The lists sent with an id on every entry: those put together entry by entry where both sides changed them.
         let identified_lists: Vec<&str> = LISTS
             .iter()
@@ -624,6 +664,28 @@ impl Versions {
             return self.merge_in(content, &base, &identified_lists, session, now);
         }
         let head = self.node(&self.head)?.clone();
+        // Settings chosen before the first clip (the name, the frame, the rate) are the timeline as it was made: they
+        // go into the first version, so opening it never brings back a frame chosen against (the phone's rule, the
+        // owner's report of 2026-12-16).
+        let empty = |c: &Value| LISTS.iter().all(|(key, _)| list(c, key).is_empty());
+        // One editing session's only: another session's save from the first version was made from it as it was, and
+        // is kept as a version of its own.
+        if head.parent.is_none()
+            && head.label.is_none()
+            && session.is_some()
+            && (head.session.is_none() || head.session.as_deref() == session)
+            && !self.has_children(&head.id)
+            && empty(&self.content_of(&head.id)?)
+            && empty(content)
+        {
+            let n = self.node_mut(&head.id).expect("the head");
+            if n.made.is_none() {
+                n.made = Some(n.delta.clone());
+            }
+            (n.delta, n.removed) = (content.clone(), Vec::new());
+            n.session = session.map(String::from);
+            return Some(plain(head.id));
+        }
         let amend = head.parent.is_some()
             && session.is_some()
             && head.session.as_deref() == session
@@ -923,6 +985,27 @@ mod tests {
             }
         }
         v
+    }
+
+    #[test]
+    fn settings_before_the_first_clip_are_the_first_version() {
+        let mut v = Versions::begin(&tl("A", &[]), 0);
+        let mut upright = tl("Trip", &[]);
+        upright["width"] = 1080.into();
+        let s = v.save(&upright, None, Some("tab"), 1_000).unwrap();
+        assert_eq!(
+            (s.head.as_str(), v.nodes.len()),
+            (ORIGINAL, 1),
+            "no step of its own"
+        );
+        assert_eq!(plain(v.content_of(ORIGINAL).unwrap()), upright);
+        // The first clip is a version after it; opening the first brings back the frame chosen, adding nothing.
+        let mut with = tl("Trip", &["x"]);
+        with["width"] = 1080.into();
+        let c = v.save(&with, None, Some("tab"), 2_000).unwrap();
+        assert_ne!(c.head, ORIGINAL);
+        assert_eq!(plain(v.checkout(ORIGINAL).unwrap())["width"], 1080);
+        assert_eq!(v.nodes.len(), 2);
     }
 
     #[test]
@@ -1371,9 +1454,13 @@ mod tests {
         let stale = v
             .save(&tl("A", &[]), Some(ORIGINAL), Some("tab"), 2)
             .unwrap();
-        assert_eq!(v.head, renamed.head);
+        // The rename went into the first version (nothing in the timeline yet); the tab's save, made from the
+        // timeline as it was made, takes it out into a version of its own, which stays current.
+        assert_eq!(renamed.head, ORIGINAL);
+        assert_ne!(v.head, ORIGINAL);
         assert_eq!(v.content_of(&v.head).unwrap(), tl("B", &[]));
-        assert_eq!(stale.merged.unwrap().node, renamed.head);
+        assert_eq!(v.content_of(ORIGINAL).unwrap(), tl("A", &[]));
+        assert_eq!(stale.merged.unwrap().node, v.head);
     }
 
     #[test]

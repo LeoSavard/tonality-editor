@@ -744,10 +744,22 @@ mod version_tests {
         if_match: Option<&str>,
         body: Option<serde_json::Value>,
     ) -> (StatusCode, Option<String>, serde_json::Value) {
+        call_as(r, "test", method, uri, if_match, body).await
+    }
+
+    /// `call`, from editing session `session` (a tab of its own).
+    async fn call_as(
+        r: &Router,
+        session: &str,
+        method: &str,
+        uri: &str,
+        if_match: Option<&str>,
+        body: Option<serde_json::Value>,
+    ) -> (StatusCode, Option<String>, serde_json::Value) {
         let mut req = Request::builder()
             .method(method)
             .uri(uri)
-            .header("x-tonality-session", "test");
+            .header("x-tonality-session", session);
         if let Some(m) = if_match {
             req = req.header(header::IF_MATCH, format!("\"{m}\""));
         }
@@ -805,23 +817,27 @@ mod version_tests {
         // One tab renames it; another, from the same version, makes it 1080p: both.
         let mut renamed = got["timeline"].clone();
         renamed["name"] = json!("Summer");
-        let (s, _, one_tab) = call(&r, "PUT", &at, Some(&first), Some(renamed)).await;
+        let (s, _, one_tab) = call_as(&r, "tab-1", "PUT", &at, Some(&first), Some(renamed)).await;
         assert_eq!(s, StatusCode::OK);
         let mut smaller = got["timeline"].clone();
         (smaller["width"], smaller["height"]) = (json!(1920), json!(1080));
-        let (_, etag, two_tab) = call(&r, "PUT", &at, Some(&first), Some(smaller.clone())).await;
+        let (_, etag, two_tab) =
+            call_as(&r, "tab-2", "PUT", &at, Some(&first), Some(smaller.clone())).await;
         assert_eq!(
             (&two_tab["name"], &two_tab["width"]),
             (&json!("Summer"), &json!(1920)),
             "{two_tab}"
         );
-        assert_eq!(two_tab["merged"]["from"][0], one_tab["head"]);
+        // The rename, before any clip, went into the first version; the other tab's save, made from it as it was
+        // made, takes it out into a version of its own and is put together with it.
+        assert_eq!(one_tab["head"], first);
+        assert_ne!(two_tab["merged"]["from"][0], json!(first));
         assert_eq!(etag.as_deref(), two_tab["head"].as_str());
 
         // A third, from the first version, renames it otherwise: kept apart, the clash said.
         let mut other = got["timeline"].clone();
         other["name"] = json!("Winter");
-        let (_, _, three) = call(&r, "PUT", &at, Some(&first), Some(other)).await;
+        let (_, _, three) = call_as(&r, "tab-3", "PUT", &at, Some(&first), Some(other)).await;
         assert_eq!(three["forked"], true);
         assert_eq!(three["conflict"]["settings"][0]["path"], "name");
         assert_eq!(three["conflict"]["settings"][0]["theirs"], "Summer");

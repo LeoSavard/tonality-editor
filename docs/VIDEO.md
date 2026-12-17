@@ -327,6 +327,12 @@ its versions, one record of the store beside it (`video-timeline-versions`, by p
     "session": "<X-Tonality-Session>", "summary": "Clip 1 trimmed", "name": "Walk", "width": 3840,
     "height": 2160, "fps": 60.0, "items": 3, "duration": 12.5 }
   ```
+- **The first version is the timeline as it was made:** a save made from it while the timeline has no clip and no
+  separated sound yet (its name, frame or rate chosen) goes into it rather than making a version of its own, so
+  opening it never brings back a frame chosen against (as the phone's tree does, the owner's report of 2026-12-16).
+  One editing session's only: another session's save from it was made from the timeline as it was made, kept in the
+  node (`made`), so the first session's settings become a version of their own first and the two are put together.
+  Opening a version (`…/history/checkout`) adds no version.
 - **Deleting later versions** (as a photo's "Delete later versions…"): `DELETE …/history/{node}/after` deletes
   every version after `node`, on every branch: its descendants, a merge going where its `parent` does (a merge kept
   whose other side went no longer names it in `merged`), named ones with them. `node` is made current and the
