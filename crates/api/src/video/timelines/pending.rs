@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-//! A shared timeline's clips that wait on a develop (module `devices`, docs/VIDEO.md, "Timelines"): an item or a
-//! separated sound whose clip this server doesn't hold, where the device says the clip is its own film of a take it
+//! A shared timeline's clips that wait on a develop (module `devices`, docs/VIDEO.md, "Timelines"): an item, a
+//! separated sound or a video overlay whose clip this server doesn't hold, where the device says the clip is its own film of a take it
 //! has sent here (`from.take`, a folder of the videos folder with its `mosaic.json`). `GET` names them as `pending`;
 //! an export develops each such take here first, or takes the film of it developed here before, then exports with the
 //! server's film in place of the device's, all in one job. The timeline kept is not changed.
@@ -18,6 +18,7 @@ use serde_json::json;
 use tonality_video::edit::ClipEdit;
 use tonality_video::ffmpeg::Codec;
 use tonality_video::media::Clip;
+use tonality_video::overlay::{self, Kind, Overlay};
 use tonality_video::timeline::Timeline;
 
 use super::super::takes::{self, Size};
@@ -62,14 +63,21 @@ fn from_take(other: &serde_json::Map<String, serde_json::Value>) -> Option<FromT
     serde_json::from_value(other.get("from")?.get("take")?.clone()).ok()
 }
 
-/// Of the clips `missing` names, those whose item or sound says they are films of a take filed here, each once, in
-/// the timeline's order.
+/// Of the clips `missing` names, those whose item, sound or video overlay says they are films of a take filed here,
+/// each once, in the timeline's order.
 pub(crate) fn find(app: &App, t: &Timeline, missing: &[String]) -> Vec<Pending> {
+    let overlays = overlay::of(t);
     let named = t
         .items
         .iter()
         .map(|i| (&i.key, &i.other))
-        .chain(t.audio.iter().map(|s| (&s.key, &s.other)));
+        .chain(t.audio.iter().map(|s| (&s.key, &s.other)))
+        .chain(
+            overlays
+                .iter()
+                .filter(|o| o.kind == Kind::Video)
+                .map(|o| (&o.key, &o.other)),
+        );
     let mut out: Vec<Pending> = Vec::new();
     for (key, other) in named {
         if !missing.contains(key) || out.iter().any(|p| &p.key == key) {
@@ -317,20 +325,48 @@ fn put_in(
         let Some(film) = films.get(key.as_str()) else {
             continue;
         };
-        let Some(fitted) = fit(in_s, *out_s, film) else {
-            let named = pending
-                .iter()
-                .find(|p| &p.key == key)
-                .map_or_else(|| format!("The clip {key}"), Pending::named);
-            return Err(format!(
-                "{named}, developed here, is {:.3} s long: the timeline cuts it from {in_s:.3} s to {:.3} s.",
-                film.duration, *out_s
-            ));
-        };
-        *out_s = fitted;
+        *out_s = refit(key, in_s, *out_s, film, pending)?;
         *key = film.key.clone();
     }
+    // The video overlays, kept as the device wrote them in the timeline's `overlays`.
+    if let Some(list) = t
+        .other
+        .get_mut("overlays")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for v in list {
+            let Ok(o) = serde_json::from_value::<Overlay>(v.clone()) else {
+                continue;
+            };
+            let Some(film) = films.get(&o.key).filter(|_| o.kind == Kind::Video) else {
+                continue;
+            };
+            v["out_s"] = json!(refit(&o.key, o.in_s, o.out_s, film, pending)?);
+            v["key"] = json!(film.key);
+        }
+    }
     Ok(())
+}
+
+/// A cut of the device's `key` from `in_s` to `out_s`, its out on `film` (`fit`); or the sentence saying it lies
+/// past the film.
+fn refit(
+    key: &str,
+    in_s: f64,
+    out_s: f64,
+    film: &Clip,
+    pending: &[Pending],
+) -> Result<f64, String> {
+    fit(in_s, out_s, film).ok_or_else(|| {
+        let named = pending
+            .iter()
+            .find(|p| p.key == key)
+            .map_or_else(|| format!("The clip {key}"), Pending::named);
+        format!(
+            "{named}, developed here, is {:.3} s long: the timeline cuts it from {in_s:.3} s to {out_s:.3} s.",
+            film.duration
+        )
+    })
 }
 
 /// A cut's out on `film`: as it is within the film, its end where it passes it by up to two frames (or the 0.05 s a
@@ -400,6 +436,25 @@ mod tests {
             "a clip here is left as it is"
         );
         assert_eq!(ok.audio[0].key, "a".repeat(40));
+        // A video overlay of the device's film too, as it lies in the timeline's own field; a picture never.
+        let mut over = t.clone();
+        over.other.insert(
+            "overlays".into(),
+            json!([
+                { "id": "o1", "key": phone, "in_s": 0.2, "out_s": 0.82, "at_s": 0.5, "lane": 0,
+                  "transform": { "scale": 0.5 } },
+                { "id": "o2", "kind": "picture", "key": phone, "out_s": 2.0 },
+            ]),
+        );
+        let mut past = over.clone();
+        put_in(&mut over, &films, &[]).unwrap();
+        let o = overlay::of(&over);
+        assert_eq!((o[0].key.as_str(), o[0].out_s), (&*"a".repeat(40), 0.8));
+        assert_eq!(o[0].transform().scale, 0.5, "the rest kept as it came");
+        assert_eq!((o[1].key.as_str(), o[1].out_s), (phone.as_str(), 2.0));
+        past.other.get_mut("overlays").unwrap()[0]["out_s"] = json!(3.0);
+        let why = put_in(&mut past, &films, &[]).unwrap_err();
+        assert!(why.contains("3.000 s"), "{why}");
         let mut long = t.clone();
         long.items[0].out_s = 2.0;
         let why = put_in(&mut long, &films, &[]).unwrap_err();
@@ -599,5 +654,76 @@ mod tests {
             "the timeline kept is the device's"
         );
         assert_eq!(got["pending"], json!([phone]));
+
+        // A video overlay of the device's film: pending as an item is, and sent to the worker with the server's film,
+        // the clip's edit, and where and how it lies.
+        shared["items"][0]["out_s"] = json!(1.0);
+        shared["overlays"] = json!([{ "id": "o1", "key": phone, "in_s": 0.25, "out_s": 0.75, "at_s": 0.5, "lane": 0,
+            "opacity": 0.5, "transform": { "scale": 0.5 }, "from": from }]);
+        let (s, _) = call("PUT", &at, Some(shared.clone())).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, started) = call(
+            "POST",
+            &format!("{at}/export"),
+            Some(json!({ "edits": { phone.clone(): { "volumeDb": -6.0 } } })),
+        )
+        .await;
+        let (kind, data) = ended(started["jobId"].as_str().unwrap().into()).await;
+        assert_eq!(kind, "failed");
+        assert!(
+            data["message"]
+                .as_str()
+                .unwrap()
+                .contains("/v1/video/timeline")
+        );
+        let last = sent.lock().unwrap().last().cloned().unwrap();
+        let o = &last["overlays"][0];
+        let film_key = &last["clips"][0]["clip"]["key"];
+        assert_ne!(film_key, &json!(phone));
+        assert_eq!((&o["key"], &o["clip"]["key"]), (film_key, film_key), "{o}");
+        assert_eq!(
+            (
+                &o["kind"],
+                &o["in_s"],
+                &o["at_s"],
+                &o["lane"],
+                &o["opacity"]
+            ),
+            (
+                &json!("video"),
+                &json!(0.25),
+                &json!(0.5),
+                &json!(0),
+                &json!(0.5)
+            )
+        );
+        assert_eq!(o["transform"]["scale"], 0.5);
+        assert_eq!(
+            o["edit"]["volumeDb"], -6.0,
+            "the device's own edit of its film"
+        );
+        assert!(
+            o["path"].as_str().unwrap().ends_with("developed-half.mp4"),
+            "{o}"
+        );
+
+        // A picture over it: never here yet, so missing, and the export refused naming it.
+        let picture = "c".repeat(40);
+        shared["overlays"].as_array_mut().unwrap().push(
+            json!({ "id": "o2", "kind": "picture", "key": picture, "out_s": 2.0, "lane": 1 }),
+        );
+        let (s, _) = call("PUT", &at, Some(shared.clone())).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, got) = call("GET", &at, None).await;
+        assert_eq!(got["missing"], json!([picture]));
+        assert_eq!(got["pending"], json!([phone]));
+        let (s, why) = call("POST", &format!("{at}/export"), None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        assert_eq!(
+            why,
+            json!(format!(
+                "This server hasn't the clips {picture}: send them from the device that holds them."
+            ))
+        );
     }
 }

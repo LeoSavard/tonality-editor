@@ -21,6 +21,7 @@ use serde_json::json;
 use tonality_video::edit::ClipEdit;
 use tonality_video::ffmpeg::Codec;
 use tonality_video::media::Clip;
+use tonality_video::overlay;
 use tonality_video::timeline::{Timeline, is_id};
 
 use super::Started;
@@ -152,14 +153,16 @@ pub async fn create(State(app): State<Arc<App>>, Json(body): Json<CreateBody>) -
     }
 }
 
-/// The clips a timeline names, by key, each once.
+/// The clips a timeline names (its items', its sounds' and its video overlays'), by key, each once.
 async fn clips_of(app: &Arc<App>, t: &Timeline) -> BTreeMap<String, Clip> {
     let mut out = BTreeMap::new();
+    let overlays = overlay::clips(t);
     let keys = t
         .items
         .iter()
         .map(|i| &i.key)
-        .chain(t.audio.iter().map(|s| &s.key));
+        .chain(t.audio.iter().map(|s| &s.key))
+        .chain(&overlays);
     for key in keys {
         if !out.contains_key(key)
             && let Some(c) = super::clip_for(app, key).await
@@ -690,9 +693,38 @@ fn prepare(
             json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip) })
         })
         .collect();
-    Ok(json!({
+    // Each overlay (left out where there are none): where and how it lies, with a video's clip and the clip's own
+    // edit (its grade, turn, steadying, level and mute), which the worker cuts by the overlay's in and out.
+    let mut overlays = Vec::new();
+    for (i, o) in overlay::of(t).iter().enumerate() {
+        // TODO(pictures): a picture's file, once the server receives pictures; until then none is here.
+        if o.kind == overlay::Kind::Picture {
+            return Err(not_here(std::slice::from_ref(&o.key)));
+        }
+        let Some(clip) = clips.get(&o.key) else {
+            return Err(not_here(std::slice::from_ref(&o.key)));
+        };
+        if !super::renderable(clip) {
+            let (status, why) = super::unrenderable(clip);
+            return Err((status, format!("{}: {why}", clip.name)));
+        }
+        if let Err(e) = o.check(i, Some(clip.duration)) {
+            return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")));
+        }
+        let edit = edits.get(&o.key).cloned().unwrap_or_default();
+        overlays.push(json!({
+            "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip),
+            "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s, "lane": o.lane,
+            "opacity": o.opacity(), "transform": o.transform(),
+        }));
+    }
+    let mut body = json!({
         "fileName": file_name(t, codec), "codec": codec, "timeline": t, "clips": sent, "audio": audio,
-    }))
+    });
+    if !overlays.is_empty() {
+        body["overlays"] = json!(overlays);
+    }
+    Ok(body)
 }
 
 /// The worker's export of `body` (as `prepare` makes it) in `job`, its progress from `from` of the job's on, then

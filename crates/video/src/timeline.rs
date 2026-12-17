@@ -189,14 +189,17 @@ impl Timeline {
         self.check(duration_of, true)
     }
 
-    /// The clips the timeline names (its items' and its sounds'), each once, that `held` says aren't here.
+    /// The clips the timeline names (its items', its sounds' and its overlays': a video's clip, a picture's key),
+    /// each once, that `held` says aren't here.
     pub fn missing(&self, held: impl Fn(&str) -> bool) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
+        let overlays = crate::overlay::of(self);
         for key in self
             .items
             .iter()
             .map(|i| &i.key)
             .chain(self.audio.iter().map(|s| &s.key))
+            .chain(overlays.iter().map(|o| &o.key))
         {
             if !held(key) && !out.contains(key) {
                 out.push(key.clone());
