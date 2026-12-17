@@ -711,10 +711,13 @@ fn prepare(
             if let Err(e) = o.check(i, None) {
                 return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")));
             }
-            overlays.push(json!({
-                "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s, "lane": o.lane,
-                "opacity": o.opacity(), "transform": o.transform(), "title": title,
-            }));
+            overlays.push(with_fades(
+                json!({
+                    "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s, "lane": o.lane,
+                    "opacity": o.opacity(), "transform": o.transform(), "title": title,
+                }),
+                o,
+            ));
             continue;
         }
         if o.kind == overlay::Kind::Picture {
@@ -724,10 +727,13 @@ fn prepare(
             if let Err(e) = o.check(i, None) {
                 return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")));
             }
-            overlays.push(json!({
-                "path": path, "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
-                "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(),
-            }));
+            overlays.push(with_fades(
+                json!({
+                    "path": path, "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
+                    "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(),
+                }),
+                o,
+            ));
             continue;
         }
         let Some(clip) = clips.get(&o.key) else {
@@ -741,11 +747,14 @@ fn prepare(
             return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")));
         }
         let edit = edits.get(&o.key).cloned().unwrap_or_default();
-        overlays.push(json!({
-            "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip),
-            "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s, "lane": o.lane,
-            "opacity": o.opacity(), "transform": o.transform(),
-        }));
+        overlays.push(with_fades(
+            json!({
+                "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip),
+                "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s, "lane": o.lane,
+                "opacity": o.opacity(), "transform": o.transform(),
+            }),
+            o,
+        ));
     }
     let mut body = json!({
         "fileName": file_name(t, codec), "codec": codec, "timeline": t, "clips": sent, "audio": audio,
@@ -754,6 +763,20 @@ fn prepare(
         body["overlays"] = json!(overlays);
     }
     Ok(body)
+}
+
+/// What the worker is sent of an overlay, with its fades (`fade_in`, `fade_out`, as the phone read them: none below
+/// 0) where it has some; as it was where it has none. A storyline item's speed and fades and a separated sound's go
+/// with the timeline itself, sent whole.
+fn with_fades(mut sent: serde_json::Value, o: &overlay::Overlay) -> serde_json::Value {
+    let f = o.fades();
+    if f.fade_in > 0.0 {
+        sent["fade_in"] = json!(f.fade_in);
+    }
+    if f.fade_out > 0.0 {
+        sent["fade_out"] = json!(f.fade_out);
+    }
+    sent
 }
 
 /// The worker's export of `body` (as `prepare` makes it) in `job`, its progress from `from` of the job's on, then
@@ -902,10 +925,12 @@ mod tests {
         t.other.insert(
             "overlays".into(),
             json!([{ "id": "t", "kind": "title", "key": "title", "in_s": 0, "out_s": 3, "at_s": 0.5, "lane": 1,
-                     "transform": { "x": -0.22, "y": 0.3 }, "opacity": 0.9,
+                     "transform": { "x": -0.22, "y": 0.3 }, "opacity": 0.9, "fade_in": 0.5,
                      "title": { "text": "Name\nWhat they do", "style": "lower-third", "size": 0.045, "box": true,
                                 "bold": true, "align": "leading" } }]),
         );
+        t.items[0].other.insert("speed".into(), json!(2));
+        t.items[0].other.insert("fade_out".into(), json!(0.25));
         let clips = BTreeMap::from([(clip.key.clone(), clip)]);
         let body = prepare(
             &app,
@@ -917,6 +942,18 @@ mod tests {
         )
         .unwrap();
         let sent = &body["overlays"][0];
+        // Its fades go with it; the item's speed and fades with the timeline, as it is kept.
+        assert_eq!(
+            (&sent["fade_in"], sent.get("fade_out")),
+            (&json!(0.5), None)
+        );
+        assert_eq!(
+            (
+                &body["timeline"]["items"][0]["speed"],
+                &body["timeline"]["items"][0]["fade_out"]
+            ),
+            (&json!(2), &json!(0.25))
+        );
         assert_eq!(
             (
                 &sent["kind"],
@@ -970,7 +1007,13 @@ mod tests {
                     "bold": false, "align": "centre" })
         );
         #[cfg(feature = "devices")]
-        assert_eq!(crate::video::device::capabilities(&app)["titles"], true);
+        {
+            let said = crate::video::device::capabilities(&app);
+            assert_eq!(
+                (&said["titles"], &said["speed"], &said["fades"]),
+                (&json!(true), &json!(true), &json!(true))
+            );
+        }
     }
 }
 

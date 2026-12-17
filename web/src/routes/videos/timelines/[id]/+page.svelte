@@ -17,6 +17,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	import Sheet from '$lib/ui/kit/Sheet.svelte';
 	import VersionTree from '$lib/ui/VersionTree.svelte';
 	import IconButton from '$lib/ui/kit/IconButton.svelte';
+	import { loadTitleFont, TITLE_FONT } from '$lib/modules/video/title-font';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import type { EditParams } from '$lib/types';
 	import ClipBrowser from '$lib/modules/video/ClipBrowser.svelte';
@@ -56,7 +57,9 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	const own = $derived(item ? edits[item.key] : null);
 	const starts = $derived(timeline ? tl.starts(timeline) : []);
 	/** The playhead on the storyline. */
-	const at = $derived(item ? (starts[sel] ?? 0) + Math.max(0, time - item.in_s) : 0);
+	const at = $derived(item ? (starts[sel] ?? 0) + Math.max(0, time - item.in_s) / tl.speedOf(item) : 0);
+	/** How much of the selected clip shows at the playhead: its fades, from and to black (the phone's). */
+	const faded = $derived(item ? tl.faded(at - (starts[sel] ?? 0), tl.length(item), item.fade_in, item.fade_out) : 1);
 
 	async function know(key: string) {
 		if (edits[key]) return;
@@ -402,9 +405,15 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 			video.play();
 		}
 	}
+	// The clip at its speed, its sound keeping its pitch (the browser's default), and its sound faded with its picture.
+	$effect(() => {
+		if (!video || !item) return;
+		video.playbackRate = tl.speedOf(item);
+		video.preservesPitch = true;
+	});
 	$effect(() => {
 		if (!video || !own) return;
-		video.volume = Math.min(1, 10 ** (own.edit.volumeDb / 20));
+		video.volume = Math.min(1, 10 ** (own.edit.volumeDb / 20)) * faded;
 		// An item whose sound was separated plays silent; its sound is the Sound lanes' (heard in the export).
 		video.muted = own.edit.muted || !!item?.sound_apart;
 	});
@@ -416,7 +425,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		(timeline?.overlays ?? []).map((o) => {
 			const at_s = o.at_s ?? 0;
 			const length = Math.max(0, o.out_s - (o.in_s ?? 0));
-			return { ...o, at_s, length, lane: Math.max(0, o.lane ?? 0), opacity: Math.min(Math.max(o.opacity ?? 1, 0), 1) };
+			return { ...o, at_s, length, lane: Math.max(0, o.lane ?? 0), opacity: Math.min(Math.max(o.opacity ?? 1, 0), 1), fade_in: o.fade_in, fade_out: o.fade_out };
 		})
 	);
 	/** One lane above the highest used; drawn highest at the top. */
@@ -426,7 +435,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		overlays
 			.filter((o) => o.kind !== 'picture' && o.kind !== 'title' && at >= o.at_s && at < o.at_s + o.length && at < total && edits[o.key])
 			.sort((a, b) => a.lane - b.lane)
-			.map((o) => ({ ...o, t: (o.in_s ?? 0) + (at - o.at_s) }))
+			.map((o) => ({ ...o, t: (o.in_s ?? 0) + (at - o.at_s), opacity: o.opacity * tl.faded(at - o.at_s, o.length, o.fade_in, o.fade_out) }))
 	);
 	/** An overlay's picture placed in the viewer as the export places it: fitted (or filling) by its clip's shape, then
 	 *  its transform, at its opacity. */
@@ -439,11 +448,20 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		const size = aspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%';
 		return `aspect-ratio: ${aspect}; ${size}; opacity: ${o.opacity}; transform: translate(-50%, -50%) translate(${w.x * viewerWidth}px, ${(w.y * viewerWidth) / frameAspect}px) rotate(${w.rotation}deg) scale(${w.scale}); clip-path: inset(${pc(w.crop.top)}% ${pc(w.crop.right)}% ${pc(w.crop.bottom)}% ${pc(w.crop.left)}%)`;
 	}
+	// The titles' own typeface, loaded once the timeline has a title.
+	$effect(() => {
+		if (overlays.some((o) => o.kind === 'title')) loadTitleFont();
+	});
 	/** The titles showing at the playhead, low lane to high. */
-	const titling = $derived(overlays.filter((o) => o.kind === 'title' && at >= o.at_s && at < o.at_s + o.length && at < total).sort((a, b) => a.lane - b.lane));
+	const titling = $derived(
+		overlays
+			.filter((o) => o.kind === 'title' && at >= o.at_s && at < o.at_s + o.length && at < total)
+			.sort((a, b) => a.lane - b.lane)
+			.map((o) => ({ ...o, opacity: o.opacity * tl.faded(at - o.at_s, o.length, o.fade_in, o.fade_out) }))
+	);
 	/** A title drawn as the phone's TitleRenderer draws it: at its own size (the font a share of the frame's height),
 	 *  wrapped at 0.9 of the frame's width less its padding, with its box, centred on the frame, then scaled, turned
-	 *  and moved by its transform, at its opacity. The typeface is the web's own sans serif, close to the phone's. */
+	 *  and moved by its transform, at its opacity, in Inter Display as on the phone and in the export. */
 	function titleStyle(o: { title?: tl.Title; transform?: tl.Transform; opacity: number }): string {
 		const t = o.title ?? {};
 		const frameHeight = viewerWidth / frameAspect;
@@ -453,6 +471,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		const align = t.align === 'leading' ? 'left' : t.align === 'trailing' ? 'right' : 'center';
 		const colour = /^#[0-9a-f]{6}$/i.test(t.colour ?? '') ? t.colour : '#ffffff';
 		return [
+			`font-family: ${TITLE_FONT}`,
 			`font-size: ${font}px`,
 			`line-height: 1.2`,
 			`padding: ${pad}px`,
@@ -484,7 +503,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 			const s = sounds[i];
 			let l = ends.findIndex((e) => e <= s.at_s + 1e-6);
 			if (l < 0) l = ends.push(0) - 1;
-			ends[l] = s.at_s + Math.max(0, s.out_s - s.in_s);
+			ends[l] = s.at_s + Math.max(0, s.out_s - s.in_s) / tl.speedOf(s);
 			lane[i] = l;
 		}
 		return { lane, count: ends.length };
@@ -625,7 +644,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		<div class="relative mx-auto mt-3 overflow-hidden rounded-card bg-black" style="aspect-ratio: {frameAspect}; width: min(100%, calc(55dvh * {frameAspect}))" bind:clientWidth={viewerWidth}>
 			{#if item && clip}
 				<!-- The picture fitted in the frame (or filling it), then placed by the item's transform, as the export does. -->
-				<div class="absolute top-1/2 left-1/2" style="aspect-ratio: {clipAspect}; {clipAspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%'}; {placement}">
+				<div class="absolute top-1/2 left-1/2" style="aspect-ratio: {clipAspect}; {clipAspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%'}; {placement}; opacity: {faded}">
 					{#if ready}
 						<!-- A film of one's own has no captions to give. -->
 						<!-- svelte-ignore a11y_media_has_caption -->
@@ -749,7 +768,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 							{/if}
 							<span class="min-w-0 flex-1">
 								<span class="block truncate text-sm">{c?.name ?? 'A clip no longer in the folders'}</span>
-								<span class="block text-xs text-muted tabular-nums">{clock(starts[i] ?? 0)} · {clock(it.in_s)}–{clock(it.out_s)} · {tl.length(it).toFixed(1)} s{it.sound_apart ? ' · sound separated' : ''}</span>
+								<span class="block text-xs text-muted tabular-nums">{clock(starts[i] ?? 0)} · {clock(it.in_s)}–{clock(it.out_s)} · {tl.length(it).toFixed(1)} s{tl.speedOf(it) !== 1 ? ` · ${tl.speedOf(it)}×` : ''}{it.fade_in || it.fade_out ? ' · fades' : ''}{it.sound_apart ? ' · sound separated' : ''}</span>
 							</span>
 						</button>
 					</li>
@@ -770,7 +789,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 						<div class="relative h-7 overflow-hidden rounded-control bg-panel">
 							{#each timeline.audio as s, i (i)}
 								{#if lanes.lane[i] === l && total > 0 && s.at_s < total}
-									{@const width = Math.min(s.out_s - s.in_s, total - s.at_s)}
+									{@const width = Math.min((s.out_s - s.in_s) / tl.speedOf(s), total - s.at_s)}
 									<span
 										class="absolute inset-y-0.5 truncate rounded-control bg-raised px-1.5 text-xs leading-6 text-fg ring-1 ring-pick"
 										style="left: {(s.at_s / total) * 100}%; width: {(width / total) * 100}%"
@@ -783,14 +802,14 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 				</div>
 				<ol class="mt-3 space-y-2">
 					{#each timeline.audio as s, i (i)}
-						{@const end = Math.min(s.at_s + s.out_s - s.in_s, total)}
+						{@const end = Math.min(s.at_s + (s.out_s - s.in_s) / tl.speedOf(s), total)}
 						<li class="rounded-card bg-panel p-2 text-sm">
 							<span class="block truncate">{clips[s.key]?.name ?? 'A clip no longer in the folders'}</span>
 							<span class="block text-xs text-muted tabular-nums">
 								{#if s.at_s >= total}
 									after the storyline's end, not heard
 								{:else}
-									{clock(s.at_s)}–{clock(end)} of the timeline · {clock(s.in_s)}–{clock(s.out_s)} of the clip{s.at_s + s.out_s - s.in_s > total ? ', cut at the end' : ''}
+									{clock(s.at_s)}–{clock(end)} of the timeline · {clock(s.in_s)}–{clock(s.out_s)} of the clip{s.at_s + (s.out_s - s.in_s) / tl.speedOf(s) > total ? ', cut at the end' : ''}
 								{/if}
 								{level(s.key) ? ` · ${level(s.key)}` : ''}
 							</span>

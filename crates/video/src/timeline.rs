@@ -103,14 +103,48 @@ pub struct SeparatedSound {
 }
 
 impl SeparatedSound {
-    pub fn duration(&self) -> f64 {
+    /// How much of its clip it plays, in seconds of the clip.
+    pub fn cut(&self) -> f64 {
         (self.out_s - self.in_s).max(0.0)
+    }
+
+    /// Its length on the timeline: its cut at its speed.
+    pub fn duration(&self) -> f64 {
+        self.cut() / self.speed()
+    }
+
+    /// The speed of the clip it came from (`speed`, as an item's).
+    pub fn speed(&self) -> f64 {
+        speed_of(&self.other)
+    }
+
+    /// The fades it came with from its clip (`fade_in`, `fade_out`, as an item's).
+    pub fn fades(&self) -> Fades {
+        Fades::of(&self.other)
     }
 }
 
 impl Item {
-    pub fn duration(&self) -> f64 {
+    /// How much of its clip it plays, in seconds of the clip.
+    pub fn cut(&self) -> f64 {
         (self.out_s - self.in_s).max(0.0)
+    }
+
+    /// Its length on the timeline: its cut at its speed (the phone's `Item.duration`).
+    pub fn duration(&self) -> f64 {
+        self.cut() / self.speed()
+    }
+
+    /// How fast its clip plays (the phone's `speed`, kept among its own fields): 2 twice as fast, half as long on the
+    /// timeline; 1 where left out. Kept to 0.1…16 as the phone reads it; 1 where it isn't a number.
+    pub fn speed(&self) -> f64 {
+        speed_of(&self.other)
+    }
+
+    /// Seconds of the timeline over which its picture comes from black and its sound from silence, and goes to them
+    /// at its end (`fade_in`, `fade_out`; none where left out).
+    pub fn fades(&self) -> Fades {
+        Fades::of(&self.other)
     }
 
     /// The clip's own edit, cut as this item cuts it, with this item's grade where it has one.
@@ -122,6 +156,115 @@ impl Item {
             ..clip.clone()
         }
     }
+}
+
+/// The speeds a clip may play at (the phone's `Project.speeds`): a tenth to sixteen times.
+pub const SPEEDS: std::ops::RangeInclusive<f64> = 0.1..=16.0;
+
+/// A speed as the phone reads it from an item's or a sound's fields: kept to `SPEEDS`, 1 where it is left out or
+/// isn't a number.
+fn speed_of(other: &serde_json::Map<String, serde_json::Value>) -> f64 {
+    match other.get("speed").and_then(serde_json::Value::as_f64) {
+        Some(s) if s.is_finite() => s.clamp(*SPEEDS.start(), *SPEEDS.end()),
+        _ => 1.0,
+    }
+}
+
+/// An item's, a sound's or an overlay's fades (the owner, 2026-12-17; the phone's `fadeIn` and `fadeOut`): seconds of
+/// the timeline over which it comes from nothing at its start and goes to nothing at its end. A storyline clip fades
+/// from and to black, an overlay or a title in its opacity, a sound in its level. Kept among the entry's own fields
+/// as `fade_in` and `fade_out`, left out at 0, so a timeline without them is written back as it came.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fades {
+    pub fade_in: f64,
+    pub fade_out: f64,
+}
+
+impl Fades {
+    /// As the phone reads them: none below 0, and 0 where left out or not a number.
+    pub fn of(other: &serde_json::Map<String, serde_json::Value>) -> Self {
+        let at = |k: &str| match other.get(k).and_then(serde_json::Value::as_f64) {
+            Some(v) if v.is_finite() => v.max(0.0),
+            _ => 0.0,
+        };
+        Fades {
+            fade_in: at("fade_in"),
+            fade_out: at("fade_out"),
+        }
+    }
+
+    pub fn is_none(&self) -> bool {
+        self.fade_in <= 0.0 && self.fade_out <= 0.0
+    }
+
+    /// Kept within a stretch `length` long (the phone's `keepFades`): each at most all of it, and both together
+    /// scaled down alike where they add up to more.
+    pub fn within(self, length: f64) -> Self {
+        let length = length.max(0.0);
+        let (mut i, mut o) = (self.fade_in.min(length), self.fade_out.min(length));
+        if i + o > length {
+            let k = length / (i + o);
+            (i, o) = (i * k, o * k);
+        }
+        Fades {
+            fade_in: i,
+            fade_out: o,
+        }
+    }
+
+    /// How much shows `t` seconds into a stretch `length` long that fades over these (the phone's `faded`), 0 to 1:
+    /// min(1, t / fade in, (length − t) / fade out), linear in the timeline's time. The fades are taken as they are:
+    /// keep them `within` the length first.
+    pub fn at(&self, t: f64, length: f64) -> f64 {
+        let mut k: f64 = 1.0;
+        if self.fade_in > 0.0 {
+            k = k.min(t / self.fade_in);
+        }
+        if self.fade_out > 0.0 {
+            k = k.min((length - t) / self.fade_out);
+        }
+        k.clamp(0.0, 1.0)
+    }
+
+    /// `ffmpeg`'s filters that ramp a sound `length` seconds long (its time from 0) up from silence over the fade in
+    /// and down to it over the fade out, linearly (`afade`'s `tri`), each followed by a comma; none where it has no
+    /// fades.
+    pub fn sound_filters(&self, length: f64) -> String {
+        let f = self.within(length);
+        let mut out = String::new();
+        if f.fade_in > 0.0 {
+            out.push_str(&format!("afade=t=in:st=0:d={:.6}:curve=tri,", f.fade_in));
+        }
+        if f.fade_out > 0.0 {
+            out.push_str(&format!(
+                "afade=t=out:st={:.6}:d={:.6}:curve=tri,",
+                (length - f.fade_out).max(0.0),
+                f.fade_out
+            ));
+        }
+        out
+    }
+}
+
+/// `ffmpeg`'s filters that play a sound at `speed` keeping its pitch, each followed by a comma; none at 1. `atempo`
+/// (WSOLA, in every build of ffmpeg: the image's has no `rubberband`, which is GPL) is chained, each step between
+/// 0.5 and 2, where it changes it more (16 is 2, 2, 2, 2; 0.1 is 0.5, 0.5, 0.5, 0.8).
+pub fn tempo_filters(speed: f64) -> String {
+    if speed == 1.0 || !speed.is_finite() || speed <= 0.0 {
+        return String::new();
+    }
+    let mut steps = Vec::new();
+    let mut s = speed;
+    while s > 2.0 {
+        steps.push(2.0);
+        s /= 2.0;
+    }
+    while s < 0.5 {
+        steps.push(0.5);
+        s /= 0.5;
+    }
+    steps.push(s);
+    steps.iter().map(|f| format!("atempo={f:.6},")).collect()
 }
 
 /// The prototype's rule for an id: 1 to 40 of a–z, 0–9 and `-`.
@@ -176,6 +319,20 @@ impl Timeline {
     /// The storyline's length, in seconds, frame for frame as an export has it.
     pub fn duration(&self) -> f64 {
         self.frames() as f64 / self.fps()
+    }
+
+    /// Where each item starts on the storyline, in seconds, frame for frame as an export has it (the phone's
+    /// `starts`): each item takes its length at its speed.
+    pub fn starts(&self) -> Vec<f64> {
+        let mut at = 0;
+        self.items
+            .iter()
+            .map(|i| {
+                let start = at as f64 / self.fps();
+                at += self.frames_of(i);
+                start
+            })
+            .collect()
     }
 
     /// The prototype's checks before an export, against each clip's length (`None`: no such clip, refused).
@@ -268,6 +425,7 @@ impl Timeline {
 /// "Clip added", "Clips moved", "Clip 1 cut in two", "Renamed “Walk”". "Changed" where none of those says it.
 pub fn summary(a: &Timeline, b: &Timeline) -> String {
     let mut parts: Vec<String> = Vec::new();
+    let (oa, ob) = (crate::overlay::of(a), crate::overlay::of(b));
     let (n, m) = (a.items.len(), b.items.len());
     if !a
         .items
@@ -305,6 +463,22 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
             [i] => parts.push(format!("Clip {} trimmed", i + 1)),
             _ => parts.push("Clips trimmed".into()),
         }
+        // Each clip played at another speed, written as the phone writes it: a whole number without decimals.
+        for (i, (x, y)) in pairs() {
+            if x.speed() != y.speed() {
+                parts.push(format!("Clip {} at {}×", i + 1, speed_words(y.speed())));
+            }
+        }
+        // Any clip's, sound's or overlay's fades, by their places.
+        if pairs().any(|(_, (x, y))| x.fades() != y.fades())
+            || a.audio
+                .iter()
+                .zip(&b.audio)
+                .any(|(x, y)| x.fades() != y.fades())
+            || oa.iter().zip(&ob).any(|(x, y)| x.fades() != y.fades())
+        {
+            parts.push("Fades".into());
+        }
         // Where a clip sits in the frame (the item's `transform`, the phone's), none being the identity.
         let framed: Vec<usize> = pairs()
             .filter(|(_, (x, y))| placement(x) != placement(y))
@@ -335,8 +509,8 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
             }
         }
     }
-    // A sound's length, as the phone's `duration`: its cut, unclamped.
-    let length = |s: &SeparatedSound| s.out_s - s.in_s;
+    // A sound's length, as the phone's `duration`: its cut at its speed, unclamped.
+    let length = |s: &SeparatedSound| (s.out_s - s.in_s) / s.speed();
     if a.audio.len() > b.audio.len() {
         if !parts.iter().any(|p| p.contains("sound")) {
             parts.push("Sound removed".into());
@@ -354,7 +528,6 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
         }
     }
     // The overlays (`crate::overlay`), as the phone says them.
-    let (oa, ob) = (crate::overlay::of(a), crate::overlay::of(b));
     let (no, mo) = (oa.len(), ob.len());
     if mo > no {
         parts.push(if mo - no == 1 {
@@ -415,6 +588,16 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
     } else {
         parts.truncate(2);
         parts.join(" · ")
+    }
+}
+
+/// A speed as the phone writes it in a version's name: a whole number as one ("2"), else as Swift writes a `Double`
+/// (the shortest that reads back the same: "0.5", "1.25"), which Rust's `Display` writes alike.
+fn speed_words(speed: f64) -> String {
+    if speed == speed.round() {
+        format!("{}", speed as i64)
+    } else {
+        format!("{speed}")
     }
 }
 
@@ -518,13 +701,16 @@ pub fn letterbox(picture: &[u8], size: [u32; 2], frame: [u32; 2]) -> Vec<u8> {
 }
 
 /// One stretch of a timeline's sound: the clip's file, what it is, its edit as the item cuts it, and how long the
-/// item's frames last. `silent`: its sound was separated (`Item::sound_apart`), and it is silence here.
+/// item's frames last. `silent`: its sound was separated (`Item::sound_apart`), and it is silence here. `speed` and
+/// `fades`, the item's (`Item::speed`, `Item::fades`).
 pub struct Sound<'a> {
     pub path: &'a Path,
     pub clip: &'a Clip,
     pub edit: &'a ClipEdit,
     pub seconds: f64,
     pub silent: bool,
+    pub speed: f64,
+    pub fades: Fades,
 }
 
 /// A separated sound as it is mixed in (`SeparatedSound`): its clip's file, what it is, the clip's own edit (its
@@ -539,7 +725,10 @@ pub struct Laid<'a> {
 /// The `ffmpeg` arguments that make a timeline's sound: each item's, cut to its in and out at its clip's level, or
 /// silence (no sound, muted, or separated), each exactly as long as its frames, one after another; then each
 /// separated sound mixed in where it is laid, at its clip's level, the whole as long as the storyline. 48 kHz stereo
-/// AAC into `out`.
+/// AAC into `out`. A sound at another speed is its clip's seconds for its length at that speed, stretched or
+/// squeezed keeping its pitch (`tempo_filters`); one with fades ramps from silence and back to it over them
+/// (`Fades::sound_filters`), a separated sound's over what is heard of it (cut at the storyline's end, as the phone
+/// cuts it). Without either, the arguments are as they were.
 pub fn sound_args(items: &[Sound], laid: &[Laid], out: &Path) -> Vec<String> {
     let mut a: Vec<String> = ["-hide_banner", "-v", "error", "-nostdin", "-y"]
         .map(String::from)
@@ -549,11 +738,17 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], out: &Path) -> Vec<String> {
     for (i, it) in items.iter().enumerate() {
         let d = format!("{:.6}", it.seconds);
         if it.clip.has_audio && !it.edit.muted && !it.silent {
+            // The clip's seconds that fill its frames at its speed.
+            let read = if it.speed == 1.0 {
+                d.clone()
+            } else {
+                format!("{:.6}", it.seconds * it.speed)
+            };
             a.extend([
                 "-ss".into(),
                 format!("{:.6}", it.edit.in_s),
                 "-t".into(),
-                d.clone(),
+                read,
             ]);
             a.extend(["-i".into(), it.path.display().to_string()]);
             let level = it
@@ -561,9 +756,15 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], out: &Path) -> Vec<String> {
                 .volume_filter()
                 .map(|v| format!("{v},"))
                 .unwrap_or_default();
+            let tempo = tempo_filters(it.speed);
+            let fades = it.fades.sound_filters(it.seconds);
+            let fades = fades
+                .strip_suffix(',')
+                .map(|f| format!(",{f}"))
+                .unwrap_or_default();
             chains.push(format!(
-                "[{input}:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,{level}apad,\
-                 atrim=duration={d},asetpts=PTS-STARTPTS[a{i}]"
+                "[{input}:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,{level}{tempo}apad,\
+                 atrim=duration={d},asetpts=PTS-STARTPTS{fades}[a{i}]"
             ));
             input += 1;
         } else {
@@ -573,17 +774,20 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], out: &Path) -> Vec<String> {
         }
     }
     let joined: String = (0..items.len()).map(|i| format!("[a{i}]")).collect();
+    // The storyline's end, where a separated sound is cut.
+    let end: f64 = items.iter().map(|i| i.seconds).sum();
     let mut mixed = Vec::new();
     for (j, l) in laid.iter().enumerate() {
         if !l.clip.has_audio || l.edit.muted || l.sound.duration() <= 0.0 {
             continue;
         }
+        let speed = l.sound.speed();
         let d = format!("{:.6}", l.sound.duration());
         a.extend([
             "-ss".into(),
             format!("{:.6}", l.sound.in_s),
             "-t".into(),
-            d.clone(),
+            format!("{:.6}", l.sound.cut()),
         ]);
         a.extend(["-i".into(), l.path.display().to_string()]);
         let level = l
@@ -592,9 +796,13 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], out: &Path) -> Vec<String> {
             .map(|v| format!("{v},"))
             .unwrap_or_default();
         let delay = (l.sound.at_s.max(0.0) * 1000.0).round() as u64;
+        let tempo = tempo_filters(speed);
+        // Its fades over what is heard of it: cut at the storyline's end.
+        let heard = l.sound.duration().min(end - l.sound.at_s.max(0.0)).max(0.0);
+        let fades = l.sound.fades().sound_filters(heard);
         chains.push(format!(
-            "[{input}:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,{level}\
-             atrim=duration={d},asetpts=PTS-STARTPTS,adelay=delays={delay}:all=1[l{j}]"
+            "[{input}:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,{level}{tempo}\
+             atrim=duration={d},asetpts=PTS-STARTPTS,{fades}adelay=delays={delay}:all=1[l{j}]"
         ));
         mixed.push(format!("[l{j}]"));
         input += 1;
@@ -808,6 +1016,8 @@ mod tests {
             edit: &plain,
             seconds: 1.0,
             silent: true,
+            speed: 1.0,
+            fades: Fades::default(),
         }];
         let laid_at = SeparatedSound {
             id: None,
@@ -968,7 +1178,8 @@ mod tests {
             if at > start && at < start + d {
                 let mut second = t.items[i].clone();
                 second.id = Some("id-second-half".into());
-                second.in_s = t.items[i].in_s + (at - start);
+                // The clip's seconds go `speed` to a second of the timeline.
+                second.in_s = t.items[i].in_s + (at - start) * t.items[i].speed();
                 t.items[i].out_s = second.in_s;
                 t.items.insert(i + 1, second);
                 return;
@@ -977,18 +1188,25 @@ mod tests {
         }
     }
 
-    /// An item's sound laid on its own at the timeline's second track (the phone's `Project.separateSound`).
+    /// An item's sound laid on its own at the timeline's second track (the phone's `Project.separateSound`), with
+    /// its speed and fades.
     fn separate(t: &mut Timeline, i: usize) {
         let at_s: f64 = t.items[..i].iter().map(Item::duration).sum();
         let it = &mut t.items[i];
         it.sound_apart = true;
+        let other = it
+            .other
+            .iter()
+            .filter(|(k, _)| ["speed", "fade_in", "fade_out"].contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         t.audio.push(SeparatedSound {
             id: Some(format!("sound-{i}")),
             key: it.key.clone(),
             in_s: it.in_s,
             out_s: it.out_s,
             at_s,
-            other: Default::default(),
+            other,
         });
     }
 
@@ -1235,5 +1453,422 @@ mod tests {
         assert_eq!(formatted(0.5), "0.5");
         assert_eq!(formatted(1000.0), "1,000");
         assert_eq!(formatted(1234567.25), "1,234,567.25");
+    }
+
+    /// A clip of `seconds` at 30 frames a second, of sound alone (its `has_audio`), for `sound_args`.
+    fn sounding(seconds: f64) -> Clip {
+        serde_json::from_value(serde_json::json!({
+            "key": "k", "rel": "a.m4a", "root": 0, "name": "a.m4a", "size": 1, "duration": seconds, "width": 16,
+            "height": 16, "fpsNum": 30, "fpsDen": 1, "codec": "av1", "codecTag": "", "bits": 10, "fullRange": false,
+            "colour": "hlg", "rotation": 0, "hasAudio": true, "timecode": null, "created": null, "camera": null,
+        }))
+        .unwrap()
+    }
+
+    /// A timeline without speeds or fades makes its sound with the same arguments as before they were read
+    /// (taken from the code before them), so its film is the same, byte for byte.
+    #[test]
+    fn sound_without_speed_or_fades_is_made_as_before() {
+        let clip = sounding(3.0);
+        let p = std::path::PathBuf::from("/a.mp4");
+        let loud = ClipEdit {
+            in_s: 0.25,
+            out_s: Some(1.25),
+            volume_db: -6.0,
+            ..ClipEdit::default()
+        };
+        let plain = ClipEdit {
+            in_s: 1.0,
+            out_s: Some(2.0),
+            ..ClipEdit::default()
+        };
+        let sound = |edit, seconds, silent| Sound {
+            path: &p,
+            clip: &clip,
+            edit,
+            seconds,
+            silent,
+            speed: 1.0,
+            fades: Fades::default(),
+        };
+        let items = [sound(&loud, 1.0, false), sound(&plain, 0.5, true)];
+        let s = SeparatedSound {
+            id: None,
+            key: "k".into(),
+            in_s: 0.5,
+            out_s: 2.0,
+            at_s: 0.75,
+            other: Default::default(),
+        };
+        let laid = [Laid {
+            path: &p,
+            clip: &clip,
+            edit: &loud,
+            sound: &s,
+        }];
+        let out = Path::new("/o.m4a");
+        let before: [&[&str]; 2] = [
+            &[
+                "-hide_banner",
+                "-v",
+                "error",
+                "-nostdin",
+                "-y",
+                "-ss",
+                "0.250000",
+                "-t",
+                "1.000000",
+                "-i",
+                "/a.mp4",
+                "-ss",
+                "0.500000",
+                "-t",
+                "1.500000",
+                "-i",
+                "/a.mp4",
+                "-filter_complex",
+                "[0:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume=-6.00dB,apad,atrim=duration=1.000000,asetpts=PTS-STARTPTS[a0];anullsrc=r=48000:cl=stereo,atrim=duration=0.500000,asetpts=PTS-STARTPTS[a1];[1:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume=-6.00dB,atrim=duration=1.500000,asetpts=PTS-STARTPTS,adelay=delays=750:all=1[l0];[a0][a1]concat=n=2:v=0:a=1[story];[story][l0]amix=inputs=2:duration=first:normalize=0[sound]",
+                "-map",
+                "[sound]",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "256k",
+                "-f",
+                "mp4",
+                "/o.m4a",
+            ],
+            &[
+                "-hide_banner",
+                "-v",
+                "error",
+                "-nostdin",
+                "-y",
+                "-ss",
+                "0.250000",
+                "-t",
+                "1.000000",
+                "-i",
+                "/a.mp4",
+                "-filter_complex",
+                "[0:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume=-6.00dB,apad,atrim=duration=1.000000,asetpts=PTS-STARTPTS[a0];anullsrc=r=48000:cl=stereo,atrim=duration=0.500000,asetpts=PTS-STARTPTS[a1];[a0][a1]concat=n=2:v=0:a=1[sound]",
+                "-map",
+                "[sound]",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "256k",
+                "-f",
+                "mp4",
+                "/o.m4a",
+            ],
+        ];
+        assert_eq!(sound_args(&items, &laid, out), before[0]);
+        assert_eq!(sound_args(&items, &[], out), before[1]);
+    }
+
+    /// The phone's `aClipsSpeedSetsItsLengthAndCutsStayInItsOwnSeconds`: a clip's length on the timeline is its cut
+    /// at its speed, where the next starts with it; a cut and a separated sound stay in the clip's own seconds; fades
+    /// are kept within the length; how much shows through a fade; the fields kept as they came.
+    #[test]
+    fn a_clips_speed_sets_its_length_and_its_fades_stay_within_it() {
+        let mut p = walk(&[("a", 10.0), ("b", 4.0)]);
+        p.items[0].other.insert("speed".into(), 2.into());
+        assert_eq!(
+            (p.items[0].duration(), p.duration(), p.starts()),
+            (5.0, 9.0, vec![0.0, 5.0])
+        );
+        assert_eq!(p.frames_of(&p.items[0]), 150);
+        // Cut at 2 s of the timeline: 4 s into the clip.
+        split(&mut p, 2.0);
+        assert_eq!(
+            (p.items[0].out_s, p.items[1].in_s, p.items[1].speed()),
+            (4.0, 4.0, 2.0)
+        );
+        // Its sound separated keeps the speed, so it lasts as long as its picture.
+        separate(&mut p, 1);
+        assert_eq!(
+            (p.audio[0].speed(), p.audio[0].duration(), p.audio[0].cut()),
+            (2.0, p.items[1].duration(), 6.0)
+        );
+        // Slowed, then fades longer than it, kept within it.
+        p.items[2].other.insert("speed".into(), 0.5.into());
+        assert_eq!(p.items[2].duration(), 8.0);
+        let kept = Fades {
+            fade_in: 6.0,
+            fade_out: 6.0,
+        }
+        .within(p.items[2].duration());
+        assert!((kept.fade_in + kept.fade_out - 8.0).abs() < 1e-9);
+        assert_eq!(kept.fade_in, kept.fade_out, "both scaled down alike");
+        let one = Fades {
+            fade_in: 1.0,
+            fade_out: 6.0,
+        }
+        .within(3.5);
+        // Each first kept to the length (6 to 3.5), then both scaled down alike to fill it.
+        assert!((one.fade_in + one.fade_out - 3.5).abs() < 1e-9);
+        assert!((one.fade_out / one.fade_in - 3.5).abs() < 1e-9);
+        let f = Fades {
+            fade_in: 2.0,
+            fade_out: 2.0,
+        };
+        assert_eq!(
+            [
+                f.at(0.0, 8.0),
+                f.at(1.0, 8.0),
+                f.at(4.0, 8.0),
+                f.at(7.5, 8.0)
+            ],
+            [0.0, 0.5, 1.0, 0.25]
+        );
+        assert_eq!(Fades::default().at(0.0, 8.0), 1.0, "none: all of it");
+        // Read as the phone reads them: a speed kept to 0.1…16, a fade not below nothing, a field that isn't a
+        // number its default.
+        let read = |v: serde_json::Value| -> Item {
+            serde_json::from_value(
+                serde_json::json!({ "key": "k", "in_s": 0, "out_s": 4 })
+                    .as_object()
+                    .unwrap()
+                    .clone()
+                    .into_iter()
+                    .chain(v.as_object().unwrap().clone())
+                    .collect::<serde_json::Map<_, _>>()
+                    .into(),
+            )
+            .unwrap()
+        };
+        assert_eq!(read(serde_json::json!({ "speed": 40 })).speed(), 16.0);
+        assert_eq!(read(serde_json::json!({ "speed": 0.01 })).speed(), 0.1);
+        assert_eq!(read(serde_json::json!({ "speed": "fast" })).speed(), 1.0);
+        assert_eq!(read(serde_json::json!({})).speed(), 1.0);
+        assert_eq!(
+            read(serde_json::json!({ "fade_in": -1, "fade_out": 0.5 })).fades(),
+            Fades {
+                fade_in: 0.0,
+                fade_out: 0.5
+            }
+        );
+        // Kept as they came: left out where the phone left them out, written back as it wrote them.
+        let plain = serde_json::to_string(&walk(&[("a", 1.0)])).unwrap();
+        assert!(!plain.contains("speed") && !plain.contains("fade_in"));
+        let phone = serde_json::json!({
+            "id": "p1", "name": "S", "width": 1920, "height": 1080, "fps_num": 30, "fps_den": 1,
+            "items": [{ "id": "i1", "key": "a", "in_s": 0.0, "out_s": 4.0, "speed": 2, "fade_in": 0.5, "fade_out": 1 }],
+            "audio": [{ "id": "s1", "key": "a", "in_s": 0.0, "out_s": 4.0, "at_s": 0.0, "speed": 2, "fade_in": 0.5 }],
+            "updated": 0,
+            "overlays": [{ "id": "o1", "kind": "title", "key": "title", "in_s": 0, "out_s": 2, "at_s": 0, "fade_out": 0.25 }]
+        });
+        let t: Timeline = serde_json::from_value(phone.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&t).unwrap(), phone);
+        assert_eq!(
+            (t.items[0].duration(), t.audio[0].duration(), t.duration()),
+            (2.0, 2.0, 2.0)
+        );
+        assert_eq!(crate::overlay::of(&t)[0].fades().fade_out, 0.25);
+    }
+
+    /// The phone's words for a clip's speed ("Clip 2 at 2×", a whole number without decimals, any other as Swift
+    /// writes it) and for any fades ("Fades").
+    #[test]
+    fn speeds_and_fades_have_the_phones_words() {
+        let a = walk(&[("a", 4.0), ("b", 4.0), ("c", 4.0)]);
+        let mut fast = a.clone();
+        fast.items[1].other.insert("speed".into(), 2.into());
+        assert_eq!(summary(&a, &fast), "Clip 2 at 2×");
+        let mut slow = fast.clone();
+        slow.items[1].other.insert("speed".into(), 0.5.into());
+        assert_eq!(summary(&fast, &slow), "Clip 2 at 0.5×");
+        let mut odd = a.clone();
+        odd.items[0].other.insert("speed".into(), 1.25.into());
+        odd.items[2].other.insert("speed".into(), 3.0.into());
+        assert_eq!(summary(&a, &odd), "Clip 1 at 1.25× · Clip 3 at 3×");
+        assert_eq!(summary(&odd, &a), "Clip 1 at 1× · Clip 3 at 1×");
+        // The same speed, written otherwise, or past the phone's range as it reads it: no change.
+        let mut same = fast.clone();
+        same.items[1].other.insert("speed".into(), 2.0.into());
+        assert_eq!(summary(&fast, &same), "Changed");
+        let mut trimmed = a.clone();
+        trimmed.items[0].out_s = 3.0;
+        trimmed.items[0].other.insert("speed".into(), 2.into());
+        assert_eq!(summary(&a, &trimmed), "Clip 1 trimmed · Clip 1 at 2×");
+
+        let mut faded = a.clone();
+        faded.items[2].other.insert("fade_in".into(), 1.into());
+        assert_eq!(summary(&a, &faded), "Fades");
+        faded.items[2]
+            .other
+            .insert("transform".into(), serde_json::json!({ "x": 0.1 }));
+        assert_eq!(summary(&a, &faded), "Fades · Clip 3 placed");
+        let mut apart = a.clone();
+        separate(&mut apart, 0);
+        let mut sound_faded = apart.clone();
+        sound_faded.audio[0]
+            .other
+            .insert("fade_out".into(), 0.5.into());
+        assert_eq!(summary(&apart, &sound_faded), "Fades");
+        let with = |o: serde_json::Value| {
+            let mut t = a.clone();
+            t.other.insert("overlays".into(), serde_json::json!([o]));
+            t
+        };
+        let title = with(
+            serde_json::json!({ "id": "t", "kind": "title", "key": "title", "in_s": 0, "out_s": 2 }),
+        );
+        let title_faded = with(
+            serde_json::json!({ "id": "t", "kind": "title", "key": "title", "in_s": 0, "out_s": 2, "fade_in": 0.25 }),
+        );
+        assert_eq!(summary(&title, &title_faded), "Fades");
+
+        // A sound's length is its cut at its speed: moved where that stays, trimmed where its cut changes.
+        let mut quick = apart.clone();
+        quick.audio[0].other.insert("speed".into(), 2.into());
+        let mut moved = quick.clone();
+        moved.audio[0].at_s = 1.0;
+        assert_eq!(summary(&quick, &moved), "Sound moved");
+    }
+
+    /// Decoded sound, mono 48 kHz, as numbers.
+    fn pcm(file: &Path) -> Vec<f32> {
+        let o = std::process::Command::new(crate::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-i"])
+            .arg(file)
+            .args(["-ac", "1", "-ar", "48000", "-f", "f32le", "-"])
+            .output()
+            .unwrap();
+        assert!(o.status.success());
+        o.stdout
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect()
+    }
+
+    /// A stretch's pitch, in Hz, by its zero crossings.
+    fn pitch(pcm: &[f32], from: f64, to: f64) -> f64 {
+        let s = &pcm[(from * 48000.0) as usize..(to * 48000.0) as usize];
+        let crossings = s
+            .windows(2)
+            .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
+            .count();
+        crossings as f64 / 2.0 / (to - from)
+    }
+
+    /// A stretch's level, in dB (its root mean square).
+    fn level(pcm: &[f32], from: f64, to: f64) -> f64 {
+        let s = &pcm[(from * 48000.0) as usize..(to * 48000.0) as usize];
+        let power = s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / s.len() as f64;
+        10.0 * power.max(1e-20).log10()
+    }
+
+    /// A clip's sound at its speed keeps its pitch: four seconds of a clip at twice its speed, 440 Hz for two and
+    /// 880 Hz for two, fill two seconds, each tone where it falls and as it was; a second of it laid at half its
+    /// speed lasts two, still at 440 Hz, coming in from silence over its fade; an item's fade out goes to silence.
+    #[test]
+    fn sound_at_its_speed_keeps_its_pitch_and_fades() {
+        if !crate::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("tones.m4a");
+        let made = std::process::Command::new(crate::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-y", "-filter_complex"])
+            .arg("sine=f=440:d=2[a];sine=f=880:d=2[b];[a][b]concat=n=2:v=0:a=1,volume=0.5[s]")
+            .args(["-map", "[s]", "-c:a", "aac", "-b:a", "192k"])
+            .arg(&src)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let clip = sounding(4.0);
+        let whole = ClipEdit {
+            in_s: 0.0,
+            out_s: Some(4.0),
+            ..ClipEdit::default()
+        };
+        let items = [
+            Sound {
+                path: &src,
+                clip: &clip,
+                edit: &whole,
+                seconds: 2.0,
+                silent: false,
+                speed: 2.0,
+                fades: Fades {
+                    fade_in: 0.0,
+                    fade_out: 0.25,
+                },
+            },
+            Sound {
+                path: &src,
+                clip: &clip,
+                edit: &whole,
+                seconds: 2.0,
+                silent: true,
+                speed: 1.0,
+                fades: Fades::default(),
+            },
+        ];
+        let slow: SeparatedSound = serde_json::from_value(serde_json::json!({
+            "key": "k", "in_s": 0, "out_s": 1, "at_s": 2, "speed": 0.5, "fade_in": 1
+        }))
+        .unwrap();
+        assert_eq!(slow.duration(), 2.0);
+        let laid = [Laid {
+            path: &src,
+            clip: &clip,
+            edit: &whole,
+            sound: &slow,
+        }];
+        let out = dir.path().join("sound.m4a");
+        let args = sound_args(&items, &laid, &out);
+        assert!(
+            args.iter()
+                .any(|a| a.contains("atempo=2.000000") && a.contains("atempo=0.500000"))
+        );
+        run(&args).unwrap();
+        let s = pcm(&out);
+        let length = s.len() as f64 / 48000.0;
+        assert!(
+            (length - 4.0).abs() < 0.06,
+            "as long as the storyline: {length} s"
+        );
+        let (low, high, laid) = (
+            pitch(&s, 0.1, 0.9),
+            pitch(&s, 1.1, 1.6),
+            pitch(&s, 3.1, 3.9),
+        );
+        assert!(
+            (low - 440.0).abs() < 440.0 * 0.03,
+            "the first tone at 2×: {low} Hz"
+        );
+        assert!(
+            (high - 880.0).abs() < 880.0 * 0.03,
+            "the second at 2×: {high} Hz"
+        );
+        assert!(
+            (laid - 440.0).abs() < 440.0 * 0.03,
+            "laid at 0.5×: {laid} Hz"
+        );
+        // The item's fade out: down to silence at its end.
+        let (held, going) = (level(&s, 1.2, 1.7), level(&s, 1.95, 2.0));
+        assert!(
+            going < held - 15.0,
+            "faded out: {going} dB against {held} dB"
+        );
+        // The laid sound's fade in, linear over its first second: a quarter of the way about −12 dB, then all of it.
+        let (start, quarter, full) = (
+            level(&s, 2.0, 2.05),
+            level(&s, 2.2, 2.3),
+            level(&s, 3.2, 3.9),
+        );
+        assert!(
+            start < full - 25.0,
+            "from silence: {start} dB against {full} dB"
+        );
+        assert!(
+            (quarter - (full + 20.0 * 0.25f64.log10())).abs() < 2.5,
+            "a quarter in: {quarter} dB against {full} dB"
+        );
     }
 }

@@ -1100,7 +1100,8 @@ pub mod device {
     /// `formats`: module `video-formats` (Apple Log and Apple Log 2 rendered); `codecs`: what a film can be
     /// encoded as here (`hevc` where the GPU encodes it); `transform`: a timeline's export places each picture by its
     /// item's `transform` and the timeline's `fill`, as the phone does; `overlays`: it lays the timeline's overlays
-    /// over the storyline as the phone composes them (docs/VIDEO.md, "Overlays").
+    /// over the storyline as the phone composes them (docs/VIDEO.md, "Overlays"); `speed` and `fades`: it plays each
+    /// clip at its speed and fades clips, sounds and overlays as the phone does (docs/VIDEO.md, "Speed and fades").
     pub fn capabilities(app: &App) -> serde_json::Value {
         let _ = app;
         let codecs: Vec<Codec> = [Codec::Av1, Codec::Hevc]
@@ -1112,6 +1113,7 @@ pub mod device {
             "timelines": cfg!(feature = "video-editor"), "formats": cfg!(feature = "video-formats"),
             "codecs": codecs, "transform": cfg!(feature = "video-editor"),
             "overlays": cfg!(feature = "video-editor"), "titles": cfg!(feature = "video-editor"),
+            "speed": cfg!(feature = "video-editor"), "fades": cfg!(feature = "video-editor"),
         })
     }
 }

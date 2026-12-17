@@ -177,9 +177,19 @@ owner's call, and until then neither side changes to match the other.
   frame, then scaled, turned and moved by its transform (not fitted to the frame), at its opacity, its white the
   picture's white (HLG reference white). The presets: lower third ("Name\nWhat they do", 0.045, box, bold, leading;
   x −0.22, y 0.3), centred ("Title", 0.1, bold), caption ("Caption", 0.04, box; y 0.38), plain ("Text", 0.06).
-  History's word: "Title changed". The typeface is each side's own sans serif (the system font on the phone, the
-  web's sans serif in a browser, the export's own on the server): close, not identical. The web shows titles in its viewer; the server's
+  History's word: "Title changed". The typeface is Inter Display on the phone and the server alike (the owner,
+  2026-12-17: one open font everywhere); the web's viewer loads the same two files. On the phone (the owner, 2026-12-17): the + menu has one "Text" entry ("Aa") adding plain text, its style
+  chosen afterwards (Edit clip → Style); a title restyled that hasn't been moved since its last style placed it takes
+  the new style's place (a lower third moves to the lower left). The web shows titles in its viewer; the server's
   export draws them in Inter Display, as the phone's renderer lays them out, and says so with `video.titles`. ios: `Cut/Title.swift`, `Export/TitleRenderer.swift`.
+- **A clip's speed and fades** (the owner, 2026-12-17; the phone's, tonalite-ios 06715d8). An item and a
+  separated sound take `speed` (0.1 to 16, 1 where left out), `fade_in` and `fade_out` (seconds of the timeline, 0
+  where left out); an overlay or a title takes the two fades. A cut plays at its speed, its length on the timeline
+  `(out_s − in_s) / speed`, its sound keeping its pitch; a separated sound copies its clip's speed and fades. A layer
+  shows by `k = min(1, t / fade_in, (length − t) / fade_out)`, linear in time, both fades scaled down together where
+  they would overlap: a storyline clip from and to black, an overlay or a title in opacity, a sound in level. History's
+  words: "Clip 2 at 2×", "Fades". The web's timeline page plays each clip at its speed and shows its fades in its
+  viewer; the server's export says `video.speed` and `video.fades` once it renders them. ios: `Cut/Project.swift`.
 - **A timeline's first version** is the timeline as it was made: settings chosen before its first clip (the name,
   the frame, the rate) go into it, so opening it never brings back a frame chosen against, and opening a version adds
   no step (the owner's report, 2026-12-16; the phone's tree and the server's history alike).
@@ -207,6 +217,16 @@ owner's call, and until then neither side changes to match the other.
 - "Your server has no models to make masks with. Its Settings → Models installs them."
 - The server's own refusals are full sentences that name what to do and where (for example "The phone's footage has
   used … : free some, or raise the allowance (Settings → Devices)."), and are shown as they come.
+
+## The owner's calls of 2026-12-17 (as the phone session reported them)
+
+- No soft proofing on the phone.
+- Merges on both the phone and the server.
+- A drive as the library, before merges.
+- SDR in an HDR timeline decided by an A/B, before the drive.
+- One open font for titles on every device: settled, the owner allowing OFL-1.1 for font files only. Inter Display,
+  Regular and Bold 4.001, the same files on the phone and the server (`assets/fonts/`, its licence beside them), so
+  titles match but for rasterising.
 
 ## Open, for the owner
 
