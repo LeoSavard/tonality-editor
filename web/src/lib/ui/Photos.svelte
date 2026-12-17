@@ -61,7 +61,7 @@ The photos: those opened lately, and the folders Tonalité is configured for. Ho
 		</nav>
 	</header>
 	<p class="mt-2 max-w-prose text-sm text-fg-2">
-		Develop your photos: open one from a folder and edit it. The edit is kept in an XMP sidecar beside the photo; the photo itself is never changed.
+		Open a photo from a folder to edit it.
 		<Info term="xmp-sidecar" label="an XMP sidecar" />
 	</p>
 	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}

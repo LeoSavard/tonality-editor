@@ -32,7 +32,7 @@ await page.getByRole('slider', { name: 'Exposure' }).first().waitFor({ timeout: 
 await page.waitForTimeout(3000);
 
 const canvas = page.locator('canvas').first();
-check(!(await page.getByText('This browser has no WebGPU').count()), 'WebGPU is on (the readout needs the GPU passes)');
+check(!(await page.getByText('No WebGPU here').count()), 'WebGPU is on (the readout needs the GPU passes)');
 
 await page.locator('summary', { hasText: 'Measure' }).click();
 const row = async (name) => (await page.locator(`tr:has(th:text-is("${name}")) td`).allInnerTexts()).map((t) => t.trim());

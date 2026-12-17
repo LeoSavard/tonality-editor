@@ -92,5 +92,5 @@ colour packer — so this section only asks for changes; the crop itself is draw
 	<Slider id="geo-vertical" term="keystone" label="Vertical" value={g.vertical} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ vertical: v })} {oncommit} />
 	<Slider id="geo-horizontal" label="Horizontal" value={g.horizontal} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ horizontal: v })} {oncommit} />
 	<Slider id="geo-aspect" label="Aspect" value={g.aspect} min={-100} max={100} defaultValue={0} bipolar disabled={readOnly} format={(v) => signed(v)} onchange={(v) => ongeometry({ aspect: v })} {oncommit} />
-	<Help>Drag the frame's corners and edges to crop, or inside it to move it. Straighten and keystone keep the crop inside the photo.</Help>
+	<Help>Drag corners or edges to crop, inside to move.</Help>
 </div>

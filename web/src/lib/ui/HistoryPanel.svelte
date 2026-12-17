@@ -121,7 +121,7 @@ row opens that version. -->
 			{#if confirming && ondelete && doomed && doomed.count > 0}
 				<div class="grid gap-2 rounded border border-danger/60 p-2" role="alertdialog" aria-label="Delete later versions" {@attach (el) => void requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))}>
 					<p class="text-fg">
-						Deletes the {doomed.count === 1 ? 'version' : `${doomed.count} versions`} after this one, on every branch{#if doomed.copies.length}, and also removes the {doomed.copies.length === 1 ? 'copy' : 'copies'} {quote(doomed.copies)}{/if}{#if doomed.labels.length}{doomed.copies.length ? ' and' : ', and also removes'} the {doomed.labels.length === 1 ? 'snapshot' : 'snapshots'} {quote(doomed.labels)}{/if}.
+						Deletes {doomed.count === 1 ? 'the later version' : `${doomed.count} later versions`} on every branch{#if doomed.copies.length}, with {doomed.copies.length === 1 ? 'copy' : 'copies'} {quote(doomed.copies)}{/if}{#if doomed.labels.length}{doomed.copies.length ? ' and' : ', with'} {doomed.labels.length === 1 ? 'snapshot' : 'snapshots'} {quote(doomed.labels)}{/if}.
 						{sel.kind === 'original' ? 'The photo goes back to the original.' : 'This version becomes current.'}{#if doomed.photoMoves} The photo's own edit goes back to it too.{/if}
 					</p>
 					<p class="font-medium text-fg">This cannot be undone.</p>

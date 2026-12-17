@@ -52,10 +52,10 @@ made when they couldn't. -->
 {:else if set === null && !asked}
 	<div class="grid gap-1">
 		<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center justify-self-start rounded-control bg-raised px-2.5 py-1 text-xs text-fg disabled:opacity-40" onclick={onask}>ML-assisted masks</button>
-		<p class="text-xs text-fg-2">Finds the subject, skin, hair, clothes, sky and depth in this photo with the models. Brush, gradients and colour ranges don't need them.</p>
+		<p class="text-xs text-fg-2">Finds subject, skin, hair, clothes, sky and depth with the server's models. <Info term="masks" label="Masks" /></p>
 	</div>
 {:else if set === null}
-	<p class="text-xs text-fg-2">Finding the subject, skin, hair and depth in this photo… The first time on a new server takes a few minutes while the models tune themselves to its GPU.</p>
+	<p class="text-xs text-fg-2">Finding the masks… The first run on a new server takes a few minutes.</p>
 {:else if set.failed && !set.available}
 	<div class="grid gap-1" role="alert">
 		<p class="text-xs text-danger">The masks couldn't be made: {set.failed}</p>
@@ -77,7 +77,7 @@ made when they couldn't. -->
 	{:else if set.refinable && onrefine}
 		<div class="grid gap-1">
 			<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center justify-self-start rounded-control bg-raised px-2.5 py-1 text-xs text-fg disabled:opacity-40" onclick={onrefine}>Refine edges</button>
-			<p class="text-xs text-fg-2">ViTMatte redraws the subject's edge from the photo: hair, fur and soft outlines. A few seconds.</p>
+			<p class="text-xs text-fg-2">ViTMatte redraws soft edges: hair and fur. A few seconds.</p>
 		</div>
 	{/if}
 	{#if set.failed}<p class="text-xs text-danger" role="alert">Refining didn't work: {set.failed}</p>{/if}

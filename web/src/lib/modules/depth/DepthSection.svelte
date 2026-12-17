@@ -4,6 +4,7 @@ Lens blur and haze by distance (module `depth`; DESIGN.md §15, "Depth effects")
 make (module `masks`). -->
 <script lang="ts">
 	import Help from '$lib/ui/kit/Help.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals, signed } from '$lib/ui/format';
 	import type { SectionProps } from '$lib/ui/sections/section';
@@ -38,12 +39,12 @@ make (module `masks`). -->
 {#if available === null && !asked}
 	<div class="grid gap-1">
 		<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center justify-self-start rounded-control bg-raised px-2.5 py-1 text-xs text-fg" onclick={onask}>ML-assisted depth</button>
-		<p class="text-xs text-fg-2">Lens blur and haze by distance need to know how far everything is: the models find it, with the photo's other masks.</p>
+		<p class="text-xs text-fg-2">Lens blur and haze need a depth map; the models make it. <Info term="depth-effects" label="Lens blur and haze" /></p>
 	</div>
 {:else if available === null}
-	<p class="text-xs text-fg-2">Finding how far everything in this photo is… The first time on a new server takes a few minutes while the models tune themselves to its GPU.</p>
+	<p class="text-xs text-fg-2">Finding the depth… The first run on a new server takes a few minutes.</p>
 {:else if !available}
-	<p class="text-xs text-fg-2">Lens blur and haze by distance need the depth model, which this server doesn't have. Settings lists the models and how to add them.</p>
+	<p class="text-xs text-fg-2">No depth model on this server. Settings → Models adds one.</p>
 {:else}
 	<div class="grid gap-2">
 		{#if madeBy}<p class="text-xs text-fg-2">Depth from {madeBy}.</p>{/if}
@@ -60,10 +61,10 @@ make (module `masks`). -->
 			{#if picking}<p class="text-xs text-fg-2">Tap what should be sharp. Esc cancels.</p>{/if}
 			<Slider id="blur-focus" label="Focus distance" value={blur.focus} min={0} max={100} defaultValue={100} format={(v) => decimals(v)} onchange={(v) => setBlur({ focus: v })} {oncommit} />
 			<Slider id="blur-range" label="Depth of field" value={blur.range} min={0} max={100} defaultValue={10} format={(v) => decimals(v)} onchange={(v) => setBlur({ range: v })} {oncommit} />
-			<Help>Focus distance runs from the farthest part of the photo (0) to the nearest (100). Depth of field is how much around it stays sharp.</Help>
+			<Help>Focus: 0 farthest, 100 nearest. Depth of field: how much around it stays sharp.</Help>
 		{/if}
 		<p class="pt-2 text-xs font-medium tracking-wide text-muted uppercase">Atmosphere</p>
 		<Slider id="haze" label="Haze" value={edit.haze ?? 0} min={-100} max={100} defaultValue={0} bipolar format={(v) => signed(v)} onchange={(v) => onchange((e) => { if (v) e.haze = v; else delete e.haze; })} {oncommit} />
-		<Help>More haze the farther things are, toward the colour of the distance; below 0 it is taken away.</Help>
+		<Help>Haze grows with distance; below 0 removes it.</Help>
 	</div>
 {/if}

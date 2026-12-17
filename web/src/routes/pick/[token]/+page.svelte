@@ -110,15 +110,13 @@ import the shared file, which the share target kept on this device. -->
 			</fieldset>
 		{/if}
 		{#if !into}
-			<p class="mt-2 text-fg-2">This Tonalité has no library and no editing folder to put a photo into, so it can only open photos already on the server.</p>
+			<p class="mt-2 text-fg-2">This server has nowhere to put new photos: only photos already here open.</p>
 		{:else if full && consented}
 			<p role="alert" class="mt-2 text-fg-2">
 				{#if folder?.nextOut}
-					{folder.name ?? 'The editing folder'} is full. Importing removes <span class="font-mono">{folder.nextOut}</span>, the oldest one you have
-					already exported, and its edits; the exported file is unaffected.
+					{folder.name ?? 'The editing folder'} is full. Importing removes <span class="font-mono">{folder.nextOut}</span>, the oldest exported, with its edits; the export stays.
 				{:else}
-					{folder?.name ?? 'The editing folder'} is full and nothing in it has been exported, so there is nothing Tonalité will remove for you.
-					Export or remove a photo from the <a href="/" class="underline underline-offset-4">home page</a> first.
+					{folder?.name ?? 'The editing folder'} is full, nothing exported yet. Export or remove a photo on the <a href="/" class="underline underline-offset-4">home page</a>.
 				{/if}
 			</p>
 		{/if}

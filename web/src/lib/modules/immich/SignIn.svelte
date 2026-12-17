@@ -27,7 +27,7 @@ Sign-in with an Immich API key (module `immich`): the key is checked by Immich a
 <main class="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 bg-ground px-6 py-10 text-fg">
 	<div>
 		<h1 class="text-xl">Sign in to Tonalité</h1>
-		<p class="mt-2 text-sm text-fg-2">Tonalité uses your Immich account. Paste an Immich API key; it's stored encrypted on your server and never kept in this browser.</p>
+		<p class="mt-2 text-sm text-fg-2">Paste an Immich API key. It's kept encrypted on the server, not in this browser.</p>
 	</div>
 	<form class="grid gap-3" onsubmit={submit}>
 		<label class="grid gap-1 text-sm text-fg-2" for="api-key">
