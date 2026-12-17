@@ -3495,6 +3495,324 @@ mod tests {
         );
     }
 
+    /// A clip whose every frame says its number (docs/VIDEO.md, "Speed and fades"): eight blocks across, each white
+    /// where its bit of the frame's number is set (the lowest on the left), black where not; 320 × 180 at 24 fps,
+    /// `seconds` long, HLG, with a tone of 440 Hz for its first half and 880 Hz for its second.
+    #[cfg(feature = "video-editor")]
+    fn counting_clip(
+        dir: &std::path::Path,
+        seconds: u32,
+    ) -> (std::path::PathBuf, tonality_video::media::Clip) {
+        use tonality_video::media::{self, Colour};
+        let src = dir.join("counting.mp4");
+        let half = f64::from(seconds) / 2.0;
+        let graph = format!(
+            "color=c=black:s=320x180:r=24:d={seconds},format=gray,\
+             geq=lum='if(mod(floor(N/pow(2,floor(X/40))),2),235,16)',format=yuv420p10le,setparams={}[v];\
+             sine=f=440:d={half}[a1];sine=f=880:d={half}[a2];[a1][a2]concat=n=2:v=0:a=1[a]",
+            Colour::Hlg.tags(false).unwrap()
+        );
+        let made = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-y", "-filter_complex"])
+            .arg(graph)
+            // SVT-AV1's fastest preset sometimes carries a block over from another frame: 8 doesn't.
+            .args([
+                "-map",
+                "[v]",
+                "-c:v",
+                "libsvtav1",
+                "-preset",
+                "8",
+                "-crf",
+                "20",
+            ])
+            .args(["-map", "[a]", "-c:a", "aac", "-b:a", "192k"])
+            .arg(&src)
+            .env("SVT_LOG", "1")
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let clip = media::probe(&src, 0, "counting.mp4", media::key(&src).unwrap()).unwrap();
+        // Each frame says its own number, read as the tests read a film.
+        let grey = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-i"])
+            .arg(&src)
+            .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let size = 320 * 180;
+        for (n, f) in grey.chunks_exact(size).enumerate() {
+            let said: usize = (0..8)
+                .filter(|&b| f[90 * 320 + b * 40 + 20] > 100)
+                .map(|b| 1 << b)
+                .sum();
+            assert_eq!(said, n, "the clip made");
+        }
+        assert_eq!(grey.len(), size * 24 * seconds as usize);
+        (src, clip)
+    }
+
+    /// A film's sound, mono 48 kHz, as numbers.
+    #[cfg(feature = "video-editor")]
+    fn film_pcm(film: &std::path::Path) -> Vec<f32> {
+        let o = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-i"])
+            .arg(film)
+            .args([
+                "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "f32le", "-",
+            ])
+            .output()
+            .unwrap();
+        assert!(o.status.success());
+        o.stdout
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect()
+    }
+
+    /// Module `video-editor`: a clip at its speed, and a clip's fade, as the phone plays them (its
+    /// `aClipAtTwiceItsSpeedIsHalfAsLongAndAFadeStartsFromBlack`). A clip whose frames say their numbers, 4 s of it
+    /// at twice its speed, 1.5 s from its second at 1.5 times, and its first second at half its speed fading in
+    /// over a second; at 24 fps, as the clip is. The film is 2 + 1 + 2 s, frame for frame; each of its frames is the
+    /// clip's at the time it falls on, or the nearest before (every other frame at 2×; at 1.5×, 0, 1, 3, 4, 6, …;
+    /// each twice at 0.5×); the fade's first frame is black and its middle the clip as it is, half way between at a
+    /// quarter. Its sound keeps its pitch: the clip's 440 Hz then 880 Hz where they fall at 2×, 440 Hz at 0.5×,
+    /// coming in from silence over the fade.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_clip_at_its_speed_skips_or_holds_frames_and_a_fade_starts_from_black() {
+        use serde_json::json;
+        use tonality_video::edit::ClipEdit;
+        use tonality_video::media;
+        use tonality_video::timeline::{Item, Timeline};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let counting = counting_clip(tmp.path(), 4);
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let mut t = Timeline::create("Speed", 1);
+        (t.width, t.height, t.fps_num) = (256, 144, 24);
+        let item = |in_s, out_s, extra: serde_json::Value| Item {
+            id: None,
+            key: counting.1.key.clone(),
+            in_s,
+            out_s,
+            grade: None,
+            sound_apart: false,
+            other: extra.as_object().unwrap().clone(),
+        };
+        t.items = vec![
+            item(0.0, 4.0, json!({ "speed": 2 })),
+            item(1.0, 2.5, json!({ "speed": 1.5 })),
+            item(0.0, 1.0, json!({ "speed": 0.5, "fade_in": 1 })),
+        ];
+        assert_eq!(t.frames(), 48 + 24 + 48);
+        let req = timeline::TimelineRequest {
+            job_id: "0123456789abcdef0123456789abcdef".into(),
+            file_name: "speed.mp4".into(),
+            codec: Default::default(),
+            clips: t
+                .items
+                .iter()
+                .map(|it| video::ClipRequest {
+                    path: counting.0.clone(),
+                    clip: counting.1.clone(),
+                    edit: it.edit(&ClipEdit::default()),
+                })
+                .collect(),
+            timeline: t,
+            audio: Vec::new(),
+            overlays: Vec::new(),
+        };
+        let outbox = tmp.path().join("cache/outbox");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        timeline::export(&kit, &req, &outbox, &tx).unwrap();
+        let film = outbox.join("0123456789abcdef0123456789abcdef/speed.mp4");
+        let out = media::probe(&film, 0, "speed.mp4", media::key(&film).unwrap()).unwrap();
+        assert!((out.duration - 5.0).abs() < 0.06, "{} s", out.duration);
+        let frames = rgb_frames(&film);
+        let size = 256 * 144 * 3;
+        assert_eq!(
+            frames.len(),
+            size * 120,
+            "2 + 1 + 2 s at 24 fps, frame for frame"
+        );
+        // A block's green, in the middle of its height.
+        let block = |n: usize, b: usize| frames[n * size + (72 * 256 + b * 32 + 16) * 3 + 1];
+        // The number a frame says.
+        let number =
+            |n: usize| -> usize { (0..8).filter(|&b| block(n, b) > 100).map(|b| 1 << b).sum() };
+        let mut said = Vec::new();
+        for n in 0..48 {
+            said.push((n, number(n), 2 * n));
+        }
+        for n in 0..24 {
+            said.push((48 + n, number(48 + n), 24 + 3 * n / 2));
+        }
+        // The slow clip's, once its fade is over.
+        for n in 24..48 {
+            said.push((72 + n, number(72 + n), n / 2));
+        }
+        let wrong: Vec<_> = said.iter().filter(|(_, got, want)| got != want).collect();
+        assert!(
+            wrong.is_empty(),
+            "(film frame, clip frame shown, expected): {wrong:?}"
+        );
+        // The fade: from black, a quarter of the way at a quarter (in light; HLG between), all of it from its end.
+        let brightest = |n: usize| {
+            frames[n * size..(n + 1) * size]
+                .iter()
+                .copied()
+                .max()
+                .unwrap()
+        };
+        let (start, quarter, full) = (brightest(72), block(72 + 12, 2), block(72 + 24, 2));
+        assert!(start < 8, "the fade's first frame is black: {start}");
+        assert!(
+            f64::from(quarter) > f64::from(full) * 0.2
+                && f64::from(quarter) < f64::from(full) * 0.9,
+            "half way in: {quarter} against {full}"
+        );
+        assert!(
+            (i32::from(full) - i32::from(block(2, 2))).abs() <= 3,
+            "the fade over, as an unfaded frame: {full} against {}",
+            block(2, 2)
+        );
+        // The sound at its speed, its pitch kept, and the fade's.
+        let pcm = film_pcm(&film);
+        let at = |s: f64| (s * 48000.0) as usize;
+        let pitch = |from: f64, to: f64| {
+            let s = &pcm[at(from)..at(to)];
+            s.windows(2)
+                .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
+                .count() as f64
+                / 2.0
+                / (to - from)
+        };
+        let level = |from: f64, to: f64| {
+            let s = &pcm[at(from)..at(to)];
+            10.0 * (s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / s.len() as f64)
+                .max(1e-20)
+                .log10()
+        };
+        let (low, high, slow) = (pitch(0.1, 0.9), pitch(1.1, 1.9), pitch(4.1, 4.9));
+        assert!(
+            (low - 440.0).abs() < 13.0,
+            "the clip's first half at 2×: {low} Hz"
+        );
+        assert!(
+            (high - 880.0).abs() < 26.0,
+            "its second half at 2×: {high} Hz"
+        );
+        assert!((slow - 440.0).abs() < 13.0, "at 0.5×: {slow} Hz");
+        let (quiet, loud) = (level(3.0, 3.05), level(4.2, 4.9));
+        assert!(
+            quiet < loud - 25.0,
+            "the fade from silence: {quiet} dB against {loud} dB"
+        );
+    }
+
+    /// Module `video-editor`: an overlay fades in and out in its opacity, as the phone's `Layer.covering`. A green
+    /// clip over all of a red storyline of two seconds, fading in over its first second and out over its last half:
+    /// red at its first frame, half over the red at 0.5 s as the same overlay at half opacity is, green once in,
+    /// nearly red again at its last frame.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn an_overlay_fades_in_its_opacity() {
+        use serde_json::json;
+        use tonality_video::edit::ClipEdit;
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=2",
+            false,
+        );
+        let green = hlg_clip(
+            tmp.path(),
+            "green.mp4",
+            "color=c=lime:s=320x180:r=24:d=2",
+            false,
+        );
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let export = |outbox: &str, extra: serde_json::Value| {
+            let mut t = tonality_video::timeline::Timeline::create("Fade", 1);
+            (t.width, t.height, t.fps_num) = (256, 144, 24);
+            t.items = vec![tonality_video::timeline::Item {
+                id: None,
+                key: red.1.key.clone(),
+                in_s: 0.0,
+                out_s: 2.0,
+                grade: None,
+                sound_apart: false,
+                other: Default::default(),
+            }];
+            let mut o = json!({ "id": "o", "key": green.1.key, "in_s": 0, "out_s": 2, "at_s": 0, "lane": 0 });
+            o.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            t.other.insert("overlays".into(), json!([o]));
+            let mut sent = o.clone();
+            sent["path"] = json!(green.0);
+            sent["clip"] = json!(green.1);
+            sent["edit"] = json!(ClipEdit::default());
+            let sent = serde_json::from_value::<timeline::OverlayRequest>(sent).unwrap();
+            rgb_frames(&export_timeline(
+                &kit,
+                &tmp.path().join(outbox),
+                &red,
+                t,
+                vec![sent],
+            ))
+        };
+        let faded = export("outbox-fade", json!({ "fade_in": 1, "fade_out": 0.5 }));
+        let half = export("outbox-half", json!({ "opacity": 0.5 }));
+        let size = 256 * 144 * 3;
+        assert_eq!(faded.len(), size * 48);
+        let px = |f: &[u8], n: usize| {
+            let i = n * size + (72 * 256 + 128) * 3;
+            [f[i], f[i + 1], f[i + 2]]
+        };
+        let (first, mid, held, last) = (
+            px(&faded, 0),
+            px(&faded, 12),
+            px(&faded, 30),
+            px(&faded, 47),
+        );
+        assert!(
+            first[0] > 100 && first[1] < 40,
+            "red at its first frame: {first:?}"
+        );
+        assert!(held[1] > 100 && held[0] < 40, "green once in: {held:?}");
+        // A twelfth of the green (HLG's curve lifts it to more than a twelfth of its signal).
+        assert!(
+            last[0] > 200 && last[1] < held[1] / 2,
+            "nearly red at its last frame: {last:?}"
+        );
+        let at_half = px(&half, 12);
+        for c in 0..3 {
+            assert!(
+                (i32::from(mid[c]) - i32::from(at_half[c])).abs() <= 3,
+                "half way in, as at half opacity: {mid:?} against {at_half:?}"
+            );
+        }
+    }
+
     /// Module `video`, a take from the phone: its mosaic (named `.mosaic`, as the phone names it) developed at full
     /// and at half size into 10-bit HLG AV1 films beside it, of the develop's sizes and the take's length.
     #[cfg(feature = "video")]

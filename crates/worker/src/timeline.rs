@@ -27,7 +27,7 @@ use tonality_video::edit::ClipEdit;
 use tonality_video::ffmpeg::{Codec, FrameReader, FrameWriter};
 use tonality_video::media::Clip;
 use tonality_video::overlay::{Kind, Overlay};
-use tonality_video::timeline::{self, Laid, SeparatedSound, Sound, Timeline};
+use tonality_video::timeline::{self, Fades, Laid, SeparatedSound, Sound, Timeline};
 use tonality_video::transfer;
 use tonality_video::transform::{self, Transform};
 
@@ -412,6 +412,29 @@ fn bottom(
     }
 }
 
+/// The storyline's frame as the bottom layer, through its fades (docs/VIDEO.md, "Speed and fades"): laid "source
+/// over" black at `k` (0 to 1, how much of it shows at that frame), as the phone lays the storyline's layer over
+/// black at its fade's opacity; linear light, so the frame times `k`. At 1, `bottom` as it is.
+fn bottom_faded(
+    kit: &Kit,
+    developed: &wgpu::Texture,
+    frame: [u32; 2],
+    placed: &Transform,
+    fill: bool,
+    k: f64,
+) -> wgpu::Texture {
+    if k >= 1.0 {
+        return bottom(kit, developed, frame, placed, fill);
+    }
+    match place_params(developed, frame, placed, fill) {
+        Some(params) => {
+            kit.video
+                .over(&kit.gpu, developed, &black(kit, frame), &params.covering(k))
+        }
+        None => black(kit, frame),
+    }
+}
+
 /// A title overlay's picture on the GPU (docs/VIDEO.md, "Overlays"): its words and box drawn once for the frame,
 /// at their own size in its pixels (`crate::title::draw`: linear Rec. 2020, white at the reference white, as a
 /// picture's still; premultiplied by its coverage, which it carries), to be laid by `VideoPass::over_premultiplied`.
@@ -452,6 +475,10 @@ struct Layer<'a> {
     /// storyline's end.
     from: u64,
     to: u64,
+    /// Its fades, kept within how long it lies over the storyline (cut at its end, as the phone cuts it), and that
+    /// length; none where it has none.
+    fades: Fades,
+    length: f64,
     open: Option<Open<'a>>,
 }
 
@@ -481,12 +508,27 @@ impl<'a> Layer<'a> {
         let o = &req.overlay;
         // The first frame whose time is at or after its start (a hair's leeway for a time written in decimals).
         let first = |s: f64| ((s * fps - 1e-6).ceil().max(0.0) as u64).min(frames);
+        let length = o
+            .duration()
+            .min(frames as f64 / fps - o.at_s.max(0.0))
+            .max(0.0);
         Self {
             req,
             from: first(o.at_s),
             to: first(o.end_s()),
+            fades: o.fades().within(length),
+            length,
             open: None,
         }
+    }
+
+    /// How much it covers at frame `n` (`seconds`, its time): its opacity through its fades.
+    fn covering(&self, seconds: f64) -> f64 {
+        let opacity = self.req.overlay.opacity();
+        if self.fades.is_none() {
+            return opacity;
+        }
+        opacity * self.fades.at(seconds - self.req.overlay.at_s, self.length)
     }
 
     fn covers(&self, n: u64) -> bool {
@@ -664,7 +706,8 @@ impl<'a> Overlays<'a> {
                 _ => place_params(&developed, frame, &o.transform(), fill),
             };
             if let Some(params) = params {
-                let params = params.covering(o.opacity());
+                let seconds = n as f64 * f64::from(fps.1) / f64::from(fps.0);
+                let params = params.covering(layer.covering(seconds));
                 stack = if layer.transparent() {
                     kit.video
                         .over_premultiplied(&kit.gpu, &developed, &stack, &params)
@@ -734,12 +777,18 @@ pub fn export(
         let params = params_for(c)?;
         let placed = Transform::of(item);
         let wanted = t.frames_of(item);
+        let speed = item.speed();
+        // Its fades over its frames: how much of it shows at its `n`th, from black.
+        let seconds = |n: u64| n as f64 * f64::from(fps.1) / f64::from(fps.0);
+        let fades = item.fades().within(seconds(wanted));
+        let shows = |n: u64| fades.at(seconds(n), seconds(wanted));
         overlays.retire(writer.frames);
         // Under an overlay for any of its frames: each of its frames the bottom of a stack, placed (fitted too) and
-        // kept on the GPU for the overlays to be laid over it.
+        // kept on the GPU for the overlays to be laid over it. One that fades is laid over black so too.
         let stacked = overlays.within(writer.frames, writer.frames + wanted);
+        let layered = stacked || !fades.is_none();
         // Fitted in the middle, as most items are: letterboxed after the read back.
-        let fitted = placed.is_identity() && !fill && !stacked;
+        let fitted = placed.is_identity() && !fill && !layered;
         let size = if fitted {
             read_size(kit, clip, frame)?
         } else {
@@ -754,7 +803,7 @@ pub fn export(
         )?;
         let developed_size = developer.output_size(size);
         let shown = [0, 1].map(|i| (developed_size[i] & !1).clamp(2, frame[i]));
-        let mut reader = FrameReader::open_at(&clip.path, c, &clip.edit, size, fps)?;
+        let mut reader = FrameReader::open_at_speed(&clip.path, c, &clip.edit, size, fps, speed)?;
         let mut written = 0;
         let mut last: Option<Vec<u8>> = None;
         let mut last_developed: Option<wgpu::Texture> = None;
@@ -763,13 +812,18 @@ pub fn export(
                 break;
             };
             let linear = kit.video.to_linear(&kit.gpu, raw, size, &params)?;
-            let at = clip.edit.in_s + written as f64 * f64::from(fps.1) / f64::from(fps.0);
+            // The clip's own time at this frame, at its speed, where its steadying is read.
+            let at = clip.edit.in_s + written as f64 * f64::from(fps.1) / f64::from(fps.0) * speed;
             let linear = crate::video::steadied(kit, c, &clip.edit, size, at, linear);
             let developed = developer.develop(linear)?;
-            let boxed = if stacked {
-                let under = bottom(kit, &developed, frame, &placed, fill);
+            let boxed = if layered {
+                let under = bottom_faded(kit, &developed, frame, &placed, fill, shows(written));
                 last_developed = Some(developed);
-                overlays.over(kit, writer.frames, under)?
+                if stacked {
+                    overlays.over(kit, writer.frames, under)?
+                } else {
+                    kit.video.to_hlg(&kit.gpu, &under)?
+                }
             } else if fitted {
                 let mut hlg = kit.video.to_hlg(&kit.gpu, &developed)?;
                 let got = [developed.width(), developed.height()];
@@ -795,12 +849,16 @@ pub fn export(
         let Some(last) = last else {
             bail!("{}: no frames between its in and its out", c.name);
         };
-        for _ in written..wanted {
+        for n in written..wanted {
             match &last_developed {
-                // The overlays go on over the frame held.
+                // The overlays go on over the frame held, and its fade.
                 Some(developed) => {
-                    let under = bottom(kit, developed, frame, &placed, fill);
-                    let boxed = overlays.over(kit, writer.frames, under)?;
+                    let under = bottom_faded(kit, developed, frame, &placed, fill, shows(n));
+                    let boxed = if stacked {
+                        overlays.over(kit, writer.frames, under)?
+                    } else {
+                        kit.video.to_hlg(&kit.gpu, &under)?
+                    };
                     writer.write(&boxed)?;
                 }
                 None => writer.write(&last)?,
@@ -821,6 +879,8 @@ pub fn export(
             edit: &clip.edit,
             seconds: t.frames_of(item) as f64 / t.fps(),
             silent: item.sound_apart,
+            speed: item.speed(),
+            fades: item.fades(),
         })
         .collect();
     // A video overlay's sound is mixed in as a separated sound is: where it starts, at its clip's level and mute.
