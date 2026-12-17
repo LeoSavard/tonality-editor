@@ -2743,6 +2743,112 @@ mod tests {
             .unwrap();
     }
 
+    /// Module `video-editor`: an HDR photo's highlights go into HLG's headroom (docs/VIDEO.md, "Overlays", HDR
+    /// stills). A picture, white, with a gain map (an Ultra HDR JPEG made here: 0 on its left half, a full 2-stop
+    /// boost on its right) over a red storyline, and the same picture without its gain map: its left half is SDR
+    /// white in both films (HLG's 75 % signal, about 191 in 255), its right half is SDR white without the map and about
+    /// 4 × that with it, near HLG's peak (a signal of about 97 %).
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_pictures_gain_map_lifts_its_highlights_into_hlgs_headroom() {
+        use serde_json::json;
+        use tonality_video::media;
+        use tonality_video::timeline::{Item, Timeline};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=1",
+            false,
+        );
+        let encode = |w: u16, h: u16, pixels: &[u8], kind| {
+            let mut out = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut out, 100);
+            enc.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_4_4);
+            enc.encode(pixels, w, h, kind).unwrap();
+            out
+        };
+        let base = encode(
+            320,
+            180,
+            &[255; 320 * 180 * 3],
+            jpeg_encoder::ColorType::Rgb,
+        );
+        let map: Vec<u8> = (0..45 * 80)
+            .map(|i| if i % 80 < 40 { 0 } else { 255 })
+            .collect();
+        let map = encode(80, 45, &map, jpeg_encoder::ColorType::Luma);
+        let metadata = tonality_raw::gainmap::Adobe::new(2.0, 2.0);
+        let hdr = tmp.path().join("hdr.jpg");
+        std::fs::write(
+            &hdr,
+            tonality_raw::gainmap::ultra_hdr(&base, &map, &metadata),
+        )
+        .unwrap();
+        let sdr = tmp.path().join("sdr.jpg");
+        std::fs::write(&sdr, &base).unwrap();
+
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let film_of = |picture: &std::path::Path, outbox: &str| {
+            let mut t = Timeline::create("Over", 1);
+            (t.width, t.height, t.fps_num) = (256, 144, 24);
+            t.items = vec![Item {
+                id: None,
+                key: red.1.key.clone(),
+                in_s: 0.0,
+                out_s: 1.0,
+                grade: None,
+                sound_apart: false,
+                other: Default::default(),
+            }];
+            let key = media::key(picture).unwrap();
+            let laid = json!({ "id": "p", "kind": "picture", "key": key, "in_s": 0.0, "out_s": 0.5, "at_s": 0.25,
+                               "lane": 0, "transform": { "scale": 0.5 } });
+            t.other.insert("overlays".into(), json!([laid]));
+            let o = &tonality_video::overlay::of(&t)[0];
+            let sent: timeline::OverlayRequest = serde_json::from_value(json!({
+                "path": picture, "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
+                "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(),
+            }))
+            .unwrap();
+            rgb_frames(&export_timeline(
+                &kit,
+                &tmp.path().join(outbox),
+                &red,
+                t,
+                vec![sent],
+            ))
+        };
+        let with_map = film_of(&hdr, "cache/outbox");
+        let without = film_of(&sdr, "cache/outbox-sdr");
+        // Frame 12: the picture at x 64 to 192, y 36 to 108; its left half about x 96, its right about x 160.
+        let (left, right) = (patch(&with_map, 12, 96, 72), patch(&with_map, 12, 160, 72));
+        let (left_sdr, right_sdr) = (patch(&without, 12, 96, 72), patch(&without, 12, 160, 72));
+        let white = |p: [f64; 3]| p.iter().all(|&v| (180.0..=200.0).contains(&v));
+        assert!(
+            white(left) && white(left_sdr),
+            "SDR white: {left:?}, {left_sdr:?}"
+        );
+        assert!(white(right_sdr), "SDR white without the map: {right_sdr:?}");
+        assert!(
+            (0..3).all(|k| (left[k] - left_sdr[k]).abs() <= 2.0),
+            "where the map is nought, the picture as it is: {left:?}, {left_sdr:?}"
+        );
+        assert!(
+            right.iter().all(|&v| v > 235.0),
+            "under the map, about 4 × SDR white: {right:?}"
+        );
+        // Before and after its time, the storyline's red in both.
+        assert_eq!(patch(&with_map, 3, 160, 72), patch(&without, 3, 160, 72));
+    }
+
     /// Module `video-editor`: a picture with its own transparency (a PNG's alpha) is laid by it, as the phone lays
     /// one: a red storyline of a second, under a PNG a quarter of the frame's size at scale 1 from 0.25 s for 0.5 s,
     /// a green disc on nothing (transparent black) with a band of blue at 128 of 255 down its right. Where the picture is transparent the red shows as it was; the disc is green; the band is the same mix

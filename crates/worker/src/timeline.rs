@@ -168,7 +168,9 @@ fn place(
 /// HEIC's decoder turns it), to linear light in its own primaries, then to Rec. 2020, its white the reference white:
 /// the light an SDR clip's frames hold once read (`VideoPass::to_linear`), so it goes to HLG as an SDR clip does.
 /// Made about as large as it shows in the frame (never larger than the file, nor than the GPU's textures), and
-/// developed with its edit where it has a grade. A gain map isn't read: an HDR still shows as its SDR picture.
+/// developed with its edit where it has a grade. An HDR photo (a gain map's: `tonality_raw::gainmap`) comes as its
+/// HDR rendition for HLG's headroom, its highlights above the reference white, which the HLG output keeps up to its
+/// peak.
 /// Its own transparency, where it has some (a PNG's alpha), is kept: multiplied into its colour (`premultiply`)
 /// and carried in its alpha, to be laid by it (`Still`).
 fn still(
@@ -184,7 +186,12 @@ fn still(
         bail!("it isn't a picture this server opens (JPEG, HEIC, PNG or TIFF)");
     }
     let exif = decoded::exif(path);
-    let d = decoded::decode(path, exif.orientation_flip, exif.space)?;
+    let d = decoded::decode_hdr(
+        path,
+        exif.orientation_flip,
+        exif.space,
+        transfer::HLG_HEADROOM,
+    )?;
     let space = d.space;
     let limit = kit.gpu.device.limits().max_texture_dimension_2d;
     let mut rgba = d.rgba;

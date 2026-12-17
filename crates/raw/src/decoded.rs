@@ -478,6 +478,17 @@ fn which(program: &str) -> bool {
 /// Run an external decoder over `path` and read back what it wrote. Nothing licensed runs in this process:
 /// this is a `Command`, not a link.
 fn decode_heif(path: &Path, space: SourceSpace) -> Result<(u32, u32, Vec<f32>), DecodeError> {
+    let (bytes, written) = run_heif_decoder(path)?;
+    match written {
+        "ppm" => decode_pnm(&bytes, space),
+        "tif" => decode_tiff(&bytes, space),
+        _ => decode_png(&bytes, space),
+    }
+}
+
+/// The external decoder run over `path`, decoding its primary image: the file it wrote, and what kind of file
+/// that is (`"ppm"`, `"tif"` or `"png"`, `heif_output_extension`). Also how a gain map is decoded (`gainmap`).
+pub(crate) fn run_heif_decoder(path: &Path) -> Result<(Vec<u8>, &'static str), DecodeError> {
     let template = heif_command().ok_or(DecodeError::NoHeifDecoder)?;
     let dir = tempfile::tempdir().map_err(|e| DecodeError::HeifDecoder(e.to_string()))?;
     let out = dir
@@ -505,11 +516,7 @@ fn decode_heif(path: &Path, space: SourceSpace) -> Result<(u32, u32, Vec<f32>), 
     }
     let bytes = std::fs::read(&out)
         .map_err(|e| DecodeError::HeifDecoder(format!("reading {}: {e}", out.display())))?;
-    match heif_output_extension(&template) {
-        "ppm" => decode_pnm(&bytes, space),
-        "tif" => decode_tiff(&bytes, space),
-        _ => decode_png(&bytes, space),
-    }
+    Ok((bytes, heif_output_extension(&template)))
 }
 
 /// Rotation still owed to a decoder's output, given the file's EXIF Orientation and the decoder that will
@@ -565,6 +572,26 @@ pub fn decode(
         space,
         alpha,
     })
+}
+
+/// `decode`, with an HDR photo's highlights: where the picture carries a gain map (an iPhone HEIC's or JPEG's, or an
+/// Ultra HDR JPEG's: `crate::gainmap`), the gain map is applied for a display that holds `headroom` above SDR white
+/// (its peak over its SDR white: the HLG export's 1000 / 203), so the pixels hold the HDR rendition, linear, SDR white
+/// still at 1, its highlights above 1 as far as the photo and the display reach. A picture without a gain map, or
+/// whose gain map can't be read (said in the log), is `decode`'s, unchanged.
+pub fn decode_hdr(
+    path: &Path,
+    orientation_flip: i32,
+    space: SourceSpace,
+    headroom: f64,
+) -> Result<Decoded, DecodeError> {
+    let mut decoded = decode(path, orientation_flip, space)?;
+    match crate::gainmap::read(path) {
+        Ok(Some(map)) => map.apply(&mut decoded.rgba, decoded.width, decoded.height, headroom),
+        Ok(None) => {}
+        Err(e) => tracing::warn!("{}: its gain map isn't applied: {e}", path.display()),
+    }
+    Ok(decoded)
 }
 
 /// Metadata for a non-RAW source, shaped like the RAW path's so the api and the editor need no special case.
