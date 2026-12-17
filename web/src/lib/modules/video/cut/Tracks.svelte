@@ -14,6 +14,8 @@ measurements, rows and gestures are the phone's, its layout and time maths in `t
 - A block held is lifted and moved: among the storyline's clips, onto a lane over or under it, along a lane, or into
   the storyline. A waiting piece (`carrying`) lands by the same rules; where it would go is drawn.
 - A blank space held and dragged draws a box that chooses what it covers, the timeline moving on at its ends.
+- It fills the box its page gives it: two rows and a part of a third on a phone (`heightFor(2.3)` in
+  `tracks/layout.ts`), more where the screen has the room.
 
 With a mouse: the wheel or a trackpad scrubs across and scrolls the rows up and down, ⌘/Ctrl + wheel and a trackpad's
 pinch zoom about the playhead, a drag on the ruler scrubs and a click on it goes there, a click chooses (⇧ adds), a
@@ -41,7 +43,8 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 		/** An image for a clip at `t` seconds of it, or a picture. */
 		thumb: (key: string, t: number, width: number) => string;
 		/** A waiting piece under the pointer (the window's coordinates). Set back to `null`, it is let go where it was:
-		 *  on the timeline, `ondrop` says where; off it, nothing. Escape while it is carried lets it go nowhere. */
+		 *  on the timeline, `ondrop` says where (in the pointerup that lets it go, or when this is set back to `null`,
+		 *  whichever is first); off it, nothing. Escape while it is carried lets it go nowhere. */
 		carrying: { piece: Piece; x: number; y: number } | null;
 		onscrub: (t: number) => void;
 		onselect: (s: Sel | null, add: boolean) => void;
@@ -193,7 +196,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 					: show.picture
 						? L.tiles(0, w / pps, 1, pps, L.TILE / pps, from, to).map((t) => ({ ...t, src: thumb(show.key!, 0, 2 * L.TILE) }))
 						: L.tiles(show.in_s, show.out_s, show.speed, pps, by, from, to).map((t) => ({ ...t, src: thumb(show.key!, t.t, 2 * L.TILE) }));
-			return { ...b, id: `${b.sel.kind}:${b.sel.index}`, x, w, show, from, to, pictures };
+			return { ...b, id: `${b.sel.kind}:${b.sel.index}`, x, w, show, from, to, pictures: pictures.filter((t) => t.src) };
 		})
 	);
 
@@ -285,14 +288,15 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 		trim = { ...t, value };
 		ontrim(t.sel, t.edge, value, false);
 	}
-	/** The bracket let go: the trim is done, or (`back`) the edge is put where it was. */
+	/** The bracket let go: the trim is done, or (`back`) the edge is put where it was; either way the drag is over,
+	 *  and said so (`done`). */
 	function endTrim(back = false) {
 		clearTimeout(still);
 		const t = trim;
 		trim = null;
 		held = null;
 		if (t) {
-			if (back) ontrim(t.sel, t.edge, t.base, false);
+			if (back) ontrim(t.sel, t.edge, t.base, true);
 			else ontrim(t.sel, t.edge, L.edgeValue(timeline, t.sel, t.edge) ?? t.value, true);
 			onedge(null);
 		}
@@ -380,8 +384,27 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 				over = null;
 			}
 		};
+		// Let go: placed in the same pointerup, before the waiting area forgets what it carried.
+		const release = (e: PointerEvent) => {
+			if (!carried || dropped || !root) return;
+			const was = carried;
+			dropped = true;
+			over = null;
+			const to = L.spot(timeline, rows, seen, local(e.clientX, e.clientY), was.piece.kind);
+			if (to) ondrop(was.piece, to);
+		};
+		const gone = () => {
+			if (carried) dropped = true;
+			over = null;
+		};
 		window.addEventListener('keydown', cancel, true);
-		return () => window.removeEventListener('keydown', cancel, true);
+		window.addEventListener('pointerup', release, true);
+		window.addEventListener('pointercancel', gone, true);
+		return () => {
+			window.removeEventListener('keydown', cancel, true);
+			window.removeEventListener('pointerup', release, true);
+			window.removeEventListener('pointercancel', gone, true);
+		};
 	});
 
 	// ---------- the box
@@ -736,7 +759,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 	bind:this={root}
 	bind:clientWidth={width}
 	bind:clientHeight={height}
-	class="tracks relative touch-none overflow-hidden rounded-card bg-strip select-none {byPointer ? 'by-pointer' : ''} {extra}"
+	class="tracks relative size-full touch-none overflow-hidden rounded-card bg-strip select-none {byPointer ? 'by-pointer' : ''} {extra}"
 	role="group"
 	aria-label="Timeline"
 	data-testid="video.timeline"
@@ -745,6 +768,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 	onpointermove={pointermove}
 	onpointerup={pointerup}
 	onpointercancel={pointercancel}
+	onlostpointercapture={pointercancel}
 	onkeydown={keydown}
 	oncontextmenu={(e) => {
 		if (performance.now() - lastTouch < 1500 || gesture) e.preventDefault();
@@ -865,30 +889,11 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 </div>
 
 <style>
-	/* The rows in view: two and a part of a third on a phone, as the phone's; more where the screen has the room.
-	   The page can say otherwise with --tracks-height. */
 	.tracks {
-		--tracks-own: 166.6px;
-		height: var(--tracks-height, var(--tracks-own));
 		-webkit-touch-callout: none;
 	}
 	.tracks.by-pointer,
 	.tracks.by-pointer :global(:focus-visible) {
 		outline: none;
-	}
-	@media (min-width: 768px) and (min-height: 700px) {
-		.tracks {
-			--tracks-own: 228.6px;
-		}
-	}
-	@media (min-width: 1024px) and (min-height: 800px) {
-		.tracks {
-			--tracks-own: 290.6px;
-		}
-	}
-	@media (min-width: 1024px) and (min-height: 1000px) {
-		.tracks {
-			--tracks-own: 352.6px;
-		}
 	}
 </style>

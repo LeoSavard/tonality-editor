@@ -248,6 +248,7 @@ stand-ins otherwise. Its edits are kept nowhere. -->
 			>
 		{/each}
 	</div>
+	<div class="rows shrink-0">
 	<Tracks
 		{timeline}
 		{at}
@@ -271,7 +272,30 @@ stand-ins otherwise. Its edits are kept nowhere. -->
 		onescape={() => onselect(null, false)}
 		ontoggle={() => (playing = !playing)}
 	/>
+	</div>
 </div>
 {#if carrying}
 	<div class="pointer-events-none fixed z-50 rounded-control border border-pick bg-pick-ground px-3 py-1 text-sm" style="left: {carrying.x + 8}px; top: {carrying.y + 8}px">{carrying.piece.name}</div>
 {/if}
+
+<style>
+	/* The rows in view: two and a part of a third on a phone, as the phone's; more where the screen has the room. */
+	.rows {
+		height: 166.6px;
+	}
+	@media (min-width: 768px) and (min-height: 700px) {
+		.rows {
+			height: 228.6px;
+		}
+	}
+	@media (min-width: 1024px) and (min-height: 800px) {
+		.rows {
+			height: 290.6px;
+		}
+	}
+	@media (min-width: 1024px) and (min-height: 1000px) {
+		.rows {
+			height: 352.6px;
+		}
+	}
+</style>
