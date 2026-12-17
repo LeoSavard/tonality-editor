@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Timelines (module `video-editor`, docs/VIDEO.md, "Timelines"): a timeline of two films made, refused where a cut
-// leaves its clip, its storyline reordered on its page (Later, a row dragged by its grip, the grip's arrow keys), Undo
-// after a reload stepping back along the versions, Add a clip opening where it was last left, trimmed from one version by two devices at once (different
+// leaves its clip, a clip cut at the playhead on its page (the keys moving the playhead), Undo and Redo, History, Undo
+// after a reload stepping back along the versions, clips imported from the server through the waiting area (opening
+// where it was last left), trimmed from one version by two devices at once (different
 // clips put together, the same cut a clash), exported at its frame and rate and fetched by ranges; then the
 // phone exports the same project with its own edits (a steadied one refused without `video-steady`), then with a
 // video overlay over it (and a picture refused, none being here), and the timeline is deleted. Changes made elsewhere arrive as events (docs/DEVICES.md, "The event stream"): the open page shows a
@@ -87,7 +88,9 @@ check(saved.ok, 'the storyline is kept');
 const listed = (await (await fetch(`${base}/api/video/timelines`)).json()).timelines;
 check(listed.some((s) => s.id === t.id && s.items === 2 && Math.abs(s.duration - 2) < 0.01), 'the list has it, two seconds long');
 
-// ---------- the page: the storyline shown, its order changed and kept
+// ---------- the page (the phone's, in the web's kit): a clip cut at the playhead and kept, undone and redone, History,
+// clips brought from the server through the waiting area, a save made elsewhere shown. The tracks and the picture are
+// their own components (cut/Tracks.svelte, cut/Viewer.svelte): the page is driven here by its own controls and keys.
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 try {
 	const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -96,35 +99,41 @@ try {
 	await page.goto(`${base}/videos`, { waitUntil: 'networkidle' });
 	check(await page.getByRole('heading', { name: 'Timelines' }).isVisible(), 'Videos shows Timelines');
 	await page.locator(`a[href="/videos/timelines/${t.id}"]`).click();
-	await page.getByRole('heading', { name: 'Storyline' }).waitFor({ timeout: 30000 });
-	const items = page.locator('ol > li');
-	check((await items.count()) === 2, 'its page lists the two clips');
-	await page.getByRole('button', { name: 'Later' }).click();
-	let order = [];
-	for (let i = 0; i < 20; i++) {
-		await wait(250);
-		order = (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.items.map((it) => it.key);
-		if (order[0] === second.key) break;
-	}
-	check(order[0] === second.key && order[1] === first.key, 'Later moves the first clip after the second, and it is kept');
-	// Undo and redo, at the start of the transport row; History beside it, as the phone's video editor has them.
-	const kept = async (want) => {
-		for (let i = 0; i < 20; i++) {
+	const play = page.getByRole('button', { name: 'Play', exact: true });
+	await play.and(page.locator(':not([disabled])')).waitFor({ timeout: 30000 });
+	/** The transport's time, "0:01.10 / 0:02.00". */
+	const clockReads = (text) => page.waitForFunction((text) => [...document.querySelectorAll('[aria-label^="Playhead at"]')].some((e) => e.textContent.includes(text)), text, { timeout: 15000 });
+	await clockReads('/ 0:02.00');
+	check(await page.getByRole('heading', { name: 'Smoke cut' }).isVisible(), 'its page opens on the timeline, two seconds long');
+	const items = async () => (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.items;
+	/** Waits for the kept storyline to have `n` items. */
+	const keptCount = async (n) => {
+		let got = -1;
+		for (let i = 0; i < 40 && got !== n; i++) {
 			await wait(250);
-			order = (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.items.map((it) => it.key);
-			if (order[0] === want) return true;
+			got = (await items()).length;
 		}
-		return false;
+		return got === n;
 	};
+	// The keys of a desktop: ⇧→ a second on, → a frame. At 1.1 s, a tenth of a second into the second clip.
+	await page.keyboard.press('Shift+ArrowRight');
+	for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+	await clockReads('0:01.10 /');
+	check(true, 'the keys move the playhead: ⇧→ a second, → a frame');
+	await page.getByRole('button', { name: 'Cut the clip at the playhead' }).click();
+	check(await keptCount(3), 'Cut at the playhead cuts the clip under it in two, and it is kept');
+	const cut = await items();
+	check(cut[0].key === first.key && cut[1].key === second.key && cut[2].key === second.key && Math.abs(cut[1].out_s - 0.1) < 0.01, 'the second clip, a tenth of a second in');
+	// Undo and redo, at the start of the transport row; History beside them, as the phone's page has them.
 	await page.getByRole('button', { name: 'Undo' }).click();
-	check(await kept(first.key), 'Undo takes the move back, and it is kept');
+	check(await keptCount(2), 'Undo takes the cut back, and it is kept');
 	await page.getByRole('button', { name: 'Redo' }).click();
-	check(await kept(second.key), 'Redo puts it back');
+	check(await keptCount(3), 'Redo puts it back');
 	await page.getByRole('button', { name: 'History' }).click();
 	const sheet = page.getByRole('dialog', { name: 'History' });
-	await sheet.getByText('Clips moved').first().waitFor({ timeout: 15000 });
+	await sheet.getByText('Clip 2 cut in two').first().waitFor({ timeout: 15000 });
 	check(await sheet.getByText('Current', { exact: true }).isVisible(), 'History names each version by what changed, the current one marked');
-	await sheet.getByText('Clips moved').first().click();
+	await sheet.getByText('Clip 2 cut in two').first().click();
 	check(await sheet.getByRole('button', { name: 'Name…' }).isVisible(), 'a version chosen offers its menu');
 	// Named, then renamed: the field opens with the old name selected, so typing replaces it (UX-REVIEW-2, A4).
 	const labels = async () => (await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json()).nodes.map((n) => n.label).filter(Boolean);
@@ -138,42 +147,33 @@ try {
 	await sheet.getByText('Smoke B').first().waitFor({ timeout: 15000 });
 	check((await labels()).includes('Smoke B') && !(await labels()).some((l) => l.includes('Smoke ASmoke')), 'renaming a version replaces its name');
 	await page.keyboard.press('Escape');
-	// A row dragged by its grip to its place, by the mouse; then moved back by its grip's arrow keys.
-	const rows = page.locator('section', { has: page.getByRole('heading', { name: 'Storyline' }) }).locator('ol > li');
-	const grip = rows.nth(1).getByRole('button', { name: /^Move / });
-	const from = await grip.boundingBox();
-	const onto = await rows.nth(0).boundingBox();
-	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-	await page.mouse.down();
-	for (let i = 1; i <= 8; i++) await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 - ((from.y - onto.y + 10) * i) / 8);
-	await page.mouse.up();
-	check(await kept(first.key), 'a row dragged by its grip above the other moves there, and it is kept');
-	await rows.nth(0).getByRole('button', { name: /^Move / }).focus();
-	await page.keyboard.press('ArrowDown');
-	check(await kept(second.key), 'its grip’s arrow keys move it a place, and it is kept');
-	check(await rows.nth(1).getByRole('button', { name: /^Move / }).evaluate((el) => el === document.activeElement), 'and the grip, moved with its row, keeps the focus');
 	// After a reload Undo steps back along the versions, each step kept as a change of its own; Redo goes forward.
 	const versionsBefore = (await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json()).nodes.length;
 	await page.reload();
-	await page.getByRole('heading', { name: 'Storyline' }).waitFor({ timeout: 30000 });
-	const undoButton = page.getByRole('button', { name: 'Undo' });
+	await play.and(page.locator(':not([disabled])')).waitFor({ timeout: 30000 });
 	await page.waitForFunction(() => !document.querySelector('button[aria-label="Undo"]')?.disabled, null, { timeout: 15000 });
-	await undoButton.click();
-	check(await kept(first.key), 'after a reload, Undo takes the last change back');
+	await page.getByRole('button', { name: 'Undo' }).click();
+	check(await keptCount(2), 'after a reload, Undo takes the last change back');
 	await wait(500);
 	const versionsAfter = (await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json()).nodes.length;
 	check(versionsAfter === versionsBefore + 1, `as a version of its own, nothing lost (${versionsBefore} → ${versionsAfter})`);
 	await page.getByRole('button', { name: 'Redo' }).click();
-	check(await kept(second.key), 'and Redo puts it back');
-	// Add a clip: the first time down the folders, the next where it was left, 2 taps.
-	const addFrom = async () => {
-		await page.getByRole('button', { name: 'Add a clip' }).click();
-		const add = page.getByRole('dialog', { name: 'Add a clip' });
+	check(await keptCount(3), 'and Redo puts it back');
+	// The + menu's Import from your server: the first time down the folders, the next where it was left. What is chosen
+	// waits above the timeline; a piece clicked goes into the storyline at the playhead.
+	const importFrom = async () => {
+		await page.getByRole('button', { name: 'Import', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Import from your server' }).click();
+		const add = page.getByRole('dialog', { name: 'Import from your server' });
 		const tile = add.locator('li button').filter({ hasText: secondName });
 		await add.getByRole('tablist').waitFor({ timeout: 15000 });
 		return { add, tile };
 	};
-	let { add, tile } = await addFrom();
+	const putIn = async () => {
+		await page.getByRole('button', { name: /, waiting$/ }).first().click();
+		await page.getByRole('menuitem', { name: 'Put in the storyline' }).click();
+	};
+	let { add, tile } = await importFrom();
 	for (let depth = 0; depth < 5 && !(await tile.isVisible()); depth++) {
 		await wait(500);
 		if (await tile.isVisible()) break;
@@ -185,21 +185,17 @@ try {
 		}
 	}
 	await tile.click();
-	const storylineHas = (n) => page.waitForFunction((n) => [...document.querySelectorAll('section')].find((s) => s.querySelector('h2')?.textContent === 'Storyline')?.querySelectorAll('ol > li').length === n, n, { timeout: 15000 });
-	await storylineHas(3);
-	({ add, tile } = await addFrom());
+	await page.getByRole('region', { name: 'Waiting to go on the timeline' }).waitFor({ timeout: 15000 });
+	check(true, 'a clip chosen from the server waits above the timeline');
+	await putIn();
+	check(await keptCount(4), 'put in the storyline at the playhead, it is kept');
+	({ add, tile } = await importFrom());
 	await tile.waitFor({ timeout: 10000 });
 	await tile.click();
-	await storylineHas(4);
-	check(true, 'Add a clip opens where it was last left: the next clip is 2 taps');
-	await page.getByRole('button', { name: 'Undo' }).click();
-	await page.getByRole('button', { name: 'Undo' }).click();
-	let back = 0;
-	for (let i = 0; i < 20 && back !== 2; i++) {
-		await wait(250);
-		back = (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.items.length;
-	}
-	check(back === 2, 'and Undo takes both back');
+	await putIn();
+	check(await keptCount(5), 'Import from your server opens where it was last left: the next clip is 3 taps');
+	for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Undo' }).click();
+	check(await keptCount(2), 'and Undo takes them back, and the cut');
 	// Saved elsewhere (another tab, the phone): the page hears it and shows it, then the name goes back.
 	await wait(500);
 	await saveElsewhere(t.id, { name: 'Smoke cut, elsewhere' });
@@ -207,9 +203,9 @@ try {
 	check(true, 'the open page shows a save made elsewhere');
 	await saveElsewhere(t.id, { name: 'Smoke cut' });
 	await page.waitForFunction(() => document.title.startsWith('Smoke cut ·'), null, { timeout: 15000 });
-	// Where a clip sits in the frame (the phone's `transform`): kept by the server, placed so by the page, named so.
+	// Where a clip sits in the frame (the phone's `transform`): kept by the server, placed so by the picture, named so.
 	const placedNow = (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline;
-	// Both clips, so the one the page shows is placed whichever it is.
+	// Both clips, so the one the picture shows is placed whichever it is.
 	const moved = placedNow.items.map((it) => ({ ...it, transform: { x: 0.25, scale: 0.5, crop: { left: 0.1 } } }));
 	await saveElsewhere(t.id, { items: moved });
 	const keptTransform = (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.items[0].transform;
@@ -218,12 +214,13 @@ try {
 	check(true, 'the page places the picture by it: moved, half the size, cropped');
 	const placedHistory = await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json();
 	check(placedHistory.nodes.some((n) => n.summary === 'Clips placed'), 'History names it “Clips placed”');
-	// An overlay (the phone's): kept by the server, listed on its lane by the page, named in History.
-	await saveElsewhere(t.id, { overlays: [{ id: 'smoke-overlay', kind: 'video', key: first.key, in_s: 0, out_s: 1, at_s: 0.5, lane: 0, opacity: 0.5, from: { device: 'Smoke' } }] });
+	// An overlay (the phone's): kept by the server, shown by the page (the timeline now runs to its end), named in
+	// History.
+	await saveElsewhere(t.id, { overlays: [{ id: 'smoke-overlay', kind: 'video', key: first.key, in_s: 0, out_s: 1, at_s: 1.5, lane: 0, opacity: 0.5, from: { device: 'Smoke' } }] });
 	const keptOverlay = (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.overlays?.[0];
 	check(keptOverlay?.id === 'smoke-overlay' && keptOverlay.opacity === 0.5 && keptOverlay.from?.device === 'Smoke', 'the server keeps an overlay as it is written');
-	await page.getByRole('heading', { name: 'Overlays' }).waitFor({ timeout: 15000 });
-	check(await page.getByText('lane 1 · 50 %').isVisible(), 'the page lists it on its lane, at its opacity');
+	await clockReads('/ 0:02.50');
+	check(true, 'the page shows it: the timeline runs on to the overlay’s end');
 	const overlayHistory = await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json();
 	check(overlayHistory.nodes.some((n) => n.summary === 'Overlay added'), 'History names it “Overlay added”');
 	await saveElsewhere(t.id, { overlays: [] });
