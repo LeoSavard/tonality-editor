@@ -5,12 +5,18 @@ leftmost lane, and each branch — an older version edited again, or another dev
 gets a lane of its own. Opening a version moves "current" to it, and editing from there starts a new branch.
 The one thing that deletes is "Delete later versions", asked for and confirmed on a version: everything after it
 goes, on every branch (DESIGN.md §4, "Deleting history"). A version's actions open under its row; a double tap on a
-row opens that version. -->
+row opens that version. On a phone it is the phone app's (`HistoryPanel.swift`; docs/UI.md, "The owner's calls of
+2026-12-17 on History"): a tap opens a version, and its ⋯ or a long press gives its menu: Open, Compare, Side by side;
+Take snapshot… (the current version, unnamed) or Name…; Copy look…, Save as preset…, New virtual copy…; Use a section of
+it, Delete later versions…. Each that asks something asks it as the phone does. -->
 <script lang="ts">
 	import { selectName } from '$lib/ui/kit/select';
 	import type { HistoryNode, HistoryState } from '$lib/types';
 	import { describeChanges, PICKS } from '$lib/state/edit-view';
 	import VersionTree from './VersionTree.svelte';
+	import Ask from './kit/Ask.svelte';
+	import type { MenuEntry } from './kit/ActionMenu.svelte';
+	import { phone } from './kit/phone.svelte';
 
 	type Props = {
 		history: HistoryState;
@@ -26,8 +32,21 @@ row opens that version. -->
 		copyId?: string | null;
 		/** Whether this build has a module: a section that is all a module's is offered only with it. */
 		offers?: (module: string) => boolean;
+		/** The phone's menu, besides: this version beside the edit. */
+		onsplit?: (id: string) => void;
+		/** A snapshot of the edit as it is, named; absent where the photo can't be changed. */
+		ontake?: (name: string) => Promise<boolean>;
+		/** A new virtual copy from this version, named; absent without the `copies` module. */
+		oncopy?: (name: string, from: string) => Promise<void>;
+		/** How many virtual copies there are, to name the next. */
+		copyCount?: number;
+		/** This version's look, copied or kept as a preset (LookTools asks which sections). */
+		onlook?: (purpose: 'copy' | 'save', id: string, version: string) => void;
 	};
-	let { history, compareId, busy = false, onopen, oncompare, onpick, onlabel, ondelete, copyId = null, offers = () => true }: Props = $props();
+	let { history, compareId, busy = false, onopen, oncompare, onpick, onlabel, ondelete, copyId = null, offers = () => true, onsplit, ontake, oncopy, copyCount = 0, onlook }: Props = $props();
+
+	/** What a phone's menu entry asks, of which version. */
+	let asking = $state<{ what: 'name' | 'snapshot' | 'copy' | 'delete'; node: HistoryNode } | null>(null);
 
 	let selected = $state<string | null>(null);
 	let renaming = $state(false);
@@ -77,6 +96,40 @@ row opens that version. -->
 	}
 	const doomed = $derived(sel ? after(sel.id) : null);
 	const quote = (names: string[]) => names.map((n) => `'${n}'`).join(', ');
+
+	/** A version's menu on a phone, in the phone app's order and words. */
+	function menu(n: HistoryNode): MenuEntry[] {
+		const current = n.id === history.head;
+		const comparedHere = compareId === n.id;
+		const ask = (what: 'name' | 'snapshot' | 'copy' | 'delete') => () => (asking = { what, node: n });
+		const list: MenuEntry[] = [
+			{ label: 'Open', disabled: busy || current, onclick: () => onopen(n.id) },
+			{ label: comparedHere ? 'Stop comparing' : 'Compare', disabled: current, onclick: () => oncompare(comparedHere ? null : n.id) }
+		];
+		if (onsplit) list.push({ label: 'Side by side', disabled: current, onclick: () => onsplit(n.id) });
+		if (current && !n.label) list.push({ label: 'Take snapshot…', divider: true, disabled: busy || !ontake, onclick: ask('snapshot') });
+		else list.push({ label: n.label ? 'Rename…' : 'Name…', divider: true, onclick: ask('name') });
+		if (onlook) {
+			list.push({ label: 'Copy look…', onclick: () => onlook('copy', n.id, title(n)) });
+			list.push({ label: 'Save as preset…', onclick: () => onlook('save', n.id, title(n)) });
+		}
+		if (oncopy) list.push({ label: 'New virtual copy…', disabled: busy, onclick: ask('copy') });
+		list.push({
+			label: 'Use a section of it',
+			divider: true,
+			disabled: busy || current,
+			entries: PICKS.filter((p) => !p.module || offers(p.module)).map((p) => ({ label: p.label, onclick: () => onpick(n.id, p.id) }))
+		});
+		if (ondelete) list.push({ label: 'Delete later versions…', danger: true, disabled: busy || after(n.id).count === 0, onclick: ask('delete') });
+		return list;
+	}
+
+	/** The phone's sentence before deleting, with what else goes: copies, snapshots, the photo's own edit moving. */
+	function deleteSentence(n: HistoryNode): string {
+		const d = after(n.id);
+		const also = [d.copies.length ? `${d.copies.length === 1 ? 'copy' : 'copies'} ${quote(d.copies)}` : '', d.labels.length ? `${d.labels.length === 1 ? 'snapshot' : 'snapshots'} ${quote(d.labels)}` : ''].filter(Boolean);
+		return `Every version after this one goes, on every branch${also.length ? `, with ${also.join(' and ')}` : ''}, and this one opens.${d.photoMoves ? " The photo's own edit goes back to it too." : ''} It can't be undone.`;
+	}
 
 	function rename(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
@@ -143,11 +196,15 @@ row opens that version. -->
 		</div>
 	{/if}{/snippet}
 
+	{#if phone.current && compareId}<p class="text-xs text-fg-2">Hold the photo to see the version compared.</p>{/if}
+
 	<VersionTree
 		nodes={history.nodes}
 		head={history.head}
 		{selected}
 		{actions}
+		{menu}
+		menuLabel={(n) => `What to do with ${title(n)}`}
 		onopen={(id) => !busy && id !== history.head && onopen(id)}
 		onselect={(id) => {
 			selected = id;
@@ -163,7 +220,35 @@ row opens that version. -->
 				{#each n.exports as e, i (i)}<span class="shrink-0 rounded border border-line px-1 text-xs text-fg-2">{exportBadge(e) || 'Exported'}</span>{/each}
 			</span>
 			<span class="truncate text-xs text-fg-2">{changes(n)}</span>
-			<span class="truncate text-xs text-muted">{ago(n.created)}{n.user ? ` · ${n.user}` : ''}</span>
+			<span class="truncate text-xs text-muted">{ago(n.created)}{n.user ? ` · ${n.user}` : ''}{phone.current && n.label ? ' · Snapshot' : ''}</span>
 		{/snippet}
 	</VersionTree>
+
+	{#if asking?.what === 'name'}
+		{@const n = asking.node}
+		<Ask title="Name this version" field={{ label: 'Name', value: n.label ?? '' }} confirm="Save" onconfirm={(v) => (onlabel(n.id, v || null), (asking = null))} oncancel={() => (asking = null)} />
+	{:else if asking?.what === 'snapshot' && ontake}
+		<Ask
+			title="Take a snapshot"
+			message="The edit as it is now, kept as a named version."
+			field={{ label: 'Snapshot name', value: `Snapshot ${history.nodes.filter((x) => x.label).length + 1}` }}
+			confirm="Keep"
+			onconfirm={(v) => (ontake(v), (asking = null))}
+			oncancel={() => (asking = null)}
+		/>
+	{:else if asking?.what === 'copy' && oncopy}
+		{@const n = asking.node}
+		<Ask
+			title="New virtual copy"
+			message="Another edit of this photo, with its own history, starting from “{title(n)}”."
+			field={{ label: 'Name', value: `Copy ${copyCount + 1}` }}
+			confirm="Make it"
+			onconfirm={(v) => (oncopy(v, n.id), (asking = null))}
+			oncancel={() => (asking = null)}
+		/>
+	{:else if asking?.what === 'delete' && ondelete}
+		{@const n = asking.node}
+		{@const count = after(n.id).count}
+		<Ask title="Delete the later versions?" message={deleteSentence(n)} confirm="Delete {count === 1 ? '1 version' : `${count} versions`}" danger disabled={busy} onconfirm={() => (ondelete(n.id), (asking = null))} oncancel={() => (asking = null)} />
+	{/if}
 </div>

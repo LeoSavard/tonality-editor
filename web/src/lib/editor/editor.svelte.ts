@@ -48,6 +48,7 @@ import type { CameraColor, Crop, DisplaySpace, EditParams, Frame, Geometry, Mask
 import { originalFile } from '$lib/local/originals';
 import { developOnDevice } from '$lib/local/develop';
 import { track } from '$lib/activity.svelte';
+import { DESKTOP_QUERY } from '$lib/ui/kit/phone.svelte';
 
 export type Section = 'lens' | 'crop' | 'rendering' | 'wb' | 'light' | 'presence' | 'mono' | 'curve' | 'color' | 'grading' | 'lut' | 'depth' | 'masks' | 'retouch' | 'detail' | 'history';
 
@@ -2275,7 +2276,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		return untrack(() => mount());
 	});
 	function mount() {
-		const mq = matchMedia('(min-width: 1024px) and (min-height: 501px)');
+		const mq = matchMedia(DESKTOP_QUERY);
 		const side = matchMedia('(orientation: landscape) and (max-height: 500px)');
 		const onWide = () => {
 			layout = mq.matches ? 'desktop' : side.matches ? 'landscape' : 'phone';
