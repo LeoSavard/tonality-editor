@@ -13,8 +13,10 @@
 //! black but for what lies there. The sound follows its picture: each item's, at its clip's level, or silence,
 //! exactly as long as its frames, joined and encoded once (AAC), with each separated sound and each video overlay's
 //! mixed in where it is laid, to the timeline's end. An item plays at its speed (its frames the clip's at its own
-//! time, its sound stretched keeping its pitch) and fades from and to black; an overlay fades in its opacity, a
-//! sound in its level (docs/VIDEO.md, "Speed and fades"). The film waits in the outbox, as a render's.
+//! time, its sound stretched keeping its pitch) and fades from and to black, as a video overlay plays at its own
+//! (silent where its sound is apart, in the timeline's `audio`); an overlay fades in its opacity, a sound in its
+//! level (docs/VIDEO.md, "Speed and fades", "Lane clips at their speed"). The film waits in the outbox, as a
+//! render's.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -72,9 +74,10 @@ pub struct PictureRequest {
 }
 
 /// An overlay as the api sends it: the timeline's (`kind`, `key`, `in_s`, `out_s`, `at_s`, `lane`, `opacity`,
-/// `transform`), with a video's clip (`path`, `clip`) and the clip's own edit (its grade, turn, steadying, level and
-/// mute), which the overlay cuts by its `in_s` and `out_s`; or a picture's file (`path`, no clip); or a title's words
-/// and look (`title`, in the overlay's own fields; no path, no clip).
+/// `transform`, and where it has them `fade_in`, `fade_out`, a video's `speed` and `sound_apart`), with a video's
+/// clip (`path`, `clip`) and the clip's own edit (its grade, turn, steadying, level and mute), which the overlay cuts
+/// by its `in_s` and `out_s`; or a picture's file (`path`, no clip); or a title's words and look (`title`, in the
+/// overlay's own fields; no path, no clip).
 #[derive(Debug, Deserialize)]
 pub struct OverlayRequest {
     /// A video's file, or a picture's; none for a title.
@@ -510,6 +513,8 @@ enum Open<'a> {
 /// A video overlay's clip as it is read: opened at its first frame, closed after its last.
 struct Reading<'a> {
     clip: ClipRequest,
+    /// The overlay's speed: its clip's seconds to one of the timeline's.
+    speed: f64,
     params: VideoParams,
     size: [u32; 2],
     developer: Developer<'a>,
@@ -551,7 +556,8 @@ impl<'a> Layer<'a> {
         self.from <= n && n < self.to
     }
 
-    /// Opened at frame `n`: a video's clip from the time `n` falls on, cut at its out, read at about the size it
+    /// Opened at frame `n`: a video's clip from the time `n` falls on (at its speed: `in_s` + (`t` − `at_s`) ×
+    /// speed), cut at its out, read at its speed (`FrameReader::open_at_speed`, as an item's) at about the size it
     /// shows; a picture decoded, at about the size it shows, and kept on the GPU for every frame it lies over.
     fn open(
         &mut self,
@@ -578,11 +584,12 @@ impl<'a> Layer<'a> {
             bail!("overlay {}: a video needs its clip", o.key);
         };
         let seconds = n as f64 * f64::from(fps.1) / f64::from(fps.0);
+        let speed = o.speed();
         let clip = ClipRequest {
             path: self.req.path.clone(),
             clip: c.clone(),
             edit: ClipEdit {
-                in_s: o.in_s + (seconds - o.at_s).max(0.0),
+                in_s: o.in_s + (seconds - o.at_s).max(0.0) * speed,
                 out_s: Some(o.out_s),
                 ..self.req.edit.clone()
             },
@@ -595,10 +602,11 @@ impl<'a> Layer<'a> {
             transfer::HLG_HEADROOM,
             size,
         )?;
-        let reader = FrameReader::open_at(&clip.path, c, &clip.edit, size, fps)?;
+        let reader = FrameReader::open_at_speed(&clip.path, c, &clip.edit, size, fps, speed)?;
         self.open = Some(Open::Clip(Box::new(Reading {
             params: params_for(c)?,
             clip,
+            speed,
             size,
             developer,
             reader: Some(reader),
@@ -623,7 +631,9 @@ impl<'a> Layer<'a> {
                         .video
                         .to_linear(&kit.gpu, raw, open.size, &open.params)?;
                     let c = &open.clip;
-                    let at = c.edit.in_s + open.read as f64 * f64::from(fps.1) / f64::from(fps.0);
+                    // The clip's own time at this frame, at its speed, where its steadying is read.
+                    let at = c.edit.in_s
+                        + open.read as f64 * f64::from(fps.1) / f64::from(fps.0) * open.speed;
                     let linear =
                         crate::video::steadied(kit, &c.clip, &c.edit, open.size, at, linear);
                     open.last = Some(open.developer.develop(linear)?);
@@ -1050,10 +1060,12 @@ pub fn export(
             }
         })
         .collect();
-    // A video overlay's sound is mixed in as a separated sound is: where it starts, at its clip's level and mute.
+    // A video overlay's sound is mixed in as a separated sound is: where it starts, at its clip's level and mute, at
+    // its speed. None where its sound is apart: that plays from the timeline's `audio`, laid there.
     let overlay_sounds: Vec<(SeparatedSound, &Path, &Clip, &ClipEdit)> = req
         .overlays
         .iter()
+        .filter(|o| !o.overlay.sound_apart())
         .filter_map(|o| {
             Some((
                 o.overlay.sound(),

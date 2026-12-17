@@ -801,8 +801,9 @@ pub(crate) fn is_empty(t: &Timeline) -> bool {
 }
 
 /// What the worker is sent of an overlay, with its fades (`fade_in`, `fade_out`, as the phone read them: none below
-/// 0) where it has some; as it was where it has none. A storyline item's speed and fades and a separated sound's go
-/// with the timeline itself, sent whole.
+/// 0) where it has some, and a video's own speed (`speed`, kept to 0.1…16) and sound apart (`sound_apart`) where it
+/// has them (docs/VIDEO.md, "Lane clips at their speed"); as it was where it has none. A storyline item's speed,
+/// fades and sound apart and a separated sound's go with the timeline itself, sent whole.
 fn with_fades(mut sent: serde_json::Value, o: &overlay::Overlay) -> serde_json::Value {
     let f = o.fades();
     if f.fade_in > 0.0 {
@@ -810,6 +811,12 @@ fn with_fades(mut sent: serde_json::Value, o: &overlay::Overlay) -> serde_json::
     }
     if f.fade_out > 0.0 {
         sent["fade_out"] = json!(f.fade_out);
+    }
+    if o.speed() != 1.0 {
+        sent["speed"] = json!(o.speed());
+    }
+    if o.sound_apart() {
+        sent["sound_apart"] = json!(true);
     }
     sent
 }
@@ -1131,6 +1138,87 @@ mod tests {
                 (&json!(true), &json!(true))
             );
         }
+    }
+
+    /// A lane clip's own speed and sound apart (the owner, 2026-12-17: a clip keeps both when it moves onto a
+    /// lane) go to the worker with it; its cut is checked in its clip's own seconds, its length on the timeline at
+    /// its speed; one without them is sent as before. The server says it does this (`video.laneSpeeds`).
+    #[tokio::test]
+    async fn a_lane_clip_is_sent_with_its_speed_and_its_sound_apart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.video.folders = vec![tmp.path().join("films")];
+        let app = App::new(config).unwrap();
+        let clip: Clip = serde_json::from_value(json!({
+            "key": "a".repeat(40), "rel": "red.mp4", "root": 0, "name": "red.mp4", "size": 1, "duration": 4.0,
+            "width": 1920, "height": 1080, "fpsNum": 30, "fpsDen": 1, "codec": "hevc", "codecTag": "hvc1",
+            "bits": 10, "fullRange": false, "colour": "hlg", "rotation": 0, "hasAudio": true, "timecode": null,
+            "created": null, "camera": null,
+        }))
+        .unwrap();
+        let mut t = Timeline::create("Sped", 1);
+        t.items = serde_json::from_value(json!([{ "key": clip.key, "in_s": 0.0, "out_s": 1.0 }]))
+            .unwrap();
+        t.audio = serde_json::from_value(
+            json!([{ "key": clip.key, "in_s": 0, "out_s": 4, "at_s": 0.5, "speed": 2 }]),
+        )
+        .unwrap();
+        t.other.insert(
+            "overlays".into(),
+            json!([
+                { "id": "s", "key": clip.key, "in_s": 0, "out_s": 4, "at_s": 0.5, "lane": 0, "speed": 2,
+                  "sound_apart": true },
+                { "id": "p", "key": clip.key, "in_s": 1, "out_s": 2, "at_s": 0, "lane": 1 }
+            ]),
+        );
+        assert_eq!(t.length(), 2.5, "to the sped clip's end: 4 s of it at 2×");
+        let clips = BTreeMap::from([(clip.key.clone(), clip)]);
+        let body = prepare(
+            &app,
+            &t,
+            &clips,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            Codec::Av1,
+        )
+        .unwrap();
+        let (sped, plain) = (&body["overlays"][0], &body["overlays"][1]);
+        assert_eq!(
+            (
+                &sped["speed"],
+                &sped["sound_apart"],
+                &sped["in_s"],
+                &sped["out_s"]
+            ),
+            (&json!(2.0), &json!(true), &json!(0.0), &json!(4.0)),
+            "{sped}"
+        );
+        assert!(
+            plain.get("speed").is_none() && plain.get("sound_apart").is_none(),
+            "{plain}"
+        );
+        assert_eq!(body["timeline"]["audio"][0]["speed"], 2);
+        // Its cut stays in its clip's seconds: past the clip's 4 s, refused whatever its speed.
+        t.other.insert(
+            "overlays".into(),
+            json!([{ "key": t.items[0].key, "in_s": 0, "out_s": 6, "at_s": 0, "speed": 2 }]),
+        );
+        let (status, why) = prepare(
+            &app,
+            &t,
+            &clips,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            Codec::Av1,
+        )
+        .unwrap_err();
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
+        #[cfg(feature = "devices")]
+        assert_eq!(
+            crate::video::device::capabilities(&app)["laneSpeeds"],
+            json!(true)
+        );
     }
 }
 

@@ -9,14 +9,16 @@
 //! a video's `in_s`/`out_s` its cut of its clip, a picture's 0 and how long it shows; `at_s` where it starts on the
 //! timeline; `lane` from 0, just above the storyline, a higher lane drawn over a lower one, or below 0, under the
 //! storyline (−1 just under it, −2 under that; the owner, 2026-12-17), two overlays never overlapping on one lane;
-//! `transform` as an item's (`crate::transform`); `opacity` 0 to 1, 1 where left out. Nothing is cut at the
-//! storyline's end: the timeline lasts until the last overlay ends (`Timeline::length_frames`).
+//! `transform` as an item's (`crate::transform`); `opacity` 0 to 1, 1 where left out. A video's own `speed` and
+//! `sound_apart`, as a storyline item's (the owner, 2026-12-17: a clip keeps both when it moves onto a lane): its
+//! length on the timeline its cut at its speed, its sound playing from the timeline's `audio` where it is apart.
+//! Nothing is cut at the storyline's end: the timeline lasts until the last overlay ends (`Timeline::length_frames`).
 
 use serde::{Deserialize, Serialize};
 
 use anyhow::{Result, ensure};
 
-use crate::timeline::{Fades, SeparatedSound, Timeline};
+use crate::timeline::{Fades, SeparatedSound, Timeline, speed_of};
 use crate::transform::Transform;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,9 +116,33 @@ impl Overlay {
         self.lane < 0
     }
 
-    /// How long it lasts on the timeline.
-    pub fn duration(&self) -> f64 {
+    /// How much of its clip it plays, in seconds of the clip (a picture's or a title's, how long it shows).
+    pub fn cut(&self) -> f64 {
         (self.out_s - self.in_s).max(0.0)
+    }
+
+    /// How long it lasts on the timeline: its cut at its speed (the phone's `Overlay.duration`).
+    pub fn duration(&self) -> f64 {
+        self.cut() / self.speed()
+    }
+
+    /// How fast a video's clip plays (the phone's `speed`, kept among its own fields, as an item's: 2 twice as fast,
+    /// half as long on the timeline; 1 where left out, kept to 0.1…16, 1 where it isn't a number). A picture's and a
+    /// title's are always 1: each shows for its length.
+    pub fn speed(&self) -> f64 {
+        if self.kind != Kind::Video {
+            return 1.0;
+        }
+        speed_of(&self.other)
+    }
+
+    /// A video's sound plays apart (the phone's `sound_apart`, kept among its own fields, as an item's): from the
+    /// timeline's `audio`, where the phone put it when it was separated; the overlay itself is silent.
+    pub fn sound_apart(&self) -> bool {
+        self.other
+            .get("sound_apart")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
     }
 
     pub fn end_s(&self) -> f64 {
@@ -138,14 +164,19 @@ impl Overlay {
     }
 
     /// A video's sound, mixed in as a separated sound is (`timeline::sound_args`, `Laid`): its cut of its clip,
-    /// laid where the overlay starts, at its clip's level and mute, with the overlay's fades, heard to its end (past
-    /// the storyline's too).
+    /// laid where the overlay starts, at its clip's level and mute, at its speed keeping its pitch, with the
+    /// overlay's fades, heard to its end (past the storyline's too). None is heard where it is apart
+    /// (`sound_apart`): the export leaves it out.
     pub fn sound(&self) -> SeparatedSound {
         let mut other = serde_json::Map::new();
         for k in ["fade_in", "fade_out"] {
             if let Some(v) = self.other.get(k) {
                 other.insert(k.into(), v.clone());
             }
+        }
+        let speed = self.speed();
+        if speed != 1.0 {
+            other.insert("speed".into(), speed.into());
         }
         SeparatedSound {
             id: self.id.clone(),
@@ -285,6 +316,84 @@ mod tests {
         let mut early = o[0].clone();
         early.at_s = -1.0;
         assert!(early.check(0, None).is_err());
+    }
+
+    /// A clip at another speed, with its sound apart, moved onto a lane keeps both (the owner, 2026-12-17; the
+    /// phone's `aSpedClipWithItsSoundApartMovesOntoALaneAndBack`, as far as the server reads it): the fields read as
+    /// the phone writes them, its length on the timeline its cut at its speed (trimmed, and at another speed), the
+    /// timeline to its end, its sound at its speed, and an item with both read back as it came.
+    #[test]
+    fn a_sped_clip_with_its_sound_apart_lies_on_a_lane_for_its_cut_at_its_speed() {
+        let read = |overlays: serde_json::Value| -> Timeline {
+            serde_json::from_value(serde_json::json!({
+                "id": "p1", "name": "S", "fps_num": 24, "fps_den": 1,
+                "items": [{ "key": "b", "in_s": 0, "out_s": 2, "speed": 2, "sound_apart": true }],
+                "audio": [{ "key": "a", "in_s": 0, "out_s": 8, "at_s": 1, "speed": 2 }],
+                "overlays": overlays
+            }))
+            .unwrap()
+        };
+        // Item 0 of 8 s at 2×, its sound separated, then moved onto lane 0 from 1 s.
+        let t = read(serde_json::json!([
+            { "id": "o", "kind": "video", "key": "a", "in_s": 0, "out_s": 8, "at_s": 1, "lane": 0, "speed": 2,
+              "sound_apart": true }
+        ]));
+        let o = &of(&t)[0];
+        assert_eq!((o.speed(), o.sound_apart()), (2.0, true));
+        assert_eq!((o.cut(), o.duration(), o.end_s()), (8.0, 4.0, 5.0));
+        assert_eq!(
+            t.length_frames(),
+            5 * 24,
+            "the timeline to its end at its speed"
+        );
+        let sound = o.sound();
+        assert_eq!(
+            (sound.speed(), sound.cut(), sound.duration(), sound.at_s),
+            (2.0, 8.0, 4.0, 1.0),
+            "its sound at its speed, where it is not apart"
+        );
+        // Its end a second earlier on the timeline: two seconds less of its clip (the phone's trim).
+        let t = read(serde_json::json!([
+            { "id": "o", "key": "a", "in_s": 0, "out_s": 6, "at_s": 1, "speed": 2, "sound_apart": true }
+        ]));
+        assert_eq!(of(&t)[0].duration(), 3.0);
+        // At half its speed: 12 s.
+        let t = read(serde_json::json!([
+            { "id": "o", "key": "a", "in_s": 0, "out_s": 6, "at_s": 1, "speed": 0.5, "sound_apart": true }
+        ]));
+        assert!((of(&t)[0].duration() - 12.0).abs() < 1e-9);
+        assert_eq!(t.length_frames(), 13 * 24);
+        // Kept as written; back in the storyline, an item with both, as it came.
+        let back = serde_json::to_value(&t).unwrap();
+        assert_eq!(back["overlays"][0]["speed"], 0.5);
+        assert_eq!(back["overlays"][0]["sound_apart"], true);
+        assert_eq!((t.items[0].speed(), t.items[0].sound_apart), (2.0, true));
+        // Left out: 1 and its own sound. Kept to 0.1…16, 1 where it isn't a number; a picture's and a title's 1.
+        let t = read(serde_json::json!([
+            { "key": "a", "out_s": 2 },
+            { "key": "a", "out_s": 2, "speed": 40, "sound_apart": false },
+            { "key": "a", "out_s": 2, "speed": "fast" },
+            { "kind": "picture", "key": "p", "out_s": 2, "speed": 2 },
+            { "kind": "title", "key": "title", "out_s": 2, "speed": 2 }
+        ]));
+        let speeds: Vec<(f64, bool, f64)> = of(&t)
+            .iter()
+            .map(|o| (o.speed(), o.sound_apart(), o.duration()))
+            .collect();
+        assert_eq!(
+            speeds,
+            [
+                (1.0, false, 2.0),
+                (16.0, false, 0.125),
+                (1.0, false, 2.0),
+                (1.0, false, 2.0),
+                (1.0, false, 2.0)
+            ]
+        );
+        assert!(
+            of(&t)[0].sound().other.get("speed").is_none(),
+            "its sound at 1 as it always was"
+        );
     }
 
     /// Lanes under the storyline (the owner, 2026-12-17): a negative lane is read, kept to −16…16 as the phone

@@ -3859,7 +3859,7 @@ mod tests {
                     (sent["path"], sent["clip"]) = (json!(c.0), json!(c.1));
                     sent["edit"] = json!(ClipEdit::default());
                 }
-                for k in ["fade_in", "fade_out"] {
+                for k in ["fade_in", "fade_out", "speed", "sound_apart"] {
                     if let Some(v) = o.other.get(k) {
                         sent[k] = v.clone();
                     }
@@ -3962,6 +3962,153 @@ mod tests {
     fn pixel(frames: &[u8], n: usize, x: usize, y: usize) -> [u8; 3] {
         let i = n * 256 * 144 * 3 + (y * 256 + x) * 3;
         [frames[i], frames[i + 1], frames[i + 2]]
+    }
+
+    /// Module `video-editor`: a lane clip at its own speed, and with its sound apart (the owner, 2026-12-17: a clip
+    /// keeps both when it moves onto a lane; the phone's `aSpedClipWithItsSoundApartMovesOntoALaneAndBack`). Over a
+    /// silent red storyline of 3 s, the clip whose frames say their numbers, 4 s of it at 2× on lane 0 from 0.5 s,
+    /// over the whole frame: it covers 2 s, frames 12 to 59, each the clip's frame at its time (every other one),
+    /// the red before and after; its sound at its pitch and half as long, the clip's 440 Hz from 0.5 s, its 880 Hz
+    /// from 1.5 s, silence from 2.5 s. With `sound_apart`, the same picture, silent, while its sound laid in the
+    /// timeline's `audio` (moved to 1.5 s) is heard there, at its speed.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_lane_clip_plays_at_its_speed_and_its_sound_apart_from_the_audio() {
+        use serde_json::json;
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=3",
+            false,
+        );
+        let counting = counting_clip(tmp.path(), 4);
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let items = json!([{ "key": red.1.key, "in_s": 0, "out_s": 3 }]);
+        let lane = |extra: serde_json::Value| {
+            let mut o = json!({ "id": "o", "key": counting.1.key, "in_s": 0, "out_s": 4, "at_s": 0.5, "lane": 0,
+                                "speed": 2 });
+            o.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            json!([o])
+        };
+        let sped = timeline_of(items.clone(), lane(json!({})));
+        assert_eq!(
+            sped.length_frames(),
+            72,
+            "the storyline's 3 s: the clip ends at 2.5 s"
+        );
+        let film = export_whole(
+            &kit,
+            &tmp.path().join("outbox-sped"),
+            sped,
+            &[&red, &counting],
+            &[],
+        );
+        assert!((film_length(&film) - 3.0).abs() < 0.06);
+        let frames = rgb_frames(&film);
+        assert_eq!(frames.len(), 256 * 144 * 3 * 72);
+        // The number a frame says (its blocks' green, in the middle of their height), and the storyline's red.
+        let number = |f: &[u8], n: usize| -> usize {
+            (0..8)
+                .filter(|&b| pixel(f, n, b * 32 + 16, 72)[1] > 100)
+                .map(|b| 1 << b)
+                .sum()
+        };
+        let red_at = |f: &[u8], n: usize| {
+            let p = pixel(f, n, 128, 72);
+            p[0] > 100 && p[1] < 40
+        };
+        let wrong: Vec<(usize, usize, usize)> = (12..60)
+            .map(|n| (n, number(&frames, n), 2 * (n - 12)))
+            .filter(|(_, got, want)| got != want)
+            .collect();
+        assert!(
+            wrong.is_empty(),
+            "(film frame, clip frame shown, expected): {wrong:?}"
+        );
+        for n in [0, 11, 60, 71] {
+            assert!(
+                red_at(&frames, n),
+                "the storyline at frame {n}: {:?}",
+                pixel(&frames, n, 128, 72)
+            );
+        }
+        // Its sound at its speed: the clip's two halves where they fall, at their pitch; silence before and after.
+        let pcm = film_pcm(&film);
+        let at = |s: f64| (s * 48000.0) as usize;
+        let pitch = |pcm: &[f32], from: f64, to: f64| {
+            pcm[at(from)..at(to)]
+                .windows(2)
+                .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
+                .count() as f64
+                / 2.0
+                / (to - from)
+        };
+        let level = |pcm: &[f32], from: f64, to: f64| {
+            let s = &pcm[at(from)..at(to)];
+            10.0 * (s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / s.len() as f64)
+                .max(1e-20)
+                .log10()
+        };
+        let (low, high) = (pitch(&pcm, 0.6, 1.4), pitch(&pcm, 1.6, 2.4));
+        assert!((low - 440.0).abs() < 13.0, "its first half at 2×: {low} Hz");
+        assert!(
+            (high - 880.0).abs() < 26.0,
+            "its second half at 2×: {high} Hz"
+        );
+        let (before, during, after) = (
+            level(&pcm, 0.05, 0.45),
+            level(&pcm, 0.6, 2.4),
+            level(&pcm, 2.6, 2.95),
+        );
+        assert!(during > -40.0, "heard while it lies there: {during} dB");
+        assert!(
+            before < -80.0 && after < -80.0,
+            "silence before it and after its 2 s: {before} dB, {after} dB"
+        );
+
+        // Its sound apart: the overlay silent, its sound from the timeline's `audio`, moved to 1.5 s.
+        let mut apart = timeline_of(items, lane(json!({ "sound_apart": true })));
+        apart.audio = serde_json::from_value(json!([
+            { "key": counting.1.key, "in_s": 0, "out_s": 3, "at_s": 1.5, "speed": 2 }
+        ]))
+        .unwrap();
+        let film = export_whole(
+            &kit,
+            &tmp.path().join("outbox-apart"),
+            apart,
+            &[&red, &counting],
+            &[],
+        );
+        assert!(rgb_frames(&film) == frames, "the same picture");
+        let pcm = film_pcm(&film);
+        let (silent, heard) = (level(&pcm, 0.55, 1.45), level(&pcm, 1.6, 2.9));
+        assert!(
+            silent < -80.0,
+            "the lane clip silent where its sound is apart: {silent} dB"
+        );
+        assert!(
+            heard > -40.0,
+            "its sound heard from the audio row: {heard} dB"
+        );
+        let (low, high) = (pitch(&pcm, 1.6, 2.4), pitch(&pcm, 2.55, 2.95));
+        assert!(
+            (low - 440.0).abs() < 13.0,
+            "the row's first half at 2×: {low} Hz"
+        );
+        assert!(
+            (high - 880.0).abs() < 30.0,
+            "its second half at 2×: {high} Hz"
+        );
     }
 
     /// Module `video-editor`: the timeline runs to its last frame, whatever holds it (the owner, 2026-12-17; the

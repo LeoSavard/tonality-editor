@@ -302,8 +302,9 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   how long it shows; `at_s` where it starts on the timeline, in seconds; `lane` from 0, just above the storyline, a
   higher lane drawn over a lower one, or below 0, under the storyline ("Lanes under the storyline" below; two
   overlays never overlap on one lane); `transform` as an item's ("Placing a
-  picture"); `opacity` 0 to 1, 1 where left out; `from` the device's own, as an item's. An entry that can't be read
-  (no `key` or `out_s`) is left out of the export, as the phone leaves it out.
+  picture"); `opacity` 0 to 1, 1 where left out; `from` the device's own, as an item's; a video's own `speed` and
+  `sound_apart`, as an item's ("Lane clips at their speed" below). An entry that can't be read (no `key` or `out_s`)
+  is left out of the export, as the phone leaves it out.
 - **The export composes as the phone does.** Each stretch between any start or end of a clip or an overlay is a stack
   of layers: the storyline's clip at the bottom, then the overlays lying over it, by lane, low to high. Each layer is
   its clip used with the clip's own edit (grade, turn, steadying, as the storyline's items get theirs; an overlay has
@@ -314,11 +315,13 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   of its cut holds its last frame. Nothing is cut at the storyline's end: an overlay past it lies over black, and the
   timeline lasts until it ends ("The timeline's length").
 - **Its sound.** A video overlay's sound plays from `at_s` for its length, at its clip's level and mute, mixed in as a
-  separated sound is (`timeline::sound_args`, `Laid`; `Overlay::sound`), to its end, past the storyline's too.
+  separated sound is (`timeline::sound_args`, `Laid`; `Overlay::sound`), to its end, past the storyline's too; at
+  its speed, and none where it is apart ("Lane clips at their speed").
 - **What the export needs** (`prepare` in `video/timelines.rs`): each video overlay's clip, found by key as an item's
   is, with the device's own edit for that key where the export gives one (`edits`), else the edit kept here. The worker
   is sent, for each overlay, `{ path, clip, edit, kind, key, in_s, out_s, at_s, lane, opacity, transform }` (the edit the
-  clip's own; the worker cuts it by the overlay). A video overlay whose clip is a device's film of a take filed here
+  clip's own; the worker cuts it by the overlay), with `fade_in`, `fade_out`, `speed` and `sound_apart` where it has
+  them. A video overlay whose clip is a device's film of a take filed here
   (`from.take`) is `pending` and developed before the export, as an item is ("Develop before export"). A picture
   overlay is sent with its file, found by its key (`footage::picture`), and no clip: `{ path, kind: "picture", key,
   in_s, out_s, at_s, lane, opacity, transform }` (no edit yet; the worker takes one, `edit` with a grade, where one
@@ -470,7 +473,8 @@ the footage's decode and scaling on the CPU take most of the time (a release bui
   - an item's `speed` (0.1 to 16, 1 where left out), `fade_in` and `fade_out` (seconds of the timeline, 0 where left
     out);
   - a separated sound's `speed`, `fade_in` and `fade_out`: the phone copies its clip's when it separates it;
-  - an overlay's (a video's, a picture's or a title's) `fade_in` and `fade_out`.
+  - an overlay's (a video's, a picture's or a title's) `fade_in` and `fade_out`, and a video's `speed` ("Lane clips at
+    their speed" below).
 
   ```json
   "items": [{ "id": "<uuid>", "key": "<clip key>", "in_s": 0, "out_s": 4, "speed": 2, "fade_in": 1 }],
@@ -522,7 +526,8 @@ the footage's decode and scaling on the CPU take most of the time (a release bui
     made before.
 - **History's words**, the phone's (`TimelineHistory.swift`): "Clip 2 at 2×" for each clip played at another speed
   (a whole number without decimals, any other as Swift writes it: "0.5", "1.25"), after "trimmed"; "Fades" where any
-  clip's, sound's or overlay's fades changed; a sound's length in "Sound moved" is its cut at its speed.
+  clip's, sound's or overlay's fades changed; a sound's length in "Sound moved" is its cut at its speed; "Overlay at
+  2×" for a lane clip's ("Lane clips at their speed").
 - `GET /api/device/capabilities` says `video.speed: true` and `video.fades: true` where the export does this (module
   `video-editor`); the phone exports a timeline with a speed or a fade on the server only then. The api sends an
   overlay's fades with it to the worker (`fade_in`, `fade_out`, where it has some); an item's and a separated sound's
@@ -619,6 +624,53 @@ the phone's `Project.Item.kind`, `addPicture`, `itemToLane` and `laneToStoryline
   2 s at half its size, with its sound, over a green clip on lane −1, then a white picture for a second: the green
   around the red, the red in the middle, then the picture over the whole frame, silent); the api's
   `a_picture_in_the_storyline_is_sent_with_its_file_and_is_no_clip`.
+
+**Lane clips at their speed** (the owner, 2026-12-17: "any clip moves onto a lane", keeping its speed and its sound
+apart; the phone's `Overlay.swift`, `itemToLane`, `laneToStoryline`, `setOverlaySpeed`):
+- **The format.** A video overlay's own `speed` (0.1 to 16, 1 where left out or not a number) and `sound_apart` (true
+  where its sound plays apart; left out where false), as an item's, kept among its own fields (`other`) and written
+  back as they came, so a timeline without them is written as before, byte for byte. Read as the phone reads them
+  (`Overlay::speed`, `Overlay::sound_apart`): a picture's and a title's speed is always 1, whatever it says.
+
+  ```json
+  "overlays": [{ "id": "<uuid>", "kind": "video", "key": "<clip key>", "in_s": 0, "out_s": 8, "at_s": 1, "lane": 0,
+                 "speed": 2, "sound_apart": true }]
+  ```
+
+- **What the phone does, and the server.** A clip moved from the storyline onto a lane keeps both, and back (the
+  phone's `itemToLane` and `laneToStoryline`); a trim moves `in_s` or `out_s` by `speed` × the timeline's seconds,
+  and a new speed keeps the cut and changes the length, moved off a neighbour on its lane (the phone's `trimOverlay`
+  and `setOverlaySpeed`). That is the phone's work: the server reads what it is given.
+- **Its length.** Its cut (`in_s` to `out_s`, seconds of the clip) at its speed: (`out_s` − `in_s`) / `speed` on the
+  timeline (`Overlay::duration`, the phone's `duration`; `Overlay::cut` the clip's seconds). Every use of its length
+  takes it: the timeline's length to its last frame (`Timeline::length_frames`), the frames it lies over (`Layer`),
+  its fades (kept within that length), its sound's length, and the history's "Overlay moved" (its `at_s` changed, its
+  length the same). Its cut and its checks stay in the clip's seconds (`Overlay::check`).
+- **Its frames.** The clip's time at `t` seconds of the timeline is `in_s` + (`t` − `at_s`) × `speed`, where its
+  steadying is read too; the worker opens its clip at that time at its first frame and reads it at its speed as an
+  item's (`FrameReader::open_at_speed`: the clip's frame showing then, the nearest at or before it; twice as fast
+  skips every other frame).
+- **Its sound.** At its speed, keeping its pitch, as an item's (`atempo`, `timeline::tempo_filters`; `Overlay::sound`
+  carries its speed), heard from `at_s` for its length on the timeline. With `sound_apart` the overlay is silent: its
+  sound plays from the timeline's `audio`, where the phone put it when it was separated (a separated sound as any
+  other, at the speed the phone gave it).
+- **The api** sends a video overlay's `speed` (where not 1) and `sound_apart` (where true) with it to the worker
+  (`with_fades` in `video/timelines.rs`), as its fades.
+- **History's words**, the phone's: "Overlay at 2×" for the first overlay played at another speed (written as "Clip 2
+  at 2×" is), after the overlays' other words ("Overlay moved", "Overlay trimmed", "Overlay placed", "Overlay’s
+  opacity", "Title changed") and before "Renamed".
+- `GET /api/device/capabilities` says `video.laneSpeeds: true` where the export does this (module `video-editor`).
+- A timeline whose overlays have neither is exported as before, byte for byte: the films of the worker's 17 timeline
+  tests (the RAW one with the release check's fixtures), each run alone before and after (2026-12-17), the same.
+- Tests: `overlay`'s `a_sped_clip_with_its_sound_apart_lies_on_a_lane_for_its_cut_at_its_speed` (the phone's
+  `aSpedClipWithItsSoundApartMovesOntoALaneAndBack`, as far as the server reads it: the fields, lengths trimmed and
+  at another speed, the timeline's length, its sound's speed, a picture's and a title's speed 1),
+  `timeline`'s `speeds_and_fades_have_the_phones_words` ("Overlay at 2×", "0.5×", "1.25×", a sped overlay moved);
+  the worker's `a_lane_clip_plays_at_its_speed_and_its_sound_apart_from_the_audio` (over a silent red storyline of
+  3 s, a clip whose frames say their numbers, 4 s of it at 2× on lane 0 from 0.5 s: frames 12 to 59 the clip's 0, 2,
+  4, …, 94, the red before and after; its sound 440 Hz then 880 Hz where they fall, silence from 2.5 s; with
+  `sound_apart` the same picture, silent there, its sound from `audio` moved to 1.5 s heard at its pitch); the api's
+  `a_lane_clip_is_sent_with_its_speed_and_its_sound_apart`.
 
 **A timeline's history** (the owner's decision, 2026-12-15: the same kind of history as a photo's). Each timeline has
 its versions, one record of the store beside it (`video-timeline-versions`, by person and timeline;
