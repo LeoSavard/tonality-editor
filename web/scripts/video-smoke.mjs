@@ -139,7 +139,7 @@ try {
 	await back.waitFor({ timeout: 30000 });
 	await back.click();
 	await page.waitForURL(new RegExp(`/videos/${key}$`));
-	await page.getByText(/Made on the frame at/).waitFor({ timeout: 10000 });
+	await page.getByText(/Graded on the frame at/).waitFor({ timeout: 10000 });
 	check(true, 'and the way back is the clip, graded on it');
 
 	// With no grade, a look pasted (it threw on a clip with none: UX-REVIEW-2 A3), then a preset applied as it is chosen.
@@ -161,7 +161,7 @@ try {
 	await ungraded();
 	await page.getByRole('button', { name: 'Paste look from smoke.dng' }).click();
 	check(await until(0.7), 'a look pasted onto a clip with no grade is its grade');
-	await page.getByText('Every frame goes through this grade').waitFor({ timeout: 10000 });
+	await page.getByText('Every frame gets this grade').waitFor({ timeout: 10000 });
 	const made = await fetch(`${base}/api/presets`, { method: 'POST', headers: json, body: JSON.stringify({ name: 'Smoke clip preset', sections: ['light'], edit: { ...graded.grade, exposure: { ...graded.grade.exposure, ev: -0.4 } } }) });
 	presetId = (await made.json()).id;
 	await ungraded();

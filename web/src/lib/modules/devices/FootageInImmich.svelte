@@ -7,6 +7,7 @@ go to each person's own Immich rather than the videos folder. Off unless chosen;
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
 
 	type Setting = { on: boolean; setHere: boolean; config: boolean; available: boolean; mayChange: boolean };
 
@@ -49,9 +50,7 @@ go to each person's own Immich rather than the videos folder. Off unless chosen;
 			Send phone videos to Immich
 		</label>
 		<p id="footage-immich-hint" class="mt-1 text-xs text-muted">
-			A video brought in from a phone's Photos or Files, and each film developed from a take, go into its person's own Immich library, filed there
-			as Immich files everything sent to it. A take's mosaic and its other files stay in the videos folder; its films are still opened, steadied and
-			cut here. Off: they are filed in the videos folder.
+			Phone imports and developed films go to Immich; the takes themselves stay here. <Info term="footage-in-immich" label="Footage in Immich" />
 		</p>
 		{#if setting.mayChange && setting.setHere}
 			<Button class="mt-1" type="button" disabled={saving} onclick={() => set(null)}>Use the configuration's ({setting.config ? 'on' : 'off'})</Button>
