@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Timelines (module `video-editor`, docs/VIDEO.md, "Timelines"): a timeline of two films made, refused where a cut
-// leaves its clip, its storyline reordered on its page, trimmed from one version by two devices at once (different
+// leaves its clip, its storyline reordered on its page (Later, a row dragged by its grip, the grip's arrow keys), Undo
+// after a reload stepping back along the versions, Add a clip opening where it was last left, trimmed from one version by two devices at once (different
 // clips put together, the same cut a clash), exported at its frame and rate and fetched by ranges; then the
 // phone exports the same project with its own edits (a steadied one refused without `video-steady`), then with a
 // video overlay over it (and a picture refused, none being here), and the timeline is deleted. Changes made elsewhere arrive as events (docs/DEVICES.md, "The event stream"): the open page shows a
@@ -126,6 +127,68 @@ try {
 	await sheet.getByText('Clips moved').first().click();
 	check(await sheet.getByRole('button', { name: 'Name…' }).isVisible(), 'a version chosen offers its menu');
 	await page.keyboard.press('Escape');
+	// A row dragged by its grip to its place, by the mouse; then moved back by its grip's arrow keys.
+	const rows = page.locator('section', { has: page.getByRole('heading', { name: 'Storyline' }) }).locator('ol > li');
+	const grip = rows.nth(1).getByRole('button', { name: /^Move / });
+	const from = await grip.boundingBox();
+	const onto = await rows.nth(0).boundingBox();
+	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+	await page.mouse.down();
+	for (let i = 1; i <= 8; i++) await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 - ((from.y - onto.y + 10) * i) / 8);
+	await page.mouse.up();
+	check(await kept(first.key), 'a row dragged by its grip above the other moves there, and it is kept');
+	await rows.nth(0).getByRole('button', { name: /^Move / }).focus();
+	await page.keyboard.press('ArrowDown');
+	check(await kept(second.key), 'its grip’s arrow keys move it a place, and it is kept');
+	check(await rows.nth(1).getByRole('button', { name: /^Move / }).evaluate((el) => el === document.activeElement), 'and the grip, moved with its row, keeps the focus');
+	// After a reload Undo steps back along the versions, each step kept as a change of its own; Redo goes forward.
+	const versionsBefore = (await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json()).nodes.length;
+	await page.reload();
+	await page.getByRole('heading', { name: 'Storyline' }).waitFor({ timeout: 30000 });
+	const undoButton = page.getByRole('button', { name: 'Undo' });
+	await page.waitForFunction(() => !document.querySelector('button[aria-label="Undo"]')?.disabled, null, { timeout: 15000 });
+	await undoButton.click();
+	check(await kept(first.key), 'after a reload, Undo takes the last change back');
+	await wait(500);
+	const versionsAfter = (await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json()).nodes.length;
+	check(versionsAfter === versionsBefore + 1, `as a version of its own, nothing lost (${versionsBefore} → ${versionsAfter})`);
+	await page.getByRole('button', { name: 'Redo' }).click();
+	check(await kept(second.key), 'and Redo puts it back');
+	// Add a clip: the first time down the folders, the next where it was left, 2 taps.
+	const addFrom = async () => {
+		await page.getByRole('button', { name: 'Add a clip' }).click();
+		const add = page.getByRole('dialog', { name: 'Add a clip' });
+		const tile = add.locator('li button').filter({ hasText: secondName });
+		await add.getByRole('tablist').waitFor({ timeout: 15000 });
+		return { add, tile };
+	};
+	let { add, tile } = await addFrom();
+	for (let depth = 0; depth < 5 && !(await tile.isVisible()); depth++) {
+		await wait(500);
+		if (await tile.isVisible()) break;
+		const pressed = add.locator('button[aria-pressed="true"]');
+		if (!(await pressed.count())) await add.locator('button[aria-pressed]').first().click();
+		else {
+			const sub = add.locator('ul button').filter({ hasText: '📁' }).first();
+			if (await sub.isVisible()) await sub.click();
+		}
+	}
+	await tile.click();
+	const storylineHas = (n) => page.waitForFunction((n) => [...document.querySelectorAll('section')].find((s) => s.querySelector('h2')?.textContent === 'Storyline')?.querySelectorAll('ol > li').length === n, n, { timeout: 15000 });
+	await storylineHas(3);
+	({ add, tile } = await addFrom());
+	await tile.waitFor({ timeout: 10000 });
+	await tile.click();
+	await storylineHas(4);
+	check(true, 'Add a clip opens where it was last left: the next clip is 2 taps');
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await page.getByRole('button', { name: 'Undo' }).click();
+	let back = 0;
+	for (let i = 0; i < 20 && back !== 2; i++) {
+		await wait(250);
+		back = (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.items.length;
+	}
+	check(back === 2, 'and Undo takes both back');
 	// Saved elsewhere (another tab, the phone): the page hears it and shows it, then the name goes back.
 	await wait(500);
 	await saveElsewhere(t.id, { name: 'Smoke cut, elsewhere' });

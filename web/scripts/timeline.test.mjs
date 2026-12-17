@@ -4,7 +4,7 @@
 // Node's own test runner: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { add, duration, faded, length, locate, storyline, move, removeAt, split, starts, trim, withIds } from '../src/lib/modules/video/storyline.ts';
+import { add, ancestry, dropIndex, duration, faded, length, locate, storyline, move, removeAt, split, starts, trim, withIds } from '../src/lib/modules/video/storyline.ts';
 
 const empty = { id: 'p1', name: 'T', width: 1920, height: 1080, fps_num: 30, fps_den: 1, items: [], updated: 0 };
 const two = add(add(empty, 'a', 2), 'b', 1);
@@ -99,4 +99,22 @@ test('the timeline runs to its last frame, whatever holds it (the owner, 2026-12
 	assert.equal(duration({ ...t, audio: [{ key: 's', in_s: 0, out_s: 6, at_s: 1, speed: 2 }] }), 4);
 	// A picture in the storyline keeps speed 1 whatever it says.
 	assert.equal(length({ kind: 'picture', key: 'p', in_s: 0, out_s: 3, speed: 2 }), 3);
+});
+
+test('a row dragged lands among the others by their middles', () => {
+	const mids = [10, 30, 50, 70];
+	assert.equal(dropIndex(mids, 0, 5), 0, 'above them all: first');
+	assert.equal(dropIndex(mids, 0, 35), 1, 'past the second’s middle: after it');
+	assert.equal(dropIndex(mids, 0, 99), 3, 'below them all: last');
+	assert.equal(dropIndex(mids, 3, 20), 1, 'up, past the first’s middle');
+	assert.equal(dropIndex(mids, 2, 50), 2, 'let go where it was: stays');
+	assert.deepEqual(move(add(two, 'c', 1), 0, dropIndex([10, 30, 50], 0, 60)).items.map((i) => i.key), ['b', 'c', 'a']);
+});
+
+test('Undo after a reload steps back along the current version’s parents', () => {
+	const nodes = [{ id: 'a' }, { id: 'b', parent: 'a' }, { id: 'c', parent: 'b' }, { id: 'x', parent: 'a' }, { id: 'm', parent: 'c', merged: 'x' }];
+	assert.deepEqual(ancestry(nodes, 'm'), ['c', 'b', 'a'], 'a merge goes back by the side it was saved from');
+	assert.deepEqual(ancestry(nodes, 'a'), [], 'the first version has nothing before it');
+	assert.deepEqual(ancestry(nodes, 'm', 2), ['c', 'b']);
+	assert.deepEqual(ancestry(nodes, 'gone'), []);
 });

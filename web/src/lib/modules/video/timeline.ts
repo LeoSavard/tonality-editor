@@ -71,6 +71,11 @@ export async function history(id: string): Promise<{ head: string; nodes: Versio
 	return (await api(`/api/video/timelines/${id}/history`)).json();
 }
 
+/** What version `node` holds, read without making it current. */
+export async function version(id: string, node: string): Promise<Timeline> {
+	return (await (await api(`/api/video/timelines/${id}/history/${node}`)).json()).timeline;
+}
+
 /** Make version `node` current again; nothing is removed. */
 export async function checkout(id: string, node: string): Promise<Saved> {
 	return saved(await (await api(`/api/video/timelines/${id}/history/checkout`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ node }) })).json());

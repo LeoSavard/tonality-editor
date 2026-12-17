@@ -193,6 +193,7 @@ api's `video/timelines.rs` the rest:
 | PUT | `/api/video/timelines/{id}` | The timeline, checked against the clips here (`422` with the reason), kept and stamped as a version: made from the version `If-Match` names (the head without it), by the editing session `X-Tonality-Session`. Answered with the timeline kept and `head`, and `merged` or `forked` and `conflict` where the version it was made from had been moved past; `412` with `{ timeline, head }` where that version isn't kept |
 | GET | `/api/video/timelines/{id}/history` | Its versions, oldest first (`id`, `parent`, `merged`, `created`, `label`, `session`, `summary`: what changed from its parent in the phone's words, and in brief `name`, `width`, `height`, `fps`, `items`, `duration`), and `head` |
 | POST | `/api/video/timelines/{id}/history/checkout` | `{ node }`: that version made current again, nothing removed; answered as a save |
+| GET | `/api/video/timelines/{id}/history/{node}` | what that version holds (`timeline`, stamped when the version was made), without making it current: what the page's Undo steps back to after a reload |
 | PUT | `/api/video/timelines/{id}/history/{node}/label` | `{ label }`: a version named (`null`: unnamed); `204` |
 | DELETE | `/api/video/timelines/{id}/history/{node}/after` | Every version after that one deleted, on every branch, named ones too, and it made current; answered as `checkout` (`404`: no such timeline or version) |
 | DELETE | `/api/video/timelines/{id}` | `204`, its versions with it |
@@ -715,8 +716,10 @@ its versions, one record of the store beside it (`video-timeline-versions`, by p
   deleted.
 - The page names the version it edits from in `If-Match`, says what a save met (put together with another's
   change, or kept apart from it), and has the iPhone app's History (UI.md, "A timeline's History"): **Undo** and
-  **Redo** at the start of the transport row (this tab's own changes; a version opened is undone as one, another
-  device's change heard clears them; Ctrl or ⌘ Z, with Shift to redo), and **History** beside them, a sheet with the
+  **Redo** at the start of the transport row (this tab's own changes, a version opened undone as one; then, back along
+  the parents of the version the page opened, each read as Undo reaches it, `GET …/history/{node}`, and saved as a
+  change of its own, so Undo works after a reload and nothing is lost; another device's change heard sets it back to
+  those versions alone; Ctrl or ⌘ Z, with Shift to redo), and **History** beside them, a sheet with the
   photo's version tree (`VersionTree.svelte`), each version named by what changed (`summary`) or by its name, with
   when, "From another device" for another session's save, "Put together" for a merge. A version chosen has **Open**
   (made current again; what is waiting to be saved is saved first), **Name…** and **Delete later versions…** (asked
@@ -917,7 +920,10 @@ The clips are browsed as photos are: **Folders**, one level at a time as they ar
 then the others by name; a phone's take marked as such), and a folder's films are read (keyed and probed) as it
 opens, those of that folder only, the page asking again for that folder alone while they are. **All clips**: the
 clips the server knows, the latest first, a page at a time (**Show more**), found by words in their path or camera
-and filtered by their tags, each tag's values counted among the clips with the other tags chosen.
+and filtered by their tags, each tag's values counted among the clips with the other tags chosen. The browser opens
+where it was last left on this device, the tab and the folder (`ClipBrowser.svelte`, kept in the browser's storage);
+a timeline's **Add a clip** opens where it was last left for that timeline, else where it was last left anywhere, so
+the next clip from the same folder is two taps. Its tiles take as many columns as its width holds.
 
 **Scan the library** is the server's choice, off at first: on, every film of every folder not known yet is read in
 the background (four at a time, the keys kept every 10 s), so every clip is known and can be filtered; off, the
@@ -967,11 +973,14 @@ as the server's own proxy of one is.
 else the worker's AV1 preview (made once per clip, ≤ 1080p, by ranges), turned as the clip is; while paused, the graded frame under the playhead is drawn over it (the worker's poster, through the clip's
 edit). **Grade this frame** keeps the frame under the playhead as a still and opens it in the photo editor, whose way
 back is the clip; from then on the still's edit is the grade, read from its sidecar for each poster and render. A
-grade can also be a **Paste look** (a look copied in the photo editor, its sections onto the default edit) or a
-**preset**; **As it came** takes it off.
+grade can also be a **Paste look** (a look copied in the photo editor, its sections onto the clip's grade, or onto the
+default edit where it has none) or a **preset**, applied as it is chosen; **As it came** takes it off. On a wide
+screen (from 1280 px) the player takes the room, as tall as the screen allows, and the tools sit in a column beside it.
 
 **A timeline** (`video-editor`): the phone's page in the web's kit: the viewer, the storyline, Set in and Set out,
-Earlier, Remove, Later, Add a clip, Export, the exports.
+Earlier, Remove, Later, Add a clip, Export, the exports. A storyline row is also dragged to its place by its grip, by
+touch or mouse, or moved a place by the grip's arrow keys. On a wide screen the viewer takes the room and the
+storyline and the tools sit beside it.
 
 ## The order
 
