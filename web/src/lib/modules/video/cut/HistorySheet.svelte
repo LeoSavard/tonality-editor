@@ -2,13 +2,15 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 A timeline's History (docs/UI.md, "A timeline's History"), as the phone's `TimelineHistorySheet`: the photo's version
 tree, each version named by what changed ("Clip 2 trimmed"), else by its own name; versions from another device say
-so. A version chosen opens its actions under its row: Open, Name… (Rename…) and Delete later versions… (asked first: it
+so, and so do those exported from ("Exported"). A version chosen opens, under its row, its exports ("Exported · AV1 ·
+0:26", Play and Download while the server has the film) and its actions: Open, Name… (Rename…) and Delete later versions… (asked first: it
 can't be undone). Where the last save was kept apart from another device's, the sheet says what clashed. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Sheet from '$lib/ui/kit/Sheet.svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
 	import VersionTree from '$lib/ui/VersionTree.svelte';
+	import ExportLine from './ExportLine.svelte';
 	import * as tl from '../timeline';
 	import type { Editor } from './editor.svelte';
 
@@ -20,7 +22,10 @@ can't be undone). Where the last save was kept apart from another device's, the 
 
 	onMount(() => {
 		editor.loadVersions();
+		editor.loadExports();
 	});
+	/** The exports made from version `node`, the newest first. */
+	const exportsOf = (node: string) => editor.exports.filter((x) => x.node === node);
 
 	/** A version's name: its own, else what changed from the one before (the phone's words), else the empty timeline. */
 	function title(v: tl.Version): string {
@@ -31,6 +36,8 @@ can't be undone). Where the last save was kept apart from another device's, the 
 		if (v.merged) parts.push('Put together');
 		else if (v.parent) parts.push(v.session && v.session !== editor.session ? 'From another device' : 'Saved');
 		if (v.label) parts.push('Named');
+		const made = exportsOf(v.id).length;
+		if (made) parts.push(made === 1 ? 'Exported' : `Exported ×${made}`);
 		return parts.join(' · ');
 	}
 	function ago(ms: number): string {
@@ -93,6 +100,7 @@ can't be undone). Where the last save was kept apart from another device's, the 
 					{@const after = later(v.id)}
 					<!-- The chosen version's actions: Open, Name or Rename, Delete later versions (the phone's). -->
 					<div class="mb-1 grid gap-2 rounded bg-raised p-2 text-xs" role="group" aria-label="This version">
+						{#each exportsOf(v.id) as x (x.id)}<ExportLine export={x} />{/each}
 						{#if naming?.id === v.id}
 							<form
 								class="flex items-center gap-2"

@@ -23,8 +23,6 @@ import type { Piece, Place, Sel } from './model';
 
 /** A waiting piece being carried onto the timeline: where the pointer is, in the page's coordinates. */
 export type Carrying = { piece: Piece; x: number; y: number };
-/** An export of this timeline made from this device, kept in its browser so the ⋯ menu's Exports lists it. */
-export type Exported = { file: string; download: string; bytes: number; width: number; height: number; at: number };
 
 /** What a clash's setting is called. */
 const CHANGED: Record<string, string> = { name: 'the name', size: 'the frame', rate: 'the rate', items: 'the storyline', audio: 'the separated sound', 'items/order': 'the storyline’s order', overlays: 'the overlays' };
@@ -82,11 +80,11 @@ export class Editor {
 	waiting = $state<Piece[]>([]);
 	carrying = $state<Carrying | null>(null);
 
-	/** The export under way and how far it has gone; the codec; this device's exports of this timeline. */
+	/** The export under way and how far it has gone; the codec; the timeline's exports, as the server keeps them. */
 	job = $state<{ id: string; file: string } | null>(null);
 	progress = $state<RenderEvent | null>(null);
 	codec = $state<Codec>(rememberedCodec());
-	exports = $state<Exported[]>([]);
+	exports = $state<tl.Exported[]>([]);
 
 	/** The timeline as it was when a drag began: each step of the drag is made from it, the last kept. */
 	private base: Timeline | null = null;
@@ -184,7 +182,7 @@ export class Editor {
 		} catch (e) {
 			this.error = e instanceof Error ? e.message : String(e);
 		}
-		this.exports = this.readExports();
+		this.loadExports();
 		this.stopHearing = tl.changes((e) => this.heard(e));
 	}
 
@@ -776,33 +774,61 @@ export class Editor {
 		try {
 			const started = await tl.exportTimeline(this.id, this.codec);
 			this.job = { id: started.jobId, file: started.file };
+			this.loadExports();
 			this.stopFollowing?.();
 			this.stopFollowing = follow(started.jobId, (e) => {
 				this.progress = e;
-				if (e.kind === 'done') this.keepExport({ file: e.file, download: e.download, bytes: e.bytes, width: e.width, height: e.height, at: Date.now() });
+				if (e.kind !== 'progress') this.loadExports();
 			});
 		} catch (e) {
 			this.error = e instanceof Error ? e.message : String(e);
 		}
 	}
-	private get exportsKey() {
-		return `tonality.timeline.${this.id}.exports`;
-	}
-	private readExports(): Exported[] {
+	/** The timeline's exports, as the server keeps them with its versions. */
+	async loadExports() {
 		try {
-			return JSON.parse(localStorage.getItem(this.exportsKey) ?? '[]');
+			this.exports = await tl.exportsOf(this.id);
 		} catch {
-			return [];
+			/* Listed again when asked. */
 		}
 	}
-	private keepExport(x: Exported) {
-		this.exports = [x, ...this.exports.filter((e) => e.download !== x.download)].slice(0, 20);
-		try {
-			localStorage.setItem(this.exportsKey, JSON.stringify(this.exports));
-		} catch {
-			/* Private browsing: listed until the page closes. */
+
+	// ---------- films and pictures imported from this computer (Import from Files, or dropped on the page)
+
+	/** Each file being sent, and how much of it has gone. */
+	importing = $state<{ name: string; share: number }[]>([]);
+
+	/** Files imported into the server, each waiting above the timeline once it is in: a film as its clip, a picture
+	 *  as a picture. One the server refuses says why. */
+	async importFiles(files: File[]) {
+		for (const file of files) {
+			const entry = { name: file.name, share: 0 };
+			this.importing = [...this.importing, entry];
+			try {
+				const got = await tl.importFile(file, (share) => {
+					this.importing = this.importing.map((x) => (x === entry || x.name === entry.name ? { ...x, share } : x));
+				});
+				if (got.kind === 'picture') this.wait([{ id: tl.newId(), kind: 'picture', key: got.key, seconds: cut.PICTURE_SECONDS, name: got.name }]);
+				else this.waitClip(await this.clipWhenRead(got.key));
+			} catch (e) {
+				this.error = e instanceof Error ? e.message : String(e);
+			} finally {
+				this.importing = this.importing.filter((x) => x.name !== entry.name);
+			}
 		}
 	}
+	/** A film imported, as a clip: at once where it was filed here; a little later where Immich reads it first. */
+	private async clipWhenRead(key: string): Promise<Clip> {
+		for (let i = 0; ; i++) {
+			try {
+				return (await loadClip(key)).clip;
+			} catch (e) {
+				if (i >= 60) throw e;
+				await new Promise((r) => setTimeout(r, 2000));
+			}
+		}
+	}
+
 	async deleteTimeline() {
 		try {
 			this.playing = false;

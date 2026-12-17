@@ -31,6 +31,21 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 	import TakesSheet from '$lib/modules/video/cut/TakesSheet.svelte';
 	import { Editor } from '$lib/modules/video/cut/editor.svelte';
 	import { time } from '$lib/modules/video/cut/model';
+	import * as tl from '$lib/modules/video/timeline';
+
+	/** Files dragged in from outside the page (not a waiting piece, which is the page's own). */
+	const carriesFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+	function dragover(e: DragEvent) {
+		if (!filesOffered || !carriesFiles(e)) return;
+		e.preventDefault();
+		dropping = true;
+	}
+	function drop(e: DragEvent) {
+		if (!filesOffered || !carriesFiles(e)) return;
+		e.preventDefault();
+		dropping = false;
+		editor.importFiles([...(e.dataTransfer?.files ?? [])]);
+	}
 
 	// svelte-ignore state_referenced_locally
 	const editor = new Editor(page.params.id ?? '');
@@ -43,12 +58,18 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 	/** The server's clips, for Import from your server; whether it has the phone's takes. */
 	let library = $state<Library | null>(null);
 	let takesOffered = $state(false);
+	/** Whether this server takes films and pictures from this computer (Import from Files, or a file dropped here). */
+	let filesOffered = $state(false);
+	let picker = $state<HTMLInputElement | null>(null);
+	/** A file is being dragged over the page from outside it. */
+	let dropping = $state(false);
 
 	onMount(() => {
 		editor.load();
 		loadTakes()
 			.then((t) => (takesOffered = t !== null))
 			.catch(() => (takesOffered = false));
+		tl.importsOffered().then((on) => (filesOffered = on));
 	});
 	onDestroy(() => editor.destroy());
 
@@ -104,6 +125,10 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 	/** The status line: one thing, the most pressing. */
 	const status = $derived.by((): { text: string; tone: 'danger' | 'warning' | 'quiet'; open?: () => void } | null => {
 		if (editor.error) return { text: editor.error, tone: 'danger', open: () => (editor.error = '') };
+		if (editor.importing.length) {
+			const i = editor.importing[0];
+			return { text: `Importing ${i.name}, ${Math.round(i.share * 100)} %${editor.importing.length > 1 ? ` (${editor.importing.length - 1} more after it)` : ''}`, tone: 'quiet' };
+		}
 		if (editor.exportLine) return { text: editor.exportLine, tone: editor.progress?.kind === 'failed' ? 'warning' : 'quiet', open: () => (sheet = 'exports') };
 		if (editor.notice?.kind === 'conflict') return { text: 'Changed on another device too: choose what to keep', tone: 'warning', open: () => (sheet = 'history') };
 		if (editor.notice) return { text: editor.notice.text, tone: 'quiet', open: () => ((editor.notice = null), (sheet = 'history')) };
@@ -126,7 +151,23 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 {/snippet}
 
 <svelte:head><title>{t?.name ?? 'Timeline'} · Tonalité</title></svelte:head>
-<svelte:window onkeydown={keys} />
+
+<!-- A film or a picture from this computer: Import from Files' picker, or one dropped anywhere on the page. -->
+<input
+	bind:this={picker}
+	type="file"
+	multiple
+	class="hidden"
+	accept="video/*,image/*,.mov,.mp4,.m4v,.mts,.m2ts,.mkv,.heic,.heif,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2"
+	onchange={(e) => {
+		editor.importFiles([...(e.currentTarget.files ?? [])]);
+		e.currentTarget.value = '';
+	}}
+/>
+<svelte:window onkeydown={keys} ondragover={dragover} ondragleave={(e) => !e.relatedTarget && (dropping = false)} ondrop={drop} />
+{#if dropping}
+	<div class="pointer-events-none fixed inset-2 z-40 grid place-items-center rounded-card border-2 border-dashed border-pick bg-ground/70 text-sm text-fg" aria-hidden="true">Drop to import it: it will wait above the timeline</div>
+{/if}
 
 <main class="flex h-dvh flex-col overflow-hidden bg-ground text-fg">
 	<!-- The bar: back, the name, the settings and the timeline's menu. -->
@@ -221,6 +262,7 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 						entries={[
 							{ label: 'Text', icon: 'text', hint: 'A title, to drag onto the timeline; its style is chosen with Edit clip', onclick: () => editor.waitTitle() },
 							{ label: 'Import from your server', icon: 'server', onclick: openServer },
+							...(filesOffered ? [{ label: 'Import from Files', icon: 'folder' as const, hint: 'A film or a picture from this computer; dropping one on the page does the same', onclick: () => picker?.click() }] : []),
 							...(takesOffered ? [{ label: 'Import from takes', icon: 'takes' as const, onclick: () => (sheet = 'takes') }] : [])
 						]}><CutIcon name="plus" /></Menu
 					>
