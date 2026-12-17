@@ -276,7 +276,10 @@ test('times and speeds as the page writes them', () => {
 	assert.equal(L.clock(86.371), '1:26.37');
 	assert.equal(L.clock(-1), '0:00.00');
 	assert.equal(L.speedLabel(2), '2×');
-	assert.equal(L.speedLabel(0.25), '0.25×');
+	assert.equal(L.speedLabel(0.25), '¼×');
+	assert.equal(L.speedLabel(0.5), '½×');
+	assert.equal(L.speedLabel(0.75), '¾×');
+	assert.equal(L.speedLabel(0.3), '0.3×');
 	assert.equal(L.speedLabel(1.5), '1.5×');
 });
 

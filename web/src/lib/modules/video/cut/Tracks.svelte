@@ -19,7 +19,8 @@ measurements, rows and gestures are the phone's, its layout and time maths in `t
 
 With a mouse: the wheel or a trackpad scrubs across and scrolls the rows up and down, ⌘/Ctrl + wheel and a trackpad's
 pinch zoom about the playhead, a drag on the ruler scrubs and a click on it goes there, a click chooses (⇧ adds), a
-block moves after 4 px, a bracket trims at once, and a drag from a blank space draws the box. With the keys, while the
+block moves after 4 px, a bracket trims at once, a drag on an empty part scrubs (or scrolls the rows) as on the phone,
+and Ctrl or ⌘ with a drag from an empty part draws the box (⇧ too adds to those chosen). With the keys, while the
 timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; on a bracket, ← → trim it. -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -457,7 +458,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 
 	type Hit = { on: 'bracket'; sel: Sel; edge: Edge } | { on: 'block'; sel: Sel } | { on: 'ruler' } | { on: 'blank' };
 	type Gesture =
-		| { is: 'wait'; hit: Hit; touch: boolean; shift: boolean; timer?: ReturnType<typeof setTimeout> }
+		| { is: 'wait'; hit: Hit; touch: boolean; shift: boolean; box: boolean; timer?: ReturnType<typeof setTimeout> }
 		| { is: 'pan'; across: boolean; view: number; scroll: number; from: number; last: number; touch: boolean; track: { t: number; x: number }[] }
 		| { is: 'trim'; from: number; touch: boolean }
 		| { is: 'move' }
@@ -526,7 +527,8 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 		if (scrolling) endScrub();
 		down = { id: e.pointerId, ...p };
 		const hit = hitOf(e);
-		const g: Gesture = { is: 'wait', hit, touch, shift: e.shiftKey };
+		// With a mouse, Ctrl (⌘ on a Mac, where Ctrl + click is the other button) and a drag draws the box.
+		const g: Gesture = { is: 'wait', hit, touch, shift: e.shiftKey, box: !touch && (e.ctrlKey || e.metaKey) };
 		if (touch) {
 			// Held still: a bracket trims (fine soon after), a block is lifted, a blank space begins the box.
 			if (hit.on === 'bracket')
@@ -593,8 +595,11 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 				lift(hit.sel, p);
 				next = { is: 'move' };
 			} else if (hit.on === 'blank' && far > 4) {
-				beginBox({ x: down.x, y: down.y }, g.shift);
-				next = { is: 'box' };
+				// A drag on an empty part moves the timeline, as on the phone; with Ctrl or ⌘, it draws the box.
+				if (g.box) {
+					beginBox({ x: down.x, y: down.y }, g.shift);
+					next = { is: 'box' };
+				} else next = pan(Math.abs(dx) >= Math.abs(dy));
 			} else if (hit.on === 'ruler' && far > 2) next = pan(true);
 			if (!next) return;
 			clearTimeout(g.timer);
