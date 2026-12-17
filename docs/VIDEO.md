@@ -1149,7 +1149,8 @@ sent, what was already here, and what was refused and why.
 - **Read-only footage.** `[video] folders` stay read only: everything goes to the videos folder, `[devices] videos`.
 - **Streamed, resumable.** Each file is sent in pieces (64 MB) appended where the file stands, as the phone's footage
   is (`footage.rs`), never held whole. Until its last piece it waits beside where it goes, on the same disk
-  (`<videos>/.incoming/<id>.push.<ext>`, `<photo folder>/.incoming/…`, a hidden folder), so filing it is a rename; one left
+  (`<videos>/.incoming/<id>.push.part`, `<photo folder>/.incoming/<id>.push.part`: no extension a library's scan such as
+  Immich's reads, the file's kind kept in the upload's record), so filing it is a rename; one left
   unfinished goes after `[devices] keep_days`. An upload is named by who sends it and the file's path, size and
   modified time, so the same file chosen again resumes. A file of any size the disk takes is sent: a ProRes film of
   tens of gigabytes as a JPEG.

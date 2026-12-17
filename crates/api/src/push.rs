@@ -80,6 +80,9 @@ fn free_near(path: &FsPath) -> u64 {
         .unwrap_or(0)
 }
 
+/// The end of a partial file's name (`Upload::part`).
+pub(crate) const PART: &str = ".push.part";
+
 /// The store's kind: uploads under way, by id.
 const UPLOADS: &str = "push-uploads";
 /// The store's kind: where each file sent landed, by `filed_key`, so a file sent before is known again even where
@@ -943,14 +946,16 @@ struct Upload {
 }
 
 impl Upload {
-    /// Where the file waits while it arrives: on the disk it is going to, so filing it is a rename. Its extension
-    /// stays, so its date can be read from it.
+    /// Where the file waits while it arrives: on the disk it is going to, so filing it is a rename. Named
+    /// `<id>.push.part`, with no extension a library's scan reads: Immich, scanning a library root, would take a
+    /// half-sent `.NEF` or `.mp4` for an asset, hidden folder or not. What the file is stays in the upload's record;
+    /// ExifTool tells its kind by its content when its date is read.
     fn part(&self, app: &App) -> Option<PathBuf> {
         let dir = match self.file.to? {
             To::Photos => staging(app)?,
             To::Videos | To::Immich => folder_of(app, To::Videos)?.join(INCOMING),
         };
-        Some(dir.join(format!("{}.push.{}", self.id, ext(&self.file.name))))
+        Some(dir.join(format!("{}{PART}", self.id)))
     }
 }
 
@@ -1011,7 +1016,7 @@ async fn sweep(app: &App) {
         };
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let Some((id, _)) = name.split_once(".push.") else {
+            let Some(id) = name.strip_suffix(PART) else {
                 continue;
             };
             if app.store.get::<Upload>(UPLOADS, id).await.is_none() {
@@ -2116,6 +2121,12 @@ mod tests {
         )
         .await;
         assert_eq!((st, v["offset"].as_u64()), (StatusCode::OK, Some(4000)));
+        // What has arrived waits under a name no library's scan reads: no `.MP4`.
+        let waiting: Vec<String> = std::fs::read_dir(s.videos.join(INCOMING))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(waiting, vec![format!("{id}.push.part")]);
         // A piece at the wrong place is refused with where the file stands.
         let (st, v) = call(
             &s.routes,

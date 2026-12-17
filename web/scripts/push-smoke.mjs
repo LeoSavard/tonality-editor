@@ -101,7 +101,7 @@ try {
 	const everywhere = (dir) => (existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String) : []);
 	const all = [...everywhere(join(data, 'takes')), ...everywhere(join(data, 'sent'))];
 	check(!all.some((f) => /MEDIAPRO|THMBNL|C0001T01|notes\.txt/.test(f)), 'nothing of the index, the thumbnails or the notes sent');
-	check(!all.some((f) => /\.push\./.test(f)), 'nothing left half-sent');
+	check(!all.some((f) => /\.push\.part$/.test(f)), 'nothing left half-sent');
 
 	// The clip is a clip of the library at once.
 	const library = await (await fetch(`${base}/api/video/clips?limit=500`)).json();
