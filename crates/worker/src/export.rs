@@ -155,6 +155,8 @@ pub struct Rendering {
     /// The orientation the texture being corrected already has, relative to the sensor: the RAW path's
     /// full-resolution texture is unoriented (0), a proxy or LibRaw's X-Trans decode is oriented.
     pub lens_flip: i32,
+    /// How much the camera brightened its own picture, in stops, where the file says (`RawInfo::exposure_intent`).
+    pub exposure_intent: Option<f64>,
 }
 
 impl Rendering {
@@ -167,6 +169,7 @@ impl Rendering {
             lens: info.lens_profile.clone(),
             sensor_aspect: if h > 0 { w as f64 / h as f64 } else { 1.5 },
             lens_flip: info.orientation_flip,
+            exposure_intent: info.exposure_intent,
         }
     }
 
@@ -178,7 +181,25 @@ impl Rendering {
             lens: None,
             sensor_aspect: 1.5,
             lens_flip: 0,
+            exposure_intent: None,
         }
+    }
+
+    /// The edit a photo never edited opens with in the editor (`edit-session.svelte.ts`, `begin`): the defaults,
+    /// with the lens correction this rendering's file (or lensfun) provides at full strength, and the exposure the
+    /// camera intended (Fujifilm's DR200 and DR400), to the hundredth of a stop as the editor shows it.
+    pub fn unedited(&self) -> EditParams {
+        let mut edit = EditParams::default();
+        if let Some(profile) = &self.lens {
+            edit.lens = Some(tonality_color::params::Lens {
+                profile: profile.id.clone(),
+                ..Default::default()
+            });
+        }
+        if let Some(ev) = self.exposure_intent.filter(|ev| *ev != 0.0) {
+            edit.exposure.ev = (ev * 100.0).round() / 100.0;
+        }
+        edit
     }
 
     pub fn pack(&self, edit: &EditParams, display: DisplaySpace) -> Packed {
@@ -597,34 +618,33 @@ fn copy_metadata(raw: &Path, out: &Path, width: u32, height: u32) -> Result<()> 
     Ok(())
 }
 
-/// `masks` are the edit's masks made from the photo, in the order it names them (`Worker::mask_images`).
-pub fn render(
+/// The photo export's develop, on the GPU: `source`, as `full_source_for` gives it (`flip` still to apply), through
+/// `edit`'s retouch, detail, lens correction, depth and develop, for an SDR screen in `display`: linear light in its
+/// primaries, its white 1, still `flip` away from upright and before the edit's crop and geometry (`Rendering::warp`).
+/// `masks` and `depth` as `render` takes them; `stage` hears each step as the export reports it.
+#[allow(clippy::too_many_arguments)]
+pub fn develop(
     kit: &Kit,
-    req: &RenderRequest,
+    rendering: &Rendering,
+    edit: &EditParams,
     masks: &[Option<RgbaF32>],
     depth: Option<&crate::depth::DepthMap>,
-    outbox: &Path,
-    tx: &Sender<Progress>,
-) -> Result<Progress> {
-    stage(tx, "decode", 0.02);
-    stage(tx, "demosaic", 0.15);
-    let (mut source, flip, rendering) = full_source_for(kit, &req.path)?;
-    if let Some(retouched) = retouch(kit, &rendering, &req.edit, &source, flip) {
-        stage(tx, "retouch", 0.3);
+    mut source: wgpu::Texture,
+    flip: i32,
+    display: DisplaySpace,
+    stage: impl Fn(&str, f32),
+) -> Result<wgpu::Texture> {
+    if let Some(retouched) = retouch(kit, rendering, edit, &source, flip) {
+        stage("retouch", 0.3);
         source = retouched;
     }
 
     // Masks cover the whole frame, here and in develop: the detail pass reads them for its layers.
-    let mask_textures = rendering.mask_textures(
-        kit,
-        &req.edit,
-        masks,
-        flip,
-        [source.width(), source.height()],
-    );
-    let settings = detail_settings(&req.edit);
+    let mask_textures =
+        rendering.mask_textures(kit, edit, masks, flip, [source.width(), source.height()]);
+    let settings = detail_settings(edit);
     if !settings.is_noop() {
-        stage(tx, "detail", 0.35);
+        stage("detail", 0.35);
         let noise = kit.detail.noise(&kit.gpu, &source)?;
         let frame = [0.0, 0.0, source.width() as f32, source.height() as f32];
         let layer_masks = tonality_engine::detail::DetailMasks {
@@ -635,21 +655,21 @@ pub fn render(
             .detail
             .apply(&kit.gpu, source, &noise, &settings, Some(&layer_masks));
     }
-    if req.edit.lens.is_some() {
-        stage(tx, "lens", 0.42);
-        source = rendering.correct(kit, &req.edit, source);
+    if edit.lens.is_some() {
+        stage("lens", 0.42);
+        source = rendering.correct(kit, edit, source);
     }
-    if let Some(depth) = crate::depth::in_frame(kit, &rendering, &req.edit, depth, &source, flip) {
-        stage(tx, "depth", 0.44);
+    if let Some(depth) = crate::depth::in_frame(kit, rendering, edit, depth, &source, flip) {
+        stage("depth", 0.44);
         let frame = [source.width(), source.height()];
-        source = crate::depth::effects(kit, &req.edit, Some(&depth), source, frame, [0, 0]);
+        source = crate::depth::effects(kit, edit, Some(&depth), source, frame, [0, 0]);
     }
 
-    stage(tx, "develop", 0.45);
-    let packed = rendering.pack(&req.edit, req.color_space);
-    let look = crate::luts::for_edit(&req.edit, req.color_space)?;
-    let slide = crate::stocks::slide_for_edit(&req.edit);
-    let developed = kit.develop.render(
+    stage("develop", 0.45);
+    let packed = rendering.pack(edit, display);
+    let look = crate::luts::for_edit(edit, display)?;
+    let slide = crate::stocks::slide_for_edit(edit);
+    kit.develop.render(
         &kit.gpu,
         &source,
         &packed.uniform,
@@ -661,9 +681,32 @@ pub fn render(
             look.as_ref(),
             slide.as_ref(),
         ),
+    )
+}
+
+/// `masks` are the edit's masks made from the photo, in the order it names them (`Worker::mask_images`).
+pub fn render(
+    kit: &Kit,
+    req: &RenderRequest,
+    masks: &[Option<RgbaF32>],
+    depth: Option<&crate::depth::DepthMap>,
+    outbox: &Path,
+    tx: &Sender<Progress>,
+) -> Result<Progress> {
+    stage(tx, "decode", 0.02);
+    stage(tx, "demosaic", 0.15);
+    let (source, flip, rendering) = full_source_for(kit, &req.path)?;
+    let developed = develop(
+        kit,
+        &rendering,
+        &req.edit,
+        masks,
+        depth,
+        source,
+        flip,
+        req.color_space,
+        |name, overall| stage(tx, name, overall),
     )?;
-    drop(source);
-    drop(mask_textures);
     let mut img = match rendering.warp(kit, &req.edit, &developed, flip) {
         Some(warped) => {
             stage(tx, "geometry", 0.55);
