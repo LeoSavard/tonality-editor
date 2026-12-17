@@ -9,7 +9,9 @@
 //! laid over the layers under it by lane, at its opacity, in linear light; a title's words drawn once
 //! (`crate::title`), at their own size, and laid by their coverage. The sound follows its picture: each
 //! item's, at its clip's level, or silence, exactly as long as its frames, joined and encoded once (AAC), with each
-//! separated sound and each video overlay's mixed in where it is laid. The film waits in the outbox, as a render's.
+//! separated sound and each video overlay's mixed in where it is laid. An item plays at its speed (its frames the
+//! clip's at its own time, its sound stretched keeping its pitch) and fades from and to black; an overlay fades in
+//! its opacity, a sound in its level (docs/VIDEO.md, "Speed and fades"). The film waits in the outbox, as a render's.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -522,7 +524,7 @@ impl<'a> Layer<'a> {
         }
     }
 
-    /// How much it covers at frame `n` (`seconds`, its time): its opacity through its fades.
+    /// How much it covers `seconds` into the timeline: its opacity through its fades.
     fn covering(&self, seconds: f64) -> f64 {
         let opacity = self.req.overlay.opacity();
         if self.fades.is_none() {
