@@ -117,6 +117,7 @@ All of the following was written for this project; none of it was copied from an
 | LibRaw | [LibRaw](https://github.com/LibRaw/LibRaw) (LibRaw LLC, building on Dave Coffin's dcraw) | CDDL-1.0 | Included unchanged, in `third_party/libraw` |
 | CIE colour-matching functions and illuminants | [colour-science](https://github.com/colour-science/colour) (the CIE's standard data) | BSD-3-Clause | Tables in `crates/color/src/spectral_data.rs` |
 | ICC profiles | [saucecontrol](https://github.com/saucecontrol/Compact-ICC-Profiles) (Clinton Ingram) | CC0-1.0 | `assets/icc/`, unchanged |
+| Inter typeface | [rsms](https://github.com/rsms/inter) (the Inter Project Authors) | OFL-1.1 | Inter Display Regular and Bold, `assets/fonts/`, unchanged: the titles a timeline's export draws |
 | Gamut compression | [aces-aswf](https://github.com/aces-aswf/aces-core), in aces-core | Apache-2.0 | Its formulas, in `shaders/develop/gamut.wgsl` |
 | OKLab | [Björn Ottosson](https://bottosson.github.io/posts/oklab/) | Published method | Its constants, in `shaders/common/color.wgsl` |
 | YuNet face detector | [ShiqiYu](https://github.com/ShiqiYu), via [opencv/opencv_zoo](https://github.com/opencv/opencv_zoo) | MIT | Converted to Rust in `crates/ml-models/yunet` |

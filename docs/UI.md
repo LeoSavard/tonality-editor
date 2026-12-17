@@ -179,7 +179,7 @@ owner's call, and until then neither side changes to match the other.
   x −0.22, y 0.3), centred ("Title", 0.1, bold), caption ("Caption", 0.04, box; y 0.38), plain ("Text", 0.06).
   History's word: "Title changed". The typeface is each side's own sans serif (the system font on the phone, the
   web's sans serif in a browser, the export's own on the server): close, not identical. The web shows titles in its viewer; the server's
-  export draws them once `video.titles` says so. ios: `Cut/Title.swift`, `Export/TitleRenderer.swift`.
+  export draws them in Inter Display, as the phone's renderer lays them out, and says so with `video.titles`. ios: `Cut/Title.swift`, `Export/TitleRenderer.swift`.
 - **A timeline's first version** is the timeline as it was made: settings chosen before its first clip (the name,
   the frame, the rate) go into it, so opening it never brings back a frame chosen against, and opening a version adds
   no step (the owner's report, 2026-12-16; the phone's tree and the server's history alike).

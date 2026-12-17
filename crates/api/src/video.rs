@@ -1111,7 +1111,7 @@ pub mod device {
             "render": true, "develop": true, "steady": cfg!(feature = "video-steady"),
             "timelines": cfg!(feature = "video-editor"), "formats": cfg!(feature = "video-formats"),
             "codecs": codecs, "transform": cfg!(feature = "video-editor"),
-            "overlays": cfg!(feature = "video-editor"),
+            "overlays": cfg!(feature = "video-editor"), "titles": cfg!(feature = "video-editor"),
         })
     }
 }

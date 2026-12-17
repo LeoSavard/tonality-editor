@@ -184,9 +184,14 @@ impl Transform {
     /// its top left, y down): fitted into the frame or filling it, centred, then scaled and turned about the frame's
     /// centre and moved.
     pub fn matrix(&self, source: [f64; 2], frame: [f64; 2], fill: bool) -> Affine {
+        self.matrix_at(source, frame, Self::fit(source, frame, fill))
+    }
+
+    /// As `matrix`, the picture scaled by `fit` before the transform's own scale rather than fitted or filling: 1 for
+    /// a picture drawn at its own size in the frame's pixels (a title, the phone's `natural`).
+    pub fn matrix_at(&self, source: [f64; 2], frame: [f64; 2], fit: f64) -> Affine {
         let (sw, sh) = (source[0].max(1.0), source[1].max(1.0));
         let (fw, fh) = (frame[0], frame[1]);
-        let fit = Self::fit(source, frame, fill);
         Affine::translate(-sw / 2.0, -sh / 2.0)
             .then(&Affine::scale(fit * self.scale))
             .then(&Affine::turn(self.rotation))
@@ -389,5 +394,27 @@ mod tests {
         assert!(fills(&t));
         let back: Timeline = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
         assert!(fills(&back));
+    }
+
+    /// At its own size (a title): centred on the frame without being fitted to it, then scaled, turned and moved
+    /// as any picture.
+    #[test]
+    fn a_picture_at_its_own_size_is_centred_then_placed() {
+        let (source, frame) = ([100.0, 50.0], [1920.0, 1080.0]);
+        let m = Transform::default().matrix_at(source, frame, 1.0);
+        assert!(near(m.apply([0.0, 0.0]), [910.0, 515.0]));
+        assert!(near(m.apply([100.0, 50.0]), [1010.0, 565.0]));
+        let lower = t(-0.22, 0.3, 2.0, 90.0, Crop::default()).matrix_at(source, frame, 1.0);
+        assert!(near(
+            lower.apply([50.0, 25.0]),
+            [960.0 - 422.4, 540.0 + 324.0]
+        ));
+        // Turned a quarter clockwise and doubled: its top left lands right of and above its centre.
+        assert!(near(lower.apply([0.0, 0.0]), [537.6 + 50.0, 864.0 - 100.0]));
+        let fitted = Transform::default().matrix(source, frame, false);
+        assert_eq!(
+            fitted,
+            Transform::default().matrix_at(source, frame, Transform::fit(source, frame, false))
+        );
     }
 }

@@ -91,12 +91,13 @@ Photos zone says the server has none and opens nothing; a clip's stills are stil
 the server's own).
 
 `GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats, codecs, transform,
-overlays }`, each `true` only
+overlays, titles }`, each `true` only
 where this server has it (`render` and `develop`, `timelines` with `video-editor`, `steady` with `video-steady`,
 `formats` with `video-formats`), and `codecs`, what a film can be encoded as here (`["av1"]`, or `["av1", "hevc"]` where
 the GPU encodes HEVC), `transform` (with `video-editor`: a timeline's export places each picture by its item's
 `transform` and the timeline's `fill`, "Placing a picture") and `overlays` (with `video-editor`: it lays a timeline's
-overlays over its storyline as the phone does, "Overlays"), so the phone offers the server where it can do the work. A grade sent by the
+overlays over its storyline as the phone does, "Overlays") and `titles` (with `video-editor`: it draws a timeline's
+titles, "Overlays"), so the phone offers the server where it can do the work. A grade sent by the
 phone is its `EditRecipe` (the same slider units as `EditParams`, which it was ported from), converted field by field;
 a field the server can't render refuses the job, as above. `web/scripts/video-device-smoke.mjs` pairs a phone and
 goes through it all (dev/release-check, profile `video`).
@@ -194,7 +195,7 @@ api's `video/timelines.rs` the rest:
 | DELETE | `/api/video/timelines/{id}/history/{node}/after` | Every version after that one deleted, on every branch, named ones too, and it made current; answered as `checkout` (`404`: no such timeline or version) |
 | DELETE | `/api/video/timelines/{id}` | `204`, its versions with it |
 | POST | `/api/video/timelines/{id}/export` | `{ codec, edits }`, both optional: the export, each clip with the person's edit of it (a still's grade read from its sidecar), or with the one `edits` gives for its key (`{ key: ClipEdit }`, a device's own edit of a clip it keeps itself, in the body export's form; a pending clip's applies to the film developed for it; one that can't be rendered is refused, `422`): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
-| POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, codec, timeline, clips, audio, overlays }`: each item's clip with its edit as the item cuts it, each separated sound's clip with the clip's own edit, and each overlay with its clip and the clip's own edit, or a picture's file ("Overlays"; left out where there are none) |
+| POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, codec, timeline, clips, audio, overlays }`: each item's clip with its edit as the item cuts it, each separated sound's clip with the clip's own edit, and each overlay with its clip and the clip's own edit, or a picture's file, or a title's words and look ("Overlays"; left out where there are none) |
 
 A person's timelines are one record of the state directory's store (`video-timelines`, by person). The page is
 `/videos/timelines/{id}`; the storyline's edits are the phone's own (`web/src/lib/modules/video/storyline.ts`, tested
@@ -318,7 +319,37 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   in_s, out_s, at_s, lane, opacity, transform }` (no edit yet; the worker takes one, `edit` with a grade, where one
   comes). `missing` (`GET`, and the export's refusal) names the overlays' keys this server lacks too: a video's clip,
   and a picture not brought in; a timeline naming one is refused as one with a missing clip (`404`, "This server
-  hasn't the clips …: send them from the device that holds them.").
+  hasn't the clips …: send them from the device that holds them."). A title is sent with its words and look, no file
+  and no clip: `{ kind: "title", key: "title", in_s, out_s, at_s, lane, opacity, transform, title: { text, style,
+  size, colour, box, bold, align } }`, each field of `title` the phone's default where it was missing.
+- **Titles** (docs/UI.md, "Titles"; the phone's `Cut/Title.swift`, drawn by its `Export/TitleRenderer.swift`). An
+  overlay of `kind: "title"`, `key` `title`, `in_s` 0 and `out_s` how long it shows, with `title: { text, style, size,
+  colour, box, bold, align }` (defaults: `""`, `plain`, 0.06, `#ffffff`, no box, not bold, `centre`). The worker
+  (`crate::title`) draws it once, as the phone draws it: its words in **Inter Display** (Regular, or Bold where
+  `bold`; vendored in `assets/fonts`, SIL Open Font License 1.1, compiled into the worker so the drawing is the same
+  everywhere), shaped with their kerning and ligatures (rustybuzz) and broken where Unicode allows (UAX #14), a word
+  wider than a line between its characters; the font `size` × the frame's height in pixels (`size` kept to 0.01…0.5,
+  at least 4 pixels); `\n` between lines, each line wrapped at 0.9 × the frame's width less twice its padding and
+  aligned leading, centred or trailing in the block (as wide as its widest line, as high as its lines, each the
+  font's ascent, descent and gap: 1.21 × the font, San Francisco's 1.19); padding around the block, 0.45 × the font
+  with a box and 0.15 × without; the picture as large as the block and its padding, cut to whole pixels as the
+  phone's `Int(…)` cuts it; the box black at 55 % over the whole picture, its corners rounded by 0.6 × the padding;
+  the words in `colour` (white where it can't be read) over the box, both drawn in sRGB as Core Graphics draws
+  them. The picture is then made linear Rec. 2020 light, its white the reference white (as a picture's still: HLG
+  reference white in the film), its colour premultiplied by its coverage, which it carries. It is laid at its own
+  size (`Transform::matrix_at` with a fit of 1, the phone's `natural`): centred on the frame's centre, then scaled,
+  turned and moved by its transform (never fitted to the frame nor filling it), and laid "source over" at its
+  opacity by its coverage (`server/video_over_premultiplied.wgsl`, as a picture with transparency), over the layers
+  below. The phone's typeface is San Francisco, its system font, which isn't free to ship; Inter Display is close
+  to it in shape and line height, so the words are close, not identical: a line's width differs by a few per cent,
+  the box with it. A character Inter hasn't (Chinese, Japanese, emoji) draws as its empty box: no fallback font yet.
+  Tests: `title`'s (`a_title_is_its_words_and_its_padding`, `a_title_wraps_at_nine_tenths_of_the_frame`,
+  `the_lower_third_is_about_the_phones_size`, `a_title_is_drawn_with_its_box_and_words`), `transform`'s
+  `a_picture_at_its_own_size_is_centred_then_placed`, the worker's
+  `titles_are_drawn_over_the_storyline_as_the_phone_draws_them` (a red storyline at 1280 × 720, a centred bold white
+  title then the lower third as it comes, read back from the film: white words where the layout puts them and
+  nothing around them, the box as dark as a black clip at 0.55 over the red, its edges within 3 pixels of the
+  layout's), and the api's `a_title_is_sent_to_the_worker_and_not_refused`.
 - **Pictures.** A picture overlay's still is one the phone brought in, sent as take `imported` (DEVICES.md, "Pictures
   brought in"): filed in the day's `imported` folder of the videos folder, or in the person's Immich where footage
   goes there, and known by its content key (`tonality_video::media::key`). It is laid as a video overlay is, placed
@@ -400,7 +431,8 @@ four seconds of a graded clip under a graded overlay (at half the frame's size, 
 the same speed as without the overlay, about 2 frames a second on the development machine, where the AV1 encode and
 the footage's decode and scaling on the CPU take most of the time (a release build, measured 2026-12-16).
 - `GET /api/device/capabilities` says `video.overlays: true` where the export does this (module `video-editor`); the
-  phone exports a timeline with overlays on the server only then.
+  phone exports a timeline with overlays on the server only then. It says `video.titles: true` where the export draws
+  titles (the same module); the phone exports a timeline with a title on the server only then.
 - Tests: `overlay`'s (the phone's format read, the keys named as missing, the checks), the engine's
   `an_overlay_covers_what_is_under_it_by_its_opacity` and `a_picture_covers_by_its_own_alpha`, the decoder's
   `the_decode_keeps_a_pictures_alpha`, the worker's `overlays_lie_over_the_storyline_while_they_last`

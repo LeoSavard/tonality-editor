@@ -45,6 +45,8 @@ pub mod steady;
 pub mod stocks;
 #[cfg(feature = "video-editor")]
 pub mod timeline;
+#[cfg(feature = "video-editor")]
+pub mod title;
 #[cfg(feature = "video")]
 pub mod video;
 /// Without the `film` module there is no stock to load: an edit naming one keeps it and renders without it
@@ -2501,6 +2503,222 @@ mod tests {
             at(21, 224, 72),
             at(21, 20, 72)
         );
+    }
+
+    /// Module `video-editor`: titles drawn as the phone draws them (docs/VIDEO.md, "Overlays"). A red storyline of
+    /// a second at 1280 × 720, with a centred bold white title without a box for its first half, then the lower
+    /// third as it comes (its box, at its preset's place) for its second. Read back from the film: the words white,
+    /// at their own size where the layout puts them, nothing around them but red; the box black at 55 % over the red
+    /// (as a black clip at 0.55 opacity over it), where and as large as the phone's layout makes it.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn titles_are_drawn_over_the_storyline_as_the_phone_draws_them() {
+        use serde_json::json;
+        use tonality_video::overlay::Title;
+        use tonality_video::timeline::{Item, Timeline};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=1280x720:r=24:d=1",
+            false,
+        );
+        let black = hlg_clip(
+            tmp.path(),
+            "black.mp4",
+            "color=c=black:s=320x180:r=24:d=1",
+            false,
+        );
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let (fw, fh) = (1280usize, 720usize);
+        let centred = json!({ "text": "Title", "style": "centred", "size": 0.1, "bold": true });
+        let lower = json!({ "text": "Name\nWhat they do", "style": "lower-third", "size": 0.045, "box": true,
+                            "bold": true, "align": "leading" });
+        let mut t = Timeline::create("Titled", 1);
+        (t.width, t.height, t.fps_num) = (fw as u32, fh as u32, 24);
+        t.items = vec![Item {
+            id: None,
+            key: red.1.key.clone(),
+            in_s: 0.0,
+            out_s: 1.0,
+            grade: None,
+            sound_apart: false,
+            other: Default::default(),
+        }];
+        t.other.insert(
+            "overlays".into(),
+            json!([
+                { "id": "a", "kind": "title", "key": "title", "in_s": 0, "out_s": 0.5, "at_s": 0, "lane": 0,
+                  "title": centred },
+                { "id": "b", "kind": "title", "key": "title", "in_s": 0, "out_s": 0.5, "at_s": 0.5, "lane": 0,
+                  "transform": { "x": -0.22, "y": 0.3 }, "title": lower },
+            ]),
+        );
+        // As the api sends them: no path, no clip; the title in the overlay's own fields.
+        let sent = tonality_video::overlay::of(&t)
+            .iter()
+            .map(|o| {
+                serde_json::from_value::<timeline::OverlayRequest>(json!({
+                    "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
+                    "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(), "title": o.title(),
+                }))
+                .unwrap()
+            })
+            .collect();
+        let film = export_timeline(&kit, &tmp.path().join("cache/outbox"), &red, t, sent);
+        let frames = rgb_frames(&film);
+        let size = fw * fh * 3;
+        assert_eq!(frames.len(), size * 24, "the storyline's 24 frames");
+        let at = |n: usize, x: usize, y: usize| {
+            let i = n * size + (y * fw + x) * 3;
+            [0, 1, 2].map(|k| f64::from(frames[i + k]))
+        };
+        // The mean of the 7 × 7 pixels about a point.
+        let patch = |n: usize, x: usize, y: usize| {
+            let mut sum = [0.0; 3];
+            for dy in 0..7 {
+                for dx in 0..7 {
+                    let p = at(n, x + dx - 3, y + dy - 3);
+                    (0..3).for_each(|k| sum[k] += p[k]);
+                }
+            }
+            sum.map(|s| s / 49.0)
+        };
+        let red_px = |p: [f64; 3]| p[0] > 100.0 && p[1] < 60.0 && p[2] < 60.0;
+        let white = |p: [f64; 3]| p.iter().all(|&v| v > 150.0) && (p[0] - p[1]).abs() < 30.0;
+        // Where a title's picture lies: its layout's size, centred on the frame's centre moved by its transform.
+        let rect = |title: &serde_json::Value, x: f64, y: f64| {
+            let title: Title = serde_json::from_value(title.clone()).unwrap();
+            let l = crate::title::layout(&title, [fw as u32, fh as u32]);
+            let (cx, cy) = (fw as f64 * (0.5 + x), fh as f64 * (0.5 + y));
+            let (w, h) = (f64::from(l.width), f64::from(l.height));
+            (
+                [cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0],
+                l.pad,
+            )
+        };
+
+        // (a) The centred title, frame 6: white words within its picture, red all around and between them.
+        let ([left, top, right, bottom], pad) = rect(&centred, 0.0, 0.0);
+        let (mut inside, mut outside) = (0, 0);
+        for y in 0..fh {
+            for x in 0..fw {
+                if white(at(6, x, y)) {
+                    let (xf, yf) = (x as f64 + 0.5, y as f64 + 0.5);
+                    if xf > left - 3.0 && xf < right + 3.0 && yf > top - 3.0 && yf < bottom + 3.0 {
+                        inside += 1;
+                    } else {
+                        outside += 1;
+                    }
+                }
+            }
+        }
+        assert!(inside > 1500, "{inside} white pixels of words");
+        assert_eq!(outside, 0, "white outside the title's picture");
+        // Its words fill its block: white near each side of it, inside the padding.
+        let any_white = |x0: f64, x1: f64, y0: f64, y1: f64| {
+            (y0 as usize..y1 as usize)
+                .any(|y| (x0 as usize..x1 as usize).any(|x| white(at(6, x, y))))
+        };
+        assert!(
+            any_white(left + pad, left + pad + 12.0, top, bottom),
+            "words at its left"
+        );
+        assert!(
+            any_white(right - pad - 12.0, right - pad, top, bottom),
+            "words at its right"
+        );
+        // No box: in its padding, the red as it was.
+        for (x, y) in [
+            (left + pad / 2.0, (top + bottom) / 2.0),
+            ((left + right) / 2.0, bottom - 4.0),
+            (100.0, 100.0),
+        ] {
+            let p = patch(6, x as usize, y as usize);
+            assert!(red_px(p), "frame 6: red at ({x}, {y}): {p:?}");
+        }
+
+        // (b) The lower third, frame 18: its box black at 55 % over red, as a black clip at that opacity lays it.
+        let reference = export_with_overlays(
+            &kit,
+            &tmp.path().join("cache/outbox-black"),
+            &red,
+            1.0,
+            &[(&black, 0.0, 1.0, 0.0, 0, 0.55, json!({}))],
+        );
+        let reference = rgb_frames(&reference);
+        let dark = {
+            let i = (12 * 256 * 144 + 72 * 256 + 128) * 3;
+            [0, 1, 2].map(|k| f64::from(reference[i + k]))
+        };
+        let outside_red = patch(18, 100, 100);
+        assert!(
+            red_px(outside_red) && dark[0] < outside_red[0] - 20.0,
+            "{dark:?} {outside_red:?}"
+        );
+        let ([left, top, right, bottom], pad) = rect(&lower, -0.22, 0.3);
+        let (cx, cy) = ((left + right) / 2.0, (top + bottom) / 2.0);
+        // In its padding (no words): the box.
+        for (x, y) in [
+            (left + pad / 2.0, cy),
+            (cx, top + pad / 2.0),
+            (cx, bottom - pad / 2.0),
+            (right - pad / 2.0, cy),
+        ] {
+            let p = patch(18, x as usize, y as usize);
+            assert!(
+                (0..3).all(|k| (p[k] - dark[k]).abs() <= 8.0),
+                "frame 18: the box at ({x:.0}, {y:.0}): {p:?}, black at 55 % over red {dark:?}"
+            );
+        }
+        // Just outside it: red.
+        for (x, y) in [
+            (left - 8.0, cy),
+            (right + 8.0, cy),
+            (cx, top - 8.0),
+            (cx, bottom + 8.0),
+        ] {
+            let p = patch(18, x as usize, y as usize);
+            assert!(red_px(p), "frame 18: red at ({x:.0}, {y:.0}): {p:?}");
+        }
+        // Its edges where the layout puts them: along a row and a column through its padding, where it turns from
+        // red to the box's dark.
+        let half = (outside_red[0] + dark[0]) / 2.0;
+        let dark_at = |(x, y): &(usize, usize)| at(18, *x, *y)[0] < half;
+        let row = (top + pad / 2.0) as usize;
+        let column = (left + pad / 2.0) as usize;
+        let first =
+            |mut points: Box<dyn Iterator<Item = (usize, usize)>>| points.find(dark_at).unwrap();
+        let found = [
+            first(Box::new((0..fw).map(|x| (x, row)))).0 as f64,
+            first(Box::new((0..fw).rev().map(|x| (x, row)))).0 as f64 + 1.0,
+            first(Box::new((0..fh).map(|y| (column, y)))).1 as f64,
+            first(Box::new((0..fh).rev().map(|y| (column, y)))).1 as f64 + 1.0,
+        ];
+        for (got, want) in found.iter().zip([left, right, top, bottom]) {
+            assert!(
+                (got - want).abs() <= 3.0,
+                "the box's edges {found:?}, the layout's {:?}",
+                [left, right, top, bottom]
+            );
+        }
+        // Its words white, inside the box.
+        let mut words = 0;
+        for y in top as usize..bottom as usize {
+            for x in left as usize..right as usize {
+                words += usize::from(white(at(18, x, y)));
+            }
+        }
+        assert!(words > 300, "{words} white pixels of words in the box");
+        // The first title has gone.
+        assert!(red_px(patch(18, fw / 2, fh / 2)));
     }
 
     /// The film's frames, decoded to 8-bit RGB (`width` × `height`), as the tests read them back.

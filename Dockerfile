@@ -202,6 +202,7 @@ COPY --from=build /src/web/build /usr/share/tonality/web
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/doc/tonality/
 COPY third_party/libraw/LICENSE.CDDL /usr/share/doc/tonality/LibRaw-LICENSE.CDDL
 COPY assets/icc/LICENSE /usr/share/doc/tonality/Compact-ICC-Profiles-LICENSE
+COPY assets/fonts/LICENSE /usr/share/doc/tonality/Inter-LICENSE
 # `video`: NVENC's library, for module `video-formats`' HEVC (asked for whatever the build; unused without it).
 ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics,video
 USER tonality
