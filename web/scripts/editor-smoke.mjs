@@ -99,6 +99,24 @@ try {
 		steps.push(name);
 	};
 
+	if (!narrow)
+		await step('the panel', async () => {
+			// Its header no wider than the panel, whatever the camera line (docs/UX-REVIEW-2.md, A1), and a fold
+			// opened low in it scrolled into view, its title kept on screen (A6).
+			const aside = page.locator('aside[aria-label="Editing tools"]');
+			if (!(await aside.evaluate((a) => a.querySelector('header').scrollWidth <= a.clientWidth + 1))) throw new Error('the panel header is wider than the panel');
+			const title = aside.locator('#group-history > summary, #section-history > summary').first();
+			await title.click();
+			await page.waitForTimeout(1200);
+			const shown = await aside.evaluate((a) => {
+				const s = a.querySelector('div.overflow-y-auto').getBoundingClientRect();
+				const d = a.querySelector('#group-history, #section-history').getBoundingClientRect();
+				return d.top >= s.top - 1 && (d.bottom <= s.bottom + 1 || d.top <= s.top + 1);
+			});
+			await title.click();
+			if (!shown) throw new Error('History, opened low in the panel, was left below its edge');
+		});
+
 	await step('white balance', async () => {
 		await section('White balance');
 		if (mode === 'webgpu') {
