@@ -156,7 +156,7 @@ owner's call, and until then neither side changes to match the other.
     tools: +, Edit clip, then Transform, cut at the playhead, separate the sound, remove, waiting for something
     chosen; the timing row (Speed, Fade in, Fade out) or the Transform row; the waiting area; the timeline). The
     words ("Changed on another device too: choose what to keep", "Hold one and drag it onto the timeline", "Put in the
-    storyline"), the menus' choices (speeds 0.25× to 4×, fades None to 2 s), the time as "0:06.50 / 0:26.37", and the
+    storyline"), the menus' choices (speeds ¼× to 4×, written as fractions where slow: the owner, 2026-12-17; fades None to 2 s), the time as "0:06.50 / 0:26.37", and the
     model's operations, ported with the phone's CutTests (`cut/model.ts`, `scripts/cut.test.mjs`). The chosen clip's
     yellow is the `warning` token (#F1C21B, the phone's trim colour).
   - **The web's own way:** a mouse and keys besides touch (a drag on the background scrubs, a block moves after 4 px

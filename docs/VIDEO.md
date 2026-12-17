@@ -665,7 +665,7 @@ apart; the phone's `Overlay.swift`, `itemToLane`, `laneToStoryline`, `setOverlay
 - Tests: `overlay`'s `a_sped_clip_with_its_sound_apart_lies_on_a_lane_for_its_cut_at_its_speed` (the phone's
   `aSpedClipWithItsSoundApartMovesOntoALaneAndBack`, as far as the server reads it: the fields, lengths trimmed and
   at another speed, the timeline's length, its sound's speed, a picture's and a title's speed 1),
-  `timeline`'s `speeds_and_fades_have_the_phones_words` ("Overlay at 2×", "0.5×", "1.25×", a sped overlay moved);
+  `timeline`'s `speeds_and_fades_have_the_phones_words` ("Overlay at 2×", "½×", "1.25×", a sped overlay moved);
   the worker's `a_lane_clip_plays_at_its_speed_and_its_sound_apart_from_the_audio` (over a silent red storyline of
   3 s, a clip whose frames say their numbers, 4 s of it at 2× on lane 0 from 0.5 s: frames 12 to 59 the clip's 0, 2,
   4, …, 94, the red before and after; its sound 440 Hz then 880 Hz where they fall, silence from 2.5 s; with
@@ -1043,7 +1043,7 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
 - **The tools:** + (Text, Import from your server, Import from takes), Edit clip (the chosen clip's own page, or a
   title's words and look); then Transform, Cut the clip at the playhead, Separate the clip's sound (or bring it back),
   Remove: each acts on what is chosen, and waits for it.
-- **The timing row**, while something is chosen: Speed (a clip's: 0.25× to 4×), Fade in, Fade out, each a menu; the
+- **The timing row**, while something is chosen: Speed (a clip's: ¼×, ½×, 1×, 1.5×, 2×, 4×; the slow ones as fractions, the owner's call of 2026-12-17), Fade in, Fade out, each a menu; the
   Transform row instead while that tool is on (`cut/TransformRow.svelte`).
 - **The waiting area**, while something waits: what the + menu chose, each piece dragged onto the timeline (held first
   on a touch screen), or clicked to go into the storyline or over it at the playhead.

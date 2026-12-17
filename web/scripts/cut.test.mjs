@@ -50,7 +50,8 @@ import {
 	titleName,
 	titlePreset,
 	trimOverlay,
-	trimSound
+	trimSound,
+	speedWords,
 } from '../src/lib/modules/video/cut/model.ts';
 
 /** The phone's `Project(id:name:)`: 4K at 60 frames a second, nothing in it. */
@@ -411,4 +412,8 @@ test('the frame takes a shape (the phone’s TimelineSettings)', () => {
 	assert.deepEqual(frameFor('square', 1081, f), { width: 1080, height: 1080 });
 	f = frameFor('custom', 0, { width: 2001, height: 1000 });
 	assert.deepEqual([f.width, f.height, shapeOf(f.width, f.height), ratioLabel(f.width, f.height)], [2000, 1000, 'custom', '2:1']);
+});
+
+test('a speed reads as a fraction where it is slow (the owner, 2026-12-17)', () => {
+	assert.deepEqual([0.25, 0.5, 0.75, 1, 1.5, 2, 4].map(speedWords), ['¼×', '½×', '¾×', '1×', '1.5×', '2×', '4×']);
 });

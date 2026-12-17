@@ -674,9 +674,10 @@ export function time(s: number): string {
 	const r = t - m * 60;
 	return `${m}:${r.toFixed(2).padStart(5, '0')}`;
 }
-/** A speed as the phone writes it: "2×", "0.5×". */
+/** A speed in words: the slow ones as fractions, "¼×", "½×", "¾×" (the owner, 2026-12-17), others "1.5×", "2×". */
 export function speedWords(s: number): string {
-	return `${Math.round(s * 100) / 100}×`;
+	const fraction = ({ 0.25: '¼', 0.5: '½', 0.75: '¾' } as Record<number, string>)[Math.round(s * 100) / 100];
+	return `${fraction ?? Math.round(s * 100) / 100}×`;
 }
 /** A fade's length: "0.25 s", "1 s". */
 export function secondsWords(s: number): string {
