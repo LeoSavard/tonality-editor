@@ -282,6 +282,28 @@ owner's call, and until then neither side changes to match the other.
   `ServerJobs.swift`). The web shows a job's stage and share where it was started (the export sheet, the Videos
   page's develop). This is agreed in substance, and the words are the phone's where both say the same thing.
 
+### Merging photos (the phone first, 2026-12-17; the web when it offers merges, ROADMAP item 9)
+
+The phone's screen (tonalite-ios docs/MERGES.md), for the web to follow:
+
+- **One screen, "Merge photos"**, choosing at the top what the photos make: **Panorama**, **HDR** or **Focus stack**.
+  The panorama's options (ignore rotation, smooth tones, cut around moving things) show for a panorama alone.
+- **The result** is one linear DNG in a folder of its own (`hdr-…`, `stack-…`), opened in the editor.
+- **The footer says how they are lined up:** HDR, "The others are lined up to the photo of the middle exposure."; a
+  stack, in the order they were taken, lined up to the middle one.
+- **Progress, in these words:** "Reading the photos", "Aligning", then "Merging" and "Removing ghosts" (HDR) or
+  "Finding what is sharp" and "Blending" (a stack), then "Writing".
+- **Where the phone differs from the server's merge code** (all in MERGES.md):
+  - exposure steps measured on 1600 px proxies;
+  - a RAW's clip threshold at 85 %, since Core Image rebuilds greens above 90 % of white;
+  - alignment also at half and quarter proxy size, for frames focused far apart;
+  - a stack's frames matched in exposure;
+  - a pixel no frame measured falls back to the next darkest frame, not black.
+- **The server's alignment, as the phone's translation found it:** the devtools' proxy-to-full homography is built
+  between pixel indices, while `hdr.rs`'s `Accum::add` applies it to pixel centres. The difference is the
+  homography's linear part less the identity, times half a pixel: about 0.005 px at a scale of 1.01 and 0.009 px for
+  a 1° turn, so far below half a pixel for a bracket's alignment. It is still to be made consistent, with a test.
+
 ### Error sentences (agreed pattern)
 
 - "Pair a server first (Settings → Your server)."
