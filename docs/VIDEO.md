@@ -197,6 +197,9 @@ api's `video/timelines.rs` the rest:
 | PUT | `/api/video/timelines/{id}/history/{node}/label` | `{ label }`: a version named (`null`: unnamed); `204` |
 | DELETE | `/api/video/timelines/{id}/history/{node}/after` | Every version after that one deleted, on every branch, named ones too, and it made current; answered as `checkout` (`404`: no such timeline or version) |
 | DELETE | `/api/video/timelines/{id}` | `204`, its versions with it |
+| GET | `/api/video/timelines/{id}/exports` | Its exports, the newest first, each on the version it was made from, with where its film stands (`exporting`, `ready` with `download`, `failed`, `gone`): "A timeline's exports" |
+| GET | `/api/video/timelines/{id}/exports/{job}/file` | An export's film, by ranges (`?download`: as a file); `404` with a sentence once the worker's outbox no longer has it |
+| POST | `/api/video/imports?name=&day=` | A film or a picture from the browser, the body streamed to disk, filed as the phone's imports are: "Imports from a browser" |
 | POST | `/api/video/timelines/{id}/export` | `{ codec, edits }`, both optional: the export, each clip with the person's edit of it (a still's grade read from its sidecar), or with the one `edits` gives for its key (`{ key: ClipEdit }`, a device's own edit of a clip it keeps itself, in the body export's form; a pending clip's applies to the film developed for it; one that can't be rendered is refused, `422`): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
 | POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, codec, timeline, clips, pictures, audio, overlays }`: each clip item's clip with its edit as the item cuts it, each picture of the storyline's file (`{ key, path }`, "Pictures in the storyline"; left out where there are none), each separated sound's clip with the clip's own edit, and each overlay with its clip and the clip's own edit, or a picture's file, or a title's words and look ("Overlays"; left out where there are none) |
 
@@ -250,7 +253,7 @@ timeline, just for the audio"), as the phone writes it in its project:
   `from`), written back as they came.
 - Kept as they come by `GET`/`PUT` and the versions, checked as items are (a clip the server has, cut within it), and
   rendered by an export: the storyline's sound with a separated item silent, each separated sound mixed in where it is
-  laid (`timeline::sound_args`, `Laid`). The web's timeline page shows them: an item whose sound was separated says so and plays silent in its viewer, and under the storyline, *Sound* draws each separated sound on lanes along the timeline (stacked where they overlap, as the phone stacks them) and lists where it is laid, what of its clip it plays, and its clip's level. The preview there doesn't play them; the export does. The page doesn't change them yet.
+  laid (`timeline::sound_args`, `Laid`). The web's timeline page separates a clip's sound and brings it back as the phone does, and draws each sound apart in the rows under the storyline (stacked where they overlap), trimmed, moved and removed there ("The pages", *A timeline*).
   `timeline`'s `separated_sound_is_mixed_where_it_is_laid` hears silence before a sound is laid and the sound after,
   on past the storyline's end to the sound's own, the whole as long as the timeline.
 
@@ -665,7 +668,7 @@ apart; the phone's `Overlay.swift`, `itemToLane`, `laneToStoryline`, `setOverlay
 - Tests: `overlay`'s `a_sped_clip_with_its_sound_apart_lies_on_a_lane_for_its_cut_at_its_speed` (the phone's
   `aSpedClipWithItsSoundApartMovesOntoALaneAndBack`, as far as the server reads it: the fields, lengths trimmed and
   at another speed, the timeline's length, its sound's speed, a picture's and a title's speed 1),
-  `timeline`'s `speeds_and_fades_have_the_phones_words` ("Overlay at 2×", "0.5×", "1.25×", a sped overlay moved);
+  `timeline`'s `speeds_and_fades_have_the_phones_words` ("Overlay at 2×", "½×", "1.25×", a sped overlay moved);
   the worker's `a_lane_clip_plays_at_its_speed_and_its_sound_apart_from_the_audio` (over a silent red storyline of
   3 s, a clip whose frames say their numbers, 4 s of it at 2× on lane 0 from 0.5 s: frames 12 to 59 the clip's 0, 2,
   4, …, 94, the red before and after; its sound 440 Hz then 880 Hz where they fall, silence from 2.5 s; with
@@ -1029,10 +1032,64 @@ grade can also be a **Paste look** (a look copied in the photo editor, its secti
 default edit where it has none) or a **preset**, applied as it is chosen; **As it came** takes it off. On a wide
 screen (from 1280 px) the player takes the room, as tall as the screen allows, and the tools sit in a column beside it.
 
-**A timeline** (`video-editor`): the phone's page in the web's kit: the viewer, the storyline, Set in and Set out,
-Earlier, Remove, Later, Add a clip, Export, the exports. A storyline row is also dragged to its place by its grip, by
-touch or mouse, or moved a place by the grip's arrow keys. On a wide screen the viewer takes the room and the
-storyline and the tools sit beside it.
+**A timeline** (`video-editor`): the phone's page (`VideoEditor.swift`, the owner's layout of 2026-12-16) in the web's
+kit, agreeing with it in its layout, order, words and icons (the owner, 2026-12-17: "Use the phone's design as
+reference"; UI.md, "The timeline page agrees with the phone's"). It never scrolls; from the top:
+- **The bar:** back, the timeline's name, the gear (Timeline settings) and ⋯ (Rename, Exports, Delete this timeline).
+- **The picture**, in the timeline's own shape, as large as the rows leave it, with no controls: a click or tap plays or
+  pauses (`cut/Viewer.svelte`).
+- **The transport:** Undo, Redo, the time ("0:06.50 / 0:26.37"), Play, History and Export (its progress in its place
+  while it runs).
+- **One status line:** where the timeline stands ("0:26.37 · 3840 × 2160 · 60 fps"), Saving…, an export's stage and
+  share, another device's change merged ("Also changed on another device: those changes were added to this one.") or
+  kept apart ("Changed on another device too: choose what to keep", opening History, which says what clashed).
+- **The tools:** + (Text, Import from your server, Import from takes), Edit clip (the chosen clip's own page, or a
+  title's words and look); then Transform, Cut the clip at the playhead, Separate the clip's sound (or bring it back),
+  Remove: each acts on what is chosen, and waits for it.
+- **The timing row**, while something is chosen: Speed (a clip's: ¼×, ½×, ¾×, 1×, 1.5×, 2×, 4×; the slow ones as fractions, the owner's call of 2026-12-17), Fade in, Fade out, each a menu; the
+  Transform row instead while that tool is on (`cut/TransformRow.svelte`).
+- **The waiting area**, while something waits: what the + menu chose, each piece dragged onto the timeline (held first
+  on a touch screen), or clicked to go into the storyline or over it at the playhead.
+- **The timeline** (`cut/Tracks.svelte`): the lanes over the storyline, the storyline, the lanes under it and the sounds
+  apart, under a playhead fixed in the middle; the full width at the bottom, taller on a big screen.
+
+On a phone on its side or a tablet the picture sits on the left with the rows beside it; on a desktop (from 1024 px)
+the rows go under the picture. With a mouse and keys: a drag on the timeline's background scrubs, a scroll across
+scrubs and up and down scrolls the rows, ⌘ or Ctrl with the wheel (or a pinch) zooms; a click chooses and ⇧-click adds
+to those chosen; space plays and pauses, ← and → step a frame (with ⇧, a second), Delete removes what is chosen, ⌘Z
+and ⇧⌘Z undo and redo, Escape lets go. Every change is applied with the phone's operations (`cut/model.ts`, its
+CutTests in `scripts/cut.test.mjs`): shown live while a bracket or a block is dragged, kept when it is let go, as one
+step of undo and one version. Import from your server opens where it was last left for the timeline. Import from
+Files (the owner, 2026-12-17: "The server should get an upload route") sends a film or a picture from this computer,
+picked or dropped anywhere on the page, its share sent on the status line; once in, it waits as any piece does, a
+picture going into the storyline or onto a lane. The phone's Import from Photos has no web counterpart. The settings
+are those this server reads: the frame (the phone's shapes and long edges, or a custom size), the frame rate, how a
+clip of another shape meets the frame (`fill`), and the export's codec (this device's choice). Exports lists the
+timeline's exports as the server keeps them (below), the newest first; History shows each on the version it was made
+from ("Exported · AV1 · 0:26", Play and Download).
+
+**Imports from a browser** (`POST /api/video/imports?name=&day=`, modules `video-editor` and `devices`, said by
+`/api/capabilities`' `videoImports`): the file is the body, its size in `Content-Length`, streamed to the videos
+folder's `.incoming` as it arrives, never held whole. It is filed as the phone's imports are: take `imported`, under
+the day it was taken (`day`, the browser reading the file's date; today where absent), by its own name made one a file
+may have here (letters, digits, `.`, `_`, `-`), and counted toward the phone footage's allowance; with footage in
+Immich, it goes to the person's Immich under its own name instead. Only the films (`.mov`, `.mp4`, `.m4v`, `.mts`,
+`.m2ts`, `.mkv`) and pictures (JPEG, HEIC, PNG, TIFF, WebP, a RAW) this server reads are taken. Refused with a
+sentence: another type (`415`), past `[devices] footage_limit` (`413`), no room once the allowance and `[devices]
+videos_reserve` are counted (`507`), a name already imported that day (`409`). Answered `201` with `{ key, kind:
+"video" | "picture", name, day, path }` (`immich`, the asset, where it went there): a film is a clip at once, a picture
+known by its key (`/api/video/timelines/{id}` no longer names it missing).
+
+**A timeline's exports** are kept with its versions (`versions::Export`, in the same record, so they outlive a restart
+and every device sees them): each with the version it was made from (`node`; a version exported from is never amended
+or squashed after, so the film stays what it is; deleting the versions after one takes their exports from the list),
+when, the codec, the frame (`width`, `height`, `fps`), its length (`duration`) and the film's name, 50 at most.
+`GET /api/video/timelines/{id}/exports` (and under `/api/device/library/`, its `download` then under that path):
+`{ exports: [{ id, node, created, codec, width, height, fps, duration, file, state, download?, bytes?, progress?,
+message? }] }`, the newest first, `state` `exporting` (with `progress`, 0 to 1), `ready` (with `download`), `failed`
+(with `message`) or `gone`. The film waits in the worker's outbox, which keeps one a day: one no longer there is
+`gone`, without a `download`. `GET …/exports/{job}/file` (`?download` as a file) serves it by ranges from the kept
+record, so a film made before a restart is still found.
 
 ## The order
 

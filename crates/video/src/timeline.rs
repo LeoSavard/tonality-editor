@@ -682,7 +682,14 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
 
 /// A speed as the phone writes it in a version's name: a whole number as one ("2"), else as Swift writes a `Double`
 /// (the shortest that reads back the same: "0.5", "1.25"), which Rust's `Display` writes alike.
+/// A speed's words: the slow ones as fractions, ¼, ½ and ¾ (the owner, 2026-12-17), a whole number without decimals,
+/// any other as it is ("1.5").
 fn speed_words(speed: f64) -> String {
+    for (v, w) in [(0.25, "¼"), (0.5, "½"), (0.75, "¾")] {
+        if (speed - v).abs() < 1e-9 {
+            return w.to_string();
+        }
+    }
     if speed == speed.round() {
         format!("{}", speed as i64)
     } else {
@@ -1866,7 +1873,7 @@ mod tests {
         assert_eq!(summary(&a, &fast), "Clip 2 at 2×");
         let mut slow = fast.clone();
         slow.items[1].other.insert("speed".into(), 0.5.into());
-        assert_eq!(summary(&fast, &slow), "Clip 2 at 0.5×");
+        assert_eq!(summary(&fast, &slow), "Clip 2 at ½×");
         let mut odd = a.clone();
         odd.items[0].other.insert("speed".into(), 1.25.into());
         odd.items[2].other.insert("speed".into(), 3.0.into());
@@ -1929,7 +1936,7 @@ mod tests {
         assert_eq!(summary(&plain, &fast), "Overlay at 2×");
         assert_eq!(
             summary(&fast, &clip(serde_json::json!({ "speed": 0.5 }))),
-            "Overlay at 0.5×"
+            "Overlay at ½×"
         );
         assert_eq!(
             summary(&fast, &clip(serde_json::json!({ "speed": 2, "at_s": 3 }))),

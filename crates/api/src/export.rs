@@ -101,6 +101,16 @@ impl Job {
             .collect()
     }
 
+    /// The job's latest event, its kind and what it said: where a timeline's export stands.
+    #[cfg(feature = "video-editor")]
+    pub(crate) fn last_event(&self) -> Option<(String, Value)> {
+        self.events
+            .lock()
+            .unwrap()
+            .last()
+            .map(|e| (e.kind.clone(), e.data.clone()))
+    }
+
     /// What the job's `done` event said, once it has.
     pub(crate) fn done(&self) -> Option<Value> {
         self.events

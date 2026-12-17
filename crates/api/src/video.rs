@@ -91,7 +91,7 @@ async fn edit_of(app: &App, clip: &Clip) -> ClipEdit {
 
 /// The clip behind `key`, if it is known: found by a folder opened, a film named (a phone's take), a scan, or kept
 /// from before the server started. No key opens a film that was never looked at.
-async fn clip_for(app: &Arc<App>, key: &str) -> Option<Clip> {
+pub(crate) async fn clip_for(app: &Arc<App>, key: &str) -> Option<Clip> {
     if !media::is_key(key) {
         return None;
     }
@@ -573,7 +573,7 @@ async fn serve_film(path: PathBuf, req: Request) -> Response {
 
 /// A file of the worker's relayed with the request's range, and the answer's: a film is played and sought by
 /// ranges, and Safari plays nothing that isn't served so.
-async fn relay_ranged(app: &App, path: &str, headers: &HeaderMap) -> Response {
+pub(crate) async fn relay_ranged(app: &App, path: &str, headers: &HeaderMap) -> Response {
     let mut req = app.http.get(app.worker(path));
     for name in [header::RANGE, header::IF_RANGE] {
         if let Some(v) = headers.get(&name) {
@@ -609,8 +609,8 @@ async fn relay_ranged(app: &App, path: &str, headers: &HeaderMap) -> Response {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Started {
-    job_id: String,
-    file: String,
+    pub(crate) job_id: String,
+    pub(crate) file: String,
 }
 
 /// What a film is asked to be encoded as: `{ "codec": "av1" | "hevc" }`, AV1 when the body says nothing.

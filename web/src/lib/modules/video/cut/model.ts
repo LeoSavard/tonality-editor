@@ -1,0 +1,685 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+/**
+ * The timeline's edits (module `video-editor`), as the phone makes them (`Cut/Project.swift`, `Cut/Overlay.swift`,
+ * `Cut/Title.swift`, and the page's model in `VideoEditor.swift`): the sounds apart, the lanes over and under the
+ * storyline, pictures in it, clips moved between the two, speeds, fades, titles, where a picture sits in the frame,
+ * and several chosen at once. Plain functions on the timeline as the server keeps it (`storyline.ts`'s types), each
+ * answering a new timeline and leaving the one given as it was. The storyline's own (`add`, `move`, `trim`, `split`,
+ * `removeAt`) are `storyline.ts`'s. Tested by `npm test` (scripts/cut.test.mjs, the phone's CutTests).
+ */
+import { add, frame, length, newId, overlayLength, removeAt, speedOf, starts, storyline, withIds, type Item, type Overlay, type SeparatedSound, type Timeline, type Title, type Transform } from '../storyline.ts';
+
+/** What is chosen on the timeline: a storyline item, a sound apart or an overlay, by its index in its list (the phone's
+ *  `VideoModel.Selection`). */
+export type Sel = { kind: 'item' | 'sound' | 'overlay'; index: number };
+/** A piece waiting above the timeline (the phone's `Waiting`): a clip, a picture or a title, `seconds` long. */
+export type Piece = { id: string; kind: 'video' | 'picture' | 'title'; key: string; seconds: number; name: string };
+/** Where a piece or a moved block lands: among the storyline's items (before item `storyline`), or on a lane from a
+ *  time. */
+export type Place = { storyline: number } | { lane: number; at_s: number };
+/** A timeline changed, and where what was made or moved now is. */
+export type Placed = { timeline: Timeline; index: number };
+
+/** The speeds a clip may play at, and those offered first; the fades offered, seconds; how long a picture shows when
+ *  it is added (the phone's `Project.speeds`, `speedChoices`, `fadeChoices`, `pictureSeconds`). */
+export const SPEED = { min: 0.1, max: 16 };
+export const SPEED_CHOICES = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
+export const FADE_CHOICES = [0, 0.25, 0.5, 1, 2];
+export const PICTURE_SECONDS = 4;
+
+const clampSpeed = (s: number) => Math.min(Math.max(Number.isFinite(s) ? s : 1, SPEED.min), SPEED.max);
+const soundsOf = (t: Timeline) => t.audio ?? [];
+const overlaysOf = (t: Timeline) => t.overlays ?? [];
+const isVideo = (o: Overlay) => (o.kind ?? 'video') === 'video';
+
+/** `o` without `key` (a field left out where it is its default, as the phone writes it). */
+function without<T extends object, K extends keyof T>(o: T, ...keys: K[]): T {
+	const out = { ...o };
+	for (const k of keys) delete out[k];
+	return out;
+}
+/** `t` with its sounds or overlays; the list left out where it is empty, as the phone writes it. */
+function withList(t: Timeline, list: 'audio' | 'overlays', value: SeparatedSound[] | Overlay[]): Timeline {
+	return value.length ? { ...t, [list]: value } : without(t, list);
+}
+/** A speed or a fade set on `o`, left out at its default. */
+function setNumber<T extends object>(o: T, key: string, value: number, dflt: number): T {
+	return value === dflt ? without(o, key as keyof T) : { ...o, [key]: value };
+}
+
+// ---------- lengths and places
+
+/** A sound's length on the timeline (its cut at its speed), and where it ends. */
+export const soundLength = (s: SeparatedSound) => Math.max(0, s.out_s - s.in_s) / speedOf(s);
+export const soundEnd = (s: SeparatedSound) => s.at_s + soundLength(s);
+/** An overlay's start, lane and end on the timeline (what is left out is its default). */
+export const startOf = (o: Overlay) => o.at_s ?? 0;
+export const laneOf = (o: Overlay) => o.lane ?? 0;
+export const endOf = (o: Overlay) => startOf(o) + overlayLength(o);
+
+/** Where something chosen is on the timeline, from its start to its end. */
+export function span(t: Timeline, s: Sel): { start: number; end: number } | null {
+	if (s.kind === 'item') {
+		const it = t.items[s.index];
+		if (!it) return null;
+		const start = starts(t)[s.index];
+		return { start, end: start + length(it) };
+	}
+	if (s.kind === 'sound') {
+		const x = soundsOf(t)[s.index];
+		return x ? { start: x.at_s, end: soundEnd(x) } : null;
+	}
+	const o = overlaysOf(t)[s.index];
+	return o ? { start: startOf(o), end: endOf(o) } : null;
+}
+
+/** Whether `s` still names something of `t`. */
+export function exists(t: Timeline, s: Sel): boolean {
+	return !!(s.kind === 'item' ? t.items : s.kind === 'sound' ? soundsOf(t) : overlaysOf(t))[s.index];
+}
+
+/** The id of what `s` names. */
+export function idOf(t: Timeline, s: Sel): string | undefined {
+	return (s.kind === 'item' ? t.items : s.kind === 'sound' ? soundsOf(t) : overlaysOf(t))[s.index]?.id;
+}
+
+/** What has id `id` in `kind`'s list, found again after a change moved it. */
+export function find(t: Timeline, kind: Sel['kind'], id: string | undefined): Sel | null {
+	if (!id) return null;
+	const list: { id?: string }[] = kind === 'item' ? t.items : kind === 'sound' ? soundsOf(t) : overlaysOf(t);
+	const index = list.findIndex((e) => e.id === id);
+	return index < 0 ? null : { kind, index };
+}
+
+// ---------- a clip's sound apart (the owner, 2026-12-16)
+
+/** Item `i`'s sound separated: it goes under the storyline where the picture is, with the clip's speed and fades,
+ *  and the picture plays silent. Null where it was separated already, or is a picture's. The sound's index. */
+export function separateSound(t: Timeline, i: number): Placed | null {
+	const it = t.items[i];
+	if (!it || it.sound_apart || it.kind === 'picture') return null;
+	let s: SeparatedSound = { id: newId(), key: it.key, in_s: it.in_s, out_s: it.out_s, at_s: starts(t)[i] };
+	if (it.from) s.from = it.from;
+	s = setNumber(s, 'speed', speedOf(it), 1);
+	s = setNumber(s, 'fade_in', it.fade_in ?? 0, 0);
+	s = setNumber(s, 'fade_out', it.fade_out ?? 0, 0);
+	const items = [...t.items];
+	items[i] = { ...it, sound_apart: true };
+	const audio = [...soundsOf(t), s];
+	return { timeline: { ...t, items, audio }, index: audio.length - 1 };
+}
+
+/** Item `i`'s sound back under its picture: the sounds apart cut from the same clip over the same part of it go (one
+ *  removed or trimmed away before leaves nothing to remove). `t` itself where its sound is its own. */
+export function rejoinSound(t: Timeline, i: number): Timeline {
+	const it = t.items[i];
+	if (!it?.sound_apart) return t;
+	const items = [...t.items];
+	items[i] = without(it, 'sound_apart');
+	const audio = soundsOf(t).filter((s) => !(s.key === it.key && s.in_s < it.out_s && s.out_s > it.in_s));
+	return withList({ ...t, items }, 'audio', audio);
+}
+
+/** Sound `j` trimmed as its edges are dragged: its start (its in with it, so its end stays put) or its end, kept in
+ *  its clip (`clipDuration`), at least a frame long, and not before the timeline's start. */
+export function trimSound(t: Timeline, j: number, edge: { start?: number; end?: number }, clipDuration: number): Timeline {
+	const sounds = [...soundsOf(t)];
+	if (!sounds[j]) return t;
+	const s = { ...sounds[j] };
+	const f = frame(t);
+	// Its clip's seconds go `speed` to a second of the timeline.
+	const sp = speedOf(s);
+	if (edge.start !== undefined) {
+		const lowest = Math.max(s.at_s - s.in_s / sp, 0);
+		const at = Math.min(Math.max(edge.start, lowest), soundEnd(s) - f);
+		s.in_s += (at - s.at_s) * sp;
+		s.at_s = at;
+	}
+	if (edge.end !== undefined) {
+		const at = Math.max(Math.min(edge.end, s.at_s + (clipDuration - s.in_s) / sp), s.at_s + f);
+		s.out_s = s.in_s + (at - s.at_s) * sp;
+	}
+	sounds[j] = s;
+	return { ...t, audio: sounds };
+}
+
+/** Sound `j` moved to start at `at` on the timeline (not before its start). */
+export function moveSound(t: Timeline, j: number, at: number): Timeline {
+	const sounds = [...soundsOf(t)];
+	if (!sounds[j]) return t;
+	sounds[j] = { ...sounds[j], at_s: Math.max(0, at) };
+	return { ...t, audio: sounds };
+}
+
+export function removeSound(t: Timeline, j: number): Timeline {
+	if (!soundsOf(t)[j]) return t;
+	return withList(t, 'audio', soundsOf(t).filter((_, n) => n !== j));
+}
+
+/** Each sound's row under the storyline, from 0: the first whose sounds it doesn't overlap, taken as they start. */
+export function soundLanes(t: Timeline): number[] {
+	const sounds = soundsOf(t);
+	const ends: number[] = [];
+	const lane = sounds.map(() => 0);
+	const order = sounds.map((_, i) => i).sort((a, b) => sounds[a].at_s - sounds[b].at_s || a - b);
+	for (const i of order) {
+		const s = sounds[i];
+		const free = ends.findIndex((e) => e <= s.at_s + 1e-9);
+		if (free >= 0) {
+			lane[i] = free;
+			ends[free] = soundEnd(s);
+		} else {
+			lane[i] = ends.length;
+			ends.push(soundEnd(s));
+		}
+	}
+	return lane;
+}
+
+// ---------- the lanes over and under the storyline (the owner, 2026-12-16 and 17)
+
+/** How many lanes there are over the storyline (one above the highest used), and under it. */
+export function overlayLanes(t: Timeline): number {
+	return Math.max(-1, ...overlaysOf(t).map(laneOf).filter((l) => l >= 0)) + 1;
+}
+export function lanesBelow(t: Timeline): number {
+	return -Math.min(0, ...overlaysOf(t).map(laneOf).filter((l) => l < 0));
+}
+
+/** The nearest free lane to `lane`, away from the storyline (up over it, down under it), where `from`…`to` meets no
+ *  overlay but `except`. */
+export function freeLane(t: Timeline, lane: number, from: number, to: number, except?: number): number {
+	const os = overlaysOf(t);
+	const step = lane < 0 ? -1 : 1;
+	let l = lane;
+	while (os.some((o, k) => k !== except && laneOf(o) === l && startOf(o) < to - 1e-9 && endOf(o) > from + 1e-9)) l += step;
+	return l;
+}
+
+/** No empty lane between a used one and the storyline: each moved toward it past the empty ones, the order kept,
+ *  over it and under it alike. `t` itself where none moves. */
+export function compactLanes(t: Timeline): Timeline {
+	const os = overlaysOf(t);
+	const above = [...new Set(os.map(laneOf).filter((l) => l >= 0))].sort((a, b) => a - b);
+	const below = [...new Set(os.map(laneOf).filter((l) => l < 0))].sort((a, b) => b - a);
+	const to = new Map<number, number>();
+	above.forEach((l, n) => to.set(l, n));
+	below.forEach((l, n) => to.set(l, -(n + 1)));
+	if (os.every((o) => to.get(laneOf(o)) === laneOf(o))) return t;
+	return { ...t, overlays: os.map((o) => (to.get(laneOf(o)) === laneOf(o) ? o : { ...o, lane: to.get(laneOf(o)) })) };
+}
+
+/** An overlay laid from `at`, on the nearest free lane from `lane` (the lanes closed up after): a clip's cut, or a
+ *  picture's or a title's length (`out_s`). Its index. */
+export function addOverlay(t: Timeline, kind: 'video' | 'picture' | 'title', key: string, place: { in_s?: number; out_s: number; at: number; lane?: number }): Placed {
+	const in_s = place.in_s ?? 0;
+	const at_s = Math.max(0, place.at);
+	const o: Overlay = { id: newId(), kind, key, in_s, out_s: Math.max(place.out_s, in_s + frame(t)), at_s, lane: 0 };
+	o.lane = freeLane(t, place.lane ?? 0, at_s, at_s + overlayLength(o));
+	const next = compactLanes({ ...t, overlays: [...overlaysOf(t), o] });
+	return { timeline: next, index: overlaysOf(next).length - 1 };
+}
+
+/** Overlay `k` moved to start at `at` (not before the timeline's start) on `lane`, or the nearest free lane away from
+ *  the storyline. */
+export function moveOverlay(t: Timeline, k: number, at: number, lane: number): Timeline {
+	const os = [...overlaysOf(t)];
+	const o = os[k];
+	if (!o) return t;
+	const at_s = Math.max(0, at);
+	os[k] = { ...o, at_s, lane: freeLane(t, lane, at_s, at_s + overlayLength(o), k) };
+	return compactLanes({ ...t, overlays: os });
+}
+
+/** Overlay `k` trimmed as its edges are dragged: its start (a clip's in with it, its end staying put) or its end; a
+ *  clip kept in its clip (`clipDuration`), each at least a frame long, not over its lane's neighbours. A picture's or
+ *  a title's start changes its length. */
+export function trimOverlay(t: Timeline, k: number, edge: { start?: number; end?: number }, clipDuration?: number): Timeline {
+	const os = [...overlaysOf(t)];
+	const o = os[k];
+	if (!o) return t;
+	const f = frame(t);
+	const video = isVideo(o);
+	const sp = video ? speedOf(o) : 1;
+	const others = os.filter((x, n) => n !== k && laneOf(x) === laneOf(o));
+	const before = Math.max(0, ...others.map(endOf).filter((e) => e <= startOf(o) + 1e-9));
+	const after = Math.min(Infinity, ...others.map(startOf).filter((s) => s >= endOf(o) - 1e-9));
+	let in_s = o.in_s ?? 0;
+	let out_s = o.out_s;
+	let at_s = startOf(o);
+	if (edge.start !== undefined) {
+		const end = at_s + (out_s - in_s) / sp;
+		const lowest = video ? Math.max(at_s - in_s / sp, before) : before;
+		const at = Math.min(Math.max(edge.start, lowest), end - f);
+		if (video) in_s += (at - at_s) * sp;
+		else out_s -= at - at_s;
+		at_s = at;
+	}
+	if (edge.end !== undefined) {
+		const longest = video ? at_s + ((clipDuration ?? Infinity) - in_s) / sp : Infinity;
+		const at = Math.max(Math.min(edge.end, longest, after), at_s + f);
+		out_s = in_s + (at - at_s) * sp;
+	}
+	os[k] = { ...o, in_s, out_s, at_s };
+	return { ...t, overlays: os };
+}
+
+export function removeOverlay(t: Timeline, k: number): Timeline {
+	if (!overlaysOf(t)[k]) return t;
+	return compactLanes(withList(t, 'overlays', overlaysOf(t).filter((_, n) => n !== k)));
+}
+
+// ---------- between the storyline and the lanes (the owner, 2026-12-17)
+
+/** A picture put into the storyline at `index` (the end where absent), shown for `seconds`. */
+export function addPicture(t: Timeline, key: string, seconds = PICTURE_SECONDS, index?: number): Timeline {
+	const items = [...t.items];
+	items.splice(Math.min(Math.max(0, index ?? items.length), items.length), 0, { id: newId(), kind: 'picture', key, in_s: 0, out_s: Math.max(seconds, frame(t)) });
+	return { ...t, items };
+}
+
+/** What an item and an overlay share, carried from one to the other: its place in the frame, where it came from, its
+ *  speed, its sound apart and its fades. */
+function carried(from: Item | Overlay): Partial<Item & Overlay> {
+	const out: Partial<Item & Overlay> = {};
+	if (from.transform) out.transform = from.transform;
+	if (from.from) out.from = from.from;
+	if (from.kind !== 'picture' && speedOf(from) !== 1) out.speed = speedOf(from);
+	if (from.sound_apart) out.sound_apart = true;
+	if (from.fade_in) out.fade_in = from.fade_in;
+	if (from.fade_out) out.fade_out = from.fade_out;
+	return out;
+}
+
+/** Storyline item `i` taken out and laid on `lane` from `at`, its cut, speed, place in the frame and fades kept; a
+ *  clip whose sound is apart stays silent there, its sound playing from its row. The overlay's index. */
+export function itemToLane(t: Timeline, i: number, at: number, lane: number): Placed | null {
+	const it = t.items[i];
+	if (!it) return null;
+	const base = { ...t, items: t.items.filter((_, n) => n !== i) };
+	const at_s = Math.max(0, at);
+	const o: Overlay = { id: newId(), kind: it.kind === 'picture' ? 'picture' : 'video', key: it.key, in_s: it.in_s, out_s: it.out_s, at_s, lane: 0, ...carried(it) };
+	o.lane = freeLane(base, lane, at_s, at_s + overlayLength(o));
+	const next = compactLanes({ ...base, overlays: [...overlaysOf(base), o] });
+	return { timeline: next, index: overlaysOf(next).length - 1 };
+}
+
+/** Overlay `k` (a clip or a picture) put into the storyline before item `place`, its cut, speed, sound apart, place
+ *  in the frame and fades kept. Null for a title. The item's index. */
+export function laneToStoryline(t: Timeline, k: number, place: number): Placed | null {
+	const o = overlaysOf(t)[k];
+	if (!o || o.kind === 'title') return null;
+	const rest = compactLanes(withList(t, 'overlays', overlaysOf(t).filter((_, n) => n !== k)));
+	const item: Item = { id: newId(), ...(o.kind === 'picture' ? { kind: 'picture' as const } : {}), key: o.key, in_s: o.in_s ?? 0, out_s: o.out_s, ...carried(o) };
+	const index = Math.min(Math.max(0, place), rest.items.length);
+	const items = [...rest.items];
+	items.splice(index, 0, item);
+	return { timeline: { ...rest, items }, index };
+}
+
+// ---------- speed and fades (the owner, 2026-12-17)
+
+/** Fades kept within `length`: each at most all of it, both together too, scaled down alike. */
+export function keepFades(fadeIn: number, fadeOut: number, length: number): [number, number] {
+	let [a, b] = [Math.min(Math.max(fadeIn, 0), length), Math.min(Math.max(fadeOut, 0), length)];
+	if (a + b > length && a + b > 0) [a, b] = [(a * length) / (a + b), (b * length) / (a + b)];
+	return [a, b];
+}
+
+/** `e`'s fades set (each where given), kept within `length`. */
+function faded<T extends { fade_in?: number; fade_out?: number }>(e: T, fades: { in?: number; out?: number }, length: number): T {
+	const [a, b] = keepFades(fades.in ?? e.fade_in ?? 0, fades.out ?? e.fade_out ?? 0, length);
+	return setNumber(setNumber(e, 'fade_in', a, 0), 'fade_out', b, 0);
+}
+
+/** Item `i` played at `speed` (a tenth to sixteen times), its cut kept (its length on the timeline changes), its fades
+ *  kept within it. A picture keeps 1. */
+export function setSpeed(t: Timeline, i: number, speed: number): Timeline {
+	const it = t.items[i];
+	if (!it || it.kind === 'picture') return t;
+	const sped = setNumber(it, 'speed', clampSpeed(speed), 1);
+	const items = [...t.items];
+	items[i] = faded(sped, {}, length(sped));
+	return { ...t, items };
+}
+
+/** Overlay `k`'s speed (a clip's): its cut kept, its length changed, moved off a neighbour it would now overlap. */
+export function setOverlaySpeed(t: Timeline, k: number, speed: number): Timeline {
+	const o = overlaysOf(t)[k];
+	if (!o || !isVideo(o)) return t;
+	const sped = setNumber(o, 'speed', clampSpeed(speed), 1);
+	const os = [...overlaysOf(t)];
+	os[k] = faded(sped, {}, overlayLength(sped));
+	return moveOverlay({ ...t, overlays: os }, k, startOf(o), laneOf(o));
+}
+
+/** Item `i`'s fades, seconds of the timeline, kept within its length. */
+export function setFades(t: Timeline, i: number, fades: { in?: number; out?: number }): Timeline {
+	const it = t.items[i];
+	if (!it) return t;
+	const items = [...t.items];
+	items[i] = faded(it, fades, length(it));
+	return { ...t, items };
+}
+
+export function setSoundFades(t: Timeline, j: number, fades: { in?: number; out?: number }): Timeline {
+	const s = soundsOf(t)[j];
+	if (!s) return t;
+	const audio = [...soundsOf(t)];
+	audio[j] = faded(s, fades, soundLength(s));
+	return { ...t, audio };
+}
+
+export function setOverlayFades(t: Timeline, k: number, fades: { in?: number; out?: number }): Timeline {
+	const o = overlaysOf(t)[k];
+	if (!o) return t;
+	const overlays = [...overlaysOf(t)];
+	overlays[k] = faded(o, fades, overlayLength(o));
+	return { ...t, overlays };
+}
+
+/** The chosen one's speed (a storyline clip's or a lane clip's; null for a picture, a title or a sound) and fades: what
+ *  the timing row shows. */
+export function timing(t: Timeline, s: Sel): { speed: number | null; fadeIn: number; fadeOut: number } | null {
+	if (s.kind === 'item') {
+		const it = t.items[s.index];
+		return it ? { speed: it.kind === 'picture' ? null : speedOf(it), fadeIn: it.fade_in ?? 0, fadeOut: it.fade_out ?? 0 } : null;
+	}
+	if (s.kind === 'sound') {
+		const x = soundsOf(t)[s.index];
+		return x ? { speed: null, fadeIn: x.fade_in ?? 0, fadeOut: x.fade_out ?? 0 } : null;
+	}
+	const o = overlaysOf(t)[s.index];
+	return o ? { speed: isVideo(o) ? speedOf(o) : null, fadeIn: o.fade_in ?? 0, fadeOut: o.fade_out ?? 0 } : null;
+}
+
+/** The chosen one's speed set: a storyline clip's or a lane clip's. */
+export function setChosenSpeed(t: Timeline, s: Sel, speed: number): Timeline {
+	return s.kind === 'item' ? setSpeed(t, s.index, speed) : s.kind === 'overlay' ? setOverlaySpeed(t, s.index, speed) : t;
+}
+
+/** The chosen one's fades set. */
+export function setChosenFades(t: Timeline, s: Sel, fades: { in?: number; out?: number }): Timeline {
+	return s.kind === 'item' ? setFades(t, s.index, fades) : s.kind === 'sound' ? setSoundFades(t, s.index, fades) : setOverlayFades(t, s.index, fades);
+}
+
+// ---------- titles (the owner, 2026-12-16)
+
+export type TitleStyle = 'lower-third' | 'centred' | 'caption' | 'plain';
+/** A title with every field read: what the editor shows. */
+export type FullTitle = Required<Title> & { style: TitleStyle };
+/** The styles, as the phone names them. */
+export const TITLE_STYLES: { id: TitleStyle; label: string }[] = [
+	{ id: 'lower-third', label: 'Lower third' },
+	{ id: 'centred', label: 'Centred title' },
+	{ id: 'caption', label: 'Caption' },
+	{ id: 'plain', label: 'Plain text' }
+];
+
+/** A title as its style comes: its words, size, box and place in the frame (none: the middle). */
+export function titlePreset(style: TitleStyle): { title: FullTitle; place: Transform | undefined } {
+	const t = (text: string, size: number, more: Partial<Title> = {}): FullTitle => ({ text, style, size, colour: '#ffffff', box: false, bold: false, align: 'centre', ...more }) as FullTitle;
+	switch (style) {
+		case 'lower-third':
+			return { title: t('Name\nWhat they do', 0.045, { box: true, bold: true, align: 'leading' }), place: { x: -0.22, y: 0.3 } };
+		case 'centred':
+			return { title: t('Title', 0.1, { bold: true }), place: undefined };
+		case 'caption':
+			return { title: t('Caption', 0.04, { box: true }), place: { y: 0.38 } };
+		default:
+			return { title: t('Text', 0.06), place: undefined };
+	}
+}
+
+/** A title's words and look as read: what is left out is its default (plain, 0.06 of the frame's height, white). */
+export function titleOf(title: Title | undefined): FullTitle {
+	const style = (TITLE_STYLES.some((s) => s.id === title?.style) ? title!.style : 'plain') as TitleStyle;
+	return {
+		text: title?.text ?? '',
+		style,
+		size: Math.min(Math.max(title?.size ?? 0.06, 0.01), 0.5),
+		colour: /^#[0-9a-f]{6}$/i.test(title?.colour ?? '') ? title!.colour! : '#ffffff',
+		box: !!title?.box,
+		bold: !!title?.bold,
+		align: title?.align === 'leading' || title?.align === 'trailing' ? title.align : 'centre'
+	};
+}
+
+/** A title's name on the timeline: its first line, else its style's. */
+export function titleName(title: Title | undefined): string {
+	const t = titleOf(title);
+	return t.text.split('\n')[0] || TITLE_STYLES.find((s) => s.id === t.style)!.label;
+}
+
+/** A title of `style` laid from `at`, as its style comes, on the nearest free lane from `lane`. Its index. */
+export function addTitle(t: Timeline, style: TitleStyle, at: number, lane = 0, title?: Title): Placed {
+	const preset = titlePreset(style);
+	const made = addOverlay(t, 'title', 'title', { out_s: PICTURE_SECONDS, at, lane });
+	const os = [...overlaysOf(made.timeline)];
+	os[made.index] = { ...os[made.index], title: title ?? preset.title, ...(preset.place ? { transform: preset.place } : {}) };
+	return { timeline: { ...made.timeline, overlays: os }, index: made.index };
+}
+
+/** Overlay `k`'s title set. */
+export function setTitle(t: Timeline, k: number, title: Title): Timeline {
+	const o = overlaysOf(t)[k];
+	if (!o || o.kind !== 'title') return t;
+	const os = [...overlaysOf(t)];
+	os[k] = { ...o, title };
+	return { ...t, overlays: os };
+}
+
+/** Another style for a title: its size, box, weight and alignment, the words kept (a preset's own words replace only
+ *  another preset's placeholder) and the colour; and the style's place, where the title wasn't moved since its last
+ *  style placed it (`place`: undefined, leave it where it is). */
+export function restyle(title: Title, style: TitleStyle, transform: Transform | undefined): { title: FullTitle; place: Transform | undefined | null } {
+	const now = titleOf(title);
+	const unmoved = sameTransform(transform, titlePreset(now.style).place);
+	const next = { ...titlePreset(style).title };
+	const placeholder = TITLE_STYLES.some((s) => titlePreset(s.id).title.text === now.text);
+	if (!placeholder) next.text = now.text;
+	next.colour = now.colour;
+	return { title: next, place: unmoved ? (titlePreset(style).place ?? null) : undefined };
+}
+
+// ---------- where a picture sits in the frame, and how much it covers
+
+/** Whether a transform moves nothing. */
+export function isIdentity(tr: Transform | undefined): boolean {
+	return sameTransform(tr, undefined);
+}
+/** Whether two transforms place a picture alike (what is left out is its default). */
+export function sameTransform(a: Transform | undefined, b: Transform | undefined): boolean {
+	const n = (t: Transform | undefined) => [t?.x ?? 0, t?.y ?? 0, t?.scale ?? 1, t?.rotation ?? 0, t?.crop?.left ?? 0, t?.crop?.top ?? 0, t?.crop?.right ?? 0, t?.crop?.bottom ?? 0];
+	const [x, y] = [n(a), n(b)];
+	return x.every((v, i) => v === y[i]);
+}
+
+/** The transform of a storyline clip or an overlay set; left out where it moves nothing. */
+export function setTransform(t: Timeline, s: Sel, tr: Transform | undefined): Timeline {
+	const put = <T extends { transform?: Transform }>(e: T): T => (isIdentity(tr) ? without(e, 'transform') : { ...e, transform: tr });
+	if (s.kind === 'item' && t.items[s.index]) {
+		const items = [...t.items];
+		items[s.index] = put(items[s.index]);
+		return { ...t, items };
+	}
+	if (s.kind === 'overlay' && overlaysOf(t)[s.index]) {
+		const os = [...overlaysOf(t)];
+		os[s.index] = put(os[s.index]);
+		return { ...t, overlays: os };
+	}
+	return t;
+}
+
+/** The transform of a storyline clip or an overlay. */
+export function transformOf(t: Timeline, s: Sel): Transform | undefined {
+	return s.kind === 'item' ? t.items[s.index]?.transform : s.kind === 'overlay' ? overlaysOf(t)[s.index]?.transform : undefined;
+}
+
+/** Overlay `k`'s opacity, 0 to 1; left out at 1. */
+export function setOpacity(t: Timeline, k: number, value: number): Timeline {
+	const o = overlaysOf(t)[k];
+	if (!o) return t;
+	const os = [...overlaysOf(t)];
+	os[k] = setNumber(o, 'opacity', Math.min(Math.max(value, 0), 1), 1);
+	return { ...t, overlays: os };
+}
+
+// ---------- removing and moving
+
+/** What `s` names removed. */
+export function remove(t: Timeline, s: Sel): Timeline {
+	return s.kind === 'item' ? removeAt(t, s.index) : s.kind === 'sound' ? removeSound(t, s.index) : removeOverlay(t, s.index);
+}
+
+/** All those chosen removed together, the lanes closed up after. */
+export function removeChosen(t: Timeline, chosen: Sel[]): Timeline {
+	const of = (kind: Sel['kind']) => new Set(chosen.filter((s) => s.kind === kind).map((s) => s.index));
+	const [items, sounds, overlays] = [of('item'), of('sound'), of('overlay')];
+	let next = { ...t, items: t.items.filter((_, i) => !items.has(i)) };
+	next = withList(next, 'audio', soundsOf(t).filter((_, j) => !sounds.has(j)));
+	next = withList(next, 'overlays', overlaysOf(t).filter((_, k) => !overlays.has(k)));
+	return compactLanes(next);
+}
+
+/** Those chosen moved together: the overlays and sounds by `seconds` (as far as the earliest can go), the overlays up
+ *  or down `lanes` too; the storyline's clips keep their order. What is chosen, found again. */
+export function moveChosen(t: Timeline, chosen: Sel[], seconds: number, lanes: number): { timeline: Timeline; chosen: Sel[] } {
+	let next = withIds(t);
+	const os = overlaysOf(next);
+	const sounds = soundsOf(next);
+	const starting = chosen.flatMap((s) => (s.kind === 'overlay' && os[s.index] ? [startOf(os[s.index])] : s.kind === 'sound' && sounds[s.index] ? [sounds[s.index].at_s] : []));
+	const earliest = starting.length ? Math.min(...starting) : 0;
+	const dt = Math.max(seconds, -earliest);
+	// The highest first going up and the lowest first going down, so each finds its own lane free.
+	const ks = chosen.filter((s) => s.kind === 'overlay' && os[s.index]).map((s) => s.index);
+	ks.sort((a, b) => (lanes > 0 ? laneOf(os[b]) - laneOf(os[a]) : laneOf(os[a]) - laneOf(os[b])));
+	const ids = ks.map((k) => os[k].id);
+	for (const id of ids) {
+		const k = overlaysOf(next).findIndex((o) => o.id === id);
+		const o = overlaysOf(next)[k];
+		next = moveOverlay(next, k, startOf(o) + dt, laneOf(o) + lanes);
+	}
+	for (const s of chosen) if (s.kind === 'sound' && sounds[s.index]) next = moveSound(next, s.index, sounds[s.index].at_s + dt);
+	const found = ids.flatMap((id) => find(next, 'overlay', id) ?? []);
+	return { timeline: next, chosen: [...found, ...chosen.filter((s) => s.kind !== 'overlay')] };
+}
+
+// ---------- what waits above the timeline, put on it
+
+/** A waiting piece put into the storyline before item `index`, whole: a clip, or a picture shown for its length; a
+ *  title lies over the storyline there instead. What it became. */
+export function placeInStoryline(t: Timeline, piece: Piece, index: number): { timeline: Timeline; sel: Sel } {
+	const i = Math.min(Math.max(index, 0), t.items.length);
+	if (piece.kind === 'title') return placeOver(t, piece, i < t.items.length ? starts(t)[i] : storyline(t), 0);
+	const next = piece.kind === 'picture' ? addPicture(t, piece.key, PICTURE_SECONDS, i) : add(t, piece.key, piece.seconds, i);
+	return { timeline: next, sel: { kind: 'item', index: i } };
+}
+
+/** A waiting piece laid over the storyline from `at`, on `lane` (or the nearest free lane away from the storyline): a
+ *  clip whole, a picture for its length, plain text as a title. What it became. */
+export function placeOver(t: Timeline, piece: Piece, at: number, lane: number): { timeline: Timeline; sel: Sel } {
+	const made =
+		piece.kind === 'title'
+			? addTitle(t, 'plain', at, lane)
+			: addOverlay(t, piece.kind, piece.key, { out_s: piece.kind === 'picture' ? PICTURE_SECONDS : piece.seconds, at, lane });
+	return { timeline: made.timeline, sel: { kind: 'overlay', index: made.index } };
+}
+
+/** Where the playhead at `at` puts a piece in the storyline: before the item under it, or after it past its middle. */
+export function storylinePlace(t: Timeline, at: number): number {
+	const s = starts(t);
+	for (let i = 0; i < t.items.length; i++) if (at < s[i] + length(t.items[i])) return at - s[i] > length(t.items[i]) / 2 ? i + 1 : i;
+	return t.items.length;
+}
+
+// ---------- the frame (the phone's `Project.Shape`, TimelineSettingsView)
+
+/** The frame of Tonalité's camera at its open gate, for a timeline with no clip yet to take the shape from. */
+export const CAMERA_FRAME = { width: 4216, height: 3016 };
+export type Shape = 'open-gate' | 'open-gate-portrait' | 'landscape' | 'portrait' | 'square' | 'custom';
+export const SHAPES: { id: Shape; label: string }[] = [
+	{ id: 'open-gate', label: 'Open gate' },
+	{ id: 'open-gate-portrait', label: 'Open gate, portrait' },
+	{ id: 'landscape', label: 'Landscape 16:9' },
+	{ id: 'portrait', label: 'Portrait 9:16' },
+	{ id: 'square', label: 'Square 1:1' },
+	{ id: 'custom', label: 'Custom' }
+];
+/** The long edges offered, and the frame rates. */
+export const LONG_EDGES: { edge: number; label: string }[] = [
+	{ edge: CAMERA_FRAME.width, label: `Camera's (${CAMERA_FRAME.width})` },
+	{ edge: 3840, label: '4K (3840)' },
+	{ edge: 2560, label: '2560' },
+	{ edge: 1920, label: 'HD (1920)' },
+	{ edge: 1280, label: '1280' }
+];
+export const FRAME_RATES = [24, 25, 30, 48, 50, 60, 120];
+
+/** The shape `width` × `height` is, against the open gate's frame. */
+export function shapeOf(width: number, height: number): Shape {
+	if (!(width > 0 && height > 0)) return 'custom';
+	const r = width / height;
+	const near = (x: number) => Math.abs(r - x) < 0.005;
+	if (near(CAMERA_FRAME.width / CAMERA_FRAME.height)) return 'open-gate';
+	if (near(CAMERA_FRAME.height / CAMERA_FRAME.width)) return 'open-gate-portrait';
+	if (near(16 / 9)) return 'landscape';
+	if (near(9 / 16)) return 'portrait';
+	if (near(1)) return 'square';
+	return 'custom';
+}
+
+/** A frame of `shape` with its long edge `longEdge` pixels, both sides even and 16 to 8192 (the server's bounds); a
+ *  custom shape keeps `current`, made even. */
+export function frameFor(shape: Shape, longEdge: number, current: { width: number; height: number }): { width: number; height: number } {
+	// Rounded half to even, as the phone's Swift does.
+	const even = (x: number) => {
+		const h = x / 2;
+		const r = Math.abs(h - Math.trunc(h)) === 0.5 ? 2 * Math.round(h / 2) : Math.round(h);
+		return Math.min(Math.max(16, r * 2), 8192);
+	};
+	const long = even(longEdge);
+	const gate = CAMERA_FRAME.height / CAMERA_FRAME.width;
+	switch (shape) {
+		case 'open-gate':
+			return { width: long, height: even(long * gate) };
+		case 'open-gate-portrait':
+			return { width: even(long * gate), height: long };
+		case 'landscape':
+			return { width: long, height: even((long * 9) / 16) };
+		case 'portrait':
+			return { width: even((long * 9) / 16), height: long };
+		case 'square':
+			return { width: long, height: long };
+		default:
+			return { width: even(current.width), height: even(current.height) };
+	}
+}
+
+/** The frame's ratio as words: "16:9", "4:3", "1.40:1". */
+export function ratioLabel(width: number, height: number): string {
+	const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+	const g = Math.max(1, gcd(width, height));
+	const [a, b] = [width / g, height / g];
+	return a <= 32 && b <= 32 ? `${a}:${b}` : `${(width / height).toFixed(2)}:1`;
+}
+
+// ---------- words
+
+/** Seconds as the phone's page writes them: `m:ss.ss`. */
+export function time(s: number): string {
+	const t = Math.max(0, Number.isFinite(s) ? s : 0);
+	const m = Math.floor(t / 60);
+	const r = t - m * 60;
+	return `${m}:${r.toFixed(2).padStart(5, '0')}`;
+}
+/** A speed in words: the slow ones as fractions, "¼×", "½×", "¾×" (the owner, 2026-12-17), others "1.5×", "2×". */
+export function speedWords(s: number): string {
+	const fraction = ({ 0.25: '¼', 0.5: '½', 0.75: '¾' } as Record<number, string>)[Math.round(s * 100) / 100];
+	return `${fraction ?? Math.round(s * 100) / 100}×`;
+}
+/** A fade's length: "0.25 s", "1 s". */
+export function secondsWords(s: number): string {
+	return `${Math.round(s * 100) / 100} s`;
+}
