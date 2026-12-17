@@ -1388,6 +1388,10 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             axum::routing::post(video::timelines::export),
         )
         .route(
+            "/api/video/pictures/{key}/preview",
+            get(video::timelines::picture_preview),
+        )
+        .route(
             "/api/video/timelines/{id}/history",
             get(video::timelines::history),
         )

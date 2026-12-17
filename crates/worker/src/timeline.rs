@@ -204,20 +204,51 @@ fn still(
     placed: &Transform,
     fill: bool,
 ) -> Result<Still> {
+    still_for(kit, path, edit, Screen::HLG, frame, placed, fill)
+}
+
+/// What a still is developed for: the export's HLG (Rec. 2020, an HDR photo's highlights kept up to HLG's peak), or
+/// an SDR screen in sRGB, as a clip's poster is (`picture_preview`).
+#[derive(Clone, Copy)]
+struct Screen {
+    display: DisplaySpace,
+    /// How far above the reference white it reaches (its peak over it); none for SDR.
+    headroom: Option<f64>,
+}
+
+impl Screen {
+    const HLG: Self = Self {
+        display: DisplaySpace::Rec2020,
+        headroom: Some(transfer::HLG_HEADROOM),
+    };
+    const SDR: Self = Self {
+        display: DisplaySpace::Srgb,
+        headroom: None,
+    };
+}
+
+/// `still`, developed for `screen`.
+fn still_for(
+    kit: &Kit,
+    path: &Path,
+    edit: &ClipEdit,
+    screen: Screen,
+    frame: [u32; 2],
+    placed: &Transform,
+    fill: bool,
+) -> Result<Still> {
     use tonality_raw::decoded;
     if !decoded::is_supported(path) && tonality_raw::formats::is_raw(path) {
-        return raw_still(kit, path, edit, frame, placed, fill);
+        return raw_still(kit, path, edit, screen, frame, placed, fill);
     }
     if !decoded::is_supported(path) {
         bail!("it isn't a picture this server opens (JPEG, HEIC, PNG, TIFF or a camera's RAW)");
     }
     let exif = decoded::exif(path);
-    let d = decoded::decode_hdr(
-        path,
-        exif.orientation_flip,
-        exif.space,
-        transfer::HLG_HEADROOM,
-    )?;
+    let d = match screen.headroom {
+        Some(headroom) => decoded::decode_hdr(path, exif.orientation_flip, exif.space, headroom)?,
+        None => decoded::decode(path, exif.orientation_flip, exif.space)?,
+    };
     let space = d.space;
     let limit = kit.gpu.device.limits().max_texture_dimension_2d;
     let mut rgba = d.rgba;
@@ -252,8 +283,8 @@ fn still(
     let developer = Developer::new(
         kit,
         edit,
-        DisplaySpace::Rec2020,
-        transfer::HLG_HEADROOM,
+        screen.display,
+        screen.headroom.unwrap_or(0.0),
         size,
     )?;
     if transparent {
@@ -354,6 +385,7 @@ fn raw_still(
     kit: &Kit,
     path: &Path,
     edit: &ClipEdit,
+    screen: Screen,
     frame: [u32; 2],
     placed: &Transform,
     fill: bool,
@@ -397,14 +429,66 @@ fn raw_still(
     let developer = Developer::new(
         kit,
         edit,
-        DisplaySpace::Rec2020,
-        transfer::HLG_HEADROOM,
+        screen.display,
+        screen.headroom.unwrap_or(0.0),
         size,
     )?;
     Ok(Still {
         texture: developer.develop(picture)?,
         transparent: false,
     })
+}
+
+/// A picture's preview for the web's timeline page (docs/VIDEO.md, "The pages"): the still the export lays
+/// (`still`: decoded, upright, a RAW developed as never edited), `width` pixels wide at most and never larger than
+/// the file, shown as a clip's poster is: developed at the defaults for an SDR screen in sRGB, so it stands beside
+/// the clips' posters as it stands beside their frames in the export. A JPEG; a picture with its own transparency
+/// is a PNG that keeps it. Answers the bytes and their content type.
+pub fn picture_preview(kit: &Kit, path: &Path, width: u32) -> Result<(Vec<u8>, &'static str)> {
+    let width = width.clamp(64, 4096);
+    // Developed at the defaults, which shows a developed picture as it is, for sRGB (as `video::poster`).
+    let edit = ClipEdit {
+        grade: Some(Default::default()),
+        ..ClipEdit::default()
+    };
+    // A frame `width` wide and as high as can be: fitted, the picture is as wide as it.
+    let still = still_for(
+        kit,
+        path,
+        &edit,
+        Screen::SDR,
+        [width, u32::MAX],
+        &Transform::default(),
+        false,
+    )?;
+    let img = tonality_engine::read_rgba16(&kit.gpu, &still.texture)?;
+    if !still.transparent {
+        return Ok((
+            crate::export::jpeg_bytes(&img, 85, DisplaySpace::Srgb)?,
+            "image/jpeg",
+        ));
+    }
+    // Its colour is premultiplied by its alpha, in linear light: made straight again, then encoded.
+    let mut data = Vec::with_capacity(img.data.len());
+    for px in img.data.as_chunks::<4>().0 {
+        let a = px[3].clamp(0.0, 1.0);
+        for &c in &px[..3] {
+            let straight = if a > 0.0 { c / a } else { 0.0 };
+            data.push((crate::export::srgb_encode(straight) * 255.0 + 0.5) as u8);
+        }
+        data.push((a * 255.0 + 0.5) as u8);
+    }
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, img.width, img.height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_compression(png::Compression::Fast);
+        let mut w = enc.write_header()?;
+        w.write_image_data(&data)?;
+        w.finish()?;
+    }
+    Ok((out, "image/png"))
 }
 
 /// A frame of black, the bottom of a stack of layers: linear RGBA16F, nothing in it.
@@ -1108,6 +1192,51 @@ pub fn export(
         width: frame[0],
         height: frame[1],
     })
+}
+
+/// A picture's preview asked for: the picture's key (what its preview is kept by), its file, and how wide.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewRequest {
+    pub key: String,
+    pub path: PathBuf,
+    pub width: u32,
+}
+
+/// `POST /v1/video/picture`: a picture's preview (`picture_preview`), kept by its key and width.
+pub async fn picture_handler(
+    State(w): State<Arc<Worker>>,
+    Json(req): Json<PreviewRequest>,
+) -> Response {
+    if !tonality_video::media::is_key(&req.key) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let Some(kit) = w.gpu.clone() else {
+        return crate::video::no_gpu();
+    };
+    let width = req.width.clamp(64, 4096);
+    let dir = w.cache.join("video").join("pictures");
+    let kept = |kind: &str| dir.join(format!("{}-{width}.{kind}", req.key));
+    for (kind, mime) in [("jpg", "image/jpeg"), ("png", "image/png")] {
+        if let Ok(bytes) = tokio::fs::read(kept(kind)).await {
+            return ([("content-type", mime)], bytes).into_response();
+        }
+    }
+    let _slot = w.export_slot.acquire().await;
+    let path = req.path.clone();
+    let made = tokio::task::spawn_blocking(move || picture_preview(&kit, &path, width)).await;
+    match made {
+        Ok(Ok((bytes, mime))) => {
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(
+                kept(if mime == "image/png" { "png" } else { "jpg" }),
+                &bytes,
+            );
+            ([("content-type", mime)], bytes).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response(),
+        Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, format!("{e}")).into_response(),
+    }
 }
 
 /// `POST /v1/video/timeline`: a timeline exported, its progress streamed as an export's, the film in the outbox.
