@@ -13,7 +13,7 @@ type Grade = Record<string, unknown>;
 /** `id`: the item's own, made when it is (a UUID) and kept through its edits, so two saves are put together item by
  *  item (docs/VIDEO.md, "A timeline's history"). `sound_apart`: its sound was separated into the timeline's `audio`,
  *  and its picture plays silent. */
-export type Item = { id?: string; key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean; transform?: Transform };
+export type Item = { id?: string; key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean; transform?: Transform; speed?: number; fade_in?: number; fade_out?: number };
 
 /** Where an item's picture sits in the frame, the phone's (docs/UI.md, "Clip geometry"; `Cut/Transform.swift`): its
  *  centre moved (`x`, `y`, fractions of the frame, right and down), its size (`scale`, 1 as the timeline fits or fills
@@ -30,12 +30,12 @@ export function placed(t: Transform | undefined) {
 
 /** A clip's sound laid on the timeline on its own (`tonality_video::timeline::SeparatedSound`): kept here as the phone
  *  writes it; the page doesn't show or change it yet. `id` as an item's. */
-export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: number; at_s: number };
+export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: number; at_s: number; speed?: number; fade_in?: number; fade_out?: number };
 
 /** A video or a picture over the storyline (`tonality_video::overlay`, the phone's `Cut/Overlay.swift`): from `at_s`
  *  on the timeline for its length, a video cut by `in_s`/`out_s`, a picture shown for `out_s`; on `lane` (0 just above
  *  the storyline, a higher one drawn over a lower), placed by `transform`, at `opacity` (1 where left out). */
-export type Overlay = { id?: string; kind?: 'video' | 'picture' | 'title'; title?: Title; key: string; in_s?: number; out_s: number; at_s?: number; lane?: number; transform?: Transform; opacity?: number; from?: Record<string, unknown> };
+export type Overlay = { id?: string; kind?: 'video' | 'picture' | 'title'; title?: Title; fade_in?: number; fade_out?: number; key: string; in_s?: number; out_s: number; at_s?: number; lane?: number; transform?: Transform; opacity?: number; from?: Record<string, unknown> };
 
 /** A title overlay's words and look (`tonality_video::overlay::Title`, the phone's `Cut/Title.swift`): `size` a share
  *  of the frame's height, `box` black at 55 % behind the words, `align` leading, centre or trailing. */
@@ -67,7 +67,20 @@ export function withIds(t: Timeline): Timeline {
 export const fps = (t: Timeline) => t.fps_num / Math.max(t.fps_den, 1);
 /** One frame of the timeline, seconds: the shortest a cut may be. */
 export const frame = (t: Timeline) => Math.max(t.fps_den, 1) / Math.max(t.fps_num, 1);
-export const length = (it: Item) => Math.max(0, it.out_s - it.in_s);
+/** An item's speed, the phone's (0.1 to 16; 1 where left out): its cut plays that much faster. */
+export const speedOf = (it: { speed?: number }) => Math.min(Math.max(it.speed ?? 1, 0.1), 16);
+/** An item's length on the timeline: its cut at its speed. */
+export const length = (it: Item) => Math.max(0, it.out_s - it.in_s) / speedOf(it);
+/** How much of a layer shows `t` seconds into a stretch `length` long that fades in and out (the phone's `faded`):
+ *  linear in time, both fades scaled down together where they'd overlap. */
+export function faded(t: number, length: number, fadeIn = 0, fadeOut = 0): number {
+	let [a, b] = [Math.max(fadeIn, 0), Math.max(fadeOut, 0)];
+	if (a + b > length && a + b > 0) [a, b] = [(a * length) / (a + b), (b * length) / (a + b)];
+	let k = 1;
+	if (a > 0) k = Math.min(k, t / a);
+	if (b > 0) k = Math.min(k, (length - t) / b);
+	return Math.min(Math.max(k, 0), 1);
+}
 export const duration = (t: Timeline) => t.items.reduce((s, it) => s + length(it), 0);
 
 /** Where each item starts on the storyline, seconds. */
@@ -134,7 +147,8 @@ export function split(t: Timeline, time: number): Timeline | null {
 	const it = t.items[at.index];
 	if (at.offset < f || length(it) - at.offset < f) return null;
 	const items = [...t.items];
-	const cut = it.in_s + at.offset;
+	// The playhead is in the timeline's seconds; the clip's run `speed` to one of them.
+	const cut = it.in_s + at.offset * speedOf(it);
 	items.splice(at.index, 1, { ...it, out_s: cut }, { ...it, id: newId(), in_s: cut });
 	return { ...t, items };
 }

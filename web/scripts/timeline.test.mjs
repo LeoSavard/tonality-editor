@@ -4,7 +4,7 @@
 // Node's own test runner: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { add, duration, locate, move, removeAt, split, starts, trim, withIds } from '../src/lib/modules/video/storyline.ts';
+import { add, duration, faded, length, locate, move, removeAt, split, starts, trim, withIds } from '../src/lib/modules/video/storyline.ts';
 
 const empty = { id: 'p1', name: 'T', width: 1920, height: 1080, fps_num: 30, fps_den: 1, items: [], updated: 0 };
 const two = add(add(empty, 'a', 2), 'b', 1);
@@ -65,4 +65,26 @@ test('each item has its own id, kept through its edits; the second half of a cut
 	assert.ok(given.items[0].id && given.audio[0].id);
 	assert.equal(given.items[1].id, 'kept');
 	assert.equal(withIds(given), given, 'where all have one, the timeline itself');
+});
+
+test('a clip at twice its speed is half as long, and splits at its own time (the phone’s SpeedFadeTests)', () => {
+	const fast = { ...two, items: [{ ...two.items[0], speed: 2 }, two.items[1]] };
+	assert.equal(length(fast.items[0]), 1);
+	assert.deepEqual(starts(fast), [0, 1]);
+	assert.equal(duration(fast), 2);
+	// Half a second into the timeline is a second into the clip.
+	const cut = split(fast, 0.5);
+	assert.equal(cut.items[0].out_s, 1);
+	assert.equal(cut.items[1].in_s, 1);
+	assert.equal(cut.items[1].speed, 2);
+});
+
+test('a fade is linear in time, both scaled down where they would overlap', () => {
+	assert.equal(faded(0, 4, 1, 0), 0);
+	assert.equal(faded(0.5, 4, 1, 0), 0.5);
+	assert.equal(faded(2, 4, 1, 1), 1);
+	assert.equal(faded(3.5, 4, 0, 1), 0.5);
+	// 3 s of fades on a 2 s clip: each scaled by 2/3.
+	assert.ok(Math.abs(faded(0.5, 2, 1.5, 1.5) - 0.5) < 1e-9);
+	assert.equal(faded(1, 2), 1, 'no fade: whole');
 });
