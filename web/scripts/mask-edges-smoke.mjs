@@ -51,9 +51,10 @@ try {
 	await summary.evaluate((s) => {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});
-	// The models make nothing for a photo until asked (the owner, 2026-12-01): "ML-assisted masks" first.
-	await page.getByRole('button', { name: 'ML-assisted masks', exact: true }).click();
+	// The models make nothing for a photo until asked (the owner, 2026-12-01): Hair, offered from the start, asks
+	// them, and its layer is added once they answer.
 	await page.getByRole('button', { name: 'Hair', exact: true }).click({ timeout: 120000 });
+	await page.getByRole('option', { name: 'Hair', exact: true }).waitFor({ timeout: 120000 });
 	await page.waitForTimeout(3000);
 	check(errors.length === 0, `a Hair layer renders in the editor${errors.length ? `: ${errors.join('; ')}` : ''}`);
 	console.log(steps.map((s) => `ok  ${s}`).join('\n'));

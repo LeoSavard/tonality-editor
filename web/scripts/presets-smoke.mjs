@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Presets, copy and paste, and sync across a selection end to end (DESIGN.md §15, "Presets, copy and paste,
-// sync"): on photo A, Exposure set and the Light section alone copied; pasted onto B, which takes the exposure
+// sync"): on photo A, Exposure set and the Light section alone copied; pasted onto B from the top bar, which takes the exposure
 // and keeps its own white balance; Light kept from A as a preset; on the Photos page, B and C selected and the
 // preset applied to both as it is chosen, each as a new version; the preset applied in the editor; the preset exported as a file and imported back. The presets
 // the test made are deleted at the end.
@@ -56,18 +56,17 @@ try {
 	await label.locator('xpath=following-sibling::input').press('Enter');
 	await page.waitForTimeout(800);
 	await openSection('History');
-	await page.getByRole('button', { name: 'Copy…' }).click();
+	await page.getByRole('button', { name: 'Choose what to copy' }).click();
 	for (const box of await page.getByRole('checkbox').all()) if (await box.isChecked()) await box.uncheck();
 	await page.getByRole('checkbox', { name: 'Light' }).check();
 	await page.getByRole('button', { name: 'Copy these' }).click();
 	await page.waitForTimeout(5500);
 	check((await edit(a)).exposure.ev === 0.8, 'A saves Exposure +0.8');
 
-	// B: paste.
+	// B: paste, from the top bar's Paste, there while a look is copied.
 	const wbBefore = (await edit(b)).whiteBalance;
 	await open(photos[1]);
-	await openSection('History');
-	await page.getByRole('button', { name: 'Paste', exact: true }).click();
+	await page.getByRole('button', { name: 'Paste look', exact: true }).click();
 	await page.waitForTimeout(5500);
 	const pastedB = await edit(b);
 	check(pastedB.exposure.ev === 0.8, 'pasting the Light section onto B gives it Exposure +0.8');

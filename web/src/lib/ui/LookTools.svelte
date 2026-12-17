@@ -3,7 +3,8 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 A photo's look, taken elsewhere (DESIGN.md §15, "Presets, copy and paste, sync"): chosen sections copied and pasted
 onto another photo, and kept as presets — applied here, exported as files, imported from them. -->
 <script lang="ts">
-	import { copyLook, describeSections, lastSections, pasteLook, readLookClipboard, SECTIONS, type LookClipboard } from '$lib/state/look-clipboard';
+	import { describeSections, lastSections, pasteLook, SECTIONS } from '$lib/state/look-clipboard';
+	import { look } from '$lib/state/look.svelte';
 	import * as presets from '$lib/state/presets';
 	import type { Preset } from '$lib/state/presets';
 	import type { EditParams } from '$lib/types';
@@ -28,7 +29,15 @@ onto another photo, and kept as presets — applied here, exported as files, imp
 		offers?: (module: string) => boolean;
 	} = $props();
 
-	let clipboard = $state<LookClipboard | null>(readLookClipboard());
+	const clipboard = $derived(look.copied);
+	/** What Copy takes: the sections chosen last time, read again after each copy. */
+	const last = $derived.by(() => {
+		void clipboard;
+		return lastSections();
+	});
+	/** Copy says "Copied" for a moment after it was pressed. */
+	let copied = $state(false);
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 	let list = $state<Preset[]>([]);
 	let error = $state('');
 	/** What the section chooser is open for, if anything, and what it has ticked. */
@@ -46,10 +55,13 @@ onto another photo, and kept as presets — applied here, exported as files, imp
 		(choosing = choosing === what ? null : what), (error = ''), (chosen = lastSections());
 	}
 
-	function copy() {
-		copyLook(edit(), fileName, chosen);
-		clipboard = readLookClipboard();
+	/** Copies the sections ticked in the chooser, or — from Copy itself — the ones chosen last time. */
+	function copy(sections = chosen) {
+		look.copy(edit(), fileName, sections);
 		choosing = null;
+		copied = true;
+		clearTimeout(copiedTimer);
+		copiedTimer = setTimeout(() => (copied = false), 1500);
 	}
 
 	function paste() {
@@ -113,14 +125,15 @@ onto another photo, and kept as presets — applied here, exported as files, imp
 <div class="mb-3 grid gap-1.5 text-xs">
 	<div class="flex flex-wrap items-center gap-1.5">
 		<span class="text-fg-2">Look</span>
-		<button type="button" class={pill} aria-expanded={choosing === 'copy'} onclick={() => open('copy')}>Copy…</button>
+		<button type="button" class={pill} title="Copy {describeSections(last)}" onclick={() => copy(last)}>{copied ? 'Copied' : 'Copy'}</button>
+		<button type="button" class={pill} aria-label="Choose what to copy" aria-expanded={choosing === 'copy'} onclick={() => open('copy')}>…</button>
 		<button type="button" class={pill} disabled={!clipboard || readOnly} title={clipboard ? `Paste ${describeSections(clipboard.sections)}` : undefined} onclick={paste}>Paste</button>
 		{#if clipboard}<span class="min-w-0 truncate text-fg-2" title={describeSections(clipboard.sections)}>from {clipboard.from}</span>{/if}
 	</div>
 	{#if choosing === 'copy'}
 		{@render chooser()}
 		<div class="flex gap-1.5">
-			<button type="button" class={pill} disabled={!chosen.length} onclick={copy}>Copy these</button>
+			<button type="button" class={pill} disabled={!chosen.length} onclick={() => copy()}>Copy these</button>
 			<button type="button" class="px-2 text-fg-2" onclick={() => (choosing = null)}>Cancel</button>
 		</div>
 	{/if}

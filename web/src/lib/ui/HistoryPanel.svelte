@@ -4,7 +4,8 @@ Every version of this photo's edit, newest first, drawn as a tree: the line thro
 leftmost lane, and each branch — an older version edited again, or another device saving at the same time —
 gets a lane of its own. Opening a version moves "current" to it, and editing from there starts a new branch.
 The one thing that deletes is "Delete later versions", asked for and confirmed on a version: everything after it
-goes, on every branch (DESIGN.md §4, "Deleting history"). -->
+goes, on every branch (DESIGN.md §4, "Deleting history"). A version's actions open under its row; a double tap on a
+row opens that version. -->
 <script lang="ts">
 	import { selectName } from '$lib/ui/kit/select';
 	import type { HistoryNode, HistoryState } from '$lib/types';
@@ -90,8 +91,9 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 		<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-1 text-fg-2 hover:bg-raised disabled:opacity-40" disabled={busy || history.head === 'original'} onclick={() => onopen('original')}>Back to original</button>
 	</div>
 
-	{#if sel}
-		<div class="grid gap-2 rounded bg-raised p-2 text-xs">
+	<!-- The chosen version's actions, drawn by the tree right under its row. -->
+	{#snippet actions()}{#if sel}
+		<div class="mb-1 grid gap-2 rounded bg-raised p-2 text-xs" role="group" aria-label="This version">
 			<div class="flex items-center justify-between gap-2">
 				{#if renaming}
 					<input
@@ -117,7 +119,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 				{/if}
 			</div>
 			{#if confirming && ondelete && doomed && doomed.count > 0}
-				<div class="grid gap-2 rounded border border-danger/60 p-2" role="alertdialog" aria-label="Delete later versions">
+				<div class="grid gap-2 rounded border border-danger/60 p-2" role="alertdialog" aria-label="Delete later versions" {@attach (el) => void requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))}>
 					<p class="text-fg">
 						Deletes the {doomed.count === 1 ? 'version' : `${doomed.count} versions`} after this one, on every branch{#if doomed.copies.length}, and also removes the {doomed.copies.length === 1 ? 'copy' : 'copies'} {quote(doomed.copies)}{/if}{#if doomed.labels.length}{doomed.copies.length ? ' and' : ', and also removes'} the {doomed.labels.length === 1 ? 'snapshot' : 'snapshots'} {quote(doomed.labels)}{/if}.
 						{sel.kind === 'original' ? 'The photo goes back to the original.' : 'This version becomes current.'}{#if doomed.photoMoves} The photo's own edit goes back to it too.{/if}
@@ -139,12 +141,14 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 			{/if}
 			{#if compareId === sel.id}<p class="text-fg-2">Hold the photo to see this version.</p>{/if}
 		</div>
-	{/if}
+	{/if}{/snippet}
 
 	<VersionTree
 		nodes={history.nodes}
 		head={history.head}
 		{selected}
+		{actions}
+		onopen={(id) => !busy && id !== history.head && onopen(id)}
 		onselect={(id) => {
 			selected = id;
 			renaming = false;

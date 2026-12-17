@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Virtual copies end to end (DESIGN.md §15, "Virtual copies"): the photo at Exposure +0.5; History → New virtual
-// copy "Mono", which opens as its own entry; Exposure −1 there; the photo's own edit untouched by it; the copy in
+// copy, made at once as "Copy 1" and opened as its own entry, then renamed "Mono"; Exposure −1 there; the photo's own edit untouched by it; the copy in
 // Recent with its own name; an export of the copy, named for it and made from its edit (to this device only);
 // then the copy removed, and its versions left in the photo's history.
 //
@@ -54,15 +54,19 @@ try {
 
 	await setExposure(0.5);
 	await openHistory();
-	await page.getByRole('button', { name: 'New virtual copy' }).click();
-	// The field opens with its suggested name selected, so typing replaces it (docs/UX-REVIEW-2.md, A4).
-	await page.keyboard.type('Mono');
-	check((await page.locator('#copy-name').inputValue()) === 'Mono', 'the name typed replaces the suggested one');
-	await Promise.all([page.waitForURL(/\/edit\/[0-9a-f]{40}~c[0-9a-f]{6}$/, { timeout: 30000 }), page.getByRole('button', { name: 'Make it' }).click()]);
+	await Promise.all([page.waitForURL(/\/edit\/[0-9a-f]{40}~c[0-9a-f]{6}$/, { timeout: 30000 }), page.getByRole('button', { name: 'New virtual copy' }).click()]);
 	await ready();
 	const copyKey = page.url().split('/edit/')[1];
-	check(copyKey.startsWith(`${key}~c`), `New virtual copy opens the copy as its own entry (${copyKey.slice(40)})`);
-	check(await page.getByText('— Mono').first().isVisible(), 'the editor says which copy it is');
+	check(copyKey.startsWith(`${key}~c`), `New virtual copy makes the copy in one tap and opens it as its own entry (${copyKey.slice(40)})`);
+	check((await state(copyKey)).copy?.name === 'Copy 1', 'named "Copy 1" until renamed');
+	await openHistory();
+	await page.getByRole('button', { name: 'Rename Copy 1' }).click();
+	// The field opens with the old name selected, so typing replaces it (docs/UX-REVIEW-2.md, A4).
+	await page.keyboard.type('Mono');
+	check((await page.locator('#copy-name').inputValue()) === 'Mono', 'the name typed replaces the old one');
+	await page.locator('#copy-name').press('Enter');
+	await page.getByText('— Mono').first().waitFor({ timeout: 10000 });
+	check(await page.getByText('— Mono').first().isVisible(), 'renamed, the editor says which copy it is');
 	const started = await state(copyKey);
 	check(started.edit.exposure.ev === 0.5 && started.copy?.name === 'Mono', 'the copy starts from the version it was made from');
 

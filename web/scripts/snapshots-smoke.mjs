@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-// Snapshots and the split view end to end (DESIGN.md §15, "Snapshots"): Exposure +1 kept as the snapshot "Bright",
+// Snapshots and the split view end to end (DESIGN.md §15, "Snapshots"): each taken in one tap as "Snapshot N", then
+// renamed; Exposure +1 kept as the snapshot "Bright",
 // Exposure −1 as "Dark"; Bright set beside the edit, so the canvas is bright left of the line and dark right of it;
 // the line dragged, and the boundary following it; Bright opened again; the split turned off.
 //
@@ -73,16 +74,23 @@ try {
 		await label.locator('xpath=following-sibling::input').press('Enter');
 		await page.waitForTimeout(800);
 	};
+	/** Take snapshot keeps the version at once as "Snapshot N"; Rename then names it. */
 	const snapshot = async (name) => {
 		const summary = page.locator('summary').filter({ hasText: /^History$/ }).last();
 		await summary.evaluate((s) => {
 			for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 		});
+		const before = new Set((await history()).filter((n) => n.label).map((n) => n.id));
 		await page.getByRole('button', { name: 'Take snapshot' }).click();
-		// The field opens with its suggested name selected, so typing replaces it (docs/UX-REVIEW-2.md, A4).
+		let taken;
+		for (const until = Date.now() + 15_000; !taken && Date.now() < until; await page.waitForTimeout(300))
+			taken = (await history()).find((n) => n.label && !before.has(n.id));
+		check(/^Snapshot \d+$/.test(taken?.label ?? ''), `Take snapshot keeps it in one tap, as "${taken?.label}"`);
+		await page.getByRole('button', { name: `Rename ${taken.label}`, exact: true }).click();
+		// The field opens with the old name selected, so typing replaces it (docs/UX-REVIEW-2.md, A4).
 		await page.keyboard.type(name);
-		check((await page.locator('#snapshot-name').inputValue()) === name, 'the name typed replaces the suggested one');
-		await page.getByRole('button', { name: 'Keep' }).click();
+		check((await page.locator('#snapshot-name').inputValue()) === name, 'the name typed replaces the old one');
+		await page.locator('#snapshot-name').press('Enter');
 		await page.getByRole('button', { name: `Open ${name}` }).waitFor({ timeout: 15000 });
 	};
 
