@@ -826,15 +826,19 @@ struct Picture {
     path: String,
 }
 
-/// Whether a file is a still picture, by its name: what a phone's overlay shows (`tonality_video::overlay`).
+/// Whether a file is a still picture, by its name: what a phone's overlay shows (`tonality_video::overlay`). A RAW
+/// the photos open (a DNG, an iPhone's ProRAW among them, or a camera's: `tonality_raw::formats::RAW_EXTENSIONS`) is
+/// one too: the worker develops it as the photo editor shows it unedited.
 #[cfg(feature = "video")]
 pub(crate) fn is_picture(path: &FsPath) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .is_some_and(|e| {
-            ["jpg", "jpeg", "heic", "heif", "png", "tif", "tiff", "webp"].contains(&e.as_str())
-        })
+    tonality_raw::formats::is_raw(path)
+        || path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .is_some_and(|e| {
+                ["jpg", "jpeg", "heic", "heif", "png", "tif", "tiff", "webp"].contains(&e.as_str())
+            })
 }
 
 /// Record a picture filed in the videos folder by its key.

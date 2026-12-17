@@ -262,7 +262,9 @@ the same token, the same prefix and its limits.
 - **Pictures brought in** (an overlay's still, from the phone's Photos; the owner, 2026-12-16: filed as the imports
   are) are sent as take `imported` too: filed in the day's `imported` folder, or sent on to the person's Immich where
   footage goes there, and known by their key (`tonality_video::media::key`, as a film's) at once
-  (`footage::picture`), so a timeline naming one doesn't list it as missing.
+  (`footage::picture`), so a timeline naming one doesn't list it as missing. A picture is told by its name
+  (`footage::is_picture`): JPEG, HEIC, PNG, TIFF or WebP, or a RAW the photos open (an iPhone's ProRAW DNG, a camera's
+  RAW: `tonality_raw::formats::RAW_EXTENSIONS`; docs/VIDEO.md, "Overlays").
 - **Known at once:** with module `video`, a film filed (not a take's packed mosaic, nor its sidecars) joins the video
   library as it is filed, so its key (`tonality_video::media::key`) answers at once, before its folder is opened or a
   scan reaches it.

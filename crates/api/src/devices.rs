@@ -914,11 +914,28 @@ mod tests {
     #[cfg(feature = "video-editor")]
     #[tokio::test]
     async fn a_picture_brought_in_is_filed_as_imports_are_and_found_by_its_key() {
+        picture_brought_in_is_found_by_its_key("picture-1.jpg").await;
+    }
+
+    /// A RAW brought in as a picture (an iPhone's ProRAW DNG, or a camera's RAW the photos open) is recorded by its
+    /// key as a JPEG is, so an overlay naming it finds it.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_raw_brought_in_is_recorded_by_its_key() {
+        for name in ["IMG_0001.DNG", "DSC_0001.nef", "IMG_0002.CR3"] {
+            picture_brought_in_is_found_by_its_key(name).await;
+        }
+    }
+
+    /// A picture called `name`, sent by a phone paired here as an import, filed in the day's `imported` folder and
+    /// found by its key once filed; a key never sent finds nothing.
+    #[cfg(feature = "video-editor")]
+    async fn picture_brought_in_is_found_by_its_key(name: &str) {
         use crate::footage;
         let tmp = tempfile::tempdir().unwrap();
         let bytes: Vec<u8> = (0..50_000u32).map(|i| (i * 7 % 251) as u8).collect();
         let key = {
-            let p = tmp.path().join("p.jpg");
+            let p = tmp.path().join("p.bin");
             std::fs::write(&p, &bytes).unwrap();
             tonality_video::media::key(&p).unwrap()
         };
@@ -949,7 +966,7 @@ mod tests {
             .unwrap()
             .to_string();
         let new = serde_json::json!({
-            "take": "imported", "name": "picture-1.jpg", "size": bytes.len(),
+            "take": "imported", "name": name, "size": bytes.len(),
             "sha256": hex::encode(Sha256::digest(&bytes)), "day": "2026-12-16",
         });
         let v = json(
@@ -974,7 +991,8 @@ mod tests {
                 .unwrap(),
         )
         .await;
-        assert_eq!(v["path"], "2026/2026-12-16/imported/picture-1.jpg");
+        let filed = format!("2026/2026-12-16/imported/{name}");
+        assert_eq!(v["path"], filed.as_str());
         let mut found = None;
         for _ in 0..100 {
             found = footage::picture(&app, &key).await;
@@ -983,10 +1001,7 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
-        assert_eq!(
-            found,
-            Some(videos.join("2026/2026-12-16/imported/picture-1.jpg"))
-        );
+        assert_eq!(found, Some(videos.join(&filed)), "{name}");
         assert!(footage::picture(&app, &"0".repeat(40)).await.is_none());
     }
 
