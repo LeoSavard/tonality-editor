@@ -56,7 +56,7 @@ The photos: those opened lately, and the folders Tonalité is configured for. Ho
 			<a href="/settings" class="inline-flex min-h-control items-center rounded-control px-3 text-sm text-fg-2 hover:bg-panel">Settings</a>
 		</nav>
 	</header>
-	<p class="mt-2 text-sm text-fg-2">
+	<p class="mt-2 max-w-prose text-sm text-fg-2">
 		Develop your photos: open one from a folder and edit it. The edit is kept in an XMP sidecar beside the photo; the photo itself is never changed.
 		<Info term="xmp-sidecar" label="an XMP sidecar" />
 	</p>

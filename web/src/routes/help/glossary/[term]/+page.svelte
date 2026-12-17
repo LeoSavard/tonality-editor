@@ -20,9 +20,9 @@ code computes it, and where the method comes from. -->
 		<article class="mt-2 grid gap-4 text-base leading-relaxed">
 			<header>
 				<h1 class="text-2xl">{e.term}</h1>
-				<p class="mt-1 text-fg-2">{e.short}</p>
+				<p class="mt-1 max-w-prose text-fg-2">{e.short}</p>
 			</header>
-			{#each e.body as p, i (i)}<p>{p}</p>{/each}
+			{#each e.body as p, i (i)}<p class="max-w-prose">{p}</p>{/each}
 			{#if e.formulas?.length}
 				<section aria-label="Formulas" class="grid gap-4">
 					<h2 class="text-sm font-semibold tracking-wide text-fg-2 uppercase">How it is computed</h2>
