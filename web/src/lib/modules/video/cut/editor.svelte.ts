@@ -19,6 +19,7 @@ import * as tl from '../timeline';
 import type { Timeline, Title, Transform } from '../timeline';
 import { clip as loadClip, follow, posterUrl, proxy as askProxy, rememberedCodec, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '../video';
 import * as cut from './model';
+import { pictureUrl } from '../media';
 import type { Piece, Place, Sel } from './model';
 
 /** A waiting piece being carried onto the timeline: where the pointer is, in the page's coordinates. */
@@ -111,12 +112,23 @@ export class Editor {
 		for (const [key, c] of Object.entries(this.clips)) out[key] = { duration: c.duration, name: c.name, edited: edited(this.edits[key]?.edit) };
 		return out;
 	}
-	/** A clip's frame at `t` seconds of it through its own edit, `width` wide at most; nothing for a picture. */
+	/** A clip's frame at `t` seconds of it through its own edit, or a picture's still, `width` wide at most. */
 	thumb = (key: string, t: number, width: number): string => {
+		if (this.isPicture(key)) return pictureUrl(key, width);
 		const e = this.edits[key];
 		if (!e) return '';
 		return posterUrl(key, e.edit, (e.edit.still ? e.grade : e.edit.grade) as EditParams | null, t, Math.max(64, Math.round(width)));
 	};
+	/** Whether a key is a picture's on this timeline (in its storyline or over it), or a piece waiting. */
+	isPicture(key: string): boolean {
+		const t = this.timeline;
+		return (
+			!!t &&
+			(t.items.some((i) => i.key === key && i.kind === 'picture') ||
+				(t.overlays ?? []).some((o) => o.key === key && o.kind === 'picture') ||
+				this.waiting.some((w) => w.key === key && w.kind === 'picture'))
+		);
+	}
 	/** What the Transform tool is on: the chosen storyline clip or overlay, while the tool is. */
 	get transformed(): Sel | null {
 		const s = this.selection;

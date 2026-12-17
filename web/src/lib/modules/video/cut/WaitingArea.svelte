@@ -76,7 +76,7 @@ storyline or over it at the playhead, or out of the waiting area. While one is c
 
 {#snippet look(p: Piece)}
 	<span class="grid h-10 w-[71px] shrink-0 place-items-center overflow-hidden rounded-photo {p.kind === 'title' ? 'bg-black' : 'bg-raised'}">
-		{#if p.kind === 'video' && editor.thumb(p.key, 0, 160)}
+		{#if p.kind !== 'title' && editor.thumb(p.key, 0, 160)}
 			<img src={editor.thumb(p.key, 0, 160)} alt="" class="size-full object-cover" draggable="false" />
 		{:else}
 			<CutIcon name={p.kind === 'title' ? 'text' : p.kind === 'picture' ? 'picture' : 'film'} class="size-5 text-fg" />

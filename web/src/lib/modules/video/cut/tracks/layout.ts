@@ -7,6 +7,7 @@
  * and the snap to the playhead. Plain functions with no page behind them, tested by `npm test`
  * (scripts/tracks.test.mjs); `Tracks.svelte` draws with them.
  */
+import { speedWords } from '../model.ts';
 import { duration, frame, length as itemLength, overlayLength, speedOf, starts, type Timeline } from '../../storyline.ts';
 
 /** A lane's height, the sound drawn under a storyline clip's picture, the space between rows, the ruler's height and
@@ -360,7 +361,8 @@ export function clock(s: number): string {
 }
 
 /** A speed as the page writes it, the slow ones as fractions (the owner's choice): "2×", "1.5×", "½×". */
-export const speedLabel = (s: number) => `${({ 0.25: '¼', 0.5: '½', 0.75: '¾' } as Record<number, string>)[s] ?? Number(s.toFixed(2))}×`;
+/** A speed's words, the page's own (`speedWords`: ¼×, ½×, ¾× where slow; the owner, 2026-12-17). */
+export const speedLabel = speedWords;
 
 // ---------- thumbnails and sound
 
