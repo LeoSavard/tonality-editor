@@ -2312,6 +2312,20 @@ mod tests {
                 .unwrap()
             })
             .collect();
+        export_timeline(kit, outbox, story, t, sent)
+    }
+
+    /// `t` (its one item `story`'s clip) exported with the overlays `sent` as the api sends them, from `outbox`: the
+    /// film.
+    #[cfg(feature = "video-editor")]
+    fn export_timeline(
+        kit: &export::Kit,
+        outbox: &std::path::Path,
+        story: &(std::path::PathBuf, tonality_video::media::Clip),
+        t: tonality_video::timeline::Timeline,
+        sent: Vec<timeline::OverlayRequest>,
+    ) -> std::path::PathBuf {
+        use tonality_video::edit::ClipEdit;
         let req = timeline::TimelineRequest {
             job_id: "0123456789abcdef0123456789abcdef".into(),
             file_name: "over.mp4".into(),
@@ -2486,6 +2500,229 @@ mod tests {
             "{:?} {:?}",
             at(21, 224, 72),
             at(21, 20, 72)
+        );
+    }
+
+    /// The film's frames, decoded to 8-bit RGB (`width` × `height`), as the tests read them back.
+    #[cfg(feature = "video-editor")]
+    fn rgb_frames(film: &std::path::Path) -> Vec<u8> {
+        let raw = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-i"])
+            .arg(film)
+            .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output()
+            .unwrap();
+        assert!(raw.status.success());
+        raw.stdout
+    }
+
+    /// A red storyline of a second at 256 × 144, 24 fps, with a picture over it (a PNG, 320 × 180, green on its
+    /// left, white on its right) on lane 0 at half its size from 0.25 s for 0.5 s, covering by `opacity`; and the
+    /// same with an SDR clip of that picture in its place, as a video overlay. The two films, decoded.
+    #[cfg(feature = "video-editor")]
+    async fn picture_and_its_clip_over_red(opacity: f64) -> Option<(Vec<u8>, Vec<u8>)> {
+        use serde_json::json;
+        use tonality_video::media::{self, Colour};
+        use tonality_video::timeline::{Item, Timeline};
+        if !tonality_video::ffmpeg::available() {
+            eprintln!("skipping: no ffmpeg with SVT-AV1");
+            return None;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=1",
+            false,
+        );
+        let picture = tmp.path().join("picture.png");
+        {
+            let (w, h) = (320u32, 180u32);
+            let mut pixels = Vec::with_capacity((w * h * 3) as usize);
+            for _ in 0..h {
+                for x in 0..w {
+                    pixels.extend_from_slice(if x < w / 2 { &[0, 255, 0] } else { &[255; 3] });
+                }
+            }
+            let mut enc = png::Encoder::new(std::fs::File::create(&picture).unwrap(), w, h);
+            enc.set_color(png::ColorType::Rgb);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header()
+                .unwrap()
+                .write_image_data(&pixels)
+                .unwrap();
+        }
+        // The same picture as an SDR clip (BT.709), its code values as the file's.
+        let sdr_film = tmp.path().join("picture.mp4");
+        let made = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args([
+                "-hide_banner",
+                "-v",
+                "error",
+                "-y",
+                "-loop",
+                "1",
+                "-framerate",
+                "24",
+                "-i",
+            ])
+            .arg(&picture)
+            .args(["-t", "1", "-vf"])
+            .arg(format!(
+                "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10le,setparams={}",
+                Colour::Sdr.tags(false).unwrap()
+            ))
+            .args(["-c:v", "libsvtav1", "-preset", "12", "-crf", "10"])
+            .arg(&sdr_film)
+            .env("SVT_LOG", "1")
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let sdr = (
+            sdr_film.clone(),
+            media::probe(&sdr_film, 0, "picture.mp4", media::key(&sdr_film).unwrap()).unwrap(),
+        );
+        assert_eq!(sdr.1.colour, Colour::Sdr);
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            eprintln!("skipping: no GPU");
+            return None;
+        };
+        let half = json!({ "scale": 0.5 });
+        // The picture, as the api sends it: its file, no clip.
+        let key = media::key(&picture).unwrap();
+        let mut t = Timeline::create("Over", 1);
+        (t.width, t.height, t.fps_num) = (256, 144, 24);
+        t.items = vec![Item {
+            id: None,
+            key: red.1.key.clone(),
+            in_s: 0.0,
+            out_s: 1.0,
+            grade: None,
+            sound_apart: false,
+            other: Default::default(),
+        }];
+        let laid = json!({ "id": "p", "kind": "picture", "key": key, "in_s": 0.0, "out_s": 0.5, "at_s": 0.25,
+                           "lane": 0, "opacity": opacity, "transform": half });
+        t.other.insert("overlays".into(), json!([laid]));
+        let o = &tonality_video::overlay::of(&t)[0];
+        let sent: timeline::OverlayRequest = serde_json::from_value(json!({
+            "path": picture, "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
+            "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(),
+        }))
+        .unwrap();
+        let outbox = tmp.path().join("cache/outbox");
+        let film = export_timeline(&kit, &outbox, &red, t, vec![sent]);
+        let with_picture = rgb_frames(&film);
+        let outbox = tmp.path().join("cache/outbox-clip");
+        let film = export_with_overlays(
+            &kit,
+            &outbox,
+            &red,
+            1.0,
+            &[(&sdr, 0.0, 0.5, 0.25, 0, opacity, half)],
+        );
+        Some((with_picture, rgb_frames(&film)))
+    }
+
+    /// The mean colour of the 7 × 7 pixels about (`x`, `y`) of frame `n` of 256 × 144 RGB frames.
+    #[cfg(feature = "video-editor")]
+    fn patch(frames: &[u8], n: usize, x: usize, y: usize) -> [f64; 3] {
+        let size = 256 * 144 * 3;
+        let mut sum = [0.0; 3];
+        for dy in 0..7 {
+            for dx in 0..7 {
+                let i = n * size + ((y + dy - 3) * 256 + x + dx - 3) * 3;
+                for (k, s) in sum.iter_mut().enumerate() {
+                    *s += f64::from(frames[i + k]);
+                }
+            }
+        }
+        sum.map(|s| s / 49.0)
+    }
+
+    /// What two points of a frame should show, each named, as a test asks.
+    #[cfg(feature = "video-editor")]
+    type Looks<'a> = [(&'a str, fn([f64; 3]) -> bool); 2];
+
+    /// The two films of `picture_and_its_clip_over_red` alike: red before and after the picture's time; while it
+    /// lies there, the picture where it lies (`during` says what each point shows) and red around it; and wherever,
+    /// the picture's colours as its SDR clip's are, through the same tone mapping.
+    #[cfg(feature = "video-editor")]
+    fn picture_lies_as_its_clip(picture: &[u8], clip: &[u8], during: Looks) {
+        let size = 256 * 144 * 3;
+        assert_eq!(picture.len(), size * 24, "the storyline's 24 frames");
+        assert_eq!(clip.len(), picture.len());
+        let red = |p: [f64; 3]| p[0] > 100.0 && p[1] < 60.0 && p[2] < 60.0;
+        // Before (frame 3) and after (frame 21): red everywhere; during (frame 12): the picture at x 64 to 192,
+        // y 36 to 108, its green half then its white half.
+        for n in [3, 21] {
+            for (x, y) in [(96, 72), (160, 72), (20, 72)] {
+                let p = patch(picture, n, x, y);
+                assert!(red(p), "frame {n}: red at ({x}, {y}): {p:?}");
+            }
+        }
+        for ((what, ok), x) in during.into_iter().zip([96, 160]) {
+            let p = patch(picture, 12, x, 72);
+            assert!(ok(p), "frame 12: {what} at ({x}, 72): {p:?}");
+        }
+        for (x, y) in [(20, 72), (128, 10), (224, 72)] {
+            let p = patch(picture, 12, x, y);
+            assert!(red(p), "frame 12: red at ({x}, {y}): {p:?}");
+        }
+        for n in [3, 8, 12, 16, 21] {
+            for (x, y) in [(96, 72), (160, 72), (80, 50), (176, 96), (20, 72)] {
+                let (a, b) = (patch(picture, n, x, y), patch(clip, n, x, y));
+                assert!(
+                    (0..3).all(|k| (a[k] - b[k]).abs() <= 6.0),
+                    "frame {n} at ({x}, {y}): the picture {a:?}, its clip {b:?}"
+                );
+            }
+        }
+    }
+
+    /// Module `video-editor`: a picture overlay lies over the storyline while it lasts, placed as a video's is, its
+    /// colours those of an SDR clip of the same picture through the same export (docs/VIDEO.md, "Overlays").
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_picture_lies_over_the_storyline_as_an_sdr_clip_of_it_would() {
+        let Some((picture, clip)) = picture_and_its_clip_over_red(1.0).await else {
+            return;
+        };
+        picture_lies_as_its_clip(
+            &picture,
+            &clip,
+            [
+                // sRGB's green, inside Rec. 2020's: some red and blue in the film's R'G'B'.
+                ("green", |p| {
+                    p[1] > 150.0 && p[1] > p[0] + 40.0 && p[1] > p[2] + 80.0
+                }),
+                ("white", |p| {
+                    p.iter().all(|&v| v > 150.0) && (p[0] - p[1]).abs() < 12.0
+                }),
+            ],
+        );
+    }
+
+    /// Module `video-editor`: a picture overlay at half its opacity is half over the red under it.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_picture_at_half_opacity_is_half_over_what_is_under_it() {
+        let Some((picture, clip)) = picture_and_its_clip_over_red(0.5).await else {
+            return;
+        };
+        picture_lies_as_its_clip(
+            &picture,
+            &clip,
+            [
+                ("green and red", |p| {
+                    p[0] > 90.0 && p[1] > 90.0 && p[2] < 60.0
+                }),
+                ("white and red", |p| {
+                    p[0] > 150.0 && p[1] > 90.0 && p[2] > 90.0 && p[0] > p[1] + 20.0
+                }),
+            ],
         );
     }
 
