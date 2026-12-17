@@ -3,8 +3,8 @@
 // Timelines (module `video-editor`, docs/VIDEO.md, "Timelines"): a timeline of two films made, refused where a cut
 // leaves its clip, its storyline reordered on its page, trimmed from one version by two devices at once (different
 // clips put together, the same cut a clash), exported at its frame and rate and fetched by ranges; then the
-// phone exports the same project with its own edits (a steadied one refused without `video-steady`), and the timeline
-// is deleted. Changes made elsewhere arrive as events (docs/DEVICES.md, "The event stream"): the open page shows a
+// phone exports the same project with its own edits (a steadied one refused without `video-steady`), then with a
+// video overlay over it (and a picture refused, none being here), and the timeline is deleted. Changes made elsewhere arrive as events (docs/DEVICES.md, "The event stream"): the open page shows a
 // save made outside it, and the phone, in library mode, hears a save, then a `reset` for an id it can't follow on from.
 //
 //   node web/scripts/video-timeline-smoke.mjs <base-url> <first film> <second film>
@@ -193,6 +193,7 @@ token = (await paired.json()).token;
 try {
 	const dcaps = await (await device('/api/device/capabilities')).json();
 	check(dcaps.video?.timelines === true, 'its capabilities offer timelines');
+	check(dcaps.video?.overlays === true, 'and say the export lays overlays over the storyline');
 	// The event stream, in library mode: a save heard with its head; an id it can't follow on from is a reset.
 	check(dcaps.events?.path === '/api/device/library/events' && dcaps.events.kinds.includes('timeline'), 'its capabilities name the event stream');
 	const grants = await fetch(`${base}/api/devices/${dcaps.device.id}/grants`, { method: 'PUT', headers: json, body: JSON.stringify({ library: true }) });
@@ -232,6 +233,24 @@ try {
 	check(state.state === 'done' && state.width === 1080 && state.height === 1920, `the job is polled to its end, upright (${state.state}${state.error ? `: ${state.error}` : ''})`);
 	const got = await device(`/api/device/video/jobs/${phoneJob}/file`, { headers: { range: 'bytes=0-15' } });
 	check(got.status === 206, 'and the film is fetched by ranges');
+	// Overlays (docs/VIDEO.md, "Overlays"): the first film at half its size over the storyline for half a second.
+	const overlaid = {
+		...project,
+		overlays: [{ id: 'o1', key: first.key, in_s: 0.25, out_s: 0.75, at_s: 0.25, lane: 0, opacity: 0.75, transform: { x: 0.2, scale: 0.5 } }],
+	};
+	const over = await device('/api/device/video/timelines/export', { method: 'POST', headers: json, body: JSON.stringify({ project: overlaid, edits: {} }) });
+	check(over.status === 202, 'a project with an overlay is exported');
+	const { jobId: overJob } = await over.json();
+	for (let i = 0; i < 600; i++) {
+		state = await (await device(`/api/device/video/jobs/${overJob}`)).json();
+		if (state.state === 'done' || state.state === 'failed') break;
+		await wait(500);
+	}
+	check(state.state === 'done', `its overlay laid over the storyline (${state.state}${state.error ? `: ${state.error}` : ''})`);
+	const picture = 'c'.repeat(40);
+	const withPicture = { ...overlaid, overlays: [...overlaid.overlays, { id: 'o2', kind: 'picture', key: picture, out_s: 1, lane: 1 }] };
+	const refused = await device('/api/device/video/timelines/export', { method: 'POST', headers: json, body: JSON.stringify({ project: withPicture, edits: {} }) });
+	check(refused.status === 404 && (await refused.text()).includes(picture), 'a picture not here is refused, named');
 } finally {
 	await device('/api/device/self', { method: 'DELETE' });
 }

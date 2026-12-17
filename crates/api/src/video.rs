@@ -1020,9 +1020,13 @@ pub mod device {
             }
         }
         let mut clips = std::collections::BTreeMap::new();
-        // The storyline's clips, and the separated sounds' (`audio`).
+        // The storyline's clips, the separated sounds' (`audio`) and the video overlays'.
+        let overlays = tonality_video::overlay::clips(&body.project);
         let keys = body.project.items.iter().map(|i| &i.key);
-        for key in keys.chain(body.project.audio.iter().map(|s| &s.key)) {
+        for key in keys
+            .chain(body.project.audio.iter().map(|s| &s.key))
+            .chain(&overlays)
+        {
             if clips.contains_key(key) {
                 continue;
             }
@@ -1092,7 +1096,8 @@ pub mod device {
     /// What `GET /api/device/capabilities` says of video: each piece of the phone's video work this server takes.
     /// `formats`: module `video-formats` (Apple Log and Apple Log 2 rendered); `codecs`: what a film can be
     /// encoded as here (`hevc` where the GPU encodes it); `transform`: a timeline's export places each picture by its
-    /// item's `transform` and the timeline's `fill`, as the phone does.
+    /// item's `transform` and the timeline's `fill`, as the phone does; `overlays`: it lays the timeline's overlays
+    /// over the storyline as the phone composes them (docs/VIDEO.md, "Overlays").
     pub fn capabilities(app: &App) -> serde_json::Value {
         let _ = app;
         let codecs: Vec<Codec> = [Codec::Av1, Codec::Hevc]
@@ -1103,6 +1108,7 @@ pub mod device {
             "render": true, "develop": true, "steady": cfg!(feature = "video-steady"),
             "timelines": cfg!(feature = "video-editor"), "formats": cfg!(feature = "video-formats"),
             "codecs": codecs, "transform": cfg!(feature = "video-editor"),
+            "overlays": cfg!(feature = "video-editor"),
         })
     }
 }
