@@ -170,6 +170,23 @@ async fn clips_of(app: &Arc<App>, t: &Timeline) -> BTreeMap<String, Clip> {
     out
 }
 
+/// The keys of the timeline's picture overlays this server has (filed here, or in the person's Immich).
+async fn pictures_of(app: &Arc<App>, t: &Timeline) -> std::collections::BTreeSet<String> {
+    #[allow(unused_mut)]
+    let mut out = std::collections::BTreeSet::new();
+    #[cfg(feature = "devices")]
+    for o in tonality_video::overlay::of(t) {
+        if o.kind == tonality_video::overlay::Kind::Picture
+            && !out.contains(&o.key)
+            && crate::footage::picture(app, &o.key).await.is_some()
+        {
+            out.insert(o.key);
+        }
+    }
+    let _ = (app, t);
+    out
+}
+
 /// `GET /api/video/timelines/{id}`: the timeline, the version it is (`head`, also its `ETag`), and the clips it names
 /// (their names, lengths, sizes), by key.
 pub async fn one(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
@@ -180,7 +197,8 @@ pub async fn one(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respons
     let clips = clips_of(&app, &t).await;
     // The clips it names that this server doesn't hold (another device's, shared): their items keep `from`. Those
     // the device says are films of its takes filed here are `pending`, developed here as an export begins.
-    let mut missing = t.missing(|k| clips.contains_key(k));
+    let pictures = pictures_of(&app, &t).await;
+    let mut missing = t.missing(|k| clips.contains_key(k) || pictures.contains(k));
     #[cfg(feature = "devices")]
     let pending: Vec<String> = pending::find(&app, &t, &missing)
         .into_iter()

@@ -150,7 +150,8 @@ owner's call, and until then neither side changes to match the other.
   lane drawn over a lower one, two never overlapping on one lane (one put where another is goes to the next free lane
   up, and empty lanes under used ones close). Saved as the timeline's `overlays`, `[{ id, kind: video | picture, key,
   in_s, out_s, at_s, lane, transform, opacity, from }]` (VIDEO.md, "Overlays"); a picture is named by its content key,
-  as a clip is, and reaches the server as footage does (proposed to the phone, 2026-12-16). On the phone: the + menu's
+  as a clip is (proposed to the phone, 2026-12-16), and is filed as the imported videos are (the owner, 2026-12-16):
+  sent as take `imported`, in the day's `imported` folder, or in the person's Immich where footage goes there. On the phone: the + menu's
   "Over the storyline, at the playhead" (a video from your clips, a video from Photos, a picture from Photos); the
   lanes above the storyline, the highest at the top; hold an overlay to move it in time and between lanes; box
   selection (hold a blank space and drag: every clip, overlay and sound the box covers, the timeline scrolling at its
