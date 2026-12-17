@@ -5,22 +5,22 @@
 //! grade as a clip's render does (`video::render`), fitted into the timeline's frame with black around (or filling
 //! it, or placed by the item's transform: `tonality_video::transform`), at the timeline's rate, one item after
 //! another into one 10-bit HLG AV1 picture. Overlays (`tonality_video::overlay`) lie over the storyline while they
-//! last: each of their frames graded with its clip's edit, placed by its transform and laid over the layers under it
-//! by lane, at its opacity, in linear light. The sound follows its picture: each
+//! last: each of a video's frames graded with its clip's edit, or a picture decoded once, placed by its transform and
+//! laid over the layers under it by lane, at its opacity, in linear light. The sound follows its picture: each
 //! item's, at its clip's level, or silence, exactly as long as its frames, joined and encoded once (AAC), with each
 //! separated sound and each video overlay's mixed in where it is laid. The film waits in the outbox, as a render's.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use tokio::sync::mpsc::UnboundedSender as Sender;
-use tonality_color::DisplaySpace;
+use tonality_color::{DisplaySpace, mat};
 use tonality_engine::video::{PlaceParams, VideoParams};
 use tonality_video::edit::ClipEdit;
 use tonality_video::ffmpeg::{Codec, FrameReader, FrameWriter};
@@ -55,14 +55,15 @@ pub struct TimelineRequest {
 
 /// An overlay as the api sends it: the timeline's (`kind`, `key`, `in_s`, `out_s`, `at_s`, `lane`, `opacity`,
 /// `transform`), with a video's clip (`path`, `clip`) and the clip's own edit (its grade, turn, steadying, level and
-/// mute), which the overlay cuts by its `in_s` and `out_s`.
+/// mute), which the overlay cuts by its `in_s` and `out_s`; or a picture's file (`path`, no clip).
 #[derive(Debug, Deserialize)]
 pub struct OverlayRequest {
-    /// A video's file; a picture's, once pictures come.
+    /// A video's file, or a picture's.
     pub path: PathBuf,
     /// A video's clip; none for a picture.
     #[serde(default)]
     pub clip: Option<Clip>,
+    /// A video's clip's own edit; a picture's grade, where one comes (none yet: the picture is as it is).
     #[serde(default)]
     pub edit: ClipEdit,
     #[serde(flatten)]
@@ -162,6 +163,64 @@ fn place(
     kit.video.to_hlg(&kit.gpu, &framed)
 }
 
+/// A picture overlay's still, as the export lays it (docs/VIDEO.md, "Overlays"): decoded once by the photos' decoder
+/// (JPEG, HEIC, PNG or TIFF: `tonality_raw::decoded`), turned upright as the file says (a JPEG's EXIF orientation; a
+/// HEIC's decoder turns it), to linear light in its own primaries, then to Rec. 2020, its white the reference white:
+/// the light an SDR clip's frames hold once read (`VideoPass::to_linear`), so it goes to HLG as an SDR clip does.
+/// Made about as large as it shows in the frame (never larger than the file, nor than the GPU's textures), and
+/// developed with its edit where it has a grade. A gain map isn't read: an HDR still shows as its SDR picture.
+fn still(
+    kit: &Kit,
+    path: &Path,
+    edit: &ClipEdit,
+    frame: [u32; 2],
+    placed: &Transform,
+    fill: bool,
+) -> Result<wgpu::Texture> {
+    use tonality_raw::decoded;
+    if !decoded::is_supported(path) {
+        bail!("it isn't a picture this server opens (JPEG, HEIC, PNG or TIFF)");
+    }
+    let exif = decoded::exif(path);
+    let d = decoded::decode(path, exif.orientation_flip, exif.space)?;
+    let space = d.space;
+    let limit = kit.gpu.device.limits().max_texture_dimension_2d;
+    let mut picture = tonality_engine::RgbaF32 {
+        width: d.width,
+        height: d.height,
+        data: d.rgba,
+    }
+    .downsampled(limit)
+    .oriented(d.pending_flip);
+    // Frame pixels to one of the picture's, as it is placed: no more of its pixels than show.
+    let source = [picture.width, picture.height].map(f64::from);
+    let shown = Transform::fit(source, frame.map(f64::from), fill) * placed.scale.abs();
+    if shown < 1.0 {
+        let long = f64::from(picture.width.max(picture.height));
+        picture = picture.downsampled(((long * shown).ceil() as u32).max(2));
+    }
+    // Its primaries to Rec. 2020's (a film's still, already Rec. 2020, stays as it is).
+    let to_work = mat::mul(&mat::XYZ_TO_REC2020, &mat::inverse(&space.xyz_to_rgb()));
+    let m = to_work.map(|row| row.map(|v| v as f32));
+    for px in picture.data.as_chunks_mut::<4>().0 {
+        let [r, g, b] = [px[0], px[1], px[2]];
+        for (k, row) in m.iter().enumerate() {
+            px[k] = row[0] * r + row[1] * g + row[2] * b;
+        }
+        px[3] = 0.0;
+    }
+    let size = [picture.width, picture.height];
+    let linear = tonality_engine::upload_rgba16(&kit.gpu, &picture);
+    Developer::new(
+        kit,
+        edit,
+        DisplaySpace::Rec2020,
+        transfer::HLG_HEADROOM,
+        size,
+    )?
+    .develop(linear)
+}
+
 /// A frame of black, the bottom of a stack of layers: linear RGBA16F, nothing in it.
 fn black(kit: &Kit, frame: [u32; 2]) -> wgpu::Texture {
     tonality_engine::compute::texture(
@@ -188,7 +247,7 @@ fn bottom(
 }
 
 /// An overlay's frames over the export: which of the timeline's frames it lies over, and while it does, its clip
-/// read, graded and steadied as an item's is.
+/// read, graded and steadied as an item's is, or its picture.
 struct Layer<'a> {
     req: &'a OverlayRequest,
     /// The frames it lies over, `from` to `to` (not included): those whose time is within it, none past the
@@ -198,8 +257,14 @@ struct Layer<'a> {
     open: Option<Open<'a>>,
 }
 
+/// An overlay while it lies over the export: a video's clip being read, or a picture, decoded once.
+enum Open<'a> {
+    Clip(Box<Reading<'a>>),
+    Still(wgpu::Texture),
+}
+
 /// A video overlay's clip as it is read: opened at its first frame, closed after its last.
-struct Open<'a> {
+struct Reading<'a> {
     clip: ClipRequest,
     params: VideoParams,
     size: [u32; 2],
@@ -227,7 +292,8 @@ impl<'a> Layer<'a> {
         self.from <= n && n < self.to
     }
 
-    /// Opened at frame `n`: its clip from the time `n` falls on, cut at its out, read at about the size it shows.
+    /// Opened at frame `n`: a video's clip from the time `n` falls on, cut at its out, read at about the size it
+    /// shows; a picture decoded, at about the size it shows, and kept on the GPU for every frame it lies over.
     fn open(
         &mut self,
         kit: &'a Kit,
@@ -237,14 +303,15 @@ impl<'a> Layer<'a> {
         fill: bool,
     ) -> Result<()> {
         let o = &self.req.overlay;
+        let placed = o.transform();
+        if o.kind == Kind::Picture {
+            let still = still(kit, &self.req.path, &self.req.edit, frame, &placed, fill)
+                .with_context(|| format!("the picture {}", o.key))?;
+            self.open = Some(Open::Still(still));
+            return Ok(());
+        }
         let Some(c) = &self.req.clip else {
-            // TODO(pictures): a picture overlay is a still decoded once (`decode_full`'s JPEG/HEIC/PNG path, to
-            // linear Rec. 2020), developed with its edit if it has one, and held as `last` for every frame it lies
-            // over; the api refuses it until the server can receive pictures.
-            bail!(
-                "overlay {}: pictures over a timeline aren't drawn here yet",
-                o.key
-            );
+            bail!("overlay {}: a video needs its clip", o.key);
         };
         let seconds = n as f64 * f64::from(fps.1) / f64::from(fps.0);
         let clip = ClipRequest {
@@ -256,7 +323,6 @@ impl<'a> Layer<'a> {
                 ..self.req.edit.clone()
             },
         };
-        let placed = o.transform();
         let size = place_size(kit, &clip, frame, &placed, fill)?;
         let developer = Developer::new(
             kit,
@@ -266,7 +332,7 @@ impl<'a> Layer<'a> {
             size,
         )?;
         let reader = FrameReader::open_at(&clip.path, c, &clip.edit, size, fps)?;
-        self.open = Some(Open {
+        self.open = Some(Open::Clip(Box::new(Reading {
             params: params_for(c)?,
             clip,
             size,
@@ -274,13 +340,17 @@ impl<'a> Layer<'a> {
             reader: Some(reader),
             read: 0,
             last: None,
-        });
+        })));
         Ok(())
     }
 
-    /// Its next frame, developed (its last held where the clip falls short of its cut).
+    /// Its next frame, developed (a video's last held where the clip falls short of its cut; a picture, the same
+    /// each frame).
     fn next(&mut self, kit: &Kit, fps: (u32, u32)) -> Result<wgpu::Texture> {
-        let open = self.open.as_mut().expect("opened before it is read");
+        let open = match self.open.as_mut().expect("opened before it is read") {
+            Open::Still(still) => return Ok(still.clone()),
+            Open::Clip(open) => open,
+        };
         if let Some(reader) = &mut open.reader {
             match reader.read_frame()? {
                 Some(raw) => {
@@ -311,7 +381,7 @@ impl<'a> Layer<'a> {
     }
 
     fn close(&mut self) {
-        if let Some(open) = self.open.take()
+        if let Some(Open::Clip(open)) = self.open.take()
             && let Some(r) = open.reader
         {
             r.stop();

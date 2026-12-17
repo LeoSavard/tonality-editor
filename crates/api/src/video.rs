@@ -1037,6 +1037,7 @@ pub mod device {
         }
         // Clips the phone says are films of its takes filed here: each developed here first, in the same job, as an
         // export by id does.
+        let pictures = super::timelines::pictures_of(&app, &body.project).await;
         let missing = body.project.missing(|k| clips.contains_key(k));
         let pending = super::timelines::pending::find(&app, &body.project, &missing);
         if !pending.is_empty() {
@@ -1045,6 +1046,7 @@ pub mod device {
                 body.project,
                 clips,
                 edits,
+                pictures,
                 body.codec,
                 "/api/device/video/jobs",
                 pending,
@@ -1055,6 +1057,7 @@ pub mod device {
             &body.project,
             &clips,
             &edits,
+            &pictures,
             body.codec,
             "/api/device/video/jobs",
         ))
