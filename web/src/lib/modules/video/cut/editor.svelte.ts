@@ -269,6 +269,8 @@ export class Editor {
 	/** `next` shown and kept; `undoable`: the timeline before it goes on the undo stack. */
 	change(next: Timeline | null, undoable = true) {
 		if (!next || !this.timeline || next === this.timeline) return;
+		// A drag that never said it ended: what it showed is where this change starts from.
+		this.base = null;
 		if (undoable) {
 			this.undoStack = [...this.undoStack.slice(-99), $state.snapshot(this.timeline) as Timeline];
 			this.redoStack = [];

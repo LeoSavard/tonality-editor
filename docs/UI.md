@@ -146,8 +146,29 @@ owner's call, and until then neither side changes to match the other.
     still while trimming or scrubbing zooms in about the edge or the playhead, and the zoom goes back half a second
     after letting go (the owner, 2026-12-16).
 
-  The web has the storyline as a list, a strip of the clips, and the separated sound in lanes below
-  (`routes/videos/timelines/[id]`). **Open 6:** how far the web goes towards the phone's tracks layout.
+  The web follows it since 2026-12-17 (the next entry).
+- **The timeline page agrees with the phone's** (the owner, 2026-12-17: "make the web app and the phone app agree on
+  style and usability for the video editing module. Use the phone's design as reference since it has gotten the most
+  testing"). Web: `routes/videos/timelines/[id]`, `modules/video/cut/`; ios: `VideoEditor.swift`,
+  `TimelineTracks.swift`, `WaitingArea.swift`, `TitleEditor.swift`, `TimelineSettingsView.swift`.
+  - **The same:** the layout and its order, never scrolling (the bar with the gear and ⋯ (Rename, Exports, Delete);
+    the picture with no controls, a tap playing; Undo, Redo, the time, Play, History, Export; one status line; the
+    tools: +, Edit clip, then Transform, cut at the playhead, separate the sound, remove, waiting for something
+    chosen; the timing row (Speed, Fade in, Fade out) or the Transform row; the waiting area; the timeline). The
+    words ("Changed on another device too: choose what to keep", "Hold one and drag it onto the timeline", "Put in the
+    storyline"), the menus' choices (speeds 0.25× to 4×, fades None to 2 s), the time as "0:06.50 / 0:26.37", and the
+    model's operations, ported with the phone's CutTests (`cut/model.ts`, `scripts/cut.test.mjs`). The chosen clip's
+    yellow is the `warning` token (#F1C21B, the phone's trim colour).
+  - **The web's own way:** a mouse and keys besides touch (a drag on the background scrubs, a block moves after 4 px
+    without a hold, ⇧-click adds to those chosen; space, ← →, ⇧← ⇧→, Delete, ⌘Z, ⇧⌘Z, Escape). On a phone on its side
+    or a tablet the picture is on the left with the rows beside it; on a desktop the rows go under it and the timeline
+    is taller. The + menu has Text, Import from your server (the web's clip browser) and Import from takes; the
+    phone's Import from Photos and Import from Files have none here (this server takes no film or picture from the
+    browser). A waiting piece also goes on the timeline by a click (Put in the storyline, Put over it at the
+    playhead), which the phone offers to VoiceOver. History is the web's version tree, each version's actions under
+    its row. Settings has what the server reads (the frame, the rate, fit or fill) and the web's codec choice (AV1 or
+    HEVC) in place of the phone's colour, codec and sound settings. Exports lists the films exported from that
+    browser. Edit clip opens the clip's own page (its grade, sound and angle).
 - **Clip geometry** (the owner, 2026-12-16). Position, size, rotation and crop belong to each use of a clip in a
   timeline, not to the clip's own edit: an item's `transform` (`{ x, y, scale, rotation, crop: { left, top, right,
   bottom } }`, left out where it moves nothing; VIDEO.md, "Timelines"). Overlays (videos, pictures, titles) will go on
@@ -155,7 +176,7 @@ owner's call, and until then neither side changes to match the other.
   to choose every clip of a lane the box covers. The transform comes first, then overlays; the phone first, the
   server's export and the web after (the phone proposes the overlays' timeline format before writing it). History's
   words: "Clip 2 placed", "Clip 2 cropped", "Clip 2 reset in the frame"; a clash on it reads "Where clip 2 sits in
-  the frame". The web's timeline page shows each picture where its transform puts it; editing it there is to come.
+  the frame". The web's timeline page shows each picture where its transform puts it, and places it with the Transform tool.
   ios: `Cut/Transform.swift`, `App/Tonalite/TransformOverlay.swift`.
 - **Overlays** (the owner, 2026-12-16; the phone's, tonalite-ios 803a24d). Videos and pictures over the storyline on
   free lanes, each keeping its own time when the storyline's clips move: lane 0 just above the storyline, a higher
@@ -171,9 +192,8 @@ owner's call, and until then neither side changes to match the other.
   selection (hold a blank space and drag: every clip, overlay and sound the box covers, the timeline scrolling at its
   ends; the bin removes them all, holding one moves the overlays and sounds among them together). History's words:
   "Overlay added", "N overlays added", "Overlay removed", "Overlay moved", "Overlay trimmed", "Overlay placed",
-  "Overlay’s opacity"; two devices' changes put together overlay by overlay (`overlays/<id>/<field>`). The web shows
-  the lanes, highest at the top, and the videos over the storyline in its viewer; laying and moving them there is to
-  come. ios: `Cut/Overlay.swift`, `Export/StorylineComposition.swift`.
+  "Overlay’s opacity"; two devices' changes put together overlay by overlay (`overlays/<id>/<field>`). The web lays,
+  moves, trims and removes them on its timeline as the phone does ("The timeline page agrees with the phone's"). ios: `Cut/Overlay.swift`, `Export/StorylineComposition.swift`.
 - **Titles** (the owner, 2026-12-16: ready-made styles first, then plain text, each style an object moved on the
   canvas; the phone's, tonalite-ios 3437bb1). An overlay of `kind: "title"`, its `key` `title` (no clip's, never
   missing), with `title: { text, style, size, colour, box, bold, align }`: `text` its words (`\n` between lines);
@@ -264,6 +284,6 @@ owner's call, and until then neither side changes to match the other.
    History").
 4. *Refine edges* comes to the phone.
 5. The web's clip tags become one compact row of menus.
-6. How far the web's timeline page goes towards the phone's tracks.
+6. Settled 2026-12-17: the web's timeline page follows the phone's ("The timeline page agrees with the phone's").
 7. The web shows a missing clip as "On <device>: <name>", with the phone's instructions.
 8. The web's Off and None buttons follow the second-tap rule (see "A second tap turns it off").

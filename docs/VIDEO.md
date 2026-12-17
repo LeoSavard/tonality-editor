@@ -250,7 +250,7 @@ timeline, just for the audio"), as the phone writes it in its project:
   `from`), written back as they came.
 - Kept as they come by `GET`/`PUT` and the versions, checked as items are (a clip the server has, cut within it), and
   rendered by an export: the storyline's sound with a separated item silent, each separated sound mixed in where it is
-  laid (`timeline::sound_args`, `Laid`). The web's timeline page shows them: an item whose sound was separated says so and plays silent in its viewer, and under the storyline, *Sound* draws each separated sound on lanes along the timeline (stacked where they overlap, as the phone stacks them) and lists where it is laid, what of its clip it plays, and its clip's level. The preview there doesn't play them; the export does. The page doesn't change them yet.
+  laid (`timeline::sound_args`, `Laid`). The web's timeline page separates a clip's sound and brings it back as the phone does, and draws each sound apart in the rows under the storyline (stacked where they overlap), trimmed, moved and removed there ("The pages", *A timeline*).
   `timeline`'s `separated_sound_is_mixed_where_it_is_laid` hears silence before a sound is laid and the sound after,
   on past the storyline's end to the sound's own, the whole as long as the timeline.
 
@@ -1029,10 +1029,38 @@ grade can also be a **Paste look** (a look copied in the photo editor, its secti
 default edit where it has none) or a **preset**, applied as it is chosen; **As it came** takes it off. On a wide
 screen (from 1280 px) the player takes the room, as tall as the screen allows, and the tools sit in a column beside it.
 
-**A timeline** (`video-editor`): the phone's page in the web's kit: the viewer, the storyline, Set in and Set out,
-Earlier, Remove, Later, Add a clip, Export, the exports. A storyline row is also dragged to its place by its grip, by
-touch or mouse, or moved a place by the grip's arrow keys. On a wide screen the viewer takes the room and the
-storyline and the tools sit beside it.
+**A timeline** (`video-editor`): the phone's page (`VideoEditor.swift`, the owner's layout of 2026-12-16) in the web's
+kit, agreeing with it in its layout, order, words and icons (the owner, 2026-12-17: "Use the phone's design as
+reference"; UI.md, "The timeline page agrees with the phone's"). It never scrolls; from the top:
+- **The bar:** back, the timeline's name, the gear (Timeline settings) and ⋯ (Rename, Exports, Delete this timeline).
+- **The picture**, in the timeline's own shape, as large as the rows leave it, with no controls: a click or tap plays or
+  pauses (`cut/Viewer.svelte`).
+- **The transport:** Undo, Redo, the time ("0:06.50 / 0:26.37"), Play, History and Export (its progress in its place
+  while it runs).
+- **One status line:** where the timeline stands ("0:26.37 · 3840 × 2160 · 60 fps"), Saving…, an export's stage and
+  share, another device's change merged ("Also changed on another device: those changes were added to this one.") or
+  kept apart ("Changed on another device too: choose what to keep", opening History, which says what clashed).
+- **The tools:** + (Text, Import from your server, Import from takes), Edit clip (the chosen clip's own page, or a
+  title's words and look); then Transform, Cut the clip at the playhead, Separate the clip's sound (or bring it back),
+  Remove: each acts on what is chosen, and waits for it.
+- **The timing row**, while something is chosen: Speed (a clip's: 0.25× to 4×), Fade in, Fade out, each a menu; the
+  Transform row instead while that tool is on (`cut/TransformRow.svelte`).
+- **The waiting area**, while something waits: what the + menu chose, each piece dragged onto the timeline (held first
+  on a touch screen), or clicked to go into the storyline or over it at the playhead.
+- **The timeline** (`cut/Tracks.svelte`): the lanes over the storyline, the storyline, the lanes under it and the sounds
+  apart, under a playhead fixed in the middle; the full width at the bottom, taller on a big screen.
+
+On a phone on its side or a tablet the picture sits on the left with the rows beside it; on a desktop (from 1024 px)
+the rows go under the picture. With a mouse and keys: a drag on the timeline's background scrubs, a scroll across
+scrubs and up and down scrolls the rows, ⌘ or Ctrl with the wheel (or a pinch) zooms; a click chooses and ⇧-click adds
+to those chosen; space plays and pauses, ← and → step a frame (with ⇧, a second), Delete removes what is chosen, ⌘Z
+and ⇧⌘Z undo and redo, Escape lets go. Every change is applied with the phone's operations (`cut/model.ts`, its
+CutTests in `scripts/cut.test.mjs`): shown live while a bracket or a block is dragged, kept when it is let go, as one
+step of undo and one version. Import from your server opens where it was last left for the timeline; the phone's
+Import from Photos and Files have no web counterpart (this server takes no film or picture from the browser), and a
+picture can't be brought in from the web. The settings are those this server reads: the frame (the phone's shapes and
+long edges, or a custom size), the frame rate, how a clip of another shape meets the frame (`fill`), and the export's
+codec (this device's choice). Exports lists the films exported from this device, each played or downloaded.
 
 ## The order
 
