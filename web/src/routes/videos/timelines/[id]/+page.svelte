@@ -362,10 +362,12 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	/** Where the item's picture sits in the frame (its `transform`), and whether the timeline fills the frame. */
 	const where = $derived(tl.placed(item?.transform));
 	const fills = $derived(!!timeline?.fill);
+	/** A fraction as a percentage, to a thousandth. */
+	const pc = (v: number) => Math.round(v * 100000) / 1000;
 	/** The viewer's width, in pixels: a move is a fraction of the frame's. */
 	let viewerWidth = $state(0);
 	const placement = $derived(
-		`transform: translate(-50%, -50%) translate(${where.x * viewerWidth}px, ${(where.y * viewerWidth) / frameAspect}px) rotate(${where.rotation}deg) scale(${where.scale}); clip-path: inset(${where.crop.top * 100}% ${where.crop.right * 100}% ${where.crop.bottom * 100}% ${where.crop.left * 100}%)`
+		`transform: translate(-50%, -50%) translate(${where.x * viewerWidth}px, ${(where.y * viewerWidth) / frameAspect}px) rotate(${where.rotation}deg) scale(${where.scale}); clip-path: inset(${pc(where.crop.top)}% ${pc(where.crop.right)}% ${pc(where.crop.bottom)}% ${pc(where.crop.left)}%)`
 	);
 	const ready = $derived(!!item && previews[item.key]?.state === 'ready');
 	/** Turns of the playing preview, which may be upright already (Immich's encode). */
