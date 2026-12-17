@@ -77,7 +77,9 @@ try {
 	await open(photos[0]);
 	await openSection('History');
 	await page.getByRole('button', { name: 'Save as preset…' }).click();
-	await page.locator('#preset-name').fill('Smoke bright');
+	// The field opens focused, so typing names the preset (docs/UX-REVIEW-2.md, A4).
+	await page.keyboard.type('Smoke bright');
+	check((await page.locator('#preset-name').inputValue()) === 'Smoke bright', 'the name field is ready to type in');
 	for (const box of await page.getByRole('checkbox').all()) if (await box.isChecked()) await box.uncheck();
 	await page.getByRole('checkbox', { name: 'Light' }).check();
 	await page.getByRole('button', { name: 'Save preset' }).click();

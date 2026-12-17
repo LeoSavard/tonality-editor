@@ -5,11 +5,18 @@
 
 export type CameraInfo = { make?: string; model?: string; iso: number; shutterS: number; aperture: number };
 
-const shutter = (s: number) => (s >= 1 ? `${s}s` : `1/${Math.round(1 / s)}`);
+/** Whole numbers from 10 up, one decimal below, and no ".0": 2.5, 8, 13. */
+const short = (v: number) => (v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10));
+
+/** A shutter time as cameras show it: 1/250, or 2.5s from a second up. */
+const shutter = (s: number) => (s >= 1 ? `${short(s)}s` : `1/${Math.round(1 / s)}`);
+
+/** An f-number as photographers write it, not as the file stores it: f/2.8 for 2.7988281, f/1.8 for 1.78, f/11. */
+export const fNumber = (n: number) => `f/${short(n)}`;
 
 /** The camera line, skipping whatever this file didn't record — plenty of JPEGs carry almost no EXIF. */
 export const cameraLine = (info: CameraInfo): string =>
-	[[info.make, info.model].filter(Boolean).join(' '), info.iso > 0 && `ISO ${info.iso}`, info.shutterS > 0 && shutter(info.shutterS), info.aperture > 0 && `f/${info.aperture}`]
+	[[info.make, info.model].filter(Boolean).join(' '), info.iso > 0 && `ISO ${info.iso}`, info.shutterS > 0 && shutter(info.shutterS), info.aperture > 0 && fNumber(info.aperture)]
 		.filter(Boolean)
 		.join(' · ');
 

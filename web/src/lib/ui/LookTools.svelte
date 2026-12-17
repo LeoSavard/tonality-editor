@@ -7,6 +7,7 @@ onto another photo, and kept as presets — applied here, exported as files, imp
 	import * as presets from '$lib/state/presets';
 	import type { Preset } from '$lib/state/presets';
 	import type { EditParams } from '$lib/types';
+	import { selectName } from '$lib/ui/kit/select';
 
 	let {
 		edit,
@@ -132,7 +133,7 @@ onto another photo, and kept as presets — applied here, exported as files, imp
 	</div>
 	{#if choosing === 'save'}
 		<label class="sr-only" for="preset-name">Preset name</label>
-		<input id="preset-name" class="rounded-md bg-raised px-2 py-1 text-fg" placeholder="Name" bind:value={name} />
+		<input id="preset-name" class="rounded-md bg-raised px-2 py-1 text-fg" placeholder="Name" bind:value={name} {@attach selectName} />
 		{@render chooser()}
 		<div class="flex gap-1.5">
 			<button type="button" class={pill} disabled={!chosen.length || !name.trim()} onclick={save}>Save preset</button>

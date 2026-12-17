@@ -125,6 +125,17 @@ try {
 	check(await sheet.getByText('Current', { exact: true }).isVisible(), 'History names each version by what changed, the current one marked');
 	await sheet.getByText('Clips moved').first().click();
 	check(await sheet.getByRole('button', { name: 'Name…' }).isVisible(), 'a version chosen offers its menu');
+	// Named, then renamed: the field opens with the old name selected, so typing replaces it (UX-REVIEW-2, A4).
+	const labels = async () => (await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json()).nodes.map((n) => n.label).filter(Boolean);
+	await sheet.getByRole('button', { name: 'Name…' }).click();
+	await page.keyboard.type('Smoke A');
+	await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+	await sheet.getByRole('button', { name: 'Rename…' }).waitFor({ timeout: 15000 });
+	await sheet.getByRole('button', { name: 'Rename…' }).click();
+	await page.keyboard.type('Smoke B');
+	await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+	await sheet.getByText('Smoke B').first().waitFor({ timeout: 15000 });
+	check((await labels()).includes('Smoke B') && !(await labels()).some((l) => l.includes('Smoke ASmoke')), 'renaming a version replaces its name');
 	await page.keyboard.press('Escape');
 	// Saved elsewhere (another tab, the phone): the page hears it and shows it, then the name goes back.
 	await wait(500);

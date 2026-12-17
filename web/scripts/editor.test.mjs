@@ -7,7 +7,7 @@ import { FIT, insideQuad, placeOnCanvas, zoomAround, MAX_ZOOM } from '../src/lib
 import { actionFor, SHORTCUTS } from '../src/lib/editor/keys.ts';
 import { saveStatus, retryDelay, mayKeepAlive } from '../src/lib/editor/save-status.ts';
 import { chooseSource } from '../src/lib/editor/retouch.ts';
-import { cameraLine, histogramFromHeader, middleEllipsis } from '../src/lib/editor/photo-info.ts';
+import { cameraLine, fNumber, histogramFromHeader, middleEllipsis } from '../src/lib/editor/photo-info.ts';
 import { GROUPS, TOOLS, groupOf, subtitle, toolById } from '../src/lib/editor/catalog.ts';
 import { sentence } from '../src/lib/errors.ts';
 import { tiles, bandThresholds, BAND_NOISE, CHROMA_NOISE, TILE, MARGIN } from '../src/lib/gpu/denoise-plan.ts';
@@ -128,6 +128,13 @@ test('a heal takes from the place most like the target, inside the picture', () 
 test('the camera line skips what the file didn’t record', () => {
 	assert.equal(cameraLine({ make: 'Nikon', model: 'D5', iso: 800, shutterS: 1 / 250, aperture: 2.8 }), 'Nikon D5 · ISO 800 · 1/250 · f/2.8');
 	assert.equal(cameraLine({ iso: 0, shutterS: 0, aperture: 0 }), '');
+	// As the file stores them (an iPhone's 2.7988281 and 1.78), written as photographers write them.
+	assert.equal(cameraLine({ make: 'Apple', model: 'iPhone', iso: 125, shutterS: 1 / 121, aperture: 2.7988281 }), 'Apple iPhone · ISO 125 · 1/121 · f/2.8');
+	assert.equal(fNumber(1.78), 'f/1.8');
+	assert.equal(fNumber(4), 'f/4');
+	assert.equal(fNumber(11.3137), 'f/11');
+	assert.equal(cameraLine({ iso: 100, shutterS: 2.5, aperture: 0 }), 'ISO 100 · 2.5s');
+	assert.equal(cameraLine({ iso: 100, shutterS: 1.3333333, aperture: 0 }), 'ISO 100 · 1.3s');
 });
 
 test('a long file name keeps its start and its extension', () => {

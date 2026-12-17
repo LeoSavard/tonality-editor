@@ -55,7 +55,9 @@ try {
 	await setExposure(0.5);
 	await openHistory();
 	await page.getByRole('button', { name: 'New virtual copy' }).click();
-	await page.locator('#copy-name').fill('Mono');
+	// The field opens with its suggested name selected, so typing replaces it (docs/UX-REVIEW-2.md, A4).
+	await page.keyboard.type('Mono');
+	check((await page.locator('#copy-name').inputValue()) === 'Mono', 'the name typed replaces the suggested one');
 	await Promise.all([page.waitForURL(/\/edit\/[0-9a-f]{40}~c[0-9a-f]{6}$/, { timeout: 30000 }), page.getByRole('button', { name: 'Make it' }).click()]);
 	await ready();
 	const copyKey = page.url().split('/edit/')[1];

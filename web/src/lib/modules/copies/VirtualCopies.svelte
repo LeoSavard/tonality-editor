@@ -6,6 +6,7 @@ here; a new copy starts from the version on screen. Moving between them reloads 
 around one key. -->
 <script lang="ts">
 	import type { VirtualCopy } from '$lib/state/edit-session.svelte';
+	import { selectNameWhen } from '$lib/ui/kit/select';
 
 	let {
 		photoKey,
@@ -51,7 +52,7 @@ around one key. -->
 	{#if naming}
 		<form class="flex gap-1.5" onsubmit={submit}>
 			<label class="sr-only" for="copy-name">Name</label>
-			<input id="copy-name" class="min-w-0 flex-1 rounded-md bg-raised px-2 py-1 text-fg" bind:value={name} />
+			<input id="copy-name" class="min-w-0 flex-1 rounded-md bg-raised px-2 py-1 text-fg" bind:value={name} {@attach (el) => selectNameWhen(el, naming)} />
 			<button type="submit" class={pill} disabled={!name.trim()}>{naming === 'new' ? 'Make it' : 'Rename'}</button>
 		</form>
 	{/if}

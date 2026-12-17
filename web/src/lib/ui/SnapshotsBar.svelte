@@ -5,6 +5,7 @@ to set beside the edit in the split view. A snapshot is a labelled version in th
 the sidecar with everything else and is never folded into a later step. -->
 <script lang="ts">
 	import type { HistoryState } from '$lib/types';
+	import { selectName } from '$lib/ui/kit/select';
 
 	let { history, readOnly, ontake, onopen, onsplit }: { history: HistoryState | null; readOnly: boolean; ontake: (name: string) => Promise<boolean>; onopen: (id: string) => void; onsplit: (id: string) => void } = $props();
 
@@ -31,7 +32,7 @@ the sidecar with everything else and is never folded into a later step. -->
 	{#if naming}
 		<form class="flex gap-1.5" onsubmit={(e) => { e.preventDefault(); take(); }}>
 			<label class="sr-only" for="snapshot-name">Snapshot name</label>
-			<input id="snapshot-name" class="min-w-0 flex-1 rounded-md bg-raised px-2 py-1 text-fg" bind:value={name} />
+			<input id="snapshot-name" class="min-w-0 flex-1 rounded-md bg-raised px-2 py-1 text-fg" bind:value={name} {@attach selectName} />
 			<button type="submit" class={pill} disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Keep'}</button>
 		</form>
 	{/if}
