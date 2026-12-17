@@ -72,7 +72,7 @@ owner's call, and until then neither side changes to match the other.
 
 ### Versions and History
 
-- **Photos, the web:** History lists the versions first. A version's actions open under its row: *Open*,
+- **Photos, the web on a computer:** History lists the versions first. A version's actions open under its row: *Open*,
   *Compare*, *Use its …* (a section of it) and *Delete later versions…* (a system confirmation: "This cannot be
   undone."); a double tap on a row opens it. *Back to original* is beside the count. Hold the photo to see a
   version. Under the versions, snapshots (*Take snapshot*, taken at once as "Snapshot N", then *Open*, *Side by
@@ -80,13 +80,27 @@ owner's call, and until then neither side changes to match the other.
   *Import…*, *Export*) have bars of their own. While a look is copied, *Paste* is also beside Undo in the top bar,
   and ⌘V / Ctrl+V pastes it. `HistoryPanel.svelte`, `VersionTree.svelte`, `SnapshotsBar.svelte`,
   `LookTools.svelte`.
+- **Photos, the web on a phone** (the owner's calls of 2026-12-17, below): the phone's History. A tap opens a
+  version; its ⋯, or a long press on its row (half a second, the finger still), opens its menu, nothing opening under
+  the row. The menu is the phone's, in its order and words: *Open*, *Compare* (*Stop comparing*), *Side by side*;
+  *Take snapshot…* (the current version, unnamed: "Take a snapshot", a name to keep, "Snapshot N" to start with) or
+  *Name…*/*Rename…* ("Name this version"); *Copy look…* and *Save as preset…* (the sections to tick, and a preset's
+  name); *New virtual copy…* ("New virtual copy", a name, "Copy N" to start with, made from that version); *Use a
+  section of it*, its sections opening in place; *Delete later versions…* ("Delete the later versions?", naming the
+  copies and snapshots that go with them). A named version reads "Snapshot" in the tree, and the snapshot bar and *New
+  virtual copy* give way to the menu; the copies are listed once there are any, with *Rename* and *Remove*. The look
+  bar (*Copy*, *Paste*, the presets) and *Back to original* stay as on a computer. Whether the web is on a phone is
+  the editor's layout (`$lib/ui/kit/phone`: narrower than 1024 px, or lower than 501 px), the menu `kit/ActionMenu`, the
+  questions `kit/Ask`.
 - **Photos, the phone** (the owner, 2026-12-16): each version has a menu, from its ⋯ or a press and hold. The menu
   has *Open*, *Compare*, *Side by side*, *Take snapshot…* (on the current version) or *Name…*/*Rename…*, *Copy
   look…*, *Save as preset…*, *New virtual copy…*, *Use a section of it* and *Delete later versions…*. The header
   keeps the count, *Paste* once a look is copied, and a ⋯ menu for presets and *Back to original*. A snapshot is a
   named version in the tree, marked "Snapshot"; there is no separate list. *Compare* replaced the press and hold.
   ios: `HistoryPanel.swift`; PORT.md rows HistoryPanel, SnapshotsBar, LookTools.
-- **Open 1:** whether the web takes up the phone's version menu and folds its snapshots and look bars into it.
+- **Open 1:** settled on a phone (the owner, 2026-12-17): the web on a phone takes up the phone's version menu, and
+  its snapshots and new copies come from it. Still open: whether the look bar folds into the header's ⋯, as the
+  phone's, and whether the web on a computer takes the menu up too (the owner: it keeps the actions under the row).
 - **Conflicts on a photo's edit:** both show a diff per setting (base, theirs, yours) to resolve, as the server
   answers it. ios: SYNC.md step 7, `ConflictSheet`.
 - **Conflicts on a timeline:** the server answers which settings both changed (the name, the frame, the rate, the
@@ -105,7 +119,10 @@ owner's call, and until then neither side changes to match the other.
   versions itself (ios: `Packages/TonaliteKit/Sources/History/TimelineHistory.swift`, `App/Tonalite/TimelineHistory.swift`);
   the server names its own in the same words (`summary`, `tonality_video::timeline::summary`), which the web shows
   (`routes/videos/timelines/[id]`, `lib/ui/VersionTree.svelte`, the tree the photo's History draws too). The phone
-  keeps its own tree of a timeline's versions; the server's history is the server's.
+  keeps its own tree of a timeline's versions; the server's history is the server's. On a phone the web's sheet is the
+  phone's: a tap opens a version, and its ⋯ or a long press gives the menu, with the phone's questions ("Name this
+  version", "Delete the later versions?"); a version's exports are then in the page's ⋯, *Exports*. On a computer its
+  actions and exports open under the chosen row.
 
 ### Masks
 
@@ -165,8 +182,8 @@ owner's call, and until then neither side changes to match the other.
     is taller. The + menu has Text, Import from your server (the web's clip browser), Import from Files (a film or a
     picture from this computer, also dropped on the page, filed on the server as the phone's imports are) and Import
     from takes; the phone's Import from Photos has none here. A waiting piece also goes on the timeline by a click (Put in the storyline, Put over it at the
-    playhead), which the phone offers to VoiceOver. History is the web's version tree, each version's actions under
-    its row. Settings has what the server reads (the frame, the rate, fit or fill) and the web's codec choice (AV1 or
+    playhead), which the phone offers to VoiceOver. History is the web's version tree; on a computer each version's
+    actions open under its row, on a phone they are its ⋯ menu, as the phone's. Settings has what the server reads (the frame, the rate, fit or fill) and the web's codec choice (AV1 or
     HEVC) in place of the phone's colour, codec and sound settings. Edit clip opens the clip's own page (its grade, sound and angle).
 - **A timeline's exports, in its history** (the owner, 2026-12-17: "The server should keep a list of a timeline's
   exports in history"). The server keeps each export with the timeline's versions (VIDEO.md, "A timeline's exports"):
@@ -296,7 +313,8 @@ owner's call, and until then neither side changes to match the other.
 
 ## Open, for the owner
 
-1. The web's History takes up the phone's version menu, folding in snapshots and looks.
+1. Settled on a phone 2026-12-17: the web's History there takes up the phone's version menu, its snapshots and new
+   copies with it ("Versions and History"). Still open: the look bar folded into the header's ⋯, as the phone's.
 2. Timeline conflicts on the web ask per setting, as on the phone.
 3. Settled 2026-12-16: timeline versions are named by what changed, in the phone's words, on both ("A timeline's
    History").

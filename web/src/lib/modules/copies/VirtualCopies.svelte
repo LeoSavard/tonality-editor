@@ -3,7 +3,8 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 Virtual copies (DESIGN.md §15, "Virtual copies"): further entries for this photo — two deliverable looks from one
 file — each with its own edit and history, kept in the photo's own sidecar. The photo and its copies are listed
 here; a new copy starts from the version on screen, named "Copy N" on the first tap (Rename is beside it after).
-Moving between them reloads the page: the editor is built around one key. -->
+Moving between them reloads the page: the editor is built around one key. On a phone a copy is made from a version's
+menu in History instead (`offerNew` off), as in the phone app, and this lists the copies once there are any. -->
 <script lang="ts">
 	import type { VirtualCopy } from '$lib/state/edit-session.svelte';
 	import { selectNameWhen } from '$lib/ui/kit/select';
@@ -16,7 +17,8 @@ Moving between them reloads the page: the editor is built around one key. -->
 		readOnly,
 		onnew,
 		onrename,
-		onremove
+		onremove,
+		offerNew = true
 	}: {
 		photoKey: string;
 		fileName: string;
@@ -27,6 +29,8 @@ Moving between them reloads the page: the editor is built around one key. -->
 		onnew: (name: string) => Promise<void>;
 		onrename: (id: string, name: string) => void;
 		onremove: (id: string) => void;
+		/** New virtual copy, in one tap; off on a phone, where History's version menu makes one. */
+		offerNew?: boolean;
 	} = $props();
 
 	/** The copy being renamed. */
@@ -57,10 +61,12 @@ Moving between them reloads the page: the editor is built around one key. -->
 </script>
 
 <div class="mb-3 grid gap-1.5 text-xs">
-	<div class="flex flex-wrap items-center gap-1.5">
-		<span class="text-fg-2">Virtual copies</span>
-		<button type="button" class={pill} disabled={readOnly || making} onclick={make}>{making ? 'Making…' : 'New virtual copy'}</button>
-	</div>
+	{#if offerNew || copies.length}
+		<div class="flex flex-wrap items-center gap-1.5">
+			<span class="text-fg-2">Virtual copies</span>
+			{#if offerNew}<button type="button" class={pill} disabled={readOnly || making} onclick={make}>{making ? 'Making…' : 'New virtual copy'}</button>{/if}
+		</div>
+	{/if}
 	{#if naming}
 		<form class="flex gap-1.5" onsubmit={submit}>
 			<label class="sr-only" for="copy-name">Name</label>

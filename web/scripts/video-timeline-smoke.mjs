@@ -133,15 +133,17 @@ try {
 	const sheet = page.getByRole('dialog', { name: 'History' });
 	await sheet.getByText('Clip 2 cut in two').first().waitFor({ timeout: 15000 });
 	check(await sheet.getByText('Current', { exact: true }).isVisible(), 'History names each version by what changed, the current one marked');
-	await sheet.getByText('Clip 2 cut in two').first().click();
-	check(await sheet.getByRole('button', { name: 'Name…' }).isVisible(), 'a version chosen offers its menu');
+	// On a phone a version's menu is its ⋯ (or a long press on its row), as in the phone app.
+	await sheet.getByRole('button', { name: 'What to do with Clip 2 cut in two' }).first().click();
+	check(await sheet.getByRole('menuitem', { name: 'Name…' }).isVisible(), 'a version chosen offers its menu');
 	// Named, then renamed: the field opens with the old name selected, so typing replaces it (UX-REVIEW-2, A4).
 	const labels = async () => (await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json()).nodes.map((n) => n.label).filter(Boolean);
-	await sheet.getByRole('button', { name: 'Name…' }).click();
+	await sheet.getByRole('menuitem', { name: 'Name…' }).click();
 	await page.keyboard.type('Smoke A');
 	await sheet.getByRole('button', { name: 'Save', exact: true }).click();
-	await sheet.getByRole('button', { name: 'Rename…' }).waitFor({ timeout: 15000 });
-	await sheet.getByRole('button', { name: 'Rename…' }).click();
+	await sheet.getByRole('button', { name: 'What to do with Smoke A' }).waitFor({ timeout: 15000 });
+	await sheet.getByRole('button', { name: 'What to do with Smoke A' }).click();
+	await sheet.getByRole('menuitem', { name: 'Rename…' }).click();
 	await page.keyboard.type('Smoke B');
 	await sheet.getByRole('button', { name: 'Save', exact: true }).click();
 	await sheet.getByText('Smoke B').first().waitFor({ timeout: 15000 });

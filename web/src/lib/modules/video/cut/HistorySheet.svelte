@@ -4,12 +4,17 @@ A timeline's History (docs/UI.md, "A timeline's History"), as the phone's `Timel
 tree, each version named by what changed ("Clip 2 trimmed"), else by its own name; versions from another device say
 so, and so do those exported from ("Exported"). A version chosen opens, under its row, its exports ("Exported · AV1 ·
 0:26", Play and Download while the server has the film) and its actions: Open, Name… (Rename…) and Delete later versions… (asked first: it
-can't be undone). Where the last save was kept apart from another device's, the sheet says what clashed. -->
+can't be undone). Where the last save was kept apart from another device's, the sheet says what clashed. On a phone it
+is the phone's sheet (docs/UI.md, "The owner's calls of 2026-12-17 on History"): a tap opens a version, and its ⋯ or a
+long press gives its menu (Open, Name… or Rename…, Delete later versions…), each asking as the phone's does; a version's
+exports are in the page's ⋯, Exports. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Sheet from '$lib/ui/kit/Sheet.svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
 	import VersionTree from '$lib/ui/VersionTree.svelte';
+	import Ask from '$lib/ui/kit/Ask.svelte';
+	import type { MenuEntry } from '$lib/ui/kit/ActionMenu.svelte';
 	import ExportLine from './ExportLine.svelte';
 	import * as tl from '../timeline';
 	import type { Editor } from './editor.svelte';
@@ -19,6 +24,8 @@ can't be undone). Where the last save was kept apart from another device's, the 
 	let chosen = $state<string | null>(null);
 	let naming = $state<{ id: string; label: string } | null>(null);
 	let deleting = $state(false);
+	/** What a phone's menu entry asks, of which version. */
+	let asking = $state<{ what: 'name' | 'delete'; node: tl.Version } | null>(null);
 
 	onMount(() => {
 		editor.loadVersions();
@@ -60,6 +67,16 @@ can't be undone). Where the last save was kept apart from another device's, the 
 			}
 		return n;
 	}
+	/** A version's menu on a phone, in the phone app's order and words. */
+	function menu(v: tl.Version): MenuEntry[] {
+		const current = v.id === editor.versions?.head;
+		return [
+			{ label: 'Open', disabled: current, onclick: () => editor.openVersion(v.id) },
+			{ label: v.label ? 'Rename…' : 'Name…', onclick: () => (asking = { what: 'name', node: v }) },
+			{ label: 'Delete later versions…', danger: true, disabled: later(v.id) === 0, onclick: () => (asking = { what: 'delete', node: v }) }
+		];
+	}
+
 	async function nameIt() {
 		if (!naming) return;
 		await editor.nameVersion(naming.id, naming.label);
@@ -81,6 +98,8 @@ can't be undone). Where the last save was kept apart from another device's, the 
 				nodes={versions.nodes}
 				head={versions.head}
 				selected={chosen}
+				{menu}
+				menuLabel={(v) => `What to do with ${title(v)}`}
 				onopen={(id) => id !== versions.head && editor.openVersion(id)}
 				onselect={(id) => {
 					chosen = id;
@@ -141,5 +160,20 @@ can't be undone). Where the last save was kept apart from another device's, the 
 				{/snippet}
 			</VersionTree>
 		</div>
+		{#if asking?.what === 'name'}
+			{@const v = asking.node}
+			<Ask title="Name this version" field={{ label: 'Name', value: v.label ?? '' }} confirm="Save" onconfirm={(name) => (editor.nameVersion(v.id, name), (asking = null))} oncancel={() => (asking = null)} />
+		{:else if asking?.what === 'delete'}
+			{@const v = asking.node}
+			{@const after = later(v.id)}
+			<Ask
+				title="Delete the later versions?"
+				message="Every version after this one goes, on every branch, and this one opens. It can't be undone."
+				confirm="Delete {after === 1 ? '1 version' : `${after} versions`}"
+				danger
+				onconfirm={() => (editor.deleteLater(v.id), (asking = null))}
+				oncancel={() => (asking = null)}
+			/>
+		{/if}
 	{/if}
 </Sheet>

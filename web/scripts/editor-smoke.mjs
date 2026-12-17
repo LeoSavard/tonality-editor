@@ -293,8 +293,10 @@ try {
 		const savedNode = history.nodes.filter((n) => n.kind === 'save').at(-1);
 		const row = await visible(page.getByRole('button', { name: /Exposure \+0\.50 EV/ }));
 		if (!row) throw new Error('no history row for the saved version');
-		// A double tap on a row opens that version (its actions, Open among them, open under it on one tap).
-		await row.dblclick();
+		// On a computer a double tap on a row opens that version (its actions, Open among them, open under it on one
+		// tap); on a phone a tap opens it, as in the phone app (its actions are in its ⋯ menu).
+		if (narrow) await row.click();
+		else await row.dblclick();
 		const now = await headBecomes(savedNode.id);
 		versions.reopened = canonical(now.edit) === canonical(savedNode.edit);
 		versions.reopenedShown = await shownExposure('0.5');

@@ -453,13 +453,13 @@ export class EditSession {
 
 	/**
 	 * A new virtual copy of the photo, starting from the version on screen — saved first, so nothing unsaved is
-	 * left behind — named `name`. Its key, `<photo key>~<id>`, or null when it couldn't be made.
+	 * left behind — or from version `from`, named `name`. Its key, `<photo key>~<id>`, or null when it couldn't be made.
 	 */
-	async newCopy(photoKey: string, name: string): Promise<string | null> {
+	async newCopy(photoKey: string, name: string, from?: string): Promise<string | null> {
 		if (!this.readOnly) await this.commit();
 		if (this.dirty) return null;
 		try {
-			const state: EditState = await (await api(`/api/assets/${photoKey}/copies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, from: this.head }) })).json();
+			const state: EditState = await (await api(`/api/assets/${photoKey}/copies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, from: from ?? this.head }) })).json();
 			this.copies = state.copies ?? [];
 			const made = this.copies.at(-1);
 			return made ? `${photoKey}~${made.id}` : null;
