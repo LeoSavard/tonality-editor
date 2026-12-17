@@ -8,6 +8,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 <script lang="ts">
 	import type { HistoryNode, HistoryState } from '$lib/types';
 	import { describeChanges, PICKS } from '$lib/state/edit-view';
+	import VersionTree from './VersionTree.svelte';
 
 	type Props = {
 		history: HistoryState;
@@ -26,54 +27,11 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 	};
 	let { history, compareId, busy = false, onopen, oncompare, onpick, onlabel, ondelete, copyId = null, offers = () => true }: Props = $props();
 
-	const ROW = 60;
-	const LANE = 14;
-	const DOT = 5;
-	/** The most of the panel's width the lanes may take: past it they draw closer together, so a history with many
-	 *  branches keeps its rows — and Original — readable. */
-	const GRAPH_SHARE = 0.3;
-
-	let panelWidth = $state(320);
-
 	let selected = $state<string | null>(null);
 	let renaming = $state(false);
 	let confirming = $state(false);
 
-	/** Lanes: the current version's ancestry is lane 0; a node's first child continues its lane, the rest branch. */
-	const graph = $derived.by(() => {
-		const nodes = history.nodes;
-		const byId = new Map(nodes.map((n) => [n.id, n]));
-		const order = new Map(nodes.map((n, i) => [n.id, i]));
-		const children = new Map<string, HistoryNode[]>();
-		for (const n of nodes) if (n.parent) children.set(n.parent, [...(children.get(n.parent) ?? []), n]);
-		const current = new Set<string>();
-		for (let at: HistoryNode | undefined = byId.get(history.head); at; at = at.parent ? byId.get(at.parent) : undefined) current.add(at.id);
-
-		const lane = new Map<string, number>();
-		let lanes = 0;
-		const root = nodes.find((n) => !n.parent);
-		const stack: [HistoryNode, number][] = root ? [[root, lanes++]] : [];
-		while (stack.length) {
-			const [n, l] = stack.pop()!;
-			lane.set(n.id, l);
-			const kids = [...(children.get(n.id) ?? [])].sort((a, b) => Number(current.has(b.id)) - Number(current.has(a.id)) || order.get(a.id)! - order.get(b.id)!);
-			kids.forEach((k, i) => stack.push([k, i === 0 ? l : lanes++]));
-		}
-
-		const rows = [...nodes].reverse();
-		const row = new Map(rows.map((n, i) => [n.id, i]));
-		const step = Math.max(2, Math.min(LANE, (panelWidth * GRAPH_SHARE - LANE) / Math.max(lanes - 1, 1)));
-		const x = (l: number) => LANE / 2 + l * step;
-		const y = (r: number) => r * ROW + ROW / 2;
-		const edges = nodes
-			.filter((n) => n.parent && row.has(n.parent))
-			.map((n) => {
-				const [x1, y1, x2, y2] = [x(lane.get(n.id)!), y(row.get(n.id)!), x(lane.get(n.parent!)!), y(row.get(n.parent!)!)];
-				const d = x1 === x2 ? `M${x1},${y1}V${y2}` : `M${x1},${y1}V${y2 - ROW / 2}C${x1},${y2 - ROW / 4} ${x2},${y2 - ROW / 4} ${x2},${y2}`;
-				return { d, main: current.has(n.id) };
-			});
-		return { rows, lane, byId, edges, width: x(Math.max(lanes - 1, 0)) + LANE / 2, x, y };
-	});
+	const byId = $derived(new Map(history.nodes.map((n) => [n.id, n])));
 
 	function title(n: HistoryNode): string {
 		if (n.label) return n.label;
@@ -81,7 +39,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 	}
 
 	function changes(n: HistoryNode): string {
-		const parent = n.parent ? graph.byId.get(n.parent) : undefined;
+		const parent = n.parent ? byId.get(n.parent) : undefined;
 		if (!parent) return 'As the file came';
 		const list = describeChanges(parent.edit, n.edit);
 		if (list.length === 0) return 'No changes';
@@ -98,7 +56,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 	}
 
 	const exportBadge = (e: HistoryNode['exports'][number]) => [e.version && `v${e.version}`, e.format?.toUpperCase()].filter(Boolean).join(' ');
-	const sel = $derived(selected ? graph.byId.get(selected) : undefined);
+	const sel = $derived(selected ? byId.get(selected) : undefined);
 
 	/** What deleting after `id` takes: its descendants (a node always comes after its parent in `nodes`), the
 	 *  copies whose head is among them, their snapshots, and whether the photo's own edit moves back. */
@@ -182,40 +140,25 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 		</div>
 	{/if}
 
-	<div class="relative overflow-hidden" style:height="{graph.rows.length * ROW}px" bind:clientWidth={panelWidth}>
-		<svg class="pointer-events-none absolute top-0 left-0" width={graph.width} height={graph.rows.length * ROW} aria-hidden="true">
-			{#each graph.edges as e, i (i)}
-				<path d={e.d} fill="none" stroke="currentColor" stroke-width="1.5" class={e.main ? 'text-fg-2' : 'text-muted'} />
-			{/each}
-			{#each graph.rows as n, r (n.id)}
-				<circle
-					cx={graph.x(graph.lane.get(n.id) ?? 0)}
-					cy={graph.y(r)}
-					r={n.id === history.head ? DOT + 1 : DOT}
-					class={n.id === history.head ? 'fill-fg' : n.kind === 'auto' ? 'fill-panel stroke-fg-2' : 'fill-fg-2'}
-					stroke-width="1.5"
-				/>
-			{/each}
-		</svg>
-		{#each graph.rows as n, r (n.id)}
-			<button
-				type="button"
-				class="absolute right-0 flex min-w-0 flex-col justify-center overflow-hidden rounded pr-2 text-left {selected === n.id ? 'bg-raised' : 'hover:bg-raised/60'}"
-				style:top="{r * ROW}px"
-				style:height="{ROW}px"
-				style:left="{graph.width + 6}px"
-				aria-current={n.id === history.head ? 'true' : undefined}
-				onclick={() => { selected = selected === n.id ? null : n.id; renaming = false; confirming = false; }}
-			>
-				<span class="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm">
-					<span class="truncate {n.id === history.head ? 'font-medium text-fg' : 'text-fg'}">{title(n)}</span>
-					{#if n.id === history.head}<span class="shrink-0 rounded bg-fg px-1 text-xs text-ground">Current</span>{/if}
-					{#if compareId === n.id}<span class="shrink-0 rounded bg-raised px-1 text-xs text-fg">Comparing</span>{/if}
-					{#each n.exports as e, i (i)}<span class="shrink-0 rounded border border-line px-1 text-xs text-fg-2">{exportBadge(e) || 'Exported'}</span>{/each}
-				</span>
-				<span class="truncate text-xs text-fg-2">{changes(n)}</span>
-				<span class="truncate text-xs text-muted">{ago(n.created)}{n.user ? ` · ${n.user}` : ''}</span>
-			</button>
-		{/each}
-	</div>
+	<VersionTree
+		nodes={history.nodes}
+		head={history.head}
+		{selected}
+		onselect={(id) => {
+			selected = id;
+			renaming = false;
+			confirming = false;
+		}}
+	>
+		{#snippet row(n: HistoryNode)}
+			<span class="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm">
+				<span class="truncate {n.id === history.head ? 'font-medium text-fg' : 'text-fg'}">{title(n)}</span>
+				{#if n.id === history.head}<span class="shrink-0 rounded bg-fg px-1 text-xs text-ground">Current</span>{/if}
+				{#if compareId === n.id}<span class="shrink-0 rounded bg-raised px-1 text-xs text-fg">Comparing</span>{/if}
+				{#each n.exports as e, i (i)}<span class="shrink-0 rounded border border-line px-1 text-xs text-fg-2">{exportBadge(e) || 'Exported'}</span>{/each}
+			</span>
+			<span class="truncate text-xs text-fg-2">{changes(n)}</span>
+			<span class="truncate text-xs text-muted">{ago(n.created)}{n.user ? ` · ${n.user}` : ''}</span>
+		{/snippet}
+	</VersionTree>
 </div>

@@ -46,8 +46,9 @@ export type Saved = {
 	conflict?: { base: string; theirs: string; yours: string; settings: { path: string; base: unknown; theirs: unknown; yours: unknown }[] };
 };
 
-/** One version, in brief. */
-export type Version = { id: string; parent?: string | null; merged?: string | null; created: number; label?: string | null; name?: string; width?: number; height?: number; fps?: number; items?: number; duration?: number };
+/** One version, in brief. `summary`: what changed from the version it was made from, in the iPhone app's words
+ *  ("Clip 2 trimmed"), null for the first; `session`: the editing session that saved it. */
+export type Version = { id: string; parent?: string | null; merged?: string | null; created: number; label?: string | null; summary?: string | null; session?: string | null; name?: string; width?: number; height?: number; fps?: number; items?: number; duration?: number };
 
 function saved(body: Record<string, unknown>): Saved {
 	const { head, forked, merged, conflict, ...timeline } = body;
@@ -73,6 +74,11 @@ export async function history(id: string): Promise<{ head: string; nodes: Versio
 /** Make version `node` current again; nothing is removed. */
 export async function checkout(id: string, node: string): Promise<Saved> {
 	return saved(await (await api(`/api/video/timelines/${id}/history/checkout`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ node }) })).json());
+}
+
+/** Every version after `node` deleted, on every branch, and `node` made current. */
+export async function deleteAfter(id: string, node: string): Promise<Saved> {
+	return saved(await (await api(`/api/video/timelines/${id}/history/${node}/after`, { method: 'DELETE' })).json());
 }
 
 export async function nameVersion(id: string, node: string, label: string): Promise<void> {

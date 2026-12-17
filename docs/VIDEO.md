@@ -184,11 +184,12 @@ api's `video/timelines.rs` the rest:
 | POST | `/api/video/timelines` | `{ name }`: a new, empty timeline (4K, 60 fps, as the phone's). `201` |
 | GET | `/api/video/timelines/{id}` | The timeline, the version it is (`head`, and its `ETag`), the clips it names, by key, and those it names that aren't here: `pending` (films of a device's takes filed here, developed here as an export begins) and `missing` (the rest), each a list of keys ("Shared timelines" below) |
 | PUT | `/api/video/timelines/{id}` | The timeline, checked against the clips here (`422` with the reason), kept and stamped as a version: made from the version `If-Match` names (the head without it), by the editing session `X-Tonality-Session`. Answered with the timeline kept and `head`, and `merged` or `forked` and `conflict` where the version it was made from had been moved past; `412` with `{ timeline, head }` where that version isn't kept |
-| GET | `/api/video/timelines/{id}/history` | Its versions, oldest first (`id`, `parent`, `merged`, `created`, `label`, and in brief `name`, `width`, `height`, `fps`, `items`, `duration`), and `head` |
+| GET | `/api/video/timelines/{id}/history` | Its versions, oldest first (`id`, `parent`, `merged`, `created`, `label`, `session`, `summary`: what changed from its parent in the phone's words, and in brief `name`, `width`, `height`, `fps`, `items`, `duration`), and `head` |
 | POST | `/api/video/timelines/{id}/history/checkout` | `{ node }`: that version made current again, nothing removed; answered as a save |
 | PUT | `/api/video/timelines/{id}/history/{node}/label` | `{ label }`: a version named (`null`: unnamed); `204` |
+| DELETE | `/api/video/timelines/{id}/history/{node}/after` | Every version after that one deleted, on every branch, named ones too, and it made current; answered as `checkout` (`404`: no such timeline or version) |
 | DELETE | `/api/video/timelines/{id}` | `204`, its versions with it |
-| POST | `/api/video/timelines/{id}/export` | The export, each clip with the person's edit of it (a still's grade read from its sidecar): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
+| POST | `/api/video/timelines/{id}/export` | `{ codec, edits }`, both optional: the export, each clip with the person's edit of it (a still's grade read from its sidecar), or with the one `edits` gives for its key (`{ key: ClipEdit }`, a device's own edit of a clip it keeps itself, in the body export's form; a pending clip's applies to the film developed for it; one that can't be rendered is refused, `422`): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
 | POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, timeline, clips }`, each item's clip with its edit as the item cuts it |
 
 A person's timelines are one record of the state directory's store (`video-timelines`, by person). The page is
@@ -310,16 +311,44 @@ its versions, one record of the store beside it (`video-timeline-versions`, by p
   `{ "path": "audio/<id>/at_s", "base": 0.0, "theirs": 0.75, "yours": 0.25 }`; and as before `name`, `size`,
   `rate`, `items` and `audio` whole. Where nothing clashed the answer is `merged` (`{ node, from: [theirs, yours] }`),
   its `items` the two put together.
+- **What changed** (2026-12-16, the phone's History for the video editor). Each version of `…/history` says what
+  changed from its parent (`summary`), in the words of Tonalité for iPhone's `TimelineStep.summary`
+  (`tonality_video::timeline::summary`, ported with its tests), so a version reads the same on the phone and in a
+  browser: the first two of "Clip 2 trimmed" (or "Clips trimmed"), "Clip added" ("2 clips added"), "Clip removed"
+  ("2 clips removed"), "Clips moved" (as many clips, not in the same order), "Clip 1 cut in two" (one clip in two
+  halves, back to back; the second half's new id aside), "Clip 2's sound separated", "Clip 2's sound brought back",
+  "Sound removed", "Sound moved", "Sound trimmed", "Renamed “Walk”", "Frame 1920 × 1080", "Frame rate 29.97",
+  "Export settings" (the phone's `encoding`), joined by " · "; "Changed" where none of those says it (a grade).
+  `null` for the first version, or one whose parent isn't kept. Each also has the editing session it came from
+  (`session`, `null` where none was sent). A node:
+
+  ```json
+  { "id": "4f0c1d2e3a5b", "parent": "9a8b7c6d5e4f", "merged": null, "created": 1765700000000, "label": null,
+    "session": "<X-Tonality-Session>", "summary": "Clip 1 trimmed", "name": "Walk", "width": 3840,
+    "height": 2160, "fps": 60.0, "items": 3, "duration": 12.5 }
+  ```
+- **Deleting later versions** (as a photo's "Delete later versions…"): `DELETE …/history/{node}/after` deletes
+  every version after `node`, on every branch: its descendants, a merge going where its `parent` does (a merge kept
+  whose other side went no longer names it in `merged`), named ones with them. `node` is made current and the
+  timeline becomes what it holds, stamped now; the answer is `checkout`'s (the timeline, `head`, and the `ETag`),
+  and the event stream hears it as a new head. Final. A version with nothing after it is made current, nothing
+  deleted.
 - The page names the version it edits from in `If-Match`, says what a save met (put together with another's
-  change, or kept apart from it), and lists the versions under **History**: each one's time or name, its frame,
-  rate, clips and length, with **Open** (made current again; what is waiting to be saved is saved first) and
-  **Name**. It gives a new item its id when it adds it (and the second half of a cut its own), gives ids to a
+  change, or kept apart from it), and has the iPhone app's History (UI.md, "A timeline's History"): **Undo** and
+  **Redo** at the start of the transport row (this tab's own changes; a version opened is undone as one, another
+  device's change heard clears them; Ctrl or ⌘ Z, with Shift to redo), and **History** beside them, a sheet with the
+  photo's version tree (`VersionTree.svelte`), each version named by what changed (`summary`) or by its name, with
+  when, "From another device" for another session's save, "Put together" for a merge. A version chosen has **Open**
+  (made current again; what is waiting to be saved is saved first), **Name…** and **Delete later versions…** (asked
+  again; every version after it goes, on every branch, and it opens). It gives a new item its id when it adds it (and the second half of a cut its own), gives ids to a
   timeline that has none when it opens it, and names a clash by the clip it is about ("the in point of the clip
   “IMG_1.MOV”").
 - Tests: `versions`' unit tests (two trims of different clips put together, one field changed on both a clash,
   removed against trimmed a clash, an insert on one side and a reorder on the other, the order changed on both,
-  sounds by id, ids given on save, a list without ids one setting), `timelines`' `items_are_put_together_by_id`
-  through the API, and `video-timeline-smoke.mjs`, two sessions trimming different clips of one version.
+  sounds by id, ids given on save, a list without ids one setting, deleting after a version), `timeline`'s for each
+  word of `summary` (the phone's own test among them), `timelines`' `items_are_put_together_by_id` and
+  `a_timeline_keeps_its_versions` (a trim named, deleting after a version) through the API, and
+  `video-timeline-smoke.mjs`, two sessions trimming different clips of one version.
 
 ## Steadying
 

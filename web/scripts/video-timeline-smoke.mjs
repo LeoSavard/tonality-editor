@@ -106,6 +106,26 @@ try {
 		if (order[0] === second.key) break;
 	}
 	check(order[0] === second.key && order[1] === first.key, 'Later moves the first clip after the second, and it is kept');
+	// Undo and redo, at the start of the transport row; History beside it, as the phone's video editor has them.
+	const kept = async (want) => {
+		for (let i = 0; i < 20; i++) {
+			await wait(250);
+			order = (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.items.map((it) => it.key);
+			if (order[0] === want) return true;
+		}
+		return false;
+	};
+	await page.getByRole('button', { name: 'Undo' }).click();
+	check(await kept(first.key), 'Undo takes the move back, and it is kept');
+	await page.getByRole('button', { name: 'Redo' }).click();
+	check(await kept(second.key), 'Redo puts it back');
+	await page.getByRole('button', { name: 'History' }).click();
+	const sheet = page.getByRole('dialog', { name: 'History' });
+	await sheet.getByText('Clips moved').first().waitFor({ timeout: 15000 });
+	check(await sheet.getByText('Current', { exact: true }).isVisible(), 'History names each version by what changed, the current one marked');
+	await sheet.getByText('Clips moved').first().click();
+	check(await sheet.getByRole('button', { name: 'Name…' }).isVisible(), 'a version chosen offers its menu');
+	await page.keyboard.press('Escape');
 	// Saved elsewhere (another tab, the phone): the page hears it and shows it, then the name goes back.
 	await wait(500);
 	await saveElsewhere(t.id, { name: 'Smoke cut, elsewhere' });

@@ -288,29 +288,40 @@ pub async fn put(
 }
 
 /// `GET /api/video/timelines/{id}/history`: its versions, oldest first, each with what it is in brief (`name`,
-/// `width`, `height`, `fps`, `items`, `duration`), and the one current (`head`).
+/// `width`, `height`, `fps`, `items`, `duration`), what changed from its parent in the phone's words (`summary`,
+/// `tonality_video::timeline::summary`; `null` for the first, or where its parent isn't here), the editing session
+/// it came from (`session`), and the one current (`head`).
 pub async fn history(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     let Some(t) = kept(&app).await.remove(&id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let v = versions_of(&app, &t).await;
+    let timelines: BTreeMap<&str, Timeline> = v
+        .nodes
+        .iter()
+        .filter_map(|n| {
+            let t = serde_json::from_value::<Timeline>(v.content_of(&n.id)?).ok()?;
+            Some((n.id.as_str(), t))
+        })
+        .collect();
     let nodes: Vec<serde_json::Value> = v
         .nodes
         .iter()
         .map(|n| {
             let mut out = json!({
                 "id": n.id, "parent": n.parent, "merged": n.merged, "created": n.created, "label": n.label,
+                "session": n.session, "summary": null,
             });
-            if let Some(t) = v
-                .content_of(&n.id)
-                .and_then(|c| serde_json::from_value::<Timeline>(c).ok())
-            {
+            if let Some(t) = timelines.get(n.id.as_str()) {
                 out["name"] = json!(t.name);
                 out["width"] = json!(t.width);
                 out["height"] = json!(t.height);
                 out["fps"] = json!(t.fps());
                 out["items"] = json!(t.items.len());
                 out["duration"] = json!(t.duration());
+                if let Some(before) = n.parent.as_deref().and_then(|p| timelines.get(p)) {
+                    out["summary"] = json!(tonality_video::timeline::summary(before, t));
+                }
             }
             out
         })
@@ -400,6 +411,49 @@ pub async fn label(
     }
 }
 
+/// `DELETE /api/video/timelines/{id}/history/{node}/after`: every version after that one deleted, on every branch,
+/// named ones too, and it made current (`Versions::delete_after`). Final. Answered as `checkout` is.
+pub async fn delete_after(
+    State(app): State<Arc<App>>,
+    Path((id, node)): Path<(String, String)>,
+) -> Response {
+    let _writing = WRITES.lock().await;
+    let Some(before) = kept(&app).await.remove(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let begun = Versions::begin(&content(&before), before.updated);
+    let mut found = None;
+    let recorded = app
+        .store
+        .update::<Versions>(VERSIONS, &versions_id(&id), |v| {
+            let mut v = v.unwrap_or(begun);
+            found = v.delete_after(&node);
+            v
+        })
+        .await;
+    if let Err(e) = recorded {
+        return crate::internal(e);
+    }
+    let Some(Ok(mut t)) = found.map(serde_json::from_value::<Timeline>) else {
+        return (StatusCode::NOT_FOUND, "No such version.").into_response();
+    };
+    t.updated = now_ms();
+    let kept = keep(&app, &t).await;
+    if kept.is_ok() {
+        crate::events::timeline(&app, &id, &node, t.updated, false);
+    }
+    match kept {
+        Ok(()) => answer(
+            &t,
+            &super::versions::Saved {
+                head: node,
+                ..Default::default()
+            },
+        ),
+        Err(e) => crate::internal(e),
+    }
+}
+
 /// `DELETE /api/video/timelines/{id}`.
 pub async fn delete(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     let _writing = WRITES.lock().await;
@@ -452,12 +506,19 @@ async fn export_to(app: Arc<App>, id: String, body: axum::body::Bytes, files: &s
         Ok(c) => c,
         Err(refused) => return refused.into_response(),
     };
+    // A device's own edits of clips, which it keeps itself: each used in place of the edit kept here.
+    let mut edits = match given_edits(&body) {
+        Ok(e) => e,
+        Err(refused) => return refused.into_response(),
+    };
     let Some(t) = kept(&app).await.remove(&id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let clips = clips_of(&app, &t).await;
-    let mut edits = BTreeMap::new();
     for (key, clip) in &clips {
+        if edits.contains_key(key) {
+            continue;
+        }
         let edit = super::resolved(&app, super::edit_of(&app, clip).await).await;
         edits.insert(key.clone(), edit);
     }
@@ -470,6 +531,36 @@ async fn export_to(app: Arc<App>, id: String, body: axum::body::Bytes, files: &s
         }
     }
     respond(start(&app, &t, &clips, &edits, codec, files))
+}
+
+/// An export's `edits` (`{ key: ClipEdit }`, a device's own edits of its clips, in the form its body export sends), if
+/// it gives any: refused where one can't be rendered, as the body export refuses it.
+fn given_edits(body: &[u8]) -> Result<BTreeMap<String, ClipEdit>, (StatusCode, String)> {
+    #[derive(serde::Deserialize, Default)]
+    struct Given {
+        #[serde(default)]
+        edits: BTreeMap<String, serde_json::Value>,
+    }
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(BTreeMap::new());
+    }
+    let given: Given =
+        serde_json::from_slice(body).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let mut out = BTreeMap::new();
+    for (key, v) in given.edits {
+        #[cfg(feature = "devices")]
+        let edit =
+            super::device::edit_from(v).map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, why))?;
+        #[cfg(not(feature = "devices"))]
+        let edit: ClipEdit = serde_json::from_value(v).map_err(|e| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("The clip's edit can't be read: {e}"),
+            )
+        })?;
+        out.insert(key, edit);
+    }
+    Ok(out)
 }
 
 pub(crate) fn respond(started: Result<Started, (StatusCode, String)>) -> Response {
@@ -697,6 +788,10 @@ mod version_tests {
             .route("/t/{id}/history", get(history))
             .route("/t/{id}/history/checkout", post(checkout))
             .route("/t/{id}/history/{node}/label", axum::routing::put(label))
+            .route(
+                "/t/{id}/history/{node}/after",
+                axum::routing::delete(delete_after),
+            )
             .route("/t/{id}/export", post(export))
             .with_state(app);
         let (s, _, t) = call(&r, "POST", "/t", None, Some(json!({ "name": "Trip" }))).await;
@@ -782,6 +877,89 @@ mod version_tests {
         let (_, _, got) = call(&r, "GET", &at, None, None).await;
         assert_eq!(got["missing"], json!(["f".repeat(40)]));
         let (s, _, _) = call(&r, "POST", &format!("{at}/export"), None, None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+
+        // Trimmed on the phone: a version named as the phone names it, with the session it came from.
+        let mut trim = kept.clone();
+        for k in ["head", "merged", "forked", "conflict", "updated"] {
+            trim.as_object_mut().unwrap().remove(k);
+        }
+        trim["items"][0]["out_s"] = json!(1.5);
+        let trimmed = save_as(&r, &at, kept["head"].as_str().unwrap(), "phone", trim).await;
+        let (_, _, h) = call(&r, "GET", &format!("{at}/history"), None, None).await;
+        let nodes = h["nodes"].as_array().unwrap();
+        let node = |id: &serde_json::Value| nodes.iter().find(|n| n["id"] == *id).unwrap().clone();
+        let step = node(&trimmed["head"]);
+        assert_eq!(
+            (&step["summary"], &step["session"]),
+            (&json!("Clip 1 trimmed"), &json!("phone"))
+        );
+        assert_eq!(node(&kept["head"])["summary"], "Clip added");
+        assert_eq!(
+            (&nodes[0]["summary"], &nodes[0]["session"]),
+            (&serde_json::Value::Null, &serde_json::Value::Null),
+            "the first version: nothing before it"
+        );
+        assert_eq!(node(&json!(merged))["summary"], "Frame 1920 × 1080");
+        let n = nodes.len();
+
+        // Everything after the named version deleted: it is current, and the branch beside it stays.
+        let (s, etag, back) = call(
+            &r,
+            "DELETE",
+            &format!("{at}/history/{merged}/after"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{back}");
+        assert_eq!(
+            (&back["name"], &back["items"], &back["head"]),
+            (&json!("Summer"), &json!([]), &json!(merged))
+        );
+        assert_eq!(etag.as_deref(), Some(merged.as_str()));
+        let (_, _, h) = call(&r, "GET", &format!("{at}/history"), None, None).await;
+        let left: Vec<&serde_json::Value> = h["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| &n["id"])
+            .collect();
+        assert_eq!(h["head"], merged.as_str());
+        assert_eq!(left.len(), n - 2, "the shared save and the trim");
+        assert!(!left.contains(&&trimmed["head"]) && !left.contains(&&kept["head"]));
+        assert!(left.contains(&&three["head"]));
+        let (_, _, now) = call(&r, "GET", &at, None, None).await;
+        assert_eq!(now["timeline"]["items"], json!([]));
+        // Nothing after it now: nothing changes. Not a version, or not a timeline: not found.
+        let (s, _, _) = call(
+            &r,
+            "DELETE",
+            &format!("{at}/history/{merged}/after"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, _, h) = call(&r, "GET", &format!("{at}/history"), None, None).await;
+        assert_eq!(h["nodes"].as_array().unwrap().len(), n - 2);
+        let (s, _, _) = call(
+            &r,
+            "DELETE",
+            &format!("{at}/history/nowhere/after"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _, _) = call(
+            &r,
+            "DELETE",
+            &format!("/t/p0/history/{merged}/after"),
+            None,
+            None,
+        )
+        .await;
         assert_eq!(s, StatusCode::NOT_FOUND);
 
         // Deleted: its versions go with it.

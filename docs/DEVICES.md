@@ -66,8 +66,8 @@ grant, behind the token as everything under the prefix.
 | POST, GET | `/api/device/library/video/clips/{key}/proxy`, `…/proxy.mp4` | the preview made, then played by ranges |
 | GET, POST | `/api/device/library/video/timelines` | `/api/video/timelines` (module `video-editor`): the person's timelines, one made |
 | GET, PUT, DELETE | `/api/device/library/video/timelines/{id}` | `/api/video/timelines/{id}`: its version as `head` and `ETag`; a save names the version it was made from (`If-Match`) and its session (`X-Tonality-Session`), and one from a version since moved past is merged, or kept apart with its clash (VIDEO.md, "A timeline's history") |
-| GET, POST, PUT | `/api/device/library/video/timelines/{id}/history`, `…/history/checkout`, `…/history/{node}/label` | its versions, one made current again, one named |
-| POST | `/api/device/library/video/timelines/{id}/export` | `/api/video/timelines/{id}/export` (`{ codec }`): the saved timeline exported without the device sending it again; `202` with `{ jobId, file }`, polled at `/api/device/video/jobs/{id}` and fetched at `…/file`, as the device's other video jobs. A clip `GET` names as `pending` (the phone's own film of a take it sent, `from.take`) is developed here first, in the same job (stage `develop`; VIDEO.md, "Timelines") |
+| GET, POST, PUT, DELETE | `/api/device/library/video/timelines/{id}/history`, `…/history/checkout`, `…/history/{node}/label`, `…/history/{node}/after` | its versions (each with `session` and `summary`, what changed from its parent in the phone's words), one made current again, one named, every version after one deleted |
+| POST | `/api/device/library/video/timelines/{id}/export` | `/api/video/timelines/{id}/export` (`{ codec, edits }`): the saved timeline exported without the device sending it again, with the device's own edits of its clips where it gives them (`edits`, by key, as the body export's); `202` with `{ jobId, file }`, polled at `/api/device/video/jobs/{id}` and fetched at `…/file`, as the device's other video jobs. A clip `GET` names as `pending` (the phone's own film of a take it sent, `from.take`) is developed here first, in the same job (stage `develop`; VIDEO.md, "Timelines") |
 | GET | `/api/device/library/events[?since=]` | `/api/events` (module `video-editor`): the event stream, below |
 
 ### The event stream
@@ -88,7 +88,7 @@ person; the timeline page listens to it.
   | `event:` | `data:` | When |
   |---|---|---|
   | `ready` | `{}` | First, on a connection without `since`: its `id` is where the stream starts; keep it as the last id heard |
-  | `timeline` | `{ "id": "<timeline id>", "head": "<version id>", "updated": <ms>, "deleted": false, "at": <ms> }` | A timeline of the person's has a new head: made (`head` is `original`), saved (a merge and a fork too), a version made current again (`…/history/checkout`); naming a version sends none |
+  | `timeline` | `{ "id": "<timeline id>", "head": "<version id>", "updated": <ms>, "deleted": false, "at": <ms> }` | A timeline of the person's has a new head: made (`head` is `original`), saved (a merge and a fork too), a version made current again (`…/history/checkout`), the versions after one deleted (`…/history/{node}/after`); naming a version sends none |
   | `timeline` | the same, `"deleted": true` | It was deleted: `head` the last it was, `updated` when |
   | `reset` | `{ "reason": "restarted" \| "too-old" \| "unknown" }` | What came after `since` can't be told: fetch the list and any open timeline again, then go on with this stream |
 
