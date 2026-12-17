@@ -1092,7 +1092,8 @@ when, the codec, the frame (`width`, `height`, `fps`), its length (`duration`) a
 message? }] }`, the newest first, `state` `exporting` (with `progress`, 0 to 1), `ready` (with `download`), `failed`
 (with `message`) or `gone`. The film waits in the worker's outbox, which keeps one a day: one no longer there is
 `gone`, without a `download`. `GET …/exports/{job}/file` (`?download` as a file) serves it by ranges from the kept
-record, so a film made before a restart is still found.
+record, so a film made before a restart is still found. A day is enough (the owner, 2026-12-17): an export can be
+made again from its version, and the finished film is kept wherever it was downloaded to.
 
 ## The order
 
