@@ -69,8 +69,10 @@ try {
 	check(copy.edit.exposure.ev === -1, 'the copy saves its own edit');
 	check(own.edit.exposure.ev === 0.5 && own.copies.length === 1, "and the photo's own edit is untouched by it");
 
-	await page.goto(`${base}/`, { waitUntil: 'networkidle' });
-	const entry = page.locator(`a[href="/edit/${copyKey}"]`).first();
+	// The photos: Home, or their own page with module `video`, where Home is the Photos/Videos chooser.
+	const photosPage = (await (await page.request.get(`${base}/api/capabilities`)).json()).modules?.includes('video') ? '/photos' : '/';
+	await page.goto(`${base}${photosPage}`, { waitUntil: 'networkidle' });
+	const entry = page.locator(`a[href="/edit/${copyKey}"], a[href^="/edit/${copyKey}?"]`).first();
 	check((await entry.count()) === 1 && (await entry.innerText()).includes('— Mono'), 'Recent lists the copy under its own name');
 
 	const job = await (await page.request.post(`${base}/api/exports`, { data: { assetKey: copyKey, editEtag: copy.etag, destination: 'device', longEdge: 600 } })).json();
