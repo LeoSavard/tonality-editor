@@ -9,4 +9,4 @@ it needs are in `$lib/editor/catalog.ts`. -->
 	let { ed }: { ed: Editor } = $props();
 </script>
 
-{#if ed.edit && ed.meta}<CropSection edit={ed.edit} readOnly={ed.readOnly} originalRatio={ed.originalRatio()} ongeometry={ed.setGeometry} onturn={ed.turn} onreset={ed.resetGeometry} oncommit={ed.committed} onupright={ed.fallback ? undefined : ed.upright} />{/if}
+{#if ed.edit && ed.meta}<CropSection edit={ed.edit} readOnly={ed.readOnly} originalRatio={ed.originalRatio()} ongeometry={ed.setGeometry} onturn={ed.turn} onreset={ed.resetGeometry} oncommit={ed.committed} roomy={ed.wide} onupright={ed.fallback ? undefined : ed.upright} />{/if}

@@ -90,12 +90,14 @@ try {
 	check(preset && preset.sections.join() === 'light' && preset.edit.exposure.ev === 0.8, 'the preset keeps Light, at +0.8');
 	check(preset.edit.whiteBalance.mode === 'asShot', "and nothing of A's other sections");
 
-	// Home: select B and C, apply the preset.
+	// The photos page: select B and C, apply the preset.
 	await page.request.post(`${base}/api/assets/${b}/history/checkout`, { data: { node: 'original' } });
 	const versionsC = (await (await page.request.get(`${base}/api/assets/${c}/history`)).json()).nodes.length;
-	await page.goto(`${base}/photos`, { waitUntil: 'networkidle' });
+	// The photos: Home, or their own page with module `video`, where Home is the Photos/Videos chooser.
+	const photosPage = (await (await page.request.get(`${base}/api/capabilities`)).json()).modules?.includes('video') ? '/photos' : '/';
+	await page.goto(`${base}${photosPage}`, { waitUntil: 'networkidle' });
 	await page.getByRole('button', { name: 'Select' }).first().click();
-	for (const key of [b, c]) await page.locator(`a[href="/edit/${key}"]`).first().click();
+	for (const key of [b, c]) await page.locator(`a[href="/edit/${key}"], a[href^="/edit/${key}?"]`).first().click();
 	// Applied as it is chosen.
 	await page.locator('#batch-preset').selectOption(preset.id);
 	await page.getByText('Applied “Smoke bright” to 2 of 2.').waitFor({ timeout: 30000 });
@@ -103,7 +105,7 @@ try {
 	check(eb.exposure.ev === 0.8 && ec.exposure.ev === 0.8, 'applied to a selection of two, both take Exposure +0.8');
 	const after = (await (await page.request.get(`${base}/api/assets/${c}/history`)).json()).nodes.length;
 	check(after === versionsC + 1, `each as a version of its own (C: ${versionsC} → ${after} versions)`);
-	check(page.url() === `${base}/photos`, 'and selecting did not open a photo');
+	check(page.url() === `${base}${photosPage}`, 'and selecting did not open a photo');
 
 	// In the editor: C back to its original, the preset applied from the History tool.
 	await page.request.post(`${base}/api/assets/${c}/history/checkout`, { data: { node: 'original' } });

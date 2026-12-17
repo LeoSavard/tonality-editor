@@ -52,7 +52,7 @@ canvas for the editor's whole life, so turning a phone moves the chrome around i
 					<!-- Tools put away on a desktop: a strip of the groups over the photo brings them back. -->
 					<nav class="absolute bottom-3 left-1/2 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 gap-1 overflow-x-auto rounded-full bg-panel p-1" aria-label="Tools">
 						{#each ed.groups as g (g.id)}
-							<button type="button" class="min-h-8 shrink-0 rounded-full px-3 text-xs text-fg-2 hover:bg-raised" aria-label={g.label} onclick={() => ed.setToolsHidden(false, g.tools[0])}>{g.label}</button>
+							<button type="button" class="min-h-8 shrink-0 rounded-full px-3 text-xs text-fg-2 hover:bg-raised" aria-label={g.label} onclick={() => ed.setToolsHidden(false, ed.toolFor(g))}>{g.label}</button>
 						{/each}
 						<button type="button" class="grid min-h-8 min-w-8 place-items-center rounded-full text-fg-2 hover:bg-raised" aria-label="Show the editing tools (H)" title="Show the editing tools (H)" onclick={() => ed.setToolsHidden(false)}><Icon name="panel" /></button>
 					</nav>
