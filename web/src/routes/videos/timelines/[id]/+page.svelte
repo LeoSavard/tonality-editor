@@ -195,14 +195,15 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	}
 
 	/** What a clash's setting is called here. */
-	const CHANGED: Record<string, string> = { name: 'the name', size: 'the frame', rate: 'the rate', items: 'the storyline', audio: 'the separated sound', 'items/order': 'the storyline’s order' };
+	const CHANGED: Record<string, string> = { name: 'the name', size: 'the frame', rate: 'the rate', items: 'the storyline', audio: 'the separated sound', 'items/order': 'the storyline’s order', overlays: 'the overlays' };
 	/** What an item's or a sound's clashing field is called here. */
-	const FIELDS: Record<string, string> = { in_s: 'in point', out_s: 'out point', at_s: 'place', key: 'clip', grade: 'grade', sound_apart: 'sound' };
+	const FIELDS: Record<string, string> = { in_s: 'in point', out_s: 'out point', at_s: 'place', key: 'clip', grade: 'grade', sound_apart: 'sound', lane: 'lane', opacity: 'opacity', transform: 'place in the frame' };
 	/** A clash said: a setting (`name`, `items`), the storyline's order (`items/order`), an item or sound removed on one
 	 *  side and changed on the other (`items/<id>`), or one of its fields changed on both (`items/<id>/in_s`). */
 	function clashed(path: string): string {
 		if (CHANGED[path]) return CHANGED[path];
 		const [list, entry, field] = path.split('/');
+		if (list === 'overlays') return field ? `the ${FIELDS[field] ?? field} of an overlay` : 'an overlay, removed on one side';
 		if (list !== 'items' && list !== 'audio') return path;
 		const found = list === 'items' ? timeline?.items.find((i) => i.id === entry) : timeline?.audio?.find((s) => s.id === entry);
 		// The phone's words for where a clip sits in the frame.
@@ -410,6 +411,39 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 
 	// ---------- separated sound (the phone's): shown on lanes, heard in the export
 	const total = $derived(timeline ? tl.duration(timeline) : 0);
+	/** The overlays, as the phone lays them: each with its place on the timeline, its lane and its length. */
+	const overlays = $derived(
+		(timeline?.overlays ?? []).map((o) => {
+			const at_s = o.at_s ?? 0;
+			const length = Math.max(0, o.out_s - (o.in_s ?? 0));
+			return { ...o, at_s, length, lane: Math.max(0, o.lane ?? 0), opacity: Math.min(Math.max(o.opacity ?? 1, 0), 1) };
+		})
+	);
+	/** One lane above the highest used; drawn highest at the top. */
+	const overlayLanes = $derived(overlays.reduce((n, o) => Math.max(n, o.lane + 1), 0));
+	/** The video overlays showing at the playhead, low lane to high, each with where in its clip it is. */
+	const showing = $derived(
+		overlays
+			.filter((o) => o.kind !== 'picture' && at >= o.at_s && at < o.at_s + o.length && at < total && edits[o.key])
+			.sort((a, b) => a.lane - b.lane)
+			.map((o) => ({ ...o, t: (o.in_s ?? 0) + (at - o.at_s) }))
+	);
+	/** An overlay's picture placed in the viewer as the export places it: fitted (or filling) by its clip's shape, then
+	 *  its transform, at its opacity. */
+	function layer(o: { key: string; transform?: tl.Transform; opacity: number }): string {
+		const c = clips[o.key];
+		const e = edits[o.key];
+		const turned = c && e ? turnsOf(c, e.edit) % 2 === 1 : false;
+		const aspect = c ? (turned ? c.height / c.width : c.width / c.height) : frameAspect;
+		const w = tl.placed(o.transform);
+		const size = aspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%';
+		return `aspect-ratio: ${aspect}; ${size}; opacity: ${o.opacity}; transform: translate(-50%, -50%) translate(${w.x * viewerWidth}px, ${(w.y * viewerWidth) / frameAspect}px) rotate(${w.rotation}deg) scale(${w.scale}); clip-path: inset(${pc(w.crop.top)}% ${pc(w.crop.right)}% ${pc(w.crop.bottom)}% ${pc(w.crop.left)}%)`;
+	}
+	function overlayName(o: tl.Overlay): string {
+		if (o.kind === 'picture') return typeof o.from?.path === 'string' ? (o.from.path as string).split('/').pop()! : 'A picture';
+		return clips[o.key]?.name ?? 'A clip this server hasn’t';
+	}
+
 	/** Each separated sound's lane: the first whose last sound has ended where this one starts, as the phone stacks them. */
 	const lanes = $derived.by(() => {
 		const sounds = timeline?.audio ?? [];
@@ -438,6 +472,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	}
 	$effect(() => {
 		for (const s of timeline?.audio ?? []) knowSound(s.key);
+		for (const o of timeline?.overlays ?? []) if (o.kind !== 'picture') knowSound(o.key);
 	});
 	function level(key: string): string {
 		const e = edits[key]?.edit;
@@ -584,6 +619,16 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 			{:else}
 				<p class="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-fg-2">{timeline.items.length ? 'This clip is no longer in the folders.' : 'Add a clip to start the timeline.'}</p>
 			{/if}
+			<!-- The overlays showing at the playhead, over the storyline by lane, each its clip's frame there. -->
+			{#each showing as o (o.id ?? `${o.key}-${o.at_s}`)}
+				{@const e = edits[o.key]}
+				<img
+					src={posterUrl(o.key, e.edit, (e.edit.still ? e.grade : e.edit.grade) as EditParams | null, o.t, 1280)}
+					alt=""
+					class="absolute top-1/2 left-1/2 object-contain"
+					style={layer(o)}
+				/>
+			{/each}
 		</div>
 
 		<!-- Undo and redo at the start, History at the end, as the iPhone app's video editor has them (docs/UI.md). -->
@@ -609,6 +654,46 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 				<Button variant="quiet" onclick={removeItem}>Remove</Button>
 				<a href="/videos/{item.key}" class="inline-flex min-h-control items-center rounded-control px-3 text-sm text-fg-2 hover:bg-raised">The clip’s grade, sound and angle →</a>
 			</div>
+		{/if}
+
+		{#if overlays.length}
+			<section class="mt-6" aria-labelledby="overlays-heading">
+				<div class="flex items-center gap-2">
+					<h2 id="overlays-heading" class="text-sm font-medium">Overlays</h2>
+					<span class="text-xs text-muted tabular-nums">{overlays.length} {overlays.length === 1 ? 'overlay' : 'overlays'}</span>
+				</div>
+				<p class="mt-1 text-xs text-muted">Videos and pictures over the storyline, laid on the phone, each keeping its own time; a higher lane is drawn over a lower one. The viewer shows the videos at the playhead.</p>
+				<!-- The lanes, highest at the top, along the storyline's length. -->
+				<div class="mt-3 space-y-1" aria-hidden="true">
+					{#each Array.from({ length: overlayLanes }, (_, l) => overlayLanes - 1 - l) as l (l)}
+						<div class="relative h-7 overflow-hidden rounded-control bg-panel">
+							{#each overlays as o, i (i)}
+								{#if o.lane === l && total > 0 && o.at_s < total}
+									<span
+										class="absolute inset-y-0.5 truncate rounded-control bg-raised px-1.5 text-xs leading-6 text-fg ring-1 ring-pick"
+										style="left: {(o.at_s / total) * 100}%; width: {(Math.min(o.length, total - o.at_s) / total) * 100}%; opacity: {0.4 + 0.6 * o.opacity}"
+										title={overlayName(o)}>{overlayName(o)}</span
+									>
+								{/if}
+							{/each}
+						</div>
+					{/each}
+				</div>
+				<ol class="mt-3 space-y-2">
+					{#each overlays as o, i (i)}
+						<li class="rounded-card bg-panel p-2 text-sm">
+							<span class="block truncate">{overlayName(o)}{o.kind === 'picture' ? ' · picture' : ''}</span>
+							<span class="block text-xs text-muted tabular-nums">
+								{#if o.at_s >= total}
+									after the storyline's end, not shown
+								{:else}
+									{clock(o.at_s)}–{clock(Math.min(o.at_s + o.length, total))} of the timeline · lane {o.lane + 1}{o.opacity < 1 ? ` · ${Math.round(o.opacity * 100)} %` : ''}{o.at_s + o.length > total ? ', cut at the end' : ''}
+								{/if}
+							</span>
+						</li>
+					{/each}
+				</ol>
+			</section>
 		{/if}
 
 		<section class="mt-6">

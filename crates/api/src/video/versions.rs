@@ -255,8 +255,8 @@ fn new_id(seed: &str) -> String {
 }
 
 /// The lists put together entry by entry, by each entry's `id`, and whether their order counts: the storyline's
-/// does; the separated sounds' doesn't, each being laid by its `at_s`.
-const LISTS: [(&str, bool); 2] = [("items", true), ("audio", false)];
+/// does; the separated sounds' and the overlays' don't, each being laid by its `at_s` (and an overlay on its `lane`).
+const LISTS: [(&str, bool); 3] = [("items", true), ("audio", false), ("overlays", false)];
 
 /// The longest id kept as given, in bytes (a UUID is 36).
 const MAX_ID: usize = 64;
@@ -1322,6 +1322,61 @@ mod tests {
                 &json!(["c", "a", "b"])
             )
         );
+    }
+
+    #[test]
+    fn overlays_merge_by_id_as_sounds_do() {
+        let laid = |overlays: &[(&str, f64, u32)]| {
+            let mut t = abc();
+            t["overlays"] = overlays
+                .iter()
+                .map(|(id, at, lane)| {
+                    json!({ "id": id, "kind": "video", "key": "k1", "in_s": 0.0, "out_s": 1.0, "at_s": at, "lane": lane })
+                })
+                .collect();
+            t
+        };
+        let mut v = Versions::begin(&laid(&[("o1", 0.0, 0), ("o2", 1.0, 0)]), 0);
+        // One device moves an overlay up a lane; another moves the other one in time: both.
+        v.save(
+            &laid(&[("o1", 0.0, 1), ("o2", 1.0, 0)]),
+            None,
+            Some("phone"),
+            1,
+        )
+        .unwrap();
+        let s = v
+            .save(
+                &laid(&[("o1", 0.0, 0), ("o2", 1.5, 0)]),
+                Some(ORIGINAL),
+                Some("tab"),
+                2,
+            )
+            .unwrap();
+        assert!(s.conflict.is_none(), "{s:?}");
+        assert_eq!(
+            v.content_of(&v.head).unwrap(),
+            laid(&[("o1", 0.0, 1), ("o2", 1.5, 0)])
+        );
+        // The same one moved in time on both: a clash named by the overlay.
+        let head = v.head.clone();
+        v.save(
+            &laid(&[("o1", 0.5, 1), ("o2", 1.5, 0)]),
+            None,
+            Some("phone"),
+            3,
+        )
+        .unwrap();
+        let s = v
+            .save(
+                &laid(&[("o1", 0.25, 1), ("o2", 1.5, 0)]),
+                Some(&head),
+                Some("tab"),
+                4,
+            )
+            .unwrap();
+        let c = s.conflict.unwrap();
+        assert_eq!(c.settings[0].path, "overlays/o1/at_s");
     }
 
     #[test]
