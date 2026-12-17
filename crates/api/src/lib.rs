@@ -1373,6 +1373,7 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
     // Timelines (module `video-editor`).
     #[cfg(feature = "video-editor")]
     let api = api
+        .route("/api/video/clips/{key}/peaks", get(video::peaks::peaks))
         .route(
             "/api/video/timelines",
             get(video::timelines::list).post(video::timelines::create),

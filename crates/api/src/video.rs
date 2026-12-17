@@ -24,6 +24,9 @@ use tonality_video::media::{self, Clip};
 
 use crate::App;
 
+/// A clip's sound for a timeline to draw (module `video-editor`).
+#[cfg(feature = "video-editor")]
+pub mod peaks;
 #[cfg(feature = "video-steady")]
 pub mod steady;
 #[cfg(feature = "devices")]
