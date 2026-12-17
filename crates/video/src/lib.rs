@@ -10,6 +10,9 @@ pub mod edit;
 pub mod ffmpeg;
 pub mod library;
 pub mod media;
+/// Module `video-editor`: videos and pictures over a timeline's storyline.
+#[cfg(feature = "timeline")]
+pub mod overlay;
 /// Module `video-steady`: steadying.
 #[cfg(feature = "steady")]
 pub mod steady;
