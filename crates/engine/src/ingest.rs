@@ -626,6 +626,11 @@ impl Ingest {
         rgb: wgpu::Texture,
         long_edge: u32,
     ) -> Result<RgbaF32> {
+        crate::read_rgba16(gpu, &self.downsample(gpu, rgb, long_edge))
+    }
+
+    /// Box-reduce then bilinear-resample an RGBA16F texture to `long_edge` (never larger), kept on the GPU.
+    pub fn downsample(&self, gpu: &Gpu, rgb: wgpu::Texture, long_edge: u32) -> wgpu::Texture {
         let with = |in_size: [u32; 2], out_size: [u32; 2]| IngestParams {
             in_size,
             out_size,
@@ -667,7 +672,7 @@ impl Ingest {
             cur = t;
         }
         gpu.queue.submit([enc.finish()]);
-        crate::read_rgba16(gpu, &cur)
+        cur
     }
 }
 

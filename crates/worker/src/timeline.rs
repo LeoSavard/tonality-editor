@@ -6,7 +6,8 @@
 //! it, or placed by the item's transform: `tonality_video::transform`), at the timeline's rate, one item after
 //! another into one 10-bit HLG AV1 picture. Overlays (`tonality_video::overlay`) lie over the storyline while they
 //! last: each of a video's frames graded with its clip's edit, or a picture decoded once, placed by its transform and
-//! laid over the layers under it by lane, at its opacity, in linear light. The sound follows its picture: each
+//! laid over the layers under it by lane, at its opacity, in linear light; a title's words drawn once
+//! (`crate::title`), at their own size, and laid by their coverage. The sound follows its picture: each
 //! item's, at its clip's level, or silence, exactly as long as its frames, joined and encoded once (AAC), with each
 //! separated sound and each video overlay's mixed in where it is laid. The film waits in the outbox, as a render's.
 
@@ -55,10 +56,12 @@ pub struct TimelineRequest {
 
 /// An overlay as the api sends it: the timeline's (`kind`, `key`, `in_s`, `out_s`, `at_s`, `lane`, `opacity`,
 /// `transform`), with a video's clip (`path`, `clip`) and the clip's own edit (its grade, turn, steadying, level and
-/// mute), which the overlay cuts by its `in_s` and `out_s`; or a picture's file (`path`, no clip).
+/// mute), which the overlay cuts by its `in_s` and `out_s`; or a picture's file (`path`, no clip); or a title's words
+/// and look (`title`, in the overlay's own fields; no path, no clip).
 #[derive(Debug, Deserialize)]
 pub struct OverlayRequest {
-    /// A video's file, or a picture's.
+    /// A video's file, or a picture's; none for a title.
+    #[serde(default)]
     pub path: PathBuf,
     /// A video's clip; none for a picture.
     #[serde(default)]
@@ -168,7 +171,11 @@ fn place(
 /// HEIC's decoder turns it), to linear light in its own primaries, then to Rec. 2020, its white the reference white:
 /// the light an SDR clip's frames hold once read (`VideoPass::to_linear`), so it goes to HLG as an SDR clip does.
 /// Made about as large as it shows in the frame (never larger than the file, nor than the GPU's textures), and
-/// developed with its edit where it has a grade. A gain map isn't read: an HDR still shows as its SDR picture.
+/// developed with its edit where it has a grade. An HDR photo (a gain map's: `tonality_raw::gainmap`) comes as its
+/// HDR rendition for HLG's headroom, its highlights above the reference white, which the HLG output keeps up to its
+/// peak.
+/// Its own transparency, where it has some (a PNG's alpha), is kept: multiplied into its colour (`premultiply`)
+/// and carried in its alpha, to be laid by it (`Still`).
 fn still(
     kit: &Kit,
     path: &Path,
@@ -176,19 +183,29 @@ fn still(
     frame: [u32; 2],
     placed: &Transform,
     fill: bool,
-) -> Result<wgpu::Texture> {
+) -> Result<Still> {
     use tonality_raw::decoded;
+    if !decoded::is_supported(path) && tonality_raw::formats::is_raw(path) {
+        return raw_still(kit, path, edit, frame, placed, fill);
+    }
     if !decoded::is_supported(path) {
-        bail!("it isn't a picture this server opens (JPEG, HEIC, PNG or TIFF)");
+        bail!("it isn't a picture this server opens (JPEG, HEIC, PNG, TIFF or a camera's RAW)");
     }
     let exif = decoded::exif(path);
-    let d = decoded::decode(path, exif.orientation_flip, exif.space)?;
+    let d = decoded::decode_hdr(
+        path,
+        exif.orientation_flip,
+        exif.space,
+        transfer::HLG_HEADROOM,
+    )?;
     let space = d.space;
     let limit = kit.gpu.device.limits().max_texture_dimension_2d;
+    let mut rgba = d.rgba;
+    let transparent = premultiply(&mut rgba, d.alpha.as_deref());
     let mut picture = tonality_engine::RgbaF32 {
         width: d.width,
         height: d.height,
-        data: d.rgba,
+        data: rgba,
     }
     .downsampled(limit)
     .oriented(d.pending_flip);
@@ -207,18 +224,167 @@ fn still(
         for (k, row) in m.iter().enumerate() {
             px[k] = row[0] * r + row[1] * g + row[2] * b;
         }
-        px[3] = 0.0;
+        if !transparent {
+            px[3] = 0.0;
+        }
     }
     let size = [picture.width, picture.height];
-    let linear = tonality_engine::upload_rgba16(&kit.gpu, &picture);
-    Developer::new(
+    let developer = Developer::new(
         kit,
         edit,
         DisplaySpace::Rec2020,
         transfer::HLG_HEADROOM,
         size,
-    )?
-    .develop(linear)
+    )?;
+    if transparent {
+        return Ok(Still {
+            texture: translucent(kit, &developer, edit.grade.is_some(), picture)?,
+            transparent,
+        });
+    }
+    let linear = tonality_engine::upload_rgba16(&kit.gpu, &picture);
+    Ok(Still {
+        texture: developer.develop(linear)?,
+        transparent,
+    })
+}
+
+/// A picture overlay's still on the GPU, developed: opaque, as a video's frame is (its alpha not coverage), or
+/// with its own transparency.
+struct Still {
+    texture: wgpu::Texture,
+    /// The picture has its own transparency (a PNG's alpha): `texture` carries it, its colour premultiplied by
+    /// it, and is laid by `VideoPass::over_premultiplied`.
+    transparent: bool,
+}
+
+/// A decoded picture's own alpha (straight, one a pixel: `Decoded::alpha`) multiplied into its colour (`rgba`,
+/// linear light) and put in its pixels' alpha, before it is resized, turned and placed: in linear light, as
+/// resizing and reading it bilinearly need, so that a transparent pixel's colour never mixes into its neighbours'
+/// (no dark fringe). Whether it has any; without, `rgba` as it was.
+fn premultiply(rgba: &mut [f32], alpha: Option<&[f32]>) -> bool {
+    let Some(alpha) = alpha else {
+        return false;
+    };
+    for (px, &a) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(alpha) {
+        let a = a.clamp(0.0, 1.0);
+        *px = [px[0] * a, px[1] * a, px[2] * a, a];
+    }
+    true
+}
+
+/// A picture with its own transparency developed (`picture`: linear Rec. 2020, its colour premultiplied by its
+/// alpha, which it carries), premultiplied still. Without a grade, as it is. With one, its colour made straight
+/// again for the develop (a grade works on light, not on light times coverage, and alpha means clipping there),
+/// developed, then multiplied by its alpha again, the alpha cropped and straightened as the picture is.
+fn translucent(
+    kit: &Kit,
+    developer: &Developer,
+    graded: bool,
+    picture: tonality_engine::RgbaF32,
+) -> Result<wgpu::Texture> {
+    use tonality_engine::{read_rgba16, upload_rgba16};
+    if !graded {
+        return Ok(upload_rgba16(&kit.gpu, &picture));
+    }
+    let mut straight = picture.clone();
+    let mut matte = picture;
+    for (s, m) in straight
+        .data
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(matte.data.as_chunks_mut::<4>().0)
+    {
+        let a = s[3];
+        let unweighted = |c: f32| if a > 0.0 { c / a } else { 0.0 };
+        *s = [unweighted(s[0]), unweighted(s[1]), unweighted(s[2]), 0.0];
+        *m = [a, a, a, 0.0];
+    }
+    let mut developed = read_rgba16(
+        &kit.gpu,
+        &developer.develop(upload_rgba16(&kit.gpu, &straight))?,
+    )?;
+    let matte = read_rgba16(&kit.gpu, &developer.warped(upload_rgba16(&kit.gpu, &matte)))?;
+    if [matte.width, matte.height] != [developed.width, developed.height] {
+        bail!("its alpha didn't follow its grade's crop");
+    }
+    for (d, m) in developed
+        .data
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(matte.data.as_chunks::<4>().0)
+    {
+        let a = m[0].clamp(0.0, 1.0);
+        *d = [d[0] * a, d[1] * a, d[2] * a, a];
+    }
+    Ok(upload_rgba16(&kit.gpu, &developed))
+}
+
+/// A RAW picture overlay's still (a DNG, an iPhone's ProRAW among them, or a camera's RAW; docs/VIDEO.md,
+/// "Overlays"): developed as the photo editor shows the photo never edited, by the photo export's own develop
+/// (`export::develop`: its decode and demosaic, white balance as shot, the default tone rendering, the lens
+/// correction the file or lensfun provides and the exposure the camera intended, `Rendering::unedited`), for an SDR
+/// screen in Rec. 2020: linear light, its white the reference white, as `still` gives a JPEG's. An edit of the same
+/// photo on this server isn't used: a picture carries none yet. Kept on the GPU: box-reduced to about as large as it
+/// shows in the frame, turned upright as the RAW says, then developed with `edit` where it has a grade, as `still`
+/// develops a picture. Opaque (a RAW has no transparency), and no gain map: its SDR rendering.
+fn raw_still(
+    kit: &Kit,
+    path: &Path,
+    edit: &ClipEdit,
+    frame: [u32; 2],
+    placed: &Transform,
+    fill: bool,
+) -> Result<Still> {
+    use crate::export;
+    let (source, flip, rendering) = export::full_source_for(kit, path)?;
+    let unedited = rendering.unedited();
+    let developed = export::develop(
+        kit,
+        &rendering,
+        &unedited,
+        &[],
+        None,
+        source,
+        flip,
+        DisplaySpace::Rec2020,
+        |_, _| {},
+    )?;
+    // Frame pixels to one of the picture's, as it is placed: no more of its pixels than show.
+    let upright = export::oriented_size([developed.width(), developed.height()], flip);
+    let source = upright.map(f64::from);
+    let shown = Transform::fit(source, frame.map(f64::from), fill) * placed.scale.abs();
+    let long = upright[0].max(upright[1]);
+    let developed = if shown < 1.0 {
+        let edge = ((f64::from(long) * shown).ceil() as u32).max(2);
+        kit.ingest.downsample(&kit.gpu, developed, edge)
+    } else {
+        developed
+    };
+    // Upright: the warp's identity geometry, turned and mirrored as the file says (each texel read where it lies).
+    let picture = if flip == 0 {
+        developed
+    } else {
+        let size = export::oriented_size([developed.width(), developed.height()], flip);
+        let g = tonality_color::geometry::Geometry::default();
+        let params =
+            tonality_color::geometry::warp_params(&g, size, flip, size, [0.0; 2], size, [0.0; 2]);
+        kit.warp.apply(&kit.gpu, &developed, &params)
+    };
+    let size = [picture.width(), picture.height()];
+    let developer = Developer::new(
+        kit,
+        edit,
+        DisplaySpace::Rec2020,
+        transfer::HLG_HEADROOM,
+        size,
+    )?;
+    Ok(Still {
+        texture: developer.develop(picture)?,
+        transparent: false,
+    })
 }
 
 /// A frame of black, the bottom of a stack of layers: linear RGBA16F, nothing in it.
@@ -246,8 +412,40 @@ fn bottom(
     }
 }
 
+/// A title overlay's picture on the GPU (docs/VIDEO.md, "Overlays"): its words and box drawn once for the frame,
+/// at their own size in its pixels (`crate::title::draw`: linear Rec. 2020, white at the reference white, as a
+/// picture's still; premultiplied by its coverage, which it carries), to be laid by `VideoPass::over_premultiplied`.
+fn title(kit: &Kit, t: &tonality_video::overlay::Title, frame: [u32; 2]) -> Result<wgpu::Texture> {
+    let picture = crate::title::draw(t, frame);
+    let limit = kit.gpu.device.limits().max_texture_dimension_2d;
+    if picture.width.max(picture.height) > limit {
+        bail!(
+            "its words are too long to draw ({} lines)",
+            crate::title::layout(t, frame).lines.len()
+        );
+    }
+    Ok(tonality_engine::upload_rgba16(&kit.gpu, &picture))
+}
+
+/// Where a title's picture lands in the timeline's `frame` by its transform: as `place_params` places a picture,
+/// but at its own size (`Transform::matrix_at` with a fit of 1, the phone's `natural`), never fitted to the frame
+/// nor filling it.
+fn title_params(drawn: &wgpu::Texture, frame: [u32; 2], placed: &Transform) -> Option<PlaceParams> {
+    let source = [drawn.width(), drawn.height()].map(f64::from);
+    let back = placed
+        .matrix_at(source, frame.map(f64::from), 1.0)
+        .inverted()?;
+    let [x, y, w, h] = placed.kept(source);
+    Some(PlaceParams::new(
+        &back.rows(),
+        [x, y, x + w, y + h],
+        placed.scale.abs(),
+        frame,
+    ))
+}
+
 /// An overlay's frames over the export: which of the timeline's frames it lies over, and while it does, its clip
-/// read, graded and steadied as an item's is, or its picture.
+/// read, graded and steadied as an item's is, or its picture, or its title.
 struct Layer<'a> {
     req: &'a OverlayRequest,
     /// The frames it lies over, `from` to `to` (not included): those whose time is within it, none past the
@@ -257,10 +455,13 @@ struct Layer<'a> {
     open: Option<Open<'a>>,
 }
 
-/// An overlay while it lies over the export: a video's clip being read, or a picture, decoded once.
+/// An overlay while it lies over the export: a video's clip being read, or a picture, decoded once, or a title,
+/// drawn once.
 enum Open<'a> {
+    /// A title's picture (`title`), laid at its own size by its coverage.
+    Title(wgpu::Texture),
     Clip(Box<Reading<'a>>),
-    Still(wgpu::Texture),
+    Still(Still),
 }
 
 /// A video overlay's clip as it is read: opened at its first frame, closed after its last.
@@ -304,6 +505,11 @@ impl<'a> Layer<'a> {
     ) -> Result<()> {
         let o = &self.req.overlay;
         let placed = o.transform();
+        if let Some(t) = o.title() {
+            let drawn = title(kit, &t, frame).with_context(|| format!("the title {:?}", t.text))?;
+            self.open = Some(Open::Title(drawn));
+            return Ok(());
+        }
         if o.kind == Kind::Picture {
             let still = still(kit, &self.req.path, &self.req.edit, frame, &placed, fill)
                 .with_context(|| format!("the picture {}", o.key))?;
@@ -348,8 +554,9 @@ impl<'a> Layer<'a> {
     /// each frame).
     fn next(&mut self, kit: &Kit, fps: (u32, u32)) -> Result<wgpu::Texture> {
         let open = match self.open.as_mut().expect("opened before it is read") {
-            Open::Still(still) => return Ok(still.clone()),
+            Open::Still(still) => return Ok(still.texture.clone()),
             Open::Clip(open) => open,
+            Open::Title(drawn) => return Ok(drawn.clone()),
         };
         if let Some(reader) = &mut open.reader {
             match reader.read_frame()? {
@@ -377,6 +584,15 @@ impl<'a> Layer<'a> {
                 "{}: no frames between its in and its out",
                 open.clip.clip.name
             ),
+        }
+    }
+
+    /// A picture with its own transparency, or a title, laid by its alpha (opened).
+    fn transparent(&self) -> bool {
+        match &self.open {
+            Some(Open::Still(still)) => still.transparent,
+            Some(Open::Title(_)) => true,
+            _ => false,
         }
     }
 
@@ -442,10 +658,19 @@ impl<'a> Overlays<'a> {
             }
             let developed = layer.next(kit, fps)?;
             let o = &layer.req.overlay;
-            if let Some(params) = place_params(&developed, frame, &o.transform(), fill) {
-                stack = kit
-                    .video
-                    .over(&kit.gpu, &developed, &stack, &params.covering(o.opacity()));
+            // A title at its own size; anything else fitted or filling, then placed.
+            let params = match layer.open {
+                Some(Open::Title(_)) => title_params(&developed, frame, &o.transform()),
+                _ => place_params(&developed, frame, &o.transform(), fill),
+            };
+            if let Some(params) = params {
+                let params = params.covering(o.opacity());
+                stack = if layer.transparent() {
+                    kit.video
+                        .over_premultiplied(&kit.gpu, &developed, &stack, &params)
+                } else {
+                    kit.video.over(&kit.gpu, &developed, &stack, &params)
+                };
             }
         }
         kit.video.to_hlg(&kit.gpu, &stack)

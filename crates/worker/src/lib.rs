@@ -45,6 +45,8 @@ pub mod steady;
 pub mod stocks;
 #[cfg(feature = "video-editor")]
 pub mod timeline;
+#[cfg(feature = "video-editor")]
+pub mod title;
 #[cfg(feature = "video")]
 pub mod video;
 /// Without the `film` module there is no stock to load: an edit naming one keeps it and renders without it
@@ -2503,6 +2505,222 @@ mod tests {
         );
     }
 
+    /// Module `video-editor`: titles drawn as the phone draws them (docs/VIDEO.md, "Overlays"). A red storyline of
+    /// a second at 1280 × 720, with a centred bold white title without a box for its first half, then the lower
+    /// third as it comes (its box, at its preset's place) for its second. Read back from the film: the words white,
+    /// at their own size where the layout puts them, nothing around them but red; the box black at 55 % over the red
+    /// (as a black clip at 0.55 opacity over it), where and as large as the phone's layout makes it.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn titles_are_drawn_over_the_storyline_as_the_phone_draws_them() {
+        use serde_json::json;
+        use tonality_video::overlay::Title;
+        use tonality_video::timeline::{Item, Timeline};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=1280x720:r=24:d=1",
+            false,
+        );
+        let black = hlg_clip(
+            tmp.path(),
+            "black.mp4",
+            "color=c=black:s=320x180:r=24:d=1",
+            false,
+        );
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let (fw, fh) = (1280usize, 720usize);
+        let centred = json!({ "text": "Title", "style": "centred", "size": 0.1, "bold": true });
+        let lower = json!({ "text": "Name\nWhat they do", "style": "lower-third", "size": 0.045, "box": true,
+                            "bold": true, "align": "leading" });
+        let mut t = Timeline::create("Titled", 1);
+        (t.width, t.height, t.fps_num) = (fw as u32, fh as u32, 24);
+        t.items = vec![Item {
+            id: None,
+            key: red.1.key.clone(),
+            in_s: 0.0,
+            out_s: 1.0,
+            grade: None,
+            sound_apart: false,
+            other: Default::default(),
+        }];
+        t.other.insert(
+            "overlays".into(),
+            json!([
+                { "id": "a", "kind": "title", "key": "title", "in_s": 0, "out_s": 0.5, "at_s": 0, "lane": 0,
+                  "title": centred },
+                { "id": "b", "kind": "title", "key": "title", "in_s": 0, "out_s": 0.5, "at_s": 0.5, "lane": 0,
+                  "transform": { "x": -0.22, "y": 0.3 }, "title": lower },
+            ]),
+        );
+        // As the api sends them: no path, no clip; the title in the overlay's own fields.
+        let sent = tonality_video::overlay::of(&t)
+            .iter()
+            .map(|o| {
+                serde_json::from_value::<timeline::OverlayRequest>(json!({
+                    "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
+                    "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(), "title": o.title(),
+                }))
+                .unwrap()
+            })
+            .collect();
+        let film = export_timeline(&kit, &tmp.path().join("cache/outbox"), &red, t, sent);
+        let frames = rgb_frames(&film);
+        let size = fw * fh * 3;
+        assert_eq!(frames.len(), size * 24, "the storyline's 24 frames");
+        let at = |n: usize, x: usize, y: usize| {
+            let i = n * size + (y * fw + x) * 3;
+            [0, 1, 2].map(|k| f64::from(frames[i + k]))
+        };
+        // The mean of the 7 × 7 pixels about a point.
+        let patch = |n: usize, x: usize, y: usize| {
+            let mut sum = [0.0; 3];
+            for dy in 0..7 {
+                for dx in 0..7 {
+                    let p = at(n, x + dx - 3, y + dy - 3);
+                    (0..3).for_each(|k| sum[k] += p[k]);
+                }
+            }
+            sum.map(|s| s / 49.0)
+        };
+        let red_px = |p: [f64; 3]| p[0] > 100.0 && p[1] < 60.0 && p[2] < 60.0;
+        let white = |p: [f64; 3]| p.iter().all(|&v| v > 150.0) && (p[0] - p[1]).abs() < 30.0;
+        // Where a title's picture lies: its layout's size, centred on the frame's centre moved by its transform.
+        let rect = |title: &serde_json::Value, x: f64, y: f64| {
+            let title: Title = serde_json::from_value(title.clone()).unwrap();
+            let l = crate::title::layout(&title, [fw as u32, fh as u32]);
+            let (cx, cy) = (fw as f64 * (0.5 + x), fh as f64 * (0.5 + y));
+            let (w, h) = (f64::from(l.width), f64::from(l.height));
+            (
+                [cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0],
+                l.pad,
+            )
+        };
+
+        // (a) The centred title, frame 6: white words within its picture, red all around and between them.
+        let ([left, top, right, bottom], pad) = rect(&centred, 0.0, 0.0);
+        let (mut inside, mut outside) = (0, 0);
+        for y in 0..fh {
+            for x in 0..fw {
+                if white(at(6, x, y)) {
+                    let (xf, yf) = (x as f64 + 0.5, y as f64 + 0.5);
+                    if xf > left - 3.0 && xf < right + 3.0 && yf > top - 3.0 && yf < bottom + 3.0 {
+                        inside += 1;
+                    } else {
+                        outside += 1;
+                    }
+                }
+            }
+        }
+        assert!(inside > 1500, "{inside} white pixels of words");
+        assert_eq!(outside, 0, "white outside the title's picture");
+        // Its words fill its block: white near each side of it, inside the padding.
+        let any_white = |x0: f64, x1: f64, y0: f64, y1: f64| {
+            (y0 as usize..y1 as usize)
+                .any(|y| (x0 as usize..x1 as usize).any(|x| white(at(6, x, y))))
+        };
+        assert!(
+            any_white(left + pad, left + pad + 12.0, top, bottom),
+            "words at its left"
+        );
+        assert!(
+            any_white(right - pad - 12.0, right - pad, top, bottom),
+            "words at its right"
+        );
+        // No box: in its padding, the red as it was.
+        for (x, y) in [
+            (left + pad / 2.0, (top + bottom) / 2.0),
+            ((left + right) / 2.0, bottom - 4.0),
+            (100.0, 100.0),
+        ] {
+            let p = patch(6, x as usize, y as usize);
+            assert!(red_px(p), "frame 6: red at ({x}, {y}): {p:?}");
+        }
+
+        // (b) The lower third, frame 18: its box black at 55 % over red, as a black clip at that opacity lays it.
+        let reference = export_with_overlays(
+            &kit,
+            &tmp.path().join("cache/outbox-black"),
+            &red,
+            1.0,
+            &[(&black, 0.0, 1.0, 0.0, 0, 0.55, json!({}))],
+        );
+        let reference = rgb_frames(&reference);
+        let dark = {
+            let i = (12 * 256 * 144 + 72 * 256 + 128) * 3;
+            [0, 1, 2].map(|k| f64::from(reference[i + k]))
+        };
+        let outside_red = patch(18, 100, 100);
+        assert!(
+            red_px(outside_red) && dark[0] < outside_red[0] - 20.0,
+            "{dark:?} {outside_red:?}"
+        );
+        let ([left, top, right, bottom], pad) = rect(&lower, -0.22, 0.3);
+        let (cx, cy) = ((left + right) / 2.0, (top + bottom) / 2.0);
+        // In its padding (no words): the box.
+        for (x, y) in [
+            (left + pad / 2.0, cy),
+            (cx, top + pad / 2.0),
+            (cx, bottom - pad / 2.0),
+            (right - pad / 2.0, cy),
+        ] {
+            let p = patch(18, x as usize, y as usize);
+            assert!(
+                (0..3).all(|k| (p[k] - dark[k]).abs() <= 8.0),
+                "frame 18: the box at ({x:.0}, {y:.0}): {p:?}, black at 55 % over red {dark:?}"
+            );
+        }
+        // Just outside it: red.
+        for (x, y) in [
+            (left - 8.0, cy),
+            (right + 8.0, cy),
+            (cx, top - 8.0),
+            (cx, bottom + 8.0),
+        ] {
+            let p = patch(18, x as usize, y as usize);
+            assert!(red_px(p), "frame 18: red at ({x:.0}, {y:.0}): {p:?}");
+        }
+        // Its edges where the layout puts them: along a row and a column through its padding, where it turns from
+        // red to the box's dark.
+        let half = (outside_red[0] + dark[0]) / 2.0;
+        let dark_at = |(x, y): &(usize, usize)| at(18, *x, *y)[0] < half;
+        let row = (top + pad / 2.0) as usize;
+        let column = (left + pad / 2.0) as usize;
+        let first =
+            |mut points: Box<dyn Iterator<Item = (usize, usize)>>| points.find(dark_at).unwrap();
+        let found = [
+            first(Box::new((0..fw).map(|x| (x, row)))).0 as f64,
+            first(Box::new((0..fw).rev().map(|x| (x, row)))).0 as f64 + 1.0,
+            first(Box::new((0..fh).map(|y| (column, y)))).1 as f64,
+            first(Box::new((0..fh).rev().map(|y| (column, y)))).1 as f64 + 1.0,
+        ];
+        for (got, want) in found.iter().zip([left, right, top, bottom]) {
+            assert!(
+                (got - want).abs() <= 3.0,
+                "the box's edges {found:?}, the layout's {:?}",
+                [left, right, top, bottom]
+            );
+        }
+        // Its words white, inside the box.
+        let mut words = 0;
+        for y in top as usize..bottom as usize {
+            for x in left as usize..right as usize {
+                words += usize::from(white(at(18, x, y)));
+            }
+        }
+        assert!(words > 300, "{words} white pixels of words in the box");
+        // The first title has gone.
+        assert!(red_px(patch(18, fw / 2, fh / 2)));
+    }
+
     /// The film's frames, decoded to 8-bit RGB (`width` × `height`), as the tests read them back.
     #[cfg(feature = "video-editor")]
     fn rgb_frames(film: &std::path::Path) -> Vec<u8> {
@@ -2724,6 +2942,459 @@ mod tests {
                 }),
             ],
         );
+    }
+
+    /// `pixels` (`width` × `height`, RGB or RGBA as `colour` says, 8 bits) written as a PNG at `path`.
+    #[cfg(feature = "video-editor")]
+    fn write_png(
+        path: &std::path::Path,
+        (width, height): (u32, u32),
+        colour: png::ColorType,
+        pixels: &[u8],
+    ) {
+        let mut enc = png::Encoder::new(std::fs::File::create(path).unwrap(), width, height);
+        enc.set_color(colour);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()
+            .unwrap()
+            .write_image_data(pixels)
+            .unwrap();
+    }
+
+    /// Module `video-editor`: an HDR photo's highlights go into HLG's headroom (docs/VIDEO.md, "Overlays", HDR
+    /// stills). A picture, white, with a gain map (an Ultra HDR JPEG made here: 0 on its left half, a full 2-stop
+    /// boost on its right) over a red storyline, and the same picture without its gain map: its left half is SDR
+    /// white in both films (HLG's 75 % signal, about 191 in 255), its right half is SDR white without the map and about
+    /// 4 × that with it, near HLG's peak (a signal of about 97 %).
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_pictures_gain_map_lifts_its_highlights_into_hlgs_headroom() {
+        use serde_json::json;
+        use tonality_video::media;
+        use tonality_video::timeline::{Item, Timeline};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=1",
+            false,
+        );
+        let encode = |w: u16, h: u16, pixels: &[u8], kind| {
+            let mut out = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut out, 100);
+            enc.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_4_4);
+            enc.encode(pixels, w, h, kind).unwrap();
+            out
+        };
+        let base = encode(
+            320,
+            180,
+            &[255; 320 * 180 * 3],
+            jpeg_encoder::ColorType::Rgb,
+        );
+        let map: Vec<u8> = (0..45 * 80)
+            .map(|i| if i % 80 < 40 { 0 } else { 255 })
+            .collect();
+        let map = encode(80, 45, &map, jpeg_encoder::ColorType::Luma);
+        let metadata = tonality_raw::gainmap::Adobe::new(2.0, 2.0);
+        let hdr = tmp.path().join("hdr.jpg");
+        std::fs::write(
+            &hdr,
+            tonality_raw::gainmap::ultra_hdr(&base, &map, &metadata),
+        )
+        .unwrap();
+        let sdr = tmp.path().join("sdr.jpg");
+        std::fs::write(&sdr, &base).unwrap();
+
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let film_of = |picture: &std::path::Path, outbox: &str| {
+            let mut t = Timeline::create("Over", 1);
+            (t.width, t.height, t.fps_num) = (256, 144, 24);
+            t.items = vec![Item {
+                id: None,
+                key: red.1.key.clone(),
+                in_s: 0.0,
+                out_s: 1.0,
+                grade: None,
+                sound_apart: false,
+                other: Default::default(),
+            }];
+            let key = media::key(picture).unwrap();
+            let laid = json!({ "id": "p", "kind": "picture", "key": key, "in_s": 0.0, "out_s": 0.5, "at_s": 0.25,
+                               "lane": 0, "transform": { "scale": 0.5 } });
+            t.other.insert("overlays".into(), json!([laid]));
+            let o = &tonality_video::overlay::of(&t)[0];
+            let sent: timeline::OverlayRequest = serde_json::from_value(json!({
+                "path": picture, "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
+                "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(),
+            }))
+            .unwrap();
+            rgb_frames(&export_timeline(
+                &kit,
+                &tmp.path().join(outbox),
+                &red,
+                t,
+                vec![sent],
+            ))
+        };
+        let with_map = film_of(&hdr, "cache/outbox");
+        let without = film_of(&sdr, "cache/outbox-sdr");
+        // Frame 12: the picture at x 64 to 192, y 36 to 108; its left half about x 96, its right about x 160.
+        let (left, right) = (patch(&with_map, 12, 96, 72), patch(&with_map, 12, 160, 72));
+        let (left_sdr, right_sdr) = (patch(&without, 12, 96, 72), patch(&without, 12, 160, 72));
+        let white = |p: [f64; 3]| p.iter().all(|&v| (180.0..=200.0).contains(&v));
+        assert!(
+            white(left) && white(left_sdr),
+            "SDR white: {left:?}, {left_sdr:?}"
+        );
+        assert!(white(right_sdr), "SDR white without the map: {right_sdr:?}");
+        assert!(
+            (0..3).all(|k| (left[k] - left_sdr[k]).abs() <= 2.0),
+            "where the map is nought, the picture as it is: {left:?}, {left_sdr:?}"
+        );
+        assert!(
+            right.iter().all(|&v| v > 235.0),
+            "under the map, about 4 × SDR white: {right:?}"
+        );
+        // Before and after its time, the storyline's red in both.
+        assert_eq!(patch(&with_map, 3, 160, 72), patch(&without, 3, 160, 72));
+    }
+
+    /// Module `video-editor`: a picture with its own transparency (a PNG's alpha) is laid by it, as the phone lays
+    /// one: a red storyline of a second, under a PNG a quarter of the frame's size at scale 1 from 0.25 s for 0.5 s,
+    /// a green disc on nothing (transparent black) with a band of blue at 128 of 255 down its right. Where the picture is transparent the red shows as it was; the disc is green; the band is the same mix
+    /// of blue and red as an opaque blue picture at an opacity of 128/255 gives (the mix in linear light, then HLG);
+    /// and across the disc's edge each pixel is between the red and the green, never darker than both (no
+    /// fringe, which straight colour read bilinearly with its alpha would leave). The same with a grade (its colour
+    /// developed straight, its alpha put back). Pixels read back from the films.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_picture_with_transparency_is_laid_by_its_alpha() {
+        use serde_json::json;
+        use tonality_video::edit::ClipEdit;
+        use tonality_video::media;
+        use tonality_video::timeline::{Item, Timeline};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=1",
+            false,
+        );
+        // 64 × 36, a quarter of the frame's size, so that at scale 1 each of its pixels is 4 × 4 of the frame's and
+        // the disc's edge is read bilinearly across 4 of them: the disc about (20, 18), 10 across its radius, its
+        // pixels wholly in or out; the band from x 42 to 58. In the frame (256 × 144) the disc about (80, 72), its
+        // right edge from x 118 to 122 on row 72, and the band from x 168 to 232.
+        let (w, h) = (64u32, 36u32);
+        let picture = tmp.path().join("logo.png");
+        let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let d = (f64::from(x) + 0.5 - 20.0).hypot(f64::from(y) + 0.5 - 18.0);
+                pixels.extend_from_slice(&if (42..58).contains(&x) {
+                    [0, 0, 255, 128]
+                } else if d < 10.0 {
+                    [0, 255, 0, 255]
+                } else {
+                    [0, 0, 0, 0]
+                });
+            }
+        }
+        write_png(&picture, (w, h), png::ColorType::Rgba, &pixels);
+        let blue = tmp.path().join("blue.png");
+        let opaque: Vec<u8> = (0..w * h).flat_map(|_| [0, 0, 255]).collect();
+        write_png(&blue, (w, h), png::ColorType::Rgb, &opaque);
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        // Each picture over the red, as the api sends it: its file, no clip.
+        let over_red = |path: &std::path::Path, opacity: f64, edit: ClipEdit, outbox: &str| {
+            let key = media::key(path).unwrap();
+            let mut t = Timeline::create("Over", 1);
+            (t.width, t.height, t.fps_num) = (256, 144, 24);
+            t.items = vec![Item {
+                id: None,
+                key: red.1.key.clone(),
+                in_s: 0.0,
+                out_s: 1.0,
+                grade: None,
+                sound_apart: false,
+                other: Default::default(),
+            }];
+            let laid = json!({ "id": "p", "kind": "picture", "key": key, "in_s": 0.0, "out_s": 0.5,
+                               "at_s": 0.25, "lane": 0, "opacity": opacity });
+            t.other.insert("overlays".into(), json!([laid]));
+            let o = &tonality_video::overlay::of(&t)[0];
+            let sent: timeline::OverlayRequest = serde_json::from_value(json!({
+                "path": path, "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
+                "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(), "edit": edit,
+            }))
+            .unwrap();
+            let film = export_timeline(&kit, &tmp.path().join(outbox), &red, t, vec![sent]);
+            rgb_frames(&film)
+        };
+        let laid = over_red(&picture, 1.0, ClipEdit::default(), "cache/outbox");
+        let mixed = over_red(
+            &blue,
+            128.0 / 255.0,
+            ClipEdit::default(),
+            "cache/outbox-blue",
+        );
+        // With a grade (at its defaults, which leave a developed picture as it is), its colour developed straight
+        // and its alpha put back.
+        let graded = ClipEdit {
+            grade: Some(tonality_color::EditParams::default()),
+            ..ClipEdit::default()
+        };
+        let developed = over_red(&picture, 1.0, graded, "cache/outbox-graded");
+        let size = 256 * 144 * 3;
+        assert_eq!(laid.len(), size * 24, "the storyline's 24 frames");
+        let near = |a: [f64; 3], b: [f64; 3], by: f64| (0..3).all(|k| (a[k] - b[k]).abs() <= by);
+        for (film, what) in [(&laid, "as it is"), (&developed, "graded")] {
+            // Where it is transparent, the red as it was before the picture (frame 3).
+            for (x, y) in [(20, 20), (128, 72), (128, 130), (80, 20), (245, 72)] {
+                let (now, before) = (patch(film, 12, x, y), patch(film, 3, x, y));
+                assert!(
+                    near(now, before, 3.0),
+                    "{what}: transparent at ({x}, {y}): {now:?}, the red {before:?}"
+                );
+            }
+            // The disc, green.
+            let green = patch(film, 12, 80, 72);
+            assert!(
+                green[1] > 150.0 && green[1] > green[0] + 40.0 && green[1] > green[2] + 80.0,
+                "{what}: the disc: {green:?}"
+            );
+            // The band, as the opaque blue at 128/255 over the red.
+            for (x, y) in [(200, 20), (200, 72), (200, 124)] {
+                let (band, blue) = (patch(film, 12, x, y), patch(&mixed, 12, x, y));
+                assert!(
+                    near(band, blue, 4.0),
+                    "{what}: the band at ({x}, {y}): {band:?}, blue at 128/255 {blue:?}"
+                );
+            }
+        }
+        let green = patch(&laid, 12, 80, 72);
+        // Across the disc's right edge (x 118 to 122), each 2 × 2 block of the film's pixels (those that share their
+        // colour in its 4:2:0, which moves colour between the two pixels of a pair) a mix of the red and the green
+        // in linear light: its luminance never under both, each channel between theirs.
+        let red_there = patch(&laid, 12, 140, 72);
+        let linear = |p: [f64; 3]| tonality_video::transfer::hlg_to_linear(p.map(|v| v / 255.0));
+        let luminance = |p: [f64; 3]| {
+            let l = linear(p);
+            0.2627 * l[0] + 0.6780 * l[1] + 0.0593 * l[2]
+        };
+        let (r, g) = (linear(red_there), linear(green));
+        let darkest = luminance(red_there).min(luminance(green));
+        for x in (112..130).step_by(2) {
+            let mut p = [0.0; 3];
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let i = 12 * size + ((72 + dy) * 256 + x + dx) * 3;
+                for (k, v) in p.iter_mut().enumerate() {
+                    *v += f64::from(laid[i + k]) / 4.0;
+                }
+            }
+            let (y, l) = (luminance(p), linear(p));
+            assert!(
+                y >= darkest * 0.98,
+                "the edge at ({x}, 72): {p:?}, luminance {y:.3}, darker than the red and the green ({darkest:.3})"
+            );
+            for k in 0..3 {
+                let reach = 0.1 * (r[k] - g[k]).abs() + 0.02;
+                assert!(
+                    l[k] >= r[k].min(g[k]) - reach && l[k] <= r[k].max(g[k]) + reach,
+                    "the edge at ({x}, 72), channel {k}: {l:?}, not between {r:?} and {g:?}"
+                );
+            }
+        }
+    }
+
+    /// A RAW from the fixtures (`TONALITY_FIXTURES`, else `testdata/cache`, as the release check finds them): `None`,
+    /// and the test skips, without it.
+    #[cfg(feature = "video-editor")]
+    fn raw_fixture(rel: &str) -> Option<std::path::PathBuf> {
+        let root = std::env::var_os("TONALITY_FIXTURES")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/cache")
+            });
+        let path = root.join(rel);
+        path.is_file().then_some(path)
+    }
+
+    /// A red storyline of a second at 256 × 144, 24 fps, with `picture` over all of it on lane 0, fitted: the film's
+    /// frames, decoded.
+    #[cfg(feature = "video-editor")]
+    fn picture_over_red(
+        kit: &export::Kit,
+        outbox: &std::path::Path,
+        red: &(std::path::PathBuf, tonality_video::media::Clip),
+        picture: &std::path::Path,
+    ) -> Vec<u8> {
+        use serde_json::json;
+        use tonality_video::timeline::{Item, Timeline};
+        let key = tonality_video::media::key(picture).unwrap();
+        let mut t = Timeline::create("Over", 1);
+        (t.width, t.height, t.fps_num) = (256, 144, 24);
+        t.items = vec![Item {
+            id: None,
+            key: red.1.key.clone(),
+            in_s: 0.0,
+            out_s: 1.0,
+            grade: None,
+            sound_apart: false,
+            other: Default::default(),
+        }];
+        let laid = json!({ "id": "p", "kind": "picture", "key": key, "in_s": 0.0, "out_s": 1.0, "at_s": 0.0,
+                           "lane": 0 });
+        t.other.insert("overlays".into(), json!([laid]));
+        let o = &tonality_video::overlay::of(&t)[0];
+        let sent: timeline::OverlayRequest = serde_json::from_value(json!({
+            "path": picture, "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
+            "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(),
+        }))
+        .unwrap();
+        rgb_frames(&export_timeline(kit, outbox, red, t, vec![sent]))
+    }
+
+    /// Module `video-editor`: a RAW picture overlay is developed as the photo editor shows the photo unedited
+    /// (docs/VIDEO.md, "Overlays"): the film's picture is not black, and block by block it is the photo export's own
+    /// of that RAW (the edit a photo never edited opens with, a 16-bit sRGB TIFF) laid over the same storyline as a
+    /// picture: the same colours, the same way up. From the fixtures, each skipped where it is absent: a camera's CR2;
+    /// a Nikon's NEF turned a quarter (its orientation 8, turned on the GPU); and a small linear DNG as an iPhone's
+    /// ProRAW is, whose saturated magentas lie outside sRGB, where the TIFF holds them in, so it is let differ more.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_raw_picture_lies_as_the_photo_export_of_it() {
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=1",
+            false,
+        );
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let mut checked = 0;
+        for (n, (rel, within)) in [
+            ("library/2019/03.March/2019-03-12/IMG_1768.CR2", 4.0),
+            ("library/audit34/10/_D5N5327.nef", 4.0),
+            ("library/crawl/2026/raw/interop.dng", 10.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let Some(raw) = raw_fixture(rel) else {
+                eprintln!("skipping {rel}: not among the fixtures");
+                continue;
+            };
+            let dir = tmp.path().join(format!("cache/{n}"));
+            raw_lies_as_its_photo_export(&kit, &dir, &red, &raw, within);
+            checked += 1;
+        }
+        eprintln!("checked {checked} RAW pictures");
+    }
+
+    /// `raw` laid over `red` as a picture, and its photo export (as the editor shows it unedited) laid the same way:
+    /// the overlay's 4 × 4 blocks within `within` of each other (of 255) on the first, middle and last frames, and the
+    /// RAW's picture not black. Both films made under `dir`.
+    #[cfg(feature = "video-editor")]
+    fn raw_lies_as_its_photo_export(
+        kit: &export::Kit,
+        dir: &std::path::Path,
+        red: &(std::path::PathBuf, tonality_video::media::Clip),
+        raw: &std::path::Path,
+        within: f64,
+    ) {
+        let name = raw.file_name().unwrap().to_string_lossy();
+        let info = kit
+            .lensfun
+            .described(raw, tonality_raw::RawFile::metadata(raw).unwrap());
+        let req = export::RenderRequest {
+            job_id: "fedcba9876543210fedcba9876543210".into(),
+            path: raw.to_path_buf(),
+            file_name: "photo.tif".into(),
+            edit: export::Rendering::of(&info).unedited(),
+            format: export::Format::Tiff,
+            color_space: tonality_color::DisplaySpace::Srgb,
+            quality: 95,
+            long_edge: Some(1024),
+            sidecar: serde_json::json!({}),
+            key: String::new(),
+        };
+        let outbox = dir.join("outbox-photo");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let export::Progress::Done { width, height, .. } =
+            export::render(kit, &req, &[], None, &outbox, &tx).unwrap()
+        else {
+            panic!("{name}: the photo isn't exported");
+        };
+        let photo = outbox.join(&req.job_id).join("photo.tif");
+        let from_raw = picture_over_red(kit, &dir.join("outbox-raw"), red, raw);
+        let from_photo = picture_over_red(kit, &dir.join("outbox-tif"), red, &photo);
+        assert_eq!(
+            from_raw.len(),
+            256 * 144 * 3 * 24,
+            "the storyline's 24 frames"
+        );
+        assert_eq!(from_photo.len(), from_raw.len());
+        // Where the picture lies, fitted into the frame; read a little inside its edges, in a 4 × 4 grid of blocks.
+        let fit = (256.0 / f64::from(width)).min(144.0 / f64::from(height));
+        let (w, h) = (f64::from(width) * fit, f64::from(height) * fit);
+        let (x0, y0) = ((256.0 - w) / 2.0 + 3.0, (144.0 - h) / 2.0 + 3.0);
+        let (bw, bh) = ((w - 6.0) / 4.0, (h - 6.0) / 4.0);
+        let block = |frames: &[u8], n: usize, i: usize, j: usize| {
+            let (xa, ya) = (x0 + bw * i as f64, y0 + bh * j as f64);
+            let mut sum = [0.0; 3];
+            let mut count = 0.0;
+            for y in ya.ceil() as usize..(ya + bh).floor() as usize {
+                for x in xa.ceil() as usize..(xa + bw).floor() as usize {
+                    let at = n * 256 * 144 * 3 + (y * 256 + x) * 3;
+                    for (k, s) in sum.iter_mut().enumerate() {
+                        *s += f64::from(frames[at + k]);
+                    }
+                    count += 1.0;
+                }
+            }
+            sum.map(|s| s / count)
+        };
+        for n in [0, 12, 23] {
+            let mut mean = [0.0; 3];
+            for j in 0..4 {
+                for i in 0..4 {
+                    let (a, b) = (block(&from_raw, n, i, j), block(&from_photo, n, i, j));
+                    assert!(
+                        (0..3).all(|k| (a[k] - b[k]).abs() <= within),
+                        "{name}, frame {n}, block ({i}, {j}): from the RAW {a:?}, from its photo export {b:?}"
+                    );
+                    for (m, v) in mean.iter_mut().zip(a) {
+                        *m += v / 16.0;
+                    }
+                }
+            }
+            assert!(
+                mean.iter().sum::<f64>() > 60.0,
+                "{name}, frame {n}: the RAW's picture is all but black: {mean:?}"
+            );
+        }
     }
 
     /// Module `video-editor`: a video overlay's sound is heard while it lasts, mixed in as a separated sound is,

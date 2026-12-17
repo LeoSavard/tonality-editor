@@ -199,7 +199,13 @@ impl Timeline {
             .iter()
             .map(|i| &i.key)
             .chain(self.audio.iter().map(|s| &s.key))
-            .chain(overlays.iter().map(|o| &o.key))
+            // A title is words, no clip of anyone's.
+            .chain(
+                overlays
+                    .iter()
+                    .filter(|o| o.kind != crate::overlay::Kind::Title)
+                    .map(|o| &o.key),
+            )
         {
             if !held(key) && !out.contains(key) {
                 out.push(key.clone());
@@ -377,6 +383,9 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
         }
         if pairs().any(|(x, y)| x.opacity() != y.opacity()) {
             parts.push("Overlay’s opacity".into());
+        }
+        if pairs().any(|(x, y)| x.title() != y.title()) {
+            parts.push("Title changed".into());
         }
     }
     if a.name != b.name {
@@ -1170,6 +1179,23 @@ mod tests {
             serde_json::json!([{ "id": "o1", "key": "k", "in_s": 0, "out_s": 2, "at_s": 1, "lane": 0, "opacity": 0.5, "transform": { "scale": 0.5 } }]),
         );
         assert_eq!(summary(&one, &faded), "Overlay placed · Overlay’s opacity");
+        // A title: words, never a missing clip; its words or look changed, "Title changed".
+        let titled = with(
+            serde_json::json!([{ "id": "t1", "kind": "title", "key": "title", "in_s": 0, "out_s": 4, "at_s": 0, "lane": 0, "title": { "text": "Hello" } }]),
+        );
+        assert!(!titled.missing(|_| false).contains(&"title".to_string()));
+        let retitled = with(
+            serde_json::json!([{ "id": "t1", "kind": "title", "key": "title", "in_s": 0, "out_s": 4, "at_s": 0, "lane": 0, "title": { "text": "Hello", "bold": true } }]),
+        );
+        assert_eq!(summary(&titled, &retitled), "Title changed");
+        let same = with(
+            serde_json::json!([{ "id": "t1", "kind": "title", "key": "title", "in_s": 0, "out_s": 4, "at_s": 0, "lane": 0, "title": { "text": "Hello", "size": 0.06, "colour": "#ffffff" } }]),
+        );
+        assert_eq!(
+            summary(&titled, &same),
+            "Changed",
+            "a field written as its default is no change"
+        );
 
         // Where a clip sits in the frame: placed, cropped, reset (the phone's TimelineHistoryTests).
         let mut placed = b.clone();

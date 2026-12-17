@@ -702,10 +702,21 @@ fn prepare(
         .collect();
     // Each overlay (left out where there are none): where and how it lies, with a video's clip and the clip's own
     // edit (its grade, turn, steadying, level and mute), which the worker cuts by the overlay's in and out; or a
-    // picture's file (brought in from the phone: `footage::picture`). A picture has no edit yet: the worker takes
-    // one (`edit`, its grade) where one comes.
+    // picture's file (brought in from the phone: `footage::picture`); or a title's words and look, which the worker
+    // draws. A picture has no edit yet: the worker takes one (`edit`, its grade) where one comes.
     let mut overlays = Vec::new();
     for (i, o) in overlay::of(t).iter().enumerate() {
+        // A title: its words and look (the phone's defaults where a field is missing), no file, no clip.
+        if let Some(title) = o.title() {
+            if let Err(e) = o.check(i, None) {
+                return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")));
+            }
+            overlays.push(json!({
+                "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s, "lane": o.lane,
+                "opacity": o.opacity(), "transform": o.transform(), "title": title,
+            }));
+            continue;
+        }
         if o.kind == overlay::Kind::Picture {
             let Some(path) = pictures.get(&o.key) else {
                 return Err(not_here(std::slice::from_ref(&o.key)));
@@ -866,6 +877,100 @@ mod tests {
                 "This server hasn't the clips {key}: send them from the device that holds them."
             )
         );
+    }
+
+    /// A title is sent to the worker to draw, not refused: its words and look (a field missing taking the phone's
+    /// default), where and how long it lies, its lane, opacity and transform; no file, no clip. The server says it
+    /// draws titles (`video.titles`).
+    #[tokio::test]
+    async fn a_title_is_sent_to_the_worker_and_not_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.video.folders = vec![tmp.path().join("films")];
+        let app = App::new(config).unwrap();
+        let clip: Clip = serde_json::from_value(json!({
+            "key": "a".repeat(40), "rel": "red.mp4", "root": 0, "name": "red.mp4", "size": 1, "duration": 4.0,
+            "width": 1920, "height": 1080, "fpsNum": 30, "fpsDen": 1, "codec": "hevc", "codecTag": "hvc1",
+            "bits": 10, "fullRange": false, "colour": "hlg", "rotation": 0, "hasAudio": false, "timecode": null,
+            "created": null, "camera": null,
+        }))
+        .unwrap();
+        let mut t = Timeline::create("Titled", 1);
+        t.items = serde_json::from_value(json!([{ "key": clip.key, "in_s": 0.0, "out_s": 4.0 }]))
+            .unwrap();
+        t.other.insert(
+            "overlays".into(),
+            json!([{ "id": "t", "kind": "title", "key": "title", "in_s": 0, "out_s": 3, "at_s": 0.5, "lane": 1,
+                     "transform": { "x": -0.22, "y": 0.3 }, "opacity": 0.9,
+                     "title": { "text": "Name\nWhat they do", "style": "lower-third", "size": 0.045, "box": true,
+                                "bold": true, "align": "leading" } }]),
+        );
+        let clips = BTreeMap::from([(clip.key.clone(), clip)]);
+        let body = prepare(
+            &app,
+            &t,
+            &clips,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            Codec::Av1,
+        )
+        .unwrap();
+        let sent = &body["overlays"][0];
+        assert_eq!(
+            (
+                &sent["kind"],
+                &sent["key"],
+                &sent["in_s"],
+                &sent["out_s"],
+                &sent["at_s"],
+                &sent["lane"]
+            ),
+            (
+                &json!("title"),
+                &json!("title"),
+                &json!(0.0),
+                &json!(3.0),
+                &json!(0.5),
+                &json!(1)
+            ),
+            "{sent}"
+        );
+        assert_eq!(sent["opacity"], 0.9);
+        assert_eq!(
+            (&sent["transform"]["x"], &sent["transform"]["y"]),
+            (&json!(-0.22), &json!(0.3))
+        );
+        assert_eq!(
+            sent["title"],
+            json!({ "text": "Name\nWhat they do", "style": "lower-third", "size": 0.045, "colour": "#ffffff",
+                    "box": true, "bold": true, "align": "leading" })
+        );
+        assert!(
+            sent.get("path").is_none() && sent.get("clip").is_none(),
+            "{sent}"
+        );
+        // A title as another reader may write it: its look the phone's defaults.
+        t.other.insert(
+            "overlays".into(),
+            json!([{ "kind": "title", "key": "title", "out_s": 2, "title": { "text": "Hi" } }]),
+        );
+        let body = prepare(
+            &app,
+            &t,
+            &clips,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            Codec::Av1,
+        )
+        .unwrap();
+        assert_eq!(
+            body["overlays"][0]["title"],
+            json!({ "text": "Hi", "style": "plain", "size": 0.06, "colour": "#ffffff", "box": false,
+                    "bold": false, "align": "centre" })
+        );
+        #[cfg(feature = "devices")]
+        assert_eq!(crate::video::device::capabilities(&app)["titles"], true);
     }
 }
 

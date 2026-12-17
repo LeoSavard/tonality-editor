@@ -23,6 +23,43 @@ pub enum Kind {
     #[default]
     Video,
     Picture,
+    /// Words drawn over the picture (`title`); its `key` is `title`, no clip's.
+    Title,
+}
+
+/// A title's words and look, as the phone writes them (`Cut/Title.swift`): each field missing takes its default.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Title {
+    /// The words; `\n` between lines.
+    pub text: String,
+    /// The preset it was made from: `lower-third`, `centred`, `caption` or `plain`. It names it only: the fields are
+    /// what is drawn.
+    pub style: String,
+    /// The font's size, a share of the frame's height (0.01 to 0.5).
+    pub size: f64,
+    /// `#rrggbb`.
+    pub colour: String,
+    /// A box behind the words: black at 55 %, its corners rounded by 0.6 × the padding.
+    #[serde(rename = "box")]
+    pub boxed: bool,
+    pub bold: bool,
+    /// `leading`, `centre` or `trailing`.
+    pub align: String,
+}
+
+impl Default for Title {
+    fn default() -> Self {
+        Title {
+            text: String::new(),
+            style: "plain".into(),
+            size: 0.06,
+            colour: "#ffffff".into(),
+            boxed: false,
+            bold: false,
+            align: "centre".into(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -52,6 +89,16 @@ fn one() -> f64 {
 }
 
 impl Overlay {
+    /// A title's words and look (`None` for a video or a picture); fields it can't read take their defaults.
+    pub fn title(&self) -> Option<Title> {
+        (self.kind == Kind::Title).then(|| {
+            self.other
+                .get("title")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default()
+        })
+    }
+
     /// How long it lasts on the timeline.
     pub fn duration(&self) -> f64 {
         (self.out_s - self.in_s).max(0.0)

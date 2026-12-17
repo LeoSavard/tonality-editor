@@ -44,6 +44,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## Compact-ICC-Profiles — CC0-1.0
 Clinton Ingram. `assets/icc/sRGB-v4.icc`, `assets/icc/DisplayP3-v4.icc`, `assets/icc/AdobeCompat-v4.icc`.
 
+## Inter — SIL Open Font License 1.1
+Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter), release 4.1.
+`assets/fonts/InterDisplay-Regular.ttf` and `assets/fonts/InterDisplay-Bold.ttf`, unchanged, compiled into the
+worker (module `video-editor`), which draws a timeline's titles with them. The licence's full text is in
+`assets/fonts/LICENSE` (in the image, /usr/share/doc/tonality/Inter-LICENSE).
+
 ## LittleCMS — MIT
 Soft proofing (`crates/api/src/proof.rs`) composes its transforms with LittleCMS 2, whose C sources the lcms2-sys
 crate vendors and compiles in (builds with the `proof` module only); the lcms2 crate (Kornel Lesiński, MIT) wraps them. Source: https://github.com/mm2/Little-CMS.

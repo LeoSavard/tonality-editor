@@ -1357,6 +1357,7 @@ toolkit mounts them from the host at run time.
 | JPEG decoding inside LibRaw (lossy DNGs) | libjpeg-turbo (the libjpeg-turbo Project; the IJG) | IJG; BSD-3-Clause; Zlib | The system's shared library in the image and in builds from source; linked statically into the released single file (`TONALITY_STATIC_LIBS`), under the IJG line in the notices |
 | JPEG, TIFF | `jpeg-encoder` crate (in place of the planned `mozjpeg`); `tiff` crate | (MIT OR Apache-2.0) AND IJG; MIT | Encoding. The IJG licence requires the line "this software is based in part on the work of the Independent JPEG Group" in the notices |
 | ICC profiles | Compact-ICC-Profiles (Clinton Ingram) | CC0-1.0 | Embedded in exports |
+| Titles over a timeline | Inter Display (the Inter Project Authors); `rustybuzz`; `unicode-linebreak`; `ab_glyph_rasterizer` | OFL-1.1; MIT; Apache-2.0; Apache-2.0 | The font vendored in `assets/fonts` and compiled into the worker; the words shaped, broken into lines and drawn (module `video-editor`, VIDEO.md "Overlays") |
 | Dither | None: Tonalité's own triangular dither from a PCG hash (Jarzynski & Olano 2020) | — | View pass and 8-bit export; the planned blue-noise textures (Christoph Peters, CC0-1.0) are not used |
 | Struct layout | None: Tonalité's own `#[derive(Uniform)]` (`crates/uniform`) | — | Uniform buffer layouts; `encase` and `webgpu-utils` were planned and not used (build log) |
 | Parity tests | Playwright | Apache-2.0 | Drives the browser; ΔE2000 is Tonalité's own code |
