@@ -6,7 +6,8 @@
 //! it, or placed by the item's transform: `tonality_video::transform`), at the timeline's rate, one item after
 //! another into one 10-bit HLG AV1 picture. Overlays (`tonality_video::overlay`) lie over the storyline while they
 //! last: each of a video's frames graded with its clip's edit, or a picture decoded once, placed by its transform and
-//! laid over the layers under it by lane, at its opacity, in linear light. The sound follows its picture: each
+//! laid over the layers under it by lane, at its opacity, in linear light; a title's words drawn once
+//! (`crate::title`), at their own size, and laid by their coverage. The sound follows its picture: each
 //! item's, at its clip's level, or silence, exactly as long as its frames, joined and encoded once (AAC), with each
 //! separated sound and each video overlay's mixed in where it is laid. The film waits in the outbox, as a render's.
 
@@ -55,10 +56,12 @@ pub struct TimelineRequest {
 
 /// An overlay as the api sends it: the timeline's (`kind`, `key`, `in_s`, `out_s`, `at_s`, `lane`, `opacity`,
 /// `transform`), with a video's clip (`path`, `clip`) and the clip's own edit (its grade, turn, steadying, level and
-/// mute), which the overlay cuts by its `in_s` and `out_s`; or a picture's file (`path`, no clip).
+/// mute), which the overlay cuts by its `in_s` and `out_s`; or a picture's file (`path`, no clip); or a title's words
+/// and look (`title`, in the overlay's own fields; no path, no clip).
 #[derive(Debug, Deserialize)]
 pub struct OverlayRequest {
-    /// A video's file, or a picture's.
+    /// A video's file, or a picture's; none for a title.
+    #[serde(default)]
     pub path: PathBuf,
     /// A video's clip; none for a picture.
     #[serde(default)]
@@ -246,8 +249,40 @@ fn bottom(
     }
 }
 
+/// A title overlay's picture on the GPU (docs/VIDEO.md, "Overlays"): its words and box drawn once for the frame,
+/// at their own size in its pixels (`crate::title::draw`: linear Rec. 2020, white at the reference white, as a
+/// picture's still; premultiplied by its coverage, which it carries), to be laid by `VideoPass::over_premultiplied`.
+fn title(kit: &Kit, t: &tonality_video::overlay::Title, frame: [u32; 2]) -> Result<wgpu::Texture> {
+    let picture = crate::title::draw(t, frame);
+    let limit = kit.gpu.device.limits().max_texture_dimension_2d;
+    if picture.width.max(picture.height) > limit {
+        bail!(
+            "its words are too long to draw ({} lines)",
+            crate::title::layout(t, frame).lines.len()
+        );
+    }
+    Ok(tonality_engine::upload_rgba16(&kit.gpu, &picture))
+}
+
+/// Where a title's picture lands in the timeline's `frame` by its transform: as `place_params` places a picture,
+/// but at its own size (`Transform::matrix_at` with a fit of 1, the phone's `natural`), never fitted to the frame
+/// nor filling it.
+fn title_params(drawn: &wgpu::Texture, frame: [u32; 2], placed: &Transform) -> Option<PlaceParams> {
+    let source = [drawn.width(), drawn.height()].map(f64::from);
+    let back = placed
+        .matrix_at(source, frame.map(f64::from), 1.0)
+        .inverted()?;
+    let [x, y, w, h] = placed.kept(source);
+    Some(PlaceParams::new(
+        &back.rows(),
+        [x, y, x + w, y + h],
+        placed.scale.abs(),
+        frame,
+    ))
+}
+
 /// An overlay's frames over the export: which of the timeline's frames it lies over, and while it does, its clip
-/// read, graded and steadied as an item's is, or its picture.
+/// read, graded and steadied as an item's is, or its picture, or its title.
 struct Layer<'a> {
     req: &'a OverlayRequest,
     /// The frames it lies over, `from` to `to` (not included): those whose time is within it, none past the
@@ -257,8 +292,11 @@ struct Layer<'a> {
     open: Option<Open<'a>>,
 }
 
-/// An overlay while it lies over the export: a video's clip being read, or a picture, decoded once.
+/// An overlay while it lies over the export: a video's clip being read, or a picture, decoded once, or a title,
+/// drawn once.
 enum Open<'a> {
+    /// A title's picture (`title`), laid at its own size by its coverage.
+    Title(wgpu::Texture),
     Clip(Box<Reading<'a>>),
     Still(wgpu::Texture),
 }
@@ -304,6 +342,11 @@ impl<'a> Layer<'a> {
     ) -> Result<()> {
         let o = &self.req.overlay;
         let placed = o.transform();
+        if let Some(t) = o.title() {
+            let drawn = title(kit, &t, frame).with_context(|| format!("the title {:?}", t.text))?;
+            self.open = Some(Open::Title(drawn));
+            return Ok(());
+        }
         if o.kind == Kind::Picture {
             let still = still(kit, &self.req.path, &self.req.edit, frame, &placed, fill)
                 .with_context(|| format!("the picture {}", o.key))?;
@@ -350,6 +393,7 @@ impl<'a> Layer<'a> {
         let open = match self.open.as_mut().expect("opened before it is read") {
             Open::Still(still) => return Ok(still.clone()),
             Open::Clip(open) => open,
+            Open::Title(drawn) => return Ok(drawn.clone()),
         };
         if let Some(reader) = &mut open.reader {
             match reader.read_frame()? {
@@ -442,6 +486,16 @@ impl<'a> Overlays<'a> {
             }
             let developed = layer.next(kit, fps)?;
             let o = &layer.req.overlay;
+            // A title: at its own size, by its coverage.
+            if matches!(layer.open, Some(Open::Title(_))) {
+                if let Some(params) = title_params(&developed, frame, &o.transform()) {
+                    let params = params.covering(o.opacity());
+                    stack = kit
+                        .video
+                        .over_premultiplied(&kit.gpu, &developed, &stack, &params);
+                }
+                continue;
+            }
             if let Some(params) = place_params(&developed, frame, &o.transform(), fill) {
                 stack = kit
                     .video
