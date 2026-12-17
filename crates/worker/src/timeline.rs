@@ -512,9 +512,13 @@ impl<'a> Layer<'a> {
         }
     }
 
-    /// A picture with its own transparency, laid by its alpha (opened).
+    /// A picture with its own transparency, or a title, laid by its alpha (opened).
     fn transparent(&self) -> bool {
-        matches!(&self.open, Some(Open::Still(still)) if still.transparent)
+        match &self.open {
+            Some(Open::Still(still)) => still.transparent,
+            Some(Open::Title(_)) => true,
+            _ => false,
+        }
     }
 
     fn close(&mut self) {
@@ -579,17 +583,12 @@ impl<'a> Overlays<'a> {
             }
             let developed = layer.next(kit, fps)?;
             let o = &layer.req.overlay;
-            // A title: at its own size, by its coverage.
-            if matches!(layer.open, Some(Open::Title(_))) {
-                if let Some(params) = title_params(&developed, frame, &o.transform()) {
-                    let params = params.covering(o.opacity());
-                    stack = kit
-                        .video
-                        .over_premultiplied(&kit.gpu, &developed, &stack, &params);
-                }
-                continue;
-            }
-            if let Some(params) = place_params(&developed, frame, &o.transform(), fill) {
+            // A title at its own size; anything else fitted or filling, then placed.
+            let params = match layer.open {
+                Some(Open::Title(_)) => title_params(&developed, frame, &o.transform()),
+                _ => place_params(&developed, frame, &o.transform(), fill),
+            };
+            if let Some(params) = params {
                 let params = params.covering(o.opacity());
                 stack = if layer.transparent() {
                     kit.video
