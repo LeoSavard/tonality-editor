@@ -73,7 +73,8 @@ try {
 	check(copy.edit.exposure.ev === -1, 'the copy saves its own edit');
 	check(own.edit.exposure.ev === 0.5 && own.copies.length === 1, "and the photo's own edit is untouched by it");
 
-	await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+	// The Photos page: Home itself where the server has no video module, Home's Photos zone where it has.
+	await page.goto(`${base}/photos`, { waitUntil: 'networkidle' });
 	const entry = page.locator(`a[href="/edit/${copyKey}"]`).first();
 	check((await entry.count()) === 1 && (await entry.innerText()).includes('— Mono'), 'Recent lists the copy under its own name');
 

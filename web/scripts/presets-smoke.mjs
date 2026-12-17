@@ -2,7 +2,7 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Presets, copy and paste, and sync across a selection end to end (DESIGN.md §15, "Presets, copy and paste,
 // sync"): on photo A, Exposure set and the Light section alone copied; pasted onto B from the top bar, which takes the exposure
-// and keeps its own white balance; Light kept from A as a preset; on the home page, B and C selected and the
+// and keeps its own white balance; Light kept from A as a preset; on the Photos page, B and C selected and the
 // preset applied to both, each as a new version; the preset applied in the editor; the preset exported as a file and imported back. The presets
 // the test made are deleted at the end.
 //
@@ -90,7 +90,8 @@ try {
 	// Home: select B and C, apply the preset.
 	await page.request.post(`${base}/api/assets/${b}/history/checkout`, { data: { node: 'original' } });
 	const versionsC = (await (await page.request.get(`${base}/api/assets/${c}/history`)).json()).nodes.length;
-	await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+	// The Photos page: Home itself where the server has no video module, Home's Photos zone where it has.
+	await page.goto(`${base}/photos`, { waitUntil: 'networkidle' });
 	await page.getByRole('button', { name: 'Select' }).first().click();
 	for (const key of [b, c]) await page.locator(`a[href="/edit/${key}"]`).first().click();
 	await page.locator('#batch-preset').selectOption(preset.id);
@@ -100,7 +101,7 @@ try {
 	check(eb.exposure.ev === 0.8 && ec.exposure.ev === 0.8, 'applied to a selection of two, both take Exposure +0.8');
 	const after = (await (await page.request.get(`${base}/api/assets/${c}/history`)).json()).nodes.length;
 	check(after === versionsC + 1, `each as a version of its own (C: ${versionsC} → ${after} versions)`);
-	check(page.url() === `${base}/`, 'and selecting did not open a photo');
+	check(page.url() === `${base}/photos`, 'and selecting did not open a photo');
 
 	// In the editor: C back to its original, the preset applied from the History tool.
 	await page.request.post(`${base}/api/assets/${c}/history/checkout`, { data: { node: 'original' } });
