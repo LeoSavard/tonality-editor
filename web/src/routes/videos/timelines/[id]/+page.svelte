@@ -17,6 +17,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	import Sheet from '$lib/ui/kit/Sheet.svelte';
 	import VersionTree from '$lib/ui/VersionTree.svelte';
 	import IconButton from '$lib/ui/kit/IconButton.svelte';
+	import { loadTitleFont, TITLE_FONT } from '$lib/modules/video/title-font';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import type { EditParams } from '$lib/types';
 	import ClipBrowser from '$lib/modules/video/ClipBrowser.svelte';
@@ -447,6 +448,10 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		const size = aspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%';
 		return `aspect-ratio: ${aspect}; ${size}; opacity: ${o.opacity}; transform: translate(-50%, -50%) translate(${w.x * viewerWidth}px, ${(w.y * viewerWidth) / frameAspect}px) rotate(${w.rotation}deg) scale(${w.scale}); clip-path: inset(${pc(w.crop.top)}% ${pc(w.crop.right)}% ${pc(w.crop.bottom)}% ${pc(w.crop.left)}%)`;
 	}
+	// The titles' own typeface, loaded once the timeline has a title.
+	$effect(() => {
+		if (overlays.some((o) => o.kind === 'title')) loadTitleFont();
+	});
 	/** The titles showing at the playhead, low lane to high. */
 	const titling = $derived(
 		overlays
@@ -456,7 +461,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	);
 	/** A title drawn as the phone's TitleRenderer draws it: at its own size (the font a share of the frame's height),
 	 *  wrapped at 0.9 of the frame's width less its padding, with its box, centred on the frame, then scaled, turned
-	 *  and moved by its transform, at its opacity. The typeface is the web's own sans serif, close to the phone's. */
+	 *  and moved by its transform, at its opacity, in Inter Display as on the phone and in the export. */
 	function titleStyle(o: { title?: tl.Title; transform?: tl.Transform; opacity: number }): string {
 		const t = o.title ?? {};
 		const frameHeight = viewerWidth / frameAspect;
@@ -466,6 +471,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		const align = t.align === 'leading' ? 'left' : t.align === 'trailing' ? 'right' : 'center';
 		const colour = /^#[0-9a-f]{6}$/i.test(t.colour ?? '') ? t.colour : '#ffffff';
 		return [
+			`font-family: ${TITLE_FONT}`,
 			`font-size: ${font}px`,
 			`line-height: 1.2`,
 			`padding: ${pad}px`,

@@ -178,8 +178,7 @@ owner's call, and until then neither side changes to match the other.
   picture's white (HLG reference white). The presets: lower third ("Name\nWhat they do", 0.045, box, bold, leading;
   x −0.22, y 0.3), centred ("Title", 0.1, bold), caption ("Caption", 0.04, box; y 0.38), plain ("Text", 0.06).
   History's word: "Title changed". The typeface is Inter Display on the phone and the server alike (the owner,
-  2026-12-17: one open font everywhere); the web's viewer shows titles in its own sans serif until it loads the same
-  files. On the phone (the owner, 2026-12-17): the + menu has one "Text" entry ("Aa") adding plain text, its style
+  2026-12-17: one open font everywhere); the web's viewer loads the same two files. On the phone (the owner, 2026-12-17): the + menu has one "Text" entry ("Aa") adding plain text, its style
   chosen afterwards (Edit clip → Style); a title restyled that hasn't been moved since its last style placed it takes
   the new style's place (a lower third moves to the lower left). The web shows titles in its viewer; the server's
   export draws them in Inter Display, as the phone's renderer lays them out, and says so with `video.titles`. ios: `Cut/Title.swift`, `Export/TitleRenderer.swift`.
