@@ -839,7 +839,7 @@ pub(crate) fn is_picture(path: &FsPath) -> bool {
 
 /// Record a picture filed in the videos folder by its key.
 #[cfg(feature = "video")]
-async fn know_picture(app: &App, filed: &FsPath) {
+pub(crate) async fn know_picture(app: &App, filed: &FsPath) {
     let Some(rel) = videos(app)
         .and_then(|v| filed.strip_prefix(v).ok())
         .map(|p| p.to_string_lossy().into_owned())

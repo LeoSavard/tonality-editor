@@ -105,11 +105,13 @@ pub(crate) fn find(app: &App, t: &Timeline, missing: &[String]) -> Vec<Pending> 
 /// The export of `t`, whose `pending` clips are developed first, as one job: refused at once where `super::start`
 /// would be (a clip neither here nor pending, an encoder this server hasn't, no items), else `202`; a develop that
 /// fails, or a film developed here too short for its cut, fails the job saying which clip and why.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn start(
     app: &Arc<App>,
     t: Timeline,
     mut clips: BTreeMap<String, Clip>,
     mut edits: BTreeMap<String, ClipEdit>,
+    pictures: BTreeMap<String, PathBuf>,
     codec: Codec,
     files: &str,
     pending: Vec<Pending>,
@@ -123,7 +125,9 @@ pub(crate) fn start(
             "The timeline has no clips.".into(),
         ));
     }
-    let missing = t.missing(|k| clips.contains_key(k) || pending.iter().any(|p| p.key == k));
+    let missing = t.missing(|k| {
+        clips.contains_key(k) || pictures.contains_key(k) || pending.iter().any(|p| p.key == k)
+    });
     if !missing.is_empty() {
         return Err(super::not_here(&missing));
     }
@@ -155,7 +159,7 @@ pub(crate) fn start(
                 edits.insert(film.key.clone(), edit);
                 clips.insert(film.key.clone(), film.clone());
             }
-            let body = super::prepare(&app2, &t, &clips, &edits, codec)
+            let body = super::prepare(&app2, &t, &clips, &edits, &pictures, codec)
                 .map_err(|(_, why)| (why, false))?;
             super::export_in(&app2, &job2, body, &download, from)
                 .await

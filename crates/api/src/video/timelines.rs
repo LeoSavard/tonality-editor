@@ -8,6 +8,7 @@
 //! version's id as `GET` gives it in `ETag` and `head`), and one made from a version since moved past is merged.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::{
@@ -173,17 +174,17 @@ async fn clips_of(app: &Arc<App>, t: &Timeline) -> BTreeMap<String, Clip> {
     out
 }
 
-/// The keys of the timeline's picture overlays this server has (filed here, or in the person's Immich).
-async fn pictures_of(app: &Arc<App>, t: &Timeline) -> std::collections::BTreeSet<String> {
+/// The timeline's picture overlays this server has (filed here, or in the person's Immich): where each is, by key.
+pub(crate) async fn pictures_of(app: &Arc<App>, t: &Timeline) -> BTreeMap<String, PathBuf> {
     #[allow(unused_mut)]
-    let mut out = std::collections::BTreeSet::new();
+    let mut out = BTreeMap::new();
     #[cfg(feature = "devices")]
     for o in tonality_video::overlay::of(t) {
         if o.kind == tonality_video::overlay::Kind::Picture
-            && !out.contains(&o.key)
-            && crate::footage::picture(app, &o.key).await.is_some()
+            && !out.contains_key(&o.key)
+            && let Some(path) = crate::footage::picture(app, &o.key).await
         {
-            out.insert(o.key);
+            out.insert(o.key, path);
         }
     }
     let _ = (app, t);
@@ -201,7 +202,7 @@ pub async fn one(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respons
     // The clips it names that this server doesn't hold (another device's, shared): their items keep `from`. Those
     // the device says are films of its takes filed here are `pending`, developed here as an export begins.
     let pictures = pictures_of(&app, &t).await;
-    let mut missing = t.missing(|k| clips.contains_key(k) || pictures.contains(k));
+    let mut missing = t.missing(|k| clips.contains_key(k) || pictures.contains_key(k));
     #[cfg(feature = "devices")]
     let pending: Vec<String> = pending::find(&app, &t, &missing)
         .into_iter()
@@ -543,15 +544,18 @@ async fn export_to(app: Arc<App>, id: String, body: axum::body::Bytes, files: &s
         let edit = super::resolved(&app, super::edit_of(&app, clip).await).await;
         edits.insert(key.clone(), edit);
     }
+    let pictures = pictures_of(&app, &t).await;
     // Clips the device says are films of its takes filed here: each developed here first, in the same job.
     #[cfg(feature = "devices")]
     {
         let pending = pending::find(&app, &t, &t.missing(|k| clips.contains_key(k)));
         if !pending.is_empty() {
-            return respond(pending::start(&app, t, clips, edits, codec, files, pending));
+            return respond(pending::start(
+                &app, t, clips, edits, pictures, codec, files, pending,
+            ));
         }
     }
-    respond(start(&app, &t, &clips, &edits, codec, files))
+    respond(start(&app, &t, &clips, &edits, &pictures, codec, files))
 }
 
 /// An export's `edits` (`{ key: ClipEdit }`, a device's own edits of its clips, in the form its body export sends), if
@@ -609,16 +613,18 @@ fn file_name(t: &Timeline, codec: Codec) -> String {
     format!("{stem}.{}", codec.extension())
 }
 
-/// A timeline's export started as a job, each item's clip with `edits`' edit of it; its film is `<files>/{id}/file`.
+/// A timeline's export started as a job, each item's clip with `edits`' edit of it, each picture overlay's file where
+/// `pictures` says; its film is `<files>/{id}/file`.
 pub(crate) fn start(
     app: &Arc<App>,
     t: &Timeline,
     clips: &BTreeMap<String, Clip>,
     edits: &BTreeMap<String, ClipEdit>,
+    pictures: &BTreeMap<String, PathBuf>,
     codec: Codec,
     files: &str,
 ) -> Result<Started, (StatusCode, String)> {
-    let body = prepare(app, t, clips, edits, codec)?;
+    let body = prepare(app, t, clips, edits, pictures, codec)?;
     let file = file_name(t, codec);
     let job = app.jobs.start();
     job.push("queued", json!({ "file": file }));
@@ -647,13 +653,14 @@ fn not_here(missing: &[String]) -> (StatusCode, String) {
     )
 }
 
-/// What the worker is sent to export `t` (all but the job's id), each item's clip with `edits`' edit of it; or why it
-/// can't be exported.
+/// What the worker is sent to export `t` (all but the job's id), each item's clip with `edits`' edit of it, each
+/// picture overlay's file where `pictures` says (`pictures_of`); or why it can't be exported.
 fn prepare(
     app: &Arc<App>,
     t: &Timeline,
     clips: &BTreeMap<String, Clip>,
     edits: &BTreeMap<String, ClipEdit>,
+    pictures: &BTreeMap<String, PathBuf>,
     codec: Codec,
 ) -> Result<serde_json::Value, (StatusCode, String)> {
     if let Some(refused) = super::unencodable(codec) {
@@ -666,7 +673,7 @@ fn prepare(
         ));
     }
     // A shared timeline may name clips another device holds: kept in a save, not exportable until they are here.
-    let missing = t.missing(|k| clips.contains_key(k));
+    let missing = t.missing(|k| clips.contains_key(k) || pictures.contains_key(k));
     if !missing.is_empty() {
         return Err(not_here(&missing));
     }
@@ -694,12 +701,23 @@ fn prepare(
         })
         .collect();
     // Each overlay (left out where there are none): where and how it lies, with a video's clip and the clip's own
-    // edit (its grade, turn, steadying, level and mute), which the worker cuts by the overlay's in and out.
+    // edit (its grade, turn, steadying, level and mute), which the worker cuts by the overlay's in and out; or a
+    // picture's file (brought in from the phone: `footage::picture`). A picture has no edit yet: the worker takes
+    // one (`edit`, its grade) where one comes.
     let mut overlays = Vec::new();
     for (i, o) in overlay::of(t).iter().enumerate() {
-        // TODO(pictures): a picture's file, once the server receives pictures; until then none is here.
         if o.kind == overlay::Kind::Picture {
-            return Err(not_here(std::slice::from_ref(&o.key)));
+            let Some(path) = pictures.get(&o.key) else {
+                return Err(not_here(std::slice::from_ref(&o.key)));
+            };
+            if let Err(e) = o.check(i, None) {
+                return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")));
+            }
+            overlays.push(json!({
+                "path": path, "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
+                "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(),
+            }));
+            continue;
         }
         let Some(clip) = clips.get(&o.key) else {
             return Err(not_here(std::slice::from_ref(&o.key)));
@@ -775,6 +793,79 @@ mod tests {
         assert_eq!(file_name(&t, Codec::Av1), "timeline.mp4");
         t.name = "Été".into();
         assert_eq!(file_name(&t, Codec::Hevc), "Été.mov");
+    }
+
+    /// A picture overlay brought in from the phone (filed in the videos folder's `imported` folder) is no longer
+    /// missing: the export sends the worker its file, with no clip; one this server hasn't is refused by its key.
+    #[cfg(feature = "devices")]
+    #[tokio::test]
+    async fn a_picture_brought_in_is_sent_to_the_worker_with_its_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let videos = tmp.path().join("videos");
+        let filed = videos.join("2026/2026-12-16/imported/picture-1.jpg");
+        std::fs::create_dir_all(filed.parent().unwrap()).unwrap();
+        let bytes: Vec<u8> = (0..50_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        std::fs::write(&filed, &bytes).unwrap();
+        let key = tonality_video::media::key(&filed).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        let app = App::new(config).unwrap();
+        crate::footage::know_picture(&app, &filed).await;
+
+        let clip: Clip = serde_json::from_value(json!({
+            "key": "a".repeat(40), "rel": "red.mp4", "root": 0, "name": "red.mp4", "size": 1, "duration": 4.0,
+            "width": 1920, "height": 1080, "fpsNum": 30, "fpsDen": 1, "codec": "hevc", "codecTag": "hvc1",
+            "bits": 10, "fullRange": false, "colour": "hlg", "rotation": 0, "hasAudio": false, "timecode": null,
+            "created": null, "camera": null,
+        }))
+        .unwrap();
+        let mut t = Timeline::create("Over", 1);
+        t.items = serde_json::from_value(json!([{ "key": clip.key, "in_s": 0.0, "out_s": 4.0 }]))
+            .unwrap();
+        t.other.insert(
+            "overlays".into(),
+            json!([{ "id": "p", "kind": "picture", "key": key, "in_s": 0, "out_s": 2, "at_s": 1, "lane": 0,
+                     "transform": { "scale": 0.5 }, "opacity": 0.75, "from": { "device": "iPhone" } }]),
+        );
+        let clips = BTreeMap::from([(clip.key.clone(), clip)]);
+        let edits = BTreeMap::new();
+
+        let pictures = pictures_of(&app, &t).await;
+        assert_eq!(pictures.get(&key), Some(&filed));
+        let body = prepare(&app, &t, &clips, &edits, &pictures, Codec::Av1).unwrap();
+        let sent = &body["overlays"][0];
+        assert_eq!(sent["path"], json!(filed), "{sent}");
+        assert_eq!(
+            (
+                &sent["kind"],
+                &sent["key"],
+                &sent["out_s"],
+                &sent["at_s"],
+                &sent["opacity"]
+            ),
+            (
+                &json!("picture"),
+                &json!(key),
+                &json!(2.0),
+                &json!(1.0),
+                &json!(0.75)
+            )
+        );
+        assert_eq!(sent["transform"]["scale"], 0.5);
+        assert!(sent.get("clip").is_none(), "a picture has no clip: {sent}");
+
+        // Not brought in: refused as a missing clip, by its key.
+        let (status, why) =
+            prepare(&app, &t, &clips, &edits, &BTreeMap::new(), Codec::Av1).unwrap_err();
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            why,
+            format!(
+                "This server hasn't the clips {key}: send them from the device that holds them."
+            )
+        );
     }
 }
 
