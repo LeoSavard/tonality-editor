@@ -39,7 +39,7 @@ make (module `masks`). -->
 {#if available === null && !asked}
 	<div class="grid gap-1">
 		<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center justify-self-start rounded-control bg-raised px-2.5 py-1 text-xs text-fg" onclick={onask}>ML-assisted depth</button>
-		<p class="text-xs text-fg-2">Lens blur and haze need a depth map; the models make it. <Info term="depth-effects" label="Lens blur and haze" /></p>
+		<p class="text-xs text-fg-2">Lens blur and haze need a depth map; the models make it. <Info term="depth-effects" label="lens blur" /></p>
 	</div>
 {:else if available === null}
 	<p class="text-xs text-fg-2">Finding the depth… The first run on a new server takes a few minutes.</p>

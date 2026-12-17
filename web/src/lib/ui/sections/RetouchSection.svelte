@@ -73,7 +73,7 @@ their own source, which can be dragged elsewhere. The spots are applied before e
 	<!-- The steps, said in full; what each tool does to the pixels is the ⓘ's (docs/UX-REVIEW-2.md, "Text"). -->
 	<div class="grid gap-1.5 text-xs leading-snug text-fg-2">
 		{#if tool === 'off'}
-			<p>Removes dust, blemishes or red eye. Choose a tool, then tap the spot. <Info term="retouch" label="Heal, Clone and Red eye" /></p>
+			<p>Removes dust, blemishes or red eye. Choose a tool, then tap the spot. <Info term="retouch" label="retouching" /></p>
 		{:else if tool === 'redEye'}
 			<p>Tap the middle of each red pupil.</p>
 			<p>Set Size to about the pupil before tapping; for the selected spot, Size changes it.</p>

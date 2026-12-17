@@ -52,7 +52,7 @@ made when they couldn't. -->
 {:else if set === null && !asked}
 	<div class="grid gap-1">
 		<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center justify-self-start rounded-control bg-raised px-2.5 py-1 text-xs text-fg disabled:opacity-40" onclick={onask}>ML-assisted masks</button>
-		<p class="text-xs text-fg-2">Finds subject, skin, hair, clothes, sky and depth with the server's models. <Info term="masks" label="Masks" /></p>
+		<p class="text-xs text-fg-2">Finds subject, skin, hair, clothes, sky and depth with the server's models. <Info term="masks" label="a mask" /></p>
 	</div>
 {:else if set === null}
 	<p class="text-xs text-fg-2">Finding the masks… The first run on a new server takes a few minutes.</p>
