@@ -1096,7 +1096,9 @@ pub mod device {
     /// clip at its speed and fades clips, sounds and overlays as the phone does (docs/VIDEO.md, "Speed and fades");
     /// `lanesBelow`: it lays overlays on lanes under the storyline (a negative `lane`) beneath it; `storylinePictures`:
     /// it shows a picture in the storyline (an item's `"kind": "picture"`) for its stretch (docs/VIDEO.md, "Lanes
-    /// under the storyline" and "Pictures in the storyline").
+    /// under the storyline" and "Pictures in the storyline"); `laneSpeeds`: it plays a video overlay at its own
+    /// `speed` and leaves its sound to the timeline's `audio` where it is `sound_apart` (docs/VIDEO.md, "Lane clips
+    /// at their speed").
     pub fn capabilities(app: &App) -> serde_json::Value {
         let _ = app;
         let codecs: Vec<Codec> = [Codec::Av1, Codec::Hevc]
@@ -1110,6 +1112,7 @@ pub mod device {
             "overlays": cfg!(feature = "video-editor"), "titles": cfg!(feature = "video-editor"),
             "speed": cfg!(feature = "video-editor"), "fades": cfg!(feature = "video-editor"),
             "lanesBelow": cfg!(feature = "video-editor"), "storylinePictures": cfg!(feature = "video-editor"),
+            "laneSpeeds": cfg!(feature = "video-editor"),
         })
     }
 }

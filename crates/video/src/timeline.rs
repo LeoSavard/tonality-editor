@@ -175,9 +175,9 @@ impl Item {
 /// The speeds a clip may play at (the phone's `Project.speeds`): a tenth to sixteen times.
 pub const SPEEDS: std::ops::RangeInclusive<f64> = 0.1..=16.0;
 
-/// A speed as the phone reads it from an item's or a sound's fields: kept to `SPEEDS`, 1 where it is left out or
+/// A speed as the phone reads it from an item's, a sound's or a video overlay's fields: kept to `SPEEDS`, 1 where it is left out or
 /// isn't a number.
-fn speed_of(other: &serde_json::Map<String, serde_json::Value>) -> f64 {
+pub(crate) fn speed_of(other: &serde_json::Map<String, serde_json::Value>) -> f64 {
     match other.get("speed").and_then(serde_json::Value::as_f64) {
         Some(s) if s.is_finite() => s.clamp(*SPEEDS.start(), *SPEEDS.end()),
         _ => 1.0,
@@ -628,9 +628,9 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
         });
     } else if oa.iter().map(|o| &o.id).eq(ob.iter().map(|o| &o.id)) {
         let pairs = || oa.iter().zip(&ob);
-        if pairs().any(|(x, y)| {
-            (x.at_s != y.at_s && x.out_s - x.in_s == y.out_s - y.in_s) || x.lane != y.lane
-        }) {
+        // An overlay's length, as the phone's `duration`: its cut at its speed, unclamped.
+        let length = |o: &crate::overlay::Overlay| (o.out_s - o.in_s) / o.speed();
+        if pairs().any(|(x, y)| (x.at_s != y.at_s && length(x) == length(y)) || x.lane != y.lane) {
             parts.push("Overlay moved".into());
         }
         if pairs().any(|(x, y)| x.in_s != y.in_s || x.out_s != y.out_s) {
@@ -644,6 +644,10 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
         }
         if pairs().any(|(x, y)| x.title() != y.title()) {
             parts.push("Title changed".into());
+        }
+        // The first overlay played at another speed (a lane clip's own: the owner, 2026-12-17).
+        if let Some((_, y)) = pairs().find(|(x, y)| x.speed() != y.speed()) {
+            parts.push(format!("Overlay at {}×", speed_words(y.speed())));
         }
     }
     if a.name != b.name {
@@ -1910,6 +1914,60 @@ mod tests {
         let mut moved = quick.clone();
         moved.audio[0].at_s = 1.0;
         assert_eq!(summary(&quick, &moved), "Sound moved");
+
+        // A lane clip's own speed (the owner, 2026-12-17), as the phone says it: "Overlay at 2×", the first overlay
+        // whose speed changed, after the overlays' other words and before a rename; its length its cut at its speed.
+        let clip = |o: serde_json::Value| {
+            let mut v = serde_json::json!({ "id": "o", "key": "k", "in_s": 0, "out_s": 4, "at_s": 1, "lane": 0 });
+            v.as_object_mut()
+                .unwrap()
+                .extend(o.as_object().unwrap().clone());
+            with(v)
+        };
+        let plain = clip(serde_json::json!({}));
+        let fast = clip(serde_json::json!({ "speed": 2 }));
+        assert_eq!(summary(&plain, &fast), "Overlay at 2×");
+        assert_eq!(
+            summary(&fast, &clip(serde_json::json!({ "speed": 0.5 }))),
+            "Overlay at 0.5×"
+        );
+        assert_eq!(
+            summary(&fast, &clip(serde_json::json!({ "speed": 2, "at_s": 3 }))),
+            "Overlay moved",
+            "at the same speed, the same length"
+        );
+        assert_eq!(
+            summary(&plain, &clip(serde_json::json!({ "speed": 2, "at_s": 3 }))),
+            "Overlay at 2×",
+            "a length changed is no move"
+        );
+        let mut renamed = clip(serde_json::json!({ "speed": 1.25, "opacity": 0.5 }));
+        renamed.name = "Run".into();
+        assert_eq!(
+            summary(&plain, &renamed),
+            "Overlay’s opacity · Overlay at 1.25×"
+        );
+        renamed.other.remove("overlays");
+        renamed.other.insert(
+            "overlays".into(),
+            serde_json::json!([{ "id": "o", "key": "k", "in_s": 0, "out_s": 4, "at_s": 1, "lane": 0, "speed": 3 }]),
+        );
+        assert_eq!(summary(&plain, &renamed), "Overlay at 3× · Renamed “Run”");
+        // A picture's speed is always 1: nothing to say.
+        let picture = |o: serde_json::Value| {
+            let mut v = serde_json::json!({ "id": "o", "kind": "picture", "key": "k", "in_s": 0, "out_s": 4 });
+            v.as_object_mut()
+                .unwrap()
+                .extend(o.as_object().unwrap().clone());
+            with(v)
+        };
+        assert_eq!(
+            summary(
+                &picture(serde_json::json!({})),
+                &picture(serde_json::json!({ "speed": 2 }))
+            ),
+            "Changed"
+        );
     }
 
     /// Decoded sound, mono 48 kHz, as numbers.
