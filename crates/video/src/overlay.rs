@@ -7,8 +7,10 @@
 //!
 //! `{ id, kind, key, in_s, out_s, at_s, lane, transform, opacity, from }`: `kind` `video` (the default) or `picture`;
 //! a video's `in_s`/`out_s` its cut of its clip, a picture's 0 and how long it shows; `at_s` where it starts on the
-//! timeline; `lane` from 0, just above the storyline, a higher lane drawn over a lower one, two overlays never
-//! overlapping on one lane; `transform` as an item's (`crate::transform`); `opacity` 0 to 1, 1 where left out.
+//! timeline; `lane` from 0, just above the storyline, a higher lane drawn over a lower one, or below 0, under the
+//! storyline (−1 just under it, −2 under that; the owner, 2026-12-17), two overlays never overlapping on one lane;
+//! `transform` as an item's (`crate::transform`); `opacity` 0 to 1, 1 where left out. Nothing is cut at the
+//! storyline's end: the timeline lasts until the last overlay ends (`Timeline::length_frames`).
 
 use serde::{Deserialize, Serialize};
 
@@ -75,8 +77,10 @@ pub struct Overlay {
     pub out_s: f64,
     #[serde(default)]
     pub at_s: f64,
-    #[serde(default)]
-    pub lane: u32,
+    /// From 0 over the storyline, a higher lane over a lower one; below 0 under it (`below`), −1 the nearest. Kept to
+    /// −16…16, as the phone reads it.
+    #[serde(default, deserialize_with = "lane_of")]
+    pub lane: i32,
     #[serde(default = "one")]
     pub opacity: f64,
     /// The rest as the device wrote it (`transform`, `from`, …).
@@ -88,6 +92,11 @@ fn one() -> f64 {
     1.0
 }
 
+/// A lane as the phone reads it: a whole number, kept to −16…16.
+fn lane_of<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i32, D::Error> {
+    Ok(i64::deserialize(d)?.clamp(-16, 16) as i32)
+}
+
 impl Overlay {
     /// A title's words and look (`None` for a video or a picture); fields it can't read take their defaults.
     pub fn title(&self) -> Option<Title> {
@@ -97,6 +106,12 @@ impl Overlay {
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or_default()
         })
+    }
+
+    /// It lies on a lane under the storyline, drawn beneath it: it shows wherever the storyline's layer doesn't
+    /// cover (a gap, past the storyline's end, around a clip cropped or made smaller, through a fade).
+    pub fn below(&self) -> bool {
+        self.lane < 0
     }
 
     /// How long it lasts on the timeline.
@@ -123,8 +138,8 @@ impl Overlay {
     }
 
     /// A video's sound, mixed in as a separated sound is (`timeline::sound_args`, `Laid`): its cut of its clip,
-    /// laid where the overlay starts, at its clip's level and mute, with the overlay's fades, cut at the
-    /// storyline's end.
+    /// laid where the overlay starts, at its clip's level and mute, with the overlay's fades, heard to its end (past
+    /// the storyline's too).
     pub fn sound(&self) -> SeparatedSound {
         let mut other = serde_json::Map::new();
         for k in ["fade_in", "fade_out"] {
@@ -184,6 +199,14 @@ pub fn of(t: &Timeline) -> Vec<Overlay> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The order overlays are drawn in a stretch, bottom first, over black (the phone's `StorylineComposition`): by
+/// lane, low to high, so the lanes under the storyline come first, the farthest first (−2, then −1), then (after
+/// the storyline's own layer, which goes between the last lane `below` and lane 0) the lanes over it, 0, 1, …; on a
+/// lane, in the order they start.
+pub fn drawn(a: &Overlay, b: &Overlay) -> std::cmp::Ordering {
+    a.lane.cmp(&b.lane).then(a.at_s.total_cmp(&b.at_s))
 }
 
 /// The clips a timeline's video overlays name, each once, in the order they come.
@@ -262,5 +285,45 @@ mod tests {
         let mut early = o[0].clone();
         early.at_s = -1.0;
         assert!(early.check(0, None).is_err());
+    }
+
+    /// Lanes under the storyline (the owner, 2026-12-17): a negative lane is read, kept to −16…16 as the phone
+    /// keeps it, and drawn beneath the storyline, the farthest first; then the lanes over it, low to high, each in
+    /// the order its overlays start.
+    #[test]
+    fn lanes_under_the_storyline_are_drawn_beneath_it_the_farthest_first() {
+        let t: Timeline = serde_json::from_value(serde_json::json!({
+            "id": "p1", "name": "x", "items": [{ "key": "a", "in_s": 0, "out_s": 2 }],
+            "overlays": [
+                { "id": "up", "key": "v", "out_s": 1, "lane": 1 },
+                { "id": "under", "key": "v", "out_s": 1, "at_s": 0.5, "lane": -1 },
+                { "id": "over", "key": "v", "out_s": 1, "lane": 0 },
+                { "id": "farthest", "key": "v", "out_s": 1, "lane": -2 },
+                { "id": "under-later", "key": "v", "out_s": 1, "at_s": 1.5, "lane": -1 },
+                { "id": "deep", "key": "v", "out_s": 1, "lane": -40 },
+                { "id": "high", "key": "v", "out_s": 1, "lane": 99 }
+            ]
+        }))
+        .unwrap();
+        let mut o = of(&t);
+        assert_eq!(o.len(), 7, "a negative lane is read");
+        assert_eq!((o[5].lane, o[6].lane), (-16, 16), "kept to −16…16");
+        o.sort_by(drawn);
+        let order: Vec<(&str, bool)> = o
+            .iter()
+            .map(|o| (o.id.as_deref().unwrap(), o.below()))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                ("deep", true),
+                ("farthest", true),
+                ("under", true),
+                ("under-later", true),
+                ("over", false),
+                ("up", false),
+                ("high", false)
+            ]
+        );
     }
 }
