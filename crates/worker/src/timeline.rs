@@ -4,9 +4,11 @@
 //! item's clip (where it is, what it is, and its edit as the item cuts it); each item's frames go through the clip's
 //! grade as a clip's render does (`video::render`), fitted into the timeline's frame with black around (or filling
 //! it, or placed by the item's transform: `tonality_video::transform`), at the timeline's rate, one item after
-//! another into one 10-bit HLG AV1 picture. The sound follows its picture: each
-//! item's, at its clip's level, or silence, exactly as long as its frames, joined and encoded once (AAC). The film
-//! waits in the outbox, as a render's.
+//! another into one 10-bit HLG AV1 picture. Overlays (`tonality_video::overlay`) lie over the storyline while they
+//! last: each of their frames graded with its clip's edit, placed by its transform and laid over the layers under it
+//! by lane, at its opacity, in linear light. The sound follows its picture: each
+//! item's, at its clip's level, or silence, exactly as long as its frames, joined and encoded once (AAC), with each
+//! separated sound and each video overlay's mixed in where it is laid. The film waits in the outbox, as a render's.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,8 +21,12 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use tokio::sync::mpsc::UnboundedSender as Sender;
 use tonality_color::DisplaySpace;
+use tonality_engine::video::{PlaceParams, VideoParams};
+use tonality_video::edit::ClipEdit;
 use tonality_video::ffmpeg::{Codec, FrameReader, FrameWriter};
-use tonality_video::timeline::{self, Laid, Sound, Timeline};
+use tonality_video::media::Clip;
+use tonality_video::overlay::{Kind, Overlay};
+use tonality_video::timeline::{self, Laid, SeparatedSound, Sound, Timeline};
 use tonality_video::transfer;
 use tonality_video::transform::{self, Transform};
 
@@ -42,6 +48,25 @@ pub struct TimelineRequest {
     /// Each separated sound's clip (`Timeline::audio`, in its order), with the clip's own edit: its level and mute.
     #[serde(default)]
     pub audio: Vec<ClipRequest>,
+    /// The overlays, each with its clip and the clip's own edit; none for a timeline without.
+    #[serde(default)]
+    pub overlays: Vec<OverlayRequest>,
+}
+
+/// An overlay as the api sends it: the timeline's (`kind`, `key`, `in_s`, `out_s`, `at_s`, `lane`, `opacity`,
+/// `transform`), with a video's clip (`path`, `clip`) and the clip's own edit (its grade, turn, steadying, level and
+/// mute), which the overlay cuts by its `in_s` and `out_s`.
+#[derive(Debug, Deserialize)]
+pub struct OverlayRequest {
+    /// A video's file; a picture's, once pictures come.
+    pub path: PathBuf,
+    /// A video's clip; none for a picture.
+    #[serde(default)]
+    pub clip: Option<Clip>,
+    #[serde(default)]
+    pub edit: ClipEdit,
+    #[serde(flatten)]
+    pub overlay: Overlay,
 }
 
 /// The size to read an item's frames at so that, once developed (the grade's crop and straighten change the size),
@@ -100,6 +125,26 @@ fn place_size(
     Ok(first.map(|v| (((f64::from(v) * scale).round() as u32) & !1).max(2)))
 }
 
+/// Where a developed frame lands in the timeline's `frame` by a transform (and the timeline's `fill`), for the
+/// placing passes; `None` where it is scaled to nothing, and nowhere.
+fn place_params(
+    developed: &wgpu::Texture,
+    frame: [u32; 2],
+    placed: &Transform,
+    fill: bool,
+) -> Option<PlaceParams> {
+    let source = [developed.width(), developed.height()].map(f64::from);
+    let frame_f = frame.map(f64::from);
+    let back = placed.matrix(source, frame_f, fill).inverted()?;
+    let [x, y, w, h] = placed.kept(source);
+    Some(PlaceParams::new(
+        &back.rows(),
+        [x, y, x + w, y + h],
+        Transform::fit(source, frame_f, fill) * placed.scale.abs(),
+        frame,
+    ))
+}
+
 /// A developed frame placed in the timeline's `frame` by the item's transform (and the timeline's `fill`), black
 /// around it, on the GPU: HLG R'G'B' at 16 bits, `rgba64le`, as `timeline::letterbox` gives a fitted one.
 fn place(
@@ -109,21 +154,238 @@ fn place(
     placed: &Transform,
     fill: bool,
 ) -> Result<Vec<u8>> {
-    let source = [developed.width(), developed.height()].map(f64::from);
-    let frame_f = frame.map(f64::from);
     // A picture scaled to nothing is nowhere: black.
-    let Some(back) = placed.matrix(source, frame_f, fill).inverted() else {
+    let Some(params) = place_params(developed, frame, placed, fill) else {
         return Ok(vec![0; frame[0] as usize * frame[1] as usize * 8]);
     };
-    let [x, y, w, h] = placed.kept(source);
-    let params = tonality_engine::video::PlaceParams::new(
-        &back.rows(),
-        [x, y, x + w, y + h],
-        Transform::fit(source, frame_f, fill) * placed.scale.abs(),
-        frame,
-    );
     let framed = kit.video.place(&kit.gpu, developed, &params);
     kit.video.to_hlg(&kit.gpu, &framed)
+}
+
+/// A frame of black, the bottom of a stack of layers: linear RGBA16F, nothing in it.
+fn black(kit: &Kit, frame: [u32; 2]) -> wgpu::Texture {
+    tonality_engine::compute::texture(
+        &kit.gpu,
+        frame[0],
+        frame[1],
+        wgpu::TextureFormat::Rgba16Float,
+    )
+}
+
+/// The storyline's frame as the bottom layer of a stack: placed as `place` places it (a fitted item too), over
+/// black, still linear on the GPU.
+fn bottom(
+    kit: &Kit,
+    developed: &wgpu::Texture,
+    frame: [u32; 2],
+    placed: &Transform,
+    fill: bool,
+) -> wgpu::Texture {
+    match place_params(developed, frame, placed, fill) {
+        Some(params) => kit.video.place(&kit.gpu, developed, &params),
+        None => black(kit, frame),
+    }
+}
+
+/// An overlay's frames over the export: which of the timeline's frames it lies over, and while it does, its clip
+/// read, graded and steadied as an item's is.
+struct Layer<'a> {
+    req: &'a OverlayRequest,
+    /// The frames it lies over, `from` to `to` (not included): those whose time is within it, none past the
+    /// storyline's end.
+    from: u64,
+    to: u64,
+    open: Option<Open<'a>>,
+}
+
+/// A video overlay's clip as it is read: opened at its first frame, closed after its last.
+struct Open<'a> {
+    clip: ClipRequest,
+    params: VideoParams,
+    size: [u32; 2],
+    developer: Developer<'a>,
+    /// `None` once the clip has no more frames: its last is held.
+    reader: Option<FrameReader>,
+    read: u64,
+    last: Option<wgpu::Texture>,
+}
+
+impl<'a> Layer<'a> {
+    fn new(req: &'a OverlayRequest, fps: f64, frames: u64) -> Self {
+        let o = &req.overlay;
+        // The first frame whose time is at or after its start (a hair's leeway for a time written in decimals).
+        let first = |s: f64| ((s * fps - 1e-6).ceil().max(0.0) as u64).min(frames);
+        Self {
+            req,
+            from: first(o.at_s),
+            to: first(o.end_s()),
+            open: None,
+        }
+    }
+
+    fn covers(&self, n: u64) -> bool {
+        self.from <= n && n < self.to
+    }
+
+    /// Opened at frame `n`: its clip from the time `n` falls on, cut at its out, read at about the size it shows.
+    fn open(
+        &mut self,
+        kit: &'a Kit,
+        n: u64,
+        frame: [u32; 2],
+        fps: (u32, u32),
+        fill: bool,
+    ) -> Result<()> {
+        let o = &self.req.overlay;
+        let Some(c) = &self.req.clip else {
+            // TODO(pictures): a picture overlay is a still decoded once (`decode_full`'s JPEG/HEIC/PNG path, to
+            // linear Rec. 2020), developed with its edit if it has one, and held as `last` for every frame it lies
+            // over; the api refuses it until the server can receive pictures.
+            bail!(
+                "overlay {}: pictures over a timeline aren't drawn here yet",
+                o.key
+            );
+        };
+        let seconds = n as f64 * f64::from(fps.1) / f64::from(fps.0);
+        let clip = ClipRequest {
+            path: self.req.path.clone(),
+            clip: c.clone(),
+            edit: ClipEdit {
+                in_s: o.in_s + (seconds - o.at_s).max(0.0),
+                out_s: Some(o.out_s),
+                ..self.req.edit.clone()
+            },
+        };
+        let placed = o.transform();
+        let size = place_size(kit, &clip, frame, &placed, fill)?;
+        let developer = Developer::new(
+            kit,
+            &clip.edit,
+            DisplaySpace::Rec2020,
+            transfer::HLG_HEADROOM,
+            size,
+        )?;
+        let reader = FrameReader::open_at(&clip.path, c, &clip.edit, size, fps)?;
+        self.open = Some(Open {
+            params: params_for(c)?,
+            clip,
+            size,
+            developer,
+            reader: Some(reader),
+            read: 0,
+            last: None,
+        });
+        Ok(())
+    }
+
+    /// Its next frame, developed (its last held where the clip falls short of its cut).
+    fn next(&mut self, kit: &Kit, fps: (u32, u32)) -> Result<wgpu::Texture> {
+        let open = self.open.as_mut().expect("opened before it is read");
+        if let Some(reader) = &mut open.reader {
+            match reader.read_frame()? {
+                Some(raw) => {
+                    let linear = kit
+                        .video
+                        .to_linear(&kit.gpu, raw, open.size, &open.params)?;
+                    let c = &open.clip;
+                    let at = c.edit.in_s + open.read as f64 * f64::from(fps.1) / f64::from(fps.0);
+                    let linear =
+                        crate::video::steadied(kit, &c.clip, &c.edit, open.size, at, linear);
+                    open.last = Some(open.developer.develop(linear)?);
+                    open.read += 1;
+                }
+                None => {
+                    if let Some(r) = open.reader.take() {
+                        r.stop();
+                    }
+                }
+            }
+        }
+        match &open.last {
+            Some(t) => Ok(t.clone()),
+            None => bail!(
+                "{}: no frames between its in and its out",
+                open.clip.clip.name
+            ),
+        }
+    }
+
+    fn close(&mut self) {
+        if let Some(open) = self.open.take()
+            && let Some(r) = open.reader
+        {
+            r.stop();
+        }
+    }
+}
+
+/// The overlays over the storyline's frames, lane by lane.
+struct Overlays<'a> {
+    /// Low lane first; on a lane, in the order they start.
+    layers: Vec<Layer<'a>>,
+    frame: [u32; 2],
+    fps: (u32, u32),
+    fill: bool,
+}
+
+impl<'a> Overlays<'a> {
+    fn new(t: &Timeline, overlays: &'a [OverlayRequest]) -> Self {
+        let mut layers: Vec<Layer> = overlays
+            .iter()
+            .map(|o| Layer::new(o, t.fps(), t.frames()))
+            .filter(|l| l.from < l.to)
+            .collect();
+        layers.sort_by_key(|l| (l.req.overlay.lane, l.from));
+        Self {
+            layers,
+            frame: [t.width, t.height],
+            fps: (t.fps_num, t.fps_den),
+            fill: transform::fills(t),
+        }
+    }
+
+    /// Whether any overlay lies over a frame from `from` to `to` (not included).
+    fn within(&self, from: u64, to: u64) -> bool {
+        self.layers.iter().any(|l| l.from < to && from < l.to)
+    }
+
+    /// The overlays that ended before frame `n` closed: their readers stopped.
+    fn retire(&mut self, n: u64) {
+        for layer in self.layers.iter_mut().filter(|l| l.to <= n) {
+            layer.close();
+        }
+    }
+
+    /// Frame `n`: each overlay lying over it laid over `under` (the storyline's frame, linear), lane by lane, low
+    /// to high; then HLG R'G'B' at 16 bits, `rgba64le`, read back for the encoder. Overlays that have ended are
+    /// closed, and one that starts here opened.
+    fn over(&mut self, kit: &'a Kit, n: u64, under: wgpu::Texture) -> Result<Vec<u8>> {
+        self.retire(n);
+        let (frame, fps, fill) = (self.frame, self.fps, self.fill);
+        let mut stack = under;
+        for layer in &mut self.layers {
+            if !layer.covers(n) {
+                continue;
+            }
+            if layer.open.is_none() {
+                layer.open(kit, n, frame, fps, fill)?;
+            }
+            let developed = layer.next(kit, fps)?;
+            let o = &layer.req.overlay;
+            if let Some(params) = place_params(&developed, frame, &o.transform(), fill) {
+                stack = kit
+                    .video
+                    .over(&kit.gpu, &developed, &stack, &params.covering(o.opacity()));
+            }
+        }
+        kit.video.to_hlg(&kit.gpu, &stack)
+    }
+
+    fn close(&mut self) {
+        for layer in &mut self.layers {
+            layer.close();
+        }
+    }
 }
 
 /// A timeline exported into the outbox.
@@ -148,6 +410,12 @@ pub fn export(
             .find(|c| c.clip.key == key)
             .map(|c| c.clip.duration)
     })?;
+    for (i, o) in req.overlays.iter().enumerate() {
+        o.overlay.check(i, o.clip.as_ref().map(|c| c.duration))?;
+        if o.overlay.kind == Kind::Video && o.clip.is_none() {
+            bail!("overlay {i}: a video needs its clip");
+        }
+    }
     let stage = |name: &str, overall: f64| {
         let _ = tx.send(Progress::Stage {
             stage: name.into(),
@@ -165,12 +433,18 @@ pub fn export(
     let fill = transform::fills(t);
     stage("frames", 0.01);
     let mut writer = FrameWriter::create_with(&picture, frame, fps, None, req.codec)?;
+    let mut overlays = Overlays::new(t, &req.overlays);
     for (item, clip) in t.items.iter().zip(&req.clips) {
         let c = &clip.clip;
         let params = params_for(c)?;
         let placed = Transform::of(item);
+        let wanted = t.frames_of(item);
+        overlays.retire(writer.frames);
+        // Under an overlay for any of its frames: each of its frames the bottom of a stack, placed (fitted too) and
+        // kept on the GPU for the overlays to be laid over it.
+        let stacked = overlays.within(writer.frames, writer.frames + wanted);
         // Fitted in the middle, as most items are: letterboxed after the read back.
-        let fitted = placed.is_identity() && !fill;
+        let fitted = placed.is_identity() && !fill && !stacked;
         let size = if fitted {
             read_size(kit, clip, frame)?
         } else {
@@ -185,10 +459,10 @@ pub fn export(
         )?;
         let developed_size = developer.output_size(size);
         let shown = [0, 1].map(|i| (developed_size[i] & !1).clamp(2, frame[i]));
-        let wanted = t.frames_of(item);
         let mut reader = FrameReader::open_at(&clip.path, c, &clip.edit, size, fps)?;
         let mut written = 0;
         let mut last: Option<Vec<u8>> = None;
+        let mut last_developed: Option<wgpu::Texture> = None;
         while written < wanted {
             let Some(raw) = reader.read_frame()? else {
                 break;
@@ -197,7 +471,11 @@ pub fn export(
             let at = clip.edit.in_s + written as f64 * f64::from(fps.1) / f64::from(fps.0);
             let linear = crate::video::steadied(kit, c, &clip.edit, size, at, linear);
             let developed = developer.develop(linear)?;
-            let boxed = if fitted {
+            let boxed = if stacked {
+                let under = bottom(kit, &developed, frame, &placed, fill);
+                last_developed = Some(developed);
+                overlays.over(kit, writer.frames, under)?
+            } else if fitted {
                 let mut hlg = kit.video.to_hlg(&kit.gpu, &developed)?;
                 let got = [developed.width(), developed.height()];
                 if got != shown {
@@ -223,9 +501,18 @@ pub fn export(
             bail!("{}: no frames between its in and its out", c.name);
         };
         for _ in written..wanted {
-            writer.write(&last)?;
+            match &last_developed {
+                // The overlays go on over the frame held.
+                Some(developed) => {
+                    let under = bottom(kit, developed, frame, &placed, fill);
+                    let boxed = overlays.over(kit, writer.frames, under)?;
+                    writer.write(&boxed)?;
+                }
+                None => writer.write(&last)?,
+            }
         }
     }
+    overlays.close();
     stage("encode", 0.92);
     writer.finish()?;
     stage("sound", 0.95);
@@ -241,6 +528,19 @@ pub fn export(
             silent: item.sound_apart,
         })
         .collect();
+    // A video overlay's sound is mixed in as a separated sound is: where it starts, at its clip's level and mute.
+    let overlay_sounds: Vec<(SeparatedSound, &Path, &Clip, &ClipEdit)> = req
+        .overlays
+        .iter()
+        .filter_map(|o| {
+            Some((
+                o.overlay.sound(),
+                o.path.as_path(),
+                o.clip.as_ref()?,
+                &o.edit,
+            ))
+        })
+        .collect();
     let laid: Vec<Laid> = t
         .audio
         .iter()
@@ -251,6 +551,12 @@ pub fn export(
             edit: &clip.edit,
             sound: s,
         })
+        .chain(overlay_sounds.iter().map(|(s, path, clip, edit)| Laid {
+            path,
+            clip,
+            edit,
+            sound: s,
+        }))
         .collect();
     timeline::run(&timeline::sound_args(&sounds, &laid, &sound))?;
     stage("join", 0.98);
@@ -273,8 +579,9 @@ pub async fn export_handler(
     State(w): State<Arc<Worker>>,
     Json(req): Json<TimelineRequest>,
 ) -> Response {
-    for clip in &req.clips {
-        if let Some(refused) = crate::video::refuse(&clip.edit) {
+    let edits = req.clips.iter().map(|c| &c.edit);
+    for edit in edits.chain(req.overlays.iter().map(|o| &o.edit)) {
+        if let Some(refused) = crate::video::refuse(edit) {
             return refused;
         }
     }
@@ -290,6 +597,17 @@ pub async fn export_handler(
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("{}: {e:#}", clip.clip.name),
+            )
+                .into_response();
+        }
+    }
+    for o in &mut req.overlays {
+        if let Some(clip) = &mut o.clip
+            && let Err(e) = crate::video::as_developed(&w, &mut o.path, clip)
+        {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("{}: {e:#}", clip.name),
             )
                 .into_response();
         }

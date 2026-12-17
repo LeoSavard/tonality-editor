@@ -13,5 +13,6 @@ struct PlaceParams {
   // Frame pixels to one of the picture's (its fit times the transform's scale), for its edge, softened over one
   // frame pixel.
   scale: f32,
-  _pad: u32,
+  // How much the picture covers the layers under it, 0 to 1 (the overlaying pass's; placing reads none).
+  opacity: f32,
 }

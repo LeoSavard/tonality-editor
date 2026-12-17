@@ -90,11 +90,13 @@ is in (then a folder of films, or the phone's videos folder). `GET /api/capabili
 Photos zone says the server has none and opens nothing; a clip's stills are still kept and graded (their root is
 the server's own).
 
-`GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats, codecs, transform }`, each `true` only
+`GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats, codecs, transform,
+overlays }`, each `true` only
 where this server has it (`render` and `develop`, `timelines` with `video-editor`, `steady` with `video-steady`,
 `formats` with `video-formats`), and `codecs`, what a film can be encoded as here (`["av1"]`, or `["av1", "hevc"]` where
-the GPU encodes HEVC), and `transform` (with `video-editor`: a timeline's export places each picture by its item's
-`transform` and the timeline's `fill`, "Placing a picture"), so the phone offers the server where it can do the work. A grade sent by the
+the GPU encodes HEVC), `transform` (with `video-editor`: a timeline's export places each picture by its item's
+`transform` and the timeline's `fill`, "Placing a picture") and `overlays` (with `video-editor`: it lays a timeline's
+overlays over its storyline as the phone does, "Overlays"), so the phone offers the server where it can do the work. A grade sent by the
 phone is its `EditRecipe` (the same slider units as `EditParams`, which it was ported from), converted field by field;
 a field the server can't render refuses the job, as above. `web/scripts/video-device-smoke.mjs` pairs a phone and
 goes through it all (dev/release-check, profile `video`).
@@ -192,15 +194,15 @@ api's `video/timelines.rs` the rest:
 | DELETE | `/api/video/timelines/{id}/history/{node}/after` | Every version after that one deleted, on every branch, named ones too, and it made current; answered as `checkout` (`404`: no such timeline or version) |
 | DELETE | `/api/video/timelines/{id}` | `204`, its versions with it |
 | POST | `/api/video/timelines/{id}/export` | `{ codec, edits }`, both optional: the export, each clip with the person's edit of it (a still's grade read from its sidecar), or with the one `edits` gives for its key (`{ key: ClipEdit }`, a device's own edit of a clip it keeps itself, in the body export's form; a pending clip's applies to the film developed for it; one that can't be rendered is refused, `422`): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
-| POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, timeline, clips }`, each item's clip with its edit as the item cuts it |
+| POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, codec, timeline, clips, audio, overlays }`: each item's clip with its edit as the item cuts it, each separated sound's clip with the clip's own edit, and each overlay with its clip and the clip's own edit ("Overlays"; left out where there are none) |
 
 A person's timelines are one record of the state directory's store (`video-timelines`, by person). The page is
 `/videos/timelines/{id}`; the storyline's edits are the phone's own (`web/src/lib/modules/video/storyline.ts`, tested
-by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_in_its_frame` and
-`a_timeline_places_each_picture_as_its_transform_says`, and
+by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_in_its_frame`,
+`a_timeline_places_each_picture_as_its_transform_says` and `overlays_lie_over_the_storyline_while_they_last`, and
 `web/scripts/video-timeline-smoke.mjs` (dev/release-check, profile `video`): a timeline of the two films made,
 refused where a cut leaves its clip, reordered on its page, exported and fetched; the phone's project exported with
-its edits, a steadied one refused; the timeline deleted. `web/scripts/video-pending-smoke.mjs` (profile `video`, on the
+its edits, a steadied one refused, then with an overlay (a picture refused); the timeline deleted. `web/scripts/video-pending-smoke.mjs` (profile `video`, on the
 synthesized take): the phone's timeline naming its own film of the take, `pending`, developed and exported in one
 job, exported again by the phone by id, and a cut past the film refused.
 
@@ -277,6 +279,62 @@ phone writes it (`Cut/Transform.swift`) and the export renders it:
   `a_picture_is_placed_texel_for_texel_with_black_around`, and the worker's
   `a_timeline_places_each_picture_as_its_transform_says` (moved, scaled, cropped, turned and filling, pixels read back
   from the film).
+
+**Overlays** (the owner, 2026-12-16: free lanes over the storyline, each overlay keeping its own time when the
+storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and composes them
+(`StorylineComposition.swift`, `FrameGrader.compose`):
+- The timeline's `overlays`, left out where there are none, kept as they come (a field of the timeline's own,
+  `tonality_video::overlay` reads it):
+
+  ```json
+  "overlays": [
+    { "id": "<uuid>", "kind": "video", "key": "<clip key>", "in_s": 0.5, "out_s": 2.0, "at_s": 3.25, "lane": 0,
+      "transform": { "x": 0.25, "scale": 0.5 }, "opacity": 0.8, "from": { … } },
+    { "id": "<uuid>", "kind": "picture", "key": "<picture key>", "in_s": 0, "out_s": 4, "at_s": 1.0, "lane": 1 }
+  ]
+  ```
+
+  `kind` `video` (where left out) or `picture`; a video's `in_s` and `out_s` its cut of its clip, a picture's 0 and
+  how long it shows; `at_s` where it starts on the timeline, in seconds; `lane` from 0, just above the storyline, a
+  higher lane drawn over a lower one (two overlays never overlap on one lane); `transform` as an item's ("Placing a
+  picture"); `opacity` 0 to 1, 1 where left out; `from` the device's own, as an item's. An entry that can't be read
+  (no `key` or `out_s`) is left out of the export, as the phone leaves it out.
+- **The export composes as the phone does.** Each stretch between any start or end of a clip or an overlay is a stack
+  of layers: the storyline's clip at the bottom, then the overlays lying over it, by lane, low to high. Each layer is
+  its clip used with the clip's own edit (grade, turn, steadying, as the storyline's items get theirs; an overlay has
+  no grade of its own), placed by its transform (fitted or filling as the timeline's `fill` says, then the matrix),
+  and laid over the layers under it "source over" at its opacity, all over black, in linear light (display light over
+  reference white, as the developed frames are), then written as HLG. An overlay lies over the frames whose time is
+  within it (from the first at or after `at_s`, its clip read from the time that frame falls on); a clip a frame short
+  of its cut holds its last frame. Overlays are cut at the storyline's end: nothing plays past its length.
+- **Its sound.** A video overlay's sound plays from `at_s` for its length, at its clip's level and mute, mixed in as a
+  separated sound is (`timeline::sound_args`, `Laid`; `Overlay::sound`), and is cut at the storyline's end too.
+- **What the export needs** (`prepare` in `video/timelines.rs`): each video overlay's clip, found by key as an item's
+  is, with the device's own edit for that key where the export gives one (`edits`), else the edit kept here. The worker
+  is sent, for each overlay, `{ path, clip, edit, kind, key, in_s, out_s, at_s, lane, opacity, transform }` (the edit the
+  clip's own; the worker cuts it by the overlay). A video overlay whose clip is a device's film of a take filed here
+  (`from.take`) is `pending` and developed before the export, as an item is ("Develop before export"). `missing`
+  (`GET`, and the export's refusal) names the overlays' keys this server lacks too: a video's clip, and a picture's
+  key. The server doesn't receive pictures yet, so a timeline with a picture overlay is refused as one with a missing
+  clip (`404`, "This server hasn't the clips …: send them from the device that holds them.").
+- **The worker** (`timeline.rs`): an item under an overlay for any of its frames is placed (fitted too) and kept on the
+  GPU as the bottom of the stack; each overlay lying over a frame has its own reader of its clip open (opened at its
+  first frame, closed after its last), its frames graded with its developer and laid over the stack
+  (`server/video_over.wgsl`: placed as `video_place.wgsl` places a picture, then "source over" at its opacity), and the
+  stack read back once as HLG. A timeline without overlays, or an item no overlay lies over, is exported as before,
+  byte for byte. An overlay's reader is ffmpeg of its own, so its decode runs beside the storyline's: at 3840 × 2160,
+four seconds of a graded clip under a graded overlay (at half the frame's size, or the whole frame turned) export at
+the same speed as without the overlay, about 2 frames a second on the development machine, where the AV1 encode and
+the footage's decode and scaling on the CPU take most of the time (a release build, measured 2026-12-16).
+- `GET /api/device/capabilities` says `video.overlays: true` where the export does this (module `video-editor`); the
+  phone exports a timeline with overlays on the server only then.
+- Tests: `overlay`'s (the phone's format read, the keys named as missing, the checks), the engine's
+  `an_overlay_covers_what_is_under_it_by_its_opacity`, the worker's `overlays_lie_over_the_storyline_while_they_last`
+  (a red storyline, a green overlay at half its size, a blue one half covering it on the lane above, and one cut at
+  the storyline's end: pixels read back from the film) and `an_overlays_sound_is_heard_while_it_lasts`, `pending`'s
+  `a_clip_of_a_take_here_is_pending_and_developed_for_its_export` (a pending video overlay sent with the film
+  developed here; a picture missing and refused), and `video-timeline-smoke.mjs` (the phone's project exported with an
+  overlay, a picture refused).
 
 **A timeline's history** (the owner's decision, 2026-12-15: the same kind of history as a photo's). Each timeline has
 its versions, one record of the store beside it (`video-timeline-versions`, by person and timeline;

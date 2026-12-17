@@ -12,7 +12,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::timeline::Timeline;
+use anyhow::{Result, ensure};
+
+use crate::timeline::{SeparatedSound, Timeline};
 use crate::transform::Transform;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +69,39 @@ impl Overlay {
             .unwrap_or_default()
     }
 
+    /// A video's sound, mixed in as a separated sound is (`timeline::sound_args`, `Laid`): its cut of its clip,
+    /// laid where the overlay starts, at its clip's level and mute, cut at the storyline's end.
+    pub fn sound(&self) -> SeparatedSound {
+        SeparatedSound {
+            id: self.id.clone(),
+            key: self.key.clone(),
+            in_s: self.in_s,
+            out_s: self.out_s,
+            at_s: self.at_s,
+            other: Default::default(),
+        }
+    }
+
+    /// An export's checks, as a separated sound's: where it starts, and a video's cut within its clip of `duration`
+    /// seconds (`None` for a picture, which shows for `out_s − in_s`).
+    pub fn check(&self, i: usize, duration: Option<f64>) -> Result<()> {
+        ensure!(
+            self.at_s.is_finite() && self.at_s >= 0.0,
+            "overlay {i}: where it starts"
+        );
+        ensure!(
+            self.in_s >= 0.0 && self.out_s > self.in_s,
+            "overlay {i}: in and out"
+        );
+        if let Some(d) = duration {
+            ensure!(
+                self.out_s <= d + 0.05,
+                "overlay {i}: in and out must lie in the clip ({d:.3} s)"
+            );
+        }
+        Ok(())
+    }
+
     /// How much it covers what is under it, kept to 0…1.
     pub fn opacity(&self) -> f64 {
         if self.opacity.is_finite() {
@@ -89,6 +124,17 @@ pub fn of(t: &Timeline) -> Vec<Overlay> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The clips a timeline's video overlays name, each once, in the order they come.
+pub fn clips(t: &Timeline) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for o in of(t) {
+        if o.kind == Kind::Video && !out.contains(&o.key) {
+            out.push(o.key);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -124,5 +170,37 @@ mod tests {
         // Kept as written: the timeline writes its overlays back unchanged.
         let back = serde_json::to_value(&t).unwrap();
         assert_eq!(back["overlays"][2], serde_json::json!({ "id": "c" }));
+    }
+
+    /// The clips an export needs include its overlays': a video's clip and a picture's key are named as missing
+    /// where they aren't here, each once; a video overlay's sound is laid where it starts; its cut is checked.
+    #[test]
+    fn overlays_name_their_clips_and_are_checked() {
+        let t: Timeline = serde_json::from_value(serde_json::json!({
+            "id": "p1", "name": "x", "items": [{ "key": "a", "in_s": 0, "out_s": 2 }],
+            "audio": [{ "key": "s", "in_s": 0, "out_s": 1, "at_s": 0 }],
+            "overlays": [
+                { "key": "v", "in_s": 0.5, "out_s": 1.5, "at_s": 0.25, "lane": 0 },
+                { "kind": "picture", "key": "p", "out_s": 2 },
+                { "key": "a", "out_s": 1, "lane": 1 },
+                { "key": "v", "out_s": 1, "at_s": 3, "lane": 1 }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(t.missing(|k| k == "a" || k == "s"), ["v", "p"]);
+        assert_eq!(t.missing(|k| k != "p"), ["p"]);
+        assert_eq!(clips(&t), ["v", "a"]);
+        let o = of(&t);
+        let sound = o[0].sound();
+        assert_eq!(
+            (sound.in_s, sound.out_s, sound.at_s, sound.key.as_str()),
+            (0.5, 1.5, 0.25, "v")
+        );
+        assert!(o[0].check(0, Some(1.5)).is_ok());
+        assert!(o[0].check(0, Some(1.0)).is_err(), "past its clip's end");
+        assert!(o[1].check(1, None).is_ok(), "a picture's length is its own");
+        let mut early = o[0].clone();
+        early.at_s = -1.0;
+        assert!(early.check(0, None).is_err());
     }
 }

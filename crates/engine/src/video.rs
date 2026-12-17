@@ -3,7 +3,8 @@
 //! A video frame in and out of the develop (module `video`, docs/VIDEO.md, "The pipeline of a frame"): ffmpeg's
 //! 16-bit R'G'B' to linear Rec. 2020 over reference white (`server/video_in.wgsl`), and the developed frame to HLG at
 //! 16 bits (`server/video_out.wgsl`). Frames cross as `Rgba16Uint`, the bytes of ffmpeg's `rgba64le`. A timeline's
-//! picture is placed in its frame on the way out (`server/video_place.wgsl`, module `video-editor`).
+//! picture is placed in its frame on the way out (`server/video_place.wgsl`, module `video-editor`), and an overlay's
+//! laid over the layers under it (`server/video_over.wgsl`).
 
 use anyhow::{Result, ensure};
 use tonality_uniform::Uniform;
@@ -43,7 +44,7 @@ impl VideoParams {
 }
 
 /// The placing pass's uniform (80 bytes): where a developed picture lands in a timeline's frame, moved, scaled,
-/// turned and cropped (`tonality_video::transform`). Its WGSL declaration, `shaders/uniforms/place_params.wgsl`, is
+/// turned and cropped (`tonality_video::transform`), and how much it covers what is under it. Its WGSL declaration, `shaders/uniforms/place_params.wgsl`, is
 /// generated from this struct (`tonality-uniform`); the `uniforms` test checks the file and every offset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Uniform)]
@@ -58,7 +59,8 @@ pub struct PlaceParams {
     /// Frame pixels to one of the picture's (its fit times the transform's scale), for its edge, softened over one
     /// frame pixel.
     pub scale: f32,
-    pub _pad: u32,
+    /// How much the picture covers the layers under it, 0 to 1 (the overlaying pass's; placing reads none).
+    pub opacity: f32,
 }
 
 impl PlaceParams {
@@ -70,7 +72,15 @@ impl PlaceParams {
             kept: kept.map(|v| v as f32),
             out_size,
             scale: scale as f32,
-            _pad: 0,
+            opacity: 1.0,
+        }
+    }
+
+    /// The same, covering what is under it by `opacity` (0 to 1).
+    pub fn covering(self, opacity: f64) -> Self {
+        Self {
+            opacity: opacity.clamp(0.0, 1.0) as f32,
+            ..self
         }
     }
 }
@@ -79,6 +89,7 @@ pub struct VideoPass {
     input: Kernel,
     output: Kernel,
     place: Kernel,
+    over: Kernel,
 }
 
 impl VideoPass {
@@ -98,6 +109,11 @@ impl VideoPass {
                 gpu,
                 "server/video_place.wgsl",
                 &[B::Uniform, B::Tex, B::Store(F::Rgba16Float)],
+            )?,
+            over: Kernel::new(
+                gpu,
+                "server/video_over.wgsl",
+                &[B::Uniform, B::Tex, B::Tex, B::Store(F::Rgba16Float)],
             )?,
         })
     }
@@ -188,6 +204,33 @@ impl VideoPass {
         gpu.queue.submit([enc.finish()]);
         out
     }
+
+    /// A developed frame placed as `params` says and laid over `under` (a frame of the timeline's, RGBA16F, linear),
+    /// "source over" at `params.opacity`, in linear light: an overlay over the layers under it (RGBA16F, the frame's
+    /// size). Where the picture isn't, `under` as it was.
+    pub fn over(
+        &self,
+        gpu: &Gpu,
+        developed: &wgpu::Texture,
+        under: &wgpu::Texture,
+        params: &PlaceParams,
+    ) -> wgpu::Texture {
+        let out = texture(gpu, params.out_size[0], params.out_size[1], F::Rgba16Float);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        self.over.run(
+            gpu,
+            &mut enc,
+            params,
+            params.out_size,
+            &[
+                Res::View(&view(developed)),
+                Res::View(&view(under)),
+                Res::View(&view(&out)),
+            ],
+        );
+        gpu.queue.submit([enc.finish()]);
+        out
+    }
 }
 
 #[cfg(test)]
@@ -245,6 +288,45 @@ mod tests {
         );
         assert_eq!(at(0, 3), [4.0, 2.0]);
         assert_eq!(at(2, 0), [0.0, 0.0]);
+    }
+
+    /// Laid over: where the picture is, it covers what is under it by its opacity ("source over", in linear
+    /// light); around it, what is under it as it was.
+    #[test]
+    fn an_overlay_covers_what_is_under_it_by_its_opacity() {
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = VideoPass::new(gpu).unwrap();
+        let flat = |w: u32, h: u32, c: [f32; 4]| {
+            crate::upload_rgba16(
+                gpu,
+                &crate::RgbaF32 {
+                    width: w,
+                    height: h,
+                    data: (0..w * h).flat_map(|_| c).collect(),
+                },
+            )
+        };
+        let under = flat(8, 8, [1.0, 0.0, 0.0, 1.0]);
+        let picture = flat(4, 4, [0.0, 2.0, 0.0, 1.0]);
+        // The picture 2 right and 2 down, a quarter of it showing through.
+        let to_picture = [[1.0, 0.0, -2.0], [0.0, 1.0, -2.0], [0.0, 0.0, 1.0]];
+        let params =
+            PlaceParams::new(&to_picture, [0.0, 0.0, 4.0, 4.0], 1.0, [8, 8]).covering(0.75);
+        let out = crate::read_rgba16(gpu, &pass.over(gpu, &picture, &under, &params)).unwrap();
+        let at = |x: u32, y: u32| {
+            let i = ((y * 8 + x) * 4) as usize;
+            [
+                out.data[i],
+                out.data[i + 1],
+                out.data[i + 2],
+                out.data[i + 3],
+            ]
+        };
+        assert_eq!(at(3, 3), [0.25, 1.5, 0.0, 1.0], "three quarters over");
+        assert_eq!(at(0, 0), [1.0, 0.0, 0.0, 1.0], "around it, as it was");
+        assert_eq!(at(6, 6), [1.0, 0.0, 0.0, 1.0]);
     }
 
     const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
