@@ -2726,6 +2726,177 @@ mod tests {
         );
     }
 
+    /// `pixels` (`width` × `height`, RGB or RGBA as `colour` says, 8 bits) written as a PNG at `path`.
+    #[cfg(feature = "video-editor")]
+    fn write_png(
+        path: &std::path::Path,
+        (width, height): (u32, u32),
+        colour: png::ColorType,
+        pixels: &[u8],
+    ) {
+        let mut enc = png::Encoder::new(std::fs::File::create(path).unwrap(), width, height);
+        enc.set_color(colour);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()
+            .unwrap()
+            .write_image_data(pixels)
+            .unwrap();
+    }
+
+    /// Module `video-editor`: a picture with its own transparency (a PNG's alpha) is laid by it, as the phone lays
+    /// one: a red storyline of a second, under a PNG a quarter of the frame's size at scale 1 from 0.25 s for 0.5 s,
+    /// a green disc on nothing (transparent black) with a band of blue at 128 of 255 down its right. Where the picture is transparent the red shows as it was; the disc is green; the band is the same mix
+    /// of blue and red as an opaque blue picture at an opacity of 128/255 gives (the mix in linear light, then HLG);
+    /// and across the disc's edge each pixel is between the red and the green, never darker than both (no
+    /// fringe, which straight colour read bilinearly with its alpha would leave). The same with a grade (its colour
+    /// developed straight, its alpha put back). Pixels read back from the films.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_picture_with_transparency_is_laid_by_its_alpha() {
+        use serde_json::json;
+        use tonality_video::edit::ClipEdit;
+        use tonality_video::media;
+        use tonality_video::timeline::{Item, Timeline};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=1",
+            false,
+        );
+        // 64 × 36, a quarter of the frame's size, so that at scale 1 each of its pixels is 4 × 4 of the frame's and
+        // the disc's edge is read bilinearly across 4 of them: the disc about (20, 18), 10 across its radius, its
+        // pixels wholly in or out; the band from x 42 to 58. In the frame (256 × 144) the disc about (80, 72), its
+        // right edge from x 118 to 122 on row 72, and the band from x 168 to 232.
+        let (w, h) = (64u32, 36u32);
+        let picture = tmp.path().join("logo.png");
+        let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let d = (f64::from(x) + 0.5 - 20.0).hypot(f64::from(y) + 0.5 - 18.0);
+                pixels.extend_from_slice(&if (42..58).contains(&x) {
+                    [0, 0, 255, 128]
+                } else if d < 10.0 {
+                    [0, 255, 0, 255]
+                } else {
+                    [0, 0, 0, 0]
+                });
+            }
+        }
+        write_png(&picture, (w, h), png::ColorType::Rgba, &pixels);
+        let blue = tmp.path().join("blue.png");
+        let opaque: Vec<u8> = (0..w * h).flat_map(|_| [0, 0, 255]).collect();
+        write_png(&blue, (w, h), png::ColorType::Rgb, &opaque);
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        // Each picture over the red, as the api sends it: its file, no clip.
+        let over_red = |path: &std::path::Path, opacity: f64, edit: ClipEdit, outbox: &str| {
+            let key = media::key(path).unwrap();
+            let mut t = Timeline::create("Over", 1);
+            (t.width, t.height, t.fps_num) = (256, 144, 24);
+            t.items = vec![Item {
+                id: None,
+                key: red.1.key.clone(),
+                in_s: 0.0,
+                out_s: 1.0,
+                grade: None,
+                sound_apart: false,
+                other: Default::default(),
+            }];
+            let laid = json!({ "id": "p", "kind": "picture", "key": key, "in_s": 0.0, "out_s": 0.5,
+                               "at_s": 0.25, "lane": 0, "opacity": opacity });
+            t.other.insert("overlays".into(), json!([laid]));
+            let o = &tonality_video::overlay::of(&t)[0];
+            let sent: timeline::OverlayRequest = serde_json::from_value(json!({
+                "path": path, "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s,
+                "lane": o.lane, "opacity": o.opacity(), "transform": o.transform(), "edit": edit,
+            }))
+            .unwrap();
+            let film = export_timeline(&kit, &tmp.path().join(outbox), &red, t, vec![sent]);
+            rgb_frames(&film)
+        };
+        let laid = over_red(&picture, 1.0, ClipEdit::default(), "cache/outbox");
+        let mixed = over_red(
+            &blue,
+            128.0 / 255.0,
+            ClipEdit::default(),
+            "cache/outbox-blue",
+        );
+        // With a grade (at its defaults, which leave a developed picture as it is), its colour developed straight
+        // and its alpha put back.
+        let graded = ClipEdit {
+            grade: Some(tonality_color::EditParams::default()),
+            ..ClipEdit::default()
+        };
+        let developed = over_red(&picture, 1.0, graded, "cache/outbox-graded");
+        let size = 256 * 144 * 3;
+        assert_eq!(laid.len(), size * 24, "the storyline's 24 frames");
+        let near = |a: [f64; 3], b: [f64; 3], by: f64| (0..3).all(|k| (a[k] - b[k]).abs() <= by);
+        for (film, what) in [(&laid, "as it is"), (&developed, "graded")] {
+            // Where it is transparent, the red as it was before the picture (frame 3).
+            for (x, y) in [(20, 20), (128, 72), (128, 130), (80, 20), (245, 72)] {
+                let (now, before) = (patch(film, 12, x, y), patch(film, 3, x, y));
+                assert!(
+                    near(now, before, 3.0),
+                    "{what}: transparent at ({x}, {y}): {now:?}, the red {before:?}"
+                );
+            }
+            // The disc, green.
+            let green = patch(film, 12, 80, 72);
+            assert!(
+                green[1] > 150.0 && green[1] > green[0] + 40.0 && green[1] > green[2] + 80.0,
+                "{what}: the disc: {green:?}"
+            );
+            // The band, as the opaque blue at 128/255 over the red.
+            for (x, y) in [(200, 20), (200, 72), (200, 124)] {
+                let (band, blue) = (patch(film, 12, x, y), patch(&mixed, 12, x, y));
+                assert!(
+                    near(band, blue, 4.0),
+                    "{what}: the band at ({x}, {y}): {band:?}, blue at 128/255 {blue:?}"
+                );
+            }
+        }
+        let green = patch(&laid, 12, 80, 72);
+        // Across the disc's right edge (x 118 to 122), each 2 × 2 block of the film's pixels (those that share their
+        // colour in its 4:2:0, which moves colour between the two pixels of a pair) a mix of the red and the green
+        // in linear light: its luminance never under both, each channel between theirs.
+        let red_there = patch(&laid, 12, 140, 72);
+        let linear = |p: [f64; 3]| tonality_video::transfer::hlg_to_linear(p.map(|v| v / 255.0));
+        let luminance = |p: [f64; 3]| {
+            let l = linear(p);
+            0.2627 * l[0] + 0.6780 * l[1] + 0.0593 * l[2]
+        };
+        let (r, g) = (linear(red_there), linear(green));
+        let darkest = luminance(red_there).min(luminance(green));
+        for x in (112..130).step_by(2) {
+            let mut p = [0.0; 3];
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let i = 12 * size + ((72 + dy) * 256 + x + dx) * 3;
+                for (k, v) in p.iter_mut().enumerate() {
+                    *v += f64::from(laid[i + k]) / 4.0;
+                }
+            }
+            let (y, l) = (luminance(p), linear(p));
+            assert!(
+                y >= darkest * 0.98,
+                "the edge at ({x}, 72): {p:?}, luminance {y:.3}, darker than the red and the green ({darkest:.3})"
+            );
+            for k in 0..3 {
+                let reach = 0.1 * (r[k] - g[k]).abs() + 0.02;
+                assert!(
+                    l[k] >= r[k].min(g[k]) - reach && l[k] <= r[k].max(g[k]) + reach,
+                    "the edge at ({x}, 72), channel {k}: {l:?}, not between {r:?} and {g:?}"
+                );
+            }
+        }
+    }
+
     /// Module `video-editor`: a video overlay's sound is heard while it lasts, mixed in as a separated sound is,
     /// over a storyline without sound, and cut with the storyline.
     #[cfg(feature = "video-editor")]

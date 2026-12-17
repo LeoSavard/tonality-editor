@@ -169,6 +169,8 @@ fn place(
 /// the light an SDR clip's frames hold once read (`VideoPass::to_linear`), so it goes to HLG as an SDR clip does.
 /// Made about as large as it shows in the frame (never larger than the file, nor than the GPU's textures), and
 /// developed with its edit where it has a grade. A gain map isn't read: an HDR still shows as its SDR picture.
+/// Its own transparency, where it has some (a PNG's alpha), is kept: multiplied into its colour (`premultiply`)
+/// and carried in its alpha, to be laid by it (`Still`).
 fn still(
     kit: &Kit,
     path: &Path,
@@ -176,7 +178,7 @@ fn still(
     frame: [u32; 2],
     placed: &Transform,
     fill: bool,
-) -> Result<wgpu::Texture> {
+) -> Result<Still> {
     use tonality_raw::decoded;
     if !decoded::is_supported(path) {
         bail!("it isn't a picture this server opens (JPEG, HEIC, PNG or TIFF)");
@@ -185,10 +187,12 @@ fn still(
     let d = decoded::decode(path, exif.orientation_flip, exif.space)?;
     let space = d.space;
     let limit = kit.gpu.device.limits().max_texture_dimension_2d;
+    let mut rgba = d.rgba;
+    let transparent = premultiply(&mut rgba, d.alpha.as_deref());
     let mut picture = tonality_engine::RgbaF32 {
         width: d.width,
         height: d.height,
-        data: d.rgba,
+        data: rgba,
     }
     .downsampled(limit)
     .oriented(d.pending_flip);
@@ -207,18 +211,102 @@ fn still(
         for (k, row) in m.iter().enumerate() {
             px[k] = row[0] * r + row[1] * g + row[2] * b;
         }
-        px[3] = 0.0;
+        if !transparent {
+            px[3] = 0.0;
+        }
     }
     let size = [picture.width, picture.height];
-    let linear = tonality_engine::upload_rgba16(&kit.gpu, &picture);
-    Developer::new(
+    let developer = Developer::new(
         kit,
         edit,
         DisplaySpace::Rec2020,
         transfer::HLG_HEADROOM,
         size,
-    )?
-    .develop(linear)
+    )?;
+    if transparent {
+        return Ok(Still {
+            texture: translucent(kit, &developer, edit.grade.is_some(), picture)?,
+            transparent,
+        });
+    }
+    let linear = tonality_engine::upload_rgba16(&kit.gpu, &picture);
+    Ok(Still {
+        texture: developer.develop(linear)?,
+        transparent,
+    })
+}
+
+/// A picture overlay's still on the GPU, developed: opaque, as a video's frame is (its alpha not coverage), or
+/// with its own transparency.
+struct Still {
+    texture: wgpu::Texture,
+    /// The picture has its own transparency (a PNG's alpha): `texture` carries it, its colour premultiplied by
+    /// it, and is laid by `VideoPass::over_premultiplied`.
+    transparent: bool,
+}
+
+/// A decoded picture's own alpha (straight, one a pixel: `Decoded::alpha`) multiplied into its colour (`rgba`,
+/// linear light) and put in its pixels' alpha, before it is resized, turned and placed: in linear light, as
+/// resizing and reading it bilinearly need, so that a transparent pixel's colour never mixes into its neighbours'
+/// (no dark fringe). Whether it has any; without, `rgba` as it was.
+fn premultiply(rgba: &mut [f32], alpha: Option<&[f32]>) -> bool {
+    let Some(alpha) = alpha else {
+        return false;
+    };
+    for (px, &a) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(alpha) {
+        let a = a.clamp(0.0, 1.0);
+        *px = [px[0] * a, px[1] * a, px[2] * a, a];
+    }
+    true
+}
+
+/// A picture with its own transparency developed (`picture`: linear Rec. 2020, its colour premultiplied by its
+/// alpha, which it carries), premultiplied still. Without a grade, as it is. With one, its colour made straight
+/// again for the develop (a grade works on light, not on light times coverage, and alpha means clipping there),
+/// developed, then multiplied by its alpha again, the alpha cropped and straightened as the picture is.
+fn translucent(
+    kit: &Kit,
+    developer: &Developer,
+    graded: bool,
+    picture: tonality_engine::RgbaF32,
+) -> Result<wgpu::Texture> {
+    use tonality_engine::{read_rgba16, upload_rgba16};
+    if !graded {
+        return Ok(upload_rgba16(&kit.gpu, &picture));
+    }
+    let mut straight = picture.clone();
+    let mut matte = picture;
+    for (s, m) in straight
+        .data
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(matte.data.as_chunks_mut::<4>().0)
+    {
+        let a = s[3];
+        let unweighted = |c: f32| if a > 0.0 { c / a } else { 0.0 };
+        *s = [unweighted(s[0]), unweighted(s[1]), unweighted(s[2]), 0.0];
+        *m = [a, a, a, 0.0];
+    }
+    let mut developed = read_rgba16(
+        &kit.gpu,
+        &developer.develop(upload_rgba16(&kit.gpu, &straight))?,
+    )?;
+    let matte = read_rgba16(&kit.gpu, &developer.warped(upload_rgba16(&kit.gpu, &matte)))?;
+    if [matte.width, matte.height] != [developed.width, developed.height] {
+        bail!("its alpha didn't follow its grade's crop");
+    }
+    for (d, m) in developed
+        .data
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(matte.data.as_chunks::<4>().0)
+    {
+        let a = m[0].clamp(0.0, 1.0);
+        *d = [d[0] * a, d[1] * a, d[2] * a, a];
+    }
+    Ok(upload_rgba16(&kit.gpu, &developed))
 }
 
 /// A frame of black, the bottom of a stack of layers: linear RGBA16F, nothing in it.
@@ -260,7 +348,7 @@ struct Layer<'a> {
 /// An overlay while it lies over the export: a video's clip being read, or a picture, decoded once.
 enum Open<'a> {
     Clip(Box<Reading<'a>>),
-    Still(wgpu::Texture),
+    Still(Still),
 }
 
 /// A video overlay's clip as it is read: opened at its first frame, closed after its last.
@@ -348,7 +436,7 @@ impl<'a> Layer<'a> {
     /// each frame).
     fn next(&mut self, kit: &Kit, fps: (u32, u32)) -> Result<wgpu::Texture> {
         let open = match self.open.as_mut().expect("opened before it is read") {
-            Open::Still(still) => return Ok(still.clone()),
+            Open::Still(still) => return Ok(still.texture.clone()),
             Open::Clip(open) => open,
         };
         if let Some(reader) = &mut open.reader {
@@ -378,6 +466,11 @@ impl<'a> Layer<'a> {
                 open.clip.clip.name
             ),
         }
+    }
+
+    /// A picture with its own transparency, laid by its alpha (opened).
+    fn transparent(&self) -> bool {
+        matches!(&self.open, Some(Open::Still(still)) if still.transparent)
     }
 
     fn close(&mut self) {
@@ -443,9 +536,13 @@ impl<'a> Overlays<'a> {
             let developed = layer.next(kit, fps)?;
             let o = &layer.req.overlay;
             if let Some(params) = place_params(&developed, frame, &o.transform(), fill) {
-                stack = kit
-                    .video
-                    .over(&kit.gpu, &developed, &stack, &params.covering(o.opacity()));
+                let params = params.covering(o.opacity());
+                stack = if layer.transparent() {
+                    kit.video
+                        .over_premultiplied(&kit.gpu, &developed, &stack, &params)
+                } else {
+                    kit.video.over(&kit.gpu, &developed, &stack, &params)
+                };
             }
         }
         kit.video.to_hlg(&kit.gpu, &stack)
