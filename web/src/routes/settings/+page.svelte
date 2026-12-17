@@ -105,7 +105,8 @@ judge on screen is what the exported file holds. -->
 		<h2 class="text-sm font-medium">Hand</h2>
 		<p class="mt-1 text-sm text-fg-2">
 			On a phone, a strip 40 px wide beside the tools always scrolls them, so a swipe there never moves the curve, a colour wheel or a slider.
-			It goes on the side of the thumb that scrolls. With the phone on its side, the tools and their strip go on that side too.
+			It goes on the side of the thumb that scrolls. The tools are on that side too: the column and its strip with the phone on its side, and
+			the panel on a tablet or a computer.
 		</p>
 		<div class="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Hand">
 			{#each [['left', 'Left-handed', 'Tools on the left'], ['right', 'Right-handed', 'Tools on the right']] as [value, label, blurb] (value)}
