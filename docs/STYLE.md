@@ -105,11 +105,12 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
 
 ```
 ┌──────────────────────────────┐
-│ ←  name · Saved     ↶  ↷  ⇪  │  bar: 48, quiet 36 px icons
+│ ←  name · Saved ‹ › ↶  ↷  ⇪  │  bar: 48, quiet 36 px icons
 ├──────────────────────────────┤
 │ [loupe]       [histogram] ▣  │  the column on the right edge, top down:
-│                           ◱  │  hide everything, histogram, loupe, view
-│           PHOTO           ◐  │  the histogram opens left of it
+│                           ◱  │  hide everything, histogram, loupe,
+│           PHOTO           ◐  │  focus peaking, view
+│                           ⩘  │  the histogram opens left of it
 │                           ⤢  │  the loupe in the top-left corner
 ├──────────────────────────────┤
 │ Light   Texture…   Curve     │  the open tool's sheet (tabs at the control height)
@@ -120,6 +121,8 @@ Dots, slider thumbs and handles stay round: they are marks, not controls.
 └──────────────────────────────┘
 ```
 
+- **The bar:** ‹ and › open the previous and next photo of the folder or list the photo was opened from, as a
+  sideways swipe on the photo does; they are there only when it was opened from one.
 - **On the photo:** one column of icon buttons at the right edge. "Hide everything" clears the column, the histogram,
   the loupe, the zoom readout and the tools' sheet in one tap, and shows the photo as it will be exported, without
   clip warnings. A single faint button in the same corner brings it all back. The histogram opens to the left of the

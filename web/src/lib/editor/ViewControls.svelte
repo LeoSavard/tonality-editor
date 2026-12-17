@@ -2,8 +2,8 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 How the photo is looked at, not what is done to it: focus peaking, the split against the version compared, the camera's
 own rendering, the soft proof, the AF point, and the space the photo is shown and exported in. On a phone they are the
-View sheet; on a desktop, the chips under the histogram. The histogram and the loupe stay on the photo (the owner's
-call, 2026-11-18). -->
+View sheet; on a desktop, the chips under the histogram. The histogram, the loupe and focus peaking stay on the photo
+(the owner's call, 2026-11-18; peaking since 2026-12-17), so the sheet leaves them out. -->
 <script lang="ts">
 	import Chip from '$lib/ui/kit/Chip.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
@@ -12,13 +12,13 @@ call, 2026-11-18). -->
 	import { SPACE_LABELS } from '$lib/settings';
 	import type { Editor } from './editor.svelte';
 
-	let { ed, withLoupe = false }: { ed: Editor; withLoupe?: boolean } = $props();
+	let { ed, withLoupe = false, withPeaking = true }: { ed: Editor; withLoupe?: boolean; withPeaking?: boolean } = $props();
 	const SPACES = ['srgb', 'display-p3'] as const;
 </script>
 
 <div class="grid gap-3 pointer-fine:gap-2">
 	<div class="flex flex-wrap gap-2 pointer-fine:gap-1.5" role="group" aria-label="Viewing aids">
-		<Chip pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }}>Focus peaking</Chip>
+		{#if withPeaking}<Chip pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }}>Focus peaking</Chip>{/if}
 		{#if ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
 			<Chip pressed={ed.peakSubject} title="Peak only on the subject: is the subject sharp?" onclick={() => { ed.peakSubject = !ed.peakSubject; ed.applyPeaking(); }}>Subject</Chip>
 		{/if}
