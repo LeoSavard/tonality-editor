@@ -95,6 +95,26 @@ pub(crate) fn still_to_come(except: &str) -> u64 {
         .sum()
 }
 
+/// Held while a file that arrived is given its place and moved there (`move_new`, Send footage's filing).
+#[cfg(feature = "video")]
+pub(crate) static FILING: Mutex<()> = Mutex::new(());
+
+/// `part` moved to `place` (its folder made), never over a file there: `AlreadyExists` where one is. The check and
+/// the move are two steps, so two imports of one name finishing together both found the place free, and the later
+/// rename replaced the earlier film while both were answered as filed (the stress test: 2 rounds in 10). They are
+/// one step here, under `FILING`.
+#[cfg(feature = "video")]
+pub(crate) fn move_new(part: &FsPath, place: &FsPath) -> std::io::Result<()> {
+    if let Some(dir) = place.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let _filing = FILING.lock().unwrap_or_else(|e| e.into_inner());
+    if std::fs::symlink_metadata(place).is_ok() {
+        return Err(std::io::ErrorKind::AlreadyExists.into());
+    }
+    std::fs::rename(part, place)
+}
+
 /// An upload no longer under way: filed, thrown away or given up.
 pub(crate) fn closed(id: &str) {
     OPEN.lock().unwrap().remove(id);
@@ -1474,17 +1494,7 @@ pub async fn import(
         };
     }
     // Filed here: the name checked again, another import of it having come meanwhile.
-    let filed = place
-        .parent()
-        .map(std::fs::create_dir_all)
-        .unwrap_or(Ok(()))
-        .and_then(|_| {
-            if place.exists() {
-                Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
-            } else {
-                std::fs::rename(&part, &place)
-            }
-        });
+    let filed = move_new(&part, &place);
     match filed {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             return refuse(
@@ -1644,6 +1654,45 @@ mod tests {
         let long = format!("{}.mov", "a".repeat(300));
         let kept = kept_name(&long).unwrap();
         assert!(kept.len() == 100 && kept.ends_with(".mov"));
+    }
+
+    /// Files of one name filed at the same moment (`move_new`): one is moved into the place, every other is told the
+    /// place is taken, and the file there is the one that was moved, never replaced by another.
+    #[cfg(feature = "video")]
+    #[test]
+    fn files_of_one_name_filed_at_once_never_replace_each_other() {
+        let tmp = tempfile::tempdir().unwrap();
+        let threads = 8;
+        for round in 0..40 {
+            let place = tmp.path().join(format!("day-{round}/walk.mp4"));
+            let barrier = std::sync::Barrier::new(threads);
+            let won: Vec<Option<usize>> = std::thread::scope(|s| {
+                let handles: Vec<_> = (0..threads)
+                    .map(|i| {
+                        let (place, barrier) = (&place, &barrier);
+                        let part = tmp.path().join(format!("{round}-{i}.import"));
+                        std::fs::write(&part, format!("file {i}")).unwrap();
+                        s.spawn(move || {
+                            barrier.wait();
+                            match move_new(&part, place) {
+                                Ok(()) => Some(i),
+                                Err(e) => {
+                                    assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+                                    None
+                                }
+                            }
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            let won: Vec<usize> = won.into_iter().flatten().collect();
+            assert_eq!(won.len(), 1, "round {round}: {won:?} were all filed");
+            assert_eq!(
+                std::fs::read_to_string(&place).unwrap(),
+                format!("file {}", won[0])
+            );
+        }
     }
 
     /// A browser's imports (`import`): a film filed as the phone's imports are and known by its key at once; a
