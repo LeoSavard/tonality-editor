@@ -886,7 +886,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 						<div class="grid gap-2 rounded bg-raised p-2 text-xs" role="group" aria-label="This version">
 							{#if naming?.id === v.id}
 								<form class="flex items-center gap-2" onsubmit={(e) => { e.preventDefault(); nameIt(); }}>
-									<input class="min-h-control min-w-0 flex-1 rounded-control bg-panel px-2 text-base text-fg" aria-label="Version name" placeholder="Name this version" bind:value={naming.label} {@attach (el) => el.focus()} />
+									<input class="min-h-control min-w-0 flex-1 rounded-control bg-panel px-2 text-base text-fg" aria-label="Version name" placeholder="Name this version" bind:value={naming.label} {@attach (el) => (el.focus(), el.select())} />
 									<Button type="submit">Save</Button>
 									<Button onclick={() => (naming = null)}>Cancel</Button>
 								</form>

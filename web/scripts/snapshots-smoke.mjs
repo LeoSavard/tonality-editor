@@ -79,7 +79,9 @@ try {
 			for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 		});
 		await page.getByRole('button', { name: 'Take snapshot' }).click();
-		await page.locator('#snapshot-name').fill(name);
+		// The field opens with its suggested name selected, so typing replaces it (docs/UX-REVIEW-2.md, A4).
+		await page.keyboard.type(name);
+		check((await page.locator('#snapshot-name').inputValue()) === name, 'the name typed replaces the suggested one');
 		await page.getByRole('button', { name: 'Keep' }).click();
 		await page.getByRole('button', { name: `Open ${name}` }).waitFor({ timeout: 15000 });
 	};

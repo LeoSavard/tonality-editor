@@ -6,6 +6,7 @@ gets a lane of its own. Opening a version moves "current" to it, and editing fro
 The one thing that deletes is "Delete later versions", asked for and confirmed on a version: everything after it
 goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 <script lang="ts">
+	import { selectName } from '$lib/ui/kit/select';
 	import type { HistoryNode, HistoryState } from '$lib/types';
 	import { describeChanges, PICKS } from '$lib/state/edit-view';
 	import VersionTree from './VersionTree.svelte';
@@ -100,7 +101,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 						aria-label="Version name"
 						onblur={rename}
 						onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
-						{@attach (el) => el.focus()}
+						{@attach selectName}
 					/>
 				{:else}
 					<span class="truncate font-medium text-fg">{title(sel)}</span>
