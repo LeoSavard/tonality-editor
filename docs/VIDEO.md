@@ -197,6 +197,9 @@ api's `video/timelines.rs` the rest:
 | PUT | `/api/video/timelines/{id}/history/{node}/label` | `{ label }`: a version named (`null`: unnamed); `204` |
 | DELETE | `/api/video/timelines/{id}/history/{node}/after` | Every version after that one deleted, on every branch, named ones too, and it made current; answered as `checkout` (`404`: no such timeline or version) |
 | DELETE | `/api/video/timelines/{id}` | `204`, its versions with it |
+| GET | `/api/video/timelines/{id}/exports` | Its exports, the newest first, each on the version it was made from, with where its film stands (`exporting`, `ready` with `download`, `failed`, `gone`): "A timeline's exports" |
+| GET | `/api/video/timelines/{id}/exports/{job}/file` | An export's film, by ranges (`?download`: as a file); `404` with a sentence once the worker's outbox no longer has it |
+| POST | `/api/video/imports?name=&day=` | A film or a picture from the browser, the body streamed to disk, filed as the phone's imports are: "Imports from a browser" |
 | POST | `/api/video/timelines/{id}/export` | `{ codec, edits }`, both optional: the export, each clip with the person's edit of it (a still's grade read from its sidecar), or with the one `edits` gives for its key (`{ key: ClipEdit }`, a device's own edit of a clip it keeps itself, in the body export's form; a pending clip's applies to the film developed for it; one that can't be rendered is refused, `422`): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
 | POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, codec, timeline, clips, pictures, audio, overlays }`: each clip item's clip with its edit as the item cuts it, each picture of the storyline's file (`{ key, path }`, "Pictures in the storyline"; left out where there are none), each separated sound's clip with the clip's own edit, and each overlay with its clip and the clip's own edit, or a picture's file, or a title's words and look ("Overlays"; left out where there are none) |
 
@@ -1056,11 +1059,37 @@ scrubs and up and down scrolls the rows, ⌘ or Ctrl with the wheel (or a pinch)
 to those chosen; space plays and pauses, ← and → step a frame (with ⇧, a second), Delete removes what is chosen, ⌘Z
 and ⇧⌘Z undo and redo, Escape lets go. Every change is applied with the phone's operations (`cut/model.ts`, its
 CutTests in `scripts/cut.test.mjs`): shown live while a bracket or a block is dragged, kept when it is let go, as one
-step of undo and one version. Import from your server opens where it was last left for the timeline; the phone's
-Import from Photos and Files have no web counterpart (this server takes no film or picture from the browser), and a
-picture can't be brought in from the web. The settings are those this server reads: the frame (the phone's shapes and
-long edges, or a custom size), the frame rate, how a clip of another shape meets the frame (`fill`), and the export's
-codec (this device's choice). Exports lists the films exported from this device, each played or downloaded.
+step of undo and one version. Import from your server opens where it was last left for the timeline. Import from
+Files (the owner, 2026-12-17: "The server should get an upload route") sends a film or a picture from this computer,
+picked or dropped anywhere on the page, its share sent on the status line; once in, it waits as any piece does, a
+picture going into the storyline or onto a lane. The phone's Import from Photos has no web counterpart. The settings
+are those this server reads: the frame (the phone's shapes and long edges, or a custom size), the frame rate, how a
+clip of another shape meets the frame (`fill`), and the export's codec (this device's choice). Exports lists the
+timeline's exports as the server keeps them (below), the newest first; History shows each on the version it was made
+from ("Exported · AV1 · 0:26", Play and Download).
+
+**Imports from a browser** (`POST /api/video/imports?name=&day=`, modules `video-editor` and `devices`, said by
+`/api/capabilities`' `videoImports`): the file is the body, its size in `Content-Length`, streamed to the videos
+folder's `.incoming` as it arrives, never held whole. It is filed as the phone's imports are: take `imported`, under
+the day it was taken (`day`, the browser reading the file's date; today where absent), by its own name made one a file
+may have here (letters, digits, `.`, `_`, `-`), and counted toward the phone footage's allowance; with footage in
+Immich, it goes to the person's Immich under its own name instead. Only the films (`.mov`, `.mp4`, `.m4v`, `.mts`,
+`.m2ts`, `.mkv`) and pictures (JPEG, HEIC, PNG, TIFF, WebP, a RAW) this server reads are taken. Refused with a
+sentence: another type (`415`), past `[devices] footage_limit` (`413`), no room once the allowance and `[devices]
+videos_reserve` are counted (`507`), a name already imported that day (`409`). Answered `201` with `{ key, kind:
+"video" | "picture", name, day, path }` (`immich`, the asset, where it went there): a film is a clip at once, a picture
+known by its key (`/api/video/timelines/{id}` no longer names it missing).
+
+**A timeline's exports** are kept with its versions (`versions::Export`, in the same record, so they outlive a restart
+and every device sees them): each with the version it was made from (`node`; a version exported from is never amended
+or squashed after, so the film stays what it is; deleting the versions after one takes their exports from the list),
+when, the codec, the frame (`width`, `height`, `fps`), its length (`duration`) and the film's name, 50 at most.
+`GET /api/video/timelines/{id}/exports` (and under `/api/device/library/`, its `download` then under that path):
+`{ exports: [{ id, node, created, codec, width, height, fps, duration, file, state, download?, bytes?, progress?,
+message? }] }`, the newest first, `state` `exporting` (with `progress`, 0 to 1), `ready` (with `download`), `failed`
+(with `message`) or `gone`. The film waits in the worker's outbox, which keeps one a day: one no longer there is
+`gone`, without a `download`. `GET …/exports/{job}/file` (`?download` as a file) serves it by ranges from the kept
+record, so a film made before a restart is still found.
 
 ## The order
 

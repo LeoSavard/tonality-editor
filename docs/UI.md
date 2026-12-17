@@ -162,13 +162,21 @@ owner's call, and until then neither side changes to match the other.
   - **The web's own way:** a mouse and keys besides touch (a drag on the background scrubs, a block moves after 4 px
     without a hold, ⇧-click adds to those chosen; space, ← →, ⇧← ⇧→, Delete, ⌘Z, ⇧⌘Z, Escape). On a phone on its side
     or a tablet the picture is on the left with the rows beside it; on a desktop the rows go under it and the timeline
-    is taller. The + menu has Text, Import from your server (the web's clip browser) and Import from takes; the
-    phone's Import from Photos and Import from Files have none here (this server takes no film or picture from the
-    browser). A waiting piece also goes on the timeline by a click (Put in the storyline, Put over it at the
+    is taller. The + menu has Text, Import from your server (the web's clip browser), Import from Files (a film or a
+    picture from this computer, also dropped on the page, filed on the server as the phone's imports are) and Import
+    from takes; the phone's Import from Photos has none here. A waiting piece also goes on the timeline by a click (Put in the storyline, Put over it at the
     playhead), which the phone offers to VoiceOver. History is the web's version tree, each version's actions under
     its row. Settings has what the server reads (the frame, the rate, fit or fill) and the web's codec choice (AV1 or
-    HEVC) in place of the phone's colour, codec and sound settings. Exports lists the films exported from that
-    browser. Edit clip opens the clip's own page (its grade, sound and angle).
+    HEVC) in place of the phone's colour, codec and sound settings. Edit clip opens the clip's own page (its grade, sound and angle).
+- **A timeline's exports, in its history** (the owner, 2026-12-17: "The server should keep a list of a timeline's
+  exports in history"). The server keeps each export with the timeline's versions (VIDEO.md, "A timeline's exports"):
+  the version it was made from, when, the codec, the frame and length, and its film. History shows each on its version,
+  "Exported · AV1 · 0:26", with Play and Download while the server has the film (its outbox keeps one a day; after,
+  "gone from the server: export this version again", nothing to play); the ⋯ menu's Exports lists them all, the newest
+  first. The phone reads the same list: `GET /api/device/library/video/timelines/{id}/exports`, `{ exports: [{ id,
+  node, created, codec, width, height, fps, duration, file, state: "exporting" | "ready" | "failed" | "gone",
+  download?, bytes?, progress?, message? }] }`, the film at `download` by ranges. A version exported from is never
+  amended by a later save of the same session.
 - **Clip geometry** (the owner, 2026-12-16). Position, size, rotation and crop belong to each use of a clip in a
   timeline, not to the clip's own edit: an item's `transform` (`{ x, y, scale, rotation, crop: { left, top, right,
   bottom } }`, left out where it moves nothing; VIDEO.md, "Timelines"). Overlays (videos, pictures, titles) will go on
