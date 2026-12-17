@@ -332,12 +332,25 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   shows in the frame (no larger than the file, nor than the GPU's textures), put on the GPU once, and used for every
   frame it lies over. **An HDR still is shown as its SDR picture for now**: the decoder doesn't read a gain map (an
   iPhone HEIC's, or an Ultra HDR JPEG's), so its highlights aren't lifted as the phone lifts them. A RAW (a DNG) isn't
-  drawn (the export fails saying so), nor is a PNG's transparency (it is opaque).
+  drawn (the export fails saying so).
+- **Transparency** (the owner, 2026-12-16): a picture with its own alpha (a PNG's, a palette's transparent colours,
+  a TIFF's, associated or not; a HEIC's where its decoder writes one) is laid by it, as the phone's Core Image lays
+  it ("source over" with premultiplied alpha): what is under it shows where it is transparent, and it covers by its
+  alpha times the overlay's `opacity` (and the kept part's softened edge). The decoder keeps the file's alpha beside
+  the picture, straight (`Decoded::alpha`; the pixels' own alpha stays the photos' clipping fraction, zero); the
+  worker multiplies it into the colour in linear light as soon as it is decoded, before the still is resized,
+  turned, taken to Rec. 2020 and placed, so that every resampling (the area resize on the CPU, the bilinear read on
+  the GPU) is of premultiplied values and a transparent pixel's colour never darkens an edge. Laid by
+  `server/video_over_premultiplied.wgsl`: colour × coverage + under × (1 − alpha × coverage). With a grade, the
+  colour is made straight again for the develop and multiplied by the alpha after it (the alpha cropped and
+  straightened as the picture is). A picture whose every pixel is opaque, or whose file has no alpha, is laid as
+  before, byte for byte, as are video overlays.
 - **The worker** (`timeline.rs`): an item under an overlay for any of its frames is placed (fitted too) and kept on the
   GPU as the bottom of the stack; each overlay lying over a frame has its own reader of its clip open (opened at its
   first frame, closed after its last; a picture its still, decoded at its first frame and let go after its last), its
   frames graded with its developer and laid over the stack
-  (`server/video_over.wgsl`: placed as `video_place.wgsl` places a picture, then "source over" at its opacity), and the
+  (`server/video_over.wgsl`: placed as `video_place.wgsl` places a picture, then "source over" at its opacity; a
+  picture with transparency by `video_over_premultiplied.wgsl`), and the
   stack read back once as HLG. A timeline without overlays, or an item no overlay lies over, is exported as before,
   byte for byte. An overlay's reader is ffmpeg of its own, so its decode runs beside the storyline's: at 3840 × 2160,
 four seconds of a graded clip under a graded overlay (at half the frame's size, or the whole frame turned) export at
@@ -346,12 +359,16 @@ the footage's decode and scaling on the CPU take most of the time (a release bui
 - `GET /api/device/capabilities` says `video.overlays: true` where the export does this (module `video-editor`); the
   phone exports a timeline with overlays on the server only then.
 - Tests: `overlay`'s (the phone's format read, the keys named as missing, the checks), the engine's
-  `an_overlay_covers_what_is_under_it_by_its_opacity`, the worker's `overlays_lie_over_the_storyline_while_they_last`
+  `an_overlay_covers_what_is_under_it_by_its_opacity` and `a_picture_covers_by_its_own_alpha`, the decoder's
+  `the_decode_keeps_a_pictures_alpha`, the worker's `overlays_lie_over_the_storyline_while_they_last`
   (a red storyline, a green overlay at half its size, a blue one half covering it on the lane above, and one cut at
   the storyline's end: pixels read back from the film), `a_picture_lies_over_the_storyline_as_an_sdr_clip_of_it_would`
   and `a_picture_at_half_opacity_is_half_over_what_is_under_it` (a PNG, green and white, at half its size over a red
   storyline while it lasts, at full and half opacity, each film read back against the same export with an SDR clip of
-  that picture in its place: alike within 6 levels in 255), `an_overlays_sound_is_heard_while_it_lasts`, the api's
+  that picture in its place: alike within 6 levels in 255), `a_picture_with_transparency_is_laid_by_its_alpha` (a PNG
+  at scale 1 over a red storyline, a green disc on transparent black and a band of blue at 128 of 255: the red as it
+  was where it is transparent, the band as an opaque blue at that opacity gives, no block across the disc's edge
+  darker than both colours; and the same with a grade), `an_overlays_sound_is_heard_while_it_lasts`, the api's
   `a_picture_brought_in_is_sent_to_the_worker_with_its_file`, `pending`'s
   `a_clip_of_a_take_here_is_pending_and_developed_for_its_export` (a pending video overlay sent with the film
   developed here; a picture missing and refused), and `video-timeline-smoke.mjs` (the phone's project exported with an

@@ -59,6 +59,11 @@ pub struct Decoded {
     /// the two is how an image ends up rotated twice or not at all.
     pub pending_flip: i32,
     pub space: SourceSpace,
+    /// The image's own transparency, where it has some (a PNG's or a TIFF's alpha, a palette's transparent
+    /// colours): one value a pixel, in `rgba`'s order, straight (not multiplied into the colour), 0 transparent to
+    /// 1 opaque. `None` where the file has no alpha or every pixel is opaque. `rgba`'s alpha stays zero (see
+    /// `to_linear_rgba`): a picture laid over a film reads this one (docs/VIDEO.md, "Overlays").
+    pub alpha: Option<Vec<f32>>,
 }
 
 /// Files handled here rather than by LibRaw: an already-developed image, told by its content
@@ -103,12 +108,12 @@ enum Samples {
     Sixteen(Vec<u16>),
 }
 
-/// Interleaved integer samples → linear RGBA f32. `channels` is 1 (grey), 2 (grey + alpha), 3 or 4; any
-/// alpha is dropped, see below.
+/// Interleaved integer samples → linear RGBA f32. `channels` is 1 (grey), 2 (grey + alpha), 3 or 4; the
+/// fourth value of each pixel is the source's own alpha for now, straight, 1 where it has none.
 ///
-/// Alpha is **zero**, and any alpha the source carried is dropped. Downstream, alpha is not opacity: it is the
-/// fraction of the pixel clipped at the sensor, which only a RAW has. (The develop pass also turns highlight
-/// blending off for developed files, so this is the honest value rather than a load-bearing one.)
+/// `decode` takes that alpha out (`Decoded::alpha`) and leaves **zero** in its place. Downstream, alpha is not
+/// opacity: it is the fraction of the pixel clipped at the sensor, which only a RAW has. (The develop pass also
+/// turns highlight blending off for developed files, so this is the honest value rather than a load-bearing one.)
 fn to_linear_rgba(samples: &Samples, channels: usize, space: SourceSpace) -> Vec<f32> {
     let full = match samples {
         Samples::Eight(_) => 255,
@@ -136,6 +141,7 @@ fn to_linear_rgba_scaled(
     ) -> Vec<f32> {
         let lut = linear_lut(levels, space);
         let index = |s: T| index(s).min(levels - 1);
+        let full = (levels - 1) as f32;
         let mut out = Vec::with_capacity(samples.len() / channels * 4);
         for p in samples.chunks_exact(channels) {
             let (r, g, b) = if channels < 3 {
@@ -146,7 +152,11 @@ fn to_linear_rgba_scaled(
             out.push(lut[index(r)]);
             out.push(lut[index(g)]);
             out.push(lut[index(b)]);
-            out.push(0.0);
+            // Alpha is linear already: coverage, not light.
+            out.push(match channels {
+                2 | 4 => index(p[channels - 1]) as f32 / full,
+                _ => 1.0,
+            });
         }
         out
     }
@@ -325,6 +335,27 @@ fn decode_png(bytes: &[u8], space: SourceSpace) -> Result<(u32, u32, Vec<f32>), 
     ))
 }
 
+/// The alpha `rgba` carries (`to_linear_rgba`'s, straight), taken out and zero left in its place: `None` where
+/// every pixel is opaque, so an image without transparency costs nothing more than this one pass.
+fn take_alpha(rgba: &mut [f32]) -> Option<Vec<f32>> {
+    let pixels = rgba.len() / 4;
+    let mut alpha: Option<Vec<f32>> = None;
+    for (i, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let a = std::mem::take(&mut px[3]);
+        match &mut alpha {
+            Some(kept) => kept.push(a),
+            None if a < 1.0 => {
+                let mut kept = Vec::with_capacity(pixels);
+                kept.resize(i, 1.0);
+                kept.push(a);
+                alpha = Some(kept);
+            }
+            None => {}
+        }
+    }
+    alpha
+}
+
 fn decode_tiff(bytes: &[u8], space: SourceSpace) -> Result<(u32, u32, Vec<f32>), DecodeError> {
     use tiff::decoder::DecodingResult;
     let mut decoder = tiff::decoder::Decoder::new(std::io::Cursor::new(bytes))
@@ -345,12 +376,30 @@ fn decode_tiff(bytes: &[u8], space: SourceSpace) -> Result<(u32, u32, Vec<f32>),
             )));
         }
     };
+    // Associated alpha (`ExtraSamples` 1): the colour is stored multiplied by it, and divided back out here so
+    // that the alpha is straight, as every other file's. Unassociated (2), or none said: straight already.
+    let associated = channels == 4
+        && decoder
+            .find_tag_unsigned_vec::<u16>(tiff::tags::Tag::ExtraSamples)
+            .ok()
+            .flatten()
+            .is_some_and(|e| e.first() == Some(&1));
     let samples = match decoder
         .read_image()
         .map_err(|e| DecodeError::Decode(format!("TIFF: {e}")))?
     {
-        DecodingResult::U8(v) => Samples::Eight(v),
-        DecodingResult::U16(v) => Samples::Sixteen(v),
+        DecodingResult::U8(mut v) => {
+            if associated {
+                straighten(&mut v, |c| c as u8);
+            }
+            Samples::Eight(v)
+        }
+        DecodingResult::U16(mut v) => {
+            if associated {
+                straighten(&mut v, |c| c as u16);
+            }
+            Samples::Sixteen(v)
+        }
         _ => {
             return Err(DecodeError::Decode(
                 "TIFF sample format isn't supported".into(),
@@ -358,6 +407,19 @@ fn decode_tiff(bytes: &[u8], space: SourceSpace) -> Result<(u32, u32, Vec<f32>),
         }
     };
     Ok((width, height, to_linear_rgba(&samples, channels, space)))
+}
+
+/// RGBA samples whose colour was multiplied by their alpha (as stored) made straight: each colour divided by its
+/// alpha, rounded, none past full scale; a transparent pixel's colour black.
+fn straighten<T: Copy + Into<u64>>(samples: &mut [T], back: impl Fn(u64) -> T) {
+    let full = (1u64 << (8 * std::mem::size_of::<T>())) - 1;
+    for p in samples.as_chunks_mut::<4>().0 {
+        let a: u64 = p[3].into();
+        for c in &mut p[..3] {
+            let v: u64 = (*c).into();
+            *c = back((v * full + a / 2).checked_div(a).map_or(0, |q| q.min(full)));
+        }
+    }
 }
 
 /// Commands we know how to drive, tried in order when the environment doesn't name one.
@@ -493,12 +555,15 @@ pub fn decode(
         }
     };
 
+    let mut rgba = rgba;
+    let alpha = take_alpha(&mut rgba);
     Ok(Decoded {
         width,
         height,
         rgba,
         pending_flip: pending_flip_for(&ext, orientation_flip),
         space,
+        alpha,
     })
 }
 
@@ -742,17 +807,112 @@ mod tests {
         assert_eq!(flip_from_orientation(7), 7);
     }
 
-    /// Alpha is the sensor-clip fraction downstream, and nothing in a developed file was clipped at a sensor.
+    /// Alpha is the sensor-clip fraction downstream, and nothing in a developed file was clipped at a sensor:
+    /// the file's own alpha (1 where it has none) is taken out, and zero left in its place.
     #[test]
     fn alpha_is_zero_because_nothing_here_is_sensor_clipped() {
-        let rgba = to_linear_rgba(
+        let mut rgba = to_linear_rgba(
             &Samples::Eight(vec![255, 128, 0, 10, 20, 30]),
             3,
             SourceSpace::Srgb,
         );
         assert_eq!(rgba.len(), 8);
+        assert_eq!((rgba[3], rgba[7]), (1.0, 1.0));
+        assert_eq!(take_alpha(&mut rgba), None, "opaque: no alpha kept");
         assert_eq!(rgba[3], 0.0);
         assert_eq!(rgba[7], 0.0);
+    }
+
+    /// A picture's transparency is kept (`Decoded::alpha`, straight, linear: 128 of 255 is about a half), its
+    /// colour as it is, and the pixels' own alpha zero as every developed file's: an RGBA PNG, grey + alpha, a
+    /// palette with a transparent colour, and RGBA TIFFs straight and associated (divided back out). An RGBA file
+    /// whose every pixel is opaque keeps none.
+    #[test]
+    fn the_decode_keeps_a_pictures_alpha() {
+        let dir = tempfile::tempdir().unwrap();
+        let decoded = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let d = decode(&path, 0, SourceSpace::Srgb).unwrap();
+            assert!(d.rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 0.0));
+            d
+        };
+        let close = |a: &[f32], b: &[f32]| {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3)
+        };
+        // Green, half transparent; red, opaque; black, transparent.
+        let rgba = png_bytes(
+            3,
+            1,
+            png::ColorType::Rgba,
+            png::BitDepth::Eight,
+            None,
+            &[0, 255, 0, 128, 255, 0, 0, 255, 0, 0, 0, 0],
+        );
+        let d = decoded("a.png", &rgba);
+        let alpha = d.alpha.expect("its alpha");
+        assert!(close(&alpha, &[128.0 / 255.0, 1.0, 0.0]), "{alpha:?}");
+        assert_eq!(&d.rgba[..3], &[0.0, 1.0, 0.0], "its colour straight");
+        assert_eq!(&d.rgba[4..7], &[1.0, 0.0, 0.0]);
+
+        let grey_alpha = png_bytes(
+            2,
+            1,
+            png::ColorType::GrayscaleAlpha,
+            png::BitDepth::Sixteen,
+            None,
+            &[255, 255, 0, 0, 255, 255, 255, 255],
+        );
+        let d = decoded("b.png", &grey_alpha);
+        assert_eq!(d.alpha, Some(vec![0.0, 1.0]));
+
+        // A palette whose second colour is transparent (tRNS).
+        let mut palette = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut palette, 2, 1);
+            enc.set_color(png::ColorType::Indexed);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.set_palette(vec![255, 0, 0, 0, 0, 255]);
+            enc.set_trns(vec![255, 0]);
+            enc.write_header()
+                .unwrap()
+                .write_image_data(&[0, 1])
+                .unwrap();
+        }
+        assert_eq!(decoded("c.png", &palette).alpha, Some(vec![1.0, 0.0]));
+
+        let opaque = png_bytes(
+            2,
+            1,
+            png::ColorType::Rgba,
+            png::BitDepth::Eight,
+            None,
+            &[10, 20, 30, 255, 40, 50, 60, 255],
+        );
+        assert_eq!(decoded("d.png", &opaque).alpha, None);
+
+        // TIFF: as stored (straight), then with its colour multiplied by its alpha and said so.
+        let tiff = |associated: bool, pixels: &[u8]| {
+            use tiff::encoder::{TiffEncoder, colortype::RGBA8};
+            let mut out = std::io::Cursor::new(Vec::new());
+            let mut enc = TiffEncoder::new(&mut out).unwrap();
+            let mut image = enc.new_image::<RGBA8>(2, 1).unwrap();
+            if associated {
+                image
+                    .encoder()
+                    .write_tag(tiff::tags::Tag::ExtraSamples, &[1u16][..])
+                    .unwrap();
+            }
+            image.write_data(pixels).unwrap();
+            out.into_inner()
+        };
+        let d = decoded("e.tif", &tiff(false, &[0, 255, 0, 51, 255, 255, 255, 255]));
+        assert!(close(d.alpha.as_deref().unwrap(), &[0.2, 1.0]));
+        assert_eq!(&d.rgba[..3], &[0.0, 1.0, 0.0]);
+        let d = decoded("f.tif", &tiff(true, &[0, 51, 0, 51, 255, 255, 255, 255]));
+        assert!(close(d.alpha.as_deref().unwrap(), &[0.2, 1.0]));
+        assert_eq!(&d.rgba[..3], &[0.0, 1.0, 0.0], "divided back out");
+        assert_eq!(&d.rgba[4..7], &[1.0, 1.0, 1.0]);
     }
     /// D12: PNM's header names full scale, and it is not always the width of the sample type. A 10-bit PGM
     /// (maxval 1023) read against 65535 came out 64× dark with no error; the same file read against its own
@@ -931,7 +1091,10 @@ mod tests {
             rgba[..3].iter().all(|&v| (v - 1.0).abs() < 1e-6),
             "{rgba:?}"
         );
-        assert_eq!(rgba[3], 0.0);
+        assert!(
+            (rgba[3] - 7.0 / 255.0).abs() < 1e-6,
+            "its alpha, until `decode` takes it out"
+        );
 
         let one_bit = png_bytes(
             8,
