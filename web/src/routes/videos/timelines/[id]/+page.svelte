@@ -1,22 +1,24 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-A timeline (module `video-editor`, docs/VIDEO.md, "The pages"): the phone's timeline (`VideoEditor.swift`) in the web's
-kit. The viewer plays the storyline from each clip's preview, the selected item from its in to its out and on to the
-next; the storyline lists the items, each its clip with the clip's own edit (its grade, sound and angle, made on the
-clip's page), cut by the item. Set in, Set out and Split at the playhead; Earlier, Later, Remove; Add a clip; the frame
-and the rate; Export with its progress, then the film to play or download. Every change is kept as it is made, as a
-version: a change made here while another tab or device changed it too is put together with theirs, or kept apart from
-it where both changed the same thing. Undo and redo at the start of the transport row and History beside it, as the
-iPhone app's video editor has them (docs/UI.md, "A timeline's History"): the photo's version tree, each version named
-by what changed, its menu Open, Name… and Delete later versions…. -->
+A timeline (module `video-editor`, docs/VIDEO.md, "The pages"): the phone's timeline (`VideoEditor.swift`) in the
+web's kit. The viewer plays the storyline from each clip's preview, the selected item from its in to its out and on to
+the next; the storyline lists the items, each its clip with the clip's own edit (its grade, sound and angle, made on
+the clip's page), cut by the item. Set in, Set out and Split at the playhead; Earlier, Later, Remove, and a row
+dragged by its grip (or moved by the grip's arrow keys); Add a clip, opening where it was last left; the frame and the
+rate; Export with its progress, then the film to play or download. Every change is kept as it is made, as a version: a
+change made here while another tab or device changed it too is put together with theirs, or kept apart from it where
+both changed the same thing. Undo and redo at the start of the transport row (Undo going on back along the versions
+after a reload) and History beside it, as the iPhone app's video editor has them (docs/UI.md, "A timeline's History"):
+the photo's version tree, each version named by what changed, its menu Open, Name… and Delete later versions…. -->
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import Button from '$lib/ui/kit/Button.svelte';
 	import Sheet from '$lib/ui/kit/Sheet.svelte';
 	import VersionTree from '$lib/ui/VersionTree.svelte';
 	import IconButton from '$lib/ui/kit/IconButton.svelte';
+	import Icon from '$lib/ui/kit/Icon.svelte';
 	import { loadTitleFont, TITLE_FONT } from '$lib/modules/video/title-font';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import type { EditParams } from '$lib/types';
@@ -45,9 +47,13 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	let chosen = $state<string | null>(null);
 	let naming = $state<{ id: string; label: string } | null>(null);
 	let deleting = $state(false);
-	/** This tab's undo and redo: the timeline as it was before each change, and as it was before each undo. */
-	let undoStack = $state<Timeline[]>([]);
+	/** This tab's undo and redo: the timeline as it was before each change, and as it was before each undo. Under this
+	 *  tab's own steps, the versions the timeline it opened was made from, by id, read as Undo reaches them: so Undo goes
+	 *  on back along the current version's parents after a reload, each step saved as a change, so nothing is lost. */
+	let undoStack = $state<(Timeline | string)[]>([]);
 	let redoStack = $state<Timeline[]>([]);
+	/** A version Undo reached being read. */
+	let stepping = $state(false);
 	let sel = $state(0);
 	/** The playhead, in seconds of the selected item's clip. */
 	let time = $state(0);
@@ -91,6 +97,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 			head = r.head;
 			clips = r.clips;
 			time = r.timeline.items[0]?.in_s ?? 0;
+			seedUndo(r.head);
 			await Promise.all([...new Set(r.timeline.items.filter((i) => i.kind !== 'picture').map((i) => i.key))].map(know));
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
@@ -123,9 +130,11 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 			if (busy()) return;
 			timeline = r.timeline;
 			head = r.head;
-			// Another device's change: undo here would take theirs back too.
+			// Another device's change: this tab's own steps no longer apply. Undo goes back from the versions, as after a
+			// reload, each step a change of its own.
 			undoStack = [];
 			redoStack = [];
+			seedUndo(r.head);
 			clips = { ...clips, ...r.clips };
 			if (sel >= r.timeline.items.length) sel = 0;
 			knowAll(r.timeline);
@@ -265,9 +274,10 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		try {
 			await shown(await tl.deleteAfter(id, node));
 			deleting = false;
-			// What undo held may be among what went: it starts again from here.
+			// What undo held may be among what went: it starts again from here, back along this version's parents.
 			undoStack = [];
 			redoStack = [];
+			seedUndo(node);
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -320,10 +330,37 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		return n;
 	}
 
-	// ---------- undo and redo, this tab's own changes
-	function undo() {
-		const before = undoStack.at(-1);
-		if (!before || !timeline) return;
+	// ---------- undo and redo: this tab's own changes, then the versions the timeline was made from
+	let seeding = 0;
+	/** Undo seeded from the server's versions: under this tab's own steps, the parents of version `from`, the one it
+	 *  opened (or was shown from elsewhere). */
+	async function seedUndo(from: string) {
+		const n = ++seeding;
+		try {
+			const h = await tl.history(id);
+			if (n !== seeding) return;
+			undoStack = [...tl.ancestry(h.nodes, from).reverse(), ...undoStack.filter((s) => typeof s !== 'string')];
+		} catch {
+			/* No versions to go back to: Undo has this tab's own steps only. */
+		}
+	}
+	async function undo() {
+		const top = undoStack.at(-1);
+		if (top === undefined || !timeline || stepping) return;
+		let before: Timeline;
+		if (typeof top === 'string') {
+			stepping = true;
+			try {
+				const held = await tl.version(id, top);
+				before = tl.withIds({ ...held, id: timeline.id, updated: timeline.updated });
+			} catch (e) {
+				error = e instanceof Error ? e.message : String(e);
+				return;
+			} finally {
+				stepping = false;
+			}
+			if (undoStack.at(-1) !== top || !timeline) return;
+		} else before = top;
 		redoStack = [...redoStack, $state.snapshot(timeline) as Timeline];
 		undoStack = undoStack.slice(0, -1);
 		change(before, false);
@@ -424,7 +461,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 	const overlays = $derived(
 		(timeline?.overlays ?? []).map((o) => {
 			const at_s = o.at_s ?? 0;
-			const length = Math.max(0, o.out_s - (o.in_s ?? 0));
+			const length = tl.overlayLength(o);
 			return { ...o, at_s, length, lane: Math.round(o.lane ?? 0), opacity: Math.min(Math.max(o.opacity ?? 1, 0), 1), fade_in: o.fade_in, fade_out: o.fade_out };
 		})
 	);
@@ -442,7 +479,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		overlays
 			.filter((o) => o.kind !== 'picture' && o.kind !== 'title' && at >= o.at_s && at < o.at_s + o.length && at < total && edits[o.key])
 			.sort((a, b) => a.lane - b.lane)
-			.map((o) => ({ ...o, t: (o.in_s ?? 0) + (at - o.at_s), opacity: o.opacity * tl.faded(at - o.at_s, o.length, o.fade_in, o.fade_out) }))
+			.map((o) => ({ ...o, t: (o.in_s ?? 0) + (at - o.at_s) * tl.speedOf(o), opacity: o.opacity * tl.faded(at - o.at_s, o.length, o.fade_in, o.fade_out) }))
 	);
 	/** An overlay's picture placed in the viewer as the export places it: fitted (or filling) by its clip's shape, then
 	 *  its transform, at its opacity. */
@@ -567,6 +604,57 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 		change(tl.move(timeline, sel, to));
 		sel = to;
 	}
+	/** Item `from` moved to `to` and selected, its playhead kept if it was the one selected. */
+	function moveTo(from: number, to: number) {
+		if (!timeline || to < 0 || to >= timeline.items.length || to === from) return;
+		const playhead = from === sel ? time : undefined;
+		change(tl.move(timeline, from, to));
+		select(to, playhead);
+	}
+
+	// ---------- a row of the storyline dragged to its place by its grip (touch or mouse), or moved by the grip's arrow
+	// keys; Earlier and Later do the same a place at a time.
+	let rows: HTMLElement[] = [];
+	/** The row being dragged: from where, where it would land, how far it has moved, the rows' middles as they lay when
+	 *  it began (in the page's coordinates), and how far the others move to make room. */
+	let drag = $state<{ from: number; to: number; dy: number; y0: number; mids: number[]; step: number; pointer: number } | null>(null);
+	function grab(e: PointerEvent, i: number) {
+		if (e.button !== 0 || !timeline) return;
+		e.preventDefault();
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		const boxes = rows.slice(0, timeline.items.length).map((r) => r.getBoundingClientRect());
+		const gap = boxes.length > 1 ? boxes[1].top - boxes[0].bottom : 0;
+		drag = { from: i, to: i, dy: 0, y0: e.pageY, mids: boxes.map((b) => b.top + scrollY + b.height / 2), step: boxes[i].height + gap, pointer: e.pointerId };
+	}
+	function dragging(e: PointerEvent) {
+		if (!drag || e.pointerId !== drag.pointer) return;
+		drag.dy = e.pageY - drag.y0;
+		drag.to = tl.dropIndex(drag.mids, drag.from, drag.mids[drag.from] + drag.dy);
+	}
+	function drop(e: PointerEvent) {
+		if (!drag || e.pointerId !== drag.pointer) return;
+		const { from, to } = drag;
+		drag = null;
+		moveTo(from, to);
+	}
+	function gripKey(e: KeyboardEvent, i: number) {
+		if (e.key === 'Escape' && drag) return (drag = null);
+		const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+		if (!by || !timeline || i + by < 0 || i + by >= timeline.items.length) return;
+		e.preventDefault();
+		moveTo(i, i + by);
+		tick().then(() => rows[i + by]?.querySelector<HTMLElement>('[data-grip]')?.focus());
+	}
+	/** A row's place while one is dragged: the dragged one follows the pointer, those it passes make room. */
+	function rowStyle(i: number): string {
+		if (!drag) return '';
+		const { from, to, step, dy } = drag;
+		if (i === from) return `transform: translateY(${dy}px); position: relative; z-index: 10`;
+		if (from < to && i > from && i <= to) return `transform: translateY(${-step}px)`;
+		if (from > to && i >= to && i < from) return `transform: translateY(${step}px)`;
+		return '';
+	}
+
 	function removeItem() {
 		if (!timeline) return;
 		change(tl.removeAt(timeline, sel));
@@ -637,236 +725,257 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 <svelte:head><title>{timeline?.name ?? 'Timeline'} · Tonalité</title></svelte:head>
 <svelte:window onkeydown={keys} />
 
-<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
+<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 xl:max-w-none xl:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
 	<header class="flex items-center gap-2">
 		<a href="/videos" class="inline-flex min-h-control items-center text-sm text-fg-2">← Videos</a>
 		<span class="ml-auto truncate text-sm text-fg-2">{saving ? 'Saving' : ''}</span>
 	</header>
 	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
 	{#if notice}
-		<p class="mt-2 rounded-card bg-panel p-3 text-sm text-fg-2" role="status">
+		<p class="max-w-prose mt-2 rounded-card bg-panel p-3 text-sm text-fg-2" role="status">
 			{notice}
 			<button type="button" class="underline" onclick={() => { notice = ''; openHistory(); }}>See History</button>
 		</p>
 	{/if}
 
 	{#if timeline}
-		<input class="mt-2 min-h-control w-full rounded-control border border-line bg-raised px-3 text-base text-fg" aria-label="Name" value={timeline.name} onchange={(e) => timeline && change({ ...timeline, name: e.currentTarget.value })} />
+		<!-- On a wide screen the viewer takes the room, as tall as the screen allows, and the storyline and the tools sit beside it. -->
+		<div class="xl:grid xl:grid-cols-[minmax(0,1fr)_26rem] xl:items-start xl:gap-8">
+			<div class="xl:sticky xl:top-4">
+				<input class="mt-2 min-h-control w-full rounded-control border border-line bg-raised px-3 text-base text-fg" aria-label="Name" value={timeline.name} onchange={(e) => timeline && change({ ...timeline, name: e.currentTarget.value })} />
 
-		<!-- The viewer: the timeline's frame, the selected item's clip fitted in it, turned as the clip is. -->
-		<div class="relative mx-auto mt-3 overflow-hidden rounded-card bg-black" style="aspect-ratio: {frameAspect}; width: min(100%, calc(55dvh * {frameAspect}))" bind:clientWidth={viewerWidth}>
-			{#if item && clip}
-				<!-- The picture fitted in the frame (or filling it), then placed by the item's transform, as the export does. -->
-				<div class="absolute top-1/2 left-1/2" style="aspect-ratio: {clipAspect}; {clipAspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%'}; {placement}; opacity: {faded}; z-index: 10">
-					{#if ready}
-						<!-- A film of one's own has no captions to give. -->
-						<!-- svelte-ignore a11y_media_has_caption -->
-						<video
-							bind:this={video}
-							src="/api/video/clips/{item.key}/proxy.mp4"
-							class="absolute top-1/2 left-1/2"
-							style="width: {played % 2 ? 100 / clipAspect : 100}%; height: {played % 2 ? 100 * clipAspect : 100}%; transform: translate(-50%, -50%) rotate({played * 90}deg)"
-							playsinline
-							preload="metadata"
-							onloadedmetadata={onloaded}
-							ontimeupdate={ontime}
-							onplay={() => (playing = true)}
-							onpause={() => (playing = false)}
-						></video>
-					{/if}
-					{#if poster && (!ready || !playing)}
-						<img src={poster} alt="" class="absolute inset-0 size-full object-contain" />
-					{/if}
-				</div>
-			{:else}
-				<p class="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-fg-2">{timeline.items.length ? 'This clip is no longer in the folders.' : 'Add a clip to start the timeline.'}</p>
-			{/if}
-			<!-- The overlays showing at the playhead, over the storyline by lane, each its clip's frame there. -->
-			{#each showing as o (o.id ?? `${o.key}-${o.at_s}`)}
-				{@const e = edits[o.key]}
-				<img
-					src={posterUrl(o.key, e.edit, (e.edit.still ? e.grade : e.edit.grade) as EditParams | null, o.t, 1280)}
-					alt=""
-					class="absolute top-1/2 left-1/2 object-contain"
-					style={layer(o)}
-				/>
-			{/each}
-			<!-- The titles showing at the playhead, over the overlays below them. -->
-			{#each titling as o (o.id ?? `title-${o.at_s}`)}
-				<div class="pointer-events-none absolute top-1/2 left-1/2 w-max break-words whitespace-pre-wrap" style={titleStyle(o)}>{o.title?.text ?? ''}</div>
-			{/each}
-		</div>
-
-		<!-- Undo and redo at the start, History at the end, as the iPhone app's video editor has them (docs/UI.md). -->
-		<div class="mt-3 flex items-center gap-2">
-			<IconButton icon="undo" label="Undo" tone="quiet" disabled={!undoStack.length} onclick={undo} />
-			<IconButton icon="redo" label="Redo" tone="quiet" disabled={!redoStack.length} onclick={redo} />
-			<Button disabled={!ready} onclick={play}>{playing ? 'Pause' : 'Play'}</Button>
-			<span class="text-sm text-fg-2 tabular-nums">{clock(at)} / {clock(total)}</span>
-			<span class="ml-auto hidden text-xs text-muted tabular-nums sm:inline">{timeline.width} × {timeline.height} · {tl.fps(timeline)} fps</span>
-			<IconButton class="max-sm:ml-auto" icon="history" label="History" show onclick={openHistory} />
-		</div>
-		{#if item && clip}
-			<input type="range" class="mt-2 w-full accent-pick" min="0" max={clip.duration} step="0.01" value={time} aria-label="Playhead in the clip" oninput={(e) => { time = +e.currentTarget.value; if (video) video.currentTime = time; }} />
-			<div class="relative mt-1 h-1 rounded-control bg-raised" aria-hidden="true">
-				<div class="absolute inset-y-0 rounded-control bg-pick" style="left: {(item.in_s / clip.duration) * 100}%; width: {((item.out_s - item.in_s) / clip.duration) * 100}%"></div>
-			</div>
-			<div class="mt-3 flex flex-wrap gap-2">
-				<Button onclick={setIn}>Set in</Button>
-				<Button onclick={setOut}>Set out</Button>
-				<Button onclick={splitHere}>Split</Button>
-				<Button disabled={sel === 0} onclick={() => shift(-1)}>Earlier</Button>
-				<Button disabled={sel >= timeline.items.length - 1} onclick={() => shift(1)}>Later</Button>
-				<Button variant="quiet" onclick={removeItem}>Remove</Button>
-				<a href="/videos/{item.key}" class="inline-flex min-h-control items-center rounded-control px-3 text-sm text-fg-2 hover:bg-raised">The clip’s grade, sound and angle →</a>
-			</div>
-		{/if}
-
-		{#if overlays.length}
-			<section class="mt-6" aria-labelledby="overlays-heading">
-				<div class="flex items-center gap-2">
-					<h2 id="overlays-heading" class="text-sm font-medium">Overlays</h2>
-					<span class="text-xs text-muted tabular-nums">{overlays.length} {overlays.length === 1 ? 'overlay' : 'overlays'}</span>
-				</div>
-				<p class="mt-1 text-xs text-muted">Videos and pictures over the storyline, laid on the phone, each keeping its own time; a higher lane is drawn over a lower one. The viewer shows the videos at the playhead.</p>
-				<!-- The lanes, highest at the top, along the timeline's length: those over the storyline, the storyline's
-				     place, then those under it. -->
-				<div class="mt-3 space-y-1" aria-hidden="true">
-					{#each [...lanesOver, 'storyline' as const, ...lanesUnder] as l (l)}
-						{#if l === 'storyline'}
-							<div class="relative h-3 overflow-hidden rounded-control bg-raised"><span class="absolute inset-y-0 left-0 bg-pick/40" style="width: {total > 0 ? (tl.storyline(timeline) / total) * 100 : 0}%"></span></div>
-						{:else}
-						<div class="relative h-7 overflow-hidden rounded-control bg-panel">
-							{#each overlays as o, i (i)}
-								{#if o.lane === l && total > 0 && o.at_s < total}
-									<span
-										class="absolute inset-y-0.5 truncate rounded-control bg-raised px-1.5 text-xs leading-6 text-fg ring-1 ring-pick"
-										style="left: {(o.at_s / total) * 100}%; width: {(Math.min(o.length, total - o.at_s) / total) * 100}%; opacity: {0.4 + 0.6 * o.opacity}"
-										title={overlayName(o)}>{overlayName(o)}</span
-									>
-								{/if}
-							{/each}
-						</div>
-						{/if}
-					{/each}
-				</div>
-				<ol class="mt-3 space-y-2">
-					{#each overlays as o, i (i)}
-						<li class="rounded-card bg-panel p-2 text-sm">
-							<span class="block truncate">{overlayName(o)}{o.kind === 'picture' ? ' · picture' : o.kind === 'title' ? ' · title' : ''}</span>
-							<span class="block text-xs text-muted tabular-nums">
-								{clock(o.at_s)}–{clock(o.at_s + o.length)} of the timeline · {o.lane < 0 ? `lane ${-o.lane} under the storyline` : `lane ${o.lane + 1}`}{o.opacity < 1 ? ` · ${Math.round(o.opacity * 100)} %` : ''}
-							</span>
-						</li>
-					{/each}
-				</ol>
-			</section>
-		{/if}
-
-		<section class="mt-6">
-			<div class="flex items-center gap-2">
-				<h2 class="text-sm font-medium">Storyline</h2>
-				<span class="text-xs text-muted tabular-nums">{timeline.items.length} {timeline.items.length === 1 ? 'clip' : 'clips'}</span>
-				<Button class="ml-auto" variant="primary" onclick={openAdd}>Add a clip</Button>
-			</div>
-			<ol class="mt-3 space-y-2">
-				{#each timeline.items as it, i (i)}
-					{@const c = clips[it.key]}
-					{@const e = edits[it.key]}
-					<li>
-						<button type="button" class="flex w-full items-center gap-3 rounded-card p-2 text-left {i === sel ? 'bg-raised ring-1 ring-pick' : 'bg-panel hover:bg-raised'}" aria-current={i === sel} onclick={() => select(i)}>
-							{#if e}
-								<img src={posterUrl(it.key, e.edit, (it.grade ?? (e.edit.still ? e.grade : e.edit.grade) ?? null) as EditParams | null, it.in_s, 240)} alt="" class="aspect-video w-24 shrink-0 rounded-photo bg-raised object-cover" loading="lazy" />
-							{:else}
-								<span class="aspect-video w-24 shrink-0 rounded-photo bg-raised"></span>
+				<!-- The viewer: the timeline's frame, the selected item's clip fitted in it, turned as the clip is. -->
+				<div class="relative mx-auto mt-3 overflow-hidden rounded-card bg-black [--tall:55dvh] xl:[--tall:calc(100dvh-16rem)]" style="aspect-ratio: {frameAspect}; width: min(100%, calc(var(--tall) * {frameAspect}))" bind:clientWidth={viewerWidth}>
+					{#if item && clip}
+						<!-- The picture fitted in the frame (or filling it), then placed by the item's transform, as the export does. -->
+						<div class="absolute top-1/2 left-1/2" style="aspect-ratio: {clipAspect}; {clipAspect > frameAspect !== fills ? 'width: 100%' : 'height: 100%'}; {placement}; opacity: {faded}; z-index: 10">
+							{#if ready}
+								<!-- A film of one's own has no captions to give. -->
+								<!-- svelte-ignore a11y_media_has_caption -->
+								<video
+									bind:this={video}
+									src="/api/video/clips/{item.key}/proxy.mp4"
+									class="absolute top-1/2 left-1/2"
+									style="width: {played % 2 ? 100 / clipAspect : 100}%; height: {played % 2 ? 100 * clipAspect : 100}%; transform: translate(-50%, -50%) rotate({played * 90}deg)"
+									playsinline
+									preload="metadata"
+									onloadedmetadata={onloaded}
+									ontimeupdate={ontime}
+									onplay={() => (playing = true)}
+									onpause={() => (playing = false)}
+								></video>
 							{/if}
-							<span class="min-w-0 flex-1">
-								<span class="block truncate text-sm">{itemName(it)}</span>
-								<span class="block text-xs text-muted tabular-nums">{clock(starts[i] ?? 0)} · {clock(it.in_s)}–{clock(it.out_s)} · {tl.length(it).toFixed(1)} s{tl.speedOf(it) !== 1 ? ` · ${tl.speedOf(it)}×` : ''}{it.fade_in || it.fade_out ? ' · fades' : ''}{it.sound_apart ? ' · sound separated' : ''}</span>
-							</span>
-						</button>
-					</li>
-				{/each}
-			</ol>
-		</section>
-
-		{#if timeline.audio?.length}
-			<section class="mt-6" aria-labelledby="sound-heading">
-				<div class="flex items-center gap-2">
-					<h2 id="sound-heading" class="text-sm font-medium">Sound</h2>
-					<span class="text-xs text-muted tabular-nums">{timeline.audio.length} separated {timeline.audio.length === 1 ? 'sound' : 'sounds'}</span>
+							{#if poster && (!ready || !playing)}
+								<img src={poster} alt="" class="absolute inset-0 size-full object-contain" />
+							{/if}
+						</div>
+					{:else}
+						<p class="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-fg-2">{timeline.items.length ? 'This clip is no longer in the folders.' : 'Add a clip to start the timeline.'}</p>
+					{/if}
+					<!-- The overlays showing at the playhead, over the storyline by lane, each its clip's frame there. -->
+					{#each showing as o (o.id ?? `${o.key}-${o.at_s}`)}
+						{@const e = edits[o.key]}
+						<img
+							src={posterUrl(o.key, e.edit, (e.edit.still ? e.grade : e.edit.grade) as EditParams | null, o.t, 1280)}
+							alt=""
+							class="absolute top-1/2 left-1/2 object-contain"
+							style={layer(o)}
+						/>
+					{/each}
+					<!-- The titles showing at the playhead, over the overlays below them. -->
+					{#each titling as o (o.id ?? `title-${o.at_s}`)}
+						<div class="pointer-events-none absolute top-1/2 left-1/2 w-max break-words whitespace-pre-wrap" style={titleStyle(o)}>{o.title?.text ?? ''}</div>
+					{/each}
 				</div>
-				<p class="mt-1 text-xs text-muted">Sound separated from its clip on the phone, laid on the timeline on its own. The export mixes it in; the preview here plays the pictures and their own sound.</p>
-				<!-- The lanes, along the storyline's length: what the list below says, drawn. -->
-				<div class="mt-3 space-y-1" aria-hidden="true">
-					{#each Array.from({ length: lanes.count }, (_, l) => l) as l (l)}
-						<div class="relative h-7 overflow-hidden rounded-control bg-panel">
-							{#each timeline.audio as s, i (i)}
-								{#if lanes.lane[i] === l && total > 0 && s.at_s < total}
-									{@const width = Math.min((s.out_s - s.in_s) / tl.speedOf(s), total - s.at_s)}
-									<span
-										class="absolute inset-y-0.5 truncate rounded-control bg-raised px-1.5 text-xs leading-6 text-fg ring-1 ring-pick"
-										style="left: {(s.at_s / total) * 100}%; width: {(width / total) * 100}%"
-										title={clips[s.key]?.name ?? s.key}>{clips[s.key]?.name ?? ''}</span
-									>
+
+				<!-- Undo and redo at the start, History at the end, as the iPhone app's video editor has them (docs/UI.md). -->
+				<div class="mt-3 flex items-center gap-2">
+					<IconButton icon="undo" label="Undo" tone="quiet" disabled={!undoStack.length || stepping} onclick={undo} />
+					<IconButton icon="redo" label="Redo" tone="quiet" disabled={!redoStack.length} onclick={redo} />
+					<Button disabled={!ready} onclick={play}>{playing ? 'Pause' : 'Play'}</Button>
+					<span class="text-sm text-fg-2 tabular-nums">{clock(at)} / {clock(total)}</span>
+					<span class="ml-auto hidden text-xs text-muted tabular-nums sm:inline">{timeline.width} × {timeline.height} · {tl.fps(timeline)} fps</span>
+					<IconButton class="max-sm:ml-auto" icon="history" label="History" show onclick={openHistory} />
+				</div>
+				{#if item && clip}
+					<input type="range" class="mt-2 w-full accent-pick" min="0" max={clip.duration} step="0.01" value={time} aria-label="Playhead in the clip" oninput={(e) => { time = +e.currentTarget.value; if (video) video.currentTime = time; }} />
+					<div class="relative mt-1 h-1 rounded-control bg-raised" aria-hidden="true">
+						<div class="absolute inset-y-0 rounded-control bg-pick" style="left: {(item.in_s / clip.duration) * 100}%; width: {((item.out_s - item.in_s) / clip.duration) * 100}%"></div>
+					</div>
+					<div class="mt-3 flex flex-wrap gap-2">
+						<Button onclick={setIn}>Set in</Button>
+						<Button onclick={setOut}>Set out</Button>
+						<Button onclick={splitHere}>Split</Button>
+						<Button disabled={sel === 0} onclick={() => shift(-1)}>Earlier</Button>
+						<Button disabled={sel >= timeline.items.length - 1} onclick={() => shift(1)}>Later</Button>
+						<Button variant="quiet" onclick={removeItem}>Remove</Button>
+						<a href="/videos/{item.key}" class="inline-flex min-h-control items-center rounded-control px-3 text-sm text-fg-2 hover:bg-raised">The clip’s grade, sound and angle →</a>
+					</div>
+				{/if}
+			</div>
+			<div class="xl:[&>:first-child]:mt-2">
+
+				{#if overlays.length}
+					<section class="mt-6" aria-labelledby="overlays-heading">
+						<div class="flex items-center gap-2">
+							<h2 id="overlays-heading" class="text-sm font-medium">Overlays</h2>
+							<span class="text-xs text-muted tabular-nums">{overlays.length} {overlays.length === 1 ? 'overlay' : 'overlays'}</span>
+						</div>
+						<p class="max-w-prose mt-1 text-xs text-muted">Videos and pictures over the storyline, laid on the phone, each keeping its own time; a higher lane is drawn over a lower one. The viewer shows the videos at the playhead.</p>
+						<!-- The lanes, highest at the top, along the timeline's length: those over the storyline, the storyline's
+						     place, then those under it. -->
+						<div class="mt-3 space-y-1" aria-hidden="true">
+							{#each [...lanesOver, 'storyline' as const, ...lanesUnder] as l (l)}
+								{#if l === 'storyline'}
+									<div class="relative h-3 overflow-hidden rounded-control bg-raised"><span class="absolute inset-y-0 left-0 bg-pick/40" style="width: {total > 0 ? (tl.storyline(timeline) / total) * 100 : 0}%"></span></div>
+								{:else}
+								<div class="relative h-7 overflow-hidden rounded-control bg-panel">
+									{#each overlays as o, i (i)}
+										{#if o.lane === l && total > 0 && o.at_s < total}
+											<span
+												class="absolute inset-y-0.5 truncate rounded-control bg-raised px-1.5 text-xs leading-6 text-fg ring-1 ring-pick"
+												style="left: {(o.at_s / total) * 100}%; width: {(Math.min(o.length, total - o.at_s) / total) * 100}%; opacity: {0.4 + 0.6 * o.opacity}"
+												title={overlayName(o)}>{overlayName(o)}</span
+											>
+										{/if}
+									{/each}
+								</div>
 								{/if}
 							{/each}
 						</div>
-					{/each}
-				</div>
-				<ol class="mt-3 space-y-2">
-					{#each timeline.audio as s, i (i)}
-						{@const end = Math.min(s.at_s + (s.out_s - s.in_s) / tl.speedOf(s), total)}
-						<li class="rounded-card bg-panel p-2 text-sm">
-							<span class="block truncate">{clips[s.key]?.name ?? 'A clip no longer in the folders'}</span>
-							<span class="block text-xs text-muted tabular-nums">
-								{clock(s.at_s)}–{clock(end)} of the timeline · {clock(s.in_s)}–{clock(s.out_s)} of the clip
-								{level(s.key) ? ` · ${level(s.key)}` : ''}
-							</span>
-						</li>
-					{/each}
-				</ol>
-			</section>
-		{/if}
+						<ol class="mt-3 space-y-2">
+							{#each overlays as o, i (i)}
+								<li class="rounded-card bg-panel p-2 text-sm">
+									<span class="block truncate">{overlayName(o)}{o.kind === 'picture' ? ' · picture' : o.kind === 'title' ? ' · title' : ''}</span>
+									<span class="block text-xs text-muted tabular-nums">
+										{clock(o.at_s)}–{clock(o.at_s + o.length)} of the timeline · {o.lane < 0 ? `lane ${-o.lane} under the storyline` : `lane ${o.lane + 1}`}{(o.kind ?? 'video') === 'video' && tl.speedOf(o) !== 1 ? ` · ${tl.speedOf(o)}×` : ''}{o.sound_apart ? ' · sound separated' : ''}{o.opacity < 1 ? ` · ${Math.round(o.opacity * 100)} %` : ''}
+									</span>
+								</li>
+							{/each}
+						</ol>
+					</section>
+				{/if}
 
-		<section class="mt-6 rounded-card bg-panel p-4">
-			<h2 class="text-base">Frame and rate</h2>
-			<div class="mt-3 flex flex-wrap gap-2">
-				<select class="min-h-control rounded-control border border-line bg-raised px-2 text-sm text-fg" aria-label="Frame" value={frameValue} onchange={(e) => setFrame(e.currentTarget.value)}>
-					{#each tl.FRAMES as f (f.label)}<option value="{f.size[0]}x{f.size[1]}">{f.label}</option>{/each}
-					{#if !tl.FRAMES.some((f) => `${f.size[0]}x${f.size[1]}` === frameValue)}<option value={frameValue}>{timeline.width} × {timeline.height}</option>{/if}
-				</select>
-				<select class="min-h-control rounded-control border border-line bg-raised px-2 text-sm text-fg" aria-label="Frame rate" value={String(tl.fps(timeline))} onchange={(e) => timeline && change({ ...timeline, fps_num: +e.currentTarget.value, fps_den: 1 })}>
-					{#each tl.RATES as r (r)}<option value={String(r)}>{r} fps</option>{/each}
-				</select>
+				<section class="mt-6">
+					<div class="flex items-center gap-2">
+						<h2 class="text-sm font-medium">Storyline</h2>
+						<span class="text-xs text-muted tabular-nums">{timeline.items.length} {timeline.items.length === 1 ? 'clip' : 'clips'}</span>
+						<Button class="ml-auto" variant="primary" onclick={openAdd}>Add a clip</Button>
+					</div>
+					<ol class="mt-3 space-y-2">
+						{#each timeline.items as it, i (i)}
+							{@const e = edits[it.key]}
+							<li bind:this={rows[i]} class="flex items-stretch gap-1 rounded-card {drag && i !== drag.from ? 'transition-transform' : ''} {drag?.from === i ? 'bg-ground shadow-lg' : ''}" style={rowStyle(i)}>
+								<button type="button" class="flex min-w-0 flex-1 items-center gap-3 rounded-card p-2 text-left {i === sel ? 'bg-raised ring-1 ring-pick' : 'bg-panel hover:bg-raised'}" aria-current={i === sel} onclick={() => select(i)}>
+									{#if e}
+										<img src={posterUrl(it.key, e.edit, (it.grade ?? (e.edit.still ? e.grade : e.edit.grade) ?? null) as EditParams | null, it.in_s, 240)} alt="" class="aspect-video w-24 shrink-0 rounded-photo bg-raised object-cover" loading="lazy" />
+									{:else}
+										<span class="aspect-video w-24 shrink-0 rounded-photo bg-raised"></span>
+									{/if}
+									<span class="min-w-0 flex-1">
+										<span class="block truncate text-sm">{itemName(it)}</span>
+										<span class="block text-xs text-muted tabular-nums">{clock(starts[i] ?? 0)} · {clock(it.in_s)}–{clock(it.out_s)} · {tl.length(it).toFixed(1)} s{tl.speedOf(it) !== 1 ? ` · ${tl.speedOf(it)}×` : ''}{it.fade_in || it.fade_out ? ' · fades' : ''}{it.sound_apart ? ' · sound separated' : ''}</span>
+									</span>
+								</button>
+								{#if timeline.items.length > 1}
+									<button
+										type="button"
+										data-grip
+										class="grid min-w-control shrink-0 cursor-grab touch-none place-items-center rounded-card bg-panel text-fg-2 hover:bg-raised active:cursor-grabbing"
+										aria-label="Move {itemName(it)}"
+										aria-keyshortcuts="ArrowUp ArrowDown"
+										title="Drag to move it, or use the arrow keys"
+										onpointerdown={(ev) => grab(ev, i)}
+										onpointermove={dragging}
+										onpointerup={drop}
+										onpointercancel={() => (drag = null)}
+										onkeydown={(ev) => gripKey(ev, i)}><Icon name="grip" /></button
+									>
+								{/if}
+							</li>
+						{/each}
+					</ol>
+				</section>
+
+				{#if timeline.audio?.length}
+					<section class="mt-6" aria-labelledby="sound-heading">
+						<div class="flex items-center gap-2">
+							<h2 id="sound-heading" class="text-sm font-medium">Sound</h2>
+							<span class="text-xs text-muted tabular-nums">{timeline.audio.length} separated {timeline.audio.length === 1 ? 'sound' : 'sounds'}</span>
+						</div>
+						<p class="max-w-prose mt-1 text-xs text-muted">Sound separated from its clip on the phone, laid on the timeline on its own. The export mixes it in; the preview here plays the pictures and their own sound.</p>
+						<!-- The lanes, along the storyline's length: what the list below says, drawn. -->
+						<div class="mt-3 space-y-1" aria-hidden="true">
+							{#each Array.from({ length: lanes.count }, (_, l) => l) as l (l)}
+								<div class="relative h-7 overflow-hidden rounded-control bg-panel">
+									{#each timeline.audio as s, i (i)}
+										{#if lanes.lane[i] === l && total > 0 && s.at_s < total}
+											{@const width = Math.min((s.out_s - s.in_s) / tl.speedOf(s), total - s.at_s)}
+											<span
+												class="absolute inset-y-0.5 truncate rounded-control bg-raised px-1.5 text-xs leading-6 text-fg ring-1 ring-pick"
+												style="left: {(s.at_s / total) * 100}%; width: {(width / total) * 100}%"
+												title={clips[s.key]?.name ?? s.key}>{clips[s.key]?.name ?? ''}</span
+											>
+										{/if}
+									{/each}
+								</div>
+							{/each}
+						</div>
+						<ol class="mt-3 space-y-2">
+							{#each timeline.audio as s, i (i)}
+								{@const end = Math.min(s.at_s + (s.out_s - s.in_s) / tl.speedOf(s), total)}
+								<li class="rounded-card bg-panel p-2 text-sm">
+									<span class="block truncate">{clips[s.key]?.name ?? 'A clip no longer in the folders'}</span>
+									<span class="block text-xs text-muted tabular-nums">
+										{clock(s.at_s)}–{clock(end)} of the timeline · {clock(s.in_s)}–{clock(s.out_s)} of the clip
+										{level(s.key) ? ` · ${level(s.key)}` : ''}
+									</span>
+								</li>
+							{/each}
+						</ol>
+					</section>
+				{/if}
+
+				<section class="mt-6 rounded-card bg-panel p-4">
+					<h2 class="text-base">Frame and rate</h2>
+					<div class="mt-3 flex flex-wrap gap-2">
+						<select class="min-h-control rounded-control border border-line bg-raised px-2 text-sm text-fg" aria-label="Frame" value={frameValue} onchange={(e) => setFrame(e.currentTarget.value)}>
+							{#each tl.FRAMES as f (f.label)}<option value="{f.size[0]}x{f.size[1]}">{f.label}</option>{/each}
+							{#if !tl.FRAMES.some((f) => `${f.size[0]}x${f.size[1]}` === frameValue)}<option value={frameValue}>{timeline.width} × {timeline.height}</option>{/if}
+						</select>
+						<select class="min-h-control rounded-control border border-line bg-raised px-2 text-sm text-fg" aria-label="Frame rate" value={String(tl.fps(timeline))} onchange={(e) => timeline && change({ ...timeline, fps_num: +e.currentTarget.value, fps_den: 1 })}>
+							{#each tl.RATES as r (r)}<option value={String(r)}>{r} fps</option>{/each}
+						</select>
+					</div>
+					<p class="max-w-prose mt-2 text-xs text-muted">Each clip is fitted into the frame with black around it, and its frames conformed to the rate by their times.</p>
+				</section>
+
+				<section class="mt-6 rounded-card bg-panel p-4">
+					<h2 class="text-base">Export</h2>
+					<p class="max-w-prose mt-1 text-sm text-fg-2">An HDR movie (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit, with its sound), {timeline.width} × {timeline.height} at {tl.fps(timeline)} fps, {clock(tl.duration(timeline))} long.</p>
+					<CodecChoice bind:value={codec} />
+					<Button class="mt-3" variant="primary" disabled={exporting || !timeline.items.length} onclick={exportFilm}>{exporting ? 'Exporting…' : 'Export'}</Button>
+					{#if progress?.kind === 'progress' || (job && !progress)}
+						{@const overall = progress?.kind === 'progress' ? progress.overall : 0}
+						<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-raised" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(overall * 100)}>
+							<div class="h-full bg-pick" style="width: {overall * 100}%"></div>
+						</div>
+						<p class="mt-1 text-xs text-muted tabular-nums">{progress?.kind === 'progress' ? (STAGES[progress.stage] ?? progress.stage) : 'Queued'} · {Math.round(overall * 100)} %</p>
+					{:else if progress?.kind === 'failed'}
+						<p class="mt-3 text-sm text-danger" role="alert">{progress.message}</p>
+					{:else if progress?.kind === 'done'}
+						<!-- svelte-ignore a11y_media_has_caption -->
+						<video class="mt-3 w-full rounded-photo bg-raised" src={progress.download} controls playsinline preload="metadata"></video>
+						<div class="mt-2 flex items-center gap-2">
+							<a href="{progress.download}?download=1" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg">Download</a>
+							<span class="text-xs text-muted tabular-nums">{progress.file} · {(progress.bytes / 1e6).toFixed(1)} MB</span>
+						</div>
+					{/if}
+				</section>
+
+				<Button class="mt-6" variant="quiet" onclick={deleteTimeline}>Delete this timeline</Button>
 			</div>
-			<p class="mt-2 text-xs text-muted">Each clip is fitted into the frame with black around it, and its frames conformed to the rate by their times.</p>
-		</section>
-
-		<section class="mt-6 rounded-card bg-panel p-4">
-			<h2 class="text-base">Export</h2>
-			<p class="mt-1 text-sm text-fg-2">An HDR movie (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit, with its sound), {timeline.width} × {timeline.height} at {tl.fps(timeline)} fps, {clock(tl.duration(timeline))} long.</p>
-			<CodecChoice bind:value={codec} />
-			<Button class="mt-3" variant="primary" disabled={exporting || !timeline.items.length} onclick={exportFilm}>{exporting ? 'Exporting…' : 'Export'}</Button>
-			{#if progress?.kind === 'progress' || (job && !progress)}
-				{@const overall = progress?.kind === 'progress' ? progress.overall : 0}
-				<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-raised" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(overall * 100)}>
-					<div class="h-full bg-pick" style="width: {overall * 100}%"></div>
-				</div>
-				<p class="mt-1 text-xs text-muted tabular-nums">{progress?.kind === 'progress' ? (STAGES[progress.stage] ?? progress.stage) : 'Queued'} · {Math.round(overall * 100)} %</p>
-			{:else if progress?.kind === 'failed'}
-				<p class="mt-3 text-sm text-danger" role="alert">{progress.message}</p>
-			{:else if progress?.kind === 'done'}
-				<!-- svelte-ignore a11y_media_has_caption -->
-				<video class="mt-3 w-full rounded-photo bg-raised" src={progress.download} controls playsinline preload="metadata"></video>
-				<div class="mt-2 flex items-center gap-2">
-					<a href="{progress.download}?download=1" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg">Download</a>
-					<span class="text-xs text-muted tabular-nums">{progress.file} · {(progress.bytes / 1e6).toFixed(1)} MB</span>
-				</div>
-			{/if}
-		</section>
-
-		<Button class="mt-6" variant="quiet" onclick={deleteTimeline}>Delete this timeline</Button>
+		</div>
 	{:else if !error}
 		<p class="mt-4 text-sm text-fg-2">Opening the timeline…</p>
 	{/if}
@@ -886,7 +995,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 						<div class="grid gap-2 rounded bg-raised p-2 text-xs" role="group" aria-label="This version">
 							{#if naming?.id === v.id}
 								<form class="flex items-center gap-2" onsubmit={(e) => { e.preventDefault(); nameIt(); }}>
-									<input class="min-h-control min-w-0 flex-1 rounded-control bg-panel px-2 text-base text-fg" aria-label="Version name" placeholder="Name this version" bind:value={naming.label} {@attach (el) => el.focus()} />
+									<input class="min-h-control min-w-0 flex-1 rounded-control bg-panel px-2 text-base text-fg" aria-label="Version name" placeholder="Name this version" bind:value={naming.label} {@attach (el) => (el.focus(), el.select())} />
 									<Button type="submit">Save</Button>
 									<Button onclick={() => (naming = null)}>Cancel</Button>
 								</form>
@@ -938,7 +1047,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 			{#if !library}
 				<p class="text-sm text-fg-2">Opening the library…</p>
 			{:else}
-				<ClipBrowser {library} onpick={addClip} />
+				<ClipBrowser {library} onpick={addClip} place="timeline-{id}" />
 			{/if}
 		</Sheet>
 	{/if}

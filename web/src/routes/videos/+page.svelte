@@ -106,7 +106,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 
 <svelte:head><title>Videos · Tonalité</title></svelte:head>
 
-<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
+<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 xl:max-w-6xl 2xl:max-w-7xl pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
 	<a href="/" class="inline-flex min-h-control items-center text-sm text-fg-2">← Tonalité</a>
 	<h1 class="mt-3 text-xl">Videos</h1>
 	<FootageSpace class="mt-1" />
@@ -114,9 +114,9 @@ library's choice: scan it (every film read in the background) or not (a folder's
 
 	{#if takes?.length}
 		<h2 class="mt-6 mb-1 text-sm font-medium text-fg-2">Takes from the phone</h2>
-		<p class="mb-3 text-xs text-muted">Each take's mosaic, developed here into an HDR film (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit) beside it, or into your Immich where phone videos go there, to grade and render as any clip.</p>
+		<p class="mb-3 max-w-prose text-xs text-muted">Each take's mosaic, developed here into an HDR film (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit) beside it, or into your Immich where phone videos go there, to grade and render as any clip.</p>
 		<div class="-mt-1 mb-4"><CodecChoice bind:value={codec} /></div>
-		<ul class="space-y-3">
+		<ul class="grid gap-3 xl:grid-cols-2">
 			{#each takes as t (t.path)}
 				{@const d = developing[t.path]}
 				<li class="rounded-card bg-panel p-4">
@@ -165,7 +165,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 			<Button class="ml-auto" variant="primary" onclick={newTimeline}>New timeline</Button>
 		</div>
 		{#if lines.length}
-			<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+			<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
 				{#each lines as t (t.id)}
 					<li>
 						<a href="/videos/timelines/{t.id}" class="block overflow-hidden rounded-card bg-panel hover:bg-raised">
@@ -181,7 +181,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 				{/each}
 			</ul>
 		{:else}
-			<p class="text-sm text-fg-2">No timelines yet: one cuts clips together, each with its own grade, sound and angle, into one movie.</p>
+			<p class="max-w-prose text-sm text-fg-2">No timelines yet: one cuts clips together, each with its own grade, sound and angle, into one movie.</p>
 		{/if}
 	{/if}
 
@@ -195,7 +195,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 				</label>
 			{/if}
 		</div>
-		<p class="-mt-1 mb-3 text-xs text-muted tabular-nums">
+		<p class="-mt-1 mb-3 max-w-prose text-xs text-muted tabular-nums">
 			{#if library.scanning}
 				Scanning: {library.scanning.done.toLocaleString()} of {library.scanning.total.toLocaleString()} films read. Each clip found can be filtered by its tags under All clips.
 			{:else if library.scan}

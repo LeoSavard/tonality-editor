@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-Sync across a selection (DESIGN.md §15, "Presets, copy and paste, sync"): the copied look, or a preset, applied
-to every photo chosen, each saved as a version of its own. -->
+Sync across a selection (DESIGN.md §15, "Presets, copy and paste, sync"): the copied look, or a preset (as it is
+chosen), applied to every photo chosen, each saved as a version of its own. -->
 <script lang="ts">
 	import { applyToPhotos, type BatchResult } from '$lib/state/batch';
 	import { describeSections, pasteLook, readLookClipboard } from '$lib/state/look-clipboard';
@@ -13,6 +13,8 @@ to every photo chosen, each saved as a version of its own. -->
 	const clipboard = readLookClipboard();
 	let list = $state<Preset[]>([]);
 	let presetId = $state('');
+	/** The preset last applied, for the line that says so. */
+	let applied = $state<Preset | null>(null);
 	let busy = $state(false);
 	let results = $state<BatchResult[] | null>(null);
 
@@ -27,7 +29,16 @@ to every photo chosen, each saved as a version of its own. -->
 		ondone(done.filter((r) => r.ok).map((r) => r.key));
 	}
 
-	const preset = $derived(list.find((p) => p.id === presetId));
+	/** A preset applied as it is chosen; the menu then reads "Apply a preset…" again, so it can be applied again. */
+	async function applyPreset(id: string) {
+		presetId = id;
+		const p = list.find((x) => x.id === id);
+		if (!p) return;
+		const plain = $state.snapshot(p) as Preset;
+		applied = p;
+		await run((e) => presets.apply(e, plain));
+		presetId = '';
+	}
 	const failed = $derived(results?.filter((r) => !r.ok) ?? []);
 	const pill = 'rounded-full bg-raised px-3 py-1.5 text-fg disabled:opacity-40';
 </script>
@@ -35,18 +46,17 @@ to every photo chosen, each saved as a version of its own. -->
 <div class="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] mt-4 grid gap-2 rounded-lg bg-panel p-3 text-sm shadow-lg" role="region" aria-label="Selected photos">
 	<div class="flex flex-wrap items-center gap-2">
 		<span class="text-fg-2">{keys.length} selected</span>
-		<button type="button" class={pill} disabled={busy || !clipboard} title={clipboard ? `${describeSections(clipboard.sections)}, from ${clipboard.from}` : 'Copy a look in the editor first'} onclick={() => run((e) => pasteLook(e))}>Paste look</button>
-		<label class="sr-only" for="batch-preset">Preset</label>
-		<select id="batch-preset" class="min-w-0 rounded-md bg-raised px-2 py-1.5 text-fg" bind:value={presetId} disabled={busy || !list.length}>
-			<option value="">{list.length ? 'Choose a preset…' : 'No presets yet'}</option>
-			{#each list as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+		<button type="button" class={pill} disabled={busy || !clipboard} title={clipboard ? `${describeSections(clipboard.sections)}, from ${clipboard.from}` : 'Copy a look in the editor first'} onclick={() => { applied = null; run((e) => pasteLook(e)); }}>Paste look</button>
+		<label class="sr-only" for="batch-preset">Apply a preset</label>
+		<select id="batch-preset" class="min-w-0 rounded-md bg-raised px-2 py-1.5 text-fg" value={presetId} onchange={(e) => applyPreset(e.currentTarget.value)} disabled={busy || !list.length}>
+			<option value="">{list.length ? 'Apply a preset…' : 'No presets yet'}</option>
+			{#each list as p (p.id)}<option value={p.id} title={describeSections(p.sections)}>{p.name}</option>{/each}
 		</select>
-		<button type="button" class={pill} disabled={busy || !preset} title={preset ? describeSections(preset.sections) : undefined} onclick={() => { const p = preset && $state.snapshot(preset); if (p) run((e) => presets.apply(e, p)); }}>Apply preset</button>
 		<button type="button" class="ml-auto text-fg-2 underline underline-offset-4" disabled={busy} onclick={onclear}>Done</button>
 	</div>
 	{#if results}
 		<p class="text-fg-2" aria-live="polite">
-			{busy ? `Applying… ${results.length} of ${keys.length}` : `Applied to ${results.length - failed.length} of ${keys.length}.`}
+			{busy ? `Applying… ${results.length} of ${keys.length}` : `Applied ${applied ? `“${applied.name}” ` : ''}to ${results.length - failed.length} of ${keys.length}.`}
 		</p>
 		{#each failed as f (f.key)}<p class="text-warning">{names[f.key] ?? f.key}: {f.reason}</p>{/each}
 	{/if}

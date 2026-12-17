@@ -53,9 +53,9 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 		</div>
 		<!-- A licence's name is never broken at its hyphen (Apache-2.0): its hyphens don't break, its spaces still wrap,
 		     as an add-on's licence is a whole sentence. -->
-		<p class="mt-0.5 text-xs break-words text-fg-2">{m.enables} · {unbroken(m.licence)}{m.delivery === 'on-demand' ? ' · downloaded, never shipped' : ''}</p>
-		{#if m.cost}<p class="mt-0.5 text-xs text-fg-2">{m.cost}</p>{/if}
-		{#if m.restrictions}<p class="mt-0.5 text-xs text-warning">{m.restrictions}</p>{/if}
+		<p class="mt-0.5 max-w-prose text-xs break-words text-fg-2">{m.enables} · {unbroken(m.licence)}{m.delivery === 'on-demand' ? ' · downloaded, never shipped' : ''}</p>
+		{#if m.cost}<p class="mt-0.5 max-w-prose text-xs text-fg-2">{m.cost}</p>{/if}
+		{#if m.restrictions}<p class="mt-0.5 max-w-prose text-xs text-warning">{m.restrictions}</p>{/if}
 		{#if m.command}
 			<p class="mt-1.5 text-xs text-fg-2">On the server, from Tonalité's folder:</p>
 			<code class="mt-0.5 block rounded-control bg-ground px-2 py-1 font-mono text-xs text-fg select-all">{m.command}</code>

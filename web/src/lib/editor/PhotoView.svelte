@@ -163,7 +163,9 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 		></button>
 	{/if}
 	{#if ed.beforeHint && !ed.status && !ed.error}
-		<p class="pointer-events-none absolute inset-x-4 top-3 mx-auto w-fit rounded bg-ground px-3 py-1.5 text-center text-sm text-fg" role="status">
+		<!-- On a phone, clear of what sits on the photo's top right: left of the column of buttons and under the
+		     histogram, and over the loupe in the other corner for the few seconds it shows. -->
+		<p class="pointer-events-none absolute mx-auto w-fit rounded bg-ground px-3 py-1.5 text-center text-sm text-fg {ed.wide ? 'inset-x-4 top-3' : `left-4 right-[calc(var(--control)+1rem)] z-10 ${ed.showPhoneHistogram ? 'top-18' : 'top-3'}`}" role="status">
 			{ed.wide ? 'Press \\ or hold the photo to see it as shot' : 'Press and hold the photo to see it as shot'}
 		</p>
 	{/if}

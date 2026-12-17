@@ -35,7 +35,7 @@ export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: nu
 /** A video or a picture over the storyline (`tonality_video::overlay`, the phone's `Cut/Overlay.swift`): from `at_s`
  *  on the timeline for its length, a video cut by `in_s`/`out_s`, a picture shown for `out_s`; on `lane` (0 just above
  *  the storyline, a higher one drawn over a lower), placed by `transform`, at `opacity` (1 where left out). */
-export type Overlay = { id?: string; kind?: 'video' | 'picture' | 'title'; title?: Title; fade_in?: number; fade_out?: number; key: string; in_s?: number; out_s: number; at_s?: number; lane?: number; transform?: Transform; opacity?: number; from?: Record<string, unknown> };
+export type Overlay = { id?: string; kind?: 'video' | 'picture' | 'title'; title?: Title; fade_in?: number; fade_out?: number; speed?: number; sound_apart?: boolean; key: string; in_s?: number; out_s: number; at_s?: number; lane?: number; transform?: Transform; opacity?: number; from?: Record<string, unknown> };
 
 /** A title overlay's words and look (`tonality_video::overlay::Title`, the phone's `Cut/Title.swift`): `size` a share
  *  of the frame's height, `box` black at 55 % behind the words, `align` leading, centre or trailing. */
@@ -81,13 +81,16 @@ export function faded(t: number, length: number, fadeIn = 0, fadeOut = 0): numbe
 	if (b > 0) k = Math.min(k, (length - t) / b);
 	return Math.min(Math.max(k, 0), 1);
 }
+/** A lane clip's length on the timeline: its cut at its speed (a video's only; pictures and titles at 1). */
+export const overlayLength = (o: { kind?: string; in_s?: number; out_s: number; speed?: number }) =>
+	Math.max(0, o.out_s - (o.in_s ?? 0)) / ((o.kind ?? 'video') === 'video' ? speedOf(o) : 1);
 /** The storyline's length: its items one after another. */
 export const storyline = (t: Timeline) => t.items.reduce((s, it) => s + length(it), 0);
 /** The timeline's length, from its first frame to its last, whatever holds it (the owner, 2026-12-17): the storyline,
  *  an overlay or a separated sound going on past it, over black. */
 export function duration(t: Timeline): number {
 	const ends = [storyline(t)];
-	for (const o of t.overlays ?? []) ends.push((o.at_s ?? 0) + Math.max(0, o.out_s - (o.in_s ?? 0)));
+	for (const o of t.overlays ?? []) ends.push((o.at_s ?? 0) + overlayLength(o));
 	for (const s of t.audio ?? []) ends.push(s.at_s + Math.max(0, s.out_s - s.in_s) / speedOf(s));
 	return Math.max(...ends);
 }
@@ -128,6 +131,12 @@ export function move(t: Timeline, from: number, to: number): Timeline {
 	return { ...t, items };
 }
 
+/** Where an item dragged from `from` lands when let go at `y`: `mids` are every row's middles, in the same units, as
+ *  they lay when the drag began. The place among the others is how many of their middles lie above `y`. */
+export function dropIndex(mids: number[], from: number, y: number): number {
+	return mids.reduce((n, m, i) => (i !== from && y > m ? n + 1 : n), 0);
+}
+
 export function removeAt(t: Timeline, index: number): Timeline {
 	if (index < 0 || index >= t.items.length) return t;
 	return { ...t, items: t.items.filter((_, i) => i !== index) };
@@ -160,4 +169,13 @@ export function split(t: Timeline, time: number): Timeline | null {
 	const cut = it.in_s + at.offset * speedOf(it);
 	items.splice(at.index, 1, { ...it, out_s: cut }, { ...it, id: newId(), in_s: cut });
 	return { ...t, items };
+}
+
+/** The versions Undo steps back to once a page has none of its own changes left (after a reload): `node`'s parents,
+ *  nearest first, `most` at most. A merge's parent is the side it was saved from. */
+export function ancestry(nodes: { id: string; parent?: string | null }[], node: string, most = 99): string[] {
+	const byId = new Map(nodes.map((n) => [n.id, n]));
+	const out: string[] = [];
+	for (let at = byId.get(node)?.parent; at && out.length < most && !out.includes(at); at = byId.get(at)?.parent) out.push(at);
+	return out;
 }

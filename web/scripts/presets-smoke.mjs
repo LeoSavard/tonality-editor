@@ -2,8 +2,8 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Presets, copy and paste, and sync across a selection end to end (DESIGN.md §15, "Presets, copy and paste,
 // sync"): on photo A, Exposure set and the Light section alone copied; pasted onto B, which takes the exposure
-// and keeps its own white balance; Light kept from A as a preset; on the home page, B and C selected and the
-// preset applied to both, each as a new version; the preset applied in the editor; the preset exported as a file and imported back. The presets
+// and keeps its own white balance; Light kept from A as a preset; on the Photos page, B and C selected and the
+// preset applied to both as it is chosen, each as a new version; the preset applied in the editor; the preset exported as a file and imported back. The presets
 // the test made are deleted at the end.
 //
 //   node web/scripts/presets-smoke.mjs <base-url> <photo A> <photo B> <photo C>
@@ -77,7 +77,9 @@ try {
 	await open(photos[0]);
 	await openSection('History');
 	await page.getByRole('button', { name: 'Save as preset…' }).click();
-	await page.locator('#preset-name').fill('Smoke bright');
+	// The field opens focused, so typing names the preset (docs/UX-REVIEW-2.md, A4).
+	await page.keyboard.type('Smoke bright');
+	check((await page.locator('#preset-name').inputValue()) === 'Smoke bright', 'the name field is ready to type in');
 	for (const box of await page.getByRole('checkbox').all()) if (await box.isChecked()) await box.uncheck();
 	await page.getByRole('checkbox', { name: 'Light' }).check();
 	await page.getByRole('button', { name: 'Save preset' }).click();
@@ -91,17 +93,17 @@ try {
 	// Home: select B and C, apply the preset.
 	await page.request.post(`${base}/api/assets/${b}/history/checkout`, { data: { node: 'original' } });
 	const versionsC = (await (await page.request.get(`${base}/api/assets/${c}/history`)).json()).nodes.length;
-	await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+	await page.goto(`${base}/photos`, { waitUntil: 'networkidle' });
 	await page.getByRole('button', { name: 'Select' }).first().click();
 	for (const key of [b, c]) await page.locator(`a[href="/edit/${key}"]`).first().click();
+	// Applied as it is chosen.
 	await page.locator('#batch-preset').selectOption(preset.id);
-	await page.getByRole('button', { name: 'Apply preset' }).click();
-	await page.getByText('Applied to 2 of 2.').waitFor({ timeout: 30000 });
+	await page.getByText('Applied “Smoke bright” to 2 of 2.').waitFor({ timeout: 30000 });
 	const [eb, ec] = [await edit(b), await edit(c)];
 	check(eb.exposure.ev === 0.8 && ec.exposure.ev === 0.8, 'applied to a selection of two, both take Exposure +0.8');
 	const after = (await (await page.request.get(`${base}/api/assets/${c}/history`)).json()).nodes.length;
 	check(after === versionsC + 1, `each as a version of its own (C: ${versionsC} → ${after} versions)`);
-	check(page.url() === `${base}/`, 'and selecting did not open a photo');
+	check(page.url() === `${base}/photos`, 'and selecting did not open a photo');
 
 	// In the editor: C back to its original, the preset applied from the History tool.
 	await page.request.post(`${base}/api/assets/${c}/history/checkout`, { data: { node: 'original' } });

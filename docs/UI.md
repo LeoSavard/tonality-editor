@@ -206,6 +206,11 @@ owner's call, and until then neither side changes to match the other.
     the storyline sits in the middle, leaving room to drop onto new lanes above and below. The web's timeline page
     shows the lanes above and below the storyline, the storyline's pictures, and the timeline to its last frame; the
     server's export says `video.lanesBelow` and `video.storylinePictures` once it composes them.
+- **Any clip onto a lane** (the owner, 2026-12-17; tonalite-ios 667d342): a lane clip (a video overlay) has its own
+  `speed` (0.1 to 16, 1 where left out; videos only) and `sound_apart` (its sound then plays from the timeline's
+  `audio`, the lane clip silent), as a storyline item has; a clip keeps both when it moves between the storyline and
+  a lane. Its length on the timeline is its cut at its speed. History's word: "Overlay at 2×". The server's export
+  says `video.laneSpeeds` once it plays them.
 - **A timeline's first version** is the timeline as it was made: settings chosen before its first clip (the name,
   the frame, the rate) go into it, so opening it never brings back a frame chosen against, and opening a version adds
   no step (the owner's report, 2026-12-16; the phone's tree and the server's history alike).
