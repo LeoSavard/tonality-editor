@@ -1091,7 +1091,8 @@ pub mod device {
 
     /// What `GET /api/device/capabilities` says of video: each piece of the phone's video work this server takes.
     /// `formats`: module `video-formats` (Apple Log and Apple Log 2 rendered); `codecs`: what a film can be
-    /// encoded as here (`hevc` where the GPU encodes it).
+    /// encoded as here (`hevc` where the GPU encodes it); `transform`: a timeline's export places each picture by its
+    /// item's `transform` and the timeline's `fill`, as the phone does.
     pub fn capabilities(app: &App) -> serde_json::Value {
         let _ = app;
         let codecs: Vec<Codec> = [Codec::Av1, Codec::Hevc]
@@ -1101,7 +1102,7 @@ pub mod device {
         json!({
             "render": true, "develop": true, "steady": cfg!(feature = "video-steady"),
             "timelines": cfg!(feature = "video-editor"), "formats": cfg!(feature = "video-formats"),
-            "codecs": codecs,
+            "codecs": codecs, "transform": cfg!(feature = "video-editor"),
         })
     }
 }

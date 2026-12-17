@@ -90,10 +90,11 @@ is in (then a folder of films, or the phone's videos folder). `GET /api/capabili
 Photos zone says the server has none and opens nothing; a clip's stills are still kept and graded (their root is
 the server's own).
 
-`GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats, codecs }`, each `true` only
+`GET /api/device/capabilities` gains `video`: `{ render, develop, steady, timelines, formats, codecs, transform }`, each `true` only
 where this server has it (`render` and `develop`, `timelines` with `video-editor`, `steady` with `video-steady`,
 `formats` with `video-formats`), and `codecs`, what a film can be encoded as here (`["av1"]`, or `["av1", "hevc"]` where
-the GPU encodes HEVC), so the phone offers the server where it can do the work. A grade sent by the
+the GPU encodes HEVC), and `transform` (with `video-editor`: a timeline's export places each picture by its item's
+`transform` and the timeline's `fill`, "Placing a picture"), so the phone offers the server where it can do the work. A grade sent by the
 phone is its `EditRecipe` (the same slider units as `EditParams`, which it was ported from), converted field by field;
 a field the server can't render refuses the job, as above. `web/scripts/video-device-smoke.mjs` pairs a phone and
 goes through it all (dev/release-check, profile `video`).
