@@ -1043,7 +1043,7 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
 - **The tools:** + (Text, Import from your server, Import from takes), Edit clip (the chosen clip's own page, or a
   title's words and look); then Transform, Cut the clip at the playhead, Separate the clip's sound (or bring it back),
   Remove: each acts on what is chosen, and waits for it.
-- **The timing row**, while something is chosen: Speed (a clip's: ¼×, ½×, 1×, 1.5×, 2×, 4×; the slow ones as fractions, the owner's call of 2026-12-17), Fade in, Fade out, each a menu; the
+- **The timing row**, while something is chosen: Speed (a clip's: ¼×, ½×, ¾×, 1×, 1.5×, 2×, 4×; the slow ones as fractions, the owner's call of 2026-12-17), Fade in, Fade out, each a menu; the
   Transform row instead while that tool is on (`cut/TransformRow.svelte`).
 - **The waiting area**, while something waits: what the + menu chose, each piece dragged onto the timeline (held first
   on a touch screen), or clicked to go into the storyline or over it at the playhead.

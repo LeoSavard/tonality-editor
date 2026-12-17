@@ -24,7 +24,7 @@ export type Placed = { timeline: Timeline; index: number };
 /** The speeds a clip may play at, and those offered first; the fades offered, seconds; how long a picture shows when
  *  it is added (the phone's `Project.speeds`, `speedChoices`, `fadeChoices`, `pictureSeconds`). */
 export const SPEED = { min: 0.1, max: 16 };
-export const SPEED_CHOICES = [0.25, 0.5, 1, 1.5, 2, 4];
+export const SPEED_CHOICES = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
 export const FADE_CHOICES = [0, 0.25, 0.5, 1, 2];
 export const PICTURE_SECONDS = 4;
 
