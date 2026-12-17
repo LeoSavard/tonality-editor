@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+/**
+ * Where a timeline's footage is fetched from to be shown (module `video-editor`; docs/VIDEO.md, "Timelines"): a
+ * clip's preview to play, a frame of it through its edit, and a picture. Plain functions that make URLs.
+ */
+import type { EditParams } from '$lib/types';
+import { posterUrl, type ClipEdit } from './video';
+
+/** A clip's preview, to play (`GET /api/video/clips/{key}/proxy.mp4`): the stored picture, not graded, with its
+ *  sound. Ask where it stands first (`proxy`). */
+export const previewUrl = (key: string) => `/api/video/clips/${key}/proxy.mp4`;
+
+/** The widths pictures are asked at: a few, so the browser keeps each and a viewer resized asks for no new one. */
+const WIDTHS = [320, 640, 1280, 1920, 2560];
+
+/** A picture of a timeline (in its storyline or over it), `width` pixels wide or the next size up
+ *  (`GET /api/video/pictures/{key}/preview`): the still the export lays, as a clip's poster shows its frames. */
+export function pictureUrl(key: string, width = 1280): string {
+	const w = WIDTHS.find((v) => v >= width) ?? WIDTHS[WIDTHS.length - 1];
+	return `/api/video/pictures/${key}/preview?width=${w}`;
+}
+
+/** The grade a clip is shown with on a timeline: the item's own where it has one, else the clip's (its still's edit,
+ *  where the grade is made on one). */
+export function gradeOf(own: { edit: ClipEdit; grade: EditParams | null } | undefined, items?: Record<string, unknown> | null): EditParams | null {
+	return ((items ?? (own?.edit.still ? own.grade : own?.edit.grade)) ?? null) as EditParams | null;
+}
+
+/** A frame of a clip through its edit at `at` seconds into the film, graded as the timeline shows it, its long edge
+ *  `longEdge` pixels: what the viewer shows while paused, and the tracks' thumbnails. */
+export function frameUrl(key: string, own: { edit: ClipEdit; grade: EditParams | null }, at: number, longEdge = 1280, itemGrade?: Record<string, unknown> | null): string {
+	return posterUrl(key, own.edit, gradeOf(own, itemGrade), Math.max(at, 0), longEdge);
+}

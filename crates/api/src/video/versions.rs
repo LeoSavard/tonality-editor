@@ -59,7 +59,35 @@ pub struct Versions {
     pub head: String,
     /// In creation order: a node always comes after its parent.
     pub nodes: Vec<Node>,
+    /// The timeline's exports, oldest first, each on the version it was made from (`Export`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exports: Vec<Export>,
 }
+
+/// An export of the timeline, kept with its versions so every device sees it and it outlives a restart: the version
+/// it was made from (which is never amended or squashed after, so the film stays what that version is), when, the
+/// codec, the frame and its length, and the film: the export's job, whose file waits in the worker's outbox.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Export {
+    /// The export's job, which names its film in the worker's outbox.
+    pub id: String,
+    pub node: String,
+    /// Milliseconds since 1970.
+    pub created: u64,
+    /// `av1` or `hevc`.
+    pub codec: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    /// Seconds.
+    pub duration: f64,
+    /// The film's name.
+    pub file: String,
+}
+
+/// The most exports a timeline keeps: past it, the oldest go from the list.
+pub const MAX_EXPORTS: usize = 50;
 
 /// A save put together with what was saved since its base.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -531,6 +559,7 @@ impl Versions {
                 removed: Vec::new(),
                 made: None,
             }],
+            exports: Vec::new(),
         }
     }
 
@@ -540,6 +569,19 @@ impl Versions {
 
     fn node_mut(&mut self, id: &str) -> Option<&mut Node> {
         self.nodes.iter_mut().find(|n| n.id == id)
+    }
+
+    /// Whether an export was made from version `id`: it stays as it is.
+    fn exported(&self, id: &str) -> bool {
+        self.exports.iter().any(|e| e.node == id)
+    }
+
+    /// An export made from version `e.node` kept, the newest last, `MAX_EXPORTS` at most.
+    pub fn add_export(&mut self, e: Export) {
+        self.exports.retain(|x| x.id != e.id);
+        self.exports.push(e);
+        let over = self.exports.len().saturating_sub(MAX_EXPORTS);
+        self.exports.drain(..over);
     }
 
     fn has_children(&self, id: &str) -> bool {
@@ -692,6 +734,7 @@ impl Versions {
             && head.label.is_none()
             && head.merged.is_none()
             && !self.has_children(&head.id)
+            && !self.exported(&head.id)
             && now.saturating_sub(head.created) < AMEND_WINDOW_MS;
         if amend {
             let parent = head.parent.clone().expect("checked");
@@ -903,6 +946,8 @@ impl Versions {
             }
         }
         self.nodes.retain(|n| !gone.contains(&n.id));
+        // The exports of the versions gone go from the list with them.
+        self.exports.retain(|e| !gone.contains(&e.node));
         for n in &mut self.nodes {
             if n.merged.as_ref().is_some_and(|m| gone.contains(m)) {
                 n.merged = None;
@@ -930,6 +975,7 @@ impl Versions {
                 n.parent.is_some()
                     && n.id != self.head
                     && n.label.is_none()
+                    && !self.exported(&n.id)
                     && !self
                         .nodes
                         .iter()
@@ -1638,5 +1684,59 @@ mod tests {
             (Some(one.as_str()), None)
         );
         assert_eq!(v.content_of(&m.node).unwrap(), before);
+    }
+
+    fn export(id: &str, node: &str) -> Export {
+        Export {
+            id: id.into(),
+            node: node.into(),
+            created: 0,
+            codec: "av1".into(),
+            width: 1920,
+            height: 1080,
+            fps: 30.0,
+            duration: 26.0,
+            file: "Trip.mp4".into(),
+        }
+    }
+
+    /// A version exported from stays as it was: the session's next save is a version of its own rather than amending
+    /// it; deleting the versions after one takes their exports from the list; the list keeps the newest.
+    #[test]
+    fn a_version_exported_from_is_kept_as_it_was() {
+        let mut v = Versions::begin(&tl("A", &[]), 0);
+        let a = v.save(&tl("A", &["x"]), None, Some("tab"), 1_000).unwrap();
+        v.add_export(export("e1", &a.head));
+        let b = v
+            .save(&tl("A", &["x", "y"]), None, Some("tab"), 2_000)
+            .unwrap();
+        assert_ne!(a.head, b.head, "not amended: the export's version stays");
+        assert_eq!(
+            v.content_of(&a.head).unwrap()["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        v.add_export(export("e2", &b.head));
+        let back = serde_json::from_value::<Versions>(serde_json::to_value(&v).unwrap()).unwrap();
+        assert_eq!(back.exports, v.exports, "kept with the versions");
+        v.delete_after(&a.head);
+        assert_eq!(
+            v.exports.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            ["e1"]
+        );
+        for i in 0..MAX_EXPORTS + 5 {
+            v.add_export(export(&format!("n{i}"), &a.head));
+        }
+        assert_eq!(v.exports.len(), MAX_EXPORTS);
+        assert_eq!(
+            v.exports.last().unwrap().id,
+            format!("n{}", MAX_EXPORTS + 4)
+        );
+        // A record from before exports were kept reads with none.
+        let old: Versions =
+            serde_json::from_value(json!({ "head": "original", "nodes": [] })).unwrap();
+        assert!(old.exports.is_empty());
     }
 }

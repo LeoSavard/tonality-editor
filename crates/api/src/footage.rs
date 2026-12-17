@@ -500,6 +500,20 @@ async fn sweep(app: &App, videos: &FsPath) {
     };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
+        // A browser's import left by a server stopped while it arrived (an import under way is open).
+        #[cfg(feature = "video-editor")]
+        if let Some(id) = name.strip_suffix(".import") {
+            let stale = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > Duration::from_secs(3600));
+            if stale && !OPEN.lock().unwrap().contains_key(id) {
+                let _ = std::fs::remove_file(e.path());
+            }
+            continue;
+        }
         let Some(id) = name
             .strip_suffix(".part")
             .or_else(|| name.strip_suffix(".send"))
@@ -880,6 +894,32 @@ pub(crate) async fn picture(app: &Arc<App>, key: &str) -> Option<PathBuf> {
     None
 }
 
+/// A file filed at `place`: its take's folder counts toward the allowance from now on.
+async fn counted(app: &App, videos: &FsPath, place: &FsPath) {
+    if let Some(dir) = place
+        .parent()
+        .and_then(|d| d.strip_prefix(videos).ok())
+        .map(|d| d.to_string_lossy().into_owned())
+    {
+        take_dirs(app, videos).await;
+        let kept = app
+            .store
+            .update(TAKES, "all", |t: Option<Takes>| {
+                let mut t = t.unwrap_or_default();
+                if !t.dirs.contains(&dir) {
+                    t.dirs.push(dir);
+                    t.dirs.sort();
+                }
+                t
+            })
+            .await;
+        if let Err(e) = kept {
+            tracing::warn!("footage: recording the take: {e:#}");
+        }
+    }
+    USED.lock().unwrap().remove(videos);
+}
+
 /// Ends writing `id` however the handler leaves.
 struct Writing(String);
 
@@ -1041,29 +1081,7 @@ pub async fn append(
     }
     app.store.delete(FOOTAGE, &u.id).await;
     closed(&u.id);
-    // The take's folder counts toward the allowance from now on.
-    if let Some(dir) = place
-        .parent()
-        .and_then(|d| d.strip_prefix(&videos).ok())
-        .map(|d| d.to_string_lossy().into_owned())
-    {
-        take_dirs(&app, &videos).await;
-        let kept = app
-            .store
-            .update(TAKES, "all", |t: Option<Takes>| {
-                let mut t = t.unwrap_or_default();
-                if !t.dirs.contains(&dir) {
-                    t.dirs.push(dir);
-                    t.dirs.sort();
-                }
-                t
-            })
-            .await;
-        if let Err(e) = kept {
-            tracing::warn!("footage: recording the take: {e:#}");
-        }
-    }
-    USED.lock().unwrap().remove(&videos);
+    counted(&app, &videos, &place).await;
     // A film among them (not a take's packed mosaic or its sidecars) joins the video library at once, as a folder
     // opened reads its films, so a device asking for it by its key finds it.
     #[cfg(feature = "video")]
@@ -1191,6 +1209,331 @@ pub async fn capabilities(app: &App) -> serde_json::Value {
     }
 }
 
+// ---------- a film or a picture imported from a browser (module `video-editor`, the timeline page's Import from Files)
+
+/// `POST /api/video/imports?name=…&day=…`: what a browser imports.
+#[cfg(feature = "video-editor")]
+#[derive(Deserialize)]
+pub struct ImportQuery {
+    /// The file's own name, as the browser has it; made one this server keeps (`kept_name`).
+    pub name: String,
+    /// The day it was taken, `yyyy-mm-dd` (the browser reads the file's date); today where absent.
+    #[serde(default)]
+    pub day: Option<String>,
+}
+
+/// A browser's file name as a name a file may have here (`segment`): what isn't a letter, a digit, `.`, `_` or `-`
+/// made a `-`, runs of them one, none before its extension, no dot or dash in front, at most 100 bytes, its extension
+/// kept.
+#[cfg(feature = "video-editor")]
+fn kept_name(name: &str) -> Option<String> {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let mut out = String::new();
+    for c in base.chars() {
+        let c = if c.is_ascii_alphanumeric() || "._-".contains(c) {
+            c
+        } else {
+            '-'
+        };
+        if c == '-' && out.ends_with('-') {
+            continue;
+        }
+        out.push(c);
+    }
+    let mut out = out.trim_start_matches(['.', '-']).replace("-.", ".");
+    if out.len() > 100 {
+        let ext = out
+            .rsplit_once('.')
+            .map(|(_, e)| format!(".{e}"))
+            .filter(|e| e.len() <= 10)
+            .unwrap_or_default();
+        out = format!("{}{ext}", &out[..100 - ext.len()]);
+    }
+    segment(&out).then_some(out)
+}
+
+/// An import arriving: its part file, counted among the uploads under way until it is filed or thrown away.
+#[cfg(feature = "video-editor")]
+struct Arriving {
+    id: String,
+    part: PathBuf,
+}
+
+#[cfg(feature = "video-editor")]
+impl Drop for Arriving {
+    fn drop(&mut self) {
+        closed(&self.id);
+        let _ = std::fs::remove_file(&self.part);
+    }
+}
+
+/// `POST /api/video/imports?name=&day=`, the file as the body (its size in `Content-Length`): a film or a picture
+/// from the browser, filed as the phone's imports are (take `imported`, under the day it was taken, by its own name),
+/// or sent to the person's Immich where footage goes there. Streamed to disk as it arrives, never held whole. Refused
+/// with a sentence: a file this server can't read (`415`), one past `[devices] footage_limit` (`413`), one there is no
+/// room for, the allowance and `[devices] videos_reserve` counted (`507`), a name already filed that day (`409`).
+/// Answers `201` with `{ key, kind: "video" | "picture", name, day, path }` (`path` where it was filed here; `immich`
+/// the asset where it was sent there, a film found by its key once Immich has read it).
+#[cfg(feature = "video-editor")]
+pub async fn import(
+    State(app): State<Arc<App>>,
+    Query(q): Query<ImportQuery>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let Some(videos) = videos(&app).map(FsPath::to_path_buf) else {
+        return no_videos();
+    };
+    let Some(name) = kept_name(&q.name) else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "The file has no name this server can keep: rename it and import it again.",
+        );
+    };
+    let film = tonality_video::library::is_film(&name);
+    if !film && !is_picture(FsPath::new(&name)) {
+        return refuse(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            &format!(
+                "{name} is neither a film nor a picture this server reads: import a film (.mov, .mp4, .m4v, .mts, \
+                 .m2ts, .mkv) or a picture (JPEG, HEIC, PNG, TIFF, WebP or a RAW)."
+            ),
+        );
+    }
+    let day = match q.day {
+        Some(d) if day_ok(&d) => d,
+        Some(_) => {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                "The day isn't a date (yyyy-mm-dd).",
+            );
+        }
+        None => tonality_xmp::utc_now()[..10].to_string(),
+    };
+    let Some(size) = headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+    else {
+        return refuse(
+            StatusCode::LENGTH_REQUIRED,
+            "The file's size wasn't said (Content-Length): import it again.",
+        );
+    };
+    let limit = app.config.devices.footage_limit << 30;
+    if size == 0 || size > limit {
+        return refuse(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            &format!(
+                "A file imported here is at most {} GB ([devices] footage_limit).",
+                app.config.devices.footage_limit
+            ),
+        );
+    }
+    let Some(place) = place(&app.config.devices, &videos, &day, "imported").map(|d| d.join(&name))
+    else {
+        return bad_template();
+    };
+    #[cfg(feature = "immich")]
+    let immich = crate::immich_footage::target(&app).await;
+    #[cfg(not(feature = "immich"))]
+    let immich: Option<()> = None;
+    if immich.is_none() && place.exists() {
+        return refuse(
+            StatusCode::CONFLICT,
+            &format!(
+                "A file named {name} was imported on {day} already: rename this one and import it again, or use the \
+                 one there."
+            ),
+        );
+    }
+    sweep(&app, &videos).await;
+    let id = format!("import-{}", crate::store::random_hex(8));
+    let part = videos.join(INCOMING).join(format!("{id}.import"));
+    {
+        let _admitting = ADMITTING.lock().await;
+        let left = space(&app)
+            .await
+            .map_or(0, |s| s.left)
+            .saturating_sub(still_to_come(&id));
+        if size > left {
+            return refuse(
+                StatusCode::INSUFFICIENT_STORAGE,
+                &format!(
+                    "There isn't room for {name} here: it needs {}, and {} is left for footage. Free some, or raise \
+                     the allowance (Settings → Devices).",
+                    gb(size),
+                    gb(left)
+                ),
+            );
+        }
+        if let Err(e) = std::fs::create_dir_all(videos.join(INCOMING))
+            .and_then(|_| std::fs::File::create(&part).map(drop))
+        {
+            tracing::warn!("footage: making {}: {e}", part.display());
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "The videos folder cannot be written to.",
+            );
+        }
+        OPEN.lock()
+            .unwrap()
+            .insert(id.clone(), (part.clone(), size));
+    }
+    let arriving = Arriving {
+        id: id.clone(),
+        part: part.clone(),
+    };
+    // Streamed to the part file as it arrives.
+    let mut file = match tokio::fs::OpenOptions::new().append(true).open(&part).await {
+        Ok(f) => f,
+        Err(e) => {
+            tracing::warn!("footage: opening {}: {e}", part.display());
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "The videos folder cannot be written to.",
+            );
+        }
+    };
+    let mut written = 0u64;
+    let mut stream = body.into_data_stream();
+    while let Some(chunk) = stream.next().await {
+        let Ok(bytes) = chunk else {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                "The file was cut short on its way: import it again.",
+            );
+        };
+        written += bytes.len() as u64;
+        if written > size {
+            return refuse(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "More than the file's size was sent.",
+            );
+        }
+        if let Err(e) = file.write_all(&bytes).await {
+            tracing::warn!("footage: writing {}: {e}", part.display());
+            return refuse(
+                StatusCode::INSUFFICIENT_STORAGE,
+                "The videos folder could not take the file.",
+            );
+        }
+    }
+    if let Err(e) = file.flush().await {
+        tracing::warn!("footage: writing {}: {e}", part.display());
+    }
+    drop(file);
+    if written < size {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "The file was cut short on its way: import it again.",
+        );
+    }
+    let kind = if film { "video" } else { "picture" };
+    // Footage in Immich: sent there under its own name, as the phone's imports are; a film is read where Immich files
+    // it once it has (its key finds it then).
+    #[cfg(feature = "immich")]
+    if let Some((immich, person)) = immich {
+        let captured = format!("{day}T12:00:00.000Z");
+        return match crate::immich_footage::send(
+            &app, &immich, &person, &part, &name, &captured, None,
+        )
+        .await
+        {
+            Ok((key, asset, _)) => {
+                drop(arriving);
+                if film {
+                    let (app2, key2) = (app.clone(), key.clone());
+                    crate::person::spawn(async move {
+                        crate::immich_footage::settle(&app2, &key2, Duration::from_secs(600)).await;
+                    });
+                }
+                tracing::info!(
+                    "footage: {name} imported from a browser, sent to Immich as {asset}"
+                );
+                (
+                    StatusCode::CREATED,
+                    Json(json!({ "key": key, "kind": kind, "name": name, "day": day, "immich": asset })),
+                )
+                    .into_response()
+            }
+            Err(e) => {
+                tracing::warn!("footage: sending {name} to Immich: {e:#}");
+                refuse(
+                    StatusCode::BAD_GATEWAY,
+                    &format!("{name} arrived but Immich didn't take it: {e:#}"),
+                )
+            }
+        };
+    }
+    // Filed here: the name checked again, another import of it having come meanwhile.
+    let filed = place
+        .parent()
+        .map(std::fs::create_dir_all)
+        .unwrap_or(Ok(()))
+        .and_then(|_| {
+            if place.exists() {
+                Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
+            } else {
+                std::fs::rename(&part, &place)
+            }
+        });
+    match filed {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return refuse(
+                StatusCode::CONFLICT,
+                &format!(
+                    "A file named {name} was imported on {day} already: rename this one and import it again."
+                ),
+            );
+        }
+        Err(e) => {
+            tracing::warn!("footage: filing {}: {e}", place.display());
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "The file arrived but could not be filed.",
+            );
+        }
+        Ok(()) => {}
+    }
+    drop(arriving);
+    counted(&app, &videos, &place).await;
+    let key = if film {
+        crate::video::clips_of(&app, vec![place.clone()])
+            .await
+            .into_iter()
+            .next()
+            .map(|(_, c)| c.key)
+    } else {
+        know_picture(&app, &place).await;
+        let at = place.clone();
+        tokio::task::spawn_blocking(move || tonality_video::media::key(&at))
+            .await
+            .ok()
+            .and_then(Result::ok)
+    };
+    let Some(key) = key else {
+        let _ = std::fs::remove_file(&place);
+        return refuse(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &format!(
+                "{name} arrived but couldn't be read as a {}: it wasn't kept.",
+                if film { "film" } else { "picture" }
+            ),
+        );
+    };
+    let path = place
+        .strip_prefix(&videos)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    tracing::info!("footage: {path} imported from a browser ({size} bytes)");
+    (
+        StatusCode::CREATED,
+        Json(json!({ "key": key, "kind": kind, "name": name, "day": day, "path": path })),
+    )
+        .into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1268,5 +1611,169 @@ mod tests {
             u.relative(&c),
             "2026/12.December/2026-12-12/run-1/take-01/mosaic.mov"
         );
+    }
+
+    /// A browser's file names, kept as names a file may have here.
+    #[cfg(feature = "video-editor")]
+    #[test]
+    fn a_browsers_name_is_kept_plainly() {
+        assert_eq!(
+            kept_name("My film (1).mp4").as_deref(),
+            Some("My-film-1.mp4")
+        );
+        assert_eq!(
+            kept_name("Été à Paris.HEIC").as_deref(),
+            Some("t-Paris.HEIC")
+        );
+        assert_eq!(
+            kept_name("../../.hidden.jpg").as_deref(),
+            Some("hidden.jpg")
+        );
+        assert_eq!(
+            kept_name("C:\\pics\\IMG_3129.DNG").as_deref(),
+            Some("IMG_3129.DNG")
+        );
+        assert_eq!(kept_name("..."), None);
+        let long = format!("{}.mov", "a".repeat(300));
+        let kept = kept_name(&long).unwrap();
+        assert!(kept.len() == 100 && kept.ends_with(".mov"));
+    }
+
+    /// A browser's imports (`import`): a film filed as the phone's imports are and known by its key at once; a
+    /// picture known by its key; a type this server can't read, a file there is no room for and a name already filed
+    /// that day refused, each with a sentence, nothing left behind.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_browser_imports_a_film_or_a_picture() {
+        use axum::{Router, http::Request, routing::post};
+        use tower::ServiceExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let videos = tmp.path().join("videos");
+        std::fs::create_dir_all(&videos).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        let app = App::new(config.clone()).unwrap();
+        let r = Router::new()
+            .route("/i", post(import))
+            .with_state(app.clone());
+        async fn send(r: &Router, query: &str, bytes: Vec<u8>) -> (StatusCode, String) {
+            let req = Request::builder()
+                .method("POST")
+                .uri(format!("/i?{query}"))
+                .header("content-length", bytes.len())
+                .body(Body::from(bytes))
+                .unwrap();
+            let resp = r.clone().oneshot(req).await.unwrap();
+            let status = resp.status();
+            let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (status, String::from_utf8_lossy(&body).into_owned())
+        }
+        let incoming_empty = || {
+            std::fs::read_dir(videos.join(INCOMING))
+                .map(|d| d.count() == 0)
+                .unwrap_or(true)
+        };
+        let day = videos.join("2026/2026-12-16/imported");
+
+        // A picture: filed under the day it was taken, by its own name, and known by its key.
+        let picture: Vec<u8> = (0..40_000u32).map(|i| (i * 13 % 251) as u8).collect();
+        let (s, body) = send(
+            &r,
+            "name=Trees%20by%20the%20road.jpg&day=2026-12-16",
+            picture.clone(),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED, "{body}");
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            (v["kind"].as_str(), v["name"].as_str()),
+            (Some("picture"), Some("Trees-by-the-road.jpg"))
+        );
+        assert_eq!(v["path"], "2026/2026-12-16/imported/Trees-by-the-road.jpg");
+        assert_eq!(
+            std::fs::read(day.join("Trees-by-the-road.jpg")).unwrap(),
+            picture
+        );
+        let key = v["key"].as_str().unwrap();
+        assert_eq!(
+            key,
+            tonality_video::media::key(&day.join("Trees-by-the-road.jpg")).unwrap()
+        );
+        assert_eq!(
+            picture_of(&app, key).await,
+            Some(day.join("Trees-by-the-road.jpg"))
+        );
+        assert!(incoming_empty(), "nothing left waiting");
+
+        // The same name that day again: refused, the first kept as it was.
+        let (s, body) = send(
+            &r,
+            "name=Trees%20by%20the%20road.jpg&day=2026-12-16",
+            vec![1; 1000],
+        )
+        .await;
+        assert_eq!(s, StatusCode::CONFLICT, "{body}");
+        assert!(body.contains("imported on 2026-12-16 already"), "{body}");
+        assert_eq!(
+            std::fs::read(day.join("Trees-by-the-road.jpg")).unwrap(),
+            picture
+        );
+
+        // A type this server can't read.
+        let (s, body) = send(&r, "name=notes.txt&day=2026-12-16", vec![1; 10]).await;
+        assert_eq!(s, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{body}");
+        assert!(body.contains("neither a film nor a picture"), "{body}");
+        assert!(!day.join("notes.txt").exists());
+
+        // No room: the videos folder's reserve is more than the disk has.
+        let mut full = config.clone();
+        full.devices.videos_reserve = 1 << 30;
+        let crowded = Router::new()
+            .route("/i", post(import))
+            .with_state(App::new(full).unwrap());
+        let (s, body) = send(&crowded, "name=road.jpg&day=2026-12-16", vec![1; 1000]).await;
+        assert_eq!(s, StatusCode::INSUFFICIENT_STORAGE, "{body}");
+        assert!(body.contains("There isn't room for road.jpg"), "{body}");
+        assert!(!day.join("road.jpg").exists() && incoming_empty());
+
+        // A film: filed, and a clip of the library at once.
+        let film = tmp.path().join("made.mp4");
+        let made = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-y", "-f", "lavfi"])
+            .args(["-i", "testsrc2=size=160x90:rate=10:duration=1"])
+            .args(["-c:v", "libsvtav1", "-preset", "12"])
+            .arg(&film)
+            .status();
+        if !made.is_ok_and(|s| s.success()) {
+            return eprintln!("skipping the film: no ffmpeg with SVT-AV1");
+        }
+        let bytes = std::fs::read(&film).unwrap();
+        let (s, body) = send(&r, "name=walk.mp4&day=2026-12-16", bytes.clone()).await;
+        assert_eq!(s, StatusCode::CREATED, "{body}");
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["kind"], "video");
+        assert_eq!(
+            v["key"].as_str().unwrap(),
+            tonality_video::media::key(&film).unwrap()
+        );
+        assert_eq!(std::fs::read(day.join("walk.mp4")).unwrap(), bytes);
+        assert!(
+            crate::video::clip_for(&app, v["key"].as_str().unwrap())
+                .await
+                .is_some(),
+            "known at once"
+        );
+        // Counted among the phone's footage: its day's folder is a take of the allowance.
+        let takes = app.store.get::<Takes>(TAKES, "all").await.unwrap();
+        assert!(takes.dirs.contains(&"2026/2026-12-16/imported".to_string()));
+    }
+
+    #[cfg(feature = "video-editor")]
+    async fn picture_of(app: &Arc<App>, key: &str) -> Option<PathBuf> {
+        picture(app, key).await
     }
 }

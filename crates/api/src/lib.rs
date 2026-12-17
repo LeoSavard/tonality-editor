@@ -607,6 +607,12 @@ async fn capabilities(State(app): State<Arc<App>>) -> Response {
         Ok(worker) => {
             let mut out = with_modules(worker, MODULES);
             out["photos"] = serde_json::json!(app.has_photo_folders());
+            // Whether a browser may import films and pictures here (`/api/video/imports`): a videos folder to file
+            // them in.
+            #[cfg(all(feature = "devices", feature = "video-editor"))]
+            {
+                out["videoImports"] = serde_json::json!(app.config.devices.videos.is_some());
+            }
             Json(out).into_response()
         }
         Err(e) => (
@@ -1373,6 +1379,7 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
     // Timelines (module `video-editor`).
     #[cfg(feature = "video-editor")]
     let api = api
+        .route("/api/video/clips/{key}/peaks", get(video::peaks::peaks))
         .route(
             "/api/video/timelines",
             get(video::timelines::list).post(video::timelines::create),
@@ -1388,8 +1395,20 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             axum::routing::post(video::timelines::export),
         )
         .route(
+            "/api/video/pictures/{key}/preview",
+            get(video::timelines::picture_preview),
+        )
+        .route(
             "/api/video/timelines/{id}/history",
             get(video::timelines::history),
+        )
+        .route(
+            "/api/video/timelines/{id}/exports",
+            get(video::timelines::exports),
+        )
+        .route(
+            "/api/video/timelines/{id}/exports/{job}/file",
+            get(video::timelines::export_file),
         )
         .route(
             "/api/video/timelines/{id}/history/checkout",
@@ -1407,6 +1426,13 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             "/api/video/timelines/{id}/history/{node}/after",
             axum::routing::delete(video::timelines::delete_after),
         );
+    // A film or a picture imported from a browser (the timeline page's Import from Files), filed as the phone's imports
+    // are: in the videos folder (module `devices`), streamed to disk.
+    #[cfg(all(feature = "devices", feature = "video-editor"))]
+    let api = api.route(
+        "/api/video/imports",
+        axum::routing::post(footage::import).layer(axum::extract::DefaultBodyLimit::disable()),
+    );
     // Steadying (module `video-steady`).
     #[cfg(feature = "video-steady")]
     let api = api.route(
@@ -1652,6 +1678,14 @@ fn device_library() -> Router<Arc<App>> {
         .route(
             &format!("{AT}/video/timelines/{{id}}/export"),
             post(video::timelines::export_for_device),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/exports"),
+            get(video::timelines::exports),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/exports/{{job}}/file"),
+            get(video::timelines::export_file),
         )
         // The event stream: the person's timelines changed elsewhere, as Server-Sent Events (docs/DEVICES.md).
         .route(&format!("{AT}/events"), get(events::device));

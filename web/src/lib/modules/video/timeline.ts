@@ -112,3 +112,61 @@ export function changes(on: (e: Changed | null) => void): () => void {
 	source.addEventListener('reset', () => on(null));
 	return () => source.close();
 }
+
+/** An export of a timeline, kept with its versions (`tonality_api::video::versions::Export`): the version it was made
+ *  from (`node`), when, the codec, the frame and length, the film's name; and where it stands: being made
+ *  (`progress`), ready (`download`, the film by ranges), failed (`message`) or gone from the server. */
+export type Exported = {
+	id: string;
+	node: string;
+	created: number;
+	codec: string;
+	width: number;
+	height: number;
+	fps: number;
+	duration: number;
+	file: string;
+	state: 'exporting' | 'ready' | 'failed' | 'gone';
+	download?: string;
+	bytes?: number;
+	progress?: number;
+	message?: string;
+};
+
+/** The timeline's exports, the newest first, as every device sees them. */
+export async function exportsOf(id: string): Promise<Exported[]> {
+	return (await (await api(`/api/video/timelines/${id}/exports`)).json()).exports;
+}
+
+/** What a browser's import became (`tonality_api::footage::import`): a clip or a picture of this server, by its key. */
+export type Imported = { key: string; kind: 'video' | 'picture'; name: string; day: string; path?: string; immich?: string };
+
+/** A film or a picture from this computer imported into the server's videos folder, filed as the phone's imports are
+ *  (the day it was taken read from the file's date), `onprogress` told the share sent. Refused with the server's
+ *  sentence. */
+export function importFile(file: File, onprogress: (share: number) => void): Promise<Imported> {
+	const d = new Date(file.lastModified || Date.now());
+	const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+	const q = new URLSearchParams({ name: file.name, day });
+	return new Promise((resolve, reject) => {
+		const x = new XMLHttpRequest();
+		x.open('POST', `/api/video/imports?${q}`);
+		x.upload.onprogress = (e) => e.lengthComputable && onprogress(e.loaded / e.total);
+		x.onload = () => {
+			if (x.status >= 200 && x.status < 300) resolve(JSON.parse(x.responseText));
+			else reject(new Error(x.responseText || `The server refused ${file.name} (${x.status}).`));
+		};
+		x.onerror = () => reject(new Error(`${file.name} couldn't be sent: the connection to the server was lost.`));
+		x.send(file);
+	});
+}
+
+/** Whether this server takes films and pictures from the browser (`/api/capabilities`' `videoImports`). */
+export async function importsOffered(): Promise<boolean> {
+	try {
+		const r = await fetch('/api/capabilities');
+		return r.ok && !!(await r.json()).videoImports;
+	} catch {
+		return false;
+	}
+}

@@ -28,9 +28,9 @@ export function placed(t: Transform | undefined) {
 	return { x: t?.x ?? 0, y: t?.y ?? 0, scale: t?.scale ?? 1, rotation: t?.rotation ?? 0, crop: { left: side(c.left), top: side(c.top), right: side(c.right), bottom: side(c.bottom) } };
 }
 
-/** A clip's sound laid on the timeline on its own (`tonality_video::timeline::SeparatedSound`): kept here as the phone
- *  writes it; the page doesn't show or change it yet. `id` as an item's. */
-export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: number; at_s: number; speed?: number; fade_in?: number; fade_out?: number };
+/** A clip's sound laid on the timeline on its own (`tonality_video::timeline::SeparatedSound`), as the phone writes it:
+ *  trimmed, moved and removed on the page's tracks (`cut/model.ts`). `id` as an item's; `from` its clip's. */
+export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: number; at_s: number; speed?: number; fade_in?: number; fade_out?: number; from?: Record<string, unknown> };
 
 /** A video or a picture over the storyline (`tonality_video::overlay`, the phone's `Cut/Overlay.swift`): from `at_s`
  *  on the timeline for its length, a video cut by `in_s`/`out_s`, a picture shown for `out_s`; on `lane` (0 just above
@@ -55,13 +55,14 @@ export function newId(): string {
 	return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** `t` with an id on every item and sound (a timeline saved before ids were kept has none); `t` itself where all
- *  have one. */
+/** `t` with an id on every item, sound and overlay (a timeline saved before ids were kept has none); `t` itself where
+ *  all have one. */
 export function withIds(t: Timeline): Timeline {
-	const lacking = t.items.some((it) => !it.id) || (t.audio ?? []).some((s) => !s.id);
+	const lacking = t.items.some((it) => !it.id) || (t.audio ?? []).some((s) => !s.id) || (t.overlays ?? []).some((o) => !o.id);
 	if (!lacking) return t;
 	const audio = t.audio?.map((s) => (s.id ? s : { ...s, id: newId() }));
-	return { ...t, items: t.items.map((it) => (it.id ? it : { ...it, id: newId() })), ...(audio ? { audio } : {}) };
+	const overlays = t.overlays?.map((o) => (o.id ? o : { ...o, id: newId() }));
+	return { ...t, items: t.items.map((it) => (it.id ? it : { ...it, id: newId() })), ...(audio ? { audio } : {}), ...(overlays ? { overlays } : {}) };
 }
 
 export const fps = (t: Timeline) => t.fps_num / Math.max(t.fps_den, 1);
@@ -142,11 +143,12 @@ export function removeAt(t: Timeline, index: number): Timeline {
 	return { ...t, items: t.items.filter((_, i) => i !== index) };
 }
 
-/** An item's in and out set, kept in the clip and at least a frame apart (the phone's `trim`). */
+/** An item's in and out set, kept in the clip and at least a frame of the timeline apart (the phone's `trim`: a frame
+ *  at its speed, in the clip's seconds). */
 export function trim(t: Timeline, index: number, cut: { in_s?: number; out_s?: number }, clipDuration: number): Timeline {
 	if (index < 0 || index >= t.items.length) return t;
-	const f = frame(t);
 	const it = { ...t.items[index] };
+	const f = frame(t) * speedOf(it);
 	if (cut.in_s !== undefined) it.in_s = Math.min(Math.max(0, cut.in_s), it.out_s - f);
 	if (cut.out_s !== undefined) it.out_s = Math.max(Math.min(clipDuration, cut.out_s), it.in_s + f);
 	it.in_s = Math.max(0, Math.min(it.in_s, clipDuration - f));
