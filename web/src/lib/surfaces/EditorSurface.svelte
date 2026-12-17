@@ -18,13 +18,16 @@ canvas for the editor's whole life, so turning a phone moves the chrome around i
 	import { settings } from '$lib/settings';
 
 	let { ed }: { ed: Editor } = $props();
-	// The hand holding the phone (Settings → Hand): on its side, the tools and their strip are on that side, as the
-	// iPhone app has them.
+	// The hand (Settings → Hand): the tools are on its side, on a phone on its side (the column and the strip, as the
+	// iPhone app has them) and on a tablet or a desktop (the panel) alike, so every layout is the same way round.
+	// Upright, the sheet is under the photo, and only its scrolling strip changes side.
 	let left = $state(false);
 	settings().then((s) => (left = s.handedness === 'left'));
 	const grid = $derived(
 		ed.layout === 'desktop'
-			? 'grid-cols-[1fr_auto] grid-rows-[1fr] [grid-template-areas:"photo_side"]'
+			? left
+				? 'grid-cols-[auto_1fr] grid-rows-[1fr] [grid-template-areas:"side_photo"]'
+				: 'grid-cols-[1fr_auto] grid-rows-[1fr] [grid-template-areas:"photo_side"]'
 			: ed.layout === 'landscape'
 				? left
 					? 'grid-cols-[auto_17rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] [grid-template-areas:"strip_side_photo"]'
@@ -59,7 +62,7 @@ canvas for the editor's whole life, so turning a phone moves the chrome around i
 	</main>
 	{#if ed.edit && ed.meta}
 		{#if ed.layout === 'desktop'}
-			{#if !ed.toolsHidden}<div class="flex min-h-0 [grid-area:side]"><SidePanel {ed} /></div>{/if}
+			{#if !ed.toolsHidden}<div class="flex min-h-0 [grid-area:side]"><SidePanel {ed} {left} /></div>{/if}
 		{:else if ed.layout === 'landscape'}
 			<div class="flex min-h-0 flex-col [grid-area:side]">
 				<ToolSheet {ed} side>

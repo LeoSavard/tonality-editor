@@ -60,6 +60,11 @@ owner's call, and until then neither side changes to match the other.
   `ContentView.swift`, `edgeShade`. This is agreed in intent; the two draw it a little differently.
 - **Design for the worst case:** a hot phone on its charger, with the screen on, recording long takes. ios:
   ONE-APP.md.
+- **The hand** (Settings → Hand; the owner, 2026-12-16): the tools are on the hand's side in every layout, so each
+  is the same way round. A phone upright: the sheet's 40 px scrolling strip on that side; on its side: the tool column
+  and its strip at that edge; a tablet or a computer: the panel on that side, its inner edge the one dragged. The
+  choice reads Left-handed, then Right-handed, as they sit. ios: `ContentView.swift` (`editor`); web:
+  `surfaces/EditorSurface.svelte`.
 - **A tool panel takes the sheet's full width** (the owner, 2026-12-16). With no LUT chosen, the LUT panel explains
   what a LUT is. ios: `LutPanel.swift`.
 

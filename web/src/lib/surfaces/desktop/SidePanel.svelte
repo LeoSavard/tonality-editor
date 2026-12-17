@@ -3,7 +3,8 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 The desktop's panel beside the photo: the photo's name and whether it is saved, undo, redo and export, and every tool in
 the groups' order. Two levels (the owner's call, 2026-11-19): a group is a menu with a clear title and what it holds
 under it, and folds when clicked; its tools are submenus, indented under it, each folding on its own. Which are open is
-remembered per device, and so is the panel's width, which its left edge drags (the arrow keys move it too). The
+remembered per device, and so is the panel's width, which its inner edge drags, the arrow keys too (its left edge, or its right where Settings →
+Hand puts it on the left). The
 histogram, Measure and the viewing aids are a fixed block under the header, as the original build has them: the tools
 scroll beneath it, so no open tool pushes them out of reach. -->
 <script lang="ts">
@@ -26,7 +27,8 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	import { page } from '$app/state';
 	import { backHref, backLabel } from '$lib/editor/back';
 
-	let { ed }: { ed: Editor } = $props();
+	/** `left`: the panel is at the screen's left (Settings → Hand), its inner edge, the one dragged, its right. */
+	let { ed, left = false }: { ed: Editor; left?: boolean } = $props();
 
 	// ---------- the groups that are open, remembered per device
 	const GROUPS_KEY = 'tonality.openGroups';
@@ -51,7 +53,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		}
 	}
 
-	// ---------- the panel's width, dragged by its left edge
+	// ---------- the panel's width, dragged by its inner edge
 	const WIDTH_KEY = 'tonality.panelWidth';
 	const MIN = 280;
 	const max = () => Math.max(MIN, Math.min(720, Math.round(innerWidth * 0.6)));
@@ -81,7 +83,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	}
 	function move(e: PointerEvent) {
 		if (!dragging) return;
-		width = Math.min(max(), Math.max(MIN, innerWidth - e.clientX));
+		width = Math.min(max(), Math.max(MIN, left ? e.clientX : innerWidth - e.clientX));
 	}
 	function up() {
 		if (!dragging) return;
@@ -90,8 +92,9 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	}
 	function key(e: KeyboardEvent) {
 		const step = e.shiftKey ? 64 : 16;
-		if (e.key === 'ArrowLeft') width = Math.min(max(), shown + step);
-		else if (e.key === 'ArrowRight') width = Math.max(MIN, shown - step);
+		// The arrow towards the photo widens the panel, whichever side it is on.
+		if (e.key === (left ? 'ArrowRight' : 'ArrowLeft')) width = Math.min(max(), shown + step);
+		else if (e.key === (left ? 'ArrowLeft' : 'ArrowRight')) width = Math.max(MIN, shown - step);
 		else if (e.key === 'Home') width = 320;
 		else return;
 		e.preventDefault();
@@ -124,11 +127,12 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 {/snippet}
 
 <aside class="relative flex min-h-0 shrink-0 flex-col bg-panel" style="width: {shown}px" aria-label="Editing tools">
-	<!-- The left edge: drag it, or focus it and use the arrow keys, to make the panel wider or narrower. -->
+	<!-- The inner edge (the left, or the right where the panel is on the left): drag it, or focus it and use the arrow
+	     keys, to make the panel wider or narrower. -->
 	<!-- WAI-ARIA's window splitter: a focusable separator with a value is a widget, which Svelte's check doesn't know. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 	<div
-		class="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none outline-none hover:bg-line focus-visible:bg-fg/40 {dragging ? 'bg-fg/40' : ''}"
+		class="absolute inset-y-0 {left ? '-right-1' : '-left-1'} z-10 w-2 cursor-col-resize touch-none outline-none hover:bg-line focus-visible:bg-fg/40 {dragging ? 'bg-fg/40' : ''}"
 		role="separator"
 		aria-orientation="vertical"
 		aria-label="Width of the tools panel: drag, or use the arrow keys"
