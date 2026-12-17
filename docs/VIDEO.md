@@ -165,7 +165,8 @@ sides (dev/release-check, profile `video`).
 Module `video-editor` (step 6). A timeline is Tonalité NLE's project as its prototype kept it (tonality-nle's
 `crates/nle/src/project.rs`, whose only history is the prototype's commit, already in this repository's) and as the
 phone reads and writes it (`Cut/Project.swift`): `id`, `name`, `width`, `height`, `fps_num`, `fps_den`, `items` (each
-its own `id` (see "A timeline's history"), `key`, `in_s`, `out_s`, and `grade` where the phone gave the item one),
+its own `id` (see "A timeline's history"), `key`, `in_s`, `out_s`, `grade` where the phone gave the item one, and
+`speed`, `fade_in` and `fade_out` where it set them: "Speed and fades" below),
 `updated`, snake case, so a project moves between the phone and the server as it is. Its checks are the prototype's (`Timeline::validate`).
 
 Each item is its clip used with the clip's own edit (angle, sound, grade, crop and straighten), cut by the item's in
@@ -457,6 +458,83 @@ the footage's decode and scaling on the CPU take most of the time (a release bui
   `a_clip_of_a_take_here_is_pending_and_developed_for_its_export` (a pending video overlay sent with the film
   developed here; a picture missing and refused), and `video-timeline-smoke.mjs` (the phone's project exported with an
   overlay, a picture not brought in refused).
+
+**Speed and fades** (the owner, 2026-12-17: a clip's own speed, and fades), as the phone writes them
+(`Cut/Project.swift`) and plays and renders them (`StorylineComposition.swift`, `VideoGrade.swift`):
+- **The format.** Each optional, left out at its default, kept among the entry's own fields (`other`) and written back
+  as it came, so a timeline without them is written as before, byte for byte:
+  - an item's `speed` (0.1 to 16, 1 where left out), `fade_in` and `fade_out` (seconds of the timeline, 0 where left
+    out);
+  - a separated sound's `speed`, `fade_in` and `fade_out`: the phone copies its clip's when it separates it;
+  - an overlay's (a video's, a picture's or a title's) `fade_in` and `fade_out`.
+
+  ```json
+  "items": [{ "id": "<uuid>", "key": "<clip key>", "in_s": 0, "out_s": 4, "speed": 2, "fade_in": 1 }],
+  "audio": [{ "id": "<uuid>", "key": "<clip key>", "in_s": 4, "out_s": 10, "at_s": 2, "speed": 2, "fade_out": 0.5 }],
+  "overlays": [{ "id": "<uuid>", "kind": "title", "key": "title", "in_s": 0, "out_s": 3, "at_s": 1, "fade_in": 0.25 }]
+  ```
+
+  Read as the phone reads them (`Item::speed`, `Item::fades`, `SeparatedSound::speed` and `fades`,
+  `Overlay::fades`): a speed kept to 0.1…16, a fade not below 0, a value that isn't a number its default.
+- **Speed.** The cut (`in_s` to `out_s`, seconds of the clip) plays at that rate: its length on the timeline is
+  (`out_s` − `in_s`) / `speed` (`Item::duration`; `Item::cut` is the clip's seconds). Every length on the timeline
+  takes it: an item's frames (`Timeline::frames_of`), the timeline's duration, where each item starts
+  (`Timeline::starts`), a separated sound's length and where it is cut, and so the overlays cut at the storyline's
+  end. A cut and its checks stay in the clip's own seconds (`Timeline::validate`, and a pending clip's cut fitted to
+  the film developed here, `pending.rs`'s `fit`, which needs no change). The clip's time at `t` seconds of the
+  timeline is `in_s` + (`t` − start) × `speed`, where its steadying is read too (the phone's `Layer`).
+- **Fades.** Over `fade_in` from its start and `fade_out` to its end, the entry is multiplied by k = min(1,
+  t / `fade_in`, (length − t) / `fade_out`), linear in the timeline's time (`Fades::at`, the phone's `faded`). The two
+  are kept within the length first (`Fades::within`, the phone's `keepFades`: each at most the length, both scaled
+  down alike where they add up to more). The phone keeps them so when they are set; the export keeps them so too, for
+  a timeline trimmed shorter since. A storyline clip fades from and to black, an overlay or a title in its opacity,
+  a sound in its level, from silence to its clip's level and back. An overlay's and a separated sound's length is
+  what lies over the storyline (cut at its end), as the phone cuts it, so a fade out ends there.
+- **How the export does it** (the worker's `timeline.rs`):
+  - *Frames at a speed.* The item's clip is read with its times divided by its speed and conformed to the timeline's
+    rate by ffmpeg's `fps` filter with `round=up` (`FrameReader::open_at_speed`): the film's frame `n` is the clip's
+    frame showing at `in_s` + `n` / fps × `speed`, the nearest at or before that time, as AVFoundation presents a
+    stretched or squeezed range (`scaleTimeRange`). Twice as fast skips every other frame; 1.5 times shows the clip's
+    frames 0, 1, 3, 4, 6, …; half as fast shows each twice. At speed 1 the clip is read exactly as before.
+  - *Sound at a speed.* The item's sound is its clip's seconds for its frames' length at its speed, stretched or
+    squeezed keeping its pitch by ffmpeg's `atempo` (WSOLA), chained so that each step is between 0.5 and 2 (16 is
+    four steps of 2; 0.1 is 0.5, 0.5, 0.5, 0.8) (`timeline::tempo_filters`), then padded and cut to its frames as
+    before. A separated sound likewise, over its length on the timeline. The phone's is AVFoundation's spectral
+    time-pitch; `rubberband` would be closer to it, but the image's ffmpeg is built without it (it is GPL, and the
+    image's ffmpeg is LGPL only: "ffmpeg in the image"), so `atempo` it is; a tone keeps its pitch within a per
+    cent or two.
+  - *A clip's fade.* Each of its frames is laid "source over" black at k (`server/video_over.wgsl`, as an overlay at
+    that opacity: in linear light, the frame times k), as the phone lays the storyline's layer over black at its
+    fade's opacity, before the overlays are laid over it; so an item that fades is placed and kept on the GPU as one
+    under an overlay is. Its first frame is black (k = 0).
+  - *An overlay's fade.* Its opacity times k at that frame (`Layer::covering`, as the phone's `Layer.covering`).
+  - *A sound's fade.* ffmpeg's `afade` in and out, linear (`curve=tri`), over the sound's own time from its start
+    (`Fades::sound_filters`): an item's over its frames, a separated sound's and a video overlay's over what is heard
+    of it.
+  - A timeline without speeds or fades is exported as before, byte for byte: the worker's films of
+    `a_timeline_exports_its_items_in_its_frame`, `a_timeline_places_each_picture_as_its_transform_says`, the overlay,
+    title, picture, transparency, gain-map, RAW and overlay-sound tests hashed alone before and after, the same
+    (2026-12-17); and `sound_without_speed_or_fades_is_made_as_before` holds the sound's ffmpeg arguments to those
+    made before.
+- **History's words**, the phone's (`TimelineHistory.swift`): "Clip 2 at 2×" for each clip played at another speed
+  (a whole number without decimals, any other as Swift writes it: "0.5", "1.25"), after "trimmed"; "Fades" where any
+  clip's, sound's or overlay's fades changed; a sound's length in "Sound moved" is its cut at its speed.
+- `GET /api/device/capabilities` says `video.speed: true` and `video.fades: true` where the export does this (module
+  `video-editor`); the phone exports a timeline with a speed or a fade on the server only then. The api sends an
+  overlay's fades with it to the worker (`fade_in`, `fade_out`, where it has some); an item's and a separated sound's
+  go with the timeline, sent whole.
+- Tests: `timeline`'s `a_clips_speed_sets_its_length_and_its_fades_stay_within_it` (the phone's
+  `aClipsSpeedSetsItsLengthAndCutsStayInItsOwnSeconds`: lengths, starts, a cut and a separated sound in the clip's
+  seconds, fades kept within a length, k through a fade, the fields read and kept as they came),
+  `speeds_and_fades_have_the_phones_words`, `sound_at_its_speed_keeps_its_pitch_and_fades` (440 Hz then 880 Hz at
+  2×, each where it falls and at its pitch by its zero crossings; at 0.5× still 440 Hz; a fade in a quarter of the
+  way at a quarter of the level; a fade out to silence), `sound_without_speed_or_fades_is_made_as_before`; the
+  worker's `a_clip_at_its_speed_skips_or_holds_frames_and_a_fade_starts_from_black` (the phone's
+  `aClipAtTwiceItsSpeedIsHalfAsLongAndAFadeStartsFromBlack`: a clip whose frames say their numbers in white blocks,
+  4 s of it at 2×, 1.5 s at 1.5× and 1 s at 0.5× fading in over a second, 2 + 1 + 2 s frame for frame, each frame the
+  clip's expected one, the fade's first frame black and its end as an unfaded frame, the sound's pitch kept and its
+  fade from silence) and `an_overlay_fades_in_its_opacity` (half way into its fade as the same overlay at half
+  opacity); the api's `a_title_is_sent_to_the_worker_and_not_refused` (an overlay's fades sent, the capabilities).
 
 **A timeline's history** (the owner's decision, 2026-12-15: the same kind of history as a photo's). Each timeline has
 its versions, one record of the store beside it (`video-timeline-versions`, by person and timeline;

@@ -278,8 +278,30 @@ impl FrameReader {
         size: [u32; 2],
         fps: (u32, u32),
     ) -> Result<Self> {
+        Self::open_at_speed(path, c, edit, size, fps, 1.0)
+    }
+
+    /// As `open_at`, the clip played at `speed` (a timeline item's: docs/VIDEO.md, "Speed and fades"): frame `n` is
+    /// the clip's at `in + n / fps × speed` seconds, the frame showing then, the nearest at or before that time, as
+    /// the phone's composition presents a stretched or squeezed cut (twice as fast skips every other frame, half as
+    /// fast shows each twice). The clip's times divided by the speed, then `fps` with `round=up`: a frame lands on
+    /// the first of the film's frames at or after its time, and each film frame shows the last that landed. At 1,
+    /// `open_at` as it always read.
+    pub fn open_at_speed(
+        path: &Path,
+        c: &Clip,
+        edit: &ClipEdit,
+        size: [u32; 2],
+        fps: (u32, u32),
+        speed: f64,
+    ) -> Result<Self> {
         let (num, den) = fps;
+        let stretched = speed != 1.0;
         let mut vf = Vec::new();
+        if stretched {
+            vf.push(format!("setpts=PTS/{speed:.6}"));
+            vf.push(format!("fps={num}/{den}:start_time=0:round=up"));
+        }
         if let Some(t) = edit.turn_filter() {
             vf.push(t.to_string());
         }
@@ -299,11 +321,19 @@ impl FrameReader {
         }
         cmd.arg("-i").arg(path);
         if let Some(out) = edit.out_s {
-            cmd.args(["-t", &format!("{:.6}", (out - edit.in_s).max(0.0))]);
+            // The film's seconds the cut lasts: its clip's at its speed.
+            let length = (out - edit.in_s).max(0.0);
+            let length = if stretched { length / speed } else { length };
+            cmd.args(["-t", &format!("{length:.6}")]);
         }
-        cmd.args(["-map", "0:v:0", "-vf", &vf.join(",")])
-            .args(["-fps_mode", "cfr", "-r", &format!("{num}/{den}")])
-            .args(["-f", "rawvideo", "-pix_fmt", "rgba64le", "pipe:1"]);
+        cmd.args(["-map", "0:v:0", "-vf", &vf.join(",")]);
+        if stretched {
+            // `fps` has made the rate: the frames as it gives them.
+            cmd.args(["-fps_mode", "passthrough"]);
+        } else {
+            cmd.args(["-fps_mode", "cfr", "-r", &format!("{num}/{den}")]);
+        }
+        cmd.args(["-f", "rawvideo", "-pix_fmt", "rgba64le", "pipe:1"]);
         Self::spawn(cmd, size)
     }
 
