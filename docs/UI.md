@@ -177,8 +177,8 @@ owner's call, and until then neither side changes to match the other.
   frame, then scaled, turned and moved by its transform (not fitted to the frame), at its opacity, its white the
   picture's white (HLG reference white). The presets: lower third ("Name\nWhat they do", 0.045, box, bold, leading;
   x −0.22, y 0.3), centred ("Title", 0.1, bold), caption ("Caption", 0.04, box; y 0.38), plain ("Text", 0.06).
-  History's word: "Title changed". The typeface is each side's own sans serif (the system font on the phone, IBM
-  Plex Sans on the web and the server): close, not identical. The web shows titles in its viewer; the server's
+  History's word: "Title changed". The typeface is each side's own sans serif (the system font on the phone, the
+  web's sans serif in a browser, the export's own on the server): close, not identical. The web shows titles in its viewer; the server's
   export draws them once `video.titles` says so. ios: `Cut/Title.swift`, `Export/TitleRenderer.swift`.
 - **A timeline's first version** is the timeline as it was made: settings chosen before its first clip (the name,
   the frame, the rate) go into it, so opening it never brings back a frame chosen against, and opening a version adds
