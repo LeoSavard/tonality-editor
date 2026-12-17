@@ -802,13 +802,78 @@ async fn send_on(app: &Arc<App>, mut u: Upload, videos: PathBuf) -> Sent {
         if let Ok((key, _, _)) = outcome {
             let _ = std::fs::remove_file(&staged);
             SENDING.lock().unwrap().remove(&u.id);
-            // Read where Immich files it, once it has: a device asking for it by its key finds it.
-            crate::immich_footage::settle(&app, &key, Duration::from_secs(600)).await;
+            // Read where Immich files it, once it has: a device asking for it by its key finds it. A picture isn't a
+            // clip: its key finds it through Immich when it is asked for (`picture`).
+            if !is_picture(&staged.with_file_name(&u.name)) {
+                crate::immich_footage::settle(&app, &key, Duration::from_secs(600)).await;
+            }
         } else {
             SENDING.lock().unwrap().remove(&u.id);
         }
     });
     sending
+}
+
+/// The store's kind for pictures brought in and filed here, by their key (`tonality_video::media::key`): where each
+/// is in the videos folder. A picture sent on to Immich is the person's there (`immich_footage::FILMS`).
+#[cfg(feature = "video")]
+const PICTURES: &str = "device-pictures";
+
+/// A picture brought in, filed here, where it is in the videos folder.
+#[cfg(feature = "video")]
+#[derive(Serialize, Deserialize)]
+struct Picture {
+    path: String,
+}
+
+/// Whether a file is a still picture, by its name: what a phone's overlay shows (`tonality_video::overlay`).
+#[cfg(feature = "video")]
+pub(crate) fn is_picture(path: &FsPath) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .is_some_and(|e| {
+            ["jpg", "jpeg", "heic", "heif", "png", "tif", "tiff", "webp"].contains(&e.as_str())
+        })
+}
+
+/// Record a picture filed in the videos folder by its key.
+#[cfg(feature = "video")]
+async fn know_picture(app: &App, filed: &FsPath) {
+    let Some(rel) = videos(app)
+        .and_then(|v| filed.strip_prefix(v).ok())
+        .map(|p| p.to_string_lossy().into_owned())
+    else {
+        return;
+    };
+    let at = filed.to_path_buf();
+    let Ok(Ok(key)) = tokio::task::spawn_blocking(move || tonality_video::media::key(&at)).await
+    else {
+        return;
+    };
+    if let Err(e) = app.store.put(PICTURES, &key, &Picture { path: rel }).await {
+        tracing::warn!("footage: recording the picture {key}: {e:#}");
+    }
+}
+
+/// Where the picture `key` is, if this server has it: filed in the videos folder, or, with footage in Immich, in the
+/// asking person's Immich (read where Immich keeps it).
+#[cfg(feature = "video-editor")]
+pub(crate) async fn picture(app: &Arc<App>, key: &str) -> Option<PathBuf> {
+    if !tonality_video::media::is_key(key) {
+        return None;
+    }
+    if let Some(p) = app.store.get::<Picture>(PICTURES, key).await
+        && let Some(path) = videos(app).map(|v| v.join(&p.path))
+        && path.is_file()
+    {
+        return Some(path);
+    }
+    #[cfg(feature = "immich")]
+    if let Some(path) = crate::immich_footage::path_of(app, key).await {
+        return Some(path);
+    }
+    None
 }
 
 /// Ends writing `id` however the handler leaves.
@@ -1009,6 +1074,9 @@ pub async fn append(
                     .unwrap_or_default();
             if films.contains(&filed) {
                 crate::video::clips_of(&app2, vec![filed]).await;
+            } else if is_picture(&filed) {
+                // A picture brought in (an overlay's): known by its key at once, as a film is.
+                know_picture(&app2, &filed).await;
             }
         });
     }

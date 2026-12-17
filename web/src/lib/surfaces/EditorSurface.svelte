@@ -15,13 +15,20 @@ canvas for the editor's whole life, so turning a phone moves the chrome around i
 	import OnPhoto from './phone/OnPhoto.svelte';
 	import SidePanel from './desktop/SidePanel.svelte';
 	import type { Editor } from '$lib/editor/editor.svelte';
+	import { settings } from '$lib/settings';
 
 	let { ed }: { ed: Editor } = $props();
+	// The hand holding the phone (Settings → Hand): on its side, the tools and their strip are on that side, as the
+	// iPhone app has them.
+	let left = $state(false);
+	settings().then((s) => (left = s.handedness === 'left'));
 	const grid = $derived(
 		ed.layout === 'desktop'
 			? 'grid-cols-[1fr_auto] grid-rows-[1fr] [grid-template-areas:"photo_side"]'
 			: ed.layout === 'landscape'
-				? 'grid-cols-[minmax(0,1fr)_17rem_auto] grid-rows-[minmax(0,1fr)] [grid-template-areas:"photo_side_strip"]'
+				? left
+					? 'grid-cols-[auto_17rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] [grid-template-areas:"strip_side_photo"]'
+					: 'grid-cols-[minmax(0,1fr)_17rem_auto] grid-rows-[minmax(0,1fr)] [grid-template-areas:"photo_side_strip"]'
 				: // minmax(0, …): a row that scrolls (the tool strip, tabs) must not widen the page to its full length.
 					'grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto_auto] [grid-template-areas:"top""photo""side""strip"]'
 	);
@@ -59,7 +66,7 @@ canvas for the editor's whole life, so turning a phone moves the chrome around i
 					{#snippet top()}<TopBar {ed} />{/snippet}
 				</ToolSheet>
 			</div>
-			<div class="flex [grid-area:strip]"><ToolStrip {ed} vertical /></div>
+			<div class="flex [grid-area:strip]"><ToolStrip {ed} vertical {left} /></div>
 		{:else}
 			<div class="flex min-h-0 flex-col [grid-area:side]"><ToolSheet {ed} /></div>
 			<div class="[grid-area:strip]"><ToolStrip {ed} /></div>

@@ -259,6 +259,10 @@ the same token, the same prefix and its limits.
   goes back to the configuration's. It is one allowance for the server, every phone's takes together.
 - **Already there:** a file filed under the same take and name with the same size is answered as done; one of
   another size is a conflict, never overwritten.
+- **Pictures brought in** (an overlay's still, from the phone's Photos; the owner, 2026-12-16: filed as the imports
+  are) are sent as take `imported` too: filed in the day's `imported` folder, or sent on to the person's Immich where
+  footage goes there, and known by their key (`tonality_video::media::key`, as a film's) at once
+  (`footage::picture`), so a timeline naming one doesn't list it as missing.
 - **Known at once:** with module `video`, a film filed (not a take's packed mosaic, nor its sidecars) joins the video
   library as it is filed, so its key (`tonality_video::media::key`) answers at once, before its folder is opened or a
   scan reaches it.

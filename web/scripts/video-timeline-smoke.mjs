@@ -144,6 +144,15 @@ try {
 	check(true, 'the page places the picture by it: moved, half the size, cropped');
 	const placedHistory = await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json();
 	check(placedHistory.nodes.some((n) => n.summary === 'Clips placed'), 'History names it “Clips placed”');
+	// An overlay (the phone's): kept by the server, listed on its lane by the page, named in History.
+	await saveElsewhere(t.id, { overlays: [{ id: 'smoke-overlay', kind: 'video', key: first.key, in_s: 0, out_s: 1, at_s: 0.5, lane: 0, opacity: 0.5, from: { device: 'Smoke' } }] });
+	const keptOverlay = (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.overlays?.[0];
+	check(keptOverlay?.id === 'smoke-overlay' && keptOverlay.opacity === 0.5 && keptOverlay.from?.device === 'Smoke', 'the server keeps an overlay as it is written');
+	await page.getByRole('heading', { name: 'Overlays' }).waitFor({ timeout: 15000 });
+	check(await page.getByText('lane 1 · 50 %').isVisible(), 'the page lists it on its lane, at its opacity');
+	const overlayHistory = await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json();
+	check(overlayHistory.nodes.some((n) => n.summary === 'Overlay added'), 'History names it “Overlay added”');
+	await saveElsewhere(t.id, { overlays: [] });
 	check(failures.length === 0, `no page errors${failures.length ? `: ${failures.join('; ')}` : ''}`);
 } finally {
 	await browser.close();

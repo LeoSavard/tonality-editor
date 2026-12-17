@@ -220,6 +220,23 @@ pub async fn clip(app: &Arc<App>, key: &str, known: Option<Clip>) -> Option<Clip
         .find(|c| c.key == key)
 }
 
+/// Where the file `key` sent to whoever is asking's Immich is now, as this server sees it (a picture, which isn't a
+/// clip), if it sees it.
+#[cfg(feature = "video-editor")]
+pub async fn path_of(app: &App, key: &str) -> Option<PathBuf> {
+    let held = held(app, key).await?;
+    let p = person::current()?;
+    let asset = app
+        .signin
+        .as_ref()?
+        .immich
+        .asset(&p.api_key, &held.asset)
+        .await
+        .ok()?;
+    let path = crate::immich_source::mount_path(&app.config, &asset.original_path)?;
+    path.is_file().then_some(path)
+}
+
 /// `clip`, waited for while Immich files the film (it moves a new asset into its library once it has read it): up
 /// to `wait`.
 pub async fn settle(app: &Arc<App>, key: &str, wait: std::time::Duration) -> Option<Clip> {

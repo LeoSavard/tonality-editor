@@ -344,6 +344,38 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
             parts.push("Sound trimmed".into());
         }
     }
+    // The overlays (`crate::overlay`), as the phone says them.
+    let (oa, ob) = (crate::overlay::of(a), crate::overlay::of(b));
+    let (no, mo) = (oa.len(), ob.len());
+    if mo > no {
+        parts.push(if mo - no == 1 {
+            "Overlay added".into()
+        } else {
+            format!("{} overlays added", mo - no)
+        });
+    } else if mo < no {
+        parts.push(if no - mo == 1 {
+            "Overlay removed".into()
+        } else {
+            format!("{} overlays removed", no - mo)
+        });
+    } else if oa.iter().map(|o| &o.id).eq(ob.iter().map(|o| &o.id)) {
+        let pairs = || oa.iter().zip(&ob);
+        if pairs().any(|(x, y)| {
+            (x.at_s != y.at_s && x.out_s - x.in_s == y.out_s - y.in_s) || x.lane != y.lane
+        }) {
+            parts.push("Overlay moved".into());
+        }
+        if pairs().any(|(x, y)| x.in_s != y.in_s || x.out_s != y.out_s) {
+            parts.push("Overlay trimmed".into());
+        }
+        if pairs().any(|(x, y)| x.transform() != y.transform()) {
+            parts.push("Overlay placed".into());
+        }
+        if pairs().any(|(x, y)| x.opacity() != y.opacity()) {
+            parts.push("Overlay’s opacity".into());
+        }
+    }
     if a.name != b.name {
         parts.push(format!("Renamed “{}”", b.name));
     }
@@ -1111,6 +1143,30 @@ mod tests {
         (many.width, many.height) = (1080, 1920);
         many.other.insert("fill".into(), true.into());
         assert_eq!(summary(&b, &many), "Renamed “Trip” · Frame 1080 × 1920");
+
+        // The overlays, as the phone names their steps.
+        let with = |list: serde_json::Value| {
+            let mut t = b.clone();
+            t.other.insert("overlays".into(), list);
+            t
+        };
+        let one = with(
+            serde_json::json!([{ "id": "o1", "key": "k", "in_s": 0, "out_s": 2, "at_s": 1, "lane": 0 }]),
+        );
+        assert_eq!(summary(&b, &one), "Overlay added");
+        assert_eq!(summary(&one, &b), "Overlay removed");
+        let lifted = with(
+            serde_json::json!([{ "id": "o1", "key": "k", "in_s": 0, "out_s": 2, "at_s": 1, "lane": 1 }]),
+        );
+        assert_eq!(summary(&one, &lifted), "Overlay moved");
+        let cut = with(
+            serde_json::json!([{ "id": "o1", "key": "k", "in_s": 0.5, "out_s": 2, "at_s": 1, "lane": 0 }]),
+        );
+        assert_eq!(summary(&one, &cut), "Overlay trimmed");
+        let faded = with(
+            serde_json::json!([{ "id": "o1", "key": "k", "in_s": 0, "out_s": 2, "at_s": 1, "lane": 0, "opacity": 0.5, "transform": { "scale": 0.5 } }]),
+        );
+        assert_eq!(summary(&one, &faded), "Overlay placed · Overlay’s opacity");
 
         // Where a clip sits in the frame: placed, cropped, reset (the phone's TimelineHistoryTests).
         let mut placed = b.clone();

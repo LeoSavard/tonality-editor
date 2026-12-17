@@ -909,6 +909,87 @@ mod tests {
         assert_eq!(clip.name, "made.mp4");
     }
 
+    /// A picture brought in from the phone (an overlay's) is filed as the imported videos are, in the day's
+    /// `imported` folder, and found by its key at once.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_picture_brought_in_is_filed_as_imports_are_and_found_by_its_key() {
+        use crate::footage;
+        let tmp = tempfile::tempdir().unwrap();
+        let bytes: Vec<u8> = (0..50_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let key = {
+            let p = tmp.path().join("p.jpg");
+            std::fs::write(&p, &bytes).unwrap();
+            tonality_video::media::key(&p).unwrap()
+        };
+        let videos = tmp.path().join("videos");
+        std::fs::create_dir_all(&videos).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        config.devices.videos_template = "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}".into();
+        let app = App::new(config).unwrap();
+        let routes = Router::new()
+            .route("/api/devices/pairings", axum::routing::post(make_pairing))
+            .route(PAIR, axum::routing::post(pair))
+            .route(
+                "/api/device/footage/uploads",
+                axum::routing::post(footage::start),
+            )
+            .route(
+                "/api/device/footage/uploads/{id}",
+                axum::routing::patch(footage::append),
+            )
+            .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+            .with_state(app.clone());
+        let code = code(&routes).await;
+        let token = json(paired(&routes, &code).await).await["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let new = serde_json::json!({
+            "take": "imported", "name": "picture-1.jpg", "size": bytes.len(),
+            "sha256": hex::encode(Sha256::digest(&bytes)), "day": "2026-12-16",
+        });
+        let v = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "POST",
+                    "/api/device/footage/uploads",
+                    Some(&token),
+                    Some(new),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let id = v["id"].as_str().unwrap().to_string();
+        let v = json(
+            routes
+                .clone()
+                .oneshot(piece(&id, &token, 0, &bytes))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(v["path"], "2026/2026-12-16/imported/picture-1.jpg");
+        let mut found = None;
+        for _ in 0..100 {
+            found = footage::picture(&app, &key).await;
+            if found.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(
+            found,
+            Some(videos.join("2026/2026-12-16/imported/picture-1.jpg"))
+        );
+        assert!(footage::picture(&app, &"0".repeat(40)).await.is_none());
+    }
+
     /// A photo's model masks are open to the phone only with the library, as the rest of it is.
     #[cfg(feature = "masks")]
     #[tokio::test]

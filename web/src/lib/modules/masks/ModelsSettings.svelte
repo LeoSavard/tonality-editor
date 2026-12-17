@@ -44,10 +44,13 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 {#snippet card(m: ModelStatus)}
 	<li class="rounded-card border border-line bg-raised p-3 text-sm">
 		<div class="flex items-baseline justify-between gap-2">
-			<span class="font-medium">{m.name}</span>
-			<span class="text-xs {m.state === 'installed' ? 'text-fg' : 'text-warning'}">{m.delivery === 'add-on' && m.state === 'installed' ? 'Built on this server' : STATE_LABELS[m.state]}</span>
+			<span class="min-w-0 flex-1 font-medium">{m.name}</span>
+			<!-- The state keeps to its corner: a short one ("On this server") on one line however long the name, a long
+			     one wrapping within half the card rather than squeezing the name or widening the card. -->
+			<span class="max-w-[50%] shrink-0 text-right text-xs {m.state === 'installed' ? 'text-fg' : 'text-warning'}">{m.delivery === 'add-on' && m.state === 'installed' ? 'Built on this server' : STATE_LABELS[m.state]}</span>
 		</div>
-		<p class="mt-0.5 text-xs text-fg-2">{m.enables} · {m.licence}{m.delivery === 'on-demand' ? ' · downloaded, never shipped' : ''}</p>
+		<!-- The licence's name is never broken at its hyphen (Apache-2.0). -->
+		<p class="mt-0.5 text-xs text-fg-2">{m.enables} · <span class="whitespace-nowrap">{m.licence}</span>{m.delivery === 'on-demand' ? ' · downloaded, never shipped' : ''}</p>
 		{#if m.cost}<p class="mt-0.5 text-xs text-fg-2">{m.cost}</p>{/if}
 		{#if m.restrictions}<p class="mt-0.5 text-xs text-warning">{m.restrictions}</p>{/if}
 		{#if m.command}

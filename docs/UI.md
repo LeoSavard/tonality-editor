@@ -145,6 +145,21 @@ owner's call, and until then neither side changes to match the other.
   words: "Clip 2 placed", "Clip 2 cropped", "Clip 2 reset in the frame"; a clash on it reads "Where clip 2 sits in
   the frame". The web's timeline page shows each picture where its transform puts it; editing it there is to come.
   ios: `Cut/Transform.swift`, `App/Tonalite/TransformOverlay.swift`.
+- **Overlays** (the owner, 2026-12-16; the phone's, tonalite-ios 803a24d). Videos and pictures over the storyline on
+  free lanes, each keeping its own time when the storyline's clips move: lane 0 just above the storyline, a higher
+  lane drawn over a lower one, two never overlapping on one lane (one put where another is goes to the next free lane
+  up, and empty lanes under used ones close). Saved as the timeline's `overlays`, `[{ id, kind: video | picture, key,
+  in_s, out_s, at_s, lane, transform, opacity, from }]` (VIDEO.md, "Overlays"); a picture is named by its content key,
+  as a clip is (proposed to the phone, 2026-12-16), and is filed as the imported videos are (the owner, 2026-12-16):
+  sent as take `imported`, in the day's `imported` folder, or in the person's Immich where footage goes there. On the phone: the + menu's
+  "Over the storyline, at the playhead" (a video from your clips, a video from Photos, a picture from Photos); the
+  lanes above the storyline, the highest at the top; hold an overlay to move it in time and between lanes; box
+  selection (hold a blank space and drag: every clip, overlay and sound the box covers, the timeline scrolling at its
+  ends; the bin removes them all, holding one moves the overlays and sounds among them together). History's words:
+  "Overlay added", "N overlays added", "Overlay removed", "Overlay moved", "Overlay trimmed", "Overlay placed",
+  "Overlay’s opacity"; two devices' changes put together overlay by overlay (`overlays/<id>/<field>`). The web shows
+  the lanes, highest at the top, and the videos over the storyline in its viewer; laying and moving them there is to
+  come. ios: `Cut/Overlay.swift`, `Export/StorylineComposition.swift`.
 - **A timeline's first version** is the timeline as it was made: settings chosen before its first clip (the name,
   the frame, the rate) go into it, so opening it never brings back a frame chosen against, and opening a version adds
   no step (the owner's report, 2026-12-16; the phone's tree and the server's history alike).

@@ -32,8 +32,13 @@ export function placed(t: Transform | undefined) {
  *  writes it; the page doesn't show or change it yet. `id` as an item's. */
 export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: number; at_s: number };
 
+/** A video or a picture over the storyline (`tonality_video::overlay`, the phone's `Cut/Overlay.swift`): from `at_s`
+ *  on the timeline for its length, a video cut by `in_s`/`out_s`, a picture shown for `out_s`; on `lane` (0 just above
+ *  the storyline, a higher one drawn over a lower), placed by `transform`, at `opacity` (1 where left out). */
+export type Overlay = { id?: string; kind?: 'video' | 'picture'; key: string; in_s?: number; out_s: number; at_s?: number; lane?: number; transform?: Transform; opacity?: number; from?: Record<string, unknown> };
+
 /** Mirrors `tonality_video::timeline::Timeline`. */
-export type Timeline = { id: string; name: string; width: number; height: number; fps_num: number; fps_den: number; items: Item[]; audio?: SeparatedSound[]; updated: number; /** A clip of another shape fills the frame (cropped about its middle) rather than fitting in it: the phone's setting. */ fill?: boolean };
+export type Timeline = { id: string; name: string; width: number; height: number; fps_num: number; fps_den: number; items: Item[]; audio?: SeparatedSound[]; overlays?: Overlay[]; updated: number; /** A clip of another shape fills the frame (cropped about its middle) rather than fitting in it: the phone's setting. */ fill?: boolean };
 
 /** A new item's or sound's id: a random UUID (version 4), as the phone makes them; made by hand where the page isn't
  *  served securely and `randomUUID` isn't offered. */
