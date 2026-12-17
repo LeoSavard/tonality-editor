@@ -5,6 +5,7 @@ install has imported from its maker's datasheet (docs/STOCKS.md), in place of th
 developer; and N+/N− development. Importing, exporting and removing stock files are here too. -->
 <script lang="ts">
 	import Help from '$lib/ui/kit/Help.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals } from '$lib/ui/format';
 	import type { SectionProps } from '$lib/ui/sections/section';
@@ -18,7 +19,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 		{ id: 'fine-grain', label: 'Fine grain', note: 'A solvent developer: smaller, smoother grain.' },
 		{ id: 'acutance', label: 'High acutance', note: 'A dilute sharp developer: crisp edges, grain shown off.' },
 		{ id: 'compensating', label: 'Compensating', note: 'Two-bath or stand development: highlights held back, broad halos of local contrast at edges.' },
-		{ id: 'staining', label: 'Staining', note: 'A pyro developer: highlights held and their grain hidden by the stain, edges a little sharper.' }
+		{ id: 'staining', label: 'Staining', note: 'A pyro developer: highlights held, grain hidden, edges sharper.' }
 	];
 
 	let stocks = $state<StockInfo[]>([]);
@@ -84,8 +85,8 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 	/** Black and white printed or made as (`tonality_color::process`). */
 	const PROCESSES = [
 		{ id: '', label: 'Silver gelatin', note: 'A black-and-white print on paper, as the film renders it.' },
-		{ id: 'cyanotype', label: 'Cyanotype', note: 'Prussian blue on cotton paper: the iron process, its blue and its short range of tones computed from the pigment and the paper.' },
-		{ id: 'tintype', label: 'Tintype', note: 'Collodion silver on black-japanned iron, a direct positive: warm grey on black, three and a half stops. Collodion saw only blue — pair it with the Blue-sensitive film type.' }
+		{ id: 'cyanotype', label: 'Cyanotype', note: 'Prussian blue on cotton paper.' },
+		{ id: 'tintype', label: 'Tintype', note: 'Warm grey on black. Pair with Blue-sensitive film.' }
 	];
 	const choice = (on: boolean) => `inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 ${on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}`;
 </script>
@@ -99,7 +100,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 		{/each}
 	</div>
 	{#if named && !chosen && (listed || isMissing(named))}
-		<p class="text-xs text-warning" role="status">This edit names the stock “{named}”, which this install doesn't have: the photo isn't shown until its file is imported, or the edit goes on without it.</p>
+		<p class="text-xs text-warning" role="status">“{named}” isn't on this server: import its file, or edit without it.</p>
 	{:else if chosen}
 		<Help>
 			{chosen.maker}, from {chosen.sheet.title}{chosen.sheet.publication ? ` (${chosen.sheet.publication})` : ''}, {chosen.sheet.date}: its spectral sensitivity and characteristic curve.
@@ -107,7 +108,7 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 			<button type="button" class="underline disabled:opacity-40" disabled={busy} onclick={() => remove(chosen.id)}>Remove from this install</button>
 		</Help>
 	{:else}
-		<Help>A stock is read from its maker's datasheet into a stock file and imported here; Tonalité ships none (<a class="underline" href="/help/stocks">how to make one</a>).</Help>
+		<Help>Film's response in general. Import a stock for one film (<a class="underline" href="/help/stocks">how to make one</a>). <Info term="characteristic-curve" label="a film's response" /></Help>
 	{/if}
 	<div class="flex items-center gap-2 text-xs">
 		<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 disabled:opacity-40" disabled={busy} onclick={() => input?.click()}>Import a stock file…</button>
@@ -125,8 +126,8 @@ developer; and N+/N− development. Importing, exporting and removing stock file
 		{/each}
 	</div>
 	<Slider id="mono-development" term="developer" label="Development" value={mono.development ?? 0} min={-2} max={2} step={0.5} defaultValue={0} bipolar format={zone} onchange={(v) => onchange((e) => { if (!e.monochrome) return; if (v === 0) delete e.monochrome.development; else e.monochrome.development = v; })} {oncommit} />
-	<Help>Longer development (N+) gives the negative more contrast above the shadows and coarser grain; shorter (N−) less, for a scene too contrasty to hold.</Help>
-	<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Print</p>
+	<Help>N+: more contrast and grain. N−: less, for contrasty scenes.</Help>
+	<div class="flex items-center pt-1"><p class="text-xs font-medium tracking-wide text-muted uppercase">Print</p><Info term="alternative-processes" label="a print process" /></div>
 	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Print">
 		{#each PROCESSES as p (p.id)}
 			<button type="button" role="radio" aria-checked={(mono.process ?? '') === p.id} class={choice((mono.process ?? '') === p.id)} onclick={() => { onchange((e) => { if (!e.monochrome) return; if (p.id) e.monochrome.process = p.id; else delete e.monochrome.process; }); oncommit(); }}>{p.label}</button>

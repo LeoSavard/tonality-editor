@@ -5,6 +5,7 @@ with the brush or not — and its own light and colour: everything the global ed
 added on top of it where the mask is. "Show" greys out what the selected mask leaves out. -->
 <script lang="ts">
 	import Help from '$lib/ui/kit/Help.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
 	import type { Band, MaskAdjustment, MaskEdge, MixerBand } from '$lib/types';
 	import { BRUSH, COLOR, GRADIENT, MASK_LABELS, type BrushMode, type BrushSettings } from '$lib/masks';
 	import type { Gradient } from '$lib/types';
@@ -147,16 +148,16 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			{#if layer.edge}
 				<Slider id="mask-edge-feather" label="Feather" value={layer.edge.feather} min={0} max={100} defaultValue={100} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => setEdge(i, { feather: v })} {oncommit} />
 				<Slider id="mask-edge-shift" label="Shift" value={layer.edge.shift} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => (v < 0 ? `${decimals(-v)} in` : v > 0 ? `${decimals(v)} out` : '0')} onchange={(v) => setEdge(i, { shift: v })} {oncommit} />
-				<Help>Width is how far the edge reaches; Feather how soft it is across that width; Shift moves it inward or outward.</Help>
+				<Help>Width: how far. Feather: how soft. Shift: inward or outward.</Help>
 			{/if}
 			{#if layer.mask === GRADIENT && layer.gradient}
 				{@const g = layer.gradient}
 				{@render group('Shape')}
 				{#if g.kind === 'linear'}
-					<Help>Full effect at the larger handle, none at the smaller, falling evenly between — as a graduated ND filter's density does. Drag either end, or the line to move both.</Help>
+					<Help>Full effect at the larger handle, none at the smaller. Drag the ends or line.</Help>
 				{:else}
 					{@const set = (patch: Partial<Extract<Gradient, { kind: 'radial' }>>) => onchange(i, { gradient: { ...g, ...patch } })}
-					<Help>Full effect inside, fading to none at the outline. Drag the centre to move it, the handles to size and turn it; Invert puts the effect outside.</Help>
+					<Help>Full effect inside, none at the outline. Invert puts it outside.</Help>
 					<Slider id="gradient-size" label="Size" value={Math.round(g.axes[0] * 100)} min={1} max={100} defaultValue={25} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => set({ axes: [v / 100, (g.axes[1] * v) / 100 / Math.max(g.axes[0], 0.01)] })} {oncommit} />
 					<Slider id="gradient-roundness" label="Roundness" value={Math.round((g.axes[1] / Math.max(g.axes[0], 0.01)) * 100)} min={5} max={100} defaultValue={72} {disabled} format={(v) => `${decimals(v)} %`} onchange={(v) => set({ axes: [g.axes[0], (g.axes[0] * v) / 100] })} {oncommit} />
 					<Slider id="gradient-angle" label="Angle" value={g.angle} min={-90} max={90} defaultValue={0} bipolar {disabled} format={(v) => `${decimals(v)}°`} onchange={(v) => set({ angle: v })} {oncommit} />
@@ -175,8 +176,8 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 				{@render group('Uniformity')}
 				<Slider id="range-uniform-hue" label="Hue" value={c.uniformityHue ?? 0} min={0} max={100} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, uniformityHue: v } })} {oncommit} />
 				<Slider id="range-uniform-sat" label="Saturation" value={c.uniformitySaturation ?? 0} min={0} max={100} defaultValue={0} {disabled} format={(v) => decimals(v)} onchange={(v) => onchange(i, { color: { ...c, uniformitySaturation: v } })} {oncommit} />
-				<Help>Uniformity pulls the hue and saturation of what the range selects toward its centre, evening out blotches and redness while keeping lightness.</Help>
-				<Help>Hue and saturation as the eye sees them (OKLab), judged after the white balance. It starts on skin tones. Show the mask to see what it picks.</Help>
+				<Help>Evens out blotches and redness in the range, keeping lightness.</Help>
+				<Help>Starts on skin tones. Show the mask to see what it picks. <Info term="hue-chroma-luminance" label="a colour range" /></Help>
 			{/if}
 			{@render layerExtra?.(layer, i)}
 
@@ -221,7 +222,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			</details>
 
 			{@render group('Detail')}
-			<p class="text-xs text-muted">Added to the Detail section's settings where this mask is; seen in the 1:1 loupe and in exports.</p>
+			<p class="text-xs text-muted">Adds to Detail where the mask is; see it in the 1:1 loupe.</p>
 			<Slider id="mask-sharpness" label="Sharpness" value={layer.sharpness ?? 0} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { sharpness: v || undefined })} {oncommit} />
 			<Slider id="mask-noise" label="Noise reduction" value={layer.noise ?? 0} min={-100} max={100} defaultValue={0} bipolar {disabled} format={(v) => signed(v)} onchange={(v) => onchange(i, { noise: v || undefined })} {oncommit} />
 		</div>

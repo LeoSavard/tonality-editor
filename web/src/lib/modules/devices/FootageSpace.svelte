@@ -72,9 +72,9 @@ configuration's `[devices] videos_quota`. -->
 {#if space?.videos}
 	<p class="max-w-prose text-sm {full ? 'text-warning' : 'text-fg-2'} {klass}" role="status">
 		{#if space.quota > 0}
-			Phone footage: {size(space.used)} used of the {size(space.quota)} it may take here · {size(space.left)} left{full ? ': new takes are refused until some are removed or the allowance is raised' : ''}.
+			Phone footage: {size(space.used)} of {size(space.quota)} used · {size(space.left)} left.{full ? ' Full: new takes refused.' : ''}
 		{:else}
-			Room for phone footage: {size(space.left)} left on the videos folder's disk{full ? ': new takes are refused until there is more' : ''} · {size(space.used)} used by takes.
+			Phone footage: {size(space.used)} used · {size(space.left)} left on the disk.{full ? ' Full: new takes refused.' : ''}
 		{/if}
 	</p>
 	{#if editable && space.mayChange}
@@ -101,7 +101,7 @@ configuration's `[devices] videos_quota`. -->
 			{/if}
 		</form>
 		<p id="footage-allowance-hint" class="mt-1 max-w-prose text-xs text-muted">
-			0 for no allowance but the disk's. Counts every phone's takes, and what is developed beside them; a take that would go past it is refused before it is sent.
+			0: no limit but the disk's. A take past it is refused before sending.
 		</p>
 		{#if error}<p class="mt-1 text-sm text-warning" role="alert">{error}</p>{/if}
 	{/if}

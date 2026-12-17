@@ -65,14 +65,14 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 
 <section class="mt-8" aria-labelledby="models-heading">
 	<h2 id="models-heading" class="text-sm font-medium">Models</h2>
-	<p class="mt-1 text-sm text-fg-2">The machine-learning models Tonalité can run, what each makes possible, and the licence its weights come under. They run on this server's GPU; nothing is sent elsewhere.</p>
+	<p class="mt-1 text-sm text-fg-2">Models run on this server's GPU; nothing is sent elsewhere.</p>
 	{#if models}
 		<ul class="mt-3 grid gap-2">
 			{#each shipped as m (m.id)}{@render card(m)}{/each}
 		</ul>
 		{#if canRefine}
 			<h3 class="mt-5 text-sm font-medium">Refine edges</h3>
-			<p class="mt-1 text-sm text-fg-2">ViTMatte redraws the subject's edge from the photo: hair, fur and soft outlines. As a second step, it runs only when you press Refine edges in Masks; with the first, every "ML-assisted masks" takes a few seconds more.</p>
+			<p class="mt-1 text-sm text-fg-2">ViTMatte redraws soft edges, hair and fur: when you ask, or with every mask.</p>
 			<div class="mt-2 flex gap-2" role="group" aria-label="When to refine edges">
 				<Chip pressed={!refineToo} onclick={() => { refineToo = false; setRefineWithMasks(false); }}>As a second step</Chip>
 				<Chip pressed={refineToo} onclick={() => { refineToo = true; setRefineWithMasks(true); }}>With the first</Chip>
@@ -80,7 +80,7 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 		{/if}
 		{#if addOns.length}
 			<h3 class="mt-5 text-sm font-medium">Add-ons</h3>
-			<p class="mt-1 text-sm text-fg-2">Stronger models no image ships. Your server downloads one from its publisher and builds it for itself when you ask, once; it then takes over from the built-in model, and Tonalité carries none of it otherwise.</p>
+			<p class="mt-1 text-sm text-fg-2">Stronger models, downloaded from their publisher and built on this server once, when you ask.</p>
 			<ul class="mt-3 grid gap-2">
 				{#each addOns as m (m.id)}{@render card(m)}{/each}
 			</ul>

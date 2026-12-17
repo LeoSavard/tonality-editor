@@ -6,6 +6,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import { goto } from '$app/navigation';
 	import { HttpError } from '$lib/api';
@@ -113,8 +114,8 @@ library's choice: scan it (every film read in the background) or not (a folder's
 	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
 
 	{#if takes?.length}
-		<h2 class="mt-6 mb-1 text-sm font-medium text-fg-2">Takes from the phone</h2>
-		<p class="mb-3 max-w-prose text-xs text-muted">Each take's mosaic, developed here into an HDR film (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit) beside it, or into your Immich where phone videos go there, to grade and render as any clip.</p>
+		<h2 class="mt-6 mb-1 text-sm font-medium text-fg-2">Takes from the phone <Info term="take" label="a take" /></h2>
+		<p class="mb-3 max-w-prose text-xs text-muted">Each take's mosaic develops into an HDR film, graded like any clip. <Info term="develop-take" label="Develop" /></p>
 		<div class="-mt-1 mb-4"><CodecChoice bind:value={codec} /></div>
 		<ul class="grid gap-3 xl:grid-cols-2">
 			{#each takes as t (t.path)}
@@ -181,7 +182,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 				{/each}
 			</ul>
 		{:else}
-			<p class="max-w-prose text-sm text-fg-2">No timelines yet: one cuts clips together, each with its own grade, sound and angle, into one movie.</p>
+			<p class="max-w-prose text-sm text-fg-2">No timelines yet: cut clips together into one movie.</p>
 		{/if}
 	{/if}
 
@@ -197,11 +198,11 @@ library's choice: scan it (every film read in the background) or not (a folder's
 		</div>
 		<p class="-mt-1 mb-3 max-w-prose text-xs text-muted tabular-nums">
 			{#if library.scanning}
-				Scanning: {library.scanning.done.toLocaleString()} of {library.scanning.total.toLocaleString()} films read. Each clip found can be filtered by its tags under All clips.
+				Scanning: {library.scanning.done.toLocaleString()} of {library.scanning.total.toLocaleString()} films read; filter them under All clips.
 			{:else if library.scan}
-				The library is scanned: every film is read in the background, {library.known.toLocaleString()} clips known.
+				Scanned: every film is read in the background, {library.known.toLocaleString()} clips known.
 			{:else}
-				Not scanned: a folder's films are read as it opens, as photos are browsed. Scan the library to read every film and filter them all by camera, orientation and more.
+				Folders' films are read as you open them. Scan to filter every film.
 			{/if}
 		</p>
 		<ClipBrowser {library} />

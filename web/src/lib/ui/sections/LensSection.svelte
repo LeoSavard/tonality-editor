@@ -4,6 +4,7 @@ Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off
 <script lang="ts">
 	import More from '$lib/ui/kit/More.svelte';
 	import Help from '$lib/ui/kit/Help.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import { decimals } from '$lib/ui/format';
 	import type { Lens, Meta } from '$lib/types';
@@ -43,7 +44,7 @@ Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off
 	{#if name}<p class="text-xs text-fg-2">{name}</p>{/if}
 	{#if !profile}
 		<p class="text-xs text-fg-2">
-			{developed ? 'This picture was already developed, lens and all.' : 'No correction for this lens: the file carries none, and no lens database profile matches it yet.'}
+			{developed ? 'This picture was already developed, lens and all.' : 'No correction for this lens: neither the file nor the lens database has one.'}
 		</p>
 	{:else}
 		<div class="flex items-center justify-between text-xs">
@@ -51,7 +52,7 @@ Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off
 			<button type="button" aria-pressed={!!edit.lens} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-3 py-1 {edit.lens ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => setOn(!edit.lens)}>{edit.lens ? 'On' : 'Off'}</button>
 		</div>
 		{#if profile.required && !edit.lens}
-			<p class="text-xs text-warning">This lens is designed to be corrected in software. Without it the frame shows distortion the camera never showed.</p>
+			<p class="text-xs text-warning">This lens needs software correction; without it, the frame is distorted.</p>
 		{/if}
 		{#if edit.lens}
 			{#if profile.distortion}
@@ -76,6 +77,6 @@ Lens correction (DESIGN.md §15): the file's own profile or lensfun's, on or off
 			<Slider id="fringe-green-from" label="Green hues from" value={fringe.greenHue[0]} min={0} max={360} defaultValue={120} format={(v) => `${decimals(v)}°`} onchange={(v) => setFringe({ greenHue: [v, fringe.greenHue[1]] })} {oncommit} />
 			<Slider id="fringe-green-to" label="to" value={fringe.greenHue[1]} min={0} max={360} defaultValue={165} format={(v) => `${decimals(v)}°`} onchange={(v) => setFringe({ greenHue: [fringe.greenHue[0], v] })} {oncommit} />
 		{/if}
-		<Help>Takes the colour out of purple and green fringes beside high-contrast edges (the lens focusing colours at different distances), and leaves purple and green things alone. Hues are OKLab's.</Help>
+		<Help>Removes purple and green fringes on contrasty edges, not purple or green things. <Info term="chromatic-aberration" label="a colour fringe" /></Help>
 	</More>
 </div>

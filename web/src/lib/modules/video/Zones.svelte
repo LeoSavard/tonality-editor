@@ -6,8 +6,8 @@ footage alone has no photo folder: its Photos zone says so and opens nothing. --
 <script lang="ts">
 	let { photos = true }: { photos?: boolean } = $props();
 	const zones = [
-		{ href: '/photos', title: 'Photos', about: 'Develop your photos: open one from a folder and edit it. The edit is kept in an XMP sidecar beside the photo; the photo itself is never changed.' },
-		{ href: '/videos', title: 'Videos', about: 'Trim, turn, set the sound and grade your films, then render each as an HDR movie. The films themselves are never changed.' }
+		{ href: '/photos', title: 'Photos', about: 'Open a photo from a folder to edit it. The photo itself never changes.' },
+		{ href: '/videos', title: 'Videos', about: 'Trim, grade and render your films as HDR movies. The originals stay untouched.' }
 	];
 </script>
 
@@ -27,7 +27,7 @@ footage alone has no photo folder: its Photos zone says so and opens nothing. --
 				{#if z.href === '/photos' && !photos}
 					<div class="block rounded-card border border-line p-4">
 						<span class="block text-base font-medium text-fg-2">{z.title}</span>
-						<span class="mt-1 block text-sm text-fg-2">This server has no photo folder: it was set up for films alone. Running ./install again on the server adds one.</span>
+						<span class="mt-1 block text-sm text-fg-2">No photo folder on this server. Run ./install again to add one.</span>
 					</div>
 				{:else}
 					<a href={z.href} class="block rounded-card border border-line bg-panel p-4 hover:bg-raised active:scale-[0.97]">

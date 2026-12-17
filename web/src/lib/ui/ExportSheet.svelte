@@ -5,6 +5,7 @@ file to this device: on a desktop it downloads as soon as it is made; on a phone
 opens the share sheet, which only a tap may open. The render runs whether or not this page stays open. The format,
 quality and size chosen are kept for the next export on this device; the colour space follows the editor's. -->
 <script lang="ts">
+	import Info from '$lib/ui/kit/Info.svelte';
 	import ExportDestination from '$lib/modules/immich/ExportDestination.svelte';
 	type Settings = { format: 'jpeg' | 'tiff'; quality: number; longEdge: number | null; colorSpace: 'srgb' | 'display-p3' | 'rec2020' };
 	type Props = { assetKey: string; colorSpace: Settings['colorSpace']; prepare: () => Promise<string | null>; onclose: () => void };
@@ -187,7 +188,7 @@ quality and size chosen are kept for the next export on this device; the colour 
 						{/each}
 					</div>
 					{#if settings.colorSpace === 'rec2020'}
-						<p class="text-xs text-fg-2">The widest of the three, for further editing or print. No screen shows all of it, and it shows its full range only where the file is opened colour-managed; a 16-bit TIFF keeps the most.</p>
+						<p class="text-xs text-fg-2">Widest: for print or further editing. Best in a 16-bit TIFF. <Info term="colour-space" label="Rec.2020" /></p>
 					{/if}
 				</fieldset>
 				<ExportDestination bind:value={destination} />

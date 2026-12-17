@@ -33,7 +33,7 @@ module's specifics: a module that can load something passes its control in. -->
 <div class="absolute inset-0 z-20 flex items-center justify-center bg-ground p-4" role="alertdialog" aria-label="Incomplete edit">
 	<div class="grid w-full max-w-md gap-3 rounded bg-panel p-4 text-sm text-fg">
 		<p class="font-medium">This edit can't be shown here</p>
-		<p class="text-xs text-fg-2">It was made with something this install doesn't have, and a photo is never shown as something it isn't. Load what is missing, or go on editing without it.</p>
+		<p class="text-xs text-fg-2">Made with something this server lacks. Load it, or edit without it.</p>
 		<ul class="grid gap-2">
 			{#each shown as n, i (i)}
 				<li class="grid gap-1.5 rounded bg-raised p-2 text-xs">
@@ -51,7 +51,7 @@ module's specifics: a module that can load something passes its control in. -->
 		{#if !readOnly}
 			<div class="grid gap-1">
 				<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center justify-self-start rounded-control bg-fg px-3 py-1.5 text-xs text-ground disabled:opacity-40" disabled={busy} onclick={onwithout}>Edit without {shown.length === 1 ? 'it' : 'them'}</button>
-				<p class="text-xs text-muted">Takes those parts out and keeps the rest of the edit, as a new version: the one with them stays in History.</p>
+				<p class="text-xs text-muted">Removes the missing parts as a new version; the old one stays in History.</p>
 			</div>
 		{/if}
 	</div>

@@ -59,8 +59,7 @@ judge on screen is what the exported file holds. -->
 	<section class="mt-6">
 		<h2 class="flex items-center gap-1 text-sm font-medium">Output space <Info term="colour-space" label="sRGB and Display P3" /></h2>
 		<p class="mt-1 text-sm text-fg-2">
-			The viewport, the loupe and new exports all use this. Editing in the space you export to means the colours you see are the colours you get —
-			pick a wider space and the screen can show reds the file can't hold.
+			Used by the viewport, the loupe and new exports.
 		</p>
 		<div class="mt-3 grid gap-2">
 			{#each SPACES as space (space.value)}
@@ -83,8 +82,7 @@ judge on screen is what the exported file holds. -->
 	<section class="mt-8">
 		<h2 class="text-sm font-medium">Clipping warnings</h2>
 		<p class="mt-1 text-sm text-fg-2">
-			Mark the pixels that have no detail left in the output space — red where they reach white, blue where they reach black. You can still toggle
-			them per photo from the histogram.
+			Red marks lost highlights, blue lost shadows. Toggle them per photo on the histogram.
 		</p>
 		<div class="mt-3 grid gap-2">
 			{#each [['clipHighlights', 'Start with highlight warnings on'], ['clipShadows', 'Start with shadow warnings on']] as [key, label] (key)}
@@ -104,9 +102,7 @@ judge on screen is what the exported file holds. -->
 	<section class="mt-8">
 		<h2 class="text-sm font-medium">Hand</h2>
 		<p class="mt-1 text-sm text-fg-2">
-			On a phone, a strip 40 px wide beside the tools always scrolls them, so a swipe there never moves the curve, a colour wheel or a slider.
-			It goes on the side of the thumb that scrolls. The tools are on that side too: the column and its strip with the phone on its side, and
-			the panel on a tablet or a computer.
+			Puts the tools, and the strip that scrolls them, on your thumb's side.
 		</p>
 		<div class="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Hand">
 			{#each [['left', 'Left-handed', 'Tools on the left'], ['right', 'Right-handed', 'Tools on the right']] as [value, label, blurb] (value)}

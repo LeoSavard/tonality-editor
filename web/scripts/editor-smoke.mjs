@@ -45,7 +45,7 @@ try {
 	const state = async () => (await page.request.get(`${base}/api/assets/${key}/edit`)).json();
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
 	await open();
-	const mode = (await page.getByText('This browser has no WebGPU').count()) ? 'fallback' : 'webgpu';
+	const mode = (await page.getByText('No WebGPU here').count()) ? 'fallback' : 'webgpu';
 	log('mode:', mode);
 	if (mode === 'webgpu' && fallback) throw new Error('expected the fallback');
 	if (mode === 'fallback' && !fallback) throw new Error('no WebGPU adapter: run on the GPU host, or pass --fallback');

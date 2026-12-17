@@ -13,7 +13,7 @@ another file, a save that branched. Each says what happened and what can be done
 
 <div class="grid gap-2 empty:hidden">
 	{#if ed.fallback}
-		<p class={box}>This browser has no WebGPU, so the server develops the photo — the same result, but it updates when you let go of a slider rather than as you drag. Safari 26 or a current Chromium edits live.</p>
+		<p class={box}>No WebGPU here: the server renders, updating when you release a slider.</p>
 	{/if}
 	{#if ed.readOnly}<p class={box}>This photo was edited with a newer Tonalité. Update Tonalité to change it.</p>{/if}
 	{#if !ed.readOnly && ed.session.write !== 'ok'}
@@ -24,7 +24,7 @@ another file, a save that branched. Each says what happened and what can be done
 	{/if}
 	{#if ed.session.staleDraft}
 		<div class="{box} grid gap-2">
-			<p>Changes made on this device weren't saved before the photo was saved elsewhere. Keep them (the other version stays in History), or discard them?</p>
+			<p>Saved elsewhere meanwhile. Keep your changes (theirs stay in History), or discard them?</p>
 			<div class="flex flex-wrap gap-2">
 				<Button variant="primary" onclick={() => ed.session.keepStaleDraft()}>Keep mine</Button>
 				<Button onclick={() => ed.session.dropStaleDraft()}>Discard</Button>
@@ -39,7 +39,7 @@ another file, a save that branched. Each says what happened and what can be done
 	{/if}
 	{#if ed.session.savedFor}
 		<p class={box}>
-			This photo's sidecar was saved for a different file — the photo was replaced, or another one was renamed into its place. Its edit is shown, and saving keeps it for this photo.
+			This sidecar belonged to another file. Its edit is shown; saving keeps it for this one.
 			<button type="button" class="underline" onclick={() => ed.session.openVersion('original')}>Start from the original</button>
 			instead; the earlier versions stay in History.
 		</p>

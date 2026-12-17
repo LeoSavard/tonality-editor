@@ -23,7 +23,7 @@ precise terms stay in the interface, and each is explained here (docs/UX-PLAN.md
 	{#if open}
 		<Sheet title={e.term} anchor={button} onclose={() => (open = false)}>
 			<p class="text-fg">{e.short}</p>
-			<a class="mt-3 inline-flex min-h-control items-center text-fg underline underline-offset-4" href="/help/glossary/{e.id}">The whole entry, with its formulas</a>
+			<a class="mt-3 inline-flex min-h-control items-center text-fg underline underline-offset-4" href="/help/glossary/{e.id}">{e.formulas ? 'The whole entry, with its formulas' : 'The whole entry'}</a>
 		</Sheet>
 	{/if}
 {/if}

@@ -190,7 +190,7 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 	{:else if ed.capabilities?.adapter?.software && !ed.softwareNoticeDismissed}
 		<!-- The server found no GPU and renders on the CPU (docs/PORTABILITY.md): right, but slow. -->
 		<div role="note" class="absolute inset-x-4 bottom-3 mx-auto flex max-w-md items-start gap-2 rounded bg-ground px-3 py-2 text-sm text-fg-2">
-			<p class="flex-1">The server has no GPU and renders on its processor ({ed.capabilities.adapter.name}): the result is the same, but opening and exporting take longer.</p>
+			<p class="flex-1">No GPU on the server ({ed.capabilities.adapter.name}): the same result, but slower to open and export.</p>
 			<button type="button" class="-my-2 min-h-control min-w-control text-fg-2" aria-label="Dismiss" onclick={() => (ed.softwareNoticeDismissed = true)}>×</button>
 		</div>
 	{/if}

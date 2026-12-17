@@ -9,6 +9,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import { page } from '$app/state';
 	import Button from '$lib/ui/kit/Button.svelte';
 	import Chip from '$lib/ui/kit/Chip.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import * as presets from '$lib/state/presets';
 	import { applySections, readLookClipboard, type LookClipboard } from '$lib/state/look-clipboard';
@@ -343,15 +344,15 @@ Render with its progress, then the movie to play or download. Every change is ke
 
 				{#if steadyOffered || edit.steady}
 					<section class="mt-5">
-						<h2 class="text-sm font-medium">Steadying</h2>
+						<h2 class="text-sm font-medium">Steadying <Info term="steadying" label="Steadying" /></h2>
 						<p class="max-w-prose mt-1 text-sm text-fg-2">
-							{#if edit.steady}{edit.steady.homographies ? "Steadied by the phone's motion: each frame turned back onto a smooth path" : 'Steadied by the picture: each frame shifted onto a smooth path'}, the picture enlarged by {Math.round((edit.steady.zoom - 1) * 100)} %.
-							{:else}As it was shot. Steady measures the shake on the server: by the phone's motion where the take has it, else by the picture.{/if}
+							{#if edit.steady}{edit.steady.homographies ? "Steadied by the phone's motion" : 'Steadied by the picture'}, the picture enlarged by {Math.round((edit.steady.zoom - 1) * 100)} %.
+							{:else}As it was shot. Steady measures the shake from the phone's motion or the picture.{/if}
 						</p>
 						{#if steadyOffered}
 							<div class="mt-2">
 								<Slider id="clip-steady-budget" label="Most enlargement" value={Math.round(budget * 100)} min={STEADY_BUDGET.min * 100} max={STEADY_BUDGET.max * 100} step={1} defaultValue={STEADY_BUDGET.start * 100} format={(v) => `${v} %`} onchange={(v) => (budget = v / 100)} oncommit={refit} />
-								<p class="max-w-prose mt-1 text-xs text-muted">Less keeps more of the picture and follows the camera more; more holds it stiller. A still but jittery hand is held still either way.</p>
+								<p class="max-w-prose mt-1 text-xs text-muted">Less keeps more picture and follows the camera; more holds it stiller.</p>
 							</div>
 						{/if}
 						<div class="mt-2 flex flex-wrap items-center gap-2">
@@ -387,8 +388,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 				<section class="mt-5">
 					<h2 class="text-sm font-medium">Grade</h2>
 					<p class="max-w-prose mt-1 text-sm text-fg-2">
-						{#if edit.still}Made on the frame at {clock(edit.gradeFrom ?? 0)} in the photo editor: every frame goes through its edit, as an exported photo does.
-						{:else if graded}Every frame goes through this grade, as an exported photo goes through its edit.
+						{#if edit.still}Graded on the frame at {clock(edit.gradeFrom ?? 0)} in the photo editor; every frame gets it.
+						{:else if graded}Every frame gets this grade, as an exported photo gets its edit.
 						{:else}As it came: no grade yet.{/if}
 					</p>
 					<div class="mt-2 flex flex-wrap items-center gap-2">
@@ -409,7 +410,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 
 				<section class="mt-6 rounded-card bg-panel p-4">
 					<h2 class="text-base">Render</h2>
-					<p class="max-w-prose mt-1 text-sm text-fg-2">An HDR movie (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit{clip.hasAudio && !edit.muted ? ', with its sound' : ''}), {sizeOf(clip, shown)}, {colourLabel(clip.colour)} footage in.</p>
+					<p class="max-w-prose mt-1 text-sm text-fg-2">An HDR movie (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit{clip.hasAudio && !edit.muted ? ', with its sound' : ''}), {sizeOf(clip, shown)}, {colourLabel(clip.colour)} footage in. <Info term="hlg" label="HDR (HLG)" /></p>
 					<CodecChoice bind:value={codec} />
 					<Button class="mt-3" variant="primary" disabled={rendering} onclick={render}>{rendering ? 'Rendering…' : 'Render'}</Button>
 					{#if progress?.kind === 'progress' || (job && !progress)}
