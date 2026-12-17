@@ -914,6 +914,7 @@ by what changed, its menu Open, Name… and Delete later versions…. -->
 						nodes={versions.nodes}
 						head={versions.head}
 						selected={chosen}
+						onopen={(id) => id !== versions?.head && openVersion(id)}
 						onselect={(id) => {
 							chosen = id;
 							naming = null;

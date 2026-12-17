@@ -2,8 +2,8 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Virtual copies (DESIGN.md §15, "Virtual copies"): further entries for this photo — two deliverable looks from one
 file — each with its own edit and history, kept in the photo's own sidecar. The photo and its copies are listed
-here; a new copy starts from the version on screen. Moving between them reloads the page: the editor is built
-around one key. -->
+here; a new copy starts from the version on screen, named "Copy N" on the first tap (Rename is beside it after).
+Moving between them reloads the page: the editor is built around one key. -->
 <script lang="ts">
 	import type { VirtualCopy } from '$lib/state/edit-session.svelte';
 
@@ -22,21 +22,33 @@ around one key. -->
 		current: VirtualCopy | null;
 		copies: VirtualCopy[];
 		readOnly: boolean;
-		onnew: (name: string) => void;
+		/** Makes the copy and moves to it; settles when it couldn't. */
+		onnew: (name: string) => Promise<void>;
 		onrename: (id: string, name: string) => void;
 		onremove: (id: string) => void;
 	} = $props();
 
-	let naming = $state<'new' | string | null>(null);
+	/** The copy being renamed. */
+	let naming = $state<string | null>(null);
 	let name = $state('');
 	let armed = $state<string | null>(null);
+	/** A new copy is being made: the page then moves to it. */
+	let making = $state(false);
+
+	async function make() {
+		making = true;
+		try {
+			await onnew(`Copy ${copies.length + 1}`);
+		} finally {
+			making = false;
+		}
+	}
 
 	function submit(e: SubmitEvent) {
 		e.preventDefault();
 		const n = name.trim();
 		if (!n) return;
-		if (naming === 'new') onnew(n);
-		else if (naming) onrename(naming, n);
+		if (naming) onrename(naming, n);
 		naming = null;
 	}
 
@@ -46,13 +58,13 @@ around one key. -->
 <div class="mb-3 grid gap-1.5 text-xs">
 	<div class="flex flex-wrap items-center gap-1.5">
 		<span class="text-fg-2">Virtual copies</span>
-		<button type="button" class={pill} disabled={readOnly} aria-expanded={naming === 'new'} onclick={() => ((naming = naming === 'new' ? null : 'new'), (name = `Copy ${copies.length + 1}`))}>New virtual copy</button>
+		<button type="button" class={pill} disabled={readOnly || making} onclick={make}>{making ? 'Making…' : 'New virtual copy'}</button>
 	</div>
 	{#if naming}
 		<form class="flex gap-1.5" onsubmit={submit}>
 			<label class="sr-only" for="copy-name">Name</label>
-			<input id="copy-name" class="min-w-0 flex-1 rounded-md bg-raised px-2 py-1 text-fg" bind:value={name} />
-			<button type="submit" class={pill} disabled={!name.trim()}>{naming === 'new' ? 'Make it' : 'Rename'}</button>
+			<input id="copy-name" class="min-w-0 flex-1 rounded-md bg-raised px-2 py-1 text-fg" bind:value={name} {@attach (el) => el.select()} />
+			<button type="submit" class={pill} disabled={!name.trim()}>Rename</button>
 		</form>
 	{/if}
 	{#if copies.length}
