@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-//! A take folder as the phone writes it (tonality-nle's docs/CAPTURE.md, "A take folder"): the mosaic's movie, its
+//! A take folder as the phone writes it (docs/CAPTURE.md, "A take folder"): the mosaic's movie, its
 //! layout in `mosaic.json` and each frame's gain and colour matrix in `mosaic-frames.jsonl`. The movie is named in
 //! the layout (`movie`, `yyyyMMdd-HHmmss.mosaic` since 2026-12-12), else `mosaic.mov`. The names and fields are
 //! `MosaicCodec.swift`'s (`MosaicLayout`, `MosaicFrame`, tonalite-ios's Capture); a change there is a change here.
@@ -386,7 +386,7 @@ impl Take {
 
 /// A 'btp2' frame's sensels, as the phone's `ref/frameNNNNN.bin` keeps them: two sensels in three bytes, the
 /// first's high eight bits, the second's, then both low nibbles, the first's in the low half
-/// (tonality-nle's docs/research/OPEN-GATE.md, "The frames: format").
+/// (docs/research/OPEN-GATE.md, "The frames: format").
 pub fn btp2_unpack(
     bytes: &[u8],
     width: usize,

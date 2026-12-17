@@ -11,7 +11,7 @@
 use anyhow::{Context, Result, bail};
 use tonality_engine::{Gpu, Ingest, MosaicInput};
 
-/// The layout measured on the phone (tonality-nle's docs/research/OPEN-GATE.md), written out plainly: two sensels in three
+/// The layout measured on the phone (docs/research/OPEN-GATE.md), written out plainly: two sensels in three
 /// bytes, high bytes first, then both low nibbles, the first sensel's in the low half.
 fn unpack_cpu(bytes: &[u8], width: usize, height: usize, bytes_per_row: usize) -> Vec<u16> {
     let mut out = vec![0u16; width * height];
