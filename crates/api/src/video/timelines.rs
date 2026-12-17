@@ -26,7 +26,7 @@ use tonality_video::overlay;
 use tonality_video::timeline::{Timeline, is_id};
 
 use super::Started;
-use super::versions::Versions;
+use super::versions::{Export, Versions};
 use crate::App;
 
 #[cfg(feature = "devices")]
@@ -560,17 +560,172 @@ async fn export_to(app: Arc<App>, id: String, body: axum::body::Bytes, files: &s
         edits.insert(key.clone(), edit);
     }
     let pictures = pictures_of(&app, &t).await;
+    // The version it is made from, which the export is kept on.
+    let head = versions_of(&app, &t).await.head;
+    let (frame, length) = ((t.width, t.height, t.fps()), t.length());
     // Clips the device says are films of its takes filed here: each developed here first, in the same job.
     #[cfg(feature = "devices")]
-    {
+    let started = {
         let pending = pending::find(&app, &t, &t.missing(|k| clips.contains_key(k)));
-        if !pending.is_empty() {
-            return respond(pending::start(
-                &app, t, clips, edits, pictures, codec, files, pending,
-            ));
+        if pending.is_empty() {
+            start(&app, &t, &clips, &edits, &pictures, codec, files)
+        } else {
+            pending::start(&app, t, clips, edits, pictures, codec, files, pending)
+        }
+    };
+    #[cfg(not(feature = "devices"))]
+    let started = start(&app, &t, &clips, &edits, &pictures, codec, files);
+    if let Ok(s) = &started {
+        let e = Export {
+            id: s.job_id.clone(),
+            node: head,
+            created: now_ms(),
+            codec: serde_json::to_value(codec)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_default(),
+            width: frame.0,
+            height: frame.1,
+            fps: frame.2,
+            duration: length,
+            file: s.file.clone(),
+        };
+        if let Err(e) = keep_export(&app, &id, e).await {
+            tracing::warn!("timeline {id}: keeping its export: {e:#}");
         }
     }
-    respond(start(&app, &t, &clips, &edits, &pictures, codec, files))
+    respond(started)
+}
+
+/// An export kept with the timeline's versions.
+async fn keep_export(app: &App, id: &str, e: Export) -> anyhow::Result<()> {
+    let _writing = WRITES.lock().await;
+    let Some(t) = kept(app).await.remove(id) else {
+        return Ok(());
+    };
+    let begun = Versions::begin(&content(&t), t.updated);
+    app.store
+        .update::<Versions>(VERSIONS, &versions_id(id), |v| {
+            let mut v = v.unwrap_or(begun);
+            v.add_export(e);
+            v
+        })
+        .await
+        .map(|_| ())
+}
+
+/// Where an export's film stands: still being made (`exporting`, with how far), made and in the worker's outbox
+/// (`ready`), failed (`failed`, why), or gone from the outbox, which keeps a film a day (`gone`).
+async fn export_state(app: &App, e: &Export) -> serde_json::Value {
+    if let Some(job) = crate::export::job_for(app, &e.id) {
+        match job.last_event() {
+            Some((kind, data)) if kind == "failed" => {
+                return json!({ "state": "failed", "message": data["message"] });
+            }
+            Some((kind, data)) if kind == "done" => {
+                let mut out = json!({ "state": "ready", "bytes": data["bytes"] });
+                if !in_outbox(app, e).await {
+                    out = json!({ "state": "gone" });
+                }
+                return out;
+            }
+            Some((_, data)) => {
+                return json!({ "state": "exporting", "progress": data["overall"].as_f64().unwrap_or(0.0) });
+            }
+            None => return json!({ "state": "exporting", "progress": 0.0 }),
+        }
+    }
+    if in_outbox(app, e).await {
+        json!({ "state": "ready" })
+    } else {
+        json!({ "state": "gone" })
+    }
+}
+
+/// Whether an export's film is still in the worker's outbox: its first byte asked for.
+async fn in_outbox(app: &App, e: &Export) -> bool {
+    let at = app.worker(&outbox_path(e));
+    match app.http.get(at).header("range", "bytes=0-0").send().await {
+        Ok(r) => r.status().is_success(),
+        Err(_) => false,
+    }
+}
+
+fn outbox_path(e: &Export) -> String {
+    format!("/v1/video/outbox/{}/{}", e.id, e.file)
+}
+
+/// `GET /api/video/timelines/{id}/exports`: the timeline's exports, the newest first, as every device sees them:
+/// `{ exports: [{ id, node, created, codec, width, height, fps, duration, file, state, download?, bytes?, progress?,
+/// message? }] }`. `node` is the version it was made from; `state` is `exporting` (with `progress`, 0 to 1), `ready`
+/// (with `download`, the film by ranges, and `bytes` while the server remembers them), `failed` (with `message`) or
+/// `gone` (the worker's outbox no longer has it). `download` is under the path asked, so a device in library mode is
+/// given its own.
+pub async fn exports(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    uri: axum::extract::OriginalUri,
+) -> Response {
+    let Some(t) = kept(&app).await.remove(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let v = versions_of(&app, &t).await;
+    let base = uri.path().trim_end_matches('/').to_string();
+    let mut out = Vec::new();
+    for e in v.exports.iter().rev() {
+        let mut x = serde_json::to_value(e).unwrap_or_default();
+        let state = export_state(&app, e).await;
+        if state["state"] == "ready" {
+            x["download"] = json!(format!("{base}/{}/file", e.id));
+        }
+        if let (Some(o), Some(s)) = (x.as_object_mut(), state.as_object()) {
+            o.extend(
+                s.iter()
+                    .filter(|(_, v)| !v.is_null())
+                    .map(|(k, v)| (k.clone(), v.clone())),
+            );
+        }
+        out.push(x);
+    }
+    Json(json!({ "exports": out })).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct FileQuery {
+    download: Option<String>,
+}
+
+/// `GET /api/video/timelines/{id}/exports/{job}/file`: an export's film, by ranges, from the worker's outbox, as long
+/// as it keeps it (`?download` offers it as a file). Answered from the kept export, so a film made before a restart
+/// is still found.
+pub async fn export_file(
+    State(app): State<Arc<App>>,
+    Path((id, job)): Path<(String, String)>,
+    axum::extract::Query(q): axum::extract::Query<FileQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(t) = kept(&app).await.remove(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let v = versions_of(&app, &t).await;
+    let Some(e) = v.exports.iter().find(|e| e.id == job) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut resp = super::relay_ranged(&app, &outbox_path(e), &headers).await;
+    if resp.status() == StatusCode::NOT_FOUND {
+        return (
+            StatusCode::NOT_FOUND,
+            "This export's film is gone from the server (it keeps one a day): export the version again.",
+        )
+            .into_response();
+    }
+    if q.download.is_some() {
+        resp.headers_mut().insert(
+            header::CONTENT_DISPOSITION,
+            crate::export::attachment(&e.file),
+        );
+    }
+    resp
 }
 
 /// An export's `edits` (`{ key: ClipEdit }`, a device's own edits of its clips, in the form its body export sends), if
@@ -1569,5 +1724,133 @@ mod version_tests {
         );
         assert_eq!(clash["conflict"]["settings"][0]["theirs"], 0.5);
         assert_eq!(clash["conflict"]["settings"][0]["yours"], 0.25);
+    }
+
+    /// A timeline's exports are kept with its versions: listed newest first, on the version each was made from, by
+    /// every device and after a restart; one whose film the worker's outbox still has is ready, with its film served
+    /// by ranges, and one whose film is gone is listed as gone, without a film to play.
+    #[tokio::test]
+    async fn a_timelines_exports_are_kept_with_its_history() {
+        // The worker's outbox, as a stand-in: one film there, every other gone.
+        let here = "a".repeat(32);
+        let gone = "b".repeat(32);
+        let outbox = Router::new().route(
+            "/v1/video/outbox/{job}/{file}",
+            get({
+                let here = here.clone();
+                move |Path((job, _)): Path<(String, String)>| async move {
+                    if job == here {
+                        (
+                            StatusCode::PARTIAL_CONTENT,
+                            [("content-range", "bytes 0-0/4")],
+                            "f",
+                        )
+                            .into_response()
+                    } else {
+                        StatusCode::NOT_FOUND.into_response()
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let worker = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(axum::serve(listener, outbox).into_future());
+
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        config.server.worker_url = worker;
+        let routes = |app: Arc<App>| {
+            Router::new()
+                .route("/t", post(create))
+                .route("/t/{id}", get(one).put(put))
+                .route("/t/{id}/exports", get(exports))
+                .route("/t/{id}/exports/{job}/file", get(export_file))
+                .with_state(app)
+        };
+        let app = App::new(config.clone()).unwrap();
+        let r = routes(app.clone());
+        let (_, _, t) = call(&r, "POST", "/t", None, Some(json!({ "name": "Trip" }))).await;
+        let id = t["id"].as_str().unwrap().to_string();
+        let (_, _, got) = call(&r, "GET", &format!("/t/{id}"), None, None).await;
+        let first = got["head"].as_str().unwrap().to_string();
+        let mut renamed = got["timeline"].clone();
+        renamed["name"] = json!("Trip, cut");
+        let (_, _, saved) = call(&r, "PUT", &format!("/t/{id}"), Some(&first), Some(renamed)).await;
+        let second = saved["head"].as_str().unwrap().to_string();
+        let made = |job: &str, node: &str, created: u64| Export {
+            id: job.into(),
+            node: node.into(),
+            created,
+            codec: "hevc".into(),
+            width: 1920,
+            height: 1080,
+            fps: 30.0,
+            duration: 26.4,
+            file: "Trip.mov".into(),
+        };
+        keep_export(&app, &id, made(&gone, &first, 1))
+            .await
+            .unwrap();
+        keep_export(&app, &id, made(&here, &second, 2))
+            .await
+            .unwrap();
+
+        // Read again by a server started afresh: the record is the store's, not the jobs in memory.
+        let r = routes(App::new(config).unwrap());
+        let (s, _, list) = call(&r, "GET", &format!("/t/{id}/exports"), None, None).await;
+        assert_eq!(s, StatusCode::OK);
+        let list = list["exports"].as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            (&list[0]["id"], &list[0]["node"]),
+            (&json!(here), &json!(second)),
+            "newest first"
+        );
+        assert_eq!(list[0]["state"], "ready");
+        assert_eq!(list[0]["codec"], "hevc");
+        assert_eq!(list[0]["duration"], 26.4);
+        assert_eq!(list[0]["download"], format!("/t/{id}/exports/{here}/file"));
+        assert_eq!(list[1]["state"], "gone");
+        assert!(
+            list[1].get("download").is_none(),
+            "a film gone isn't offered"
+        );
+
+        let resp = r
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/t/{id}/exports/{here}/file?download"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+        assert!(
+            resp.headers()[header::CONTENT_DISPOSITION]
+                .to_str()
+                .unwrap()
+                .contains("Trip.mov")
+        );
+        let (s, _, _) = call(
+            &r,
+            "GET",
+            &format!("/t/{id}/exports/{gone}/file"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _, _) = call(
+            &r,
+            "GET",
+            &format!("/t/{id}/exports/{}/file", "c".repeat(32)),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "not one of its exports");
     }
 }
