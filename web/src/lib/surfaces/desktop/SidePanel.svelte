@@ -161,6 +161,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		<div class="flex gap-2">
 			<IconButton icon="undo" label="Undo" title="Undo (⌘Z)" disabled={!ed.session.canUndo || ed.readOnly} onclick={() => ed.session.undo()} />
 			<IconButton icon="redo" label="Redo" title="Redo (⇧⌘Z)" disabled={!ed.session.canRedo || ed.readOnly} onclick={() => ed.session.redo()} />
+			{#if ed.lookCopied && !ed.readOnly}<IconButton icon="paste" label="Paste look" show title="Paste the look from {ed.lookCopied.from} (⌘V)" disabled={!ed.edit} onclick={() => ed.pasteLook()} />{/if}
 			<Button class="ml-auto" disabled={!ed.edit} title="Export (E)" onclick={() => (ed.exporting = true)}>Export</Button>
 		</div>
 		<Notices {ed} />

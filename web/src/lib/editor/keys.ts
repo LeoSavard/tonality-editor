@@ -9,6 +9,7 @@ export type KeyAction =
 	| 'stop-picking'
 	| 'undo'
 	| 'redo'
+	| 'paste'
 	| 'save'
 	| 'before'
 	| 'hide-tools'
@@ -24,6 +25,7 @@ export const SHORTCUTS: [string, string][] = [
 	['Press and hold the photo', 'The same, while held'],
 	['⌘Z / Ctrl+Z', 'Undo'],
 	['⇧⌘Z / Ctrl+Shift+Z', 'Redo'],
+	['⌘V / Ctrl+V', 'Paste the look copied in History'],
 	['⌘S / Ctrl+S', 'Save now (edits also save by themselves a few seconds after each change)'],
 	['E', 'Export'],
 	['Z', 'Open or close Sharpening and noise, with the loupe'],
@@ -49,6 +51,7 @@ export function actionFor(e: KeyLike, state: { sheetOpen: boolean; picking: bool
 	if (e.key === 'Escape') return state.sheetOpen ? 'close' : state.picking ? 'stop-picking' : null;
 	if (mod && k === 'z') return e.shiftKey ? 'redo' : 'undo';
 	if (mod && k === 's') return 'save';
+	if (mod && k === 'v' && !e.shiftKey && !e.altKey) return 'paste';
 	if (mod || e.altKey) return null;
 	if (e.key === '\\') return 'before';
 	if (k === 'h') return 'hide-tools';

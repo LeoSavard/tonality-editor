@@ -4,7 +4,7 @@ The kit's icons, drawn here (16 × 16, a 1.5 stroke, round caps) so none comes f
 <script lang="ts">
 	export type IconName =
 		| 'back' | 'undo' | 'redo' | 'export' | 'view' | 'histogram' | 'loupe' | 'info' | 'close' | 'more' | 'panel'
-		| 'crop' | 'rendering' | 'light' | 'colour' | 'effects' | 'detail' | 'lens' | 'masks' | 'history' | 'check' | 'alert' | 'clean';
+		| 'crop' | 'rendering' | 'light' | 'colour' | 'effects' | 'detail' | 'lens' | 'masks' | 'history' | 'check' | 'alert' | 'clean' | 'paste';
 	let { name, class: extra = 'size-4' }: { name: IconName; class?: string } = $props();
 </script>
 
@@ -31,6 +31,7 @@ The kit's icons, drawn here (16 × 16, a 1.5 stroke, round caps) so none comes f
 	{:else if name === 'history'}<circle cx="8" cy="8" r="6.5" /><path d="M8 4.5V8l2.5 1.5" />
 	{:else if name === 'check'}<path d="m3 8.5 3 3 7-7" />
 	{:else if name === 'alert'}<path d="M8 2 15 14H1Z" /><path d="M8 6.5V10M8 12v.01" />
+	{:else if name === 'paste'}<rect x="3" y="2.75" width="10" height="11.5" rx="1.5" /><path d="M6 1.75h4v2H6ZM5.75 7.5h4.5M5.75 10.5h3" />
 	{:else if name === 'clean'}<path d="M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5" />
 	{/if}
 </svg>

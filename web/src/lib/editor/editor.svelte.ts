@@ -22,6 +22,8 @@ import { saveSettings, settings } from '$lib/settings';
 import { beforeNavigate, goto } from '$app/navigation';
 import { FIT, insideQuad, placeOnCanvas, zoomAround } from './viewport';
 import { actionFor } from './keys';
+import { look } from '$lib/state/look.svelte';
+import { pasteLook as applyCopiedLook } from '$lib/state/look-clipboard';
 import { chooseSource as findSource } from './retouch';
 import { COMPARE_WIDTH, forComparing, matchCamera, putLook, withDefaultLook, type Img } from './match-camera';
 import { histogramFromHeader } from './photo-info';
@@ -2066,6 +2068,10 @@ export function createEditor(editKey: string, url: () => URL) {
 			case 'redo':
 				session.redo();
 				break;
+			case 'paste':
+				// Only a look: with none copied, the key is left to the page.
+				if (look.copied && pasteLook()) e.preventDefault();
+				break;
 			case 'save':
 				session.commit();
 				break;
@@ -2226,6 +2232,14 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (!edit) return;
 		mutate(edit);
 		changed();
+	}
+
+	/** Pastes the look copied in History (`$lib/state/look.svelte`) as one step; whether there was one to paste. */
+	function pasteLook(): boolean {
+		if (!edit || readOnly || !look.copied) return false;
+		update((e) => applyCopiedLook(e));
+		committed();
+		return true;
 	}
 
 	/** What this server offers (`$lib/tools/registry`): a tool it can't run is left out (owner's call, 2026-10-26). */
@@ -2604,6 +2618,9 @@ export function createEditor(editKey: string, url: () => URL) {
 		get wheel() { return wheel; },
 		get keydown() { return keydown; },
 		get update() { return update; },
+		get pasteLook() { return pasteLook; },
+		/** The look copied, if one is: the top bar's Paste shows while there is. */
+		get lookCopied() { return look.copied; },
 		get sectionById() { return sectionById; },
 		get offered() { return offered; },
 		get sections() { return sections; },

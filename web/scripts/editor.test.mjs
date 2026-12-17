@@ -59,6 +59,8 @@ test('each shortcut does what the list says', () => {
 	assert.equal(actionFor({ key: 'z', metaKey: true }, s), 'undo');
 	assert.equal(actionFor({ key: 'Z', ctrlKey: true, shiftKey: true }, s), 'redo');
 	assert.equal(actionFor({ key: 's', ctrlKey: true }, s), 'save');
+	assert.equal(actionFor({ key: 'v', metaKey: true }, s), 'paste');
+	assert.equal(actionFor({ key: 'V', ctrlKey: true, shiftKey: true }, s), null, '⇧⌘V is the browser’s');
 	assert.equal(actionFor({ key: '\\' }, s), 'before');
 	assert.equal(actionFor({ key: 'e' }, s), 'export');
 	assert.equal(actionFor({ key: 'r' }, s), 'crop');
