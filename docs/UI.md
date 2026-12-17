@@ -284,6 +284,16 @@ owner's call, and until then neither side changes to match the other.
   Regular and Bold 4.001, the same files on the phone and the server (`assets/fonts/`, its licence beside them), so
   titles match but for rasterising.
 
+## The owner's calls of 2026-12-17 on History (as the phone session reported them)
+
+- **The web on a phone mirrors the phone app's UI and interactions closely**, History included: a version's
+  actions come from its ⋯ menu or a long press on its row, not under the chosen row. The same rule as the timeline
+  page's rebuild, applied wherever the web runs on a phone.
+- **The web on a computer** keeps a version's actions under the chosen row, as built.
+- **The phone keeps its long-press menus** ("I think the phone's long press helps reduce the amount of information on
+  screen"): Take snapshot and New virtual copy come from the version's menu, on the phone and on the web on a phone,
+  rather than as one-tap buttons.
+
 ## Open, for the owner
 
 1. The web's History takes up the phone's version menu, folding in snapshots and looks.
