@@ -1945,6 +1945,7 @@ mod tests {
             timeline: t,
             clips,
             audio: Vec::new(),
+            pictures: Vec::new(),
             overlays: Vec::new(),
         };
         let outbox = tmp.path().join("cache/outbox");
@@ -2044,6 +2045,7 @@ mod tests {
                 timeline: t,
                 clips,
                 audio: Vec::new(),
+                pictures: Vec::new(),
                 overlays: Vec::new(),
             };
             let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
@@ -2274,7 +2276,7 @@ mod tests {
             f64,
             f64,
             f64,
-            u32,
+            i32,
             f64,
             serde_json::Value,
         )],
@@ -2339,6 +2341,7 @@ mod tests {
             }],
             timeline: t,
             audio: Vec::new(),
+            pictures: Vec::new(),
             overlays: sent,
         };
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
@@ -2349,7 +2352,8 @@ mod tests {
     /// Module `video-editor`: overlays lie over the storyline while they last, as the phone composes them. A red
     /// storyline of two seconds; a green overlay at half its size on lane 0 from 0.5 s for 0.5 s; a blue one at half
     /// its size a quarter right on lane 1, half covering, from 0.75 s for 0.5 s; another green from 1.75 s for a
-    /// second, cut at the storyline's end. Pixels read back from the film.
+    /// second, past the storyline's end, where it lies over black (the owner, 2026-12-17: nothing is cut at the
+    /// storyline's end; the timeline lasts until it ends). Pixels read back from the film.
     #[cfg(feature = "video-editor")]
     #[tokio::test]
     async fn overlays_lie_over_the_storyline_while_they_last() {
@@ -2402,14 +2406,14 @@ mod tests {
                     0.5,
                     json!({ "x": 0.25, "scale": 0.5 }),
                 ),
-                // Frames 42 to 65, cut at 47.
+                // Frames 42 to 65, past the storyline's 47.
                 (&green, 0.0, 1.0, 1.75, 0, 1.0, half),
             ],
         );
         let out = media::probe(&film, 0, "over.mp4", media::key(&film).unwrap()).unwrap();
         assert!(
-            (out.duration - 2.0).abs() < 0.06,
-            "as long as the storyline: {} s",
+            (out.duration - 2.75).abs() < 0.06,
+            "to the last overlay's end: {} s",
             out.duration
         );
         let raw = std::process::Command::new(tonality_video::ffmpeg::program())
@@ -2422,8 +2426,8 @@ mod tests {
         let size = 256 * 144 * 3;
         assert_eq!(
             raw.stdout.len(),
-            size * 48,
-            "the storyline's 48 frames, none more"
+            size * 66,
+            "the storyline's 48 frames, then the last overlay's to its end"
         );
         let at = |n: usize, x: usize, y: usize| {
             let i = n * size + (y * 256 + x) * 3;
@@ -2431,12 +2435,13 @@ mod tests {
         };
         let red = |p: [u8; 3]| p[0] > 100 && p[1] < 60 && p[2] < 60;
         let green = |p: [u8; 3]| p[1] > 100 && p[0] < 60 && p[2] < 60;
+        let black = |p: [u8; 3]| p.iter().all(|&v| v < 12);
         // Half blue over green, half blue over red: both of each.
         let green_blue = |p: [u8; 3]| p[1] > 90 && p[2] > 90 && p[0] < 60;
         let red_blue = |p: [u8; 3]| p[0] > 90 && p[2] > 90 && p[1] < 60;
         // Each frame's points: what is there, and where.
         type Points<'a> = &'a [(&'a str, (usize, usize))];
-        let checks: [(usize, Points); 6] = [
+        let checks: [(usize, Points); 8] = [
             (
                 6,
                 &[("red", (128, 72)), ("red", (20, 72)), ("red", (224, 72))],
@@ -2477,6 +2482,16 @@ mod tests {
                 45,
                 &[("green", (128, 72)), ("red", (20, 72)), ("red", (128, 10))],
             ),
+            // Past the storyline's end: the overlay over black.
+            (
+                48,
+                &[
+                    ("green", (128, 72)),
+                    ("black", (20, 72)),
+                    ("black", (128, 10)),
+                ],
+            ),
+            (65, &[("green", (128, 72)), ("black", (224, 72))]),
         ];
         for (n, points) in checks {
             for &(what, (x, y)) in points {
@@ -2484,6 +2499,7 @@ mod tests {
                 let ok = match what {
                     "red" => red(p),
                     "green" => green(p),
+                    "black" => black(p),
                     "green+blue" => green_blue(p),
                     _ => red_blue(p),
                 };
@@ -3398,7 +3414,7 @@ mod tests {
     }
 
     /// Module `video-editor`: a video overlay's sound is heard while it lasts, mixed in as a separated sound is,
-    /// over a storyline without sound, and cut with the storyline.
+    /// over a storyline without sound, and on past the storyline's end to its own, where the film ends.
     #[cfg(feature = "video-editor")]
     #[tokio::test]
     async fn an_overlays_sound_is_heard_while_it_lasts() {
@@ -3462,14 +3478,14 @@ mod tests {
             level(0.05, 0.4),
             level(0.6, 0.95),
             level(1.1, 1.65),
-            level(1.8, 1.95),
+            level(1.8, 2.7),
         );
         assert!(before < -80.0, "silence before it: {before} dB");
         assert!(during > -50.0, "heard while it lasts: {during} dB");
         assert!(after < -80.0, "silence after it: {after} dB");
         assert!(
             last > -50.0,
-            "the last one heard until the storyline's end: {last} dB"
+            "the last one heard past the storyline's end: {last} dB"
         );
         let length: f64 = String::from_utf8_lossy(
             &std::process::Command::new(tonality_video::ffmpeg::probe_program())
@@ -3490,8 +3506,8 @@ mod tests {
         .parse()
         .unwrap();
         assert!(
-            (length - 2.0).abs() < 0.06,
-            "cut with the storyline: {length} s"
+            (length - 2.75).abs() < 0.06,
+            "to the last sound's end: {length} s"
         );
     }
 
@@ -3630,6 +3646,7 @@ mod tests {
                 .collect(),
             timeline: t,
             audio: Vec::new(),
+            pictures: Vec::new(),
             overlays: Vec::new(),
         };
         let outbox = tmp.path().join("cache/outbox");
@@ -3811,6 +3828,484 @@ mod tests {
                 "half way in, as at half opacity: {mid:?} against {at_half:?}"
             );
         }
+    }
+
+    /// `t` exported from `outbox` with what the api sends for it: each clip of the storyline with the item's cut of
+    /// it, each picture of the storyline's file, each separated sound's clip and each overlay with its clip or its
+    /// file, found by key in `clips` and `pictures`, every edit the clip's default. The film.
+    #[cfg(feature = "video-editor")]
+    fn export_whole(
+        kit: &export::Kit,
+        outbox: &std::path::Path,
+        t: tonality_video::timeline::Timeline,
+        clips: &[&(std::path::PathBuf, tonality_video::media::Clip)],
+        pictures: &[(&str, &std::path::Path)],
+    ) -> std::path::PathBuf {
+        use serde_json::json;
+        use tonality_video::edit::ClipEdit;
+        let clip = |key: &str| *clips.iter().find(|c| c.1.key == key).unwrap();
+        let file = |key: &str| pictures.iter().find(|p| p.0 == key).unwrap().1;
+        let overlays = tonality_video::overlay::of(&t)
+            .into_iter()
+            .map(|o| {
+                let mut sent = json!({
+                    "kind": o.kind, "key": o.key, "in_s": o.in_s, "out_s": o.out_s, "at_s": o.at_s, "lane": o.lane,
+                    "opacity": o.opacity(), "transform": o.transform(),
+                });
+                if o.kind == tonality_video::overlay::Kind::Picture {
+                    sent["path"] = json!(file(&o.key));
+                } else {
+                    let c = clip(&o.key);
+                    (sent["path"], sent["clip"]) = (json!(c.0), json!(c.1));
+                    sent["edit"] = json!(ClipEdit::default());
+                }
+                for k in ["fade_in", "fade_out"] {
+                    if let Some(v) = o.other.get(k) {
+                        sent[k] = v.clone();
+                    }
+                }
+                serde_json::from_value::<timeline::OverlayRequest>(sent).unwrap()
+            })
+            .collect();
+        let req = timeline::TimelineRequest {
+            job_id: "0123456789abcdef0123456789abcdef".into(),
+            file_name: "whole.mp4".into(),
+            codec: Default::default(),
+            clips: t
+                .items
+                .iter()
+                .filter(|i| !i.is_picture())
+                .map(|i| {
+                    let c = clip(&i.key);
+                    video::ClipRequest {
+                        path: c.0.clone(),
+                        clip: c.1.clone(),
+                        edit: i.edit(&ClipEdit::default()),
+                    }
+                })
+                .collect(),
+            pictures: t
+                .items
+                .iter()
+                .filter(|i| i.is_picture())
+                .map(|i| timeline::PictureRequest {
+                    key: i.key.clone(),
+                    path: file(&i.key).to_path_buf(),
+                })
+                .collect(),
+            audio: t
+                .audio
+                .iter()
+                .map(|s| {
+                    let c = clip(&s.key);
+                    video::ClipRequest {
+                        path: c.0.clone(),
+                        clip: c.1.clone(),
+                        edit: ClipEdit::default(),
+                    }
+                })
+                .collect(),
+            timeline: t,
+            overlays,
+        };
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        timeline::export(kit, &req, outbox, &tx).unwrap();
+        outbox.join("0123456789abcdef0123456789abcdef/whole.mp4")
+    }
+
+    /// A timeline of 256 × 144 at 24 fps, its storyline `items` and its `overlays` as the phone writes them.
+    #[cfg(feature = "video-editor")]
+    fn timeline_of(
+        items: serde_json::Value,
+        overlays: serde_json::Value,
+    ) -> tonality_video::timeline::Timeline {
+        let mut t = tonality_video::timeline::Timeline::create("Lanes", 1);
+        (t.width, t.height, t.fps_num) = (256, 144, 24);
+        t.items = serde_json::from_value(items).unwrap();
+        if overlays.as_array().is_some_and(|o| !o.is_empty()) {
+            t.other.insert("overlays".into(), overlays);
+        }
+        t
+    }
+
+    /// A film's length, in seconds, as ffprobe gives it.
+    #[cfg(feature = "video-editor")]
+    fn film_length(film: &std::path::Path) -> f64 {
+        String::from_utf8_lossy(
+            &std::process::Command::new(tonality_video::ffmpeg::probe_program())
+                .args([
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "format=duration",
+                    "-of",
+                    "csv=p=0",
+                ])
+                .arg(film)
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .trim()
+        .parse()
+        .unwrap()
+    }
+
+    /// A white PNG of 64 × 36 at `path`: a picture of the frame's shape.
+    #[cfg(feature = "video-editor")]
+    fn white_png(path: &std::path::Path) {
+        write_png(path, (64, 36), png::ColorType::Rgb, &[255; 64 * 36 * 3]);
+    }
+
+    /// The pixel at (`x`, `y`) of frame `n` of 256 × 144 RGB frames.
+    #[cfg(feature = "video-editor")]
+    fn pixel(frames: &[u8], n: usize, x: usize, y: usize) -> [u8; 3] {
+        let i = n * 256 * 144 * 3 + (y * 256 + x) * 3;
+        [frames[i], frames[i + 1], frames[i + 2]]
+    }
+
+    /// Module `video-editor`: the timeline runs to its last frame, whatever holds it (the owner, 2026-12-17; the
+    /// phone's `aPictureAfterTheStorylinesEndIsPartOfTheTimeline`). A grey storyline of 2 s and a white picture
+    /// overlay from 2.5 s for a second: the film is 3.5 s long, black between the storyline's end and the picture,
+    /// the picture showing for its second.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_picture_after_the_storylines_end_is_part_of_the_timeline() {
+        use serde_json::json;
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let grey = hlg_clip(
+            tmp.path(),
+            "grey.mp4",
+            "color=c=gray:s=320x180:r=24:d=2",
+            false,
+        );
+        let png = tmp.path().join("white.png");
+        white_png(&png);
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let t = timeline_of(
+            json!([{ "key": grey.1.key, "in_s": 0, "out_s": 2 }]),
+            json!([{ "id": "p", "kind": "picture", "key": "white", "in_s": 0, "out_s": 1, "at_s": 2.5,
+                     "lane": 0 }]),
+        );
+        assert_eq!(t.length(), 3.5);
+        let film = export_whole(
+            &kit,
+            &tmp.path().join("cache/outbox"),
+            t,
+            &[&grey],
+            &[("white", &png)],
+        );
+        let length = film_length(&film);
+        assert!((length - 3.5).abs() < 0.06, "the export lasts {length} s");
+        let frames = rgb_frames(&film);
+        assert_eq!(frames.len(), 256 * 144 * 3 * 84, "3.5 s at 24 fps");
+        let grey_px = pixel(&frames, 24, 128, 72);
+        assert!(
+            grey_px.iter().all(|&v| (60..200).contains(&v)),
+            "the storyline: {grey_px:?}"
+        );
+        for (x, y) in [(128, 72), (20, 20), (240, 130)] {
+            let between = pixel(&frames, 53, x, y);
+            assert!(
+                between.iter().all(|&v| v < 12),
+                "after the storyline, before the picture, black: {between:?}"
+            );
+            let picture = pixel(&frames, 72, x, y);
+            assert!(picture.iter().all(|&v| v > 150), "the picture: {picture:?}");
+        }
+    }
+
+    /// Module `video-editor`: a lane under the storyline and a picture in it (the owner, 2026-12-17; the phone's
+    /// `aLaneUnderTheStorylineAndAPictureInIt`). A red storyline clip of 2 s at half its size, with its sound, then a
+    /// white picture in the storyline for a second; a green clip on lane −1 from the start for 2 s. The green shows
+    /// around the smaller red clip, the red over it in the middle; the picture shows for its stretch, filling the
+    /// frame (its shape), and is silent.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_lane_under_the_storyline_and_a_picture_in_it() {
+        use serde_json::json;
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=2",
+            true,
+        );
+        let green = hlg_clip(
+            tmp.path(),
+            "green.mp4",
+            "color=c=lime:s=320x180:r=24:d=2",
+            false,
+        );
+        let png = tmp.path().join("white.png");
+        white_png(&png);
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let t = timeline_of(
+            json!([
+                { "key": red.1.key, "in_s": 0, "out_s": 2, "transform": { "scale": 0.5 } },
+                { "kind": "picture", "key": "white", "in_s": 0, "out_s": 1 }
+            ]),
+            json!([{ "id": "under", "key": green.1.key, "in_s": 0, "out_s": 2, "at_s": 0, "lane": -1 }]),
+        );
+        assert_eq!(t.length(), 3.0);
+        let film = export_whole(
+            &kit,
+            &tmp.path().join("cache/outbox"),
+            t,
+            &[&red, &green],
+            &[("white", &png)],
+        );
+        let frames = rgb_frames(&film);
+        assert_eq!(
+            frames.len(),
+            256 * 144 * 3 * 72,
+            "2 s of the clip, 1 of the picture"
+        );
+        let red_px = |p: [u8; 3]| p[0] > 100 && p[1] < 60 && p[2] < 60;
+        let green_px = |p: [u8; 3]| p[1] > 100 && p[0] < 60 && p[2] < 60;
+        // The red clip at half its size: x 64 to 192, y 36 to 108; the green around it.
+        for n in [0, 24, 47] {
+            for (x, y) in [(128, 72), (80, 50), (176, 96)] {
+                let p = pixel(&frames, n, x, y);
+                assert!(red_px(p), "frame {n}: the storyline at ({x}, {y}): {p:?}");
+            }
+            for (x, y) in [(20, 72), (128, 10), (240, 130), (40, 72)] {
+                let p = pixel(&frames, n, x, y);
+                assert!(
+                    green_px(p),
+                    "frame {n}: the lane under it at ({x}, {y}): {p:?}"
+                );
+            }
+        }
+        for n in [48, 60, 71] {
+            for (x, y) in [(128, 72), (10, 10), (245, 135)] {
+                let p = pixel(&frames, n, x, y);
+                assert!(
+                    p.iter().all(|&v| v > 150),
+                    "frame {n}: the picture in the storyline at ({x}, {y}): {p:?}"
+                );
+            }
+        }
+        // The clip's sound while it plays (its tone's first second); none while the picture shows.
+        let pcm = film_pcm(&film);
+        let level = |from: f64, to: f64| {
+            let s = &pcm[(from * 48000.0) as usize..(to * 48000.0) as usize];
+            10.0 * (s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / s.len() as f64)
+                .max(1e-20)
+                .log10()
+        };
+        let (heard, picture) = (level(0.1, 0.9), level(2.1, 2.9));
+        assert!(heard > -40.0, "the clip's sound: {heard} dB");
+        assert!(picture < -80.0, "the picture is silent: {picture} dB");
+    }
+
+    /// Module `video-editor`: the layers of a stretch are stacked as the phone stacks them, bottom first over black:
+    /// lane −2, lane −1, the storyline, lane 0. A blue clip over all the frame on lane −2; a green one at three
+    /// quarters of its size on lane −1; the red storyline at half its size; a white one at a quarter of its size on
+    /// lane 0. From the middle out: white, red, green, blue.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn the_lanes_under_the_storyline_lie_beneath_it_the_farthest_first() {
+        use serde_json::json;
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let clip = |name: &str, colour: &str| {
+            hlg_clip(
+                tmp.path(),
+                name,
+                &format!("color=c={colour}:s=320x180:r=24:d=1"),
+                false,
+            )
+        };
+        let (red, green, blue, white) = (
+            clip("red.mp4", "red"),
+            clip("green.mp4", "lime"),
+            clip("blue.mp4", "blue"),
+            clip("white.mp4", "white"),
+        );
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        // Written out of order: drawn by lane.
+        let t = timeline_of(
+            json!([{ "key": red.1.key, "in_s": 0, "out_s": 1, "transform": { "scale": 0.5 } }]),
+            json!([
+                { "id": "w", "key": white.1.key, "out_s": 1, "lane": 0, "transform": { "scale": 0.25 } },
+                { "id": "g", "key": green.1.key, "out_s": 1, "lane": -1, "transform": { "scale": 0.75 } },
+                { "id": "b", "key": blue.1.key, "out_s": 1, "lane": -2 }
+            ]),
+        );
+        let film = export_whole(
+            &kit,
+            &tmp.path().join("cache/outbox"),
+            t,
+            &[&red, &green, &blue, &white],
+            &[],
+        );
+        let frames = rgb_frames(&film);
+        assert_eq!(frames.len(), 256 * 144 * 3 * 24);
+        type Look = fn([u8; 3]) -> bool;
+        let looks: [(&str, (usize, usize), Look); 5] = [
+            // White: x 96 to 160, y 54 to 90.
+            ("white", (128, 72), |p| p.iter().all(|&v| v > 150)),
+            // Red: x 64 to 192, y 36 to 108.
+            ("red", (80, 72), |p| p[0] > 100 && p[1] < 60 && p[2] < 60),
+            // Green: x 32 to 224, y 18 to 126.
+            ("green", (44, 72), |p| p[1] > 100 && p[0] < 60 && p[2] < 60),
+            ("blue", (12, 72), |p| p[2] > 100 && p[0] < 60 && p[1] < 60),
+            ("blue", (128, 8), |p| p[2] > 100 && p[0] < 60 && p[1] < 60),
+        ];
+        for n in [0, 12, 23] {
+            for (what, (x, y), ok) in looks {
+                let p = pixel(&frames, n, x, y);
+                assert!(ok(p), "frame {n}: {what} at ({x}, {y}): {p:?}");
+            }
+        }
+    }
+
+    /// Module `video-editor`: a clip on a lane under the storyline shows through the storyline's fade, as the phone
+    /// lays the storyline's layer at its fade's opacity over what is under it. A red storyline clip of 2 s fading in
+    /// over its first second over a green one on lane −1: green at the first frame, both half way in, red once in.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_lane_under_the_storyline_shows_through_its_fade() {
+        use serde_json::json;
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=2",
+            false,
+        );
+        let green = hlg_clip(
+            tmp.path(),
+            "green.mp4",
+            "color=c=lime:s=320x180:r=24:d=2",
+            false,
+        );
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let t = timeline_of(
+            json!([{ "key": red.1.key, "in_s": 0, "out_s": 2, "fade_in": 1 }]),
+            json!([{ "id": "under", "key": green.1.key, "out_s": 2, "lane": -1 }]),
+        );
+        let film = export_whole(
+            &kit,
+            &tmp.path().join("cache/outbox"),
+            t,
+            &[&red, &green],
+            &[],
+        );
+        let frames = rgb_frames(&film);
+        assert_eq!(frames.len(), 256 * 144 * 3 * 48);
+        let (first, half, full) = (
+            pixel(&frames, 0, 128, 72),
+            pixel(&frames, 12, 128, 72),
+            pixel(&frames, 36, 128, 72),
+        );
+        assert!(
+            first[1] > 100 && first[0] < 40,
+            "the lane under it at the fade's first frame: {first:?}"
+        );
+        assert!(
+            half[0] > 90 && half[1] > 90 && half[2] < 60,
+            "half way in, both: {half:?}"
+        );
+        assert!(full[0] > 100 && full[1] < 40, "red once in: {full:?}");
+    }
+
+    /// Module `video-editor`: a separated sound past the storyline's end is heard there (the owner, 2026-12-17),
+    /// the timeline lasting until it ends: a silent grey storyline of a second, a tone's sound laid from 0.5 s for
+    /// its second. Silence first, the tone from 0.5 s to 1.5 s, past the storyline; the film 1.5 s long, its picture
+    /// black after the storyline.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_sound_past_the_storylines_end_is_heard_there() {
+        use serde_json::json;
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let grey = hlg_clip(
+            tmp.path(),
+            "grey.mp4",
+            "color=c=gray:s=320x180:r=24:d=1",
+            false,
+        );
+        let tone = hlg_clip(
+            tmp.path(),
+            "tone.mp4",
+            "color=c=white:s=320x180:r=24:d=1",
+            true,
+        );
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let mut t = timeline_of(
+            json!([{ "key": grey.1.key, "in_s": 0, "out_s": 1 }]),
+            json!([]),
+        );
+        t.audio = serde_json::from_value(
+            json!([{ "id": "s", "key": tone.1.key, "in_s": 0, "out_s": 1, "at_s": 0.5 }]),
+        )
+        .unwrap();
+        assert_eq!(t.length_frames(), 36);
+        let film = export_whole(
+            &kit,
+            &tmp.path().join("cache/outbox"),
+            t,
+            &[&grey, &tone],
+            &[],
+        );
+        let length = film_length(&film);
+        assert!(
+            (length - 1.5).abs() < 0.06,
+            "to the sound's end: {length} s"
+        );
+        let frames = rgb_frames(&film);
+        assert_eq!(frames.len(), 256 * 144 * 3 * 36);
+        let past = pixel(&frames, 30, 128, 72);
+        assert!(
+            past.iter().all(|&v| v < 12),
+            "black past the storyline: {past:?}"
+        );
+        let pcm = film_pcm(&film);
+        let level = |from: f64, to: f64| {
+            let s = &pcm[(from * 48000.0) as usize..(to * 48000.0) as usize];
+            10.0 * (s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / s.len() as f64)
+                .max(1e-20)
+                .log10()
+        };
+        let (before, within, past) = (level(0.05, 0.45), level(0.6, 0.95), level(1.05, 1.45));
+        assert!(before < -80.0, "silence before it: {before} dB");
+        assert!(within > -40.0, "heard within the storyline: {within} dB");
+        assert!(past > -40.0, "heard past the storyline's end: {past} dB");
     }
 
     /// Module `video`, a take from the phone: its mosaic (named `.mosaic`, as the phone names it) developed at full

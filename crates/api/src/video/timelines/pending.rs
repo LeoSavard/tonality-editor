@@ -64,12 +64,13 @@ fn from_take(other: &serde_json::Map<String, serde_json::Value>) -> Option<FromT
 }
 
 /// Of the clips `missing` names, those whose item, sound or video overlay says they are films of a take filed here,
-/// each once, in the timeline's order.
+/// each once, in the timeline's order. A picture is never pending: it is no film.
 pub(crate) fn find(app: &App, t: &Timeline, missing: &[String]) -> Vec<Pending> {
     let overlays = overlay::of(t);
     let named = t
         .items
         .iter()
+        .filter(|i| !i.is_picture())
         .map(|i| (&i.key, &i.other))
         .chain(t.audio.iter().map(|s| (&s.key, &s.other)))
         .chain(
@@ -119,7 +120,7 @@ pub(crate) fn start(
     if let Some(refused) = super::super::unencodable(codec) {
         return Err(refused);
     }
-    if t.items.is_empty() {
+    if super::is_empty(&t) {
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
             "The timeline has no clips.".into(),
@@ -319,6 +320,7 @@ fn put_in(
     let cuts = t
         .items
         .iter_mut()
+        .filter(|i| !i.is_picture())
         .map(|i| (&mut i.key, i.in_s, &mut i.out_s))
         .chain(
             t.audio
