@@ -302,7 +302,7 @@ The phone's screen (tonalite-ios docs/MERGES.md), for the web to follow:
 - **The server's alignment, as the phone's translation found it:** the devtools' proxy-to-full homography is built
   between pixel indices, while `hdr.rs`'s `Accum::add` applies it to pixel centres. The difference is the
   homography's linear part less the identity, times half a pixel: about 0.005 px at a scale of 1.01 and 0.009 px for
-  a 1° turn, so far below half a pixel for a bracket's alignment. It is still to be made consistent, with a test.
+  a 1° turn, so far below half a pixel for a bracket's alignment. Made consistent the same day: the HDR path turns the map into one between centres once (`align::between_centres`, `T(+½)·h·T(−½)`, tested), as the phone's `Homography.betweenCentres` does; the stack stays on indices, as `focus::warp` and the phone's warp do.
 
 ### Error sentences (agreed pattern)
 

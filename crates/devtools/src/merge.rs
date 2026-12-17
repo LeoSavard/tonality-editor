@@ -263,7 +263,8 @@ fn merge_bracket(
                         "  {}: aligned, {} inliers, rms {:.2} px",
                         files[i], a.inliers, a.rms
                     );
-                    mul(&sc, &mul(&hp, &inv))
+                    // Between pixel centres, as `Accum::add` and `measured_ratio` apply it (the phone's too).
+                    tonality_merge::align::between_centres(&mul(&sc, &mul(&hp, &inv)))
                 }
                 None => {
                     println!("  {}: no alignment; taken as it is", files[i]);
