@@ -7,6 +7,8 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 	import { onMount } from 'svelte';
 	import Chip from '$lib/ui/kit/Chip.svelte';
 	import { refineWithMasks, setRefineWithMasks } from './refine-setting';
+	/** A text whose hyphens never break a line (U+2011), its spaces still wrapping: "Apache-2.0" kept whole. */
+	const unbroken = (s: string) => s.replace(/-/g, '\u2011');
 
 	/** Mirrors `tonality_worker::models::Status`. */
 	type ModelStatus = {
@@ -49,8 +51,9 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 			     one wrapping within half the card rather than squeezing the name or widening the card. -->
 			<span class="max-w-[50%] shrink-0 text-right text-xs {m.state === 'installed' ? 'text-fg' : 'text-warning'}">{m.delivery === 'add-on' && m.state === 'installed' ? 'Built on this server' : STATE_LABELS[m.state]}</span>
 		</div>
-		<!-- The licence's name is never broken at its hyphen (Apache-2.0). -->
-		<p class="mt-0.5 text-xs text-fg-2">{m.enables} · <span class="whitespace-nowrap">{m.licence}</span>{m.delivery === 'on-demand' ? ' · downloaded, never shipped' : ''}</p>
+		<!-- A licence's name is never broken at its hyphen (Apache-2.0): its hyphens don't break, its spaces still wrap,
+		     as an add-on's licence is a whole sentence. -->
+		<p class="mt-0.5 text-xs break-words text-fg-2">{m.enables} · {unbroken(m.licence)}{m.delivery === 'on-demand' ? ' · downloaded, never shipped' : ''}</p>
 		{#if m.cost}<p class="mt-0.5 text-xs text-fg-2">{m.cost}</p>{/if}
 		{#if m.restrictions}<p class="mt-0.5 text-xs text-warning">{m.restrictions}</p>{/if}
 		{#if m.command}
