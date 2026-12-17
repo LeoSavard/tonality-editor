@@ -1400,6 +1400,12 @@ async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
     #[allow(unused_mut)]
     let mut caps =
         serde_json::json!({ "gpu": w.gpu.is_some(), "adapter": adapter, "models": models });
+    // `maskNames`: the masks the models can make, in the editor's order, offered as buttons before any is made
+    // (a photo's own set, once made, leaves out what isn't in it).
+    #[cfg(feature = "masks")]
+    if models {
+        caps["maskNames"] = serde_json::json!(model_masks::NAMES);
+    }
     // `video`: ffmpeg is here, with the AV1 encoder a render needs (module `video`).
     #[cfg(feature = "video")]
     {

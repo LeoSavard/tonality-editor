@@ -36,6 +36,10 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		onbrush: (patch: Partial<BrushSettings>) => void;
 		/** Masks a module makes from the photo (module `masks`), offered beside the core's kinds. */
 		models?: string[];
+		/** A model's mask chosen (`models`); `onadd` when not given. */
+		onmodel?: (name: string) => void;
+		/** The model masks chosen that wait for the models: their buttons show the time waited. */
+		waiting?: string[];
 		/** The models that made each of those masks, credited under the layer. */
 		madeBy?: Record<string, string>;
 		/** What the module has to say under Add: that it is still making the masks, the faces it found. */
@@ -43,7 +47,17 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		/** A module's own controls for layer `i`, after the colour range's. */
 		layerExtra?: Snippet<[MaskAdjustment, number]>;
 	};
-	let { masks, selected, shown, brush, canPaint, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush, models = [], madeBy, notice, layerExtra }: Props = $props();
+	let { masks, selected, shown, brush, canPaint, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush, models = [], onmodel, waiting = [], madeBy, notice, layerExtra }: Props = $props();
+
+	/** Seconds since the first of `waiting` was chosen, counted while any waits. */
+	let waited = $state(0);
+	$effect(() => {
+		if (!waiting.length) return;
+		const since = performance.now();
+		waited = 0;
+		const t = setInterval(() => (waited = Math.floor((performance.now() - since) / 1000)), 1000);
+		return () => clearInterval(t);
+	});
 
 	const MAX = 8;
 	const TEMP_TRACK = 'linear-gradient(90deg,#5f7fb6,#9aa0a6 50%,#c9a15f)';
@@ -105,7 +119,10 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-radial')}>Radial gradient</button>
 			<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(COLOR)}>{MASK_LABELS[COLOR]}</button>
 			{#each models as name (name)}
-				<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(name)}>{MASK_LABELS[name] ?? name}</button>
+				{@const wait = waiting.includes(name)}
+				<button type="button" {disabled} aria-busy={wait} class="inline-flex min-h-control min-w-control items-center justify-center gap-1 rounded-control px-2.5 py-1 text-fg disabled:opacity-40 {wait ? 'border border-pick bg-pick-ground' : 'bg-raised'}" onclick={() => (onmodel ?? onadd)(name)}>
+					{MASK_LABELS[name] ?? name}{#if wait}<span class="text-fg-2 tabular-nums motion-safe:animate-pulse">· {waited} s</span>{/if}
+				</button>
 			{/each}
 		</div>
 	{/if}

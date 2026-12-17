@@ -161,7 +161,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	/** The keyboard shortcuts, listed over the editor (`?`). */
 	let showShortcuts = $state(false);
 	/** What the worker can do (`GET /api/capabilities`); null until it says. */
-	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[]; models?: boolean } | null>(null);
+	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[]; models?: boolean; maskNames?: string[] } | null>(null);
 	let softwareNoticeDismissed = $state(false);
 	/** The editing tools put away so the photo has the screen: only the section tabs stay. Kept per device. */
 	let toolsHidden = $state(typeof localStorage !== 'undefined' && localStorage.getItem('tonality.toolsHidden') === '1');
@@ -270,8 +270,12 @@ export function createEditor(editKey: string, url: () => URL) {
 	/** The models' masks for this photo (module `masks`), and which there are: `null` until the worker says. */
 	let maskLibrary: MaskLibrary | undefined;
 	let maskSet = $state<MaskSet | null>(null);
-	/** The person pressed "ML-assisted masks" for this photo: until then the models make nothing for it. */
+	/** The person chose a model's mask for this photo: until then the models make nothing for it. */
 	let maskSetAsked = $state(false);
+	/** The model masks chosen before the models had made this photo's: each is added when they have. */
+	let maskPending = $state<string[]>([]);
+	/** The masks chosen that the models found nothing for in this photo (no sky indoors). */
+	let maskMissing = $state<string[]>([]);
 	/** "Refine edges" is running for this photo. */
 	let refining = $state(false);
 	let maskLibraryReady = $state(false);
@@ -998,9 +1002,34 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (maskLibraryReady && modelMasks && (maskSetAsked || usesModelMasks(edit?.masks))) loadMaskSet();
 	});
 
-	/** Asks the models for this photo's masks: the panel's "ML-assisted masks". */
+	/** Asks the models for this photo's masks. */
 	function askMaskSet() {
 		maskSetAsked = true;
+	}
+
+	/**
+	 * A model's mask chosen in Masks → Add: added at once when the models have made this photo's masks; otherwise
+	 * they are asked for (once per photo) and it is added when they are ready. Another tap while it waits takes
+	 * it back.
+	 */
+	function addModelMask(name: string) {
+		if (maskSet?.available) return addMask(name);
+		maskMissing = [];
+		if (maskPending.includes(name)) {
+			maskPending = maskPending.filter((n) => n !== name);
+			return;
+		}
+		maskPending = [...maskPending, name];
+		askMaskSet();
+	}
+
+	/** The masks chosen while the models worked, added now they have: those the photo has, in the order chosen. */
+	function addPendingMasks(set: MaskSet) {
+		if (!set.available || !maskPending.length) return;
+		const chosen = maskPending;
+		maskPending = [];
+		maskMissing = chosen.filter((n) => !set.names.includes(n));
+		for (const name of chosen) if (set.names.includes(name) && (edit?.masks?.length ?? 0) < 8) addMask(name);
 	}
 
 	/** "Refine edges": ViTMatte redraws the subject's edge, and the layers on the subject follow. */
@@ -1019,7 +1048,7 @@ export function createEditor(editKey: string, url: () => URL) {
 			.finally(() => (refining = false));
 	}
 
-	/** After a failure: ask the models again. */
+	/** After a failure: ask the models again. Whatever was chosen and still waits is added when they answer. */
 	function retryMasks() {
 		maskSet = null;
 	}
@@ -1029,6 +1058,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (!maskLibrary || maskSet || !modelMasks) return;
 		maskLibrary.manifest(refineWithMasks()).then((set) => {
 			maskSet = set;
+			addPendingMasks(set);
 			// Faces arrived: the eyes can be rated.
 			if (set.faces.length) applyPeaking();
 			schedule(true);
@@ -2419,6 +2449,9 @@ export function createEditor(editKey: string, url: () => URL) {
 		get maskSet() { return maskSet; },
 		get maskSetAsked() { return maskSetAsked; },
 		get askMaskSet() { return askMaskSet; },
+		get addModelMask() { return addModelMask; },
+		get maskPending() { return maskPending; },
+		get maskMissing() { return maskMissing; },
 		get refining() { return refining; },
 		get refineEdges() { return refineEdges; },
 		get retryMasks() { return retryMasks; },
