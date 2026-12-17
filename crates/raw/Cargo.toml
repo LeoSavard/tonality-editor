@@ -23,3 +23,6 @@ tiff.workspace = true
 zune-jpeg.workspace = true
 tonality-color.workspace = true
 tonality-libraw-sys = { path = "../libraw-sys" }
+
+[dev-dependencies]
+jpeg-encoder.workspace = true
