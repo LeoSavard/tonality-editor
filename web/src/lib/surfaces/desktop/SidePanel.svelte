@@ -135,8 +135,20 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		setTimeout(bring, 400);
 	}
 
-	/** Home, or the clip whose grade this still is (module `video`). */
-	const back = $derived(backHref(page.url));
+	/** The photos (the folder the photo was chosen in), or the clip whose grade this still is (module `video`). */
+	const back = $derived(backHref(page.url, hasModule(ed.capabilities, 'video')));
+
+	/**
+	 * A group opened by a click opens its tool too — the one last chosen in it, else its first — so a tool is one click
+	 * away rather than two nested folds (docs/UX-REVIEW-2.md). Not when one of its tools is open already.
+	 */
+	function openingGroup(e: MouseEvent, id: GroupId) {
+		const group = (e.currentTarget as HTMLElement).parentElement as HTMLDetailsElement;
+		if (group.open || group.querySelector('details[open]')) return;
+		const g = ed.groups.find((x) => x.id === id);
+		const tool = g && (document.getElementById(`section-${ed.toolFor(g)}`) as HTMLDetailsElement | null);
+		if (tool) tool.open = true;
+	}
 </script>
 
 {#snippet tool(t: Tool, nested: boolean)}
@@ -153,7 +165,9 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		}}
 	>
 		<!-- The chevron is drawn (\`before:\`), so the summary's text is the tool's name alone. -->
-		<summary onclick={clickedTitle} class="flex min-h-8 cursor-pointer list-none items-center gap-1.5 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] group-open/t:before:rotate-90 {nested ? 'text-sm font-medium text-fg' : 'text-base font-semibold text-fg'}">{t.label}</summary>
+		<summary
+			onclick={(e) => { clickedTitle(e); if (!((e.currentTarget as HTMLElement).parentElement as HTMLDetailsElement).open) ed.rememberTool(t.id); }}
+			class="flex min-h-8 cursor-pointer list-none items-center gap-1.5 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] group-open/t:before:rotate-90 {nested ? 'text-sm font-medium text-fg' : 'text-base font-semibold text-fg'}">{t.label}</summary>
 		<div class="pt-1 pb-2 pl-1.5">
 			<!-- Sharpening and noise renders its loupe at full resolution: only while open. -->
 			{#if t.id !== 'detail' || ed.detailOpen}<ToolPanel {ed} id={t.id as ToolId} />{/if}
@@ -202,7 +216,12 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		<div class="flex gap-2">
 			<IconButton icon="undo" label="Undo" title="Undo (⌘Z)" disabled={!ed.session.canUndo || ed.readOnly} onclick={() => ed.session.undo()} />
 			<IconButton icon="redo" label="Redo" title="Redo (⇧⌘Z)" disabled={!ed.session.canRedo || ed.readOnly} onclick={() => ed.session.redo()} />
-			<Button class="ml-auto" disabled={!ed.edit} title="Export (E)" onclick={() => (ed.exporting = true)}>Export</Button>
+			<!-- The previous and next photo of the folder or list it was opened from; ← → and [ ] too. -->
+			{#if ed.inList}
+				<IconButton icon="previous" label="Previous photo" title="Previous photo (← or [)" class="ml-auto" disabled={!ed.previousPhoto || ed.stepping} onclick={() => ed.step(-1)} />
+				<IconButton icon="next" label="Next photo" title="Next photo (→ or ])" disabled={!ed.nextPhoto || ed.stepping} onclick={() => ed.step(1)} />
+			{/if}
+			<Button class={ed.inList ? '' : 'ml-auto'} disabled={!ed.edit} title="Export (E)" onclick={() => (ed.exporting = true)}>Export</Button>
 		</div>
 		<Notices {ed} />
 	</header>
@@ -276,7 +295,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 						reveal(e.currentTarget as HTMLDetailsElement);
 					}}
 				>
-					<summary onclick={clickedTitle} class="flex min-h-10 cursor-pointer list-none items-start gap-1.5 py-1 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] before:mt-0.5 group-open/g:before:rotate-90">
+					<summary onclick={(e) => { clickedTitle(e); openingGroup(e, g.id); }} class="flex min-h-10 cursor-pointer list-none items-start gap-1.5 py-1 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] before:mt-0.5 group-open/g:before:rotate-90">
 						<span class="grid">
 							<span class="text-base font-semibold text-fg">{g.label}</span>
 							<span class="text-xs text-fg-2">{subtitle(g, ed.sections)}</span>

@@ -21,8 +21,10 @@ colour packer — so this section only asks for changes; the crop itself is draw
 		oncommit: () => void;
 		/** Stand the photo up by its own lines; resolves false when it hasn't the lines for it. Absent without WebGPU. */
 		onupright?: (mode: 'level' | 'vertical' | 'full') => Promise<boolean>;
+		/** There is room for the proportions as a row of their own (a desktop's panel), so they aren't folded away. */
+		roomy?: boolean;
 	};
-	let { edit, readOnly, originalRatio, ongeometry, onturn, onreset, oncommit, onupright }: Props = $props();
+	let { edit, readOnly, originalRatio, ongeometry, onturn, onreset, oncommit, onupright, roomy = false }: Props = $props();
 	let uprightNote = $state('');
 	async function upright(mode: 'level' | 'vertical' | 'full') {
 		uprightNote = '';
@@ -40,8 +42,10 @@ colour packer — so this section only asks for changes; the crop itself is draw
 		const [a, b] = r.label.split(':');
 		return g.ratio > 1 === r.value > 1 ? r.label : `${b}:${a}`;
 	});
-	// The proportions fold into one pill (the owner, 2026-11-19): they are chosen once, and six pills took two rows.
+	// On a phone the proportions fold into one pill (the owner, 2026-11-19): they are chosen once, and six pills took
+	// two rows. A desktop's panel has room for them in one row, so they are one click there (docs/UX-REVIEW-2.md).
 	let choosing = $state(false);
+	const shown = $derived(roomy || choosing);
 	const once = (patch: Partial<Geometry>) => {
 		ongeometry(patch);
 		oncommit();
@@ -54,21 +58,22 @@ colour packer — so this section only asks for changes; the crop itself is draw
 
 <div class="grid gap-2">
 	<div class="flex flex-wrap gap-1.5 text-xs">
-		<button type="button" disabled={readOnly} aria-expanded={choosing} aria-controls="crop-proportions" class="inline-flex min-h-control min-w-control items-center justify-center gap-1.5 rounded-control px-2.5 py-1 {choosing ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => (choosing = !choosing)}>
+		{#if !roomy}<button type="button" disabled={readOnly} aria-expanded={choosing} aria-controls="crop-proportions" class="inline-flex min-h-control min-w-control items-center justify-center gap-1.5 rounded-control px-2.5 py-1 {choosing ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => (choosing = !choosing)}>
 			<svg viewBox="0 0 16 16" class="size-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M4 1.5v10.5h10.5M1.5 4H12v10.5" /></svg>
 			<span class="sr-only">Proportions:</span><span class="text-[0.6875rem] {choosing ? '' : 'text-fg-2'}">{current}</span>
-		</button>
+		</button>{/if}
 		<button type="button" disabled={readOnly || !g.ratio || g.ratio === 1} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg-2 disabled:opacity-40" aria-label="Swap portrait and landscape" title="Swap portrait and landscape" onclick={() => once({ ratio: 1 / g.ratio })}>⇄</button>
 		<button type="button" disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg" onclick={() => onturn(-1)}>⟲ Left</button>
 		<button type="button" disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg" onclick={() => onturn(1)}>⟳ Right</button>
 		<button type="button" disabled={readOnly} aria-pressed={g.flip} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {g.flip ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => once({ flip: !g.flip })}>Mirror</button>
 		{#if !onupright}{@render resetButton()}{/if}
 	</div>
-	{#if choosing}
-		<div id="crop-proportions" class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Crop proportions">
+	{#if shown}
+		<!-- In the desktop's row, a little closer together, so the six fit the panel's usual width in one line. -->
+		<div id="crop-proportions" class="flex flex-wrap items-center text-xs {roomy ? 'gap-1' : 'gap-1.5'}" role="radiogroup" aria-label="Crop proportions">
 			{#each ratios as r (r.label)}
 				{@const on = isOn(r)}
-				<button type="button" role="radio" aria-checked={on} disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2.5 py-1 {on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => { once({ ratio: r.value }); choosing = false; }}>{r.label}</button>
+				<button type="button" role="radio" aria-checked={on} disabled={readOnly} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control py-1 {roomy ? 'px-2' : 'px-2.5'} {on ? 'bg-fg text-ground' : 'bg-raised text-fg-2'}" onclick={() => { once({ ratio: r.value }); choosing = false; }}>{r.label}</button>
 			{/each}
 		</div>
 	{/if}

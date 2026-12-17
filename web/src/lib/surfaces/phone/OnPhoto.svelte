@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 What sits on the photo on a phone (docs/STYLE.md, "The phone, upright"): one column of buttons down its right edge —
-everything hidden in one tap, the histogram, the loupe (the owner's call, 2026-11-18) and View for the rest — with the
-histogram opening to the column's left. They let the photo through, and step aside while cropping, where they would
+everything hidden in one tap, the histogram, the loupe (the owner's call, 2026-11-18), focus peaking (checked on most
+photos, so a tap away rather than in View; docs/UX-REVIEW-2.md) and View for the rest — with the histogram opening to
+the column's left. Each of them is turned off by a second tap. They let the photo through, and step aside while cropping, where they would
 cover the frame's corner (the owner, 2026-11-19). With everything hidden, one faint button in the same corner brings it
 all back. -->
 <script lang="ts">
@@ -31,6 +32,7 @@ all back. -->
 			<IconButton icon="clean" label="The photo alone: hide everything on it and the tools (F)" tone="over-photo" onclick={() => ed.setClean(true)} />
 			<IconButton icon="histogram" label="Histogram" tone="over-photo" pressed={ed.showPhoneHistogram} onclick={() => (ed.showPhoneHistogram = !ed.showPhoneHistogram)} />
 			{#if !ed.fallback}<IconButton icon="loupe" label="Loupe" tone="over-photo" pressed={ed.loupeOver} onclick={() => (ed.loupeOver = !ed.loupeOver)} />{/if}
+			<IconButton icon="peaking" label="Focus peaking" tone="over-photo" pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }} />
 			<IconButton icon="view" label="View" tone="over-photo" pressed={viewing} onclick={() => (viewing = true)} />
 		</div>
 	{/if}
@@ -38,6 +40,6 @@ all back. -->
 
 {#if viewing}
 	<Sheet title="View" onclose={() => (viewing = false)}>
-		<ViewControls {ed} />
+		<ViewControls {ed} withPeaking={false} />
 	</Sheet>
 {/if}

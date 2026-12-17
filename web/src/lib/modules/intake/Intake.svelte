@@ -7,6 +7,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
 	import { destinations, importPhoto, loadFolder, type Destination, type Folder, type FolderItem } from './intake';
+	import { keepList } from '$lib/editor/photo-list';
 
 	let folder = $state<Folder | null>(null);
 	onMount(async () => (folder = await loadFolder()));
@@ -196,7 +197,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 					     a duplicate key throws, taking the whole section — the import button with it. -->
 					{#each folder.items as f (f.at)}
 						<li class="w-40 shrink-0 overflow-hidden rounded bg-panel sm:w-[calc((100%-2.25rem)/4)]">
-							<a href="/edit/{f.assetKey}" class="block hover:bg-raised">
+							<a href="/edit/{f.assetKey}" class="block hover:bg-raised" onclick={() => keepList({ items: (folder?.items ?? []).map((x) => ({ key: x.assetKey, name: x.fileName })) })}>
 								<img src="/api/assets/{f.assetKey}/thumb" alt="" class="aspect-[3/2] w-full bg-raised object-cover" loading="lazy" />
 								<span class="block truncate p-2 text-sm">{f.fileName}</span>
 							</a>
