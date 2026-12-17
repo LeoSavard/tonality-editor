@@ -399,9 +399,10 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
     headroom); here it gets the same in stops, `w = min(1, log2 4.93 / log2 H)`, so an iPhone photo's brightest
     lands at HLG's peak, not past it. Highlights above the reference white stay above it through the placing and the
     layering (linear, RGBA16F, nothing clamps) and HLG's output keeps them up to its peak (`linear_to_hlg`: 1 is
-    HLG's 75 % signal, 4.93 its 100 %); only what is beyond the peak is clipped, a channel at a time. Whether the
-    rendition should be lighter (Core Image on a phone's screen uses that screen's headroom, often less) is the
-    owner's call by eye.
+    HLG's 75 % signal, 4.93 its 100 %); only what is beyond the peak is clipped, a channel at a time. The phone renders
+    an Apple gain map for the same 4.93 (Core Image's `applyingGainMap(_:headroom:)`), so the two exports agree; an
+    Ultra HDR photo reaching further than HLG's peak it tone-maps down to it rather than weighting the map, so there
+    the two may differ slightly.
   - A picture without a gain map, or whose gain map can't be read (the reason logged), is laid exactly as before. The
     photo editor's decode is unchanged: only the export's stills read gain maps.
 - **RAW pictures.** A RAW brought in as a picture (an iPhone's ProRAW DNG, or a camera's RAW: any extension the photos
@@ -419,6 +420,9 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   yet. The overlay request leaves room for one (its `edit`, which a picture would take with a grade), but nothing
   sends it. Checked by `a_raw_picture_lies_as_the_photo_export_of_it` (worker): a CR2, a NEF turned a quarter and a
   linear DNG, each laid as a picture, block by block as their own photo exports (a 16-bit sRGB TIFF) laid the same way.
+- **Left out for now** (the owner, 2026-12-17: not to be implemented for a long while): ISO 21496-1's binary gain-map
+  metadata alone (such a file is laid as its SDR picture); a fallback font for titles, and right-to-left text in
+  them; and a picture's edit (a picture is laid as it is, never with an edit the person keeps of that photo here).
 - **The worker** (`timeline.rs`): an item under an overlay for any of its frames is placed (fitted too) and kept on the
   GPU as the bottom of the stack; each overlay lying over a frame has its own reader of its clip open (opened at its
   first frame, closed after its last; a picture its still, decoded at its first frame and let go after its last), its
