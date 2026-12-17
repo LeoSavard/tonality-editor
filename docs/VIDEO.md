@@ -1103,7 +1103,7 @@ page that server publishes, and push the footage to the server that way and edit
 laptop, that would be ideal." The page first; a command-line tool later, on the same routes. Built:
 `crates/api/src/push.rs`, `web/src/lib/modules/push/`, the page at `/send`.*
 
-**Send footage** (modules `devices` and `video`, photos with `intake`; `/api/capabilities`' `push`, linked from Home)
+**Send footage** (modules `devices` and `video`, photos with `intake`, into the root `[push] photos` names or else the editing folder; `/api/capabilities`' `push`, linked from Home)
 takes a folder from a computer — a camera's card, the phone's library drive, any folder — dropped on the page or
 picked with a folder picker. It asks the server first what it already has and shows a plan ("2 photos, 1 video, 1
 phone take to send · 4 already here · 1 not readable here · 2 left out"), with each file's place in a list that
@@ -1116,7 +1116,7 @@ sent, what was already here, and what was refused and why.
 
 | What | Told by | Filed |
 |---|---|---|
-| A photo (a RAW, JPEG, HEIC, PNG, TIFF: what the editor opens), anywhere but the phone's `Pictures/` | its name (`tonality_raw::formats::is_editable`) | the editing folder (`intake`), by its storage template on the day it was taken: `2026/12.December/2026-12-17/DSC_1234.NEF` with `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}` |
+| A photo (a RAW, JPEG, HEIC, PNG, TIFF: what the editor opens), anywhere but the phone's `Pictures/` | its name (`tonality_raw::formats::is_editable`) | the photo folder: the root `[push] photos` names, else the editing folder (`intake`), by that root's storage template on the day it was taken: `2026/12.December/2026-12-17/DSC_1234.NEF` with `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}` |
 | Its `.xmp` (`DSC_1234.XMP`, `DSC_1234.NEF.xmp`) | the photo of that name in the same folder | beside the photo, named after it where the photo was renamed (`DSC_1234-1.XMP`) |
 | A camera's clip (`.mov`, `.mp4`, `.m4v`, `.mts`, `.m2ts`, `.mkv`; ProRes RAW in a `.mov`) | its name (`library::is_film`) | the videos folder, in the day's own folder (`[devices] videos_template`), by its own name: `2026/12.December/2026-12-17/C0001.MP4` (the owner's script's layout: no take folder) |
 | Sony's clip sidecar (`C0001M01.XML`) | the clip whose name it starts with, in the same folder | beside the clip |
@@ -1140,14 +1140,16 @@ sent, what was already here, and what was refused and why.
 - **Room.** Asked before anything is sent and again as each file starts: the videos folder keeps `[devices]
   videos_reserve` free, a file is at most `[devices] footage_limit`, and the phone's own footage (its takes, films and
   pictures) stays within the phone's allowance; a camera's clips count only against the disk. The editing folder holds
-  at most its `intake_limit` photos (0: no limit): past it a photo is refused, and nothing is removed to make room (the
+  at most its `intake_limit` photos (0: no limit; another photo folder has none): past it a photo is refused, and nothing is removed to make room (the
   page's single upload removes the oldest exported photo; a folder sent at once would empty it). Each is said with a
   sentence ("There isn't room for it in the videos folder: it needs 3.1 GB, and 1.2 GB is left there, with 20 GB kept
   free.").
+- **A photo folder a library keeps** (`[push] photos`, a root Immich scans): new files are only added, by its
+  template, never one there moved, renamed or replaced, and a folder the template names that isn't there yet is made.
 - **Read-only footage.** `[video] folders` stay read only: everything goes to the videos folder, `[devices] videos`.
 - **Streamed, resumable.** Each file is sent in pieces (64 MB) appended where the file stands, as the phone's footage
   is (`footage.rs`), never held whole. Until its last piece it waits beside where it goes, on the same disk
-  (`<videos>/.incoming/<id>.push.<ext>`, `<editing folder>/.incoming/…`), so filing it is a rename; one left
+  (`<videos>/.incoming/<id>.push.<ext>`, `<photo folder>/.incoming/…`, a hidden folder), so filing it is a rename; one left
   unfinished goes after `[devices] keep_days`. An upload is named by who sends it and the file's path, size and
   modified time, so the same file chosen again resumes. A file of any size the disk takes is sent: a ProRes film of
   tens of gigabytes as a JPEG.

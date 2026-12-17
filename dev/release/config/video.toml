@@ -6,6 +6,8 @@ folders = ["@DATA@/films"]
 
 [devices]
 videos = "@DATA@/takes"
+# 1 GB kept free, not a real install's 20: the check runs where its disk may be small, and sends a few MB.
+videos_reserve = 1
 
 # Send footage (push-smoke.mjs): an editing folder for the photos sent, filed by month as a library's are.
 [[roots]]

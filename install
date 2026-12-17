@@ -476,6 +476,16 @@ questions() {
         ask videos_quota "The most the phone's footage may take in it, in GB (0: as much as the disk has)" \
           "${S[videos_quota]:-0}" check_gb
       fi
+      # Send footage (docs/VIDEO.md): the photo folder photos sent from a computer are filed in, by its template.
+      if in_list video "${S[modules]}" && [[ -n "${S[photos]}" ]]; then
+        ask push_photos "The photo folder Send footage files photos from a computer into, one of the photo folders above (none: the uploads folder)" \
+          "${S[push_photos]:-${S[intake_folder]:-}}" check_photo_folder_or_none
+        if [[ -n "${S[push_photos]}" ]]; then
+          local by_month='{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}'
+          ask push_template "How photos sent are filed in it, as a storage template (Immich's, where Immich keeps it)" \
+            "${S[push_template]:-$by_month}" ok
+        fi
+      fi
     fi
   fi
   if in_list video "${S[modules]}"; then
@@ -538,7 +548,7 @@ write_settings() {
 }
 
 write_toml() {
-  local f="$1" i=0 p
+  local f="$1" i=0 p push_root=""
   local names; mapfile -t names < <(root_names)
   IFS=: read -ra ps <<< "${S[photos]}"
   IFS=: read -ra prefixes <<< "${S[immich_paths]:-}"
@@ -556,6 +566,10 @@ write_toml() {
         echo "intake = true"
         echo "intake_limit = ${S[intake_limit]:-100}"
       fi
+      if [[ -n "${S[push_photos]:-}" && "$p" == "${S[push_photos]}" ]]; then
+        echo "template = $(quoted "${S[push_template]:-}")"
+        push_root="${names[$i]}"
+      fi
       i=$((i + 1))
     done
     if in_list immich "${S[modules]}"; then
@@ -572,6 +586,11 @@ write_toml() {
       [[ -n "${S[videos_template]:-}" ]] && echo "videos_template = $(quoted "${S[videos_template]}")"
       [[ "${S[videos_quota]:-0}" =~ ^[1-9][0-9]*$ ]] && echo "videos_quota = ${S[videos_quota]}"
     fi
+    if [[ -n "$push_root" ]]; then
+      echo ""
+      echo "[push]"
+      echo "photos = $(quoted "$push_root")"
+    fi
     if in_list video "${S[modules]}" && [[ -n "${S[films]:-}" ]]; then
       echo ""
       echo "[video]"
@@ -587,6 +606,7 @@ ro_for() {
   [[ "${S[read_only]:-0}" == 1 ]] || return 0
   [[ ":${S[writable]:-}:" == *":$1:"* ]] && return 0
   in_list intake "${S[modules]}" && [[ -n "${S[intake_folder]:-}" && "$1" == "${S[intake_folder]}" ]] && return 0
+  [[ -n "${S[push_photos]:-}" && "$1" == "${S[push_photos]}" ]] && return 0
   printf ':ro'
 }
 

@@ -27,6 +27,11 @@ pub struct Config {
     #[cfg(feature = "video")]
     #[serde(default)]
     pub video: crate::video::VideoConfig,
+    /// Send footage (modules `devices` and `video`): where the photos sent from a computer go. Without the modules,
+    /// `[push]` is ignored.
+    #[cfg(all(feature = "devices", feature = "video"))]
+    #[serde(default)]
+    pub push: crate::push::PushConfig,
 }
 
 impl Config {
