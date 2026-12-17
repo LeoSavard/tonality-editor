@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -180,6 +180,47 @@ pub(crate) async fn pictures_of(app: &Arc<App>, t: &Timeline) -> BTreeMap<String
     }
     let _ = (app, t);
     out
+}
+
+#[derive(Deserialize)]
+pub struct PreviewQuery {
+    /// How wide, in pixels (1280 where left out; 64 to 4096, and never wider than the picture).
+    width: Option<u32>,
+}
+
+/// `GET /api/video/pictures/{key}/preview`: a picture of a timeline (in its storyline or over it), for the web's
+/// viewer to show: a JPEG `width` wide, the still the export lays, as a clip's poster shows its frames (a PNG where
+/// the picture has its own transparency). `404` for a picture this server hasn't. Its key names its content, so the
+/// browser may keep it.
+pub async fn picture_preview(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    Query(q): Query<PreviewQuery>,
+) -> Response {
+    #[cfg(feature = "devices")]
+    let path = crate::footage::picture(&app, &key).await;
+    #[cfg(not(feature = "devices"))]
+    let path: Option<PathBuf> = None;
+    let Some(path) = path else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let body =
+        json!({ "key": key, "path": path, "width": q.width.unwrap_or(1280).clamp(64, 4096) });
+    let mut resp = crate::relay(
+        app.http
+            .post(app.worker("/v1/video/picture"))
+            .json(&body)
+            .send()
+            .await,
+    )
+    .await;
+    if resp.status().is_success() {
+        resp.headers_mut().insert(
+            header::CACHE_CONTROL,
+            "private, max-age=86400".parse().unwrap(),
+        );
+    }
+    resp
 }
 
 /// `GET /api/video/timelines/{id}`: the timeline, the version it is (`head`, also its `ETag`), and the clips it names
@@ -1097,6 +1138,83 @@ mod tests {
                 "This server hasn't the clips {key}: send them from the device that holds them."
             )
         );
+    }
+
+    /// A picture's preview: the worker is asked for the file this server filed under the key, at the width asked
+    /// (kept within 64 to 4096), and its answer goes back with leave to keep it; a key this server hasn't is `404`.
+    #[cfg(feature = "devices")]
+    #[tokio::test]
+    async fn a_pictures_preview_is_asked_of_the_worker_by_its_file() {
+        use axum::Router;
+        use axum::routing::{get, post};
+        use tower::ServiceExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let videos = tmp.path().join("videos");
+        let filed = videos.join("2026/2026-12-17/imported/picture-1.jpg");
+        std::fs::create_dir_all(filed.parent().unwrap()).unwrap();
+        let bytes: Vec<u8> = (0..50_000u32).map(|i| (i * 11 % 251) as u8).collect();
+        std::fs::write(&filed, &bytes).unwrap();
+        let key = tonality_video::media::key(&filed).unwrap();
+
+        // A worker that says what it was asked.
+        let worker = Router::new().route(
+            "/v1/video/picture",
+            post(|Json(body): Json<serde_json::Value>| async move {
+                ([("content-type", "image/jpeg")], body.to_string())
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, worker).await.unwrap() });
+
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.server.worker_url = format!("http://{at}");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        let app = App::new(config).unwrap();
+        crate::footage::know_picture(&app, &filed).await;
+        let r = Router::new()
+            .route("/p/{key}/preview", get(picture_preview))
+            .with_state(app);
+        let ask = |uri: String| {
+            let r = r.clone();
+            async move {
+                let req = axum::http::Request::builder()
+                    .uri(uri)
+                    .body(axum::body::Body::empty())
+                    .unwrap();
+                let resp = r.oneshot(req).await.unwrap();
+                let (status, headers) = (resp.status(), resp.headers().clone());
+                let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                (status, headers, bytes)
+            }
+        };
+
+        let (status, headers, bytes) = ask(format!("/p/{key}/preview?width=640")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(headers[header::CACHE_CONTROL], "private, max-age=86400");
+        let asked: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            asked,
+            json!({ "key": key, "path": filed, "width": 640 }),
+            "{asked}"
+        );
+        // No width is 1280; one out of range is brought into it.
+        let (_, _, bytes) = ask(format!("/p/{key}/preview")).await;
+        let asked: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(asked["width"], 1280);
+        let (_, _, bytes) = ask(format!("/p/{key}/preview?width=99999")).await;
+        let asked: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(asked["width"], 4096);
+        // A picture this server hasn't, and what is no key at all.
+        let (status, _, _) = ask(format!("/p/{}/preview", "b".repeat(40))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _, _) = ask("/p/nonsense/preview".to_string()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     /// A picture in the storyline (the owner, 2026-12-17: an item's `"kind": "picture"`) is no clip: it is never

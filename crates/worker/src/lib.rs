@@ -1311,7 +1311,9 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/video/develop", post(video::develop_handler))
         .route("/v1/video/outbox/{job}/{file}", get(video::outbox_file));
     #[cfg(feature = "video-editor")]
-    let routes = routes.route("/v1/video/timeline", post(timeline::export_handler));
+    let routes = routes
+        .route("/v1/video/timeline", post(timeline::export_handler))
+        .route("/v1/video/picture", post(timeline::picture_handler));
     #[cfg(feature = "video-steady")]
     let routes = routes.route("/v1/video/steady", post(steady::handler));
     routes.with_state(worker)
@@ -2864,6 +2866,92 @@ mod tests {
             &[(&sdr, 0.0, 0.5, 0.25, 0, opacity, half)],
         );
         Some((with_picture, rgb_frames(&film)))
+    }
+
+    /// Module `video-editor`: a picture's preview for the web's viewer. A PNG (320 × 180, green on its left, white
+    /// on its right) asked for 160 wide is a JPEG of 160 × 90 with its colours where they were; asked for wider than
+    /// it is, it comes at its own size; with its own transparency (its left half clear), it is a PNG that keeps it.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_pictures_preview_is_its_still_at_the_width_asked() {
+        use tonality_raw::decoded;
+        let tmp = tempfile::tempdir().unwrap();
+        let (w, h) = (320u32, 180u32);
+        let write = |name: &str, alpha: bool| {
+            let path = tmp.path().join(name);
+            let mut pixels = Vec::new();
+            for _ in 0..h {
+                for x in 0..w {
+                    let left = x < w / 2;
+                    pixels.extend_from_slice(if left { &[0, 255, 0] } else { &[255; 3] });
+                    if alpha {
+                        pixels.push(if left { 0 } else { 255 });
+                    }
+                }
+            }
+            let mut enc = png::Encoder::new(std::fs::File::create(&path).unwrap(), w, h);
+            enc.set_color(if alpha {
+                png::ColorType::Rgba
+            } else {
+                png::ColorType::Rgb
+            });
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header()
+                .unwrap()
+                .write_image_data(&pixels)
+                .unwrap();
+            path
+        };
+        let opaque = write("picture.png", false);
+        let clear = write("clear.png", true);
+        let _turn = GPU_TURN.lock().await;
+        let worker = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = worker.gpu.clone() else {
+            eprintln!("skipping: no GPU");
+            return;
+        };
+        let (bytes, kind) = timeline::picture_preview(&kit, &opaque, 160).unwrap();
+        assert_eq!(kind, "image/jpeg");
+        let out = tmp.path().join("preview.jpg");
+        std::fs::write(&out, &bytes).unwrap();
+        let exif = decoded::exif(&out);
+        let d = decoded::decode(&out, exif.orientation_flip, exif.space).unwrap();
+        assert_eq!([d.width, d.height], [160, 90]);
+        let at = |x: usize, y: usize| {
+            let i = (y * 160 + x) * 4;
+            [d.rgba[i], d.rgba[i + 1], d.rgba[i + 2]]
+        };
+        let (left, right) = (at(40, 45), at(120, 45));
+        assert!(
+            left[1] > 0.8 && left[0] < 0.1 && left[2] < 0.1,
+            "green on its left: {left:?}"
+        );
+        assert!(
+            right.iter().all(|v| *v > 0.9),
+            "white on its right: {right:?}"
+        );
+
+        // Never larger than the file.
+        let (bytes, _) = timeline::picture_preview(&kit, &opaque, 4096).unwrap();
+        std::fs::write(&out, &bytes).unwrap();
+        let d = decoded::decode(&out, 0, exif.space).unwrap();
+        assert_eq!([d.width, d.height], [320, 180]);
+
+        // Its own transparency kept: a PNG, clear on its left, white and opaque on its right.
+        let (bytes, kind) = timeline::picture_preview(&kit, &clear, 160).unwrap();
+        assert_eq!(kind, "image/png");
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&bytes))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        assert_eq!(
+            (info.width, info.height, info.color_type),
+            (160, 90, png::ColorType::Rgba)
+        );
+        let at = |x: usize, y: usize| &pixels[(y * 160 + x) * 4..][..4];
+        assert_eq!(at(40, 45)[3], 0, "clear on its left");
+        assert_eq!(at(120, 45), &[255; 4], "white and opaque on its right");
     }
 
     /// The mean colour of the 7 × 7 pixels about (`x`, `y`) of frame `n` of 256 × 144 RGB frames.
