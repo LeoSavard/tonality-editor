@@ -10,6 +10,8 @@ export interface ModuleCapabilities {
 	modules?: readonly string[];
 	/** Whether the server has a photo folder: one of footage alone has none. Absent from an older server: yes. */
 	photos?: boolean;
+	/** Whether a folder can be sent here from a computer (Send footage, modules `devices` and `video`). */
+	push?: boolean;
 }
 
 /**

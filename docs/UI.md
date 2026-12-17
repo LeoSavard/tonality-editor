@@ -282,6 +282,18 @@ owner's call, and until then neither side changes to match the other.
   `ServerJobs.swift`). The web shows a job's stage and share where it was started (the export sheet, the Videos
   page's develop). This is agreed in substance, and the words are the phone's where both say the same thing.
 
+### Send footage (the web, 2026-12-17)
+
+- **The web's page** (`/send`, linked from Home; `$lib/modules/push/Send.svelte`; VIDEO.md "Send footage") sends a
+  folder from a computer to the server: drop it, or *Choose a folder…*. It shows a plan in one line ("2 photos, 1
+  video, 1 phone take to send · 4 already here · 1 not readable here · 2 left out"), *Exports from the phone* as an
+  unticked choice, and *Where each file goes*, a list that opens, by folder. Then *Send N files*, the whole's progress
+  bar and each file's share in the list, *Pause* and *Resume*, and at the end "N files sent · N already here, skipped
+  · N refused or not readable here", with each refusal's sentence.
+- **For the phone.** The phone may link to it (for a computer at hand) rather than offer its own: its own sending is
+  the footage upload (DEVICES.md "Footage"), whose filing this page shares, so a take sent either way is the same take
+  on the server. The page is laid out at 390 × 844 first as every page, but it is mostly a computer's.
+
 ### Merging photos (the phone first, 2026-12-17; the web when it offers merges, ROADMAP item 9)
 
 The phone's screen (tonalite-ios docs/MERGES.md), for the web to follow:

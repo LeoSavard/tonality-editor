@@ -323,6 +323,35 @@ Off, nothing changes. On, for a person signed in with Immich:
   upload of a file Immich has already is answered by Immich as a duplicate, never a second copy.
 - Capabilities say so to the phone (`footage.inImmich`).
 
+### Send footage from a computer
+
+*Asked by the owner on 2026-12-17: footage brought to a laptop is sent to the server from a page it publishes, and
+later from a small command-line tool on the same routes. The page is built; the tool is a design.* The page, its
+routes and the filing rules are docs/VIDEO.md, "Send footage". A take sent from the computer is filed exactly as the
+phone's own take upload files it (`footage::place`, the same day and take folders), the phone's films and pictures as
+its imports, and each is then known as if the phone had sent it.
+
+**The phone's library drive** (the phone's own Documents, as the Files app or a cable shows it), which the page
+recognises at the top of what was chosen or one folder down; a file's key is its path from there:
+- `Takes/run-<yyyyMMdd-HHmmss>-<name>/take-NN/`: one take. Inside: `<timestamp>.mosaic`, `mosaic.json`,
+  `mosaic-frames.jsonl`, `ref/frameNNNNN.{json,bin}`, and what the camera adds (`motion.csv`, `frames.csv`,
+  `stats.json`, the depth files); a `developed*.mp4` may sit beside the `.mosaic`. Sent whole as one take, `ref/`
+  included, on the day the run's name says.
+- `Videos/…`: films brought in or recorded as plain movies, filed as the phone's imports, by day.
+- `Pictures/…`: stills placed on timelines, named by their keys, filed as the phone's pictures (`know_picture`).
+- `Shots/<kind>-<stamp>/…` (`shot`, `pano`, `merge`, `hdr`, `stack`): photos and merges (`merged.dng`), filed as photos
+  by the editing folder's storage template.
+- `Exports/…`: films the phone rendered, offered unticked ("Exports from the phone"), filed as a camera's clips.
+
+**The tool, when it comes.** The owner's script it replaces listed the removable media mounted on the laptop, let
+them choose several by number, and sent them, with a dry run that printed where each file would go. The tool will do
+the same through these routes: pair as a phone pairs (a code from Settings → Devices, then its own token), list the
+chosen folders' files into `POST /api/device/push/plan` (its dry run), then send each with its SHA-256 through
+`/api/device/push/uploads`, under this prefix and its layer, as the browser's page does under `/api/push/`. The
+handlers (`crate::push`) already take the device where there is one: its uploads are its own, as a phone's footage is.
+Mounting them under the prefix is one route each; it waits for the tool, and for the owner's word on which grant it
+needs (sending photos into the editing folder is more than `helper`).
+
 ## On the phone
 
 - **Settings → Your server.** Scan the code. Set *Wi-Fi only* (on by default) and what may be sent. See the

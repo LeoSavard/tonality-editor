@@ -6,3 +6,11 @@ folders = ["@DATA@/films"]
 
 [devices]
 videos = "@DATA@/takes"
+
+# Send footage (push-smoke.mjs): an editing folder for the photos sent, filed by month as a library's are.
+[[roots]]
+name = "Sent"
+mount = "@DATA@/sent"
+template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+intake = true
+intake_limit = 0

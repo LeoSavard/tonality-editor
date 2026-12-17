@@ -25,7 +25,7 @@ pub mod immich_footage;
 #[cfg(feature = "immich")]
 pub(crate) mod immich_source;
 #[cfg(feature = "intake")]
-mod intake;
+pub(crate) mod intake;
 mod lensfun;
 #[cfg(feature = "luts")]
 pub mod luts;
@@ -37,6 +37,8 @@ mod picks;
 pub mod presets;
 #[cfg(feature = "proof")]
 pub mod proof;
+#[cfg(all(feature = "devices", feature = "video"))]
+pub mod push;
 #[cfg(feature = "immich")]
 pub mod signin;
 #[cfg(feature = "film")]
@@ -612,6 +614,11 @@ async fn capabilities(State(app): State<Arc<App>>) -> Response {
             #[cfg(all(feature = "devices", feature = "video-editor"))]
             {
                 out["videoImports"] = serde_json::json!(app.config.devices.videos.is_some());
+            }
+            // Whether a folder can be sent here from a computer (`/api/push`, the Send footage page).
+            #[cfg(all(feature = "devices", feature = "video"))]
+            {
+                out["push"] = serde_json::json!(push::offered(&app));
             }
             Json(out).into_response()
         }
@@ -1433,6 +1440,22 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         "/api/video/imports",
         axum::routing::post(footage::import).layer(axum::extract::DefaultBodyLimit::disable()),
     );
+    // Send footage (modules `devices` and `video`): a folder from a computer into the folders this server reads, by a
+    // plan, then each file in pieces streamed to disk.
+    #[cfg(all(feature = "devices", feature = "video"))]
+    let api = api
+        .route(
+            "/api/push/plan",
+            axum::routing::post(push::plan).layer(axum::extract::DefaultBodyLimit::max(32 << 20)),
+        )
+        .route("/api/push/uploads", axum::routing::post(push::start))
+        .route(
+            "/api/push/uploads/{id}",
+            get(push::status)
+                .patch(push::append)
+                .delete(push::cancel)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+        );
     // Steadying (module `video-steady`).
     #[cfg(feature = "video-steady")]
     let api = api.route(

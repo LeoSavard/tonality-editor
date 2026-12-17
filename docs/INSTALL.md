@@ -364,6 +364,13 @@ Each file arrives in 64 MB pieces that resume where they stopped, is checked aga
 moved into place. Tonalité never opens these files; Tonalité NLE's server reads the folder. Without `videos`, the
 phone is told this server takes no footage.
 
+**Footage from a computer.** With the videos folder set (and, for photos, an editing folder), Home offers *Send
+footage*: a camera's card, the phone's library drive or any folder on a laptop, sent from the browser into the
+folders this server reads, each file where its kind goes, nothing sent twice, and an interrupted file resumed where it
+stopped (docs/VIDEO.md, "Send footage"). It is the browser's own session, behind your login; files come in 64 MB
+pieces, so a proxy in front must take a body that large (nginx: `client_max_body_size 64m;` or more where the page is
+served).
+
 With `./install`, module Devices asks for the videos folder (or `--set videos=/srv/videos`), mounts it read-write at
 `/videos` and names it in the configuration it writes, with the template and the allowance asked after it (`--set
 videos_template=…`, `--set videos_quota=…`, 0 for none). With Immich, give the folder Immich's external library

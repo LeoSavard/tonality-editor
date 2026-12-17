@@ -38,11 +38,11 @@ use crate::devices::{Device, DevicesConfig};
 /// The state store's kind: uploads under way, by id.
 pub const FOOTAGE: &str = "device-footage";
 /// Where a file waits while it arrives, inside the videos folder.
-const INCOMING: &str = ".incoming";
+pub(crate) const INCOMING: &str = ".incoming";
 /// The header saying where a piece starts, and where the file stands.
 pub const OFFSET: &str = "upload-offset";
 /// The piece size the phone is told to send: small enough to lose little when the connection drops.
-const PIECE: u64 = 64 << 20;
+pub(crate) const PIECE: u64 = 64 << 20;
 
 /// The store's kind for the take folders footage was filed in (one record, `all`): what the allowance counts.
 const TAKES: &str = "device-takes";
@@ -76,14 +76,14 @@ struct Takes {
 
 /// The uploads under way and their sizes, by id: what they will still take counts toward the allowance before it is
 /// written, so two started together can't both fit in room there is for one.
-static OPEN: LazyLock<Mutex<std::collections::HashMap<String, (PathBuf, u64)>>> =
+pub(crate) static OPEN: LazyLock<Mutex<std::collections::HashMap<String, (PathBuf, u64)>>> =
     LazyLock::new(Default::default);
 
 /// Held while an upload is checked against the allowance and counted among the open ones.
-static ADMITTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static ADMITTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// What the uploads under way other than `except` will still write.
-fn still_to_come(except: &str) -> u64 {
+pub(crate) fn still_to_come(except: &str) -> u64 {
     OPEN.lock()
         .unwrap()
         .iter()
@@ -96,13 +96,14 @@ fn still_to_come(except: &str) -> u64 {
 }
 
 /// An upload no longer under way: filed, thrown away or given up.
-fn closed(id: &str) {
+pub(crate) fn closed(id: &str) {
     OPEN.lock().unwrap().remove(id);
 }
 
 /// The bytes the phone's footage holds, when last counted, by videos folder.
-static USED: LazyLock<Mutex<std::collections::HashMap<PathBuf, (std::time::Instant, u64)>>> =
-    LazyLock::new(Default::default);
+pub(crate) static USED: LazyLock<
+    Mutex<std::collections::HashMap<PathBuf, (std::time::Instant, u64)>>,
+> = LazyLock::new(Default::default);
 
 /// Uploads being written to now, by id: a second piece for the same file waits its turn by being refused.
 static WRITING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
@@ -188,13 +189,19 @@ impl Upload {
 
 /// The folder a take is filed in: the day's folders, as `[devices] videos_template` writes them, then the take's own.
 /// `None` for a day that is not a date, or a template whose folders would leave the videos folder.
-fn place(c: &DevicesConfig, videos: &FsPath, day: &str, take: &str) -> Option<PathBuf> {
+pub(crate) fn place(c: &DevicesConfig, videos: &FsPath, day: &str, take: &str) -> Option<PathBuf> {
+    day_dir(c, videos, day).map(|d| d.join(take))
+}
+
+/// The day's folders in the videos folder, as `[devices] videos_template` writes them: where a camera's clips sent
+/// from a browser go (`push`), and the folder a take's own is made in. `None` as `place`.
+pub(crate) fn day_dir(c: &DevicesConfig, videos: &FsPath, day: &str) -> Option<PathBuf> {
     let date = tonality_template::parse_capture_date(day)?;
     let dir = tonality_template::render_dir(&c.videos_template, date, &c.videos_month_locale);
     let dir = FsPath::new(&dir);
     dir.components()
         .all(|p| matches!(p, std::path::Component::Normal(_)))
-        .then(|| videos.join(dir).join(take))
+        .then(|| videos.join(dir))
 }
 
 fn bad_template() -> Response {
@@ -221,7 +228,7 @@ pub struct NewUpload {
 }
 
 /// A name a folder or file may have here: letters, digits, `.`, `_`, `-`, not starting with a dot.
-fn segment(s: &str) -> bool {
+pub(crate) fn segment(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 100
         && !s.starts_with('.')
@@ -229,13 +236,13 @@ fn segment(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
-fn take_ok(take: &str) -> bool {
+pub(crate) fn take_ok(take: &str) -> bool {
     let parts: Vec<&str> = take.split('/').collect();
     parts.len() <= 4 && parts.iter().all(|p| segment(p))
 }
 
 /// `yyyy-mm-dd`, and a day of the calendar.
-fn day_ok(day: &str) -> bool {
+pub(crate) fn day_ok(day: &str) -> bool {
     let b = day.as_bytes();
     b.len() == 10
         && b[4] == b'-'
@@ -246,11 +253,11 @@ fn day_ok(day: &str) -> bool {
         && tonality_template::parse_capture_date(day).is_some()
 }
 
-fn hex_ok(s: &str) -> bool {
+pub(crate) fn hex_ok(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn refuse(status: StatusCode, why: &str) -> Response {
+pub(crate) fn refuse(status: StatusCode, why: &str) -> Response {
     (status, why.to_string()).into_response()
 }
 
@@ -278,7 +285,7 @@ pub(crate) fn take_path(app: &App, day: &str, take: &str) -> Option<String> {
     )
 }
 
-fn videos(app: &App) -> Option<&FsPath> {
+pub(crate) fn videos(app: &App) -> Option<&FsPath> {
     app.config.devices.videos.as_deref()
 }
 
@@ -408,7 +415,7 @@ pub async fn space(app: &App) -> Option<Space> {
     })
 }
 
-fn gb(n: u64) -> String {
+pub(crate) fn gb(n: u64) -> String {
     let g = n as f64 / (1u64 << 30) as f64;
     if g < 10.0 {
         format!("{g:.1} GB")
@@ -472,12 +479,12 @@ pub struct AllowanceBody {
 }
 
 /// Bytes free for this process on the videos folder's filesystem.
-fn free_bytes(dir: &FsPath) -> Option<u64> {
+pub(crate) fn free_bytes(dir: &FsPath) -> Option<u64> {
     let s = rustix::fs::statvfs(dir).ok()?;
     Some(s.f_bavail.saturating_mul(s.f_frsize))
 }
 
-fn sha256_file(path: &FsPath) -> std::io::Result<String> {
+pub(crate) fn sha256_file(path: &FsPath) -> std::io::Result<String> {
     let mut f = std::fs::File::open(path)?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 4 << 20];
@@ -895,7 +902,7 @@ pub(crate) async fn picture(app: &Arc<App>, key: &str) -> Option<PathBuf> {
 }
 
 /// A file filed at `place`: its take's folder counts toward the allowance from now on.
-async fn counted(app: &App, videos: &FsPath, place: &FsPath) {
+pub(crate) async fn counted(app: &App, videos: &FsPath, place: &FsPath) {
     if let Some(dir) = place
         .parent()
         .and_then(|d| d.strip_prefix(videos).ok())
@@ -1225,8 +1232,8 @@ pub struct ImportQuery {
 /// A browser's file name as a name a file may have here (`segment`): what isn't a letter, a digit, `.`, `_` or `-`
 /// made a `-`, runs of them one, none before its extension, no dot or dash in front, at most 100 bytes, its extension
 /// kept.
-#[cfg(feature = "video-editor")]
-fn kept_name(name: &str) -> Option<String> {
+#[cfg(feature = "video")]
+pub(crate) fn kept_name(name: &str) -> Option<String> {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let mut out = String::new();
     for c in base.chars() {
