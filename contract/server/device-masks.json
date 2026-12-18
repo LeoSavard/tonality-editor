@@ -1,0 +1,64 @@
+{
+  "available": true,
+  "names": [
+    "subject",
+    "skin",
+    "face-skin",
+    "body-skin",
+    "hair",
+    "clothes",
+    "depth",
+    "sky"
+  ],
+  "faces": [
+    {
+      "score": 0.93,
+      "bounds": [
+        0.41,
+        0.18,
+        0.12,
+        0.16
+      ],
+      "landmarks": [
+        [
+          0.44,
+          0.24
+        ],
+        [
+          0.5,
+          0.24
+        ],
+        [
+          0.47,
+          0.27
+        ],
+        [
+          0.45,
+          0.3
+        ],
+        [
+          0.49,
+          0.3
+        ]
+      ]
+    }
+  ],
+  "airlight": [
+    0.62,
+    0.71,
+    0.83
+  ],
+  "madeBy": {
+    "body-skin": "MediaPipe multi-class segmentation",
+    "clothes": "MediaPipe multi-class segmentation",
+    "depth": "Depth Anything 3 Metric-Large",
+    "face-skin": "MediaPipe multi-class segmentation",
+    "faces": "YuNet",
+    "hair": "MediaPipe multi-class segmentation",
+    "skin": "MediaPipe multi-class segmentation",
+    "sky": "Depth Anything 3 Metric-Large's farthest plane, its edges from the photo",
+    "subject": "BiRefNet HR-matting"
+  },
+  "refined": false,
+  "refinable": false
+}

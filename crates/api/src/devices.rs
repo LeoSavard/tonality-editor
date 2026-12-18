@@ -38,7 +38,7 @@ const BLOCKED_FOR: Duration = Duration::from_secs(60 * 60);
 const USE_RESOLUTION: Duration = Duration::from_secs(60);
 
 /// The state store's kinds: devices by id, tokens by their hash, pairing codes by theirs.
-const DEVICES: &str = "devices";
+pub(crate) const DEVICES: &str = "devices";
 const TOKENS: &str = "device-tokens";
 const PAIRINGS: &str = "device-pairings";
 
@@ -105,6 +105,12 @@ pub struct Devices {
     used: Mutex<HashMap<String, Instant>>,
     /// Held while a pairing code is traded, so a code is used once even when two requests carry it.
     pairing: tokio::sync::Mutex<()>,
+    /// The challenges a device's claims are waiting to answer (`device_assets`), by device and key: the nonce, and
+    /// when it was made.
+    pub(crate) claims: Mutex<HashMap<String, (String, Instant)>>,
+    /// Held while an upload is filed in the cache and recorded, and while the sweep decides what goes, so it never
+    /// takes a file whose record is still to come.
+    pub(crate) uploads: tokio::sync::Mutex<()>,
 }
 
 impl Devices {
@@ -235,6 +241,53 @@ pub struct Device {
     owner: Owner,
     /// Its token's SHA-256, so revoking it finds the token's record.
     token_hash: String,
+    /// The photos it has shown it holds, by uploading them or answering a claim (`device_assets`): the only keys its
+    /// helper routes answer for.
+    #[serde(default)]
+    pub held: Vec<Held>,
+}
+
+/// A photo a device has proved it holds (docs/DEVICES.md, "Proving it has the photo").
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Held {
+    /// The original's SHA-1, the asset key.
+    pub key: String,
+    /// Uploaded by this device, its copy kept in the cache; else claimed, the server's own copy answering for it.
+    pub uploaded: bool,
+    /// The upload's size in bytes, what counts against `[devices] device_limit`; 0 for a claim.
+    pub size: u64,
+    /// When it was last used, in seconds since 1970: it goes `[devices] keep_days` after.
+    pub used: u64,
+}
+
+/// Change a device's record, unless it was removed meanwhile: then the record written back is deleted again, as
+/// [`layer`] does. The device as it then is.
+pub(crate) async fn change(
+    app: &App,
+    device: &Device,
+    f: impl FnOnce(&mut Device),
+) -> Option<Device> {
+    let mut gone = false;
+    let r = app
+        .store
+        .update(DEVICES, &device.id, |found: Option<Device>| match found {
+            Some(mut d) => {
+                f(&mut d);
+                d
+            }
+            None => {
+                gone = true;
+                device.clone()
+            }
+        })
+        .await;
+    if gone {
+        app.store.delete(DEVICES, &device.id).await;
+        return None;
+    }
+    r.inspect_err(|e| tracing::warn!("devices: keeping {}: {e:#}", device.id))
+        .ok()
 }
 
 /// A device as Settings → Devices shows it.
@@ -268,7 +321,7 @@ fn sha256_hex(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -520,7 +573,8 @@ pub async fn make_pairing(State(app): State<Arc<App>>, headers: HeaderMap) -> Re
     .into_response()
 }
 
-fn all(app: &App) -> Vec<Device> {
+/// Every paired device, of every person.
+pub(crate) fn all(app: &App) -> Vec<Device> {
     std::fs::read_dir(app.store.dir.join(DEVICES))
         .into_iter()
         .flatten()
@@ -649,10 +703,12 @@ pub async fn revoke(State(app): State<Arc<App>>, Path(id): Path<String>) -> Resp
     StatusCode::NO_CONTENT.into_response()
 }
 
+/// A device removed: its token, its record, and its uploads no other device holds.
 async fn remove(app: &App, device: &Device) {
     app.store.delete(TOKENS, &device.token_hash).await;
     app.store.delete(DEVICES, &device.id).await;
     app.devices.used.lock().unwrap().remove(&device.id);
+    crate::device_assets::sweep(app).await;
     tracing::info!("devices: removed {} ({})", device.name, device.id);
 }
 
@@ -714,6 +770,7 @@ pub async fn pair(
         grants: vec!["helper".into()],
         owner: pairing.owner,
         token_hash: sha256_hex(&token),
+        held: Vec::new(),
     };
     let saved = async {
         app.store.put(DEVICES, &device.id, &device).await?;
@@ -770,6 +827,9 @@ pub async fn capabilities(
         "video": video_capabilities(&app),
         // The event stream, in library mode (module `video-editor`); absent without it.
         "events": events_capabilities(),
+        // A photo's model masks for the phone (module `masks`): `assets` the claims, uploads and masks under
+        // `/api/device/assets/{key}`; absent without it.
+        "masks": masks_capabilities(),
     }))
     .into_response()
 }
@@ -784,6 +844,16 @@ fn video_capabilities(_app: &App) -> serde_json::Value {
     serde_json::Value::Null
 }
 
+#[cfg(feature = "masks")]
+fn masks_capabilities() -> serde_json::Value {
+    serde_json::json!({ "assets": true })
+}
+
+#[cfg(not(feature = "masks"))]
+fn masks_capabilities() -> serde_json::Value {
+    serde_json::Value::Null
+}
+
 #[cfg(feature = "video-editor")]
 fn events_capabilities() -> serde_json::Value {
     crate::events::capabilities()
@@ -795,7 +865,7 @@ fn events_capabilities() -> serde_json::Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use axum::{Router, body::Body, routing::get};
     use tower::ServiceExt;
@@ -1455,7 +1525,7 @@ mod tests {
         assert_eq!(app.video.query(&[], "", 0, 10).total, 0);
     }
 
-    fn request(
+    pub(crate) fn request(
         method: &str,
         path: &str,
         token: Option<&str>,
@@ -1478,14 +1548,14 @@ mod tests {
         }
     }
 
-    async fn json(resp: Response) -> serde_json::Value {
+    pub(crate) async fn json(resp: Response) -> serde_json::Value {
         let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
             .await
             .unwrap();
         serde_json::from_slice(&bytes).unwrap()
     }
 
-    async fn code(routes: &Router) -> String {
+    pub(crate) async fn code(routes: &Router) -> String {
         let resp = routes
             .clone()
             .oneshot(request("POST", "/api/devices/pairings", None, None))
@@ -1503,7 +1573,7 @@ mod tests {
         v["code"].as_str().unwrap().to_string()
     }
 
-    async fn paired(routes: &Router, code: &str) -> Response {
+    pub(crate) async fn paired(routes: &Router, code: &str) -> Response {
         routes
             .clone()
             .oneshot(request(

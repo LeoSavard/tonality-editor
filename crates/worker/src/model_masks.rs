@@ -633,6 +633,57 @@ fn default_rendering(
 mod tests {
     use super::*;
 
+    /// The mask set as the phone is answered it (`/api/device/assets/{key}/masks`, docs/DEVICES.md), kept as the
+    /// server's example in `contract/server/device-masks.json` for the phone's tests (contract/README.md): a photo
+    /// with every mask, on a server with the add-ons `subject-hr`, `depth-da3` and `matte-vitmatte`, where BiRefNet
+    /// HR made the subject (so its edge is not offered for refining). `TONALITY_CONTRACT_WRITE=1` writes it again.
+    #[test]
+    fn the_contract_s_mask_set_is_the_worker_s() {
+        let ml = crate::ml::Ml::with_add_ons(&["subject-hr", "depth-da3", "matte-vitmatte"]);
+        let by = |made_by: &str| crate::ml::Planes {
+            width: 1,
+            height: 1,
+            channels: 1,
+            data: vec![0],
+            made_by: Some(made_by.to_string()),
+        };
+        let subject = by("subject-hr");
+        let set = MaskSet {
+            available: true,
+            names: NAMES.iter().map(|n| n.to_string()).collect(),
+            faces: vec![Face {
+                score: 0.93,
+                bounds: [0.41, 0.18, 0.12, 0.16],
+                landmarks: [
+                    [0.44, 0.24],
+                    [0.5, 0.24],
+                    [0.47, 0.27],
+                    [0.45, 0.3],
+                    [0.49, 0.3],
+                ],
+            }],
+            airlight: Some([0.62, 0.71, 0.83]),
+            made_by: ml.credits(&subject, &by("multiclass"), &by("depth-da3")),
+            refined: false,
+            refinable: ml.can_refine() && subject.made_by.as_deref() != Some("subject-hr"),
+        };
+        let written = serde_json::to_string_pretty(&set).unwrap() + "\n";
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contract/server/device-masks.json");
+        if std::env::var("TONALITY_CONTRACT_WRITE").as_deref() == Ok("1") {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &written).unwrap();
+        }
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            written,
+            "contract/server/device-masks.json is not what the worker answers: if the change is meant, run this test \
+             with TONALITY_CONTRACT_WRITE=1"
+        );
+        assert!(set.names.iter().any(|n| n == "depth"));
+        assert_eq!(set.made_by["subject"], "BiRefNet HR-matting");
+    }
+
     /// A mask counts only its pixels at least half selected: an empty one (no hair in a landscape) isn't offered,
     /// one with a patch is.
     #[test]
