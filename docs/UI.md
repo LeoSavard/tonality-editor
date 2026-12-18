@@ -242,6 +242,9 @@ owner's call, and until then neither side changes to match the other.
   they would overlap: a storyline clip from and to black, an overlay or a title in opacity, a sound in level. History's
   words: "Clip 2 at 2×", "Fades". The web's timeline page plays each clip at its speed and shows its fades in its
   viewer; the server's export says `video.speed` and `video.fades` once it renders them. ios: `Cut/Project.swift`.
+  - **A cut through a faded clip** (the owner, 2026-12-18; tonalite-ios PEER.md P-10): the cut is made plainly,
+    then a bubble at the cut asks "fade left, fade right, both or none". The web's timeline follows when its Cut
+    gains it.
 - **Clips around the storyline** (the owner, 2026-12-17; the phone's, tonalite-ios 114fb1b):
   - **The timeline runs to its last frame**, whatever holds it: the storyline's end, an overlay's or a separated
     sound's. Nothing is cut at the storyline's end any more (this replaces "overlays are cut at the storyline's end"

@@ -1426,6 +1426,30 @@ mod tests {
     }
 
     #[test]
+    fn a_sounds_owner_is_kept_through_a_save_and_a_merge() {
+        // The phone's `owner` (tonalite-ios PEER.md P-9): the id of the clip a sound was separated from, kept as it
+        // came and merged as any other field of the sound.
+        let with = |owner: Option<&str>, at: f64| {
+            let mut t = abc();
+            let mut sound =
+                json!({ "id": "s1", "key": "k1", "in_s": 0.0, "out_s": 1.0, "at_s": at });
+            if let Some(o) = owner {
+                sound["owner"] = json!(o);
+            }
+            t["audio"] = json!([sound]);
+            t
+        };
+        let mut v = Versions::begin(&with(None, 0.0), 0);
+        v.save(&with(Some("item-2"), 0.0), None, Some("phone"), 1)
+            .unwrap();
+        let s = v
+            .save(&with(None, 0.5), Some(ORIGINAL), Some("tab"), 2)
+            .unwrap();
+        assert!(s.conflict.is_none(), "{s:?}");
+        assert_eq!(v.content_of(&v.head).unwrap(), with(Some("item-2"), 0.5));
+    }
+
+    #[test]
     fn sounds_merge_by_id_in_any_order() {
         let laid = |sounds: &[(&str, f64)]| {
             let mut t = abc();
