@@ -1,0 +1,35 @@
+{
+  "head": "<varies>",
+  "nodes": [
+    {
+      "created": "<varies>",
+      "duration": 0.0,
+      "fps": 60.0,
+      "height": 2160,
+      "id": "original",
+      "items": 0,
+      "label": null,
+      "merged": null,
+      "name": "Contract",
+      "parent": null,
+      "session": null,
+      "summary": null,
+      "width": 3840
+    },
+    {
+      "created": "<varies>",
+      "duration": 6.766666666666667,
+      "fps": 30.0,
+      "height": 1080,
+      "id": "<varies>",
+      "items": 3,
+      "label": null,
+      "merged": null,
+      "name": "Everything",
+      "parent": "<varies>",
+      "session": null,
+      "summary": "3 clips added · 3 overlays added",
+      "width": 1920
+    }
+  ]
+}

@@ -1,0 +1,182 @@
+{
+  "audio": [
+    {
+      "at_s": 1.75,
+      "id": "s1",
+      "in_s": 0.0,
+      "key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "out_s": 3.0
+    }
+  ],
+  "audio_codec": "aac",
+  "audio_kbps": 256,
+  "audio_sample_rate": 48000,
+  "colour_space": "rec2100-hlg",
+  "fill": true,
+  "fps_den": 1,
+  "fps_num": 30,
+  "head": "<varies>",
+  "height": 1080,
+  "id": "<varies>",
+  "items": [
+    {
+      "fade_in": 0.5,
+      "grade": {
+        "detail": {
+          "denoiseChroma": 0.0,
+          "denoiseLuminance": 0.0,
+          "sharpenAmount": 0.0,
+          "sharpenIterations": 10,
+          "sharpenRadius": 1.0
+        },
+        "exposure": {
+          "ev": 0.5
+        },
+        "lens": null,
+        "mixer": {
+          "aqua": {
+            "hue": 0.0,
+            "luminance": 0.0,
+            "saturation": 0.0
+          },
+          "blue": {
+            "hue": 0.0,
+            "luminance": 0.0,
+            "saturation": 0.0
+          },
+          "green": {
+            "hue": 0.0,
+            "luminance": 0.0,
+            "saturation": 0.0
+          },
+          "magenta": {
+            "hue": 0.0,
+            "luminance": 0.0,
+            "saturation": 0.0
+          },
+          "orange": {
+            "hue": 0.0,
+            "luminance": 0.0,
+            "saturation": 0.0
+          },
+          "purple": {
+            "hue": 0.0,
+            "luminance": 0.0,
+            "saturation": 0.0
+          },
+          "red": {
+            "hue": 0.0,
+            "luminance": 0.0,
+            "saturation": 0.0
+          },
+          "yellow": {
+            "hue": 0.0,
+            "luminance": 0.0,
+            "saturation": 0.0
+          }
+        },
+        "processVersion": 12,
+        "tone": {
+          "blackEv": -8.0,
+          "contrast": 1.0,
+          "curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "gamutMap": 100.0,
+          "perChannel": 50.0,
+          "toWhite": 25.0,
+          "whiteEv": 3.63
+        },
+        "whiteBalance": {
+          "mode": "asShot",
+          "temperatureK": 5500.0,
+          "tint": 0.0
+        }
+      },
+      "id": "i1",
+      "in_s": 0.5,
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "out_s": 4.0,
+      "speed": 2.0,
+      "transform": {
+        "rotation": 3.0,
+        "scale": 1.2,
+        "x": 0.1,
+        "y": -0.05
+      }
+    },
+    {
+      "fade_out": 1.0,
+      "id": "i2",
+      "in_s": 0.0,
+      "key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "out_s": 3.0,
+      "sound_apart": true
+    },
+    {
+      "id": "i3",
+      "in_s": 0.0,
+      "key": "cccccccccccccccccccccccccccccccccccccccc",
+      "kind": "picture",
+      "out_s": 2.0
+    }
+  ],
+  "name": "Everything",
+  "overlays": [
+    {
+      "at_s": 0.5,
+      "fade_in": 0.25,
+      "id": "o1",
+      "in_s": 1.0,
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "kind": "video",
+      "lane": 1,
+      "opacity": 0.8,
+      "out_s": 2.5,
+      "speed": 0.5,
+      "transform": {
+        "scale": 0.4,
+        "x": 0.3,
+        "y": 0.2
+      }
+    },
+    {
+      "at_s": 1.0,
+      "id": "o2",
+      "in_s": 0.0,
+      "key": "cccccccccccccccccccccccccccccccccccccccc",
+      "kind": "picture",
+      "lane": -1,
+      "out_s": 2.0
+    },
+    {
+      "at_s": 0.0,
+      "id": "o3",
+      "in_s": 0.0,
+      "key": "title",
+      "kind": "title",
+      "lane": 2,
+      "out_s": 2.0,
+      "title": {
+        "align": "leading",
+        "bold": true,
+        "box": true,
+        "colour": "#ffe08a",
+        "size": 0.07,
+        "style": "lower-third",
+        "text": "Everything"
+      }
+    }
+  ],
+  "updated": "<varies>",
+  "video_codec": "hevc",
+  "video_mbps": 50,
+  "width": 1920
+}
