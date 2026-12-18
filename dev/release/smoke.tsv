@@ -70,3 +70,4 @@ video-steady	video	video-steady	video-steady-smoke.mjs	$BASE shaken.mp4 2026-12-
 video-formats	video	video-formats	video-formats-smoke.mjs	$BASE take-hlg 2026-12-14 take-02
 push	video	devices	push-smoke.mjs	$BASE $DATA $LIB/2026/10.October/2026-10-27/cm_5639.NEF $LIB/2019/03.March/2019-03-12/IMG_1768.CR2 $OUT
 video-immich	videoimmich	video	video-immich-smoke.mjs	$BASE $STUB $DATA 2026-12-14 take-02
+crawl-found	full	core	crawl-found-smoke.mjs	$BASE $LIB/crawl/2026/phone/DSC_0094.JPG library smoke/crawl-found
