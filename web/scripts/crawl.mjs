@@ -91,7 +91,7 @@ function watch(page, where) {
 	const w = { where, errorPage: false };
 	page.on('pageerror', (e) => problem(w.where, 'page error', e.message));
 	page.on('console', (m) => {
-		if (m.type() === 'error' && !/WebGPU unavailable|401 \(Unauthorized\)|the server responded with a status of 4\d\d/.test(m.text())) problem(w.where, 'console error', m.text());
+		if (m.type() === 'error' && !/WebGPU unavailable|401 \(Unauthorized\)|the server responded with a status of 4\d\d/.test(m.text()) && !(w.errorPage && /Not found/.test(m.text()))) problem(w.where, 'console error', m.text());
 	});
 	page.on('response', (r) => {
 		const path = r.url().replace(base, '');
@@ -314,11 +314,11 @@ async function discover(request) {
 		if (has('video-editor') && clips.length) {
 			const list = (await (await request.get(`${base}/api/video/timelines`)).json()).timelines ?? [];
 			let t = list.find((s) => s.name === 'Crawl cut');
-			if (!t) {
-				t = await (await request.post(`${base}/api/video/timelines`, { data: { name: 'Crawl cut' } })).json();
-				const items = clips.slice(0, 2).map((c) => ({ key: c.key, in_s: 0, out_s: Math.min(2, c.duration) }));
-				await request.put(`${base}/api/video/timelines/${t.id}`, { data: { ...t, width: 1280, height: 720, fps_num: 30, items } });
-			}
+			if (!t) t = await (await request.post(`${base}/api/video/timelines`, { data: { name: 'Crawl cut' } })).json();
+			// Each run (and each replay) starts from the same two clips, whatever the last one left.
+			const { timeline, head } = await (await request.get(`${base}/api/video/timelines/${t.id}`)).json();
+			const items = clips.slice(0, 2).map((c) => ({ key: c.key, in_s: 0, out_s: Math.min(2, c.duration) }));
+			await request.put(`${base}/api/video/timelines/${t.id}`, { headers: { 'if-match': `"${head}"` }, data: { ...timeline, width: 1280, height: 720, fps_num: 30, fps_den: 1, items, audio: [], overlays: [] } });
 			places.timeline = t.id;
 			places.pages.push(`/videos/timelines/${t.id}`);
 		}
@@ -566,7 +566,7 @@ async function load(photos) {
 // ------------------------------------------------------------------------------------------------ 2. states
 
 /** Controls that open something over the page: menus, sheets, popovers, the ⓘ. */
-const OPENS = /^(what is |history$|timeline settings$|edit clip$|transform the clip$|select$|shortcuts|keyboard shortcuts|connect a phone$|rename$|exports$|import$|timeline$|more|recent|show |options)/i;
+const OPENS = /^(what is |history$|timeline settings$|edit clip$|transform the clip$|select$|shortcuts|keyboard shortcuts|rename$|exports$|import$|timeline$|more|recent|show |options)/i;
 
 /** Each control on the page that opens something: opened, audited where it stands, closed again. */
 async function openEach(page, where, tag, at, limit = 14) {
@@ -653,7 +653,8 @@ async function timelineStates(page, tag, at) {
 		at(`${where} › ${what} (${tag})`);
 		await audit(page, `${where} › ${what} (${tag})`, `state-timeline-${what.replace(/\W+/g, '_')}-${tag}`);
 	};
-	await page.getByRole('button', { name: 'Play', exact: true }).and(page.locator(':not([disabled])')).waitFor({ timeout: 30000 });
+	await page.getByRole('group', { name: 'Timeline' }).waitFor({ timeout: 30000 });
+	await page.waitForTimeout(1000);
 	const block = page.locator('[data-block^="item:"]').first();
 	await block.click({ timeout: 5000 }).catch(() => {});
 	await shot('a clip chosen');
@@ -735,7 +736,10 @@ async function crawlStates(viewport, tag) {
 			await audit(page, `settings › ${name} (${tag})`, `state-settings-${name.replace(/\W+/g, '_').slice(0, 30)}-${tag}`);
 		}
 		row.opened += await openEach(page, 'settings', tag, at);
-		if (has('devices')) row.paired = await pairPhone(page, 'settings › Devices', tag).catch((e) => problem(`settings › Devices (${tag})`, 'pairing', e.message.split('\n')[0]));
+		if (has('devices')) {
+			await visit('/settings');
+			row.paired = await pairPhone(page, 'settings › Devices', tag).catch((e) => (problem(`settings › Devices (${tag})`, 'pairing', e.message.split('\n')[0]), false));
+		}
 		// Videos: the list, Takes (one developed, once), a clip; the timeline; Send footage.
 		if (has('video')) {
 			await visit('/videos');
@@ -902,6 +906,11 @@ function layoutInPage() {
 			if (!clipsX && !clipsY) continue;
 			const ar = a.getBoundingClientRect();
 			if ((clipsX && (r.right <= ar.left + 1 || r.left >= ar.right - 1)) || (clipsY && (r.bottom <= ar.top + 1 || r.top >= ar.bottom - 1))) {
+				// Help folded to its first lines, a More beside it: what it folds away is meant to wait.
+				if (as.webkitLineClamp && as.webkitLineClamp !== 'none') {
+					scroller = a;
+					break;
+				}
 				bad.push(`${label} clipped away by its ${a.tagName.toLowerCase()}`);
 				scroller = a;
 				break;
@@ -1125,9 +1134,12 @@ async function nthOf(page, selector, f) {
 	const box = await el.boundingBox().catch(() => null);
 	return box ? { el, x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
 }
+/** A tool pressed: 'pressed', 'disabled' (there, not enabled), or 'blocked' (something over it, or not there). */
 async function pressTool(page, name) {
 	const b = page.getByRole('button', { name, exact: true });
-	if (await b.isEnabled({ timeout: 500 }).catch(() => false)) await b.click({ timeout: 2000 }).catch(() => {});
+	if (!(await b.count().catch(() => 0))) return 'blocked';
+	if (!(await b.isEnabled({ timeout: 500 }).catch(() => false))) return 'disabled';
+	return b.click({ timeout: 2000 }).then(() => 'pressed', () => 'blocked');
 }
 
 /** The step done. Whatever a control does wrong is the invariants' to see; a step that can't be done is skipped. */
@@ -1290,6 +1302,8 @@ async function checkUndo(page, step, env) {
 	const breach = (kind, detail) => env.state.breaches.push({ kind, detail, url: page.url().replace(base, '') });
 	const where = savedOf(page.url());
 	if (!where) return;
+	// From the page itself: a sheet or menu left open over it is closed first, as a person would.
+	await closeAll(page, page.url());
 	await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 	const start = await settled(page);
 	if (start == null) return;
@@ -1301,8 +1315,9 @@ async function checkUndo(page, step, env) {
 	if (monkey.same(start, end)) return;
 	const undo = async () => {
 		await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-		if (where.kind === 'timeline') await pressTool(page, 'Undo');
-		else await page.keyboard.press('Control+z');
+		if (where.kind === 'timeline') return pressTool(page, 'Undo');
+		await page.keyboard.press('Control+z');
+		return 'pressed';
 	};
 	const redo = async () => {
 		await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
@@ -1311,13 +1326,21 @@ async function checkUndo(page, step, env) {
 	};
 	let presses = 0;
 	let now = end;
+	let last = 'pressed';
 	while (!monkey.same(now, start) && presses < step.sub.length * 3 + 3) {
-		await undo();
+		last = await undo();
+		// Something over the page (an action opened a sheet): Undo can't be reached, so nothing is shown either way.
+		if (last === 'blocked') {
+			await closeAll(page, page.url());
+			last = await undo();
+			if (last === 'blocked') return;
+		}
+		if (last === 'disabled') break;
 		presses++;
 		now = await settled(page);
 	}
 	if (!monkey.same(now, start)) {
-		breach('undo did not go back', `${where.kind}: ${step.sub.length} actions, ${presses} undos, still ${diff(start, now)}`);
+		breach('undo did not go back', `${where.kind}: ${step.sub.length} actions, ${presses} undos${last === 'disabled' ? ', then Undo turned off' : ''}, still ${diff(start, now)}`);
 		return;
 	}
 	for (let i = 0; i < presses; i++) await redo();
