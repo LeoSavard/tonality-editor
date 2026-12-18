@@ -1524,20 +1524,42 @@ async fn file_it(
             }
         };
     }
+    // A place chosen by a free name (`free_place`) may have been taken since by another file of that name arriving at
+    // the same time: chosen again, and moved there in one step with the check (`footage::move_new`), so neither
+    // replaces the other.
+    let numbered = matches!(
+        p.kind,
+        Kind::Photo | Kind::Video | Kind::Picture | Kind::Export
+    );
+    let mut at = at;
+    let mut moved = Ok(());
+    for _ in 0..8 {
+        if std::fs::metadata(&at).is_ok_and(|m| m.len() == p.size) {
+            // Filed meanwhile (another page, another day's date): the same name and size, so the same file.
+            let rel = relative(&at, &root);
+            record(app, p, to, &rel).await;
+            return Ok(json!({ "to": to, "path": rel, "here": true }));
+        }
+        if let Some(why) = no_room_left(app, p) {
+            return Err(no(StatusCode::INSUFFICIENT_STORAGE, &why));
+        }
+        moved = if numbered {
+            footage::move_new(part, &at)
+        } else {
+            at.parent()
+                .map(std::fs::create_dir_all)
+                .unwrap_or(Ok(()))
+                .and_then(|_| std::fs::rename(part, &at))
+        };
+        match &moved {
+            Err(e) if numbered && e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let dir = at.parent().map(FsPath::to_path_buf).unwrap_or_default();
+                at = free_place(&dir, &p.name, p.size).0;
+            }
+            _ => break,
+        }
+    }
     let rel = relative(&at, &root);
-    if std::fs::metadata(&at).is_ok_and(|m| m.len() == p.size) {
-        // Filed meanwhile (another page, another day's date): the same name and size, so the same file.
-        record(app, p, to, &rel).await;
-        return Ok(json!({ "to": to, "path": rel, "here": true }));
-    }
-    if let Some(why) = no_room_left(app, p) {
-        return Err(no(StatusCode::INSUFFICIENT_STORAGE, &why));
-    }
-    let moved = at
-        .parent()
-        .map(std::fs::create_dir_all)
-        .unwrap_or(Ok(()))
-        .and_then(|_| std::fs::rename(part, &at));
     if let Err(e) = moved {
         tracing::warn!("push: filing {}: {e}", at.display());
         return Err(no(

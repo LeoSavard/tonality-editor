@@ -2,7 +2,7 @@
 # Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 # The release check: everything that tests Tonalité, run locally before a major release, with one report.
 #
-#   ./dev/release-check                      every stage: gates, parity, install, smoke, crawl
+#   ./dev/release-check                      every stage but the soak: gates, parity, install, smoke, crawl, stress
 #   ./dev/release-check --stages regressions the golden renders, the API contract and the regressions smoke alone
 #   ./dev/release-check --stages smoke,crawl only those stages
 #   ./dev/release-check --profiles full,core only the smoke cases of those server profiles (stage smoke)
@@ -27,6 +27,10 @@
 #            (regressions-smoke.mjs). Part of the smoke stage too; on its own for dev/periodic-check's nightly run
 #   crawl    web/scripts/crawl.mjs against the full profile: every page and photo of the crawl set at a desktop and
 #            a phone width, the usability audit, and four browsers at once for two minutes
+#   stress   dev/stress --short: the server under load, at its limits and killed mid-job, every scenario 20 s (about
+#            ten minutes); its report is out/stress/report.md
+#   soak     dev/stress --only soak --soak 45: 45 minutes at a moderate load, watched for leaks (not in the default
+#            stages; dev/periodic-check's weekly run asks for it)
 #
 # Everything lands in testdata/release-check/<time>/: report.md (the summary), logs/ (one per step), out/ (what
 # the scripts write), and each profile's data folder. Exit 0 only if nothing failed. Fixtures come from
@@ -52,7 +56,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/dev/worktree.sh"
 cd "$here"
 
-stages="gates,parity,install,addons,smoke,crawl"; profiles=""; only=""; list=0
+stages="gates,parity,install,addons,smoke,crawl,stress"; profiles=""; only=""; list=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --stages) stages="$2"; shift 2 ;;
@@ -76,7 +80,7 @@ selected() { # name profile → 0 when the case runs
 }
 
 if [ "$list" = 1 ]; then
-  for s in gates parity install addons crawl; do has "$stages" "$s" && echo "stage $s"; done
+  for s in gates parity install addons crawl stress soak; do has "$stages" "$s" && echo "stage $s"; done
   cases | while IFS=$'\t' read -r name profile module script args; do
     selected "$name" "$profile" && printf 'smoke  %-20s %-10s %-7s %s\n' "$name" "$profile" "$module" "$script"
   done
@@ -305,6 +309,17 @@ for profile in $PROFILE_ORDER; do
   stop_all
 done
 
+# ---------- stress and soak: dev/stress runs its own servers, in a container held to the shared machine's limits
+fixtures_abs="$(cd "$fixtures" && pwd)"
+if has "$stages" stress; then
+  mkdir -p "$run/out/stress"
+  step stress stress env TONALITY_FIXTURES="$fixtures_abs" ./dev/stress --short --out "$run/out/stress"
+fi
+if has "$stages" soak; then
+  mkdir -p "$run/out/soak"
+  step stress soak env TONALITY_FIXTURES="$fixtures_abs" ./dev/stress --only soak --soak 45 --out "$run/out/soak"
+fi
+
 # ---------- the report
 fails="$(awk -F'\t' '$3=="FAIL"' "$results" | wc -l)"
 passes="$(awk -F'\t' '$3=="pass"' "$results" | wc -l)"
@@ -344,6 +359,13 @@ skips="$(awk -F'\t' '$3=="skipped"' "$results" | wc -l)"
     echo
     echo "Full report: \`$run/out/crawl/report.md\`. $(grep -m1 '^## Problems' "$run/out/crawl/report.md")"
   fi
+  for r in stress soak; do
+    [ -f "$run/out/$r/report.md" ] || continue
+    echo
+    echo "## ${r^}"
+    echo
+    echo "Full report: \`$run/out/$r/report.md\`. $(grep -m1 -E '^\*\*(PASSED|FAILED|STOPPED)' "$run/out/$r/report.md")"
+  done
   echo
   echo "Logs: \`$run/logs/\`. Not run as smoke tests, and why: \`dev/release/not-run.tsv\`."
 } > "$run/report.md"

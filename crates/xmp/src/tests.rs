@@ -373,6 +373,36 @@ fn detects_a_concurrent_write() {
     assert!(err.downcast_ref::<SidecarError>().is_some());
 }
 
+/// Saves of one sidecar from several threads at once each start from the one before: none is lost to another written
+/// at the same moment, and none fails as changed on disk (the stress test, two sessions saving one photo at once).
+#[test]
+fn saves_at_the_same_moment_are_all_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let roots = [tmp.path().canonicalize().unwrap()];
+    let original = fixture(tmp.path(), "race.NEF");
+    update(&original, &roots, |d| {
+        d.set_edit(&EditParams::default(), "x")
+    })
+    .unwrap();
+    let (threads, each) = (8, 12);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                for _ in 0..each {
+                    update(&original, &roots, |d| {
+                        let n = d.sidecar["stressCount"].as_u64().unwrap_or(0);
+                        d.sidecar["stressCount"] = Value::from(n + 1);
+                        Ok(())
+                    })
+                    .unwrap();
+                }
+            });
+        }
+    });
+    let doc = SidecarDoc::load(&original).unwrap();
+    assert_eq!(doc.sidecar["stressCount"].as_u64(), Some(threads * each));
+}
+
 /// With exiftool available (it is in the dev image), the tag names another program reading the sidecar would
 /// merge (Immich, for one) contain no standard ones.
 #[test]

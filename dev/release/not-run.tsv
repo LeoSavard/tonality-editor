@@ -4,6 +4,7 @@
 #
 # script	why
 crawl.mjs	run by the `crawl` stage (usability audit and load), not as a smoke test
+stress.mjs	run by the `stress` stage (dev/stress --short) and the `soak` stage (the weekly periodic check): it starts its own servers
 parity-browser.mjs	run by the `parity` stage
 levels-check.mjs	run by the `parity` stage
 immich-stub.mjs	the Immich stand-in the signin, source and intake profiles start

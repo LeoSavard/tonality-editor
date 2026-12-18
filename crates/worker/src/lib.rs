@@ -239,6 +239,25 @@ fn sweep_stale_cache(cache: &std::path::Path) {
 }
 
 fn internal(e: anyhow::Error) -> Response {
+    // A photo LibRaw can't read is the file's doing, not the server's: a damaged one, or one cut short, was answered
+    // 500 with LibRaw's own words ("LibRaw: Input/output error"; the stress test's broken photos). Short of memory
+    // stays the server's.
+    if let Some(raw) = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<tonality_raw::RawError>())
+        .filter(|r| !r.0.to_ascii_lowercase().contains("memory"))
+    {
+        tracing::warn!("{e:#}");
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!(
+                "This photo can't be read: the file is damaged, cut short, or of a kind this server doesn't read \
+                 (LibRaw: {}).",
+                raw.0
+            ),
+        )
+            .into_response();
+    }
     tracing::error!("{e:#}");
     (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")).into_response()
 }
@@ -1588,6 +1607,26 @@ async fn focus_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A photo LibRaw can't read (damaged, cut short) is refused with 422 and a sentence; short of memory, and anything
+    /// else, is still the server's 500.
+    #[tokio::test]
+    async fn a_damaged_photo_is_refused_plainly() {
+        let damaged = anyhow::Error::from(tonality_raw::RawError("Input/output error".into()))
+            .context("decoding cut-short.NEF");
+        let r = internal(damaged);
+        assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let body = axum::body::to_bytes(r.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&body)
+                .starts_with("This photo can't be read: the file is damaged"),
+            "{body:?}"
+        );
+        let memory = anyhow::Error::from(tonality_raw::RawError("Out of memory".into()));
+        assert_eq!(internal(memory).status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
 
     /// A LUT in an edit outlives a build without the `luts` module: saved and loaded back, it is still there,
     /// and that build renders without it rather than failing.

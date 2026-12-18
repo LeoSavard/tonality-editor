@@ -555,6 +555,9 @@ pub async fn make_pairing(State(app): State<Arc<App>>, headers: HeaderMap) -> Re
         owner: Owner::current(&app),
     };
     if let Err(e) = app.store.put(PAIRINGS, &sha256_hex(&code), &pairing).await {
+        if crate::disk_full(&e) {
+            return crate::internal(e);
+        }
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Couldn't keep the pairing code: {e:#}"),

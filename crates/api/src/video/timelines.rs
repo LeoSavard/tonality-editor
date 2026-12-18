@@ -678,10 +678,20 @@ async fn export_state(app: &App, e: &Export) -> serde_json::Value {
     }
     if in_outbox(app, e).await {
         json!({ "state": "ready" })
+    } else if now_ms().saturating_sub(e.created) < OUTBOX_KEPT_MS {
+        // Its job unknown (this server started since) and its film never in the outbox, which keeps one a day: it was
+        // still being made when the server stopped. It read as gone, as if it had expired (the stress test).
+        json!({ "state": "failed", "message": INTERRUPTED })
     } else {
         json!({ "state": "gone" })
     }
 }
+
+/// How long the worker's outbox keeps a film (`OUTBOX_TTL` there).
+const OUTBOX_KEPT_MS: u64 = 24 * 3600 * 1000;
+
+/// An export that was being made when the server stopped.
+const INTERRUPTED: &str = "The server stopped while this was being exported, before its film was finished: export it again.";
 
 /// Whether an export's film is still in the worker's outbox: its first byte asked for.
 async fn in_outbox(app: &App, e: &Export) -> bool {
@@ -1934,6 +1944,24 @@ mod version_tests {
             list[1].get("download").is_none(),
             "a film gone isn't offered"
         );
+
+        // One made today whose film never reached the outbox: the server stopped while it was made. Failed, saying so.
+        let cut = "c".repeat(32);
+        keep_export(&app, &id, made(&cut, &second, now_ms()))
+            .await
+            .unwrap();
+        let (_, _, list) = call(&r, "GET", &format!("/t/{id}/exports"), None, None).await;
+        let interrupted = list["exports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == json!(cut))
+            .unwrap();
+        assert_eq!(
+            (&interrupted["state"], &interrupted["message"]),
+            (&json!("failed"), &json!(INTERRUPTED))
+        );
+        assert!(interrupted.get("download").is_none());
 
         let resp = r
             .clone()

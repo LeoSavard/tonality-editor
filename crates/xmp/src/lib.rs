@@ -615,12 +615,41 @@ impl SidecarDoc {
     }
 }
 
-/// Load, apply `change`, save; retried when the file changed on disk in between (up to three attempts).
+/// The lock each sidecar's writers in this process take in turn, by the original's path (canonical where it can be).
+///
+/// `SidecarDoc::save` refuses to write over a file that changed since it was loaded, by its size and modified time;
+/// that guards against another program, but not two saves of this one: the check and the rename are two steps, so two
+/// saves could both pass the check before either renamed, and a second save of the same size within the file system's
+/// timestamp granularity looks unchanged. Either way the later rename threw the earlier save away while both were
+/// answered as kept (the stress test's two sessions saving one photo at once lost 4 of 19). Held from the load to the
+/// rename, the lock makes each save start from the one before. Entries go once no writer holds them.
+fn writer_lock(original: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, LazyLock, Mutex, Weak};
+    static LOCKS: LazyLock<Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>> =
+        LazyLock::new(Default::default);
+    let key = original
+        .canonicalize()
+        .unwrap_or_else(|_| original.to_path_buf());
+    let mut locks = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(lock) = locks.get(&key).and_then(Weak::upgrade) {
+        return lock;
+    }
+    locks.retain(|_, w| w.strong_count() > 0);
+    let lock = Arc::new(Mutex::new(()));
+    locks.insert(key, Arc::downgrade(&lock));
+    lock
+}
+
+/// Load, apply `change`, save; retried when the file changed on disk in between (up to three attempts). Saves of one
+/// sidecar from this process run one at a time (`writer_lock`).
 pub fn update(
     original: &Path,
     allowed_roots: &[PathBuf],
     mut change: impl FnMut(&mut SidecarDoc) -> Result<()>,
 ) -> Result<String> {
+    let lock = writer_lock(original);
+    let _writing = lock.lock().unwrap_or_else(|e| e.into_inner());
     for attempt in 0..3 {
         let mut doc = SidecarDoc::load(original)?;
         change(&mut doc)?;
