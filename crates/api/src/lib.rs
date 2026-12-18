@@ -241,7 +241,26 @@ pub(crate) fn cant_open(file_name: &str) -> String {
 
 pub(crate) fn internal(e: anyhow::Error) -> Response {
     tracing::error!("{e:#}");
+    if disk_full(&e) {
+        return (StatusCode::INSUFFICIENT_STORAGE, DISK_FULL).into_response();
+    }
     (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")).into_response()
+}
+
+/// What a request that could not be kept because the server's disk is full is answered, with `507`.
+pub(crate) const DISK_FULL: &str =
+    "The server's disk is full, so this could not be kept: free some space on it, then try again.";
+
+/// Whether `e` came of a full disk (or a quota reached): a save, a timeline or a pairing code on a full disk was
+/// answered 500 with "No space left on device (os error 28)" (the stress test's disk that fills), where the person can
+/// do something about it.
+pub(crate) fn disk_full(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            io.kind() == std::io::ErrorKind::StorageFull
+                || matches!(io.raw_os_error(), Some(28 | 122))
+        })
+    })
 }
 
 /// Ingest an original found by browsing, remember where its key points, add it to Recent.
@@ -1718,6 +1737,22 @@ fn device_library() -> Router<Arc<App>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A write that failed for a full disk is answered 507 with a sentence saying so, not 500 with the system's words;
+    /// any other failure is still a 500.
+    #[tokio::test]
+    async fn a_full_disk_is_said_plainly() {
+        let full = anyhow::Error::from(std::io::Error::from_raw_os_error(28))
+            .context("writing state/timelines/one.json");
+        let r = internal(full);
+        assert_eq!(r.status(), StatusCode::INSUFFICIENT_STORAGE);
+        let body = axum::body::to_bytes(r.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(std::str::from_utf8(&body).unwrap(), DISK_FULL);
+        let other = internal(anyhow::anyhow!("something else"));
+        assert_eq!(other.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
 
     /// The app's routes get its page, the build's files themselves, and a build file that isn't there a 404,
     /// never the page: a tab from an earlier build asking for its old names must fail plainly.
