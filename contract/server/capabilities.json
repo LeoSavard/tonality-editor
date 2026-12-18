@@ -31,6 +31,9 @@
     "keepDays": 7,
     "upload": 536870912
   },
+  "masks": {
+    "assets": true
+  },
   "modules": "<varies>",
   "server": "tonality",
   "version": "<varies>",

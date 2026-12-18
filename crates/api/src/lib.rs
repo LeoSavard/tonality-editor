@@ -10,7 +10,8 @@ pub mod config;
     test,
     feature = "devices",
     feature = "video-editor",
-    feature = "intake"
+    feature = "intake",
+    feature = "masks"
 ))]
 mod contract;
 #[cfg(feature = "copies")]
