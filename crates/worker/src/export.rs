@@ -585,8 +585,19 @@ fn encode(img: &RgbaF32, req: &RenderRequest, out: &Path) -> Result<()> {
 /// desktop that never had it (docs/SERVERLESS.md) — the export goes out without it, and the log says so once;
 /// an ExifTool that runs and fails is still an error.
 fn copy_metadata(raw: &Path, out: &Path, width: u32, height: u32) -> Result<()> {
+    copy_metadata_with("exiftool", raw, out, width, height)
+}
+
+/// `copy_metadata` by the program named `exiftool`, so a test can name one that isn't installed.
+fn copy_metadata_with(
+    exiftool: &str,
+    raw: &Path,
+    out: &Path,
+    width: u32,
+    height: u32,
+) -> Result<()> {
     static WARNED: std::sync::Once = std::sync::Once::new();
-    let status = match std::process::Command::new("exiftool")
+    let status = match std::process::Command::new(exiftool)
         .args(["-q", "-q", "-overwrite_original", "-TagsFromFile"])
         .arg(raw)
         .args([
@@ -744,4 +755,22 @@ pub fn render(
         width: img.width,
         height: img.height,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without ExifTool installed the export goes out without the camera's metadata, rather than failing: every
+    /// export from the single binary failed on a desktop that never had it (9c13fc1; docs/REGRESSIONS.md). One that
+    /// runs and fails is still an error.
+    #[test]
+    fn an_exiftool_not_installed_is_no_failed_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let (raw, out) = (dir.path().join("a.dng"), dir.path().join("a.jpg"));
+        std::fs::write(&raw, b"raw").unwrap();
+        std::fs::write(&out, b"jpeg").unwrap();
+        copy_metadata_with("tonality-no-such-exiftool", &raw, &out, 4, 3).unwrap();
+        assert!(copy_metadata_with("false", &raw, &out, 4, 3).is_err());
+    }
 }

@@ -1758,6 +1758,41 @@ mod tests {
         assert!(kind.starts_with("text/html"), "{kind}");
     }
 
+    /// An api path this build hasn't is a 404 with a sentence, never the web app's page: the Videos page broke on a
+    /// build without `video-editor`, its timelines' path answered with the page (2bd68f9; docs/REGRESSIONS.md).
+    #[tokio::test]
+    async fn an_api_path_this_build_hasnt_is_not_found() {
+        use tower::ServiceExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let web = tempfile::tempdir().unwrap();
+        std::fs::write(web.path().join("index.html"), "<!doctype html>").unwrap();
+        let mut config = config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        let app = router(App::new(config).unwrap(), web_dir(web.path()));
+        for path in ["/api/no-such-thing", "/api/video/timelines/no-such/history"] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    axum::http::Request::get(path)
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            if path.starts_with("/api/video") && cfg!(feature = "video-editor") {
+                continue;
+            }
+            assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{path}");
+            let kind = resp
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_string();
+            assert!(!kind.starts_with("text/html"), "{path}: {kind}");
+        }
+    }
+
     /// A virtual copy's key is the photo's and `~c` with six hex digits; anything else after a `~` is no key.
     /// Without the `copies` module no `~` key is one.
     #[test]

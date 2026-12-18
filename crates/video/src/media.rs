@@ -804,4 +804,56 @@ mod tests {
         assert!(!is_key("../etc/passwd"));
         assert!(!is_key("0123456789ABCDEF0123456789abcdef01234567"));
     }
+
+    /// The web names a clip's colour as the server writes it: Apple Log 2 was `apple-log-2` on the web and
+    /// `apple-log2` here, and its clips read "Unknown colour" (2bd68f9; docs/REGRESSIONS.md). The web's `Colour` type
+    /// is read from its file and held to the serialised names, both ways.
+    #[test]
+    fn the_web_names_each_colour_as_the_server_writes_it() {
+        let ts = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../web/src/lib/modules/video/video.ts"),
+        )
+        .unwrap();
+        let union = ts
+            .split("export type Colour =")
+            .nth(1)
+            .and_then(|r| r.split(';').next())
+            .expect("web/src/lib/modules/video/video.ts declares `Colour`");
+        let mut web: Vec<String> = union
+            .split('|')
+            .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_string())
+            .collect();
+        // Every colour is in the list below: a new one fails to compile here until it is added.
+        let _every = |c: Colour| match c {
+            Colour::Hlg
+            | Colour::Pq
+            | Colour::Sdr
+            | Colour::AppleLog2
+            | Colour::AppleLog
+            | Colour::ProResRaw
+            | Colour::Unknown => (),
+        };
+        let mut here: Vec<String> = [
+            Colour::Hlg,
+            Colour::Pq,
+            Colour::Sdr,
+            Colour::AppleLog2,
+            Colour::AppleLog,
+            Colour::ProResRaw,
+            Colour::Unknown,
+        ]
+        .iter()
+        .map(|c| {
+            serde_json::to_value(c)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+        web.sort();
+        here.sort();
+        assert_eq!(web, here);
+    }
 }
