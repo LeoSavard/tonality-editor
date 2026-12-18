@@ -47,7 +47,7 @@ const INTAKE_SETTLE: Duration = Duration::from_secs(20);
 
 /// Where a photo lands while its capture date is being read: inside the root, so the move into place is a rename
 /// on the same filesystem, and hidden so a folder listing doesn't show half-imports.
-const STAGING: &str = ".incoming";
+pub(crate) const STAGING: &str = ".incoming";
 
 /// Where `POST /api/intake` puts the photo.
 #[derive(Deserialize, Default, PartialEq)]
@@ -275,6 +275,29 @@ async fn folder_items(root: &Root) -> Result<Vec<FolderItem>> {
     }
     items.sort_by_key(|i| std::cmp::Reverse(i.modified_unix));
     Ok(items)
+}
+
+/// How many photos the editing folder holds, the staging folder aside: what its limit counts, without reading them
+/// (`push`, the Send footage page, counts against it before anything is sent).
+#[cfg(all(feature = "devices", feature = "video"))]
+pub(crate) fn photos_held(root: &Root) -> usize {
+    let staging = root.mount.join(STAGING);
+    let mut n = 0;
+    let mut stack = vec![root.mount.clone()];
+    while let Some(at) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&at) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            match entry.file_type() {
+                Ok(t) if t.is_dir() && path != staging => stack.push(path),
+                Ok(t) if t.is_file() && is_editable(&path) => n += 1,
+                _ => {}
+            }
+        }
+    }
+    n
 }
 
 /// Each file's asset key by path, size and modification time: listing a folder of hundreds of RAW files reads

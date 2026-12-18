@@ -2,9 +2,10 @@
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Home with module `video`: two zones, Photos and Videos, each with a word on what developing means there and each
 opening its page (docs/VIDEO.md, "The pages"). Glossary and Settings at the top, as on the Photos page. A server of
-footage alone has no photo folder: its Photos zone says so and opens nothing. -->
+footage alone has no photo folder: its Photos zone says so and opens nothing. Under them, where the server takes them,
+Send footage: a folder from this computer (docs/VIDEO.md, "Send footage"). -->
 <script lang="ts">
-	let { photos = true }: { photos?: boolean } = $props();
+	let { photos = true, send = false }: { photos?: boolean; send?: boolean } = $props();
 	const zones = [
 		{ href: '/photos', title: 'Photos', about: 'Open a photo from a folder to edit it. The photo itself never changes.' },
 		{ href: '/videos', title: 'Videos', about: 'Trim, grade and render your films as HDR movies. The originals stay untouched.' }
@@ -37,5 +38,13 @@ footage alone has no photo folder: its Photos zone says so and opens nothing. --
 				{/if}
 			</li>
 		{/each}
+		{#if send}
+			<li class="sm:col-span-2">
+				<a href="/send" class="block rounded-card border border-line p-4 hover:bg-panel active:scale-[0.97]">
+					<span class="block text-base font-medium">Send footage →</span>
+					<span class="mt-1 block text-sm text-fg-2">From a camera's card, your phone's drive or any folder on this computer, into the server's folders.</span>
+				</a>
+			</li>
+		{/if}
 	</ul>
 </main>

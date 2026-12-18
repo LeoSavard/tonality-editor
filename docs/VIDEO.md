@@ -1095,6 +1095,95 @@ message? }] }`, the newest first, `state` `exporting` (with `progress`, 0 to 1),
 record, so a film made before a restart is still found. A day is enough (the owner, 2026-12-17): an export can be
 made again from its version, and the finished film is kept wherever it was downloaded to.
 
+## Send footage
+
+*Asked by the owner on 2026-12-17: "I usually shoot on my phone or my cameras, bring the footage over to a laptop, and
+there I push it to my server using a shell script I wrote. If I can have a small utility on my laptop, or through a
+page that server publishes, and push the footage to the server that way and edit it on either the phone or the
+laptop, that would be ideal." The page first; a command-line tool later, on the same routes. Built:
+`crates/api/src/push.rs`, `web/src/lib/modules/push/`, the page at `/send`.*
+
+**Send footage** (modules `devices` and `video`, photos with `intake`, into the root `[push] photos` names or else the editing folder; `/api/capabilities`' `push`, linked from Home)
+takes a folder from a computer — a camera's card, the phone's library drive, any folder — dropped on the page or
+picked with a folder picker. It asks the server first what it already has and shows a plan ("2 photos, 1 video, 1
+phone take to send · 4 already here · 1 not readable here · 2 left out"), with each file's place in a list that
+opens ("Where each file goes", by folder). **Send** sends the files three at a time (photos, films and takes first,
+then the sidecars that go beside them), with each file's share and the whole's; **Pause** stops, and **Resume** goes on
+where each file stopped, even after the page was closed and the folder chosen again. At the end it says what was
+sent, what was already here, and what was refused and why.
+
+**Where each file goes** (the server decides, from the list alone; the client never names a folder):
+
+| What | Told by | Filed |
+|---|---|---|
+| A photo (a RAW, JPEG, HEIC, PNG, TIFF: what the editor opens), anywhere but the phone's `Pictures/` | its name (`tonality_raw::formats::is_editable`) | the photo folder: the root `[push] photos` names, else the editing folder (`intake`), by that root's storage template on the day it was taken: `2026/12.December/2026-12-17/DSC_1234.NEF` with `{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}` |
+| Its `.xmp` (`DSC_1234.XMP`, `DSC_1234.NEF.xmp`) | the photo of that name in the same folder | beside the photo, named after it where the photo was renamed (`DSC_1234-1.XMP`) |
+| A camera's clip (`.mov`, `.mp4`, `.m4v`, `.mts`, `.m2ts`, `.mkv`; ProRes RAW in a `.mov`) | its name (`library::is_film`) | the videos folder, in the day's own folder (`[devices] videos_template`), by its own name: `2026/12.December/2026-12-17/C0001.MP4` (the owner's script's layout: no take folder) |
+| Sony's clip sidecar (`C0001M01.XML`) | the clip whose name it starts with, in the same folder | beside the clip |
+| The phone's take: a folder with a `mosaic.json` (`Takes/run-<yyyyMMdd-HHmmss>-<name>/take-NN/`), every file in it, `ref/` and all | the `mosaic.json` | as the phone's own take uploads file it (DEVICES.md, "Footage"): `<the run's day>/<run>/<take>/…`, on the day the run's name says; a take's `developed….mp4` goes to Immich where footage goes there |
+| The phone's films (`Videos/…`) and pictures (`Pictures/…`, named by their keys) | the phone's library: a folder holding `Takes`, `Shots`, `Pictures` or `Exports`, at the top of what was chosen or one down | as the phone's imports are: the day's `imported` folder (a picture known by its key, `device-pictures`, so a timeline naming it finds it), or the person's Immich where footage goes there |
+| The phone's shots and merges (`Shots/<kind>-<stamp>/…`, `merged.dng`) | the phone's library | photos, as above |
+| The phone's exports (`Exports/…`) | the phone's library | as a camera's clips; offered, **not ticked** ("Exports from the phone") |
+| The card's `MEDIAPRO.XML`, a `THMBNL` folder, hidden files (`._…`, `.DS_Store`) | their names | left out, never sent |
+| Anything else | | not readable here, never sent |
+
+- **The day.** A photo's DateTimeOriginal, else its or a clip's CreateDate, read by ExifTool once the file has arrived
+  (the image has it); else the day of its modified time on the computer, which the page sends. The plan shows the
+  modified day's folder; a photo whose own date differs lands under its own, and is found there when sent again.
+- **Already here.** The same name and size in the folder it would be filed in is already here, and skipped (rsync's
+  rule in the owner's script); so is a file this page filed before, wherever its own date put it (kept by its name,
+  size and modified time). The same name with another size gets `-1`, `-2` … before its extension, never replacing
+  the one there. A take's file of the same name and another size is refused, as the phone's are: a take's files
+  don't change names.
+- **Names** are cleaned as the browser's imports are (`footage::kept_name`: letters, digits, `.`, `_`, `-`), so a
+  camera's own names stay as they are; a take's must already be such names.
+- **Room.** Asked before anything is sent and again as each file starts: the videos folder keeps `[devices]
+  videos_reserve` free, a file is at most `[devices] footage_limit`, and the phone's own footage (its takes, films and
+  pictures) stays within the phone's allowance; a camera's clips count only against the disk. The editing folder holds
+  at most its `intake_limit` photos (0: no limit; another photo folder has none): past it a photo is refused, and nothing is removed to make room (the
+  page's single upload removes the oldest exported photo; a folder sent at once would empty it). Each is said with a
+  sentence ("There isn't room for it in the videos folder: it needs 3.1 GB, and 1.2 GB is left there, with 20 GB kept
+  free.").
+- **A photo folder a library keeps** (`[push] photos`, a root Immich scans): new files are only added, by its
+  template, never one there moved, renamed or replaced, and a folder the template names that isn't there yet is made.
+- **Read-only footage.** `[video] folders` stay read only: everything goes to the videos folder, `[devices] videos`.
+- **Streamed, resumable.** Each file is sent in pieces (64 MB) appended where the file stands, as the phone's footage
+  is (`footage.rs`), never held whole. Until its last piece it waits beside where it goes, on the same disk
+  (`<videos>/.incoming/<id>.push.part`, `<photo folder>/.incoming/<id>.push.part`: no extension a library's scan such as
+  Immich's reads, the file's kind kept in the upload's record), so filing it is a rename; one left
+  unfinished goes after `[devices] keep_days`. An upload is named by who sends it and the file's path, size and
+  modified time, so the same file chosen again resumes. A file of any size the disk takes is sent: a ProRes film of
+  tens of gigabytes as a JPEG.
+- **Known at once.** A film filed joins the video library (`clips_of`), as the phone's do; the library's scan finds
+  the day's folders too, the videos folder being one of its folders.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/push/plan` | `{ files: [{ path, size, modified, day? }] }` (`path` inside what was chosen, its own folder's name first; `modified` in ms; `day` the computer's, `yyyy-mm-dd`): `{ plan, files, counts, bytes, space, piece }`, below. At most 50,000 files |
+| POST | `/api/push/uploads` | `{ plan, path, sha256? }`: `201` `{ id, offset: 0, size, done: false, piece }`; `200` the same where some is here (resumed), or `{ offset: size, size, done: true, here: true, to, path }` where all of it is. `415` a file not readable here, `422` one the plan refused (its `why`), `404` a plan no longer kept (make it again), `507` no room now |
+| GET | `/api/push/uploads/{id}` | `{ id, offset, size, done }`: how much is here |
+| PATCH | `/api/push/uploads/{id}` | A piece at `Upload-Offset` (else `409` with `{ offset }` and the header where the file stands); the last files it: `{ id, offset, size, done: true, to, path, here?, key?, immich? }` (`key` a film's clip; `immich` the asset where it went there). `422` a file whose `sha256` didn't match, thrown away |
+| DELETE | `/api/push/uploads/{id}` | Give it up: what arrived is removed |
+
+A file of the plan: `{ path, size, modified, kind, state, ticked, day, name, to?, dest?, take?, within?, of?, imported,
+why? }`:
+- `kind` `photo`, `video`, `picture`, `export`, `take`, `sidecar`, `unknown` or `skipped`;
+- `state` `send`, `here`, `refused` (with `why`), `unreadable` or `skipped`; `ticked` whether it goes unless the person
+  says otherwise (every `send` but the phone's exports, and their sidecars);
+- `to` `photos`, `videos` or `immich`, `dest` the path inside that folder (for Immich, the name it is sent as);
+- a take's file: `take` (`run-…/take-01`) and `within` (`ref`); a sidecar: `of`, the path of its photo or clip;
+- `imported`: filed in the day's `imported` folder, as the phone's imports.
+
+`counts` `{ photos, videos, pictures, exports, takes, sidecars, here, refused, unreadable, skipped }` (those to send,
+the takes counted once); `bytes` what the ticked files weigh; `space` the videos folder's room (`footage::Space`);
+`piece` the piece size. A plan is kept a day, in memory; the uploads made from it outlive a restart.
+
+**Who.** The browser's session, as every `/api/` route: the page runs behind whatever guards the editor. A paired
+device — the command-line tool to come — is to call the same handlers under `/api/device/push/…` with its token
+(DEVICES.md, "Send footage from a computer"): the handlers already take the device where there is one, and its uploads
+are its own. The tool gives `sha256` for each file, which is checked before the file is filed; the page doesn't, so as
+not to read a file of tens of gigabytes twice.
+
 ## The order
 
 Each step is a pull request. The history of tonality-nle's pieces comes with the step that needs them

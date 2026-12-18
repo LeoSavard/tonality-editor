@@ -14,4 +14,6 @@ moves_files = true
 
 [devices]
 videos = "@DATA@/takes"
+# 1 GB kept free, not a real install's 20: the check runs where its disk may be small, and sends a few MB.
+videos_reserve = 1
 videos_in_immich = true
