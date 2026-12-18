@@ -369,7 +369,21 @@ footage*: a camera's card, the phone's library drive or any folder on a laptop, 
 folders this server reads, each file where its kind goes, nothing sent twice, and an interrupted file resumed where it
 stopped (docs/VIDEO.md, "Send footage"). It is the browser's own session, behind your login; files come in 64 MB
 pieces, so a proxy in front must take a body that large (nginx: `client_max_body_size 64m;` or more where the page is
-served).
+served). Photos go to the photo folder named under `[push]`, filed by that folder's storage template (a library Immich
+scans, with Immich's template, files them beside its own); unset, to the uploads folder:
+
+```toml
+[[roots]]
+name = "Photos"
+mount = "/photos/library"
+template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+
+[push]
+photos = "Photos"         # a root's name; new files are only added there, never one moved or replaced
+```
+
+`./install` asks for it with the videos folder (with modules Devices and Video): one of the photo folders, and its
+template (`--set push_photos=/srv/photos/library --set push_template=…`); that folder is then mounted read-write.
 
 With `./install`, module Devices asks for the videos folder (or `--set videos=/srv/videos`), mounts it read-write at
 `/videos` and names it in the configuration it writes, with the template and the allowance asked after it (`--set

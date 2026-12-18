@@ -194,6 +194,14 @@ check "footage: the folder mounted read-write" has "$work/vid/compose.yaml" "\"$
 check "footage: named in the configuration" grep -q '^videos = "/videos"$' "$work/vid/tonality.toml"
 check "footage: with its template" has "$work/vid/tonality.toml" 'videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"'
 check "footage: remembered" [ "$(setting "$work/vid" videos)" = "$work/videos" ]
+# Send footage (modules devices and video): photos sent from a computer go to the photo folder named, by its template.
+run "$work/push" '' --modules devices,video "${answers[@]}" --set read_only=1 --set "videos=$work/videos" \
+  --set 'videos_template=-' --set videos_quota=0 --set "push_photos=$work/photos/a" \
+  --set 'push_template={{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}' --set heif=0 --set browser_raw=1 \
+  --set project=t-push --print || { cat "$work/err"; exit 1; }
+check "send footage: the photo folder's template" has "$work/push/tonality.toml" 'template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"'
+check "send footage: named under [push]" grep -q '^\[push\]$' "$work/push/tonality.toml"
+check "send footage: its folder writable" lacks "$work/push/compose.yaml" "$work/photos/a:/photos/a:ro"
 run "$work/vid-none" '' --modules devices "${answers[@]}" --set heif=0 --set browser_raw=1 --set project=t-vid-none \
   --print || { cat "$work/err"; exit 1; }
 check "footage: none, no mount" lacks "$work/vid-none/compose.yaml" ':/videos"'

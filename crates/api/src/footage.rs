@@ -521,6 +521,11 @@ async fn sweep(app: &App, videos: &FsPath) {
             }
             continue;
         }
+        // Send footage's own (`push::PART`), which it sweeps itself.
+        #[cfg(feature = "video")]
+        if name.ends_with(crate::push::PART) {
+            continue;
+        }
         let Some(id) = name
             .strip_suffix(".part")
             .or_else(|| name.strip_suffix(".send"))

@@ -46,6 +46,43 @@ use crate::App;
 use crate::devices::Device;
 use crate::footage::{self, INCOMING, OFFSET, PIECE, refuse};
 
+/// `[push]`: Send footage's settings.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct PushConfig {
+    /// The name of the root (`[[roots]] name`) photos sent from a computer are filed in, by that root's storage
+    /// template: a library Immich scans, say. Unset: the editing folder (module `intake`), where there is one. New
+    /// files are only ever added there, never one there moved, renamed or replaced.
+    #[serde(default)]
+    pub photos: Option<String>,
+}
+
+/// The root photos are sent into: `[push] photos`, else the editing folder.
+#[cfg(feature = "intake")]
+fn photo_root(app: &App) -> Option<&crate::config::Root> {
+    match &app.config.push.photos {
+        Some(name) => app.config.roots.iter().find(|r| &r.name == name),
+        None => app.config.intake_root(),
+    }
+}
+
+/// How many photos the photo root may hold, 0 for no limit: only the editing folder has a limit.
+#[cfg(feature = "intake")]
+fn photo_limit(root: &crate::config::Root) -> usize {
+    if root.intake { root.intake_limit } else { 0 }
+}
+
+#[cfg(feature = "intake")]
+/// Bytes free on the disk `path` is on, or would be on once made: its nearest folder that exists is asked.
+fn free_near(path: &FsPath) -> u64 {
+    path.ancestors()
+        .find(|p| p.exists())
+        .and_then(footage::free_bytes)
+        .unwrap_or(0)
+}
+
+/// The end of a partial file's name (`Upload::part`).
+pub(crate) const PART: &str = ".push.part";
+
 /// The store's kind: uploads under way, by id.
 const UPLOADS: &str = "push-uploads";
 /// The store's kind: where each file sent landed, by `filed_key`, so a file sent before is known again even where
@@ -507,7 +544,7 @@ fn folder_of(app: &App, to: To) -> Option<PathBuf> {
     match to {
         To::Videos => footage::videos(app).map(FsPath::to_path_buf),
         #[cfg(feature = "intake")]
-        To::Photos => app.config.intake_root().map(|r| r.mount.clone()),
+        To::Photos => photo_root(app).map(|r| r.mount.clone()),
         _ => None,
     }
 }
@@ -536,8 +573,13 @@ async fn in_immich(app: &App) -> bool {
 /// The folder a photo is filed in for `day`, by the editing folder's storage template, and that folder's root.
 #[cfg(feature = "intake")]
 fn photo_dir(app: &App, day: &str) -> Result<(PathBuf, PathBuf), String> {
-    let Some(root) = app.config.intake_root() else {
-        return Err("This server has no folder for photos sent here (an editing folder).".into());
+    let Some(root) = photo_root(app) else {
+        return Err(match &app.config.push.photos {
+            Some(name) => format!(
+                "The folder for photos sent here ([push] photos = \"{name}\") isn't one of this server's folders."
+            ),
+            None => "This server has no folder for photos sent here (an editing folder, or [push] photos).".into(),
+        });
     };
     let date = tonality_template::parse_capture_date(day).ok_or("Its day isn't a date.")?;
     let rel = tonality_template::render_dir(&root.template, date, &root.month_locale);
@@ -735,11 +777,11 @@ async fn room(app: &App, plan: &mut [Planned]) {
     });
     let limit = app.config.devices.footage_limit << 30;
     #[cfg(feature = "intake")]
-    let (mut photos_left, mut photo_bytes) = match app.config.intake_root() {
+    let (mut photos_left, mut photo_bytes) = match photo_root(app) {
         Some(r) => (
-            (r.intake_limit > 0)
-                .then(|| r.intake_limit.saturating_sub(crate::intake::photos_held(r))),
-            footage::free_bytes(&r.mount).unwrap_or(0),
+            (photo_limit(r) > 0)
+                .then(|| photo_limit(r).saturating_sub(crate::intake::photos_held(r))),
+            free_near(&r.mount),
         ),
         None => (None, 0),
     };
@@ -782,7 +824,7 @@ async fn room(app: &App, plan: &mut [Planned]) {
             #[cfg(feature = "intake")]
             Some(To::Photos) => {
                 if p.kind == Kind::Photo && photos_left == Some(0) {
-                    let r = app.config.intake_root().map_or(0, |r| r.intake_limit);
+                    let r = photo_root(app).map_or(0, photo_limit);
                     p.refused(format!(
                         "The editing folder holds at most {r} photos and has no room for more: export and remove \
                          some, or raise its limit (./install)."
@@ -904,14 +946,16 @@ struct Upload {
 }
 
 impl Upload {
-    /// Where the file waits while it arrives: on the disk it is going to, so filing it is a rename. Its extension
-    /// stays, so its date can be read from it.
+    /// Where the file waits while it arrives: on the disk it is going to, so filing it is a rename. Named
+    /// `<id>.push.part`, with no extension a library's scan reads: Immich, scanning a library root, would take a
+    /// half-sent `.NEF` or `.mp4` for an asset, hidden folder or not. What the file is stays in the upload's record;
+    /// ExifTool tells its kind by its content when its date is read.
     fn part(&self, app: &App) -> Option<PathBuf> {
         let dir = match self.file.to? {
             To::Photos => staging(app)?,
             To::Videos | To::Immich => folder_of(app, To::Videos)?.join(INCOMING),
         };
-        Some(dir.join(format!("{}.push.{}", self.id, ext(&self.file.name))))
+        Some(dir.join(format!("{}{PART}", self.id)))
     }
 }
 
@@ -972,7 +1016,7 @@ async fn sweep(app: &App) {
         };
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let Some((id, _)) = name.split_once(".push.") else {
+            let Some(id) = name.strip_suffix(PART) else {
                 continue;
             };
             if app.store.get::<Upload>(UPLOADS, id).await.is_none() {
@@ -1152,18 +1196,19 @@ async fn no_room(app: &App, u: &Upload, needed: u64) -> Option<String> {
         }
         #[cfg(feature = "intake")]
         To::Photos => {
-            let root = app.config.intake_root()?;
+            let root = photo_root(app)?;
             if p.kind == Kind::Photo
-                && root.intake_limit > 0
-                && crate::intake::photos_held(root) >= root.intake_limit
+                && photo_limit(root) > 0
+                && crate::intake::photos_held(root) >= photo_limit(root)
             {
                 return Some(format!(
                     "The editing folder holds at most {} photos and has no room for {}: export and remove some, or \
                      raise its limit (./install).",
-                    root.intake_limit, p.name
+                    photo_limit(root),
+                    p.name
                 ));
             }
-            let free = footage::free_bytes(&root.mount).unwrap_or(0);
+            let free = free_near(&root.mount);
             (needed > free).then(|| {
                 format!(
                     "There isn't room for {} in the editing folder: it needs {}, and its disk has {}.",
@@ -1539,13 +1584,14 @@ async fn file_it(
 fn no_room_left(app: &App, p: &Planned) -> Option<String> {
     #[cfg(feature = "intake")]
     if p.kind == Kind::Photo
-        && let Some(root) = app.config.intake_root()
-        && root.intake_limit > 0
-        && crate::intake::photos_held(root) >= root.intake_limit
+        && let Some(root) = photo_root(app)
+        && photo_limit(root) > 0
+        && crate::intake::photos_held(root) >= photo_limit(root)
     {
         return Some(format!(
             "The editing folder holds at most {} photos and has no room for {}: it wasn't kept.",
-            root.intake_limit, p.name
+            photo_limit(root),
+            p.name
         ));
     }
     let _ = (app, p);
@@ -1566,7 +1612,7 @@ async fn record(app: &App, p: &Planned, to: To, path: &str) {
 /// folder for photos).
 pub fn offered(app: &App) -> bool {
     #[cfg(feature = "intake")]
-    let photos = app.config.intake_root().is_some();
+    let photos = photo_root(app).is_some();
     #[cfg(not(feature = "intake"))]
     let photos = false;
     footage::videos(app).is_some() || photos
@@ -2075,6 +2121,12 @@ mod tests {
         )
         .await;
         assert_eq!((st, v["offset"].as_u64()), (StatusCode::OK, Some(4000)));
+        // What has arrived waits under a name no library's scan reads: no `.MP4`.
+        let waiting: Vec<String> = std::fs::read_dir(s.videos.join(INCOMING))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(waiting, vec![format!("{id}.push.part")]);
         // A piece at the wrong place is refused with where the file stands.
         let (st, v) = call(
             &s.routes,
@@ -2215,6 +2267,56 @@ mod tests {
         );
         let again = plan_of(&s, &listed).await;
         assert_eq!(again["counts"]["here"], files.len());
+    }
+
+    /// `[push] photos` names the root photos go to: a library (no editing folder's limit, its own template), whose
+    /// folder doesn't exist yet when the plan is made, and the editing folder is left alone. A name that is no root
+    /// refuses photos with a sentence.
+    #[tokio::test]
+    async fn photos_go_to_the_root_push_names() {
+        let s = server(|c| {
+            let library = c.server.state_dir.parent().unwrap().join("library");
+            c.roots.push(crate::config::Root {
+                template: "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}".into(),
+                ..crate::config::Root::new("Library", &library)
+            });
+            c.roots[0].intake_limit = 1;
+            c.push.photos = Some("Library".into());
+        });
+        std::fs::write(s.photos.join("held.NEF"), b"x").unwrap();
+        let library = s.photos.parent().unwrap().join("library");
+        assert!(!library.exists());
+        let nef = bytes(3000, 9);
+        let plan = plan_of(&s, &[("CARD/DSC_0002.NEF", &nef, "2026-12-17")]).await;
+        let e = entry(&plan, "CARD/DSC_0002.NEF");
+        assert_eq!(
+            (e["state"].as_str(), e["to"].as_str()),
+            (Some("send"), Some("photos")),
+            "{e}"
+        );
+        assert_eq!(e["dest"], "2026/2026-12-17/DSC_0002.NEF");
+        let done = send(&s, &plan, "CARD/DSC_0002.NEF", &nef, 1000).await;
+        assert_eq!(done["path"], "2026/2026-12-17/DSC_0002.NEF", "{done}");
+        assert_eq!(
+            std::fs::read(library.join("2026/2026-12-17/DSC_0002.NEF")).unwrap(),
+            nef
+        );
+        assert!(
+            !s.photos.join("2026").exists(),
+            "the editing folder left alone"
+        );
+
+        let s = server(|c| c.push.photos = Some("Nowhere".into()));
+        let plan = plan_of(&s, &[("CARD/DSC_0003.NEF", b"abc", "2026-12-17")]).await;
+        let e = entry(&plan, "CARD/DSC_0003.NEF");
+        assert_eq!(e["state"], "refused");
+        assert!(
+            e["why"]
+                .as_str()
+                .unwrap()
+                .contains("[push] photos = \"Nowhere\""),
+            "{e}"
+        );
     }
 
     /// No room: the videos folder keeps more free than the disk has, so a clip is refused in the plan and at the
