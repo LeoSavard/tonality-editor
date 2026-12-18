@@ -5,6 +5,14 @@
 //! and rendering and is reached over HTTP on the same host.
 
 pub mod config;
+// The contract with the phone (docs/PEER.md): its examples read, this server's written (contract/).
+#[cfg(all(
+    test,
+    feature = "devices",
+    feature = "video-editor",
+    feature = "intake"
+))]
+mod contract;
 #[cfg(feature = "copies")]
 mod copies;
 #[cfg(feature = "devices")]

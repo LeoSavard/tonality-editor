@@ -190,6 +190,16 @@ STABILITY
 
 ## The API contract
 
+The contract with the phone is kept in `contract/` (docs/PEER.md, "The rule"; contract/README.md). Two tests in
+`crates/api/src/contract.rs`, part of the gates, cover it:
+
+- The phone's `timeline-everything.json` is read, kept field for field through the phone's save and read, named by
+  the summary's words and accepted by the export.
+- Each device route's answer is compared with its example in `contract/server/`, written with
+  `TONALITY_CONTRACT_WRITE=1`.
+
+The script below checks the same answers' shapes against a running server, as the release check's `api-contract` case.
+
 `web/scripts/api-contract.mjs` asks for what the iPhone app reads, as the app asks for it (DEVICES.md, UI.md,
 VIDEO.md):
 

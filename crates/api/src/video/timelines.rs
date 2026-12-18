@@ -866,7 +866,7 @@ fn not_here(missing: &[String]) -> (StatusCode, String) {
 
 /// What the worker is sent to export `t` (all but the job's id), each item's clip with `edits`' edit of it, each
 /// picture overlay's file where `pictures` says (`pictures_of`); or why it can't be exported.
-fn prepare(
+pub(crate) fn prepare(
     app: &Arc<App>,
     t: &Timeline,
     clips: &BTreeMap<String, Clip>,
