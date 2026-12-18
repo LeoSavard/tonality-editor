@@ -3,6 +3,7 @@
 # The release check: everything that tests Tonalité, run locally before a major release, with one report.
 #
 #   ./dev/release-check                      every stage: gates, parity, install, smoke, crawl
+#   ./dev/release-check --stages regressions the golden renders, the API contract and the regressions smoke alone
 #   ./dev/release-check --stages smoke,crawl only those stages
 #   ./dev/release-check --profiles full,core only the smoke cases of those server profiles (stage smoke)
 #   ./dev/release-check --only lut,proof     only those smoke cases (by name; implies --stages smoke)
@@ -20,6 +21,10 @@
 #   smoke    every case of dev/release/smoke.tsv, each profile against a fresh server: a fresh state, a fresh
 #            render cache and fresh copies of the fixtures (dev/release/fixtures.tsv); the Immich profiles also
 #            start the stand-in (web/scripts/immich-stub.mjs)
+#   regressions  the smoke cases that keep fixed bugs fixed and renders unchanged (docs/REGRESSIONS.md): golden
+#            and golden-software (golden.mjs, every render against the baselines in testdata/cache/golden, blessed by
+#            the owner), api-contract (the JSON the phone reads, against web/scripts/api-contract.json) and regressions
+#            (regressions-smoke.mjs). Part of the smoke stage too; on its own for dev/periodic-check's nightly run
 #   crawl    web/scripts/crawl.mjs against the full profile: every page and photo of the crawl set at a desktop and
 #            a phone width, the usability audit, and four browsers at once for two minutes
 #
@@ -60,10 +65,12 @@ while [ $# -gt 0 ]; do
 done
 has() { case ",$1," in *",$2,"*) return 0 ;; *) return 1 ;; esac; }
 
+# The smoke cases the `regressions` stage runs (docs/REGRESSIONS.md).
+REGRESSION_CASES="golden,golden-software,api-contract,regressions"
 PROFILE_ORDER="none full standards core software signin source intake rawimport uploads video videoimmich"
 cases() { grep -v '^#' dev/release/smoke.tsv | grep -v '^\s*$'; }
 selected() { # name profile → 0 when the case runs
-  has "$stages" smoke || return 1
+  has "$stages" smoke || { has "$stages" regressions && has "$REGRESSION_CASES" "$1"; } || return 1
   [ -z "$only" ] || has "$only" "$1" || return 1
   [ -z "$profiles" ] || has "$profiles" "$2" || return 1
 }
@@ -108,7 +115,7 @@ while IFS=$'\t' read -r dest src sha; do
   if [ ! -f "$fixtures/$src" ]; then echo "missing fixture: $fixtures/$src" >&2; missing=1
   elif [ "$(sha1sum < "$fixtures/$src" | cut -d' ' -f1)" != "$sha" ]; then echo "different fixture: $fixtures/$src (expected SHA-1 $sha)" >&2; missing=1; fi
 done < dev/release/fixtures.tsv
-if [ "$missing" = 1 ] && { has "$stages" smoke || has "$stages" crawl; }; then
+if [ "$missing" = 1 ] && { has "$stages" smoke || has "$stages" crawl || has "$stages" regressions; }; then
   echo "fixtures are missing or different (dev/release/fixtures.tsv): fix them or leave out the smoke and crawl stages" >&2
   exit 2
 fi
@@ -321,6 +328,15 @@ skips="$(awk -F'\t' '$3=="skipped"' "$results" | wc -l)"
       echo "- **$c:** $(grep -c ' pass$' "$l") cases pass, $(grep -cE ' (fail|FAIL)' "$l") fail; highest p99: $(awk '{for(i=1;i<=NF;i++) if($i=="p99") {if($(i+1)>m){m=$(i+1);c=$1}}} END{print c, m}' "$l")"
     done
   fi
+  for g in golden golden-software; do
+    [ -f "$run/out/$g/golden.md" ] || continue
+    echo
+    echo "## Golden renders ($g)"
+    echo
+    tail -n +3 "$run/out/$g/golden.md"
+    echo "Heat maps of what moved, and this run's renders: \`$run/out/$g/\`. A difference is the owner's to judge; a look"
+    echo "that is wanted is blessed with \`node web/scripts/golden.mjs … --bless\` (docs/REGRESSIONS.md)."
+  done
   if [ -f "$run/out/crawl/report.md" ]; then
     echo
     echo "## Crawl"
