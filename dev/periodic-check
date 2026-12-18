@@ -7,6 +7,7 @@
 #   dev/periodic-check nightly [BRANCH]    gates (with Clippy on the newest stable Rust), parity, the installer test
 #                                          and every add-on recipe
 #   dev/periodic-check weekly [BRANCH]     everything: also every smoke case against fresh servers, and the crawl
+#                                          with an hour of its monkey (CRAWL_MONKEY, seconds, to change it)
 #   dev/periodic-check --install [BRANCH]  the crontab lines: nightly at 03:30, weekly on Sundays at 02:00
 #
 # It never touches a checkout someone works in: it keeps its own detached worktree ($TONALITY_CHECKS, by default
@@ -37,7 +38,7 @@ if [ "$mode" = --install ]; then
 fi
 case "$mode" in
   nightly) stages="gates,parity,install,addons" ;;
-  weekly) stages="gates,parity,install,addons,smoke,crawl" ;;
+  weekly) stages="gates,parity,install,addons,smoke,crawl"; export CRAWL_MONKEY="${CRAWL_MONKEY:-3600}" ;;
   *) echo "usage: dev/periodic-check nightly|weekly|--install [BRANCH]" >&2; exit 2 ;;
 esac
 

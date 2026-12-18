@@ -211,6 +211,23 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
     until it does.
   - `--list`, `--stages`, `--profiles` and `--only` narrow a run. The report and the logs land in
     `testdata/release-check/<time>/`.
+- **The crawler**, `web/scripts/crawl.mjs <url> <out>`, goes everywhere a person goes and tries to break it. It
+  visits every page and what opens on each (Home, Photos, Settings and its models, a stand-in phone paired, Videos, a
+  clip, Takes, the timeline page and its sheets, Send footage, the glossary and the ⓘ, the error pages) on a phone,
+  upright and on its side, a desktop and a wide screen, and audits each. It opens photos in the editor and puts
+  four browsers' load on the server.
+  - **Its monkey** (`--monkey SECONDS`, `--seeds 1,2,3`) does random real things on every page: taps, long
+    presses, drags, odd text, keys, resizing, back, reload mid-action, two tabs on one timeline, and bursts of trims
+    and cuts on a timeline. After every action it checks the invariants: no page or console error, no 5xx or
+    unexpected 4xx, no request waiting 30 s, nothing sideways at 390 px, no control at zero size or out of reach, and
+    the server up with its memory not climbing. Now and then it also checks that Undo after N actions gets back to
+    where it began, and that a reload shows the same saved state.
+  - A seed gives the same run again. Each breach is written to `failures/` with its seed and steps, and
+    `crawl.mjs <url> <out> --replay <file>` plays it again, exiting non-zero while it still breaks.
+  - The release check's `crawl` stage runs it against the `video` profile with five minutes of monkey;
+    `dev/periodic-check weekly` gives the monkey an hour (`CRAWL_MONKEY`).
+  - To watch the server's memory, run it in the server's process namespace:
+    `TONALITY_DEV_EXTRA="--network host --pid container:tonality-serve-<worktree>" ./dev/run bash -c "cd web && node scripts/crawl.mjs …"`.
 - **The editor's smoke test**, `web/scripts/editor-smoke.mjs <url> <photo path>` (`--narrow`, `--fallback`), drives
   every section, saves, opens versions, and prints the saved edit. Run it before and after a refactor of the editor
   and compare the output: the same edit means the same behaviour. Run it from `web/`, with
