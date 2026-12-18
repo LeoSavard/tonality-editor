@@ -495,7 +495,8 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	function draw() {
 		frame = 0;
-		if (!edit || !meta || blocked) return;
+		// The page left before this frame came: its canvas is gone (the photo may still be loading, and ask for more).
+		if (!canvas || !edit || !meta || blocked) return;
 		// Without WebGPU there is nothing to draw here: the picture is a JPEG the server developed. The
 		// packer still runs, so the white-balance readout and the curve stay live while sliders move.
 		if (fallback) {
@@ -2311,6 +2312,8 @@ export function createEditor(editKey: string, url: () => URL) {
 		}
 		const el = canvas;
 		return () => {
+			cancelAnimationFrame(frame);
+			frame = 0;
 			ro.disconnect();
 			mq.removeEventListener('change', onWide);
 			side.removeEventListener('change', onWide);

@@ -123,9 +123,11 @@ folder last looked in is opened again on coming back (remembered per device); th
 					<button type="button" class="min-h-control underline underline-offset-4" onclick={() => show(root!, crumbs.slice(0, i + 1).join('/'))}>{c}</button>
 				{/each}
 			</nav>
-			<ul class="grid gap-1 text-sm">
+			<!-- One column no wider than the page: a long name (a video still's folder is named by its clip's key) is cut
+			     short, never pushing the page sideways on a phone. -->
+			<ul class="grid grid-cols-[minmax(0,1fr)] gap-1 text-sm">
 				{#each listing.folders as f (f)}
-					<li><button type="button" class="flex min-h-control w-full items-center truncate rounded-control bg-panel px-3 text-left hover:bg-raised" onclick={() => show(root!, listing!.dir ? `${listing!.dir}/${f}` : f)}>📁 {f}</button></li>
+					<li><button type="button" class="flex min-h-control w-full items-center rounded-control bg-panel px-3 text-left hover:bg-raised" onclick={() => show(root!, listing!.dir ? `${listing!.dir}/${f}` : f)}><span class="min-w-0 truncate">📁 {f}</span></button></li>
 				{/each}
 				{#each listing.files as f (f.name)}
 					<li>

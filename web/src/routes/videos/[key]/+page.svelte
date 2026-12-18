@@ -18,6 +18,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, playTurns, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import { hasModule } from '$lib/modules';
+	import { HttpError } from '$lib/api';
 
 	const key = $derived(page.params.key ?? '');
 
@@ -52,7 +53,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 			time = r.edit.inS;
 			budget = r.edit.steady?.budget ?? STEADY_BUDGET.start;
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = e instanceof HttpError && e.status === 404 ? 'This clip isn’t here: its film may have been moved or removed.' : e instanceof Error ? e.message : String(e);
 			return;
 		}
 		watchPreview();

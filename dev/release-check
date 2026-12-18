@@ -25,8 +25,12 @@
 #            and golden-software (golden.mjs, every render against the baselines in testdata/cache/golden, blessed by
 #            the owner), api-contract (the JSON the phone reads, against web/scripts/api-contract.json) and regressions
 #            (regressions-smoke.mjs). Part of the smoke stage too; on its own for dev/periodic-check's nightly run
-#   crawl    web/scripts/crawl.mjs against the full profile: every page and photo of the crawl set at a desktop and
-#            a phone width, the usability audit, and four browsers at once for two minutes
+#   crawl    web/scripts/crawl.mjs against the video profile (every module, films and takes): every page and state at
+#            a phone's width (upright and on its side), a desktop's and a wide screen's, the usability audit, every
+#            photo of the crawl set in the editor, four browsers at once for two minutes, then its monkey: random real
+#            actions on every page for $CRAWL_MONKEY seconds (default 300; dev/periodic-check's weekly run gives it an
+#            hour), the invariants checked after each, each breach written to out/crawl/failures/ for
+#            `crawl.mjs --replay` (docs/ARCHITECTURE.md, "The crawler")
 #   stress   dev/stress --short: the server under load, at its limits and killed mid-job, every scenario 20 s (about
 #            ten minutes); its report is out/stress/report.md
 #   soak     dev/stress --only soak --soak 45: 45 minutes at a moderate load, watched for leaks (not in the default
@@ -234,7 +238,7 @@ trap 'stop_all; exit 130' INT TERM
 crawl_wanted=0; has "$stages" crawl && crawl_wanted=1
 for profile in $PROFILE_ORDER; do
   todo="$(cases | while IFS=$'\t' read -r name p rest; do [ "$p" = "$profile" ] && selected "$name" "$p" && echo "$name"; done)"
-  [ "$profile" = full ] && [ "$crawl_wanted" = 1 ] && todo="$todo crawl"
+  [ "$profile" = video ] && [ "$crawl_wanted" = 1 ] && todo="$todo crawl"
   [ -z "$(echo $todo)" ] && continue
   say "profile $profile: $(echo $todo)"
   # The browser's own LibRaw (web/static/libraw) is built with Emscripten, which only the image's `build` stage has:
@@ -301,10 +305,12 @@ for profile in $PROFILE_ORDER; do
     eval "argv=\"$args\""
     step smoke "$name" timeout 1800 env TONALITY_GPU="$gpu_env" TONALITY_DEV_EXTRA="--network host $extra" ./dev/run bash -c "cd web && node scripts/$script $argv"
   done < <(cases)
-  if [ "$profile" = full ] && [ "$crawl_wanted" = 1 ]; then
+  if [ "$profile" = video ] && [ "$crawl_wanted" = 1 ]; then
     mkdir -p "$run/out/crawl"
-    step crawl crawl timeout 3600 env TONALITY_DEV_EXTRA="--network host $extra" ./dev/run bash -c \
-      "cd web && node scripts/crawl.mjs $BASE /src/$run/out/crawl --under crawl --photos 8 --workers 4 --seconds 120"
+    monkey="${CRAWL_MONKEY:-300}"
+    # In the server's process namespace, so the crawl watches its memory and sees it if it dies.
+    step crawl crawl timeout $((3600 + monkey * 2)) env TONALITY_DEV_EXTRA="--network host --pid container:$serve_name $extra" ./dev/run bash -c \
+      "cd web && node scripts/crawl.mjs $BASE /src/$run/out/crawl --under crawl --photos 8 --workers 4 --seconds 120 --monkey $monkey --seed $(date +%j)"
   fi
   stop_all
 done
@@ -358,6 +364,7 @@ skips="$(awk -F'\t' '$3=="skipped"' "$results" | wc -l)"
     echo "## Crawl"
     echo
     echo "Full report: \`$run/out/crawl/report.md\`. $(grep -m1 '^## Problems' "$run/out/crawl/report.md")"
+    grep -m1 '^## Monkey' "$run/out/crawl/report.md" | sed 's/^## //'
   fi
   for r in stress soak; do
     [ -f "$run/out/$r/report.md" ] || continue

@@ -16,3 +16,4 @@ glossary.mjs	a generator: writes the glossary's MathML (npm run glossary); gloss
 match-camera-compare.mjs	a measurement, not a check: two versions of Match the camera fitted on real photos side by side, run by hand when the fit changes (docs/research/match-camera.md)
 phone-shots.mjs	screenshots for checking the style guide by eye (docs/STYLE.md), run by hand after a layout change; nothing to assert
 video-library.mjs	not a script: the video smoke scripts import it to turn the library's scan on and wait for it
+crawl-monkey.mjs	not a script: crawl.mjs imports it (its monkey: the seeded choices, the failure files, the invariants that need no browser)

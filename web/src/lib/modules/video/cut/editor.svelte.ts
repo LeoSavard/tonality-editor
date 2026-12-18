@@ -14,6 +14,7 @@
  * versions the timeline was made from (after a reload, each step kept as a change of its own).
  */
 import { goto } from '$app/navigation';
+import { HttpError } from '$lib/api';
 import type { EditParams } from '$lib/types';
 import * as tl from '../timeline';
 import type { Timeline, Title, Transform } from '../timeline';
@@ -192,7 +193,7 @@ export class Editor {
 			this.seedUndo(r.head);
 			this.knowAll(r.timeline);
 		} catch (e) {
-			this.error = e instanceof Error ? e.message : String(e);
+			this.error = e instanceof HttpError && e.status === 404 ? 'This timeline isn’t here: it may have been deleted.' : e instanceof Error ? e.message : String(e);
 		}
 		this.loadExports();
 		this.stopHearing = tl.changes((e) => this.heard(e));

@@ -288,6 +288,24 @@ pub fn rate(c: &Clip) -> (u32, u32) {
     }
 }
 
+/// `t` seconds of `c`, no later than within its last frame: ffmpeg's seek keeps the first frame starting at or after
+/// it, so a time past the last frame's start (the clip's end, where a playhead stops) would find none. Half a frame
+/// before the last one's start reaches it whatever rounding the file's times have.
+pub fn last_frame(c: &Clip, t: f64) -> f64 {
+    let (num, den) = rate(c);
+    let frame = f64::from(den) / f64::from(num);
+    let last = if c.duration.is_finite() && c.duration > 0.0 {
+        (c.duration - 1.5 * frame).max(0.0)
+    } else {
+        f64::INFINITY
+    };
+    if t.is_finite() {
+        t.clamp(0.0, last)
+    } else {
+        0.0
+    }
+}
+
 /// Frames out of a clip, turned, as `rgba64le` in its own colour: R'G'B', not yet light.
 pub struct FrameReader {
     child: Child,
@@ -373,7 +391,8 @@ impl FrameReader {
         Self::spawn(cmd, size)
     }
 
-    /// One frame at `t` seconds of the file, turned by `edit`, at `size` once turned: a poster, or a still to grade.
+    /// One frame at `t` seconds of the file, turned by `edit`, at `size` once turned: a poster, or a still to grade. A
+    /// time at or past the last frame's start (a playhead at the clip's end) is its last frame.
     pub fn frame_at(
         path: &Path,
         c: &Clip,
@@ -396,7 +415,7 @@ impl FrameReader {
         // SVT-AV1 logs on its own, whatever ffmpeg's level: errors only.
         cmd.env("SVT_LOG", "1");
         cmd.args(["-hide_banner", "-v", "error", "-nostdin", "-noautorotate"])
-            .args(["-ss", &format!("{:.6}", t.max(0.0))])
+            .args(["-ss", &format!("{:.6}", last_frame(c, t))])
             .arg("-i")
             .arg(path)
             .args(["-map", "0:v:0", "-frames:v", "1", "-vf", &vf.join(",")])
@@ -784,6 +803,12 @@ pub(crate) mod tests {
         let still =
             FrameReader::frame_at(&src, &clip, &ClipEdit::default(), 1.0, [320, 180]).unwrap();
         assert_eq!(still.len(), 320 * 180 * 8);
+        // At the clip's very end, where a playhead stops, and past it: its last frame, not an error (found by the
+        // crawler: a poster asked for at the end was refused, "no frame there").
+        for t in [clip.duration, clip.duration - 0.01, clip.duration + 5.0] {
+            let end = FrameReader::frame_at(&src, &clip, &ClipEdit::default(), t, [320, 180]);
+            assert_eq!(end.map(|f| f.len()).ok(), Some(320 * 180 * 8), "at {t}");
+        }
         // Grey, as stored, the whole file, no wider than asked.
         let mut grey = FrameReader::grey(&src, &clip, 160).unwrap();
         assert_eq!(grey.size, [160, 90]);

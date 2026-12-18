@@ -77,3 +77,4 @@ golden-software	software	core	golden.mjs	$BASE $LIB/golden $OUT --baselines /src
 api-contract	video	devices	api-contract.mjs	$BASE $LIB/golden/IMG_3129.dng
 regressions	video	core	regressions-smoke.mjs	$BASE $LIB/golden/IMG_3058.dng $LIB/golden/IMG_3129.dng $DATA/sent $OUT
 video-immich	videoimmich	video	video-immich-smoke.mjs	$BASE $STUB $DATA 2026-12-14 take-02
+crawl-found	full	core	crawl-found-smoke.mjs	$BASE $LIB/crawl/2026/phone/DSC_0094.JPG library smoke/crawl-found
