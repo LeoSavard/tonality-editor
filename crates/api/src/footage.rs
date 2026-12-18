@@ -435,9 +435,18 @@ pub async fn space(app: &App) -> Option<Space> {
     })
 }
 
+/// A size as a person reads it, in GB, or in MB under a tenth of a GB: a disk nearly full said "it needs 0.0 GB, and
+/// 0.0 GB is left" (the stress test's disk that fills).
 pub(crate) fn gb(n: u64) -> String {
     let g = n as f64 / (1u64 << 30) as f64;
-    if g < 10.0 {
+    if g < 0.1 {
+        let m = n as f64 / (1u64 << 20) as f64;
+        if m < 10.0 {
+            format!("{m:.1} MB")
+        } else {
+            format!("{m:.0} MB")
+        }
+    } else if g < 10.0 {
         format!("{g:.1} GB")
     } else {
         format!("{g:.0} GB")
@@ -1554,6 +1563,14 @@ pub async fn import(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_read_as_a_person_reads_them() {
+        assert_eq!(gb(8 << 20), "8.0 MB");
+        assert_eq!(gb(50 << 20), "50 MB");
+        assert_eq!(gb(3 << 29), "1.5 GB");
+        assert_eq!(gb(12 << 30), "12 GB");
+    }
 
     #[test]
     fn names() {
