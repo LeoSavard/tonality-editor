@@ -5,7 +5,9 @@
 //   loading, then the Photos page used: nothing may throw (the editor's next frame, already asked for, drew into a
 //   canvas that was gone: "Cannot read properties of null (reading 'width')");
 // - a folder with a long name (a video still's folder is named by its clip's 40-character key) listed at 390 px: the
-//   page doesn't scroll sideways.
+//   page doesn't scroll sideways;
+// - the error pages: an address that is no page, a timeline and a clip not there each say so in a sentence (not the
+//   bare "Not Found" they said) and offer a way on.
 //
 //   node web/scripts/crawl-found-smoke.mjs <base-url> <photo path> <root name> <folder with a long-named folder in it>
 //
@@ -52,6 +54,18 @@ try {
 	await page.getByRole('button', { name: `📁 ${long}` }).waitFor({ timeout: 10000 });
 	const wide = await page.evaluate(() => document.documentElement.scrollWidth);
 	check(wide <= 390, `listed at 390 px, its name cut short: the page is ${wide} px wide`);
+
+	// ---------- the error pages
+	const said = async (path) => {
+		await page.goto(`${base}${path}`, { waitUntil: 'load' });
+		await page.waitForFunction(() => document.body.innerText.trim().length > 0 && !/Opening/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
+		await page.waitForTimeout(800);
+		return page.evaluate(() => ({ text: document.body.innerText.trim().replace(/\s+/g, ' '), links: document.querySelectorAll('main a[href], a[href]').length }));
+	};
+	for (const path of ['/no-such-page', ...(caps.modules?.includes('video-editor') ? ['/videos/timelines/no-such-timeline'] : []), ...(caps.modules?.includes('video') ? [`/videos/${'0'.repeat(40)}`] : [])]) {
+		const { text, links } = await said(path);
+		check(/\w+ \w+ \w+ \w+/.test(text.replace(/Not Found|← \w+/g, '')) && links > 0, `${path} says what happened in a sentence and offers a way on (“${text.slice(0, 80)}”)`);
+	}
 	check(errors.length === 0, 'no page errors');
 } finally {
 	await browser.close();
