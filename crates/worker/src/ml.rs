@@ -218,6 +218,20 @@ impl Ml {
         })
     }
 
+    /// One with these add-ons that runs nothing: what its credits say, in tests.
+    #[cfg(test)]
+    pub(crate) fn with_add_ons(add_ons: &[&str]) -> Self {
+        Self {
+            program: PathBuf::new(),
+            models: PathBuf::new(),
+            cache: PathBuf::new(),
+            running: Mutex::new(None),
+            add_ons: add_ons.iter().map(|a| a.to_string()).collect(),
+            gpu_share: GPU_SHARE,
+            stage: Mutex::new(None),
+        }
+    }
+
     /// The add-ons running the models, by id.
     pub fn add_ons(&self) -> &[String] {
         &self.add_ons

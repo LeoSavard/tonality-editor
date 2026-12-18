@@ -235,6 +235,40 @@ fn last_lines(err: &str) -> String {
     last.into_iter().rev().collect::<Vec<_>>().join(" | ")
 }
 
+/// The signal that ended a program, where one did (killed from outside: the system short of memory, or a person).
+fn signal_of(status: &std::process::ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        None
+    }
+}
+
+/// Why ffmpeg, as the film's `role` (the decoder reading a clip, the encoder writing the film), stopped before the film
+/// was finished, in a sentence: how it ended, and the last of what it said. It was "ffmpeg stopped (Broken pipe (os error
+/// 32)): " where the encoder was killed and said nothing (the stress test).
+fn stopped(role: &str, status: Option<std::process::ExitStatus>, said: &str) -> String {
+    let how = match status {
+        Some(s) => match (signal_of(&s), s.code()) {
+            (Some(sig), _) => format!("it was stopped from outside (signal {sig})"),
+            (None, Some(code)) => format!("it ended with code {code}"),
+            (None, None) => "it ended".to_string(),
+        },
+        None => "it ended".to_string(),
+    };
+    let said = last_lines(said);
+    if said.trim().is_empty() {
+        format!("The {role} (ffmpeg) stopped before the film was finished: {how}.")
+    } else {
+        format!("The {role} (ffmpeg) stopped before the film was finished ({how}): {said}")
+    }
+}
+
 /// The matrix and range ffmpeg reads a clip's YUV with, said outright: a stream's own tags can be wrong (`media`).
 fn yuv_in(c: &Clip) -> String {
     let matrix = match c.colour {
@@ -254,12 +288,32 @@ pub fn rate(c: &Clip) -> (u32, u32) {
     }
 }
 
+/// `t` seconds of `c`, no later than within its last frame: ffmpeg's seek keeps the first frame starting at or after
+/// it, so a time past the last frame's start (the clip's end, where a playhead stops) would find none. Half a frame
+/// before the last one's start reaches it whatever rounding the file's times have.
+pub fn last_frame(c: &Clip, t: f64) -> f64 {
+    let (num, den) = rate(c);
+    let frame = f64::from(den) / f64::from(num);
+    let last = if c.duration.is_finite() && c.duration > 0.0 {
+        (c.duration - 1.5 * frame).max(0.0)
+    } else {
+        f64::INFINITY
+    };
+    if t.is_finite() {
+        t.clamp(0.0, last)
+    } else {
+        0.0
+    }
+}
+
 /// Frames out of a clip, turned, as `rgba64le` in its own colour: R'G'B', not yet light.
 pub struct FrameReader {
     child: Child,
     out: ChildStdout,
     pub size: [u32; 2],
     buf: Vec<u8>,
+    /// What ffmpeg said, once read to its end (at the end of its frames).
+    said: Option<String>,
 }
 
 impl FrameReader {
@@ -337,7 +391,8 @@ impl FrameReader {
         Self::spawn(cmd, size)
     }
 
-    /// One frame at `t` seconds of the file, turned by `edit`, at `size` once turned: a poster, or a still to grade.
+    /// One frame at `t` seconds of the file, turned by `edit`, at `size` once turned: a poster, or a still to grade. A
+    /// time at or past the last frame's start (a playhead at the clip's end) is its last frame.
     pub fn frame_at(
         path: &Path,
         c: &Clip,
@@ -360,7 +415,7 @@ impl FrameReader {
         // SVT-AV1 logs on its own, whatever ffmpeg's level: errors only.
         cmd.env("SVT_LOG", "1");
         cmd.args(["-hide_banner", "-v", "error", "-nostdin", "-noautorotate"])
-            .args(["-ss", &format!("{:.6}", t.max(0.0))])
+            .args(["-ss", &format!("{:.6}", last_frame(c, t))])
             .arg("-i")
             .arg(path)
             .args(["-map", "0:v:0", "-frames:v", "1", "-vf", &vf.join(",")])
@@ -411,6 +466,7 @@ impl FrameReader {
             out,
             size,
             buf: vec![0; size[0] as usize * size[1] as usize * bytes],
+            said: None,
         })
     }
 
@@ -419,12 +475,35 @@ impl FrameReader {
         let mut got = 0;
         while got < self.buf.len() {
             match self.out.read(&mut self.buf[got..])? {
-                0 if got == 0 => return Ok(None),
-                0 => bail!("ffmpeg stopped inside a frame"),
+                // The end, unless ffmpeg was killed: its output then ends too, and a film read to there was taken
+                // as whole (a timeline held the last frame read for the rest of the clip, and its export was done).
+                0 if got == 0 => {
+                    let said = self.said();
+                    let status = self.child.wait().ok();
+                    if status.as_ref().and_then(signal_of).is_some() {
+                        bail!(stopped("decoder", status, &said));
+                    }
+                    return Ok(None);
+                }
+                0 => {
+                    let said = self.said();
+                    let status = self.child.wait().ok();
+                    bail!(stopped("decoder", status, &said))
+                }
                 n => got += n,
             }
         }
         Ok(Some(&self.buf))
+    }
+
+    /// What ffmpeg said, read to its end (it closes it as it exits), and kept for `finish`.
+    fn said(&mut self) -> String {
+        if let Some(mut err) = self.child.stderr.take() {
+            let mut said = String::new();
+            let _ = err.read_to_string(&mut said);
+            self.said = Some(said);
+        }
+        self.said.clone().unwrap_or_default()
     }
 
     /// Stop reading before the end: ffmpeg is stopped, whatever it had left.
@@ -438,10 +517,10 @@ impl FrameReader {
         drop(self.out);
         let out = self.child.wait_with_output()?;
         if !out.status.success() {
-            bail!(
-                "ffmpeg failed: {}",
-                last_lines(&String::from_utf8_lossy(&out.stderr))
-            );
+            let said = self
+                .said
+                .unwrap_or_else(|| String::from_utf8_lossy(&out.stderr).into_owned());
+            bail!("ffmpeg failed: {}", last_lines(&said));
         }
         Ok(())
     }
@@ -573,8 +652,9 @@ impl FrameWriter {
             if let Some(mut err) = self.child.stderr.take() {
                 let _ = err.read_to_string(&mut said);
             }
-            let _ = self.child.wait();
-            bail!("ffmpeg stopped ({e}): {}", last_lines(&said));
+            let status = self.child.wait().ok();
+            tracing::warn!("ffmpeg's input closed: {e}");
+            bail!(stopped("encoder", status, &said));
         }
         self.frames += 1;
         Ok(())
@@ -631,6 +711,59 @@ pub(crate) mod tests {
         st.success().then_some(out)
     }
 
+    /// A program that kills itself, as ffmpeg killed from outside, with its input, output and errors piped.
+    fn killed() -> Child {
+        Command::new("sh")
+            .args(["-c", "sleep 0.2; kill -KILL $$"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    /// The decoder killed partway: its frames end, and that is an error saying so, never the film's end (a timeline's
+    /// export held the last frame read for the rest of the clip, and was done).
+    #[cfg(unix)]
+    #[test]
+    fn a_decoder_killed_is_not_the_end_of_the_film() {
+        let mut child = killed();
+        let out = child.stdout.take().unwrap();
+        let mut reader = FrameReader {
+            child,
+            out,
+            size: [2, 2],
+            buf: vec![0; 32],
+            said: None,
+        };
+        let e = reader.read_frame().expect_err("an error, not the end");
+        assert_eq!(
+            e.to_string(),
+            "The decoder (ffmpeg) stopped before the film was finished: it was stopped from outside (signal 9)."
+        );
+    }
+
+    /// The encoder killed partway: the film fails with a sentence saying so, not the broken pipe it left.
+    #[cfg(unix)]
+    #[test]
+    fn an_encoder_killed_says_so_plainly() {
+        let mut child = killed();
+        let input = child.stdin.take();
+        let mut writer = FrameWriter {
+            child,
+            input,
+            frames: 0,
+        };
+        let frame = vec![0u8; 1 << 20];
+        let e = (0..100)
+            .find_map(|_| writer.write(&frame).err())
+            .expect("the write fails");
+        assert_eq!(
+            e.to_string(),
+            "The encoder (ffmpeg) stopped before the film was finished: it was stopped from outside (signal 9)."
+        );
+    }
+
     /// Out through the reader and back in through the writer: the frames, the size and the sound survive, cut.
     #[test]
     fn frames_go_out_and_back_in() {
@@ -670,6 +803,12 @@ pub(crate) mod tests {
         let still =
             FrameReader::frame_at(&src, &clip, &ClipEdit::default(), 1.0, [320, 180]).unwrap();
         assert_eq!(still.len(), 320 * 180 * 8);
+        // At the clip's very end, where a playhead stops, and past it: its last frame, not an error (found by the
+        // crawler: a poster asked for at the end was refused, "no frame there").
+        for t in [clip.duration, clip.duration - 0.01, clip.duration + 5.0] {
+            let end = FrameReader::frame_at(&src, &clip, &ClipEdit::default(), t, [320, 180]);
+            assert_eq!(end.map(|f| f.len()).ok(), Some(320 * 180 * 8), "at {t}");
+        }
         // Grey, as stored, the whole file, no wider than asked.
         let mut grey = FrameReader::grey(&src, &clip, 160).unwrap();
         assert_eq!(grey.size, [160, 90]);

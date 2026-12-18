@@ -8,7 +8,9 @@
 #                                          every add-on recipe, and the regressions (the golden renders against the
 #                                          owner's baselines, the phone's API contract, the pages' fixed bugs:
 #                                          docs/REGRESSIONS.md)
-#   dev/periodic-check weekly [BRANCH]     everything: also every smoke case against fresh servers, and the crawl
+#   dev/periodic-check weekly [BRANCH]     everything: also every smoke case against fresh servers, the crawl with
+#                                          an hour of its monkey (CRAWL_MONKEY, seconds), the stress test
+#                                          (dev/stress --short) and a 45-minute soak watched for leaks
 #   dev/periodic-check --install [BRANCH]  the crontab lines: nightly at 03:30, weekly on Sundays at 02:00
 #
 # It never touches a checkout someone works in: it keeps its own detached worktree ($TONALITY_CHECKS, by default
@@ -39,7 +41,7 @@ if [ "$mode" = --install ]; then
 fi
 case "$mode" in
   nightly) stages="gates,parity,install,addons,regressions" ;;
-  weekly) stages="gates,parity,install,addons,smoke,regressions,crawl" ;;
+  weekly) stages="gates,parity,install,addons,smoke,regressions,crawl,stress,soak"; export CRAWL_MONKEY="${CRAWL_MONKEY:-3600}" ;;
   *) echo "usage: dev/periodic-check nightly|weekly|--install [BRANCH]" >&2; exit 2 ;;
 esac
 

@@ -10,11 +10,14 @@ pub mod config;
     test,
     feature = "devices",
     feature = "video-editor",
-    feature = "intake"
+    feature = "intake",
+    feature = "masks"
 ))]
 mod contract;
 #[cfg(feature = "copies")]
 mod copies;
+#[cfg(feature = "devices")]
+pub(crate) mod device_assets;
 #[cfg(feature = "devices")]
 pub mod devices;
 #[cfg(feature = "video-editor")]
@@ -181,6 +184,9 @@ impl App {
                 if jobs > 0 {
                     tracing::info!("housekeeping: dropped {jobs} finished jobs");
                 }
+                // A device's uploads past `[devices] keep_days` since their last use (docs/DEVICES.md, "Uploads").
+                #[cfg(feature = "devices")]
+                device_assets::sweep(&app).await;
                 tokio::time::sleep(Duration::from_secs(3600)).await;
             }
         });
@@ -249,7 +255,26 @@ pub(crate) fn cant_open(file_name: &str) -> String {
 
 pub(crate) fn internal(e: anyhow::Error) -> Response {
     tracing::error!("{e:#}");
+    if disk_full(&e) {
+        return (StatusCode::INSUFFICIENT_STORAGE, DISK_FULL).into_response();
+    }
     (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")).into_response()
+}
+
+/// What a request that could not be kept because the server's disk is full is answered, with `507`.
+pub(crate) const DISK_FULL: &str =
+    "The server's disk is full, so this could not be kept: free some space on it, then try again.";
+
+/// Whether `e` came of a full disk (or a quota reached): a save, a timeline or a pairing code on a full disk was
+/// answered 500 with "No space left on device (os error 28)" (the stress test's disk that fills), where the person can
+/// do something about it.
+pub(crate) fn disk_full(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            io.kind() == std::io::ErrorKind::StorageFull
+                || matches!(io.raw_os_error(), Some(28 | 122))
+        })
+    })
 }
 
 /// Ingest an original found by browsing, remember where its key points, add it to Recent.
@@ -364,7 +389,16 @@ pub(crate) fn split_key(key: &str) -> Option<(&str, Option<&str>)> {
 /// The asset record, if the photo has been opened and is still where it was. A photo that moved is opened
 /// again from its folder: its key is its content, so its sidecar and cached proxies are found again.
 pub(crate) async fn asset_for(app: &App, key: &str) -> Option<AssetRecord> {
-    if !valid_key(key) || !crate::person::may_open(app, key).await {
+    if !crate::person::may_open(app, key).await {
+        return None;
+    }
+    asset_record(app, key).await
+}
+
+/// The asset record, whoever is asking: `asset_for` without asking whether they may open it. For a device that has
+/// proved it holds the file (`device_assets`), which is its own warrant.
+pub(crate) async fn asset_record(app: &App, key: &str) -> Option<AssetRecord> {
+    if !valid_key(key) {
         return None;
     }
     let rec: AssetRecord = app.store.get("assets", key).await?;
@@ -435,6 +469,11 @@ pub(crate) async fn pixels(app: &Arc<App>, key: &str, worker_path: String) -> Re
     let Some(rec) = asset_for(app, key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    pixels_for(app, &rec, worker_path).await
+}
+
+/// `pixels` for a photo already found: its record says where the worker can read it again.
+pub(crate) async fn pixels_for(app: &App, rec: &AssetRecord, worker_path: String) -> Response {
     let fetch = || async { relay(app.http.get(app.worker(&worker_path)).send().await).await };
     let mut resp = fetch().await;
     if !resp.status().is_success() {
@@ -1349,7 +1388,36 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
                 .delete(footage::cancel)
                 .layer(axum::extract::DefaultBodyLimit::disable()),
         )
-        .route("/api/device/footage/take", get(footage::take));
+        .route("/api/device/footage/take", get(footage::take))
+        // Helper mode's photos (docs/DEVICES.md, "Proving it has the photo"): a claim and its answer, an upload streamed
+        // into the cache, and the photo forgotten. A key the device hasn't proved is `404` on each.
+        .route(
+            "/api/device/assets/{key}",
+            axum::routing::put(device_assets::upload)
+                .delete(device_assets::forget)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/device/assets/{key}/claim",
+            axum::routing::post(device_assets::claim),
+        )
+        .route(
+            "/api/device/assets/{key}/claim/answer",
+            axum::routing::post(device_assets::answer),
+        );
+    // A proved photo's model masks, made by the server's models for the phone in place of its own (module `masks`):
+    // as `/api/assets/{key}/masks` gives them.
+    #[cfg(all(feature = "devices", feature = "masks"))]
+    let api = api
+        .route("/api/device/assets/{key}/masks", get(device_assets::masks))
+        .route(
+            "/api/device/assets/{key}/masks/refine",
+            axum::routing::post(device_assets::refine),
+        )
+        .route(
+            "/api/device/assets/{key}/masks/{name}",
+            get(device_assets::mask),
+        );
     // Footage into the person's Immich rather than the videos folder, where the administrator turns it on.
     #[cfg(all(feature = "devices", feature = "immich", feature = "video"))]
     let api = api
@@ -1726,6 +1794,22 @@ fn device_library() -> Router<Arc<App>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A write that failed for a full disk is answered 507 with a sentence saying so, not 500 with the system's words;
+    /// any other failure is still a 500.
+    #[tokio::test]
+    async fn a_full_disk_is_said_plainly() {
+        let full = anyhow::Error::from(std::io::Error::from_raw_os_error(28))
+            .context("writing state/timelines/one.json");
+        let r = internal(full);
+        assert_eq!(r.status(), StatusCode::INSUFFICIENT_STORAGE);
+        let body = axum::body::to_bytes(r.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(std::str::from_utf8(&body).unwrap(), DISK_FULL);
+        let other = internal(anyhow::anyhow!("something else"));
+        assert_eq!(other.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
 
     /// The app's routes get its page, the build's files themselves, and a build file that isn't there a 404,
     /// never the page: a tab from an earlier build asking for its old names must fail plainly.
