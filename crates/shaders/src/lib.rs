@@ -172,4 +172,74 @@ mod tests {
             }
         }
     }
+
+    /// No shader stores into one component of a vector by an index computed as it runs (`v[k] = …` on a `vec2f`):
+    /// valid WGSL, but a desktop Vulkan driver compiled it to a store to the other component in the phone's ingest
+    /// kernels (tonality-capture-shaders), red and blue swapped at every green pixel (48f900a; docs/REGRESSIONS.md).
+    /// The same check here, on every entry the browser and the server run.
+    #[test]
+    fn no_store_into_a_vector_by_a_computed_index() {
+        use naga::{Block, Expression, Statement, TypeInner};
+        fn stores(
+            module: &naga::Module,
+            f: &naga::Function,
+            block: &Block,
+            found: &mut Vec<String>,
+        ) {
+            for s in block.iter() {
+                match s {
+                    Statement::Store { pointer, .. } => {
+                        if let Expression::Access { base, .. } = f.expressions[*pointer] {
+                            let ty = match f.expressions[base] {
+                                Expression::LocalVariable(v) => Some(f.local_variables[v].ty),
+                                Expression::GlobalVariable(v) => {
+                                    Some(module.global_variables[v].ty)
+                                }
+                                _ => None,
+                            };
+                            if let Some(ty) = ty
+                                && matches!(module.types[ty].inner, TypeInner::Vector { .. })
+                            {
+                                found.push(f.name.clone().unwrap_or_default());
+                            }
+                        }
+                    }
+                    Statement::Block(b) => stores(module, f, b, found),
+                    Statement::If { accept, reject, .. } => {
+                        stores(module, f, accept, found);
+                        stores(module, f, reject, found);
+                    }
+                    Statement::Loop {
+                        body, continuing, ..
+                    } => {
+                        stores(module, f, body, found);
+                        stores(module, f, continuing, found);
+                    }
+                    Statement::Switch { cases, .. } => {
+                        for c in cases {
+                            stores(module, f, &c.body, found);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut found = Vec::new();
+        for entry in web_entries().chain(SERVER_ENTRIES.iter().copied()) {
+            let module = naga::front::wgsl::parse_str(&compose(entry).unwrap()).unwrap();
+            let mut here = Vec::new();
+            for (_, f) in module.functions.iter() {
+                stores(&module, f, &f.body, &mut here);
+            }
+            for e in &module.entry_points {
+                stores(&module, &e.function, &e.function.body, &mut here);
+            }
+            found.extend(here.into_iter().map(|f| format!("{entry}: in {f}")));
+        }
+        assert!(
+            found.is_empty(),
+            "a vector stored into by a computed index:\n{}",
+            found.join("\n")
+        );
+    }
 }

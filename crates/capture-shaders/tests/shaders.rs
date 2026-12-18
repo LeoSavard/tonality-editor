@@ -141,3 +141,95 @@ fn committed_msl_is_current() {
         assert_eq!(have, text, "{name} is stale: run tonality-capture-msl");
     }
 }
+
+/// No kernel stores into one component of a vector by an index computed as it runs (`v[k] = …` on a `vec2f`). Valid
+/// WGSL, but a desktop Vulkan driver compiled it to a store to the other component in `ingest/rcd_tile.wgsl`'s
+/// kernels: red and blue swapped at every green pixel of the tiled full size, while Metal and lavapipe were right
+/// (48f900a; docs/REGRESSIONS.md). An `array<f32, N>` holds the same values and every driver gets it right. Checked
+/// on every file that composes, since only that driver shows the swap.
+#[test]
+fn no_store_into_a_vector_by_a_computed_index() {
+    use naga::{Block, Expression, Statement, TypeInner};
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(&p, out)
+            } else if p.extension().is_some_and(|x| x == "wgsl") {
+                out.push(p)
+            }
+        }
+    }
+    fn stores(
+        module: &naga::Module,
+        f: &naga::Function,
+        block: &Block,
+        name: &str,
+        found: &mut Vec<String>,
+    ) {
+        for s in block.iter() {
+            match s {
+                Statement::Store { pointer, .. } => {
+                    if let Expression::Access { base, .. } = f.expressions[*pointer] {
+                        let ty = match f.expressions[base] {
+                            Expression::LocalVariable(v) => Some(f.local_variables[v].ty),
+                            Expression::GlobalVariable(v) => Some(module.global_variables[v].ty),
+                            _ => None,
+                        };
+                        if let Some(ty) = ty
+                            && matches!(module.types[ty].inner, TypeInner::Vector { .. })
+                        {
+                            found.push(format!(
+                                "{name}: a vector stored into by a computed index in {}",
+                                f.name.as_deref().unwrap_or("?")
+                            ));
+                        }
+                    }
+                }
+                Statement::Block(b) => stores(module, f, b, name, found),
+                Statement::If { accept, reject, .. } => {
+                    stores(module, f, accept, name, found);
+                    stores(module, f, reject, name, found);
+                }
+                Statement::Loop {
+                    body, continuing, ..
+                } => {
+                    stores(module, f, body, name, found);
+                    stores(module, f, continuing, name, found);
+                }
+                Statement::Switch { cases, .. } => {
+                    for c in cases {
+                        stores(module, f, &c.body, name, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(&shaders_dir(), &mut files);
+    let (mut checked, mut found) = (0, Vec::new());
+    for path in files {
+        let name = path
+            .strip_prefix(shaders_dir())
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let Ok(source) = compose(&name) else { continue };
+        let Ok(module) = naga::front::wgsl::parse_str(&source) else {
+            continue;
+        };
+        checked += 1;
+        for (_, f) in module.functions.iter() {
+            stores(&module, f, &f.body, &name, &mut found);
+        }
+        for e in &module.entry_points {
+            stores(&module, &e.function, &e.function.body, &name, &mut found);
+        }
+    }
+    assert!(
+        checked > 20,
+        "only {checked} files composed and parsed: the check reads too little"
+    );
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}

@@ -211,6 +211,15 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
     until it does.
   - `--list`, `--stages`, `--profiles` and `--only` narrow a run. The report and the logs land in
     `testdata/release-check/<time>/`.
+  - **Regressions** (docs/REGRESSIONS.md):
+    - the inventory of fixed bugs and the test that pins each;
+    - the golden renders, against the owner's blessed baselines in `testdata/cache/golden`;
+    - the phone's API contract (`web/scripts/api-contract.json`);
+    - `regressions-smoke.mjs`.
+
+    They are smoke cases, and also the stage `regressions`, which `dev/periodic-check` runs nightly. A render that
+    moved is the owner's to judge. A baseline or the contract changes only by an explicit `--bless` or `--record`,
+    noted in the commit.
 - **The editor's smoke test**, `web/scripts/editor-smoke.mjs <url> <photo path>` (`--narrow`, `--fallback`), drives
   every section, saves, opens versions, and prints the saved edit. Run it before and after a refactor of the editor
   and compare the output: the same edit means the same behaviour. Run it from `web/`, with
