@@ -186,7 +186,26 @@ between runs. `--against <dir>` compares with another renderer's baselines. `--o
 
 Measured on this machine's GPU and on lavapipe, three runs of every case.
 
-STABILITY
+- **Run to run:** every case was rendered three times on each renderer. On the GPU and on lavapipe alike, each of the
+  15 cases gave the same pixels every time: mean ΔE 0.000, 99th percentile 0.00. That holds for the photo
+  exports, the clip renders and the timeline export (the AV1 encoder, and on the GPU NVENC's HEVC, are repeatable
+  for the same input).
+- **GPU against lavapipe** (the GPU's renders against the software renderer's baselines):
+  - photos: mean ΔE at most 0.003, 99th percentile at most 0.02 (the masks and the turn move a few edge pixels; the
+    other cases are identical);
+  - `clip-hlg`: mean 0.108, p99 1.55, max 6.75. The GPU encodes HEVC with NVENC; lavapipe's server has no HEVC
+    encoder and writes AV1, so the encodes differ;
+  - `timeline`: mean 0.187, p99 1.86, max 8.29 (the same, and the overlay's edges);
+  - `clip-sdr-graded`: 0.000.
+- **The tolerance:** photos mean ≤ 0.15, p99 ≤ 1.0; films mean ≤ 0.6, p99 ≤ 3.0.
+  - Each renderer is compared with its own baselines, so the spread a test meets is the run-to-run one, which is 0.
+  - Each limit is still above the GPU-against-CPU spread, so a baseline blessed on one renderer doesn't fail on the
+    other (`--against`).
+  - Each limit is below the smallest edit measured: the film stage at its defaults moves IMG_3129 by mean 1.73, p99
+    6.0.
+- The comparison names where and how a render moved. A baseline swapped for another case's was reported as "mean ΔE
+  1.726, p99 6.03, most at the middle, left of centre (ΔE 4.30 there); ΔL* −0.19, Δa* −0.43, Δb* −0.09", with its
+  heat map.
 
 ## The API contract
 
@@ -243,4 +262,18 @@ doesn't. In the `video` profile it needs the following:
 
 ## How long a run takes
 
-TIMES
+Measured on this machine:
+
+| Part | Time |
+|---|---|
+| The unit tests added (shaders, api, video, worker, `npm test`) | seconds, within the gates |
+| `golden`, 15 cases, once, GPU | about 4 minutes (227 s) |
+| `golden`, three runs and `--bless`, GPU | about 11.5 minutes (689 s) |
+| `golden`, 15 cases, three runs, lavapipe | about 16 minutes (941 s) |
+| `golden-software` (photos only, once, lavapipe) | about 4 minutes |
+| `api-contract` | under 30 s |
+| `regressions-smoke` | about 1.5 minutes |
+| The contract's Rust tests | under 1 s, after the build |
+
+The `regressions` stage also pays for the servers of its two profiles (`video` and `software`), each built and
+started fresh: a few minutes more when the build is warm.

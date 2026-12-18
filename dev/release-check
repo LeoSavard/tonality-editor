@@ -334,6 +334,7 @@ skips="$(awk -F'\t' '$3=="skipped"' "$results" | wc -l)"
     echo "## Golden renders ($g)"
     echo
     tail -n +3 "$run/out/$g/golden.md"
+    echo
     echo "Heat maps of what moved, and this run's renders: \`$run/out/$g/\`. A difference is the owner's to judge; a look"
     echo "that is wanted is blessed with \`node web/scripts/golden.mjs … --bless\` (docs/REGRESSIONS.md)."
   done

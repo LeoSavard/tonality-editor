@@ -11,7 +11,7 @@
 // Against `./dev/serve` with TONALITY_FEATURES=full and dev/release/config/video.toml (dev/release-check's `video`
 // profile: films in `[video] folders`, a videos folder, an editing folder that takes imports). --record writes this
 // server's shapes as the contract: an explicit step, for a change the phone has been told about (its commit says so).
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -111,6 +111,10 @@ async function main() {
 		return { status: r.status, body: body ?? {}, headers: r.headers };
 	}
 
+	// The photo as it opens never edited: the sidecar an earlier run left beside the copy is taken away, so the edit's
+	// shape is always the same one. <photo> is a copy, never one of the owner's photos itself.
+	rmSync(`${photo}.xmp`, { force: true });
+
 	// ---------- the server, as the page and the phone first ask
 	const caps = (await call('capabilities', '/api/capabilities', {}, 'web')).body;
 	for (const m of ['devices', 'video', 'video-editor']) if (!caps.modules?.includes(m)) throw new Error(`the server needs module ${m} (TONALITY_FEATURES=full)`);
@@ -131,8 +135,16 @@ async function main() {
 	const key = (opened.headers.get('location') ?? '').replace(/.*\/edit\//, '');
 	check(/^[0-9a-f]{20,}/.test(key), `the photo has a key (${photo})`);
 	const roots = (await call('library.folders', `${L}/folders`)).body;
-	const root = (roots.roots ?? roots)[0];
-	if (root) await call('library.folders.list', `${L}/folders/${root.index ?? 0}/list`);
+	// A folder that is there: an editing folder may not be made yet (a 404 until its first photo).
+	let root;
+	for (const r of roots.roots ?? roots) {
+		if ((await fetch(`${base}${L}/folders/${r.index}/list`, { headers: { ...proxied, authorization: `Bearer ${token}` } })).ok) {
+			root = r;
+			break;
+		}
+	}
+	check(!!root, 'a folder of the library lists');
+	if (root) await call('library.folders.list', `${L}/folders/${root.index}/list`);
 	await call('library.recent', `${L}/recent`);
 	await call('library.meta', `${L}/assets/${key}/meta`);
 	const edit = (await call('library.edit', `${L}/assets/${key}/edit`)).body;

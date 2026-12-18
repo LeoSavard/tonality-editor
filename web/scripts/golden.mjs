@@ -375,7 +375,7 @@ const index = existsSync(indexPath) ? JSON.parse(readFileSync(indexPath, 'utf8')
 const fromIndex = existsSync(join(from, 'baselines.json')) ? JSON.parse(readFileSync(join(from, 'baselines.json'), 'utf8')) : {};
 let commit = 'unknown';
 try {
-	commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+	commit = execFileSync('git', ['-c', 'safe.directory=*', 'rev-parse', '--short', 'HEAD'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
 } catch {}
 
 const results = [];
@@ -465,7 +465,7 @@ for (const clip of Object.values(ctx.clips ?? {})) await fetch(`${base}/api/vide
 const lines = [`# Golden renders (${ctx.renderer}${against ? `, against ${against}` : ''})`, '', `Commit ${commit}; ${runs} run(s) a case; tolerance: photos mean ΔE ≤ ${TOLERANCE.photo.mean}, p99 ≤ ${TOLERANCE.photo.p99}; films mean ≤ ${TOLERANCE.film.mean}, p99 ≤ ${TOLERANCE.film.p99}.`, '', '| Case | Result | Worst frame: mean ΔE | p99 | max | Where | ΔL* Δa* Δb* | Run to run (mean, p99) | Seconds | Why |', '|---|---|---|---|---|---|---|---|---|---|'];
 for (const r of results) {
 	const w = (r.frames ?? []).reduce((a, f) => (f.mean > (a?.mean ?? -1) ? f : a), null);
-	lines.push(`| ${r.name} | ${r.skipped ? 'skipped' : r.status} | ${w ? w.mean.toFixed(3) : ''} | ${w ? w.p99.toFixed(2) : ''} | ${w ? w.max.toFixed(2) : ''} | ${w ? w.worst.where : ''} | ${w ? `${w.shift.L.toFixed(2)} ${w.shift.a.toFixed(2)} ${w.shift.b.toFixed(2)}` : ''} | ${r.spread && runs > 1 ? `${r.spread.mean.toFixed(3)}, ${r.spread.p99.toFixed(2)}` : ''} | ${(r.seconds ?? 0).toFixed(1)} | ${r.why ?? r.skipped ?? ''} |`);
+	lines.push(`| ${r.name} | ${r.skipped ? 'skipped' : r.status} | ${w ? w.mean.toFixed(3) : ''} | ${w ? w.p99.toFixed(2) : ''} | ${w ? w.max.toFixed(2) : ''} | ${w && w.mean > 0 ? w.worst.where : ''} | ${w ? `${w.shift.L.toFixed(2)} ${w.shift.a.toFixed(2)} ${w.shift.b.toFixed(2)}` : ''} | ${r.spread && runs > 1 ? `${r.spread.mean.toFixed(3)}, ${r.spread.p99.toFixed(2)}` : ''} | ${(r.seconds ?? 0).toFixed(1)} | ${r.why ?? r.skipped ?? ''} |`);
 }
 writeFileSync(join(out, 'golden.md'), lines.join('\n') + '\n');
 writeFileSync(join(out, 'golden.json'), JSON.stringify({ renderer: ctx.renderer, commit, runs, tolerance: TOLERANCE, results }, null, 1));

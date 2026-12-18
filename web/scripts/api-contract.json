@@ -299,6 +299,10 @@
     "width": {
      "type": "number",
      "optional": true
+    },
+    "stage": {
+     "type": "string",
+     "optional": true
     }
    }
   },
@@ -583,49 +587,6 @@
       },
       "lens": {
        "type": "null"
-      },
-      "geometry": {
-       "type": "object",
-       "fields": {
-        "rotate": {
-         "type": "number"
-        },
-        "flip": {
-         "type": "boolean"
-        },
-        "angle": {
-         "type": "number"
-        },
-        "vertical": {
-         "type": "number"
-        },
-        "horizontal": {
-         "type": "number"
-        },
-        "aspect": {
-         "type": "number"
-        },
-        "crop": {
-         "type": "object",
-         "fields": {
-          "left": {
-           "type": "number"
-          },
-          "top": {
-           "type": "number"
-          },
-          "right": {
-           "type": "number"
-          },
-          "bottom": {
-           "type": "number"
-          }
-         }
-        },
-        "ratio": {
-         "type": "number"
-        }
-       }
       }
      }
     },
@@ -646,38 +607,7 @@
     },
     "exports": {
      "type": "array",
-     "items": {
-      "type": "object",
-      "fields": {
-       "colorSpace": {
-        "type": "string"
-       },
-       "editEtag": {
-        "type": "string"
-       },
-       "exported": {
-        "type": "string"
-       },
-       "file": {
-        "type": "string"
-       },
-       "fileSha1": {
-        "type": "string"
-       },
-       "format": {
-        "type": "string"
-       },
-       "longEdge": {
-        "type": "number"
-       },
-       "quality": {
-        "type": "number"
-       },
-       "version": {
-        "type": "number"
-       }
-      }
-     }
+     "items": null
     },
     "copies": {
      "type": "array",
@@ -887,49 +817,6 @@
       },
       "lens": {
        "type": "null"
-      },
-      "geometry": {
-       "type": "object",
-       "fields": {
-        "rotate": {
-         "type": "number"
-        },
-        "flip": {
-         "type": "boolean"
-        },
-        "angle": {
-         "type": "number"
-        },
-        "vertical": {
-         "type": "number"
-        },
-        "horizontal": {
-         "type": "number"
-        },
-        "aspect": {
-         "type": "number"
-        },
-        "crop": {
-         "type": "object",
-         "fields": {
-          "left": {
-           "type": "number"
-          },
-          "top": {
-           "type": "number"
-          },
-          "right": {
-           "type": "number"
-          },
-          "bottom": {
-           "type": "number"
-          }
-         }
-        },
-        "ratio": {
-         "type": "number"
-        }
-       }
       }
      }
     },
@@ -950,38 +837,7 @@
     },
     "exports": {
      "type": "array",
-     "items": {
-      "type": "object",
-      "fields": {
-       "colorSpace": {
-        "type": "string"
-       },
-       "editEtag": {
-        "type": "string"
-       },
-       "exported": {
-        "type": "string"
-       },
-       "file": {
-        "type": "string"
-       },
-       "fileSha1": {
-        "type": "string"
-       },
-       "format": {
-        "type": "string"
-       },
-       "longEdge": {
-        "type": "number"
-       },
-       "quality": {
-        "type": "number"
-       },
-       "version": {
-        "type": "number"
-       }
-      }
-     }
+     "items": null
     },
     "copies": {
      "type": "array",
@@ -1201,8 +1057,7 @@
           "type": "object",
           "fields": {
            "blackEv": {
-            "type": "number",
-            "optional": true
+            "type": "number"
            },
            "contrast": {
             "type": "number"
@@ -1217,20 +1072,16 @@
             }
            },
            "gamutMap": {
-            "type": "number",
-            "optional": true
+            "type": "number"
            },
            "perChannel": {
-            "type": "number",
-            "optional": true
+            "type": "number"
            },
            "toWhite": {
-            "type": "number",
-            "optional": true
+            "type": "number"
            },
            "whiteEv": {
-            "type": "number",
-            "optional": true
+            "type": "number"
            }
           },
           "optional": true
@@ -1246,160 +1097,6 @@
            },
            "tint": {
             "type": "number"
-           }
-          },
-          "optional": true
-         },
-         "masks": {
-          "type": "array",
-          "items": {
-           "type": "object",
-           "fields": {
-            "amount": {
-             "type": "number"
-            },
-            "contrast": {
-             "type": "number"
-            },
-            "exposure": {
-             "type": "number"
-            },
-            "gradient": {
-             "type": "object",
-             "fields": {
-              "from": {
-               "type": "array",
-               "items": {
-                "type": "number"
-               }
-              },
-              "kind": {
-               "type": "string"
-              },
-              "to": {
-               "type": "array",
-               "items": {
-                "type": "number"
-               }
-              },
-              "angle": {
-               "type": "number",
-               "optional": true
-              },
-              "axes": {
-               "type": "array",
-               "items": {
-                "type": "number"
-               }
-              },
-              "centre": {
-               "type": "array",
-               "items": {
-                "type": "number"
-               }
-              },
-              "feather": {
-               "type": "number",
-               "optional": true
-              }
-             }
-            },
-            "invert": {
-             "type": "boolean"
-            },
-            "mask": {
-             "type": "string"
-            },
-            "saturation": {
-             "type": "number"
-            },
-            "temperature": {
-             "type": "number"
-            },
-            "tint": {
-             "type": "number"
-            }
-           }
-          },
-          "optional": true
-         },
-         "film": {
-          "type": "object",
-          "fields": {
-           "amount": {
-            "type": "number"
-           },
-           "interlayer": {
-            "type": "number"
-           }
-          },
-          "optional": true
-         },
-         "lut": {
-          "type": "object",
-          "fields": {
-           "amount": {
-            "type": "number"
-           },
-           "id": {
-            "type": "string"
-           },
-           "name": {
-            "type": "string"
-           },
-           "space": {
-            "type": "string"
-           }
-          },
-          "optional": true
-         },
-         "geometry": {
-          "type": "object",
-          "fields": {
-           "angle": {
-            "type": "number",
-            "optional": true
-           },
-           "aspect": {
-            "type": "number",
-            "optional": true
-           },
-           "crop": {
-            "type": "object",
-            "fields": {
-             "bottom": {
-              "type": "number"
-             },
-             "left": {
-              "type": "number"
-             },
-             "right": {
-              "type": "number"
-             },
-             "top": {
-              "type": "number"
-             }
-            },
-            "optional": true
-           },
-           "flip": {
-            "type": "boolean",
-            "optional": true
-           },
-           "horizontal": {
-            "type": "number",
-            "optional": true
-           },
-           "ratio": {
-            "type": "number",
-            "optional": true
-           },
-           "rotate": {
-            "type": "number"
-           },
-           "vertical": {
-            "type": "number",
-            "optional": true
            }
           },
           "optional": true
@@ -1605,152 +1302,6 @@
             "type": "number"
            }
           }
-         },
-         "masks": {
-          "type": "array",
-          "items": {
-           "type": "object",
-           "fields": {
-            "amount": {
-             "type": "number"
-            },
-            "contrast": {
-             "type": "number"
-            },
-            "exposure": {
-             "type": "number"
-            },
-            "gradient": {
-             "type": "object",
-             "fields": {
-              "from": {
-               "type": "array",
-               "items": {
-                "type": "number"
-               }
-              },
-              "kind": {
-               "type": "string"
-              },
-              "to": {
-               "type": "array",
-               "items": {
-                "type": "number"
-               }
-              },
-              "angle": {
-               "type": "number",
-               "optional": true
-              },
-              "axes": {
-               "type": "array",
-               "items": {
-                "type": "number"
-               }
-              },
-              "centre": {
-               "type": "array",
-               "items": {
-                "type": "number"
-               }
-              },
-              "feather": {
-               "type": "number",
-               "optional": true
-              }
-             }
-            },
-            "invert": {
-             "type": "boolean"
-            },
-            "mask": {
-             "type": "string"
-            },
-            "saturation": {
-             "type": "number"
-            },
-            "temperature": {
-             "type": "number"
-            },
-            "tint": {
-             "type": "number"
-            }
-           }
-          },
-          "optional": true
-         },
-         "film": {
-          "type": "object",
-          "fields": {
-           "amount": {
-            "type": "number"
-           },
-           "interlayer": {
-            "type": "number"
-           }
-          },
-          "optional": true
-         },
-         "lut": {
-          "type": "object",
-          "fields": {
-           "amount": {
-            "type": "number"
-           },
-           "id": {
-            "type": "string"
-           },
-           "name": {
-            "type": "string"
-           },
-           "space": {
-            "type": "string"
-           }
-          },
-          "optional": true
-         },
-         "geometry": {
-          "type": "object",
-          "fields": {
-           "angle": {
-            "type": "number"
-           },
-           "aspect": {
-            "type": "number"
-           },
-           "crop": {
-            "type": "object",
-            "fields": {
-             "bottom": {
-              "type": "number"
-             },
-             "left": {
-              "type": "number"
-             },
-             "right": {
-              "type": "number"
-             },
-             "top": {
-              "type": "number"
-             }
-            }
-           },
-           "flip": {
-            "type": "boolean"
-           },
-           "horizontal": {
-            "type": "number"
-           },
-           "ratio": {
-            "type": "number"
-           },
-           "rotate": {
-            "type": "number"
-           },
-           "vertical": {
-            "type": "number"
-           }
-          }
          }
         }
        },
@@ -1759,38 +1310,7 @@
        },
        "exports": {
         "type": "array",
-        "items": {
-         "type": "object",
-         "fields": {
-          "colorSpace": {
-           "type": "string"
-          },
-          "editEtag": {
-           "type": "string"
-          },
-          "exported": {
-           "type": "string"
-          },
-          "file": {
-           "type": "string"
-          },
-          "fileSha1": {
-           "type": "string"
-          },
-          "format": {
-           "type": "string"
-          },
-          "longEdge": {
-           "type": "number"
-          },
-          "quality": {
-           "type": "number"
-          },
-          "version": {
-           "type": "number"
-          }
-         }
-        }
+        "items": null
        },
        "id": {
         "type": "string"
@@ -1800,13 +1320,6 @@
        },
        "parent": {
         "type": "string",
-        "optional": true
-       },
-       "removed": {
-        "type": "array",
-        "items": {
-         "type": "string"
-        },
         "optional": true
        }
       }
