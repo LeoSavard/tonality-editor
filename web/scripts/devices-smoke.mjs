@@ -74,11 +74,15 @@ try {
 		check(claimed.proved && answered.ok, 'a claim is answered from the file');
 		if (mineJson.masks?.assets) {
 			const set = await (await masks()).json();
-			check(set.available && set.names.includes('depth') && set.madeBy?.subject, 'its masks, with depth and who made the subject');
-			const name = set.names.includes('sky') ? 'sky' : 'depth';
-			const png = await device(`/api/device/assets/${key}/masks/${name}`, { headers: bearer });
-			const head = new Uint8Array(await png.arrayBuffer()).slice(0, 4);
-			check(png.ok && png.headers.get('content-type') === 'image/png' && head[1] === 0x50, `its ${name} mask, a PNG`);
+			// Without the model add-ons installed, the server says the masks aren't available rather than failing.
+			if (set.available) check(set.names.includes('depth') && set.madeBy?.subject, 'its masks, with depth and who made the subject');
+			else check(set.available === false, 'its masks: none here without the model add-ons, said plainly');
+			if (set.available) {
+				const name = set.names.includes('sky') ? 'sky' : 'depth';
+				const png = await device(`/api/device/assets/${key}/masks/${name}`, { headers: bearer });
+				const head = new Uint8Array(await png.arrayBuffer()).slice(0, 4);
+				check(png.ok && png.headers.get('content-type') === 'image/png' && head[1] === 0x50, `its ${name} mask, a PNG`);
+			}
 		}
 		check((await device(`/api/device/assets/${key}`, { method: 'DELETE', headers: bearer })).status === 204, 'forgotten');
 		check((await masks()).status === 404, 'then not found');
