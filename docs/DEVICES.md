@@ -3,8 +3,8 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Decided 2026-12-07. Built so far: step 1 of ["Order"](#order), the module itself (pairing, tokens, the prefix
-and its layer, Settings → Devices, the proxy rules in INSTALL.md, "The phone app"). Helper mode's routes past
-`pair` and `capabilities` are still a design. Tonalité for iPhone ([LeoSavard/tonalite-ios](https://github.com/LeoSavard/tonalite-ios))
+and its layer, Settings → Devices, the proxy rules in INSTALL.md, "The phone app"), and step 2, a photo's masks
+(claims, uploads and masks, 2026-12-18). Helper mode's exports are still a design. Tonalité for iPhone ([LeoSavard/tonalite-ios](https://github.com/LeoSavard/tonalite-ios))
 is a native editor that works on its own. Everything runs on the phone by default. Someone who also runs this
 server can pair the phone with it, and the app then hands the server the work a phone does poorly. This page is
 the server's side: a new module, `devices`, and the routes the app calls. The app's side is in tonalite-ios's
@@ -15,7 +15,7 @@ docs/DESIGN.md, "Your own server".
 | Work | Why the server | What it reuses here |
 |---|---|---|
 | Model masks: subject, sky, skin, hair, clothes, depth | Vision, the phone's framework, has no sky or scene segmentation. Its edges are coarse, and it has no depth for an ordinary photo. | Module `masks`: the worker's masks, the sky (`tonality_engine::sky`), the refined edges |
-| Lens blur and haze | Need the depth mask | Module `depth` |
+| Lens blur and haze | Need the depth mask | Module `depth`; the depth mask and the airlight come in the masks' set (module `masks`) |
 | Full-resolution export | Better demosaic, deconvolution and noise reduction, without the phone's memory limit or battery | `crates/api/src/export.rs`, the worker's export |
 | Batches: one look on many frames, exported | Long jobs that keep running while the phone sleeps | The export queue |
 | Merges: HDR, panorama, focus stack | Several RAWs in memory at once | `crates/merge`, once the editor has merges |
@@ -177,14 +177,21 @@ in the editor are already there.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/device/pair` | A pairing code for a token (above) |
-| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream |
+| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream; `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
 | DELETE | `/api/device/self` | Unpaired on the phone: the device is removed here too, and its token stops working |
-| POST | `/api/device/assets/{key}/claim` | "I have this photo": a challenge, or `404` if the server doesn't have it (below) |
-| PUT | `/api/device/assets/{key}` | Upload the original. The server checks that its SHA-1 is `key` |
-| GET | `/api/device/assets/{key}/masks`, `/masks/{name}` | The photo's masks and one of them, as `/api/assets/{key}/masks` gives them: a greyscale PNG in the proxy's frame |
+| POST | `/api/device/assets/{key}/claim` | "I have this photo": `{ nonce, expiresIn, proved }`, a challenge, or `404` if the server doesn't have it (below) |
+| POST | `/api/device/assets/{key}/claim/answer` | `{ nonce, answer }`: the challenge answered. `200` with the photo as held, `{ key, uploaded, size, expiresIn }`; `403` for a wrong answer; `409` for a challenge not open |
+| PUT | `/api/device/assets/{key}?name=<file name>` | Upload the original, the body the whole file. The server checks that its SHA-1 is `key` (`422` if not, and nothing is kept); `201` with the photo as held |
+| GET | `/api/device/assets/{key}/masks[?refine=1]` | The photo's masks (module `masks`), as `/api/assets/{key}/masks` gives them: `{ available, names, faces, airlight, madeBy, refined, refinable }`, made on first use |
+| GET | `/api/device/assets/{key}/masks/{name}` | One mask, a greyscale PNG in the proxy's frame (the whole upright picture, before any crop), at its model's own size: scale it to the picture |
+| POST | `/api/device/assets/{key}/masks/refine` | "Refine edges" (the add-on `matte-vitmatte`, where `refinable`): the subject's edge refined, the mask set as it then is |
 | POST | `/api/device/exports` | Export an edit the request carries: `{ assetKey, edit, format, colorSpace, quality, longEdge }` |
 | GET | `/api/device/exports/{id}/events`, `/file` | Its progress (`text/event-stream`), then the file |
-| DELETE | `/api/device/assets/{key}` | Forget an upload now, without waiting for it to expire |
+| DELETE | `/api/device/assets/{key}` | Forget a photo now, without waiting for it to expire: `204`. Its upload goes unless another device holds it too |
+
+Every route about a photo (`/api/device/assets/{key}…`, the claim aside) answers `404` for a key the device hasn't
+proved, exactly as for a photo the server has never seen. Built in `crates/api/src/device_assets.rs`, except the
+exports (step 3).
 
 **Proving it has the photo.** Knowing a SHA-1 isn't owning the photo. A key can turn up in a log or a link, and
 helper mode mustn't hand out masks or renders of a library photo to anyone who has its key. So a device may use a
@@ -198,10 +205,44 @@ key only after it has shown it holds the file:
   A match adds the key to the device's record, with no upload. The phone's second job on a photo, or its first on
   a photo the server already holds, costs no transfer.
 
+  In full:
+  1. `POST /api/device/assets/{key}/claim` → `200 { "nonce": "<64 hex>", "expiresIn": 600, "proved": false }`.
+     `proved` is true when the device holds the photo already (its proof not expired): it needn't answer. `404`: the
+     server has no copy (not in its folders, Immich or another device's uploads); upload it instead.
+  2. The app hashes the nonce's 64 characters as text (UTF-8), then the whole file: `answer` = lowercase hex of
+     SHA-256(nonce ‖ file). `POST /api/device/assets/{key}/claim/answer { "nonce": "…", "answer": "…" }`.
+  3. `200 { "key": "<40 hex>", "uploaded": false, "size": 0, "expiresIn": 604800 }`: proved. `403`: the answer is
+     not the server's, nothing is proved. `409`: no challenge for this photo and device is waiting for that nonce
+     (spent by an earlier answer, right or wrong; older than ten minutes; another device's). A challenge is
+     answered once.
+
+  The server's copy counts whoever opened it: a device proves a photo by holding it, which is its own warrant, so
+  a device's person need not be allowed that photo in the browser (with module `immich`).
+
 **Uploads** go to the cache, under `/cache/devices/<key>.<ext>`, never into a root. They are recorded as assets with
-no folder: not browsable, not in Recent, and with no sidecar. They expire 7 days after their last use
-(`[devices] keep_days`), and the cache sweep removes them as it removes old exports. A file is uploaded once,
-streamed to disk while its SHA-1 is computed, and refused if the SHA-1 doesn't match.
+no folder (kind `device-uploads` in the state directory, apart from the browser's `assets`): not browsable, not in
+Recent, and with no sidecar, as no route of the browser's finds them. They expire 7 days after their last use
+(`[devices] keep_days`; a use is a claim, an upload or a mask asked for, counted to the hour), and the sweep removes
+them hourly, as the housekeeping drops old exports, and after each upload. A file is uploaded once, streamed to disk
+while its SHA-1 is computed, and refused if the SHA-1 doesn't match: `PUT /api/device/assets/{key}?name=IMG_0001.DNG`,
+the body the file. `name` gives its extension, which must be one the editor opens (`415` otherwise); a file past
+`upload_limit` is `413`, before it is read when `Content-Length` says so. Past `device_limit`, the device's upload
+used longest ago goes. An upload of a file another device sent is kept once. A claim's proof stands on the server's
+copy: when the only copy was an upload that has gone, the photo is not found again until it is sent again. Revoking a
+device, or `DELETE /api/device/self`, deletes the uploads no other device holds. Each proved photo is listed in the
+device's record (`held`: `{ key, uploaded, size, used }`).
+
+**The masks** are the browser's, relayed to the worker unchanged: the example the phone's tests read is
+`contract/server/device-masks.json`, written by the worker's test `the_contract_s_mask_set_is_the_worker_s`
+(`TONALITY_CONTRACT_WRITE=1` writes it again). `names` lists the masks this photo has something in, in the editor's
+order: `subject`, `skin`, `face-skin`, `body-skin`, `hair`, `clothes`, `depth`, `sky`; `depth` is always there, every
+photo having a distance, so Lens blur and haze need nothing more than this set (the `depth` module adds the lens and
+haze passes to the server's own renders, not another mask). `airlight` is the colour haze tends to, camera RGB as the
+proxy holds it. `madeBy` names, by mask and in the editor's words, the model that made it, as the models answered:
+`"BiRefNet HR-matting"` for a subject made by the add-on `subject-hr`, `"BiRefNet lite"` for the built-in one (which
+answers when the GPU had no room for the add-on), `"BiRefNet lite, edges by ViTMatte"` once refined. `faces` is
+`[{ score, bounds: [x, y, w, h], landmarks: [[x, y] × 5] }]`, fractions of the picture. `available` is false where
+this server has no models; then `names` is empty.
 
 **Exports from an edit.** A web export renders the photo's saved edit (`edit_etag`). A device's photo has no
 sidecar, so its export request carries the edit itself:
@@ -372,7 +413,8 @@ needs (sending photos into the editing folder is more than `helper`).
    - **Video work** on a take filed here: the take's mosaic developed beside it, a clip rendered through the phone's
      edit, each a job polled, the film by ranges. Built with module `video` (VIDEO.md, "Running the phone's compute
      here" and "A take's develop"); steadying and timelines follow there.
-2. **Masks:** claims, uploads and masks.
+2. **Masks:** claims, uploads and masks. Built (`crates/api/src/device_assets.rs`; the owner, 2026-12-18: the phone
+   always runs its own vision first, and asks for the server's mattes only when paired).
 3. **Exports:** exports from an edit, then batches.
 4. **Library mode:** a grant of its own. Built (`devices::LIBRARY`, `device_library` in `crates/api/src/lib.rs`).
 5. **Merges**, once the editor has them.
@@ -382,12 +424,12 @@ needs (sending photos into the editing folder is more than `helper`).
 - **The layer.** No token, a bad token, a revoked token, and a token for another person: each is refused. A
   request under the prefix is never admitted by the session cookie. Failed attempts are rate-limited.
 - **Pairing.** A code works once, then expires. Only the hash is stored.
-- **Claims and uploads.** A key the device hasn't proved is `404` on every route. A wrong nonce answer proves
-  nothing. An upload whose SHA-1 differs is refused and leaves nothing behind. Uploads expire and stay within the
-  limits.
+- **Claims and uploads** (`device_assets.rs`'s tests). A key the device hasn't proved is `404` on every route. A
+  wrong nonce answer proves nothing. An upload whose SHA-1 differs is refused and leaves nothing behind. Uploads
+  expire and stay within the limits.
 - **Exports from an edit** match an export of the same edit saved as a sidecar, pixel for pixel.
 - **Footage.** Pieces resume where the file stands, a piece at the wrong offset is refused with that offset, the last
   piece files the file by day and take, a file whose SHA-256 differs is thrown away, a name that would leave the
   folder is refused, a filed file is answered as done (`devices.rs`'s test `footage_arrives_in_pieces_…`).
-- **A smoke script** (`devices-smoke.mjs`) pairs a device, uploads a RAW, fetches its sky mask and an export, and
-  revokes it.
+- **A smoke script** (`devices-smoke.mjs`) pairs a device, uploads a RAW, claims it, fetches its masks and its sky
+  mask (its depth where it has no sky), forgets it, and revokes the device. The export joins it with step 3.

@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use crate::{App, asset_for, pixels, relay};
+use crate::{App, AssetRecord, asset_for, pixels, pixels_for, relay};
 
 /// `GET /api/models` — each model Tonalité can run and where this server stands with it (Settings → Models).
 pub async fn models(State(app): State<Arc<App>>) -> Response {
@@ -31,9 +31,9 @@ pub struct ListQuery {
     refine: u8,
 }
 
-/// `GET /api/assets/{key}/masks` — which masks this photo has, and its faces: `{ available, names, faces, refined,
-/// refinable }`, computed on first use. Not cached by the browser: "unavailable" must not outlive installing the
-/// models.
+/// `GET /api/assets/{key}/masks` — which masks this photo has, and its faces: `{ available, names, faces, airlight,
+/// madeBy, refined, refinable }`, computed on first use. Not cached by the browser: "unavailable" must not outlive
+/// installing the models.
 pub async fn list(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
@@ -42,8 +42,13 @@ pub async fn list(
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    list_for(&app, &key, &rec, q.refine == 1).await
+}
+
+/// The mask set of a photo already found (a device's, `device_assets`, as well as the browser's).
+pub(crate) async fn list_for(app: &App, key: &str, rec: &AssetRecord, refine: bool) -> Response {
     let _ = app.ingest(&rec.path).await;
-    let refine = if q.refine == 1 { "?refine=1" } else { "" };
+    let refine = if refine { "?refine=1" } else { "" };
     relay(
         app.http
             .get(app.worker(&format!("/v1/assets/{key}/masks{refine}")))
@@ -59,6 +64,11 @@ pub async fn refine(State(app): State<Arc<App>>, Path(key): Path<String>) -> Res
     if asset_for(&app, &key).await.is_none() {
         return StatusCode::NOT_FOUND.into_response();
     }
+    refine_for(&app, &key).await
+}
+
+/// "Refine edges" for a photo already found.
+pub(crate) async fn refine_for(app: &App, key: &str) -> Response {
     relay(
         app.http
             .post(app.worker(&format!("/v1/assets/{key}/masks/refine")))
@@ -74,8 +84,21 @@ pub async fn one(
     State(app): State<Arc<App>>,
     Path((key, name)): Path<(String, String)>,
 ) -> Response {
-    if !name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') {
+    if !mask_name(&name) {
         return StatusCode::NOT_FOUND.into_response();
     }
     pixels(&app, &key, format!("/v1/assets/{key}/masks/{name}")).await
+}
+
+/// One mask of a photo already found.
+pub(crate) async fn one_for(app: &App, key: &str, rec: &AssetRecord, name: &str) -> Response {
+    if !mask_name(name) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    pixels_for(app, rec, format!("/v1/assets/{key}/masks/{name}")).await
+}
+
+/// A mask's name as the worker spells them (`face-skin`): nothing else reaches its path.
+fn mask_name(name: &str) -> bool {
+    name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
 }

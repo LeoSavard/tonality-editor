@@ -79,6 +79,11 @@ pub struct Server {
     /// `/usr/share/tonality/web`, where the image puts it.
     pub web_root: Option<PathBuf>,
     pub state_dir: PathBuf,
+    /// The worker's cache (decoded photos, proxies, masks, finished exports): `tonality serve --cache`, which sets it
+    /// here as it starts the worker, so it is not read from the configuration. A device's uploads wait under
+    /// `devices/` in it (module `devices`).
+    #[serde(skip, default = "image_cache")]
+    pub cache_dir: PathBuf,
     /// Accept parity renders from a browser (`POST /api/debug/parity`), for checking a phone's WebGPU against the
     /// server's. Development only: the fixtures are in development builds alone.
     pub parity_uploads: bool,
@@ -89,6 +94,11 @@ pub struct Server {
     pub allow_path_open: bool,
 }
 
+/// The image's cache folder.
+fn image_cache() -> PathBuf {
+    "/cache".into()
+}
+
 impl Default for Server {
     fn default() -> Self {
         Self {
@@ -96,6 +106,7 @@ impl Default for Server {
             worker_url: "http://127.0.0.1:8081".into(),
             web_root: None,
             state_dir: "/state".into(),
+            cache_dir: image_cache(),
             parity_uploads: false,
             #[cfg(feature = "immich")]
             allow_path_open: false,

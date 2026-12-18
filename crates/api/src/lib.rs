@@ -8,6 +8,8 @@ pub mod config;
 #[cfg(feature = "copies")]
 mod copies;
 #[cfg(feature = "devices")]
+pub(crate) mod device_assets;
+#[cfg(feature = "devices")]
 pub mod devices;
 #[cfg(feature = "video-editor")]
 pub mod events;
@@ -173,6 +175,9 @@ impl App {
                 if jobs > 0 {
                     tracing::info!("housekeeping: dropped {jobs} finished jobs");
                 }
+                // A device's uploads past `[devices] keep_days` since their last use (docs/DEVICES.md, "Uploads").
+                #[cfg(feature = "devices")]
+                device_assets::sweep(&app).await;
                 tokio::time::sleep(Duration::from_secs(3600)).await;
             }
         });
@@ -356,7 +361,16 @@ pub(crate) fn split_key(key: &str) -> Option<(&str, Option<&str>)> {
 /// The asset record, if the photo has been opened and is still where it was. A photo that moved is opened
 /// again from its folder: its key is its content, so its sidecar and cached proxies are found again.
 pub(crate) async fn asset_for(app: &App, key: &str) -> Option<AssetRecord> {
-    if !valid_key(key) || !crate::person::may_open(app, key).await {
+    if !crate::person::may_open(app, key).await {
+        return None;
+    }
+    asset_record(app, key).await
+}
+
+/// The asset record, whoever is asking: `asset_for` without asking whether they may open it. For a device that has
+/// proved it holds the file (`device_assets`), which is its own warrant.
+pub(crate) async fn asset_record(app: &App, key: &str) -> Option<AssetRecord> {
+    if !valid_key(key) {
         return None;
     }
     let rec: AssetRecord = app.store.get("assets", key).await?;
@@ -427,6 +441,11 @@ pub(crate) async fn pixels(app: &Arc<App>, key: &str, worker_path: String) -> Re
     let Some(rec) = asset_for(app, key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    pixels_for(app, &rec, worker_path).await
+}
+
+/// `pixels` for a photo already found: its record says where the worker can read it again.
+pub(crate) async fn pixels_for(app: &App, rec: &AssetRecord, worker_path: String) -> Response {
     let fetch = || async { relay(app.http.get(app.worker(&worker_path)).send().await).await };
     let mut resp = fetch().await;
     if !resp.status().is_success() {
@@ -1341,7 +1360,36 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
                 .delete(footage::cancel)
                 .layer(axum::extract::DefaultBodyLimit::disable()),
         )
-        .route("/api/device/footage/take", get(footage::take));
+        .route("/api/device/footage/take", get(footage::take))
+        // Helper mode's photos (docs/DEVICES.md, "Proving it has the photo"): a claim and its answer, an upload streamed
+        // into the cache, and the photo forgotten. A key the device hasn't proved is `404` on each.
+        .route(
+            "/api/device/assets/{key}",
+            axum::routing::put(device_assets::upload)
+                .delete(device_assets::forget)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/device/assets/{key}/claim",
+            axum::routing::post(device_assets::claim),
+        )
+        .route(
+            "/api/device/assets/{key}/claim/answer",
+            axum::routing::post(device_assets::answer),
+        );
+    // A proved photo's model masks, made by the server's models for the phone in place of its own (module `masks`):
+    // as `/api/assets/{key}/masks` gives them.
+    #[cfg(all(feature = "devices", feature = "masks"))]
+    let api = api
+        .route("/api/device/assets/{key}/masks", get(device_assets::masks))
+        .route(
+            "/api/device/assets/{key}/masks/refine",
+            axum::routing::post(device_assets::refine),
+        )
+        .route(
+            "/api/device/assets/{key}/masks/{name}",
+            get(device_assets::mask),
+        );
     // Footage into the person's Immich rather than the videos folder, where the administrator turns it on.
     #[cfg(all(feature = "devices", feature = "immich", feature = "video"))]
     let api = api

@@ -313,6 +313,7 @@ async fn main() -> Result<()> {
     );
 
     let cache = cache.unwrap_or_else(|| user_dir("XDG_CACHE_HOME", ".cache"));
+    config.server.cache_dir = cache.clone();
     let worker = tonality_worker::Worker::new(cache)?;
     let worker_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     config.server.worker_url = format!("http://{}", worker_listener.local_addr()?);
