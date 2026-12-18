@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+# The stress test (web/scripts/stress.mjs): the server under load, over time and at the limits, with a report.
+#
+#   ./dev/stress                       every scenario, 45 s each, no soak (about 15 minutes)
+#   ./dev/stress --short               the release check's run: 20 s each, a 256 MB large upload (about 8 minutes)
+#   ./dev/stress --only soak --soak 45 the weekly soak: 45 minutes at a moderate load, watched for leaks
+#   ./dev/stress --seconds N --soak MIN --only a,b --big MB --out DIR --keep
+#
+# It builds the server (every module) and tonality-capture, then runs the test in one dev container held to 6 cores
+# and 16 GB, as the shared machine's rules ask, with a 256 MB tmpfs for the disk that fills. The test starts its own
+# servers inside that container (port $TONALITY_STRESS_PORT, default 18750, and the next but one), reachable from
+# nowhere else. Its data (copies of fixtures, films ffmpeg makes, the state and the render cache) goes to the build
+# cache's volume and is removed afterwards unless --keep; the report to testdata/cache/stress/<time>/ (or --out):
+# report.md and samples.tsv. Fixtures come from $TONALITY_FIXTURES (default testdata/cache), checked against
+# dev/release/fixtures.tsv. Exit status as stress.mjs's: 0 passed, 1 a check failed, 3 stopped by the machine's
+# limits (memory or disk).
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/dev/worktree.sh"
+cd "$here"
+
+seconds=45; soak=0; only=""; big=1024; out=""; keep=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --short) seconds=20; big=256; shift ;;
+    --seconds) seconds="$2"; shift 2 ;;
+    --soak) soak="$2"; shift 2 ;;
+    --only) only="$2"; shift 2 ;;
+    --big) big="$2"; shift 2 ;;
+    --out) out="$2"; shift 2 ;;
+    --keep) keep=1; shift ;;
+    -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown argument: $1 (see --help)" >&2; exit 2 ;;
+  esac
+done
+stamp="$(date +%Y%m%d-%H%M%S)"
+out="${out:-testdata/cache/stress/$stamp}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+case "$out" in "$here"/*) ;; *) echo "--out must be inside the checkout ($here)" >&2; exit 2 ;; esac
+fixtures="$(cd "${TONALITY_FIXTURES:-testdata/cache}" && pwd)"
+port="${TONALITY_STRESS_PORT:-18750}"
+data="/cache/core-wt/$TONALITY_WORKTREE/stress/$stamp"
+
+# The photos it loads: a few RAWs of different makes and a phone's JPEG, checked as the release check checks them.
+pick="2026/10.October/2026-10-27/cm_5639.NEF 2019/03.March/2019-03-12/IMG_1768.CR2 2018/06.June/2018-06-25/d5test_3085.RAF 2017/02.February/2017-02-01/survey_5285.NEF 2017/08.August/2017-08-26/xtrans-blown.dng crawl/2026/phone/DSC_0094.JPG"
+copy=""
+for f in $pick; do
+  sha="$(awk -F'\t' -v s="library/$f" '$2==s {print $3; exit}' dev/release/fixtures.tsv)"
+  if [ ! -f "$fixtures/library/$f" ] || [ "$(sha1sum < "$fixtures/library/$f" | cut -d' ' -f1)" != "$sha" ]; then
+    echo "missing or different fixture: $fixtures/library/$f (dev/release/fixtures.tsv)" >&2; exit 2
+  fi
+  copy="$copy mkdir -p $data/library/$(dirname "$f") && cp /fixtures/library/$f $data/library/$f &&"
+done
+
+name="tonality-stress-$TONALITY_WORKTREE"
+cleanup=":"; [ "$keep" = 1 ] || cleanup="rm -rf $data"
+echo "stress test → $out (data in the volume at $data)"
+set +e
+TONALITY_DEV_EXTRA="--name $name --cpus 6 --memory 16g --memory-swap 16g --tmpfs /stress-small:size=256m -v $fixtures:/fixtures:ro ${TONALITY_DEV_EXTRA:-}" \
+  ./dev/run bash -c "cargo build -q --profile dev-serve -p tonality --features full && cargo build -q --profile dev-serve -p tonality-capture \
+    && $copy cd web && { [ -d node_modules ] || npm ci; } \
+    && node scripts/stress.mjs --bin \$TONALITY_TARGET_DIR/dev-serve/tonality --capture \$TONALITY_TARGET_DIR/dev-serve/tonality-capture \
+      --data $data --out /src/${out#"$here"/} --port $port --seconds $seconds --soak $soak --big $big --small-disk /stress-small ${only:+--only $only}; \
+    rc=\$?; $cleanup; exit \$rc"
+rc=$?
+echo "report: $out/report.md (exit $rc)"
+exit $rc

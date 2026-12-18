@@ -211,6 +211,16 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
     until it does.
   - `--list`, `--stages`, `--profiles` and `--only` narrow a run. The report and the logs land in
     `testdata/release-check/<time>/`.
+- **The stress test, `./dev/stress`** (`web/scripts/stress.mjs`), runs the server itself in a container held to 6
+  cores and 16 GB, and drives it under load, at its limits and over time: several sessions editing, previewing and
+  exporting; two saving one photo or one timeline at once; many listeners on the event stream; bursts of video
+  previews, posters and peaks; timeline exports queued, one given up, a take developed meanwhile; Send footage, the
+  browser's imports and the phone's take uploads, large, interrupted and resumed; malformed and huge requests and
+  broken files; a second server on a small disk that fills; ffmpeg and the server killed mid-job and mid-upload. Its
+  report gives each request's p50, p95 and slowest, the errors, and the server's memory, open files, threads, GPU
+  memory, render cache and outbox over time. It stops if the machine's available memory falls under 12 GB.
+  `--short` is the release check's `stress` stage (about ten minutes); `--only soak --soak 45` is the weekly periodic
+  check's `soak`, judged by the growth over its second half.
 - **The editor's smoke test**, `web/scripts/editor-smoke.mjs <url> <photo path>` (`--narrow`, `--fallback`), drives
   every section, saves, opens versions, and prints the saved edit. Run it before and after a refactor of the editor
   and compare the output: the same edit means the same behaviour. Run it from `web/`, with
