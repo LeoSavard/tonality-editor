@@ -25,6 +25,9 @@ ADD --checksum=sha256:2a45b4e0ece72d7c4212bca1a988e7d7e52bfe9f98ec59c58b8809c8a8
 # The export, on the CPU. timm, kornia and einops are what the publisher's birefnet.py imports; onnxscript is the
 # dynamo exporter's translator.
 FROM python:3.12-slim AS export
+# PyTorch's plain CPU kernels: its AVX2 ones die with an illegal instruction on a CPU without AVX2 (an Ivy Bridge Xeon,
+# 2026-12-19). The export only traces the graph, so it gives the same ONNX either way.
+ENV ATEN_CPU_CAPABILITY=default
 RUN pip install --no-cache-dir --root-user-action=ignore --index-url https://download.pytorch.org/whl/cpu \
       torch==2.7.1 torchvision==0.22.1 \
  && pip install --no-cache-dir --root-user-action=ignore \

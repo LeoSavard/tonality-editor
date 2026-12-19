@@ -13,6 +13,9 @@ ADD --checksum=sha256:67d70e8cbd850adfde5714af6e1b4078cd266b8867a362cdf6023f1f9e
     https://huggingface.co/hustvl/vitmatte-base-composition-1k/resolve/bf486d01a7d9e3dbcc8400f7942835caf0eaf76e/config.json /m/config.json
 
 FROM python:3.12-slim AS export
+# PyTorch's plain CPU kernels: its AVX2 ones die with an illegal instruction on a CPU without AVX2 (an Ivy Bridge Xeon,
+# 2026-12-19). The export only traces the graph, so it gives the same ONNX either way.
+ENV ATEN_CPU_CAPABILITY=default
 RUN pip install --no-cache-dir --root-user-action=ignore --index-url https://download.pytorch.org/whl/cpu \
       torch==2.7.1 \
  && pip install --no-cache-dir --root-user-action=ignore \
