@@ -613,6 +613,29 @@ mod tests {
     </lens>
 </lensdatabase>"#;
 
+    /// One lens as lensfun's database (CC BY-SA 3.0) publishes it, in `slr-nikon.xml`: its distortion, lateral CA and
+    /// some of its vignetting measurements.
+    const NIKKOR_85: &str = r#"<lensdatabase version="2">
+    <lens>
+        <maker>Nikon</maker>
+        <model>Nikon AF-S Nikkor 85mm f/1.8G 179</model>
+        <mount>Nikon F AF</mount>
+        <cropfactor>1</cropfactor>
+        <calibration>
+            <distortion model="ptlens" focal="85" a="-0.00079" b="0.00341" c="-0.00179"/>
+            <tca model="poly3" focal="85" br="-0.0000076" vr="0.9999780" bb="0.0000002" vb="0.9999216"/>
+            <vignetting model="pa" focal="85" aperture="1.8" distance="0.8" k1="-0.6563" k2="0.2892" k3="-0.1379"/>
+            <vignetting model="pa" focal="85" aperture="1.8" distance="1.4" k1="-1.1454" k2="0.8844" k3="-0.3786"/>
+            <vignetting model="pa" focal="85" aperture="1.8" distance="5" k1="-1.4834" k2="1.4131" k3="-0.6424"/>
+            <vignetting model="pa" focal="85" aperture="1.8" distance="1000" k1="-1.5735" k2="1.5101" k3="-0.6916"/>
+            <vignetting model="pa" focal="85" aperture="2.8" distance="0.8" k1="-0.2071" k2="0.1819" k3="-0.1763"/>
+            <vignetting model="pa" focal="85" aperture="2.8" distance="1.4" k1="-0.2485" k2="0.2698" k3="-0.2543"/>
+            <vignetting model="pa" focal="85" aperture="2.8" distance="5" k1="-0.1673" k2="-0.0136" k3="-0.1770"/>
+            <vignetting model="pa" focal="85" aperture="2.8" distance="1000" k1="-0.1414" k2="-0.5232" k3="0.1574"/>
+        </calibration>
+    </lens>
+</lensdatabase>"#;
+
     fn db() -> Database {
         let mut db = Database::default();
         db.add(XML).unwrap();
@@ -727,5 +750,114 @@ mod tests {
             open.eval(1.0),
             closed.eval(1.0)
         );
+    }
+
+    /// The DNG opcodes the phone is sent (`tonality_color::lens_opcodes`, docs/DEVICES.md) against lensfun's own model,
+    /// computed here straight from the database's coefficients and the formulas at the top of this file, at points over
+    /// the radius: where each plane of `WarpRectilinear` reads, in pixels of the photo, and `FixVignetteRadial`'s gain,
+    /// relative. The error includes the lens pass's own sampling of the model (97 samples, then 64 knots), which the
+    /// polynomials are fitted to. On a 6000 × 4000 frame: the 85 mm f/1.8G on a full-frame body within 0.07 px (its
+    /// distortion has odd powers of the radius, which DNG's even polynomial only approaches), its gain within 0.05 % at
+    /// f/2.8 and 0.31 % wide open, where the corners are a stop and a half down; the DX kit zoom at 18 mm, which
+    /// distorts ten times as much, within 0.18 px and 0.02 %. Measured on 201 radii; the bounds asserted are a little
+    /// wider.
+    #[test]
+    fn the_dng_opcodes_follow_lensfuns_model() {
+        use tonality_color::lens::effective;
+        use tonality_color::lens_opcodes::opcodes;
+        use tonality_color::params::Lens as Strengths;
+        let mut nikkor = Database::default();
+        nikkor.add(NIKKOR_85).unwrap();
+        let kit = db();
+        // (lens, body's crop, frame, focal length, aperture, distance, most pixels off, most gain off)
+        let cases = [
+            (
+                &nikkor.lenses[0],
+                1.0,
+                [6000u32, 4000u32],
+                85.0,
+                2.8,
+                1.19,
+                0.1,
+                0.001,
+            ),
+            (
+                &nikkor.lenses[0],
+                1.0,
+                [6000, 4000],
+                85.0,
+                1.8,
+                3.0,
+                0.1,
+                0.005,
+            ),
+            (
+                &kit.lenses[0],
+                1.523,
+                [6000, 4000],
+                18.0,
+                3.5,
+                10.0,
+                0.25,
+                0.001,
+            ),
+        ];
+        for (lens, crop, frame, focal, aperture, distance, px, rel) in cases {
+            let name = format!("{} at {focal} mm f/{aperture}", lens.name());
+            let p = lens.profile(crop, focal, aperture, distance).unwrap();
+            let (w, h) = (f64::from(frame[0]), f64::from(frame[1]));
+            let e = effective(&p, &Strengths::default(), w / h);
+            let o = opcodes(&e, p.center, frame, 0);
+            // lensfun's radii for one of the photo's half-diagonals (here also the opcodes' radius 1, the axis centred).
+            let to_photo = lens.crop / crop;
+            let dist_unit = to_photo * (1.0 + lens.aspect * lens.aspect).sqrt();
+            let (d, dt, _) = between(&lens.distortion, focal).unwrap();
+            assert_eq!(d, dt, "one calibration at this focal length");
+            let (tca, _, _) = between(&lens.tca, focal).unwrap();
+            let k = lens.vignetting_at(focal, aperture, distance).unwrap();
+            let half = w.hypot(h) / 2.0;
+            let poly = |c: &[f64; 6], r: f64| {
+                c[0] + c[1] * r.powi(2) + c[2] * r.powi(4) + c[3] * r.powi(6)
+            };
+            let warp = o.warp_rectilinear.as_ref().unwrap();
+            assert_eq!(warp.planes.len(), 3, "{name}: red, green and blue");
+            let (mut worst_px, mut worst_gain) = (0.0f64, 0.0f64);
+            for i in 0..=200 {
+                let r = i as f64 / 200.0;
+                // Green: lensfun's source radius over the corrected one, at the corrected radius the zoom gives.
+                let u = r * e.zoom;
+                let green = d.scale(u * dist_unit);
+                // Red and blue: lensfun's ratio at green's radius in the uncorrected image.
+                let (kr, kb) = tca.scale(u * dist_unit * green);
+                for (plane, ratio) in [(0, kr), (1, 1.0), (2, kb)] {
+                    let want = e.zoom * green * ratio;
+                    let off = r * (poly(&warp.planes[plane], r) - want).abs() * half;
+                    worst_px = worst_px.max(off);
+                }
+                // Vignetting: lensfun's gain at the radius a pixel is read from.
+                let x2 = (r * to_photo).powi(2);
+                let gain = 1.0 / (1.0 + k[0] * x2 + k[1] * x2 * x2 + k[2] * x2 * x2 * x2).max(0.05);
+                let c = o.fix_vignette_radial.as_ref().unwrap().k;
+                let got = 1.0
+                    + (0..5)
+                        .map(|j| c[j] * r.powi(2 * (j as i32 + 1)))
+                        .sum::<f64>();
+                worst_gain = worst_gain.max((got / gain - 1.0).abs());
+            }
+            eprintln!(
+                "{name}: the warp within {worst_px:.4} px of lensfun's model ({:.5} px of the lens pass's), the gain within {:.4} % ({:.4} %)",
+                warp.max_error * half,
+                worst_gain * 100.0,
+                o.fix_vignette_radial.as_ref().unwrap().max_error * 100.0
+            );
+            assert!(
+                worst_px < px,
+                "{name}: the warp is {worst_px} px off lensfun's model"
+            );
+            assert!(
+                worst_gain < rel,
+                "{name}: the gain is {worst_gain} off lensfun's model"
+            );
+        }
     }
 }

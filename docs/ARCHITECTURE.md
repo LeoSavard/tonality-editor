@@ -93,6 +93,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | Sharpening, noise reduction | `shaders/detail/`, `crates/engine/src/detail.rs` (the server: loupe, export); noise reduction over the browser's preview, `web/src/lib/gpu/denoise.ts` |
 | Crop, straighten, keystone | `crates/color/src/geometry.rs`, `shaders/server/warp.wgsl`, `web/src/lib/ui/CropOverlay.svelte` |
 | Lens correction | `crates/color/src/lens.rs`, `crates/raw/src/{lens,lensfun}.rs`, `shaders/lens/` |
+| What an edit takes to render, for the phone (lens correction as DNG opcodes, the files it names, `needs`) | `crates/api/src/edit_info.rs`, `crates/color/src/lens_opcodes.rs`; [`DEVICES.md`](DEVICES.md), "What an edit needs to render" |
 | Masks | `shaders/develop/masks.wgsl`, `crates/worker/src/masks.rs` (colour range), `web/src/lib/masks.ts` |
 | Model masks (module `masks`): subject, skin, hair, clothes, depth, sky | `crates/ml` (`tonality-ml`, its own program; weights by `dev/ml-models`), `crates/worker/src/{ml,models,model_masks}.rs`, `crates/color/src/mask_refine.rs`, `crates/engine/src/sky.rs`, `crates/api/src/masks.rs`, `web/src/lib/modules/masks/` |
 | Depth effects (module `depth`): lens blur and haze by distance | `crates/color/src/depth.rs`, `crates/engine/src/depth.rs`, `shaders/depth/effects.wgsl`, `shaders/client/depth_{down,gather,refine,compose}.wgsl`, `crates/worker/src/depth.rs`, `web/src/lib/modules/depth/` |

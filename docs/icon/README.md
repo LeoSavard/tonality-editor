@@ -13,10 +13,14 @@ The owner's materials for the server's and the app's icon (2026-12-19), with a f
 - `munsell_solid.blend`, `munsell_solid.png`: the sRGB scene and render (2048 × 2048, the first, of 2026-12-18), which
   the web's icons are made from (below). The web stays on them: browsers and Android show sRGB (the owner,
   2026-12-19).
-- `munsell_solid_p3.blend`, `munsell_solid_p3.png`: the Display P3 scene and render (2026-12-19), written by the same
-  script with `GAMUT = "Display P3"` (Blender works in linear Rec. 2020 so P3 colours stay positive; the PNG is tagged
-  P3, its sRGB chunk dropped). A block exists where its colour is inside P3, so the solid is fuller than the sRGB one.
-  **The iPhone app's icon is made from this one** (the owner, 2026-12-19).
+- `munsell_solid_p3.blend`, `munsell_solid_p3.png`: the Display P3 scene and render (2026-12-19, 16:42), written by the
+  same script with `GAMUT = "Display P3"` (Blender works in linear Rec. 2020 so P3 colours stay positive; the PNG is
+  tagged P3, its sRGB chunk dropped). A block exists where its colour is inside P3, so the solid is fuller than the sRGB
+  one. The skin wedge (2.5YR to 7.5YR) is opaque, the rest transparent by depth, a value step a little taller.
+  **The iPhone app's icon is made from this one** (the owner, 2026-12-19: "I think it will read better than the
+  previous one").
+- `munsell_solid_p3_uniform.blend`, `munsell_solid_p3_uniform.png`: the first P3 render (13:21), every block at one
+  transparency, no opaque wedge; kept for comparison, not used.
 
 - `make-web-icons.py`: the web's icons from the render (Pillow), into `web/static/icons/`: favicons (16, 32, 48 and
   an `.ico`), the `apple-touch-icon` (180), the manifest's 192 and 512, and a maskable 512 with the solid inside the

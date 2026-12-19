@@ -14,6 +14,7 @@ pub mod geometry;
 pub mod icc;
 pub mod jmh;
 pub mod lens;
+pub mod lens_opcodes;
 pub mod levels;
 pub mod lut;
 pub mod maps;

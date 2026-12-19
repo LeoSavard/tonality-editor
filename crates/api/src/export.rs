@@ -63,13 +63,17 @@ pub(crate) struct Job {
     created: std::time::Instant,
     events: Mutex<Vec<JobEvent>>,
     notify: tokio::sync::Notify,
-    /// Cancelled by the person (a timeline's export, `DELETE …/exports/{job}`): whatever runs it stops.
+    /// Cancelled by the person (a timeline's export, `DELETE …/exports/{job}`, module `video-editor`): whatever runs
+    /// it stops.
+    #[cfg_attr(not(feature = "video-editor"), allow(dead_code))]
     cancelled: std::sync::atomic::AtomicBool,
+    #[cfg_attr(not(feature = "video-editor"), allow(dead_code))]
     stop: tokio::sync::Notify,
 }
 
 impl Job {
     /// Cancel the job, if it hasn't finished: answers whether it was still running.
+    #[cfg_attr(not(feature = "video-editor"), allow(dead_code))]
     pub(crate) fn cancel(&self) -> bool {
         if self.finished() {
             return false;
@@ -82,11 +86,13 @@ impl Job {
     }
 
     /// Whether the job was cancelled.
+    #[cfg_attr(not(feature = "video-editor"), allow(dead_code))]
     pub(crate) fn is_cancelled(&self) -> bool {
         self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Resolves once the job is cancelled: raced against the work, which is dropped then.
+    #[cfg_attr(not(feature = "video-editor"), allow(dead_code))]
     pub(crate) async fn stopped(&self) {
         if !self.is_cancelled() {
             self.stop.notified().await;

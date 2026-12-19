@@ -102,7 +102,8 @@ impl Effective {
         i as f64 / (KNOTS - 1) as f64 * R_MAX
     }
 
-    fn at(&self, r: f64) -> [f64; 4] {
+    /// The four curves at radius `r` (half-diagonals), interpolated between the knots as the shader does.
+    pub fn at(&self, r: f64) -> [f64; 4] {
         let x = (r / R_MAX * (KNOTS - 1) as f64).clamp(0.0, (KNOTS - 1) as f64);
         let i = (x.floor() as usize).min(KNOTS - 2);
         let t = x - i as f64;
