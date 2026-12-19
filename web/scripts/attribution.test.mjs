@@ -18,6 +18,7 @@ const EXEMPT = [
 	/^testdata\//,
 	/\.(icc|wasm|lock|webmanifest|ttf)$/,
 	/^docs\/icon\/.*\.(png|blend)$/,
+	/^web\/static\/icons\/.*\.(png|ico)$/,
 	/^LICENSE$/,
 	/^assets\/icc\/LICENSE$/,
 	/^web\/package-lock\.json$/,

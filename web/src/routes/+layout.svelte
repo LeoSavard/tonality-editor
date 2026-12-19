@@ -1,7 +1,6 @@
 <!-- Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor -->
 <script lang="ts">
 	import './layout.css';
-	import favicon from '$lib/assets/favicon.svg';
 	import { preventPageZoom } from '$lib/page-zoom';
 	import { browser } from '$app/environment';
 	import { moveStoredPreferences } from '$lib/storage-rename';
@@ -22,5 +21,4 @@
 	});
 </script>
 
-<svelte:head><link rel="icon" href={favicon} /></svelte:head>
 {@render children()}
