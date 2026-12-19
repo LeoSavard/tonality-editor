@@ -818,6 +818,7 @@ pub async fn capabilities(
     Json(serde_json::json!({
         "server": "tonality",
         "version": env!("CARGO_PKG_VERSION"),
+        "build": crate::build(),
         "modules": crate::MODULES,
         "device": { "id": device.id, "name": device.name, "grants": device.grants },
         "limits": {

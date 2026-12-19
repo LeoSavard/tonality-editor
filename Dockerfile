@@ -205,6 +205,8 @@ COPY assets/icc/LICENSE /usr/share/doc/tonality/Compact-ICC-Profiles-LICENSE
 COPY assets/fonts/LICENSE /usr/share/doc/tonality/Inter-LICENSE
 # `video`: NVENC's library, for module `video-formats`' HEVC (asked for whatever the build; unused without it).
 ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics,video
+# The build, for Settings to say which one runs (the owner, 2026-12-19): last, so a new commit rebuilds nothing above.
+ENV TONALITY_VERSION="${VERSION}" TONALITY_REVISION="${REVISION}"
 USER tonality
 ENTRYPOINT ["tonality"]
 # There is no sign-in: publish the port to loopback, or put your own authenticating proxy in front.

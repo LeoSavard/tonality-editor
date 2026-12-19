@@ -14,6 +14,8 @@ judge on screen is what the exported file holds. -->
 
 	/** Which modules this server has: a module's settings show only with it. */
 	let capabilities = $state<ModuleCapabilities | null>(null);
+	/** Which build the server is: its version and commit. */
+	const build = $derived((capabilities as { build?: { version: string; revision: string } } | null)?.build);
 
 	let current = $state<Settings>({ ...DEFAULTS });
 	let status = $state<'loading' | 'idle' | 'saving' | 'saved' | 'failed'>('loading');
@@ -121,4 +123,10 @@ judge on screen is what the exported file holds. -->
 	{#if capabilities && hasModule(capabilities, 'masks')}<ModelsSettings />{/if}
 	{#if capabilities && hasModule(capabilities, 'immich')}<Account />{/if}
 	{#if capabilities?.modules?.includes('devices')}<Devices />{/if}
+	<!-- Which build runs, to tell whether something seen is already fixed or new to it (the owner, 2026-12-19). -->
+	{#if build}
+		<p class="mt-10 text-xs text-muted tabular-nums" data-testid="build">
+			Tonalité {build.version}{build.revision !== 'unknown' ? ` · build ${build.revision}` : ''}
+		</p>
+	{/if}
 </main>

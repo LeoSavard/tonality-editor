@@ -669,6 +669,20 @@ pub const MODULES: &[&str] = &[
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
 /// the build's `modules` added.
+/// Which build this is: its version (the image's, else the crate's) and the commit it was built from (`unknown` where
+/// it wasn't built by `./install`), for Settings to show (the owner, 2026-12-19).
+pub(crate) fn build() -> serde_json::Value {
+    let given = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .filter(|v| !v.is_empty() && v != "dev" && v != "unknown")
+    };
+    serde_json::json!({
+        "version": given("TONALITY_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+        "revision": given("TONALITY_REVISION").unwrap_or_else(|| "unknown".into()),
+    })
+}
+
 async fn capabilities(State(app): State<Arc<App>>) -> Response {
     let resp = match app.http.get(app.worker("/v1/capabilities")).send().await {
         Ok(r) if r.status().is_success() => r,
@@ -678,6 +692,7 @@ async fn capabilities(State(app): State<Arc<App>>) -> Response {
         Ok(worker) => {
             let mut out = with_modules(worker, MODULES);
             out["photos"] = serde_json::json!(app.has_photo_folders());
+            out["build"] = build();
             // Whether a browser may import films and pictures here (`/api/video/imports`): a videos folder to file
             // them in.
             #[cfg(all(feature = "devices", feature = "video-editor"))]

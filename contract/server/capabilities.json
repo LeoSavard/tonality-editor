@@ -1,4 +1,8 @@
 {
+  "build": {
+    "revision": "<varies>",
+    "version": "<varies>"
+  },
   "device": {
     "grants": [
       "helper",
