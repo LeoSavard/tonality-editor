@@ -18,6 +18,12 @@ What the server and the phone send each other, as files both sides' tests read (
   - `library-folders.json`, `library-folder-list.json`: the library's folders and one folder's list.
   - `push-plan.json`: `POST /api/push/plan` for a camera's card.
   - `import.json`: `POST /api/video/imports`, a picture.
+  - `device-render.json`, `device-render-monochrome.json`, `device-render-film.json`: `GET
+    /api/device/library/assets/{key}/render` (docs/DEVICES.md, "What an edit needs to render") for a NIKON D5's NEF
+    with the AF-S Nikkor 85mm f/1.8G (`dev/release/fixtures.tsv`): its lens corrected and a LUT; in black and white
+    through a stock, the correction off; through a colour stock. Written by `what_an_edit_needs_to_render_is_its_example`
+    from the fixture (LibRaw and ExifTool read it, lensfun's lines for that lens in the test correct it), and skipped,
+    saying so, without the fixture or ExifTool.
   - Other files here are other tests' (each test writes only its own, and never removes one).
 - The same test reads `phone/timeline-everything.json`. The server reads it with its timeline and overlay readers.
   A save and a read by the phone's routes keep every field: a grade compares as the edit it reads as, since the

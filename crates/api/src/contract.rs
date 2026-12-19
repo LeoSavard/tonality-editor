@@ -35,6 +35,11 @@ struct Server {
 }
 
 async fn server() -> Server {
+    server_with(None).await
+}
+
+/// `server`, its worker at `worker` where one is given.
+async fn server_with(worker: Option<String>) -> Server {
     let tmp = tempfile::tempdir().unwrap();
     let (photos, editing, videos, web) = (
         tmp.path().join("photos"),
@@ -48,6 +53,10 @@ async fn server() -> Server {
     std::fs::write(web.join("index.html"), "<!doctype html>").unwrap();
     let mut config = crate::config::Config::default();
     config.server.state_dir = tmp.path().join("state");
+    if let Some(url) = worker {
+        config.server.worker_url = url;
+        config.server.cache_dir = tmp.path().join("cache");
+    }
     config.devices.videos = Some(videos);
     config.devices.videos_reserve = 0;
     config
@@ -559,5 +568,196 @@ async fn the_servers_answers_are_its_examples() {
         .await;
     assert_eq!(status, StatusCode::CREATED, "{imported}");
     example("import", &imported, &tmp, &mut out);
+    assert!(out.is_empty(), "{}", out.join("\n"));
+}
+
+// ---------- what an edit needs to render (docs/DEVICES.md, "What an edit needs to render")
+
+/// The fixture the render examples are of: a NIKON D5's NEF taken with the AF-S Nikkor 85mm f/1.8G at f/2.8, 1.19 m
+/// (`dev/release/fixtures.tsv`), under `TONALITY_FIXTURES`, else `testdata/cache`.
+const D5_85: &str = "library/2026/10.October/2026-10-27/cm_5639.NEF";
+
+/// That lens as lensfun's database (CC BY-SA 3.0) publishes it in `slr-nikon.xml`: its distortion, lateral CA and its
+/// vignetting at f/2.8. The examples are made from these lines, not from whichever database a machine has fetched,
+/// so a newer database doesn't change them.
+const NIKKOR_85: &str = r#"<lensdatabase version="2">
+    <lens>
+        <maker>Nikon</maker>
+        <model>Nikon AF-S Nikkor 85mm f/1.8G 179</model>
+        <mount>Nikon F AF</mount>
+        <cropfactor>1</cropfactor>
+        <calibration>
+            <distortion model="ptlens" focal="85" a="-0.00079" b="0.00341" c="-0.00179"/>
+            <tca model="poly3" focal="85" br="-0.0000076" vr="0.9999780" bb="0.0000002" vb="0.9999216"/>
+            <vignetting model="pa" focal="85" aperture="2.8" distance="0.8" k1="-0.2071" k2="0.1819" k3="-0.1763"/>
+            <vignetting model="pa" focal="85" aperture="2.8" distance="1.4" k1="-0.2485" k2="0.2698" k3="-0.2543"/>
+            <vignetting model="pa" focal="85" aperture="2.8" distance="5" k1="-0.1673" k2="-0.0136" k3="-0.1770"/>
+            <vignetting model="pa" focal="85" aperture="2.8" distance="1000" k1="-0.1414" k2="-0.5232" k3="0.1574"/>
+        </calibration>
+    </lens>
+</lensdatabase>"#;
+
+/// The fixture's metadata as the worker reads it (LibRaw, then ExifTool, then lensfun for a file that carries no
+/// correction of its own), with the lens above as the whole database. `None`, saying why, without the fixture or
+/// ExifTool.
+fn d5_85() -> Option<(PathBuf, tonality_raw::RawInfo)> {
+    let root = std::env::var_os("TONALITY_FIXTURES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/cache"));
+    let path = root.join(D5_85);
+    if !path.is_file() {
+        eprintln!("skipped: no {} among the fixtures", path.display());
+        return None;
+    }
+    let mut info = tonality_raw::RawFile::metadata(&path).unwrap();
+    tonality_raw::read_extras(&path, &mut info);
+    let Some(id) = info.lens_identity.clone() else {
+        eprintln!("skipped: no ExifTool, so no lens to correct");
+        return None;
+    };
+    if info.lens_profile.is_none() {
+        let mut db = tonality_raw::lensfun::Database::default();
+        db.add(NIKKOR_85).unwrap();
+        info.lens_profile = db.profile(&info, &id);
+    }
+    assert!(
+        info.lens_profile
+            .as_ref()
+            .is_some_and(|p| p.id.starts_with("lensfun:")),
+        "the D5's NEF carries no correction, and lensfun knows its lens"
+    );
+    Some((path, info))
+}
+
+/// A worker that knows the one photo, `info`, by any path it is given.
+async fn worker_of(key: String, info: tonality_raw::RawInfo) -> String {
+    let meta = json!({
+        "assetKey": key, "fileName": "cm_5639.NEF", "processVersion": tonality_color::params::PROCESS_VERSION,
+        "info": info,
+    });
+    let answer = move || {
+        let meta = meta.clone();
+        async move { axum::Json(meta) }
+    };
+    let r = Router::new()
+        .route("/v1/ingest", axum::routing::post(answer.clone()))
+        .route("/v1/assets/{key}/meta", axum::routing::get(answer));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, r).await });
+    url
+}
+
+/// A small `.cube`: the identity, two points a side.
+const CUBE: &str = "TITLE \"Contract look\"\nLUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+
+/// What an edit needs to render, as `contract/server/` keeps it (docs/DEVICES.md, "What an edit needs to render"): the
+/// D5's NEF with the 85 mm, its edit correcting the lens and taking a LUT (`device-render.json`); the same photo in
+/// black and white through a stock, its lens correction turned off (`device-render-monochrome.json`); through a
+/// colour stock (`device-render-film.json`). The meta names the route; the LUT's `.cube` is served as it was
+/// uploaded where the build has the module. Skipped, saying so, without the fixture or ExifTool.
+#[tokio::test]
+async fn what_an_edit_needs_to_render_is_its_example() {
+    let Some((fixture, info)) = d5_85() else {
+        return;
+    };
+    let key = tonality_xmp::sha1_file(&fixture).unwrap();
+    let s = server_with(Some(worker_of(key.clone(), info).await)).await;
+    let tmp = s.tmp.path().to_path_buf();
+    std::fs::copy(&fixture, tmp.join("photos/2026/cm_5639.NEF")).unwrap();
+    let luts = tmp.join("state/luts");
+    std::fs::create_dir_all(&luts).unwrap();
+    let lut_id = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(CUBE))[..16].to_string();
+    std::fs::write(luts.join(format!("{lut_id}.cube")), CUBE).unwrap();
+    std::fs::write(
+        luts.join(format!("{lut_id}.json")),
+        json!({ "id": lut_id, "name": "Contract look", "title": "Contract look", "size": 2 })
+            .to_string(),
+    )
+    .unwrap();
+    let at = "/api/device/library";
+    let (status, opened) = s
+        .call(
+            "POST",
+            &format!("{at}/folders/0/open"),
+            Some(json!({ "path": "2026/cm_5639.NEF" })),
+            true,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    assert_eq!(opened["key"], json!(key));
+    let (status, meta) = s
+        .call("GET", &format!("{at}/assets/{key}/meta"), None, true)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{meta}");
+    let render = format!("{at}/assets/{key}/render");
+    assert_eq!(meta["render"], json!(render), "the meta names the route");
+    let mut out = Vec::new();
+    let profile = meta["info"]["lensProfile"]["id"].clone();
+    let edits = [
+        (
+            "device-render",
+            json!({ "lens": { "profile": profile, "distortion": 100.0, "lateralCa": 100.0, "vignetting": 100.0 },
+                    "lut": { "id": lut_id, "name": "Contract look", "amount": 80.0, "space": "srgb" } }),
+        ),
+        (
+            "device-render-monochrome",
+            json!({ "lens": { "profile": profile, "distortion": 0.0, "lateralCa": 0.0, "vignetting": 0.0 },
+                    "monochrome": { "film": "contract-pan-400", "filter": "none" } }),
+        ),
+        (
+            "device-render-film",
+            json!({ "lens": { "profile": profile, "distortion": 50.0, "lateralCa": 100.0, "vignetting": 0.0 },
+                    "film": { "amount": 100.0, "interlayer": 45.0, "stock": "contract-slide-100" } }),
+        ),
+    ];
+    for (name, fields) in edits {
+        let (_, state) = s
+            .call("GET", &format!("{at}/assets/{key}/edit"), None, true)
+            .await;
+        let mut edit = serde_json::to_value(tonality_color::EditParams::default()).unwrap();
+        for (k, v) in fields.as_object().unwrap() {
+            edit[k] = v.clone();
+        }
+        let (status, saved) = s
+            .call(
+                "PUT",
+                &format!("{at}/assets/{key}/edit"),
+                Some(json!({ "edit": edit, "base": state["head"] })),
+                true,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{name}: {saved}");
+        let (status, got) = s.call("GET", &render, None, true).await;
+        assert_eq!(status, StatusCode::OK, "{name}: {got}");
+        assert_eq!(got["etag"], saved["etag"], "{name}: the edit just saved");
+        example(name, &got, &tmp, &mut out);
+    }
+    // A NEF carries no camera profile of its own.
+    let (status, _) = s
+        .call(
+            "GET",
+            &format!("{at}/assets/{key}/camera-profile"),
+            None,
+            true,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    #[cfg(feature = "luts")]
+    {
+        let (status, cube) = s
+            .call("GET", &format!("{at}/luts/{lut_id}/file"), None, true)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cube["text"], json!(CUBE), "the .cube as it was uploaded");
+        let (status, _) = s
+            .call("GET", &format!("{at}/luts/{lut_id}/file"), None, false)
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "behind the device's token"
+        );
+    }
     assert!(out.is_empty(), "{}", out.join("\n"));
 }

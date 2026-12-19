@@ -1138,6 +1138,67 @@ pub(crate) mod tests {
         }
     }
 
+    /// What an edit needs to render (`edit_info`), and the LUTs' and stocks' files it names, are open to the phone only
+    /// with the library; a photo it hasn't opened is unknown to it, and a LUT or stock is named by its id alone.
+    #[tokio::test]
+    async fn what_an_edit_needs_is_the_librarys() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
+        let key = "0".repeat(40);
+        let mut asks = vec![
+            format!("/api/device/library/assets/{key}/render"),
+            format!("/api/device/library/assets/{key}/camera-profile"),
+            format!("/api/device/library/assets/{key}/meta"),
+        ];
+        if cfg!(feature = "luts") {
+            asks.push("/api/device/library/luts/0123456789abcdef/file".into());
+            asks.push("/api/device/library/luts/..%2F..%2Fconfig/file".into());
+        }
+        if cfg!(feature = "film") {
+            asks.push("/api/device/library/stocks/contract-pan-400/file".into());
+            asks.push("/api/device/library/stocks/..%2Fluts/file".into());
+        }
+        let status = |uri: String| {
+            let routes = routes.clone();
+            let token = token.clone();
+            async move {
+                routes
+                    .oneshot(request("GET", &uri, Some(&token), None))
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        };
+        for uri in &asks {
+            assert_eq!(
+                status(uri.clone()).await,
+                StatusCode::FORBIDDEN,
+                "{uri} before the library is open"
+            );
+        }
+        let open = request(
+            "PUT",
+            &format!("/api/devices/{id}/grants"),
+            None,
+            Some(serde_json::json!({ "library": true })),
+        );
+        routes.clone().oneshot(open).await.unwrap();
+        for uri in &asks {
+            assert_eq!(
+                status(uri.clone()).await,
+                StatusCode::NOT_FOUND,
+                "{uri}: nothing this server has"
+            );
+        }
+    }
+
     /// With the library open, the phone keeps its person's timelines on the server: one it makes is the browser's
     /// too, with its version, and a save from an older version is merged as the browser's are.
     #[cfg(feature = "video-editor")]
