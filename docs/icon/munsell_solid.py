@@ -5,20 +5,22 @@ Munsell colour solid, rendered headless in Blender (Cycles, GPU).
 
     blender -b --factory-startup -P munsell_solid.py -- [--out DIR] [--samples N] [--no-render]
 
-Writes munsell_solid.blend and munsell_solid.png to DIR (default: next to this
-script), then samples clean top-face pixels of the PNG and checks them against
-the computed sRGB values (within +-1/255).
+Writes munsell_solid[_p3].blend and .png to DIR (default: next to this
+script), then samples clean camera-facing top/bottom pixels of the PNG and checks them against
+the computed values in GAMUT (within +-1/255).
 
 Colour pipeline: Munsell -> xyY (colour.munsell_colour_to_xyY, renotation,
-illuminant C) -> XYZ -> linear sRGB with Bradford C->D65. A block exists only
+illuminant C) -> XYZ -> linear RGB in GAMUT (sRGB or Display P3) with Bradford C->D65. A block exists only
 if all three linear channels are inside [0, 1]. Blender gets the linear values
-(scene-linear Rec.709); the view is Standard / look None / exposure 0 /
-gamma 1 / display sRGB, so a top face renders as the exact sRGB-encoded value.
+(converted to WORKING_SPACE); the view is Standard / look None / exposure 0 /
+gamma 1 / display matching GAMUT, so a camera-facing top/bottom face renders as the exact sRGB-encoded value.
 """
 
 # ----------------------------------------------------------------------------
 # Parameters
 # ----------------------------------------------------------------------------
+GAMUT = "Display P3"                       # "sRGB" or "Display P3": which blocks exist and how the PNG is encoded
+WORKING_SPACE = "Linear Rec.2020"          # Blender scene-linear space; wide enough that P3 colours stay positive
 HUE_FAMILIES = ["R", "YR", "Y", "GY", "G", "BG", "B", "PB", "P", "RP"]
 HUE_STEPS = [2.5, 5.0, 7.5, 10.0]          # 4 x 10 = 40 hues, 9 deg each
 HUE_ANGLE_FIRST = 0.0                      # angle (deg) of the first hue (2.5R); hues go counterclockwise
@@ -32,13 +34,19 @@ CYL_RADIUS = 0.9                           # neutral cylinder radius
 GAP = 0.02                                 # gap between blocks
 SEGMENTS_PER_HUE = 12                      # arc segments per 9 deg hue sector (>= 8)
 
-# Skin wedge (fully opaque)
-SKIN_HUES = ["2.5YR", "5YR", "7.5YR"]
-SKIN_VALUES = (3, 8)                       # inclusive
+# Skin wedge (opaque when SKIN_OPAQUE is True)
+SKIN_HUES = ["10R", "2.5YR", "5YR", "7.5YR", "10YR"]
+SKIN_VALUES = (2, 9)                       # inclusive
 SKIN_CHROMA_MAX = 6
+SKIN_OPAQUE = False                        # False: the wedge uses the same alpha as the rest
+NEUTRAL_OPAQUE = True                      # neutral cylinder fully opaque
 
-# Transparency of everything else: alpha = A0 + A1 * t**GAMMA_T,
+# Transparency of everything else.
+# "uniform": every non-skin, non-neutral block gets UNIFORM_ALPHA (see all around the cylinder).
+# "depth":   alpha = A0 + A1 * t**GAMMA_T, with occluders of the wedge/cylinder cleared,
 # t = 1 nearest the camera, 0 farthest (by block centroid depth)
+ALPHA_MODE = "uniform"
+UNIFORM_ALPHA = 0.15
 ALPHA_FLOOR = 0.03
 ALPHA_RANGE = 0.42
 ALPHA_GAMMA = 2.2
@@ -49,12 +57,15 @@ CLEAR_IN_FRONT_OF_NEUTRAL = True           # also keep blocks in front of the ne
 # Camera
 CAM_ANCHOR_HUE = "5YR"
 CAM_AZIMUTH_OFFSET = 32.0                  # deg, counterclockwise from the anchor hue direction
-CAM_ELEVATION = 22.0                       # deg above the horizontal
+CAM_ELEVATION = 22.0                       # deg above the horizontal (negative = looking up from below)
 FRAME_FILL = 0.90                          # solid fills this fraction of the frame
 
-# Side darkening (emission multiplier); top faces stay at 1.0 (exact colour)
-SHADE_TOP = 1.0
-SHADE_BOTTOM = 0.55
+# Side darkening (emission multiplier). The horizontal faces that face the camera
+# (tops when looking down, bottoms when looking up) stay at 1.0 = exact colour.
+SHADE_CAP = 1.0
+SHADE_OTHER_CAP = 0.55
+GLOW_BOOST = 1.2                           # extra glow on shaded faces only (clamped to 1.0 so the
+                                           # camera-facing faces keep the exact colour)
 SHADE_SIDE_MIN = 0.70
 SHADE_SIDE_MAX = 0.90
 SHADE_LIGHT_AZIMUTH_OFFSET = 40.0          # deg, relative to camera azimuth (key from camera-left)
@@ -62,7 +73,7 @@ SHADE_LIGHT_AZIMUTH_OFFSET = 40.0          # deg, relative to camera azimuth (ke
 # Output
 RESOLUTION = 2048
 SAMPLES = 512
-BACKGROUND_SRGB8 = (0x1C, 0x1C, 0x1C)
+BACKGROUND_SRGB8 = (0x3A, 0x3A, 0x3A)
 TRANSPARENT_BOUNCES = 1024
 
 # ----------------------------------------------------------------------------
@@ -101,18 +112,27 @@ def parse_args():
 # Colour
 # ----------------------------------------------------------------------------
 ILL_C = colour.CCS_ILLUMINANTS["CIE 1931 2 Degree Standard Observer"]["C"]
-SRGB = colour.RGB_COLOURSPACES["sRGB"]
+GAMUT_CS = colour.RGB_COLOURSPACES[GAMUT]
+WORK_CS = colour.RGB_COLOURSPACES[{"Linear Rec.709": "sRGB", "Linear Rec.2020": "ITU-R BT.2020",
+                                   "ACEScg": "ACEScg"}[WORKING_SPACE]]
+DISPLAY = {"sRGB": "sRGB", "Display P3": "Display P3"}[GAMUT]
+OUT_NAME = {"sRGB": "munsell_solid", "Display P3": "munsell_solid_p3"}[GAMUT]
+
+
+def to_working(rgb_gamut_lin):
+    """Linear gamut RGB -> Blender's linear working space (both D65)."""
+    return np.asarray(colour.RGB_to_RGB(rgb_gamut_lin, GAMUT_CS, WORK_CS), dtype=np.float64)
 
 
 def munsell_linear_srgb(spec):
-    """Linear sRGB (D65, Bradford from C) for a Munsell spec, or None if the
+    """Linear RGB in GAMUT (D65, Bradford from C) for a Munsell spec, or None if the
     renotation data does not cover it."""
     try:
         xyY = colour.munsell_colour_to_xyY(spec)
     except Exception:
         return None
     XYZ = colour.xyY_to_XYZ(xyY)
-    rgb = colour.XYZ_to_RGB(XYZ, SRGB, illuminant=ILL_C,
+    rgb = colour.XYZ_to_RGB(XYZ, GAMUT_CS, illuminant=ILL_C,
                             chromatic_adaptation_transform="Bradford",
                             apply_cctf_encoding=False)
     return np.asarray(rgb, dtype=np.float64)
@@ -123,7 +143,7 @@ def in_gamut(rgb, eps=1e-9):
 
 
 def encode8(rgb_lin):
-    enc = colour.cctf_encoding(np.clip(rgb_lin, 0, 1), function="sRGB")
+    enc = GAMUT_CS.cctf_encoding(np.clip(rgb_lin, 0, 1))
     return np.round(enc * 255).astype(int)
 
 
@@ -303,7 +323,10 @@ def assign_alpha(blocks, d, right, up):
     n_occ = 0
     for b in blocks:
         if b.opaque:
-            b.alpha = 1.0
+            b.alpha = 1.0 if (NEUTRAL_OPAQUE if b.kind == "neutral" else SKIN_OPAQUE) else UNIFORM_ALPHA
+            continue
+        if ALPHA_MODE == "uniform":
+            b.alpha = UNIFORM_ALPHA
             continue
         t = (deps[id(b)] - smin) / (smax - smin)
         a = ALPHA_FLOOR + ALPHA_RANGE * t ** ALPHA_GAMMA
@@ -330,25 +353,26 @@ def srgb8_to_linear(c8):
 
 
 def build_mesh(blocks, light_dir_xy):
+    cap = "top" if CAM_ELEVATION >= 0 else "bottom"  # horizontal face kind seen by the camera
     verts, faces, f_col, f_alpha, f_block, f_top, c_shade = [], [], [], [], [], [], []
     for bi, b in enumerate(blocks):
         off = len(verts)
         verts += b.verts
         for f, kind, ns in zip(b.faces, b.face_kind, b.corner_n):
             faces.append(tuple(off + i for i in f))
-            f_col.append((*b.rgb, 1.0))
+            f_col.append((*to_working(b.rgb), 1.0))
             f_alpha.append(b.alpha)
             f_block.append(bi)
-            f_top.append(kind == "top")
+            f_top.append(kind == cap)
             for n in ns:
-                if kind == "top":
-                    s = SHADE_TOP
-                elif kind == "bottom":
-                    s = SHADE_BOTTOM
+                if kind == cap:
+                    s = SHADE_CAP
+                elif kind in ("top", "bottom"):
+                    s = SHADE_OTHER_CAP
                 else:
                     lam = 0.5 + 0.5 * (n[0] * light_dir_xy[0] + n[1] * light_dir_xy[1])
                     s = SHADE_SIDE_MIN + (SHADE_SIDE_MAX - SHADE_SIDE_MIN) * lam
-                c_shade.append(s)
+                c_shade.append(min(1.0, s * GLOW_BOOST) if kind != cap else s)
     me = bpy.data.meshes.new("MunsellSolid")
     me.from_pydata(verts, [], faces)
     me.validate(clean_customdata=False)
@@ -442,7 +466,9 @@ def setup_scene(samples):
     r.image_settings.color_depth = "8"
     r.image_settings.compression = 15
     vs = scene.view_settings
-    scene.display_settings.display_device = "sRGB"
+    bpy.ops.wm.set_working_color_space(working_space=WORKING_SPACE, convert_colors=False)
+    assert bpy.data.colorspace.working_space == WORKING_SPACE
+    scene.display_settings.display_device = DISPLAY
     vs.view_transform = "Standard"
     vs.look = "None"
     vs.exposure = 0.0
@@ -457,6 +483,31 @@ def setup_scene(samples):
     bg.inputs["Strength"].default_value = 1.0
     scene.world = world
     return scene, backend, devs
+
+
+def fix_png_colour_tags(png):
+    """Blender tags a Display P3 PNG with cICP + a P3 ICC profile, but also writes an
+    sRGB chunk and cHRM with sRGB primaries. Drop the sRGB chunk and rewrite cHRM to
+    the gamut's primaries so every tag agrees. Pixel data is untouched."""
+    import struct, zlib
+    if GAMUT == "sRGB":
+        return
+    d = open(png, "rb").read()
+    out, i = [d[:8]], 8
+    wx, wy = GAMUT_CS.whitepoint
+    prim = [v for xy in GAMUT_CS.primaries for v in xy]
+    while i < len(d):
+        n, t = struct.unpack(">I4s", d[i:i + 8])
+        body = d[i + 8:i + 8 + n]
+        if t == b"sRGB":
+            pass
+        elif t == b"cHRM":
+            body = struct.pack(">8I", *[round(v * 1e5) for v in (wx, wy, *prim)])
+            out.append(struct.pack(">I", len(body)) + t + body + struct.pack(">I", zlib.crc32(t + body)))
+        else:
+            out.append(d[i:i + 12 + n])
+        i += 12 + n
+    open(png, "wb").write(b"".join(out))
 
 
 # ----------------------------------------------------------------------------
@@ -483,7 +534,7 @@ def verify(scene, obj, png, blocks, f_block, f_top, cam_loc, d, right, up, ortho
             if fi is None or not f_top[fi]:
                 continue
             b = blocks[f_block[fi]]
-            if not b.opaque:
+            if b.alpha < 1.0:
                 continue
             # interior pixel: neighbours 3 px away hit the same block's top
             ok = True
@@ -505,11 +556,14 @@ def verify(scene, obj, png, blocks, f_block, f_top, cam_loc, d, right, up, ortho
         rows.append((b.spec, len(pts), tuple(exp), tuple(got[0]), err))
     bgpix = img[2, 2]
     bg_err = int(np.abs(bgpix - np.array(BACKGROUND_SRGB8)).max())
-    print("\nVerification (clean top-face pixels: first hit is the block's top face, 3 px from any edge)")
+    print("\nVerification (clean cap pixels: first hit is the block's camera-facing top/bottom face, 3 px from any edge)")
     print(f"{'spec':<16}{'px':>5}  {'expected':<16}{'got':<16}max|err|")
     for spec, n, e, g, err in rows:
         print(f"{spec:<16}{n:>5}  {str(e):<16}{str(g):<16}{err}")
     print(f"background expected {BACKGROUND_SRGB8} got {tuple(bgpix)} err {bg_err}")
+    if not rows:
+        print("no opaque blocks in this render, so no face shows its colour unblended; "
+              "set SKIN_OPAQUE or NEUTRAL_OPAQUE = True to check face colours")
     print(f"blocks checked: {len(rows)}, worst error {worst}/255 -> {'PASS' if worst <= 1 and bg_err <= 1 else 'FAIL'}")
     return worst, rows
 
@@ -523,6 +577,7 @@ def main():
 
     blocks, gaps = build_blocks()
     chips = [b for b in blocks if b.kind == "chip"]
+    print(f"gamut {GAMUT}, working space {WORKING_SPACE}, display {DISPLAY}")
     print(f"{len(chips)} in-gamut chips, {sum(b.opaque for b in chips)} in the skin wedge, "
           f"max chroma {max(b.chroma for b in chips)}")
     if gaps:
@@ -532,7 +587,10 @@ def main():
 
     az, d, rot, right, up = camera_basis()
     n_occ = assign_alpha(blocks, d, right, up)
-    print(f"{n_occ} blocks overlap the wedge/cylinder from the camera side (alpha {OCCLUDER_ALPHA})")
+    if ALPHA_MODE == "uniform":
+        print(f"uniform alpha {UNIFORM_ALPHA} on all see-through blocks")
+    else:
+        print(f"{n_occ} blocks overlap the wedge/cylinder from the camera side (alpha {OCCLUDER_ALPHA})")
 
     la = az + math.radians(SHADE_LIGHT_AZIMUTH_OFFSET)
     me, f_block, f_top = build_mesh(blocks, (math.cos(la), math.sin(la)))
@@ -557,14 +615,15 @@ def main():
     scene.collection.objects.link(cam)
     scene.camera = cam
 
-    blend = os.path.join(out_dir, "munsell_solid.blend")
-    png = os.path.join(out_dir, "munsell_solid.png")
+    blend = os.path.join(out_dir, OUT_NAME + ".blend")
+    png = os.path.join(out_dir, OUT_NAME + ".png")
     scene.render.filepath = png
     bpy.ops.wm.save_as_mainfile(filepath=blend)
     print(f"saved {blend}")
     if not do_render:
         return
     bpy.ops.render.render(write_still=True)
+    fix_png_colour_tags(png)
     print(f"rendered {png}")
     worst, _ = verify(scene, obj, png, blocks, f_block, f_top, cam.location, d, right, up, ortho, centre)
     if worst > 1:
