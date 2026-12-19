@@ -1490,6 +1490,10 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             get(video::timelines::exports),
         )
         .route(
+            "/api/video/timelines/{id}/exports/{job}",
+            axum::routing::delete(video::timelines::cancel_export),
+        )
+        .route(
             "/api/video/timelines/{id}/exports/{job}/file",
             get(video::timelines::export_file),
         )
@@ -1781,6 +1785,10 @@ fn device_library() -> Router<Arc<App>> {
         .route(
             &format!("{AT}/video/timelines/{{id}}/exports"),
             get(video::timelines::exports),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/exports/{{job}}"),
+            axum::routing::delete(video::timelines::cancel_export),
         )
         .route(
             &format!("{AT}/video/timelines/{{id}}/exports/{{job}}/file"),

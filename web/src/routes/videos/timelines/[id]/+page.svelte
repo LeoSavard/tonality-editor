@@ -232,11 +232,13 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 				<span class="min-w-0 flex-1"></span>
 				<IconButton icon="history" label="History" onclick={() => (sheet = 'history')} />
 				{#if editor.exporting}
-					<button type="button" class="grid min-h-control w-[90px] place-items-center" aria-label="Exporting, {Math.round(editor.exportShare * 100)} percent" onclick={() => (sheet = 'exports')}>
+					<button type="button" class="grid min-h-control w-[54px] place-items-center" aria-label="Exporting, {Math.round(editor.exportShare * 100)} percent" onclick={() => (sheet = 'exports')}>
 						<span class="block h-1.5 w-full overflow-hidden rounded-full bg-raised" role="progressbar" aria-label="Exporting" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(editor.exportShare * 100)}>
 							<span class="block h-full bg-pick" style="width: {editor.exportShare * 100}%"></span>
 						</span>
 					</button>
+					<!-- Stops it at once: the server frees its GPU and throws the half-made film away. -->
+					<IconButton icon="close" label="Cancel the export" title="Cancel the export" onclick={() => editor.cancelExport()} />
 				{:else}
 					<Button disabled={editor.total <= 0 || !t.items.length} onclick={() => editor.exportFilm()}>Export</Button>
 				{/if}

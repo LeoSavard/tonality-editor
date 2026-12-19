@@ -63,9 +63,36 @@ pub(crate) struct Job {
     created: std::time::Instant,
     events: Mutex<Vec<JobEvent>>,
     notify: tokio::sync::Notify,
+    /// Cancelled by the person (a timeline's export, `DELETE …/exports/{job}`): whatever runs it stops.
+    cancelled: std::sync::atomic::AtomicBool,
+    stop: tokio::sync::Notify,
 }
 
 impl Job {
+    /// Cancel the job, if it hasn't finished: answers whether it was still running.
+    pub(crate) fn cancel(&self) -> bool {
+        if self.finished() {
+            return false;
+        }
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        // `notify_one` keeps its permit when no one waits yet, so a cancel is never missed.
+        self.stop.notify_one();
+        true
+    }
+
+    /// Whether the job was cancelled.
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Resolves once the job is cancelled: raced against the work, which is dropped then.
+    pub(crate) async fn stopped(&self) {
+        if !self.is_cancelled() {
+            self.stop.notified().await;
+        }
+    }
+
     pub(crate) fn push(&self, kind: &str, data: Value) {
         let mut ev = self.events.lock().unwrap();
         let id = ev.len() as u64 + 1;
@@ -152,6 +179,8 @@ impl Jobs {
             created: std::time::Instant::now(),
             events: Mutex::new(Vec::new()),
             notify: tokio::sync::Notify::new(),
+            cancelled: std::sync::atomic::AtomicBool::new(false),
+            stop: tokio::sync::Notify::new(),
         });
         self.by_id
             .lock()
@@ -633,6 +662,8 @@ mod tests {
                 created: std::time::Instant::now() - age,
                 events: Mutex::default(),
                 notify: Default::default(),
+                cancelled: Default::default(),
+                stop: Default::default(),
             });
             j.push(kind, json!({}));
             jobs.by_id.lock().unwrap().insert(id.into(), j);
@@ -743,6 +774,8 @@ mod tests {
             created: std::time::Instant::now(),
             events: Mutex::default(),
             notify: Default::default(),
+            cancelled: Default::default(),
+            stop: Default::default(),
         });
         app.jobs.by_id.lock().unwrap().insert("j1".into(), job);
         let as_ = |id: &str| crate::person::Person {

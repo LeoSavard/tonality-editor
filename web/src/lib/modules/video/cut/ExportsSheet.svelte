@@ -23,7 +23,7 @@ the server no longer has says so and offers nothing to play. -->
 		{/if}
 		<ul class="grid gap-2">
 			{#each editor.exports as x (x.id)}
-				<li class="rounded-card bg-raised p-2"><ExportLine export={x} dated /></li>
+				<li class="rounded-card bg-raised p-2"><ExportLine export={x} dated oncancel={(job) => editor.cancelExport(job)} /></li>
 			{/each}
 		</ul>
 	</div>

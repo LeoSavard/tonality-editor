@@ -32,6 +32,8 @@ const CHANGED: Record<string, string> = { name: 'the name', size: 'the frame', r
 const FIELDS: Record<string, string> = { in_s: 'in point', out_s: 'out point', at_s: 'place', key: 'clip', grade: 'grade', sound_apart: 'sound', lane: 'lane', opacity: 'opacity', transform: 'place in the frame', speed: 'speed', fade_in: 'fade in', fade_out: 'fade out', title: 'words' };
 /** The export's stages, in words. */
 const STAGES: Record<string, string> = { frames: 'Developing the frames', encode: 'Finishing the picture', sound: 'Making the sound', join: 'Putting them together' };
+/** What a cancelled export's job says (the server's `CANCELLED`). */
+const CANCELLED = 'Cancelled.';
 
 /** A clip's own edit changed from as it came: the sliders sign on its block. */
 function edited(e: ClipEdit | undefined): boolean {
@@ -169,7 +171,7 @@ export class Editor {
 	get exportLine(): string | null {
 		const p = this.progress;
 		if (this.exporting) return p?.kind === 'progress' ? `Exporting: ${(STAGES[p.stage] ?? p.stage).toLowerCase()}, ${Math.round(p.overall * 100)} %` : 'Exporting: waiting to start';
-		if (p?.kind === 'failed') return `Failed: ${p.message}`;
+		if (p?.kind === 'failed') return p.message === CANCELLED ? 'Export cancelled.' : `Failed: ${p.message}`;
 		return null;
 	}
 	/** Where the timeline stands, when nothing else is to be said: its length, frame and rate. */
@@ -796,6 +798,16 @@ export class Editor {
 		} catch (e) {
 			this.error = e instanceof Error ? e.message : String(e);
 		}
+	}
+	/** An export cancelled while it is made: this page's own, or one listed in History or Exports. */
+	async cancelExport(job = this.job?.id) {
+		if (!job) return;
+		try {
+			await tl.cancelExport(this.id, job);
+		} catch (e) {
+			this.error = e instanceof Error ? e.message : String(e);
+		}
+		this.loadExports();
 	}
 	/** The timeline's exports, as the server keeps them with its versions. */
 	async loadExports() {

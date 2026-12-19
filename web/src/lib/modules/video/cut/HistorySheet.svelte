@@ -119,7 +119,7 @@ exports are in the page's ⋯, Exports. -->
 					{@const after = later(v.id)}
 					<!-- The chosen version's actions: Open, Name or Rename, Delete later versions (the phone's). -->
 					<div class="mb-1 grid gap-2 rounded bg-raised p-2 text-xs" role="group" aria-label="This version">
-						{#each exportsOf(v.id) as x (x.id)}<ExportLine export={x} />{/each}
+						{#each exportsOf(v.id) as x (x.id)}<ExportLine export={x} oncancel={(job) => editor.cancelExport(job)} />{/each}
 						{#if naming?.id === v.id}
 							<form
 								class="flex items-center gap-2"

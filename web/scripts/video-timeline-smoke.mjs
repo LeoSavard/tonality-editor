@@ -226,6 +226,17 @@ try {
 	const overlayHistory = await (await fetch(`${base}/api/video/timelines/${t.id}/history`)).json();
 	check(overlayHistory.nodes.some((n) => n.summary === 'Overlay added'), 'History names it “Overlay added”');
 	await saveElsewhere(t.id, { overlays: [] });
+
+	// Export, then Cancel beside its progress: the server stops it and keeps it as cancelled; the page offers Export
+	// again. A film this short may finish first: then it is ready, and the server refuses to cancel it.
+	await page.getByRole('button', { name: 'Export', exact: true }).click();
+	const cancel = page.getByRole('button', { name: 'Cancel the export' });
+	const caught = await cancel.waitFor({ timeout: 5000 }).then(() => true, () => false);
+	if (caught) await cancel.click().catch(() => {});
+	await page.getByRole('button', { name: 'Export', exact: true }).waitFor({ timeout: 120000 });
+	const kept = (await (await fetch(`${base}/api/video/timelines/${t.id}/exports`)).json()).exports[0];
+	check(kept && (kept.state === 'cancelled' || kept.state === 'ready'), `an export cancelled from the page is kept as cancelled (or was done first): ${kept?.state}`);
+	if (kept.state === 'cancelled') check(!kept.download, 'and offers no film');
 	check(failures.length === 0, `no page errors${failures.length ? `: ${failures.join('; ')}` : ''}`);
 } finally {
 	await browser.close();

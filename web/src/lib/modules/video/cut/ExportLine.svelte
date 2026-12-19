@@ -1,20 +1,20 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 One export of a timeline, as History and Exports show it: "Exported · AV1 · 0:26" (with its frame and, in Exports,
-when), then Play and Download while the server has its film; "Exporting, 40 %" while it is made; why it failed; or
-that its film is gone, with nothing to play. -->
+when), then Play and Download while the server has its film; "Exporting, 40 %" while it is made, with Cancel; why it
+failed; that it was cancelled; or that its film is gone, with nothing to play. -->
 <script lang="ts">
 	import Button from '$lib/ui/kit/Button.svelte';
 	import type { Exported } from '../timeline';
 
-	let { export: x, dated = false }: { export: Exported; dated?: boolean } = $props();
+	let { export: x, dated = false, oncancel }: { export: Exported; dated?: boolean; oncancel?: (job: string) => void } = $props();
 	let playing = $state(false);
 
 	/** A length as minutes and seconds: "0:26". */
 	const length = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 	const codec = (c: string) => (c === 'hevc' ? 'HEVC' : c === 'av1' ? 'AV1' : c.toUpperCase());
 	const when = (ms: number) => new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-	const name = $derived(`${x.state === 'exporting' ? 'Exporting' : 'Exported'} · ${codec(x.codec)} · ${length(x.duration)}`);
+	const name = $derived(`${x.state === 'exporting' ? 'Exporting' : x.state === 'cancelled' ? 'Cancelled' : 'Exported'} · ${codec(x.codec)} · ${length(x.duration)}`);
 </script>
 
 <div class="grid gap-2" data-export={x.id}>
@@ -28,6 +28,9 @@ that its film is gone, with nothing to play. -->
 			</span>
 			{#if x.state === 'failed'}<span class="block text-xs text-danger">Failed: {x.message}</span>{/if}
 		</span>
+		{#if x.state === 'exporting' && oncancel}
+			<Button variant="quiet" onclick={() => oncancel(x.id)}>Cancel</Button>
+		{/if}
 		{#if x.state === 'ready' && x.download}
 			<Button variant="quiet" onclick={() => (playing = !playing)}>{playing ? 'Close' : 'Play'}</Button>
 			<a href="{x.download}?download=1" class="inline-flex min-h-control items-center rounded-control px-3 text-sm text-fg-2 hover:bg-panel">Download</a>
