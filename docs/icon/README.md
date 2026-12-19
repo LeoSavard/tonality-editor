@@ -12,5 +12,7 @@ The owner's materials for the server's and the app's icon (2026-12-19), with a f
 - `munsell_solid.blend`: the scene the script writes.
 - `munsell_solid.png`: the first render, 2048 × 2048.
 
-Not used by the app yet. The icon sizes the web (favicon, `apple-touch-icon`, the manifest) and the iPhone app need
-are made from it once the owner settles the design.
+- `make-web-icons.py`: the web's icons from the render (Pillow), into `web/static/icons/`: favicons (16, 32, 48 and
+  an `.ico`), the `apple-touch-icon` (180), the manifest's 192 and 512, and a maskable 512 with the solid inside the
+  middle 70 %. Run it again after a new render. The web uses them since 2026-12-19 (the owner); the iPhone app's
+  icon is the phone's to make from the same render.
