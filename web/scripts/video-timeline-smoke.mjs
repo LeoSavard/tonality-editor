@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Timelines (module `video-editor`, docs/VIDEO.md, "Timelines"): a timeline of two films made, refused where a cut
-// leaves its clip, a clip cut at the playhead on its page (the keys moving the playhead), Undo and Redo, History, Undo
+// leaves its clip, played through its cut on its page (no film sought as it plays, the first clip's speed left alone;
+// from its first frame when played again at once after a scrub), a clip cut at the playhead on its page (the keys
+// moving the playhead), Undo and Redo, History, Undo
 // after a reload stepping back along the versions, clips imported from the server through the waiting area (opening
 // where it was last left), trimmed from one version by two devices at once (different
 // clips put together, the same cut a clash), exported at its frame and rate and fetched by ranges; then the
@@ -96,6 +98,29 @@ try {
 	const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
 	const failures = [];
 	page.on('pageerror', (e) => failures.push(e.message));
+	// What the player does to its films as they play: each one sought while it plays, the speed of the first one on
+	// screen set, and the frames shown (a film sought or its speed changed as it plays stutters: the owner's report of
+	// choppy playing).
+	await page.addInitScript(() => {
+		const told = (window.__films = { sought: [], speeds: 0, frames: 0, first: null, times: [] });
+		const proto = HTMLMediaElement.prototype;
+		const time = Object.getOwnPropertyDescriptor(proto, 'currentTime');
+		Object.defineProperty(proto, 'currentTime', { get() { return time.get.call(this); }, set(v) { if (!this.paused) told.sought.push([+time.get.call(this).toFixed(3), +v.toFixed(3)]); time.set.call(this, v); } });
+		const rate = Object.getOwnPropertyDescriptor(proto, 'playbackRate');
+		Object.defineProperty(proto, 'playbackRate', { get() { return rate.get.call(this); }, set(v) { if (!this.paused && this === told.first) told.speeds++; rate.set.call(this, v); } });
+		const watch = (v) => {
+			const shown = (_, frame) => {
+				if (!v.paused) {
+					told.frames++;
+					told.first ??= v;
+					if (told.times.length < 4) told.times.push(+frame.mediaTime.toFixed(3));
+				}
+				v.requestVideoFrameCallback(shown);
+			};
+			v.requestVideoFrameCallback(shown);
+		};
+		new MutationObserver(() => document.querySelectorAll('video').forEach((v) => { if (!v.__watched) { v.__watched = true; watch(v); } })).observe(document, { childList: true, subtree: true });
+	});
 	await page.goto(`${base}/videos`, { waitUntil: 'networkidle' });
 	check(await page.getByRole('heading', { name: 'Timelines' }).isVisible(), 'Videos shows Timelines');
 	await page.locator(`a[href="/videos/timelines/${t.id}"]`).click();
@@ -105,6 +130,35 @@ try {
 	const clockReads = (text) => page.waitForFunction((text) => [...document.querySelectorAll('[aria-label^="Playhead at"]')].some((e) => e.textContent.includes(text)), text, { timeout: 15000 });
 	await clockReads('/ 0:02.00');
 	check(await page.getByRole('heading', { name: 'Smoke cut' }).isVisible(), 'its page opens on the timeline, two seconds long');
+	// Played through its cut, once both previews are made: no film is sought as it plays (the one on screen leads the
+	// clock, and the clock keeps to it), and the first clip's speed is left alone. Then back to the start, by the keys.
+	await page.waitForFunction(() => document.querySelectorAll('video').length >= 2 && [...document.querySelectorAll('video')].every((v) => v.readyState >= 2), null, { timeout: 120000 });
+	const watchFilms = () => page.evaluate(() => Object.assign(window.__films, { sought: [], speeds: 0, frames: 0, first: null, times: [] }));
+	const filmsTold = () => page.evaluate(() => ({ sought: window.__films.sought, speeds: window.__films.speeds, frames: window.__films.frames, times: window.__films.times }));
+	await watchFilms();
+	await play.click();
+	await clockReads('0:02.00 /');
+	await play.waitFor({ timeout: 15000 });
+	const films = await filmsTold();
+	check(films.frames >= 20, `the timeline plays to its end (${films.frames} frames shown)`);
+	check(films.sought.length === 0, `no film is sought as it plays${films.sought.length ? `: ${JSON.stringify(films.sought)}` : ''}`);
+	check(films.speeds === 0, `and the first clip's speed is left alone as it plays (set ${films.speeds} times)`);
+	for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowLeft');
+	await clockReads('0:00.00 /');
+	// Play, back to the start by the keys as it plays, and Play again at once, the scrub's seek still under way: it
+	// plays from the first clip's first frame (its cut starts half a second in), not from where the film was.
+	await play.click();
+	await wait(800);
+	await page.keyboard.press('Shift+ArrowLeft');
+	await watchFilms();
+	await page.keyboard.press(' ');
+	await wait(700);
+	await page.keyboard.press(' ');
+	const again = await filmsTold();
+	check(again.times.length > 0 && again.times.every((m) => m >= 0.45 && m < 0.75), `played again at once after a scrub, it starts from the first frame (films' times ${JSON.stringify(again.times)})`);
+	check(again.sought.length === 0, `with no film sought as it plays${again.sought.length ? `: ${JSON.stringify(again.sought)}` : ''}`);
+	for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+ArrowLeft');
+	await clockReads('0:00.00 /');
 	const items = async () => (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.items;
 	/** Waits for the kept storyline to have `n` items. */
 	const keptCount = async (n) => {
