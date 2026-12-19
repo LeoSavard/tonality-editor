@@ -210,6 +210,9 @@ export class Player {
 		this.waiting = false;
 		cancelAnimationFrame(this.raf);
 		for (const slot of this.slots.values()) slot.el.pause();
+		// Every clip at its own frame for where the playhead stopped: one the clock had moved away from (a scrub while
+		// playing) is not left where it was.
+		this.settle();
 	}
 
 	/** While paused: the timeline shown at `time`, every clip at its own frame there. While playing: the clock moved. */
@@ -404,15 +407,17 @@ export class Player {
 		// Starting, or started ahead of its first frame's time: it runs as it is.
 		if (this.starting || raw < 0) return;
 		if (el.seeking) return;
-		if (leading) {
-			this.rate(slot, track.speed);
-			return;
-		}
-		// How far it has strayed, in the timeline's seconds: nudged back, or sought where far.
+		// How far it has strayed, in the timeline's seconds: sought where far (the playhead moved by a scrub, the one
+		// the clock follows too: left alone, it played on from where it was, so the clip's first frame showed later at
+		// each play; the owner's report), else nudged back.
 		const drift = (el.currentTime - want) / track.speed;
 		if (Math.abs(drift) > SEEK) {
 			el.currentTime = want;
 			if (this.measured) this.measured.seeks++;
+			return;
+		}
+		if (leading) {
+			this.rate(slot, track.speed);
 			return;
 		}
 		this.rate(slot, Math.abs(drift) > NUDGE ? track.speed * (1 - Math.min(Math.max(drift * GAIN, -MOST), MOST)) : track.speed);
