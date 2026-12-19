@@ -133,6 +133,19 @@ try {
 	const twins = presets.filter((p) => p.name === 'Smoke bright');
 	for (const p of twins) if (!made.includes(p.id)) made.push(p.id);
 	check(twins.length === 2 && twins[1].edit.exposure.ev === 0.8, 'and Import reads it back as a preset');
+
+	// Remove from Recent (the owner, 2026-12-19): C chosen, the button asks for a second tap, then C is off Recent;
+	// its file and edit stay.
+	await page.goto(`${base}${photosPage}`, { waitUntil: 'networkidle' });
+	await page.getByRole('button', { name: 'Select' }).first().click();
+	await page.locator(`a[href="/edit/${c}"], a[href^="/edit/${c}?"]`).first().click();
+	const remove = page.getByRole('button', { name: 'Remove from Recent' });
+	await remove.click();
+	await page.getByRole('button', { name: 'Remove 1? Tap again' }).click();
+	await page.locator(`a[href="/edit/${c}"], a[href^="/edit/${c}?"]`).first().waitFor({ state: 'detached', timeout: 10000 });
+	const recentNow = await (await page.request.get(`${base}/api/recent`)).json();
+	check(!recentNow.some((r) => r.assetKey === c) && recentNow.some((r) => r.assetKey === b), 'Remove from Recent takes the photo off Recent after a second tap, the others stay');
+	check((await edit(c)).exposure?.ev === 0.8, 'and its edit is untouched');
 	console.log(steps.map((s) => `ok  ${s}`).join('\n'));
 } finally {
 	for (const id of made) await page.request.delete(`${base}/api/presets/${id}`).catch(() => {});
