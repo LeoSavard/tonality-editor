@@ -903,6 +903,9 @@ enum Source<'r> {
     Picture(&'r Path),
 }
 
+/// What an export given up says: the api cancelled it.
+pub const CANCELLED: &str = "cancelled";
+
 /// A timeline exported into the outbox.
 pub fn export(
     kit: &Kit,
@@ -955,14 +958,19 @@ pub fn export(
             overall: overall as f32,
         });
     };
-    // Every twelfth frame written, how far the frames are.
-    let tick = |written: u64| {
+    // Every twelfth frame written, how far the frames are; and the export given up once no one follows it any more
+    // (the api cancelled it: its connection closed), so the GPU and ffmpeg are freed at once.
+    let tick = |written: u64| -> Result<()> {
+        if tx.is_closed() {
+            bail!("{CANCELLED}");
+        }
         if written.is_multiple_of(12) {
             stage(
                 "frames",
                 (0.01 + 0.9 * written as f64 / total as f64).min(0.91),
             );
         }
+        Ok(())
     };
     let frame = [t.width, t.height];
     let fps = (t.fps_num, t.fps_den);
@@ -1004,7 +1012,7 @@ pub fn export(
                         shows(n),
                     )?;
                     writer.write(&overlays.over(kit, at, under)?)?;
-                    tick(writer.frames);
+                    tick(writer.frames)?;
                 }
                 continue;
             }
@@ -1077,7 +1085,7 @@ pub fn export(
             writer.write(&boxed)?;
             last = Some(boxed);
             written += 1;
-            tick(writer.frames);
+            tick(writer.frames)?;
         }
         reader.stop();
         // A clip a frame or two short of its cut at this rate: its last frame held, so the sound stays with it.
@@ -1116,9 +1124,12 @@ pub fn export(
         let n = writer.frames;
         let under = overlays.under(kit, n)?;
         writer.write(&overlays.over(kit, n, under)?)?;
-        tick(writer.frames);
+        tick(writer.frames)?;
     }
     overlays.close();
+    if tx.is_closed() {
+        bail!("{CANCELLED}");
+    }
     stage("encode", 0.92);
     writer.finish()?;
     stage("sound", 0.95);
@@ -1288,9 +1299,20 @@ pub async fn export_handler(
     tokio::spawn(async move {
         // The GPU is shared with photos: one export at a time.
         let _slot = w2.export_slot.acquire().await;
+        // Given up while it waited for its turn: nothing to make.
+        if tx.is_closed() {
+            return;
+        }
         let outbox: PathBuf = w2.cache.join("outbox");
+        let job_dir = outbox.join(&req.job_id);
         let tx2 = tx.clone();
         let result = tokio::task::spawn_blocking(move || export(&kit, &req, &outbox, &tx2)).await;
+        // Given up midway: its half-made film goes now, not with the outbox's daily sweep.
+        if tx.is_closed() && !matches!(result, Ok(Ok(_))) {
+            let _ = std::fs::remove_dir_all(&job_dir);
+            tracing::info!("timeline export cancelled");
+            return;
+        }
         let last = match result {
             Ok(Ok(done)) => done,
             Ok(Err(e)) => Progress::Failed {

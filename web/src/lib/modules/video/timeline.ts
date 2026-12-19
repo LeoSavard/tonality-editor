@@ -126,7 +126,7 @@ export type Exported = {
 	fps: number;
 	duration: number;
 	file: string;
-	state: 'exporting' | 'ready' | 'failed' | 'gone';
+	state: 'exporting' | 'ready' | 'failed' | 'cancelled' | 'gone';
 	download?: string;
 	bytes?: number;
 	progress?: number;
@@ -136,6 +136,15 @@ export type Exported = {
 /** The timeline's exports, the newest first, as every device sees them. */
 export async function exportsOf(id: string): Promise<Exported[]> {
 	return (await (await api(`/api/video/timelines/${id}/exports`)).json()).exports;
+}
+
+/** An export cancelled while it is being made: the server stops it and throws its half-made film away. Answers
+ *  false where it had already finished. */
+export async function cancelExport(id: string, job: string): Promise<boolean> {
+	const r = await fetch(`/api/video/timelines/${id}/exports/${job}`, { method: 'DELETE' });
+	if (r.status === 409) return false;
+	if (!r.ok) throw new Error((await r.text()) || `Couldn't cancel the export (${r.status}).`);
+	return true;
 }
 
 /** What a browser's import became (`tonality_api::footage::import`): a clip or a picture of this server, by its key. */

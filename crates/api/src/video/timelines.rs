@@ -660,6 +660,9 @@ async fn keep_export(app: &App, id: &str, e: Export) -> anyhow::Result<()> {
 async fn export_state(app: &App, e: &Export) -> serde_json::Value {
     if let Some(job) = crate::export::job_for(app, &e.id) {
         match job.last_event() {
+            Some((kind, data)) if kind == "failed" && data["cancelled"] == true => {
+                return json!({ "state": "cancelled" });
+            }
             Some((kind, data)) if kind == "failed" => {
                 return json!({ "state": "failed", "message": data["message"] });
             }
@@ -709,8 +712,8 @@ fn outbox_path(e: &Export) -> String {
 /// `GET /api/video/timelines/{id}/exports`: the timeline's exports, the newest first, as every device sees them:
 /// `{ exports: [{ id, node, created, codec, width, height, fps, duration, file, state, download?, bytes?, progress?,
 /// message? }] }`. `node` is the version it was made from; `state` is `exporting` (with `progress`, 0 to 1), `ready`
-/// (with `download`, the film by ranges, and `bytes` while the server remembers them), `failed` (with `message`) or
-/// `gone` (the worker's outbox no longer has it). `download` is under the path asked, so a device in library mode is
+/// (with `download`, the film by ranges, and `bytes` while the server remembers them), `failed` (with `message`),
+/// `cancelled` (`DELETE …/exports/{job}`) or `gone` (the worker's outbox no longer has it). `download` is under the path asked, so a device in library mode is
 /// given its own.
 pub async fn exports(
     State(app): State<Arc<App>>,
@@ -739,6 +742,35 @@ pub async fn exports(
         out.push(x);
     }
     Json(json!({ "exports": out })).into_response()
+}
+
+/// `DELETE /api/video/timelines/{id}/exports/{job}`: an export cancelled while it is being made (or waiting its turn):
+/// the worker stops and its half-made film goes; the export stays in the list as `cancelled`. `204`; `409` once it
+/// has finished (made, failed or cancelled before); `404` for an export this timeline hasn't, or one this server
+/// no longer runs (made before a restart).
+pub async fn cancel_export(
+    State(app): State<Arc<App>>,
+    Path((id, job)): Path<(String, String)>,
+) -> Response {
+    let Some(t) = kept(&app).await.remove(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !versions_of(&app, &t)
+        .await
+        .exports
+        .iter()
+        .any(|e| e.id == job)
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Some(running) = crate::export::job_for(&app, &job) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if running.cancel() {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        (StatusCode::CONFLICT, "This export has already finished.").into_response()
+    }
 }
 
 #[derive(Deserialize)]
@@ -852,7 +884,11 @@ pub(crate) fn start(
     let download = format!("{files}/{}/file", job.id);
     let (app2, job2) = (app.clone(), job.clone());
     crate::person::spawn(async move {
-        let outcome = export_in(&app2, &job2, body, &download, 0.0).await;
+        // Raced against a cancel: dropping the export closes its connection to the worker, which stops it there.
+        let outcome = tokio::select! {
+            r = export_in(&app2, &job2, body, &download, 0.0) => r,
+            _ = job2.stopped() => return cancelled(&job2),
+        };
         if let Err(e) = outcome {
             fail(&job2, &format!("{e:#}"), true);
         }
@@ -1055,6 +1091,18 @@ async fn export_in(
         }),
     );
     Ok(())
+}
+
+/// What a cancelled export says.
+pub(crate) const CANCELLED: &str = "Cancelled.";
+
+/// `job` cancelled by the person: its last event, `failed` marked `cancelled`.
+pub(crate) fn cancelled(job: &crate::export::Job) {
+    tracing::info!("timeline export {}: cancelled", job.id);
+    job.push(
+        "failed",
+        json!({ "message": CANCELLED, "cancelled": true, "retryable": true }),
+    );
 }
 
 /// `job` failed, saying why; `retryable` where asking again may answer otherwise.
@@ -1852,6 +1900,96 @@ mod version_tests {
         );
         assert_eq!(clash["conflict"]["settings"][0]["theirs"], 0.5);
         assert_eq!(clash["conflict"]["settings"][0]["yours"], 0.25);
+    }
+
+    /// An export being made is cancelled by its timeline's route: the job stops, the export stays in the list as
+    /// cancelled, a second cancel is refused as finished, and an export this timeline hasn't is not found.
+    #[tokio::test]
+    async fn an_export_is_cancelled_while_it_is_made() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        // No worker answers: an export being made reads its state from its job alone.
+        config.server.worker_url = "http://127.0.0.1:9".into();
+        let app = App::new(config).unwrap();
+        let r = Router::new()
+            .route("/t", post(create))
+            .route("/t/{id}/exports", get(exports))
+            .route(
+                "/t/{id}/exports/{job}",
+                axum::routing::delete(cancel_export),
+            )
+            .with_state(app.clone());
+        let (_, _, t) = call(&r, "POST", "/t", None, Some(json!({ "name": "Trip" }))).await;
+        let id = t["id"].as_str().unwrap().to_string();
+        let head = versions_of(&app, &kept(&app).await.remove(&id).unwrap())
+            .await
+            .head;
+        // A job as `start` runs it: the work raced against a cancel.
+        let job = app.jobs.start();
+        job.push("progress", json!({ "overall": 0.3 }));
+        let running = job.clone();
+        let work = tokio::spawn(async move {
+            tokio::select! {
+                _ = std::future::pending::<()>() => {}
+                _ = running.stopped() => cancelled(&running),
+            }
+        });
+        keep_export(
+            &app,
+            &id,
+            Export {
+                id: job.id.clone(),
+                node: head,
+                created: now_ms(),
+                codec: "av1".into(),
+                width: 1920,
+                height: 1080,
+                fps: 30.0,
+                duration: 4.0,
+                file: "Trip.mp4".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let (_, _, list) = call(&r, "GET", &format!("/t/{id}/exports"), None, None).await;
+        assert_eq!(list["exports"][0]["state"], "exporting");
+
+        let (s, _, _) = call(
+            &r,
+            "DELETE",
+            &format!("/t/{id}/exports/{}", job.id),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        tokio::time::timeout(std::time::Duration::from_secs(5), work)
+            .await
+            .unwrap()
+            .unwrap();
+        let (_, _, list) = call(&r, "GET", &format!("/t/{id}/exports"), None, None).await;
+        assert_eq!(list["exports"][0]["state"], "cancelled");
+        assert!(list["exports"][0].get("download").is_none());
+
+        let (s, _, _) = call(
+            &r,
+            "DELETE",
+            &format!("/t/{id}/exports/{}", job.id),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::CONFLICT, "already finished");
+        let (s, _, _) = call(
+            &r,
+            "DELETE",
+            &format!("/t/{id}/exports/{}", "f".repeat(32)),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
     }
 
     /// A timeline's exports are kept with its versions: listed newest first, on the version each was made from, by

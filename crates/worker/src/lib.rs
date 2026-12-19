@@ -3974,6 +3974,19 @@ mod tests {
         clips: &[&(std::path::PathBuf, tonality_video::media::Clip)],
         pictures: &[(&str, &std::path::Path)],
     ) -> std::path::PathBuf {
+        let req = request_of(t, clips, pictures);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        timeline::export(kit, &req, outbox, &tx).unwrap();
+        outbox.join("0123456789abcdef0123456789abcdef/whole.mp4")
+    }
+
+    /// What the api sends the worker to export `t`, each clip and picture from those given, every edit the default.
+    #[cfg(feature = "video-editor")]
+    fn request_of(
+        t: tonality_video::timeline::Timeline,
+        clips: &[&(std::path::PathBuf, tonality_video::media::Clip)],
+        pictures: &[(&str, &std::path::Path)],
+    ) -> timeline::TimelineRequest {
         use serde_json::json;
         use tonality_video::edit::ClipEdit;
         let clip = |key: &str| *clips.iter().find(|c| c.1.key == key).unwrap();
@@ -4000,7 +4013,7 @@ mod tests {
                 serde_json::from_value::<timeline::OverlayRequest>(sent).unwrap()
             })
             .collect();
-        let req = timeline::TimelineRequest {
+        timeline::TimelineRequest {
             job_id: "0123456789abcdef0123456789abcdef".into(),
             file_name: "whole.mp4".into(),
             codec: Default::default(),
@@ -4040,10 +4053,45 @@ mod tests {
                 .collect(),
             timeline: t,
             overlays,
+        }
+    }
+
+    /// An export no one follows any more (the api cancelled it, closing its connection) stops at its next frames
+    /// rather than running to the end: the GPU and ffmpeg freed at once.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn an_export_given_up_stops() {
+        use serde_json::json;
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let red = hlg_clip(
+            tmp.path(),
+            "red.mp4",
+            "color=c=red:s=320x180:r=24:d=3",
+            false,
+        );
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
         };
-        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-        timeline::export(kit, &req, outbox, &tx).unwrap();
-        outbox.join("0123456789abcdef0123456789abcdef/whole.mp4")
+        let t = timeline_of(
+            json!([{ "key": red.1.key, "in_s": 0, "out_s": 3 }]),
+            json!([]),
+        );
+        let req = request_of(t, &[&red], &[]);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        drop(rx);
+        let outbox = tmp.path().join("outbox");
+        let err = timeline::export(&kit, &req, &outbox, &tx).unwrap_err();
+        assert_eq!(format!("{err:#}"), timeline::CANCELLED);
+        assert!(
+            !outbox
+                .join("0123456789abcdef0123456789abcdef/whole.mp4")
+                .exists()
+        );
     }
 
     /// A timeline of 256 × 144 at 24 fps, its storyline `items` and its `overlays` as the phone writes them.

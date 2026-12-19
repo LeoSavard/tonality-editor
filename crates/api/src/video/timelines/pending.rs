@@ -142,7 +142,7 @@ pub(crate) fn start(
     let download = format!("{files}/{}/file", job.id);
     let (app2, job2, files) = (app.clone(), job.clone(), files.to_string());
     crate::person::spawn(async move {
-        let outcome = async {
+        let work = async {
             let (films, from) = developed(&app2, &job2, &pending, &files)
                 .await
                 .map_err(|why| (why, true))?;
@@ -165,8 +165,12 @@ pub(crate) fn start(
             super::export_in(&app2, &job2, body, &download, from)
                 .await
                 .map_err(|e| (format!("{e:#}"), true))
-        }
-        .await;
+        };
+        // Raced against a cancel, the develop or the export dropped wherever it stands.
+        let outcome = tokio::select! {
+            r = work => r,
+            _ = job2.stopped() => return super::cancelled(&job2),
+        };
         if let Err((why, retryable)) = outcome {
             super::fail(&job2, &why, retryable);
         }
