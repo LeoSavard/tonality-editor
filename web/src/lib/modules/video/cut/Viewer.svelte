@@ -80,7 +80,16 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	};
 	player.onended = () => onended?.();
 	untrack(() => onplayer?.(player));
-	onDestroy(() => player.destroy());
+	// Any tap or key on the page lets the browser start sound again (Safari refuses it to a clip the clock starts):
+	// films it muted are heard again at once.
+	const unhush = () => player.unhush();
+	window.addEventListener('pointerdown', unhush, true);
+	window.addEventListener('keydown', unhush, true);
+	onDestroy(() => {
+		window.removeEventListener('pointerdown', unhush, true);
+		window.removeEventListener('keydown', unhush, true);
+		player.destroy();
+	});
 
 	const now = $derived(going ? player.now : still);
 	const ready = (key: string) => previews[key]?.state === 'ready';
