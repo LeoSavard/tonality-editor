@@ -6,7 +6,7 @@
 // own test runner: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipTime, covering, covers, cue, fadesWithin, frameTime, itemFrames, layers, level, near, showing, shows, sounds, titleLook, totalFrames, totalSeconds } from '../src/lib/modules/video/cut/compose.ts';
+import { clipTime, covering, covers, cue, fadesWithin, follow, frameTime, itemFrames, layers, level, near, showing, shows, sounds, titleLook, totalFrames, totalSeconds } from '../src/lib/modules/video/cut/compose.ts';
 import { boxCss, caught, cornerScaled, corners, cropDragged, inverted, isIdentity, kept, keptRect, matrix, apply, moved, reading, scaled, turned, whole } from '../src/lib/modules/video/cut/transform.ts';
 
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -169,6 +169,27 @@ test('a player keeps ready what is near, and runs a clip up to its cut', () => {
 	assert.deepEqual(cue(l, 10.5), { at: 3, early: false });
 	// Cut at its very start: nothing to run up through.
 	assert.deepEqual(cue({ start: 10, inS: 0, outS: 6, speed: 1 }, 9.75), { at: 0, early: true });
+});
+
+test('a player’s clock keeps to the picture of the clip on screen', () => {
+	const [frame, far] = [1 / 30, 0.3];
+	// The picture a little ahead, turning over: taken as it is within a frame, else eased to, a fifth of the way.
+	assert.equal(follow(1, 1.016, 1.03, frame, true, far), 1.03);
+	assert.ok(close(follow(1, 1.016, 1.116, frame, true, far), 1.036));
+	// Ahead but not turning over (paused, seeking, stalled): the clock is not drawn on by where the film stands.
+	assert.equal(follow(1, 1.016, 1.116, frame, false, far), 1.016);
+	// The picture behind by less than a frame (a frame holds until the next): the clock runs on.
+	assert.equal(follow(1, 1.016, 1.0, frame, true, far), 1.016);
+	// A film that stalls: the clock stands a frame past it, however long (it is not left behind, to be sought).
+	let clock = 1;
+	for (let i = 1; i <= 120; i++) clock = follow(clock, clock + 1 / 60, 1.0, frame, false, far);
+	assert.ok(close(clock, 1 + frame), `the clock stood at ${clock}`);
+	// And goes on with it, never back.
+	assert.ok(close(follow(clock, clock + 1 / 60, 1.005, frame, true, far), 1.005 + frame));
+	assert.equal(follow(1.2, 1.216, 1.0, frame, true, far), 1.2, 'never back');
+	// Far apart, either way: the playhead was moved, and the clip is sought instead.
+	assert.equal(follow(1, 1.016, 1.4, frame, true, far), null);
+	assert.equal(follow(5, 5.016, 4.7, frame, false, far), null);
 });
 
 test('a title’s look is a share of the frame, as the export draws it', () => {
