@@ -89,7 +89,8 @@ All of the following was written for this project; none of it was copied from an
 
 - **The design and the documents**: the develop pipeline, its order and its controls
   ([docs/DESIGN.md](docs/DESIGN.md)), and everything else in `docs/`, including the research notes, the style
-  guide, the banner and the icons.
+  guide, the banner and the icons, with the icon's Munsell solid (`docs/icon/`: its Blender script, scene and first
+  render).
 - **The program**: the binary (`crates/tonality`), the web server (`crates/api`), the renderer and exporter
   (`crates/worker`, `crates/engine`).
 - **RAW reading**: `crates/raw`, the layer over LibRaw, with lens corrections built from lensfun's published models

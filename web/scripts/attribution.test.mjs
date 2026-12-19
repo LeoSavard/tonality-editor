@@ -16,7 +16,8 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const EXEMPT = [
 	/^third_party\//,
 	/^testdata\//,
-	/\.(icc|wasm|lock|webmanifest)$/,
+	/\.(icc|wasm|lock|webmanifest|ttf)$/,
+	/^docs\/icon\/.*\.(png|blend)$/,
 	/^LICENSE$/,
 	/^assets\/icc\/LICENSE$/,
 	/^web\/package-lock\.json$/,
