@@ -28,7 +28,7 @@ VALUES = range(1, 10)                      # Munsell values 1..9 (N1..N9)
 CHROMA_STEP = 2
 CHROMA_MAX = 40                            # search limit; the gamut stops far below
 
-H = 1.55                                   # height of one value step
+H = 1.75                                   # height of one value step
 K = 0.42                                   # radius per chroma unit
 CYL_RADIUS = 0.9                           # neutral cylinder radius
 GAP = 0.02                                 # gap between blocks
@@ -38,14 +38,14 @@ SEGMENTS_PER_HUE = 12                      # arc segments per 9 deg hue sector (
 SKIN_HUES = ["10R", "2.5YR", "5YR", "7.5YR", "10YR"]
 SKIN_VALUES = (2, 9)                       # inclusive
 SKIN_CHROMA_MAX = 6
-SKIN_OPAQUE = False                        # False: the wedge uses the same alpha as the rest
+SKIN_OPAQUE = True                         # False: the wedge uses the same alpha as the rest
 NEUTRAL_OPAQUE = True                      # neutral cylinder fully opaque
 
 # Transparency of everything else.
 # "uniform": every non-skin, non-neutral block gets UNIFORM_ALPHA (see all around the cylinder).
 # "depth":   alpha = A0 + A1 * t**GAMMA_T, with occluders of the wedge/cylinder cleared,
 # t = 1 nearest the camera, 0 farthest (by block centroid depth)
-ALPHA_MODE = "uniform"
+ALPHA_MODE = "depth"
 UNIFORM_ALPHA = 0.15
 ALPHA_FLOOR = 0.03
 ALPHA_RANGE = 0.42
@@ -64,7 +64,7 @@ FRAME_FILL = 0.90                          # solid fills this fraction of the fr
 # (tops when looking down, bottoms when looking up) stay at 1.0 = exact colour.
 SHADE_CAP = 1.0
 SHADE_OTHER_CAP = 0.55
-GLOW_BOOST = 1.2                           # extra glow on shaded faces only (clamped to 1.0 so the
+GLOW_BOOST = 1.0                           # extra glow on shaded faces only (clamped to 1.0 so the
                                            # camera-facing faces keep the exact colour)
 SHADE_SIDE_MIN = 0.70
 SHADE_SIDE_MAX = 0.90
