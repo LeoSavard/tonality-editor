@@ -99,6 +99,9 @@ library's choice: scan it (every film read in the background) or not (a folder's
 		}
 	}
 
+	/** Timelines whose first clip has no poster here (not on this server yet). */
+	let noPoster = $state<Record<string, boolean>>({});
+
 	/** A take's name: its last two folders (the day's, then the take's). */
 	const takeName = (t: Take) => t.path.split('/').slice(-2).join(' · ');
 	const busy = (t: Take) => t.developing || (!!developing[t.path] && (!developing[t.path].event || developing[t.path].event?.kind === 'progress'));
@@ -117,19 +120,20 @@ library's choice: scan it (every film read in the background) or not (a folder's
 		<h2 class="mt-6 mb-1 text-sm font-medium text-fg-2">Takes from the phone <Info term="take" label="a take" /></h2>
 		<p class="mb-3 max-w-prose text-xs text-muted">Each take's mosaic develops into an HDR film, graded like any clip. <Info term="develop-take" label="Develop" /></p>
 		<div class="-mt-1 mb-4"><CodecChoice bind:value={codec} /></div>
-		<ul class="grid gap-3 xl:grid-cols-2">
+		<ul class="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-2">
 			{#each takes as t (t.path)}
 				{@const d = developing[t.path]}
-				<li class="rounded-card bg-panel p-4">
-					<div class="flex flex-wrap items-baseline justify-between gap-x-3">
-						<span class="truncate text-sm">{takeName(t)}</span>
+				<li class="min-w-0 rounded-card bg-panel p-4">
+					<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
+						<!-- A long take name is cut short, never wider than the card (it scrolled the page sideways on a phone). -->
+						<span class="flex max-w-full min-w-0 text-sm" title={takeName(t)}><span class="min-w-0 truncate">{t.path.split('/').slice(-2, -1)[0]}</span><span class="shrink-0 whitespace-pre"> · {t.path.split('/').slice(-1)[0]}</span></span>
 						<span class="text-xs text-muted tabular-nums">{t.sensor[0]} × {t.sensor[1]} · {t.fps} fps · {mb(t.movieBytes)}</span>
 					</div>
 					{#if t.films.length}
 						<div class="mt-2 flex flex-wrap gap-2">
 							{#each t.films as f (f.file)}
 								{#if f.key}
-									<a href="/videos/{f.key}" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg hover:bg-panel">{f.file}{#if f.inImmich}<span class="ml-1 text-xs text-muted">· in Immich</span>{/if}</a>
+									<a href="/videos/{f.key}" class="inline-flex min-h-control max-w-full min-w-0 items-center truncate rounded-control border border-line bg-raised px-3 text-sm text-fg hover:bg-panel">{f.file}{#if f.inImmich}<span class="ml-1 text-xs text-muted">· in Immich</span>{/if}</a>
 								{:else}
 									<span class="inline-flex min-h-control items-center px-1 text-sm text-fg-2">{f.file}</span>
 								{/if}
@@ -153,7 +157,7 @@ library's choice: scan it (every film read in the background) or not (a folder's
 					{:else if d?.event?.kind === 'failed'}
 						<p class="mt-3 text-sm text-danger" role="alert">{d.event.message}</p>
 					{:else if d?.event?.kind === 'done'}
-						<p class="mt-3 text-xs text-muted tabular-nums">{d.event.file} · {d.event.width} × {d.event.height} · {mb(d.event.bytes)}{d.event.inImmich ? ' · sent to your Immich' : ''}</p>
+						<p class="mt-3 truncate text-xs text-muted tabular-nums">{d.event.file} · {d.event.width} × {d.event.height} · {mb(d.event.bytes)}{d.event.inImmich ? ' · sent to your Immich' : ''}</p>
 					{/if}
 				</li>
 			{/each}
@@ -166,12 +170,13 @@ library's choice: scan it (every film read in the background) or not (a folder's
 			<Button class="ml-auto" variant="primary" onclick={newTimeline}>New timeline</Button>
 		</div>
 		{#if lines.length}
-			<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+			<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 [&>li]:min-w-0">
 				{#each lines as t (t.id)}
 					<li>
 						<a href="/videos/timelines/{t.id}" class="block overflow-hidden rounded-card bg-panel hover:bg-raised">
-							{#if t.first}
-								<img src="/api/video/clips/{t.first}/poster?longEdge=480" alt="" class="aspect-video w-full rounded-photo bg-raised object-cover" loading="lazy" />
+							{#if t.first && !noPoster[t.id]}
+								<!-- Its first clip may be one this server hasn't yet (still on the phone): no poster, the plain block. -->
+								<img src="/api/video/clips/{t.first}/poster?longEdge=480" alt="" class="aspect-video w-full rounded-photo bg-raised object-cover" loading="lazy" onerror={() => (noPoster = { ...noPoster, [t.id]: true })} />
 							{:else}
 								<span class="block aspect-video w-full rounded-photo bg-raised"></span>
 							{/if}
