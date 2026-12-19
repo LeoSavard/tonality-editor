@@ -388,6 +388,7 @@ const VOLATILE: &[&str] = &[
     "left",
     // What a build has: its version and modules, which differ between the builds the tests run in.
     "version",
+    "revision",
     "modules",
     "freeGb",
     "available",

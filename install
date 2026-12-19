@@ -976,6 +976,8 @@ for id in "${sw_ids[@]}"; do
 done
 version="$(awk -F'"' '/^\[workspace.package\]/ { p = 1 } p && /^version = / { print $2; exit }' "$here/Cargo.toml")"
 revision="$(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+# Changes not committed yet: said in the build's name, so Settings never names a commit the build isn't.
+[[ "$revision" != unknown ]] && ! git -C "$here" diff --quiet HEAD -- 2>/dev/null && revision="$revision-modified"
 hash="$(printf '%s\n' "${build_args[@]}" "$prores_raw_commit" | sha256sum | cut -c1-10)"
 tag="tonality:${version:-dev}-$hash"
 S[seen]="$(every_id)"
