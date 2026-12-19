@@ -48,7 +48,11 @@ grant, behind the token as everything under the prefix.
 | POST | `/api/device/library/folders/{root}/open` `{ path }` | `/api/folders/{root}/open`: `{ key }`, and the photo joins Recent |
 | GET | `/api/device/library/folders/{root}/thumb?path=&longEdge=` | `/api/folders/{root}/thumb`: a photo found by browsing as a tile (at most 256), without opening it |
 | GET | `/api/device/library/recent` | `/api/recent` |
-| GET | `/api/device/library/assets/{key}/meta` | `/api/assets/{key}/meta` |
+| GET | `/api/device/library/assets/{key}/meta` | `/api/assets/{key}/meta`, with `render`: the route below |
+| GET | `/api/device/library/assets/{key}/render` | none (the browser works it out itself): what the edit takes to render beyond the proxy, below |
+| GET | `/api/device/library/assets/{key}/camera-profile` | none: the camera profile the photo's file carries, below; `404` where it carries none |
+| GET | `/api/device/library/luts`, `…/luts/{id}/file` | `/api/luts`, `/api/luts/{id}/file` (module `luts`): the install's LUTs; one's `.cube` exactly as it was uploaded |
+| GET | `/api/device/library/stocks`, `…/stocks/{id}`, `…/stocks/{id}/file`, `…/stocks/{id}/profile` | `/api/stocks`, `/api/stocks/{id}`, `…/file`, `…/profile` (module `film`): the install's stocks; one as the browser renders it (`model` for black and white, `slide` for colour); its file as it was imported; a colour stock's profile (binary, `SlideProfile::to_bytes`) |
 | GET | `/api/device/library/assets/{key}/proxy?long_edge=` | `/api/assets/{key}/proxy`: RGBA16F, compressed as `Accept-Encoding` asks (br, gzip; zstd only when asked) |
 | GET | `/api/device/library/assets/{key}/thumb` | `/api/assets/{key}/thumb` |
 | GET, PUT | `/api/device/library/assets/{key}/edit` | `/api/assets/{key}/edit` |
@@ -69,6 +73,56 @@ grant, behind the token as everything under the prefix.
 | GET, POST, PUT, DELETE | `/api/device/library/video/timelines/{id}/history`, `…/history/checkout`, `…/history/{node}`, `…/history/{node}/label`, `…/history/{node}/after` | its versions (each with `session` and `summary`, what changed from its parent in the phone's words), one made current again, what one holds (read without opening it), one named, every version after one deleted |
 | POST | `/api/device/library/video/timelines/{id}/export` | `/api/video/timelines/{id}/export` (`{ codec, edits }`): the saved timeline exported without the device sending it again, with the device's own edits of its clips where it gives them (`edits`, by key, as the body export's); `202` with `{ jobId, file }`, polled at `/api/device/video/jobs/{id}` and fetched at `…/file`, as the device's other video jobs. A clip `GET` names as `pending` (the phone's own film of a take it sent, `from.take`) is developed here first, in the same job (stage `develop`; VIDEO.md, "Timelines") |
 | GET | `/api/device/library/events[?since=]` | `/api/events` (module `video-editor`): the event stream, below |
+
+### What an edit needs to render
+
+The phone develops a photo from the proxy itself. Some of what an edit renders with it can't work out from the proxy:
+the lens correction the server solves from its lensfun database, the camera profile the file carries, the stock and
+LUT files the edit names. `GET /api/device/library/assets/{key}/render` (`crates/api/src/edit_info.rs`) answers them,
+resolved for the photo and its edit as saved (a virtual copy's key, its copy's edit). The photo's `meta` names the
+route (`"render": "/api/device/library/assets/{key}/render"`), so the meta stays as light as it was and a phone
+learns the route from the server it talks to. It describes what the server renders and changes nothing in it.
+
+Each item is `null` where the edit doesn't use it. Example: `contract/server/device-render.json` (a NIKON D5's NEF with
+the AF-S Nikkor 85mm f/1.8G at f/2.8, its edit correcting the lens and taking a LUT); `device-render-monochrome.json`
+(black and white through a stock, the lens correction off); `device-render-film.json` (a colour stock, distortion at
+half strength). Written by the api's test `contract::what_an_edit_needs_to_render_is_its_example` (contract/README.md).
+
+| Field | What |
+|---|---|
+| `assetKey`, `etag` | The key asked for, and the ETag of the edit described (the edit's own, as `…/edit` answers it) |
+| `needs` | What the edit uses beyond the core (`tonality_color::needs`, DESIGN.md §4, "What an edit needs"): `{ "kind": "module", "name" }` for each module, with `name` one of `luts`, `film`, `masks`, `depth` (the cargo features, as `/api/capabilities` lists them); `{ "kind": "lut", "id", "name" }`; `{ "kind": "stock", "id" }`. Modules first, each once. A phone holds back an edit naming what it can't render, a `kind` or a module it doesn't know among them, rather than render it without |
+| `lens` | The lens pass as the edit applies it, as DNG opcodes (below); `null` where the edit leaves it off, the photo has no correction, or every strength is 0 |
+| `lensProfile` | The same at full strength (100 each): what turning the correction on gives, or moving a strength; `null` where the photo has no correction (a developed file never has) |
+| `cameraProfile` | `{ id: "file", name, route }` where the edit renders with the camera profile the file carries (`cameraProfile: "file"`, a RAW whose file carries one). `route` is `…/camera-profile`: `{ name, forward, hueSat, look }` as `tonality_color::dcp::Profile` reads them: `ForwardMatrix1/2` (white-balanced camera RGB → XYZ D50, rows) and `ProfileHueSatMapData1/2`, each beside its calibration's temperature, and `ProfileLookTableData` (`{ dims, data, srgb }`, the DNG order). The server reads no `ProfileToneCurve`: its own tone curve renders |
+| `filmStock` | `{ id, route, file, profile }` for the colour stock `film.stock` names (`null` under black and white and for a developed file, which take its place): `route` is `…/stocks/{id}` (its `slide`, the model the packer takes), `profile` its profile, `file` its file |
+| `lut` | `{ id, name, amount, space, file }` for the edit's LUT; `file` is `…/luts/{id}/file`, the `.cube` as uploaded |
+| `monochromeStock` | `{ id, route, file }` for the stock `monochrome.film` names (`null` for a built-in film class) |
+
+`lens` and `lensProfile` (`tonality_color::lens_opcodes`) are the server's lens pass after the edit's strengths, as
+the DNG 1.4 specification's opcodes:
+
+- `profile`, `label`, `source`: the correction's id (`dng`, `sony`, `fujifilm`, `lensfun:<maker>/<model>`), its name
+  for the credit ("lensfun: Nikon AF-S Nikkor 85mm f/1.8G 179"), and where it comes from (the id before `:`).
+- `strength`: `{ distortion, lateralCa, vignetting }`, 0…200, as the edit has them.
+- `frame`, `center`: the image the opcodes are for, the meta's `width` and `height` (the proxy's orientation, at any
+  size), and the optical centre in it, 0…1 from the top-left (both opcodes' `cx`, `cy`).
+- `warpRectilinear`: `{ planes, maxError }`, `planes` one (every channel) or three (red, green, blue), each
+  `[kr0, kr1, kr2, kr3, kt0, kt1]`; the tangential terms are 0. The radius is normalised to the longest distance from
+  the centre to a corner, as the specification has it. Lateral CA is red's and blue's own planes. The zoom the server
+  takes to keep blank edges out (`zoom`, for reference) is folded in: render the warp and nothing more. `null` where
+  neither distortion nor lateral CA is corrected.
+- `fixVignetteRadial`: `{ k, maxError }`, `k` being `k0 … k4`. Apply it to the image *before* the warp: the server's
+  gain is a function of the radius a pixel is read from. `null` where vignetting is left alone.
+- `maxError`: how far the polynomial is from the server's own curve over the radius: for the warp, a share of the
+  normalising distance (times it in pixels, pixels), for vignetting a share of the gain. Against lensfun's own model
+  (the test `the_dng_opcodes_follow_lensfuns_model` in `crates/raw/src/lensfun.rs`), on a 6000 × 4000 frame: the
+  85 mm f/1.8G within 0.07 px and 0.05 % of its gain at f/2.8, 0.31 % wide open; a DX kit zoom at 18 mm within
+  0.18 px and 0.02 %.
+
+The files an edit names come by id from the install's own LUTs and stocks, under the same grant; nothing else is
+served by these routes, and a name that isn't an id is `404`. Depth (Lens blur, haze) and the models' masks come
+from `…/masks`, as before.
 
 ### The event stream
 

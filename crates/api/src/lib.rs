@@ -20,6 +20,8 @@ mod copies;
 pub(crate) mod device_assets;
 #[cfg(feature = "devices")]
 pub mod devices;
+#[cfg(feature = "devices")]
+pub mod edit_info;
 #[cfg(feature = "video-editor")]
 pub mod events;
 pub mod export;
@@ -1319,6 +1321,7 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
                 .layer(axum::extract::DefaultBodyLimit::max(luts::LUT_LIMIT)),
         )
         .route("/api/luts/{id}", get(luts::table).delete(luts::remove))
+        .route("/api/luts/{id}/file", get(luts::file))
     };
     #[cfg(feature = "proof")]
     let api = api
@@ -1737,7 +1740,16 @@ fn device_library() -> Router<Arc<App>> {
             &format!("{AT}/recent/remove"),
             axum::routing::post(recent_remove),
         )
-        .route(&format!("{AT}/assets/{{key}}/meta"), get(meta))
+        // The meta names `render`: what the edit takes to render beyond the proxy (`edit_info`).
+        .route(&format!("{AT}/assets/{{key}}/meta"), get(edit_info::meta))
+        .route(
+            &format!("{AT}/assets/{{key}}/render"),
+            get(edit_info::render),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/camera-profile"),
+            get(edit_info::camera_profile),
+        )
         .route(&format!("{AT}/assets/{{key}}/proxy"), get(proxy))
         .route(&format!("{AT}/assets/{{key}}/thumb"), get(thumb))
         .route(
@@ -1745,6 +1757,19 @@ fn device_library() -> Router<Arc<App>> {
             get(get_edit).put(put_edit),
         )
         .route(&format!("{AT}/assets/{{key}}/history"), get(get_history));
+    // The install's LUTs (module `luts`), and each one's `.cube` as it was uploaded, which an edit's `lut` names.
+    #[cfg(feature = "luts")]
+    let r = r
+        .route(&format!("{AT}/luts"), get(luts::list))
+        .route(&format!("{AT}/luts/{{id}}/file"), get(luts::file));
+    // The install's stocks (module `film`): the list, a stock as the browser renders it, its file as it was imported
+    // and a colour stock's profile, which an edit's `film.stock` or `monochrome.film` names.
+    #[cfg(feature = "film")]
+    let r = r
+        .route(&format!("{AT}/stocks"), get(stocks::list))
+        .route(&format!("{AT}/stocks/{{id}}"), get(stocks::get))
+        .route(&format!("{AT}/stocks/{{id}}/file"), get(stocks::file))
+        .route(&format!("{AT}/stocks/{{id}}/profile"), get(stocks::profile));
     // The films (module `video`): browsed and listed as on the Videos page; a clip, its edit, poster and preview.
     #[cfg(feature = "video")]
     let r = r

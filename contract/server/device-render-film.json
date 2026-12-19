@@ -1,0 +1,130 @@
+{
+  "assetKey": "b49b9a0babca9c7e7d14d65bddf830956fa3d0bc",
+  "cameraProfile": null,
+  "etag": "6dede7278ec9a1592b4adf7ff1f66d8b24b365d5a3845e77c76391b587c2fcfb",
+  "filmStock": {
+    "file": "/api/device/library/stocks/contract-slide-100/file",
+    "id": "contract-slide-100",
+    "profile": "/api/device/library/stocks/contract-slide-100/profile",
+    "route": "/api/device/library/stocks/contract-slide-100"
+  },
+  "lens": {
+    "center": [
+      0.5,
+      0.5
+    ],
+    "fixVignetteRadial": null,
+    "frame": [
+      5584,
+      3728
+    ],
+    "label": "lensfun: Nikon AF-S Nikkor 85mm f/1.8G 179",
+    "profile": "lensfun:Nikon/Nikon AF-S Nikkor 85mm f/1.8G 179",
+    "source": "lensfun",
+    "strength": {
+      "distortion": 50.0,
+      "lateralCa": 100.0,
+      "vignetting": 0.0
+    },
+    "warpRectilinear": {
+      "maxError": 9.607079800947717e-6,
+      "planes": [
+        [
+          0.99826538339877,
+          0.001997676053882182,
+          0.0003244447939925145,
+          -0.0005225052515160809,
+          0.0,
+          0.0
+        ],
+        [
+          0.9982873488907648,
+          0.00202224520705432,
+          0.0003247809943895353,
+          -0.0005226034028524269,
+          0.0,
+          0.0
+        ],
+        [
+          0.9982090832460608,
+          0.002022732048761405,
+          0.00032476419122397053,
+          -0.0005225647112988696,
+          0.0,
+          0.0
+        ]
+      ]
+    },
+    "zoom": 0.998925817784766
+  },
+  "lensProfile": {
+    "center": [
+      0.5,
+      0.5
+    ],
+    "fixVignetteRadial": {
+      "k": [
+        0.2511673423731902,
+        -0.2437849597746682,
+        0.29179705027414926,
+        -0.12651849653492542,
+        0.13128477733513147
+      ],
+      "maxError": 0.000392849776132298
+    },
+    "frame": [
+      5584,
+      3728
+    ],
+    "label": "lensfun: Nikon AF-S Nikkor 85mm f/1.8G 179",
+    "profile": "lensfun:Nikon/Nikon AF-S Nikkor 85mm f/1.8G 179",
+    "source": "lensfun",
+    "strength": {
+      "distortion": 100.0,
+      "lateralCa": 100.0,
+      "vignetting": 100.0
+    },
+    "warpRectilinear": {
+      "maxError": 0.000019175323999906675,
+      "planes": [
+        [
+          0.9964433634151176,
+          0.004000925210424603,
+          0.0006574125789333147,
+          -0.0010450351082013786,
+          0.0,
+          0.0
+        ],
+        [
+          0.9964652889032932,
+          0.004025433052967193,
+          0.0006578170080120252,
+          -0.001045159251893849,
+          0.0,
+          0.0
+        ],
+        [
+          0.9963871661102152,
+          0.004025760071770851,
+          0.000657775697073339,
+          -0.0010450799731803796,
+          0.0,
+          0.0
+        ]
+      ]
+    },
+    "zoom": 0.9977402844351672
+  },
+  "lut": null,
+  "monochromeStock": null,
+  "needs": [
+    {
+      "kind": "module",
+      "name": "film"
+    },
+    {
+      "id": "contract-slide-100",
+      "kind": "stock"
+    }
+  ]
+}

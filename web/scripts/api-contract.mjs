@@ -146,7 +146,10 @@ async function main() {
 	check(!!root, 'a folder of the library lists');
 	if (root) await call('library.folders.list', `${L}/folders/${root.index}/list`);
 	await call('library.recent', `${L}/recent`);
-	await call('library.meta', `${L}/assets/${key}/meta`);
+	const meta = (await call('library.meta', `${L}/assets/${key}/meta`)).body;
+	// What the edit takes to render beyond the proxy, at the route the meta names (docs/DEVICES.md).
+	check(meta.render === `${L}/assets/${key}/render`, `library.meta names its render route (${meta.render})`);
+	await call('library.render', `${L}/assets/${key}/render`);
 	const edit = (await call('library.edit', `${L}/assets/${key}/edit`)).body;
 	await call('library.edit.save', `${L}/assets/${key}/edit`, { method: 'PUT', headers: { ...json, 'if-match': `"${edit.etag}"` }, body: JSON.stringify({ ...edit.edit, exposure: { ev: (edit.edit?.exposure?.ev ?? 0) + 0.1 } }) });
 	await call('library.history', `${L}/assets/${key}/history`);
