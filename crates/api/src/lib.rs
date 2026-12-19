@@ -1744,7 +1744,21 @@ fn device_library() -> Router<Arc<App>> {
             &format!("{AT}/assets/{{key}}/edit"),
             get(get_edit).put(put_edit),
         )
-        .route(&format!("{AT}/assets/{{key}}/history"), get(get_history));
+        .route(&format!("{AT}/assets/{{key}}/history"), get(get_history))
+        // A version opened, named, or the later ones deleted, from a device as from the browser (tonalite-ios PEER.md
+        // P-16): a version opened on the phone is the server's current edit, so its next save is from the head.
+        .route(
+            &format!("{AT}/assets/{{key}}/history/checkout"),
+            axum::routing::post(checkout),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/history/{{node}}/label"),
+            axum::routing::put(label),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/history/{{node}}/after"),
+            axum::routing::delete(delete_after),
+        );
     // The films (module `video`): browsed and listed as on the Videos page; a clip, its edit, poster and preview.
     #[cfg(feature = "video")]
     let r = r

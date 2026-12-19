@@ -149,7 +149,14 @@ async function main() {
 	await call('library.meta', `${L}/assets/${key}/meta`);
 	const edit = (await call('library.edit', `${L}/assets/${key}/edit`)).body;
 	await call('library.edit.save', `${L}/assets/${key}/edit`, { method: 'PUT', headers: { ...json, 'if-match': `"${edit.etag}"` }, body: JSON.stringify({ ...edit.edit, exposure: { ev: (edit.edit?.exposure?.ev ?? 0) + 0.1 } }) });
-	await call('library.history', `${L}/assets/${key}/history`);
+	const photoHistory = (await call('library.history', `${L}/assets/${key}/history`)).body;
+	// A version opened, named and the later ones deleted, from the device (tonalite-ios PEER.md P-16).
+	const latest = photoHistory?.head ?? photoHistory?.nodes?.at(-1)?.id;
+	if (latest) {
+		await call('library.history.label', `${L}/assets/${key}/history/${latest}/label`, { method: 'PUT', headers: json, body: JSON.stringify({ label: 'Contract' }) });
+		await call('library.history.checkout', `${L}/assets/${key}/history/checkout`, { method: 'POST', headers: json, body: JSON.stringify({ node: latest }) });
+		await call('library.history.after', `${L}/assets/${key}/history/${latest}/after`, { method: 'DELETE' });
+	}
 
 	// ---------- library mode: films and timelines
 	await scanned(base, 2);
