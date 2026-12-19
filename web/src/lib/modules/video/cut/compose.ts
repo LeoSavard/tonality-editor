@@ -215,6 +215,21 @@ export function cue(l: { start: number; inS: number; outS: number; speed: number
 	return { at: early ? Math.max(l.inS + (time - l.start) * l.speed, 0) : clipTime(l, time), early };
 }
 
+/** Where a player's clock goes in a page frame, given the picture of the clip on screen: `was` is the clock a frame
+ *  ago, `free` the clock run on since by the page's own time, `picture` where the clip's picture is on the timeline.
+ *  The clock keeps to the picture and never goes back. Behind a picture that is `live` (turning over, its frames
+ *  told as they are shown) it eases forward, a fifth of the way each frame (within `frame`, taken as it is). Ahead of
+ *  the picture it runs no further than a `frame` past it: it stands while a film stalls or is still starting, and
+ *  goes on with it. Null where they are `far` apart or more: the playhead was moved (a scrub, a cut changed), and
+ *  the clip is sought to the clock instead. (A clock that ran on past a stalled film left the film to be sought
+ *  forward once it was far enough behind, again at each stall: choppy playing; the owner, 2026-12-19.) */
+export function follow(was: number, free: number, picture: number, frame: number, live: boolean, far: number): number | null {
+	if (Math.abs(picture - free) >= far) return null;
+	if (picture <= free) return Math.min(free, Math.max(was, picture + frame));
+	if (!live) return free;
+	return picture - free < frame ? picture : free + (picture - free) * 0.2;
+}
+
 /** A title's look as CSS for a viewer `viewer` large, as the server draws it (`tonality_worker::title`, the phone's
  *  `TitleRenderer`): its font a share of the frame's height, wrapped at nine tenths of the frame's width less its
  *  padding, padded by 0.45 × the font with a box (black at 55 %, its corners 0.6 × the padding) and 0.15 × without. */
