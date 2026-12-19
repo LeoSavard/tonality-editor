@@ -34,6 +34,16 @@ The photos: those opened lately, and the folders Tonalité is configured for. Ho
 	function stopSelecting() {
 		(selecting = false), (selected = []);
 	}
+	/** The chosen photos taken off Recent (the files and their edits stay). */
+	async function removeFromRecent() {
+		try {
+			const r = await api('/api/recent/remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: selected }) });
+			recent = await r.json();
+			stopSelecting();
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
 
 	$effect(() => {
 		api('/api/recent')
@@ -93,7 +103,7 @@ The photos: those opened lately, and the folders Tonalité is configured for. Ho
 		</ul>
 	{/if}
 	{#if selecting && selected.length}
-		<SelectionBar keys={selected} {names} onclear={stopSelecting} ondone={(changed) => (thumbVersion = { ...thumbVersion, ...Object.fromEntries(changed.map((k) => [k, Date.now()])) })} />
+		<SelectionBar keys={selected} {names} onclear={stopSelecting} onremove={removeFromRecent} ondone={(changed) => (thumbVersion = { ...thumbVersion, ...Object.fromEntries(changed.map((k) => [k, Date.now()])) })} />
 	{/if}
 	{#if !recent || recent.length}<FolderBrowser {here} />{/if}
 </main>

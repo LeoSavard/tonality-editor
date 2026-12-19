@@ -349,6 +349,28 @@ async fn put_settings(State(app): State<Arc<App>>, Json(settings): Json<Settings
     }
 }
 
+#[derive(Deserialize)]
+struct Forget {
+    keys: Vec<String>,
+}
+
+/// `POST /api/recent/remove` `{ keys }`: those photos taken off the person's Recent (the owner, 2026-12-19). The
+/// files, their edits and their sidecars stay; a photo opened again comes back. Answers Recent as it then is.
+async fn recent_remove(State(app): State<Arc<App>>, Json(f): Json<Forget>) -> Response {
+    let saved = app
+        .store
+        .update("desk", &crate::person::id(), |found: Option<Desk>| {
+            let mut d = found.unwrap_or_default();
+            d.recent.retain(|r| !f.keys.contains(&r.asset_key));
+            d
+        })
+        .await;
+    match saved {
+        Ok(_) => recent(State(app)).await,
+        Err(e) => internal(e),
+    }
+}
+
 async fn recent(State(app): State<Arc<App>>) -> Response {
     let d: Desk = app
         .store
@@ -1594,6 +1616,7 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
         .route("/api/capabilities", get(capabilities))
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/recent", get(recent))
+        .route("/api/recent/remove", axum::routing::post(recent_remove))
         .route("/api/folders", get(folders::roots))
         .route("/api/folders/{root}/list", get(folders::list))
         .route(
@@ -1695,6 +1718,10 @@ fn device_library() -> Router<Arc<App>> {
         .route(&format!("{AT}/folders/{{root}}/open"), post(folders::open))
         .route(&format!("{AT}/folders/{{root}}/thumb"), get(folders::thumb))
         .route(&format!("{AT}/recent"), get(recent))
+        .route(
+            &format!("{AT}/recent/remove"),
+            axum::routing::post(recent_remove),
+        )
         .route(&format!("{AT}/assets/{{key}}/meta"), get(meta))
         .route(&format!("{AT}/assets/{{key}}/proxy"), get(proxy))
         .route(&format!("{AT}/assets/{{key}}/thumb"), get(thumb))
@@ -1802,6 +1829,47 @@ fn device_library() -> Router<Arc<App>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Photos taken off Recent go from it, the others stay in their order, and keys it hasn't change nothing.
+    #[tokio::test]
+    async fn photos_are_taken_off_recent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        let app = App::new(config).unwrap();
+        let key = |c: char| c.to_string().repeat(40);
+        app.store
+            .update("desk", &crate::person::id(), |_: Option<Desk>| Desk {
+                recent: ['a', 'b', 'c']
+                    .into_iter()
+                    .map(|c| RecentItem {
+                        asset_key: key(c),
+                        file_name: format!("{c}.dng"),
+                        opened_at: String::new(),
+                    })
+                    .collect(),
+                settings: Settings::default(),
+            })
+            .await
+            .unwrap();
+        let r = recent_remove(
+            State(app.clone()),
+            Json(Forget {
+                keys: vec![key('b'), key('f')],
+            }),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(r.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let left: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+        let names: Vec<_> = left
+            .iter()
+            .map(|x| x["fileName"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["a.dng", "c.dng"]);
+    }
 
     /// A write that failed for a full disk is answered 507 with a sentence saying so, not 500 with the system's words;
     /// any other failure is still a 500.
