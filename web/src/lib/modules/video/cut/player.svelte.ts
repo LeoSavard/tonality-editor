@@ -253,7 +253,7 @@ export class Player {
 		}
 		// The clock stands still while it waits, and while the clips under the playhead start turning over.
 		if (this.waiting || this.starting) this.p0 += since;
-		const t = this.clock(page);
+		let t = this.clock(page);
 		if (this.starting) {
 			let turning = true;
 			for (const slot of this.slots.values()) {
@@ -302,7 +302,23 @@ export class Player {
 		}
 		if (this.waiting) return;
 
-		for (const slot of this.slots.values()) this.keep(slot, t);
+		// The clip on screen leads: the clock follows its picture, and the picture plays at its own rate, untouched.
+		// Only the other clips are nudged to it. (A clock of the page's own, every clip nudged to it, never let a
+		// film settle at its rate: its speed changed many times a second, and browsers drop or repeat frames when it
+		// does, so playing looked choppy; the owner, 2026-12-19.)
+		const lead = this.leader(t);
+		if (lead) {
+			const { slot, track } = lead;
+			const at = slot.shown ? slot.shown.media + (Math.max(page - slot.shown.at, 0) / 1000) * track.speed : slot.el.currentTime;
+			const followed = track.start + (at - track.inS) / track.speed;
+			// Never backwards (an incoming clip a little late at its cut is caught up instead), never far.
+			if (followed >= this.now && followed - t < SEEK && t - followed < SEEK) {
+				t = followed;
+				this.t0 = t;
+				this.p0 = page;
+			}
+		}
+		for (const slot of this.slots.values()) this.keep(slot, t, slot === lead?.slot);
 
 		if (t >= this.total) {
 			this.playing = false;
@@ -317,8 +333,23 @@ export class Player {
 		this.ontime(t);
 	};
 
-	/** A playing clip kept to the clock at `t`. */
-	private keep(slot: Slot, t: number) {
+	/** The clip the clock follows at `t`: one seen and heard under the playhead, turning over at its own time (past
+	 *  its cut, not seeking, with frames to show), the one heard first, then the earliest; none in a gap. */
+	private leader(t: number): { slot: Slot; track: Track } | null {
+		let best: { slot: Slot; track: Track } | null = null;
+		for (const slot of this.slots.values()) {
+			const track = slot.track;
+			const el = slot.el;
+			if (!track?.seen || slot.gaveUp || !covers(track, t, this.fps) || t < track.start) continue;
+			if (el.paused || el.seeking || el.ended || el.readyState < 3 || !slot.rolling) continue;
+			if (!best) best = { slot, track };
+			else if (!!track.sound !== !!best.track.sound ? !!track.sound : track.start < best.track.start) best = { slot, track };
+		}
+		return best;
+	}
+
+	/** A playing clip kept to the clock at `t`; the one the clock follows (`leading`) runs at its own rate. */
+	private keep(slot: Slot, t: number, leading = false) {
 		const { el, track } = slot;
 		if (!track) return;
 		if (t >= track.end || t < track.start - PREROLL) {
@@ -354,6 +385,10 @@ export class Player {
 		// Starting, or started ahead of its first frame's time: it runs as it is.
 		if (this.starting || raw < 0) return;
 		if (el.seeking) return;
+		if (leading) {
+			this.rate(slot, track.speed);
+			return;
+		}
 		// How far it has strayed, in the timeline's seconds: nudged back, or sought where far.
 		const drift = (el.currentTime - want) / track.speed;
 		if (Math.abs(drift) > SEEK) {
