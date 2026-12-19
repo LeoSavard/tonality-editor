@@ -61,7 +61,7 @@ export type Measured = {
 	seeks: number;
 };
 
-type Slot = { el: HTMLMediaElement; track: Track | null; pending: number | null; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; boost?: GainNode };
+type Slot = { el: HTMLMediaElement; track: Track | null; pending: number | null; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; boost?: GainNode; /** Muted because the browser refused to start its sound without a tap: heard again at the next one. */ hushed?: boolean };
 
 export class Player {
 	/** Where the timeline is, seconds: the clock's while playing, else where it was last shown. */
@@ -165,6 +165,17 @@ export class Player {
 		video.requestVideoFrameCallback(seen);
 	}
 
+	/** Films muted because the browser refused their sound without a tap, heard again: called within a tap (Play, or
+	 *  any tap or key on the page), where the browser allows it; one playing is asked to play again, unmuted. */
+	unhush() {
+		for (const slot of this.slots.values()) {
+			if (!slot.hushed) continue;
+			slot.hushed = false;
+			slot.el.muted = false;
+			if (!slot.el.paused) slot.el.play().catch(() => {});
+		}
+	}
+
 	private clock(page: number): number {
 		return Math.min(this.t0 + (page - this.p0) / 1000, this.total);
 	}
@@ -176,6 +187,7 @@ export class Player {
 			return;
 		}
 		const at = from >= this.total - 0.05 ? 0 : Math.max(from, 0);
+		this.unhush();
 		this.playing = true;
 		this.t0 = at;
 		this.p0 = performance.now();
@@ -313,7 +325,9 @@ export class Player {
 			const followed = track.start + (at - track.inS) / track.speed;
 			// Never backwards (an incoming clip a little late at its cut is caught up instead), never far.
 			if (followed >= this.now && followed - t < SEEK && t - followed < SEEK) {
-				t = followed;
+				// Eased toward it, a fifth of the way each frame (within a frame, taken as it is), so that where the
+				// clock and the picture disagree as playing starts the playhead glides rather than jumps.
+				t = Math.abs(followed - t) < 1 / this.fps ? followed : t + (followed - t) * 0.2;
 				this.t0 = t;
 				this.p0 = page;
 			}
@@ -375,9 +389,14 @@ export class Player {
 			if (Math.abs(el.currentTime - from) > 0.02 && !el.seeking) el.currentTime = from;
 			this.rate(slot, track.speed);
 			slot.asked = performance.now();
-			el.play().catch(() => {
-				// A browser that lets only a muted film start by itself: its picture plays, unheard.
+			el.play().catch((e: unknown) => {
+				// Only where the browser refuses sound without a tap (Safari, a clip started by the clock rather than the
+				// tap): its picture plays, unheard, until the next tap (`unhush`). A play cut short by a pause or a seek
+				// (a scrub) is tried again at the next tick, as it is: it used to be muted for good (the owner's report:
+				// no sound after scrubbing and playing again).
+				if ((e as DOMException)?.name !== 'NotAllowedError') return;
 				el.muted = true;
+				slot.hushed = true;
 				el.play().catch(() => {});
 			});
 			return;
