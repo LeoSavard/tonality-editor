@@ -466,7 +466,13 @@ fn cache_dir(w: &Worker, kind: &str) -> PathBuf {
     w.cache.join("video").join(kind)
 }
 
+/// Where a clip's proxy is kept, named by its lines: one made at another size isn't found, and is made again.
 fn proxy_path(w: &Worker, key: &str) -> PathBuf {
+    cache_dir(w, "proxies").join(format!("{key}.{}.mp4", media::PROXY_LINES))
+}
+
+/// Where a clip's proxy was kept before proxies were named by their lines; removed when the clip's is asked for.
+fn old_proxy_path(w: &Worker, key: &str) -> PathBuf {
     cache_dir(w, "proxies").join(format!("{key}.mp4"))
 }
 
@@ -647,6 +653,7 @@ pub async fn proxy_handler(
         })
         .into_response();
     }
+    let _ = std::fs::remove_file(old_proxy_path(&w, &key));
     if proxy_path(&w, &key).exists() {
         return Json(Proxy::Ready).into_response();
     }
@@ -726,16 +733,35 @@ pub async fn proxy_handler(
 /// A file, with ranges, as a film needs to be played and sought.
 async fn serve(path: PathBuf, content_type: &'static str, req: Request) -> Response {
     use tower::ServiceExt;
-    if !path.is_file() {
+    let Some(tag) = std::fs::metadata(&path)
+        .ok()
+        .filter(|m| m.is_file())
+        .map(|m| file_tag(m.len(), m.modified().ok()))
+    else {
         return StatusCode::NOT_FOUND.into_response();
-    }
+    };
     match tower_http::services::ServeFile::new_with_mime(path, &content_type.parse().unwrap())
         .oneshot(req)
         .await
     {
-        Ok(r) => r.into_response(),
+        Ok(r) => {
+            let mut r = r.into_response();
+            if let Ok(v) = tag.parse() {
+                r.headers_mut().insert(axum::http::header::ETAG, v);
+            }
+            r
+        }
         Err(never) => match never {},
     }
+}
+
+/// A served file's `ETag`, from its size and when it was written: a page that keeps a film (the timeline's clip
+/// store) tells by it that the film was made again.
+fn file_tag(len: u64, modified: Option<std::time::SystemTime>) -> String {
+    let at = modified
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    format!("\"{len:x}-{at:x}\"")
 }
 
 /// `GET /v1/video/proxy/{key}`: the proxy, with ranges.

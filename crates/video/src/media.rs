@@ -528,17 +528,21 @@ fn find_top(f: &mut File, end: u64, want: &[u8; 4]) -> Result<Option<(u64, u64)>
     Ok(None)
 }
 
-/// The proxy's size: 1080 lines (or the source's, if smaller), even, keeping the shape.
+/// The lines of a proxy: what a page's viewer has room for, and what Immich's own encodes are. A proxy's file is
+/// named by it (the worker's `proxy_path`), so one made at another size is made again.
+pub const PROXY_LINES: u32 = 720;
+
+/// The proxy's size: `PROXY_LINES` lines (or the source's, if smaller), even, keeping the shape.
 pub fn proxy_size(c: &Clip) -> (u32, u32) {
-    if c.height <= 1080 || c.width == 0 {
+    if c.height <= PROXY_LINES || c.width == 0 {
         return (c.width & !1, c.height & !1);
     }
-    let w = (f64::from(c.width) * 1080.0 / f64::from(c.height)).round() as u32;
-    (w & !1, 1080)
+    let w = (f64::from(c.width) * f64::from(PROXY_LINES) / f64::from(c.height)).round() as u32;
+    (w & !1, PROXY_LINES)
 }
 
-/// `ffmpeg` arguments that make a clip's proxy, what the browser plays: 10-bit AV1 (SVT-AV1, BSD) at 1080 lines at
-/// most, in the clip's own colour, tagged as written here rather than inherited, with its sound as AAC. AV1, not
+/// `ffmpeg` arguments that make a clip's proxy, what the browser plays: 10-bit AV1 (SVT-AV1, BSD) at 720 lines at
+/// most (at a set quality, so its bit rate falls with its size), in the clip's own colour, tagged as written here rather than inherited, with its sound as AAC. AV1, not
 /// HEVC: encoding HEVC is module `video-formats`' (patent pools), and AV1 plays in every current browser. Encoded on
 /// the CPU; the GPU stays the develop's.
 pub fn proxy_args(c: &Clip, src: &Path, out: &Path) -> Vec<String> {
@@ -769,10 +773,10 @@ mod tests {
         );
         assert!(c.has_audio && !c.full_range);
         assert_eq!(c.camera.as_deref(), Some("iPhone"));
-        assert_eq!(proxy_size(&c), (1920, 1080));
+        assert_eq!(proxy_size(&c), (1280, 720));
         let args = proxy_args(&c, Path::new("in.mov"), Path::new("out.mp4")).join(" ");
         assert!(
-            args.contains("scale=1920:1080") && args.contains("libsvtav1"),
+            args.contains("scale=1280:720") && args.contains("libsvtav1"),
             "{args}"
         );
         assert!(args.contains("-display_rotation:v:0 0 -i in.mov"), "{args}");
