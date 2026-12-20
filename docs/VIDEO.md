@@ -213,7 +213,8 @@ by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_i
 `a_timeline_places_each_picture_as_its_transform_says` and `overlays_lie_over_the_storyline_while_they_last`, and
 `web/scripts/video-timeline-smoke.mjs` (dev/release-check, profile `video`): a timeline of the two films made,
 refused where a cut leaves its clip, played through its cut on its page with no film sought as it plays (and from
-its first frame when played again at once after a scrub), reordered on its page, exported and fetched; the phone's project exported with
+its first frame when played again at once after a scrub; and from the second clip, the playhead put there, by a page
+whose films load only once they play, as a phone's do), reordered on its page, exported and fetched; the phone's project exported with
 its edits, a steadied one refused, then with an overlay (a picture not brought in refused); the timeline deleted. `web/scripts/video-pending-smoke.mjs` (profile `video`, on the
 synthesized take): the phone's timeline naming its own film of the take, `pending`, developed and exported in one
 job, exported again by the phone by id, and a cut past the film refused.
