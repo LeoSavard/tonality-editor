@@ -8,7 +8,9 @@
  * plays alone, its speed never touched and never sought but where the playhead is moved, and the clock keeps to its
  * picture (`follow`): it stands while that film stalls or has no frame to show. The other clips are nudged faster or
  * slower where they stray from the clock, and sought again only where they stray far. Each sound is at its clip's
- * level through its fades.
+ * level through its fades. A clip with no frame to show is asked to play at once and waited for as it plays (a
+ * phone's browser loads nothing of a paused film), the viewer keeping its still over it (`showing`); one that can't
+ * be had is said (`stuck`).
  */
 import { covers, cue, follow, level, type Sound } from './compose';
 
@@ -43,8 +45,17 @@ const GAIN = 2;
 const MOST = 0.12;
 /** How long the clock waits for the clips under the playhead to start turning over when Play is pressed, ms. */
 const START = 400;
-/** How long the clock waits for a clip that has no frame, or whose film has stalled, before going on without it. */
-const PATIENCE = 4000;
+/** How long the clock waits for a clip that has no frame, or whose film has stalled, before going on without it
+ *  (and saying so): long, a film on a slow line being a film still coming. */
+const PATIENCE = 20000;
+/** How long a paused film's seek is left to end before another is asked over it, and how long a film asked to play
+ *  waits for a seek under way to somewhere else before it is sent to its own place, ms. Asked over a seek the browser
+ *  is working on, a seek may show the first one's frame before its own (WebKit), so a seek is left to end; but a
+ *  phone's browser loads nothing of a film until it plays and never ends a paused film's seek, and the seeks asked
+ *  after it waited for ever: so not where nothing of the film has come (`unloaded`), and not for longer than this. */
+const SETTLE = 1000;
+/** Nothing of a film has come yet: a seek has nothing to work on, and may be asked over another at once. */
+const unloaded = (el: HTMLMediaElement) => el.buffered.length === 0;
 /** How long the clock stands for the film on screen before the other clips are stopped to wait with it, ms. */
 const STALL = 250;
 /** How long after a film's last frame shown its picture is still taken to be turning over, ms: past it, the film has
@@ -55,6 +66,22 @@ const FRESH = 80;
  *  cut, or as it fades in), which showed as a stumble at each cut; asked to play at a level, it is refused there
  *  and then, before its cut, and plays on muted (`refused`). */
 const WHISPER = 0.0001;
+
+/** Whether this browser sets a film's level: a phone's (iOS) plays every film at its full level whatever is asked,
+ *  and a film is silenced there by muting it. Found once, by asking. */
+let levelled: boolean | null = null;
+function levels(): boolean {
+	if (levelled === null) {
+		try {
+			const probe = document.createElement('video');
+			probe.volume = 0.5;
+			levelled = probe.volume === 0.5;
+		} catch {
+			levelled = true;
+		}
+	}
+	return levelled;
+}
 
 /** What the dev page measures while playing (`Player.measure`). */
 export type Measured = {
@@ -73,13 +100,18 @@ export type Measured = {
 	seeks: number;
 };
 
-type Slot = { el: HTMLMediaElement; track: Track | null; pending: number | null; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; boost?: GainNode; /** Muted because the browser refused to start its sound without a tap: heard again at the next one. */ hushed?: boolean };
+type Slot = { id: string; el: HTMLMediaElement; track: Track | null; pending: number | null; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; boost?: GainNode; /** Muted because the browser refused to start its sound without a tap: heard again at the next one. */ hushed?: boolean; /** The level last asked of it. */ level: number; /** A tap has played it: the browser lets its sound come and go from then on. */ unlocked: boolean; /** When its last seek was asked while paused (the page's time); and since when, asked to play, it has waited for a seek under way to somewhere else, else 0. */ soughtAt: number; turnedAt: number };
 
 export class Player {
 	/** Where the timeline is, seconds: the clock's while playing, else where it was last shown. */
 	now = $state(0);
 	/** Waiting for a clip under the playhead to have a frame. */
 	waiting = $state(false);
+	/** A clip under the playhead isn't coming (its film can't be played, or was waited for too long): the clock has
+	 *  gone on without it. */
+	stuck = $state(false);
+	/** The films with a frame of this playing on show, by id: until one has, the viewer keeps its still over it. */
+	showing = $state<Record<string, boolean>>({});
 
 	ontime: (t: number) => void = () => {};
 	onended: () => void = () => {};
@@ -118,14 +150,17 @@ export class Player {
 	/** A clip's element left the page. */
 	detach(id: string, el: HTMLMediaElement) {
 		el.pause();
-		if (this.slots.get(id)?.el === el) this.slots.delete(id);
+		if (this.slots.get(id)?.el === el) {
+			this.slots.delete(id);
+			this.show1(id, false);
+		}
 	}
 
 	/** A clip's element, once it is on the page. */
 	attach(id: string, el: HTMLMediaElement) {
 		const had = this.slots.get(id);
 		if (had?.el === el) return;
-		const slot: Slot = { el, track: this.tracks.get(id) ?? null, pending: null, waitingSince: null, gaveUp: false, rate: 1, first: true, rolling: false, asked: 0, frames: 'requestVideoFrameCallback' in el, shown: null };
+		const slot: Slot = { id, level: 0, unlocked: false, soughtAt: 0, turnedAt: 0, el, track: this.tracks.get(id) ?? null, pending: null, waitingSince: null, gaveUp: false, rate: 1, first: true, rolling: false, asked: 0, frames: 'requestVideoFrameCallback' in el, shown: null };
 		this.slots.set(id, slot);
 		el.preservesPitch = true;
 		el.addEventListener('seeked', () => {
@@ -139,7 +174,11 @@ export class Player {
 		});
 		el.addEventListener('error', () => (slot.gaveUp = true));
 		// A sound, or a film in a browser that doesn't tell its frames: turning over once it says it plays.
-		el.addEventListener('playing', () => !slot.frames && this.turning(slot, performance.now()));
+		el.addEventListener('playing', () => {
+			if (slot.frames) return;
+			this.turning(slot, performance.now());
+			if (this.playing) this.show1(id, true);
+		});
 		for (const stopped of ['pause', 'waiting', 'emptied']) el.addEventListener(stopped, () => (slot.rolling = false));
 		if (slot.frames) this.watch(id, slot);
 		this.place(slot, this.now);
@@ -169,6 +208,7 @@ export class Player {
 			slot.shown = video.seeking ? null : { media: frame.mediaTime, at: frame.expectedDisplayTime };
 			// One the clock went on without (it had stalled too long) is followed again once its frames come.
 			if (slot.gaveUp && !video.paused && !video.error) slot.gaveUp = false;
+			if (this.playing && !video.paused && !video.seeking) this.show1(id, true);
 			if (!slot.rolling || slot.asked) this.turning(slot, frame.expectedDisplayTime);
 			const m = this.measured;
 			const track = slot.track;
@@ -187,14 +227,41 @@ export class Player {
 	}
 
 	/** Films muted because the browser refused their sound without a tap, heard again: called within a tap (Play, or
-	 *  any tap or key on the page), where the browser allows it; one playing is asked to play again, unmuted. */
+	 *  any tap or key on the page), where the browser allows it; one playing is asked to play again, unmuted. And every
+	 *  film on the page is played by the tap, for a moment where it is paused: a browser that refuses sound to a film
+	 *  no tap has played (Safari) then lets the clock start it, at its cut, with its sound. */
 	unhush() {
 		for (const slot of this.slots.values()) {
-			if (!slot.hushed) continue;
-			slot.hushed = false;
-			slot.el.muted = false;
-			if (!slot.el.paused) slot.el.play().catch(() => {});
+			const el = slot.el;
+			if (slot.hushed) {
+				slot.hushed = false;
+				// Where a film is silenced by muting it, one that is silent now stays so.
+				if (levels() || slot.level >= 0.001) el.muted = false;
+				if (!el.paused) el.play().catch(() => {});
+			}
+			if (slot.unlocked || el.error) continue;
+			slot.unlocked = true;
+			const refused = (e: unknown) => {
+				// Not a tap the browser counts (a finger going down): the next one.
+				if ((e as DOMException)?.name === 'NotAllowedError') slot.unlocked = false;
+			};
+			if (!el.paused) {
+				if (!el.muted) el.play().catch(refused);
+				else slot.unlocked = false;
+				continue;
+			}
+			const muted = el.muted;
+			el.muted = false;
+			el.play().catch(refused);
+			el.pause();
+			el.muted = muted;
 		}
+	}
+
+	private show1(id: string, on: boolean) {
+		if (!!this.showing[id] === on) return;
+		if (on) this.showing[id] = true;
+		else delete this.showing[id];
 	}
 
 	private clock(page: number): number {
@@ -210,6 +277,8 @@ export class Player {
 		const at = from >= this.total - 0.05 ? 0 : Math.max(from, 0);
 		this.unhush();
 		this.playing = true;
+		this.showing = {};
+		this.stuck = false;
 		this.t0 = at;
 		this.p0 = performance.now();
 		this.lastTick = 0;
@@ -232,6 +301,7 @@ export class Player {
 		if (!this.playing) return;
 		this.playing = false;
 		this.waiting = false;
+		this.stuck = false;
 		this.lacking = false;
 		this.held = 0;
 		this.frozen = false;
@@ -269,18 +339,26 @@ export class Player {
 		const track = slot.track;
 		if (!track || this.playing) return;
 		if (!slot.el.paused) slot.el.pause();
+		// One far from its time is left as it is (it is on the page for the tap to play it, `unhush`): its seek would
+		// take the decoder and the line from the ones at the playhead.
+		if (time < track.start - AHEAD) return;
 		this.seekTo(slot, covers(track, time, this.fps) ? cue(track, time).at : track.inS);
 	}
 
 	/** One seek at a time, the last asked winning (the phone's `seek`). */
 	private seekTo(slot: Slot, at: number) {
 		const el = slot.el;
-		if (el.seeking) {
+		const now = performance.now();
+		// (A seek that hasn't ended in a while is one the browser isn't working on: asked over.)
+		if (el.seeking && !unloaded(el) && now - slot.soughtAt < SETTLE) {
 			slot.pending = at;
 			return;
 		}
 		slot.pending = null;
-		if (Math.abs(el.currentTime - at) > 0.001) el.currentTime = at;
+		if (Math.abs(el.currentTime - at) > 0.001) {
+			slot.soughtAt = now;
+			el.currentTime = at;
+		}
 	}
 
 	private tick = (page: number) => {
@@ -321,10 +399,16 @@ export class Player {
 		}
 
 		// A clip under the playhead with no frame to show: the clock waits for it (not for ever).
-		let lacking = false;
+		const lackers = new Set<Slot>();
+		let stuck = false;
 		for (const [id, slot] of this.slots) {
 			const track = slot.track;
-			if (!track?.seen || slot.gaveUp || !covers(track, t, this.fps)) {
+			if (!track?.seen || !covers(track, t, this.fps)) {
+				slot.waitingSince = null;
+				continue;
+			}
+			if (slot.gaveUp) {
+				stuck = true;
 				slot.waitingSince = null;
 				continue;
 			}
@@ -334,15 +418,23 @@ export class Player {
 			}
 			m?.gaps.push({ at: t, id });
 			slot.waitingSince ??= page;
-			if (page - slot.waitingSince > PATIENCE) slot.gaveUp = true;
-			else lacking = true;
+			if (page - slot.waitingSince > PATIENCE) slot.gaveUp = stuck = true;
+			else lackers.add(slot);
 		}
+		if (stuck !== this.stuck) this.stuck = stuck;
+		const lacking = lackers.size > 0;
 		if (lacking !== this.lacking) {
 			this.lacking = lacking;
 			if (lacking && m) m.waits++;
-			if (lacking) for (const slot of this.slots.values()) slot.el.pause();
 		}
 		if (this.lacking) {
+			// The clip waited for is asked to play at once and left to it, at the one place: a phone's browser loads
+			// nothing of a paused film, so one waited for paused never came, and the viewer stayed black (the owner's
+			// report: Play after the playhead was put in a later clip). The others stop, and wait with the clock.
+			for (const slot of this.slots.values()) {
+				if (lackers.has(slot)) this.keep(slot, t, 'near');
+				else if (!slot.el.paused) slot.el.pause();
+			}
 			this.held = 0;
 			this.frozen = false;
 			this.waiting = true;
@@ -424,12 +516,14 @@ export class Player {
 			if (!el.paused) el.pause();
 			// Waiting for its time where it will start running from.
 			const from = Math.max(track.inS - PREROLL * track.speed, 0);
-			if (t < track.start && !el.seeking && Math.abs(el.currentTime - from) > 0.02) el.currentTime = from;
+			if (t < track.start && t >= track.start - AHEAD && !el.seeking && Math.abs(el.currentTime - from) > 0.02) el.currentTime = from;
 			return;
 		}
 		// Before its cut it runs unheard and unseen.
 		const early = t < track.start;
-		this.sound(slot, early || this.starting ? 0 : level(track.sound ?? NONE, t, track.edit));
+		// (Where a film is silenced by muting it, one started by the tap keeps its sound as it starts: unmuted a
+		// moment later, outside the tap, the browser might refuse it.)
+		this.sound(slot, early || (this.starting && levels()) ? 0 : level(track.sound ?? NONE, t, track.edit));
 		// The clock stands for the film on screen: the others wait with it.
 		if (this.frozen && leads === 'no') {
 			if (!el.paused) el.pause();
@@ -443,17 +537,25 @@ export class Player {
 		if (raw < 0 && raw < -this.latency * track.speed) return;
 		const want = Math.min(Math.max(raw, 0), Math.max(track.outS, track.inS));
 		if (el.paused) {
-			// A seek still under way (the pause's own, a scrub's) is waited for: started over it, a browser played on
-			// from wherever that seek left the film, so the first frame showed later at each play (the owner's report).
-			if (el.seeking) return;
+			if (el.error) return;
 			// Started before its cut, it is put where it will be once it turns over, so it needs no catching up.
 			const from = early && !this.starting ? Math.min(want + this.latency * track.speed, Math.max(track.outS, track.inS)) : want;
 			// The one the clock follows, started again as it plays (after a wait): from where it stands, the clock
-			// keeping to it; a seek there would only stall it again.
+			// keeping to it; a seek there would only stall it again. A seek still under way (the pause's own, a
+			// scrub's) says where it is going. To another place: it is left to end (`SETTLE`), then the film is sent
+			// here (played on from wherever that seek left it, the first frame showed later at each play: the owner's
+			// report). To this one: the film is asked to play over it, not waited for (a phone's browser ends no seek
+			// of a film it hasn't played).
 			if (Math.abs(el.currentTime - from) > (leads === 'near' && !this.starting ? SEEK : 0.02)) {
+				if (el.seeking && !unloaded(el)) {
+					slot.turnedAt ||= performance.now();
+					if (performance.now() - slot.turnedAt < SETTLE) return;
+				}
+				slot.pending = null;
 				el.currentTime = from;
 				slot.shown = null;
 			}
+			slot.turnedAt = 0;
 			this.rate(slot, track.speed);
 			slot.asked = performance.now();
 			el.play().catch((e: unknown) => {
@@ -468,11 +570,15 @@ export class Player {
 		// Starting, or started ahead of its first frame's time: it runs as it is.
 		if (this.starting || raw < 0) return;
 		if (el.seeking) return;
+		// One the clock went on without is left to come where it is: sought after the clock, each seek began its
+		// loading again, and it never came. Once its frames come it is followed again.
+		if (slot.gaveUp) return;
 		if (leads !== 'no') {
 			// The playhead moved away from it (a scrub as it plays, its cut changed): the one seek it is given.
 			if (leads === 'far') {
 				el.currentTime = want;
 				slot.shown = null;
+				this.show1(slot.id, false);
 				if (this.measured) this.measured.seeks++;
 			}
 			this.rate(slot, track.speed);
@@ -483,6 +589,7 @@ export class Player {
 		if (Math.abs(drift) > SEEK) {
 			el.currentTime = want;
 			slot.shown = null;
+			this.show1(slot.id, false);
 			if (this.measured) this.measured.seeks++;
 			return;
 		}
@@ -519,6 +626,7 @@ export class Player {
 	 *  sound is put aside by the browser, and the film stumbles when it is heard again at its cut. */
 	private sound(slot: Slot, to: number) {
 		const el = slot.el;
+		slot.level = to;
 		if (to > 1 && !slot.boost) {
 			try {
 				this.audio ??= new AudioContext();
@@ -533,6 +641,23 @@ export class Player {
 			if (this.audio?.state === 'suspended') this.audio.resume().catch(() => {});
 			slot.boost.gain.value = to;
 			if (el.volume !== 1) el.volume = 1;
+			return;
+		}
+		if (!levels()) {
+			// No level to set (a phone's browser): silent is muted. Heard again outside a tap only where a tap has
+			// played this film (the browser pauses any other as it is unmuted): else at the next tap.
+			if (to < 0.001 || slot.hushed) {
+				if (!el.muted) el.muted = true;
+				return;
+			}
+			if (!el.muted) return;
+			if (!slot.unlocked) {
+				slot.hushed = true;
+				return;
+			}
+			const playing = !el.paused;
+			el.muted = false;
+			if (playing && el.paused) this.refused(slot);
 			return;
 		}
 		// Muted by the browser's refusal, its level is as it should be for when it is heard again.

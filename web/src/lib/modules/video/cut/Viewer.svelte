@@ -83,11 +83,10 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	// Any tap or key on the page lets the browser start sound again (Safari refuses it to a clip the clock starts):
 	// films it muted are heard again at once.
 	const unhush = () => player.unhush();
-	window.addEventListener('pointerdown', unhush, true);
-	window.addEventListener('keydown', unhush, true);
+	const taps = ['pointerdown', 'pointerup', 'click', 'keydown'];
+	for (const tap of taps) window.addEventListener(tap, unhush, true);
 	onDestroy(() => {
-		window.removeEventListener('pointerdown', unhush, true);
-		window.removeEventListener('keydown', unhush, true);
+		for (const tap of taps) window.removeEventListener(tap, unhush, true);
 		player.destroy();
 	});
 
@@ -103,8 +102,14 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 		...heard.filter((s) => s.of === null && ready(s.key)).map((s) => ({ id: `a:${s.id}`, start: s.start, end: s.end, inS: s.inS, outS: s.outS, speed: s.speed, sound: s, edit: edits[s.key]?.edit, seen: false }))
 	]);
 	$effect(() => player.scene(tracks, total, fps));
+	/** Where the playhead was when playing began: the clips lying there keep their stills until their films show. */
+	let playedFrom = $state(0);
 	$effect(() => {
-		if (going) untrack(() => player.play(at));
+		if (going)
+			untrack(() => {
+				playedFrom = at;
+				player.play(at);
+			});
 		else untrack(() => player.pause());
 	});
 	$effect(() => {
@@ -120,7 +125,16 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	});
 
 	/** What is on the page: the layers and sounds over the time shown, and those near it, each loaded before its time. */
-	const laid = $derived(near(all, now, AHEAD, AHEAD));
+	const laid = $derived.by(() => {
+		const close = near(all, now, AHEAD, AHEAD);
+		// And the next film, however far: on the page when Play is tapped, the tap plays it (`unhush`), and a browser
+		// that refuses sound to a film no tap has played lets it be heard at its cut.
+		const next = all.filter((l) => l.kind === 'video' && l.start > now).sort((a, b) => a.start - b.start)[0];
+		return next && !close.includes(next) ? all.filter((l) => l === next || close.includes(l)) : close;
+	});
+	/** A film far from its time is on the page with nothing to load yet (it would take the line and the decoder from
+	 *  the one playing): its film is named once its time is near. */
+	const far = (l: Layer) => now < l.start - AHEAD;
 	const apart = $derived(
 		near(
 			heard.filter((s) => s.of === null && ready(s.key)),
@@ -295,12 +309,16 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 					</div>
 				{:else}
 					{@const on = covers(l, now, fps)}
-					{@const poster = on && (rest !== null || !ready(l.key)) ? frameOf(l, rest ?? rested) : ''}
+					<!-- Its still, too, as playing begins, until its film shows a frame (a film still coming, or one a phone
+					loads only once it plays, would leave the viewer black), and while the clock waits for it or has gone
+					on without it. -->
+					{@const coming = going && !player.showing[`v:${l.id}`] && (covers(l, playedFrom, fps) || player.waiting || player.stuck)}
+					{@const poster = on && (rest !== null || !ready(l.key) || coming) ? frameOf(l, rest ?? (going && covers(l, playedFrom, fps) ? playedFrom : rested)) : ''}
 					<div class="pointer-events-none absolute top-1/2 left-1/2 overflow-hidden" style={boxOf(l, index)} data-layer={l.id}>
 						{#if ready(l.key)}
 							<!-- A film of one's own has no captions to give. -->
 							<!-- svelte-ignore a11y_media_has_caption -->
-							<video src={previewUrl(l.key)} class="absolute top-1/2 left-1/2 max-w-none object-cover" style={filmOf(l)} playsinline disablepictureinpicture preload="auto" use:media={`v:${l.id}`}></video>
+							<video src={far(l) ? undefined : previewUrl(l.key)} class="absolute top-1/2 left-1/2 max-w-none object-cover" style={filmOf(l)} playsinline disablepictureinpicture preload="auto" use:media={`v:${l.id}`}></video>
 						{/if}
 						{#if poster}
 							<img
@@ -324,7 +342,9 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 			{#if all.length === 0}
 				<p class="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-fg-2">Add a clip to start the timeline.</p>
 			{/if}
-			{#if going && player.waiting}
+			{#if going && player.stuck}
+				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg backdrop-blur-sm" role="status">This clip isn’t loading: playing on without it.</p>
+			{:else if going && player.waiting}
 				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg backdrop-blur-sm" role="status">Loading the clip…</p>
 			{/if}
 		</div>

@@ -2,7 +2,8 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Timelines (module `video-editor`, docs/VIDEO.md, "Timelines"): a timeline of two films made, refused where a cut
 // leaves its clip, played through its cut on its page (no film sought as it plays, the first clip's speed left alone;
-// from its first frame when played again at once after a scrub), a clip cut at the playhead on its page (the keys
+// from its first frame when played again at once after a scrub; with the playhead put in the second clip, by a page
+// whose films load only once played, as a phone's), a clip cut at the playhead on its page (the keys
 // moving the playhead), Undo and Redo, History, Undo
 // after a reload stepping back along the versions, clips imported from the server through the waiting area (opening
 // where it was last left), trimmed from one version by two devices at once (different
@@ -155,10 +156,76 @@ try {
 	await wait(700);
 	await page.keyboard.press(' ');
 	const again = await filmsTold();
-	check(again.times.length > 0 && again.times.every((m) => m >= 0.45 && m < 0.75), `played again at once after a scrub, it starts from the first frame (films' times ${JSON.stringify(again.times)})`);
+	// (The frame on screen as Play was pressed may be told once more, first; the film must not play on from there.)
+	check(again.times.length > 2 && again.times.slice(1).every((m) => m >= 0.45 && m < 0.75), `played again at once after a scrub, it starts from the first frame (films' times ${JSON.stringify(again.times)})`);
 	check(again.sought.length === 0, `with no film sought as it plays${again.sought.length ? `: ${JSON.stringify(again.sought)}` : ''}`);
 	for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+ArrowLeft');
 	await clockReads('0:00.00 /');
+	// A phone's browser loads nothing of a film until it plays (iOS), and never ends a paused film's seek: stood in
+	// for here by a page whose films say so until they are asked to play and left to. The playhead put in the second
+	// clip, then Play: the clip plays (waited for paused, it never came, and the viewer stayed black to the end: the
+	// owner's report), its still over it until its first frame shows.
+	{
+		const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+		await phone.addInitScript(() => {
+			const proto = HTMLMediaElement.prototype;
+			const told = (window.__phone = { frames: 0, bare: 0 });
+			const [play, pause] = [proto.play, proto.pause];
+			proto.play = function () {
+				if (!this.__played) this.__soon ??= setTimeout(() => (this.__played = true), 0);
+				return play.call(this);
+			};
+			proto.pause = function () {
+				if (!this.__played) {
+					clearTimeout(this.__soon);
+					this.__soon = undefined;
+				}
+				return pause.call(this);
+			};
+			const own = (name, get) => {
+				const real = Object.getOwnPropertyDescriptor(proto, name);
+				Object.defineProperty(proto, name, { ...real, get() { return get(this, real.get.call(this)); } });
+			};
+			const time = Object.getOwnPropertyDescriptor(proto, 'currentTime');
+			Object.defineProperty(proto, 'currentTime', { get() { return time.get.call(this); }, set(v) { this.__sought = true; time.set.call(this, v); } });
+			own('readyState', (el, real) => (el.__played ? real : Math.min(real, 1)));
+			own('seeking', (el, real) => (el.__played ? real : !!el.__sought));
+			own('buffered', (el, real) => (el.__played ? real : { length: 0 }));
+			for (const e of ['seeked', 'canplay', 'canplaythrough', 'loadeddata']) document.addEventListener(e, (ev) => !ev.target.__played && ev.stopImmediatePropagation(), true);
+			const frames = HTMLVideoElement.prototype.requestVideoFrameCallback;
+			HTMLVideoElement.prototype.requestVideoFrameCallback = function (f) {
+				return frames.call(this, (now, m) => {
+					if (!this.__played) return void this.requestVideoFrameCallback(f);
+					if (!this.paused) told.frames++;
+					f(now, m);
+				});
+			};
+			// Each page frame while it plays: the clip under the playhead with neither a frame of its film nor its still.
+			const look = () => {
+				if (document.querySelector('button[aria-label="Pause"]')) {
+					const on = [...document.querySelectorAll('[data-viewer="picture"] [data-layer]')].filter((d) => +getComputedStyle(d).zIndex >= 2 && d.querySelector('video'));
+					const shows = (d) => d.querySelector('video').readyState >= 2 || [...d.querySelectorAll('img')].some((i) => i.complete && i.naturalWidth > 0 && getComputedStyle(i).opacity === '1');
+					if (on.length && !on.some(shows)) told.bare++;
+				}
+				requestAnimationFrame(look);
+			};
+			requestAnimationFrame(look);
+		});
+		await phone.goto(`${base}/videos/timelines/${t.id}`, { waitUntil: 'networkidle' });
+		const go = phone.getByRole('button', { name: 'Play', exact: true });
+		await go.and(phone.locator(':not([disabled])')).waitFor({ timeout: 30000 });
+		await phone.waitForFunction(() => document.querySelectorAll('video').length >= 2, null, { timeout: 30000 });
+		await phone.keyboard.press('Shift+ArrowRight');
+		for (let i = 0; i < 6; i++) await phone.keyboard.press('ArrowRight');
+		// Its still has come, as it would for a person looking at where they put the playhead.
+		await phone.waitForFunction(() => [...document.querySelectorAll('[data-viewer="picture"] img')].some((i) => i.complete && i.naturalWidth > 0 && getComputedStyle(i).opacity === '1'), null, { timeout: 30000 });
+		await go.click();
+		const ended = await phone.waitForFunction(() => [...document.querySelectorAll('[aria-label^="Playhead at"]')].some((e) => e.textContent.includes('0:02.00 /')), null, { timeout: 3500 }).then(() => true, () => false);
+		const seen = await phone.evaluate(() => window.__phone);
+		check(ended && seen.frames >= 10, `Play with the playhead put in the second clip, its film loading only once played: it plays to the end (${seen.frames} frames shown)`);
+		check(seen.bare <= 2, `and the viewer is not left black as it starts (${seen.bare} page frames with neither film nor still)`);
+		await phone.close();
+	}
 	const items = async () => (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.items;
 	/** Waits for the kept storyline to have `n` items. */
 	const keptCount = async (n) => {
