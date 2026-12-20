@@ -56,6 +56,11 @@ const PATIENCE = 20000;
 const SETTLE = 1000;
 /** Nothing of a film has come yet: a seek has nothing to work on, and may be asked over another at once. */
 const unloaded = (el: HTMLMediaElement) => el.buffered.length === 0;
+/** How long after a film was asked to play, its time moving and no frame of it told, it is taken for one whose
+ *  frames aren't told, ms. */
+const UNTOLD = 400;
+/** A film waited for and not coming is asked again, each time harder (`urge`): after these waits, ms. */
+const URGE = [400, 900, 2500, 5000];
 /** The media events the debug overlay keeps. */
 const EVENTS = ['play', 'playing', 'pause', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'canplay', 'loadeddata', 'loadedmetadata', 'emptied', 'ended', 'error'];
 /** How long the clock stands for the film on screen before the other clips are stopped to wait with it, ms. */
@@ -202,6 +207,16 @@ export class Player {
 			this.turning(slot, performance.now());
 			if (this.playing) this.show1(id, true);
 		});
+		// A film that says its frames are told, and plays on with none told (a phone's browser, after a seek): its time
+		// moving says it plays, as for a browser that tells none.
+		el.addEventListener('timeupdate', () => {
+			if (!slot.frames || !this.playing || el.paused || el.seeking || slot.told > 0) return;
+			if (slot.asked && performance.now() - slot.asked < UNTOLD) return;
+			slot.frames = false;
+			this.note(slot, 'no frames told: by its time');
+			this.turning(slot, performance.now());
+			this.show1(id, true);
+		});
 		for (const e of EVENTS) el.addEventListener(e, () => this.note(slot, e === 'error' ? `error ${el.error?.code ?? ''}` : e));
 		for (const stopped of ['pause', 'waiting', 'emptied']) el.addEventListener(stopped, () => (slot.rolling = false));
 		if (slot.frames) this.watch(id, slot);
@@ -307,6 +322,31 @@ export class Player {
 		if (slot.log.length > 10) slot.log.shift();
 		const el = slot.el;
 		this.onsay?.('film', `${slot.id.slice(0, 10)} ${what} ct=${el.currentTime.toFixed(2)} rs${el.readyState} ns${el.networkState}${el.paused ? ' paused' : ''}${el.seeking ? ' seeking' : ''}${el.muted ? ' muted' : ''}`);
+	}
+
+	/** A film the clock has waited for `waited` ms, playing and not coming, is asked again, each time harder: to play;
+	 *  then sent to its place again and asked to play; then loaded afresh (and sent and played by `keep`, being
+	 *  paused). A phone's browser may leave a film sought while paused for ever at its seek, though asked to play
+	 *  (the owner's report: the playhead moved, then Play, "Loading the clip…" and nothing more). The harder asks are
+	 *  for a film on the device, or one the browser isn't fetching: for one coming over a slow line, each would begin
+	 *  its loading again. */
+	private urge(slot: Slot, waited: number, t: number) {
+		const { el, track } = slot;
+		if (!track || slot.urged >= URGE.length || waited < URGE[slot.urged] || el.error) return;
+		const step = slot.urged++;
+		const hard = el.currentSrc.startsWith('blob:') || el.networkState !== 2;
+		if (step === 0 || !hard) {
+			this.note(slot, 'urged: play');
+			this.ask(slot).catch(() => {});
+		} else if (step === 2) {
+			this.note(slot, 'urged: load');
+			el.load();
+		} else {
+			this.note(slot, 'urged: seek');
+			el.currentTime = cue(track, t).at;
+			slot.shown = null;
+			this.ask(slot).catch(() => {});
+		}
 	}
 
 	/** What the debug overlay shows (`?debug=1` on the timeline's page): the player's state, and each film's. `kind`
@@ -503,6 +543,7 @@ export class Player {
 			m?.gaps.push({ at: t, id });
 			slot.waitingSince ??= page;
 			this.stands(`no frame: ${id.slice(0, 10)} rs${slot.el.readyState}${slot.el.seeking ? ' seeking' : ''}${slot.el.paused ? ' paused' : ''}, waited ${Math.round(page - slot.waitingSince)} ms`);
+			this.urge(slot, page - slot.waitingSince, t);
 			if (page - slot.waitingSince > PATIENCE) {
 				slot.gaveUp = stuck = true;
 				this.note(slot, 'given up: no frame');
@@ -566,6 +607,7 @@ export class Player {
 		this.frozen = this.held !== 0 && page - this.held > STALL;
 		if (lead && this.frozen) {
 			this.stands(`picture not moving: ${lead.slot.id.slice(0, 10)} ct=${lead.slot.el.currentTime.toFixed(2)}${lead.slot.el.paused ? ' paused' : ''}${lead.slot.el.seeking ? ' seeking' : ''}, held ${Math.round(page - this.held)} ms`);
+			this.urge(lead.slot, page - this.held, t);
 		} else this.stands('');
 		if (lead && this.held && page - this.held > PATIENCE) {
 			lead.slot.gaveUp = true;
