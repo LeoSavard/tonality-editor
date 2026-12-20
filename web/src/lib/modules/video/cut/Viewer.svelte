@@ -19,6 +19,7 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	import { boxCss, kept, whole, type Size, type Whole } from './transform';
 	import { AHEAD, Player, type Track } from './player.svelte';
 	import TransformOverlay from './TransformOverlay.svelte';
+	import { log, logging, recent, session, watch } from '$lib/debuglog';
 
 	type Props = {
 		timeline: Timeline;
@@ -86,6 +87,8 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	};
 	player.onended = () => onended?.();
 	untrack(() => onplayer?.(player));
+	// What the films do and the player decides, for the diagnostic log where it is on.
+	player.onsay = (kind, what, again) => log(kind, what, again ? `${kind}:${again}` : '');
 	// Any tap or key on the page lets the browser start sound again (Safari refuses it to a clip the clock starts):
 	// films it muted are heard again at once.
 	const unhush = () => player.unhush();
@@ -274,6 +277,18 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 		if (all.some((l) => l.kind === 'title')) loadTitleFont();
 	});
 
+	// ---------- the debug overlay (`?debug=1` in the page's address): what each film on the page is doing, for a
+	// screenshot from a device that can't be looked into (a phone)
+	const debugging = typeof location !== 'undefined' && new URLSearchParams(location.search).get('debug') === '1';
+	let debugLines = $state<string[]>([]);
+	if (debugging) {
+		watch();
+		const keyOf = (id: string) => (id.startsWith('v:') ? all.find((l) => `v:${l.id}` === id)?.key : heard.find((s) => `a:${s.id}` === id)?.key) ?? '';
+		const kind = (id: string, src: string) => (src.startsWith('blob:') ? 'blob' : !src ? 'none' : (previews[keyOf(id)] as { upright?: boolean } | undefined)?.upright ? 'immich' : 'server');
+		const reading = setInterval(() => (debugLines = [...player.debug(kind), `laid=${laid.length} films=${Object.keys(films).length} refused=${Object.keys(refused).length} playedFrom=${playedFrom.toFixed(2)} at=${at.toFixed(2)} going=${going} log=${logging() ? session() : 'off'}`, ...recent(10).map((e) => `${(e.t / 1000).toFixed(2)} ${e.kind} ${e.what}`)]), 200);
+		onDestroy(() => clearInterval(reading));
+	}
+
 	const px = (v: number) => `${Math.round(v * 100) / 100}px`;
 	/** A layer's box in the viewer: its place by its transform, and how much it covers. */
 	function boxOf(l: Layer, index: number): string {
@@ -383,6 +398,9 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 			{/each}
 			{#if all.length === 0}
 				<p class="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-fg-2">Add a clip to start the timeline.</p>
+			{/if}
+			{#if debugging}
+				<pre class="pointer-events-none fixed inset-x-0 top-0 z-[2000] m-0 max-h-[70vh] overflow-hidden bg-black/75 p-1 font-mono text-[8px] leading-[1.25] whitespace-pre-wrap text-fg" data-viewer="debug">{debugLines.join('\n')}</pre>
 			{/if}
 			{#if going && player.stuck}
 				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg backdrop-blur-sm" role="status">This clip isn’t loading: playing on without it.</p>

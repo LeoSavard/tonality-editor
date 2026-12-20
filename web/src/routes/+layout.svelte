@@ -4,11 +4,15 @@
 	import { preventPageZoom } from '$lib/page-zoom';
 	import { browser } from '$app/environment';
 	import { moveStoredPreferences } from '$lib/storage-rename';
-	import { beforeNavigate } from '$app/navigation';
+	import { afterNavigate, beforeNavigate } from '$app/navigation';
+	import { logNavigation, startLog } from '$lib/debuglog';
 	import { updated } from '$app/state';
 
 	// Before anything reads them: preferences remembered under the name before Tonalité.
 	if (browser) moveStoredPreferences();
+	// The diagnostic log, where its person turned it on (`?log=1`, or Settings): docs/ARCHITECTURE.md.
+	if (browser) startLog();
+	afterNavigate(({ to }) => to?.url && logNavigation(to.url.pathname));
 
 	let { children } = $props();
 	$effect(preventPageZoom);

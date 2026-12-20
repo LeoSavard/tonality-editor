@@ -253,6 +253,41 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   and compare the output: the same edit means the same behaviour. Run it from `web/`, with
   `TONALITY_DEV_EXTRA="--network host" ./dev/run …`, against `./dev/serve`.
 
+### The diagnostic log
+
+For a fault that shows only on a device that can't be looked into (a phone): what the page did, as the page tells
+it, beside what the server did for it, in one file.
+
+- **Turning it on.** `?log=1` in any page's address, kept on in that browser until `?log=0`; or **Record a
+  diagnostic log** at the foot of Settings, which also shows the session's name. Off unless its person turns it on.
+- **What the page records** (`web/src/lib/debuglog.ts`), each with the page's time and the clock's: every pointer
+  and touch going down and up and every click, with what it was on (its role, and its label, test id or first 30
+  characters); every key (in a field, only that one was pressed); the timeline page's actions (the editor's
+  methods: `toggle`, `scrub`, `select`, `trim`, `move`, `exportFilm`…); each film's media events there (`play`,
+  `playing`, `pause`, `waiting`, `seeking`, `seeked`, `stalled`, `suspend`, `canplay`, `loadeddata`, `error`…, and
+  how each `play()` ended); what the player decides (what the clock waits for, the clip it follows, the seeks and
+  speeds it sets, a film asked again or given up); page errors and unhandled rejections; the page going out of
+  sight and back. No pictures, and no names but those the page shows. Entries go every 2 s, and with `sendBeacon`
+  as the page is left, to `POST /api/client-log`, with the session and the browser's user agent.
+- **What the server writes** (`crates/api/src/client_log.rs`): each entry as one line of
+  `<state>/logs/client/<yyyy-mm-dd>.ndjson` (UTC), with `side: "client"`, the `session`, the `person`, and `at`,
+  its time by the server's clock (ms; the page's clock set against the server's as the batch arrived). And, for
+  every request that names the session in the `X-Tonality-Log` header (the page adds it to each of its own),
+  its own side as a line of `side: "server"`: `method`, `path`, the names of the query's parts (never their
+  values), `status`, `ms`, the `job` it started and, where it failed, the `error` it answered. Nothing is written
+  for a request without the header. A batch is 256 kB at most (413 past it), a day's file 50 MB (lines past it are
+  dropped and counted in the answer), and files older than 14 days are deleted as the next line is written. It is
+  behind the same sign-in as everything else; a paired device sends to `POST /api/device/client-log`.
+- **Reading it.** The file itself, or `GET /api/client-log` (who administers the server only): without
+  `session`, the sessions there are (`{ sessions: [{ session, person, lines, first, last, ua }] }`); with
+  `?session=<name>` (and `&day=yyyy-mm-dd` for one day), that session's lines from both sides in the order they
+  happened, as NDJSON.
+- **The overlay.** `?debug=1` on a timeline's page lays, over the top of the page, what each film on it is doing
+  now (where it comes from, `readyState`, `networkState`, paused, seeking, its time and the time it should be at,
+  muted, volume, error, how its last `play()` ended, the frames told since Play, its last events) and the player's
+  state (waiting and for what, the clip it follows), with the last entries of the log under them: for a
+  screenshot. It needs no log turned on.
+
 ### Traps that cost a session
 
 Three traps that used to be silent are now loud. They are recorded here so that nobody undoes them:

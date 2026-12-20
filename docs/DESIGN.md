@@ -1245,6 +1245,7 @@ whose originals it moves).
 | POST, GET | `/api/exports`, `/api/exports/{id}/events` | Start an export; its progress as `text/event-stream` |
 | GET | `/api/exports/{id}`, `/api/exports/{id}/file` | An export's status; the rendered file, for a download |
 | POST | `/api/debug/parity` | A browser's parity renders, where `parity_uploads` is on |
+| POST, GET | `/api/client-log` | A page's diagnostic log, where its person turned it on; a session's lines read back by who administers the server (ARCHITECTURE.md, "The diagnostic log") |
 
 Each module adds its own routes, only in a build that has it (`module_routes` in `crates/api/src/lib.rs`):
 
