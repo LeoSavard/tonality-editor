@@ -64,6 +64,29 @@ int sc_get_mosaic(void *raw, sc_mosaic *out);
 void sc_mosaic_free(sc_mosaic *m);
 const char *sc_strerror(int code);
 
+/* LibRaw's own numbers, as it holds them at the moment of the call, for checking another reader against it
+ * (`tonality-dev raw-readings`). Sizes are before orientation. */
+#define SC_CBLACK_SIZE 4104
+typedef struct sc_readings {
+  int32_t raw_width, raw_height;   /* the whole sensor readout */
+  int32_t width, height;           /* the visible area within it */
+  int32_t left_margin, top_margin; /* where the visible area starts */
+  int32_t inset_crops[2][4];       /* raw_inset_crops: left, top, width, height each */
+  int32_t flip, colors, is_dng;
+  uint32_t filters;                /* LibRaw's packed CFA pattern: 9 = X-Trans, 0 = none */
+  int8_t xtrans[6][6];             /* the X-Trans pattern, relative to the visible area */
+  uint32_t black, maximum;
+  uint32_t cblack[SC_CBLACK_SIZE]; /* per channel 0..3, the pattern's size at 4, 5 and the pattern from 6 */
+  float cam_mul[4], pre_mul[4];
+  float rgb_cam[3][4];
+  char make[64], model[64];        /* as LibRaw names the camera */
+  char normalized_make[64], normalized_model[64];
+} sc_readings;
+
+void sc_get_readings(void *raw, sc_readings *out);
+/* The LibRaw release compiled in, such as "0.22.2-Release". */
+const char *sc_libraw_version(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -20,6 +20,7 @@ pub mod lensfun;
 /// Where a sensor channel saturates: in `tonality-color` so the GPU ingest can ask it too.
 pub use tonality_color::levels;
 pub mod linear_dng;
+pub mod readings;
 pub use af::AfPoint;
 pub use decoded::SourceSpace;
 pub use tonality_color::SourceKind;

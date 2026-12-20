@@ -370,3 +370,42 @@ void sc_mosaic_free(sc_mosaic *m) {
   if (m && m->data) free(m->data);
   if (m) m->data = nullptr;
 }
+
+void sc_get_readings(void *raw, sc_readings *o) {
+  const libraw_data_t &d = static_cast<LibRaw *>(raw)->imgdata;
+  std::memset(o, 0, sizeof(*o));
+  o->raw_width = d.sizes.raw_width;
+  o->raw_height = d.sizes.raw_height;
+  o->width = d.sizes.width;
+  o->height = d.sizes.height;
+  o->left_margin = d.sizes.left_margin;
+  o->top_margin = d.sizes.top_margin;
+  for (int n = 0; n < 2; n++) {
+    const libraw_raw_inset_crop_t &c = d.sizes.raw_inset_crops[n];
+    o->inset_crops[n][0] = c.cleft;
+    o->inset_crops[n][1] = c.ctop;
+    o->inset_crops[n][2] = c.cwidth;
+    o->inset_crops[n][3] = c.cheight;
+  }
+  o->flip = d.sizes.flip;
+  o->colors = d.idata.colors;
+  o->is_dng = d.idata.dng_version != 0;
+  o->filters = d.idata.filters;
+  for (int y = 0; y < 6; y++)
+    for (int x = 0; x < 6; x++) o->xtrans[y][x] = d.idata.xtrans[y][x];
+  o->black = d.color.black;
+  o->maximum = d.color.maximum;
+  static_assert(SC_CBLACK_SIZE == LIBRAW_CBLACK_SIZE, "LibRaw's cblack changed size");
+  for (int k = 0; k < SC_CBLACK_SIZE; k++) o->cblack[k] = d.color.cblack[k];
+  for (int c = 0; c < 4; c++) {
+    o->cam_mul[c] = d.color.cam_mul[c];
+    o->pre_mul[c] = d.color.pre_mul[c];
+    for (int k = 0; k < 3; k++) o->rgb_cam[k][c] = d.color.rgb_cam[k][c];
+  }
+  std::strncpy(o->make, d.idata.make, sizeof(o->make) - 1);
+  std::strncpy(o->model, d.idata.model, sizeof(o->model) - 1);
+  std::strncpy(o->normalized_make, d.idata.normalized_make, sizeof(o->normalized_make) - 1);
+  std::strncpy(o->normalized_model, d.idata.normalized_model, sizeof(o->normalized_model) - 1);
+}
+
+const char *sc_libraw_version(void) { return LibRaw::version(); }
