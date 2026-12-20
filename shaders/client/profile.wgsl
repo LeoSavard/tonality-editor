@@ -60,7 +60,9 @@ fn apply_table(t: texture_3d<f32>, dims: vec4u, rgb: vec3f) -> vec3f {
       }
     }
   }
-  let h2 = (h + acc.x * 6.0 / 360.0) - 6.0 * floor((h + acc.x * 6.0 / 360.0) / 6.0);
+  var h2 = (h + acc.x * 6.0 / 360.0) - 6.0 * floor((h + acc.x * 6.0 / 360.0) / 6.0);
+  // A hue a hair below zero comes out as exactly 6.0 in single precision: that is 0.0 (dcp.rs, `wrap_hue`).
+  if (h2 >= 6.0) { h2 = 0.0; }
   let s2 = clamp(s * acc.y, 0.0, 1.0);
   let v2 = mx * acc.z;
   let i = floor(h2);

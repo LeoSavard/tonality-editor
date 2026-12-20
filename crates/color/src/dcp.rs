@@ -184,8 +184,7 @@ pub fn apply(t: &HsvTable, rgb: [f64; 3]) -> [f64; 3] {
         }
     }
     let [shift, sat_scale, val_scale] = acc;
-    let mut h2 = h + shift * 6.0 / 360.0;
-    h2 = h2.rem_euclid(6.0);
+    let h2 = wrap_hue(h + shift * 6.0 / 360.0);
     let s2 = (s * sat_scale).clamp(0.0, 1.0);
     let v2 = mx * val_scale;
     // Back from HSV.
@@ -206,9 +205,29 @@ pub fn apply(t: &HsvTable, rgb: [f64; 3]) -> [f64; 3] {
     }
 }
 
+/// A hue in sextants within [0, 6): `rem_euclid` gives exactly 6.0 for a hue a hair below zero (in the shader's single
+/// precision at 1e-7, here in double at 1e-16),
+/// which took the last sector with no fraction and turned a saturated red magenta at that pixel (found by the phone's
+/// port, tonalite-ios PEER.md P-20). 6.0 is 0.0.
+fn wrap_hue(h: f64) -> f64 {
+    let w = h.rem_euclid(6.0);
+    if w >= 6.0 { 0.0 } else { w }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hue_a_hair_below_zero_wraps_to_zero_not_six() {
+        for h in [-1e-17_f64, -1e-16, -f64::EPSILON, -0.0] {
+            let w = wrap_hue(h);
+            assert!((0.0..6.0).contains(&w), "{h} wrapped to {w}");
+        }
+        assert_eq!(wrap_hue(6.0), 0.0);
+        assert!((wrap_hue(-0.5) - 5.5).abs() < 1e-6);
+        assert!((wrap_hue(7.25) - 1.25).abs() < 1e-6);
+    }
 
     fn identity(dims: [u32; 3]) -> HsvTable {
         let n = (dims[0] * dims[1] * dims[2]) as usize;
