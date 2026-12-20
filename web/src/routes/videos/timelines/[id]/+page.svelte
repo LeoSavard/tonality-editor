@@ -30,6 +30,7 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 	import ExportsSheet from '$lib/modules/video/cut/ExportsSheet.svelte';
 	import TakesSheet from '$lib/modules/video/cut/TakesSheet.svelte';
 	import { Editor } from '$lib/modules/video/cut/editor.svelte';
+	import { recordActions } from '$lib/debuglog';
 	import { ClipStore } from '$lib/modules/video/cut/clipstore';
 	import type { Use } from '$lib/modules/video/cut/clipplan';
 	import { layers, sounds } from '$lib/modules/video/cut/compose';
@@ -52,7 +53,8 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 	}
 
 	// svelte-ignore state_referenced_locally
-	const editor = new Editor(page.params.id ?? '');
+	// What the page does is recorded where the diagnostic log is on (`$lib/debuglog`): each of the editor's actions.
+	const editor = recordActions(new Editor(page.params.id ?? ''), 'action', ['played', 'isPicture', 'clashed', 'know', 'knowAll', 'heard', 'live', 'change', 'flush', 'destroy', 'restyle', 'loadVersions', 'loadExports', 'seedUndo'], ['scrub', 'step', 'trim', 'move', 'transform', 'opacity']);
 	const t = $derived(editor.timeline);
 
 	/** The sheet open over the page, and the title being edited. */

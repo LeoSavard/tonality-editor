@@ -4,6 +4,7 @@
 //! loopback, or put it behind something that authenticates (docs/INSTALL.md). The worker does the decoding
 //! and rendering and is reached over HTTP on the same host.
 
+pub mod client_log;
 pub mod config;
 // The contract with the phone (docs/PEER.md): its examples read, this server's written (contract/).
 #[cfg(all(
@@ -1415,6 +1416,10 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         )
         .route(devices::PAIR, axum::routing::post(devices::pair))
         .route("/api/device/capabilities", get(devices::capabilities))
+        .route(
+            "/api/device/client-log",
+            axum::routing::post(client_log::post),
+        )
         .route("/api/device/self", axum::routing::delete(devices::forget))
         // Footage into the videos folder: pieces of any size, streamed to disk.
         .route(
@@ -1671,6 +1676,10 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
         .route("/api/exports/{id}/events", get(export::events))
         .route("/api/exports/{id}/file", get(export::file))
         .route(
+            "/api/client-log",
+            axum::routing::post(client_log::post).get(client_log::get),
+        )
+        .route(
             "/api/debug/parity",
             axum::routing::post(parity_upload)
                 .layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
@@ -1683,6 +1692,11 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
     #[cfg(feature = "devices")]
     let api = api.merge(device_library());
     let routes = module_routes(&app, api).fallback_service(web);
+    // The diagnostic log: inside the sign-in and the devices' check, so a request is written with its person.
+    let routes = routes.layer(axum::middleware::from_fn_with_state(
+        app.clone(),
+        client_log::layer,
+    ));
     // Immich (module `immich`): a photo opened from Immich, then — around everything, so it runs first — every
     // request signed in, and run as its person.
     #[cfg(feature = "immich")]

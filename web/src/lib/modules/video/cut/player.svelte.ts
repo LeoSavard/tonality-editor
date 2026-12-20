@@ -56,6 +56,13 @@ const PATIENCE = 20000;
 const SETTLE = 1000;
 /** Nothing of a film has come yet: a seek has nothing to work on, and may be asked over another at once. */
 const unloaded = (el: HTMLMediaElement) => el.buffered.length === 0;
+/** How long after a film was asked to play, its time moving and no frame of it told, it is taken for one whose
+ *  frames aren't told, ms. */
+const UNTOLD = 400;
+/** A film waited for and not coming is asked again, each time harder (`urge`): after these waits, ms. */
+const URGE = [400, 900, 2500, 5000];
+/** The media events the debug overlay keeps. */
+const EVENTS = ['play', 'playing', 'pause', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'canplay', 'loadeddata', 'loadedmetadata', 'emptied', 'ended', 'error'];
 /** How long the clock stands for the film on screen before the other clips are stopped to wait with it, ms. */
 const STALL = 250;
 /** How long after a film's last frame shown its picture is still taken to be turning over, ms: past it, the film has
@@ -100,7 +107,7 @@ export type Measured = {
 	seeks: number;
 };
 
-type Slot = { id: string; el: HTMLMediaElement; track: Track | null; pending: number | null; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; boost?: GainNode; /** Muted because the browser refused to start its sound without a tap: heard again at the next one. */ hushed?: boolean; /** The level last asked of it. */ level: number; /** A tap has played it: the browser lets its sound come and go from then on. */ unlocked: boolean; /** When its last seek was asked while paused (the page's time); and since when, asked to play, it has waited for a seek under way to somewhere else, else 0. */ soughtAt: number; turnedAt: number };
+type Slot = { id: string; el: HTMLMediaElement; track: Track | null; pending: number | null; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; boost?: GainNode; /** Muted because the browser refused to start its sound without a tap: heard again at the next one. */ hushed?: boolean; /** The level last asked of it. */ level: number; /** A tap has played it: the browser lets its sound come and go from then on. */ unlocked: boolean; /** When its last seek was asked while paused (the page's time); and since when, asked to play, it has waited for a seek under way to somewhere else, else 0. */ soughtAt: number; turnedAt: number; /** What the debug overlay reads (`Player.debug`): its last media events with their times, how its last `play()` ended, the frames told since Play, and how often it was asked again while waited for (`urge`). */ log: string[]; played: string; told: number; urged: number };
 
 export class Player {
 	/** Where the timeline is, seconds: the clock's while playing, else where it was last shown. */
@@ -113,6 +120,9 @@ export class Player {
 	/** The films with a frame of this playing on show, by id: until one has, the viewer keeps its still over it. */
 	showing = $state<Record<string, boolean>>({});
 
+	/** What a film did and what the player decided, for the diagnostic log (`$lib/debuglog`), where one listens.
+	 *  `again`: said over and over, it is one thing. */
+	onsay: ((kind: 'film' | 'player', what: string, again?: string) => void) | null = null;
 	ontime: (t: number) => void = () => {};
 	onended: () => void = () => {};
 
@@ -136,6 +146,19 @@ export class Player {
 	/** How long a film takes to start turning over once asked, seconds, as this browser has shown so far. */
 	private latency = 0.08;
 	private audio: AudioContext | null = null;
+	/** When Play was last pressed (the page's time), and what the clock stands for, if it does: the debug overlay's. */
+	private pressed = 0;
+	private why = '';
+	private whyOf = '';
+	private leading = '';
+	/** What the clock stands for, said to the log when it changes (not at each ms more it has waited). */
+	private stands(why: string) {
+		this.why = why;
+		const of = why.replace(/\d+ ms$/, '').replace(/ct=[\d.]+/, '');
+		if (of === this.whyOf) return;
+		this.whyOf = of;
+		this.onsay?.('player', why ? `waits: ${why}` : 'goes on');
+	}
 	measured: Measured | null = null;
 
 	/** The clips to keep to the clock, the timeline's length and its rate. */
@@ -160,7 +183,7 @@ export class Player {
 	attach(id: string, el: HTMLMediaElement) {
 		const had = this.slots.get(id);
 		if (had?.el === el) return;
-		const slot: Slot = { id, level: 0, unlocked: false, soughtAt: 0, turnedAt: 0, el, track: this.tracks.get(id) ?? null, pending: null, waitingSince: null, gaveUp: false, rate: 1, first: true, rolling: false, asked: 0, frames: 'requestVideoFrameCallback' in el, shown: null };
+		const slot: Slot = { id, level: 0, unlocked: false, soughtAt: 0, turnedAt: 0, log: [], played: '', told: 0, urged: 0, el, track: this.tracks.get(id) ?? null, pending: null, waitingSince: null, gaveUp: false, rate: 1, first: true, rolling: false, asked: 0, frames: 'requestVideoFrameCallback' in el, shown: null };
 		this.slots.set(id, slot);
 		el.preservesPitch = true;
 		el.addEventListener('seeked', () => {
@@ -184,6 +207,17 @@ export class Player {
 			this.turning(slot, performance.now());
 			if (this.playing) this.show1(id, true);
 		});
+		// A film that says its frames are told, and plays on with none told (a phone's browser, after a seek): its time
+		// moving says it plays, as for a browser that tells none.
+		el.addEventListener('timeupdate', () => {
+			if (!slot.frames || !this.playing || el.paused || el.seeking || slot.told > 0) return;
+			if (slot.asked && performance.now() - slot.asked < UNTOLD) return;
+			slot.frames = false;
+			this.note(slot, 'no frames told: by its time');
+			this.turning(slot, performance.now());
+			this.show1(id, true);
+		});
+		for (const e of EVENTS) el.addEventListener(e, () => this.note(slot, e === 'error' ? `error ${el.error?.code ?? ''}` : e));
 		for (const stopped of ['pause', 'waiting', 'emptied']) el.addEventListener(stopped, () => (slot.rolling = false));
 		if (slot.frames) this.watch(id, slot);
 		this.place(slot, this.now);
@@ -210,6 +244,7 @@ export class Player {
 		const video = slot.el as HTMLVideoElement;
 		const seen = (_: number, frame: { mediaTime: number; expectedDisplayTime: number }) => {
 			if (this.slots.get(id) !== slot) return;
+			if (!video.paused) slot.told++;
 			slot.shown = video.seeking ? null : { media: frame.mediaTime, at: frame.expectedDisplayTime };
 			// One the clock went on without (it had stalled too long) is followed again once its frames come.
 			if (slot.gaveUp && !video.paused && !video.error) slot.gaveUp = false;
@@ -242,7 +277,7 @@ export class Player {
 				slot.hushed = false;
 				// Where a film is silenced by muting it, one that is silent now stays so.
 				if (levels() || slot.level >= 0.001) el.muted = false;
-				if (!el.paused) el.play().catch(() => {});
+				if (!el.paused) this.ask(slot).catch(() => {});
 			}
 			if (slot.unlocked || el.error) continue;
 			slot.unlocked = true;
@@ -251,16 +286,90 @@ export class Player {
 				if ((e as DOMException)?.name === 'NotAllowedError') slot.unlocked = false;
 			};
 			if (!el.paused) {
-				if (!el.muted) el.play().catch(refused);
+				if (!el.muted) this.ask(slot).catch(refused);
 				else slot.unlocked = false;
 				continue;
 			}
 			const muted = el.muted;
 			el.muted = false;
-			el.play().catch(refused);
+			this.ask(slot).catch(refused);
 			el.pause();
 			el.muted = muted;
 		}
+	}
+
+	/** A film asked to play; how that ended is kept for the debug overlay. */
+	private ask(slot: Slot): Promise<void> {
+		slot.played = 'asked';
+		const asked = slot.el.play();
+		this.note(slot, 'play() asked');
+		asked.then(
+			() => {
+				slot.played = 'ok';
+				this.note(slot, 'play() ok');
+			},
+			(e: unknown) => {
+				slot.played = (e as DOMException)?.name ?? 'refused';
+				this.note(slot, `play() ${slot.played}`);
+			}
+		);
+		return asked;
+	}
+
+	/** Something that happened to a film, kept (the last few) for the debug overlay, with its time since Play, ms. */
+	private note(slot: Slot, what: string) {
+		slot.log.push(`${what}@${Math.round(performance.now() - this.pressed)}`);
+		if (slot.log.length > 10) slot.log.shift();
+		const el = slot.el;
+		this.onsay?.('film', `${slot.id.slice(0, 10)} ${what} ct=${el.currentTime.toFixed(2)} rs${el.readyState} ns${el.networkState}${el.paused ? ' paused' : ''}${el.seeking ? ' seeking' : ''}${el.muted ? ' muted' : ''}`);
+	}
+
+	/** A film the clock has waited for `waited` ms, playing and not coming, is asked again, each time harder: to play;
+	 *  then sent to its place again and asked to play; then loaded afresh (and sent and played by `keep`, being
+	 *  paused). A phone's browser may leave a film sought while paused for ever at its seek, though asked to play
+	 *  (the owner's report: the playhead moved, then Play, "Loading the clip…" and nothing more). The harder asks are
+	 *  for a film on the device, or one the browser isn't fetching: for one coming over a slow line, each would begin
+	 *  its loading again. */
+	private urge(slot: Slot, waited: number, t: number) {
+		const { el, track } = slot;
+		if (!track || slot.urged >= URGE.length || waited < URGE[slot.urged] || el.error) return;
+		const step = slot.urged++;
+		const hard = el.currentSrc.startsWith('blob:') || el.networkState !== 2;
+		if (step === 0 || !hard) {
+			this.note(slot, 'urged: play');
+			this.ask(slot).catch(() => {});
+		} else if (step === 2) {
+			this.note(slot, 'urged: load');
+			el.load();
+		} else {
+			this.note(slot, 'urged: seek');
+			el.currentTime = cue(track, t).at;
+			slot.shown = null;
+			this.ask(slot).catch(() => {});
+		}
+	}
+
+	/** What the debug overlay shows (`?debug=1` on the timeline's page): the player's state, and each film's. `kind`
+	 *  says where a film comes from, by its id. */
+	debug(kind: (id: string, src: string) => string = (_, src) => (src.startsWith('blob:') ? 'blob' : src ? 'server' : 'none')): string[] {
+		const t = this.now;
+		const lead = this.playing ? this.leader(t) : null;
+		const n = (v: number) => (Number.isFinite(v) ? v.toFixed(2) : String(v));
+		const out = [
+			`${this.playing ? 'PLAYING' : 'paused'} t=${n(t)}/${n(this.total)}${this.starting ? ' starting' : ''}${this.lacking ? ' lacking' : ''}${this.frozen ? ' frozen' : ''}${this.waiting ? ' WAITING' : ''}${this.stuck ? ' STUCK' : ''} lead=${lead?.slot.id ?? '-'} levels=${levels()} +${Math.round(performance.now() - this.pressed)}ms`,
+			`why: ${this.why || '-'}`
+		];
+		for (const slot of this.slots.values()) {
+			const { el, track } = slot;
+			const want = track ? (covers(track, t, this.fps) ? cue(track, t).at : track.inS) : NaN;
+			const on = track && covers(track, t, this.fps) ? '*' : ' ';
+			out.push(
+				`${on}${slot.id.slice(0, 10)} ${kind(slot.id, el.currentSrc)} rs${el.readyState} ns${el.networkState}${el.paused ? ' paused' : ' PLAY'}${el.seeking ? ' SEEKING' : ''}${el.ended ? ' ended' : ''} ct=${n(el.currentTime)} want=${n(want)} dur=${n(el.duration)} buf=${el.buffered.length ? `${n(el.buffered.start(0))}-${n(el.buffered.end(el.buffered.length - 1))}` : '-'}`,
+				`   ${el.muted ? 'MUTED' : 'sound'} vol=${n(el.volume)} rate=${n(el.playbackRate)} err=${el.error ? el.error.code : '-'} play()=${slot.played || '-'} rvfc=${slot.frames ? slot.told : `off(${slot.told})`}${slot.rolling ? ' rolling' : ''}${slot.gaveUp ? ' GAVEUP' : ''}${slot.hushed ? ' hushed' : ''}${slot.unlocked ? ' unlocked' : ''} urged=${slot.urged}`,
+				`   ${slot.log.slice(-8).join(' ')}`
+			);
+		}
+		return out;
 	}
 
 	private show1(id: string, on: boolean) {
@@ -280,6 +389,9 @@ export class Player {
 			return;
 		}
 		const at = from >= this.total - 0.05 ? 0 : Math.max(from, 0);
+		this.pressed = performance.now();
+		this.why = this.whyOf = this.leading = '';
+		this.onsay?.('player', `play from ${from.toFixed(2)} of ${this.total.toFixed(2)}, ${this.slots.size} films, levels ${levels()}`);
 		this.unhush();
 		this.playing = true;
 		this.showing = {};
@@ -295,6 +407,9 @@ export class Player {
 		for (const slot of this.slots.values()) {
 			slot.gaveUp = slot.el.error !== null;
 			slot.waitingSince = null;
+			slot.told = 0;
+			slot.urged = 0;
+			slot.frames = 'requestVideoFrameCallback' in slot.el;
 			slot.first = true;
 		}
 		cancelAnimationFrame(this.raf);
@@ -304,6 +419,7 @@ export class Player {
 
 	pause() {
 		if (!this.playing) return;
+		this.onsay?.('player', `pause at ${this.now.toFixed(2)}`);
 		this.playing = false;
 		this.waiting = false;
 		this.stuck = false;
@@ -320,6 +436,7 @@ export class Player {
 	/** While paused: the timeline shown at `time`, every clip at its own frame there. While playing: the clock moved. */
 	show(time: number) {
 		this.now = time;
+		this.onsay?.('player', `show ${time.toFixed(2)}${this.playing ? ' while playing' : ''}`, 'show');
 		if (this.playing) {
 			this.t0 = time;
 			this.p0 = performance.now();
@@ -361,6 +478,7 @@ export class Player {
 		}
 		slot.pending = null;
 		if (Math.abs(el.currentTime - at) > 0.001) {
+			this.onsay?.('film', `${slot.id.slice(0, 10)} sought to ${at.toFixed(2)} paused`, `seek:${slot.id}`);
 			slot.soughtAt = now;
 			el.currentTime = at;
 		}
@@ -385,6 +503,7 @@ export class Player {
 				this.keep(slot, t);
 				if (slot.track && !slot.gaveUp && covers(slot.track, t, this.fps) && !slot.rolling && !slot.el.ended) turning = false;
 			}
+			this.stands(turning ? '' : 'starting: a film under the playhead is not turning over yet');
 			if (!turning && page - this.starting < START) return;
 			this.starting = 0;
 			// The clips began turning over at their own moments, a little before now: the clock takes up where the
@@ -423,7 +542,12 @@ export class Player {
 			}
 			m?.gaps.push({ at: t, id });
 			slot.waitingSince ??= page;
-			if (page - slot.waitingSince > PATIENCE) slot.gaveUp = stuck = true;
+			this.stands(`no frame: ${id.slice(0, 10)} rs${slot.el.readyState}${slot.el.seeking ? ' seeking' : ''}${slot.el.paused ? ' paused' : ''}, waited ${Math.round(page - slot.waitingSince)} ms`);
+			this.urge(slot, page - slot.waitingSince, t);
+			if (page - slot.waitingSince > PATIENCE) {
+				slot.gaveUp = stuck = true;
+				this.note(slot, 'given up: no frame');
+			}
 			else lackers.add(slot);
 		}
 		if (stuck !== this.stuck) this.stuck = stuck;
@@ -451,6 +575,10 @@ export class Player {
 		// film settle at its rate: its speed changed many times a second, and browsers drop or repeat frames when it
 		// does, so playing looked choppy; the owner, 2026-12-19.)
 		const lead = this.leader(t);
+		if ((lead?.slot.id ?? '') !== this.leading) {
+			this.leading = lead?.slot.id ?? '';
+			this.onsay?.('player', `leader ${this.leading.slice(0, 10) || 'none'} at t=${t.toFixed(2)}`);
+		}
 		let far = false;
 		if (lead) {
 			const { slot, track } = lead;
@@ -472,10 +600,18 @@ export class Player {
 		// The clock standing for the film on screen (it stalls, or is slow to start): after a moment the other clips
 		// stop and wait with it, rather than run on and be brought back; and not for ever.
 		if (lead && !far && t <= this.now && t < this.total) this.held ||= page;
-		else this.held = 0;
+		else {
+			this.held = 0;
+			if (lead) lead.slot.urged = 0;
+		}
 		this.frozen = this.held !== 0 && page - this.held > STALL;
+		if (lead && this.frozen) {
+			this.stands(`picture not moving: ${lead.slot.id.slice(0, 10)} ct=${lead.slot.el.currentTime.toFixed(2)}${lead.slot.el.paused ? ' paused' : ''}${lead.slot.el.seeking ? ' seeking' : ''}, held ${Math.round(page - this.held)} ms`);
+			this.urge(lead.slot, page - this.held, t);
+		} else this.stands('');
 		if (lead && this.held && page - this.held > PATIENCE) {
 			lead.slot.gaveUp = true;
+			this.note(lead.slot, 'given up: not moving');
 			this.held = 0;
 			this.frozen = false;
 		}
@@ -557,13 +693,14 @@ export class Player {
 					if (performance.now() - slot.turnedAt < SETTLE) return;
 				}
 				slot.pending = null;
+				this.note(slot, `sought to ${from.toFixed(2)} to play`);
 				el.currentTime = from;
 				slot.shown = null;
 			}
 			slot.turnedAt = 0;
 			this.rate(slot, track.speed);
 			slot.asked = performance.now();
-			el.play().catch((e: unknown) => {
+			this.ask(slot).catch((e: unknown) => {
 				// Only where the browser refuses sound without a tap (Safari, a clip started by the clock rather than the
 				// tap): its picture plays, unheard, until the next tap (`unhush`). A play cut short by a pause or a seek
 				// (a scrub) is tried again at the next tick, as it is: it used to be muted for good (the owner's report:
@@ -581,6 +718,7 @@ export class Player {
 		if (leads !== 'no') {
 			// The playhead moved away from it (a scrub as it plays, its cut changed): the one seek it is given.
 			if (leads === 'far') {
+				this.note(slot, `sought to ${want.toFixed(2)}: the playhead moved`);
 				el.currentTime = want;
 				slot.shown = null;
 				this.show1(slot.id, false);
@@ -592,6 +730,7 @@ export class Player {
 		// How far it has strayed, in the timeline's seconds: sought where far, else nudged back.
 		const drift = (el.currentTime - want) / track.speed;
 		if (Math.abs(drift) > SEEK) {
+			this.note(slot, `sought to ${want.toFixed(2)}: strayed ${drift.toFixed(2)}`);
 			el.currentTime = want;
 			slot.shown = null;
 			this.show1(slot.id, false);
@@ -603,14 +742,16 @@ export class Player {
 
 	/** The browser refused a film's sound (no tap started it): it plays on muted, until the next tap (`unhush`). */
 	private refused(slot: Slot) {
+		this.note(slot, 'sound refused: muted');
 		slot.el.muted = true;
 		slot.hushed = true;
-		slot.el.play().catch(() => {});
+		this.ask(slot).catch(() => {});
 	}
 
 	private rate(slot: Slot, to: number) {
 		if (Math.abs(to - slot.rate) <= 0.002 && Math.abs(slot.el.playbackRate - to) <= 0.002) return;
 		slot.rate = to;
+		this.onsay?.('film', `${slot.id.slice(0, 10)} rate ${to.toFixed(3)}`, `rate:${slot.id}`);
 		const el = slot.el;
 		const playing = !el.paused;
 		try {
@@ -622,7 +763,7 @@ export class Player {
 		// refused: muted again, and on.
 		if (slot.hushed && !el.muted) {
 			el.muted = true;
-			if (playing && el.paused) el.play().catch(() => {});
+			if (playing && el.paused) this.ask(slot).catch(() => {});
 		}
 	}
 

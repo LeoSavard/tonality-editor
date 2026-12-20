@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 Settings: one choice of output space drives the viewport, the loupe and the export default, so what you
 judge on screen is what the exported file holds. -->
 <script lang="ts">
+	import { logging, session, setLogging } from '$lib/debuglog';
 	import Info from '$lib/ui/kit/Info.svelte';
 	import { onMount } from 'svelte';
 	import { DEFAULTS, saveSettings, settings, SPACE_LABELS } from '$lib/settings';
@@ -13,6 +14,8 @@ judge on screen is what the exported file holds. -->
 	import Devices from '$lib/modules/devices/Devices.svelte';
 
 	/** Which modules this server has: a module's settings show only with it. */
+	/** Whether this browser records the diagnostic log. */
+	let recording = $state(logging());
 	let capabilities = $state<ModuleCapabilities | null>(null);
 	/** Which build the server is: its version and commit. */
 	const build = $derived((capabilities as { build?: { version: string; revision: string } } | null)?.build);
@@ -123,6 +126,27 @@ judge on screen is what the exported file holds. -->
 	{#if capabilities && hasModule(capabilities, 'masks')}<ModelsSettings />{/if}
 	{#if capabilities && hasModule(capabilities, 'immich')}<Account />{/if}
 	{#if capabilities?.modules?.includes('devices')}<Devices />{/if}
+	<!-- For a fault that shows only on this device: what the page does is recorded and sent to this server, where
+	whoever runs it reads it (docs/ARCHITECTURE.md, "The diagnostic log"). -->
+	<section class="mt-8">
+		<label class="flex min-h-control items-center justify-between gap-3 text-sm">
+			<span>
+				<span class="block font-medium">Record a diagnostic log</span>
+				<span class="mt-0.5 block text-fg-2">Sends what you touch and what the pages do to this server, to find a fault. No photos. Stays on, in this browser, until you turn it off.</span>
+			</span>
+			<input
+				type="checkbox"
+				class="size-6 shrink-0 accent-fg"
+				checked={recording}
+				data-testid="settings.log"
+				onchange={(e) => {
+					setLogging(e.currentTarget.checked);
+					recording = logging();
+				}}
+			/>
+		</label>
+		{#if recording}<p class="mt-1 text-xs text-muted tabular-nums" data-testid="settings.log.session">Session {session()}</p>{/if}
+	</section>
 	<!-- Which build runs, to tell whether something seen is already fixed or new to it (the owner, 2026-12-19). -->
 	{#if build}
 		<p class="mt-10 text-xs text-muted tabular-nums" data-testid="build">
