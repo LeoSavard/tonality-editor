@@ -214,7 +214,8 @@ by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_i
 `web/scripts/video-timeline-smoke.mjs` (dev/release-check, profile `video`): a timeline of the two films made,
 refused where a cut leaves its clip, played through its cut on its page with no film sought as it plays (and from
 its first frame when played again at once after a scrub; and from the second clip, the playhead put there, by a page
-whose films load only once they play, as a phone's do), reordered on its page, exported and fetched; the phone's project exported with
+whose films load only once they play, as a phone's do; and, the previews come to the device over a slow line, with
+no line at all, nothing asked of the server for a film), reordered on its page, exported and fetched; the phone's project exported with
 its edits, a steadied one refused, then with an overlay (a picture not brought in refused); the timeline deleted. `web/scripts/video-pending-smoke.mjs` (profile `video`, on the
 synthesized take): the phone's timeline naming its own film of the take, `pending`, developed and exported in one
 job, exported again by the phone by id, and a cut past the film refused.
@@ -1031,7 +1032,7 @@ as the server's own proxy of one is.
 **Render** with its progress, then the movie to play or download. With `video-steady`, **Steady**.
 
 *Built in step 3.* The player plays Immich's own encode of the clip where Immich has one (module `immich`; below),
-else the worker's AV1 preview (made once per clip, ≤ 1080p, by ranges), turned as the clip is; while paused, the graded frame under the playhead is drawn over it (the worker's poster, through the clip's
+else the worker's AV1 preview (made once per clip, 720 lines at most, by ranges), turned as the clip is; while paused, the graded frame under the playhead is drawn over it (the worker's poster, through the clip's
 edit). **Grade this frame** keeps the frame under the playhead as a still and opens it in the photo editor, whose way
 back is the clip; from then on the still's edit is the grade, read from its sidecar for each poster and render. A
 grade can also be a **Paste look** (a look copied in the photo editor, its sections onto the clip's grade, or onto the
@@ -1043,7 +1044,16 @@ kit, agreeing with it in its layout, order, words and icons (the owner, 2026-12-
 reference"; UI.md, "The timeline page agrees with the phone's"). It never scrolls; from the top:
 - **The bar:** back, the timeline's name, the gear (Timeline settings) and ⋯ (Rename, Exports, Delete this timeline).
 - **The picture**, in the timeline's own shape, as large as the rows leave it, with no controls: a click or tap plays or
-  pauses (`cut/Viewer.svelte`).
+  pauses (`cut/Viewer.svelte`). The clips' previews are kept on the device (**the clip store**, `cut/clipstore.ts`):
+  each is fetched whole, in pieces of 1 MB, the clip under the playhead first, then those after it, then those
+  before (`cut/clipplan.ts`); a move of the playhead re-orders what is left, and nothing kept is fetched again. A
+  clip whole on the device plays from there (a `blob:` address), so the playhead put anywhere plays at once, with
+  no line; one still coming plays from the server as before, and while it does on a slow line the store waits.
+  The previews stay in the browser's Cache Storage between visits (in memory, for the visit and 256 MB at most, where the page
+  has none: a plain `http` address), each under its version (the preview's `ETag`: one made again is fetched again),
+  2 GB at most, the clips wanted longest ago let go first. A thin line along the foot of each clip on the tracks
+  says how much of it is here. A copy the browser won't play is left for the server's; `?clips=server` in the
+  page's address leaves the store out.
 - **The transport:** Undo, Redo, the time ("0:06.50 / 0:26.37"), Play, History and Export (its progress in its place
   while it runs).
 - **One status line:** where the timeline stands ("0:26.37 · 3840 × 2160 · 60 fps"), Saving…, an export's stage and
@@ -1204,7 +1214,7 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
    /api/video/clips/{key}` (the clip and the person's edit), `PUT …/edit` (made sane, kept per person in the state
    directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4`, `GET …/source`, `POST …/render` (a job answered
    at `/api/exports/{id}` and its events, as an export's), `GET /api/video/renders/{id}/file` (`?download=1`). Films
-   are served by ranges and never compressed. The folders: `[video] folders`, and `[devices] videos`; the installer
+   are served by ranges and never compressed; the worker's carry an `ETag` (their size and when they were written). The folders: `[video] folders`, and `[devices] videos`; the installer
    asks for the first and mounts them read only at `/films/N`. The worker test renders a film ffmpeg makes;
    `web/scripts/video-smoke.mjs` drives the pages.
    - **3c, the grade's still.** *Done.* `POST /api/video/clips/{key}/still` keeps the frame, turned and not graded,

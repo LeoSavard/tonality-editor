@@ -173,6 +173,11 @@ export class Player {
 			}
 		});
 		el.addEventListener('error', () => (slot.gaveUp = true));
+		// Its film was changed for another copy of it (the device's, once whole; `clipstore.ts`): put at its time again.
+		el.addEventListener('loadedmetadata', () => {
+			slot.gaveUp = false;
+			if (!this.playing) this.place(slot, this.now);
+		});
 		// A sound, or a film in a browser that doesn't tell its frames: turning over once it says it plays.
 		el.addEventListener('playing', () => {
 			if (slot.frames) return;

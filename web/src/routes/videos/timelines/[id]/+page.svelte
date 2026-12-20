@@ -30,6 +30,10 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 	import ExportsSheet from '$lib/modules/video/cut/ExportsSheet.svelte';
 	import TakesSheet from '$lib/modules/video/cut/TakesSheet.svelte';
 	import { Editor } from '$lib/modules/video/cut/editor.svelte';
+	import { ClipStore } from '$lib/modules/video/cut/clipstore';
+	import type { Use } from '$lib/modules/video/cut/clipplan';
+	import { layers, sounds } from '$lib/modules/video/cut/compose';
+	import { previewUrl } from '$lib/modules/video/media';
 	import { time } from '$lib/modules/video/cut/model';
 	import * as tl from '$lib/modules/video/timeline';
 
@@ -72,6 +76,34 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 		tl.importsOffered().then((on) => (filesOffered = on));
 	});
 	onDestroy(() => editor.destroy());
+
+	// ---------- the clips' previews, kept on this device (`cut/clipstore.ts`)
+	/** How much of each clip's preview is here, 0 to 1, and the address of each one whole and about to play. */
+	let stored = $state<Record<string, number>>({});
+	let films = $state<Record<string, string>>({});
+	// (`?clips=server` in the page's address leaves the store out: every film played from the server, as before it.)
+	const store = page.url.searchParams.get('clips') === 'server' ? null : new ClipStore({
+		url: previewUrl,
+		estimate: () => navigator.storage?.estimate?.() ?? Promise.resolve({}),
+		onchange: (key, part, film) => {
+			if (stored[key] !== part) stored[key] = part;
+			if (film === undefined) delete films[key];
+			else if (films[key] !== film) films[key] = film;
+		}
+	});
+	onDestroy(() => store?.close());
+	/** The clips on the page to be played, as the viewer says. */
+	let laid = $state<string[]>([]);
+	/** Every clip the timeline plays whose preview is ready, where it lies. */
+	const uses = $derived.by<Use[]>(() => {
+		if (!t) return [];
+		const all = layers(t);
+		const of = (u: { key: string; start: number; end: number; inS: number; outS: number }): Use => ({ key: u.key, start: u.start, end: u.end, inS: u.inS, outS: u.outS, length: editor.clips[u.key]?.duration });
+		return [...all.filter((l) => l.kind === 'video'), ...sounds(t, all).filter((s) => s.of === null)].filter((u) => editor.previews[u.key]?.state === 'ready').map(of);
+	});
+	// The playhead's own second is enough to order by: the store isn't asked at every frame played.
+	const around = $derived(Math.floor(editor.at));
+	$effect(() => store?.want(uses, around, laid));
 
 	async function openServer() {
 		sheet = 'server';
@@ -211,6 +243,11 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 						onended={() => editor.ended()}
 						ontoggle={() => editor.toggle()}
 						ontransform={(s, tr, done) => editor.transform(s, tr, done)}
+						{films}
+						onlaid={(keys, streaming) => {
+							laid = keys;
+							store?.hold(streaming);
+						}}
 					/>
 				</div>
 			</div>
@@ -301,6 +338,7 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 					selection={editor.selection}
 					chosen={editor.chosen}
 					clips={editor.trackClips}
+					{stored}
 					thumb={editor.thumb}
 					carrying={editor.carrying}
 					onscrub={(s) => editor.scrub(s)}
