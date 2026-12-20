@@ -56,6 +56,36 @@ pub struct sc_mosaic {
     pub crop: [i32; 4],
 }
 
+/// `sc_readings`: LibRaw's own numbers for a file, for checking another reader against it.
+#[repr(C)]
+pub struct sc_readings {
+    pub raw_width: i32,
+    pub raw_height: i32,
+    pub width: i32,
+    pub height: i32,
+    pub left_margin: i32,
+    pub top_margin: i32,
+    pub inset_crops: [[i32; 4]; 2],
+    pub flip: i32,
+    pub colors: i32,
+    pub is_dng: i32,
+    pub filters: u32,
+    pub xtrans: [[i8; 6]; 6],
+    pub black: u32,
+    pub maximum: u32,
+    pub cblack: [u32; SC_CBLACK_SIZE],
+    pub cam_mul: [f32; 4],
+    pub pre_mul: [f32; 4],
+    pub rgb_cam: [[f32; 4]; 3],
+    pub make: [c_char; 64],
+    pub model: [c_char; 64],
+    pub normalized_make: [c_char; 64],
+    pub normalized_model: [c_char; 64],
+}
+
+/// The length of `sc_readings::cblack`, as LibRaw sizes it.
+pub const SC_CBLACK_SIZE: usize = 4104;
+
 unsafe extern "C" {
     pub fn sc_get_mosaic(raw: *mut c_void, out: *mut sc_mosaic) -> c_int;
     pub fn sc_mosaic_free(m: *mut sc_mosaic);
@@ -72,4 +102,6 @@ unsafe extern "C" {
     ) -> c_int;
     pub fn sc_image_free(img: *mut sc_image);
     pub fn sc_strerror(code: c_int) -> *const c_char;
+    pub fn sc_get_readings(raw: *mut c_void, out: *mut sc_readings);
+    pub fn sc_libraw_version() -> *const c_char;
 }

@@ -10,6 +10,7 @@
 //! `tonality-dev png <in.f16> <width> <height> <out.png>`  sRGB-encode a display-linear RGBA16F dump for viewing
 //! `tonality-dev compare-png <a.png> <b.png>`  ΔE2000 between two renders
 //! `tonality-dev levels <raw>`             where the sensor data sits against black and white
+//! `tonality-dev raw-readings <raw>`       LibRaw's own numbers for a file, as JSON (`tonality_raw::readings`)
 //! `tonality-dev noise <raw>…`             the noise model measured from each file
 //! `tonality-dev hilite-truth [--full] <raw> <ev>…`  reconstruction against ground truth: an unclipped frame,
 //!                                        clipped by raising its mosaic `ev` stops, compared with itself
@@ -69,6 +70,34 @@ fn pack_for(
     ))
 }
 
+/// LibRaw's numbers for one file, as JSON: as it holds them after the unpack, the LibRaw release, and under
+/// `changed_by_unpack` the value before the unpack of every field the unpack changed. A file LibRaw parses but
+/// cannot unpack gives what it held after parsing, with `unpack_error`.
+fn raw_readings(path: &std::path::Path) -> Result<()> {
+    let mut raw = tonality_raw::RawFile::parse(path)?;
+    let before = serde_json::to_value(raw.readings())?;
+    let unpacked = raw.unpack();
+    let mut out = serde_json::to_value(raw.readings())?;
+    let obj = out.as_object_mut().expect("readings are an object");
+    let changed: serde_json::Map<String, serde_json::Value> = before
+        .as_object()
+        .expect("readings are an object")
+        .iter()
+        .filter(|(k, v)| obj.get(*k) != Some(v))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    obj.insert("changed_by_unpack".into(), changed.into());
+    if let Err(e) = unpacked {
+        obj.insert("unpack_error".into(), e.to_string().into());
+    }
+    obj.insert(
+        "libraw_version".into(),
+        tonality_raw::readings::libraw_version().into(),
+    );
+    println!("{}", serde_json::to_string_pretty(&out)?);
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args
@@ -102,6 +131,7 @@ fn main() -> Result<()> {
                 .collect::<Result<Vec<f32>, _>>()?,
         ),
         ["levels", input] => levels(input.as_ref()),
+        ["raw-readings", input] => raw_readings(input.as_ref()),
         ["noise", files @ ..] if !files.is_empty() => noise(files),
         ["compare-png", a, b] => compare_png(a.as_ref(), b.as_ref()),
         #[cfg(feature = "film")]
