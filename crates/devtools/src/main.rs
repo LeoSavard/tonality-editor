@@ -76,8 +76,12 @@ fn pack_for(
 fn raw_readings(path: &std::path::Path) -> Result<()> {
     let mut raw = tonality_raw::RawFile::parse(path)?;
     let before = serde_json::to_value(raw.readings())?;
+    // A failed unpack leaves LibRaw emptied: what it held after parsing is then the answer.
     let unpacked = raw.unpack();
-    let mut out = serde_json::to_value(raw.readings())?;
+    let mut out = match unpacked {
+        Ok(()) => serde_json::to_value(raw.readings())?,
+        Err(_) => before.clone(),
+    };
     let obj = out.as_object_mut().expect("readings are an object");
     let changed: serde_json::Map<String, serde_json::Value> = before
         .as_object()
