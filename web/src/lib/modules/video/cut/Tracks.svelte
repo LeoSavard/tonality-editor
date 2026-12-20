@@ -41,6 +41,9 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 		/** Those the box chose. */
 		chosen: Sel[];
 		clips: Record<string, { duration: number; name: string; edited: boolean }>;
+		/** How much of each clip's preview is on the device, 0 to 1, by key (the page's clip store): drawn as a thin
+		 *  line along the foot of its blocks. */
+		stored?: Record<string, number>;
 		/** An image for a clip at `t` seconds of it, or a picture. */
 		thumb: (key: string, t: number, width: number) => string;
 		/** A waiting piece under the pointer (the window's coordinates). Set back to `null`, it is let go where it was:
@@ -65,7 +68,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 		ontoggle?: () => void;
 		class?: string;
 	};
-	let { timeline, at, playing, selection, chosen, clips, thumb, carrying, onscrub, onselect, onchoose, ontrim, onedge, onmove, ondrop, onremove, onescape, ontoggle, class: extra = '' }: Props = $props();
+	let { timeline, at, playing, selection, chosen, clips, stored = {}, thumb, carrying, onscrub, onselect, onchoose, ontrim, onedge, onmove, ondrop, onremove, onescape, ontoggle, class: extra = '' }: Props = $props();
 
 	let root = $state<HTMLDivElement>();
 	let width = $state(0);
@@ -834,6 +837,13 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 								<span class="truncate">{b.show.name}</span>
 							</span>
 						</div>
+						{#if b.show.key && !b.show.picture && stored[b.show.key] !== undefined}
+							<!-- How much of its preview is on the device: whole, it plays from there wherever the playhead is put. -->
+							{@const part = stored[b.show.key]}
+							<div class="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-black/50" data-stored={Math.round(part * 1000) / 1000} title={part >= 1 ? 'On this device' : 'Coming to this device'}>
+								<div class="h-full {part >= 1 ? 'bg-pick/60' : 'bg-pick'}" style="width: {part * 100}%"></div>
+							</div>
+						{/if}
 					</div>
 					<div class="pointer-events-none absolute inset-0 rounded-photo {picked ? 'border-[3px] border-warning' : boxedIn ? 'border-2 border-warning' : 'border border-line/60'}"></div>
 					{#if picked}

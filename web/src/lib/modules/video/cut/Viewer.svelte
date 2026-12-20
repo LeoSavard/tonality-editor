@@ -46,9 +46,15 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 		ontransform?: (s: Sel, t: Transform, done: boolean) => void;
 		/** The player, once made: the dev page measures it. */
 		onplayer?: (p: Player) => void;
+		/** The clips whose previews are whole on the device, by key: each one's `blob:` address (the page's clip
+		 *  store), played in place of the server's. */
+		films?: Record<string, string>;
+		/** The clips on the page now, to be played, by key; and whether one playing under the playhead comes from the
+		 *  server (the store then leaves it the line). */
+		onlaid?: (keys: string[], streaming: boolean) => void;
 	};
 	// `selection` is taken and not read: the picture doesn't mark what is chosen, the timeline does.
-	let { timeline, at, playing, clips, edits, previews, transforming = null, cropping = false, edge = null, ontime, onended, ontoggle, ontransform, onplayer }: Props = $props();
+	let { timeline, at, playing, clips, edits, previews, transforming = null, cropping = false, edge = null, ontime, onended, ontoggle, ontransform, onplayer, films = {}, onlaid }: Props = $props();
 
 	// ---------- the frame, as large as its place leaves it
 	let box = $state({ width: 0, height: 0 });
@@ -143,9 +149,45 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 			AHEAD
 		)
 	);
+	/** The clips whose copy on the device this browser wouldn't play, by key: played from the server from then on. */
+	let refused = $state<Record<string, boolean>>({});
+	const local = (key: string): string | undefined => (refused[key] ? undefined : films[key]);
+	/** A film or a sound failed: if it was the device's copy, the server's is played in its place. */
+	function failed(e: Event, key: string) {
+		if ((e.currentTarget as HTMLMediaElement).currentSrc.startsWith('blob:')) refused[key] = true;
+	}
+	/** The address each film on the page plays from, by its element's id. */
+	const from = new Map<string, string>();
+	/** Where a clip's film or sound plays from: the device's copy once it is whole, else the server's. One playing
+	 *  (under the playhead, or running up to its cut) keeps the address it has: changing it would stop it to load
+	 *  again. */
+	function address(id: string, key: string, span: { start: number; end: number }): string {
+		const best = local(key) ?? previewUrl(key);
+		const has = from.get(id);
+		// (An address the store took back plays no longer.)
+		const gone = !!has?.startsWith('blob:') && local(key) !== has;
+		if (has && has !== best && !gone && going && now >= span.start - 1 && now < span.end) return has;
+		from.set(id, best);
+		return best;
+	}
+	/** What the page was last told is laid. */
+	let laidTold = '';
+	$effect(() => {
+		const keys = [...new Set([...laid.filter((l) => l.kind === 'video' && ready(l.key)).map((l) => l.key), ...apart.map((s) => s.key)])];
+		const streaming = going && (laid.some((l) => l.kind === 'video' && ready(l.key) && covers(l, now, fps) && !local(l.key)) || apart.some((s) => now >= s.start && now < s.end && !local(s.key)));
+		const say = `${streaming}:${keys.join(',')}`;
+		if (say === laidTold) return;
+		laidTold = say;
+		untrack(() => onlaid?.(keys, streaming));
+	});
 	function media(el: HTMLMediaElement, id: string) {
 		player.attach(id, el);
-		return { destroy: () => player.detach(id, el) };
+		return {
+			destroy: () => {
+				from.delete(id);
+				player.detach(id, el);
+			}
+		};
 	}
 
 	// ---------- each clip's frame through its edit, a moment after the playhead rests
@@ -318,7 +360,7 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 						{#if ready(l.key)}
 							<!-- A film of one's own has no captions to give. -->
 							<!-- svelte-ignore a11y_media_has_caption -->
-							<video src={far(l) ? undefined : previewUrl(l.key)} class="absolute top-1/2 left-1/2 max-w-none object-cover" style={filmOf(l)} playsinline disablepictureinpicture preload="auto" use:media={`v:${l.id}`}></video>
+							<video src={far(l) ? undefined : address(`v:${l.id}`, l.key, l)} class="absolute top-1/2 left-1/2 max-w-none object-cover" style={filmOf(l)} playsinline disablepictureinpicture preload="auto" onerror={(e) => failed(e, l.key)} use:media={`v:${l.id}`}></video>
 						{/if}
 						{#if poster}
 							<img
@@ -337,7 +379,7 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 				{/if}
 			{/each}
 			{#each apart as s (s.id)}
-				<audio src={previewUrl(s.key)} preload="auto" use:media={`a:${s.id}`}></audio>
+				<audio src={address(`a:${s.id}`, s.key, s)} preload="auto" onerror={(e) => failed(e, s.key)} use:media={`a:${s.id}`}></audio>
 			{/each}
 			{#if all.length === 0}
 				<p class="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-fg-2">Add a clip to start the timeline.</p>

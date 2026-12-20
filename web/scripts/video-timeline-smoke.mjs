@@ -3,7 +3,8 @@
 // Timelines (module `video-editor`, docs/VIDEO.md, "Timelines"): a timeline of two films made, refused where a cut
 // leaves its clip, played through its cut on its page (no film sought as it plays, the first clip's speed left alone;
 // from its first frame when played again at once after a scrub; with the playhead put in the second clip, by a page
-// whose films load only once played, as a phone's), a clip cut at the playhead on its page (the keys
+// whose films load only once played, as a phone's; and with no line at all, from the previews kept on the device,
+// which came over a slow one), a clip cut at the playhead on its page (the keys
 // moving the playhead), Undo and Redo, History, Undo
 // after a reload stepping back along the versions, clips imported from the server through the waiting area (opening
 // where it was last left), trimmed from one version by two devices at once (different
@@ -225,6 +226,63 @@ try {
 		check(ended && seen.frames >= 10, `Play with the playhead put in the second clip, its film loading only once played: it plays to the end (${seen.frames} frames shown)`);
 		check(seen.bare <= 2, `and the viewer is not left black as it starts (${seen.bare} page frames with neither film nor still)`);
 		await phone.close();
+	}
+	// The clip store (cut/clipstore.ts): on a slow line the previews come to the device, the line on each clip filling;
+	// then, with no line at all, the playhead is moved about and the timeline played: every film plays from the
+	// device, at once, and nothing is asked of the server for it.
+	{
+		const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+		const kept = await context.newPage();
+		await kept.addInitScript(() => {
+			const told = (window.__kept = { frames: 0, bare: 0, waited: 0 });
+			const watch = (v) => {
+				const shown = () => {
+					if (!v.paused) told.frames++;
+					v.requestVideoFrameCallback(shown);
+				};
+				v.requestVideoFrameCallback(shown);
+			};
+			new MutationObserver(() => document.querySelectorAll('video').forEach((v) => { if (!v.__watched) { v.__watched = true; watch(v); } })).observe(document, { childList: true, subtree: true });
+			const look = () => {
+				if (document.querySelector('button[aria-label="Pause"]')) {
+					const on = [...document.querySelectorAll('[data-viewer="picture"] [data-layer]')].filter((d) => +getComputedStyle(d).zIndex >= 2 && d.querySelector('video'));
+					if (on.length && !on.some((d) => d.querySelector('video').readyState >= 2)) told.bare++;
+					if ([...document.querySelectorAll('[role="status"]')].some((e) => e.textContent.includes('Loading the clip'))) told.waited++;
+				}
+				requestAnimationFrame(look);
+			};
+			requestAnimationFrame(look);
+		});
+		const line = await context.newCDPSession(kept);
+		await line.send('Network.enable');
+		await line.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: 250_000, uploadThroughput: 250_000 });
+		await kept.goto(`${base}/videos/timelines/${t.id}`);
+		await kept.getByRole('button', { name: 'Play', exact: true }).and(kept.locator(':not([disabled])')).waitFor({ timeout: 30000 });
+		const lines = () => kept.evaluate(() => [...document.querySelectorAll('[data-stored]')].map((e) => +e.dataset.stored));
+		const filled = await kept.waitForFunction(() => { const all = [...document.querySelectorAll('[data-stored]')]; return all.length >= 2 && all.every((e) => e.dataset.stored === '1'); }, null, { timeout: 120000 }).then(() => true, () => false);
+		check(filled, `on a slow line, each clip’s preview comes to the device, its line filling (${(await lines()).join(', ')})`);
+		const local = await kept.waitForFunction(() => { const all = [...document.querySelectorAll('video')]; return all.length >= 2 && all.every((v) => v.currentSrc.startsWith('blob:') && v.readyState >= 2); }, null, { timeout: 15000 }).then(() => true, () => false);
+		check(local, 'and the films on the page, paused, change to the device’s copies');
+		const asked = [];
+		kept.on('request', (r) => r.url().includes('/proxy.mp4') && asked.push(r.url()));
+		await line.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+		const reads = (text, timeout) => kept.waitForFunction((text) => [...document.querySelectorAll('[aria-label^="Playhead at"]')].some((e) => e.textContent.includes(text)), text, { timeout }).then(() => true, () => false);
+		// Into the second clip, then Play at once; back to the start, and through the cut.
+		await kept.keyboard.press('Shift+ArrowRight');
+		for (let i = 0; i < 6; i++) await kept.keyboard.press('ArrowRight');
+		await kept.keyboard.press(' ');
+		const late = await reads('0:02.00 /', 3000);
+		const second = await kept.evaluate(() => ({ ...window.__kept }));
+		check(late && second.frames >= 16, `with no line, Play with the playhead put in the second clip plays it to the end from the device (${second.frames} frames shown)`);
+		for (let i = 0; i < 3; i++) await kept.keyboard.press('Shift+ArrowLeft');
+		await kept.evaluate(() => (window.__kept.frames = 0));
+		await kept.keyboard.press(' ');
+		const through = await reads('0:02.00 /', 4500);
+		const whole = await kept.evaluate(() => ({ ...window.__kept }));
+		check(through && whole.frames >= 45, `and back at the start, the whole timeline through its cut (${whole.frames} frames shown)`);
+		check(whole.bare <= 3 && whole.waited <= 12, `the viewer is never black and the clock doesn’t wait (${whole.bare} page frames with no film, ${whole.waited} waiting)`);
+		check(asked.length === 0, `nothing is asked of the server for a film${asked.length ? `: ${asked.length} requests` : ''}`);
+		await context.close();
 	}
 	const items = async () => (await (await fetch(`${base}/api/video/timelines/${t.id}`)).json()).timeline.items;
 	/** Waits for the kept storyline to have `n` items. */
