@@ -19,6 +19,7 @@ import type { EditParams } from '$lib/types';
 import * as tl from '../timeline';
 import type { Timeline, Title, Transform } from '../timeline';
 import { clip as loadClip, follow, posterUrl, proxy as askProxy, rememberedCodec, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '../video';
+import { keepOwnPreviews, otherCopy, wantsOwnPreviews } from '../copies';
 import * as cut from './model';
 import { pictureUrl } from '../media';
 import type { Piece, Place, Sel } from './model';
@@ -226,10 +227,28 @@ export class Editor {
 		const keys = new Set([...t.items.filter((i) => i.kind !== 'picture').map((i) => i.key), ...(t.audio ?? []).map((s) => s.key), ...(t.overlays ?? []).filter((o) => (o.kind ?? 'video') === 'video').map((o) => o.key)]);
 		for (const k of keys) this.know(k);
 	}
+	/** The clips whose preview is the server's own, asked for by name: this browser showed no picture of Immich's
+	 *  encode of them. */
+	private own = new Set<string>();
+	/** This browser can't show Immich's encode of a clip (the viewer's finding): the server's own preview is asked
+	 *  for in its place, and made if there is none yet. `always`: it showed no picture of it and said nothing (a codec
+	 *  it doesn't decode), so every clip's own preview is asked for, here, from now on: the other clips' now, each
+	 *  before its time comes rather than as it does. Returns the clips whose preview is asked for anew. */
+	ownPreview(key: string, always: boolean): string[] {
+		if (always) keepOwnPreviews();
+		const encodes = always ? Object.keys(this.previews).filter((k) => otherCopy(this.previews[k], false) === 'own') : [];
+		const anew = [key, ...encodes].filter((k, i, all) => !this.own.has(k) && all.indexOf(k) === i);
+		for (const k of anew) {
+			this.own.add(k);
+			this.previews = { ...this.previews, [k]: { state: 'queued' } };
+			this.watchPreview(k);
+		}
+		return anew;
+	}
 	private async watchPreview(key: string) {
 		let p: Proxy;
 		try {
-			p = await askProxy(key);
+			p = await askProxy(key, this.own.has(key) || wantsOwnPreviews());
 		} catch (e) {
 			p = { state: 'failed', error: e instanceof Error ? e.message : String(e) };
 		}

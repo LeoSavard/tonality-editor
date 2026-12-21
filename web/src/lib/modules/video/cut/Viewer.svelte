@@ -11,6 +11,7 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import type { EditParams } from '$lib/types';
+	import { otherCopy, ownPreview } from '../copies';
 	import { playTurns, turnsOf, type Clip, type ClipEdit, type Proxy } from '../video';
 	import { fps as rateOf, type Timeline, type Transform } from '../storyline';
 	import { loadTitleFont, TITLE_FONT } from '../title-font';
@@ -53,9 +54,12 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 		/** The clips on the page now, to be played, by key; and whether one playing under the playhead comes from the
 		 *  server (the store then leaves it the line). */
 		onlaid?: (keys: string[], streaming: boolean) => void;
+		/** This browser can't show Immich's encode of a clip: the server's own preview is to be asked for. `always`:
+		 *  it showed no picture of it and said nothing, as it will of every such encode. */
+		onown?: (key: string, always: boolean) => void;
 	};
 	// `selection` is taken and not read: the picture doesn't mark what is chosen, the timeline does.
-	let { timeline, at, playing, clips, edits, previews, transforming = null, cropping = false, edge = null, ontime, onended, ontoggle, ontransform, onplayer, films = {}, onlaid }: Props = $props();
+	let { timeline, at, playing, clips, edits, previews, transforming = null, cropping = false, edge = null, ontime, onended, ontoggle, ontransform, onplayer, films = {}, onlaid, onown }: Props = $props();
 
 	// ---------- the frame, as large as its place leaves it
 	let box = $state({ width: 0, height: 0 });
@@ -89,6 +93,13 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	untrack(() => onplayer?.(player));
 	// What the films do and the player decides, for the diagnostic log where it is on.
 	player.onsay = (kind, what, again) => log(kind, what, again ? `${kind}:${again}` : '');
+	// What this browser says it plays, once, for the diagnostic log: a film whose picture it doesn't decode comes with
+	// its sound alone, and nothing else says so.
+	if (logging() && typeof document !== 'undefined') {
+		const probe = document.createElement('video');
+		const kinds = { av1: 'video/mp4; codecs="av01.0.05M.10"', h264: 'video/mp4; codecs="avc1.640028"', hevc: 'video/mp4; codecs="hvc1.1.6.L120.90"', aac: 'audio/mp4; codecs="mp4a.40.2"' };
+		log('player', `this browser says it plays: ${Object.entries(kinds).map(([name, type]) => `${name} ${probe.canPlayType(type) || 'no'}`).join(', ')}`);
+	}
 	// Any tap or key on the page lets the browser start sound again (Safari refuses it to a clip the clock starts):
 	// films it muted are heard again at once.
 	const unhush = () => player.unhush();
@@ -162,17 +173,38 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	/** The clips whose copy on the device this browser wouldn't play, by key: played from the server from then on. */
 	let refused = $state<Record<string, boolean>>({});
 	const local = (key: string): string | undefined => (refused[key] ? undefined : films[key]);
-	/** A film or a sound failed: if it was the device's copy, the server's is played in its place. */
-	function failed(e: Event, key: string) {
-		if ((e.currentTarget as HTMLMediaElement).currentSrc.startsWith('blob:')) refused[key] = true;
+	/** The clips this browser shows no picture of, whatever copy is played, by key: their sound plays on, their still
+	 *  over them, and it is said. */
+	let unseen = $state<Record<string, boolean>>({});
+	/** A clip's film can't be shown from `src` (it failed, or came with its sound and no picture, `soundOnly`): the
+	 *  server's own preview is asked for where it was Immich's encode; else the server's copy is played where it was
+	 *  the device's; else there is no other. Whether another copy is on its way. */
+	function another(key: string, src: string, always: boolean): boolean {
+		const to = otherCopy(previews[key], src.startsWith('blob:'));
+		if (to === 'own') onown?.(key, always);
+		else if (to === 'server') refused[key] = true;
+		return to !== 'none';
 	}
+	/** A film or a sound failed: if it was the device's copy, the server's is played in its place; if Immich's
+	 *  encode, one this browser says it can't play, the server's own. */
+	function failed(e: Event, key: string) {
+		const el = e.currentTarget as HTMLMediaElement;
+		const code = el.error?.code ?? 0;
+		if (el.currentSrc.startsWith('blob:')) refused[key] = true;
+		else if (code === 3 || code === 4) another(key, el.currentSrc, false);
+	}
+	// A film came with no picture: another copy of it, or it is said.
+	player.onblind = (id, src) => {
+		const l = all.find((v) => `v:${v.id}` === id);
+		if (l && !another(l.key, src, true)) unseen[l.key] = true;
+	};
 	/** The address each film on the page plays from, by its element's id. */
 	const from = new Map<string, string>();
 	/** Where a clip's film or sound plays from: the device's copy once it is whole, else the server's. One playing
 	 *  (under the playhead, or running up to its cut) keeps the address it has: changing it would stop it to load
 	 *  again. */
 	function address(id: string, key: string, span: { start: number; end: number }): string {
-		const best = local(key) ?? previewUrl(key);
+		const best = local(key) ?? previewUrl(key, ownPreview(previews[key]));
 		named.add(id);
 		const has = from.get(id);
 		// (An address the store took back plays no longer.)
@@ -413,7 +445,9 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 			{#if debugging}
 				<pre class="pointer-events-none fixed inset-x-0 top-0 z-[2000] m-0 max-h-[70vh] overflow-hidden bg-black/75 p-1 font-mono text-[8px] leading-[1.25] whitespace-pre-wrap text-fg" data-viewer="debug">{debugLines.join('\n')}</pre>
 			{/if}
-			{#if going && player.stuck}
+			{#if going && laid.some((l) => l.kind === 'video' && unseen[l.key] && covers(l, now, fps))}
+				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg backdrop-blur-sm" role="status" data-viewer="unseen">This browser can’t show this clip’s picture: its sound plays on.</p>
+			{:else if going && player.stuck}
 				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg backdrop-blur-sm" role="status">This clip isn’t loading: playing on without it.</p>
 			{:else if going && player.waiting}
 				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg backdrop-blur-sm" role="status">Loading the clip…</p>

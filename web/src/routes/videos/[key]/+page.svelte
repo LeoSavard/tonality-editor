@@ -17,6 +17,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import { goto } from '$app/navigation';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, playTurns, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { keepOwnPreviews, otherCopy, ownPreview, soundOnly, wantsOwnPreviews } from '$lib/modules/video/copies';
+	import { previewUrl } from '$lib/modules/video/media';
 	import { hasModule } from '$lib/modules';
 	import { HttpError } from '$lib/api';
 
@@ -34,9 +36,30 @@ Render with its progress, then the movie to play or download. Every change is ke
 	// ---------- the preview: the worker's AV1 proxy, made once
 	let preview = $state<Proxy | null>(null);
 	let previewTimer: ReturnType<typeof setTimeout> | undefined;
+	/** The server's own preview is asked for by name: this browser showed no picture of Immich's encode. */
+	let own = wantsOwnPreviews();
+	/** This browser shows no picture of the preview, whatever copy is played. */
+	let unseen = $state(false);
+	/** The film came (or failed): where it has its sound and no picture (`soundOnly`: a codec this browser doesn't
+	 *  decode, of which it says nothing), the server's own preview is played in place of Immich's encode; where that
+	 *  is the server's own already, it is said. */
+	function arrived(el: HTMLVideoElement, failed = false) {
+		const code = el.error?.code ?? 0;
+		// (No more than its size is loaded of the film here until it plays: asked as that is known.)
+		if (failed ? code !== 3 && code !== 4 : !soundOnly(el, true)) return;
+		if (otherCopy(preview, false) !== 'own') {
+			unseen = !failed;
+			return;
+		}
+		if (!failed) keepOwnPreviews();
+		own = true;
+		preview = { state: 'queued' };
+		clearTimeout(previewTimer);
+		watchPreview();
+	}
 	async function watchPreview() {
 		try {
-			preview = await askProxy(key);
+			preview = await askProxy(key, own);
 		} catch (e) {
 			preview = { state: 'failed', error: e instanceof Error ? e.message : String(e) };
 		}
@@ -289,12 +312,18 @@ Render with its progress, then the movie to play or download. Every change is ke
 						<!-- svelte-ignore a11y_media_has_caption -->
 						<video
 							bind:this={video}
-							src="/api/video/clips/{key}/proxy.mp4"
+							src={previewUrl(key, ownPreview(preview))}
 							class="absolute top-1/2 left-1/2"
 							style="width: {played % 2 ? 100 / aspect : 100}%; height: {played % 2 ? 100 * aspect : 100}%; transform: translate(-50%, -50%) rotate({played * 90}deg)"
 							playsinline
 							preload="metadata"
-							onloadedmetadata={() => seek(time)}
+							onloadedmetadata={(e) => {
+								seek(time);
+								arrived(e.currentTarget);
+							}}
+							onloadeddata={(e) => arrived(e.currentTarget)}
+							onplaying={(e) => arrived(e.currentTarget)}
+							onerror={(e) => arrived(e.currentTarget as HTMLVideoElement, true)}
 							ontimeupdate={ontime}
 							onplay={() => (playing = true)}
 							onpause={() => (playing = false)}
@@ -310,6 +339,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 							{:else if preview.state === 'failed'}No preview: {preview.error}
 							{:else}{preview.reason}{/if}
 						</p>
+					{:else if unseen && playing}
+						<p class="absolute bottom-2 left-2 rounded-control bg-ground/55 px-2 py-1 text-xs text-fg backdrop-blur-sm" role="status">This browser can’t show this clip’s picture: its sound plays on.</p>
 					{/if}
 				</div>
 

@@ -17,6 +17,7 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 	import IconButton from '$lib/ui/kit/IconButton.svelte';
 	import ClipBrowser from '$lib/modules/video/ClipBrowser.svelte';
 	import { library as loadLibrary, takes as loadTakes, type Library } from '$lib/modules/video/video';
+	import { ownPreview } from '$lib/modules/video/copies';
 	import Tracks from '$lib/modules/video/cut/Tracks.svelte';
 	import Viewer from '$lib/modules/video/cut/Viewer.svelte';
 	import TransformRow from '$lib/modules/video/cut/TransformRow.svelte';
@@ -85,7 +86,7 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 	let films = $state<Record<string, string>>({});
 	// (`?clips=server` in the page's address leaves the store out: every film played from the server, as before it.)
 	const store = page.url.searchParams.get('clips') === 'server' ? null : new ClipStore({
-		url: previewUrl,
+		url: (key) => previewUrl(key, ownPreview(editor.previews[key])),
 		estimate: () => navigator.storage?.estimate?.() ?? Promise.resolve({}),
 		onchange: (key, part, film) => {
 			if (stored[key] !== part) stored[key] = part;
@@ -249,6 +250,13 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 						onlaid={(keys, streaming) => {
 							laid = keys;
 							store?.hold(streaming);
+						}}
+						onown={(key, always) => {
+							// What the device holds of it is the encode this browser can't show: let go.
+							for (const k of editor.ownPreview(key, always)) {
+								delete films[k];
+								store?.renew(k);
+							}
 						}}
 					/>
 				</div>
