@@ -13,7 +13,7 @@ repository.workspace = true
 embed-web = ["dep:rust-embed"]
 # Every module that has come back onto the core (docs/MODULES.md): the full build. Each module's feature turns on
 # the same feature in the crates that hold its server code.
-full = ["luts", "proof", "copies", "film", "masks", "depth", "intake", "immich", "devices", "video", "video-editor"]
+full = ["luts", "proof", "copies", "film", "masks", "depth", "intake", "immich", "devices", "video", "video-editor", "video-steady"]
 # Look LUTs: a .cube file as a look after develop.
 luts = ["tonality-api/luts", "tonality-worker/luts"]
 # Soft proofing: a printer profile's proof of the picture, with a gamut warning (needs LittleCMS, compiled in).
@@ -38,6 +38,7 @@ devices = ["tonality-api/devices"]
 # movie (docs/VIDEO.md). Needs ffmpeg, run as a separate program.
 video = ["tonality-api/video", "tonality-worker/video"]
 video-editor = ["video", "tonality-api/video-editor", "tonality-worker/video-editor"]
+video-steady = ["video", "tonality-api/video-steady", "tonality-worker/video-steady"]
 
 [dependencies]
 rust-embed = { version = "8", optional = true, features = ["mime-guess"] }

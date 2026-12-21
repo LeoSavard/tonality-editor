@@ -23,6 +23,8 @@ use tonality_video::media::{self, Clip};
 
 use crate::App;
 
+#[cfg(feature = "video-steady")]
+pub mod steady;
 #[cfg(feature = "devices")]
 pub mod takes;
 #[cfg(feature = "video-editor")]
@@ -120,14 +122,23 @@ async fn resolved(app: &Arc<App>, mut edit: ClipEdit) -> ClipEdit {
     edit
 }
 
-/// `GET /api/video/clips`: every clip, the latest first.
+/// How long `GET /api/video/clips` waits for its scan before it answers with what is found so far.
+const LIST_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// `GET /api/video/clips`: every clip, the latest first. It looks through the folders again (in the background, one
+/// scan at a time) and answers once that is done or after `LIST_WAIT`: a first look at a large folder takes minutes,
+/// and until it ends the answer is the clips found so far with `scanning` (`{ done, total }`), for the page to ask
+/// again.
 pub async fn list(State(app): State<Arc<App>>) -> Response {
-    if let Err(e) = scan(&app).await {
+    let a = app.clone();
+    let looking = tokio::task::spawn_blocking(move || a.video.scan_if_idle());
+    if let Ok(Ok(Some(Err(e)))) = tokio::time::timeout(LIST_WAIT, looking).await {
         return crate::internal(e);
     }
     Json(json!({
         "clips": app.video.list(),
         "folders": app.video.folders.len(),
+        "scanning": app.video.scanning(),
     }))
     .into_response()
 }
@@ -533,12 +544,15 @@ pub mod device {
         edit: serde_json::Value,
     }
 
-    /// The parts of a phone's edit this server doesn't render yet, each with what would: a render without them would
-    /// not be the clip the phone made.
+    /// The parts of a phone's edit this server doesn't render, each with what would: a render without them would not
+    /// be the clip the phone made.
+    #[cfg(not(feature = "video-steady"))]
     const NOT_YET: &[(&str, &str)] = &[(
         "steady",
-        "This server can't steady a clip yet (module video-steady).",
+        "This server can't steady a clip (module video-steady).",
     )];
+    #[cfg(feature = "video-steady")]
+    const NOT_YET: &[(&str, &str)] = &[];
 
     /// The phone's edit as this server renders it, or why it can't be.
     pub(crate) fn edit_from(v: serde_json::Value) -> Result<ClipEdit, String> {
@@ -559,7 +573,7 @@ pub mod device {
         })
     }
 
-    async fn find(app: &Arc<App>, which: &Which) -> Option<Clip> {
+    pub(crate) async fn find(app: &Arc<App>, which: &Which) -> Option<Clip> {
         match which {
             Which::Key { key } => clip_for(app, key).await,
             Which::Take { day, take, file } => {
@@ -731,7 +745,7 @@ pub mod device {
             "done" => json!({
                 "jobId": id, "state": "done", "done": 1.0, "file": data["file"], "bytes": data["bytes"],
                 "width": data["width"], "height": data["height"], "download": data["download"],
-                "key": data["key"],
+                "key": data["key"], "steady": data["steady"],
             }),
             "failed" => json!({ "jobId": id, "state": "failed", "error": data["message"] }),
             _ => json!({ "jobId": id, "state": "queued", "done": 0.0 }),
@@ -752,7 +766,7 @@ pub mod device {
     pub fn capabilities(app: &App) -> serde_json::Value {
         let _ = app;
         json!({
-            "render": true, "develop": true, "steady": false,
+            "render": true, "develop": true, "steady": cfg!(feature = "video-steady"),
             "timelines": cfg!(feature = "video-editor"), "formats": false,
         })
     }
@@ -792,10 +806,15 @@ mod tests {
         );
         assert!(edit_from(json!(null)).unwrap().is_identity());
         assert!(edit_from(json!({ "steady": null })).is_ok());
-        let why = edit_from(
+        let steadied = edit_from(
             json!({ "steady": { "times": [0.0], "dx": [0.0], "dy": [0.0], "zoom": 1.0 } }),
         );
-        assert!(why.unwrap_err().contains("video-steady"));
+        // Without the module a steadying is refused, naming it; with it, read as the phone keeps it.
+        if cfg!(feature = "video-steady") {
+            assert_eq!(steadied.unwrap().steady.unwrap().zoom, 1.0);
+        } else {
+            assert!(steadied.unwrap_err().contains("video-steady"));
+        }
         assert!(edit_from(json!({ "turns": "four" })).is_err());
     }
 

@@ -44,12 +44,33 @@ export type ClipEdit = {
 	gradeFrom: number | null;
 	/** The still the grade is made on, a photo's asset key: while set, that photo's edit is the grade. */
 	still: string | null;
+	/** The steadying measured on the clip (module `video-steady`); `null`: as it was shot. */
+	steady: Steadying | null;
 };
+
+/** Mirrors `tonality_video::edit::Steadying`, as the phone keeps it: each analysed frame's shift (shares of the
+ *  stored picture, x right, y down), or by the phone's motion its homography; the enlargement. */
+export type Steadying = {
+	times: number[];
+	dx: number[];
+	dy: number[];
+	zoom: number;
+	homographies?: number[];
+	size?: [number, number];
+	/** The server's: the most the picture may be enlarged, which it was fitted to. */
+	budget?: number;
+	/** The server's, by the picture: what it measured, so another budget is fitted without reading the film again. */
+	moved?: number[];
+};
+
+/** The most a steadying may enlarge the picture, a share of its size: the slider's range and where it starts
+ *  (`tonality_video::steady::{BUDGETS, BUDGET}`). */
+export const STEADY_BUDGET = { min: 0.02, max: 0.2, start: 0.1 };
 
 /** The sound's level, in dB, as the phone's slider (`VOLUME_DB`). */
 export const VOLUME_DB = { min: -40, max: 12 };
 
-export const IDENTITY: ClipEdit = { inS: 0, outS: null, turns: 0, volumeDb: 0, muted: false, grade: null, gradeFrom: null, still: null };
+export const IDENTITY: ClipEdit = { inS: 0, outS: null, turns: 0, volumeDb: 0, muted: false, grade: null, gradeFrom: null, still: null, steady: null };
 
 /** Where a clip's preview stands (`tonality_worker::video::Proxy`). */
 export type Proxy =
@@ -59,7 +80,15 @@ export type Proxy =
 	| { state: 'failed'; error: string }
 	| { state: 'none'; reason: string };
 
-export async function clips(): Promise<{ clips: Clip[]; folders: number }> {
+/** How far the server's look through its folders has gone, while it runs: films looked at, of how many. */
+export interface Scanning {
+	done: number;
+	total: number;
+}
+
+/** Every clip, the latest first; while the server is still looking through its folders (a first look at a large one
+ * takes minutes), the clips found so far and `scanning`, to ask again. */
+export async function clips(): Promise<{ clips: Clip[]; folders: number; scanning: Scanning | null }> {
 	return (await api('/api/video/clips')).json();
 }
 
@@ -104,10 +133,17 @@ export async function render(key: string): Promise<{ jobId: string; file: string
 	return (await api(`/api/video/clips/${key}/render`, { method: 'POST' })).json();
 }
 
+/** The clip's shaking measured (module `video-steady`), the picture enlarged by at most `budget`, and its steadying
+ *  kept in its edit; with `refit`, the steadying fitted to `budget` again from what was measured, without reading the
+ *  film. Its progress is a render's (`follow`). */
+export async function steady(key: string, budget: number, refit = false): Promise<{ jobId: string; file: string }> {
+	return (await api(`/api/video/clips/${key}/steady`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ budget, refit }) })).json();
+}
+
 export type RenderEvent =
 	| { kind: 'progress'; stage: string; overall: number }
-	/** `key`: a take's develop, the clip it made. */
-	| { kind: 'done'; file: string; bytes: number; width: number; height: number; download: string; key?: string }
+	/** `key`: a take's develop, the clip it made. A steadying's: `byMotion`, `zoom`, `frames`, and no movie. */
+	| { kind: 'done'; file: string; bytes: number; width: number; height: number; download: string; key?: string; byMotion?: boolean; zoom?: number }
 	| { kind: 'failed'; message: string };
 
 /** A render's progress, as an export's (`/api/exports/{id}/events`). Returns a function that stops listening. */

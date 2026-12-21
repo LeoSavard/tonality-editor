@@ -2,7 +2,8 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Timelines (module `video-editor`, docs/VIDEO.md, "Timelines"): a timeline of two films made, refused where a cut
 // leaves its clip, its storyline reordered on its page, exported at its frame and rate and fetched by ranges; then the
-// phone exports the same project with its own edits (a steadied one refused), and the timeline is deleted.
+// phone exports the same project with its own edits (a steadied one refused without `video-steady`), and the timeline
+// is deleted.
 //
 //   node web/scripts/video-timeline-smoke.mjs <base-url> <first film> <second film>
 //
@@ -96,7 +97,9 @@ try {
 	const project = { id: 'p1765700000000', name: 'From the phone', width: 1080, height: 1920, fps_num: 30, fps_den: 1, items: [{ key: second.key, in_s: 0, out_s: 1, grade_from: 'shared:abc' }], updated: 0 };
 	const exportOn = (edits) => device('/api/device/video/timelines/export', { method: 'POST', headers: json, body: JSON.stringify({ project, edits }) });
 	const steadied = await exportOn({ [second.key]: { muted: true, steady: { times: [0], dx: [0], dy: [0], zoom: 1 } } });
-	check(steadied.status === 422 && /steady/.test(await steadied.text()), 'a steadied clip is refused until this server steadies');
+	// Taken where this server steadies (module `video-steady`), refused, naming it, where not.
+	if (dcaps.video?.steady) check(steadied.status === 202, 'a steadied clip is taken (video-steady)');
+	else check(steadied.status === 422 && /steady/.test(await steadied.text()), 'a steadied clip is refused without video-steady');
 	const asked = await exportOn({ [second.key]: { muted: true, turns: 1 } });
 	check(asked.status === 202, 'the phone’s project is exported with its edits');
 	const { jobId: phoneJob } = await asked.json();

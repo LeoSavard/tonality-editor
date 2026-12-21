@@ -10,6 +10,8 @@ repository.workspace = true
 [features]
 # Module `video-editor`: timelines, and their sound.
 timeline = []
+# Module `video-steady`: a clip's shaking measured (by the phone's motion, or by the picture) and the warp against it.
+steady = ["dep:rayon"]
 
 [dependencies]
 anyhow.workspace = true
@@ -21,6 +23,7 @@ tokio.workspace = true
 flate2 = "1"
 half.workspace = true
 tracing.workspace = true
+rayon = { workspace = true, optional = true }
 # A clip's grade is a photo's edit.
 tonality-color.workspace = true
 

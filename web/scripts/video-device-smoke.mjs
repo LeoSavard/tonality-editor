@@ -143,10 +143,15 @@ try {
       edit: { ...edit, steady: { times: [0], dx: [0], dy: [0], zoom: 1 } },
     }),
   });
-  check(
-    steadied.status === 422 && /steady/.test(await steadied.text()),
-    "a steadied clip is refused until this server steadies",
-  );
+  // A steadying is rendered where this server steadies (module `video-steady`), refused, naming it, where not.
+  if (caps.video?.steady) {
+    check(steadied.status === 202, "a steadied clip is rendered (video-steady)");
+  } else {
+    check(
+      steadied.status === 422 && /steady/.test(await steadied.text()),
+      "a steadied clip is refused without video-steady",
+    );
+  }
   console.log(`${steps.length} checks passed`);
 } finally {
   await device("/api/device/self", { method: "DELETE" });
