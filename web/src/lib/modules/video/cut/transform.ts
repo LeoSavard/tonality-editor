@@ -106,6 +106,24 @@ export function corners(t: Whole, source: Size, frame: Size, fill: boolean, natu
 	].map((p) => apply(m, p));
 }
 
+/** Whether the kept picture covers the whole frame: opaque, nothing of what lies under it is seen (the viewer rests
+ *  a silent clip there, `compose.veils`). Within a thousandth of the picture, a size being told in whole pixels. */
+export function fillsFrame(t: Whole, source: Size, frame: Size, fill: boolean): boolean {
+	const back = inverted(matrix(t, source, frame, fill));
+	if (!back) return false;
+	const k = keptRect(t, source);
+	const slack = Math.max(source.width, source.height) * 0.001;
+	return [
+		{ x: 0, y: 0 },
+		{ x: frame.width, y: 0 },
+		{ x: frame.width, y: frame.height },
+		{ x: 0, y: frame.height }
+	].every((corner) => {
+		const p = apply(back, corner);
+		return p.x >= k.x - slack && p.x <= k.x + k.width + slack && p.y >= k.y - slack && p.y <= k.y + k.height + slack;
+	});
+}
+
 export type Catch = 'across' | 'down' | 'angle';
 
 /** The centre caught within a hundredth of the frame of its middle, the angle within two degrees of a square one

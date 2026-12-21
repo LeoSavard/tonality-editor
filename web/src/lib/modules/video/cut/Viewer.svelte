@@ -15,8 +15,8 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	import { fps as rateOf, type Timeline, type Transform } from '../storyline';
 	import { loadTitleFont, TITLE_FONT } from '../title-font';
 	import { frameUrl, pictureUrl, previewUrl } from '../media';
-	import { clipTime, covering, covers, frameTime, layers, near, sounds, titleLook, totalSeconds, type Layer, type Sel } from './compose';
-	import { boxCss, kept, whole, type Size, type Whole } from './transform';
+	import { clipTime, covering, covers, frameTime, layers, near, sounds, titleLook, totalSeconds, veils, type Layer, type Sel } from './compose';
+	import { boxCss, fillsFrame, kept, whole, type Size, type Whole } from './transform';
 	import { AHEAD, Player, type Track } from './player.svelte';
 	import TransformOverlay from './TransformOverlay.svelte';
 	import { log, logging, recent, session, watch } from '$lib/debuglog';
@@ -102,12 +102,17 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	const now = $derived(going ? player.now : still);
 	const ready = (key: string) => previews[key]?.state === 'ready';
 
-	/** The clips the player keeps to the clock: each video layer's preview (heard where its sound is its own), and
-	 *  each sound apart. */
+	/** A film that covers the whole frame where it lies: nothing under it is seen while it is opaque. */
+	const full = (l: Layer) => {
+		const source = sourceOf(l);
+		return !!source && fillsFrame(whole(l.transform), source, frame, fills);
+	};
+	/** The clips the player keeps to the clock: each video layer's preview (heard where its sound is its own; when
+	 *  nothing of it is seen, a film over it covering the frame), and each sound apart. */
 	const tracks = $derived<Track[]>([
 		...all
 			.filter((l) => l.kind === 'video' && ready(l.key))
-			.map((l) => ({ id: `v:${l.id}`, start: l.start, end: l.end, inS: l.inS, outS: l.outS, speed: l.speed, sound: heard.find((s) => s.of === l.id) ?? null, edit: edits[l.key]?.edit, seen: true })),
+			.map((l) => ({ id: `v:${l.id}`, start: l.start, end: l.end, inS: l.inS, outS: l.outS, speed: l.speed, sound: heard.find((s) => s.of === l.id) ?? null, edit: edits[l.key]?.edit, seen: true, veiled: veils(all, all.indexOf(l), full) })),
 		...heard.filter((s) => s.of === null && ready(s.key)).map((s) => ({ id: `a:${s.id}`, start: s.start, end: s.end, inS: s.inS, outS: s.outS, speed: s.speed, sound: s, edit: edits[s.key]?.edit, seen: false }))
 	]);
 	$effect(() => player.scene(tracks, total, fps));
@@ -142,8 +147,10 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 		return next && !close.includes(next) ? all.filter((l) => l === next || close.includes(l)) : close;
 	});
 	/** A film far from its time is on the page with nothing to load yet (it would take the line and the decoder from
-	 *  the one playing): its film is named once its time is near. */
-	const far = (l: Layer) => now < l.start - AHEAD;
+	 *  the one playing): its film is named once its time is near, and stays named from then on (un-named each time
+	 *  the playhead went back before it, it was loaded from nothing again and again: the owner's second recording). */
+	const named = new Set<string>();
+	const far = (l: Layer) => now < l.start - AHEAD && !named.has(`v:${l.id}`);
 	const apart = $derived(
 		near(
 			heard.filter((s) => s.of === null && ready(s.key)),
@@ -166,6 +173,7 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	 *  again. */
 	function address(id: string, key: string, span: { start: number; end: number }): string {
 		const best = local(key) ?? previewUrl(key);
+		named.add(id);
 		const has = from.get(id);
 		// (An address the store took back plays no longer.)
 		const gone = !!has?.startsWith('blob:') && local(key) !== has;
@@ -188,6 +196,7 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 		return {
 			destroy: () => {
 				from.delete(id);
+				named.delete(id);
 				player.detach(id, el);
 			}
 		};
@@ -366,12 +375,14 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 					</div>
 				{:else}
 					{@const on = covers(l, now, fps)}
-					<!-- Its still, too, as playing begins, until its film shows a frame (a film still coming, or one a phone
-					loads only once it plays, would leave the viewer black), and while the clock waits for it or has gone
-					on without it. -->
-					{@const coming = going && !player.showing[`v:${l.id}`] && (covers(l, playedFrom, fps) || player.waiting || player.stuck)}
-					{@const poster = on && (rest !== null || !ready(l.key) || coming) ? frameOf(l, rest ?? (going && covers(l, playedFrom, fps) ? playedFrom : rested)) : ''}
-					<div class="pointer-events-none absolute top-1/2 left-1/2 overflow-hidden" style={boxOf(l, index)} data-layer={l.id}>
+					<!-- Its still, too, while it plays and its film shows no frame yet (a film still coming, or one a phone
+					loads only once it plays, would leave the viewer black, or let through what lies under it): where
+					playing began, or its first frame where its time came since. Not where nothing of it is seen. -->
+					{@const coming = going && !player.showing[`v:${l.id}`] && !veils(all, index, full).some((v) => now >= v.from && now < v.to)}
+					{@const poster = on && (rest !== null || !ready(l.key) || coming) ? frameOf(l, rest ?? (going ? (covers(l, playedFrom, fps) ? playedFrom : Math.max(l.start, playedFrom)) : rested)) : ''}
+					<!-- Its box is black under its film and its still: a film with no frame yet (still loading) hides what
+					lies under it, as it will once it shows, rather than let it through. -->
+					<div class="pointer-events-none absolute top-1/2 left-1/2 overflow-hidden bg-black" style={boxOf(l, index)} data-layer={l.id}>
 						{#if ready(l.key)}
 							<!-- A film of one's own has no captions to give. -->
 							<!-- svelte-ignore a11y_media_has_caption -->

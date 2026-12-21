@@ -171,6 +171,29 @@ export function covering(l: Layer, time: number): number {
 	return l.opacity * shows(time - l.start, l.end - l.start, l.fadeIn, l.fadeOut);
 }
 
+/** When nothing of layer `index` is seen, seconds of the timeline: while a film over it (later in the export's
+ *  order) covers the whole frame (`fills`, by its place: `transform.fillsFrame`) at its full opacity, outside its
+ *  fades. The viewer rests a silent clip there rather than play it unseen (a phone decodes few films at once); the
+ *  export draws it all the same, under the other. */
+export function veils(all: Layer[], index: number, fills: (over: Layer) => boolean): { from: number; to: number }[] {
+	const under = all[index];
+	const out: { from: number; to: number }[] = [];
+	for (const over of all.slice(index + 1)) {
+		if (over.kind !== 'video' || over.opacity < 1 || over.end <= under.start || over.start >= under.end || !fills(over)) continue;
+		const f = fadesWithin(over.fadeIn, over.fadeOut, over.end - over.start);
+		const [from, to] = [Math.max(over.start + f.fadeIn, under.start), Math.min(over.end - f.fadeOut, under.end)];
+		if (to > from) out.push({ from, to });
+	}
+	// Stretches that touch are one.
+	const joined: { from: number; to: number }[] = [];
+	for (const v of out.sort((a, b) => a.from - b.from)) {
+		const last = joined.at(-1);
+		if (last && v.from <= last.to + HAIR) last.to = Math.max(last.to, v.to);
+		else joined.push({ ...v });
+	}
+	return joined;
+}
+
 /** The layers showing at `time`, bottom first, each with its clip's time and how much it covers. */
 export function showing(all: Layer[], time: number, fps = 30): { layer: Layer; at: number; opacity: number }[] {
 	return all.filter((l) => covers(l, time, fps)).map((layer) => ({ layer, at: clipTime(layer, time), opacity: covering(layer, time) }));

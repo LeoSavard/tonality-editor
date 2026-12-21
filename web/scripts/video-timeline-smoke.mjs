@@ -321,17 +321,214 @@ try {
 		let seen = await phone.evaluate(() => ({ ...window.__wedge }));
 		check(seen.seeks > 0 && seen.over === 0 && seen.wedges === 0, `the playhead dragged on a phone that wedges a film sought over: no film is sent anywhere while it is going somewhere (${seen.seeks} seeks, ${seen.over} over one under way)`);
 		check(ended && seen.frames >= 10, `and Play at once after the drag plays to the end (${seen.frames} frames shown)`);
-		// Wedged all the same (the next seek, whatever the page does): loaded afresh, and played.
-		await phone.keyboard.press('Home');
+		// Wedged all the same (the next seek, whatever the page does): once it plays and stays at its seek, it is
+		// loaded afresh, and played.
+		for (let i = 0; i < 3; i++) await phone.keyboard.press('Shift+ArrowLeft');
 		await phone.waitForTimeout(600);
 		await phone.evaluate(() => Object.assign(window.__wedge, { next: true, frames: 0 }));
 		await drag();
 		await phone.keyboard.press(' ');
 		ended = await plays(8000);
 		seen = await phone.evaluate(() => ({ ...window.__wedge }));
-		check(seen.wedges === 1 && seen.reloads >= 1 && seen.over === 0, `a film wedged all the same is loaded afresh (${seen.wedges} wedged, ${seen.reloads} loaded afresh)`);
+		check(seen.wedges === 1 && seen.reloads >= 1 && seen.over === 0, `a film wedged all the same is loaded afresh (${seen.wedges} wedged, ${seen.reloads} loaded afresh, ${seen.over} sought over)`);
 		check(ended && seen.frames >= 10, `and plays to the end (${seen.frames} frames shown)`);
 		await phone.close();
+	}
+	// Clips one over the other (the owner's second recording, and their rule: a clip on a higher lane covers what
+	// lies under it). A timeline of its own: the first film on the storyline, the second on lane 0 over it for a
+	// while, and once more past the storyline's end, over nothing.
+	{
+		const made = await (await fetch(`${base}/api/video/timelines`, { method: 'POST', headers: json, body: JSON.stringify({ name: 'Smoke lanes' }) })).json();
+		const long = Math.min(first.duration, 3);
+		const short = Math.min(second.duration, 1);
+		const over = (transform) => [
+			{ id: 'over', kind: 'video', key: second.key, in_s: 0, out_s: short, at_s: 0.5, lane: 0, ...(transform ? { transform } : {}) },
+			{ id: 'alone', kind: 'video', key: second.key, in_s: 0, out_s: short, at_s: long + 0.5, lane: 0, ...(transform ? { transform } : {}) }
+		];
+		const lanes = { ...made, width: 1280, height: 720, fps_num: 30, items: [{ id: 'under', key: first.key, in_s: 0, out_s: long }], overlays: over() };
+		check((await put(lanes)).ok, 'a timeline with a clip on lane 0 over the storyline is kept');
+		const far = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+		/** The colour seen at a point of the picture, as shares of its width and height. */
+		const seenAt = async (page, [fx, fy]) => {
+			const box = await page.locator('[data-viewer="picture"]').boundingBox();
+			const shot = await page.screenshot({ clip: { x: Math.round(box.x + fx * box.width) - 2, y: Math.round(box.y + fy * box.height) - 2, width: 4, height: 4 } });
+			return page.evaluate(async (b64) => {
+				const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+				const c = new OffscreenCanvas(4, 4).getContext('2d');
+				c.drawImage(bmp, 0, 0);
+				const d = c.getImageData(1, 1, 2, 2).data;
+				return [d[0], d[1], d[2]];
+			}, shot.toString('base64'));
+		};
+		const reads = (page, text) => page.waitForFunction((text) => [...document.querySelectorAll('[aria-label^="Playhead at"]')].some((e) => e.textContent.includes(text)), text, { timeout: 15000 });
+		/** The playhead put `frames` frames from the start, and left to rest until the stills have come. */
+		const putAt = async (page, frames) => {
+			for (let i = 0; i < 12; i++) await page.keyboard.press('Shift+ArrowLeft');
+			for (let i = 0; i < Math.floor(frames / 30); i++) await page.keyboard.press('Shift+ArrowRight');
+			for (let i = 0; i < frames % 30; i++) await page.keyboard.press('ArrowRight');
+			await reads(page, `0:${(frames / 30).toFixed(2).padStart(5, '0')} /`);
+			await page.waitForTimeout(1200);
+		};
+		const open = async (page, query = '') => {
+			await page.goto(`${base}/videos/timelines/${made.id}${query}`, { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play', exact: true }).and(page.locator(':not([disabled])')).waitFor({ timeout: 30000 });
+			await page.waitForFunction(() => document.querySelectorAll('video').length >= 1, null, { timeout: 30000 });
+		};
+		const mid = Math.round((0.5 + short / 2) * 30);
+		const aloneMid = Math.round((long + 0.5 + short / 2) * 30);
+		const look = await browser.newPage({ viewport: { width: 900, height: 800 } });
+		await open(look);
+		// What each shows by itself at a few points: the storyline's clip a moment before the other comes over it, and
+		// the other over nothing. The point where they differ most is the one looked at.
+		const points = [[0.5, 0.5], [0.4, 0.45], [0.6, 0.55], [0.3, 0.3], [0.07, 0.3]];
+		await putAt(look, 13);
+		const below = [];
+		for (const p of points) below.push(await seenAt(look, p));
+		await putAt(look, aloneMid);
+		const above = [];
+		for (const p of points) above.push(await seenAt(look, p));
+		const best = points.map((_, i) => i).sort((i, j) => far(below[j], above[j]) - far(below[i], above[i]))[0];
+		check(far(below[best], above[best]) > 60, `the two films differ where they are looked at (${below[best]} under, ${above[best]} over)`);
+		await putAt(look, mid);
+		let seen = await seenAt(look, points[best]);
+		check(far(seen, above[best]) < 40 && far(seen, below[best]) > 40, `paused where the clip on lane 0 lies over the storyline, it is what is seen (${seen}; its own ${above[best]}, the storyline’s ${below[best]})`);
+		// Played through it: still the one over.
+		await putAt(look, 6);
+		await look.keyboard.press(' ');
+		await look.waitForFunction((at) => { const m = document.querySelector('[aria-label^="Playhead at"]')?.textContent.match(/0:(\d+\.\d+) \//); return m && Number(m[1]) >= at; }, mid / 30, { timeout: 15000, polling: 'raf' });
+		seen = await seenAt(look, points[best]);
+		await look.keyboard.press(' ');
+		check(far(seen, above[best]) < far(seen, below[best]), `and as it plays (${seen})`);
+		// Made smaller and moved aside: it is seen in its place, and the storyline's clip around it.
+		const { head } = await (await fetch(`${base}/api/video/timelines/${made.id}`)).json();
+		const moved = await fetch(`${base}/api/video/timelines/${made.id}`, { method: 'PUT', headers: { ...json, 'if-match': `"${head}"` }, body: JSON.stringify({ ...lanes, overlays: over({ x: 0.2, scale: 0.5 }) }) });
+		check(moved.ok, 'the clip on lane 0 is made half its size and moved aside');
+		await open(look);
+		const [inside, outside] = [[0.7, 0.5], [0.15, 0.5]];
+		await putAt(look, 13);
+		const [underIn, underOut] = [await seenAt(look, inside), await seenAt(look, outside)];
+		await putAt(look, aloneMid);
+		const overIn = await seenAt(look, inside);
+		await putAt(look, mid);
+		const [seenIn, seenOut] = [await seenAt(look, inside), await seenAt(look, outside)];
+		check(far(overIn, underIn) < 60 || (far(seenIn, overIn) < 40 && far(seenIn, underIn) > 40), `in its place it is what is seen (${seenIn}; its own ${overIn}, the storyline’s ${underIn})`);
+		check(far(seenOut, underOut) < 60, `and beside it the storyline’s clip (${seenOut}; ${underOut} a moment before)`);
+		await look.close();
+
+		// Its film slow to come (held back, played from the server): where it lies, the storyline's clip is
+		// never let through; its box is black, then its still, then its film.
+		if (far(below[best], [0, 0, 0]) > 60) {
+			const { head: h2 } = await (await fetch(`${base}/api/video/timelines/${made.id}`)).json();
+			await fetch(`${base}/api/video/timelines/${made.id}`, { method: 'PUT', headers: { ...json, 'if-match': `"${h2}"` }, body: JSON.stringify(lanes) });
+			const apart = await browser.newContext({ viewport: { width: 900, height: 800 } });
+			const slow = await apart.newPage();
+			let release;
+			const held = new Promise((r) => (release = r));
+			await slow.route(`**/api/video/clips/${second.key}/proxy.mp4*`, async (route) => {
+				await held;
+				await route.continue().catch(() => {});
+			});
+			await slow.goto(`${base}/videos/timelines/${made.id}?clips=server`);
+			await slow.getByRole('button', { name: 'Play', exact: true }).and(slow.locator(':not([disabled])')).waitFor({ timeout: 30000 });
+			await slow.waitForTimeout(800);
+			await slow.getByRole('button', { name: 'Play', exact: true }).click();
+			await slow.waitForFunction(() => (document.querySelector('[data-viewer="picture"] [role="status"]')?.textContent ?? '').includes('Loading'), null, { timeout: 15000, polling: 'raf' });
+			const while_ = [];
+			let waited = 0;
+			for (let i = 0; i < 6; i++) {
+				if (await slow.evaluate(() => (document.querySelector('[data-viewer="picture"] [role="status"]')?.textContent ?? '').includes('Loading'))) waited++;
+				while_.push(await seenAt(slow, points[best]));
+				await slow.waitForTimeout(150);
+			}
+			await slow.keyboard.press(' ');
+			release();
+			check(waited >= 4, `a clip on lane 0 whose film is slow to come is waited for (${waited} of 6 looks)`);
+			check(while_.every((c) => far(c, below[best]) > 40), `and meanwhile the storyline’s clip is never seen through it (${while_.map((c) => c.join(' ')).join(', ')})`);
+			await apart.close();
+		}
+
+		// On a phone's browser, where one film is heard at a time and a paused film's seek ends only once it plays or
+		// nothing else does (stood in for): the two play one over the other with neither stopping the other, the one
+		// heard alone unmuted, and no film loaded afresh.
+		{
+			const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+			const phone = await context.newPage();
+			await phone.addInitScript(() => {
+				const told = (window.__lanes = { stops: 0, loads: 0, frames: 0, heard: 0, held: 0 });
+				const proto = HTMLMediaElement.prototype;
+				const [play, pause, load] = [proto.play, proto.pause, proto.load];
+				const own = (n) => Object.getOwnPropertyDescriptor(proto, n);
+				const [time, muted, paused, seeking] = [own('currentTime'), own('muted'), own('paused'), own('seeking')];
+				const all = new Set();
+				const plays = (el) => el.isConnected && !paused.get.call(el);
+				const others = (el) => [...all].filter((o) => o !== el && plays(o));
+				// One heard at a time: the others that play heard are paused, and the page held up a quarter of a second.
+				const crowd = (el) => {
+					const stopped = others(el).filter((o) => !muted.get.call(o));
+					for (const o of stopped) pause.call(o);
+					told.stops += stopped.length;
+					const until = performance.now() + (stopped.length ? 250 : 0);
+					while (performance.now() < until);
+				};
+				const land = (el) => {
+					if (el.__held === undefined) return;
+					const to = el.__held;
+					el.__held = undefined;
+					time.set.call(el, to);
+				};
+				proto.play = function () {
+					all.add(this);
+					if (this.__held !== undefined) setTimeout(() => plays(this) && land(this), 300);
+					if (!muted.get.call(this)) crowd(this);
+					return play.call(this);
+				};
+				proto.load = function () {
+					told.loads++;
+					this.__held = undefined;
+					return load.call(this);
+				};
+				Object.defineProperty(proto, 'muted', { ...muted, set(v) { muted.set.call(this, v); if (!v && plays(this)) crowd(this); } });
+				Object.defineProperty(proto, 'currentTime', {
+					get() { return this.__held ?? time.get.call(this); },
+					set(v) {
+						all.add(this);
+						if (paused.get.call(this) && this.readyState >= 1 && others(this).length) {
+							if (this.__held === undefined) told.held++;
+							this.__held = v;
+							this.dispatchEvent(new Event('seeking'));
+						} else {
+							this.__held = undefined;
+							time.set.call(this, v);
+						}
+					}
+				});
+				Object.defineProperty(proto, 'seeking', { ...seeking, get() { return this.__held !== undefined || seeking.get.call(this); } });
+				setInterval(() => {
+					for (const el of all) if (el.__held !== undefined && !others(el).length) land(el);
+					told.heard = Math.max(told.heard, [...all].filter((o) => plays(o) && !muted.get.call(o)).length);
+				}, 30);
+				const frames = HTMLVideoElement.prototype.requestVideoFrameCallback;
+				HTMLVideoElement.prototype.requestVideoFrameCallback = function (f) {
+					return frames.call(this, (now, m) => {
+						if (plays(this)) told.frames++;
+						f(now, m);
+					});
+				};
+			});
+			await open(phone);
+			await phone.waitForTimeout(800);
+			const total = long + 0.5 + short;
+			const pressed = Date.now();
+			await phone.keyboard.press(' ');
+			const ended = await phone.waitForFunction(() => !!document.querySelector('button[aria-label="Play"]'), null, { timeout: total * 1000 + 6000 }).then(() => true, () => false);
+			const took = (Date.now() - pressed) / 1000;
+			const said = await phone.evaluate(() => ({ ...window.__lanes }));
+			check(ended && took < total + 1.2, `on a phone that hears one film at a time, a clip over the storyline plays through (${took.toFixed(1)} s for ${total.toFixed(1)} s, ${said.frames} frames shown)`);
+			check(said.stops === 0 && said.heard <= 1, `no film stops another: one is heard, the others play muted (${said.stops} stopped, ${said.heard} heard at once)`);
+			check(said.loads === 0, `and none is loaded afresh for a seek that waits until it plays (${said.held} such seeks, ${said.loads} loaded afresh)`);
+			await context.close();
+		}
+		await fetch(`${base}/api/video/timelines/${made.id}`, { method: 'DELETE' });
 	}
 	// The clip store (cut/clipstore.ts): on a slow line the previews come to the device, the line on each clip filling;
 	// then, with no line at all, the playhead is moved about and the timeline played: every film plays from the

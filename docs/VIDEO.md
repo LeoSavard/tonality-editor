@@ -217,7 +217,9 @@ its first frame when played again at once after a scrub; and from the second cli
 whose films load only once they play, as a phone's do; and, the previews come to the device over a slow line, with
 no line at all, nothing asked of the server for a film; and, the playhead dragged on a page that wedges a film
 sent to a time while it is going to another, as a phone's does, with no film so sent, one wedged all the same
-loaded afresh), reordered on its page, exported and fetched; the phone's project exported with
+loaded afresh; and a clip on lane 0 over the storyline seen where it lies, paused, playing, moved aside and while
+its film is still coming, and played through on a page that hears one film at a time, with no film stopping
+another), reordered on its page, exported and fetched; the phone's project exported with
 its edits, a steadied one refused, then with an overlay (a picture not brought in refused); the timeline deleted. `web/scripts/video-pending-smoke.mjs` (profile `video`, on the
 synthesized take): the phone's timeline naming its own film of the take, `pending`, developed and exported in one
 job, exported again by the phone by id, and a cut past the film refused.
@@ -1056,6 +1058,15 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
   2 GB at most, the clips wanted longest ago let go first. A thin line along the foot of each clip on the tracks
   says how much of it is here. A copy the browser won't play is left for the server's; `?clips=server` in the
   page's address leaves the store out.
+  The picture is laid as the export composes it (`cut/compose.ts`, `layers`): the lanes under the storyline, the
+  farthest first, the storyline, then the lanes over it, low to high, so a clip on a higher lane covers what lies
+  under it, at its opacity and in its place. A clip whose film has no frame yet is black in its own place, then
+  its still, then its film: what lies under it is never let through meanwhile. A silent clip of which nothing is
+  seen (a film over it covers the whole frame, opaque: `veils`) rests, and starts running a second before it is
+  seen again. On a phone's browser (iOS) one film is heard at a time: a film that is heard, asked to play, pauses
+  any other that is heard and holds the page up; there the loudest clip under the playhead is heard and every
+  other plays muted (`cut/player.svelte.ts`, `single`), so two clips' sounds are not mixed on the phone's page as
+  the export mixes them.
 - **The transport:** Undo, Redo, the time ("0:06.50 / 0:26.37"), Play, History and Export (its progress in its place
   while it runs).
 - **One status line:** where the timeline stands ("0:26.37 · 3840 × 2160 · 60 fps"), Saving…, an export's stage and
