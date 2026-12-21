@@ -91,6 +91,29 @@ pub fn paint(img: &mut RgbaF32, flags: u32, focus: Option<&RgbaF32>) {
     }
 }
 
+/// The part of `img` inside `region` (left, top, right, bottom, as fractions of it), at least a pixel each way:
+/// what a zoomed-in editor without WebGPU shows, so only that is painted and encoded.
+pub fn region(img: &RgbaF32, region: [f32; 4]) -> RgbaF32 {
+    let at = |f: f32, n: u32| ((f.clamp(0.0, 1.0) * n as f32).round() as u32).min(n);
+    let (x0, x1) = (at(region[0], img.width), at(region[2], img.width));
+    let (y0, y1) = (at(region[1], img.height), at(region[3], img.height));
+    let x0 = x0.min(img.width.saturating_sub(1));
+    let y0 = y0.min(img.height.saturating_sub(1));
+    let (w, h) = (x1.max(x0 + 1) - x0, y1.max(y0 + 1) - y0);
+    let row = img.width as usize * 4;
+    let data = (y0..y0 + h)
+        .flat_map(|y| {
+            let start = y as usize * row + x0 as usize * 4;
+            img.data[start..start + w as usize * 4].iter().copied()
+        })
+        .collect();
+    RgbaF32 {
+        width: w,
+        height: h,
+        data,
+    }
+}
+
 /// An 8-bit grey PNG as a picture, 0…1 in every channel: how the cached focus mask is read back.
 pub(crate) fn decode_grey(png_bytes: &[u8]) -> anyhow::Result<tonality_engine::RgbaF32> {
     use anyhow::Context;
@@ -173,5 +196,25 @@ mod tests {
         let mut j = img(&[[1.0, 1.0, 1.0]]);
         paint(&mut j, 0, None);
         assert_eq!(&j.data[0..3], &[1.0, 1.0, 1.0], "no flags, no paint");
+    }
+
+    #[test]
+    fn region_keeps_the_part_asked_for() {
+        let i = RgbaF32 {
+            width: 4,
+            height: 2,
+            data: (0..8).flat_map(|v| [v as f32; 4]).collect(),
+        };
+        let r = region(&i, [0.5, 0.5, 1.0, 1.0]);
+        assert_eq!((r.width, r.height), (2, 1));
+        assert_eq!(
+            r.data.chunks(4).map(|p| p[0]).collect::<Vec<_>>(),
+            [6.0, 7.0]
+        );
+        let tiny = region(&i, [1.0, 1.0, 1.0, 1.0]);
+        assert_eq!((tiny.width, tiny.height), (1, 1), "never empty");
+        assert_eq!(tiny.data[0], 7.0);
+        let all = region(&i, [-1.0, -1.0, 2.0, 2.0]);
+        assert_eq!((all.width, all.height, all.data.len()), (4, 2, 32));
     }
 }

@@ -779,6 +779,11 @@ pub struct PreviewRequest {
     /// The overlays to paint in (`overlays::CLIP_HIGHS`, `CLIP_LOWS`, `PEAKING`), as the view would draw them.
     #[serde(default)]
     pub overlays: u32,
+    /// Only this part of the developed picture (left, top, right, bottom, fractions of the output): what a zoomed-in
+    /// editor shows, sharper than the whole picture at the screen's size. No histogram comes with it; the whole
+    /// picture's is the one to show.
+    #[serde(default)]
+    pub region: Option<[f32; 4]>,
 }
 
 /// The develop pass the browser would have run, run here instead, over the same cached proxy and with the
@@ -833,7 +838,13 @@ fn preview_jpeg(
         .unwrap_or(developed);
     let mut img = tonality_engine::read_rgba16(&kit.gpu, &developed)?;
     // The histogram before any overlay is painted in, as the browser counts the developed picture.
-    let histogram = overlays::histogram(&img);
+    let histogram = match req.region {
+        Some(r) => {
+            img = overlays::region(&img, r);
+            Vec::new()
+        }
+        None => overlays::histogram(&img),
+    };
     // The focus mask goes where the picture went: through the lens correction and the geometry.
     let focus = focus.map(|mask| -> Result<tonality_engine::RgbaF32> {
         let tex = rendering.correct(
@@ -842,7 +853,11 @@ fn preview_jpeg(
             tonality_engine::upload_rgba16(&kit.gpu, &mask),
         );
         let tex = rendering.warp(kit, &req.edit, &tex, 0).unwrap_or(tex);
-        tonality_engine::read_rgba16(&kit.gpu, &tex)
+        let mask = tonality_engine::read_rgba16(&kit.gpu, &tex)?;
+        Ok(match req.region {
+            Some(r) => overlays::region(&mask, r),
+            None => mask,
+        })
     });
     let focus = focus.transpose()?;
     overlays::paint(&mut img, req.overlays, focus.as_ref());
