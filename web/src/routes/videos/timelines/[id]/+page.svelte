@@ -7,7 +7,9 @@ tap plays or pauses); undo, redo, the time, Play, History and Export; one line o
 (+, Edit clip; Transform, cut at the playhead, separate the sound, remove); while something is chosen, its speed and
 fades, or the Transform row; what waits to go on the timeline; and the timeline. On a phone on its side or a tablet,
 the picture sits left with the rows beside it; on a desktop the rows go under it; the timeline runs the full width at
-the bottom, taller on a big screen. The page's state and what it does with the tracks' and the picture's reports are
+the bottom, taller on a big screen. Beside the picture, on the side away from the hand that holds the controls
+(Settings, Handedness), the level meter of the timeline's sound; while a clip with sound is chosen, its Level slider
+under its speed and fades. The page's state and what it does with the tracks' and the picture's reports are
 `cut/editor.svelte.ts`; the tracks are `cut/Tracks.svelte`, the picture `cut/Viewer.svelte`. -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
@@ -24,6 +26,11 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 	import CutIcon, { type CutIconName } from '$lib/modules/video/cut/CutIcon.svelte';
 	import Menu from '$lib/modules/video/cut/Menu.svelte';
 	import TimingRow from '$lib/modules/video/cut/TimingRow.svelte';
+	import LevelMeter from '$lib/modules/video/cut/LevelMeter.svelte';
+	import Slider from '$lib/ui/Slider.svelte';
+	import { LEVEL_DB, LEVEL_STEP, OFF, levelWords } from '$lib/modules/video/cut/gain';
+	import type { Player } from '$lib/modules/video/cut/player.svelte';
+	import { settings } from '$lib/settings';
 	import WaitingArea from '$lib/modules/video/cut/WaitingArea.svelte';
 	import TitleEditor from '$lib/modules/video/cut/TitleEditor.svelte';
 	import TimelineSettings from '$lib/modules/video/cut/TimelineSettings.svelte';
@@ -38,6 +45,12 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 	import { previewUrl } from '$lib/modules/video/media';
 	import { time } from '$lib/modules/video/cut/model';
 	import * as tl from '$lib/modules/video/timeline';
+
+	/** The controls are for the left hand (Settings, Handedness): the level meter goes on the other side, the right. */
+	let leftHanded = $state(false);
+	settings().then((s) => (leftHanded = s.handedness === 'left'));
+	/** The viewer's player, which the level meter reads. */
+	let player = $state<Player | null>(null);
 
 	/** Files dragged in from outside the page (not a waiting piece, which is the page's own). */
 	const carriesFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
@@ -55,7 +68,7 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 
 	// svelte-ignore state_referenced_locally
 	// What the page does is recorded where the diagnostic log is on (`$lib/debuglog`): each of the editor's actions.
-	const editor = recordActions(new Editor(page.params.id ?? ''), 'action', ['played', 'isPicture', 'clashed', 'know', 'knowAll', 'heard', 'live', 'change', 'flush', 'destroy', 'restyle', 'loadVersions', 'loadExports', 'seedUndo'], ['scrub', 'step', 'trim', 'move', 'transform', 'opacity']);
+	const editor = recordActions(new Editor(page.params.id ?? ''), 'action', ['played', 'isPicture', 'clashed', 'know', 'knowAll', 'heard', 'live', 'change', 'flush', 'destroy', 'restyle', 'loadVersions', 'loadExports', 'seedUndo', 'keyOf', 'keepLevel', 'levelsNow', 'applyLevels', 'keepEdit'], ['scrub', 'step', 'trim', 'move', 'transform', 'opacity', 'setLevel']);
 	const t = $derived(editor.timeline);
 
 	/** The sheet open over the page, and the title being edited. */
@@ -230,35 +243,40 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 			style="--rows: max({Math.round(pictureWidth)}px, 40rem)"
 		>
 			<!-- The picture, in the timeline's own shape, as large as its area leaves it. -->
-			<div class="relative grid min-h-0 min-w-0 place-items-center [grid-area:viewer]" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight}>
-				<div class="relative" style="width: {pictureWidth}px; height: {pictureWidth / aspect}px">
-					<Viewer
-						timeline={t}
-						at={editor.at}
-						playing={editor.playing}
-						clips={editor.clips}
-						edits={editor.edits}
-						previews={editor.previews}
-						selection={editor.selection}
-						transforming={editor.transformed}
-						edge={editor.edge}
-						ontime={(s) => editor.played(s)}
-						onended={() => editor.ended()}
-						ontoggle={() => editor.toggle()}
-						ontransform={(s, tr, done) => editor.transform(s, tr, done)}
-						{films}
-						onlaid={(keys, streaming) => {
-							laid = keys;
-							store?.hold(streaming);
-						}}
-						onown={(key, always) => {
-							// What the device holds of it is the encode this browser can't show: let go.
-							for (const k of editor.ownPreview(key, always)) {
-								delete films[k];
-								store?.renew(k);
-							}
-						}}
-					/>
+			<div class="flex min-h-0 min-w-0 gap-2 [grid-area:viewer] {leftHanded ? 'flex-row-reverse' : ''}">
+				<!-- The level meter, on the side away from the controls' hand. -->
+				<div class="flex min-h-0 py-1" data-meter-side={leftHanded ? 'right' : 'left'}><LevelMeter {player} playing={editor.playing} /></div>
+				<div class="relative grid min-h-0 min-w-0 flex-1 place-items-center" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight}>
+					<div class="relative" style="width: {pictureWidth}px; height: {pictureWidth / aspect}px">
+						<Viewer
+							timeline={t}
+							at={editor.at}
+							playing={editor.playing}
+							clips={editor.clips}
+							edits={editor.edits}
+							previews={editor.previews}
+							selection={editor.selection}
+							transforming={editor.transformed}
+							edge={editor.edge}
+							ontime={(s) => editor.played(s)}
+							onended={() => editor.ended()}
+							onplayer={(p) => (player = p)}
+							ontoggle={() => editor.toggle()}
+							ontransform={(s, tr, done) => editor.transform(s, tr, done)}
+							{films}
+							onlaid={(keys, streaming) => {
+								laid = keys;
+								store?.hold(streaming);
+							}}
+							onown={(key, always) => {
+								// What the device holds of it is the encode this browser can't show: let go.
+								for (const k of editor.ownPreview(key, always)) {
+									delete films[k];
+									store?.renew(k);
+								}
+							}}
+						/>
+					</div>
 				</div>
 			</div>
 
@@ -334,6 +352,13 @@ the bottom, taller on a big screen. The page's state and what it does with the t
 					<TransformRow timeline={t} selection={editor.transformed} ontransform={(s, tr, done) => editor.transform(s, tr, done)} onopacity={(s, v, done) => editor.opacity(s, v, done)} oncrop={(on) => (editor.cropping = on)} cropping={editor.cropping} />
 				{:else if editor.timing}
 					<TimingRow timing={editor.timing} onspeed={(v) => editor.setSpeed(v)} onfades={(f) => editor.setFades(f)} />
+				{/if}
+				<!-- The chosen clip's own level (several chosen: moved together, `gain.ts`), heard as it moves. -->
+				{#if !editor.transformed && editor.level !== null}
+					{@const n = editor.levelKeys.length}
+					<div title={n > 1 ? `The first chosen clip’s level; the other ${n - 1} move by as much from their own` : 'The clip’s own level, wherever it is used; Off mutes it. Double-tap for 0 dB'}>
+						<Slider id="timeline-level" label={n > 1 ? `Level · ${n} clips` : 'Level'} value={editor.level} min={OFF} max={LEVEL_DB.max} step={LEVEL_STEP} defaultValue={0} bipolar format={levelWords} onchange={(v) => editor.setLevel(v, false)} oncommit={() => editor.keepLevel()} />
+					</div>
 				{/if}
 
 				{#if editor.waiting.length}<WaitingArea {editor} />{/if}
