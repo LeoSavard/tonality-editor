@@ -1125,7 +1125,7 @@ mod tests {
     ) {
         use crate::people::{self, Grey, Prompting};
         std::fs::create_dir_all(dir).unwrap();
-        let (pw, ph, bytes) = w.proxy(key, DEFAULT_EDGE).await.unwrap();
+        let (pw, ph, bytes) = w.proxy(key, DEFAULT_EDGE, true).await.unwrap();
         let info = w.cached_meta(key).await.unwrap().info;
         let kit = w.gpu.clone().unwrap();
         let (input_edge, _) = edges(ml.has_subject_hr());
