@@ -57,6 +57,8 @@ typedef struct sc_mosaic {
   int32_t period;                /* 2 or 6 */
   int32_t crop[4];               /* the picture within it, as sc_info's: cropped after the demosaic, which needs the
                                     pixels around it */
+  int32_t adjusted;              /* 1 where `data` differs from LibRaw's own samples: a black level that varies within
+                                    a colour was taken out of them; 0 where they are LibRaw's, as unpacked */
 } sc_mosaic;
 
 /* Copy the visible mosaic. Fails for images without a single-channel CFA (sRAW, linear DNG, Foveon). */

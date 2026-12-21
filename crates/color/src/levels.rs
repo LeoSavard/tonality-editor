@@ -147,6 +147,78 @@ pub fn ingest_clip(white_obs: f32, thresholds: [f32; 4]) -> f32 {
         .fold(observed, |clip, t| clip.min(0.98 * t))
 }
 
+/// The clip level of a whole mosaic (`IngestParams::clip`, through `ingest_clip`): the brightest sample and each CFA
+/// colour's top of range. `data` is row-major, `width` samples a row; `pattern[row % period][col % period]` is a
+/// sample's colour (0 R, 1 G, 2 B, 3 G2); `black` per colour and `white` in the samples' own units. The GPU ingest
+/// measures a photo's with it, and the phone's mosaic route says what it gives (docs/DEVICES.md).
+/// `web/src/lib/gpu/levels.ts` is the browser's copy. Bands of rows on every core where there is more than one; on
+/// one (the colour wasm) it runs on the caller's thread.
+pub fn mosaic_clip(
+    data: &[u16],
+    width: usize,
+    pattern: &[[u8; 6]; 6],
+    period: u32,
+    black: [f32; 4],
+    white: f32,
+) -> f32 {
+    let period = period.clamp(1, 6) as usize;
+    let mut tops: [TopOfRange; 4] = std::array::from_fn(|c| TopOfRange::new(white, black[c]));
+    if width == 0 {
+        return ingest_clip(0.0, clip_threshold(&tops));
+    }
+    // Most samples lie below the histogram's floor and `add` would drop them; an integer test a little under
+    // it skips them first (`add` still decides), which keeps this scan to a fraction of the ingest's time.
+    let skip = (0..4)
+        .map(|c| (black[c] + TopOfRange::FLOOR * (white - black[c])) as u16)
+        .min()
+        .unwrap_or(0)
+        .saturating_sub(1);
+    let rows = data.len() / width;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let band = rows.div_ceil(threads).max(1) * width;
+    let scan = |b: usize, data: &[u16], mut tops: [TopOfRange; 4]| {
+        let mut max = 0u16;
+        for (r, row) in data.chunks_exact(width).enumerate() {
+            let y = b * band / width + r;
+            let colours = &pattern[y % period];
+            max = max.max(row.iter().copied().max().unwrap_or(0));
+            for (x, &v) in row.iter().enumerate() {
+                if v > skip {
+                    tops[colours[x % period] as usize].add(v as f32);
+                }
+            }
+        }
+        (max, tops)
+    };
+    let parts: Vec<(u16, [TopOfRange; 4])> = if threads <= 1 {
+        vec![scan(0, data, tops.clone())]
+    } else {
+        std::thread::scope(|s| {
+            let jobs: Vec<_> = data
+                .chunks(band)
+                .enumerate()
+                .map(|(b, data)| {
+                    let tops = tops.clone();
+                    s.spawn(move || scan(b, data, tops))
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|j| j.join().expect("clip level scan"))
+                .collect()
+        })
+    };
+    let mut max = 0u16;
+    for (m, part) in &parts {
+        max = max.max(*m);
+        for (t, p) in tops.iter_mut().zip(part.iter()) {
+            t.merge(p);
+        }
+    }
+    let blk = black.iter().copied().fold(f32::MAX, f32::min);
+    let white_obs = ((max as f32 - blk) / (white - blk)).min(1.0);
+    ingest_clip(white_obs, clip_threshold(&tops))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -267,6 +267,11 @@ pub struct Mosaic {
     /// The picture within the mosaic (`[x, y, width, height]`, a DNG's `DefaultCrop`): the demosaic runs on all
     /// of it and keeps this. `None` keeps everything.
     pub crop: Option<[u32; 4]>,
+    /// Whether `data` differs from LibRaw's own samples: a black level that varies within a colour (a DNG's
+    /// per-row or per-column deltas, a black pattern that doesn't follow the CFA) was taken out of them, so that
+    /// `black` holds one level per colour. False where they are LibRaw's as it unpacked them, as for every camera's
+    /// own format.
+    pub adjusted: bool,
 }
 
 impl Mosaic {
@@ -451,6 +456,7 @@ impl RawFile {
             period: m.period as u32,
             flip: self.info.flip,
             crop: Crop::from_shim(m.crop, [m.width as u32, m.height as u32]).map(|c| c.rect()),
+            adjusted: m.adjusted != 0,
         })
     }
 }
@@ -623,6 +629,10 @@ mod tests {
         };
         let m = raw.mosaic().unwrap();
         assert!(m.is_xtrans());
+        assert!(
+            !m.adjusted,
+            "a one-position pattern is one level for every colour"
+        );
         assert!(m.black[0] > 0.0);
         assert_eq!(m.black, [m.black[0]; 4]);
     }
@@ -782,6 +792,7 @@ mod tests {
         let m = raw.mosaic().unwrap();
         std::fs::remove_file(&path).ok();
         assert_eq!((m.width, m.height), (w, h));
+        assert!(m.adjusted, "the deltas were taken out of LibRaw's samples");
         assert_eq!(m.pattern[0][..2], [0, 1]);
         assert_eq!(m.pattern[1][..2], [3, 2]);
         let mut worst = 0f64;

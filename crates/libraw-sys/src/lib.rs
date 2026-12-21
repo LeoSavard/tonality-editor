@@ -54,6 +54,8 @@ pub struct sc_mosaic {
     pub period: i32,
     /// As `sc_info::crop`: the picture within the mosaic, cropped after the demosaic.
     pub crop: [i32; 4],
+    /// 1 where `data` differs from LibRaw's own samples (a black level varying within a colour taken out of them).
+    pub adjusted: i32,
 }
 
 /// `sc_readings`: LibRaw's own numbers for a file, for checking another reader against it.
