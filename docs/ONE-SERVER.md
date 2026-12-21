@@ -227,7 +227,7 @@ owner. The app's steps (ONE-APP.md) are named where they meet these.
 | # | Step | Done when |
 |---|---|---|
 | 0 | This plan, and ONE-APP.md | the owner has answered (done 2026-12-12, but for the open question) |
-| 1 | **The research.** tonality-nle's `opengate-two-tracks` merged into its `main`; `docs/RESEARCH.md` and `docs/research/OPEN-GATE.md`, with their history | the research reads here, its links fixed to their new places |
+| 1 | **The research.** tonality-nle's `docs/RESEARCH.md` (now `docs/research/video-editors.md`), `docs/research/OPEN-GATE.md`, `docs/CAPTURE.md` and `docs/AUDIO-SYNC.md`, with their history, from its `opengate-two-tracks` (done 2026-12-16; tonality-nle then archived) | the research reads here, its links fixed to their new places |
 | 2 | **The clean room and the decoder.** The register, the rules and the specification under `docs/clean-room/`; the decoder as `crates/prores-raw`, with its history from both repositories | `cargo test -p tonality-prores-raw` passes in the dev container (the fixture tests skip when the fixtures are absent, as now); `cargo deny` passes |
 | 3 | **Shaders and the MSL generator**, with CLAUDE.md's carried-over rules | `cargo test --workspace` passes; `tonality-dev msl` writes kernels identical to the ones in NLEKit today (compared byte for byte); NLE's parity example passes on wgpu |
 | 4 | **The camera part.** `tonality-capture` and `tonality-dev take`; feature `video-camera` with its options entry | a drawn take develops to the same frames as `nle-develop` at the source commit |
