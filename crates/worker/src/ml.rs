@@ -53,6 +53,9 @@ pub struct Face {
     pub bounds: [f32; 4],
     /// The subject's right eye, left eye, nose tip, right and left mouth corners.
     pub landmarks: [[f32; 2]; 5],
+    /// The mask of the person this face is (`person-1`…), where the add-on `segment-sam21` made one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
 }
 
 /// The channels `parts` returns, in order (mirrors `tonality_ml::PARTS`).
@@ -118,6 +121,7 @@ fn describe(task: &str, add_ons: &[String]) -> (String, String) {
         "depth" if has("depth-da3") => ("Depth Anything 3", "estimating the distance"),
         "depth" => ("Depth Anything V2", "estimating the distance"),
         "faces" => ("YuNet", "finding faces"),
+        "segment" => ("SAM 2.1", "separating the people"),
         "warm" => ("every model", "warming up"),
         other => (other, "working"),
     };
@@ -136,6 +140,7 @@ pub(crate) fn credit(made_by: &str) -> String {
         "depth-da3" => "Depth Anything 3 Metric-Large",
         "depth" => "Depth Anything V2 Small",
         "multiclass" => "MediaPipe multi-class segmentation",
+        "segment-sam21" => "SAM 2.1, prompted by each face",
         other => other,
     }
     .to_string()
@@ -387,8 +392,9 @@ impl Ml {
                 Ok(reply) => {
                     // A warm-up ran every model.
                     if task == "warm" {
-                        r.done
-                            .extend(["faces", "parts", "subject", "depth"].map(String::from));
+                        r.done.extend(
+                            ["faces", "parts", "subject", "depth", "segment"].map(String::from),
+                        );
                     }
                     r.done.insert(task);
                     return Ok(reply);
@@ -450,6 +456,47 @@ impl Ml {
     /// Whether this server can refine a subject's edge: the add-on `matte-vitmatte` is installed.
     pub fn can_refine(&self) -> bool {
         self.add_ons.iter().any(|a| a == "matte-vitmatte")
+    }
+
+    /// Whether this server can give each person a mask: the add-on `segment-sam21` is installed.
+    pub fn can_segment(&self) -> bool {
+        self.add_ons.iter().any(|a| a == "segment-sam21")
+    }
+
+    /// SAM 2.1's mask for each prompt (`tonality_ml::Prompt`, as JSON), a channel each at `long_edge` at most, and
+    /// each one's score. The picture is encoded once for all of them, and kept for a next call on the same picture.
+    pub fn segment(
+        &self,
+        picture: &Picture,
+        prompts: &[serde_json::Value],
+        long_edge: u32,
+    ) -> Result<(Planes, Vec<f32>)> {
+        let header = serde_json::json!({ "task": "segment", "width": picture.width, "height": picture.height,
+                                         "longEdge": long_edge, "prompts": prompts });
+        let (reply, data) = self.call(header, &picture.rgb)?;
+        let dim = |k: &str| {
+            reply[k]
+                .as_u64()
+                .map(|v| v as u32)
+                .with_context(|| format!("tonality-ml sent no {k}"))
+        };
+        let scores: Vec<f32> = serde_json::from_value(reply["scores"].clone())
+            .context("tonality-ml sent no scores")?;
+        let planes = Planes {
+            width: dim("width")?,
+            height: dim("height")?,
+            channels: dim("channels")?,
+            data,
+            made_by: reply["madeBy"].as_str().map(str::to_string),
+        };
+        ensure!(
+            planes.channels as usize == prompts.len() && scores.len() == prompts.len(),
+            "tonality-ml answered {} masks and {} scores for {} prompts",
+            planes.channels,
+            scores.len(),
+            prompts.len()
+        );
+        Ok((planes, scores))
     }
 
     /// Whether BiRefNet HR may make the subject: then the models are sent the picture at 2048, the size it reads.

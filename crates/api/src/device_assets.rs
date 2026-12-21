@@ -822,6 +822,27 @@ mod tests {
         .await;
         assert_eq!(resp.status(), StatusCode::OK);
         assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/png");
+        // A person's own mask (the add-on `segment-sam21`), its name with a digit, relayed as any other.
+        let person = set["names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|n| n.as_str())
+            .find(|n| n.starts_with("person-"))
+            .expect("the example has people")
+            .to_string();
+        let resp = send(
+            &routes,
+            request(
+                "GET",
+                &format!("/api/device/assets/{key}/masks/{person}"),
+                Some(&token),
+                None,
+            ),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/png");
         let resp = send(
             &routes,
             request(

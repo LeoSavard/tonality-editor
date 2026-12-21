@@ -19,8 +19,8 @@ import type { Stroke } from "./Stroke";
  */
 export type MaskAdjustment = { 
 /**
- * Which mask, by name: one of `MASK_NAMES`, which the worker's models make and cache (never stored
- * here), or `brush`, which starts empty and is only what the strokes paint.
+ * Which mask, by name: one of `MASK_NAMES` or a person's (`person-1`…; `is_model_mask`), which the worker's
+ * models make and cache (never stored here), or `brush`, which starts empty and is only what the strokes paint.
  */
 mask: string, 
 /**

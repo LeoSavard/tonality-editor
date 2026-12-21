@@ -386,14 +386,20 @@ device's record (`held`: `{ key, uploaded, size, used }`).
 **The masks** are the browser's, relayed to the worker unchanged: the example the phone's tests read is
 `contract/server/device-masks.json`, written by the worker's test `the_contract_s_mask_set_is_the_worker_s`
 (`TONALITY_CONTRACT_WRITE=1` writes it again). `names` lists the masks this photo has something in, in the editor's
-order: `subject`, `skin`, `face-skin`, `body-skin`, `hair`, `clothes`, `depth`, `sky`; `depth` is always there, every
+order: `subject`, `skin`, `face-skin`, `body-skin`, `hair`, `clothes`, then each person's own (`person-1`, `person-2`…,
+the largest first, where the add-on `segment-sam21` is built), `depth`, `sky`; `depth` is always there, every
 photo having a distance, so Lens blur and haze need nothing more than this set (the `depth` module adds the lens and
 haze passes to the server's own renders, not another mask). `airlight` is the colour haze tends to, camera RGB as the
 proxy holds it. `madeBy` names, by mask and in the editor's words, the model that made it, as the models answered:
 `"BiRefNet HR-matting"` for a subject made by the add-on `subject-hr`, `"BiRefNet lite"` for the built-in one (which
 answers when the GPU had no room for the add-on), `"BiRefNet lite, edges by ViTMatte"` once refined. `faces` is
-`[{ score, bounds: [x, y, w, h], landmarks: [[x, y] × 5] }]`, fractions of the picture. `available` is false where
-this server has no models; then `names` is empty.
+`[{ score, bounds: [x, y, w, h], landmarks: [[x, y] × 5], person? }]`, fractions of the picture; `person` names the
+mask of the person the face is (`"person-2"`), where one was made. A person seen without a face (from behind) has a
+mask and no face naming it. Each person's mask is fetched as any other, `…/masks/person-2`, and is that person's alone:
+where two people overlap, each pixel is the one's the model is surer of. `madeBy.person` credits the model that made
+them all (`"SAM 2.1, prompted by each face"`). `available` is false where this server has no models; then `names` is
+empty. Without the add-on, or where the GPU had no room for it when the masks were made, there is no `person-…` in
+`names` and no `person` in `faces`.
 
 **Exports from an edit.** A web export renders the photo's saved edit (`edit_etag`). A device's photo has no
 sidecar, so its export request carries the edit itself:
