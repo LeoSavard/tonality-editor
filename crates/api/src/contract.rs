@@ -761,3 +761,47 @@ async fn what_an_edit_needs_to_render_is_its_example() {
     }
     assert!(out.is_empty(), "{}", out.join("\n"));
 }
+
+// ---------- what LibRaw unpacked (docs/DEVICES.md, "A photo's original and its mosaic")
+
+/// The mosaic's description as `contract/server/device-mosaic.json` keeps it: the D5's NEF above, unpacked by LibRaw
+/// for the phone's own ingest. The deflated size and the samples' `ETag` are the compressor's, which a newer one can
+/// change: `"<varies>"`. Skipped, saying so, without the fixture.
+#[tokio::test]
+async fn the_mosaic_description_is_its_example() {
+    let root = std::env::var_os("TONALITY_FIXTURES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/cache"));
+    let fixture = root.join(D5_85);
+    if !fixture.is_file() {
+        return eprintln!("skipped: no {} among the fixtures", fixture.display());
+    }
+    // A worker that is never asked: the photo is recorded here as opening it would record it, and the cache is the
+    // test's own.
+    let s = server_with(Some("http://127.0.0.1:9".into())).await;
+    let tmp = s.tmp.path().to_path_buf();
+    let path = tmp.join("photos/2026/cm_5639.NEF");
+    std::fs::copy(&fixture, &path).unwrap();
+    let key = tonality_xmp::sha1_file(&path).unwrap();
+    let rec = crate::AssetRecord {
+        path,
+        file_name: "cm_5639.NEF".into(),
+    };
+    s.app.store.put("assets", &key, &rec).await.unwrap();
+    let (status, mut got) = s
+        .call(
+            "GET",
+            &format!("/api/device/library/assets/{key}/mosaic"),
+            None,
+            true,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    for k in ["bytes", "etag"] {
+        assert!(!got["samples"][k].is_null(), "{k}");
+        got["samples"][k] = json!("<varies>");
+    }
+    let mut out = Vec::new();
+    example("device-mosaic", &got, &tmp, &mut out);
+    assert!(out.is_empty(), "{}", out.join("\n"));
+}
