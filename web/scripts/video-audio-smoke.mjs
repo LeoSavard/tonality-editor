@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-// The timeline's sound on its page (module `video-editor`; the owner, 2026-12-21): the level meter and a clip's Level
-// slider. A timeline of one film with a tone on it. The meter sits beside the picture on the side away from the
-// controls' hand (Settings, Handedness), and moves with the setting. Played, its bars move with the tone (read from
-// the page's mix: `cut/mixer.ts`), its left and right alike, and the film plays to the end. The clip chosen, its
-// Level slider shows; moved down by 20 dB with the keys it is heard 20 dB lower at once, the clip's own edit keeps it
-// (`volumeDb`, as its page and the phone set it), Undo and Redo step it back and on, a double-click brings 0 dB back.
-// Exported at 0 dB and at −20 dB, the export's sound is 20 dB lower too.
+// The timeline's sound on its page (module `video-editor`; the owner, 2026-12-21): the level meter and a piece's own
+// Level slider ("make the level per piece"). A timeline of one film with a tone on it. The meter sits beside the
+// picture on the side away from the controls' hand (Settings, Handedness), and moves with the setting. Played, its
+// bars move with the tone (read from the page's mix: `cut/mixer.ts`), its left and right alike, and the film plays
+// to the end. The clip is cut in two at 1 s and the second half chosen: its Level slider shows; moved down by 20 dB
+// with the keys, the timeline keeps it on that half alone (`gain_db`), the clip's own edit untouched; played, the
+// second half is heard about 20 dB lower and the first as before. Undo and Redo step it back and on, a double-click
+// brings 0 dB back. With the clip's own level at −6 dB (its page's), the slider notes it ("File −6 dB"); exported, the
+// second half's sound is 20 dB lower than the first's.
 //
 //   node web/scripts/video-audio-smoke.mjs <base-url> <film with sound> <out dir>
 //
@@ -50,7 +52,8 @@ for (let i = 0; i < 240; i++) {
 check(p.state === 'ready', `its preview is made (${p.state})`);
 
 const made = await (await fetch(`${base}/api/video/timelines`, { method: 'POST', headers: json, body: JSON.stringify({ name: 'Smoke sound' }) })).json();
-const length = Math.min(film.duration - 0.2, 3);
+const length = Math.min(film.duration - 0.2, 4);
+check(length > 2.8, `the film is long enough to be cut in two and heard on each side (${length.toFixed(2)} s)`);
 const timeline = { ...made, width: 1280, height: 720, fps_num: 30, items: [{ id: 'tone', key: film.key, in_s: 0.1, out_s: 0.1 + length }] };
 check((await fetch(`${base}/api/video/timelines/${made.id}`, { method: 'PUT', headers: json, body: JSON.stringify(timeline) })).ok, 'a timeline of the film is kept');
 
@@ -136,73 +139,134 @@ try {
 	const held = await page.locator('[data-meter] span').last().textContent();
 	check(/^[−+]?\d+$/.test(held?.trim() ?? ''), `the held peak is shown in dB (${held})`);
 
-	// ---------- the clip chosen: its Level slider
-	await page.locator(`[role="button"][aria-label*="${filmName}"]`).first().click();
+	// ---------- the clip cut in two at 1 s, the second half chosen: its own Level slider
+	const clip = page.locator(`[role="button"][aria-label*="${filmName}"]`);
+	await clip.first().click();
+	await page.keyboard.press('Shift+ArrowRight');
+	await page.getByRole('button', { name: 'Cut the clip at the playhead' }).click();
+	const timelineNow = async () => (await (await fetch(`${base}/api/video/timelines/${made.id}`)).json()).timeline;
+	/** The timeline as kept, once `ok` says it is as wanted (saves go a moment after each change). */
+	const keptAs = async (ok) => {
+		for (let i = 0; i < 40; i++) {
+			const t = await timelineNow();
+			if (ok(t)) return t;
+			await wait(150);
+		}
+		return null;
+	};
+	const halves = await keptAs((t) => t.items.length === 2);
+	check(!!halves, 'cut in two at 1 s, kept');
+	const cutAt = halves.items[0].out_s - halves.items[0].in_s;
+	await clip.nth(1).click();
 	const slider = page.locator('#timeline-level');
 	await slider.waitFor({ timeout: 5000 });
-	check((await slider.getAttribute('aria-valuetext')) === '0 dB', 'the clip chosen, its Level slider shows 0 dB');
+	check((await slider.getAttribute('aria-valuetext')) === '0 dB', 'the second half chosen, its Level slider shows 0 dB');
 	await slider.focus();
 	for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
 	check((await slider.getAttribute('aria-valuetext')) === '−20 dB', 'moved down by 20 dB with the keys');
-	const kept = async (db) => {
-		for (let i = 0; i < 40; i++) {
-			const e = await editOf();
-			if (Math.abs(e.volumeDb - db) < 0.01 && !e.muted) return true;
-			await wait(150);
-		}
-		return false;
+	/** The halves' own levels as kept: [first, second], dB (Off: null). */
+	const levels = (t) => t.items.map((i) => (i.muted ? null : (i.gain_db ?? 0)));
+	const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+	const keptLevels = async (want) => !!(await keptAs((t) => same(levels(t), want)));
+	check(await keptLevels([0, -20]), 'the timeline keeps −20 dB on the second half alone (gain_db)');
+	check((await editOf()).volumeDb === 0, "the clip's own level is untouched");
+
+	/** The highest reading on each half while the timeline plays from the start, dBFS, by the playhead's time. */
+	const playHalves = async () => {
+		await play.click();
+		const seen = await page.evaluate(
+			({ ms, at }) =>
+				new Promise((resolve) => {
+					const most = [-Infinity, -Infinity];
+					const until = performance.now() + ms;
+					const read = () => {
+						const said = document.querySelector('[role="timer"]')?.textContent ?? '';
+						const m = /^(\d+):(\d+(?:\.\d+)?)/.exec(said.trim());
+						const t = m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+						const v = Number(document.querySelector('[data-meter-bar="left"]')?.dataset.db ?? '-inf');
+						// Away from the cut: the bar falls from the first half's level at 20 dB a second, so the second
+						// half is read once that has fallen past it.
+						const half = t > 0.15 && t < at - 0.15 ? 0 : t > at + 1.2 && t < at + 10 ? 1 : -1;
+						if (half >= 0 && Number.isFinite(v)) most[half] = Math.max(most[half], v);
+						if (performance.now() < until) requestAnimationFrame(read);
+						else resolve(most);
+					};
+					read();
+				}),
+			{ ms: Math.round(length * 1000 * 0.95), at: cutAt }
+		);
+		await play.waitFor({ timeout: 15000 });
+		return seen;
 	};
-	check(await kept(-20), "the clip's own edit keeps it: volumeDb −20");
-	const quiet = await playAndRead();
-	console.log(`    at −20 dB: left ${quiet.left} right ${quiet.right} dBFS`);
-	const drop = loud.left - quiet.left;
-	if (drop <= 15 || drop >= 25) console.log(`    the bar as it played: ${quiet.trace}`);
-	check(drop > 15 && drop < 25, `played, it is heard about 20 dB lower (${drop.toFixed(1)} dB)`);
+	// From the start: the playhead was left at the cut.
+	await clip.first().click();
+	await page.keyboard.press('Shift+ArrowLeft');
+	const [first, second] = await playHalves();
+	console.log(`    played: first half ${first} dBFS, second half (−20 dB) ${second} dBFS`);
+	check(Math.abs(first - loud.left) < 3, `the first half is heard as before (${(first - loud.left).toFixed(1)} dB)`);
+	const drop = first - second;
+	check(drop > 15 && drop < 25, `the second half is heard about 20 dB lower (${drop.toFixed(1)} dB)`);
 	await page.getByRole('button', { name: 'Undo' }).click();
-	check(await kept(-15), 'Undo steps it back to −15 dB, kept');
+	check(await keptLevels([0, -15]), 'Undo steps it back to −15 dB, kept in the timeline');
 	await page.getByRole('button', { name: 'Redo' }).click();
-	check(await kept(-20), 'Redo to −20 dB again');
-	await page.locator(`[role="button"][aria-label*="${filmName}"]`).first().click();
+	check(await keptLevels([0, -20]), 'Redo to −20 dB again');
+	await clip.nth(1).click();
 	await slider.dblclick();
-	check(await kept(0), 'a double-click brings 0 dB back');
+	check(await keptLevels([0, 0]), 'a double-click brings 0 dB back');
 	await page.keyboard.press('End');
 	check((await slider.getAttribute('aria-valuetext')) === '+12 dB', 'and it goes up to +12 dB');
 	await page.keyboard.press('Home');
 	check((await slider.getAttribute('aria-valuetext')) === 'Off', 'and down to Off');
-	for (let i = 0; i < 40 && !(await editOf()).muted; i++) await wait(150);
-	check((await editOf()).muted, 'Off mutes the clip');
+	check(await keptLevels([0, null]), 'Off mutes the second half alone');
 	await slider.dblclick();
-	check(await kept(0), 'and a double-click brings it back at 0 dB');
+	check(await keptLevels([0, 0]), 'and a double-click brings it back at 0 dB');
+
+	// ---------- the clip's own level noted beside the piece's
+	check((await keepEdit({ volumeDb: -6, muted: false })).ok, "the clip's own level set to −6 dB (its page's)");
+	await open();
+	await clip.nth(1).click();
+	await slider.waitFor({ timeout: 5000 });
+	const note = await page.locator('#timeline-level-label').textContent();
+	check(/File −6 dB/.test(note ?? ''), `the slider notes the clip's own level (${note?.trim()})`);
+	check((await slider.getAttribute('aria-valuetext')) === '0 dB', 'and shows the piece’s own, 0 dB');
+	writeFileSync(join(out, `video-audio-${engine}.json`), JSON.stringify({ loud, first, second }, null, 1));
 	check(failures.length === 0, `no page errors${failures.length ? `: ${failures.join('; ')}` : ''}`);
-	writeFileSync(join(out, `video-audio-${engine}.json`), JSON.stringify({ loud, quiet }, null, 1));
 } finally {
 	await browser.close();
 	await hand(settings.handedness ?? 'right');
 }
 
-// ---------- the export: 20 dB lower too
-async function exported(label) {
-	const started = await fetch(`${base}/api/video/timelines/${made.id}/export`, { method: 'POST' });
-	check(started.status === 202, `the export at ${label} is asked for`);
-	const { jobId } = await started.json();
-	let last;
-	for (let i = 0; i < 600; i++) {
-		({ last } = await (await fetch(`${base}/api/exports/${jobId}`)).json());
-		if (last?.kind === 'done' || last?.kind === 'failed') break;
-		await wait(500);
-	}
-	check(last?.kind === 'done', `it exports (${last?.kind}${last?.data?.message ? `: ${last.data.message}` : ''})`);
-	const file = join(out, `video-audio-${label.replace(/\W/g, '')}.mp4`);
-	writeFileSync(file, Buffer.from(await (await fetch(`${base}${last.data.download}`)).arrayBuffer()));
-	// (ffmpeg says its measure on stderr.)
-	const said = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
-	return Number(/mean_volume: (-?[\d.]+) dB/.exec(said)?.[1]);
+// ---------- the export: the second half 20 dB lower than the first
+const t = await (await fetch(`${base}/api/video/timelines/${made.id}`)).json();
+const [a, b] = t.timeline.items;
+const halved = { ...t.timeline, items: [{ ...a }, { ...b, gain_db: -20 }] };
+delete halved.items[0].gain_db;
+delete halved.items[0].muted;
+delete halved.items[1].muted;
+const put = await fetch(`${base}/api/video/timelines/${made.id}`, { method: 'PUT', headers: json, body: JSON.stringify(halved) });
+check(put.ok, `the second half kept at −20 dB of its own, the clip at −6 dB (${put.status})`);
+const started = await fetch(`${base}/api/video/timelines/${made.id}/export`, { method: 'POST' });
+check(started.status === 202, 'its export is asked for');
+const { jobId } = await started.json();
+let last;
+for (let i = 0; i < 600; i++) {
+	({ last } = await (await fetch(`${base}/api/exports/${jobId}`)).json());
+	if (last?.kind === 'done' || last?.kind === 'failed') break;
+	await wait(500);
 }
-const atZero = await exported('0 dB');
-check((await keepEdit({ volumeDb: -20, muted: false })).ok, 'the level set to −20 dB');
-const atMinus = await exported('−20 dB');
-console.log(`    export: ${atZero} dB mean at 0 dB, ${atMinus} dB at −20 dB`);
-check(Math.abs(atZero - atMinus - 20) < 1.5, `the export's sound is 20 dB lower too (${(atZero - atMinus).toFixed(1)} dB)`);
+check(last?.kind === 'done', `it exports (${last?.kind}${last?.data?.message ? `: ${last.data.message}` : ''})`);
+const file = join(out, 'video-audio-halves.mp4');
+writeFileSync(file, Buffer.from(await (await fetch(`${base}${last.data.download}`)).arrayBuffer()));
+const firstLength = a.out_s - a.in_s;
+/** The export's mean level from `from` for `seconds`, dB (ffmpeg says its measure on stderr). */
+const meanOf = (from, seconds) => {
+	const said = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-ss', String(from), '-t', String(seconds), '-i', file, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+	return Number(/mean_volume: (-?[\d.]+) dB/.exec(said)?.[1]);
+};
+const firstMean = meanOf(0.1, firstLength - 0.2);
+const secondMean = meanOf(firstLength + 0.1, length - firstLength - 0.3);
+console.log(`    export: first half ${firstMean} dB mean, second half ${secondMean} dB`);
+check(Math.abs(firstMean - secondMean - 20) < 1.5, `the export's second half is 20 dB lower (${(firstMean - secondMean).toFixed(1)} dB)`);
 await keepEdit({ volumeDb: 0, muted: false });
 await fetch(`${base}/api/video/timelines/${made.id}`, { method: 'DELETE' });
 console.log('video-audio: all ok');

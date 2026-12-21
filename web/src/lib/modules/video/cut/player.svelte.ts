@@ -8,7 +8,7 @@
  * plays alone, its speed never touched and never sought but where the playhead is moved, and the clock keeps to its
  * picture (`follow`): it stands while that film stalls or has no frame to show. The other clips are nudged faster or
  * slower where they stray from the clock, and sought again only where they stray far. Each sound is at its clip's
- * level through its fades. A clip with no frame to show is asked to play at once and waited for as it plays (a
+ * level with its piece's own added, through its fades. A clip with no frame to show is asked to play at once and waited for as it plays (a
  * phone's browser loads nothing of a paused film), the viewer keeping its still over it (`showing`); one that can't
  * be had is said (`stuck`).
  *
@@ -30,7 +30,7 @@ export type Track = {
 	speed: number;
 	/** What is heard of it; none where its picture is silent. */
 	sound: Sound | null;
-	/** Its clip's own level and mute. */
+	/** What it is heard at: its clip's own level and mute with the piece's own added (`gain.ts`'s `heard`). */
 	edit: { volumeDb: number; muted: boolean } | undefined;
 	/** Its picture is seen: the clock waits for its frames. */
 	seen: boolean;
@@ -1126,4 +1126,4 @@ export class Player {
 }
 
 /** No sound: a silent picture's. */
-const NONE: Sound = { id: '', key: '', of: null, start: 0, end: 0, inS: 0, outS: 0, speed: 1, fadeIn: 0, fadeOut: 0 };
+const NONE: Sound = { id: '', key: '', of: null, start: 0, end: 0, inS: 0, outS: 0, speed: 1, fadeIn: 0, fadeOut: 0, level: { volumeDb: 0, muted: false } };

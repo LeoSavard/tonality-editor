@@ -19,6 +19,7 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	import { clipTime, covering, covers, frameTime, layers, near, sounds, titleLook, totalSeconds, veils, type Layer, type Sel } from './compose';
 	import { boxCss, fillsFrame, kept, whole, type Size, type Whole } from './transform';
 	import { AHEAD, Player, type Track } from './player.svelte';
+	import { heard as heardAt } from './gain';
 	import TransformOverlay from './TransformOverlay.svelte';
 	import { log, logging, recent, session, watch } from '$lib/debuglog';
 
@@ -119,12 +120,13 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 		return !!source && fillsFrame(whole(l.transform), source, frame, fills);
 	};
 	/** The clips the player keeps to the clock: each video layer's preview (heard where its sound is its own; when
-	 *  nothing of it is seen, a film over it covering the frame), and each sound apart. */
+	 *  nothing of it is seen, a film over it covering the frame), and each sound apart; each at its clip's level with
+	 *  its own added. Each piece is a film of its own, so a piece's level is heard only while that piece plays. */
 	const tracks = $derived<Track[]>([
 		...all
 			.filter((l) => l.kind === 'video' && ready(l.key))
-			.map((l) => ({ id: `v:${l.id}`, start: l.start, end: l.end, inS: l.inS, outS: l.outS, speed: l.speed, sound: heard.find((s) => s.of === l.id) ?? null, edit: edits[l.key]?.edit, seen: true, veiled: veils(all, all.indexOf(l), full) })),
-		...heard.filter((s) => s.of === null && ready(s.key)).map((s) => ({ id: `a:${s.id}`, start: s.start, end: s.end, inS: s.inS, outS: s.outS, speed: s.speed, sound: s, edit: edits[s.key]?.edit, seen: false }))
+			.map((l) => ({ id: `v:${l.id}`, start: l.start, end: l.end, inS: l.inS, outS: l.outS, speed: l.speed, sound: heard.find((s) => s.of === l.id) ?? null, edit: heardAt(edits[l.key]?.edit, l.level), seen: true, veiled: veils(all, all.indexOf(l), full) })),
+		...heard.filter((s) => s.of === null && ready(s.key)).map((s) => ({ id: `a:${s.id}`, start: s.start, end: s.end, inS: s.inS, outS: s.outS, speed: s.speed, sound: s, edit: heardAt(edits[s.key]?.edit, s.level), seen: false }))
 	]);
 	$effect(() => player.scene(tracks, total, fps));
 	/** Where the playhead was when playing began: the clips lying there keep their stills until their films show. */

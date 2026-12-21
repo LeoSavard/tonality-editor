@@ -7,6 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { add, duration, length, locate, move, removeAt, split, starts, storyline, trim } from '../src/lib/modules/video/storyline.ts';
+import { LEVEL_DB, OFF, heard, moved, pieceLevel } from '../src/lib/modules/video/cut/gain.ts';
+import { sounds } from '../src/lib/modules/video/cut/compose.ts';
 import {
 	addOverlay,
 	addPicture,
@@ -31,8 +33,11 @@ import {
 	removeOverlay,
 	removeSound,
 	restyle,
+	selKey,
 	separateSound,
+	setLevels,
 	shapeOf,
+	soundPiece,
 	setChosenFades,
 	setFades,
 	setOpacity,
@@ -416,4 +421,79 @@ test('the frame takes a shape (the phone’s TimelineSettings)', () => {
 
 test('a speed reads as a fraction where it is slow (the owner, 2026-12-17)', () => {
 	assert.deepEqual([0.25, 0.5, 0.75, 1, 1.5, 2, 4].map(speedWords), ['¼×', '½×', '¾×', '1×', '1.5×', '2×', '4×']);
+});
+
+// ---------- a piece's own level (the owner, 2026-12-21: "make the level per piece")
+
+test("a piece's own level: none left out, kept to its range, added to its clip's", () => {
+	assert.deepEqual(pieceLevel({}), { volumeDb: 0, muted: false }, 'absent: 0 dB, heard');
+	assert.deepEqual(pieceLevel(undefined), { volumeDb: 0, muted: false });
+	assert.deepEqual(pieceLevel({ gain_db: -99, muted: 'yes' }), { volumeDb: LEVEL_DB.min, muted: false }, 'kept to −40 dB; muted only where true');
+	assert.deepEqual(pieceLevel({ gain_db: 30, muted: true }), { volumeDb: LEVEL_DB.max, muted: true });
+	assert.deepEqual(pieceLevel({ gain_db: Number.NaN }), { volumeDb: 0, muted: false });
+	// What is heard: the clip's own with the piece's added; muted where either is; nothing before the clip is known.
+	assert.deepEqual(heard({ volumeDb: -6, muted: false }, { volumeDb: -20, muted: false }), { volumeDb: -26, muted: false });
+	assert.deepEqual(heard({ volumeDb: -6, muted: true }, { volumeDb: 3, muted: false }).muted, true);
+	assert.deepEqual(heard({ volumeDb: 0, muted: false }, { volumeDb: 0, muted: true }).muted, true);
+	assert.equal(heard(undefined, { volumeDb: 0, muted: false }), undefined);
+	// A timeline without the fields plays every sound at its clip's level, as before.
+	const p = separateSound(add(add(project(), 'a', 4), 'b', 6), 1).timeline;
+	assert.ok(sounds(p).every((s) => s.level.volumeDb === 0 && !s.level.muted));
+});
+
+test("a piece's level is its own: a split keeps it on both halves, the halves then apart", () => {
+	let p = add(project(), 'a', 10);
+	p = setLevels(p, [{ sel: { kind: 'item', index: 0 }, level: { volumeDb: -6, muted: false } }]);
+	assert.equal(p.items[0].gain_db, -6);
+	assert.equal('muted' in p.items[0], false, 'not muted: left out');
+	p = split(p, 4);
+	assert.deepEqual(p.items.map((i) => i.gain_db), [-6, -6], 'both halves keep it');
+	p = setLevels(p, [{ sel: { kind: 'item', index: 1 }, level: { volumeDb: -20, muted: false } }]);
+	assert.deepEqual(p.items.map((i) => i.gain_db), [-6, -20], 'one half set alone');
+	const heardOf = sounds(p).map((s) => heard({ volumeDb: -3, muted: false }, s.level).volumeDb);
+	assert.deepEqual(heardOf, [-9, -23], 'each half heard at its clip’s level with its own');
+	// Back to 0 dB and heard: the fields go, as the phone leaves them out.
+	p = setLevels(p, [{ sel: { kind: 'item', index: 1 }, level: { volumeDb: 0, muted: false } }]);
+	assert.equal('gain_db' in p.items[1], false);
+	// Nothing changed: the same timeline.
+	assert.equal(setLevels(p, [{ sel: { kind: 'item', index: 0 }, level: { volumeDb: -6, muted: false } }]), p);
+});
+
+test("a sound separated starts with its clip's level and keeps its own; a clip moved keeps it", () => {
+	let p = add(project(), 'a', 4);
+	p = setLevels(p, [{ sel: { kind: 'item', index: 0 }, level: { volumeDb: -6, muted: true } }]);
+	p = separateSound(p, 0).timeline;
+	assert.deepEqual(pieceLevel(p.audio[0]), { volumeDb: -6, muted: true }, 'the sound starts with the clip’s');
+	assert.equal(soundPiece(p, { kind: 'item', index: 0 }), null, 'a clip whose sound is apart has none to set');
+	p = setLevels(p, [{ sel: { kind: 'sound', index: 0 }, level: { volumeDb: 3, muted: false } }]);
+	assert.deepEqual(pieceLevel(p.items[0]), { volumeDb: -6, muted: true }, 'the sound set alone');
+	// Brought back: the clip takes the level its sound was last heard at.
+	const back = rejoinSound(p, 0);
+	assert.deepEqual(pieceLevel(back.items[0]), { volumeDb: 3, muted: false });
+	// Onto a lane and back, its level goes with it.
+	const lane = itemToLane(setLevels(add(project(), 'b', 4), [{ sel: { kind: 'item', index: 0 }, level: { volumeDb: -12, muted: false } }]), 0, 1, 0);
+	assert.equal(lane.timeline.overlays[0].gain_db, -12);
+	const story = laneToStoryline(lane.timeline, 0, 0);
+	assert.equal(story.timeline.items[0].gain_db, -12);
+	// A picture or a title has no sound to set.
+	const pic = addPicture(project(), 'pic');
+	assert.equal(soundPiece(pic, { kind: 'item', index: 0 }), null);
+	assert.equal(setLevels(pic, [{ sel: { kind: 'item', index: 0 }, level: { volumeDb: -6, muted: false } }]), pic);
+});
+
+test('several pieces chosen move together, each from its own level', () => {
+	let p = add(add(add(project(), 'a', 4), 'a', 4), 'b', 4);
+	p = setLevels(p, [
+		{ sel: { kind: 'item', index: 0 }, level: { volumeDb: -6, muted: false } },
+		{ sel: { kind: 'item', index: 2 }, level: { volumeDb: 10, muted: false } }
+	]);
+	const sels = [0, 1, 2].map((index) => ({ kind: 'item', index }));
+	const base = Object.fromEntries(sels.map((s) => [selKey(s), pieceLevel(soundPiece(p, s))]));
+	const next = moved(base, selKey(sels[0]), -3);
+	const q = setLevels(p, sels.map((sel) => ({ sel, level: next[selKey(sel)] })));
+	assert.deepEqual(q.items.map((i) => i.gain_db ?? 0), [-3, 3, 12], 'by as much as the first, each kept in range');
+	const off = moved(base, selKey(sels[0]), OFF);
+	const r = setLevels(p, sels.map((sel) => ({ sel, level: off[selKey(sel)] })));
+	assert.ok(r.items.every((i) => i.muted), 'Off mutes them all');
+	assert.deepEqual(r.items.map((i) => i.gain_db ?? 0), [-6, 0, 10], 'keeping each level');
 });

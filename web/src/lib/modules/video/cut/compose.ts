@@ -7,6 +7,7 @@
  * (`Viewer.svelte`, `player.svelte.ts`), tested by `npm test` (scripts/viewer.test.mjs).
  */
 import { speedOf } from '../storyline.ts';
+import { pieceLevel, type Level } from './gain.ts';
 import type { Timeline, Title, Transform } from '../storyline';
 
 /** What is chosen on the timeline, by kind and place (the phone's `VideoModel.Selection`). */
@@ -97,6 +98,8 @@ export type Layer = {
 	grade?: Record<string, unknown> | null;
 	/** Its sound plays apart (from the timeline's `audio`), or it has none: its picture is silent. */
 	silent: boolean;
+	/** Its own level on top of its clip's (`gain.ts`). */
+	level: Level;
 };
 
 /** Every layer of the timeline in the order the export draws them, bottom first (`overlay::drawn`): the lanes under
@@ -126,7 +129,8 @@ export function layers(t: Timeline): Layer[] {
 			fadeOut: number(it.fade_out, 0),
 			transform: it.transform,
 			grade: it.grade,
-			silent: picture || !!it.sound_apart
+			silent: picture || !!it.sound_apart,
+			level: pieceLevel(it)
 		};
 	});
 	const over: Layer[] = (t.overlays ?? []).map((o, index) => {
@@ -149,7 +153,8 @@ export function layers(t: Timeline): Layer[] {
 			fadeOut: number(o.fade_out, 0),
 			transform: o.transform,
 			title: kind === 'title' ? (o.title ?? {}) : undefined,
-			silent: kind !== 'video' || !!o.sound_apart
+			silent: kind !== 'video' || !!o.sound_apart,
+			level: pieceLevel(o)
 		};
 	});
 	over.sort((a, b) => a.lane! - b.lane! || a.start - b.start);
@@ -200,25 +205,26 @@ export function showing(all: Layer[], time: number, fps = 30): { layer: Layer; a
 }
 
 /** A sound of the timeline: a clip's cut heard from `start` to `end`, at its speed (its pitch kept), fading in and
- *  out. `of`: the layer whose picture it comes with (a storyline clip's or a video overlay's own sound), or none
- *  for a sound apart. */
-export type Sound = { id: string; key: string; of: string | null; start: number; end: number; inS: number; outS: number; speed: number; fadeIn: number; fadeOut: number };
+ *  out, at its own level on top of its clip's (`level`). `of`: the layer whose picture it comes with (a storyline
+ *  clip's or a video overlay's own sound), or none for a sound apart. */
+export type Sound = { id: string; key: string; of: string | null; start: number; end: number; inS: number; outS: number; speed: number; fadeIn: number; fadeOut: number; level: Level };
 
 /** Everything heard: each storyline clip's and each video overlay's own sound, unless it is apart (then silent
- *  there), and each sound apart where it is laid. Levels and mutes are the clips' own (`level`). */
+ *  there), and each sound apart where it is laid, each with its own level (heard on top of its clip's: `level`). */
 export function sounds(t: Timeline, all: Layer[] = layers(t)): Sound[] {
 	const own: Sound[] = all
 		.filter((l) => l.kind === 'video' && !l.silent)
-		.map((l) => ({ id: l.id, key: l.key, of: l.id, start: l.start, end: l.end, inS: l.inS, outS: l.outS, speed: l.speed, fadeIn: l.fadeIn, fadeOut: l.fadeOut }));
+		.map((l) => ({ id: l.id, key: l.key, of: l.id, start: l.start, end: l.end, inS: l.inS, outS: l.outS, speed: l.speed, fadeIn: l.fadeIn, fadeOut: l.fadeOut, level: l.level }));
 	const apart: Sound[] = (t.audio ?? []).map((s, index) => {
 		const speed = speedOf(s);
 		const start = Math.max(s.at_s, 0);
-		return { id: s.id ?? `sound-${index}`, key: s.key, of: null, start, end: start + Math.max(0, s.out_s - s.in_s) / speed, inS: s.in_s, outS: s.out_s, speed, fadeIn: number(s.fade_in, 0), fadeOut: number(s.fade_out, 0) };
+		return { id: s.id ?? `sound-${index}`, key: s.key, of: null, start, end: start + Math.max(0, s.out_s - s.in_s) / speed, inS: s.in_s, outS: s.out_s, speed, fadeIn: number(s.fade_in, 0), fadeOut: number(s.fade_out, 0), level: pieceLevel(s) };
 	});
 	return [...own, ...apart];
 }
 
-/** A sound's level at `time`: its clip's own (`volumeDb`, silent where muted) through its fades; 0 outside it. */
+/** A sound's level at `time`: `edit`, what it is heard at (its clip's own with its own added: `gain.ts`'s `heard`;
+ *  silent where muted), through its fades; 0 outside it. */
 export function level(s: Sound, time: number, edit: { volumeDb: number; muted: boolean } | undefined): number {
 	if (!edit || edit.muted || time < s.start || time >= s.end) return 0;
 	return 10 ** (edit.volumeDb / 20) * shows(time - s.start, s.end - s.start, s.fadeIn, s.fadeOut);

@@ -166,8 +166,8 @@ Module `video-editor` (step 6). A timeline is Tonalité NLE's project as its pro
 `crates/nle/src/project.rs`, whose only history is the prototype's commit, already in this repository's) and as the
 phone reads and writes it (`Cut/Project.swift`): `id`, `name`, `width`, `height`, `fps_num`, `fps_den`, `items` (each
 its own `id` (see "A timeline's history"), `key`, `in_s`, `out_s`, `grade` where the phone gave the item one,
-`speed`, `fade_in` and `fade_out` where it set them: "Speed and fades" below, and `kind: "picture"` for a picture:
-"Pictures in the storyline" below),
+`speed`, `fade_in` and `fade_out` where it set them: "Speed and fades" below, `gain_db` and `muted`: "A piece's own
+level" below, and `kind: "picture"` for a picture: "Pictures in the storyline" below),
 `updated`, snake case, so a project moves between the phone and the server as it is. Its checks are the prototype's (`Timeline::validate`).
 
 Each item is its clip used with the clip's own edit (angle, sound, grade, crop and straighten), cut by the item's in
@@ -559,6 +559,36 @@ the footage's decode and scaling on the CPU take most of the time (a release bui
   clip's expected one, the fade's first frame black and its end as an unfaded frame, the sound's pitch kept and its
   fade from silence) and `an_overlay_fades_in_its_opacity` (half way into its fade as the same overlay at half
   opacity); the api's `a_title_is_sent_to_the_worker_and_not_refused` (an overlay's fades sent, the capabilities).
+
+**A piece's own level** (the owner, 2026-12-21: "Yes, make the level per piece"): each piece of a timeline (a storyline
+clip, a sound apart, a video on a lane) has a level of its own, heard on top of its clip's (`ClipEdit.volumeDb` and
+`muted`, which the clip's page sets wherever the clip is used), so two halves of one clip, or one clip used twice, can
+each be set alone, and nothing of it follows the clip into another timeline.
+- **The format.** `gain_db` (dB, added to the clip's level) and `muted` (`true`: this piece alone is silent), each
+  optional, left out at 0 and `false`, kept among the entry's own fields (`other`) and written back as they came, so a
+  timeline without them is written and heard as before:
+
+  ```json
+  "items": [{ "id": "<uuid>", "key": "<clip key>", "in_s": 0, "out_s": 4, "gain_db": -6 }],
+  "audio": [{ "id": "<uuid>", "key": "<clip key>", "in_s": 4, "out_s": 10, "at_s": 2, "gain_db": 3, "muted": true }]
+  ```
+
+  Read as the clip's level is (`timeline::Gain::of`; the web's `gain.ts`, `pieceLevel`): `gain_db` kept to −40…+12
+  dB (`edit::VOLUME_DB`), 0 where it isn't a number; `muted` only where it is `true`. A piece is heard at the clip's
+  level plus its own, silent where either is muted (`Gain::heard`); the sum is not kept to the range (−40 and −40 is
+  −80 dB).
+- **Edits.** A piece cut in two keeps its level on both halves; one moved onto a lane or back keeps it. A sound
+  separated starts with its clip's level and mute and has its own from then on (the clip, its picture silent, has
+  none to set while its sound is apart); brought back, the clip takes the level its sound was last heard at where
+  exactly one sound goes, else keeps its own (`cut/model.ts`: `separateSound`, `rejoinSound`, `carried`).
+- **The export** (`timeline::sound_args`): each item's sound through `volume=<clip + piece>dB` (none at 0 dB, as
+  before), silence where either is muted; a separated sound's and a video overlay's alike (`Overlay::sound` carries
+  the overlay's, and the api sends it with the overlay: `with_fades`). History says "Level" where any piece's changed.
+- Tests: `timeline`'s `each_pieces_level_is_added_to_its_clips` (the filter graph of two halves at −6 and −26 dB, a
+  piece muted, a clip muted, −6 + 6 with no filter, a sound at −3 dB, one muted left out; the fields as read), the
+  api's `a_title_is_sent_to_the_worker_and_not_refused` (an overlay's level sent, kept to its range),
+  `scripts/cut.test.mjs` (absent is 0 dB, a split keeps it, several pieces moved together, a sound separated and
+  brought back), and `video-audio-smoke.mjs` (one half at −20 dB heard and exported 20 dB under the other).
 
 **The timeline's length** (the owner, 2026-12-17: a picture after the storyline's end was cut away; the phone's
 `Project.length`):
@@ -1083,7 +1113,8 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
   other plays muted (`cut/player.svelte.ts`, `single`), so two clips' sounds are not mixed on the phone's page as
   the export mixes them.
   Once a tap has let the browser run it, the sound is mixed in the page (`cut/mixer.ts`, Web Audio): each film through
-  a gain of its own, its clip's level through its fades (on an iPhone, where a film's own `volume` can't be set, the
+  a gain of its own, its clip's level with its piece's own added ("A piece's own level") through its fades (each piece
+  is a film of its own, so a piece's level is heard only while it plays) (on an iPhone, where a film's own `volume` can't be set, the
   only way its level is heard), into one mix. A film it can't take (no Web Audio, or a film from another site) is
   heard as before, unmeasured.
 - **The level meter**, beside the picture on the side away from the hand the controls are for (Settings,
@@ -1101,11 +1132,12 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
   Remove: each acts on what is chosen, and waits for it.
 - **The timing row**, while something is chosen: Speed (a clip's: ¼×, ½×, ¾×, 1×, 1.5×, 2×, 4×; the slow ones as fractions, the owner's call of 2026-12-17), Fade in, Fade out, each a menu; the
   Transform row instead while that tool is on (`cut/TransformRow.svelte`).
-- **The Level slider**, while a clip with sound is chosen (`cut/gain.ts`): the clip's own level (`volumeDb`, as its
-  page and the phone set it, wherever it is used), −40 to +12 dB with Off (muted) below, 0 dB at a double tap; heard
-  at once as it moves, kept when let go, one step of Undo. Several clips chosen move together: the slider shows the
-  first one's level and each other moves by as many dB from its own; Off mutes them all, and leaving Off brings them
-  back.
+- **The Level slider**, while a piece with sound of its own is chosen (`cut/gain.ts`): that piece's own level in the
+  timeline (`gain_db`, `muted`: "A piece's own level"), on top of its clip's, −40 to +12 dB with Off (muted) below,
+  0 dB at a double tap; heard at once as it moves, kept when let go as a change of the timeline, as a speed or a fade
+  is (one step of its Undo, one version). Where the clip itself has a level (its page's), the slider's label notes it
+  ("Level · File −6 dB"). Several pieces chosen move together: the slider shows the first one's level and each other
+  moves by as many dB from its own; Off mutes them all, and leaving Off brings them back.
 - **The waiting area**, while something waits: what the + menu chose, each piece dragged onto the timeline (held first
   on a touch screen), or clicked to go into the storyline or over it at the playhead.
 - **The timeline** (`cut/Tracks.svelte`): the lanes over the storyline, the storyline, the lanes under it and the sounds

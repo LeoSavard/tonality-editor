@@ -8,8 +8,8 @@ tap plays or pauses); undo, redo, the time, Play, History and Export; one line o
 fades, or the Transform row; what waits to go on the timeline; and the timeline. On a phone on its side or a tablet,
 the picture sits left with the rows beside it; on a desktop the rows go under it; the timeline runs the full width at
 the bottom, taller on a big screen. Beside the picture, on the side away from the hand that holds the controls
-(Settings, Handedness), the level meter of the timeline's sound; while a clip with sound is chosen, its Level slider
-under its speed and fades. The page's state and what it does with the tracks' and the picture's reports are
+(Settings, Handedness), the level meter of the timeline's sound; while a piece with sound is chosen, its own Level
+slider under its speed and fades. The page's state and what it does with the tracks' and the picture's reports are
 `cut/editor.svelte.ts`; the tracks are `cut/Tracks.svelte`, the picture `cut/Viewer.svelte`. -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
@@ -68,7 +68,7 @@ under its speed and fades. The page's state and what it does with the tracks' an
 
 	// svelte-ignore state_referenced_locally
 	// What the page does is recorded where the diagnostic log is on (`$lib/debuglog`): each of the editor's actions.
-	const editor = recordActions(new Editor(page.params.id ?? ''), 'action', ['played', 'isPicture', 'clashed', 'know', 'knowAll', 'heard', 'live', 'change', 'flush', 'destroy', 'restyle', 'loadVersions', 'loadExports', 'seedUndo', 'keyOf', 'keepLevel', 'levelsNow', 'applyLevels', 'keepEdit'], ['scrub', 'step', 'trim', 'move', 'transform', 'opacity', 'setLevel']);
+	const editor = recordActions(new Editor(page.params.id ?? ''), 'action', ['played', 'isPicture', 'clashed', 'know', 'knowAll', 'heard', 'live', 'change', 'flush', 'destroy', 'restyle', 'loadVersions', 'loadExports', 'seedUndo', 'keepLevel'], ['scrub', 'step', 'trim', 'move', 'transform', 'opacity', 'setLevel']);
 	const t = $derived(editor.timeline);
 
 	/** The sheet open over the page, and the title being edited. */
@@ -353,11 +353,13 @@ under its speed and fades. The page's state and what it does with the tracks' an
 				{:else if editor.timing}
 					<TimingRow timing={editor.timing} onspeed={(v) => editor.setSpeed(v)} onfades={(f) => editor.setFades(f)} />
 				{/if}
-				<!-- The chosen clip's own level (several chosen: moved together, `gain.ts`), heard as it moves. -->
+				<!-- The chosen piece's own level, on top of its clip's (several chosen: moved together, `gain.ts`), heard as
+				     it moves; where the clip itself has a level of its own (its page's), a note says so. -->
 				{#if !editor.transformed && editor.level !== null}
-					{@const n = editor.levelKeys.length}
-					<div title={n > 1 ? `The first chosen clip’s level; the other ${n - 1} move by as much from their own` : 'The clip’s own level, wherever it is used; Off mutes it. Double-tap for 0 dB'}>
-						<Slider id="timeline-level" label={n > 1 ? `Level · ${n} clips` : 'Level'} value={editor.level} min={OFF} max={LEVEL_DB.max} step={LEVEL_STEP} defaultValue={0} bipolar format={levelWords} onchange={(v) => editor.setLevel(v, false)} oncommit={() => editor.keepLevel()} />
+					{@const n = editor.levelSels.length}
+					{@const file = editor.fileLevel}
+					<div title={n > 1 ? `The first chosen piece’s level; the other ${n - 1} move by as much from their own` : `This piece’s own level, on top of its clip’s${file ? ` (${file})` : ''}; Off mutes it. Double-tap for 0 dB`}>
+						<Slider id="timeline-level" label={`${n > 1 ? `Level · ${n} pieces` : 'Level'}${file ? ` · ${file}` : ''}`} value={editor.level} min={OFF} max={LEVEL_DB.max} step={LEVEL_STEP} defaultValue={0} bipolar format={levelWords} onchange={(v) => editor.setLevel(v, false)} oncommit={() => editor.keepLevel()} />
 					</div>
 				{/if}
 
