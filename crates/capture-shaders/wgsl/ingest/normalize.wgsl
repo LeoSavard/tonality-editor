@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright Tonalité contributors
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+//! requires: ingest/normalize_at.wgsl
+// Black level subtraction and scaling to [0, 1] at sensor saturation, with hot-pixel suppression on Bayer
+// sensors: a sample far above all four same-colour neighbours two pixels away is replaced by their mean
+// (normalize_at.wgsl).
+
+@group(0) @binding(0) var<uniform> P: IngestParams;
+@group(0) @binding(1) var raw: texture_2d<u32>;
+@group(0) @binding(2) var dst: texture_storage_2d<r32float, write>;
+
+fn norm(p: vec2i) -> f32 {
+  let q = clamp_px(p, P.in_size);
+  let k = pattern_slot(vec2u(q));
+  let c = P.pattern[k.x][k.y];
+  return max((f32(textureLoad(raw, q, 0).r) - P.black[c]) / (P.white - P.black[c]), 0.0);
+}
+
+@compute @workgroup_size(16, 16)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= P.out_size.x || id.y >= P.out_size.y) { return; }
+  let p = vec2i(id.xy);
+  textureStore(dst, p, vec4f(normalized(p, P.sensor, P.clip), 0.0, 0.0, 0.0));
+}

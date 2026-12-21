@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+/**
+ * A timeline's storyline (module `video-editor`), as the phone edits it (`Cut/Project.swift`: `add`, `move`,
+ * `remove`, `trim`, `split`), as plain functions on Tonalité NLE's project (`tonality_video::timeline`). Tested by
+ * `npm test` (scripts/timeline.test.mjs).
+ */
+
+/** A grade, as the photo editor keeps it (`EditParams`). */
+type Grade = Record<string, unknown>;
+
+/** Mirrors `tonality_video::timeline::Item`: its keys are the prototype's, snake case. */
+export type Item = { key: string; in_s: number; out_s: number; grade?: Grade | null };
+
+/** Mirrors `tonality_video::timeline::Timeline`. */
+export type Timeline = { id: string; name: string; width: number; height: number; fps_num: number; fps_den: number; items: Item[]; updated: number };
+
+export const fps = (t: Timeline) => t.fps_num / Math.max(t.fps_den, 1);
+/** One frame of the timeline, seconds: the shortest a cut may be. */
+export const frame = (t: Timeline) => Math.max(t.fps_den, 1) / Math.max(t.fps_num, 1);
+export const length = (it: Item) => Math.max(0, it.out_s - it.in_s);
+export const duration = (t: Timeline) => t.items.reduce((s, it) => s + length(it), 0);
+
+/** Where each item starts on the storyline, seconds. */
+export function starts(t: Timeline): number[] {
+	let at = 0;
+	return t.items.map((it) => {
+		const s = at;
+		at += length(it);
+		return s;
+	});
+}
+
+/** The item at `time` on the storyline, and how far into it (from its in point); the last item's end is its own. */
+export function locate(t: Timeline, time: number): { index: number; offset: number } | null {
+	let at = 0;
+	for (let i = 0; i < t.items.length; i++) {
+		const d = length(t.items[i]);
+		if (time < at + d || i === t.items.length - 1) return { index: i, offset: Math.min(Math.max(0, time - at), d) };
+		at += d;
+	}
+	return null;
+}
+
+/** A clip added whole at `index` (the end if absent). */
+export function add(t: Timeline, key: string, clipDuration: number, index?: number): Timeline {
+	const items = [...t.items];
+	items.splice(Math.min(Math.max(0, index ?? items.length), items.length), 0, { key, in_s: 0, out_s: Math.max(clipDuration, frame(t)) });
+	return { ...t, items };
+}
+
+export function move(t: Timeline, from: number, to: number): Timeline {
+	if (from < 0 || from >= t.items.length) return t;
+	const items = [...t.items];
+	const [it] = items.splice(from, 1);
+	items.splice(Math.min(Math.max(0, to), items.length), 0, it);
+	return { ...t, items };
+}
+
+export function removeAt(t: Timeline, index: number): Timeline {
+	if (index < 0 || index >= t.items.length) return t;
+	return { ...t, items: t.items.filter((_, i) => i !== index) };
+}
+
+/** An item's in and out set, kept in the clip and at least a frame apart (the phone's `trim`). */
+export function trim(t: Timeline, index: number, cut: { in_s?: number; out_s?: number }, clipDuration: number): Timeline {
+	if (index < 0 || index >= t.items.length) return t;
+	const f = frame(t);
+	const it = { ...t.items[index] };
+	if (cut.in_s !== undefined) it.in_s = Math.min(Math.max(0, cut.in_s), it.out_s - f);
+	if (cut.out_s !== undefined) it.out_s = Math.max(Math.min(clipDuration, cut.out_s), it.in_s + f);
+	it.in_s = Math.max(0, Math.min(it.in_s, clipDuration - f));
+	it.out_s = Math.min(clipDuration, Math.max(it.out_s, it.in_s + f));
+	const items = [...t.items];
+	items[index] = it;
+	return { ...t, items };
+}
+
+/** The item at `time` cut in two there; `null` within a frame of a cut. */
+export function split(t: Timeline, time: number): Timeline | null {
+	const at = locate(t, time);
+	if (!at) return null;
+	const f = frame(t);
+	const it = t.items[at.index];
+	if (at.offset < f || length(it) - at.offset < f) return null;
+	const items = [...t.items];
+	const cut = it.in_s + at.offset;
+	items.splice(at.index, 1, { ...it, out_s: cut }, { ...it, in_s: cut });
+	return { ...t, items };
+}

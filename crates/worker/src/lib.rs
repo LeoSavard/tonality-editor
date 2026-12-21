@@ -41,6 +41,8 @@ pub mod needs;
 pub mod overlays;
 #[cfg(feature = "film")]
 pub mod stocks;
+#[cfg(feature = "video-editor")]
+pub mod timeline;
 #[cfg(feature = "video")]
 pub mod video;
 /// Without the `film` module there is no stock to load: an edit naming one keeps it and renders without it
@@ -1118,7 +1120,7 @@ async fn loupe(State(w): State<Arc<Worker>>, Json(req): Json<LoupeRequest>) -> R
     }
 }
 
-fn outbox_dir(w: &Worker, job: &str) -> Option<PathBuf> {
+pub(crate) fn outbox_dir(w: &Worker, job: &str) -> Option<PathBuf> {
     (job.len() == 32 && job.bytes().all(|b| b.is_ascii_hexdigit()))
         .then(|| w.cache.join("outbox").join(job))
 }
@@ -1288,7 +1290,10 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/video/proxy/{key}", get(video::proxy_file))
         .route("/v1/video/render", post(video::render_handler))
         .route("/v1/video/still", post(video::still_handler))
+        .route("/v1/video/develop", post(video::develop_handler))
         .route("/v1/video/outbox/{job}/{file}", get(video::outbox_file));
+    #[cfg(feature = "video-editor")]
+    let routes = routes.route("/v1/video/timeline", post(timeline::export_handler));
     routes.with_state(worker)
 }
 
@@ -1721,6 +1726,250 @@ mod tests {
             (contrast[0] - base[0]).abs() < 2e-3 && (contrast[63] - base[63]).abs() < 2e-3,
             "with its ends fixed"
         );
+    }
+
+    /// Module `video-editor`: a timeline of two cuts of one clip, the second turned and graded and muted, exported at
+    /// the timeline's frame and rate: frame for frame as long as its items, with a sound track as long.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_timeline_exports_its_items_in_its_frame() {
+        use tonality_video::edit::ClipEdit;
+        use tonality_video::media::{self, Colour};
+        use tonality_video::timeline::{Item, Timeline};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("clip.mp4");
+        let made = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=320x180:rate=30:duration=2")
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=2"])
+            .args([
+                "-vf",
+                &format!(
+                    "format=yuv420p10le,setparams={}",
+                    Colour::Hlg.tags(false).unwrap()
+                ),
+            ])
+            .args([
+                "-c:v",
+                "libsvtav1",
+                "-preset",
+                "12",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
+            .arg(&src)
+            .env("SVT_LOG", "1")
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let clip = media::probe(&src, 0, "clip.mp4", media::key(&src).unwrap()).unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let mut t = Timeline::create("Two cuts", 1);
+        (t.width, t.height, t.fps_num) = (256, 144, 24);
+        let item = |in_s, out_s| Item {
+            key: clip.key.clone(),
+            in_s,
+            out_s,
+            grade: None,
+        };
+        t.items = vec![item(0.0, 1.0), item(1.0, 1.5)];
+        let own = ClipEdit {
+            volume_db: -6.0,
+            ..Default::default()
+        };
+        let turned = ClipEdit {
+            turns: 1,
+            muted: true,
+            grade: Some(tonality_color::EditParams {
+                saturation: 30.0,
+                ..Default::default()
+            }),
+            ..own.clone()
+        };
+        let clips = [&own, &turned]
+            .iter()
+            .zip(&t.items)
+            .map(|(e, it)| video::ClipRequest {
+                path: src.clone(),
+                clip: clip.clone(),
+                edit: it.edit(e),
+            })
+            .collect();
+        let req = timeline::TimelineRequest {
+            job_id: "0123456789abcdef0123456789abcdef".into(),
+            file_name: "two-cuts.mp4".into(),
+            timeline: t,
+            clips,
+        };
+        let outbox = tmp.path().join("cache/outbox");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let o2 = outbox.clone();
+        let done = tokio::task::spawn_blocking(move || timeline::export(&kit, &req, &o2, &tx))
+            .await
+            .unwrap()
+            .unwrap();
+        let export::Progress::Done { width, height, .. } = done else {
+            panic!("{done:?}")
+        };
+        assert_eq!([width, height], [256, 144]);
+        let film = outbox.join("0123456789abcdef0123456789abcdef/two-cuts.mp4");
+        let out = media::probe(&film, 0, "two-cuts.mp4", media::key(&film).unwrap()).unwrap();
+        assert_eq!(
+            (out.codec.as_str(), out.colour, out.bits),
+            ("av1", Colour::Hlg, 10)
+        );
+        assert_eq!(
+            [out.width, out.height, out.fps_num / out.fps_den.max(1)],
+            [256, 144, 24]
+        );
+        assert!(
+            out.has_audio,
+            "the sound track is there, silence where muted"
+        );
+        assert!((out.duration - 1.5).abs() < 0.08, "{} s", out.duration);
+        let leftovers: Vec<_> = std::fs::read_dir(film.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(leftovers, ["two-cuts.mp4"]);
+    }
+
+    /// Module `video`, a take from the phone: its mosaic (named `.mosaic`, as the phone names it) developed at full
+    /// and at half size into 10-bit HLG AV1 films beside it, of the develop's sizes and the take's length.
+    #[cfg(feature = "video")]
+    #[tokio::test]
+    async fn a_take_from_the_phone_develops_beside_its_mosaic() {
+        use tonality_capture::{ffmpeg::Tools, synth, take};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        // The mosaic is HEVC, as the phone's: x265 makes it here, where ffmpeg has it (the dev image's).
+        let encoders = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-encoders"])
+            .output()
+            .unwrap();
+        if !String::from_utf8_lossy(&encoders.stdout).contains("libx265") {
+            return eprintln!("skipping: no x265 to make a take with");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("2026/2026-12-14/take-01");
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let tools = Tools::find(None).unwrap();
+        let scene = synth::Scene::new(256, 192);
+        let layout = scene.layout(30, false);
+        synth::write_take(
+            &kit.gpu,
+            &tools,
+            &folder,
+            &scene,
+            &layout,
+            12,
+            synth::Rate::Mbit(20.0),
+            0,
+        )
+        .unwrap();
+        let mosaic = "20261214-120000.mosaic";
+        std::fs::rename(folder.join(take::MOVIE_NAME), folder.join(mosaic)).unwrap();
+        let mut written = take::MosaicLayout::read(&folder).unwrap();
+        written.movie = Some(mosaic.into());
+        std::fs::write(
+            folder.join(take::LAYOUT_NAME),
+            serde_json::to_vec(&written).unwrap(),
+        )
+        .unwrap();
+
+        for (size, file, want) in [
+            ("full", "developed.mp4", [248, 184]),
+            ("half", "developed-half.mp4", [128, 96]),
+        ] {
+            let req = video::DevelopRequest {
+                take: folder.clone(),
+                size: size.into(),
+                file_name: file.into(),
+                force: false,
+            };
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let k2 = kit.clone();
+            let done = tokio::task::spawn_blocking(move || video::develop(&k2, &req, &tx))
+                .await
+                .unwrap()
+                .unwrap();
+            let export::Progress::Done {
+                width,
+                height,
+                bytes,
+                ..
+            } = done
+            else {
+                panic!("{size}: {done:?}")
+            };
+            assert_eq!([width, height], want, "{size}");
+            let film = folder.join(file);
+            assert_eq!(std::fs::metadata(&film).unwrap().len(), bytes);
+            let clip = tonality_video::media::probe(
+                &film,
+                0,
+                file,
+                tonality_video::media::key(&film).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                (clip.codec.as_str(), clip.bits, clip.colour),
+                ("av1", 10, tonality_video::media::Colour::Hlg),
+                "{size}"
+            );
+            assert_eq!([clip.width, clip.height], want, "{size}");
+            assert!(
+                (clip.duration - 12.0 / 30.0).abs() < 0.05,
+                "{size}: {} s",
+                clip.duration
+            );
+        }
+        // A develop doesn't write over a film already there, unless asked.
+        let again = video::DevelopRequest {
+            take: folder.clone(),
+            size: "half".into(),
+            file_name: "developed-half.mp4".into(),
+            force: false,
+        };
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let before = std::fs::metadata(folder.join("developed-half.mp4"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        let done = tokio::task::spawn_blocking(move || video::develop(&kit, &again, &tx))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(
+                done,
+                export::Progress::Done {
+                    width: 128,
+                    height: 96,
+                    ..
+                }
+            ),
+            "{done:?}"
+        );
+        let after = std::fs::metadata(folder.join("developed-half.mp4"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(before, after);
     }
 
     /// Module `video`, end to end on a clip ffmpeg makes: a graded render, turned and cut, is an HLG film of the
