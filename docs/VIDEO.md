@@ -215,7 +215,9 @@ by `npm test`). Tests: the crate's, the worker's `a_timeline_exports_its_items_i
 refused where a cut leaves its clip, played through its cut on its page with no film sought as it plays (and from
 its first frame when played again at once after a scrub; and from the second clip, the playhead put there, by a page
 whose films load only once they play, as a phone's do; and, the previews come to the device over a slow line, with
-no line at all, nothing asked of the server for a film), reordered on its page, exported and fetched; the phone's project exported with
+no line at all, nothing asked of the server for a film; and, the playhead dragged on a page that wedges a film
+sent to a time while it is going to another, as a phone's does, with no film so sent, one wedged all the same
+loaded afresh), reordered on its page, exported and fetched; the phone's project exported with
 its edits, a steadied one refused, then with an overlay (a picture not brought in refused); the timeline deleted. `web/scripts/video-pending-smoke.mjs` (profile `video`, on the
 synthesized take): the phone's timeline naming its own film of the take, `pending`, developed and exported in one
 job, exported again by the phone by id, and a cut past the film refused.
