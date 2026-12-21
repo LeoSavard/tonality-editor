@@ -117,8 +117,10 @@ export const IDENTITY: ClipEdit = {
 export type Proxy =
   | { state: "queued" }
   | { state: "making"; progress: number }
-  /** `upright`: Immich's encode, which plays upright: only the edit's own turns are left to make. */
-  | { state: "ready"; upright?: boolean }
+  /** `upright`: Immich's encode, which plays upright: only the edit's own turns are left to make. `own`: the
+   *  server's own was asked for by name (`proxy`'s `own`; `copies.ts`), and is at `previewUrl`'s `own` address:
+   *  the page's mark, not the server's. */
+  | { state: "ready"; upright?: boolean; own?: boolean }
   | { state: "failed"; error: string }
   | { state: "none"; reason: string };
 
@@ -233,10 +235,15 @@ export async function saveEdit(key: string, edit: ClipEdit): Promise<ClipEdit> {
   return r.json();
 }
 
-export async function proxy(key: string): Promise<Proxy> {
-  return (
-    await api(`/api/video/clips/${key}/proxy`, { method: "POST" })
+/** Where a clip's preview stands, started when there is none. `own`: the server's own, whatever Immich has (for
+ *  a browser that shows no picture of Immich's encode: `copies.ts`). */
+export async function proxy(key: string, own = false): Promise<Proxy> {
+  const p: Proxy = await (
+    await api(`/api/video/clips/${key}/proxy${own ? "?own=1" : ""}`, {
+      method: "POST",
+    })
   ).json();
+  return own && p.state === "ready" ? { ...p, own: true } : p;
 }
 
 /** A short name for `edit`, so a poster's URL changes with it and the browser can keep each. */

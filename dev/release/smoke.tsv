@@ -67,6 +67,7 @@ video-device	video	video	video-device-smoke.mjs	$BASE 2026-12-14 take-01
 video-pending	video	video-editor	video-pending-smoke.mjs	$BASE 2026-12-14 take-02
 video-develop	video	video	video-develop-smoke.mjs	$BASE 2026-12-14 take-02
 video-timeline	video	video-editor	video-timeline-smoke.mjs	$BASE take-hlg.mov street-sdr.mp4
+video-copies	video	video-editor	video-copies-smoke.mjs	$BASE take-hlg.mov street-sdr.mp4
 video-steady	video	video-steady	video-steady-smoke.mjs	$BASE shaken.mp4 2026-12-14 take-01
 video-formats	video	video-formats	video-formats-smoke.mjs	$BASE take-hlg 2026-12-14 take-02
 push	video	devices	push-smoke.mjs	$BASE $DATA $LIB/2026/10.October/2026-10-27/cm_5639.NEF $LIB/2019/03.March/2019-03-12/IMG_1768.CR2 $OUT

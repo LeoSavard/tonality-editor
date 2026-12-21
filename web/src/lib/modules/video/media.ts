@@ -8,8 +8,9 @@ import type { EditParams } from '$lib/types';
 import { posterUrl, type ClipEdit } from './video';
 
 /** A clip's preview, to play (`GET /api/video/clips/{key}/proxy.mp4`): the stored picture, not graded, with its
- *  sound. Ask where it stands first (`proxy`). */
-export const previewUrl = (key: string) => `/api/video/clips/${key}/proxy.mp4`;
+ *  sound. Ask where it stands first (`proxy`). `own`: the server's own, where Immich's encode would be given and
+ *  this browser shows no picture of it (`ownPreview`). */
+export const previewUrl = (key: string, own = false) => `/api/video/clips/${key}/proxy.mp4${own ? '?own=1' : ''}`;
 
 /** The widths pictures are asked at: a few, so the browser keeps each and a viewer resized asks for no new one. */
 const WIDTHS = [320, 640, 1280, 1920, 2560];

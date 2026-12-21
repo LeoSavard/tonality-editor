@@ -12,6 +12,7 @@
  * phone's browser loads nothing of a paused film), the viewer keeping its still over it (`showing`); one that can't
  * be had is said (`stuck`).
  */
+import { soundOnly } from '../copies';
 import { covers, cue, follow, level, type Sound } from './compose';
 
 /** A clip the player keeps to the clock: a layer's film (seen, and heard where `sound` is its own), or a sound apart
@@ -151,7 +152,7 @@ export type Measured = {
 	seeks: number;
 };
 
-type Slot = { id: string; el: HTMLMediaElement; track: Track | null; /** Where it is to be sent once the seek under way ends (or, while the playhead is dragged, once it rests); `rough`: it was last sent roughly, to `roughAt`, and its very frame is owed. */ pending: number | null; rough: boolean; roughAt: number; /** Watches for a seek that never ends; when it was loaded afresh, lately; and where its time was a moment ago, to tell one that creeps. */ guard?: ReturnType<typeof setTimeout>; reloads: number[]; mark: { at: number; ct: number } | null; /** Since when, playing, it has been at a seek with frames to show (the page's time), else 0; and when it was last paused by the player itself. */ seekingSince: number; stopped: number; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; boost?: GainNode; /** Muted because the browser refused to start its sound without a tap: heard again at the next one. */ hushed?: boolean; /** The level last asked of it. */ level: number; /** A tap has played it: the browser lets its sound come and go from then on. */ unlocked: boolean; /** When its last seek was asked while paused (the page's time); and since when, asked to play, it has waited for a seek under way to somewhere else, else 0. */ soughtAt: number; /** What the debug overlay reads (`Player.debug`): its last media events with their times, how its last `play()` ended, the frames told since Play, and how often it was asked again while waited for (`urge`). */ log: string[]; played: string; told: number; urged: number };
+type Slot = { id: string; el: HTMLMediaElement; track: Track | null; /** Where it is to be sent once the seek under way ends (or, while the playhead is dragged, once it rests); `rough`: it was last sent roughly, to `roughAt`, and its very frame is owed. */ pending: number | null; rough: boolean; roughAt: number; /** Watches for a seek that never ends; when it was loaded afresh, lately; and where its time was a moment ago, to tell one that creeps. */ guard?: ReturnType<typeof setTimeout>; reloads: number[]; mark: { at: number; ct: number } | null; /** Since when, playing, it has been at a seek with frames to show (the page's time), else 0; and when it was last paused by the player itself. */ seekingSince: number; stopped: number; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; boost?: GainNode; /** Muted because the browser refused to start its sound without a tap: heard again at the next one. */ hushed?: boolean; /** The level last asked of it. */ level: number; /** A tap has played it: the browser lets its sound come and go from then on. */ unlocked: boolean; /** When its last seek was asked while paused (the page's time); and since when, asked to play, it has waited for a seek under way to somewhere else, else 0. */ soughtAt: number; /** Its film came with no picture (`soundOnly`): nothing of it is ever on show. */ blind: boolean; /** What the debug overlay reads (`Player.debug`): its last media events with their times, how its last `play()` ended, the frames told since Play, and how often it was asked again while waited for (`urge`). */ log: string[]; played: string; told: number; urged: number };
 
 export class Player {
 	/** Where the timeline is, seconds: the clock's while playing, else where it was last shown. */
@@ -167,6 +168,9 @@ export class Player {
 	/** What a film did and what the player decided, for the diagnostic log (`$lib/debuglog`), where one listens.
 	 *  `again`: said over and over, it is one thing. */
 	onsay: ((kind: 'film' | 'player', what: string, again?: string) => void) | null = null;
+	/** A film came with no picture, its sound alone (`soundOnly`: a codec this browser doesn't decode, of which it
+	 *  says nothing): the viewer plays another copy of it where there is one. */
+	onblind: ((id: string, src: string) => void) | null = null;
 	ontime: (t: number) => void = () => {};
 	onended: () => void = () => {};
 
@@ -248,7 +252,7 @@ export class Player {
 	attach(id: string, el: HTMLMediaElement) {
 		const had = this.slots.get(id);
 		if (had?.el === el) return;
-		const slot: Slot = { id, level: 0, unlocked: false, soughtAt: 0, rough: false, roughAt: 0, reloads: [], mark: null, seekingSince: 0, stopped: 0, log: [], played: '', told: 0, urged: 0, el, track: this.tracks.get(id) ?? null, pending: null, waitingSince: null, gaveUp: false, rate: 1, first: true, rolling: false, asked: 0, frames: 'requestVideoFrameCallback' in el, shown: null };
+		const slot: Slot = { id, blind: false, level: 0, unlocked: false, soughtAt: 0, rough: false, roughAt: 0, reloads: [], mark: null, seekingSince: 0, stopped: 0, log: [], played: '', told: 0, urged: 0, el, track: this.tracks.get(id) ?? null, pending: null, waitingSince: null, gaveUp: false, rate: 1, first: true, rolling: false, asked: 0, frames: 'requestVideoFrameCallback' in el, shown: null };
 		this.slots.set(id, slot);
 		el.preservesPitch = true;
 		el.addEventListener('seeked', () => {
@@ -266,6 +270,19 @@ export class Player {
 			if (!this.playing) this.place(slot, this.now);
 			else if (slot.pending !== null) this.land(slot);
 		});
+		// A film that came with its sound and no picture: said, once (the viewer has another copy played, or says so).
+		// Nothing of it is on show, and its still stays over it.
+		if ('videoWidth' in el) {
+			el.addEventListener('emptied', () => (slot.blind = false));
+			for (const come of ['loadeddata', 'playing'])
+				el.addEventListener(come, () => {
+					if (slot.blind || !soundOnly(el as HTMLVideoElement)) return;
+					slot.blind = true;
+					this.show1(id, false);
+					this.note(slot, 'no picture: this browser plays its sound alone');
+					this.onblind?.(id, el.currentSrc);
+				});
+		}
 		// A sound, or a film in a browser that doesn't tell its frames: turning over once it says it plays.
 		el.addEventListener('playing', () => {
 			if (slot.frames) return;
@@ -569,7 +586,7 @@ export class Player {
 			const want = track ? (covers(track, t, this.fps) ? cue(track, t).at : track.inS) : NaN;
 			const on = track && covers(track, t, this.fps) ? '*' : ' ';
 			out.push(
-				`${on}${slot.id.slice(0, 10)} ${kind(slot.id, el.currentSrc)} rs${el.readyState} ns${el.networkState}${el.paused ? ' paused' : ' PLAY'}${el.seeking ? ' SEEKING' : ''}${el.ended ? ' ended' : ''} ct=${n(el.currentTime)} want=${n(want)} dur=${n(el.duration)} buf=${el.buffered.length ? `${n(el.buffered.start(0))}-${n(el.buffered.end(el.buffered.length - 1))}` : '-'}`,
+				`${on}${slot.id.slice(0, 10)} ${kind(slot.id, el.currentSrc)} rs${el.readyState} ns${el.networkState}${el.paused ? ' paused' : ' PLAY'}${el.seeking ? ' SEEKING' : ''}${el.ended ? ' ended' : ''} ct=${n(el.currentTime)} want=${n(want)} dur=${n(el.duration)}${'videoWidth' in el ? ` pic=${(el as HTMLVideoElement).videoWidth}x${(el as HTMLVideoElement).videoHeight}` : ''} buf=${el.buffered.length ? `${n(el.buffered.start(0))}-${n(el.buffered.end(el.buffered.length - 1))}` : '-'}`,
 				`   ${el.muted ? 'MUTED' : 'sound'} vol=${n(el.volume)} rate=${n(el.playbackRate)} err=${el.error ? el.error.code : '-'} play()=${slot.played || '-'} rvfc=${slot.frames ? slot.told : `off(${slot.told})`}${slot.rolling ? ' rolling' : ''}${slot.gaveUp ? ' GAVEUP' : ''}${slot.hushed ? ' hushed' : ''}${slot.unlocked ? ' unlocked' : ''} urged=${slot.urged}${slot.pending !== null ? ` pending=${n(slot.pending)}` : ''}${slot.rough ? ' rough' : ''}${slot.reloads.length ? ` reloads=${slot.reloads.length}` : ''}`,
 				`   ${slot.log.slice(-8).join(' ')}`
 			);
@@ -578,6 +595,7 @@ export class Player {
 	}
 
 	private show1(id: string, on: boolean) {
+		if (on && this.slots.get(id)?.blind) return;
 		if (!!this.showing[id] === on) return;
 		if (on) this.showing[id] = true;
 		else delete this.showing[id];

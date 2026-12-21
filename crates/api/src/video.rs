@@ -500,16 +500,38 @@ pub async fn poster(
     resp
 }
 
+/// Which preview of a clip is asked for (`…/proxy`, `…/proxy.mp4`).
+#[derive(Deserialize, Default)]
+pub struct ProxyQuery {
+    /// The server's own preview, whatever Immich has: for a browser that shows no picture of Immich's encode (a
+    /// codec it doesn't decode: it plays the sound alone, and says nothing).
+    #[serde(default, deserialize_with = "flag")]
+    own: bool,
+}
+
+/// A flag in an address: `1` or `true`.
+fn flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    let s = String::deserialize(d)?;
+    Ok(matches!(s.as_str(), "1" | "true"))
+}
+
 /// `POST /api/video/clips/{key}/proxy`: where the clip's preview stands, starting it when there is none. Where
-/// Immich has encoded the clip, that is its preview, ready at once and upright (`{ state: "ready", upright }`).
-pub async fn proxy(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
+/// Immich has encoded the clip, that is its preview, ready at once and upright (`{ state: "ready", upright }`);
+/// with `?own=1`, the server's own is, as where Immich has none.
+pub async fn proxy(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    Query(q): Query<ProxyQuery>,
+) -> Response {
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
     #[cfg(feature = "immich")]
-    if immich_encode(&app, &clip).await.is_some() {
+    if !q.own && immich_encode(&app, &clip).await.is_some() {
         return Json(json!({ "state": "ready", "upright": true })).into_response();
     }
+    #[cfg(not(feature = "immich"))]
+    let _ = q;
     let body = clip_body(&app, &clip, &ClipEdit::default());
     crate::relay(
         app.http
@@ -521,22 +543,26 @@ pub async fn proxy(State(app): State<Arc<App>>, Path(key): Path<String>) -> Resp
     .await
 }
 
-/// `GET /api/video/clips/{key}/proxy.mp4`: the preview, with ranges.
+/// `GET /api/video/clips/{key}/proxy.mp4`: the preview, with ranges; the server's own with `?own=1`.
 pub async fn proxy_file(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
+    Query(q): Query<ProxyQuery>,
     headers: HeaderMap,
 ) -> Response {
     if !media::is_key(&key) {
         return StatusCode::NOT_FOUND.into_response();
     }
     #[cfg(feature = "immich")]
-    if let Some(clip) = clip_for(&app, &key).await
+    if !q.own
+        && let Some(clip) = clip_for(&app, &key).await
         && let Some((path, a)) = immich_encode(&app, &clip).await
         && let Some(r) = crate::immich_copies::playback(&app, &path, &a, &headers).await
     {
         return r;
     }
+    #[cfg(not(feature = "immich"))]
+    let _ = q;
     relay_ranged(&app, &format!("/v1/video/proxy/{key}"), &headers).await
 }
 
@@ -1171,5 +1197,20 @@ mod tests {
     fn edits_are_kept_per_person() {
         let key = "0123456789abcdef0123456789abcdef01234567";
         assert_eq!(edit_id(key), format!("{}_{key}", crate::person::LOCAL));
+    }
+
+    /// The server's own preview is asked for with `own=1`; otherwise Immich's encode is played where there is one.
+    #[test]
+    fn the_servers_own_preview_is_asked_for_by_name() {
+        let asked = |uri: &str| {
+            Query::<ProxyQuery>::try_from_uri(&uri.parse().unwrap())
+                .unwrap()
+                .0
+                .own
+        };
+        assert!(!asked("/api/video/clips/k/proxy.mp4"));
+        assert!(asked("/api/video/clips/k/proxy.mp4?own=1"));
+        assert!(asked("/api/video/clips/k/proxy?own=true"));
+        assert!(!asked("/api/video/clips/k/proxy?own=0"));
     }
 }

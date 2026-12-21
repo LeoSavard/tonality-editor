@@ -202,7 +202,7 @@ api's `video/timelines.rs` the rest:
 | GET | `/api/video/timelines/{id}/exports/{job}/file` | An export's film, by ranges (`?download`: as a file); `404` with a sentence once the worker's outbox no longer has it |
 | POST | `/api/video/imports?name=&day=` | A film or a picture from the browser, the body streamed to disk, filed as the phone's imports are: "Imports from a browser" |
 | POST | `/api/video/timelines/{id}/export` | `{ codec, edits }`, both optional: the export, each clip with the person's edit of it (a still's grade read from its sidecar), or with the one `edits` gives for its key (`{ key: ClipEdit }`, a device's own edit of a clip it keeps itself, in the body export's form; a pending clip's applies to the film developed for it; one that can't be rendered is refused, `422`): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
-| GET | `/api/video/clips/{key}/peaks` | A clip's sound for the timeline to draw under its picture, as the phone draws it: bytes, one per fiftieth of a second (`X-Peaks-Rate: 50`), each the loudest sample there from 0 to 255, read once by ffmpeg at 8 kHz in mono and kept while the server runs; no bytes for a clip without sound (`404`: no such clip) |
+| GET | `/api/video/clips/{key}/peaks` | A clip's sound for the timeline to draw under its picture (a storyline clip's) or along its foot (a lane clip's, the lane no taller: `tracks/layout.ts`, `laneWave`), as the phone draws it: bytes, one per fiftieth of a second (`X-Peaks-Rate: 50`), each the loudest sample there from 0 to 255, read once by ffmpeg at 8 kHz in mono and kept while the server runs; no bytes for a clip without sound (`404`: no such clip) |
 | GET | `/api/video/pictures/{key}/preview` | `?width=` (1280 where left out; 64 to 4096): a picture of a timeline (in its storyline or over it) for the web's viewer, the still the export lays (decoded, upright, a RAW developed as never edited), at most that wide and never larger than the file, as a clip's poster shows its frames: developed at the defaults for an SDR screen in sRGB. A JPEG; a PNG where the picture has its own transparency. Kept by the browser (its key names its content); `404` for a picture this server hasn't |
 | POST | `/v1/video/picture` (worker) | `{ key, path, width }`: that preview, kept in the worker's cache by key and width |
 | POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, codec, timeline, clips, pictures, audio, overlays }`: each clip item's clip with its edit as the item cuts it, each picture of the storyline's file (`{ key, path }`, "Pictures in the storyline"; left out where there are none), each separated sound's clip with the clip's own edit, and each overlay with its clip and the clip's own edit, or a picture's file, or a title's words and look ("Overlays"; left out where there are none) |
@@ -1031,6 +1031,20 @@ as the server's own proxy of one is.
   encode, and gets the worker's preview. A film Immich doesn't have is asked about again after ten minutes, as it may
   have imported it meanwhile.
 - A photo not edited is shown by Immich's thumbnail in the same way (`…/thumb`): its preview, for a tile of 480.
+- **A browser that can't show Immich's encode plays the server's own** (the owner's report, 2026-12-21: Play did
+  nothing on a timeline in Chromium on Linux, where a phone and Firefox played it). Immich's encode is of the kind
+  Immich is set to make (H.264 or HEVC, with AAC). A Chromium without that decoder plays such a film's sound and not
+  its picture, and reports nothing: the film loads, says it can play, its time moves, it seeks at once, and no
+  frame of it is ever shown. The page tells it by what came (`web/src/lib/modules/video/copies.ts`, `soundOnly`: a
+  film with data whose picture has no size), and asks for the server's own preview by name: `POST …/proxy?own=1`
+  and `GET …/proxy.mp4?own=1` are the worker's AV1 preview whatever Immich has, made when first asked, and played
+  turned as the clip is (the server's own is not upright). The timeline's page and the clip's both do so; the
+  timeline's lets go what the device held of the encode. The browser keeps that it is one given the server's own
+  (`localStorage`, `tonality.previews.own`), and asks for it from the start from then on. Where the server's own
+  has no picture either, the page says "This browser can’t show this clip’s picture" and the sound plays on, the
+  clip's still over it. An encode the browser refuses outright (a media error) is replaced the same way, for that
+  clip alone. The diagnostic log says what the browser says it plays (`this browser says it plays: …`) and each
+  film that came with no picture. Test: `web/scripts/video-copies-smoke.mjs`, `scripts/copies.test.mjs`.
 
 **A clip**: the player, the clip's length (**Set in**, **Set out** at the playhead), **Rotate** (a quarter turn),
 **Sound** (Level, Mute), **Grade** (the frame under the playhead opened in the photo editor, as on the phone), and
@@ -1226,7 +1240,7 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
    clip's edit and its render as a worker job, the routes, the Videos and clip pages, Home in two zones, ffmpeg in
    both images. *Done.* The api's routes: `GET /api/video/clips` (now a page of the clips known, by their tags: "The library"), `GET
    /api/video/clips/{key}` (the clip and the person's edit), `PUT …/edit` (made sane, kept per person in the state
-   directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4`, `GET …/source`, `POST …/render` (a job answered
+   directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4` (`?own=1`: the server's own, where Immich's encode would be given; "Immich's copies"), `GET …/source`, `POST …/render` (a job answered
    at `/api/exports/{id}` and its events, as an export's), `GET /api/video/renders/{id}/file` (`?download=1`). Films
    are served by ranges and never compressed; the worker's carry an `ETag` (their size and when they were written). The folders: `[video] folders`, and `[devices] videos`; the installer
    asks for the first and mounts them read only at `/films/N`. The worker test renders a film ffmpeg makes;
