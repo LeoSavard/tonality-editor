@@ -7,6 +7,8 @@
 //! - **Subject** — BiRefNet lite: a soft mask of the main subject, at 1024² model resolution.
 //! - **Parts** — MediaPipe multi-class: hair, face skin, body skin, clothes, other, background, at 256².
 //! - **Depth** — Depth Anything V2 Small: relative depth, near white, at 518².
+//! - **Segments** — the add-on `segment-sam21` (SAM 2.1): a mask for each prompt (points and a box), from one
+//!   encoding of the picture; what gives each person a mask of their own.
 //!
 //! Add-ons (addons/README.md) put a larger model in a task's place, or a smaller one. Which model answers is
 //! decided when the task is asked, by the room the GPU has then ([`memory`]): every task answers on a small GPU,
@@ -33,6 +35,8 @@ mod models {
     pub use tonality_ml_multiclass as multiclass;
     #[cfg(feature = "probe")]
     pub use tonality_ml_probe as probe;
+    #[cfg(feature = "segment-sam21")]
+    pub use tonality_ml_sam21 as sam21;
     #[cfg(feature = "subject-small")]
     pub use tonality_ml_small as birefnet_small;
     #[cfg(feature = "matte-vitmatte")]
@@ -44,7 +48,7 @@ pub mod parity;
 pub mod profile;
 pub mod resample;
 
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use burn::prelude::*;
 use burn::tensor::{DType, FloatDType};
 use burn_store::{BurnpackStore, ModuleSnapshot};
@@ -77,6 +81,15 @@ impl Picture<'_> {
     fn samples(&self) -> Vec<f32> {
         self.rgb.iter().map(|&v| v as f32).collect()
     }
+
+    /// What tells this picture from another: its size and a hash of its pixels.
+    #[cfg_attr(not(feature = "segment-sam21"), allow(dead_code))]
+    fn key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (self.width, self.height, self.rgb).hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 /// One face. Positions are fractions of the picture's width and height.
@@ -100,6 +113,68 @@ pub struct Planes {
     /// ([`memory`]). `birefnet+matte-vitmatte` is the first refined by the second.
     pub made_by: &'static str,
 }
+
+/// What a prompt asks SAM 2.1 for ([`Ml::segment`]): points inside, points outside and a box, as fractions of the
+/// picture's width and height. At most [`SAM_POINTS`] points in all, a box counting two.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Prompt {
+    #[serde(default)]
+    pub points: Vec<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outside: Vec<[f32; 2]>,
+    /// Left, top, right, bottom.
+    #[serde(default, rename = "box", skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<[f32; 4]>,
+}
+
+impl Prompt {
+    /// The decoder's slots: points in pixels of the 1024² picture SAM reads (the picture is stretched to it), and
+    /// their labels (1 inside, 0 outside, 2 and 3 a box's corners, -1 an empty slot).
+    pub fn slots(&self) -> Result<(Vec<f32>, Vec<i64>)> {
+        let mut points = Vec::with_capacity(SAM_POINTS * 2);
+        let mut labels = Vec::with_capacity(SAM_POINTS);
+        let mut put = |[x, y]: [f32; 2], label: i64| {
+            points.extend([x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)].map(|v| v * SAM_SIZE as f32));
+            labels.push(label);
+        };
+        self.points.iter().for_each(|p| put(*p, 1));
+        self.outside.iter().for_each(|p| put(*p, 0));
+        if let Some([l, t, r, b]) = self.bounds {
+            put([l, t], 2);
+            put([r, b], 3);
+        }
+        ensure!(
+            labels.len() <= SAM_POINTS,
+            "a prompt holds at most {SAM_POINTS} points, a box counting two; this one has {}",
+            labels.len()
+        );
+        ensure!(!labels.is_empty(), "a prompt with nothing in it");
+        points.resize(SAM_POINTS * 2, 0.0);
+        labels.resize(SAM_POINTS, -1);
+        Ok((points, labels))
+    }
+}
+
+/// SAM 2.1's masks for some prompts ([`Ml::segment`]): a channel each, in the prompts' order, and each one's score.
+#[derive(Clone, Debug)]
+pub struct Segments {
+    pub planes: Planes,
+    pub scores: Vec<f32>,
+}
+
+/// SAM 2.1's encoding of a picture, as its decoder takes it.
+#[cfg_attr(not(feature = "segment-sam21"), allow(dead_code))]
+#[derive(Clone)]
+struct SamFeatures {
+    embedding: Vec<f32>,
+    high0: Vec<f32>,
+    high1: Vec<f32>,
+}
+
+/// SAM 2.1's input, a square picture.
+const SAM_SIZE: usize = 1024;
+/// The points SAM 2.1's decoder graph takes, a box counting two; unused ones are left empty.
+pub const SAM_POINTS: usize = 8;
 
 /// Stack for a thread that runs the models.
 pub const STACK: usize = 64 << 20;
@@ -224,6 +299,24 @@ pub const POLICIES: &[Policy] = &[
         floats: Floats::Half,
         limits: &[Limits::new(0.0001, 0.003, 0.9999)],
     },
+    // SAM 2.1's encoder (the add-on segment-sam21): its three outputs, the high-resolution features at 256² and 128²
+    // and the embedding at 64². In f16: fed to the decoder in f32, its masks are ONNX Runtime's to the pixel on three
+    // of five prompts and within 10 pixels of 65536 on the other two (IoU 0.9998), the same candidate chosen on all.
+    Policy {
+        model: "segment-sam21-encoder",
+        needs: Needs::mb(ENCODER_WEIGHTS, ENCODER_SCRATCH),
+        floats: Floats::Half,
+        limits: &[ENCODER_HIGH0, ENCODER_HIGH1, ENCODER_EMBEDDING],
+    },
+    // SAM 2.1's decoder: three candidates' logits at 256², and their scores. In f32 on every GPU (addons/README.md,
+    // "No float tensor made at run time in f16": it makes floats from the labels, and a point's position, up to
+    // 1024, is past what f16 holds exactly); it is small, and runs once a person.
+    Policy {
+        model: "segment-sam21-decoder",
+        needs: Needs::mb(DECODER_WEIGHTS, DECODER_SCRATCH),
+        floats: Floats::Full,
+        limits: &[DECODER_LOGITS, DECODER_SCORES],
+    },
     // In f16 its soft edges drift: over the band it is kept for, 3 % of the pixels by more than 4/255, where in
     // f32 the largest difference anywhere is 0.00001. At 0.93 s against 2.1 s, the owner's choice to make by eye
     // (addons/sidebyside.py); these limits are f32's, and f16 doesn't pass them.
@@ -239,6 +332,18 @@ const YUNET_SCORE: Limits = Limits::new(0.0016, 0.008, 0.0);
 const YUNET_OBJECT: Limits = Limits::new(0.00005, 0.0012, 0.0);
 const YUNET_BOX: Limits = Limits::new(0.0065, 0.04, 0.0);
 const YUNET_MARK: Limits = Limits::new(0.032, 0.18, 0.0);
+// SAM 2.1 Base+'s (the add-on segment-sam21): its encoder in f16 against ONNX Runtime on the synthetic picture, mean
+// |Δ| 0.0003, 0.0015 and 0.0030, 99th percentile 0.0017, 0.0068 and 0.016 (2026-12-21); its decoder in
+// f32, 0.000007 and 0.000014 on the logits, 0.000002 on the scores.
+const ENCODER_WEIGHTS: u64 = 160;
+const ENCODER_SCRATCH: u64 = 1520;
+const ENCODER_HIGH0: Limits = Limits::new(0.0006, 0.0035, 0.9999);
+const ENCODER_HIGH1: Limits = Limits::new(0.003, 0.014, 0.9997);
+const ENCODER_EMBEDDING: Limits = Limits::new(0.006, 0.032, 0.9995);
+const DECODER_WEIGHTS: u64 = 25;
+const DECODER_SCRATCH: u64 = 320;
+const DECODER_LOGITS: Limits = Limits::new(0.00002, 0.00005, 0.99999);
+const DECODER_SCORES: Limits = Limits::new(0.00001, 0.00002, 0.0);
 
 /// The policy of `model`. Every model run here has one: a model without a measured precision isn't run.
 pub fn policy(model: &str) -> &'static Policy {
@@ -451,6 +556,14 @@ pub struct Ml {
     birefnet_hr: Option<models::birefnet_hr::Model>,
     #[cfg(feature = "subject-small")]
     birefnet_small: Option<models::birefnet_small::Model>,
+    #[cfg(feature = "segment-sam21")]
+    sam_encoder: Option<models::sam21::encoder::Model>,
+    #[cfg(feature = "segment-sam21")]
+    sam_decoder: Option<models::sam21::decoder::Model>,
+    /// The last picture's encoding, by its [`Picture::key`]: the encoder runs once a picture, however many prompts
+    /// follow, in one request or several.
+    #[cfg(feature = "segment-sam21")]
+    sam_features: Option<(u64, SamFeatures)>,
 }
 
 impl Ml {
@@ -532,6 +645,12 @@ impl Ml {
             birefnet_hr: None,
             #[cfg(feature = "subject-small")]
             birefnet_small: None,
+            #[cfg(feature = "segment-sam21")]
+            sam_encoder: None,
+            #[cfg(feature = "segment-sam21")]
+            sam_decoder: None,
+            #[cfg(feature = "segment-sam21")]
+            sam_features: None,
         })
     }
 
@@ -692,6 +811,10 @@ impl Ml {
             "subject-hr" => self.birefnet_hr.is_some(),
             #[cfg(feature = "subject-small")]
             "subject-small" => self.birefnet_small.is_some(),
+            #[cfg(feature = "segment-sam21")]
+            "segment-sam21-encoder" => self.sam_encoder.is_some(),
+            #[cfg(feature = "segment-sam21")]
+            "segment-sam21-decoder" => self.sam_decoder.is_some(),
             _ => false,
         }
     }
@@ -725,6 +848,15 @@ impl Ml {
         #[cfg(feature = "subject-small")]
         if keep != "subject-small" {
             self.birefnet_small = None;
+        }
+        #[cfg(feature = "segment-sam21")]
+        {
+            if keep != "segment-sam21-encoder" {
+                self.sam_encoder = None;
+            }
+            if keep != "segment-sam21-decoder" {
+                self.sam_decoder = None;
+            }
         }
         self.rest();
     }
@@ -1074,6 +1206,145 @@ impl Ml {
         ))
     }
 
+    /// The add-on `segment-sam21`: for each prompt, the mask SAM 2.1 gives it, as one channel of its own, 255 where
+    /// the model is sure it is inside, `long_edge` at most; and each mask's score, the model's own estimate of its IoU.
+    /// The picture is encoded once ([`Ml::sam_features`]); each prompt is then decoded alone, and of the three
+    /// candidates SAM gives, the one it scores best is kept. Its logits are enlarged to the picture before they become
+    /// a probability, so the edge stays as sharp as the model drew it. Only on a GPU with room for it: refused
+    /// otherwise, never moved to the CPU, where its encoder would take most of a minute a photo.
+    #[cfg(feature = "segment-sam21")]
+    pub fn segment(
+        &mut self,
+        picture: Picture,
+        prompts: &[Prompt],
+        long_edge: u32,
+    ) -> Result<Segments> {
+        ensure!(
+            !self.cpu,
+            "segmenting takes a GPU: segment-sam21 doesn't run on the CPU"
+        );
+        let (w, h) = picture.size()?;
+        let (mw, mh) = resample::fit((w, h), long_edge as usize);
+        let features = self.sam_features(picture)?;
+        self.must_have_room("segment-sam21-decoder")?;
+        let mut data = vec![0u8; mw * mh * prompts.len()];
+        let mut scores = Vec::with_capacity(prompts.len());
+        for (n, prompt) in prompts.iter().enumerate() {
+            let (points, labels) = prompt.slots()?;
+            let (logits, candidates) = self.sam_decode(&features, &points, &labels)?;
+            let best = (0..candidates.len())
+                .max_by(|a, b| candidates[*a].total_cmp(&candidates[*b]))
+                .context("no candidate")?;
+            const MASK: usize = SAM_SIZE / 4;
+            let logits = &logits[best * MASK * MASK..(best + 1) * MASK * MASK];
+            let enlarged = resample::resize(logits, (MASK, MASK), 1, (mw, mh));
+            for (i, l) in enlarged.iter().enumerate() {
+                let p = 1.0 / (1.0 + (-l).exp());
+                data[i * prompts.len() + n] = (p * 255.0).round() as u8;
+            }
+            scores.push(candidates[best]);
+        }
+        Ok(Segments {
+            planes: Planes {
+                width: mw as u32,
+                height: mh as u32,
+                channels: prompts.len() as u32,
+                data,
+                made_by: "segment-sam21",
+            },
+            scores,
+        })
+    }
+
+    /// Without the add-on `segment-sam21` there is nothing to segment with.
+    #[cfg(not(feature = "segment-sam21"))]
+    pub fn segment(&mut self, _: Picture, _: &[Prompt], _: u32) -> Result<Segments> {
+        anyhow::bail!("segmenting takes the add-on segment-sam21, which isn't built in")
+    }
+
+    /// SAM 2.1's encoding of `picture`: made once, and kept for the prompts that follow, in this request or the next.
+    #[cfg(feature = "segment-sam21")]
+    fn sam_features(&mut self, picture: Picture) -> Result<SamFeatures> {
+        let (w, h) = picture.size()?;
+        let key = picture.key();
+        if let Some((k, features)) = &self.sam_features
+            && *k == key
+        {
+            return Ok(features.clone());
+        }
+        self.must_have_room("segment-sam21-encoder")?;
+        let input = self.input(
+            "segment-sam21-encoder",
+            imagenet(&picture, (w, h), SAM_SIZE),
+            [1, 3, SAM_SIZE, SAM_SIZE],
+        );
+        let device = self.device.clone();
+        let model = self.sam_encoder_model()?;
+        let (high0, high1, embedding) =
+            profile::phase("segment-sam21-encoder: forward", &device, || {
+                let (high0, high1, embedding) = model.forward(input);
+                (read(high0), read(high1), read(embedding))
+            });
+        let features = SamFeatures {
+            embedding: embedding?,
+            high0: high0?,
+            high1: high1?,
+        };
+        self.sam_features = Some((key, features.clone()));
+        Ok(features)
+    }
+
+    /// SAM 2.1's decoder on an encoding and one prompt ([`SAM_POINTS`] points in pixels of the 1024² picture, and
+    /// their labels): its three candidates' logits at 256², one after the other, and their scores.
+    #[cfg(feature = "segment-sam21")]
+    fn sam_decode(
+        &mut self,
+        features: &SamFeatures,
+        points: &[f32],
+        labels: &[i64],
+    ) -> Result<(Vec<f32>, Vec<f32>)> {
+        const MODEL: &str = "segment-sam21-decoder";
+        ensure!(
+            points.len() == SAM_POINTS * 2 && labels.len() == SAM_POINTS,
+            "a prompt is {SAM_POINTS} points and labels"
+        );
+        let embedding = self.input(MODEL, features.embedding.clone(), [1, 256, 64, 64]);
+        let high0 = self.input(MODEL, features.high0.clone(), [1, 32, 256, 256]);
+        let high1 = self.input(MODEL, features.high1.clone(), [1, 64, 128, 128]);
+        let points = self.input(MODEL, points.to_vec(), [1, 1, SAM_POINTS, 2]);
+        let labels = Tensor::<3, Int>::from_data(
+            TensorData::new(labels.to_vec(), [1, 1, SAM_POINTS]),
+            &self.device,
+        );
+        let device = self.device.clone();
+        let model = self.sam_decoder_model()?;
+        let (logits, scores) = profile::phase("segment-sam21-decoder: forward", &device, || {
+            let (logits, scores) = model.forward(embedding, high0, high1, points, labels);
+            (read(logits), read(scores))
+        });
+        Ok((logits?, scores?))
+    }
+
+    #[cfg(feature = "segment-sam21")]
+    fn sam_encoder_model(&mut self) -> Result<&models::sam21::encoder::Model> {
+        if self.sam_encoder.is_none() {
+            self.sam_encoder = Some(
+                self.load_add_on("segment-sam21-encoder", models::sam21::encoder::Model::new)?,
+            );
+        }
+        Ok(self.sam_encoder.as_ref().expect("just loaded"))
+    }
+
+    #[cfg(feature = "segment-sam21")]
+    fn sam_decoder_model(&mut self) -> Result<&models::sam21::decoder::Model> {
+        if self.sam_decoder.is_none() {
+            self.sam_decoder = Some(
+                self.load_add_on("segment-sam21-decoder", models::sam21::decoder::Model::new)?,
+            );
+        }
+        Ok(self.sam_decoder.as_ref().expect("just loaded"))
+    }
+
     /// Loads every model and runs it once, so the kernels are compiled and tuned before anyone waits on them.
     pub fn warm(&mut self) -> Result<()> {
         // What warming buys is the GPU's tuned kernels and compiled shaders; the CPU has neither.
@@ -1103,6 +1374,18 @@ impl Ml {
             self.matte_vitmatte(&small, &half, SIZE)?;
         }
         let _ = subject;
+        // SAM 2.1 on the grey picture, a point and a box: its encoder's kernels and its decoder's. Not where the GPU
+        // has no room for it.
+        #[cfg(feature = "segment-sam21")]
+        if self.room("segment-sam21-encoder") {
+            let prompt = Prompt {
+                points: vec![[0.5, 0.5]],
+                bounds: Some([0.25, 0.25, 0.75, 0.75]),
+                ..Prompt::default()
+            };
+            self.segment(picture, &[prompt], 64)?;
+            self.sam_features = None;
+        }
         Ok(())
     }
 
@@ -1127,16 +1410,48 @@ impl Ml {
             cfg!(feature = "matte-vitmatte").then_some("matte-vitmatte"),
             cfg!(feature = "subject-hr").then_some("subject-hr"),
             cfg!(feature = "subject-small").then_some("subject-small"),
+            cfg!(feature = "segment-sam21").then_some("segment-sam21-encoder"),
+            cfg!(feature = "segment-sam21").then_some("segment-sam21-decoder"),
         ]
         .into_iter()
         .flatten()
         .collect()
     }
 
-    /// An input for the graph of `model` that is the same every time: the shape its task gives it, filled with
-    /// values from -1 to 1 that follow no pattern. Not a picture: what two runs of one graph are compared on
-    /// (`tonality-ml check`), where what is computed matters and what it means doesn't.
-    pub fn fixed_input(model: &str) -> parity::Values {
+    /// The inputs for the graph of `model` that are the same every time: the shapes its task gives them, filled
+    /// with values from -1 to 1 that follow no pattern, but for a prompt's points and labels, which are a point and a
+    /// box. Not a picture: what two runs of one graph are compared on (`tonality-ml check`), where what is computed
+    /// matters and what it means doesn't.
+    pub fn fixed_inputs(model: &str) -> Vec<parity::Values> {
+        if model == "segment-sam21-decoder" {
+            let mut inputs: Vec<parity::Values> =
+                [[1, 256, 64, 64], [1, 32, 256, 256], [1, 64, 128, 128]]
+                    .into_iter()
+                    .map(|shape| Self::unpatterned(&shape))
+                    .collect();
+            let mut points = vec![0.0; SAM_POINTS * 2];
+            let mut labels = vec![-1.0; SAM_POINTS];
+            for (n, ([x, y], label)) in [
+                ([500.0, 300.0], 1.0),
+                ([200.0, 100.0], 2.0),
+                ([800.0, 900.0], 3.0),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                points[2 * n..2 * n + 2].copy_from_slice(&[x, y]);
+                labels[n] = label;
+            }
+            inputs.push(parity::Values {
+                shape: vec![1, 1, SAM_POINTS, 2],
+                values: points,
+            });
+            inputs.push(parity::Values {
+                shape: vec![1, 1, SAM_POINTS],
+                values: labels,
+            });
+            return inputs;
+        }
         let shape: [usize; 4] = match model {
             "yunet" => [1, 3, 640, 640],
             "birefnet" => [1, 3, 1024, 1024],
@@ -1146,8 +1461,14 @@ impl Ml {
             "matte-vitmatte" => [1, 4, 1024, 1024],
             "subject-hr" => [1, 3, 2048, 2048],
             "subject-small" => [1, 3, 768, 768],
-            other => panic!("no input shape for the model {other}: add it to fixed_input"),
+            "segment-sam21-encoder" => [1, 3, SAM_SIZE, SAM_SIZE],
+            other => panic!("no input shape for the model {other}: add it to fixed_inputs"),
         };
+        vec![Self::unpatterned(&shape)]
+    }
+
+    /// Values from -1 to 1 in `shape` that follow no pattern, the same every time.
+    fn unpatterned(shape: &[usize]) -> parity::Values {
         let mut state = 0x2545_f491u32;
         let values = (0..shape.iter().product())
             .map(|_| {
@@ -1161,10 +1482,27 @@ impl Ml {
         }
     }
 
-    /// The graph of `model` on a recorded input and nothing around it (no resizing before, no decoding after), in
+    /// The graph of `model` on recorded inputs and nothing around it (no resizing before, no decoding after), in
     /// the precision the model runs in: what the parity test compares with ONNX Runtime's recorded outputs, in the
-    /// graph's order.
-    pub fn graph(&mut self, model: &str, input: &parity::Values) -> Result<Vec<Vec<f32>>> {
+    /// graph's order. Every graph takes one picture, but SAM 2.1's decoder, which takes the encoder's three outputs
+    /// and a prompt.
+    pub fn graph(&mut self, model: &str, inputs: &[parity::Values]) -> Result<Vec<Vec<f32>>> {
+        #[cfg(feature = "segment-sam21")]
+        if model == "segment-sam21-decoder" {
+            self.must_have_room("segment-sam21-decoder")?;
+            let [embedding, high0, high1, points, labels] = inputs else {
+                anyhow::bail!("{model} takes five inputs, not {}", inputs.len());
+            };
+            let features = SamFeatures {
+                embedding: embedding.values.clone(),
+                high0: high0.values.clone(),
+                high1: high1.values.clone(),
+            };
+            let (logits, scores) =
+                self.sam_decode(&features, &points.values, &labels.integers()?)?;
+            return Ok(vec![logits, scores]);
+        }
+        let input = inputs.first().context("no input")?;
         let shape: [usize; 4] = input.shape[..]
             .try_into()
             .map_err(|_| anyhow!("{model}'s input has four dimensions, not {:?}", input.shape))?;
@@ -1200,6 +1538,11 @@ impl Ml {
             "subject-hr" => vec![read(self.birefnet_hr_model()?.forward(x))?],
             #[cfg(feature = "subject-small")]
             "subject-small" => vec![read(self.birefnet_small_model()?.forward(x))?],
+            #[cfg(feature = "segment-sam21")]
+            "segment-sam21-encoder" => {
+                let (high0, high1, embedding) = self.sam_encoder_model()?.forward(x);
+                vec![read(high0)?, read(high1)?, read(embedding)?]
+            }
             _ => unreachable!("every model of `models` is run above"),
         };
         Ok(outputs)
@@ -1272,7 +1615,8 @@ impl Ml {
         feature = "depth-da3",
         feature = "matte-vitmatte",
         feature = "subject-hr",
-        feature = "subject-small"
+        feature = "subject-small",
+        feature = "segment-sam21"
     ))]
     fn load_add_on<M: ModuleSnapshot>(
         &self,

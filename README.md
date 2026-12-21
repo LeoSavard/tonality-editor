@@ -127,6 +127,7 @@ All of the following was written for this project; none of it was copied from an
 | Depth Anything V2 Small | [DepthAnything](https://github.com/DepthAnything/Depth-Anything-V2) | Apache-2.0 | Converted to Rust in `crates/ml-models/depth` |
 | Depth Anything 3 Metric-Large | [ByteDance-Seed](https://github.com/ByteDance-Seed/Depth-Anything-3) | Apache-2.0 | The add-on `depth-da3`, downloaded by the server that builds it; not distributed |
 | ViTMatte | [hustvl](https://github.com/hustvl/ViTMatte) (Hust Vision Lab) | MIT (code) | The add-on `matte-vitmatte`, downloaded by the server that builds it; not distributed |
+| SAM 2.1 | [facebookresearch](https://github.com/facebookresearch/sam2) (Meta) | Apache-2.0 | The add-on `segment-sam21`, downloaded by the server that builds it; not distributed |
 | Lens calibrations | [lensfun](https://github.com/lensfun/lensfun) | CC BY-SA 3.0 | Downloaded while running; never shipped |
 
 Tonalité also uses many libraries and programs as they are, without copying their code: among them

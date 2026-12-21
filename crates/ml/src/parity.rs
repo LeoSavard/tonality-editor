@@ -19,6 +19,24 @@ pub struct Values {
     pub values: Vec<f32>,
 }
 
+impl Values {
+    /// The values as the integers they are, for a graph's integer input: a reference records every tensor as f32
+    /// (addons/reference.py), so SAM 2.1's labels, int64 in its graph, are whole numbers stored as f32 there, and are
+    /// fed back as integers. An error where one isn't whole.
+    pub fn integers(&self) -> Result<Vec<i64>> {
+        self.values
+            .iter()
+            .map(|v| {
+                ensure!(
+                    v.fract() == 0.0 && v.is_finite(),
+                    "{v} is not a whole number"
+                );
+                Ok(*v as i64)
+            })
+            .collect()
+    }
+}
+
 /// What an export recorded for one set of inputs.
 #[derive(Debug)]
 pub struct Reference {

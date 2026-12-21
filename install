@@ -29,7 +29,8 @@ starts from the answers it remembers (tonality.install, beside the compose file)
   --modules A,B      these modules (ids from deploy/options.toml)
   --add-on A,B       build these add-ons too (folders of addons/): models no image ships, which this server
                      downloads from their publisher and builds for itself; rebuilt with the image. none: no add-ons
-  --set KEY=VALUE    answer one question ahead (the keys of tonality.install: port, gpu, photos, …); repeatable
+  --set KEY=VALUE    answer one question ahead (the keys of tonality.install: port, gpu, photos, …); repeatable.
+                     segment_size=tiny|small|base-plus|large: the SAM 2.1 the add-on segment-sam21 builds
   --print            write the files; build and start nothing
   --build            build the image even where a published one could be pulled
   --back             start the image that was installed before, with the settings it was built for
@@ -941,6 +942,11 @@ for id in "${add_ons[@]}"; do
   [[ -f "$here/addons/$id/Dockerfile" && "$id" != template ]] \
     || die "No add-on $id. The add-ons: $(for d in "$here"/addons/*/Dockerfile; do d="$(basename "$(dirname "$d")")"; [[ "$d" == template ]] || echo "$d"; done | tr '\n' ' ')"
 done
+# The size of SAM 2.1 the add-on segment-sam21 builds (its recipe's SIZE); empty for the recipe's own default.
+case "${S[segment_size]:-}" in
+  ""|tiny|small|base-plus|large) ;;
+  *) die "--set segment_size=${S[segment_size]}: one of tiny, small, base-plus or large." ;;
+esac
 
 # The build.
 features=""; target=runtime
@@ -1055,11 +1061,13 @@ if (( ${#add_ons[@]} )); then
   for id in "${add_ons[@]}"; do
     say ""
     say "Exporting the add-on $id (addons/$id): the first time, it downloads the model and converts it, which takes a while …"
-    docker build -f "$here/addons/$id/Dockerfile" --output "type=local,dest=$exports/$id" "$here" \
+    size=(); [[ "$id" == segment-sam21 && -n "${S[segment_size]:-}" ]] && size=(--build-arg "SIZE=${S[segment_size]}")
+    docker build -f "$here/addons/$id/Dockerfile" "${size[@]}" --output "type=local,dest=$exports/$id" "$here" \
       || die "The add-on $id didn't export (above). The image is installed; run ./install again to retry the add-ons."
     # Beside the graph, a recipe records ONNX Runtime's answers for it (addons/reference.py): kept with the program,
     # in addons/references/, for the parity test on this server (crates/ml/src/tests.rs, TONALITY_ML_PARITY).
-    mv "$exports/$id/$id.onnx" "$exports/$id.onnx"
+    # One graph is <id>.onnx; an add-on of several has <id>-<graph>.onnx (segment-sam21's encoder and decoder).
+    mv "$exports/$id"/*.onnx "$exports/"
     find "$exports/$id" -maxdepth 1 -type f -exec mv -t "$references" {} +
     rmdir "$exports/$id"
   done

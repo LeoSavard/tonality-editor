@@ -4,6 +4,7 @@
 //!
 //!     tonality-ml serve --models DIR --cache DIR [--idle 120] [--rest-after 3] [--gpu-share 0.8]
 //!     tonality-ml run --models DIR faces|subject|refine|parts|depth PICTURE [OUT.png]
+//!     tonality-ml run --models DIR segment PICTURE OUT.png --prompts PROMPTS.json     OUT-1.png, OUT-2.png…
 //!     tonality-ml check --models DIR --cache DIR [REFERENCES] [--model ID]...
 //!
 //! **serve** answers requests on stdin, which the worker makes one end of a Unix socket pair, so replies go back
@@ -23,12 +24,17 @@
 //! A frame is a little-endian u32 length, that many bytes of JSON, then the pixels the JSON describes.
 //!
 //!     → {"task": "faces" | "subject" | "refine" | "parts" | "depth", "width": W, "height": H, "longEdge": N}   W × H × 3 bytes, sRGB
+//!     → {"task": "segment", "width": W, "height": H, "longEdge": N, "prompts": [{"points": [[x, y]], "box": [l, t, r, b]}]}
+//!                                                                                        W × H × 3 bytes, sRGB
 //!     → {"task": "warm"}                                                                 no pixels
 //!     ← {"ok": true, "faces": [...]}                                                     no pixels
 //!     ← {"ok": true, "width": W, "height": H, "channels": C, "madeBy": "..."}             W × H × C bytes
+//!     ← {"ok": true, "width": W, "height": H, "channels": C, "madeBy": "...", "scores": [...]}   the same, for segment
 //!     ← {"ok": false, "error": "..."}                                                    no pixels
 //!
-//! `longEdge` bounds a mask's size (default 1024); masks are never larger than the picture.
+//! `longEdge` bounds a mask's size (default 1024); masks are never larger than the picture. `segment` (the add-on
+//! `segment-sam21`) answers a channel a prompt, in their order, and each one's score; positions are fractions of the
+//! picture. The picture is encoded once however many prompts there are, and again only for another picture.
 //!
 //! `madeBy` names the models that made a mask (`subject-hr`, `birefnet+matte-vitmatte`, `birefnet`,
 //! `depth-da3`, `depth`, `multiclass`): which ones answer a task depends on the room the GPU has
@@ -96,6 +102,9 @@ enum Command {
         out: Option<PathBuf>,
         #[arg(long, default_value_t = 1024)]
         long_edge: u32,
+        /// For `segment`: a JSON list of prompts, as a request's `prompts`.
+        #[arg(long)]
+        prompts: Option<PathBuf>,
     },
     /// Whether the kernels kept in the cache are what compiling them now gives: each model run both ways on one
     /// input, and the two outputs compared.
@@ -144,6 +153,8 @@ enum Task {
     Refine,
     Parts,
     Depth,
+    /// A mask for each prompt (the add-on `segment-sam21`).
+    Segment,
     Warm,
 }
 
@@ -157,6 +168,8 @@ struct Request {
     height: u32,
     #[serde(default = "default_long_edge")]
     long_edge: u32,
+    #[serde(default)]
+    prompts: Vec<tonality_ml::Prompt>,
 }
 
 fn default_long_edge() -> u32 {
@@ -179,11 +192,14 @@ struct Reply {
     channels: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     made_by: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scores: Option<Vec<f32>>,
 }
 
 enum Answer {
     Faces(Vec<Face>),
     Planes(Planes),
+    Segments(tonality_ml::Segments),
     Done,
 }
 
@@ -242,7 +258,15 @@ fn main() -> Result<()> {
                         picture,
                         out,
                         long_edge,
-                    } => run(&mut ml, task, &picture, out.as_deref(), long_edge),
+                        prompts,
+                    } => run(
+                        &mut ml,
+                        task,
+                        &picture,
+                        out.as_deref(),
+                        long_edge,
+                        prompts.as_deref(),
+                    ),
                     Command::Check {
                         references,
                         model,
@@ -302,14 +326,13 @@ fn write_outputs(
                 let reference = Reference::read(&json)?;
                 let model = Ml::models().into_iter().find(|m| *m == reference.graph);
                 if let Some(model) = model.filter(|m| wanted(m)) {
-                    let input = reference.inputs.into_iter().next().context("no input")?;
-                    inputs.push((reference.name, model, input));
+                    inputs.push((reference.name, model, reference.inputs));
                 }
             }
         }
         None => {
             for model in Ml::models().into_iter().filter(|m| wanted(m)) {
-                inputs.push((model.to_string(), model, Ml::fixed_input(model)));
+                inputs.push((model.to_string(), model, Ml::fixed_inputs(model)));
             }
         }
     }
@@ -642,6 +665,9 @@ fn answer(ml: &mut Ml, request: &Request, pixels: &[u8]) -> Result<Answer> {
         Task::Refine => Answer::Planes(ml.refine(picture, request.long_edge)?),
         Task::Parts => Answer::Planes(ml.parts(picture, request.long_edge)?),
         Task::Depth => Answer::Planes(ml.depth(picture, request.long_edge)?),
+        Task::Segment => {
+            Answer::Segments(ml.segment(picture, &request.prompts, request.long_edge)?)
+        }
         Task::Warm => {
             ml.warm()?;
             Answer::Done
@@ -724,6 +750,18 @@ fn serve(ml: &mut Ml, idle: Duration, rest_after: Option<Duration>) -> Result<()
                 },
                 p.data,
             ),
+            Ok(Ok(Answer::Segments(s))) => (
+                Reply {
+                    ok: true,
+                    width: Some(s.planes.width),
+                    height: Some(s.planes.height),
+                    channels: Some(s.planes.channels),
+                    made_by: Some(s.planes.made_by),
+                    scores: Some(s.scores),
+                    ..Reply::default()
+                },
+                s.planes.data,
+            ),
             Ok(Ok(Answer::Done)) => (
                 Reply {
                     ok: true,
@@ -795,13 +833,25 @@ fn write_frame(socket: &mut UnixStream, reply: &Reply, payload: &[u8]) -> Result
     Ok(())
 }
 
-fn run(ml: &mut Ml, task: Task, path: &Path, out: Option<&Path>, long_edge: u32) -> Result<()> {
+fn run(
+    ml: &mut Ml,
+    task: Task,
+    path: &Path,
+    out: Option<&Path>,
+    long_edge: u32,
+    prompts: Option<&Path>,
+) -> Result<()> {
     let (width, height, rgb) = decode(path)?;
+    let prompts = match prompts {
+        Some(p) => serde_json::from_slice(&std::fs::read(p)?).context("reading the prompts")?,
+        None => Vec::new(),
+    };
     let request = Request {
         task,
         width,
         height,
         long_edge,
+        prompts,
     };
     let started = std::time::Instant::now();
     let answer = answer(ml, &request, &rgb)?;
@@ -821,6 +871,28 @@ fn run(ml: &mut Ml, task: Task, path: &Path, out: Option<&Path>, long_edge: u32)
             let out = out.context("give a path for the mask")?;
             write_png(out, &planes)?;
             eprintln!("tonality-ml: made by {}", planes.made_by);
+        }
+        Answer::Segments(segments) => {
+            let out = out.context("give a path for the masks")?;
+            let planes = &segments.planes;
+            let n = planes.channels as usize;
+            for c in 0..n {
+                let one = Planes {
+                    channels: 1,
+                    data: planes.data.iter().skip(c).step_by(n).copied().collect(),
+                    ..planes.clone()
+                };
+                let stem = out.with_extension("");
+                write_png(
+                    &stem.with_file_name(format!(
+                        "{}-{}.png",
+                        stem.file_name().and_then(|f| f.to_str()).unwrap_or("mask"),
+                        c + 1
+                    )),
+                    &one,
+                )?;
+            }
+            println!("{}", serde_json::to_string(&segments.scores)?);
         }
         Answer::Done => {}
     }

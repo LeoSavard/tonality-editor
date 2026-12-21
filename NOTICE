@@ -60,5 +60,9 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
   the add-on recipes addons/subject-hr and addons/subject-small; not distributed with Tonalité. The recipes' build
   images use PyTorch (BSD-3-Clause), ONNX Runtime (MIT), onnxscript (MIT), timm (Apache-2.0), kornia (Apache-2.0)
   and einops (MIT); none of them is shipped.
+- SAM 2.1 (Segment Anything 2.1) — Meta Platforms, Inc. and affiliates (Apache-2.0, code and weights): fetched and
+  built by the add-on recipe addons/segment-sam21 on the server that asks for it; not distributed with Tonalité. Its
+  recipe's build image uses PyTorch (BSD-3-Clause), Hugging Face transformers (Apache-2.0), ONNX Runtime (MIT) and
+  onnxscript (MIT); none of them is shipped.
 - ts-rs — Aleph Alpha GmbH and contributors (MIT): generates the web app's TypeScript for the edit types.
 - Temml — Ron Kok and contributors (MIT): turns the glossary's formulas into MathML when the web app is built.
