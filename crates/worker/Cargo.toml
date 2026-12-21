@@ -25,6 +25,8 @@ video = ["dep:tonality-video", "dep:tonality-capture", "dep:tower-http", "dep:to
 video-editor = ["video", "tonality-video/timeline"]
 # Module `video-steady`: a clip's shaking measured, and its frames steadied wherever it is rendered.
 video-steady = ["video", "tonality-video/steady"]
+# Module `video-formats`: Apple Log read; HEVC written on the GPU (renders, timelines and a take's develop).
+video-formats = ["video", "tonality-video/formats"]
 
 [dependencies]
 png.workspace = true

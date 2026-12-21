@@ -20,6 +20,8 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use tonality_video::ffmpeg::Codec;
+
 use crate::App;
 
 /// The takes being developed now, by folder: a second develop of one waits for the first by being refused.
@@ -44,12 +46,14 @@ impl Size {
         }
     }
 
-    /// The film a develop at this size writes in the take.
-    pub fn file(self) -> &'static str {
-        match self {
-            Size::Full => "developed.mp4",
-            Size::Half => "developed-half.mp4",
-        }
+    /// The film a develop at this size writes in the take: `developed.mp4` in AV1, `developed.mov` in HEVC (as the
+    /// phone names its own).
+    pub fn file(self, codec: Codec) -> String {
+        let stem = match self {
+            Size::Full => "developed",
+            Size::Half => "developed-half",
+        };
+        format!("{stem}.{}", codec.extension())
     }
 }
 
@@ -146,9 +150,12 @@ pub struct DevelopBody {
     size: Size,
     #[serde(default)]
     force: bool,
+    /// `av1` (the default) or `hevc` (module `video-formats`).
+    #[serde(default)]
+    codec: Codec,
 }
 
-/// `POST /api/video/takes/develop`: `{ path, size, force }`: the take developed beside its mosaic. `202` with the
+/// `POST /api/video/takes/develop`: `{ path, size, force, codec }`: the take developed beside its mosaic. `202` with the
 /// job, whose progress is an export's (`/api/exports/{id}/events`); done, it names the film and its clip's `key`.
 pub async fn develop(State(app): State<Arc<App>>, Json(body): Json<DevelopBody>) -> Response {
     let Some(root) = videos(&app) else {
@@ -162,6 +169,7 @@ pub async fn develop(State(app): State<Arc<App>>, Json(body): Json<DevelopBody>)
         dir,
         body.size,
         body.force,
+        body.codec,
         "/api/video/renders",
     ))
 }
@@ -187,10 +195,14 @@ pub(crate) fn start(
     dir: PathBuf,
     size: Size,
     force: bool,
+    codec: Codec,
     files: &str,
 ) -> Result<super::Started, (StatusCode, String)> {
     if !dir.join("mosaic.json").is_file() {
         return Err((StatusCode::NOT_FOUND, "No take there.".into()));
+    }
+    if let Some(refused) = super::unencodable(codec) {
+        return Err(refused);
     }
     // The worker writes the film here: say so now, rather than when the encoder fails.
     if rustix::fs::access(&dir, rustix::fs::Access::WRITE_OK).is_err() {
@@ -206,7 +218,7 @@ pub(crate) fn start(
             "This take is being developed already.".into(),
         ));
     }
-    let file = size.file().to_string();
+    let file = size.file(codec);
     let job = app.jobs.start();
     job.push("queued", json!({ "file": file }));
     let body = json!({
@@ -285,9 +297,10 @@ mod tests {
         let full: Size = serde_json::from_value(json!("full")).unwrap();
         let half: Size = serde_json::from_value(json!("half")).unwrap();
         assert_eq!(
-            (full.file(), half.file()),
-            ("developed.mp4", "developed-half.mp4")
+            (full.file(Codec::Av1), half.file(Codec::Av1)),
+            ("developed.mp4".into(), "developed-half.mp4".into())
         );
+        assert_eq!(full.file(Codec::Hevc), "developed.mov");
         assert!(serde_json::from_value::<Size>(json!("quarter")).is_err());
     }
 }

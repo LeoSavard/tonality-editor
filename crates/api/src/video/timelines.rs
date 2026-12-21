@@ -17,6 +17,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 use tonality_video::edit::ClipEdit;
+use tonality_video::ffmpeg::Codec;
 use tonality_video::media::Clip;
 use tonality_video::timeline::{Timeline, is_id};
 
@@ -162,9 +163,17 @@ pub async fn delete(State(app): State<Arc<App>>, Path(id): Path<String>) -> Resp
     }
 }
 
-/// `POST /api/video/timelines/{id}/export`: the timeline exported, each clip with the person's edit of it. `202` with
-/// the job, as a clip's render; the film is `/api/video/renders/{id}/file`.
-pub async fn export(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+/// `POST /api/video/timelines/{id}/export`: `{ codec }` (or nothing, AV1), the timeline exported, each clip with the
+/// person's edit of it. `202` with the job, as a clip's render; the film is `/api/video/renders/{id}/file`.
+pub async fn export(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let codec = match super::encoding(&body) {
+        Ok(c) => c,
+        Err(refused) => return refused.into_response(),
+    };
     let Some(t) = kept(&app).await.remove(&id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -174,7 +183,7 @@ pub async fn export(State(app): State<Arc<App>>, Path(id): Path<String>) -> Resp
         let edit = super::resolved(&app, super::edit_of(&app, clip).await).await;
         edits.insert(key.clone(), edit);
     }
-    respond(start(&app, &t, &clips, &edits, "/api/video/renders"))
+    respond(start(&app, &t, &clips, &edits, codec, "/api/video/renders"))
 }
 
 pub(crate) fn respond(started: Result<Started, (StatusCode, String)>) -> Response {
@@ -184,8 +193,8 @@ pub(crate) fn respond(started: Result<Started, (StatusCode, String)>) -> Respons
     }
 }
 
-/// The film's name: the timeline's, kept to what a file name can hold anywhere.
-fn file_name(t: &Timeline) -> String {
+/// The film's name: the timeline's, kept to what a file name can hold anywhere, and the codec's extension.
+fn file_name(t: &Timeline, codec: Codec) -> String {
     let stem: String = t
         .name
         .chars()
@@ -198,7 +207,8 @@ fn file_name(t: &Timeline) -> String {
         })
         .collect();
     let stem = stem.trim().trim_start_matches(['-', '.']);
-    format!("{}.mp4", if stem.is_empty() { "timeline" } else { stem })
+    let stem = if stem.is_empty() { "timeline" } else { stem };
+    format!("{stem}.{}", codec.extension())
 }
 
 /// A timeline's export started as a job, each item's clip with `edits`' edit of it; its film is `<files>/{id}/file`.
@@ -207,8 +217,12 @@ pub(crate) fn start(
     t: &Timeline,
     clips: &BTreeMap<String, Clip>,
     edits: &BTreeMap<String, ClipEdit>,
+    codec: Codec,
     files: &str,
 ) -> Result<Started, (StatusCode, String)> {
+    if let Some(refused) = super::unencodable(codec) {
+        return Err(refused);
+    }
     if t.items.is_empty() {
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -222,22 +236,18 @@ pub(crate) fn start(
     for item in &t.items {
         let clip = &clips[&item.key];
         if !clip.colour.renderable() {
-            return Err((
-                StatusCode::UNPROCESSABLE_ENTITY,
-                format!(
-                    "{}: {} footage can't be rendered yet",
-                    clip.name,
-                    clip.colour.label()
-                ),
-            ));
+            let (status, why) = super::unrenderable(clip);
+            return Err((status, format!("{}: {why}", clip.name)));
         }
         let edit = item.edit(&edits.get(&item.key).cloned().unwrap_or_default());
         sent.push(json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit }));
     }
-    let file = file_name(t);
+    let file = file_name(t, codec);
     let job = app.jobs.start();
     job.push("queued", json!({ "file": file }));
-    let body = json!({ "jobId": job.id, "fileName": file, "timeline": t, "clips": sent });
+    let body = json!({
+        "jobId": job.id, "fileName": file, "codec": codec, "timeline": t, "clips": sent,
+    });
     let download = format!("{files}/{}/file", job.id);
     let (app2, job2, file2) = (app.clone(), job.clone(), file.clone());
     crate::person::spawn(async move {
@@ -283,10 +293,10 @@ mod tests {
     #[test]
     fn a_films_name_is_the_timelines() {
         let mut t = Timeline::create("A walk / by the river.", 1);
-        assert_eq!(file_name(&t), "A walk - by the river-.mp4");
+        assert_eq!(file_name(&t, Codec::Av1), "A walk - by the river-.mp4");
         t.name = "../..".into();
-        assert_eq!(file_name(&t), "timeline.mp4");
+        assert_eq!(file_name(&t, Codec::Av1), "timeline.mp4");
         t.name = "Été".into();
-        assert_eq!(file_name(&t), "Été.mp4");
+        assert_eq!(file_name(&t, Codec::Hevc), "Été.mov");
     }
 }

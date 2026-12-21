@@ -29,8 +29,8 @@ use tonality_color::needs::Need;
 use tonality_color::{DisplaySpace, EditParams};
 use tonality_engine::video::VideoParams;
 use tonality_video::edit::ClipEdit;
-use tonality_video::ffmpeg::{FrameReader, FrameWriter};
-use tonality_video::media::{self, Clip, Colour};
+use tonality_video::ffmpeg::{Codec, FrameReader, FrameWriter};
+use tonality_video::media::{self, Clip};
 use tonality_video::transfer;
 
 use crate::Worker;
@@ -69,6 +69,9 @@ fn poster_edge() -> u32 {
 pub struct RenderRequest {
     pub job_id: String,
     pub file_name: String,
+    /// AV1 unless asked for HEVC (module `video-formats`).
+    #[serde(default)]
+    pub codec: Codec,
     #[serde(flatten)]
     pub clip: ClipRequest,
 }
@@ -123,19 +126,12 @@ fn rec2020() -> tonality_color::camera::CameraColor {
     }
 }
 
-const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-
 /// The input pass's uniform for a clip, or why it can't be read yet.
 pub(crate) fn params_for(c: &Clip) -> Result<VideoParams> {
     let Some(code) = transfer::code(c.colour) else {
         bail!("{} footage isn't developed yet", c.colour.label());
     };
-    let to_work = if c.colour == Colour::Sdr {
-        &transfer::BT709_TO_BT2020
-    } else {
-        &IDENTITY
-    };
-    Ok(VideoParams::new(code, to_work))
+    Ok(VideoParams::new(code, &transfer::to_work(c.colour)))
 }
 
 /// What a grade needs that a video can't have, or this build lacks; empty when it renders.
@@ -151,6 +147,18 @@ pub fn missing(grade: &EditParams) -> Vec<Need> {
         }
     }
     out
+}
+
+/// A film this server can't encode: HEVC without module `video-formats` or a GPU encoder.
+pub(crate) fn refuse_codec(codec: Codec) -> Option<Response> {
+    (!codec.available()).then(|| {
+        (
+            StatusCode::CONFLICT,
+            "This server can't encode HEVC (module video-formats, and NVENC or VA-API on its GPU), so it isn't \
+             rendered.",
+        )
+            .into_response()
+    })
 }
 
 pub(crate) fn refuse(edit: &ClipEdit) -> Option<Response> {
@@ -378,7 +386,7 @@ pub fn render(
     let out = dir.join(&req.file_name);
     let tmp = dir.join(format!(".{}.tmp", req.file_name));
     let mut reader = FrameReader::open(&req.clip.path, c, edit, size)?;
-    let mut writer = FrameWriter::create(&tmp, out_size, c, &req.clip.path, edit)?;
+    let mut writer = FrameWriter::create(&tmp, out_size, c, &req.clip.path, edit, req.codec)?;
     let (num, den) = tonality_video::ffmpeg::rate(c);
     let total = (edit.length(c.duration) * f64::from(num) / f64::from(den)).max(1.0);
     while let Some(frame) = reader.read_frame()? {
@@ -632,7 +640,7 @@ pub async fn render_handler(
     State(w): State<Arc<Worker>>,
     Json(req): Json<RenderRequest>,
 ) -> Response {
-    if let Some(refused) = refuse(&req.clip.edit) {
+    if let Some(refused) = refuse(&req.clip.edit).or_else(|| refuse_codec(req.codec)) {
         return refused;
     }
     let Some(kit) = w.gpu.clone() else {
@@ -685,7 +693,8 @@ pub struct DevelopRequest {
     /// `full` (every sensel a pixel, demosaiced) or `half` (a pixel for each 2 × 2 block, the highlights
     /// reconstructed), as the phone's Develop offers them.
     pub size: String,
-    /// The film's name in the take's folder (`developed.mp4`).
+    /// The film's name in the take's folder: `developed.mp4` (AV1), or `developed.mov` (HEVC, as the phone writes,
+    /// module `video-formats`).
     pub file_name: String,
     /// Develop again over a film already there.
     #[serde(default)]
@@ -704,12 +713,38 @@ fn develop_size(name: &str) -> Option<tonality_capture::develop::Size> {
     }
 }
 
-/// The take developed into `file_name` in its folder: 10-bit HLG AV1 (SVT-AV1 at the renders' quality) with the
-/// take's sound, written under another name until it is whole.
+/// What a take's film is encoded as, by its name: `.mov` is HEVC, `.mp4` AV1.
+fn develop_codec(file_name: &str) -> Option<Codec> {
+    match file_name.rsplit_once('.')?.1 {
+        "mp4" => Some(Codec::Av1),
+        "mov" => Some(Codec::Hevc),
+        _ => None,
+    }
+}
+
+/// The take developed into `file_name` in its folder: 10-bit HLG, AV1 (SVT-AV1 at the renders' quality) or HEVC
+/// (on the GPU, as the phone's own develop writes), with the take's sound, written under another name until it is
+/// whole.
 pub fn develop(kit: &Kit, req: &DevelopRequest, tx: &Sender<Progress>) -> Result<Progress> {
     use tonality_capture::{develop::Chroma, ffmpeg, movie};
     let Some(size) = develop_size(&req.size) else {
         bail!("a take develops at full or half size, not {:?}", req.size);
+    };
+    let codec = match develop_codec(&req.file_name) {
+        Some(Codec::Av1) => ffmpeg::Codec::SvtAv1,
+        Some(Codec::Hevc) => match tonality_video::ffmpeg::hevc() {
+            Some(tonality_video::ffmpeg::Hevc::Nvenc) => ffmpeg::Codec::Nvenc,
+            Some(tonality_video::ffmpeg::Hevc::Vaapi) => ffmpeg::Codec::Vaapi {
+                device: tonality_video::ffmpeg::VAAPI_DEVICE.into(),
+            },
+            None => bail!(
+                "this server can't encode HEVC (module video-formats, and NVENC or VA-API on its GPU)"
+            ),
+        },
+        None => bail!(
+            "a take develops into an .mp4 or a .mov, not {:?}",
+            req.file_name
+        ),
     };
     let tools = ffmpeg::Tools::find(None)?;
     let out = req.take.join(&req.file_name);
@@ -717,8 +752,13 @@ pub fn develop(kit: &Kit, req: &DevelopRequest, tx: &Sender<Progress>) -> Result
     let options = movie::Options {
         size,
         chroma: Chroma::C420,
-        codec: ffmpeg::Codec::SvtAv1,
-        crf: Some(24.0),
+        // The renders' quality: SVT-AV1's CRF 24; for HEVC, a constant QP of 20.
+        crf: Some(if codec == ffmpeg::Codec::SvtAv1 {
+            24.0
+        } else {
+            20.0
+        }),
+        codec,
         out: Some(out.clone()),
         force: req.force,
         progress: Some(movie::Progress::new(move |done, total| {
@@ -772,7 +812,10 @@ pub async fn develop_handler(
     };
     let name_ok = !req.file_name.contains('/')
         && !req.file_name.starts_with('.')
-        && req.file_name.ends_with(".mp4");
+        && develop_codec(&req.file_name).is_some();
+    if let Some(refused) = develop_codec(&req.file_name).and_then(refuse_codec) {
+        return refused;
+    }
     if !name_ok || develop_size(&req.size).is_none() || !req.take.is_absolute() {
         return StatusCode::BAD_REQUEST.into_response();
     }
@@ -811,5 +854,6 @@ pub async fn develop_handler(
 pub fn capabilities() -> serde_json::Value {
     static FFMPEG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let ffmpeg = *FFMPEG.get_or_init(tonality_video::ffmpeg::available);
-    serde_json::json!({ "ffmpeg": ffmpeg })
+    // `hevc`: the GPU encoder that makes HEVC here (`nvenc`, `vaapi`), or `null` (module `video-formats`).
+    serde_json::json!({ "ffmpeg": ffmpeg, "hevc": tonality_video::ffmpeg::hevc() })
 }

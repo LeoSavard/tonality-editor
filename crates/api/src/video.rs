@@ -18,6 +18,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tonality_video::edit::ClipEdit;
+use tonality_video::ffmpeg::Codec;
 use tonality_video::library::Library;
 use tonality_video::media::{self, Clip};
 
@@ -170,11 +171,7 @@ pub async fn still(
         return StatusCode::NOT_FOUND.into_response();
     };
     if !clip.colour.renderable() {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            format!("{} footage can't be graded yet", clip.colour.label()),
-        )
-            .into_response();
+        return unrenderable(&clip).into_response();
     }
     if !body.at.is_finite() {
         return StatusCode::BAD_REQUEST.into_response();
@@ -384,15 +381,63 @@ pub(crate) struct Started {
     file: String,
 }
 
-/// `POST /api/video/clips/{key}/render`: the clip rendered through its edit into an HLG movie. Answered with the
-/// job at once; its progress is an export's (`/api/exports/{id}/events`), and the movie is
-/// `/api/video/renders/{id}/file`.
-pub async fn render(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
+/// What a film is asked to be encoded as: `{ "codec": "av1" | "hevc" }`, AV1 when the body says nothing.
+#[derive(Default, Deserialize)]
+pub(crate) struct Encoding {
+    #[serde(default)]
+    pub codec: Codec,
+}
+
+/// A body's `codec`, if it says one: an empty body is AV1.
+pub(crate) fn encoding(body: &[u8]) -> Result<Codec, (StatusCode, String)> {
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Codec::Av1);
+    }
+    serde_json::from_slice::<Encoding>(body)
+        .map(|e| e.codec)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+/// Why `clip` can't be rendered: Apple Log without module `video-formats`, or ProRes RAW, which waits for the
+/// clean-room decoder.
+pub(crate) fn unrenderable(clip: &Clip) -> (StatusCode, String) {
+    let why = match clip.colour {
+        media::Colour::AppleLog | media::Colour::AppleLog2 => {
+            format!("{} footage needs module video-formats", clip.colour.label())
+        }
+        _ => format!("{} footage can't be rendered yet", clip.colour.label()),
+    };
+    (StatusCode::UNPROCESSABLE_ENTITY, why)
+}
+
+/// Why `codec` can't be encoded here: HEVC needs module `video-formats` and an encoder on the GPU.
+pub(crate) fn unencodable(codec: Codec) -> Option<(StatusCode, String)> {
+    (!codec.available()).then(|| {
+        (
+            StatusCode::CONFLICT,
+            "This server can't encode HEVC (module video-formats, and NVENC or VA-API on its GPU)."
+                .into(),
+        )
+    })
+}
+
+/// `POST /api/video/clips/{key}/render`: `{ codec }` (or nothing, AV1), the clip rendered through its edit into an
+/// HLG movie. Answered with the job at once; its progress is an export's (`/api/exports/{id}/events`), and the movie
+/// is `/api/video/renders/{id}/file`.
+pub async fn render(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let codec = match encoding(&body) {
+        Ok(c) => c,
+        Err(refused) => return refused.into_response(),
+    };
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let edit = resolved(&app, edit_of(&app, &clip).await).await;
-    match start_render(&app, &clip, edit, "/api/video/renders") {
+    match start_render(&app, &clip, edit, codec, "/api/video/renders") {
         Ok(started) => (StatusCode::ACCEPTED, Json(started)).into_response(),
         Err(refused) => refused.into_response(),
     }
@@ -403,25 +448,27 @@ fn start_render(
     app: &Arc<App>,
     clip: &Clip,
     edit: ClipEdit,
+    codec: Codec,
     files: &str,
 ) -> Result<Started, (StatusCode, String)> {
     if !clip.colour.renderable() {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            format!("{} footage can't be rendered yet", clip.colour.label()),
-        ));
+        return Err(unrenderable(clip));
+    }
+    if let Some(refused) = unencodable(codec) {
+        return Err(refused);
     }
     let edit = edit.clamped(clip.duration);
     let stem = clip
         .name
         .rsplit_once('.')
         .map_or(clip.name.as_str(), |(s, _)| s);
-    let file = format!("{stem}-edit.mp4");
+    let file = format!("{stem}-edit.{}", codec.extension());
     let job = app.jobs.start();
     job.push("queued", json!({ "file": file }));
     let mut body = clip_body(app, clip, &edit);
     body["jobId"] = json!(job.id);
     body["fileName"] = json!(file);
+    body["codec"] = json!(codec);
     let download = format!("{files}/{}/file", job.id);
     let (app2, job2, file2) = (app.clone(), job.clone(), file.clone());
     crate::person::spawn(async move {
@@ -542,6 +589,9 @@ pub mod device {
         /// server can't render yet is refused rather than left out.
         #[serde(default)]
         edit: serde_json::Value,
+        /// `av1` (the default) or `hevc` (module `video-formats`, where the GPU encodes it).
+        #[serde(default)]
+        codec: Codec,
     }
 
     /// The parts of a phone's edit this server doesn't render, each with what would: a render without them would not
@@ -645,7 +695,7 @@ pub mod device {
         let Some(clip) = find(&app, &body.which).await else {
             return StatusCode::NOT_FOUND.into_response();
         };
-        match start_render(&app, &clip, edit, "/api/device/video/jobs") {
+        match start_render(&app, &clip, edit, body.codec, "/api/device/video/jobs") {
             Ok(started) => (StatusCode::ACCEPTED, Json(started)).into_response(),
             Err(refused) => refused.into_response(),
         }
@@ -659,11 +709,15 @@ pub mod device {
         size: super::takes::Size,
         #[serde(default)]
         force: bool,
+        /// `av1` (the default, `developed.mp4`) or `hevc` (`developed.mov`, as the phone writes; module
+        /// `video-formats`).
+        #[serde(default)]
+        codec: Codec,
     }
 
-    /// `POST /api/device/video/takes/develop`: `{ day, take, size, force }`, a take the phone sent, developed here
-    /// beside its mosaic (`developed.mp4`, or `developed-half.mp4` at half size). `202` with the job; done, the film
-    /// is the job's file, and a clip (`key`) to render.
+    /// `POST /api/device/video/takes/develop`: `{ day, take, size, force, codec }`, a take the phone sent, developed
+    /// here beside its mosaic (`developed.mp4`, or `developed-half.mp4` at half size; `.mov` in HEVC). `202` with the
+    /// job; done, the film is the job's file, and a clip (`key`) to render.
     pub async fn develop(State(app): State<Arc<App>>, Json(body): Json<DevelopBody>) -> Response {
         if app.config.devices.videos.is_none() {
             return super::takes::no_videos();
@@ -676,6 +730,7 @@ pub mod device {
             dir,
             body.size,
             body.force,
+            body.codec,
             "/api/device/video/jobs",
         ))
     }
@@ -688,6 +743,9 @@ pub mod device {
         /// Each clip's own edit, by key, in this server's form, as a render's `edit`.
         #[serde(default)]
         edits: std::collections::BTreeMap<String, serde_json::Value>,
+        /// `av1` (the default) or `hevc` (module `video-formats`, where the GPU encodes it).
+        #[serde(default)]
+        codec: Codec,
     }
 
     /// `POST /api/device/video/timelines/export`: `{ project, edits }`, the phone's timeline exported here, each clip
@@ -725,6 +783,7 @@ pub mod device {
             &body.project,
             &clips,
             &edits,
+            body.codec,
             "/api/device/video/jobs",
         ))
     }
@@ -763,11 +822,18 @@ pub mod device {
     }
 
     /// What `GET /api/device/capabilities` says of video: each piece of the phone's video work this server takes.
+    /// `formats`: module `video-formats` (Apple Log and Apple Log 2 rendered); `codecs`: what a film can be
+    /// encoded as here (`hevc` where the GPU encodes it).
     pub fn capabilities(app: &App) -> serde_json::Value {
         let _ = app;
+        let codecs: Vec<Codec> = [Codec::Av1, Codec::Hevc]
+            .into_iter()
+            .filter(|c| c.available())
+            .collect();
         json!({
             "render": true, "develop": true, "steady": cfg!(feature = "video-steady"),
-            "timelines": cfg!(feature = "video-editor"), "formats": false,
+            "timelines": cfg!(feature = "video-editor"), "formats": cfg!(feature = "video-formats"),
+            "codecs": codecs,
         })
     }
 }

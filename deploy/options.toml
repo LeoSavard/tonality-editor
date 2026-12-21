@@ -115,6 +115,14 @@ feature = "video-steady"
 requires = ["video"]
 ml = false
 
+[[option]]
+id = "video-formats"
+title = "Video formats"
+about = "Apple Log and Apple Log 2 footage graded and rendered; films in HEVC, encoded on the GPU (NVENC or VA-API), as the phone writes them. HEVC is under patent pools."
+feature = "video-formats"
+requires = ["video"]
+ml = false
+
 [[switch]]
 id = "heif"
 title = "HEIC"

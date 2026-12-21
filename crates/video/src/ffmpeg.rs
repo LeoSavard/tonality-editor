@@ -28,6 +28,151 @@ pub fn probe_program() -> PathBuf {
     }
 }
 
+/// What a film is encoded as: AV1 (SVT-AV1, on the processor) in MP4 in every video build; HEVC (on the GPU) in a
+/// QuickTime movie, as the phone writes, with module `video-formats`. Both 10-bit 4:2:0, HLG BT.2020.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Codec {
+    #[default]
+    Av1,
+    Hevc,
+}
+
+impl Codec {
+    /// The film's extension: `mp4` for AV1, `mov` for HEVC.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Codec::Av1 => "mp4",
+            Codec::Hevc => "mov",
+        }
+    }
+
+    /// The container ffmpeg is told to write.
+    pub fn muxer(self) -> &'static str {
+        match self {
+            Codec::Av1 => "mp4",
+            Codec::Hevc => "mov",
+        }
+    }
+
+    /// Whether this build and machine can write it: HEVC needs module `video-formats` and a GPU encoder (`hevc`).
+    pub fn available(self) -> bool {
+        match self {
+            Codec::Av1 => true,
+            Codec::Hevc => hevc().is_some(),
+        }
+    }
+}
+
+/// The GPU's HEVC encoder: NVIDIA's (NVENC) or VA-API's (Intel and AMD, through Mesa or Intel's driver). ffmpeg's
+/// own encoders, its LGPL build having no x265 (docs/VIDEO.md, "ffmpeg in the image").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hevc {
+    Nvenc,
+    Vaapi,
+}
+
+/// The render node VA-API encodes on.
+pub const VAAPI_DEVICE: &str = "/dev/dri/renderD128";
+
+impl Hevc {
+    /// What goes before the inputs: VA-API's device.
+    pub fn device_args(self) -> Vec<String> {
+        match self {
+            Hevc::Nvenc => Vec::new(),
+            Hevc::Vaapi => vec!["-vaapi_device".into(), VAAPI_DEVICE.into()],
+        }
+    }
+
+    /// What ends the filter chain, after a 10-bit 4:2:0 frame: the encoder's own layout (P010), uploaded for VA-API.
+    pub fn filter(self) -> &'static str {
+        match self {
+            Hevc::Nvenc => "format=p010le",
+            Hevc::Vaapi => "format=p010le,hwupload",
+        }
+    }
+
+    /// The encoder and its settings: Main 10, a constant quality about the AV1 renders' own, tagged `hvc1` as
+    /// Apple's players want.
+    pub fn codec_args(self) -> Vec<String> {
+        let a: &[&str] = match self {
+            Hevc::Nvenc => &[
+                "-c:v",
+                "hevc_nvenc",
+                "-profile:v",
+                "main10",
+                "-preset",
+                "p6",
+                "-tune",
+                "hq",
+                "-rc",
+                "vbr",
+                "-cq",
+                "20",
+                "-b:v",
+                "0",
+            ],
+            Hevc::Vaapi => &[
+                "-c:v",
+                "hevc_vaapi",
+                "-profile:v",
+                "main10",
+                "-rc_mode",
+                "CQP",
+                "-qp",
+                "22",
+            ],
+        };
+        let mut v: Vec<String> = a.iter().map(|s| s.to_string()).collect();
+        v.extend(["-tag:v".into(), "hvc1".into()]);
+        v
+    }
+
+    /// Whether it encodes here: a short film of ffmpeg's test pattern through it, as a render's frames go.
+    fn works(self) -> bool {
+        if self == Hevc::Vaapi && !Path::new(VAAPI_DEVICE).exists() {
+            return false;
+        }
+        let mut cmd = Command::new(program());
+        cmd.args(["-hide_banner", "-v", "error", "-nostdin"])
+            .args(self.device_args())
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=320x180:rate=30:duration=0.2",
+            ])
+            .args(["-vf", &format!("format=yuv420p10le,{}", self.filter())])
+            .args(self.codec_args())
+            .args(["-f", "null", "-"]);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+}
+
+/// The HEVC encoder this machine has (NVENC, else VA-API), found once by trying them; `None` without module
+/// `video-formats`, or where neither encodes (no GPU passed to the container, or its driver lacks the encoder).
+pub fn hevc() -> Option<Hevc> {
+    if !cfg!(feature = "formats") {
+        return None;
+    }
+    static FOUND: std::sync::OnceLock<Option<Hevc>> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| {
+        let found = [Hevc::Nvenc, Hevc::Vaapi].into_iter().find(|h| h.works());
+        match found {
+            Some(h) => tracing::info!("video: HEVC is encoded by {h:?}"),
+            None => tracing::warn!(
+                "video: no HEVC encoder works here (NVENC or VA-API): films are AV1 only"
+            ),
+        }
+        found
+    })
+}
+
 /// Whether ffmpeg is here and can encode AV1 (SVT-AV1): what module `video` needs to render.
 pub fn available() -> bool {
     Command::new(program())
@@ -258,8 +403,8 @@ impl FrameReader {
     }
 }
 
-/// Graded frames into a film: 10-bit AV1 (SVT-AV1), HLG BT.2020 and tagged so, in MP4, with the clip's sound from its
-/// file, cut to the same in and out, at its level (AAC), or none when muted.
+/// Graded frames into a film: 10-bit AV1 (SVT-AV1) in MP4 or HEVC (on the GPU) in a QuickTime movie, HLG BT.2020 and
+/// tagged so, with the clip's sound from its file, cut to the same in and out, at its level (AAC), or none when muted.
 pub struct FrameWriter {
     child: Child,
     input: Option<ChildStdin>,
@@ -273,8 +418,9 @@ impl FrameWriter {
         c: &Clip,
         source: &Path,
         edit: &ClipEdit,
+        codec: Codec,
     ) -> Result<Self> {
-        Self::create_with(out, size, rate(c), Some((c, source, edit)))
+        Self::create_with(out, size, rate(c), Some((c, source, edit)), codec)
     }
 
     /// Frames at `fps` into a film; with `sound`, the clip's from its file, as `create` has it; without, none.
@@ -283,13 +429,23 @@ impl FrameWriter {
         size: [u32; 2],
         fps: (u32, u32),
         sound: Option<(&Clip, &Path, &ClipEdit)>,
+        codec: Codec,
     ) -> Result<Self> {
+        let hevc = match codec {
+            Codec::Av1 => None,
+            Codec::Hevc => Some(hevc().context(
+                "this server can't encode HEVC (module video-formats, and NVENC or VA-API on its GPU)",
+            )?),
+        };
         let (num, den) = fps;
         let mut cmd = Command::new(program());
         // SVT-AV1 logs on its own, whatever ffmpeg's level: errors only.
         cmd.env("SVT_LOG", "1");
-        cmd.args(["-hide_banner", "-v", "error", "-nostdin", "-y"])
-            .args(["-f", "rawvideo", "-pix_fmt", "rgba64le"])
+        cmd.args(["-hide_banner", "-v", "error", "-nostdin", "-y"]);
+        if let Some(h) = hevc {
+            cmd.args(h.device_args());
+        }
+        cmd.args(["-f", "rawvideo", "-pix_fmt", "rgba64le"])
             .args(["-s", &format!("{}x{}", size[0], size[1])])
             .args(["-framerate", &format!("{num}/{den}")])
             .args([
@@ -318,15 +474,20 @@ impl FrameWriter {
         } else {
             cmd.args(["-map", "0:v:0", "-an"]);
         }
-        cmd.args([
-            "-vf",
+        let mut vf = String::from(
             "scale=out_color_matrix=bt2020:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int,format=yuv420p10le",
-            "-c:v",
-            "libsvtav1",
-            "-preset",
-            "6",
-            "-crf",
-            "24",
+        );
+        match hevc {
+            Some(h) => {
+                vf = format!("{vf},{}", h.filter());
+                cmd.args(["-vf", &vf]).args(h.codec_args());
+            }
+            None => {
+                cmd.args(["-vf", &vf])
+                    .args(["-c:v", "libsvtav1", "-preset", "6", "-crf", "24"]);
+            }
+        }
+        cmd.args([
             "-color_primaries",
             "bt2020",
             "-color_trc",
@@ -338,7 +499,7 @@ impl FrameWriter {
             "-movflags",
             "+faststart",
             "-f",
-            "mp4",
+            codec.muxer(),
         ])
         .arg(out);
         let mut child = cmd
@@ -445,7 +606,7 @@ pub(crate) mod tests {
         assert_eq!(size, [180, 320]);
         let mut reader = FrameReader::open(&src, &clip, &edit, size).unwrap();
         let out = dir.path().join("out.mp4");
-        let mut writer = FrameWriter::create(&out, size, &clip, &src, &edit).unwrap();
+        let mut writer = FrameWriter::create(&out, size, &clip, &src, &edit, Codec::Av1).unwrap();
         while let Some(frame) = reader.read_frame().unwrap() {
             writer.write(frame).unwrap();
         }

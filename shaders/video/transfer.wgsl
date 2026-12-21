@@ -3,7 +3,7 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The light a video frame holds (module `video`, docs/VIDEO.md): its R'G'B' to linear light, display-referred, 1 the
 // reference white (203 cd/m² for HLG and PQ, ITU-R BT.2408; the picture's own white for SDR), and back to HLG.
-// ITU-R BT.2100's HLG (OETF and OOTF, for a 1000 cd/m² display) and PQ, and BT.1886 for SDR. Mirrors
+// ITU-R BT.2100's HLG (OETF and OOTF, for a 1000 cd/m² display) and PQ, BT.1886 for SDR, and Apple Log. Mirrors
 // `tonality_video::transfer`, whose tests hold the two together.
 
 const VIDEO_REFERENCE_WHITE = 203.0;
@@ -53,11 +53,27 @@ fn pq_to_linear1(e: f32) -> f32 {
   return 10000.0 * pow(max(p - c1, 0.0) / (c2 - c3 * p), 1.0 / m1) / VIDEO_REFERENCE_WHITE;
 }
 
-// `transfer`: 1 SDR (BT.1886, a power of 2.4), 2 HLG, 3 PQ (`tonality_video::transfer::code`).
+// Apple Log (and Apple Log 2's, the same curve): the signal → scene light, 1 a white of 100 % reflectance, which is
+// taken as reference white (module `video-formats`).
+const VIDEO_LOG_R0 = -0.05641088;
+const VIDEO_LOG_RT = 0.01;
+const VIDEO_LOG_C = 47.28711236;
+const VIDEO_LOG_B = 0.00964052;
+const VIDEO_LOG_GAMMA = 0.08550479;
+const VIDEO_LOG_BETA = 0.69336945;
+
+fn apple_log_to_linear1(p: f32) -> f32 {
+  let pt = VIDEO_LOG_C * (VIDEO_LOG_RT - VIDEO_LOG_R0) * (VIDEO_LOG_RT - VIDEO_LOG_R0);
+  if (p >= pt) { return exp2((p - VIDEO_LOG_BETA) / VIDEO_LOG_GAMMA) - VIDEO_LOG_B; }
+  return sqrt(max(p, 0.0) / VIDEO_LOG_C) + VIDEO_LOG_R0;
+}
+
+// `transfer`: 1 SDR (BT.1886, a power of 2.4), 2 HLG, 3 PQ, 4 Apple Log (`tonality_video::transfer::code`).
 fn video_to_linear(rgb: vec3f, transfer: u32) -> vec3f {
   switch transfer {
     case 2u: { return hlg_to_linear(rgb); }
     case 3u: { return vec3f(pq_to_linear1(rgb.r), pq_to_linear1(rgb.g), pq_to_linear1(rgb.b)); }
+    case 4u: { return vec3f(apple_log_to_linear1(rgb.r), apple_log_to_linear1(rgb.g), apple_log_to_linear1(rgb.b)); }
     default: { return pow(max(rgb, vec3f(0.0)), vec3f(2.4)); }
   }
 }

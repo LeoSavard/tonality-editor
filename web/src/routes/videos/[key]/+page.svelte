@@ -14,7 +14,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import { applySections, readLookClipboard, type LookClipboard } from '$lib/state/look-clipboard';
 	import type { EditParams } from '$lib/types';
 	import { goto } from '$app/navigation';
-	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
+	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import { hasModule } from '$lib/modules';
 
 	const key = $derived(page.params.key ?? '');
@@ -224,13 +225,14 @@ Render with its progress, then the movie to play or download. Every change is ke
 	let job = $state<{ id: string; file: string } | null>(null);
 	let progress = $state<RenderEvent | null>(null);
 	let stopFollowing: (() => void) | undefined;
+	let codec = $state<Codec>('av1');
 	async function render() {
 		clearTimeout(saveTimer);
 		await save();
 		error = '';
 		progress = null;
 		try {
-			const started = await startRender(key);
+			const started = await startRender(key, codec);
 			job = { id: started.jobId, file: started.file };
 			stopFollowing?.();
 			stopFollowing = follow(started.jobId, (e) => (progress = e));
@@ -386,7 +388,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 
 		<section class="mt-6 rounded-card bg-panel p-4">
 			<h2 class="text-base">Render</h2>
-			<p class="mt-1 text-sm text-fg-2">An HDR movie (HLG, AV1 10-bit{clip.hasAudio && !edit.muted ? ', with its sound' : ''}), {sizeOf(clip, edit.turns)}, {colourLabel(clip.colour)} footage in.</p>
+			<p class="mt-1 text-sm text-fg-2">An HDR movie (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit{clip.hasAudio && !edit.muted ? ', with its sound' : ''}), {sizeOf(clip, edit.turns)}, {colourLabel(clip.colour)} footage in.</p>
+			<CodecChoice bind:value={codec} />
 			<Button class="mt-3" variant="primary" disabled={rendering} onclick={render}>{rendering ? 'Rendering…' : 'Render'}</Button>
 			{#if progress?.kind === 'progress' || (job && !progress)}
 				{@const overall = progress?.kind === 'progress' ? progress.overall : 0}

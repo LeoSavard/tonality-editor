@@ -310,6 +310,8 @@ pub enum Codec {
     X265,
     /// NVIDIA's hardware HEVC: fast; 4:2:0 on most cards.
     Nvenc,
+    /// VA-API's hardware HEVC (Intel and AMD) on the render node `device`: 10-bit 4:2:0.
+    Vaapi { device: String },
     /// ProRes 422 HQ or 4444 (`prores_ks`), all intra and large.
     ProRes,
     /// AV1 by SVT-AV1 (`libsvtav1`), 10-bit 4:2:0: what the server's own ffmpeg has (an LGPL build with no HEVC
@@ -405,6 +407,17 @@ impl Output {
                     None => push(&["-rc", "vbr", "-b:v", &rate, "-maxrate", &rate]),
                 }
             }
+            Codec::Vaapi { .. } => {
+                if self.chroma != Chroma::C420 {
+                    bail!("VA-API's HEVC takes 4:2:0 only: ask for --chroma 420");
+                }
+                push(&["-vf", "format=p010le,hwupload", "-c:v", "hevc_vaapi"]);
+                push(&["-profile:v", "main10", "-tag:v", "hvc1"]);
+                match self.crf {
+                    Some(crf) => push(&["-rc_mode", "CQP", "-qp", &crf.round().to_string()]),
+                    None => push(&["-rc_mode", "VBR", "-b:v", &rate, "-maxrate", &rate]),
+                }
+            }
             Codec::ProRes => {
                 let profile = match self.chroma {
                     Chroma::C420 => bail!("ProRes has no 4:2:0: ask for --chroma 422 or 444"),
@@ -450,7 +463,11 @@ impl Encoder {
         let mut cmd = Command::new(&tools.ffmpeg);
         // SVT-AV1 writes its settings to stderr unless asked for errors only.
         cmd.env("SVT_LOG", "1");
-        cmd.args(["-v", "error", "-nostdin", "-y", "-f", "rawvideo"])
+        cmd.args(["-v", "error", "-nostdin", "-y"]);
+        if let Codec::Vaapi { device } = &output.codec {
+            cmd.arg("-vaapi_device").arg(device);
+        }
+        cmd.args(["-f", "rawvideo"])
             .args(["-pix_fmt", output.chroma.pix_fmt()])
             .args([
                 "-video_size",

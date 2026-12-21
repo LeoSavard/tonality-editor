@@ -217,6 +217,16 @@ The AV1 encoder and decoder the module's FFmpeg is built with, Debian's packages
 images built with `--build-arg VIDEO=1`. Their copyright files are in `/usr/share/doc/libsvtav1enc2/` and
 `/usr/share/doc/libdav1d7/`.
 
+## NVIDIA's codec headers (nv-codec-headers) — MIT; libva — MIT; Mesa's and Intel's VA-API drivers — MIT
+
+Only in images built with `--build-arg FORMATS=1` (module `video-formats`, which the installer passes with it). The
+module's FFmpeg is built with NVIDIA's codec headers (Debian's `libffmpeg-nvenc-dev`), which load the NVIDIA driver's
+own encoder library when it runs, from the driver the container is given; and with libva (`libva2`, `libva-drm2`).
+The image holds the VA-API drivers for AMD and Intel GPUs: Mesa's (`mesa-va-drivers`) and Intel's media driver
+(`intel-media-va-driver`, its free build in Debian's main). The headers' copyright is in
+`/usr/share/doc/tonality/ffmpeg/`; the others' in `/usr/share/doc/<package>/`. HEVC is under patent pools whatever
+the encoder's licence: encoding it is that build's consequence (docs/VIDEO.md).
+
 ## MPL-2.0 crates: buildid, colored
 Used unmodified from crates.io through burn and CubeCL. MPL-2.0 applies to these crates' own files; their source
 is at https://crates.io/crates/buildid and https://crates.io/crates/colored.

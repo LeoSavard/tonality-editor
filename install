@@ -872,6 +872,8 @@ done
 build_args=(--build-arg "FEATURES=$features" --target "$target")
 # ffmpeg in the image, for module `video` only (Dockerfile, the `ffmpeg` stages).
 if [[ "${S[mode]}" == all ]] || in_list video "${S[modules]}"; then build_args+=(--build-arg VIDEO=1); fi
+# Its encoders on the GPU (NVENC, VA-API) for module `video-formats`' HEVC.
+if [[ "${S[mode]}" == all ]] || in_list video-formats "${S[modules]}"; then build_args+=(--build-arg FORMATS=1); fi
 for id in "${sw_ids[@]}"; do
   k="$(key_of "$id")"
   if [[ "${S[$k]:-0}" == 1 ]]; then build_args+=(--build-arg "${sw_arg[$id]}=${sw_on[$id]}")
