@@ -1043,8 +1043,8 @@ pub(crate) fn is_empty(t: &Timeline) -> bool {
 }
 
 /// What the worker is sent of an overlay, with its fades (`fade_in`, `fade_out`, as the phone read them: none below
-/// 0) where it has some, and a video's own speed (`speed`, kept to 0.1…16) and sound apart (`sound_apart`) where it
-/// has them (docs/VIDEO.md, "Lane clips at their speed"); as it was where it has none. A storyline item's speed,
+/// 0) where it has some, and a video's own speed (`speed`, kept to 0.1…16), sound apart (`sound_apart`) and own level
+/// (`gain_db`, `muted`: `timeline::Gain`) where it has them (docs/VIDEO.md, "Lane clips at their speed"); as it was where it has none. A storyline item's speed,
 /// fades and sound apart and a separated sound's go with the timeline itself, sent whole.
 fn with_fades(mut sent: serde_json::Value, o: &overlay::Overlay) -> serde_json::Value {
     let f = o.fades();
@@ -1059,6 +1059,14 @@ fn with_fades(mut sent: serde_json::Value, o: &overlay::Overlay) -> serde_json::
     }
     if o.sound_apart() {
         sent["sound_apart"] = json!(true);
+    }
+    // Its own level on top of its clip's, as read (`gain_db` kept to its range).
+    let g = o.gain();
+    if g.db != 0.0 {
+        sent["gain_db"] = json!(g.db);
+    }
+    if g.muted {
+        sent["muted"] = json!(true);
     }
     sent
 }
@@ -1377,6 +1385,7 @@ mod tests {
             "overlays".into(),
             json!([{ "id": "t", "kind": "title", "key": "title", "in_s": 0, "out_s": 3, "at_s": 0.5, "lane": 1,
                      "transform": { "x": -0.22, "y": 0.3 }, "opacity": 0.9, "fade_in": 0.5,
+                     "gain_db": -55, "muted": true,
                      "title": { "text": "Name\nWhat they do", "style": "lower-third", "size": 0.045, "box": true,
                                 "bold": true, "align": "leading" } }]),
         );
@@ -1397,6 +1406,11 @@ mod tests {
         assert_eq!(
             (&sent["fade_in"], sent.get("fade_out")),
             (&json!(0.5), None)
+        );
+        // Its own level too, kept to its range as read (an overlay's sound is mixed from what is sent).
+        assert_eq!(
+            (&sent["gain_db"], &sent["muted"]),
+            (&json!(-40.0), &json!(true))
         );
         assert_eq!(
             (

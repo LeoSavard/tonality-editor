@@ -1154,11 +1154,12 @@ pub fn export(
                 silent: item.sound_apart,
                 speed: item.speed(),
                 fades: item.fades(),
+                gain: item.gain(),
             }
         })
         .collect();
-    // A video overlay's sound is mixed in as a separated sound is: where it starts, at its clip's level and mute, at
-    // its speed. None where its sound is apart: that plays from the timeline's `audio`, laid there.
+    // A video overlay's sound is mixed in as a separated sound is: where it starts, at its clip's level and mute with
+    // its own on top, at its speed. None where its sound is apart: that plays from the timeline's `audio`, laid there.
     let overlay_sounds: Vec<(SeparatedSound, &Path, &Clip, &ClipEdit)> = req
         .overlays
         .iter()

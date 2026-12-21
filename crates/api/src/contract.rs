@@ -485,7 +485,8 @@ fn example(name: &str, answer: &Value, tmp: &Path, out: &mut Vec<String>) {
 }
 
 /// A timeline with every field this server writes and reads: storyline clips with a grade, a speed, fades, a
-/// transform, a sound apart and a picture; a separated sound; a video, a picture and a title over the storyline;
+/// transform, a sound apart, a level of its own (`gain_db`, `muted`) and a picture; a separated sound; a video, a
+/// picture and a title over the storyline;
 /// the phone's export settings.
 fn server_timeline() -> Value {
     let (a, b, p) = ("a".repeat(40), "b".repeat(40), "c".repeat(40));
@@ -497,13 +498,14 @@ fn server_timeline() -> Value {
             { "id": "i1", "key": a, "in_s": 0.5, "out_s": 4.0, "speed": 2.0, "fade_in": 0.5,
               "grade": { "processVersion": 12, "exposure": { "ev": 0.5 } },
               "transform": { "x": 0.1, "y": -0.05, "scale": 1.2, "rotation": 3.0 } },
-            { "id": "i2", "key": b, "in_s": 0.0, "out_s": 3.0, "fade_out": 1.0, "sound_apart": true },
+            { "id": "i2", "key": b, "in_s": 0.0, "out_s": 3.0, "fade_out": 1.0, "sound_apart": true, "gain_db": -6.0 },
             { "id": "i3", "kind": "picture", "key": p, "in_s": 0.0, "out_s": 2.0 }
         ],
-        "audio": [ { "id": "s1", "key": b, "in_s": 0.0, "out_s": 3.0, "at_s": 1.75 } ],
+        "audio": [ { "id": "s1", "key": b, "in_s": 0.0, "out_s": 3.0, "at_s": 1.75, "gain_db": -6.0, "muted": true } ],
         "overlays": [
             { "id": "o1", "kind": "video", "key": a, "in_s": 1.0, "out_s": 2.5, "at_s": 0.5, "lane": 1,
-              "speed": 0.5, "opacity": 0.8, "fade_in": 0.25, "transform": { "x": 0.3, "y": 0.2, "scale": 0.4 } },
+              "speed": 0.5, "opacity": 0.8, "fade_in": 0.25, "gain_db": 3.5,
+              "transform": { "x": 0.3, "y": 0.2, "scale": 0.4 } },
             { "id": "o2", "kind": "picture", "key": p, "in_s": 0.0, "out_s": 2.0, "at_s": 1.0, "lane": -1 },
             { "id": "o3", "kind": "title", "key": "title", "in_s": 0.0, "out_s": 2.0, "at_s": 0.0, "lane": 2,
               "title": { "text": "Everything", "style": "lower-third", "size": 0.07, "colour": "#ffe08a",
