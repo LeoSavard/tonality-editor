@@ -24,6 +24,10 @@ What the server and the phone send each other, as files both sides' tests read (
     through a stock, the correction off; through a colour stock. Written by `what_an_edit_needs_to_render_is_its_example`
     from the fixture (LibRaw and ExifTool read it, lensfun's lines for that lens in the test correct it), and skipped,
     saying so, without the fixture or ExifTool.
+  - `device-render-proraw.json`: the same route for an iPhone 17 Pro's ProRAW (`library/golden/IMG_3129.dng` in
+    `dev/release/fixtures.tsv`), a new edit: `cameraToneMap` `true`, the file's own tone map on. Written by
+    `a_proraws_tone_map_is_its_example`, which also checks an edit from before process version 13 reads `false` and
+    one turned on reads `true`; skipped, saying so, without the fixture.
   - `device-mosaic.json`: `GET /api/device/library/assets/{key}/mosaic` (docs/DEVICES.md, "A photo's original and its
     mosaic") for the same NIKON D5's NEF: what LibRaw unpacked, described. Written by `the_mosaic_description_is_its_example`
     from the fixture, skipped, saying so, without it. The samples' deflated size and `ETag` are `"<varies>"`: a newer

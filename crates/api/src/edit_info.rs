@@ -10,7 +10,8 @@
 //!
 //! - `GET …/assets/{key}/meta`: the worker's metadata, with `render` naming the route below.
 //! - `GET …/assets/{key}/render`: `{ assetKey, etag, needs, lens, lensProfile, cameraProfile, filmStock, lut,
-//!   monochromeStock }`, each `null` where the edit doesn't use it (`lensProfile`: where the photo has none).
+//!   monochromeStock, cameraToneMap }`, each `null` where the edit doesn't use it (`lensProfile`: where the photo
+//!   has none; `cameraToneMap`: where the file carries no tone map of its own).
 //! - `GET …/assets/{key}/camera-profile`: the camera profile the photo's file carries, as the server renders it.
 
 use std::sync::Arc;
@@ -163,6 +164,9 @@ pub(crate) fn describe(key: &str, own: &str, info: &RawInfo, edit: &EditParams) 
             "file": format!("{AT}/luts/{}/file", l.id),
         })
     });
+    // The tone map a ProRAW carries is part of its decode, so of the proxy: `false` is the proxy asked for with
+    // `camera_tone_map=false`.
+    let camera_tone_map = (info.camera_tone_map && !developed).then(|| edit.camera_tone_map());
     json!({
         "assetKey": key,
         "etag": tonality_xmp::etag_of(edit),
@@ -173,6 +177,7 @@ pub(crate) fn describe(key: &str, own: &str, info: &RawInfo, edit: &EditParams) 
         "filmStock": film_stock,
         "lut": lut,
         "monochromeStock": mono_stock,
+        "cameraToneMap": camera_tone_map,
     })
 }
 
@@ -297,6 +302,7 @@ mod tests {
         assert!(d["filmStock"].is_null(), "black and white takes its place");
         assert_eq!(d["monochromeStock"]["id"], "pan-stock");
         assert!(d["lut"].is_null());
+        assert!(d["cameraToneMap"].is_null(), "the file carries no tone map");
         let without = edit(json!({ "monochrome": { "film": "panchromatic", "filter": "none" } }));
         let d = describe("k", "k", &dng("raw"), &without);
         assert!(d["lens"].is_null() && d["cameraProfile"].is_null());
@@ -315,5 +321,22 @@ mod tests {
             d["lut"]["file"],
             "/api/device/library/luts/0123456789abcdef/file"
         );
+    }
+
+    /// A ProRAW's own tone map: on for a new edit, off for one saved before process version 13, as the edit says once
+    /// it says; nothing in `needs`, which names modules and files, and the tone map is the core's.
+    #[test]
+    fn a_proraws_tone_map_follows_the_edit() {
+        let mut info = dng("raw");
+        info.camera_tone_map = true;
+        let d = describe("k", "k", &info, &EditParams::default());
+        assert_eq!(d["cameraToneMap"], true);
+        assert!(d["needs"].as_array().unwrap().is_empty());
+        let before = edit(json!({ "processVersion": 12 }));
+        assert_eq!(describe("k", "k", &info, &before)["cameraToneMap"], false);
+        let on = edit(json!({ "processVersion": 12, "cameraToneMap": true }));
+        assert_eq!(describe("k", "k", &info, &on)["cameraToneMap"], true);
+        let off = edit(json!({ "cameraToneMap": false }));
+        assert_eq!(describe("k", "k", &info, &off)["cameraToneMap"], false);
     }
 }

@@ -762,6 +762,81 @@ async fn what_an_edit_needs_to_render_is_its_example() {
     assert!(out.is_empty(), "{}", out.join("\n"));
 }
 
+/// An iPhone's ProRAW, which carries its own tone map (`ProfileGainTableMap`), as the golden renders' photo of trees.
+const PRORAW: &str = "library/audit34/07/IMG_3129.dng";
+
+/// A ProRAW's own tone map, as `contract/server/device-render-proraw.json` keeps it: the meta says the file carries
+/// one (`info.cameraToneMap`), and `…/render` says whether the edit has it on (`cameraToneMap`): on for a new edit,
+/// off for one saved before process version 13, as the edit says once it says. Nothing in `needs`: the tone map is
+/// the core's. Skipped, saying so, without the fixture.
+#[tokio::test]
+async fn a_proraws_tone_map_is_its_example() {
+    let root = std::env::var_os("TONALITY_FIXTURES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/cache"));
+    let fixture = root.join(PRORAW);
+    if !fixture.is_file() {
+        return eprintln!("skipped: no {} among the fixtures", fixture.display());
+    }
+    let info =
+        tonality_raw::linear_dng::info(&fixture, &tonality_raw::decoded::exif(&fixture)).unwrap();
+    assert!(
+        info.camera_tone_map,
+        "an iPhone's ProRAW carries a tone map"
+    );
+    let key = tonality_xmp::sha1_file(&fixture).unwrap();
+    let s = server_with(Some(worker_of(key.clone(), info).await)).await;
+    let tmp = s.tmp.path().to_path_buf();
+    std::fs::copy(&fixture, tmp.join("photos/2026/IMG_3129.dng")).unwrap();
+    let at = "/api/device/library";
+    let (status, opened) = s
+        .call(
+            "POST",
+            &format!("{at}/folders/0/open"),
+            Some(json!({ "path": "2026/IMG_3129.dng" })),
+            true,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let (_, meta) = s
+        .call("GET", &format!("{at}/assets/{key}/meta"), None, true)
+        .await;
+    assert_eq!(meta["info"]["cameraToneMap"], true, "{meta}");
+    let render = format!("{at}/assets/{key}/render");
+    let mut out = Vec::new();
+    let new = serde_json::to_value(tonality_color::EditParams::default()).unwrap();
+    let mut before = new.clone();
+    before["processVersion"] = json!(tonality_color::params::CAMERA_TONE_MAP_VERSION - 1);
+    let mut turned_on = before.clone();
+    turned_on["cameraToneMap"] = json!(true);
+    for (name, edit, on) in [
+        (Some("device-render-proraw"), new, true),
+        (None, before, false),
+        (None, turned_on, true),
+    ] {
+        let (_, state) = s
+            .call("GET", &format!("{at}/assets/{key}/edit"), None, true)
+            .await;
+        let (status, saved) = s
+            .call(
+                "PUT",
+                &format!("{at}/assets/{key}/edit"),
+                Some(json!({ "edit": edit, "base": state["head"] })),
+                true,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let (status, got) = s.call("GET", &render, None, true).await;
+        assert_eq!(status, StatusCode::OK, "{got}");
+        assert_eq!(got["cameraToneMap"], json!(on), "{edit}");
+        assert_eq!(got["needs"], json!([]));
+        if let Some(name) = name {
+            example(name, &got, &tmp, &mut out);
+        }
+    }
+    assert!(out.is_empty(), "{}", out.join("\n"));
+}
+
 // ---------- what LibRaw unpacked (docs/DEVICES.md, "A photo's original and its mosaic")
 
 /// The mosaic's description as `contract/server/device-mosaic.json` keeps it: the D5's NEF above, unpacked by LibRaw

@@ -118,4 +118,9 @@ lut?: LookLut,
  * The photo is a film negative to invert (DESIGN.md §7, "Negatives"). Absent, and left out of the serialized
  * edit, is a positive.
  */
-negative?: Negative, };
+negative?: Negative, 
+/**
+ * The tone map the photo's file carries (Apple's ProRAW), on or off. Absent, and left out of the serialized
+ * edit, is what the edit's process version says (`camera_tone_map`). Nothing for a file without one.
+ */
+cameraToneMap?: boolean, };

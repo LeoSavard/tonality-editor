@@ -19,6 +19,8 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
 - colour-science — Colour Developers (BSD-3-Clause): the CIE 1931 colour-matching functions, D65 and CIE
   daylight tables used for black and white, taken from its data; the CIE standard data itself is the CIE's.
 - Jakob and Hanika's spectral upsampling (2019) — implemented from the paper.
+- The Digital Negative (DNG) Specification 1.6.0.0 — Adobe: a ProRAW's own tone map (`ProfileGainTableMap`),
+  implemented from the specification's text (crates/raw/src/gain_table_map.rs).
 - Adobe XMP Toolkit — Adobe (BSD-3-Clause), via xmp_toolkit (MIT OR Apache-2.0).
 - ExifTool — Phil Harvey (Perl licence: Artistic or GPL), run as a separate program.
 - lensfun database — the lensfun contributors (CC BY-SA 3.0): lens calibrations downloaded at run time for

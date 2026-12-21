@@ -55,7 +55,7 @@ grant, behind the token as everything under the prefix.
 | GET | `/api/device/library/assets/{key}/mosaic`, `…/mosaic/data` | none: what LibRaw unpacked of the photo, described, and its samples, for the phone's own ingest (below); `422` with a sentence where there is none |
 | GET | `/api/device/library/luts`, `…/luts/{id}/file` | `/api/luts`, `/api/luts/{id}/file` (module `luts`): the install's LUTs; one's `.cube` exactly as it was uploaded |
 | GET | `/api/device/library/stocks`, `…/stocks/{id}`, `…/stocks/{id}/file`, `…/stocks/{id}/profile` | `/api/stocks`, `/api/stocks/{id}`, `…/file`, `…/profile` (module `film`): the install's stocks; one as the browser renders it (`model` for black and white, `slide` for colour); its file as it was imported; a colour stock's profile (binary, `SlideProfile::to_bytes`) |
-| GET | `/api/device/library/assets/{key}/proxy?long_edge=` | `/api/assets/{key}/proxy`: RGBA16F, compressed as `Accept-Encoding` asks (br, gzip; zstd only when asked) |
+| GET | `/api/device/library/assets/{key}/proxy?long_edge=[&camera_tone_map=false]` | `/api/assets/{key}/proxy`: RGBA16F, compressed as `Accept-Encoding` asks (br, gzip; zstd only when asked). With the tone map a ProRAW carries; `camera_tone_map=false` without it, for an edit that has it off (`…/render`'s `cameraToneMap`) |
 | GET | `/api/device/library/assets/{key}/thumb` | `/api/assets/{key}/thumb` |
 | GET, PUT | `/api/device/library/assets/{key}/edit` | `/api/assets/{key}/edit` |
 | GET | `/api/device/library/assets/{key}/history` | `/api/assets/{key}/history` |
@@ -89,7 +89,9 @@ learns the route from the server it talks to. It describes what the server rende
 Each item is `null` where the edit doesn't use it. Example: `contract/server/device-render.json` (a NIKON D5's NEF with
 the AF-S Nikkor 85mm f/1.8G at f/2.8, its edit correcting the lens and taking a LUT); `device-render-monochrome.json`
 (black and white through a stock, the lens correction off); `device-render-film.json` (a colour stock, distortion at
-half strength). Written by the api's test `contract::what_an_edit_needs_to_render_is_its_example` (contract/README.md).
+half strength); `device-render-proraw.json` (an iPhone 17 Pro's ProRAW, a new edit: `cameraToneMap` true). Written by
+the api's tests `contract::what_an_edit_needs_to_render_is_its_example` and `contract::a_proraws_tone_map_is_its_example`
+(contract/README.md).
 
 | Field | What |
 |---|---|
@@ -101,6 +103,7 @@ half strength). Written by the api's test `contract::what_an_edit_needs_to_rende
 | `filmStock` | `{ id, route, file, profile }` for the colour stock `film.stock` names (`null` under black and white and for a developed file, which take its place): `route` is `…/stocks/{id}` (its `slide`, the model the packer takes), `profile` its profile, `file` its file |
 | `lut` | `{ id, name, amount, space, file }` for the edit's LUT; `file` is `…/luts/{id}/file`, the `.cube` as uploaded |
 | `monochromeStock` | `{ id, route, file }` for the stock `monochrome.film` names (`null` for a built-in film class) |
+| `cameraToneMap` | Where the photo's file carries its own tone map (Apple's ProRAW, `ProfileGainTableMap`; the meta's `info.cameraToneMap`): `true` when the edit has it on, `false` when off, as `EditParams::camera_tone_map` resolves it (the edit's `cameraToneMap`, else on from process version 13 and off for an edit saved before). The map is part of the decode, so of the proxy: `false` means the proxy asked for with `camera_tone_map=false`. `null` for every other file. Never in `needs`: it is the core's (DESIGN.md §5, "The camera's own tone map") |
 
 `lens` and `lensProfile` (`tonality_color::lens_opcodes`) are the server's lens pass after the edit's strengths, as
 the DNG 1.4 specification's opcodes:

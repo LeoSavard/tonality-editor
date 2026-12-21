@@ -13,6 +13,7 @@ pub mod af;
 pub mod decoded;
 pub mod dng_write;
 pub mod formats;
+pub mod gain_table_map;
 pub mod gainmap;
 pub mod intent;
 pub mod lens;
@@ -95,6 +96,10 @@ pub struct RawInfo {
     /// opcodes). `None` for every other file, and for a DNG whose crop is the whole area.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<Crop>,
+    /// The file carries its own local tone map (`ProfileGainTableMap`: Apple's ProRAW), which an edit turns on or
+    /// off (`EditParams::camera_tone_map`). False, and left out, for every other file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub camera_tone_map: bool,
 }
 
 /// A DNG's `DefaultCrop`: the rectangle of the visible sensor area that is the picture, before orientation. The
@@ -382,6 +387,7 @@ impl RawFile {
             source_kind: SourceKind::Raw,
             source_space: None,
             crop,
+            camera_tone_map: false,
         }
     }
 
