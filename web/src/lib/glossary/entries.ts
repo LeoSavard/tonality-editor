@@ -667,7 +667,8 @@ export const ENTRIES: Entry[] = [
 		term: 'Masks',
 		short: 'Adjustments for part of the photo: a brush, a gradient, a colour range or a mask the models made.',
 		body: [
-			'Each mask weights its layer at every pixel, 0 to 1, and the layers add up on top of the global edit: white balance and exposure, the tone map’s settings, colour, the layer’s own curve, contrast and saturation, each blended toward the layer’s by its weight. No masks is exactly the global edit.'
+			'Each mask weights its layer at every pixel, 0 to 1, and the layers add up on top of the global edit: white balance and exposure, the tone map’s settings, colour, the layer’s own curve, contrast and saturation, each blended toward the layer’s by its weight. No masks is exactly the global edit.',
+			'Where the server has the add-on segment-sam21, each person in the photo has a mask of their own: Person 1, Person 2…, the largest first. Each is found by their face, or as part of the subject where the face isn’t in view, and where two people overlap each pixel goes to the one the model is surer of.'
 		],
 		formulas: [{ tex: 'p_{\\text{pixel}} = p_{\\text{global}} + \\sum_i m_i(x)\\,\\Delta p_i', says: 'For each setting p, the layers’ changes Δp_i weighted by their masks m_i at the pixel x.' }],
 		code: [{ file: 'shaders/develop/masks.wgsl', symbol: 'Mask layers' }],
@@ -679,7 +680,7 @@ export const ENTRIES: Entry[] = [
 		short: 'Each ML-assisted mask names the model that made it; which one runs depends on the room on the server’s GPU.',
 		body: [
 			'The subject: BiRefNet HR-matting at 2048 × 2048 where it is installed and the GPU has about 7 GB free; otherwise BiRefNet lite at 1024 × 1024, in full precision. When the GPU hasn’t room even for that, the server’s processor makes the same mask at the same size, more slowly: never a smaller model. Refine edges then redraws BiRefNet lite’s edge with ViTMatte, which reads the photo in a band around it (hair, fur, soft outlines); BiRefNet HR-matting draws that edge itself, so its masks aren’t refined.',
-			'Depth: Depth Anything 3 Metric-Large where it is installed and fits, else Depth Anything V2 Small. Skin, hair and clothes: MediaPipe multi-class segmentation. Faces: YuNet. The models leave the GPU two minutes after the last request, and give most of its memory back three seconds after each.'
+			'Depth: Depth Anything 3 Metric-Large where it is installed and fits, else Depth Anything V2 Small. Skin, hair and clothes: MediaPipe multi-class segmentation. Faces: YuNet. Each person (Person 1, Person 2…): SAM 2.1, prompted with a point on the face and a box around the person in the subject mask. The models leave the GPU two minutes after the last request, and give most of its memory back three seconds after each.'
 		],
 		code: [
 			{ file: 'crates/ml/src/lib.rs', symbol: 'pub fn subject' },

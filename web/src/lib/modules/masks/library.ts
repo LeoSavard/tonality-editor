@@ -13,6 +13,8 @@ export type Face = {
 	bounds: [number, number, number, number];
 	/** The subject's right eye, left eye, nose tip, right and left mouth corners. */
 	landmarks: [number, number][];
+	/** The mask of the person this face is (`person-1`…), where the server made one (the add-on `segment-sam21`). */
+	person?: string;
 };
 
 /** `airlight`: the light haze tends to, camera RGB (the farthest part of the photo's colour), for haze by distance.

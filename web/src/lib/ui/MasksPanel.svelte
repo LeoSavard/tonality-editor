@@ -7,7 +7,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
 	import type { Band, MaskAdjustment, MaskEdge, MixerBand } from '$lib/types';
-	import { BRUSH, COLOR, GRADIENT, MASK_LABELS, type BrushMode, type BrushSettings } from '$lib/masks';
+	import { BRUSH, COLOR, GRADIENT, MASK_LABELS, maskLabel, type BrushMode, type BrushSettings } from '$lib/masks';
 	import type { Gradient } from '$lib/types';
 	import { curvePointOffset, isIdentityCurve, withCurvePoint } from '$lib/state/edit-view';
 	import Slider from '$lib/ui/Slider.svelte';
@@ -69,7 +69,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	/** "Brush", "Not brush", and a number after the first when a kind is used twice. */
 	function label(i: number): string {
 		const m = masks[i];
-		const base = m.mask === GRADIENT && m.gradient ? (m.gradient.kind === 'linear' ? 'Linear gradient' : 'Radial gradient') : (MASK_LABELS[m.mask] ?? m.mask);
+		const base = m.mask === GRADIENT && m.gradient ? (m.gradient.kind === 'linear' ? 'Linear gradient' : 'Radial gradient') : maskLabel(m.mask);
 		const same = masks.slice(0, i).filter((o) => o.mask === m.mask).length;
 		return `${m.invert ? 'Not ' : ''}${base}${same ? ` ${same + 1}` : ''}`;
 	}
@@ -122,7 +122,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			{#each models as name (name)}
 				{@const wait = waiting.includes(name)}
 				<button type="button" {disabled} aria-busy={wait} class="inline-flex min-h-control min-w-control items-center justify-center gap-1 rounded-control px-2.5 py-1 text-fg disabled:opacity-40 {wait ? 'border border-pick bg-pick-ground' : 'bg-raised'}" onclick={() => (onmodel ?? onadd)(name)}>
-					{MASK_LABELS[name] ?? name}{#if wait}<span class="text-fg-2 tabular-nums motion-safe:animate-pulse">· {waited} s</span>{/if}
+					{maskLabel(name)}{#if wait}<span class="text-fg-2 tabular-nums motion-safe:animate-pulse">· {waited} s</span>{/if}
 				</button>
 			{/each}
 		</div>

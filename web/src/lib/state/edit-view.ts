@@ -5,7 +5,7 @@
 // The sliders and the history both read through here, so "Whites −12" in the history is the number the
 // Whites slider showed.
 import type { EditParams, Geometry, MaskAdjustment, MixerBand } from '$lib/types';
-import { MASK_LABELS } from '$lib/masks';
+import { maskLabel } from '$lib/masks';
 import { clean, decimals, signed } from '$lib/ui/format';
 
 /**
@@ -226,7 +226,7 @@ const layerMixer = (m: MaskAdjustment) => JSON.stringify(m.mixer ?? null);
 /** "Subject exposure +0.50 EV", "Skin mask added": a mask adjustment is named by what its mask covers. */
 function describeMasks(from: MaskAdjustment[], to: MaskAdjustment[]): string[] {
 	const out: string[] = [];
-	const name = (m: MaskAdjustment) => `${m.invert ? 'not ' : ''}${(MASK_LABELS[m.mask] ?? m.mask).toLowerCase()}`;
+	const name = (m: MaskAdjustment) => `${m.invert ? 'not ' : ''}${maskLabel(m.mask).toLowerCase()}`;
 	const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 	to.forEach((m, i) => {
 		const was = from[i];

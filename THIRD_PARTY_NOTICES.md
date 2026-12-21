@@ -239,6 +239,12 @@ models they fetch:
   doesn't fit) — MIT. Copyright Peng Zheng and contributors. Weights and code
   https://huggingface.co/ZhengPeng7/BiRefNet_lite (revision `aa62cd8`), exported to ONNX in the recipe. Paper for
   both: Zheng et al., "Bilateral Reference for High-Resolution Dichotomous Image Segmentation", CAAI AIR, 2024.
+- **SAM 2.1** (add-on `segment-sam21`: a mask for each person) — code and weights Apache-2.0. Copyright (c) Meta
+  Platforms, Inc. and affiliates. Source: https://github.com/facebookresearch/sam2; weights
+  https://huggingface.co/facebook/sam2.1-hiera-base-plus (revision `b732075`), and, chosen in the recipe,
+  `sam2.1-hiera-tiny` (`de431c4`), `sam2.1-hiera-small` (`ee5bba1`) and `sam2.1-hiera-large` (`665f8e2`), loaded
+  and exported through Hugging Face transformers (Apache-2.0). Paper: Ravi et al., "SAM 2: Segment Anything in
+  Images and Videos", arXiv 2408.00714, 2024.
 - The recipes' build images (not shipped) use PyTorch (BSD-3-Clause), ONNX Runtime (MIT), onnxscript (MIT), timm
   (Apache-2.0), kornia (Apache-2.0) and einops (MIT).
 

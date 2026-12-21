@@ -172,7 +172,7 @@ fn parity_with_onnx_runtime() {
                 }
                 let limits = policy(&reference.graph).limits;
                 let outputs = ml
-                    .graph(&reference.graph, &reference.inputs[0])
+                    .graph(&reference.graph, &reference.inputs)
                     .unwrap_or_else(|e| panic!("{}: {e:#}", reference.name));
                 assert_eq!(
                     (outputs.len(), limits.len()),
@@ -233,27 +233,76 @@ fn every_model_has_a_policy() {
     }
 }
 
-/// The input the check runs a model on: there for every model, the same each time, and of its shape.
+/// The inputs the check runs a model on: there for every model, the same each time, and of their shapes. A
+/// prompt's points and labels apart, values from -1 to 1.
 #[test]
-fn every_model_has_a_fixed_input() {
+fn every_model_has_fixed_inputs() {
     for model in Ml::models() {
-        let input = Ml::fixed_input(model);
-        assert_eq!(input.shape.len(), 4, "{model}");
-        assert_eq!(
-            input.values.len(),
-            input.shape.iter().product::<usize>(),
-            "{model}"
-        );
-        assert_eq!(input.values, Ml::fixed_input(model).values, "{model}");
-        let (least, most) = input
-            .values
-            .iter()
-            .fold((f32::MAX, f32::MIN), |(l, m), v| (l.min(*v), m.max(*v)));
-        assert!(
-            (-1.0..-0.99).contains(&least) && (0.99..1.0).contains(&most),
-            "{model}: {least} to {most}"
-        );
+        let inputs = Ml::fixed_inputs(model);
+        assert!(!inputs.is_empty(), "{model}");
+        for (n, input) in inputs.iter().enumerate() {
+            assert_eq!(
+                input.values.len(),
+                input.shape.iter().product::<usize>(),
+                "{model} input {n}"
+            );
+            assert_eq!(input.values, Ml::fixed_inputs(model)[n].values, "{model}");
+            if input.shape.len() != 4 || input.shape[1] == 1 {
+                continue; // a prompt
+            }
+            let (least, most) = input
+                .values
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(l, m), v| (l.min(*v), m.max(*v)));
+            assert!(
+                (-1.0..-0.99).contains(&least) && (0.99..1.0).contains(&most),
+                "{model}: {least} to {most}"
+            );
+        }
     }
+}
+
+/// A prompt as SAM 2.1's decoder takes it: points inside, then outside, then the box's corners, in pixels of the
+/// 1024² picture, the slots left over empty; one with too many points, or none, refused.
+#[test]
+fn a_prompt_fills_the_decoder_s_slots() {
+    let prompt = Prompt {
+        points: vec![[0.5, 0.25]],
+        outside: vec![[0.0, 1.0]],
+        bounds: Some([0.25, 0.125, 0.75, 1.5]),
+    };
+    let (points, labels) = prompt.slots().unwrap();
+    assert_eq!(labels, [1, 0, 2, 3, -1, -1, -1, -1]);
+    assert_eq!(
+        &points[..8],
+        &[512.0, 256.0, 0.0, 1024.0, 256.0, 128.0, 768.0, 1024.0]
+    );
+    assert!(points[8..].iter().all(|p| *p == 0.0));
+    let crowded = Prompt {
+        points: vec![[0.5, 0.5]; 7],
+        bounds: Some([0.0, 0.0, 1.0, 1.0]),
+        ..Prompt::default()
+    };
+    assert!(crowded.slots().is_err());
+    assert!(Prompt::default().slots().is_err());
+    let json: Prompt =
+        serde_json::from_str(r#"{"points": [[0.5, 0.5]], "box": [0, 0, 1, 1]}"#).unwrap();
+    assert_eq!(json.bounds, Some([0.0, 0.0, 1.0, 1.0]));
+}
+
+/// SAM 2.1's labels, recorded as f32, read back as integers; one that isn't whole refused.
+#[test]
+fn integer_inputs_come_back_as_integers() {
+    let labels = parity::Values {
+        shape: vec![1, 1, 4],
+        values: vec![1.0, 2.0, 3.0, -1.0],
+    };
+    assert_eq!(labels.integers().unwrap(), [1, 2, 3, -1]);
+    let off = parity::Values {
+        shape: vec![1],
+        values: vec![0.5],
+    };
+    assert!(off.integers().is_err());
 }
 
 /// Two runs that ought to agree: to the bit, within the model's limits, or not.
@@ -323,7 +372,7 @@ fn needs_the_gpu_memory_its_policy_says() {
                 for most in &mut taken {
                     ml.unload("");
                     *most = most_taken_while(total, || {
-                        ml.graph(model, &reference.inputs[0])
+                        ml.graph(model, &reference.inputs)
                             .unwrap_or_else(|e| panic!("{model}: {e:#}"));
                     });
                     held = ml.held().0;

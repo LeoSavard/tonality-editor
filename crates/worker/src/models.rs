@@ -118,6 +118,14 @@ pub const ADD_ONS: &[AddOn] = &[
         ),
         cost: "0.4 GB download; about 2 s a photo on a recent GPU (run in full precision)",
     },
+    AddOn {
+        id: "segment-sam21",
+        name: "SAM 2.1",
+        enables: "A mask for each person (Person 1, Person 2…), found by their face or as part of the subject",
+        licence: "Apache-2.0 (Meta), code and weights; built on this server from the publisher's weights",
+        restrictions: None,
+        cost: "0.3 GB download (Base+); about 0.25 s a photo once loaded (0.8 s with the loading), 0.05 s a person, and 2 GB of GPU memory on a recent GPU",
+    },
 ];
 
 /// The stamp the add-ons' build writes beside the program: which add-ons are in it, for which Tonalité and converter.

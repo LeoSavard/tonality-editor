@@ -39,6 +39,8 @@ pub mod model_masks;
 pub mod models;
 pub mod needs;
 pub mod overlays;
+#[cfg(feature = "masks")]
+pub mod people;
 #[cfg(feature = "video-steady")]
 pub mod steady;
 #[cfg(feature = "film")]

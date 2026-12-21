@@ -321,6 +321,19 @@ mod tests {
             }]
         );
         assert!(e.without(&e.needs()).masks.is_empty());
+        // A person's own mask (`person-1`…) is a model's too; a name like one that isn't, not.
+        let person = |name: &str| MaskAdjustment {
+            mask: name.into(),
+            ..Default::default()
+        };
+        assert!(person("person-2").uses_model() && !person("person-2").renders());
+        assert!(person("person-2").renders_with(&Provided {
+            model_masks: true,
+            ..Default::default()
+        }));
+        for not in ["person-0", "person-02", "person-", "person-x"] {
+            assert!(!person(not).uses_model(), "{not}");
+        }
     }
 
     /// Lens blur and haze by distance are the depth module's, and going on without it takes both away.

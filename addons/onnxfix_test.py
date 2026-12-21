@@ -186,6 +186,20 @@ CASES = {
         lambda: model([h.make_node("Add", ["x", "nowhere"], ["y"])], check=False),
         None, "reads nowhere, which no node", "reads nowhere, which no node",
         "imports, as if the input had been left out"),
+    # A -1 worked out from the input's size: SAM 2.1 Small's query after its pooling, made small.
+    # Two of them reading one target, to two shapes: each gets its own.
+    "reshape_minus_one": (
+        lambda: model([h.make_node("Transpose", ["x"], ["t"], perm=[0, 2, 3, 1]),
+                       h.make_node("Reshape", ["t", "s"], ["r"]),
+                       h.make_node("Reshape", ["x", "s2"], ["q"]),
+                       h.make_node("Reshape", ["q", "s"], ["q2"]),
+                       h.make_node("Reshape", ["r", "back"], ["r2"]),
+                       h.make_node("Reshape", ["q2", "back"], ["q3"]),
+                       h.make_node("Add", ["r2", "q3"], ["y"])],
+                      [init("s", [1, 4, 4, -1], np.int64), init("s2", [1, 2, -1], np.int64),
+                       init("back", SHAPE, np.int64)]),
+        "reshapes", None, None,
+        "imports and computes right here; in SAM 2.1 Small's encoder such a -1 came out wrong"),
 }
 
 
@@ -246,6 +260,11 @@ class Fixes(unittest.TestCase):
         self.assertEqual(ops(fixed(CASES["max_then_min"][0]())[0]), ["Clip"])
         self.assertEqual(ops(fixed(CASES["min_then_max_crossed"][0]())[0]), ["Clip", "Clip"])
         self.assertEqual(ops(fixed(CASES["max_two_tensors"][0]())[0]), ["Neg", "Max"])
+        reshaped = fixed(CASES["reshape_minus_one"][0]())[0]
+        targets = {i.name: nh.to_array(i).tolist() for i in reshaped.graph.initializer}
+        self.assertEqual([targets[n.input[1]] for n in reshaped.graph.node[:4] if n.op_type == "Reshape"],
+                         [[1, 4, 4, 16], [1, 2, 128], [1, 4, 4, 16]])
+        self.assertEqual(len(reshaped.graph.initializer), len({i.name for i in reshaped.graph.initializer}), "no name twice")
         also = ["layernorm"]
         self.assertEqual(ops(fixed(CASES["layernorm_channels"][0](), also=also)[0]), ["Transpose", "LayerNormalization", "Transpose"])
         self.assertEqual(ops(fixed(CASES["layernorm_last_plain"][0](), also=also)[0]), ["LayerNormalization"])

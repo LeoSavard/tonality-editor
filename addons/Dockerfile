@@ -12,6 +12,8 @@
 # and the converter, which the worker checks before running it (crates/worker/src/models.rs, `add_on_program`).
 # An add-on's id is its tonality-ml feature, and its graph's crate is the package tonality-ml-<the id after its first
 # dash> in crates/ml-models/ (da3, vitmatte, tonality-ml-hr in birefnet-hr, tonality-ml-small in birefnet-small).
+# An add-on of one graph has its weights as <id>.bpk; one of several (segment-sam21: an encoder and a decoder) has
+# one crate generating each graph under its own name, and its weights as <id>-<graph>.bpk.
 FROM rust:1-trixie AS build
 WORKDIR /src
 COPY . .
@@ -25,9 +27,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
  && ids="" \
  && for id in $(echo "$ADD_ONS" | tr , ' '); do \
       crate="tonality-ml-${id#*-}"; \
-      bpk="$(ls -t $(find "$CARGO_TARGET_DIR/release/build" -path "*/$crate[-/]*/out/model/model.bpk") | head -1)"; \
-      test -f "$bpk" || { echo "no weights from $crate; there are:" >&2; find "$CARGO_TARGET_DIR/release/build" -name "*.bpk" >&2; exit 1; }; \
-      cp "$bpk" "/out/$id.bpk"; ids="$ids${ids:+,}\"$id\""; \
+      model="$(dirname "$(ls -t $(find "$CARGO_TARGET_DIR/release/build" -path "*/$crate[-/]*/out/model/*.bpk") | head -1)")"; \
+      ls "$model"/*.bpk >/dev/null 2>&1 || { echo "no weights from $crate; there are:" >&2; find "$CARGO_TARGET_DIR/release/build" -name "*.bpk" >&2; exit 1; }; \
+      for bpk in "$model"/*.bpk; do \
+        graph="$(basename "$bpk" .bpk)"; \
+        if [ "$graph" = model ]; then cp "$bpk" "/out/$id.bpk"; else cp "$bpk" "/out/$id-$graph.bpk"; fi; \
+      done; \
+      ids="$ids${ids:+,}\"$id\""; \
     done \
  && version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" \
  && converter="$(sed -n 's/^pub const CONVERTER: &str = "\(.*\)";/\1/p' crates/worker/src/models.rs)" \

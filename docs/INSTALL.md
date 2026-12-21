@@ -262,6 +262,9 @@ Tonalité distribute it. Your server downloads it from its publisher and builds 
 ./install --add-on none                    # stop using add-ons
 ```
 
+`segment-sam21` (a mask for each person) builds SAM 2.1 at the size its recipe chooses; another is chosen with
+`--set segment_size=tiny|small|base-plus|large`, kept for the next rebuilds.
+
 The installer rebuilds the add-ons each time it rebuilds the image, so they always match. **Settings → Models** in
 the editor lists them, with their licences and the GPU memory they need. The add-ons themselves are described in
 [addons/README.md](../addons/README.md).

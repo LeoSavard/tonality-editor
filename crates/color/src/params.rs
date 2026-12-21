@@ -957,8 +957,8 @@ pub const MAX_MASKS: usize = 8;
 #[serde(rename_all = "camelCase", default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
 pub struct MaskAdjustment {
-    /// Which mask, by name: one of `MASK_NAMES`, which the worker's models make and cache (never stored
-    /// here), or `brush`, which starts empty and is only what the strokes paint.
+    /// Which mask, by name: one of `MASK_NAMES` or a person's (`person-1`…; `is_model_mask`), which the worker's
+    /// models make and cache (never stored here), or `brush`, which starts empty and is only what the strokes paint.
     pub mask: String,
     /// Apply to everything the mask leaves out: the background, for `subject`.
     pub invert: bool,
@@ -1426,6 +1426,15 @@ pub const MASK_NAMES: [&str; 8] = [
     "depth",
     "sky",
 ];
+/// Whether `name` is a mask a segmentation module would make: one of [`MASK_NAMES`], or a person's own
+/// (`person-1`, `person-2`…, one a person found in the photo, largest first).
+pub fn is_model_mask(name: &str) -> bool {
+    MASK_NAMES.contains(&name)
+        || name
+            .strip_prefix("person-")
+            .is_some_and(|n| !n.starts_with('0') && n.parse::<u16>().is_ok_and(|n| n > 0))
+}
+
 /// A mask painted from nothing: only its strokes.
 pub const BRUSH: &str = "brush";
 
@@ -1442,7 +1451,7 @@ impl MaskAdjustment {
     /// `renders`, where the caller provides what `with` says: with the model masks (module `masks`) a layer on
     /// one, or a colour range kept within one, renders too.
     pub fn renders_with(&self, with: &Provided) -> bool {
-        let known_model = |name: &str| with.model_masks && MASK_NAMES.contains(&name);
+        let known_model = |name: &str| with.model_masks && is_model_mask(name);
         let color = self.mask == crate::color_range::COLOR
             && self
                 .color
@@ -1457,7 +1466,7 @@ impl MaskAdjustment {
 
     /// Whether its mask is one a segmentation module would make.
     pub fn uses_model(&self) -> bool {
-        MASK_NAMES.contains(&self.mask.as_str())
+        is_model_mask(&self.mask)
     }
 
     /// Whether it is a colour range within a mask a segmentation module would make.
