@@ -145,7 +145,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 
 	// ---------- what a block shows
 
-	type Shown = { icon: GlyphName; name: string; spoken: string; edited: boolean; silent: boolean; key: string | null; picture: boolean; dark: boolean; in_s: number; out_s: number; speed: number; wave: 'under' | 'whole' | null };
+	type Shown = { icon: GlyphName; name: string; spoken: string; edited: boolean; silent: boolean; key: string | null; picture: boolean; dark: boolean; in_s: number; out_s: number; speed: number; /** Its sound: under its picture (a storyline clip's), along its foot (a lane clip's, where it has sound: `L.laneWave`), or the whole block (a sound apart). */ wave: 'under' | 'foot' | 'whole' | null };
 	function shownOf(s: Sel): Shown {
 		const none: Shown = { icon: 'film', name: '', spoken: '', edited: false, silent: false, key: null, picture: false, dark: false, in_s: 0, out_s: 0, speed: 1, wave: null };
 		if (s.kind === 'item') {
@@ -182,7 +182,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 			((o.opacity ?? 1) < 1 ? `, ${Math.round((o.opacity ?? 1) * 100)} % opaque` : '') +
 			(speed !== 1 ? `, at ${L.speedLabel(speed)}` : '') +
 			(o.sound_apart ? ', its sound separated' : '');
-		return { ...none, icon: kind === 'video' ? 'over' : kind === 'title' ? 'title' : 'picture', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken, edited: kind === 'video' && !!clip?.edited, silent: !!o.sound_apart, key: kind === 'title' ? null : o.key, picture: kind === 'picture', dark: kind === 'title', in_s: o.in_s ?? 0, out_s: o.out_s, speed };
+		return { ...none, icon: kind === 'video' ? 'over' : kind === 'title' ? 'title' : 'picture', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken, edited: kind === 'video' && !!clip?.edited, silent: !!o.sound_apart, key: kind === 'title' ? null : o.key, picture: kind === 'picture', dark: kind === 'title', in_s: o.in_s ?? 0, out_s: o.out_s, speed, wave: kind === 'video' && !o.sound_apart && L.laneWave(o, sound(o.key)?.peaks.length ?? null) ? 'foot' : null };
 	}
 
 	/** A block as it is drawn: where it is in the rows' pixels, what it shows, and the part of it in view. */
@@ -799,7 +799,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 				{@const picked = L.same(selection, b.sel)}
 				{@const boxedIn = L.among(chosen, b.sel)}
 				{@const lifted = !!moving && (L.same(moving.sel, b.sel) || (boxedIn && L.among(chosen, moving.sel)))}
-				{@const picture = b.show.wave === 'under' ? L.LANE : b.height}
+				{@const picture = b.show.wave === 'under' ? L.LANE : b.show.wave === 'foot' ? L.LANE_PICTURE : b.height}
 				<div
 					class="absolute outline-offset-2 {lifted ? 'cursor-grabbing' : 'cursor-pointer'}"
 					style="left: {b.x}px; top: {b.top}px; width: {b.w}px; height: {b.height}px; z-index: {lifted ? 2 : picked ? 1 : 0}; {lifted
@@ -819,8 +819,13 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 						{/each}
 						{#if b.show.wave === 'under'}
 							<!-- Its sound, under its picture; flat where it was separated. -->
-							<div class="absolute inset-x-0 bottom-0 bg-strip/85" style="height: {L.STRIP}px">
+							<div class="absolute inset-x-0 bottom-0 bg-strip/85" style="height: {L.STRIP}px" data-wave="storyline">
 								<Wave peaks={b.show.silent || b.show.picture || !b.show.key ? null : sound(b.show.key)} start={b.show.in_s} end={b.show.out_s} width={b.w} height={L.STRIP} from={b.from} to={b.to} />
+							</div>
+						{:else if b.show.wave === 'foot' && b.show.key}
+							<!-- A lane clip's sound, along its foot, as a storyline clip's: which clips are heard is seen at a glance. -->
+							<div class="absolute inset-x-0 bottom-0 bg-strip/85" style="height: {L.STRIP}px" data-wave="lane">
+								<Wave peaks={sound(b.show.key)} start={b.show.in_s} end={b.show.out_s} width={b.w} height={L.STRIP} from={b.from} to={b.to} />
 							</div>
 						{:else if b.show.wave === 'whole' && b.show.key}
 							<div class="absolute inset-x-0 bottom-0" style="top: 18px">
