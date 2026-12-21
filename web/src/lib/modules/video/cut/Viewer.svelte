@@ -185,6 +185,15 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 		else if (to === 'server') refused[key] = true;
 		return to !== 'none';
 	}
+	/** The preview being made of a clip under the playhead, if one is (its first, or the server's own in place of an
+	 *  encode this browser can't show): said while playing, the clip's still standing for it. */
+	const making = $derived.by(() => {
+		for (const l of laid) {
+			const p = l.kind === 'video' && covers(l, now, fps) ? previews[l.key] : undefined;
+			if (p?.state === 'queued' || p?.state === 'making') return p;
+		}
+		return null;
+	});
 	/** A film or a sound failed: if it was the device's copy, the server's is played in its place; if Immich's
 	 *  encode, one this browser says it can't play, the server's own. */
 	function failed(e: Event, key: string) {
@@ -447,6 +456,8 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 			{/if}
 			{#if going && laid.some((l) => l.kind === 'video' && unseen[l.key] && covers(l, now, fps))}
 				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg backdrop-blur-sm" role="status" data-viewer="unseen">This browser can’t show this clip’s picture: its sound plays on.</p>
+			{:else if going && making}
+				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg tabular-nums backdrop-blur-sm" role="status">{making.state === 'making' ? `Making this clip’s preview · ${Math.round(making.progress * 100)} %` : 'This clip’s preview is queued'}</p>
 			{:else if going && player.stuck}
 				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg backdrop-blur-sm" role="status">This clip isn’t loading: playing on without it.</p>
 			{:else if going && player.waiting}
