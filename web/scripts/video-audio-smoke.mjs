@@ -77,7 +77,7 @@ try {
 	});
 	const play = page.getByRole('button', { name: 'Play', exact: true });
 	const open = async () => {
-		await page.goto(`${base}/videos/timelines/${made.id}`, { waitUntil: 'networkidle' });
+		await page.goto(`${base}/videos/timelines/${made.id}`);
 		await play.and(page.locator(':not([disabled])')).waitFor({ timeout: 30000 });
 		await page.waitForFunction(() => [...document.querySelectorAll('video')].some((v) => v.readyState >= 2), null, { timeout: 60000 });
 	};
@@ -107,16 +107,18 @@ try {
 		const seen = await page.evaluate(
 			(ms) =>
 				new Promise((resolve) => {
-					const most = { left: -Infinity, right: -Infinity, states: new Set() };
-					const until = performance.now() + ms;
+					const most = { left: -Infinity, right: -Infinity, states: new Set(), trace: [] };
+					const from = performance.now();
+					const until = from + ms;
 					const read = () => {
 						for (const side of ['left', 'right']) {
 							const v = Number(document.querySelector(`[data-meter-bar="${side}"]`)?.dataset.db ?? '-inf');
 							if (Number.isFinite(v)) most[side] = Math.max(most[side], v);
+							if (side === 'left' && most.trace.length < 40) most.trace.push(`${Math.round(performance.now() - from)}:${v}`);
 						}
 						most.states.add(document.querySelector('[data-meter]')?.dataset.meter);
 						if (performance.now() < until) requestAnimationFrame(read);
-						else resolve({ left: most.left, right: most.right, states: [...most.states] });
+						else resolve({ left: most.left, right: most.right, states: [...most.states], trace: most.trace.join(' ') });
 					};
 					read();
 				}),
@@ -154,6 +156,7 @@ try {
 	const quiet = await playAndRead();
 	console.log(`    at −20 dB: left ${quiet.left} right ${quiet.right} dBFS`);
 	const drop = loud.left - quiet.left;
+	if (drop <= 15 || drop >= 25) console.log(`    the bar as it played: ${quiet.trace}`);
 	check(drop > 15 && drop < 25, `played, it is heard about 20 dB lower (${drop.toFixed(1)} dB)`);
 	await page.getByRole('button', { name: 'Undo' }).click();
 	check(await kept(-15), 'Undo steps it back to −15 dB, kept');

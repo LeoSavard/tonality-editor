@@ -343,10 +343,13 @@ export class Player {
 		this.place(slot, this.now);
 	}
 
-	/** A film stopped by the player itself (not by the browser: `crowded`). */
+	/** A film stopped by the player itself (not by the browser: `crowded`), and silent in the mix. */
 	private halt(slot: Slot) {
 		slot.stopped = performance.now();
 		slot.el.pause();
+		// Silent in the mix until it plays again, when its level comes up from nothing (no click; nor, in WebKit, the
+		// end of what it was playing heard again at the level it had).
+		this.mixer.gain(slot.el, 0);
 	}
 
 	/** A film was paused. By the browser, as it played heard, a moment after another that is heard was asked to play,

@@ -19,10 +19,12 @@
 import { peakOf } from './meter';
 
 /** A film or sound handed to the context: its own gain, into the mix. */
-type Strip = { source: MediaElementAudioSourceNode; gain: GainNode };
+type Strip = { source: MediaElementAudioSourceNode; gain: GainNode; /** The gain last asked of it. */ target: number };
 
 /** How many samples each analyser reads at a time: about 43 ms at 48 kHz, as long as a page frame or two. */
 const WINDOW = 2048;
+/** A stretch the same as it was this long ago, ms, is old: nothing new came. */
+const STALE = 150;
 
 export class Mixer {
 	private context: AudioContext | null = null;
@@ -30,6 +32,9 @@ export class Mixer {
 	private left: AnalyserNode | null = null;
 	private right: AnalyserNode | null = null;
 	private buffer = new Float32Array(WINDOW);
+	/** Each side's last stretch read: a few of its samples summed (the same again says nothing new came), when it
+	 *  came, and its peak. */
+	private last = [0, 1].map(() => ({ mark: NaN, at: 0, peak: 0 }));
 	private strips = new Map<HTMLMediaElement, Strip>();
 	/** Films that can't be handed over, and why: kept so they aren't tried again. */
 	private refused = new Map<HTMLMediaElement, string>();
@@ -121,7 +126,7 @@ export class Mixer {
 			const node = context.createGain();
 			node.gain.value = gain;
 			source.connect(node).connect(this.mix);
-			this.strips.set(el, { source, gain: node });
+			this.strips.set(el, { source, gain: node, target: gain });
 			// Its level is the gain's from now on: the film's own at full (where it can be set).
 			try {
 				if (el.volume !== 1) el.volume = 1;
@@ -141,9 +146,10 @@ export class Mixer {
 	gain(el: HTMLMediaElement, to: number) {
 		const strip = this.strips.get(el);
 		if (!strip || !this.context) return;
-		const g = strip.gain.gain;
-		if (Math.abs(g.value - to) < 1e-4) return;
-		g.setTargetAtTime(to, this.context.currentTime, 0.01);
+		// (Its own record, not the gain's `value`: a browser may not move that on while nothing plays.)
+		if (Math.abs(strip.target - to) < 1e-4) return;
+		strip.target = to;
+		strip.gain.gain.setTargetAtTime(to, this.context.currentTime, 0.01);
 	}
 
 	/** A film left the page: let go. (Its source can't be undone; the element goes with it.) */
@@ -160,11 +166,33 @@ export class Mixer {
 	 *  (no context, or one not running). A mono mix is the same on both. */
 	peaks(): { left: number; right: number } | null {
 		if (!this.running || !this.left || !this.right) return null;
-		const read = (a: AnalyserNode) => {
+		// A stretch read again after a while is old: an analyser fed nothing (WebKit's, while the films are paused)
+		// keeps the last it had, which would show a sound long gone as Play is pressed again. (Read again at once, it
+		// is only that the browser hands the analyser its sound in large blocks.)
+		const now = performance.now();
+		const read = (a: AnalyserNode, side: number) => {
 			a.getFloatTimeDomainData(this.buffer);
-			return peakOf(this.buffer);
+			const mark = this.mark();
+			const last = this.last[side];
+			if (mark !== last.mark) Object.assign(last, { mark, at: now, peak: peakOf(this.buffer) });
+			return now - last.at > STALE ? 0 : last.peak;
 		};
-		return { left: read(this.left), right: read(this.right) };
+		return { left: read(this.left, 0), right: read(this.right, 1) };
+	}
+
+	/** A few samples of the stretch just read, summed: its mark. */
+	private mark(): number {
+		return this.buffer[0] + 2 * this.buffer[WINDOW >> 1] + 3 * this.buffer[WINDOW - 1];
+	}
+
+	/** What the analysers hold now is old (the meter starts reading as Play is pressed): only what comes after it
+	 *  is read. */
+	forget() {
+		if (!this.left || !this.right) return;
+		for (const [side, a] of [this.left, this.right].entries()) {
+			a.getFloatTimeDomainData(this.buffer);
+			this.last[side] = { mark: this.mark(), at: -Infinity, peak: 0 };
+		}
 	}
 
 	/** Why the meter can't read the whole sound: no Web Audio here, or a film that couldn't be handed over. */

@@ -40,6 +40,7 @@ run yet, or a film couldn't be mixed, or there is no Web Audio here) the bars st
 	}
 	$effect(() => {
 		if (!playing || !player) return;
+		player.mixer.forget();
 		raf = requestAnimationFrame(read);
 		return () => {
 			cancelAnimationFrame(raf);
