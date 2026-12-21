@@ -1082,6 +1082,15 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
   any other that is heard and holds the page up; there the loudest clip under the playhead is heard and every
   other plays muted (`cut/player.svelte.ts`, `single`), so two clips' sounds are not mixed on the phone's page as
   the export mixes them.
+  Once a tap has let the browser run it, the sound is mixed in the page (`cut/mixer.ts`, Web Audio): each film through
+  a gain of its own, its clip's level through its fades (on an iPhone, where a film's own `volume` can't be set, the
+  only way its level is heard), into one mix. A film it can't take (no Web Audio, or a film from another site) is
+  heard as before, unmeasured.
+- **The level meter**, beside the picture on the side away from the hand the controls are for (Settings,
+  Handedness): the mix's left and right as it plays, in dBFS from −60 to 0 (`cut/LevelMeter.svelte`, `cut/meter.ts`),
+  each bar's peak held 1.5 s then falling at 20 dB a second, the bar in the warning colour over −6, a mark lit where
+  the sound reached full scale (until tapped), and the higher held peak in figures. Dimmed, with a word on why, where it
+  can't read the whole sound.
 - **The transport:** Undo, Redo, the time ("0:06.50 / 0:26.37"), Play, History and Export (its progress in its place
   while it runs).
 - **One status line:** where the timeline stands ("0:26.37 · 3840 × 2160 · 60 fps"), Saving…, an export's stage and
@@ -1092,6 +1101,11 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
   Remove: each acts on what is chosen, and waits for it.
 - **The timing row**, while something is chosen: Speed (a clip's: ¼×, ½×, ¾×, 1×, 1.5×, 2×, 4×; the slow ones as fractions, the owner's call of 2026-12-17), Fade in, Fade out, each a menu; the
   Transform row instead while that tool is on (`cut/TransformRow.svelte`).
+- **The Level slider**, while a clip with sound is chosen (`cut/gain.ts`): the clip's own level (`volumeDb`, as its
+  page and the phone set it, wherever it is used), −40 to +12 dB with Off (muted) below, 0 dB at a double tap; heard
+  at once as it moves, kept when let go, one step of Undo. Several clips chosen move together: the slider shows the
+  first one's level and each other moves by as many dB from its own; Off mutes them all, and leaving Off brings them
+  back.
 - **The waiting area**, while something waits: what the + menu chose, each piece dragged onto the timeline (held first
   on a touch screen), or clicked to go into the storyline or over it at the playhead.
 - **The timeline** (`cut/Tracks.svelte`): the lanes over the storyline, the storyline, the lanes under it and the sounds
