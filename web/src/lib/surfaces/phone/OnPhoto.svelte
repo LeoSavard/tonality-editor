@@ -31,7 +31,7 @@ all back. -->
 		<div class="absolute top-2 right-2 flex flex-col gap-2">
 			<IconButton icon="clean" label="The photo alone: hide everything on it and the tools (F)" tone="over-photo" onclick={() => ed.setClean(true)} />
 			<IconButton icon="histogram" label="Histogram" tone="over-photo" pressed={ed.showPhoneHistogram} onclick={() => (ed.showPhoneHistogram = !ed.showPhoneHistogram)} />
-			{#if !ed.fallback}<IconButton icon="loupe" label="Loupe" tone="over-photo" pressed={ed.loupeOver} onclick={() => (ed.loupeOver = !ed.loupeOver)} />{/if}
+			<IconButton icon="loupe" label="Loupe" tone="over-photo" pressed={ed.loupeOver} onclick={() => (ed.loupeOver = !ed.loupeOver)} />
 			<IconButton icon="peaking" label="Focus peaking" tone="over-photo" pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }} />
 			<IconButton icon="view" label="View" tone="over-photo" pressed={viewing} onclick={() => (viewing = true)} />
 		</div>

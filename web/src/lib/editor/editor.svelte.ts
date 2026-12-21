@@ -20,7 +20,7 @@ import { sentence } from '$lib/errors';
 import type { Reading } from '$lib/measure';
 import { saveSettings, settings } from '$lib/settings';
 import { beforeNavigate, goto } from '$app/navigation';
-import { FIT, insideQuad, placeOnCanvas, zoomAround } from './viewport';
+import { FIT, holds, insideQuad, placeOnCanvas, sharpEdge, visibleRegion, zoomAround, type Region } from './viewport';
 import { actionFor } from './keys';
 import { backQuery } from './back';
 import { keepList, keptList, pathIn, placeIn } from './photo-list';
@@ -149,6 +149,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		split = on;
 		if (on) showCamera = false;
 		schedule(true);
+		if (fallback) renderPreview();
 	}
 	function dragSplit(e: PointerEvent) {
 		if (e.type === 'pointerdown') (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -192,18 +193,41 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	/**
 	 * No WebGPU here, so the server runs the develop pass instead and sends back a JPEG — same shaders, same
-	 * parameters, same picture, just not live. Sliders commit on release rather than on every move.
+	 * parameters, same picture, a moment later. A change asks for a new one as it is made, a slider's too; only one
+	 * is asked for at a time, the latest change once it is back, so a drag never queues a render per move.
 	 */
 	let fallback = $state(false);
 	let previewUrl = $state<string | null>(null);
 	let previewBusy = $state(false);
 	let previewPending = false;
+	/**
+	 * Where the server's picture sits over the canvas, in CSS pixels: where the view pass would draw the output
+	 * (`imageRect`), so zooming and panning move it at once, before anything new comes from the server.
+	 */
+	let fallbackPlace = $state<{ x: number; y: number; w: number; h: number } | null>(null);
+	/**
+	 * The shown preview's output, sized as the proxy WebGPU would develop (`editingEdge`), so that fit, 100 % and the
+	 * readout mean what they mean with WebGPU; its proportions are the JPEG's.
+	 */
+	let previewOut: [number, number] | null = null;
+	/** What the shown preview was asked for, without its size: a tile or split made for anything else is stale. */
+	let previewKey = $state('');
+	/** Zoomed in, a sharper render of the part on screen (`sharpEdge`, `visibleRegion`), over the preview. */
+	let tile = $state<{ url: string; region: Region; edge: number; key: string } | null>(null);
+	let tileBusy = false;
+	let tileAgain = false;
+	let tileTimer: ReturnType<typeof setTimeout> | undefined;
+	/** The split's compared side, as a JPEG of its own. */
+	let splitUrl = $state<string | null>(null);
 	let displaySpace = $state<DisplaySpace>('srgb');
 	let viewport: Viewport = { zoom: 1, panX: 0, panY: 0 };
 
 	/** The edit, its saving and its versions (`$lib/state/edit-session`); the page draws what follows a change. */
 	const session = new EditSession(editKey, {
-		redraw: () => schedule(true),
+		redraw: () => {
+			schedule(true);
+			if (fallback) livePreview();
+		},
 		settled: () => {
 			if (fallback) renderPreview();
 		},
@@ -311,7 +335,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	/** The camera's own rendering beside the edit (a RAW's embedded JPEG); false once it turned out to have none. */
 	let showCamera = $state(false);
 	let cameraMissing = $state(false);
-	const cameraOffered = $derived(!developed && !cameraMissing && !fallback);
+	const cameraOffered = $derived(!developed && !cameraMissing);
 	/** The photo and the camera's rendering side by side — not while cropping or painting, which need the canvas whole. */
 	const sideBySide = $derived(showCamera && cameraOffered && !cropping && !painting);
 	let painter: MaskPainter;
@@ -504,6 +528,7 @@ export function createEditor(editKey: string, url: () => URL) {
 				repack();
 				developDirty = false;
 			}
+			placeFallback();
 			return;
 		}
 		if (!develop?.output) return;
@@ -575,7 +600,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	 */
 	function placeCamera() {
 		const img = cameraImg;
-		if (!sideBySide || !img?.naturalWidth || !develop?.output) return;
+		if (!sideBySide || !img?.naturalWidth || !shownHere()) return;
 		const r = imageRect();
 		const toPicture = displayFrame()?.frame.toPicture ?? [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 		const at = (x: number, y: number) => project(toPicture, [(x - r.x) / r.w, (y - r.y) / r.h]);
@@ -658,6 +683,18 @@ export function createEditor(editKey: string, url: () => URL) {
 		const pre = (x: number, y: number): [number, number] => [(x - all.left) / (all.right - all.left), (y - all.top) / (all.bottom - all.top)];
 		const corners = [twist(g, pre(c.left, c.top)), twist(g, pre(c.right, c.bottom))];
 		return [Math.min(corners[0][0], corners[1][0]), Math.min(corners[0][1], corners[1][1]), Math.max(corners[0][0], corners[1][0]), Math.max(corners[0][1], corners[1][1])];
+	}
+
+	/**
+	 * The picture's outline in the crop tool, as fractions of what it shows: without WebGPU the server's render
+	 * repeats the picture's edge past it, so the editor covers what lies outside, as the view pass leaves it empty.
+	 */
+	function cropOutline(): [number, number][] | null {
+		const size = pictureSize();
+		if (!size || !edit || !cropping) return null;
+		const g = edit.geometry ?? NO_GEOMETRY;
+		const all = cropView(g, size).crop;
+		return frameOf(g, size).quad.map(([x, y]) => twist(g, [(x - all.left) / (all.right - all.left), (y - all.top) / (all.bottom - all.top)]));
 	}
 
 	/** A crop drawn on screen (the shown output's coordinates) back in crop coordinates. */
@@ -1200,7 +1237,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * solved — a few Newton steps on `screenToSource`, from where the point would be without them.
 	 */
 	function sourceToScreen(q: [number, number], _frame: number): { x: number; y: number } | null {
-		if (!develop?.output) return null;
+		if (!shownHere()) return null;
 		const r = imageRect();
 		let s = { x: r.x + q[0] * r.w, y: r.y + q[1] * r.h };
 		for (let k = 0; k < 8; k++) {
@@ -1220,18 +1257,30 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	/** The proxy's size, which a gradient's axes are measured against; the markup passes `layoutTick`. */
 	function proxySize(_frame: number): [number, number] | null {
-		const p = develop?.proxy;
-		return p ? [p.width, p.height] : null;
+		return lensSize();
 	}
+
+	/**
+	 * The size the lens correction and the gradients are measured at: the proxy's, or without WebGPU the photo's
+	 * (`fallbackLens` packs the correction for it). Only the proportions count.
+	 */
+	function lensSize(): [number, number] | null {
+		const p = develop?.proxy;
+		if (p) return [p.width, p.height];
+		return fallback ? pictureSize() : null;
+	}
+
+	/** Something is on screen to point at: the GPU's output, or without WebGPU the server's picture. */
+	const shownHere = () => (fallback ? previewOut !== null : !!develop?.output);
 
 	/** A canvas pixel → the photo before lens correction (0…1), where strokes are stored. */
 	function screenToSource(p: { x: number; y: number }): [number, number] | null {
-		const proxy = develop?.proxy;
-		if (!proxy || !develop.output) return null;
+		const size = lensSize();
+		if (!size || !shownHere()) return null;
 		const r = imageRect();
 		const o: [number, number] = [(p.x - r.x) / r.w, (p.y - r.y) / r.h];
 		const uv = project(displayFrame()?.frame.toPicture ?? [[1, 0, 0], [0, 1, 0], [0, 0, 1]], o);
-		const q = sourcePoint(lensUniform, proxy.width, proxy.height, { x: uv[0], y: uv[1] });
+		const q = sourcePoint(lensUniform, size[0], size[1], { x: uv[0], y: uv[1] });
 		return [q.x, q.y];
 	}
 
@@ -1519,21 +1568,16 @@ export function createEditor(editKey: string, url: () => URL) {
 	/** The AF point where it sits in the picture on screen — moved by the lens correction when one is on. */
 	function afPoint() {
 		const p = meta?.info.afPoint;
-		const proxy = develop?.proxy;
-		return p && proxy ? correctedPoint(lensUniform, proxy.width, proxy.height, p) : p;
+		const size = lensSize();
+		return p && size ? correctedPoint(lensUniform, size[0], size[1], p) : p;
 	}
 
 	/**
 	 * Where what is shown sits on the canvas, in canvas pixels, at the current zoom and pan — the edit's output,
-	 * or the whole picture in the crop tool; `fit` is its scale at zoom 1. Without WebGPU, the server's JPEG.
+	 * or the whole picture in the crop tool; `fit` is its scale at zoom 1. Without WebGPU, the server's JPEG, placed alike.
 	 */
 	function imageRect() {
-		if (fallback) {
-			const img = fallbackImg?.getBoundingClientRect();
-			const box = canvas.getBoundingClientRect();
-			if (!img) return { x: 0, y: 0, w: 1, h: 1, fit: 1 };
-			return { x: (img.left - box.left) * devicePixelRatio, y: (img.top - box.top) * devicePixelRatio, w: img.width * devicePixelRatio, h: img.height * devicePixelRatio, fit: 1 };
-		}
+		if (fallback) return placeOnCanvas(previewOut ?? [1, 1], [canvas.width, canvas.height], viewport);
 		const out = displayFrame()?.frame.size ?? [develop.output!.width, develop.output!.height];
 		return placeOnCanvas(out, [canvas.width, canvas.height], viewport);
 	}
@@ -1546,7 +1590,7 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	/** A point of the picture (0…1, lens-corrected) → CSS pixels over the canvas, or null off-screen/absent. */
 	function imageToScreen(point: { x: number; y: number } | null | undefined): { x: number; y: number } | null {
-		if (!point || !develop?.output) return null;
+		if (!point || !shownHere()) return null;
 		const shown = displayFrame();
 		const [u, v] = shown ? project(shown.frame.fromPicture, [point.x, point.y]) : [point.x, point.y];
 		if (u < 0 || v < 0 || u > 1 || v > 1) return null;
@@ -1572,12 +1616,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		detailOpen = true;
 	}
 
-	/**
-	 * Ask the server for a freshly developed JPEG. Only ever one request in flight: a change arriving while
-	 * one is running sets a flag and is served by another round after it, so dragging a slider can't queue a
-	 * render per frame.
-	 */
-	/** The server's histogram (`x-histogram`: `histogram.wgsl`'s 1,026 counts, base64), as the GPU pass reports one. */
+	// ---------- without WebGPU: the server's renders, placed and zoomed here
 
 	// Without WebGPU, an overlay switched on or off is a new preview from the server.
 	$effect(() => {
@@ -1585,6 +1624,72 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (fallback) untrack(() => renderPreview());
 	});
 
+	/**
+	 * The proxy's long edge with WebGPU on this screen, as `start` asks for it: what 100 % is measured against,
+	 * without WebGPU as with it.
+	 */
+	function editingEdge(limit = Infinity): number {
+		const phone = matchMedia('(pointer: coarse)').matches;
+		const wanted = Math.round(Math.max(innerWidth, innerHeight) * devicePixelRatio * 1.25);
+		return Math.min(wanted, limit, phone ? 2560 : 4096);
+	}
+
+	/** The long edge of the whole picture asked for: the screen's, as it always was. */
+	const screenEdge = () => Math.round(Math.min(Math.max(innerWidth, innerHeight) * devicePixelRatio, 2560));
+
+	/**
+	 * What a preview of the shown version is asked for, without its size or region, and the output it is placed as.
+	 * `compared` is the split's other side: the compared version framed as the edit is, as the view pass frames it.
+	 */
+	function previewRequest(compared = false) {
+		const shownEdit: EditParams = compared ? { ...$state.snapshot(compareEdit()), geometry: $state.snapshot(edit!.geometry) } : before ? $state.snapshot(compareEdit()) : $state.snapshot(edit!);
+		if (!shownEdit.geometry) delete shownEdit.geometry;
+		// The crop tool shows the whole straightened picture, the crop drawn over it here.
+		const size = pictureSize();
+		if (cropping && !before && size) shownEdit.geometry = cropView(shownEdit.geometry ?? NO_GEOMETRY, size);
+		const shown = displayFrame()?.frame.size ?? size ?? [1, 1];
+		const k = size ? editingEdge() / Math.max(size[0], size[1]) : 1;
+		return {
+			body: {
+				edit: shownEdit,
+				colorSpace: display,
+				// Painted in by the server, as the view pass would draw them; none while cropping.
+				overlays: cropping || clean ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0)
+			},
+			out: [shown[0] * k, shown[1] * k] as [number, number]
+		};
+	}
+
+	/**
+	 * The last few renders, by what they were asked: flipping to the compared version and back, or undoing a step,
+	 * shows one again at once instead of asking the server again.
+	 */
+	const renders = new Map<string, { url: string; histogram: HistogramData | null }>();
+	async function fetchRender(body: object): Promise<{ url: string; histogram: HistogramData | null }> {
+		const asked = JSON.stringify(body);
+		const kept = renders.get(asked);
+		if (kept) {
+			renders.delete(asked);
+			renders.set(asked, kept);
+			return kept;
+		}
+		const r = await api(`/api/assets/${key}/preview`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: asked });
+		// The server's histogram (`x-histogram`: `histogram.wgsl`'s 1,026 counts, base64), as the GPU pass reports one.
+		const made = { histogram: histogramFromHeader(r.headers.get('x-histogram')), url: URL.createObjectURL(await r.blob()) };
+		renders.set(asked, made);
+		for (const [k, old] of renders) {
+			if (renders.size <= 8) break;
+			if (old.url === previewUrl || old.url === splitUrl || old.url === tile?.url) continue;
+			renders.delete(k);
+			URL.revokeObjectURL(old.url);
+		}
+		return made;
+	}
+
+	/**
+	 * Ask the server for the shown version, developed. Only ever one request in flight: a change arriving while one
+	 * runs is served by another round after it, with the edit as it then is, so a drag can't queue a render per move.
+	 */
 	async function renderPreview() {
 		if (!edit || !meta) return;
 		if (previewBusy) {
@@ -1595,28 +1700,92 @@ export function createEditor(editKey: string, url: () => URL) {
 		try {
 			do {
 				previewPending = false;
-				const shownEdit: EditParams = before ? compareEdit() : $state.snapshot(edit);
-				// The crop tool shows the whole straightened picture, the crop drawn over it here.
-				const size = pictureSize();
-				if (cropping && !before && size) shownEdit.geometry = cropView(shownEdit.geometry ?? NO_GEOMETRY, size);
-				const body = JSON.stringify({
-					edit: shownEdit,
-					colorSpace: display,
-					longEdge: Math.round(Math.min(Math.max(innerWidth, innerHeight) * devicePixelRatio, 2560)),
-					// Painted in by the server, as the view pass would draw them; none while cropping.
-					overlays: cropping || clean ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0)
-				});
-				const r = await api(`/api/assets/${key}/preview`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
-				const counted = histogramFromHeader(r.headers.get('x-histogram'));
-				if (counted) histogram = counted;
-				const url = URL.createObjectURL(await r.blob());
-				if (previewUrl) URL.revokeObjectURL(previewUrl);
-				previewUrl = url;
+				const asked = previewRequest();
+				const made = await fetchRender({ ...asked.body, longEdge: screenEdge() });
+				if (made.histogram) histogram = made.histogram;
+				// The split's other side, which a slider moving leaves as it was: from the renders kept, mostly.
+				splitUrl = split && !before ? (await fetchRender({ ...previewRequest(true).body, longEdge: screenEdge() })).url : null;
+				previewUrl = made.url;
+				previewOut = asked.out;
+				previewKey = JSON.stringify(asked.body);
+				schedule();
 			} while (previewPending);
 		} catch (e) {
 			error = sentence(e);
 		} finally {
 			previewBusy = false;
+		}
+	}
+
+	/** A change being made (a slider dragged, a key held): a new preview once it has paused for a moment. */
+	let liveTimer: ReturnType<typeof setTimeout> | undefined;
+	function livePreview() {
+		clearTimeout(liveTimer);
+		liveTimer = setTimeout(() => renderPreview(), 40);
+	}
+
+	/** The lens correction packed for the photo's size, so the AF point and a gradient's handles sit where it moves them. */
+	let fallbackLensFrom = '';
+	function fallbackLens() {
+		const size = pictureSize();
+		const profile = meta?.info.lensProfile;
+		const lens = (before ? compareEdit() : edit)?.lens;
+		const from = JSON.stringify([lens, size, profile?.id]);
+		if (from === fallbackLensFrom) return;
+		fallbackLensFrom = from;
+		lensUniform = size && profile && lens ? packer.packLens(profile, $state.snapshot(lens), sensorAspect(meta!.info), size, meta!.info.orientationFlip ?? 0) : undefined;
+	}
+
+	/** Each frame without WebGPU: the server's picture placed as the view pass would draw it, and what sits over it. */
+	function placeFallback() {
+		if (!previewOut) return;
+		fallbackLens();
+		const r = imageRect();
+		const k = 1 / devicePixelRatio;
+		fallbackPlace = { x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k };
+		zoomPercent = viewport.zoom > 1.001 ? Math.round(r.fit * viewport.zoom * 100) : 0;
+		markerPos = cropping || clean ? null : imageToScreen(afPoint());
+		layoutTick++;
+		placeCamera();
+		clearTimeout(tileTimer);
+		tileTimer = setTimeout(renderTile, 200);
+	}
+
+	/** The tile is of the preview on screen (same edit, same overlays), so it never sits over an older or newer one. */
+	const tileShown = $derived(fallback && !!tile && !!previewUrl && tile.key === previewKey);
+
+	/**
+	 * Zoomed in without WebGPU, the part on screen rendered at the size it is shown, once zoom, pan and the edit have
+	 * stopped for a moment; out at fit again, the tile goes.
+	 */
+	async function renderTile() {
+		if (!fallback || !previewOut || !edit || previewBusy || previewPending) return;
+		const r = imageRect();
+		const edge = cropping ? 0 : sharpEdge(Math.max(r.w, r.h), screenEdge());
+		if (!edge) {
+			tile = null;
+			return;
+		}
+		const { seen, wanted } = visibleRegion(r, [canvas.width, canvas.height]);
+		if (tile && tile.key === previewKey && tile.edge === edge && holds(tile.region, seen)) return;
+		if (tileBusy) {
+			tileAgain = true;
+			return;
+		}
+		tileBusy = true;
+		try {
+			const asked = previewKey;
+			const made = await fetchRender({ ...JSON.parse(asked), longEdge: edge, region: wanted });
+			// The preview moved on while this was made: it is the next round's to ask again.
+			if (asked === previewKey) tile = { url: made.url, region: wanted, edge, key: asked };
+		} catch {
+			// The whole picture is still there, only softer.
+		} finally {
+			tileBusy = false;
+		}
+		if (tileAgain) {
+			tileAgain = false;
+			renderTile();
 		}
 	}
 
@@ -1882,8 +2051,7 @@ export function createEditor(editKey: string, url: () => URL) {
 			await buildPasses(device);
 			const phone = matchMedia('(pointer: coarse)').matches;
 			histStride = phone ? 2 : 1;
-			const wanted = Math.round(Math.max(innerWidth, innerHeight) * devicePixelRatio * 1.25);
-			const edge = Math.min(wanted, device.limits.maxTextureDimension2D, phone ? 2560 : 4096);
+			const edge = editingEdge(device.limits.maxTextureDimension2D);
 			if (await developHere(device, edge, phone)) return;
 			status = 'Loading preview…';
 			await loadProxy(768);
@@ -2147,7 +2315,7 @@ export function createEditor(editKey: string, url: () => URL) {
 				pickProbe(e);
 				return;
 			}
-			if (fallback || !develop?.output || cropping || painting) return;
+			if (!shownHere() || cropping || painting) return;
 			const r = imageRect();
 			// What is shown is the edit's output: the loupe is centred in it.
 			const u = (px(e).x - r.x) / r.w;
@@ -2549,6 +2717,10 @@ export function createEditor(editKey: string, url: () => URL) {
 		get cameraToneMap() { return meta?.info.cameraToneMap ? toneMapFor(edit) : null; },
 		get fallback() { return fallback; },
 		set fallback(v) { fallback = v; },
+		get fallbackPlace() { return fallbackPlace; },
+		get tile() { return tile; },
+		get tileShown() { return tileShown; },
+		get splitUrl() { return splitUrl; },
 		get previewUrl() { return previewUrl; },
 		set previewUrl(v) { previewUrl = v; },
 		get previewBusy() { return previewBusy; },
@@ -2700,6 +2872,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		get cropView() { return cropView; },
 		get displayFrame() { return displayFrame; },
 		get cropOnScreen() { return cropOnScreen; },
+		get cropOutline() { return cropOutline; },
 		get cropFromScreen() { return cropFromScreen; },
 		get cropFits() { return cropFits; },
 		get setGeometry() { return setGeometry; },

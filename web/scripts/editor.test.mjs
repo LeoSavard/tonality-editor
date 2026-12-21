@@ -3,7 +3,7 @@
 // The editor's pure parts (src/lib/editor/*.ts) under Node's own test runner: `npm test`. Node strips the types.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FIT, insideQuad, placeOnCanvas, zoomAround, MAX_ZOOM } from '../src/lib/editor/viewport.ts';
+import { FIT, insideQuad, placeOnCanvas, zoomAround, MAX_ZOOM, sharpEdge, visibleRegion, holds } from '../src/lib/editor/viewport.ts';
 import { actionFor, SHORTCUTS } from '../src/lib/editor/keys.ts';
 import { saveStatus, retryDelay, mayKeepAlive } from '../src/lib/editor/save-status.ts';
 import { chooseSource } from '../src/lib/editor/retouch.ts';
@@ -376,4 +376,20 @@ test('denoise thresholds are the worker’s: 3 σ·band for luminance, 4·chroma
 	assert.ok(Math.abs(b - 2 * 0.02 * BAND_NOISE[1] * CHROMA_NOISE) < 1e-12);
 	assert.deepEqual(bandThresholds(0.02, 0, 0)[1], 0);
 	assert.ok(Math.abs(bandThresholds(0.02, 400, 0)[1] - 4 * 0.02 * BAND_NOISE[0] * CHROMA_NOISE) < 1e-12, 'chroma clamped at 100');
+});
+
+test('without WebGPU, a sharper render of the part on screen is asked for only once zoomed past the screen-sized one', () => {
+	assert.equal(sharpEdge(1400, 1400), 0, 'at fit, the screen-sized render is enough');
+	assert.equal(sharpEdge(1600, 1400), 0, 'a little past it still is');
+	assert.equal(sharpEdge(1700, 1400), 2048);
+	assert.equal(sharpEdge(3000, 1400), 3072);
+	assert.equal(sharpEdge(20000, 1400), 4096, 'never past the largest size');
+	assert.equal(sharpEdge(5000, 4096), 0, 'nothing sharper to ask for');
+	// A picture of 2000 × 1000 canvas pixels on a 1000 × 500 canvas, its middle shown.
+	const { seen, wanted } = visibleRegion({ x: -500, y: -250, w: 2000, h: 1000 }, [1000, 500], 0.1);
+	assert.deepEqual(seen, [0.25, 0.25, 0.75, 0.75]);
+	assert.deepEqual(wanted.map((v) => +v.toFixed(3)), [0.2, 0.2, 0.8, 0.8]);
+	assert.ok(holds(wanted, seen) && !holds(seen, wanted));
+	const edge = visibleRegion({ x: 0, y: 0, w: 2000, h: 1000 }, [1000, 500]);
+	assert.deepEqual(edge.wanted.slice(0, 2), [0, 0], 'clamped to the picture');
 });
