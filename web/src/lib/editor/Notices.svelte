@@ -13,7 +13,7 @@ another file, a save that branched. Each says what happened and what can be done
 
 <div class="grid gap-2 empty:hidden">
 	{#if ed.fallback}
-		<p class={box}>No WebGPU here: the server renders, updating when you release a slider.</p>
+		<p class={box}>No WebGPU here: the server renders the photo, so each change shows a moment later.</p>
 	{/if}
 	{#if ed.readOnly}<p class={box}>This photo was edited with a newer Tonalité. Update Tonalité to change it.</p>{/if}
 	{#if !ed.readOnly && ed.session.write !== 'ok'}

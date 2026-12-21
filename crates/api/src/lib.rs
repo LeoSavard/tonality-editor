@@ -1300,6 +1300,9 @@ struct PreviewBody {
     /// Overlays the worker paints in, as the view would draw them (`tonality_worker::overlays`).
     #[serde(default)]
     overlays: u32,
+    /// Only this part of the picture (left, top, right, bottom, fractions of the output): a zoomed-in view.
+    #[serde(default)]
+    region: Option<[f32; 4]>,
 }
 
 /// `POST /api/assets/{key}/preview` — the whole photo developed on the server, as JPEG, for browsers that
@@ -1312,7 +1315,7 @@ async fn preview(
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let req = serde_json::json!({ "key": key, "path": rec.path, "edit": body.edit, "colorSpace": body.color_space, "longEdge": body.long_edge, "overlays": body.overlays });
+    let req = serde_json::json!({ "key": key, "path": rec.path, "edit": body.edit, "colorSpace": body.color_space, "longEdge": body.long_edge, "overlays": body.overlays, "region": body.region });
     relay(
         app.http
             .post(app.worker("/v1/preview"))

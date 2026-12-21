@@ -318,6 +318,16 @@ GPU. The loupe and export already ran on the server and are unaffected.
 
 **The histogram and overlays in fallback — done** (2026-11-06; DESIGN.md build log, "The histogram and overlays without WebGPU"): the server's preview returns `histogram.wgsl`'s counts in `x-histogram` and paints highlight and shadow clipping and focus peaking in, as the view pass would. Still hidden in fallback: the AF marker, the Measure readout and the loupe overlay, which need the picture's geometry on this side.
 
+**Zoom, pan and live sliders in fallback — done** (2026-12-21). The server's JPEG lies under the canvas, which nothing
+draws into without WebGPU and so keeps the gestures, and is placed where the view pass would draw the output
+(`imageRect`): wheel, pinch, double tap, drag and the Fit readout work as with WebGPU, at once. Zoomed past the
+screen-sized render, the part on screen is asked for (`region`) at the size it is shown, a moment after zoom and pan
+stop. A change asks for a render as it is made (one in flight, the latest after it); the last eight renders are kept,
+so before and after, and undo, show at once. The split, the camera's rendering, the loupe over the photo, the AF
+marker and the gradients' handles work too; the crop tool covers what lies outside the straightened picture. Still
+WebGPU's alone: painting, retouch spots, the eyedroppers, Measure, peaking on the subject, the mask shown over the
+photo, and the soft proof.
+
 **Wide gamut and HDR.** These are separate: Rec.2020 is a gamut, HDR is a transfer function plus headroom.
 
 - *Rec.2020 SDR export — done* (2026-11-06): `DisplaySpace::Rec2020`, offered in the export sheet only, with a

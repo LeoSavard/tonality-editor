@@ -48,3 +48,41 @@ export function insideQuad(quad: [number, number][], [x, y]: [number, number]): 
 	}
 	return true;
 }
+
+/** A part of the picture: left, top, right, bottom, as fractions of it. */
+export type Region = [number, number, number, number];
+
+/**
+ * The sizes the server is asked for beyond the screen's: few, since each new size is a decode of its own there
+ * (`tonality_worker`'s preview rounds a cropped photo's the same way).
+ */
+const SHARP_EDGES = [2048, 2560, 3072, 4096];
+
+/**
+ * Without WebGPU, the long edge of a sharper render to ask the server for while zoomed in: the smallest of a few
+ * sizes that holds as many pixels as the screen shows of the picture, `shown` its larger side in device pixels. 0 when
+ * the render at the screen's size, `base` on its long edge, is sharp enough already.
+ */
+export function sharpEdge(shown: number, base: number): number {
+	if (shown <= base * 1.15) return 0;
+	const edge = SHARP_EDGES.find((e) => e >= shown) ?? SHARP_EDGES[SHARP_EDGES.length - 1];
+	return edge > base ? edge : 0;
+}
+
+/**
+ * The part of the picture on a canvas of `canvas` pixels, the picture at `rect` on it (`placeOnCanvas`), and that part
+ * with `margin` of it more on every side, so a short pan stays inside what was rendered: `seen` and `wanted`, clamped
+ * to the picture.
+ */
+export function visibleRegion(rect: { x: number; y: number; w: number; h: number }, canvas: [number, number], margin = 0.15): { seen: Region; wanted: Region } {
+	const c = (v: number) => Math.min(1, Math.max(0, v));
+	const s = [-rect.x / rect.w, -rect.y / rect.h, (canvas[0] - rect.x) / rect.w, (canvas[1] - rect.y) / rect.h];
+	const [mw, mh] = [(s[2] - s[0]) * margin, (s[3] - s[1]) * margin];
+	return { seen: [c(s[0]), c(s[1]), c(s[2]), c(s[3])], wanted: [c(s[0] - mw), c(s[1] - mh), c(s[2] + mw), c(s[3] + mh)] };
+}
+
+/** `outer` holds all of `inner`. */
+export function holds(outer: Region, inner: Region): boolean {
+	const e = 1e-6;
+	return outer[0] <= inner[0] + e && outer[1] <= inner[1] + e && outer[2] >= inner[2] - e && outer[3] >= inner[3] - e;
+}

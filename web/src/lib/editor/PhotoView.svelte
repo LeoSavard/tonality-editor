@@ -21,6 +21,12 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 	let thumbFailed = $state(false);
 	const opening = $derived(ed.fallback ? !ed.previewUrl : !ed.proxyLoaded);
 	const asShot = $derived(ed.compare?.label ?? (ed.developed ? 'As saved' : 'As shot'));
+	/** A box over the canvas, in CSS pixels, as a style. */
+	const at = (r: { x: number; y: number; w: number; h: number }) => `left: ${r.x}px; top: ${r.y}px; width: ${r.w}px; height: ${r.h}px`;
+	/** The part of the picture a tile is of, over the picture at `r`. */
+	const part = (r: { x: number; y: number; w: number; h: number }, g: [number, number, number, number]) => at({ x: r.x + g[0] * r.w, y: r.y + g[1] * r.h, w: (g[2] - g[0]) * r.w, h: (g[3] - g[1]) * r.h });
+	/** Without WebGPU, the split shows the compared version left of its line. */
+	const splitShown = $derived(ed.split && !ed.before && !ed.clean && !!ed.splitUrl);
 </script>
 
 <div class="relative h-full min-h-0 w-full overflow-hidden bg-ground">
@@ -35,14 +41,40 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 	{#if opening && !thumbFailed && !ed.error}
 		<img src="/api/assets/{ed.key}/thumb" alt="" class="pointer-events-none absolute inset-0 h-full w-full object-contain opacity-70" onerror={() => (thumbFailed = true)} />
 	{/if}
-	<!-- The canvas stays mounted either way so its size observer and gesture handlers keep their bindings;
-	     without WebGPU nothing ever draws into it and the server's JPEG sits on top. -->
+	{#if ed.fallback}
+		<!-- Without WebGPU, the server's JPEGs, under the canvas: nothing draws into it, so it is clear and keeps the
+		     gestures. Each sits where the view pass would draw the output (`imageRect`), so zoom and pan move it at once;
+		     zoomed in, a sharper render of the part on screen lies over it, and the split's compared side under it. -->
+		<div class="pointer-events-none absolute overflow-hidden select-none {ed.sideBySide ? (ed.wide ? 'inset-y-0 left-0 w-1/2' : 'inset-x-0 top-0 h-1/2') : 'inset-0'}">
+			{#if splitShown && ed.fallbackPlace}
+				<img src={ed.splitUrl} alt="" draggable="false" class="absolute max-w-none" style={at(ed.fallbackPlace)} />
+			{/if}
+			<div class="absolute inset-0" style={splitShown ? `clip-path: inset(0 0 0 ${ed.splitAt * 100}%)` : undefined}>
+				{#if ed.previewUrl}
+					<img bind:this={ed.fallbackImg} src={ed.previewUrl} alt="" draggable="false" class="absolute max-w-none {ed.fallbackPlace ? '' : 'invisible'}" style={ed.fallbackPlace ? at(ed.fallbackPlace) : undefined} onload={() => { document.documentElement.dataset.picture = 'shown'; ed.schedule(); }} />
+				{/if}
+				{#if ed.tileShown && ed.tile && ed.fallbackPlace}
+					<img src={ed.tile.url} alt="" draggable="false" data-tile class="absolute max-w-none" style={part(ed.fallbackPlace, ed.tile.region)} />
+				{/if}
+				{#if ed.cropping && ed.fallbackPlace}
+					{@const q = ed.cropOutline()}
+					{#if q}
+						<svg class="absolute overflow-visible" style={at(ed.fallbackPlace)} viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+							<path class="fill-ground" fill-rule="evenodd" d="M-1 -1H2V2H-1Z M{q.map((p) => p.join(' ')).join(' L')}Z" />
+						</svg>
+					{/if}
+				{/if}
+			</div>
+		</div>
+	{/if}
+	<!-- The canvas stays mounted either way so its size observer and gesture handlers keep their bindings; without
+	     WebGPU nothing ever draws into it, and the server's pictures sit under it. -->
 	<canvas
 		bind:this={ed.canvas}
 		data-view
 		aria-label="The photo. Press and hold to see it {asShot.toLowerCase()}; double tap for 100 %."
 		title={ed.wide ? 'Hold, or press \\, to see it as shot · double click for 100 %' : undefined}
-		class="relative block touch-none {ed.sideBySide ? (ed.wide ? 'h-full w-1/2' : 'h-1/2 w-full') : 'h-full w-full'} {ed.fallback ? 'invisible' : ''} {ed.pickingWhite || ed.pickingFocus || ed.probing || ed.pickingBase ? 'cursor-crosshair' : ''}"
+		class="relative block touch-none {ed.sideBySide ? (ed.wide ? 'h-full w-1/2' : 'h-1/2 w-full') : 'h-full w-full'} {ed.pickingWhite || ed.pickingFocus || ed.probing || ed.pickingBase ? 'cursor-crosshair' : ''}"
 		onpointerdown={ed.canvasDown}
 		onpointermove={ed.canvasMove}
 		onpointerup={ed.canvasUp}
@@ -50,7 +82,7 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 		onpointerleave={() => (ed.brushCursor = null)}
 		oncontextmenu={(e) => e.preventDefault()}
 	></canvas>
-	{#if ed.split && !ed.fallback && !ed.sideBySide}
+	{#if ed.split && !ed.sideBySide}
 		<!-- The split's line, dragged to move it; the arrow keys move it too. -->
 		<div
 			class="absolute inset-y-0 z-10 w-11 -translate-x-1/2 cursor-ew-resize touch-none"
@@ -101,16 +133,6 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 			<span class="pointer-events-none absolute top-2 left-2 rounded bg-ground px-2 py-1 text-xs text-fg">Camera</span>
 		</div>
 	{/if}
-	{#if ed.fallback}
-		<div class="absolute inset-0 flex items-center justify-center p-2">
-			{#if ed.previewUrl}
-				<img bind:this={ed.fallbackImg} src={ed.previewUrl} alt="" class="max-h-full max-w-full object-contain {ed.previewBusy ? 'opacity-60' : ''}" onload={() => { document.documentElement.dataset.picture = 'shown'; ed.schedule(); }} />
-			{/if}
-		</div>
-		{#if ed.previewBusy}
-			<p class="absolute inset-x-4 bottom-3 text-center text-xs text-fg-2" role="status">Rendering…</p>
-		{/if}
-	{/if}
 	{#if ed.cropping && ed.edit && (ed.fallback ? ed.previewUrl : ed.proxyLoaded)}
 		{@const r = ed.overlayRect(ed.layoutTick)}
 		{@const c = ed.cropOnScreen()}
@@ -118,7 +140,7 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 			<CropOverlay rect={r} crop={c} ratio={ed.edit.geometry?.ratio ?? 0} accept={ed.cropFits} onchange={ed.setCrop} oncommit={ed.committed} />
 		{/if}
 	{/if}
-	{#if !ed.fallback && !ed.toolsHidden && !ed.cropping && !ed.readOnly && ed.proxyLoaded && ed.maskSelected !== null && (ed.wide || ed.section === 'masks') && ed.edit?.masks?.[ed.maskSelected]?.gradient && ed.proxySize(ed.layoutTick)}
+	{#if !ed.toolsHidden && !ed.cropping && !ed.readOnly && (ed.fallback ? !!ed.previewUrl : ed.proxyLoaded) && ed.maskSelected !== null && (ed.wide || ed.section === 'masks') && ed.edit?.masks?.[ed.maskSelected]?.gradient && ed.proxySize(ed.layoutTick)}
 		{@const i = ed.maskSelected}
 		{@const at = ed.layoutTick}
 		<GradientHandles
@@ -198,7 +220,7 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 	<!-- The loupe over a corner of the photo. A tap on the photo moves it, as it does for Sharpening and noise's. -->
 	<!-- On a phone, a square in the top-left corner, 45 % of the photo's width (docs/STYLE.md, "The loupe"); the column
 	     of buttons is on the other side. -->
-	{#if ed.loupeOver && ed.edit && !ed.cropping && !ed.fallback && !ed.clean}
+	{#if ed.loupeOver && ed.edit && !ed.cropping && !ed.clean}
 		<div class={ed.layout === 'desktop' ? 'absolute bottom-3 left-3 w-56' : 'absolute top-2 left-2 w-[min(45%,220px)]'}>
 			<Loupe assetKey={ed.key} edit={$state.snapshot(ed.edit)} center={ed.loupeCenter} colorSpace={ed.displaySpace} square />
 		</div>
@@ -214,7 +236,7 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 			</span>
 		{/if}
 	</div>
-	{#if ed.zoomPercent && !ed.cropping && !ed.fallback && !ed.clean}
+	{#if ed.zoomPercent && !ed.cropping && !ed.clean}
 		{#if ed.wide}
 			<button type="button" class="absolute right-3 bottom-3 min-h-8 rounded-full bg-ground px-3 text-xs text-fg hover:bg-raised" title="Fit the photo (double click it for 100 %)" onclick={() => { ed.viewport = { zoom: 1, panX: 0, panY: 0 }; ed.schedule(); }}>Fit · {ed.zoomPercent} %</button>
 		{:else}

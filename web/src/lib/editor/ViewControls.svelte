@@ -19,21 +19,20 @@ View sheet; on a desktop, the chips under the histogram. The histogram, the loup
 <div class="grid gap-3 pointer-fine:gap-2">
 	<div class="flex flex-wrap gap-2 pointer-fine:gap-1.5" role="group" aria-label="Viewing aids">
 		{#if withPeaking}<Chip pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }}>Focus peaking</Chip>{/if}
-		{#if ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
+		{#if !ed.fallback && ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
 			<Chip pressed={ed.peakSubject} title="Peak only on the subject: is the subject sharp?" onclick={() => { ed.peakSubject = !ed.peakSubject; ed.applyPeaking(); }}>Subject</Chip>
 		{/if}
-		{#if !ed.fallback}
-			{#if withLoupe}<Chip pressed={ed.loupeOver} title="The detail at full resolution, over the photo" onclick={() => (ed.loupeOver = !ed.loupeOver)}>Loupe</Chip>{/if}
-			<Chip pressed={ed.split} title="The compared version — as shot until you choose one in History — left of a line you can drag, the edit right of it" onclick={() => ed.setSplit(!ed.split)}>Split</Chip>
-			{#if ed.cameraOffered}
-				<Chip pressed={ed.showCamera} title="The camera's own rendering beside the edit" onclick={() => { ed.showCamera = !ed.showCamera; if (ed.showCamera) ed.split = false; ed.schedule(); }}>Camera's rendering</Chip>
-			{/if}
-			{#if hasModule(ed.capabilities, 'proof')}
-				<Chip pressed={ed.proofView.on} title="Soft proof: how the photo will look printed through a printer profile, and what the print can't hold" onclick={() => { ed.proofView.on = !ed.proofView.on; ed.schedule(true); }}>Soft proof</Chip>
-			{/if}
-			{#if ed.meta?.info.afPoint}
-				<Chip pressed={ed.showAfPoint} onclick={() => (ed.showAfPoint = !ed.showAfPoint)}>AF point</Chip>
-			{/if}
+		{#if withLoupe}<Chip pressed={ed.loupeOver} title="The detail at full resolution, over the photo" onclick={() => (ed.loupeOver = !ed.loupeOver)}>Loupe</Chip>{/if}
+		<Chip pressed={ed.split} title="The compared version — as shot until you choose one in History — left of a line you can drag, the edit right of it" onclick={() => ed.setSplit(!ed.split)}>Split</Chip>
+		{#if ed.cameraOffered}
+			<Chip pressed={ed.showCamera} title="The camera's own rendering beside the edit" onclick={() => { ed.showCamera = !ed.showCamera; if (ed.showCamera) ed.split = false; ed.schedule(); }}>Camera's rendering</Chip>
+		{/if}
+		<!-- Without WebGPU, no soft proof: only the GPU here draws it. -->
+		{#if !ed.fallback && hasModule(ed.capabilities, 'proof')}
+			<Chip pressed={ed.proofView.on} title="Soft proof: how the photo will look printed through a printer profile, and what the print can't hold" onclick={() => { ed.proofView.on = !ed.proofView.on; ed.schedule(true); }}>Soft proof</Chip>
+		{/if}
+		{#if ed.meta?.info.afPoint}
+			<Chip pressed={ed.showAfPoint} onclick={() => (ed.showAfPoint = !ed.showAfPoint)}>AF point</Chip>
 		{/if}
 	</div>
 	{#if ed.cameraOffered}
