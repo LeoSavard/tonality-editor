@@ -26,6 +26,7 @@ gradient	full	core	gradient-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilit
 highlight-recovery	full	core	highlight-recovery-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF $OUT
 history-delete	full	core	history-delete-smoke.mjs	$BASE $LIB/smoke/history-delete/cm_5639.NEF
 incomplete-full	full	luts	incomplete-smoke.mjs	$BASE $LIB/smoke/incomplete/cm_5639.NEF
+camera-tone-map	full	core	camera-tone-map-smoke.mjs	$BASE $LIB/smoke/tone-map/IMG_3129.dng $LIB/smoke/tone-map/cm_5639.NEF $OUT
 light-region	full	core	light-region-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
 local	full	core	local-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
 measure	full	core	measure-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF $OUT

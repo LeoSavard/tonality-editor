@@ -308,6 +308,25 @@ export const ENTRIES: Entry[] = [
 		related: ['tone-rendering', 'hue-chroma-luminance']
 	},
 	{
+		id: 'camera-tone-map',
+		term: 'ProRAW tone map',
+		short: 'The tone map the iPhone made for this photo and stored in it, applied before Tonalité’s rendering, or left off.',
+		body: [
+			"Apple's ProRAW carries a grid of gain tables the iPhone made for the shot (ProfileGainTableMap, DNG 1.6): the local tone map Photos applies, which lifts a backlit frame's shadows and holds its sky. On, each pixel of the RAW is multiplied by the gain its table gives for its brightness, at full resolution, before anything else, as the DNG specification places it. Off, Tonalité's rendering alone, which is far darker on a backlit frame.",
+			"Saved with each photo. A new photo starts On; an edit made before December 2026, when Tonalité did not apply the map, stays Off and keeps its picture. Only a file that carries a map shows the switch. Turning it over decodes the photo again (once; both are then kept)."
+		],
+		formulas: [
+			{ tex: "c' = g(u, v, t)\\, c, \\quad t = \\operatorname{clamp}\\big(w \\cdot (R, G, B, \\min, \\max),\\; 0,\\; 1\\big)", says: 'c the pixel’s camera RGB; (R, G, B) the same pixel in linear ProPhoto RGB (RIMM, D50) after the file’s BaselineExposure; w the map’s five input weights; g the gain, interpolated bilinearly between the tables around the pixel’s position (u, v) and linearly along the table at t times its length.' }
+		],
+		code: [
+			{ file: 'crates/raw/src/gain_table_map.rs', symbol: 'pub fn gain' },
+			{ file: 'crates/raw/src/linear_dng.rs', symbol: 'fn camera_tone_map' },
+			{ file: 'crates/color/src/params.rs', symbol: 'pub fn camera_tone_map' }
+		],
+		sources: [{ title: 'Digital Negative (DNG) Specification 1.6.0.0, ProfileGainTableMap (pages 69–71)' }],
+		related: ['exposure', 'tone-rendering']
+	},
+	{
 		id: 'tone-rendering',
 		term: 'Tone rendering (the pad)',
 		short: 'The math of the tone stage, chosen on a square: X where the curves act, Y where bright colours go.',

@@ -60,6 +60,18 @@ impl CameraColor {
         }
     }
 
+    /// Camera RGB → CIE XYZ (D50) under the white `white_xy`, as the DNG specification composes it for a profile
+    /// without forward matrices (DNG 1.6, "Camera to XYZ (D50) Transform"): the XYZ → camera matrix at that white
+    /// inverted, then Bradford-adapted from that white to D50. The camera's neutral under that white, read as the
+    /// matrix reads it (Y = 1), lands on D50 white with Y = 1.
+    pub fn camera_to_xyz_d50(&self, white_xy: [f64; 2]) -> M3 {
+        let (t, _) = xy_to_temp_tint(white_xy);
+        mat::mul(
+            &mat::bradford(white_xy, crate::dcp::D50),
+            &mat::inverse(&self.xyz_to_camera_at(t)),
+        )
+    }
+
     /// White point chromaticity implied by the as-shot multipliers.
     pub fn as_shot_xy(&self) -> [f64; 2] {
         let m = self.as_shot_mul;

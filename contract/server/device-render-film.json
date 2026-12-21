@@ -1,7 +1,8 @@
 {
   "assetKey": "b49b9a0babca9c7e7d14d65bddf830956fa3d0bc",
   "cameraProfile": null,
-  "etag": "6dede7278ec9a1592b4adf7ff1f66d8b24b365d5a3845e77c76391b587c2fcfb",
+  "cameraToneMap": null,
+  "etag": "20d4df290ef2b47af6734c51c934d6d7b384a1de8ab283d58ac4bf0ae5fbce60",
   "filmStock": {
     "file": "/api/device/library/stocks/contract-slide-100/file",
     "id": "contract-slide-100",

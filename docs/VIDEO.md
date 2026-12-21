@@ -431,6 +431,7 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   open, `tonality_raw::formats::RAW_EXTENSIONS`, which `footage::is_picture` takes) is recorded by its key as a JPEG
   is, and drawn as the photo editor shows the photo **never edited**: the worker develops it with the photo export's
   own develop (`export::develop`: the same decode and demosaic, a linear DNG such as ProRAW read as the photos read it,
+  with the tone map a ProRAW carries, on for a photo never edited (DESIGN.md §5, "The camera's own tone map"),
   white balance as shot, the default tone rendering and colour, the lens correction the file or lensfun provides at
   full strength, and the exposure the camera intended, as the editor opens a photo: `Rendering::unedited`), for an SDR
   screen in Rec. 2020's primaries rather than the photo export's sRGB or Display P3, so nothing is clipped to a

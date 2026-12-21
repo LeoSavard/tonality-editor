@@ -1,7 +1,8 @@
 {
   "assetKey": "b49b9a0babca9c7e7d14d65bddf830956fa3d0bc",
   "cameraProfile": null,
-  "etag": "53d60c670cf7c145bfb6e2b291a1d0078cdc40b217f86b118c992e2cfa1cae62",
+  "cameraToneMap": null,
+  "etag": "2627a757d63c85c4e9f7e6df84329b1cf0a0c4e5c285d9a61934bb7f03652459",
   "filmStock": null,
   "lens": null,
   "lensProfile": {

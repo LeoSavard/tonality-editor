@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-15.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-21.
 
 ## What this repository is
 
@@ -21,6 +21,42 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 [part 2](INTEGRATION-PLAN-2.md), [part 3](INTEGRATION-PLAN-3.md), the installer). Production is an installed build
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
+
+## ProRAW's own tone map (2026-12-08, merged 2026-12-21), branch `profile-gain-table-map`
+
+The owner turned Apple's ProRAW tone map on in Tonalité for iPhone after its A/B and asked for it in the server too
+("Make the phone and server versions agree"); on 2026-12-21: "update it and merge it". The branch, made on 2026-12-08
+on an older base, is merged here with its history (DESIGN.md §5, "The camera's own tone map").
+
+- **Built:** `crates/raw/src/gain_table_map.rs`, the DNG 1.6 specification's `ProfileGainTableMap` (pages 69–71),
+  written from its text alone, applied by `linear_dng::decode_with` to each pixel at full resolution as the tiles are
+  decoded (0.8 s on 36 MP). `PROCESS_VERSION` 13 (`CAMERA_TONE_MAP_VERSION`): `EditParams::camera_tone_map`, on or off
+  with each photo, on for a new edit, off for one saved before, which keeps the picture it was made on. The worker
+  keeps a proxy, focus mask and loupe source with the map and without (`-plain`); Light shows "ProRAW tone map" for a
+  file that carries one (`RawInfo::camera_tone_map`, `META_REVISION` 6). `INGEST_GENERATION` 8 (7 was already the
+  DNG crop's), so every cached proxy is decoded again once. For an A/B by hand, `tonality-dev linear-dng` takes
+  `TONALITY_CAMERA_TONE_MAP=0`.
+- **Merged into today's code:** the photo export's and a timeline's RAW picture overlay's decode take the switch (an
+  overlay is a photo never edited: on); a colour-range mask is selected from the proxy the edit has; a paired phone
+  reads the switch in `…/render` (`cameraToneMap`, `contract/server/device-render-proraw.json`; PEER.md S-25). The
+  release check runs `camera-tone-map-smoke.mjs` on a fixture ProRAW.
+- **Apple's decoder applies the specification exactly** with its extended dynamic range at 0: gains of 1, 4 and 8
+  written into copies of a ProRAW come out 1.000, 4.000 and 8.000, and on the real table the two agree within 0.005
+  stop. The phone decodes at 0 since tonalite-ios f5e5e9b: phone against server on that ProRAW, mean ΔE2000 2.62 →
+  0.75. The develop shaders, phone against server, 763 colours × 31 edits: within 0.07, but Highlights below zero.
+- **Waiting on the owner:**
+  1. The golden renders: all twelve photo cases are on the two ProRAWs and start as never-edited photos, so they now
+     render with the map. Their baselines are for the owner to look at and bless.
+  2. A mosaic DNG's own `BaselineExposure` (also under "The DNG decode checked", below). How other decoders treat the
+     tag, from their documentation only (no code read): Adobe's converters apply it, as the specification intends;
+     LibRaw parses it and leaves applying it to the program using it; darktable's "compensate camera exposure"
+     corrects the Exif exposure bias and documents no use of it; RawTherapee's documentation says nothing of it.
+  3. The camera's sky matte. An iPhone's ProRAW carries Apple's semantic sky matte (SubIFD 1, 8-bit, a third of the
+     photo's size each way). Decided (2026-12-08): Apple's matte for an iPhone's photos, feathered by a colour guided
+     filter (He, Sun and Tang), no steepening; built on the phone (tonalite-ios 41fa66b, `SkyMatte`). Not built here:
+     this repository's sky mask is unchanged.
+- The model weights in the published image: decided (2026-12-08), the image stays as it is, the weights in `-full`,
+  with their MIT texts now in THIRD_PARTY_NOTICES.md.
 
 ## Branch `video-prores-raw` (2026-12-15), stacked on #53
 

@@ -34,8 +34,9 @@ impl Worker {
         out
     }
 
-    /// A colour-range layer's mask (`tonality_color::color_range::select`): the proxy at the selection's size,
-    /// judged through the edit's own white balance and camera matrix.
+    /// A colour-range layer's mask (`tonality_color::color_range::select`): the proxy at the selection's size, with
+    /// or without the file's tone map as the edit has it (`EditParams::camera_tone_map`), as the browser selects from
+    /// the proxy it shows, judged through the edit's own white balance and camera matrix.
     async fn color_selection(
         self: &Arc<Self>,
         key: &str,
@@ -44,7 +45,7 @@ impl Worker {
     ) -> Result<Option<tonality_engine::RgbaF32>> {
         use tonality_color::color_range::{SIZE, select};
         let range = layer.color.clone().unwrap_or_default();
-        let (width, height, bytes) = self.proxy(key, SIZE).await?;
+        let (width, height, bytes) = self.proxy(key, SIZE, edit.camera_tone_map()).await?;
         let proxy = tonality_engine::RgbaF32::from_f16_bytes(width, height, &bytes);
         let meta = self.cached_meta(key).await?;
         let packed =
