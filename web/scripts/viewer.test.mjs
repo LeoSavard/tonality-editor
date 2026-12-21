@@ -6,8 +6,8 @@
 // own test runner: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipTime, covering, covers, cue, fadesWithin, follow, frameTime, itemFrames, layers, level, near, showing, shows, sounds, titleLook, totalFrames, totalSeconds } from '../src/lib/modules/video/cut/compose.ts';
-import { boxCss, caught, cornerScaled, corners, cropDragged, inverted, isIdentity, kept, keptRect, matrix, apply, moved, reading, scaled, turned, whole } from '../src/lib/modules/video/cut/transform.ts';
+import { clipTime, covering, covers, cue, fadesWithin, follow, frameTime, itemFrames, layers, level, near, showing, shows, sounds, titleLook, totalFrames, totalSeconds, veils } from '../src/lib/modules/video/cut/compose.ts';
+import { boxCss, caught, fillsFrame, cornerScaled, corners, cropDragged, inverted, isIdentity, kept, keptRect, matrix, apply, moved, reading, scaled, turned, whole } from '../src/lib/modules/video/cut/transform.ts';
 
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 const near2 = (p, q, eps = 1e-9) => close(p.x, q[0], eps) && close(p.y, q[1], eps);
@@ -316,4 +316,49 @@ test('the reading and the box the picture is laid in', () => {
 	const c = corners(t, size(400, 300), size(1600, 900), false);
 	const b = boxCss(t, size(400, 300), size(1600, 900), false);
 	assert.ok(near2(c[0], [800 + 160 - (b.width * 0.5) / 2, 450 + 180 - (b.height * 0.5) / 2]), JSON.stringify(c));
+});
+
+test('a picture covers the whole frame only where nothing of the frame is left bare', () => {
+	const frame = size(1920, 1080);
+	// The frame's own shape, fitted: all of it; a size told a pixel off still does.
+	assert.ok(fillsFrame(whole(undefined), size(1280, 720), frame, false));
+	assert.ok(fillsFrame(whole(undefined), size(1279, 720), frame, false));
+	// Another shape, fitted, leaves bars; filling the frame, none.
+	assert.ok(!fillsFrame(whole(undefined), size(720, 1280), frame, false));
+	assert.ok(fillsFrame(whole(undefined), size(720, 1280), frame, true));
+	// Smaller, moved, turned or cropped: not all of it. Larger and moved a little: still all.
+	assert.ok(!fillsFrame(whole({ scale: 0.5 }), size(1280, 720), frame, false));
+	assert.ok(!fillsFrame(whole({ x: 0.1 }), size(1280, 720), frame, false));
+	assert.ok(!fillsFrame(whole({ rotation: 10 }), size(1280, 720), frame, false));
+	assert.ok(!fillsFrame(whole({ crop: { left: 0.1 } }), size(1280, 720), frame, false));
+	assert.ok(fillsFrame(whole({ scale: 1.5, x: 0.1, rotation: 2 }), size(1280, 720), frame, false));
+	assert.ok(fillsFrame(whole({ rotation: 180 }), size(1280, 720), frame, false));
+});
+
+test('a clip is veiled while a film over it covers the frame, opaque, outside its fades', () => {
+	const t = {
+		id: 'p2', name: 'V', width: 1920, height: 1080, fps_num: 30, fps_den: 1, updated: 0,
+		items: [{ id: 'a', key: 'ka', in_s: 0, out_s: 4 }, { id: 'b', key: 'kb', in_s: 0, out_s: 4 }],
+		overlays: [
+			{ id: 'under', kind: 'video', key: 'ku', in_s: 0, out_s: 6, at_s: 1, lane: -1 },
+			{ id: 'over', kind: 'video', key: 'ko', in_s: 0, out_s: 3, at_s: 2, lane: 0, fade_in: 0.5, fade_out: 1 },
+			{ id: 'faint', kind: 'video', key: 'ko', in_s: 0, out_s: 1, at_s: 6.5, lane: 0, opacity: 0.5 },
+			{ id: 'small', kind: 'video', key: 'ko', in_s: 0, out_s: 1, at_s: 6.5, lane: 1, transform: { scale: 0.5 } },
+			{ id: 'words', kind: 'title', key: 'title', in_s: 0, out_s: 8, at_s: 0, lane: 2, title: { text: 'Hi' } }
+		]
+	};
+	const all = layers(t);
+	assert.deepEqual(all.map((l) => l.id), ['under', 'a', 'b', 'over', 'faint', 'small', 'words']);
+	const fills = (l) => !l.transform;
+	const of = (id) => veils(all, all.findIndex((l) => l.id === id), fills);
+	// The storyline's first clip (0 to 4) under the clip on lane 0 (2 to 5, opaque from 2.5 to 4): veiled from 2.5 to
+	// its end; the second (4 to 8) not at all, the other fading from 4.
+	assert.deepEqual(of('a'), [{ from: 2.5, to: 4 }]);
+	assert.deepEqual(of('b'), []);
+	// The lane under the storyline (1 to 7) lies under both storyline clips, one after the other: one stretch.
+	assert.deepEqual(of('under'), [{ from: 1, to: 7 }]);
+	// Nothing veils the top ones; one that is faint, small or a title veils nothing; nor does any where none fills.
+	assert.deepEqual(of('over'), []);
+	assert.deepEqual(of('small'), []);
+	assert.deepEqual(veils(all, 0, () => false), []);
 });
