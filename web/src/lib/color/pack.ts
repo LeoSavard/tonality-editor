@@ -27,6 +27,7 @@ type Exports = {
 	sc_without(ptr: number, len: number): number;
 	sc_last_error(): number;
 	sc_develop_uniform_bytes(): number;
+	sc_camera_tone_map_version(): number;
 	sc_white_from_neutral(ptr: number, len: number): number;
 	sc_noise_model(ptr: number, len: number): number;
 	sc_source_color(ptr: number, len: number): number;
@@ -89,6 +90,14 @@ export class ColorPacker {
 
 	defaultEdit(): EditParams {
 		return JSON.parse(new TextDecoder().decode(this.framed(this.x.sc_default_edit())));
+	}
+
+	/**
+	 * Whether `edit` has the tone map a file carries (Apple's ProRAW) applied: as it says, else on from the process
+	 * version `EditParams::camera_tone_map` names, off for an edit from before. Nothing for a file without one.
+	 */
+	cameraToneMap(edit: EditParams): boolean {
+		return edit.cameraToneMap ?? edit.processVersion >= this.x.sc_camera_tone_map_version();
 	}
 
 	/**
