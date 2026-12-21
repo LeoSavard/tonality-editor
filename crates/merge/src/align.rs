@@ -279,6 +279,19 @@ pub fn apply(h: &H, p: [f64; 2]) -> [f64; 2] {
     ]
 }
 
+/// A homography between pixel indices (a pixel's centre at its index, as the features and the proxy-to-full carry
+/// have it) turned into one between pixel centres (at index + ½, as `hdr`'s `Accum::add` and `measured_ratio` apply
+/// it, sampling at the result − ½): `T(+½) · h · T(−½)`. The two differ by the linear part less the identity, times
+/// half a pixel; a pure shift is the same in both.
+pub fn between_centres(h: &H) -> H {
+    let plus: H = [[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]];
+    let minus: H = [[1.0, 0.0, -0.5], [0.0, 1.0, -0.5], [0.0, 0.0, 1.0]];
+    let mul = |a: &H, b: &H| -> H {
+        std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
+    };
+    mul(&plus, &mul(h, &minus))
+}
+
 /// Solve `m · x = v` (8 unknowns) by Gaussian elimination with partial pivoting.
 fn solve8(mut m: [[f64; 9]; 8]) -> Option<[f64; 8]> {
     for c in 0..8 {
@@ -595,6 +608,25 @@ pub fn align(a: &Grey, b: &Grey) -> Option<Alignment> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_map_between_indices_lands_on_the_same_pixel_applied_between_centres() {
+        // Scaled by 1.01, turned 1°, shifted: applied at x + ½ and read at q − ½, as `hdr` does, it lands where the
+        // index map lands; the index map applied that way would be off by (A − I)·(½, ½).
+        let (c, s) = (
+            1f64.to_radians().cos() * 1.01,
+            1f64.to_radians().sin() * 1.01,
+        );
+        let h: H = [[c, -s, 3.25], [s, c, -1.5], [0.0, 0.0, 1.0]];
+        let centred = between_centres(&h);
+        for p in [[0.0, 0.0], [1000.0, 20.0], [4000.0, 3000.0]] {
+            let want = apply(&h, p);
+            let got = apply(&centred, [p[0] + 0.5, p[1] + 0.5]);
+            assert!((got[0] - 0.5 - want[0]).abs() < 1e-9 && (got[1] - 0.5 - want[1]).abs() < 1e-9);
+        }
+        let shift: H = [[1.0, 0.0, 2.0], [0.0, 1.0, -3.0], [0.0, 0.0, 1.0]];
+        assert_eq!(between_centres(&shift), shift);
+    }
+
     use super::*;
 
     /// A textured test card: random discs and bars of different light, so corners are many and distinct.

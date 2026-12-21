@@ -22,7 +22,7 @@ depth = ["masks"]
 # a separate program (`tonality-video`); and a take's mosaic from the phone developed (`tonality-capture`).
 video = ["dep:tonality-video", "dep:tonality-capture", "dep:tower-http", "dep:tower", "dep:sha1", "dep:hex"]
 # Module `video-editor`: a timeline's export.
-video-editor = ["video", "tonality-video/timeline"]
+video-editor = ["video", "tonality-video/timeline", "dep:rustybuzz", "dep:ab_glyph_rasterizer", "dep:unicode-linebreak"]
 # Module `video-steady`: a clip's shaking measured, and its frames steadied wherever it is rendered.
 video-steady = ["video", "tonality-video/steady"]
 # Module `video-formats`: Apple Log read; HEVC written on the GPU (renders, timelines and a take's develop).
@@ -57,6 +57,12 @@ tower-http = { workspace = true, optional = true }
 tower = { version = "0.5", features = ["util"], optional = true }
 sha1 = { workspace = true, optional = true }
 hex = { workspace = true, optional = true }
+# Module `video-editor`: a title's words shaped (MIT), broken into lines (Apache-2.0) and drawn (Apache-2.0), in the
+# vendored Inter Display (assets/fonts, OFL-1.1).
+rustybuzz = { version = "0.20", optional = true }
+unicode-linebreak = { version = "0.1", optional = true }
+ab_glyph_rasterizer = { version = "0.1", optional = true }
 
 [dev-dependencies]
 tempfile = "3"
+jpeg-encoder.workspace = true

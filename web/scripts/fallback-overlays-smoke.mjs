@@ -62,7 +62,7 @@ try {
 
 	// The editor without WebGPU.
 	await page.reload({ waitUntil: 'load' });
-	await page.getByText('This browser has no WebGPU').waitFor({ timeout: 60000 });
+	await page.getByText('No WebGPU here').waitFor({ timeout: 60000 });
 	const clipButton = page.getByRole('button', { name: /^Show highlight clipping/ });
 	await clipButton.waitFor({ timeout: 30000 });
 	await page.waitForFunction(() => /\(([1-9]|0\.[0-9]*[1-9])/.test(document.querySelector('[aria-label^="Show highlight clipping"]')?.getAttribute('aria-label') ?? ''), null, { timeout: 30000 });

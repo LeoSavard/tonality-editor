@@ -22,10 +22,14 @@ import { saveSettings, settings } from '$lib/settings';
 import { beforeNavigate, goto } from '$app/navigation';
 import { FIT, insideQuad, placeOnCanvas, zoomAround } from './viewport';
 import { actionFor } from './keys';
+import { backQuery } from './back';
+import { keepList, keptList, pathIn, placeIn } from './photo-list';
+import { look } from '$lib/state/look.svelte';
+import { pasteLook as applyCopiedLook } from '$lib/state/look-clipboard';
 import { chooseSource as findSource } from './retouch';
 import { COMPARE_WIDTH, forComparing, matchCamera, putLook, withDefaultLook, type Img } from './match-camera';
 import { histogramFromHeader } from './photo-info';
-import { groupOf as catalogGroup, type ToolId } from './catalog';
+import { groupOf as catalogGroup, type Group, type GroupId, type ToolId } from './catalog';
 import { groups as offeredGroups, offered as isOffered, tools as offeredTools } from '$lib/tools/registry';
 import { EditSession, type EditState } from '$lib/state/edit-session.svelte';
 import type { RetouchTool, SpotSettings } from '$lib/ui/sections/section';
@@ -44,6 +48,7 @@ import type { CameraColor, Crop, DisplaySpace, EditParams, Frame, Geometry, Mask
 import { originalFile } from '$lib/local/originals';
 import { developOnDevice } from '$lib/local/develop';
 import { track } from '$lib/activity.svelte';
+import { DESKTOP_QUERY } from '$lib/ui/kit/phone.svelte';
 
 export type Section = 'lens' | 'crop' | 'rendering' | 'wb' | 'light' | 'presence' | 'mono' | 'curve' | 'color' | 'grading' | 'lut' | 'depth' | 'masks' | 'retouch' | 'detail' | 'history';
 
@@ -159,7 +164,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	/** The keyboard shortcuts, listed over the editor (`?`). */
 	let showShortcuts = $state(false);
 	/** What the worker can do (`GET /api/capabilities`); null until it says. */
-	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[]; models?: boolean } | null>(null);
+	let capabilities = $state<{ gpu: boolean; adapter?: { name: string; backend: string; software: boolean } | null; modules?: string[]; models?: boolean; maskNames?: string[] } | null>(null);
 	let softwareNoticeDismissed = $state(false);
 	/** The editing tools put away so the photo has the screen: only the section tabs stay. Kept per device. */
 	let toolsHidden = $state(typeof localStorage !== 'undefined' && localStorage.getItem('tonality.toolsHidden') === '1');
@@ -268,8 +273,12 @@ export function createEditor(editKey: string, url: () => URL) {
 	/** The models' masks for this photo (module `masks`), and which there are: `null` until the worker says. */
 	let maskLibrary: MaskLibrary | undefined;
 	let maskSet = $state<MaskSet | null>(null);
-	/** The person pressed "ML-assisted masks" for this photo: until then the models make nothing for it. */
+	/** The person chose a model's mask for this photo: until then the models make nothing for it. */
 	let maskSetAsked = $state(false);
+	/** The model masks chosen before the models had made this photo's: each is added when they have. */
+	let maskPending = $state<string[]>([]);
+	/** The masks chosen that the models found nothing for in this photo (no sky indoors). */
+	let maskMissing = $state<string[]>([]);
 	/** "Refine edges" is running for this photo. */
 	let refining = $state(false);
 	let maskLibraryReady = $state(false);
@@ -486,7 +495,8 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	function draw() {
 		frame = 0;
-		if (!edit || !meta || blocked) return;
+		// The page left before this frame came: its canvas is gone (the photo may still be loading, and ask for more).
+		if (!canvas || !edit || !meta || blocked) return;
 		// Without WebGPU there is nothing to draw here: the picture is a JPEG the server developed. The
 		// packer still runs, so the white-balance readout and the curve stay live while sliders move.
 		if (fallback) {
@@ -996,9 +1006,34 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (maskLibraryReady && modelMasks && (maskSetAsked || usesModelMasks(edit?.masks))) loadMaskSet();
 	});
 
-	/** Asks the models for this photo's masks: the panel's "ML-assisted masks". */
+	/** Asks the models for this photo's masks. */
 	function askMaskSet() {
 		maskSetAsked = true;
+	}
+
+	/**
+	 * A model's mask chosen in Masks → Add: added at once when the models have made this photo's masks; otherwise
+	 * they are asked for (once per photo) and it is added when they are ready. Another tap while it waits takes
+	 * it back.
+	 */
+	function addModelMask(name: string) {
+		if (maskSet?.available) return addMask(name);
+		maskMissing = [];
+		if (maskPending.includes(name)) {
+			maskPending = maskPending.filter((n) => n !== name);
+			return;
+		}
+		maskPending = [...maskPending, name];
+		askMaskSet();
+	}
+
+	/** The masks chosen while the models worked, added now they have: those the photo has, in the order chosen. */
+	function addPendingMasks(set: MaskSet) {
+		if (!set.available || !maskPending.length) return;
+		const chosen = maskPending;
+		maskPending = [];
+		maskMissing = chosen.filter((n) => !set.names.includes(n));
+		for (const name of chosen) if (set.names.includes(name) && (edit?.masks?.length ?? 0) < 8) addMask(name);
 	}
 
 	/** "Refine edges": ViTMatte redraws the subject's edge, and the layers on the subject follow. */
@@ -1017,7 +1052,7 @@ export function createEditor(editKey: string, url: () => URL) {
 			.finally(() => (refining = false));
 	}
 
-	/** After a failure: ask the models again. */
+	/** After a failure: ask the models again. Whatever was chosen and still waits is added when they answer. */
 	function retryMasks() {
 		maskSet = null;
 	}
@@ -1027,6 +1062,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (!maskLibrary || maskSet || !modelMasks) return;
 		maskLibrary.manifest(refineWithMasks()).then((set) => {
 			maskSet = set;
+			addPendingMasks(set);
 			// Faces arrived: the eyes can be rated.
 			if (set.faces.length) applyPeaking();
 			schedule(true);
@@ -1871,6 +1907,34 @@ export function createEditor(editKey: string, url: () => URL) {
 			// Remembered for this page only.
 		}
 	}
+
+	// ---------- the tool last chosen in each group, per device: a group reopens on it (docs/UX-REVIEW-2.md)
+	const LAST_KEY = 'tonality.lastTools';
+	const lastTools: Partial<Record<GroupId, Section>> = (() => {
+		try {
+			const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null');
+			if (v && typeof v === 'object' && !Array.isArray(v)) return v;
+		} catch {
+			// Nothing remembered: each group opens on its first tool.
+		}
+		return {};
+	})();
+	/** A tool a person chose: the one its group opens on next time, on the phone's strip and the desktop's panel. */
+	function rememberTool(id: Section) {
+		const g = groupOf(id);
+		if (g.tools.length < 2 || lastTools[g.id] === id) return;
+		lastTools[g.id] = id;
+		try {
+			localStorage.setItem(LAST_KEY, JSON.stringify(lastTools));
+		} catch {
+			// Remembered for this page only.
+		}
+	}
+	/** The tool a group opens on: the one last chosen in it, if this server still offers it, else its first. */
+	function toolFor(g: Group): Section {
+		const t = lastTools[g.id];
+		return t && g.tools.includes(t as ToolId) ? t : g.tools[0];
+	}
 	let sheetFrom = { y: 0, id: -1 };
 
 	function sheetDown(e: PointerEvent) {
@@ -1925,6 +1989,25 @@ export function createEditor(editKey: string, url: () => URL) {
 	let holdTimer: ReturnType<typeof setTimeout> | undefined;
 	let downAt = { x: 0, y: 0, t: 0 };
 	let lastTapAt = 0;
+	/**
+	 * A finger's sideways swipe on the photo steps to the previous or next photo: only at fit (zoomed in, a drag pans)
+	 * and while no tool takes drags or taps on the photo — the crop's frame, a mask's brush or gradient, retouch's
+	 * spots, an eyedropper. Not from the screen's edges, which are Safari's back and forward swipes (DESIGN.md).
+	 */
+	let swipeFrom: { x: number; y: number; t: number } | null = null;
+	const SWIPE = 60;
+	const swipes = () =>
+		place >= 0 &&
+		viewport.zoom <= 1.001 &&
+		!cropping &&
+		!painting &&
+		!(maskSelected !== null && (wide || section === 'masks')) &&
+		section !== 'retouch' &&
+		retouchTool === 'off' &&
+		!pickingWhite &&
+		!pickingFocus &&
+		!pickingBase &&
+		!probing;
 
 	/**
 	 * A pointer in device pixels of the view it is over: the canvas, or the camera's pane beside it, which is the
@@ -1957,10 +2040,12 @@ export function createEditor(editKey: string, url: () => URL) {
 		pointers.set(e.pointerId, px(e));
 		downAt = { ...px(e), t: performance.now() };
 		clearTimeout(holdTimer);
+		swipeFrom = e.pointerType === 'touch' && pointers.size === 1 && e.clientX > 24 && e.clientX < innerWidth - 24 && swipes() ? { x: e.clientX, y: e.clientY, t: downAt.t } : null;
 		// With the brush on, one finger paints; a second one turns it into a pinch.
 		if (painting && pointers.size === 1) startStroke(e);
 		else if (pointers.size === 1 && !pickingWhite && !pickingFocus && !probing && retouchTool === 'off') holdTimer = setTimeout(() => setBefore(true), 450);
 		if (pointers.size === 2) {
+			swipeFrom = null;
 			cancelStroke();
 			clearTimeout(holdTimer);
 			const [a, b] = [...pointers.values()];
@@ -2002,6 +2087,16 @@ export function createEditor(editKey: string, url: () => URL) {
 			return;
 		}
 		const now = performance.now();
+		if (swipeFrom && pointers.size === 0 && e.type === 'pointerup') {
+			const [dx, dy] = [e.clientX - swipeFrom.x, e.clientY - swipeFrom.y];
+			const quick = now - swipeFrom.t < 700;
+			swipeFrom = null;
+			if (quick && Math.abs(dx) >= SWIPE && Math.abs(dx) > 2 * Math.abs(dy)) {
+				// Towards the left brings the next photo in from the right, as a page is turned.
+				step(dx < 0 ? 1 : -1);
+				return;
+			}
+		}
 		const still = Math.hypot(px(e).x - downAt.x, px(e).y - downAt.y) < 8 * devicePixelRatio && now - downAt.t < 300;
 		if (still && pointers.size === 0) {
 			if (retouchTool !== 'off' && !fallback && !readOnly && develop?.output) {
@@ -2049,6 +2144,8 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (t?.closest?.('[role=dialog]') && !showShortcuts) return;
 		const action = actionFor(e, { sheetOpen: showShortcuts, picking: pickingWhite || pickingFocus || probing || pickingBase });
 		if (!action) return;
+		// An arrow a control took for itself (a slider, the tabs, the panel's edge, the split) moves that control only.
+		if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (e.defaultPrevented || t?.closest?.('[role=slider],[role=separator],[role=tablist],[role=radiogroup],[role=listbox],[role=menu]'))) return;
 		if (action === 'undo' || action === 'redo' || action === 'save') e.preventDefault();
 		switch (action) {
 			case 'shortcuts':
@@ -2065,6 +2162,10 @@ export function createEditor(editKey: string, url: () => URL) {
 				break;
 			case 'redo':
 				session.redo();
+				break;
+			case 'paste':
+				// Only a look: with none copied, the key is left to the page.
+				if (look.copied && pasteLook()) e.preventDefault();
 				break;
 			case 'save':
 				session.commit();
@@ -2089,6 +2190,12 @@ export function createEditor(editKey: string, url: () => URL) {
 				if (wide) cropOpen = !cropOpen;
 				else section = section === 'crop' ? 'light' : 'crop';
 				break;
+			case 'previous':
+			case 'next':
+				if (showShortcuts || place < 0) break;
+				e.preventDefault();
+				step(action === 'next' ? 1 : -1);
+				break;
 			case 'clipping': {
 				const on = !(clipHigh && clipLow);
 				clipHigh = clipLow = on;
@@ -2104,19 +2211,63 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * go anyway; the edit stays on the device as a draft and is saved when the photo is next opened.
 	 */
 	let leaving = false;
+	const unsaved = () => session.dirty && session.writable && !session.readOnly;
+	/** The save leaving waits for: done, failed, or five seconds, whichever comes first. */
+	function saveBeforeLeaving(): Promise<unknown> {
+		status = 'Saving…';
+		return Promise.race([session.commit(), new Promise((r) => setTimeout(r, 5000))]).finally(() => (status = ''));
+	}
 	beforeNavigate((nav) => {
-		if (leaving || nav.type === 'leave' || !session.dirty || !session.writable || session.readOnly || !nav.to) return;
+		if (leaving || nav.type === 'leave' || !nav.to) return;
+		// Another photo's editor is a page of its own: this editor, its canvas and its GPU are this photo's for their
+		// whole life, so it is loaded afresh rather than given a new key. So is a link marked to reload the page.
+		const reload = nav.willUnload || (nav.to.route.id === '/edit/[key]' && nav.to.params?.key !== editKey);
+		if (!unsaved() && !reload) return;
+		if (!unsaved() && nav.willUnload) return;
 		nav.cancel();
 		leaving = true;
-		status = 'Saving…';
 		const to = nav.to.url;
 		const delta = nav.type === 'popstate' ? nav.delta : undefined;
-		Promise.race([session.commit(), new Promise((r) => setTimeout(r, 5000))]).finally(() => {
-			status = '';
-			if (delta) history.go(delta);
+		(unsaved() ? saveBeforeLeaving() : Promise.resolve()).finally(() => {
+			if (reload) location.assign(to);
+			else if (delta) history.go(delta);
 			else goto(to);
 		});
 	});
+
+	// ---------- the previous and next photo of the list it was opened from (`./photo-list`)
+	const photoList = keptList();
+	/** Where this photo is in that list; -1 without one, or when it isn't in it. */
+	const place = $derived(photoList ? placeIn(photoList, [editKey, key], meta?.fileName) : -1);
+	const neighbour = (by: 1 | -1) => (place >= 0 ? (photoList?.items[place + by] ?? null) : null);
+	let stepping = $state(false);
+	/**
+	 * Open the previous (-1) or next (1) photo of the list, in place of this one: its edit saved first, as on leaving,
+	 * and the way back kept, so Back still goes to the list (and the browser's back too: the step replaces this page).
+	 */
+	async function step(by: 1 | -1) {
+		const to = neighbour(by);
+		if (!to || !photoList || stepping || leaving) return;
+		stepping = true;
+		try {
+			// A folder's file is opened (ingested) by its path first, which gives its key; kept for the next visit.
+			if (to.key === undefined && photoList.folder) {
+				const r = await api(`/api/folders/${photoList.folder.root}/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: pathIn(photoList.folder, to.name) }) });
+				to.key = (await r.json()).key as string;
+			}
+			if (!to.key) return;
+			const here = photoList.items[place];
+			if (here.key === undefined) here.key = key;
+			keepList(photoList);
+			if (unsaved()) await saveBeforeLeaving();
+			leaving = true;
+			location.replace(`/edit/${to.key}${backQuery(url())}`);
+		} catch (e) {
+			error = sentence(e);
+		} finally {
+			if (!leaving) stepping = false;
+		}
+	}
 
 	// The editor starts once the view has given it its canvas, which the GPU's view pass draws into for as long as
 	// the editor lives: every surface keeps that one element, so it is never replaced.
@@ -2126,7 +2277,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		return untrack(() => mount());
 	});
 	function mount() {
-		const mq = matchMedia('(min-width: 1024px) and (min-height: 501px)');
+		const mq = matchMedia(DESKTOP_QUERY);
 		const side = matchMedia('(orientation: landscape) and (max-height: 500px)');
 		const onWide = () => {
 			layout = mq.matches ? 'desktop' : side.matches ? 'landscape' : 'phone';
@@ -2161,6 +2312,8 @@ export function createEditor(editKey: string, url: () => URL) {
 		}
 		const el = canvas;
 		return () => {
+			cancelAnimationFrame(frame);
+			frame = 0;
 			ro.disconnect();
 			mq.removeEventListener('change', onWide);
 			side.removeEventListener('change', onWide);
@@ -2226,6 +2379,14 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (!edit) return;
 		mutate(edit);
 		changed();
+	}
+
+	/** Pastes the look copied in History (`$lib/state/look.svelte`) as one step; whether there was one to paste. */
+	function pasteLook(): boolean {
+		if (!edit || readOnly || !look.copied) return false;
+		update((e) => applyCopiedLook(e));
+		committed();
+		return true;
 	}
 
 	/** What this server offers (`$lib/tools/registry`): a tool it can't run is left out (owner's call, 2026-10-26). */
@@ -2321,7 +2482,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		get setSplit() { return setSplit; },
 		get dragSplit() { return dragSplit; },
 		get section() { return section; },
-		set section(v) { if (v !== section) previousSection = section; section = v; },
+		set section(v) { if (v !== section) previousSection = section; section = v; rememberTool(v); },
 		get previousSection() { return previousSection; },
 		get showPhoneHistogram() { return showPhoneHistogram; },
 		set showPhoneHistogram(v) { showPhoneHistogram = v; },
@@ -2405,6 +2566,9 @@ export function createEditor(editKey: string, url: () => URL) {
 		get maskSet() { return maskSet; },
 		get maskSetAsked() { return maskSetAsked; },
 		get askMaskSet() { return askMaskSet; },
+		get addModelMask() { return addModelMask; },
+		get maskPending() { return maskPending; },
+		get maskMissing() { return maskMissing; },
 		get refining() { return refining; },
 		get refineEdges() { return refineEdges; },
 		get retryMasks() { return retryMasks; },
@@ -2604,11 +2768,21 @@ export function createEditor(editKey: string, url: () => URL) {
 		get wheel() { return wheel; },
 		get keydown() { return keydown; },
 		get update() { return update; },
+		get pasteLook() { return pasteLook; },
+		/** The look copied, if one is: the top bar's Paste shows while there is. */
+		get lookCopied() { return look.copied; },
 		get sectionById() { return sectionById; },
 		get offered() { return offered; },
 		get sections() { return sections; },
 		get groups() { return groups; },
 		get groupOf() { return groupOf; },
+		get rememberTool() { return rememberTool; },
+		get toolFor() { return toolFor; },
+		get previousPhoto() { return neighbour(-1); },
+		get nextPhoto() { return neighbour(1); },
+		get inList() { return place >= 0; },
+		get stepping() { return stepping; },
+		get step() { return step; },
 	};
 }
 

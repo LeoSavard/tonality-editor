@@ -502,6 +502,7 @@ export const ENTRIES: Entry[] = [
 			'Light that passes through the emulsion reflects off the back of the film base and exposes the red-sensitive bottom layer again (and the green a little), around the bright thing. The red layer’s exposure is blurred over the base’s reflection and added back; a flat field is left as it was, so what remains is the glow beside bright things.'
 		],
 		formulas: [{ tex: 'I\' = \\frac{I + s\\,(1,\\;0.15,\\;0)\\,H}{1 + s\\,(1,\\;0.15,\\;0)}', says: 'H is the red exposure blurred around the pixel, s the halation amount; red takes it in full, green 15 %, blue none; the division keeps a uniform field unchanged.' }],
+		units: '0 to 100: 100 is a film with no anti-halation backing.',
 		code: [{ file: 'shaders/develop/film.wgsl', symbol: 'fn film_halation' }],
 		related: ['interlayer-effects']
 	},
@@ -680,6 +681,114 @@ export const ENTRIES: Entry[] = [
 			{ file: 'crates/color/src/depth.rs', symbol: 'MAX_HAZE' }
 		],
 		related: ['dehaze', 'masks']
+	},
+
+	// ---------------------------------------------------------------- video
+	{
+		id: 'take',
+		term: 'Take',
+		short: 'What the phone’s camera recorded and sent here: the sensor’s own mosaic, with its sound and motion.',
+		body: [
+			'A take is a folder the phone sends to the server’s videos folder, filed by day. It holds the mosaic: every frame as the sensor recorded it, before any colour is made, as a RAW photo holds a single frame. Beside it are the sound, each frame’s time and, where the phone recorded them, its motion and depth.',
+			'A take can’t be watched as it is: Develop makes it into a film, which is then a clip like any other. The mosaic’s file ends in .mosaic, so a photo library that scans the folder leaves it alone, and a develop never changes it.'
+		],
+		code: [{ file: 'crates/capture/src/take.rs', symbol: 'pub struct Take' }],
+		related: ['develop-take', 'footage-in-immich', 'steadying']
+	},
+	{
+		id: 'develop-take',
+		term: 'Develop (a take)',
+		short: 'A take’s mosaic made into an HDR film, as a RAW photo is developed: at full size or at half.',
+		body: [
+			'Developing makes the colours from the sensor’s mosaic, frame by frame, on the server’s GPU, the way the photo editor develops a RAW. The result is a 10-bit HDR film (HLG) written beside the take, with its sound.',
+			'Full size works out every point of the sensor, as a photo’s RAW is. Half size takes each square of four points as one pixel: quicker, and half as wide. Develop again makes the film anew; the mosaic stays as it was.',
+			'The film is then a clip like any other, to grade, cut and render. Where phone videos go to Immich, the film is filed there instead.'
+		],
+		code: [{ file: 'crates/capture/src/develop.rs', symbol: 'pub struct Developer' }],
+		related: ['take', 'hlg', 'footage-in-immich']
+	},
+	{
+		id: 'hlg',
+		term: 'HDR (HLG)',
+		short: 'A film for HDR screens: highlights up to about five times as bright as white, in 10 bits.',
+		body: [
+			'Hybrid log-gamma (HLG) is how the films Tonalité develops and renders carry their light. White, a sheet of paper in the scene, is shown at 203 cd/m²; highlights above it reach 1000 cd/m², about five times as bright. The colours are Rec.2020’s, wider than a photo’s sRGB.',
+			'An HDR screen shows the highlights as bright as they were graded. An ordinary screen still shows the film, with the highlights brought down to fit. Ten bits a channel keep a sky smooth where eight would show steps.'
+		],
+		code: [
+			{ file: 'crates/video/src/transfer.rs', symbol: 'pub fn hlg_oetf' },
+			{ file: 'crates/video/src/transfer.rs', symbol: 'HLG_HEADROOM' }
+		],
+		sources: [{ title: 'ITU-R BT.2100, Image parameter values for high dynamic range television' }],
+		related: ['develop-take', 'colour-space']
+	},
+	{
+		id: 'storyline',
+		term: 'Storyline',
+		short: 'A timeline’s main row: its clips one after another, each cut by its own in and out.',
+		body: [
+			'The storyline is the movie itself: clips and pictures in order, each playing from its in to its out. Each clip keeps its own edit (its angle, sound and grade), and an item may carry a grade of its own.',
+			'Overlays lie on lanes above it, and separated sounds play beside it. The movie lasts as long as the storyline, or as whatever goes on past its end.'
+		],
+		code: [
+			{ file: 'crates/video/src/timeline.rs', symbol: 'pub struct Timeline' },
+			{ file: 'crates/video/src/timeline.rs', symbol: 'pub items: Vec<Item>' }
+		],
+		related: ['lanes', 'separated-sound']
+	},
+	{
+		id: 'lanes',
+		term: 'Lanes (overlays)',
+		short: 'Rows above the storyline where videos, pictures and titles lie over it; a higher lane is drawn on top.',
+		body: [
+			'An overlay is a video, a picture or a title laid over the storyline at a time of its own, which it keeps when the storyline’s clips move. Each sits on a lane: lane 0 just above the storyline, a higher lane drawn over a lower one. A lane below 0 lies under the storyline.',
+			'Two overlays never overlap on one lane. Each has its place, size and opacity, and a video keeps its clip’s own edit. They are laid on the phone; the server draws them in the export.'
+		],
+		code: [
+			{ file: 'crates/video/src/overlay.rs', symbol: 'pub struct Overlay' },
+			{ file: 'crates/video/src/overlay.rs', symbol: 'pub lane: i32' }
+		],
+		related: ['storyline', 'separated-sound']
+	},
+	{
+		id: 'separated-sound',
+		term: 'Separated sound',
+		short: 'A clip’s sound taken off its picture and laid on the timeline by itself, on a second track.',
+		body: [
+			'On the phone, a clip’s sound can be separated from its picture. The picture then plays silent in the storyline, and the sound lies on its own track, starting where it was laid. Sounds may overlap, and any clip’s sound can be laid this way, not only one the storyline holds.',
+			'Each sound plays at its clip’s own level and mute, to its end, even past the storyline’s. The export mixes every sound in; the preview on the timeline page plays only the pictures and their own sound.'
+		],
+		code: [
+			{ file: 'crates/video/src/timeline.rs', symbol: 'pub fn sound_args' },
+			{ file: 'crates/video/src/timeline.rs', symbol: 'pub sound_apart: bool' }
+		],
+		related: ['storyline', 'lanes']
+	},
+	{
+		id: 'steadying',
+		term: 'Steadying',
+		short: 'Shake taken out of a film: each frame moved onto a smooth path, the picture enlarged to hide the edges.',
+		body: [
+			'Steady measures how the camera moved. A take from the phone carries the phone’s motion, so each frame is turned back from where the camera looked to where a smooth path looks, roll and tilt included. Any other film is measured from the picture: how far each frame moved from the one before.',
+			'Each frame is then moved onto the smooth path. That leaves empty edges, so the picture is enlarged to cover them. Most enlargement is the most it may be: less keeps more of the picture and follows the camera more closely; more holds it stiller. A hand held still but jittery is held still either way.'
+		],
+		units: 'Most enlargement: 2 to 20 % of the picture, 10 % to start.',
+		code: [
+			{ file: 'crates/video/src/steady.rs', symbol: 'pub fn fit' },
+			{ file: 'crates/video/src/steady.rs', symbol: 'pub fn from_shifts' }
+		],
+		related: ['take']
+	},
+	{
+		id: 'footage-in-immich',
+		term: 'Footage in Immich',
+		short: 'Phone videos, and the films developed from takes, filed in your own Immich library; the takes stay here.',
+		body: [
+			'Where the server’s administrator turns it on, a video brought in from a phone’s Photos or Files, and each film developed from a take, go into the person’s own Immich library, filed as Immich files everything sent to it. Tonalité still opens, steadies and cuts them there.',
+			'A take’s mosaic and its other files stay in the server’s videos folder. Off, the films are filed in the videos folder too.'
+		],
+		code: [{ file: 'crates/api/src/immich_footage.rs', symbol: 'pub async fn send(' }],
+		related: ['take', 'develop-take']
 	}
 ];
 

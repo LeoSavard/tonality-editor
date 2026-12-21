@@ -30,12 +30,12 @@ depth = ["masks"]
 # Devices (docs/DEVICES.md): the phone app paired with this server by a code, then a token of its own; every route it
 # calls is under `/api/device/`, which a login proxy can let through. The QR code for pairing is drawn here. Footage
 # is filed in the videos folder by a storage template (`tonality-template`), as a root's photos are.
-devices = ["dep:sha2", "dep:qrcodegen", "dep:rustix", "dep:tonality-template"]
+devices = ["dep:sha1", "dep:sha2", "dep:qrcodegen", "dep:rustix", "dep:tonality-template", "dep:flate2"]
 # Video (docs/VIDEO.md): `/api/video`, the footage of `[video] folders` and the phone's videos folder, read only; a
 # clip's own edit (length, angle, sound, grade), its poster, preview and render, which the worker makes with ffmpeg.
 video = ["dep:tonality-video", "dep:tower"]
 # Timelines (docs/VIDEO.md, "Timelines"): a person's timelines, kept, and their export, which the worker makes.
-video-editor = ["video", "tonality-video/timeline"]
+video-editor = ["video", "tonality-video/timeline", "dep:sha2"]
 # Steadying (docs/VIDEO.md, "Steadying"): a clip's shaking measured by the worker and kept in its edit; the phone's too.
 video-steady = ["video"]
 # Module `video-formats`: Apple Log and Apple Log 2 rendered, and films in HEVC (on the GPU) beside AV1.
@@ -52,6 +52,10 @@ chacha20poly1305 = { workspace = true, optional = true }
 # shared photo by date.
 tonality-template = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
+# A device's upload checked against its key, the original's SHA-1, as it is streamed to disk (module `devices`).
+sha1 = { workspace = true, optional = true }
+# A mosaic's samples deflated for the phone (module `devices`, `originals`), as `tonality-raw` already uses it.
+flate2 = { version = "1", optional = true }
 # QR codes (MIT), for pairing a phone (module `devices`).
 qrcodegen = { version = "1.8", optional = true }
 # The free space on the videos folder's disk (module `devices`, footage), as `tonality-xmp` already uses it.

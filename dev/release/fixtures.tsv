@@ -14,6 +14,8 @@ library/2017/08.August/2017-08-26/xtrans-blown.dng	library/2017/08.August/2017-0
 library/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF	library/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF	f63c8ec6d5c98976fe9f5c685e925bbf34e83d32
 library/2025/10.October/2025-10-19/hilite-d5-overcast-10pc.NEF	library/2025/10.October/2025-10-19/hilite-d5-overcast-10pc.NEF	cc03e17a373fbad2a35ebc3196dd852cab73e10d
 library/smoke/history-delete/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
+library/smoke/folders/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
+library/smoke/folders/hilite-d5-overcast-10pc.NEF	library/2025/10.October/2025-10-19/hilite-d5-overcast-10pc.NEF	cc03e17a373fbad2a35ebc3196dd852cab73e10d
 library/smoke/incomplete/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
 library/smoke/negative/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
 library/smoke/signin/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
@@ -28,6 +30,8 @@ library/smoke/immich/alice/2026/cm_5639.NEF	library/2026/10.October/2026-10-27/c
 library/smoke/immich-intake/alice/a/pair.NEF	library/2017/02.February/2017-02-01/survey_5285.NEF	e517dd05b9a90135aba86cd9e64665f61b97d8ba
 library/smoke/immich-intake/alice/b/pair.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
 library/smoke/editing/
+library/golden/IMG_3129.dng	library/audit34/07/IMG_3129.dng	f41b0d61c0ea3b269e94e8b556bcc2c9c198fb95
+library/golden/IMG_3058.dng	library/audit34/06/IMG_3058.dng	b87b60c6cf49c04f44afcbb2391d1be57c4af837
 library/crawl/2026/raw/cm_5639.NEF	library/2026/10.October/2026-10-27/cm_5639.NEF	b49b9a0babca9c7e7d14d65bddf830956fa3d0bc
 library/crawl/2026/raw/_D5N3075.NEF	library/crawl/2026/raw/_D5N3075.NEF	312e5b57410cfa618dc125b5d5044e6374343fd3
 library/crawl/2026/raw/DSC01899.ARW	library/crawl/2026/raw/DSC01899.ARW	c222c3f91b525b9a8fd0439ef35c02ec55323593
@@ -42,3 +46,4 @@ intake-src/survey_5285.NEF	library/2017/02.February/2017-02-01/survey_5285.NEF	e
 icc/default_cmyk.icc	icc/default_cmyk.icc	50a6650aca4a5451753e91f4b3895a670ab43f36
 standins/densitometer.csv	standins/densitometer.csv	95dd874e35cc32cb77940061ca7753e9890c0973
 standins/light.csv	standins/light.csv	c46214bbc9ef6c28129e9fd9ef637c92f7040acf
+library/smoke/crawl-found/b227f2b68e0649181caccf2ca2e5cb9ece69606a-a-folder-named-by-a-clip/

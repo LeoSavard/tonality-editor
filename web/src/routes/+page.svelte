@@ -19,5 +19,5 @@ phone's Home does; without it, the photos themselves, as before. -->
 </script>
 
 {#if capabilities}
-	{#if hasModule(capabilities, 'video')}<Zones />{:else}<Photos />{/if}
+	{#if hasModule(capabilities, 'video')}<Zones photos={capabilities.photos !== false} send={!!capabilities.push} />{:else}<Photos />{/if}
 {/if}

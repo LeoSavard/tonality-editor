@@ -14,7 +14,13 @@ import type { EditParams, HistoryState, LensProfile } from '$lib/types';
 /** Whether a sidecar can be written beside the photo, and why not (`tonality_xmp::WriteAccess`). */
 export type WriteAccess = 'ok' | 'read-only' | 'denied';
 
-export type EditState = { edit: EditParams; etag: string; head: string; readOnly: boolean; writable?: boolean; write?: WriteAccess; exports: unknown[]; forked?: boolean; savedFor?: string; copy?: VirtualCopy; copies?: VirtualCopy[] };
+export type EditState = { edit: EditParams; etag: string; head: string; readOnly: boolean; writable?: boolean; write?: WriteAccess; exports: unknown[]; forked?: boolean; merged?: Merged; conflict?: Conflict; savedFor?: string; copy?: VirtualCopy; copies?: VirtualCopy[] };
+
+/** Mirrors `tonality_xmp::Merged`: a save from an older version, put together with what was saved since. `from` is the head it found, then its own node. */
+export type Merged = { node: string; from: [string, string] };
+
+/** Mirrors `tonality_xmp::Conflict`: settings both sides changed differently. A value is null at its default. */
+export type Conflict = { base: string; theirs: string; yours: string; settings: { path: string; base: unknown; theirs: unknown; yours: unknown }[] };
 
 /** Mirrors `tonality_xmp::VirtualCopy`: another entry for the same photo, a head of its own in its history (module `copies`). */
 export type VirtualCopy = { id: string; name: string; head: string };
@@ -56,6 +62,8 @@ export class EditSession {
 	staleDraft = $state<Draft | null>(null);
 	/** Another device saved since this one loaded: both versions were kept, as branches. */
 	forked = $state(false);
+	/** Another device saved since this one loaded, and its changes were put together with this one's. */
+	merged = $state(false);
 	/** The sidecar was last saved for a different file (its `sourceSha1`); cleared by the next save. */
 	savedFor = $state<string | null>(null);
 	canUndo = $state(false);
@@ -227,9 +235,25 @@ export class EditSession {
 			this.savedFor = state.savedFor ?? null;
 			this.lensDefaulted = false;
 			this.exposureDefaulted = false;
+			const unchanged = JSON.stringify($state.snapshot(this.edit)) === sent;
+			if (state.merged) {
+				this.merged = true;
+				if (unchanged) {
+					// The edit is now both sides': show it, as one more undo step, or the next save would undo theirs.
+					this.edit = state.edit;
+					this.undoStack.commit($state.snapshot(this.edit));
+					this.syncUndo();
+					this.hooks.redraw();
+					this.hooks.settled();
+				} else {
+					// Moved on while the save was out: go on from this tab's own side, so the next save meets only
+					// what the other side did and merges again.
+					this.head = state.merged.from[1];
+				}
+			}
 			// Only what was sent is saved. A slider moved while the request was out used to be marked saved
 			// here, and its draft cleared, so the change was lost without a word.
-			if (JSON.stringify($state.snapshot(this.edit)) === sent) {
+			if (unchanged) {
 				this.dirty = false;
 				this.restoredDraft = false;
 				await clearDraft(this.key);
@@ -429,13 +453,13 @@ export class EditSession {
 
 	/**
 	 * A new virtual copy of the photo, starting from the version on screen — saved first, so nothing unsaved is
-	 * left behind — named `name`. Its key, `<photo key>~<id>`, or null when it couldn't be made.
+	 * left behind — or from version `from`, named `name`. Its key, `<photo key>~<id>`, or null when it couldn't be made.
 	 */
-	async newCopy(photoKey: string, name: string): Promise<string | null> {
+	async newCopy(photoKey: string, name: string, from?: string): Promise<string | null> {
 		if (!this.readOnly) await this.commit();
 		if (this.dirty) return null;
 		try {
-			const state: EditState = await (await api(`/api/assets/${photoKey}/copies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, from: this.head }) })).json();
+			const state: EditState = await (await api(`/api/assets/${photoKey}/copies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, from: from ?? this.head }) })).json();
 			this.copies = state.copies ?? [];
 			const made = this.copies.at(-1);
 			return made ? `${photoKey}~${made.id}` : null;

@@ -160,6 +160,46 @@ pub async fn table(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respo
         .into_response()
 }
 
+/// `GET /api/luts/{id}/file`: the `.cube` exactly as it was uploaded, under the name it came with. Immutable: the id
+/// is the file's hash. A device in library mode fetches the LUT an edit names this way (docs/DEVICES.md).
+pub async fn file(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    if !valid_id(&id) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let d = dir(&app);
+    let Ok(text) = std::fs::read(d.join(format!("{id}.cube"))) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let name = std::fs::read(d.join(format!("{id}.json")))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<LutInfo>(&b).ok())
+        .map(|i| i.name)
+        .unwrap_or_else(|| id.clone());
+    // A name for the header: quotes and anything but printable ASCII left out.
+    let safe: String = name
+        .chars()
+        .filter(|c| c.is_ascii_graphic() && *c != '"' && *c != '\\' || *c == ' ')
+        .collect();
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                "text/plain; charset=utf-8".to_string(),
+            ),
+            (
+                header::CACHE_CONTROL,
+                "private, max-age=31536000, immutable".to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{safe}.cube\""),
+            ),
+        ],
+        text,
+    )
+        .into_response()
+}
+
 /// `DELETE /api/luts/{id}`. Edits that name it keep its name, and render without it until it is uploaded again.
 pub async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     if !valid_id(&id) {

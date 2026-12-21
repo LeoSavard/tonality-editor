@@ -1,0 +1,419 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+// The timeline's edits (src/lib/modules/video/cut/model.ts), as the phone makes them: its CutTests (ProjectTests,
+// OverlayTests, SpeedFadeTests), ported to the web's model, and the page's own (several moved or removed at once, a
+// title restyled, a transform and an opacity kept only where they change something), under Node's own test runner:
+// `npm test`.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { add, duration, length, locate, move, removeAt, split, starts, storyline, trim } from '../src/lib/modules/video/storyline.ts';
+import {
+	addOverlay,
+	addPicture,
+	addTitle,
+	compactLanes,
+	endOf,
+	frameFor,
+	freeLane,
+	itemToLane,
+	laneToStoryline,
+	lanesBelow,
+	moveChosen,
+	moveOverlay,
+	moveSound,
+	overlayLanes,
+	placeInStoryline,
+	ratioLabel,
+	placeOver,
+	rejoinSound,
+	remove,
+	removeChosen,
+	removeOverlay,
+	removeSound,
+	restyle,
+	separateSound,
+	shapeOf,
+	setChosenFades,
+	setFades,
+	setOpacity,
+	setOverlaySpeed,
+	setSpeed,
+	setTitle,
+	setTransform,
+	soundEnd,
+	soundLanes,
+	soundLength,
+	span,
+	storylinePlace,
+	time,
+	timing,
+	titleName,
+	titlePreset,
+	trimOverlay,
+	trimSound,
+	speedWords,
+} from '../src/lib/modules/video/cut/model.ts';
+
+/** The phone's `Project(id:name:)`: 4K at 60 frames a second, nothing in it. */
+const project = () => ({ id: 'p', name: 'P', width: 3840, height: 2160, fps_num: 60, fps_den: 1, items: [], updated: 0 });
+const f = 1 / 60;
+const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, `${what ?? ''} ${a} ≈ ${b}`);
+const keys = (t) => t.items.map((i) => i.key);
+const lanes = (t) => (t.overlays ?? []).map((o) => o.lane);
+
+// ---------- ProjectTests
+
+test('the storyline keeps each cut in its clip', () => {
+	let p = add(add(project(), 'a', 10), 'b', 4);
+	assert.equal(duration(p), 14);
+	assert.deepEqual(starts(p), [0, 10]);
+	p = trim(p, 0, { in_s: 2, out_s: 20 }, 10);
+	assert.deepEqual([p.items[0].in_s, p.items[0].out_s], [2, 10]);
+	p = trim(p, 0, { in_s: 11 }, 10);
+	near(length(p.items[0]), f, 'at least a frame');
+	p = trim(p, 0, { in_s: 0, out_s: 6 }, 10);
+	assert.deepEqual(locate(p, 7), { index: 1, offset: 1 });
+	p = split(p, 3);
+	assert.deepEqual(keys(p), ['a', 'a', 'b']);
+	assert.deepEqual([p.items[0].out_s, p.items[1].in_s], [3, 3]);
+	assert.equal(split(p, 3), null, 'on a cut already');
+	p = move(p, 2, 0);
+	assert.deepEqual(keys(p), ['b', 'a', 'a']);
+	p = removeAt(p, 1);
+	assert.equal(duration(p), 4 + 3);
+});
+
+test('a sound separated goes under its picture, a new entry with its own id', () => {
+	let p = add(add(project(), 'a', 4), 'b', 6);
+	const made = separateSound(p, 1);
+	assert.equal(made.index, 0);
+	p = made.timeline;
+	assert.equal(separateSound(p, 1), null, 'a sound separated twice');
+	assert.ok(p.items[1].sound_apart && !p.items[0].sound_apart);
+	const { id, ...sound } = p.audio[0];
+	assert.deepEqual(sound, { key: 'b', in_s: 0, out_s: 6, at_s: 4 });
+	assert.ok(id && id !== p.items[1].id);
+	assert.equal(separateSound(addPicture(project(), 'pic'), 0), null, 'a picture has no sound to separate');
+});
+
+test('a sound trims by its edges and stacks where it overlaps', () => {
+	let p = separateSound(add(project(), 'a', 10), 0).timeline;
+	// Its start dragged later by 2 s: the in point follows, the end stays.
+	p = trimSound(p, 0, { start: 2 }, 10);
+	assert.deepEqual([p.audio[0].at_s, p.audio[0].in_s, soundEnd(p.audio[0])], [2, 2, 10]);
+	// Not before the clip's start, nor the timeline's.
+	p = trimSound(p, 0, { start: -5 }, 10);
+	assert.deepEqual([p.audio[0].at_s, p.audio[0].in_s], [0, 0]);
+	// Its end: kept in the clip.
+	p = trimSound(p, 0, { end: 30 }, 10);
+	assert.equal(p.audio[0].out_s, 10);
+	p = trimSound(p, 0, { end: 5 }, 10);
+	assert.equal(soundEnd(p.audio[0]), 5);
+	// A second sound overlapping it goes in the next row, one after it back in the first.
+	p = { ...p, audio: [...p.audio, { key: 'a', in_s: 0, out_s: 3, at_s: 4 }, { key: 'a', in_s: 0, out_s: 3, at_s: 5 }] };
+	assert.deepEqual(soundLanes(p), [0, 1, 0]);
+	p = moveSound(p, 1, -3);
+	assert.equal(p.audio[1].at_s, 0);
+	assert.equal(duration(p), 10);
+	p = moveSound(p, 2, 20);
+	assert.equal(duration(p), 23);
+	p = removeSound(p, 0);
+	assert.equal(p.audio.length, 2);
+});
+
+test('a sound brought back leaves no copy apart', () => {
+	let p = add(add(project(), 'a', 4), 'b', 6);
+	p = separateSound(separateSound(p, 0).timeline, 1).timeline;
+	p = rejoinSound(p, 0);
+	assert.ok(!p.items[0].sound_apart && !('sound_apart' in p.items[0]));
+	assert.deepEqual(p.audio.map((s) => s.key), ['b']);
+	// Its sound removed first: brought back all the same, and no `audio` left to write.
+	p = rejoinSound(removeSound(p, 0), 1);
+	assert.ok(!p.items[1].sound_apart && !('audio' in p));
+	assert.equal(rejoinSound(p, 0), p, 'its sound its own: nothing to do');
+});
+
+test('where a clip came from travels with its sound', () => {
+	let p = add(project(), 'a', 4);
+	p = { ...p, items: [{ ...p.items[0], from: { device: 'A phone', name: 'take-01' } }] };
+	p = separateSound(p, 0).timeline;
+	assert.deepEqual(p.audio[0].from, p.items[0].from);
+});
+
+test('a trim and a move keep each item’s id; a cut in two keeps it on the first half', () => {
+	let p = add(add(project(), 'a', 4), 'a', 4);
+	assert.notEqual(p.items[0].id, p.items[1].id, 'a clip added twice is two items, two ids');
+	const ids = p.items.map((i) => i.id);
+	p = move(trim(p, 0, { in_s: 1 }, 4), 0, 1);
+	assert.deepEqual(p.items.map((i) => i.id), [ids[1], ids[0]]);
+	p = split(p, 1);
+	assert.equal(p.items[0].id, ids[1]);
+	assert.ok(p.items[1].id !== ids[1] && p.items[1].id !== p.items[2].id);
+	const sound = separateSound(p, 0);
+	assert.equal(new Set(sound.timeline.items.map((i) => i.id)).size, 3, 'the sound apart is a new entry, the item keeps its id');
+});
+
+// ---------- SpeedFadeTests
+
+test('a clip’s speed sets its length, and cuts stay in its own seconds', () => {
+	let p = add(add(project(), 'a', 10), 'b', 4);
+	p = setSpeed(p, 0, 2);
+	assert.equal(length(p.items[0]), 5);
+	assert.equal(duration(p), 9);
+	assert.equal(starts(p)[1], 5);
+	// Cut at 2 s of the timeline: 4 s into the clip.
+	p = split(p, 2);
+	assert.deepEqual([p.items[0].out_s, p.items[1].in_s, p.items[1].speed], [4, 4, 2]);
+	// Its sound separated keeps the speed, so it lasts as long as its picture.
+	const made = separateSound(p, 1);
+	p = made.timeline;
+	const j = made.index;
+	assert.equal(p.audio[j].speed, 2);
+	assert.equal(soundLength(p.audio[j]), length(p.items[1]));
+	// A sound's end dragged a second earlier: two seconds less of its clip.
+	const out = p.audio[j].out_s;
+	p = trimSound(p, j, { end: soundEnd(p.audio[j]) - 1 }, 10);
+	near(p.audio[j].out_s, out - 2);
+	// Slowed, then fades longer than it, kept within it.
+	p = setSpeed(p, 2, 0.5);
+	assert.equal(length(p.items[2]), 8);
+	p = setFades(p, 2, { in: 6, out: 6 });
+	near(p.items[2].fade_in + p.items[2].fade_out, 8);
+	// Back at 1, and no fades: nothing written.
+	p = setFades(setSpeed(p, 2, 1), 2, { in: 0, out: 0 });
+	assert.ok(!('speed' in p.items[2]) && !('fade_in' in p.items[2]) && !('fade_out' in p.items[2]));
+	// A tenth to sixteen times.
+	assert.equal(setSpeed(p, 0, 40).items[0].speed, 16);
+	assert.equal(setSpeed(p, 0, 0.01).items[0].speed, 0.1);
+});
+
+test('a trim at a speed keeps a frame of the timeline, in the clip’s seconds', () => {
+	let p = setSpeed(add(project(), 'a', 10), 0, 2);
+	p = trim(p, 0, { in_s: 20 }, 10);
+	near(length(p.items[0]), f, 'a frame of the timeline long');
+});
+
+// ---------- OverlayTests
+
+test('overlays take the lowest free lane and never overlap on one', () => {
+	let p = add(project(), 'a', 20);
+	let m = addOverlay(p, 'video', 'b', { in_s: 2, out_s: 6, at: 1 });
+	const first = m.index;
+	m = addOverlay(m.timeline, 'picture', 'pic', { out_s: 4, at: 3 });
+	const second = m.index;
+	m = addOverlay(m.timeline, 'video', 'c', { out_s: 2, at: 8 });
+	const third = m.index;
+	p = m.timeline;
+	assert.deepEqual([p.overlays[first].lane, p.overlays[second].lane, p.overlays[third].lane], [0, 1, 0]);
+	assert.equal(overlayLanes(p), 2);
+	// Moved onto the first's lane where it is: the nearest free lane above.
+	p = moveOverlay(p, third, 2, 0);
+	assert.ok(p.overlays[third].lane === 2 || (p.overlays[third].lane === 1 && endOf(p.overlays[second]) <= 2));
+	// Moved clear of everything onto lane 0: the empty lane above closes up.
+	p = moveOverlay(p, third, 15, 0);
+	assert.equal(p.overlays[third].lane, 0);
+	assert.equal(overlayLanes(p), 2);
+	// The picture keeps its lane while the one under it is used; emptied, it closes up.
+	p = removeOverlay(p, first);
+	assert.deepEqual(lanes(p), [1, 0]);
+	p = removeOverlay(p, 1);
+	assert.deepEqual(lanes(p), [0], 'the picture moved down to the empty lane');
+	assert.ok(!('overlays' in removeOverlay(p, 0)), 'none left: none written');
+});
+
+test('an overlay’s trim stops at its clip and its neighbours', () => {
+	let p = add(project(), 'a', 20);
+	let m = addOverlay(p, 'video', 'b', { in_s: 2, out_s: 6, at: 4 });
+	const v = m.index;
+	m = addOverlay(m.timeline, 'video', 'c', { in_s: 0, out_s: 3, at: 10 });
+	p = m.timeline;
+	assert.equal(p.overlays[m.index].lane, 0);
+	// The start earlier: the clip's in follows, down to the clip's start (2 s before), the end where it was.
+	p = trimOverlay(p, v, { start: 0 }, 30);
+	assert.deepEqual([p.overlays[v].at_s, p.overlays[v].in_s, endOf(p.overlays[v])], [2, 0, 8]);
+	// The end later: stopped by the next overlay on the lane.
+	p = trimOverlay(p, v, { end: 20 }, 30);
+	assert.equal(endOf(p.overlays[v]), 10);
+	// A picture has no clip to run out of; its start moves its length, not an in point.
+	m = addOverlay(p, 'picture', 'pic', { out_s: 4, at: 14 });
+	p = trimOverlay(m.timeline, m.index, { start: 13 });
+	const pic = p.overlays[m.index];
+	assert.deepEqual([pic.in_s, pic.out_s, pic.at_s, endOf(pic)], [0, 5, 13, 18]);
+	assert.equal(duration(p), 20);
+});
+
+test('a title comes as its style, its start moving its length', () => {
+	let p = add(project(), 'a', 10);
+	const m = addTitle(p, 'lower-third', 2);
+	p = m.timeline;
+	const o = p.overlays[m.index];
+	assert.deepEqual([o.kind, o.key, endOf(o) - o.at_s], ['title', 'title', 4]);
+	assert.ok(o.title.box && o.title.align === 'leading' && o.title.bold);
+	assert.deepEqual(o.transform, { x: -0.22, y: 0.3 });
+	assert.equal(titleName(o.title), 'Name');
+	assert.equal(titleName({ text: '', style: 'caption' }), 'Caption', 'no words: its style’s name');
+	p = setTitle(p, m.index, { ...o.title, text: 'Léo\nDirector', colour: '#ff8800' });
+	assert.equal(p.overlays[m.index].title.text, 'Léo\nDirector');
+	p = trimOverlay(p, m.index, { start: 1 });
+	assert.deepEqual([p.overlays[m.index].in_s, endOf(p.overlays[m.index]) - p.overlays[m.index].at_s], [0, 5]);
+	// Centred and plain text sit in the middle: no transform written.
+	assert.ok(!('transform' in addTitle(project(), 'centred', 0).timeline.overlays[0]));
+});
+
+test('clips move between the storyline and lanes over and under it', () => {
+	let p = add(add(project(), 'a', 6), 'b', 4);
+	p = addPicture(p, 'pic', 4, 1);
+	assert.equal(p.items[1].kind, 'picture');
+	assert.equal(duration(p), 14);
+	// The second clip under the first, on lane -1; then another under it goes to -2.
+	const moved = itemToLane(p, 2, 0, -1);
+	p = moved.timeline;
+	assert.equal(p.overlays[moved.index].lane, -1);
+	assert.equal(p.items.length, 2);
+	assert.equal(lanesBelow(p), 1);
+	p = addOverlay(p, 'video', 'c', { out_s: 3, at: 1, lane: -1 }).timeline;
+	assert.deepEqual(lanes(p).sort(), [-1, -2]);
+	assert.equal(lanesBelow(p), 2);
+	assert.equal(overlayLanes(p), 0);
+	// Back into the storyline, first: the lane under it closes up.
+	const put = laneToStoryline(p, moved.index, 0);
+	p = put.timeline;
+	assert.equal(put.index, 0);
+	assert.equal(p.items[0].key, 'b');
+	assert.deepEqual(lanes(p), [-1]);
+	assert.deepEqual(p.items.map((i) => i.kind ?? 'video'), ['video', 'video', 'picture']);
+	// A title has no place in the storyline.
+	assert.equal(laneToStoryline(addTitle(p, 'plain', 0).timeline, 1, 0), null);
+});
+
+test('a sped clip with its sound apart moves onto a lane and back', () => {
+	let p = setSpeed(add(project(), 'a', 8), 0, 2);
+	p = separateSound(p, 0).timeline;
+	const moved = itemToLane(p, 0, 1, 0);
+	p = moved.timeline;
+	const k = moved.index;
+	assert.ok(p.overlays[k].speed === 2 && p.overlays[k].sound_apart);
+	assert.equal(endOf(p.overlays[k]) - p.overlays[k].at_s, 4);
+	// Its end a second earlier on the timeline: two seconds less of its clip.
+	p = trimOverlay(p, k, { end: endOf(p.overlays[k]) - 1 }, 8);
+	near(p.overlays[k].out_s, 6);
+	p = setOverlaySpeed(p, k, 0.5);
+	near(endOf(p.overlays[k]) - p.overlays[k].at_s, 12);
+	const put = laneToStoryline(p, k, 0);
+	assert.ok(put.timeline.items[put.index].speed === 0.5 && put.timeline.items[put.index].sound_apart);
+	assert.equal(setOverlaySpeed(addOverlay(project(), 'picture', 'pic', { out_s: 4, at: 0 }).timeline, 0, 2).overlays[0].speed, undefined, 'a picture keeps its speed');
+});
+
+test('a lane clip sped up is moved off a neighbour it would now overlap', () => {
+	let m = addOverlay(project(), 'video', 'a', { out_s: 2, at: 0 });
+	m = addOverlay(m.timeline, 'video', 'b', { out_s: 2, at: 3 });
+	assert.deepEqual(lanes(m.timeline), [0, 0]);
+	const p = setOverlaySpeed(m.timeline, 0, 0.5);
+	assert.deepEqual(lanes(p), [1, 0], 'four seconds long now, over the next one: a lane up');
+});
+
+test('the empty lanes close up toward the storyline on both sides', () => {
+	const p = { ...project(), overlays: [{ key: 'a', out_s: 1, lane: 3 }, { key: 'b', out_s: 1, lane: -4 }, { key: 'c', out_s: 1, lane: 1 }] };
+	assert.deepEqual(lanes(compactLanes(p)), [1, -1, 0]);
+	const tight = compactLanes(p);
+	assert.equal(compactLanes(tight), tight, 'nothing to close: the same timeline');
+	assert.equal(freeLane(tight, -1, 0, 1), -2, 'under the storyline, the next free lane is further down');
+});
+
+// ---------- the page's own: what is chosen, the timing row, titles restyled, the transform and the opacity
+
+test('several chosen move together, the earliest kept at the timeline’s start, and go together', () => {
+	let p = add(project(), 'a', 10);
+	p = separateSound(p, 0).timeline;
+	p = addOverlay(p, 'video', 'b', { out_s: 2, at: 1 }).timeline;
+	p = addOverlay(p, 'picture', 'pic', { out_s: 4, at: 5 }).timeline;
+	const chosen = [{ kind: 'overlay', index: 0 }, { kind: 'overlay', index: 1 }, { kind: 'sound', index: 0 }];
+	// Back 3 s: only as far as the sound at 0 s allows, which is not at all.
+	let moved = moveChosen(p, chosen, -3, 0);
+	assert.deepEqual(moved.timeline.overlays.map((o) => o.at_s), [1, 5]);
+	// On 2 s and up a lane.
+	moved = moveChosen(p, chosen, 2, 1);
+	assert.deepEqual(moved.timeline.overlays.map((o) => o.at_s), [3, 7]);
+	assert.equal(moved.timeline.audio[0].at_s, 2);
+	assert.deepEqual(moved.timeline.overlays.map((o) => o.lane), [0, 0], 'up a lane, then closed up again: the lane under them is empty');
+	assert.equal(moved.chosen.length, 3);
+	const gone = removeChosen(p, [...chosen, { kind: 'item', index: 0 }]);
+	assert.ok(gone.items.length === 0 && !('audio' in gone) && !('overlays' in gone));
+	assert.equal(remove(p, { kind: 'sound', index: 0 }).audio, undefined);
+});
+
+test('the timing row reads what is chosen, and sets it', () => {
+	let p = add(project(), 'a', 10);
+	p = addPicture(p, 'pic');
+	p = addTitle(p, 'plain', 0).timeline;
+	assert.deepEqual(timing(p, { kind: 'item', index: 0 }), { speed: 1, fadeIn: 0, fadeOut: 0 });
+	assert.equal(timing(p, { kind: 'item', index: 1 }).speed, null, 'a picture has no speed');
+	assert.equal(timing(p, { kind: 'overlay', index: 0 }).speed, null, 'nor a title');
+	p = setChosenFades(p, { kind: 'overlay', index: 0 }, { in: 0.5 });
+	assert.equal(timing(p, { kind: 'overlay', index: 0 }).fadeIn, 0.5);
+	assert.deepEqual(span(p, { kind: 'item', index: 1 }), { start: 10, end: 14 });
+});
+
+test('a title restyled keeps its words and colour, and takes the style’s place where it wasn’t moved', () => {
+	const plain = { ...titlePreset('plain').title };
+	let r = restyle(plain, 'lower-third', undefined);
+	assert.equal(r.title.text, 'Name\nWhat they do', 'a placeholder gives way to the new style’s');
+	assert.deepEqual(r.place, { x: -0.22, y: 0.3 });
+	r = restyle({ ...plain, text: 'Hello', colour: '#ff0000' }, 'caption', { x: 0.1 });
+	assert.deepEqual([r.title.text, r.title.colour, r.title.box, r.place], ['Hello', '#ff0000', true, undefined]);
+	r = restyle(titlePreset('lower-third').title, 'centred', { x: -0.22, y: 0.3 });
+	assert.equal(r.place, null, 'back to the middle');
+});
+
+test('a transform and an opacity are written only where they change something', () => {
+	let p = addOverlay(add(project(), 'a', 4), 'picture', 'pic', { out_s: 4, at: 0 }).timeline;
+	p = setTransform(p, { kind: 'item', index: 0 }, { x: 0.25, scale: 0.5 });
+	assert.deepEqual(p.items[0].transform, { x: 0.25, scale: 0.5 });
+	p = setTransform(p, { kind: 'item', index: 0 }, { x: 0, scale: 1, crop: { left: 0 } });
+	assert.ok(!('transform' in p.items[0]));
+	p = setOpacity(p, 0, 0.5);
+	assert.equal(p.overlays[0].opacity, 0.5);
+	assert.ok(!('opacity' in setOpacity(p, 0, 2).overlays[0]));
+});
+
+test('a waiting piece goes into the storyline or over it', () => {
+	let p = add(add(project(), 'a', 4), 'b', 4);
+	const clip = { id: 'w1', kind: 'video', key: 'c', seconds: 3, name: 'c' };
+	let r = placeInStoryline(p, clip, 1);
+	assert.deepEqual(keys(r.timeline), ['a', 'c', 'b']);
+	assert.deepEqual(r.sel, { kind: 'item', index: 1 });
+	r = placeInStoryline(p, { ...clip, kind: 'picture', key: 'pic' }, 9);
+	assert.equal(r.timeline.items[2].kind, 'picture');
+	r = placeInStoryline(p, { id: 'w2', kind: 'title', key: 'title', seconds: 4, name: 'Text' }, 1);
+	assert.deepEqual([r.sel.kind, r.timeline.overlays[0].at_s], ['overlay', 4], 'a title lies over the storyline there');
+	r = placeOver(p, clip, 2, 0);
+	assert.deepEqual([r.timeline.overlays[0].at_s, endOf(r.timeline.overlays[0])], [2, 5]);
+	assert.equal(storylinePlace(p, 1), 0);
+	assert.equal(storylinePlace(p, 3), 1, 'past the middle of the first: after it');
+	assert.equal(storylinePlace(p, 9), 2);
+	assert.equal(storyline(p), 8);
+});
+
+test('times read as the phone writes them', () => {
+	assert.equal(time(6.5), '0:06.50');
+	assert.equal(time(26.37), '0:26.37');
+	assert.equal(time(75), '1:15.00');
+});
+
+test('the frame takes a shape (the phone’s TimelineSettings)', () => {
+	assert.equal(shapeOf(3840, 2160), 'landscape');
+	assert.equal(ratioLabel(3840, 2160), '16:9');
+	let f = frameFor('open-gate', 4216, { width: 3840, height: 2160 });
+	assert.deepEqual(f, { width: 4216, height: 3016 });
+	assert.deepEqual([shapeOf(f.width, f.height), ratioLabel(f.width, f.height)], ['open-gate', '1.40:1']);
+	f = frameFor('open-gate-portrait', 4216, f);
+	assert.deepEqual([f.width, f.height, shapeOf(f.width, f.height)], [3016, 4216, 'open-gate-portrait']);
+	assert.deepEqual(frameFor('portrait', 3840, f), { width: 2160, height: 3840 });
+	assert.deepEqual(frameFor('square', 1081, f), { width: 1080, height: 1080 });
+	f = frameFor('custom', 0, { width: 2001, height: 1000 });
+	assert.deepEqual([f.width, f.height, shapeOf(f.width, f.height), ratioLabel(f.width, f.height)], [2000, 1000, 'custom', '2:1']);
+});
+
+test('a speed reads as a fraction where it is slow (the owner, 2026-12-17)', () => {
+	assert.deepEqual([0.25, 0.5, 0.75, 1, 1.5, 2, 4].map(speedWords), ['¼×', '½×', '¾×', '1×', '1.5×', '2×', '4×']);
+});

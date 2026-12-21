@@ -83,9 +83,9 @@ Then only the questions those parts need. Each one proposes an answer; press Ent
 
 | Question | What to answer |
 |---|---|
-| Photo folders | The full paths of your photo folders, separated by `:`. |
+| Photo folders | The full paths of your photo folders, separated by `:`. With the video module, none (`-`) is an answer: a server of films alone, which then needs a folder of films or the phone's videos folder. |
 | Read-only? | Answer yes only if Tonalité must not write to the folders. It then can't save your edits there, and the editor says so. |
-| The account that owns the photos | The `UID:GID` that owns your photo files (proposed from the first folder). Tonalité runs as this account, so the `.xmp` files it writes are yours. |
+| The account that owns the photos | The `UID:GID` that owns your photo files (proposed from the first folder; for films alone, from the videos folder or the first folder of films). Tonalité runs as this account, so the `.xmp` files it writes are yours. |
 | Port | Proposed: the first free port from 8080. |
 | Address | `127.0.0.1` keeps it on this machine. Read [Using it from other devices](#using-it-from-other-devices) before changing it. |
 | GPU | `nvidia`, `dri` (Intel or AMD) or `none`. The installer detects which you have. |
@@ -131,6 +131,7 @@ starts the previous image with its own settings; run it again to return.
 | `--add-on depth-da3,subject-hr` | Also builds these [add-ons](#add-ons). `--add-on none` stops using them. |
 | `--set KEY=VALUE` | Answers a question in advance. The keys are those in `tonality.install` (`port`, `gpu`, `photos`, …). Repeat it for several. |
 | `--set writable=/a:/b` | With read-only folders, keeps these ones writable: an editing folder beside read-only archives, for example. |
+| `--set prores_raw=SOURCE` | With module Video formats, builds a ProRes RAW decoder into the image from a git repository of your own (`https://…`, `git@…` or a folder, with `#branch` if not its default). This repository has none (docs/VIDEO.md, "ProRes RAW"). The image is then always built, never pulled. `--set prores_raw=-` builds without it again. |
 | `--config FILE` | Uses an existing `tonality.toml` as it is, instead of the folder questions. It then asks which folder of this machine each of its folders comes from. |
 | `--dir DIR` | Keeps the compose file and the answers in `DIR` instead of `deploy/installed/`. |
 | `--yes` | Keeps the current answers without asking. It fails on a first install. |
@@ -347,15 +348,50 @@ videos_template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
 videos_month_locale = "en"  # the language of {{MMMM}}
 footage_limit = 256       # the largest file, in GB
 videos_reserve = 20       # GB the disk keeps free: a file that would leave less is refused before it is sent
+videos_quota = 500        # GB the phone's footage may take here, its takes' folders counted whole; 0 (unset): no
+                          # allowance but the disk's. Needed for a volume of its own, which has no size to stop at.
+videos_in_immich = false  # with Immich: videos brought in from a phone, and films developed from takes, go to each
+                          # person's Immich instead (docs/DEVICES.md, "Footage in Immich"); also in Settings → Devices
 ```
+
+The room left is shown where it matters: on the Videos page and in Settings → Devices ("Phone footage: 120 GB used
+of the 500 GB it may take here · 380 GB left"), and to the phone before it sends, which is refused a take that
+would go past the allowance. The server's administrator (an Immich administrator; anyone, without sign-in) can
+change the allowance in Settings → Devices; that one is kept in the state directory and goes over `videos_quota`
+until *Use the configuration's* takes it back.
 
 Each file arrives in 64 MB pieces that resume where they stopped, is checked against its SHA-256 and only then
 moved into place. Tonalité never opens these files; Tonalité NLE's server reads the folder. Without `videos`, the
 phone is told this server takes no footage.
 
+**Footage from a computer.** With the videos folder set (and, for photos, an editing folder), Home offers *Send
+footage*: a camera's card, the phone's library drive or any folder on a laptop, sent from the browser into the
+folders this server reads, each file where its kind goes, nothing sent twice, and an interrupted file resumed where it
+stopped (docs/VIDEO.md, "Send footage"). It is the browser's own session, behind your login; files come in 64 MB
+pieces, so a proxy in front must take a body that large (nginx: `client_max_body_size 64m;` or more where the page is
+served). Photos go to the photo folder named under `[push]`, filed by that folder's storage template (a library Immich
+scans, with Immich's template, files them beside its own); unset, to the uploads folder:
+
+```toml
+[[roots]]
+name = "Photos"
+mount = "/photos/library"
+template = "{{y}}/{{MM}}.{{MMMM}}/{{y}}-{{MM}}-{{dd}}/{{filename}}"
+
+[push]
+photos = "Photos"         # a root's name; new files are only added there, never one moved or replaced
+```
+
+`./install` asks for it with the videos folder (with modules Devices and Video): one of the photo folders, and its
+template (`--set push_photos=/srv/photos/library --set push_template=…`); that folder is then mounted read-write.
+
 With `./install`, module Devices asks for the videos folder (or `--set videos=/srv/videos`), mounts it read-write at
-`/videos` and names it in the configuration it writes, with the template asked after it (`--set videos_template=…`).
-With `--config`, the configuration is yours: add `videos = "/videos"` under `[devices]`, as the installer reminds you.
+`/videos` and names it in the configuration it writes, with the template and the allowance asked after it (`--set
+videos_template=…`, `--set videos_quota=…`, 0 for none). With Immich, give the folder Immich's external library
+scans, with Immich's storage template, and the phone's takes are filed beside its videos. Without a folder to give,
+`volume` (`--set videos=volume`) keeps the footage in a Docker volume of its own, `videos`; the allowance is then
+required. With `--config`, the configuration is yours: add `videos = "/videos"` under `[devices]` (and
+`videos_quota` for a volume), as the installer reminds you.
 
 ## What each way needs
 

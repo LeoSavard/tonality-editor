@@ -243,7 +243,11 @@ pub async fn get(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respons
 /// `GET /api/stocks/{id}/profile`: a colour stock's profile (`tonality_color::slide::SlideProfile::to_bytes`),
 /// relayed from the worker: the response table the browser's develop pass reads. It holds the slide's colours,
 /// not the standards they were measured through.
-pub async fn profile(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+pub async fn profile(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Response {
     if read(&app, &id).is_none() {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -254,19 +258,40 @@ pub async fn profile(State(app): State<Arc<App>>, Path(id): Path<String>) -> Res
         .await;
     match resp {
         Ok(r) if r.status().is_success() => match r.bytes().await {
-            Ok(bytes) => (
-                [
-                    (header::CONTENT_TYPE, "application/octet-stream"),
-                    (header::CACHE_CONTROL, "private, no-cache"),
-                ],
-                bytes,
-            )
-                .into_response(),
+            Ok(bytes) => {
+                // A validator, so a device keeps the profile (4 MB and more) and asks again only whether it changed
+                // (tonalite-ios PEER.md P-21): its content's hash.
+                let tag = profile_etag(&bytes);
+                if headers
+                    .get(header::IF_NONE_MATCH)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.split(',').any(|t| t.trim() == tag))
+                {
+                    return (StatusCode::NOT_MODIFIED, [(header::ETAG, tag)]).into_response();
+                }
+                (
+                    [
+                        (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+                        (header::CACHE_CONTROL, "private, no-cache".to_string()),
+                        (header::ETAG, tag),
+                    ],
+                    bytes,
+                )
+                    .into_response()
+            }
             Err(e) => (StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
         },
         Ok(_) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => (StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
     }
+}
+
+/// A profile's ETag: a hash of its bytes and its length (the same bytes, the same tag, while this build runs).
+fn profile_etag(bytes: &[u8]) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    format!("\"{:016x}-{}\"", h.finish(), bytes.len())
 }
 
 /// `GET /api/stocks/{id}/file`: the file exactly as it was imported, to keep or to share.
@@ -360,6 +385,21 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profiles_tag_follows_its_bytes() {
+        let a = profile_etag(b"one profile");
+        assert_eq!(
+            a,
+            profile_etag(b"one profile"),
+            "the same bytes, the same tag"
+        );
+        assert_ne!(a, profile_etag(b"one profilf"), "other bytes, another tag");
+        assert!(
+            a.starts_with('"') && a.ends_with("-11\""),
+            "a quoted tag with the length: {a}"
+        );
+    }
 
     const SYNTHETIC: &str = include_str!("../../color/testdata/synthetic-stock.json");
 

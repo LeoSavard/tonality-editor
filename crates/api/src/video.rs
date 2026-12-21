@@ -24,12 +24,17 @@ use tonality_video::media::{self, Clip};
 
 use crate::App;
 
+/// A clip's sound for a timeline to draw (module `video-editor`).
+#[cfg(feature = "video-editor")]
+pub mod peaks;
 #[cfg(feature = "video-steady")]
 pub mod steady;
 #[cfg(feature = "devices")]
 pub mod takes;
 #[cfg(feature = "video-editor")]
 pub mod timelines;
+#[cfg(feature = "video-editor")]
+pub mod versions;
 
 /// `[video]` in `tonality.toml`.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -63,7 +68,13 @@ pub const STILLS: &str = "Video stills";
 
 /// The library of footage, its probes kept in the state directory.
 pub fn library(config: &crate::config::Config) -> anyhow::Result<Library> {
-    Library::new(folders(config), config.server.state_dir.join("video"))
+    // The folders Immich keeps a person's films in are held: a film there is read only when named (footage in Immich,
+    // `immich_footage`), never listed, nor scanned.
+    #[cfg(all(feature = "devices", feature = "immich"))]
+    let held = crate::immich_footage::held_folders(config);
+    #[cfg(not(all(feature = "devices", feature = "immich")))]
+    let held = Vec::new();
+    Library::with_held(folders(config), held, config.server.state_dir.join("video"))
 }
 
 /// Where a person's edits of clips are kept in the store, one record each.
@@ -81,26 +92,198 @@ async fn edit_of(app: &App, clip: &Clip) -> ClipEdit {
         .clamped(clip.duration)
 }
 
-/// The clip behind `key`, scanning once more if it isn't known yet (a film that has just arrived).
-async fn clip_for(app: &Arc<App>, key: &str) -> Option<Clip> {
+/// The clip behind `key`, if it is known: found by a folder opened, a film named (a phone's take), a scan, or kept
+/// from before the server started. No key opens a film that was never looked at.
+pub(crate) async fn clip_for(app: &Arc<App>, key: &str) -> Option<Clip> {
     if !media::is_key(key) {
         return None;
     }
-    if let Some(c) = app.video.get(key) {
-        return Some(c);
+    // Just after a start, the clips known from before are still being restored: one not known yet may be among
+    // them, so it is waited for (a minute at most) rather than answered as gone.
+    let started = std::time::Instant::now();
+    let known = loop {
+        if let Some(c) = app.video.get(key) {
+            break Some(c);
+        }
+        if !app.video.restoring() || started.elapsed() > std::time::Duration::from_secs(60) {
+            break None;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    };
+    // A film kept in a person's Immich is theirs alone, and is read again where Immich has moved it.
+    match known {
+        Some(c) if !app.video.is_held(&c) => Some(c),
+        #[cfg(all(feature = "devices", feature = "immich"))]
+        known => crate::immich_footage::clip(app, key, known).await,
+        #[cfg(not(all(feature = "devices", feature = "immich")))]
+        _ => None,
     }
-    scan(app).await.ok()?;
-    app.video.get(key)
 }
 
-async fn scan(app: &Arc<App>) -> anyhow::Result<usize> {
+/// The clips of these films (in the folders), each looked at where it is new: the phone's take (module `devices`).
+#[cfg(feature = "devices")]
+pub(crate) async fn clips_of(app: &Arc<App>, paths: Vec<PathBuf>) -> Vec<(PathBuf, Clip)> {
     let app = app.clone();
-    tokio::task::spawn_blocking(move || app.video.scan()).await?
+    tokio::task::spawn_blocking(move || app.video.clips_of(&paths))
+        .await
+        .unwrap_or_default()
 }
 
-/// What the worker is sent for a clip: where it is, what it is, and its edit.
+/// Where the library's choice is kept in the store: the server's, not a person's.
+const LIBRARY: (&str, &str) = ("video", "library");
+
+/// The library's choice: whether the server reads every film of its folders in the background (a scan), so every
+/// clip is known and can be filtered by its tags, or only the films of the folders opened, as photos are browsed.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct LibraryChoice {
+    #[serde(default)]
+    pub scan: bool,
+}
+
+async fn library_choice(app: &App) -> LibraryChoice {
+    app.store
+        .get(LIBRARY.0, LIBRARY.1)
+        .await
+        .unwrap_or_default()
+}
+
+/// A scan in the background, unless one is under way; the clips known join the list as it goes.
+fn scan_in_background(app: &Arc<App>) {
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || {
+        if let Some(Err(e)) = app.video.scan_if_idle() {
+            tracing::warn!("the videos' scan: {e:#}");
+        }
+    });
+}
+
+/// At start: the clips known from before, at once and without reading a film; then, where the library is scanned,
+/// a scan.
+pub(crate) fn start(app: &Arc<App>) {
+    app.video.begin_restore();
+    let app = app.clone();
+    tokio::spawn(async move {
+        let a = app.clone();
+        match tokio::task::spawn_blocking(move || a.video.restore()).await {
+            Ok(n) => tracing::info!("videos: {n} clips known from before"),
+            Err(e) => tracing::warn!("the videos' index: {e}"),
+        }
+        if library_choice(&app).await.scan {
+            scan_in_background(&app);
+        }
+    });
+}
+
+/// `GET /api/video/library`: the choice, how many clips are known, the scan under way, and the folders by name.
+pub async fn library_get(State(app): State<Arc<App>>) -> Response {
+    let choice = library_choice(&app).await;
+    // Looked through again when the page asks, at most every `RESCAN`: films that arrived since join. A scan
+    // reads only new or changed films, but walking thousands of them on every poll is no way to wait.
+    if choice.scan && app.video.since_scan().is_none_or(|d| d >= RESCAN) {
+        scan_in_background(&app);
+    }
+    Json(json!({
+        "scan": choice.scan,
+        "known": app.video.known(),
+        "scanning": app.video.scanning(),
+        "folders": folder_names(&app),
+    }))
+    .into_response()
+}
+
+/// How often the page asking starts a scan again (`library_get`).
+const RESCAN: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// `PUT /api/video/library` `{ scan }`: the choice kept; turned on, a scan starts, and turned off, the scan under
+/// way stops (what it found stays known).
+pub async fn library_put(
+    State(app): State<Arc<App>>,
+    Json(choice): Json<LibraryChoice>,
+) -> Response {
+    if let Err(e) = app.store.put(LIBRARY.0, LIBRARY.1, &choice).await {
+        return crate::internal(e);
+    }
+    if choice.scan {
+        app.video.keep_scanning();
+        scan_in_background(&app);
+    } else {
+        app.video.stop_scan();
+    }
+    library_get(State(app)).await
+}
+
+/// The folders of footage by name, as the page lists them: each folder's own name; the videos folder (`[devices]
+/// videos`) as *Videos*, with `phones`: the phone's takes are filed there, beside whatever else is kept there (often a
+/// whole library of videos), each take marked in its listing (`take`). Not "From the phone": the folder is rarely only
+/// that. Two of one name are told apart by their number.
+fn folder_names(app: &App) -> Vec<serde_json::Value> {
+    #[cfg(feature = "devices")]
+    let phone = app.config.devices.videos.clone();
+    #[cfg(not(feature = "devices"))]
+    let phone: Option<PathBuf> = None;
+    let mut seen = std::collections::HashMap::<String, usize>::new();
+    app.video
+        .folders
+        .iter()
+        .enumerate()
+        .map(|(index, f)| {
+            let phones = phone.as_ref() == Some(f);
+            let mut name = if phones {
+                "Videos".to_string()
+            } else {
+                f.file_name().map_or_else(
+                    || f.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                )
+            };
+            let n = seen.entry(name.clone()).or_default();
+            *n += 1;
+            if *n > 1 {
+                name = format!("{name} ({n})");
+            }
+            json!({ "index": index, "name": name, "phones": phones })
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
+pub struct DirQuery {
+    #[serde(default)]
+    dir: String,
+}
+
+/// `GET /api/video/folders/{root}/list?dir=…`: one level of a folder of footage, its folders and its films, each
+/// film's clip where it is known. Films not yet looked at are read in the background (`pending`), for the page to
+/// ask again; nothing else is.
+pub async fn folder_list(
+    State(app): State<Arc<App>>,
+    Path(root): Path<usize>,
+    Query(q): Query<DirQuery>,
+) -> Response {
+    let a = app.clone();
+    let dir = q.dir.clone();
+    let Ok(Some(listing)) = tokio::task::spawn_blocking(move || a.video.list_dir(root, &dir)).await
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if listing.pending > 0 {
+        let a = app.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Some(Err(e)) = a.video.look_at_dir(root, &q.dir) {
+                tracing::warn!("the videos' folder {}: {e:#}", q.dir);
+            }
+        });
+    }
+    Json(listing).into_response()
+}
+
+/// The most clips one page of `GET /api/video/clips` holds.
+const PAGE_MAX: usize = 500;
+
+/// What the worker is sent for a clip: where it is, what it is, and its edit, turned as the stored picture is
+/// (`ClipEdit::of_stored`: the worker reads a film without its rotation flag).
 fn clip_body(app: &App, clip: &Clip, edit: &ClipEdit) -> serde_json::Value {
-    json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit })
+    json!({ "path": app.video.source_path(clip), "clip": clip, "edit": edit.of_stored(clip) })
 }
 
 /// The edit with its grade as it stands: a still's edit, read from its sidecar, when the grade is made on one.
@@ -123,25 +306,36 @@ async fn resolved(app: &Arc<App>, mut edit: ClipEdit) -> ClipEdit {
     edit
 }
 
-/// How long `GET /api/video/clips` waits for its scan before it answers with what is found so far.
-const LIST_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
-
-/// `GET /api/video/clips`: every clip, the latest first. It looks through the folders again (in the background, one
-/// scan at a time) and answers once that is done or after `LIST_WAIT`: a first look at a large folder takes minutes,
-/// and until it ends the answer is the clips found so far with `scanning` (`{ done, total }`), for the page to ask
-/// again.
-pub async fn list(State(app): State<Arc<App>>) -> Response {
+/// `GET /api/video/clips?offset=&limit=&q=&<tag>=…`: a page of the clips known (every film of the folders where the
+/// library is scanned, else those of the folders opened), the latest first, those with each tag asked for
+/// (`make=Apple&orientation=portrait`); with `total`, and `facets`: each tag's values and how many clips have each.
+pub async fn list(
+    State(app): State<Arc<App>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let number = |k: &str| q.get(k).and_then(|v| v.parse::<usize>().ok());
+    let (offset, limit) = (
+        number("offset").unwrap_or(0),
+        number("limit").unwrap_or(120).min(PAGE_MAX),
+    );
+    let text = q.get("q").cloned().unwrap_or_default();
+    let mut asked: Vec<(String, String)> = q
+        .iter()
+        .filter(|(n, v)| media::TAG_NAMES.contains(&n.as_str()) && !v.is_empty())
+        .map(|(n, v)| (n.clone(), v.clone()))
+        .collect();
+    asked.sort();
     let a = app.clone();
-    let looking = tokio::task::spawn_blocking(move || a.video.scan_if_idle());
-    if let Ok(Ok(Some(Err(e)))) = tokio::time::timeout(LIST_WAIT, looking).await {
-        return crate::internal(e);
+    let page =
+        tokio::task::spawn_blocking(move || a.video.query(&asked, &text, offset, limit)).await;
+    match page {
+        Ok(page) => Json(json!({
+            "clips": page.clips, "total": page.total, "facets": page.facets,
+            "known": app.video.known(), "scanning": app.video.scanning(),
+        }))
+        .into_response(),
+        Err(e) => crate::internal(anyhow::anyhow!("{e}")),
     }
-    Json(json!({
-        "clips": app.video.list(),
-        "folders": app.video.folders.len(),
-        "scanning": app.video.scanning(),
-    }))
-    .into_response()
 }
 
 /// `GET /api/video/clips/{key}`: the clip and the person's edit of it.
@@ -170,7 +364,7 @@ pub async fn still(
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if !clip.colour.renderable() {
+    if !renderable(&clip) {
         return unrenderable(&clip).into_response();
     }
     if !body.at.is_finite() {
@@ -246,7 +440,27 @@ pub struct PosterQuery {
     v: Option<String>,
 }
 
-/// `GET /api/video/clips/{key}/poster`: a frame of the clip through its edit, as a JPEG.
+/// Immich's own copy of a clip (module `immich`, `crate::immich_copies`), where it has one.
+#[cfg(feature = "immich")]
+async fn immich_copy(app: &App, clip: &Clip) -> Option<(PathBuf, crate::immich_copies::Asset)> {
+    let folder = app.video.folders.get(clip.root)?;
+    let path = app.video.source_path(clip);
+    let a = crate::immich_copies::asset_of(app, &path, Some((folder, &clip.rel))).await?;
+    Some((path, a))
+}
+
+/// Immich's encode of a clip, to play instead of a proxy of the server's own. A log clip's is flat, as the
+/// server's own proxy of it is; its poster and renders are graded. An HDR clip's is Immich's SDR.
+#[cfg(feature = "immich")]
+async fn immich_encode(app: &App, clip: &Clip) -> Option<(PathBuf, crate::immich_copies::Asset)> {
+    let (path, a) = immich_copy(app, clip).await?;
+    crate::immich_copies::encoded(app, &path, &a, clip.size)
+        .await
+        .then_some((path, a))
+}
+
+/// `GET /api/video/clips/{key}/poster`: a frame of the clip through its edit, as a JPEG. A clip not edited, at
+/// its first frame, is shown by Immich's own thumbnail where Immich has one.
 pub async fn poster(
     State(app): State<Arc<App>>,
     Path(key): Path<String>,
@@ -256,6 +470,15 @@ pub async fn poster(
         return StatusCode::NOT_FOUND.into_response();
     };
     let edit = resolved(&app, edit_of(&app, &clip).await).await;
+    #[cfg(feature = "immich")]
+    if edit.is_identity()
+        && q.at.is_none()
+        && let Some((path, a)) = immich_copy(&app, &clip).await
+        && let Some(r) =
+            crate::immich_copies::thumbnail(&app, &path, &a, q.long_edge.unwrap_or(480)).await
+    {
+        return r;
+    }
     let mut body = clip_body(&app, &clip, &edit);
     body["at"] = json!(q.at.filter(|t| t.is_finite() && *t >= 0.0));
     body["longEdge"] = json!(q.long_edge.unwrap_or(480).clamp(64, 2048));
@@ -277,11 +500,16 @@ pub async fn poster(
     resp
 }
 
-/// `POST /api/video/clips/{key}/proxy`: where the clip's preview stands, starting it when there is none.
+/// `POST /api/video/clips/{key}/proxy`: where the clip's preview stands, starting it when there is none. Where
+/// Immich has encoded the clip, that is its preview, ready at once and upright (`{ state: "ready", upright }`).
 pub async fn proxy(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
     let Some(clip) = clip_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    #[cfg(feature = "immich")]
+    if immich_encode(&app, &clip).await.is_some() {
+        return Json(json!({ "state": "ready", "upright": true })).into_response();
+    }
     let body = clip_body(&app, &clip, &ClipEdit::default());
     crate::relay(
         app.http
@@ -301,6 +529,13 @@ pub async fn proxy_file(
 ) -> Response {
     if !media::is_key(&key) {
         return StatusCode::NOT_FOUND.into_response();
+    }
+    #[cfg(feature = "immich")]
+    if let Some(clip) = clip_for(&app, &key).await
+        && let Some((path, a)) = immich_encode(&app, &clip).await
+        && let Some(r) = crate::immich_copies::playback(&app, &path, &a, &headers).await
+    {
+        return r;
     }
     relay_ranged(&app, &format!("/v1/video/proxy/{key}"), &headers).await
 }
@@ -341,7 +576,7 @@ async fn serve_film(path: PathBuf, req: Request) -> Response {
 
 /// A file of the worker's relayed with the request's range, and the answer's: a film is played and sought by
 /// ranges, and Safari plays nothing that isn't served so.
-async fn relay_ranged(app: &App, path: &str, headers: &HeaderMap) -> Response {
+pub(crate) async fn relay_ranged(app: &App, path: &str, headers: &HeaderMap) -> Response {
     let mut req = app.http.get(app.worker(path));
     for name in [header::RANGE, header::IF_RANGE] {
         if let Some(v) = headers.get(&name) {
@@ -377,8 +612,8 @@ async fn relay_ranged(app: &App, path: &str, headers: &HeaderMap) -> Response {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Started {
-    job_id: String,
-    file: String,
+    pub(crate) job_id: String,
+    pub(crate) file: String,
 }
 
 /// What a film is asked to be encoded as: `{ "codec": "av1" | "hevc" }`, AV1 when the body says nothing.
@@ -398,12 +633,23 @@ pub(crate) fn encoding(body: &[u8]) -> Result<Codec, (StatusCode, String)> {
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
 }
 
-/// Why `clip` can't be rendered: Apple Log without module `video-formats`, or ProRes RAW, which waits for the
-/// clean-room decoder.
+/// Whether this server renders `clip`: its colour, or ProRes RAW, which is developed into a film first (module
+/// `video-formats` and the decoder's program; the worker's `as_developed`).
+pub(crate) fn renderable(clip: &Clip) -> bool {
+    clip.colour.renderable()
+        || clip.colour == media::Colour::ProResRaw && tonality_video::ffmpeg::prores_raw()
+}
+
+/// Why `clip` can't be rendered: Apple Log without module `video-formats`, ProRes RAW without it or the decoder's
+/// program, or a colour that can't be told.
 pub(crate) fn unrenderable(clip: &Clip) -> (StatusCode, String) {
     let why = match clip.colour {
         media::Colour::AppleLog | media::Colour::AppleLog2 => {
             format!("{} footage needs module video-formats", clip.colour.label())
+        }
+        media::Colour::ProResRaw => {
+            "ProRes RAW footage needs module video-formats and this server's ProRes RAW decoder"
+                .into()
         }
         _ => format!("{} footage can't be rendered yet", clip.colour.label()),
     };
@@ -451,7 +697,7 @@ fn start_render(
     codec: Codec,
     files: &str,
 ) -> Result<Started, (StatusCode, String)> {
-    if !clip.colour.renderable() {
+    if !renderable(clip) {
         return Err(unrenderable(clip));
     }
     if let Some(refused) = unencodable(codec) {
@@ -524,7 +770,7 @@ pub async fn render_file(
 }
 
 /// A render's movie, with ranges, if whoever asks started it; `download`: offered as a file.
-async fn movie(app: &App, id: &str, download: bool, headers: &HeaderMap) -> Response {
+async fn movie(app: &Arc<App>, id: &str, download: bool, headers: &HeaderMap) -> Response {
     let Some(job) = crate::export::job_for(app, id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -537,7 +783,7 @@ async fn movie(app: &App, id: &str, download: bool, headers: &HeaderMap) -> Resp
     // A take's develop is a clip in its folder, not a file in the worker's outbox.
     let mut resp = match done["key"].as_str() {
         Some(key) => {
-            let Some(clip) = app.video.get(key) else {
+            let Some(clip) = clip_for(app, key).await else {
                 return StatusCode::NOT_FOUND.into_response();
             };
             let mut req = Request::new(Body::empty());
@@ -628,6 +874,16 @@ pub mod device {
             Which::Key { key } => clip_for(app, key).await,
             Which::Take { day, take, file } => {
                 let path = crate::footage::filed(app, day, take, file)?;
+                // A film of the take kept in the person's Immich, by the name it would have in the take.
+                #[cfg(feature = "immich")]
+                if !path.is_file() {
+                    let take = crate::footage::take_path(app, day, take)?;
+                    let f = crate::immich_footage::take_films(app, &take)
+                        .await
+                        .into_iter()
+                        .find(|f| &f.file == file)?;
+                    return clip_for(app, &f.key).await;
+                }
                 by_content(app, vec![path])
                     .await
                     .into_iter()
@@ -640,21 +896,7 @@ pub mod device {
     /// The clips of these files, by their content: a film filed twice (a take also copied into a `[video]` folder)
     /// is one clip, kept under whichever path was scanned first, so a path alone may not find it.
     pub(crate) async fn by_content(app: &Arc<App>, paths: Vec<PathBuf>) -> Vec<(PathBuf, Clip)> {
-        let keyed = tokio::task::spawn_blocking(move || {
-            paths
-                .into_iter()
-                .filter_map(|p| Some((tonality_video::media::key(&p).ok()?, p)))
-                .collect::<Vec<_>>()
-        })
-        .await
-        .unwrap_or_default();
-        let mut out = Vec::new();
-        for (key, path) in keyed {
-            if let Some(c) = clip_for(app, &key).await {
-                out.push((path, c));
-            }
-        }
-        out
+        super::clips_of(app, paths).await
     }
 
     /// `GET /api/device/video/clips?day=…&take=…`: the films of a take filed here, as clips (their keys, lengths and
@@ -673,7 +915,8 @@ pub mod device {
         };
         // Each with `file`, its name in the take, which a render names it by: the clip's own name is the copy's
         // that was scanned first.
-        let clips: Vec<serde_json::Value> = by_content(&app, films)
+        #[allow(unused_mut)]
+        let mut clips: Vec<serde_json::Value> = by_content(&app, films)
             .await
             .into_iter()
             .map(|(path, clip)| {
@@ -682,6 +925,21 @@ pub mod device {
                 v
             })
             .collect();
+        // Its films kept in the person's Immich, by the names they would have in the take.
+        #[cfg(feature = "immich")]
+        if let Some(take) = crate::footage::take_path(&app, &q.day, &q.take) {
+            for f in crate::immich_footage::take_films(&app, &take).await {
+                if clips.iter().any(|v| v["file"] == f.file.as_str()) {
+                    continue;
+                }
+                if let Some(clip) = clip_for(&app, &f.key).await {
+                    let mut v = json!(clip);
+                    v["file"] = json!(f.file);
+                    v["inImmich"] = json!(true);
+                    clips.push(v);
+                }
+            }
+        }
         Json(json!({ "day": q.day, "take": q.take, "clips": clips })).into_response()
     }
 
@@ -765,24 +1023,36 @@ pub mod device {
             }
         }
         let mut clips = std::collections::BTreeMap::new();
-        for item in &body.project.items {
-            if clips.contains_key(&item.key) {
-                continue;
+        // The storyline's clips (not its pictures), the separated sounds' (`audio`) and the video overlays'.
+        for key in body.project.clip_keys() {
+            // One this server hasn't is named, with any others, by the export's own check.
+            if let Some(c) = clip_for(&app, &key).await {
+                clips.insert(key, c);
             }
-            let Some(c) = clip_for(&app, &item.key).await else {
-                return (
-                    StatusCode::NOT_FOUND,
-                    format!("This server hasn't the clip {}.", item.key),
-                )
-                    .into_response();
-            };
-            clips.insert(item.key.clone(), c);
+        }
+        // Clips the phone says are films of its takes filed here: each developed here first, in the same job, as an
+        // export by id does.
+        let pictures = super::timelines::pictures_of(&app, &body.project).await;
+        let missing = body.project.missing(|k| clips.contains_key(k));
+        let pending = super::timelines::pending::find(&app, &body.project, &missing);
+        if !pending.is_empty() {
+            return super::timelines::respond(super::timelines::pending::start(
+                &app,
+                body.project,
+                clips,
+                edits,
+                pictures,
+                body.codec,
+                "/api/device/video/jobs",
+                pending,
+            ));
         }
         super::timelines::respond(super::timelines::start(
             &app,
             &body.project,
             &clips,
             &edits,
+            &pictures,
             body.codec,
             "/api/device/video/jobs",
         ))
@@ -823,7 +1093,15 @@ pub mod device {
 
     /// What `GET /api/device/capabilities` says of video: each piece of the phone's video work this server takes.
     /// `formats`: module `video-formats` (Apple Log and Apple Log 2 rendered); `codecs`: what a film can be
-    /// encoded as here (`hevc` where the GPU encodes it).
+    /// encoded as here (`hevc` where the GPU encodes it); `transform`: a timeline's export places each picture by its
+    /// item's `transform` and the timeline's `fill`, as the phone does; `overlays`: it lays the timeline's overlays
+    /// over the storyline as the phone composes them (docs/VIDEO.md, "Overlays"); `speed` and `fades`: it plays each
+    /// clip at its speed and fades clips, sounds and overlays as the phone does (docs/VIDEO.md, "Speed and fades");
+    /// `lanesBelow`: it lays overlays on lanes under the storyline (a negative `lane`) beneath it; `storylinePictures`:
+    /// it shows a picture in the storyline (an item's `"kind": "picture"`) for its stretch (docs/VIDEO.md, "Lanes
+    /// under the storyline" and "Pictures in the storyline"); `laneSpeeds`: it plays a video overlay at its own
+    /// `speed` and leaves its sound to the timeline's `audio` where it is `sound_apart` (docs/VIDEO.md, "Lane clips
+    /// at their speed").
     pub fn capabilities(app: &App) -> serde_json::Value {
         let _ = app;
         let codecs: Vec<Codec> = [Codec::Av1, Codec::Hevc]
@@ -833,7 +1111,11 @@ pub mod device {
         json!({
             "render": true, "develop": true, "steady": cfg!(feature = "video-steady"),
             "timelines": cfg!(feature = "video-editor"), "formats": cfg!(feature = "video-formats"),
-            "codecs": codecs,
+            "codecs": codecs, "transform": cfg!(feature = "video-editor"),
+            "overlays": cfg!(feature = "video-editor"), "titles": cfg!(feature = "video-editor"),
+            "speed": cfg!(feature = "video-editor"), "fades": cfg!(feature = "video-editor"),
+            "lanesBelow": cfg!(feature = "video-editor"), "storylinePictures": cfg!(feature = "video-editor"),
+            "laneSpeeds": cfg!(feature = "video-editor"),
         })
     }
 }

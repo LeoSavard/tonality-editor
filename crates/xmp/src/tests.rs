@@ -373,6 +373,36 @@ fn detects_a_concurrent_write() {
     assert!(err.downcast_ref::<SidecarError>().is_some());
 }
 
+/// Saves of one sidecar from several threads at once each start from the one before: none is lost to another written
+/// at the same moment, and none fails as changed on disk (the stress test, two sessions saving one photo at once).
+#[test]
+fn saves_at_the_same_moment_are_all_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let roots = [tmp.path().canonicalize().unwrap()];
+    let original = fixture(tmp.path(), "race.NEF");
+    update(&original, &roots, |d| {
+        d.set_edit(&EditParams::default(), "x")
+    })
+    .unwrap();
+    let (threads, each) = (8, 12);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                for _ in 0..each {
+                    update(&original, &roots, |d| {
+                        let n = d.sidecar["stressCount"].as_u64().unwrap_or(0);
+                        d.sidecar["stressCount"] = Value::from(n + 1);
+                        Ok(())
+                    })
+                    .unwrap();
+                }
+            });
+        }
+    });
+    let doc = SidecarDoc::load(&original).unwrap();
+    assert_eq!(doc.sidecar["stressCount"].as_u64(), Some(threads * each));
+}
+
 /// With exiftool available (it is in the dev image), the tag names another program reading the sidecar would
 /// merge (Immich, for one) contain no standard ones.
 #[test]
@@ -467,6 +497,7 @@ mod history {
                 checkpoint: false,
                 session: Some("tab"),
                 user: None,
+                resolves: None,
             },
             &[],
         )
@@ -500,6 +531,7 @@ mod history {
                             checkpoint: false,
                             session: None,
                             user: Some("Léo"),
+                            resolves: None,
                         },
                         "sha",
                     )?
@@ -612,6 +644,7 @@ mod history {
                     checkpoint: false,
                     session: Some("phone"),
                     user: None,
+                    resolves: None,
                 },
                 &[],
             )
@@ -624,6 +657,7 @@ mod history {
                     checkpoint: false,
                     session: Some("desk"),
                     user: None,
+                    resolves: None,
                 },
                 &[],
             )
@@ -635,6 +669,241 @@ mod history {
             ev(1.0),
             "the phone's edit is kept"
         );
+    }
+
+    fn save_as(h: &mut History, edit: &EditParams, base: &str, session: &str) -> Committed {
+        h.commit(
+            &Commit {
+                edit,
+                base,
+                checkpoint: false,
+                session: Some(session),
+                user: None,
+                resolves: None,
+            },
+            &[],
+        )
+        .unwrap()
+    }
+
+    fn saturated(e: EditParams, s: f64) -> EditParams {
+        EditParams { saturation: s, ..e }
+    }
+
+    /// A device that saved from an older version gets what was saved since as well, as git merges.
+    #[test]
+    fn a_save_from_an_older_version_is_merged_with_what_came_since() {
+        let mut h = History::begin(&EditParams::default());
+        let phone = save_as(&mut h, &ev(1.0), ORIGINAL, "phone");
+        let desk = save_as(
+            &mut h,
+            &saturated(EditParams::default(), 20.0),
+            ORIGINAL,
+            "desk",
+        );
+        assert!(!desk.forked && desk.conflict.is_none());
+        let merged = desk.merged.expect("merged");
+        assert_eq!(merged.node, h.head);
+        assert_eq!(merged.from[0], phone.head);
+        assert_eq!(h.edit_of(&h.head).unwrap(), saturated(ev(1.0), 20.0));
+        assert_eq!(
+            h.edit_of(&merged.from[1]).unwrap(),
+            saturated(EditParams::default(), 20.0),
+            "the desk's own save is kept as it was made"
+        );
+        assert_eq!(
+            h.node(&h.head).unwrap().merged.as_deref(),
+            Some(merged.from[1].as_str())
+        );
+    }
+
+    /// Setting the same thing on both sides is no clash.
+    #[test]
+    fn the_same_change_on_both_sides_merges() {
+        let mut h = History::begin(&EditParams::default());
+        let phone = save_as(&mut h, &ev(1.0), ORIGINAL, "phone");
+        let desk = save_as(&mut h, &saturated(ev(1.0), 20.0), ORIGINAL, "desk");
+        assert!(desk.conflict.is_none());
+        assert_eq!(desk.merged.unwrap().from[0], phone.head);
+        assert_eq!(h.edit_of(&h.head).unwrap(), saturated(ev(1.0), 20.0));
+        // Nothing new at all: the head stays.
+        let mut h = History::begin(&EditParams::default());
+        let phone = save_as(&mut h, &saturated(ev(1.0), 20.0), ORIGINAL, "phone");
+        let desk = save_as(&mut h, &ev(1.0), ORIGINAL, "desk");
+        assert_eq!(desk.merged.unwrap().node, phone.head);
+        assert_eq!(h.head, phone.head);
+    }
+
+    /// Both changed one setting differently: the save is kept as a branch, and the clash goes back to choose.
+    #[test]
+    fn clashing_saves_fork_and_say_what_clashed() {
+        let mut h = History::begin(&EditParams::default());
+        let phone = save_as(&mut h, &saturated(ev(1.0), 10.0), ORIGINAL, "phone");
+        let desk = save_as(&mut h, &saturated(ev(-1.0), 10.0), ORIGINAL, "desk");
+        assert!(desk.forked && desk.merged.is_none());
+        let conflict = desk.conflict.expect("a conflict");
+        assert_eq!(conflict.base, ORIGINAL);
+        assert_eq!(conflict.theirs, phone.head);
+        assert_eq!(conflict.yours, desk.head);
+        assert_eq!(h.head, desk.head, "the save is current, as a fork was");
+        assert_eq!(
+            conflict.settings.len(),
+            1,
+            "saturation agrees: {:?}",
+            conflict.settings
+        );
+        let clash = &conflict.settings[0];
+        assert_eq!(clash.path, "exposure.ev");
+        assert_eq!(
+            (&clash.base, &clash.theirs, &clash.yours),
+            (
+                &serde_json::json!(0.0),
+                &serde_json::json!(1.0),
+                &serde_json::json!(-1.0)
+            )
+        );
+
+        // The person picks, and saves on top of theirs.
+        let resolved = h
+            .commit(
+                &Commit {
+                    edit: &saturated(ev(0.5), 10.0),
+                    base: &conflict.theirs,
+                    checkpoint: false,
+                    session: Some("desk"),
+                    user: None,
+                    resolves: Some(&conflict.yours),
+                },
+                &[],
+            )
+            .unwrap();
+        assert!(!resolved.forked && resolved.conflict.is_none());
+        let merged = resolved.merged.expect("recorded as a merge");
+        assert_eq!(
+            merged.from,
+            [conflict.theirs.clone(), conflict.yours.clone()]
+        );
+        assert_eq!(h.head, merged.node);
+        assert_eq!(
+            h.node(&h.head).unwrap().parent.as_deref(),
+            Some(conflict.theirs.as_str())
+        );
+        assert_eq!(h.edit_of(&h.head).unwrap(), saturated(ev(0.5), 10.0));
+
+        // Sent again (the answer was lost): nothing new, and the same answer.
+        let count = h.nodes.len();
+        let again = h
+            .commit(
+                &Commit {
+                    edit: &saturated(ev(0.5), 10.0),
+                    base: &conflict.theirs,
+                    checkpoint: false,
+                    session: Some("desk"),
+                    user: None,
+                    resolves: Some(&conflict.yours),
+                },
+                &[],
+            )
+            .unwrap();
+        assert_eq!(h.nodes.len(), count, "no duplicate");
+        assert_eq!(again.merged.unwrap(), merged);
+    }
+
+    /// A save from an older version that changed nothing leaves what came since in place: it doesn't take the photo
+    /// back (that is a checkout), and answers with the head, as a merge that brought nothing.
+    #[test]
+    fn an_unchanged_save_from_an_older_version_undoes_nothing() {
+        let mut h = History::begin(&EditParams::default());
+        let phone = save_as(&mut h, &ev(1.0), ORIGINAL, "phone");
+        let count = h.nodes.len();
+        let desk = save_as(&mut h, &EditParams::default(), ORIGINAL, "desk");
+        assert_eq!(h.head, phone.head, "the phone's save is still current");
+        assert_eq!(h.nodes.len(), count);
+        let m = desk.merged.expect("answered as a merge");
+        assert_eq!(m.node, phone.head);
+        assert!(!desk.forked && desk.conflict.is_none());
+    }
+
+    /// A save sent again after its answer was lost adds nothing.
+    #[test]
+    fn a_save_sent_again_adds_nothing() {
+        let mut h = History::begin(&EditParams::default());
+        let first = save_as(&mut h, &ev(1.0), ORIGINAL, "phone");
+        let count = h.nodes.len();
+        let again = save_as(&mut h, &ev(1.0), ORIGINAL, "phone");
+        assert_eq!(h.nodes.len(), count);
+        assert_eq!(again.head, first.head);
+        assert!(!again.forked && again.merged.is_none() && again.conflict.is_none());
+    }
+
+    /// A clash reads as the setting the editor shows: temperature on one side and tint on the other are one
+    /// white balance, and a value at its default reads null.
+    #[test]
+    fn a_clash_is_a_whole_setting() {
+        let mut h = History::begin(&EditParams::default());
+        let mut warm = EditParams::default();
+        warm.white_balance.temperature_k = 6500.0;
+        let mut green = saturated(EditParams::default(), 15.0);
+        green.white_balance.tint = -10.0;
+        save_as(&mut h, &warm, ORIGINAL, "phone");
+        let desk = save_as(&mut h, &green, ORIGINAL, "desk");
+        let conflict = desk.conflict.expect("a conflict");
+        let paths: Vec<&str> = conflict.settings.iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(paths, ["whiteBalance"]);
+        // Saturation (only the desk's) isn't a clash, and a conflict puts nothing together.
+        assert_eq!(h.edit_of(&h.head).unwrap(), green);
+
+        let mut h = History::begin(&EditParams::default());
+        save_as(
+            &mut h,
+            &saturated(EditParams::default(), 15.0),
+            ORIGINAL,
+            "phone",
+        );
+        let desk = save_as(
+            &mut h,
+            &saturated(EditParams::default(), -5.0),
+            ORIGINAL,
+            "desk",
+        );
+        let clash = &desk.conflict.unwrap().settings[0];
+        assert_eq!(clash.path, "saturation");
+        assert_eq!(clash.base, serde_json::Value::Null, "at its default");
+    }
+
+    /// A device that goes on from its own save after a merge only meets what the other side did: the merge
+    /// remembers it came from that save.
+    #[test]
+    fn going_on_from_your_own_side_of_a_merge_merges_again() {
+        let mut h = History::begin(&EditParams::default());
+        save_as(&mut h, &ev(1.0), ORIGINAL, "phone");
+        let first = save_as(
+            &mut h,
+            &saturated(EditParams::default(), 20.0),
+            ORIGINAL,
+            "desk",
+        );
+        let mine = first.merged.unwrap().from[1].clone();
+        let again = save_as(
+            &mut h,
+            &saturated(EditParams::default(), 30.0),
+            &mine,
+            "desk",
+        );
+        assert!(again.conflict.is_none(), "{:?}", again.conflict);
+        assert_eq!(h.edit_of(&h.head).unwrap(), saturated(ev(1.0), 30.0));
+    }
+
+    /// A save from a node the head has since gone back past is a plain save there.
+    #[test]
+    fn a_head_moved_back_is_no_merge() {
+        let mut h = History::begin(&EditParams::default());
+        let a = save(&mut h, &ev(1.0), ORIGINAL).head;
+        h.checkout(ORIGINAL).unwrap();
+        let b = save_as(&mut h, &ev(2.0), &a, "other");
+        assert!(!b.forked && b.merged.is_none() && b.conflict.is_none());
+        assert_eq!(h.head, b.head);
+        assert_eq!(h.edit_of(&b.head).unwrap(), ev(2.0));
     }
 
     #[test]
@@ -649,6 +918,7 @@ mod history {
                     checkpoint: true,
                     session: Some(session),
                     user: None,
+                    resolves: None,
                 },
                 &[],
             )
@@ -689,6 +959,7 @@ mod history {
                     checkpoint: true,
                     session: Some("tab"),
                     user: None,
+                    resolves: None,
                 },
                 &[],
             )
@@ -728,6 +999,7 @@ mod history {
                     checkpoint: true,
                     session: Some("tab"),
                     user: None,
+                    resolves: None,
                 },
                 &[],
             )
@@ -782,6 +1054,7 @@ mod history {
                     checkpoint: true,
                     session: Some("t"),
                     user: None,
+                    resolves: None,
                 },
                 &[],
             )
@@ -794,6 +1067,7 @@ mod history {
                 checkpoint: true,
                 session: Some("t"),
                 user: None,
+                resolves: None,
             },
             &exported,
         )
@@ -813,6 +1087,7 @@ mod history {
                     checkpoint: true,
                     session: Some("t"),
                     user: None,
+                    resolves: None,
                 },
                 &[],
             )
@@ -825,6 +1100,7 @@ mod history {
                 checkpoint: true,
                 session: Some("t"),
                 user: None,
+                resolves: None,
             },
             &[],
         )
@@ -882,6 +1158,7 @@ mod history {
                     checkpoint: false,
                     session: None,
                     user: None,
+                    resolves: None,
                 },
                 "sha",
             )?;
@@ -915,6 +1192,7 @@ mod history {
                         checkpoint: false,
                         session: None,
                         user: None,
+                        resolves: None,
                     },
                     &exported,
                 )
@@ -954,6 +1232,7 @@ mod history {
                     checkpoint: false,
                     session: None,
                     user: None,
+                    resolves: None,
                 },
                 &[],
             )
@@ -989,6 +1268,7 @@ mod history {
                             checkpoint: false,
                             session: None,
                             user: None,
+                            resolves: None,
                         },
                         "sha",
                     )?
@@ -1173,6 +1453,7 @@ mod history {
                         checkpoint: false,
                         session: None,
                         user: None,
+                        resolves: None,
                     },
                     "sha",
                 )
@@ -1280,6 +1561,7 @@ fn settings_left_out_at_zero_are_turned_off_in_the_file_and_the_history() {
                         checkpoint: false,
                         session: None,
                         user: None,
+                        resolves: None,
                     },
                     "sha",
                 )?

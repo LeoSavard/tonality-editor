@@ -93,6 +93,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | Sharpening, noise reduction | `shaders/detail/`, `crates/engine/src/detail.rs` (the server: loupe, export); noise reduction over the browser's preview, `web/src/lib/gpu/denoise.ts` |
 | Crop, straighten, keystone | `crates/color/src/geometry.rs`, `shaders/server/warp.wgsl`, `web/src/lib/ui/CropOverlay.svelte` |
 | Lens correction | `crates/color/src/lens.rs`, `crates/raw/src/{lens,lensfun}.rs`, `shaders/lens/` |
+| What an edit takes to render, for the phone (lens correction as DNG opcodes, the files it names, `needs`) | `crates/api/src/edit_info.rs`, `crates/color/src/lens_opcodes.rs`; [`DEVICES.md`](DEVICES.md), "What an edit needs to render" |
 | Masks | `shaders/develop/masks.wgsl`, `crates/worker/src/masks.rs` (colour range), `web/src/lib/masks.ts` |
 | Model masks (module `masks`): subject, skin, hair, clothes, depth, sky | `crates/ml` (`tonality-ml`, its own program; weights by `dev/ml-models`), `crates/worker/src/{ml,models,model_masks}.rs`, `crates/color/src/mask_refine.rs`, `crates/engine/src/sky.rs`, `crates/api/src/masks.rs`, `web/src/lib/modules/masks/` |
 | Depth effects (module `depth`): lens blur and haze by distance | `crates/color/src/depth.rs`, `crates/engine/src/depth.rs`, `shaders/depth/effects.wgsl`, `shaders/client/depth_{down,gather,refine,compose}.wgsl`, `crates/worker/src/depth.rs`, `web/src/lib/modules/depth/` |
@@ -211,10 +212,81 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
     until it does.
   - `--list`, `--stages`, `--profiles` and `--only` narrow a run. The report and the logs land in
     `testdata/release-check/<time>/`.
+  - **Regressions** (docs/REGRESSIONS.md):
+    - the inventory of fixed bugs and the test that pins each;
+    - the golden renders, against the owner's blessed baselines in `testdata/cache/golden`;
+    - the phone's API contract (`web/scripts/api-contract.json`);
+    - `regressions-smoke.mjs`.
+
+    They are smoke cases, and also the stage `regressions`, which `dev/periodic-check` runs nightly. A render that
+    moved is the owner's to judge. A baseline or the contract changes only by an explicit `--bless` or `--record`,
+    noted in the commit.
+- **The stress test, `./dev/stress`** (`web/scripts/stress.mjs`), runs the server itself in a container held to 6
+  cores and 16 GB, and drives it under load, at its limits and over time: several sessions editing, previewing and
+  exporting; two saving one photo or one timeline at once; many listeners on the event stream; bursts of video
+  previews, posters and peaks; timeline exports queued, one given up, a take developed meanwhile; Send footage, the
+  browser's imports and the phone's take uploads, large, interrupted and resumed; malformed and huge requests and
+  broken files; a second server on a small disk that fills; ffmpeg and the server killed mid-job and mid-upload. Its
+  report gives each request's p50, p95 and slowest, the errors, and the server's memory, open files, threads, GPU
+  memory, render cache and outbox over time. It stops if the machine's available memory falls under 12 GB.
+  `--short` is the release check's `stress` stage (about ten minutes); `--only soak --soak 45` is the weekly periodic
+  check's `soak`, judged by the growth over its second half.
+- **The crawler**, `web/scripts/crawl.mjs <url> <out>`, goes everywhere a person goes and tries to break it. It
+  visits every page and what opens on each (Home, Photos, Settings and its models, a stand-in phone paired, Videos, a
+  clip, Takes, the timeline page and its sheets, Send footage, the glossary and the ⓘ, the error pages) on a phone,
+  upright and on its side, a desktop and a wide screen, and audits each. It opens photos in the editor and puts
+  four browsers' load on the server.
+  - **Its monkey** (`--monkey SECONDS`, `--seeds 1,2,3`) does random real things on every page: taps, long
+    presses, drags, odd text, keys, resizing, back, reload mid-action, two tabs on one timeline, and bursts of trims
+    and cuts on a timeline. After every action it checks the invariants: no page or console error, no 5xx or
+    unexpected 4xx, no request waiting 30 s, nothing sideways at 390 px, no control at zero size or out of reach, and
+    the server up with its memory not climbing. Now and then it also checks that Undo after N actions gets back to
+    where it began, and that a reload shows the same saved state.
+  - A seed gives the same run again. Each breach is written to `failures/` with its seed and steps, and
+    `crawl.mjs <url> <out> --replay <file>` plays it again, exiting non-zero while it still breaks.
+  - The release check's `crawl` stage runs it against the `video` profile with five minutes of monkey;
+    `dev/periodic-check weekly` gives the monkey an hour (`CRAWL_MONKEY`).
+  - To watch the server's memory, run it in the server's process namespace:
+    `TONALITY_DEV_EXTRA="--network host --pid container:tonality-serve-<worktree>" ./dev/run bash -c "cd web && node scripts/crawl.mjs …"`.
 - **The editor's smoke test**, `web/scripts/editor-smoke.mjs <url> <photo path>` (`--narrow`, `--fallback`), drives
   every section, saves, opens versions, and prints the saved edit. Run it before and after a refactor of the editor
   and compare the output: the same edit means the same behaviour. Run it from `web/`, with
   `TONALITY_DEV_EXTRA="--network host" ./dev/run …`, against `./dev/serve`.
+
+### The diagnostic log
+
+For a fault that shows only on a device that can't be looked into (a phone): what the page did, as the page tells
+it, beside what the server did for it, in one file.
+
+- **Turning it on.** `?log=1` in any page's address, kept on in that browser until `?log=0`; or **Record a
+  diagnostic log** at the foot of Settings, which also shows the session's name. Off unless its person turns it on.
+- **What the page records** (`web/src/lib/debuglog.ts`), each with the page's time and the clock's: every pointer
+  and touch going down and up and every click, with what it was on (its role, and its label, test id or first 30
+  characters); every key (in a field, only that one was pressed); the timeline page's actions (the editor's
+  methods: `toggle`, `scrub`, `select`, `trim`, `move`, `exportFilm`…); each film's media events there (`play`,
+  `playing`, `pause`, `waiting`, `seeking`, `seeked`, `stalled`, `suspend`, `canplay`, `loadeddata`, `error`…, and
+  how each `play()` ended); what the player decides (what the clock waits for, the clip it follows, the seeks and
+  speeds it sets, a film asked again or given up); page errors and unhandled rejections; the page going out of
+  sight and back. No pictures, and no names but those the page shows. Entries go every 2 s, and with `sendBeacon`
+  as the page is left, to `POST /api/client-log`, with the session and the browser's user agent.
+- **What the server writes** (`crates/api/src/client_log.rs`): each entry as one line of
+  `<state>/logs/client/<yyyy-mm-dd>.ndjson` (UTC), with `side: "client"`, the `session`, the `person`, and `at`,
+  its time by the server's clock (ms; the page's clock set against the server's as the batch arrived). And, for
+  every request that names the session in the `X-Tonality-Log` header (the page adds it to each of its own),
+  its own side as a line of `side: "server"`: `method`, `path`, the names of the query's parts (never their
+  values), `status`, `ms`, the `job` it started and, where it failed, the `error` it answered. Nothing is written
+  for a request without the header. A batch is 256 kB at most (413 past it), a day's file 50 MB (lines past it are
+  dropped and counted in the answer), and files older than 14 days are deleted as the next line is written. It is
+  behind the same sign-in as everything else; a paired device sends to `POST /api/device/client-log`.
+- **Reading it.** The file itself, or `GET /api/client-log` (who administers the server only): without
+  `session`, the sessions there are (`{ sessions: [{ session, person, lines, first, last, ua }] }`); with
+  `?session=<name>` (and `&day=yyyy-mm-dd` for one day), that session's lines from both sides in the order they
+  happened, as NDJSON.
+- **The overlay.** `?debug=1` on a timeline's page lays, over the top of the page, what each film on it is doing
+  now (where it comes from, `readyState`, `networkState`, paused, seeking, its time and the time it should be at,
+  muted, volume, error, how its last `play()` ended, the frames told since Play, its last events) and the player's
+  state (waiting and for what, the clip it follows), with the last entries of the log under them: for a
+  screenshot. It needs no log turned on.
 
 ### Traps that cost a session
 

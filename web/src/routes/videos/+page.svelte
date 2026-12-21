@@ -1,25 +1,24 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Videos (module `video`): the phone's takes, developed here (with module `devices`), the timelines (with module
-`video-editor`) and New timeline, and the films of the server's footage folders and the phone's videos folder, the
-latest first, each opening its page. -->
+`video-editor`) and New timeline, and the clips (`ClipBrowser`): by folder, or all those known by their tags. The
+library's choice: scan it (every film read in the background) or not (a folder's films read as it opens). -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
 	import { goto } from '$app/navigation';
 	import { HttpError } from '$lib/api';
+	import FootageSpace from '$lib/modules/devices/FootageSpace.svelte';
 	import * as timelines from '$lib/modules/video/timeline';
-	import { clips as load, clock, colourLabel, develop, developedFile, follow, takes as loadTakes, type Clip, type Codec, type DevelopSize, type RenderEvent, type Scanning, type Take } from '$lib/modules/video/video';
+	import ClipBrowser from '$lib/modules/video/ClipBrowser.svelte';
+	import { clock, develop, developedFile, follow, library as loadLibrary, setScan, takes as loadTakes, type Codec, type DevelopSize, type Library, type RenderEvent, type Take } from '$lib/modules/video/video';
 
-	let clips = $state<Clip[] | null>(null);
-	let folders = $state(0);
-	/** The server's look through its folders, while it runs; the clips are those found so far. */
-	let scanning = $state<Scanning | null>(null);
+	/** The library: its folders, whether it is scanned, and the scan under way. */
+	let library = $state<Library | null>(null);
 	let again: ReturnType<typeof setTimeout> | undefined;
 	let error = $state('');
-	/** Posters that have arrived: until then a shimmer stands in. */
-	let shown = $state<Record<string, boolean>>({});
 	/** The phone's takes; `null` without a videos folder. */
 	let takes = $state<Take[] | null>(null);
 	/** Each take's develop under way here, by its path, and where it stands. */
@@ -50,23 +49,32 @@ latest first, each opening its page. -->
 
 	async function refresh() {
 		try {
-			[{ clips, folders, scanning }, takes, lines] = await Promise.all([load(), loadTakes(), loadLines()]);
-			if (scanning) look();
+			[library, takes, lines] = await Promise.all([loadLibrary(), loadTakes(), loadLines()]);
+			if (library.scanning) look();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
 	}
-	/** The clips again in a moment, while the server is still looking through its folders. */
+	/** Where the scan stands, again in a few seconds while it runs: a count, never the clips themselves. */
 	function look() {
 		clearTimeout(again);
 		again = setTimeout(async () => {
 			try {
-				({ clips, folders, scanning } = await load());
-				if (scanning) look();
+				library = await loadLibrary();
+				if (library.scanning) look();
 			} catch (e) {
 				error = e instanceof Error ? e.message : String(e);
 			}
-		}, 2000);
+		}, 3000);
+	}
+	async function chooseScan(scan: boolean) {
+		error = '';
+		try {
+			library = await setScan(scan);
+			if (scan) look();
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
 	}
 	onMount(refresh);
 	onDestroy(() => {
@@ -91,7 +99,9 @@ latest first, each opening its page. -->
 		}
 	}
 
-	const day = (c: Clip) => (c.created ? new Date(c.created).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+	/** Timelines whose first clip has no poster here (not on this server yet). */
+	let noPoster = $state<Record<string, boolean>>({});
+
 	/** A take's name: its last two folders (the day's, then the take's). */
 	const takeName = (t: Take) => t.path.split('/').slice(-2).join(' · ');
 	const busy = (t: Take) => t.developing || (!!developing[t.path] && (!developing[t.path].event || developing[t.path].event?.kind === 'progress'));
@@ -100,28 +110,30 @@ latest first, each opening its page. -->
 
 <svelte:head><title>Videos · Tonalité</title></svelte:head>
 
-<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
+<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 xl:max-w-6xl 2xl:max-w-7xl pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
 	<a href="/" class="inline-flex min-h-control items-center text-sm text-fg-2">← Tonalité</a>
 	<h1 class="mt-3 text-xl">Videos</h1>
+	<FootageSpace class="mt-1" />
 	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
 
 	{#if takes?.length}
-		<h2 class="mt-6 mb-1 text-sm font-medium text-fg-2">Takes from the phone</h2>
-		<p class="mb-3 text-xs text-muted">Each take's mosaic, developed here into an HDR film (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit) beside it, to grade and render as any clip.</p>
+		<h2 class="mt-6 mb-1 text-sm font-medium text-fg-2">Takes from the phone <Info term="take" label="a take" /></h2>
+		<p class="mb-3 max-w-prose text-xs text-muted">Each take's mosaic develops into an HDR film, graded like any clip. <Info term="develop-take" label="Develop" /></p>
 		<div class="-mt-1 mb-4"><CodecChoice bind:value={codec} /></div>
-		<ul class="space-y-3">
+		<ul class="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-2">
 			{#each takes as t (t.path)}
 				{@const d = developing[t.path]}
-				<li class="rounded-card bg-panel p-4">
-					<div class="flex flex-wrap items-baseline justify-between gap-x-3">
-						<span class="truncate text-sm">{takeName(t)}</span>
+				<li class="min-w-0 rounded-card bg-panel p-4">
+					<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
+						<!-- A long take name is cut short, never wider than the card (it scrolled the page sideways on a phone). -->
+						<span class="flex max-w-full min-w-0 text-sm" title={takeName(t)}><span class="min-w-0 truncate">{t.path.split('/').slice(-2, -1)[0]}</span><span class="shrink-0 whitespace-pre"> · {t.path.split('/').slice(-1)[0]}</span></span>
 						<span class="text-xs text-muted tabular-nums">{t.sensor[0]} × {t.sensor[1]} · {t.fps} fps · {mb(t.movieBytes)}</span>
 					</div>
 					{#if t.films.length}
 						<div class="mt-2 flex flex-wrap gap-2">
 							{#each t.films as f (f.file)}
 								{#if f.key}
-									<a href="/videos/{f.key}" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg hover:bg-panel">{f.file}</a>
+									<a href="/videos/{f.key}" class="inline-flex min-h-control max-w-full min-w-0 items-center truncate rounded-control border border-line bg-raised px-3 text-sm text-fg hover:bg-panel">{f.file}{#if f.inImmich}<span class="ml-1 text-xs text-muted">· in Immich</span>{/if}</a>
 								{:else}
 									<span class="inline-flex min-h-control items-center px-1 text-sm text-fg-2">{f.file}</span>
 								{/if}
@@ -145,7 +157,7 @@ latest first, each opening its page. -->
 					{:else if d?.event?.kind === 'failed'}
 						<p class="mt-3 text-sm text-danger" role="alert">{d.event.message}</p>
 					{:else if d?.event?.kind === 'done'}
-						<p class="mt-3 text-xs text-muted tabular-nums">{d.event.file} · {d.event.width} × {d.event.height} · {mb(d.event.bytes)}</p>
+						<p class="mt-3 truncate text-xs text-muted tabular-nums">{d.event.file} · {d.event.width} × {d.event.height} · {mb(d.event.bytes)}{d.event.inImmich ? ' · sent to your Immich' : ''}</p>
 					{/if}
 				</li>
 			{/each}
@@ -158,12 +170,13 @@ latest first, each opening its page. -->
 			<Button class="ml-auto" variant="primary" onclick={newTimeline}>New timeline</Button>
 		</div>
 		{#if lines.length}
-			<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+			<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 [&>li]:min-w-0">
 				{#each lines as t (t.id)}
 					<li>
 						<a href="/videos/timelines/{t.id}" class="block overflow-hidden rounded-card bg-panel hover:bg-raised">
-							{#if t.first}
-								<img src="/api/video/clips/{t.first}/poster?longEdge=480" alt="" class="aspect-video w-full rounded-photo bg-raised object-cover" loading="lazy" />
+							{#if t.first && !noPoster[t.id]}
+								<!-- Its first clip may be one this server hasn't yet (still on the phone): no poster, the plain block. -->
+								<img src="/api/video/clips/{t.first}/poster?longEdge=480" alt="" class="aspect-video w-full rounded-photo bg-raised object-cover" loading="lazy" onerror={() => (noPoster = { ...noPoster, [t.id]: true })} />
 							{:else}
 								<span class="block aspect-video w-full rounded-photo bg-raised"></span>
 							{/if}
@@ -174,33 +187,31 @@ latest first, each opening its page. -->
 				{/each}
 			</ul>
 		{:else}
-			<p class="text-sm text-fg-2">No timelines yet: one cuts clips together, each with its own grade, sound and angle, into one movie.</p>
+			<p class="max-w-prose text-sm text-fg-2">No timelines yet: cut clips together into one movie.</p>
 		{/if}
 	{/if}
 
-	{#if !clips && !error}
-		<p class="mt-4 text-sm text-fg-2">Looking through the folders…</p>
-	{:else if scanning && clips && !clips.length}
-		<p class="mt-4 text-sm text-fg-2 tabular-nums">Looking through the folders… {scanning.done.toLocaleString()} of {scanning.total.toLocaleString()} films</p>
-	{:else if clips && !folders}
-		<p class="mt-4 text-sm text-fg-2">This server has no folder of films yet: <code>[video] folders</code> in its configuration, or the phone's videos folder (<code>[devices] videos</code>).</p>
-	{:else if clips && !clips.length}
-		<p class="mt-4 text-sm text-fg-2">No films in the folders yet.</p>
-	{:else if clips}
-		<h2 class="mt-6 mb-3 text-sm font-medium text-fg-2">Clips</h2>
-		{#if scanning}
-			<p class="-mt-1 mb-3 text-xs text-muted tabular-nums">Still looking through the folders: {scanning.done.toLocaleString()} of {scanning.total.toLocaleString()} films so far. The clips found are here as they come.</p>
-		{/if}
-		<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-			{#each clips as c (c.key)}
-				<li>
-					<a href="/videos/{c.key}" class="block overflow-hidden rounded-card bg-panel hover:bg-raised">
-						<img src="/api/video/clips/{c.key}/poster?longEdge=480" alt="" class="aspect-video w-full rounded-photo object-cover {shown[c.key] ? 'bg-raised' : 'animate-pulse bg-raised'}" loading="lazy" onload={() => (shown = { ...shown, [c.key]: true })} />
-						<span class="block truncate px-2 pt-2 text-sm">{c.name}</span>
-						<span class="block truncate px-2 pb-2 text-xs text-muted tabular-nums">{clock(c.duration)} · {colourLabel(c.colour)}{day(c) ? ` · ${day(c)}` : ''}</span>
-					</a>
-				</li>
-			{/each}
-		</ul>
+	{#if library}
+		<div class="mt-6 mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+			<h2 class="text-sm font-medium text-fg-2">Clips</h2>
+			{#if library.folders.length}
+				<label class="ml-auto inline-flex min-h-control items-center gap-2 text-sm">
+					<input type="checkbox" checked={library.scan} onchange={(e) => chooseScan(e.currentTarget.checked)} />
+					Scan the library
+				</label>
+			{/if}
+		</div>
+		<p class="-mt-1 mb-3 max-w-prose text-xs text-muted tabular-nums">
+			{#if library.scanning}
+				Scanning: {library.scanning.done.toLocaleString()} of {library.scanning.total.toLocaleString()} films read; filter them under All clips.
+			{:else if library.scan}
+				Scanned: every film is read in the background, {library.known.toLocaleString()} clips known.
+			{:else}
+				Folders' films are read as you open them. Scan to filter every film.
+			{/if}
+		</p>
+		<ClipBrowser {library} />
+	{:else if !error}
+		<p class="mt-4 text-sm text-fg-2">Opening the library…</p>
 	{/if}
 </main>

@@ -9,14 +9,16 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import { page } from '$app/state';
 	import Button from '$lib/ui/kit/Button.svelte';
 	import Chip from '$lib/ui/kit/Chip.svelte';
+	import Info from '$lib/ui/kit/Info.svelte';
 	import Slider from '$lib/ui/Slider.svelte';
 	import * as presets from '$lib/state/presets';
 	import { applySections, readLookClipboard, type LookClipboard } from '$lib/state/look-clipboard';
 	import type { EditParams } from '$lib/types';
 	import { goto } from '$app/navigation';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
-	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, playTurns, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
 	import { hasModule } from '$lib/modules';
+	import { HttpError } from '$lib/api';
 
 	const key = $derived(page.params.key ?? '');
 
@@ -51,7 +53,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 			time = r.edit.inS;
 			budget = r.edit.steady?.budget ?? STEADY_BUDGET.start;
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = e instanceof HttpError && e.status === 404 ? 'This clip isn’t here: its film may have been moved or removed.' : e instanceof Error ? e.message : String(e);
 			return;
 		}
 		watchPreview();
@@ -97,7 +99,11 @@ Render with its progress, then the movie to play or download. Every change is ke
 	let time = $state(0);
 	let playing = $state(false);
 	const end = $derived(edit.outS ?? clip?.duration ?? 0);
-	const odd = $derived(edit.turns % 2 === 1);
+	/** Turns of the stored picture, as the preview is: the clip's upright ones and the edit's. */
+	const shown = $derived(clip ? turnsOf(clip, edit) : 0);
+	const odd = $derived(shown % 2 === 1);
+	/** Turns of the playing preview, which may be upright already (Immich's encode). */
+	const played = $derived(clip ? playTurns(clip, edit, preview) : 0);
 	/** The picture's width over its height, once turned. */
 	const aspect = $derived(clip ? (odd ? clip.height / clip.width : clip.width / clip.height) : 16 / 9);
 
@@ -131,10 +137,14 @@ Render with its progress, then the movie to play or download. Every change is ke
 	// ---------- the grade
 	let presetList = $state<presets.Preset[]>([]);
 	let presetId = $state('');
-	let look = $state<LookClipboard | null>(null);
+	/** The copied look, as read from storage: replaced whole, never changed in place, and so not made deeply reactive
+	 *  (a reactive copy can't be cloned section by section as a paste takes it). */
+	let look = $state.raw<LookClipboard | null>(null);
 	/** The graded frame under the playhead, over the paused player. */
 	let showGrade = $state(true);
 	let defaults: EditParams | null = null;
+	/** The grade a paste or a preset goes onto: the clip's own, else the photo editor's defaults. A plain copy either
+	 *  way, never a reactive one, so the sections taken into it can be cloned. */
 	async function base(): Promise<EditParams> {
 		const now = edit.still ? grade : edit.grade;
 		if (now) return structuredClone($state.snapshot(now) as EditParams);
@@ -147,16 +157,26 @@ Render with its progress, then the movie to play or download. Every change is ke
 	async function pasteLook() {
 		look = readLookClipboard();
 		if (!look) return;
-		const grade = await base();
-		applySections(grade, look.edit, look.sections);
-		change({ grade, gradeFrom: time, still: null });
+		try {
+			const into = await base();
+			applySections(into, look.edit, look.sections);
+			change({ grade: into, gradeFrom: time, still: null });
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
 	}
-	async function applyPreset() {
-		const p = presetList.find((x) => x.id === presetId);
+	/** A preset applied as it is chosen. */
+	async function applyPreset(id: string) {
+		presetId = id;
+		const p = presetList.find((x) => x.id === id);
 		if (!p) return;
-		const grade = await base();
-		presets.apply(grade, $state.snapshot(p) as presets.Preset);
-		change({ grade, gradeFrom: time, still: null });
+		try {
+			const into = await base();
+			presets.apply(into, $state.snapshot(p) as presets.Preset);
+			change({ grade: into, gradeFrom: time, still: null });
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
 	}
 
 	/** The frame under the playhead kept as the grade's still and opened in the photo editor, which comes back here. */
@@ -251,7 +271,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 
 <svelte:head><title>{clip?.name ?? 'Clip'} · Tonalité</title></svelte:head>
 
-<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
+<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 xl:max-w-none xl:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
 	<header class="flex items-center gap-2">
 		<a href="/videos" class="inline-flex min-h-control items-center text-sm text-fg-2">← Videos</a>
 		<span class="ml-auto truncate text-sm text-fg-2">{clip?.name ?? ''}{saving ? ' · Saving' : ''}</span>
@@ -259,154 +279,159 @@ Render with its progress, then the movie to play or download. Every change is ke
 	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
 
 	{#if clip}
-		<!-- The player: the picture turned as the clip is; the film plays from the preview once it is made. -->
-		<div class="relative mx-auto overflow-hidden rounded-card bg-panel" style="aspect-ratio: {aspect}; width: min(100%, calc(60dvh * {aspect}))">
-			{#if preview?.state === 'ready'}
-				<!-- A film of one's own has no captions to give. -->
-				<!-- svelte-ignore a11y_media_has_caption -->
-				<video
-					bind:this={video}
-					src="/api/video/clips/{key}/proxy.mp4"
-					class="absolute top-1/2 left-1/2"
-					style="width: {odd ? 100 / aspect : 100}%; height: {odd ? 100 * aspect : 100}%; transform: translate(-50%, -50%) rotate({edit.turns * 90}deg)"
-					playsinline
-					preload="metadata"
-					onloadedmetadata={() => seek(time)}
-					ontimeupdate={ontime}
-					onplay={() => (playing = true)}
-					onpause={() => (playing = false)}
-				></video>
-			{/if}
-			{#if preview?.state !== 'ready' || (showGrade && !playing)}
-				<img src={posterNow} alt="" class="absolute inset-0 size-full object-contain" />
-			{/if}
-			{#if preview && preview.state !== 'ready'}
-				<p class="absolute bottom-2 left-2 rounded-control bg-ground/55 px-2 py-1 text-xs text-fg backdrop-blur-sm tabular-nums">
-					{#if preview.state === 'making'}Making a preview · {Math.round(preview.progress * 100)} %
-					{:else if preview.state === 'queued'}A preview is queued
-					{:else if preview.state === 'failed'}No preview: {preview.error}
-					{:else}{preview.reason}{/if}
-				</p>
-			{/if}
-		</div>
+		<!-- On a wide screen the player takes the room, as tall as the screen allows, and the tools sit beside it. -->
+		<div class="xl:grid xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start xl:gap-8">
+			<div class="xl:sticky xl:top-4">
+				<!-- The player: the picture turned as the clip is; the film plays from the preview once it is made. -->
+				<div class="relative mx-auto overflow-hidden rounded-card bg-panel [--tall:60dvh] xl:[--tall:calc(100dvh-10rem)]" data-player style="aspect-ratio: {aspect}; width: min(100%, calc(var(--tall) * {aspect}))">
+					{#if preview?.state === 'ready'}
+						<!-- A film of one's own has no captions to give. -->
+						<!-- svelte-ignore a11y_media_has_caption -->
+						<video
+							bind:this={video}
+							src="/api/video/clips/{key}/proxy.mp4"
+							class="absolute top-1/2 left-1/2"
+							style="width: {played % 2 ? 100 / aspect : 100}%; height: {played % 2 ? 100 * aspect : 100}%; transform: translate(-50%, -50%) rotate({played * 90}deg)"
+							playsinline
+							preload="metadata"
+							onloadedmetadata={() => seek(time)}
+							ontimeupdate={ontime}
+							onplay={() => (playing = true)}
+							onpause={() => (playing = false)}
+						></video>
+					{/if}
+					{#if preview?.state !== 'ready' || (showGrade && !playing)}
+						<img src={posterNow} alt="" class="absolute inset-0 size-full object-contain" />
+					{/if}
+					{#if preview && preview.state !== 'ready'}
+						<p class="absolute bottom-2 left-2 rounded-control bg-ground/55 px-2 py-1 text-xs text-fg backdrop-blur-sm tabular-nums">
+							{#if preview.state === 'making'}Making a preview · {Math.round(preview.progress * 100)} %
+							{:else if preview.state === 'queued'}A preview is queued
+							{:else if preview.state === 'failed'}No preview: {preview.error}
+							{:else}{preview.reason}{/if}
+						</p>
+					{/if}
+				</div>
 
-		<div class="mt-3 flex items-center gap-2">
-			<Button disabled={preview?.state !== 'ready'} onclick={play}>{playing ? 'Pause' : 'Play'}</Button>
-			<span class="text-sm text-fg-2 tabular-nums">{clock(time)} / {clock(clip.duration)}</span>
-			{#if graded}<Chip class="ml-auto" pressed={showGrade} onclick={() => (showGrade = !showGrade)}>Graded frame</Chip>{/if}
-		</div>
-		<!-- The playhead, and under it the clip's length marked on the film. -->
-		<input type="range" class="mt-2 w-full accent-pick" min="0" max={clip.duration} step="0.01" value={time} aria-label="Playhead" oninput={(e) => seek(+e.currentTarget.value)} />
-		<div class="relative mt-1 h-1 rounded-control bg-raised" aria-hidden="true">
-			<div class="absolute inset-y-0 rounded-control bg-pick" style="left: {(edit.inS / clip.duration) * 100}%; width: {((end - edit.inS) / clip.duration) * 100}%"></div>
-		</div>
-
-		<section class="mt-5">
-			<h2 class="text-sm font-medium">Length</h2>
-			<p class="mt-1 text-sm text-fg-2 tabular-nums">In {clock(edit.inS)} · Out {clock(end)} · {(end - edit.inS).toFixed(1)} s</p>
-			<div class="mt-2 flex flex-wrap gap-2">
-				<Button onclick={() => change({ inS: Math.min(time, end) })}>Set in</Button>
-				<Button onclick={() => change({ outS: Math.max(time, edit.inS) })}>Set out</Button>
-				<Button variant="quiet" disabled={edit.inS === 0 && edit.outS === null} onclick={() => change({ inS: 0, outS: null })}>Whole clip</Button>
+				<div class="mt-3 flex items-center gap-2">
+					<Button disabled={preview?.state !== 'ready'} onclick={play}>{playing ? 'Pause' : 'Play'}</Button>
+					<span class="text-sm text-fg-2 tabular-nums">{clock(time)} / {clock(clip.duration)}</span>
+					{#if graded}<Chip class="ml-auto" pressed={showGrade} onclick={() => (showGrade = !showGrade)}>Graded frame</Chip>{/if}
+				</div>
+				<!-- The playhead, and under it the clip's length marked on the film. -->
+				<input type="range" class="mt-2 w-full accent-pick" min="0" max={clip.duration} step="0.01" value={time} aria-label="Playhead" oninput={(e) => seek(+e.currentTarget.value)} />
+				<div class="relative mt-1 h-1 rounded-control bg-raised" aria-hidden="true">
+					<div class="absolute inset-y-0 rounded-control bg-pick" style="left: {(edit.inS / clip.duration) * 100}%; width: {((end - edit.inS) / clip.duration) * 100}%"></div>
+				</div>
 			</div>
-		</section>
-
-		<section class="mt-5">
-			<h2 class="text-sm font-medium">Angle</h2>
-			<div class="mt-2 flex items-center gap-2">
-				<Button onclick={() => change({ turns: (edit.turns + 1) % 4 })}>Rotate ↻</Button>
-				<span class="text-sm text-fg-2 tabular-nums">{edit.turns * 90}° · {sizeOf(clip, edit.turns)}</span>
-			</div>
-		</section>
-
-		{#if steadyOffered || edit.steady}
-			<section class="mt-5">
-				<h2 class="text-sm font-medium">Steadying</h2>
-				<p class="mt-1 text-sm text-fg-2">
-					{#if edit.steady}{edit.steady.homographies ? "Steadied by the phone's motion: each frame turned back onto a smooth path" : 'Steadied by the picture: each frame shifted onto a smooth path'}, the picture enlarged by {Math.round((edit.steady.zoom - 1) * 100)} %.
-					{:else}As it was shot. Steady measures the shake on the server: by the phone's motion where the take has it, else by the picture.{/if}
-				</p>
-				{#if steadyOffered}
-					<div class="mt-2">
-						<Slider id="clip-steady-budget" label="Most enlargement" value={Math.round(budget * 100)} min={STEADY_BUDGET.min * 100} max={STEADY_BUDGET.max * 100} step={1} defaultValue={STEADY_BUDGET.start * 100} format={(v) => `${v} %`} onchange={(v) => (budget = v / 100)} oncommit={refit} />
-						<p class="mt-1 text-xs text-muted">Less keeps more of the picture and follows the camera more; more holds it stiller. A still but jittery hand is held still either way.</p>
+			<div class="xl:[&>:first-child]:mt-0">
+				<section class="mt-5">
+					<h2 class="text-sm font-medium">Length</h2>
+					<p class="mt-1 text-sm text-fg-2 tabular-nums">In {clock(edit.inS)} · Out {clock(end)} · {(end - edit.inS).toFixed(1)} s</p>
+					<div class="mt-2 flex flex-wrap gap-2">
+						<Button onclick={() => change({ inS: Math.min(time, end) })}>Set in</Button>
+						<Button onclick={() => change({ outS: Math.max(time, edit.inS) })}>Set out</Button>
+						<Button variant="quiet" disabled={edit.inS === 0 && edit.outS === null} onclick={() => change({ inS: 0, outS: null })}>Whole clip</Button>
 					</div>
-				{/if}
-				<div class="mt-2 flex flex-wrap items-center gap-2">
-					<Button disabled={steadying || !steadyOffered} onclick={() => measureSteady()}>{steadying ? 'Measuring…' : edit.steady ? 'Measure again' : 'Steady'}</Button>
-					{#if edit.steady}<Button variant="quiet" disabled={steadying} onclick={() => change({ steady: null })}>As it was shot</Button>{/if}
-				</div>
-				{#if steadying}
-					{@const overall = steadyProgress?.kind === 'progress' ? steadyProgress.overall : 0}
-					<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-raised" role="progressbar" aria-label="Steadying" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(overall * 100)}>
-						<div class="h-full bg-pick" style="width: {overall * 100}%"></div>
+				</section>
+
+				<section class="mt-5">
+					<h2 class="text-sm font-medium">Angle</h2>
+					<div class="mt-2 flex items-center gap-2">
+						<Button onclick={() => change({ turns: (edit.turns + 1) % 4 })}>Rotate ↻</Button>
+						<span class="text-sm text-fg-2 tabular-nums">{edit.turns * 90}° · {sizeOf(clip, shown)}</span>
 					</div>
-					<p class="mt-1 text-xs text-muted tabular-nums">{steadyProgress?.kind === 'progress' ? (STEADY_STAGES[steadyProgress.stage] ?? steadyProgress.stage) : 'Queued'} · {Math.round(overall * 100)} %</p>
-				{:else if steadyProgress?.kind === 'failed'}
-					<p class="mt-2 text-sm text-danger" role="alert">{steadyProgress.message}</p>
-				{/if}
-			</section>
-		{/if}
+				</section>
 
-		<section class="mt-5">
-			<h2 class="text-sm font-medium">Sound</h2>
-			{#if clip.hasAudio}
-				<div class="mt-2 flex items-end gap-2">
-					<div class="min-w-0 flex-1">
-						<Slider id="clip-level" label="Level" value={edit.volumeDb} min={VOLUME_DB.min} max={VOLUME_DB.max} step={0.5} defaultValue={0} bipolar disabled={edit.muted} format={level} onchange={(v) => change({ volumeDb: v })} />
+				{#if steadyOffered || edit.steady}
+					<section class="mt-5">
+						<h2 class="text-sm font-medium">Steadying <Info term="steadying" label="Steadying" /></h2>
+						<p class="max-w-prose mt-1 text-sm text-fg-2">
+							{#if edit.steady}{edit.steady.homographies ? "Steadied by the phone's motion" : 'Steadied by the picture'}, the picture enlarged by {Math.round((edit.steady.zoom - 1) * 100)} %.
+							{:else}As it was shot. Steady measures the shake from the phone's motion or the picture.{/if}
+						</p>
+						{#if steadyOffered}
+							<div class="mt-2">
+								<Slider id="clip-steady-budget" label="Most enlargement" value={Math.round(budget * 100)} min={STEADY_BUDGET.min * 100} max={STEADY_BUDGET.max * 100} step={1} defaultValue={STEADY_BUDGET.start * 100} format={(v) => `${v} %`} onchange={(v) => (budget = v / 100)} oncommit={refit} />
+								<p class="max-w-prose mt-1 text-xs text-muted">Less keeps more picture and follows the camera; more holds it stiller.</p>
+							</div>
+						{/if}
+						<div class="mt-2 flex flex-wrap items-center gap-2">
+							<Button disabled={steadying || !steadyOffered} onclick={() => measureSteady()}>{steadying ? 'Measuring…' : edit.steady ? 'Measure again' : 'Steady'}</Button>
+							{#if edit.steady}<Button variant="quiet" disabled={steadying} onclick={() => change({ steady: null })}>As it was shot</Button>{/if}
+						</div>
+						{#if steadying}
+							{@const overall = steadyProgress?.kind === 'progress' ? steadyProgress.overall : 0}
+							<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-raised" role="progressbar" aria-label="Steadying" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(overall * 100)}>
+								<div class="h-full bg-pick" style="width: {overall * 100}%"></div>
+							</div>
+							<p class="mt-1 text-xs text-muted tabular-nums">{steadyProgress?.kind === 'progress' ? (STEADY_STAGES[steadyProgress.stage] ?? steadyProgress.stage) : 'Queued'} · {Math.round(overall * 100)} %</p>
+						{:else if steadyProgress?.kind === 'failed'}
+							<p class="mt-2 text-sm text-danger" role="alert">{steadyProgress.message}</p>
+						{/if}
+					</section>
+				{/if}
+
+				<section class="mt-5">
+					<h2 class="text-sm font-medium">Sound</h2>
+					{#if clip.hasAudio}
+						<div class="mt-2 flex items-end gap-2">
+							<div class="min-w-0 flex-1">
+								<Slider id="clip-level" label="Level" value={edit.volumeDb} min={VOLUME_DB.min} max={VOLUME_DB.max} step={0.5} defaultValue={0} bipolar disabled={edit.muted} format={level} onchange={(v) => change({ volumeDb: v })} />
+							</div>
+							<Chip pressed={edit.muted} onclick={() => change({ muted: !edit.muted })}>Mute</Chip>
+						</div>
+					{:else}
+						<p class="mt-1 text-sm text-fg-2">This clip has no sound.</p>
+					{/if}
+				</section>
+
+				<section class="mt-5">
+					<h2 class="text-sm font-medium">Grade</h2>
+					<p class="max-w-prose mt-1 text-sm text-fg-2">
+						{#if edit.still}Graded on the frame at {clock(edit.gradeFrom ?? 0)} in the photo editor; every frame gets it.
+						{:else if graded}Every frame gets this grade, as an exported photo gets its edit.
+						{:else}As it came: no grade yet.{/if}
+					</p>
+					<div class="mt-2 flex flex-wrap items-center gap-2">
+						<Button disabled={opening} onclick={gradeInEditor}>{opening ? 'Keeping the frame…' : 'Grade this frame'}</Button>
+						{#if edit.still}<a href="/edit/{edit.still}?back={encodeURIComponent(`/videos/${key}`)}" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg">Open the grade</a>{/if}
 					</div>
-					<Chip pressed={edit.muted} onclick={() => change({ muted: !edit.muted })}>Mute</Chip>
-				</div>
-			{:else}
-				<p class="mt-1 text-sm text-fg-2">This clip has no sound.</p>
-			{/if}
-		</section>
+					<div class="mt-2 flex flex-wrap items-center gap-2">
+						<Button disabled={!look} title={look ? `The look copied from ${look.from}` : 'Copy a look in the photo editor first'} onclick={pasteLook}>{look ? `Paste look from ${look.from}` : 'Paste look'}</Button>
+						{#if presetList.length}
+							<select class="min-h-control rounded-control border border-line bg-raised px-2 text-sm text-fg" aria-label="Apply a preset" value={presetId} onchange={(e) => applyPreset(e.currentTarget.value)}>
+								<option value="">Apply a preset…</option>
+								{#each presetList as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+							</select>
+						{/if}
+						<Button variant="quiet" disabled={!edit.grade && !edit.still} onclick={() => { grade = null; presetId = ''; change({ grade: null, gradeFrom: null, still: null }); }}>As it came</Button>
+					</div>
+				</section>
 
-		<section class="mt-5">
-			<h2 class="text-sm font-medium">Grade</h2>
-			<p class="mt-1 text-sm text-fg-2">
-				{#if edit.still}Made on the frame at {clock(edit.gradeFrom ?? 0)} in the photo editor: every frame goes through its edit, as an exported photo does.
-				{:else if graded}Every frame goes through this grade, as an exported photo goes through its edit.
-				{:else}As it came: no grade yet.{/if}
-			</p>
-			<div class="mt-2 flex flex-wrap items-center gap-2">
-				<Button disabled={opening} onclick={gradeInEditor}>{opening ? 'Keeping the frame…' : 'Grade this frame'}</Button>
-				{#if edit.still}<a href="/edit/{edit.still}?back={encodeURIComponent(`/videos/${key}`)}" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg">Open the grade</a>{/if}
+				<section class="mt-6 rounded-card bg-panel p-4">
+					<h2 class="text-base">Render</h2>
+					<p class="max-w-prose mt-1 text-sm text-fg-2">An HDR movie (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit{clip.hasAudio && !edit.muted ? ', with its sound' : ''}), {sizeOf(clip, shown)}, {colourLabel(clip.colour)} footage in. <Info term="hlg" label="HDR (HLG)" /></p>
+					<CodecChoice bind:value={codec} />
+					<Button class="mt-3" variant="primary" disabled={rendering} onclick={render}>{rendering ? 'Rendering…' : 'Render'}</Button>
+					{#if progress?.kind === 'progress' || (job && !progress)}
+						{@const overall = progress?.kind === 'progress' ? progress.overall : 0}
+						<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-raised" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(overall * 100)}>
+							<div class="h-full bg-pick" style="width: {overall * 100}%"></div>
+						</div>
+						<p class="mt-1 text-xs text-muted tabular-nums">{progress?.kind === 'progress' ? (STAGES[progress.stage] ?? progress.stage) : 'Queued'} · {Math.round(overall * 100)} %</p>
+					{:else if progress?.kind === 'failed'}
+						<p class="mt-3 text-sm text-danger" role="alert">{progress.message}</p>
+					{:else if progress?.kind === 'done'}
+						<!-- svelte-ignore a11y_media_has_caption -->
+						<video class="mt-3 w-full rounded-photo bg-raised" src={progress.download} controls playsinline preload="metadata"></video>
+						<div class="mt-2 flex items-center gap-2">
+							<a href="{progress.download}?download=1" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg">Download</a>
+							<span class="text-xs text-muted tabular-nums">{progress.file} · {(progress.bytes / 1e6).toFixed(1)} MB</span>
+						</div>
+					{/if}
+				</section>
 			</div>
-			<div class="mt-2 flex flex-wrap items-center gap-2">
-				<Button disabled={!look} title={look ? `The look copied from ${look.from}` : 'Copy a look in the photo editor first'} onclick={pasteLook}>{look ? `Paste look from ${look.from}` : 'Paste look'}</Button>
-				{#if presetList.length}
-					<select class="min-h-control rounded-control border border-line bg-raised px-2 text-sm text-fg" aria-label="Preset" bind:value={presetId}>
-						<option value="">Choose a preset…</option>
-						{#each presetList as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-					</select>
-					<Button disabled={!presetId} onclick={applyPreset}>Apply preset</Button>
-				{/if}
-				<Button variant="quiet" disabled={!edit.grade && !edit.still} onclick={() => { grade = null; change({ grade: null, gradeFrom: null, still: null }); }}>As it came</Button>
-			</div>
-		</section>
-
-		<section class="mt-6 rounded-card bg-panel p-4">
-			<h2 class="text-base">Render</h2>
-			<p class="mt-1 text-sm text-fg-2">An HDR movie (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit{clip.hasAudio && !edit.muted ? ', with its sound' : ''}), {sizeOf(clip, edit.turns)}, {colourLabel(clip.colour)} footage in.</p>
-			<CodecChoice bind:value={codec} />
-			<Button class="mt-3" variant="primary" disabled={rendering} onclick={render}>{rendering ? 'Rendering…' : 'Render'}</Button>
-			{#if progress?.kind === 'progress' || (job && !progress)}
-				{@const overall = progress?.kind === 'progress' ? progress.overall : 0}
-				<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-raised" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(overall * 100)}>
-					<div class="h-full bg-pick" style="width: {overall * 100}%"></div>
-				</div>
-				<p class="mt-1 text-xs text-muted tabular-nums">{progress?.kind === 'progress' ? (STAGES[progress.stage] ?? progress.stage) : 'Queued'} · {Math.round(overall * 100)} %</p>
-			{:else if progress?.kind === 'failed'}
-				<p class="mt-3 text-sm text-danger" role="alert">{progress.message}</p>
-			{:else if progress?.kind === 'done'}
-				<!-- svelte-ignore a11y_media_has_caption -->
-				<video class="mt-3 w-full rounded-photo bg-raised" src={progress.download} controls playsinline preload="metadata"></video>
-				<div class="mt-2 flex items-center gap-2">
-					<a href="{progress.download}?download=1" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg">Download</a>
-					<span class="text-xs text-muted tabular-nums">{progress.file} · {(progress.bytes / 1e6).toFixed(1)} MB</span>
-				</div>
-			{/if}
-		</section>
+		</div>
 	{/if}
 </main>

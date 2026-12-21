@@ -4,10 +4,19 @@ Every version of this photo's edit, newest first, drawn as a tree: the line thro
 leftmost lane, and each branch — an older version edited again, or another device saving at the same time —
 gets a lane of its own. Opening a version moves "current" to it, and editing from there starts a new branch.
 The one thing that deletes is "Delete later versions", asked for and confirmed on a version: everything after it
-goes, on every branch (DESIGN.md §4, "Deleting history"). -->
+goes, on every branch (DESIGN.md §4, "Deleting history"). A version's actions open under its row; a double tap on a
+row opens that version. On a phone it is the phone app's (`HistoryPanel.swift`; docs/UI.md, "The owner's calls of
+2026-12-17 on History"): a tap opens a version, and its ⋯ or a long press gives its menu: Open, Compare, Side by side;
+Take snapshot… (the current version, unnamed) or Name…; Copy look…, Save as preset…, New virtual copy…; Use a section of
+it, Delete later versions…. Each that asks something asks it as the phone does. -->
 <script lang="ts">
+	import { selectName } from '$lib/ui/kit/select';
 	import type { HistoryNode, HistoryState } from '$lib/types';
 	import { describeChanges, PICKS } from '$lib/state/edit-view';
+	import VersionTree from './VersionTree.svelte';
+	import Ask from './kit/Ask.svelte';
+	import type { MenuEntry } from './kit/ActionMenu.svelte';
+	import { phone } from './kit/phone.svelte';
 
 	type Props = {
 		history: HistoryState;
@@ -23,57 +32,27 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 		copyId?: string | null;
 		/** Whether this build has a module: a section that is all a module's is offered only with it. */
 		offers?: (module: string) => boolean;
+		/** The phone's menu, besides: this version beside the edit. */
+		onsplit?: (id: string) => void;
+		/** A snapshot of the edit as it is, named; absent where the photo can't be changed. */
+		ontake?: (name: string) => Promise<boolean>;
+		/** A new virtual copy from this version, named; absent without the `copies` module. */
+		oncopy?: (name: string, from: string) => Promise<void>;
+		/** How many virtual copies there are, to name the next. */
+		copyCount?: number;
+		/** This version's look, copied or kept as a preset (LookTools asks which sections). */
+		onlook?: (purpose: 'copy' | 'save', id: string, version: string) => void;
 	};
-	let { history, compareId, busy = false, onopen, oncompare, onpick, onlabel, ondelete, copyId = null, offers = () => true }: Props = $props();
+	let { history, compareId, busy = false, onopen, oncompare, onpick, onlabel, ondelete, copyId = null, offers = () => true, onsplit, ontake, oncopy, copyCount = 0, onlook }: Props = $props();
 
-	const ROW = 60;
-	const LANE = 14;
-	const DOT = 5;
-	/** The most of the panel's width the lanes may take: past it they draw closer together, so a history with many
-	 *  branches keeps its rows — and Original — readable. */
-	const GRAPH_SHARE = 0.3;
-
-	let panelWidth = $state(320);
+	/** What a phone's menu entry asks, of which version. */
+	let asking = $state<{ what: 'name' | 'snapshot' | 'copy' | 'delete'; node: HistoryNode } | null>(null);
 
 	let selected = $state<string | null>(null);
 	let renaming = $state(false);
 	let confirming = $state(false);
 
-	/** Lanes: the current version's ancestry is lane 0; a node's first child continues its lane, the rest branch. */
-	const graph = $derived.by(() => {
-		const nodes = history.nodes;
-		const byId = new Map(nodes.map((n) => [n.id, n]));
-		const order = new Map(nodes.map((n, i) => [n.id, i]));
-		const children = new Map<string, HistoryNode[]>();
-		for (const n of nodes) if (n.parent) children.set(n.parent, [...(children.get(n.parent) ?? []), n]);
-		const current = new Set<string>();
-		for (let at: HistoryNode | undefined = byId.get(history.head); at; at = at.parent ? byId.get(at.parent) : undefined) current.add(at.id);
-
-		const lane = new Map<string, number>();
-		let lanes = 0;
-		const root = nodes.find((n) => !n.parent);
-		const stack: [HistoryNode, number][] = root ? [[root, lanes++]] : [];
-		while (stack.length) {
-			const [n, l] = stack.pop()!;
-			lane.set(n.id, l);
-			const kids = [...(children.get(n.id) ?? [])].sort((a, b) => Number(current.has(b.id)) - Number(current.has(a.id)) || order.get(a.id)! - order.get(b.id)!);
-			kids.forEach((k, i) => stack.push([k, i === 0 ? l : lanes++]));
-		}
-
-		const rows = [...nodes].reverse();
-		const row = new Map(rows.map((n, i) => [n.id, i]));
-		const step = Math.max(2, Math.min(LANE, (panelWidth * GRAPH_SHARE - LANE) / Math.max(lanes - 1, 1)));
-		const x = (l: number) => LANE / 2 + l * step;
-		const y = (r: number) => r * ROW + ROW / 2;
-		const edges = nodes
-			.filter((n) => n.parent && row.has(n.parent))
-			.map((n) => {
-				const [x1, y1, x2, y2] = [x(lane.get(n.id)!), y(row.get(n.id)!), x(lane.get(n.parent!)!), y(row.get(n.parent!)!)];
-				const d = x1 === x2 ? `M${x1},${y1}V${y2}` : `M${x1},${y1}V${y2 - ROW / 2}C${x1},${y2 - ROW / 4} ${x2},${y2 - ROW / 4} ${x2},${y2}`;
-				return { d, main: current.has(n.id) };
-			});
-		return { rows, lane, byId, edges, width: x(Math.max(lanes - 1, 0)) + LANE / 2, x, y };
-	});
+	const byId = $derived(new Map(history.nodes.map((n) => [n.id, n])));
 
 	function title(n: HistoryNode): string {
 		if (n.label) return n.label;
@@ -81,7 +60,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 	}
 
 	function changes(n: HistoryNode): string {
-		const parent = n.parent ? graph.byId.get(n.parent) : undefined;
+		const parent = n.parent ? byId.get(n.parent) : undefined;
 		if (!parent) return 'As the file came';
 		const list = describeChanges(parent.edit, n.edit);
 		if (list.length === 0) return 'No changes';
@@ -98,7 +77,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 	}
 
 	const exportBadge = (e: HistoryNode['exports'][number]) => [e.version && `v${e.version}`, e.format?.toUpperCase()].filter(Boolean).join(' ');
-	const sel = $derived(selected ? graph.byId.get(selected) : undefined);
+	const sel = $derived(selected ? byId.get(selected) : undefined);
 
 	/** What deleting after `id` takes: its descendants (a node always comes after its parent in `nodes`), the
 	 *  copies whose head is among them, their snapshots, and whether the photo's own edit moves back. */
@@ -118,6 +97,40 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 	const doomed = $derived(sel ? after(sel.id) : null);
 	const quote = (names: string[]) => names.map((n) => `'${n}'`).join(', ');
 
+	/** A version's menu on a phone, in the phone app's order and words. */
+	function menu(n: HistoryNode): MenuEntry[] {
+		const current = n.id === history.head;
+		const comparedHere = compareId === n.id;
+		const ask = (what: 'name' | 'snapshot' | 'copy' | 'delete') => () => (asking = { what, node: n });
+		const list: MenuEntry[] = [
+			{ label: 'Open', disabled: busy || current, onclick: () => onopen(n.id) },
+			{ label: comparedHere ? 'Stop comparing' : 'Compare', disabled: current, onclick: () => oncompare(comparedHere ? null : n.id) }
+		];
+		if (onsplit) list.push({ label: 'Side by side', disabled: current, onclick: () => onsplit(n.id) });
+		if (current && !n.label) list.push({ label: 'Take snapshot…', divider: true, disabled: busy || !ontake, onclick: ask('snapshot') });
+		else list.push({ label: n.label ? 'Rename…' : 'Name…', divider: true, onclick: ask('name') });
+		if (onlook) {
+			list.push({ label: 'Copy look…', onclick: () => onlook('copy', n.id, title(n)) });
+			list.push({ label: 'Save as preset…', onclick: () => onlook('save', n.id, title(n)) });
+		}
+		if (oncopy) list.push({ label: 'New virtual copy…', disabled: busy, onclick: ask('copy') });
+		list.push({
+			label: 'Use a section of it',
+			divider: true,
+			disabled: busy || current,
+			entries: PICKS.filter((p) => !p.module || offers(p.module)).map((p) => ({ label: p.label, onclick: () => onpick(n.id, p.id) }))
+		});
+		if (ondelete) list.push({ label: 'Delete later versions…', danger: true, disabled: busy || after(n.id).count === 0, onclick: ask('delete') });
+		return list;
+	}
+
+	/** The phone's sentence before deleting, with what else goes: copies, snapshots, the photo's own edit moving. */
+	function deleteSentence(n: HistoryNode): string {
+		const d = after(n.id);
+		const also = [d.copies.length ? `${d.copies.length === 1 ? 'copy' : 'copies'} ${quote(d.copies)}` : '', d.labels.length ? `${d.labels.length === 1 ? 'snapshot' : 'snapshots'} ${quote(d.labels)}` : ''].filter(Boolean);
+		return `Every version after this one goes, on every branch${also.length ? `, with ${also.join(' and ')}` : ''}, and this one opens.${d.photoMoves ? " The photo's own edit goes back to it too." : ''} It can't be undone.`;
+	}
+
 	function rename(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
 		if (sel) onlabel(sel.id, input.value.trim() || null);
@@ -131,8 +144,9 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 		<button type="button" class="inline-flex min-h-control min-w-control items-center justify-center rounded-control px-2 py-1 text-fg-2 hover:bg-raised disabled:opacity-40" disabled={busy || history.head === 'original'} onclick={() => onopen('original')}>Back to original</button>
 	</div>
 
-	{#if sel}
-		<div class="grid gap-2 rounded bg-raised p-2 text-xs">
+	<!-- The chosen version's actions, drawn by the tree right under its row. -->
+	{#snippet actions()}{#if sel}
+		<div class="mb-1 grid gap-2 rounded bg-raised p-2 text-xs" role="group" aria-label="This version">
 			<div class="flex items-center justify-between gap-2">
 				{#if renaming}
 					<input
@@ -142,7 +156,7 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 						aria-label="Version name"
 						onblur={rename}
 						onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
-						{@attach (el) => el.focus()}
+						{@attach selectName}
 					/>
 				{:else}
 					<span class="truncate font-medium text-fg">{title(sel)}</span>
@@ -158,9 +172,9 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 				{/if}
 			</div>
 			{#if confirming && ondelete && doomed && doomed.count > 0}
-				<div class="grid gap-2 rounded border border-danger/60 p-2" role="alertdialog" aria-label="Delete later versions">
+				<div class="grid gap-2 rounded border border-danger/60 p-2" role="alertdialog" aria-label="Delete later versions" {@attach (el) => void requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))}>
 					<p class="text-fg">
-						Deletes the {doomed.count === 1 ? 'version' : `${doomed.count} versions`} after this one, on every branch{#if doomed.copies.length}, and also removes the {doomed.copies.length === 1 ? 'copy' : 'copies'} {quote(doomed.copies)}{/if}{#if doomed.labels.length}{doomed.copies.length ? ' and' : ', and also removes'} the {doomed.labels.length === 1 ? 'snapshot' : 'snapshots'} {quote(doomed.labels)}{/if}.
+						Deletes {doomed.count === 1 ? 'the later version' : `${doomed.count} later versions`} on every branch{#if doomed.copies.length}, with {doomed.copies.length === 1 ? 'copy' : 'copies'} {quote(doomed.copies)}{/if}{#if doomed.labels.length}{doomed.copies.length ? ' and' : ', with'} {doomed.labels.length === 1 ? 'snapshot' : 'snapshots'} {quote(doomed.labels)}{/if}.
 						{sel.kind === 'original' ? 'The photo goes back to the original.' : 'This version becomes current.'}{#if doomed.photoMoves} The photo's own edit goes back to it too.{/if}
 					</p>
 					<p class="font-medium text-fg">This cannot be undone.</p>
@@ -180,42 +194,61 @@ goes, on every branch (DESIGN.md §4, "Deleting history"). -->
 			{/if}
 			{#if compareId === sel.id}<p class="text-fg-2">Hold the photo to see this version.</p>{/if}
 		</div>
-	{/if}
+	{/if}{/snippet}
 
-	<div class="relative overflow-hidden" style:height="{graph.rows.length * ROW}px" bind:clientWidth={panelWidth}>
-		<svg class="pointer-events-none absolute top-0 left-0" width={graph.width} height={graph.rows.length * ROW} aria-hidden="true">
-			{#each graph.edges as e, i (i)}
-				<path d={e.d} fill="none" stroke="currentColor" stroke-width="1.5" class={e.main ? 'text-fg-2' : 'text-muted'} />
-			{/each}
-			{#each graph.rows as n, r (n.id)}
-				<circle
-					cx={graph.x(graph.lane.get(n.id) ?? 0)}
-					cy={graph.y(r)}
-					r={n.id === history.head ? DOT + 1 : DOT}
-					class={n.id === history.head ? 'fill-fg' : n.kind === 'auto' ? 'fill-panel stroke-fg-2' : 'fill-fg-2'}
-					stroke-width="1.5"
-				/>
-			{/each}
-		</svg>
-		{#each graph.rows as n, r (n.id)}
-			<button
-				type="button"
-				class="absolute right-0 flex min-w-0 flex-col justify-center overflow-hidden rounded pr-2 text-left {selected === n.id ? 'bg-raised' : 'hover:bg-raised/60'}"
-				style:top="{r * ROW}px"
-				style:height="{ROW}px"
-				style:left="{graph.width + 6}px"
-				aria-current={n.id === history.head ? 'true' : undefined}
-				onclick={() => { selected = selected === n.id ? null : n.id; renaming = false; confirming = false; }}
-			>
-				<span class="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm">
-					<span class="truncate {n.id === history.head ? 'font-medium text-fg' : 'text-fg'}">{title(n)}</span>
-					{#if n.id === history.head}<span class="shrink-0 rounded bg-fg px-1 text-xs text-ground">Current</span>{/if}
-					{#if compareId === n.id}<span class="shrink-0 rounded bg-raised px-1 text-xs text-fg">Comparing</span>{/if}
-					{#each n.exports as e, i (i)}<span class="shrink-0 rounded border border-line px-1 text-xs text-fg-2">{exportBadge(e) || 'Exported'}</span>{/each}
-				</span>
-				<span class="truncate text-xs text-fg-2">{changes(n)}</span>
-				<span class="truncate text-xs text-muted">{ago(n.created)}{n.user ? ` · ${n.user}` : ''}</span>
-			</button>
-		{/each}
-	</div>
+	{#if phone.current && compareId}<p class="text-xs text-fg-2">Hold the photo to see the version compared.</p>{/if}
+
+	<VersionTree
+		nodes={history.nodes}
+		head={history.head}
+		{selected}
+		{actions}
+		{menu}
+		menuLabel={(n) => `What to do with ${title(n)}`}
+		onopen={(id) => !busy && id !== history.head && onopen(id)}
+		onselect={(id) => {
+			selected = id;
+			renaming = false;
+			confirming = false;
+		}}
+	>
+		{#snippet row(n: HistoryNode)}
+			<span class="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm">
+				<span class="truncate {n.id === history.head ? 'font-medium text-fg' : 'text-fg'}">{title(n)}</span>
+				{#if n.id === history.head}<span class="shrink-0 rounded bg-fg px-1 text-xs text-ground">Current</span>{/if}
+				{#if compareId === n.id}<span class="shrink-0 rounded bg-raised px-1 text-xs text-fg">Comparing</span>{/if}
+				{#each n.exports as e, i (i)}<span class="shrink-0 rounded border border-line px-1 text-xs text-fg-2">{exportBadge(e) || 'Exported'}</span>{/each}
+			</span>
+			<span class="truncate text-xs text-fg-2">{changes(n)}</span>
+			<span class="truncate text-xs text-muted">{ago(n.created)}{n.user ? ` · ${n.user}` : ''}{phone.current && n.label ? ' · Snapshot' : ''}</span>
+		{/snippet}
+	</VersionTree>
+
+	{#if asking?.what === 'name'}
+		{@const n = asking.node}
+		<Ask title="Name this version" field={{ label: 'Name', value: n.label ?? '' }} confirm="Save" onconfirm={(v) => (onlabel(n.id, v || null), (asking = null))} oncancel={() => (asking = null)} />
+	{:else if asking?.what === 'snapshot' && ontake}
+		<Ask
+			title="Take a snapshot"
+			message="The edit as it is now, kept as a named version."
+			field={{ label: 'Snapshot name', value: `Snapshot ${history.nodes.filter((x) => x.label).length + 1}` }}
+			confirm="Keep"
+			onconfirm={(v) => (ontake(v), (asking = null))}
+			oncancel={() => (asking = null)}
+		/>
+	{:else if asking?.what === 'copy' && oncopy}
+		{@const n = asking.node}
+		<Ask
+			title="New virtual copy"
+			message="Another edit of this photo, with its own history, starting from “{title(n)}”."
+			field={{ label: 'Name', value: `Copy ${copyCount + 1}` }}
+			confirm="Make it"
+			onconfirm={(v) => (oncopy(v, n.id), (asking = null))}
+			oncancel={() => (asking = null)}
+		/>
+	{:else if asking?.what === 'delete' && ondelete}
+		{@const n = asking.node}
+		{@const count = after(n.id).count}
+		<Ask title="Delete the later versions?" message={deleteSentence(n)} confirm="Delete {count === 1 ? '1 version' : `${count} versions`}" danger disabled={busy} onconfirm={() => (ondelete(n.id), (asking = null))} oncancel={() => (asking = null)} />
+	{/if}
 </div>

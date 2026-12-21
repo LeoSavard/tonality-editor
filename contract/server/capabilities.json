@@ -1,0 +1,67 @@
+{
+  "build": {
+    "revision": "<varies>",
+    "version": "<varies>"
+  },
+  "device": {
+    "grants": [
+      "helper",
+      "library"
+    ],
+    "id": "<varies>",
+    "name": "Contract phone"
+  },
+  "events": {
+    "kinds": [
+      "timeline"
+    ],
+    "path": "/api/device/library/events",
+    "resume": true
+  },
+  "footage": {
+    "inImmich": false,
+    "limit": 274877906944,
+    "piece": 67108864,
+    "space": {
+      "free": "<varies>",
+      "left": "<varies>",
+      "quota": 0,
+      "used": 0
+    },
+    "videos": true
+  },
+  "library": {
+    "mosaic": true,
+    "originals": true
+  },
+  "limits": {
+    "device": 8589934592,
+    "keepDays": 7,
+    "upload": 536870912
+  },
+  "masks": {
+    "assets": true
+  },
+  "modules": "<varies>",
+  "server": "tonality",
+  "version": "<varies>",
+  "video": {
+    "codecs": [
+      "av1",
+      "hevc"
+    ],
+    "develop": true,
+    "fades": true,
+    "formats": true,
+    "laneSpeeds": true,
+    "lanesBelow": true,
+    "overlays": true,
+    "render": true,
+    "speed": true,
+    "steady": true,
+    "storylinePictures": true,
+    "timelines": true,
+    "titles": true,
+    "transform": true
+  }
+}

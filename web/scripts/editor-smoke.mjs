@@ -45,7 +45,7 @@ try {
 	const state = async () => (await page.request.get(`${base}/api/assets/${key}/edit`)).json();
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
 	await open();
-	const mode = (await page.getByText('This browser has no WebGPU').count()) ? 'fallback' : 'webgpu';
+	const mode = (await page.getByText('No WebGPU here').count()) ? 'fallback' : 'webgpu';
 	log('mode:', mode);
 	if (mode === 'webgpu' && fallback) throw new Error('expected the fallback');
 	if (mode === 'fallback' && !fallback) throw new Error('no WebGPU adapter: run on the GPU host, or pass --fallback');
@@ -68,7 +68,16 @@ try {
 			// — in a group of several — the tool's tab.
 			const strip = page.locator('nav[aria-label="Tools"]').getByRole('button', { name: group.label, exact: true });
 			if ((await strip.getAttribute('aria-pressed')) !== 'true') await strip.click();
-			if (group.tools.length > 1) await page.getByRole('tab', tool.id === 'mono' ? { name: /^(Black and white|B&W and film)$/ } : { name: tool.short, exact: true }).click();
+			// A group reopens on the tool last chosen in it: the curve, last in Light, fills the sheet, and its corner's
+			// Back brings the tabs. A group this server offers one tool of has no tabs (Effects without the depth model).
+			const tab = page.getByRole('tab', tool.id === 'mono' ? { name: /^(Black and white|B&W and film)$/ } : { name: tool.short, exact: true });
+			if (group.tools.length < 2) return;
+			const curveBack = page.locator('section').getByRole('button', { name: 'Back', exact: true });
+			if (await curveBack.count()) {
+				if (tool.id === 'curve') return;
+				await curveBack.click();
+			}
+			if (await tab.waitFor({ timeout: 2000 }).then(() => true, () => false)) await tab.click();
 			return;
 		}
 		// The section's own header (a group can share its name, as Light does), opened with the group around it.
@@ -95,9 +104,33 @@ try {
 
 	const steps = [];
 	const step = async (name, run) => {
-		await run();
+		try {
+			await run();
+		} catch (e) {
+			// Which step failed, not only what timed out.
+			e.message = `${name}: ${e.message}`;
+			throw e;
+		}
 		steps.push(name);
 	};
+
+	if (!narrow)
+		await step('the panel', async () => {
+			// Its header no wider than the panel, whatever the camera line (docs/UX-REVIEW-2.md, A1), and a fold
+			// opened low in it scrolled into view, its title kept on screen (A6).
+			const aside = page.locator('aside[aria-label="Editing tools"]');
+			if (!(await aside.evaluate((a) => a.querySelector('header').scrollWidth <= a.clientWidth + 1))) throw new Error('the panel header is wider than the panel');
+			const title = aside.locator('#group-history > summary, #section-history > summary').first();
+			await title.click();
+			await page.waitForTimeout(1200);
+			const shown = await aside.evaluate((a) => {
+				const s = a.querySelector('div.overflow-y-auto').getBoundingClientRect();
+				const d = a.querySelector('#group-history, #section-history').getBoundingClientRect();
+				return d.top >= s.top - 1 && (d.bottom <= s.bottom + 1 || d.top <= s.top + 1);
+			});
+			await title.click();
+			if (!shown) throw new Error('History, opened low in the panel, was left below its edge');
+		});
 
 	await step('white balance', async () => {
 		await section('White balance');
@@ -169,10 +202,37 @@ try {
 		await set('sharpen', 20);
 		await set('denoise-luma', 10);
 	});
+	await step('a group opens on its tool', async () => {
+		if (narrow) {
+			// The phone's strip reopens a group on the tool last chosen in it (Mixer, chosen above): one tap.
+			await page.locator('nav[aria-label="Tools"]').getByRole('button', { name: 'Colour', exact: true }).click();
+			const on = await page.locator('[role=tab][aria-selected=true]').first().textContent();
+			if (on?.trim() !== 'Mixer') throw new Error(`Colour reopened on ${on}, not Mixer`);
+			return;
+		}
+		// The desktop's panel: opening a closed group opens its tool too, so a tool is one click.
+		const group = page.locator('#group-detail');
+		await group.evaluate((g) => {
+			for (const d of g.querySelectorAll('details')) d.open = false;
+			g.open = false;
+		});
+		await group.locator('summary').first().click();
+		if (!(await group.locator('details[open]').count())) throw new Error('opening Detail opened none of its tools');
+	});
+	await step('focus peaking', async () => {
+		// On a phone it has its own button on the photo, a second tap turning it off; on a desktop, its chip.
+		const peak = await visible(page.getByRole('button', { name: 'Focus peaking', exact: true }));
+		await peak.click();
+		if ((await peak.getAttribute('aria-pressed')) !== 'true') throw new Error('focus peaking did not turn on');
+		await peak.click();
+		if ((await peak.getAttribute('aria-pressed')) !== 'false') throw new Error('a second tap did not turn focus peaking off');
+	});
 	await step('crop', async () => {
 		await section('Crop and straighten');
-		// The proportions are folded into one pill: open it, then choose.
-		await (await visible(page.locator('[aria-controls="crop-proportions"]'))).click();
+		// On a phone the proportions are folded into one pill: open it, then choose. A desktop shows them as a row.
+		const pill = page.locator('[aria-controls="crop-proportions"]');
+		if (narrow) await (await visible(pill)).click();
+		else if (await pill.count()) throw new Error('the desktop folds the crop proportions away');
 		await (await visible(page.getByRole('radio', { name: '1:1' }))).click();
 		await set('geo-angle', 2);
 	});
@@ -195,9 +255,11 @@ try {
 		await page.getByText('Loading history…').waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
 	});
 	await step('copy and paste look', async () => {
-		await click('Copy…');
-		await click('Copy these');
+		// Copy takes the sections chosen last time at once; "…" beside it chooses them.
+		await click('Copy');
 		await click('Paste');
+		await click('Choose what to copy');
+		await click('Copy these');
 	});
 	const saved = (await state()).edit;
 
@@ -231,8 +293,10 @@ try {
 		const savedNode = history.nodes.filter((n) => n.kind === 'save').at(-1);
 		const row = await visible(page.getByRole('button', { name: /Exposure \+0\.50 EV/ }));
 		if (!row) throw new Error('no history row for the saved version');
-		await row.click();
-		await click('Open');
+		// On a computer a double tap on a row opens that version (its actions, Open among them, open under it on one
+		// tap); on a phone a tap opens it, as in the phone app (its actions are in its ⋯ menu).
+		if (narrow) await row.click();
+		else await row.dblclick();
 		const now = await headBecomes(savedNode.id);
 		versions.reopened = canonical(now.edit) === canonical(savedNode.edit);
 		versions.reopenedShown = await shownExposure('0.5');

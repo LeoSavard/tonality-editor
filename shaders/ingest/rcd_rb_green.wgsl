@@ -42,7 +42,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let S1 = eps + abs(sg(0, 0) - sg(0, 2));
     let W1 = eps + abs(sg(0, 0) - sg(-2, 0));
     let E1 = eps + abs(sg(0, 0) - sg(2, 0));
-    var out = vec2f(0.0);
+    // An array, not a vec2f: a store to a vector's component by a computed index is compiled by a desktop Vulkan driver,
+    // in some kernels, to a store to another component (rcd_rb_at_g.wgsl's red and blue were swapped so). Valid WGSL
+    // either way; this way every driver gets it right.
+    var out: array<f32, 2>;
     for (var k = 0; k < 2; k++) {
       let c = select(2, 0, k == 0);
       let SNabs = abs(sc(c, 0, -1) - sc(c, 0, 1));
@@ -59,7 +62,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let h_est = (E_grad * W_est + W_grad * E_est) / (E_grad + W_grad);
       out[k] = clamp(sg(0, 0) + mix(v_est, h_est, vh_discr), 0.0, 65535.0);
     }
-    rgb = vec3f(out.x, sg(0, 0), out.y);
+    rgb = vec3f(out[0], sg(0, 0), out[1]);
   }
   // Clip coverage: any original sample in this pixel's 2×2 neighbourhood at saturation.
   var clip = 0.0;

@@ -38,7 +38,7 @@ const BLOCKED_FOR: Duration = Duration::from_secs(60 * 60);
 const USE_RESOLUTION: Duration = Duration::from_secs(60);
 
 /// The state store's kinds: devices by id, tokens by their hash, pairing codes by theirs.
-const DEVICES: &str = "devices";
+pub(crate) const DEVICES: &str = "devices";
 const TOKENS: &str = "device-tokens";
 const PAIRINGS: &str = "device-pairings";
 
@@ -68,6 +68,15 @@ pub struct DevicesConfig {
     pub footage_limit: u64,
     /// Gigabytes the videos folder's disk keeps free: a file that would leave less is refused before it is sent.
     pub videos_reserve: u64,
+    /// Gigabytes the phone's footage may take in the videos folder, its takes' folders counted whole (with what is
+    /// developed there); 0 for no allowance but the disk's. Needed where the folder is a Docker volume of its own,
+    /// which has no size of its own to stop at.
+    pub videos_quota: u64,
+    /// Footage in Immich (module `immich`; docs/DEVICES.md, "Footage in Immich"): a video a phone brought in from its
+    /// Photos or Files, and the films developed here from its takes, go into the person's Immich library rather than
+    /// the videos folder; a take's mosaic and sidecars stay in its folder. Off unless set, here or in Settings →
+    /// Devices.
+    pub videos_in_immich: bool,
 }
 
 impl Default for DevicesConfig {
@@ -82,6 +91,8 @@ impl Default for DevicesConfig {
             videos_month_locale: "en".into(),
             footage_limit: 256,
             videos_reserve: 20,
+            videos_quota: 0,
+            videos_in_immich: false,
         }
     }
 }
@@ -94,6 +105,12 @@ pub struct Devices {
     used: Mutex<HashMap<String, Instant>>,
     /// Held while a pairing code is traded, so a code is used once even when two requests carry it.
     pairing: tokio::sync::Mutex<()>,
+    /// The challenges a device's claims are waiting to answer (`device_assets`), by device and key: the nonce, and
+    /// when it was made.
+    pub(crate) claims: Mutex<HashMap<String, (String, Instant)>>,
+    /// Held while an upload is filed in the cache and recorded, and while the sweep decides what goes, so it never
+    /// takes a file whose record is still to come.
+    pub(crate) uploads: tokio::sync::Mutex<()>,
 }
 
 impl Devices {
@@ -196,6 +213,8 @@ impl Owner {
                 email: self.email.clone(),
                 api_key: s.open_key(sealed).ok_or(())?,
                 storage_label: self.storage_label.clone(),
+                // A device changes no server setting.
+                admin: false,
             }));
         }
         let _ = app;
@@ -216,11 +235,59 @@ pub struct Device {
     pub paired_at: String,
     #[serde(default)]
     pub last_used: Option<String>,
-    /// What it may do: `helper` (docs/DEVICES.md, "Two modes").
+    /// What it may do: `helper` (docs/DEVICES.md, "Two modes"), and `library` where its person allowed it to open
+    /// this server's photos and films (`LIBRARY`).
     pub grants: Vec<String>,
     owner: Owner,
     /// Its token's SHA-256, so revoking it finds the token's record.
     token_hash: String,
+    /// The photos it has shown it holds, by uploading them or answering a claim (`device_assets`): the only keys its
+    /// helper routes answer for.
+    #[serde(default)]
+    pub held: Vec<Held>,
+}
+
+/// A photo a device has proved it holds (docs/DEVICES.md, "Proving it has the photo").
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Held {
+    /// The original's SHA-1, the asset key.
+    pub key: String,
+    /// Uploaded by this device, its copy kept in the cache; else claimed, the server's own copy answering for it.
+    pub uploaded: bool,
+    /// The upload's size in bytes, what counts against `[devices] device_limit`; 0 for a claim.
+    pub size: u64,
+    /// When it was last used, in seconds since 1970: it goes `[devices] keep_days` after.
+    pub used: u64,
+}
+
+/// Change a device's record, unless it was removed meanwhile: then the record written back is deleted again, as
+/// [`layer`] does. The device as it then is.
+pub(crate) async fn change(
+    app: &App,
+    device: &Device,
+    f: impl FnOnce(&mut Device),
+) -> Option<Device> {
+    let mut gone = false;
+    let r = app
+        .store
+        .update(DEVICES, &device.id, |found: Option<Device>| match found {
+            Some(mut d) => {
+                f(&mut d);
+                d
+            }
+            None => {
+                gone = true;
+                device.clone()
+            }
+        })
+        .await;
+    if gone {
+        app.store.delete(DEVICES, &device.id).await;
+        return None;
+    }
+    r.inspect_err(|e| tracing::warn!("devices: keeping {}: {e:#}", device.id))
+        .ok()
 }
 
 /// A device as Settings → Devices shows it.
@@ -254,7 +321,7 @@ fn sha256_hex(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -488,6 +555,9 @@ pub async fn make_pairing(State(app): State<Arc<App>>, headers: HeaderMap) -> Re
         owner: Owner::current(&app),
     };
     if let Err(e) = app.store.put(PAIRINGS, &sha256_hex(&code), &pairing).await {
+        if crate::disk_full(&e) {
+            return crate::internal(e);
+        }
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Couldn't keep the pairing code: {e:#}"),
@@ -506,7 +576,8 @@ pub async fn make_pairing(State(app): State<Arc<App>>, headers: HeaderMap) -> Re
     .into_response()
 }
 
-fn all(app: &App) -> Vec<Device> {
+/// Every paired device, of every person.
+pub(crate) fn all(app: &App) -> Vec<Device> {
     std::fs::read_dir(app.store.dir.join(DEVICES))
         .into_iter()
         .flatten()
@@ -534,6 +605,95 @@ pub async fn list(State(app): State<Arc<App>>) -> Response {
     Json(listed).into_response()
 }
 
+/// The grant that lets a device browse and edit this server's photos and films, as its person does in the browser
+/// (docs/DEVICES.md, "Library mode"): `/api/device/library/…`. Off until its person allows it in Settings → Devices.
+pub const LIBRARY: &str = "library";
+
+#[derive(Deserialize)]
+pub struct GrantsBody {
+    library: bool,
+}
+
+/// `PUT /api/devices/{id}/grants { library }` — whether a device of whoever is asking may open this server's
+/// library. Answered with the device as listed.
+pub async fn set_grants(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(body): Json<GrantsBody>,
+) -> Response {
+    let me = person::id();
+    let device = match app.store.get::<Device>(DEVICES, &id).await {
+        Some(d) if d.owner.id == me => d,
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    // Removed meanwhile: the record written back is deleted again, as `layer` does.
+    let mut gone = false;
+    let updated = app
+        .store
+        .update(DEVICES, &id, |found: Option<Device>| {
+            let mut d = found.unwrap_or_else(|| {
+                gone = true;
+                device.clone()
+            });
+            d.grants.retain(|g| g != LIBRARY);
+            if body.library {
+                d.grants.push(LIBRARY.into());
+            }
+            d
+        })
+        .await;
+    if gone {
+        app.store.delete(DEVICES, &id).await;
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match updated {
+        Ok(d) => {
+            tracing::info!(
+                "devices: {} ({}) may {}open the library",
+                d.name,
+                d.id,
+                if body.library { "" } else { "no longer " }
+            );
+            Json(Listed {
+                id: &d.id,
+                name: &d.name,
+                paired_at: &d.paired_at,
+                last_used: d.last_used.as_deref(),
+                grants: &d.grants,
+            })
+            .into_response()
+        }
+        Err(e) => crate::internal(e),
+    }
+}
+
+/// Every route under `/api/device/library/`: refused (`403`) unless the device holds `LIBRARY`. Runs inside
+/// [`layer`], which has checked the token and runs the request as the device's person.
+pub async fn library_gate(req: Request, next: Next) -> Response {
+    let allowed = req
+        .extensions()
+        .get::<Device>()
+        .is_some_and(|d| d.grants.iter().any(|g| g == LIBRARY));
+    if !allowed {
+        return (
+            StatusCode::FORBIDDEN,
+            "This device may not open the server's library. Allow it in the server's Settings → Devices.",
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
+/// Whether device `id` is still paired and may open the library: asked again while a long answer (the event stream)
+/// stays open, so a device removed or closed out stops hearing.
+#[cfg(feature = "video-editor")]
+pub(crate) async fn library_open(app: &App, id: &str) -> bool {
+    app.store
+        .get::<Device>(DEVICES, id)
+        .await
+        .is_some_and(|d| d.grants.iter().any(|g| g == LIBRARY))
+}
+
 /// `DELETE /api/devices/{id}` — a device of whoever is asking removed: its token stops working at once.
 pub async fn revoke(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     let Some(device) = app.store.get::<Device>(DEVICES, &id).await else {
@@ -546,10 +706,12 @@ pub async fn revoke(State(app): State<Arc<App>>, Path(id): Path<String>) -> Resp
     StatusCode::NO_CONTENT.into_response()
 }
 
+/// A device removed: its token, its record, and its uploads no other device holds.
 async fn remove(app: &App, device: &Device) {
     app.store.delete(TOKENS, &device.token_hash).await;
     app.store.delete(DEVICES, &device.id).await;
     app.devices.used.lock().unwrap().remove(&device.id);
+    crate::device_assets::sweep(app).await;
     tracing::info!("devices: removed {} ({})", device.name, device.id);
 }
 
@@ -611,6 +773,7 @@ pub async fn pair(
         grants: vec!["helper".into()],
         owner: pairing.owner,
         token_hash: sha256_hex(&token),
+        held: Vec::new(),
     };
     let saved = async {
         app.store.put(DEVICES, &device.id, &device).await?;
@@ -655,6 +818,7 @@ pub async fn capabilities(
     Json(serde_json::json!({
         "server": "tonality",
         "version": env!("CARGO_PKG_VERSION"),
+        "build": crate::build(),
         "modules": crate::MODULES,
         "device": { "id": device.id, "name": device.name, "grants": device.grants },
         "limits": {
@@ -662,9 +826,17 @@ pub async fn capabilities(
             "device": c.device_limit << 20,
             "keepDays": c.keep_days,
         },
-        "footage": crate::footage::capabilities(&app),
+        "footage": crate::footage::capabilities(&app).await,
         // The phone's video work this server takes (module `video`); absent without it.
         "video": video_capabilities(&app),
+        // The event stream, in library mode (module `video-editor`); absent without it.
+        "events": events_capabilities(),
+        // A photo's model masks for the phone (module `masks`): `assets` the claims, uploads and masks under
+        // `/api/device/assets/{key}`; absent without it.
+        "masks": masks_capabilities(),
+        // Library mode's routes beyond the browser's (`originals`), under the `library` grant: a photo's own file
+        // (`…/assets/{key}/original`) and what LibRaw unpacked of it (`…/assets/{key}/mosaic`, docs/DEVICES.md).
+        "library": { "originals": true, "mosaic": true },
     }))
     .into_response()
 }
@@ -679,8 +851,28 @@ fn video_capabilities(_app: &App) -> serde_json::Value {
     serde_json::Value::Null
 }
 
+#[cfg(feature = "masks")]
+fn masks_capabilities() -> serde_json::Value {
+    serde_json::json!({ "assets": true })
+}
+
+#[cfg(not(feature = "masks"))]
+fn masks_capabilities() -> serde_json::Value {
+    serde_json::Value::Null
+}
+
+#[cfg(feature = "video-editor")]
+fn events_capabilities() -> serde_json::Value {
+    crate::events::capabilities()
+}
+
+#[cfg(not(feature = "video-editor"))]
+fn events_capabilities() -> serde_json::Value {
+    serde_json::Value::Null
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use axum::{Router, body::Body, routing::get};
     use tower::ServiceExt;
@@ -700,11 +892,708 @@ mod tests {
             .route(PAIR, axum::routing::post(pair))
             .route("/api/device/capabilities", get(capabilities))
             .route("/api/device/self", axum::routing::delete(forget))
+            .route("/api/devices/{id}/grants", axum::routing::put(set_grants))
+            .merge(crate::device_library())
             .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
             .with_state(app.clone())
     }
 
-    fn request(
+    /// A film the phone sends joins the video library as soon as it is filed: its key answers at once, before its
+    /// folder is opened or a scan reaches it.
+    #[cfg(feature = "video")]
+    #[tokio::test]
+    async fn a_film_sent_is_known_at_once() {
+        use crate::footage;
+        let tmp = tempfile::tempdir().unwrap();
+        let film = tmp.path().join("made.mp4");
+        let made = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args([
+                "-hide_banner",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x90:rate=10:duration=1",
+            ])
+            .args(["-c:v", "libsvtav1", "-preset", "12"])
+            .arg(&film)
+            .status();
+        if !made.is_ok_and(|s| s.success()) {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let bytes = std::fs::read(&film).unwrap();
+        let key = tonality_video::media::key(&film).unwrap();
+        let videos = tmp.path().join("videos");
+        std::fs::create_dir_all(&videos).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        let app = App::new(config).unwrap();
+        let routes = Router::new()
+            .route("/api/devices/pairings", axum::routing::post(make_pairing))
+            .route(PAIR, axum::routing::post(pair))
+            .route(
+                "/api/device/footage/uploads",
+                axum::routing::post(footage::start),
+            )
+            .route(
+                "/api/device/footage/uploads/{id}",
+                axum::routing::patch(footage::append),
+            )
+            .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+            .with_state(app.clone());
+        let code = code(&routes).await;
+        let token = json(paired(&routes, &code).await).await["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let new = serde_json::json!({
+            "take": "imported", "name": "made.mp4", "size": bytes.len(),
+            "sha256": hex::encode(Sha256::digest(&bytes)), "day": "2026-12-16",
+        });
+        let v = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "POST",
+                    "/api/device/footage/uploads",
+                    Some(&token),
+                    Some(new),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let id = v["id"].as_str().unwrap().to_string();
+        let resp = routes
+            .clone()
+            .oneshot(piece(&id, &token, 0, &bytes))
+            .await
+            .unwrap();
+        assert_eq!(json(resp).await["done"], true);
+        let mut known = None;
+        for _ in 0..100 {
+            known = app.video.get(&key);
+            if known.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let clip = known.expect("known by its key once filed");
+        assert_eq!(clip.name, "made.mp4");
+    }
+
+    /// A picture brought in from the phone (an overlay's) is filed as the imported videos are, in the day's
+    /// `imported` folder, and found by its key at once.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_picture_brought_in_is_filed_as_imports_are_and_found_by_its_key() {
+        picture_brought_in_is_found_by_its_key("picture-1.jpg").await;
+    }
+
+    /// A RAW brought in as a picture (an iPhone's ProRAW DNG, or a camera's RAW the photos open) is recorded by its
+    /// key as a JPEG is, so an overlay naming it finds it.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_raw_brought_in_is_recorded_by_its_key() {
+        for name in ["IMG_0001.DNG", "DSC_0001.nef", "IMG_0002.CR3"] {
+            picture_brought_in_is_found_by_its_key(name).await;
+        }
+    }
+
+    /// A picture called `name`, sent by a phone paired here as an import, filed in the day's `imported` folder and
+    /// found by its key once filed; a key never sent finds nothing.
+    #[cfg(feature = "video-editor")]
+    async fn picture_brought_in_is_found_by_its_key(name: &str) {
+        use crate::footage;
+        let tmp = tempfile::tempdir().unwrap();
+        let bytes: Vec<u8> = (0..50_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let key = {
+            let p = tmp.path().join("p.bin");
+            std::fs::write(&p, &bytes).unwrap();
+            tonality_video::media::key(&p).unwrap()
+        };
+        let videos = tmp.path().join("videos");
+        std::fs::create_dir_all(&videos).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        config.devices.videos_template = "{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}".into();
+        let app = App::new(config).unwrap();
+        let routes = Router::new()
+            .route("/api/devices/pairings", axum::routing::post(make_pairing))
+            .route(PAIR, axum::routing::post(pair))
+            .route(
+                "/api/device/footage/uploads",
+                axum::routing::post(footage::start),
+            )
+            .route(
+                "/api/device/footage/uploads/{id}",
+                axum::routing::patch(footage::append),
+            )
+            .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+            .with_state(app.clone());
+        let code = code(&routes).await;
+        let token = json(paired(&routes, &code).await).await["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let new = serde_json::json!({
+            "take": "imported", "name": name, "size": bytes.len(),
+            "sha256": hex::encode(Sha256::digest(&bytes)), "day": "2026-12-16",
+        });
+        let v = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "POST",
+                    "/api/device/footage/uploads",
+                    Some(&token),
+                    Some(new),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let id = v["id"].as_str().unwrap().to_string();
+        let v = json(
+            routes
+                .clone()
+                .oneshot(piece(&id, &token, 0, &bytes))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let filed = format!("2026/2026-12-16/imported/{name}");
+        assert_eq!(v["path"], filed.as_str());
+        let mut found = None;
+        for _ in 0..100 {
+            found = footage::picture(&app, &key).await;
+            if found.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(found, Some(videos.join(&filed)), "{name}");
+        assert!(footage::picture(&app, &"0".repeat(40)).await.is_none());
+    }
+
+    /// A photo's model masks are open to the phone only with the library, as the rest of it is.
+    #[cfg(feature = "masks")]
+    #[tokio::test]
+    async fn masks_are_the_librarys() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
+        let key = "0".repeat(40);
+        let asks = [
+            ("GET", format!("/api/device/library/assets/{key}/masks")),
+            (
+                "GET",
+                format!("/api/device/library/assets/{key}/masks/subject"),
+            ),
+            (
+                "POST",
+                format!("/api/device/library/assets/{key}/masks/refine"),
+            ),
+            ("GET", "/api/device/library/models".to_string()),
+        ];
+        for (method, uri) in &asks {
+            let resp = routes
+                .clone()
+                .oneshot(request(method, uri, Some(&token), None))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "{method} {uri} before the library is open"
+            );
+        }
+        let open = request(
+            "PUT",
+            &format!("/api/devices/{id}/grants"),
+            None,
+            Some(serde_json::json!({ "library": true })),
+        );
+        routes.clone().oneshot(open).await.unwrap();
+        for (method, uri) in &asks[..3] {
+            let resp = routes
+                .clone()
+                .oneshot(request(method, uri, Some(&token), None))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::NOT_FOUND,
+                "{method} {uri}: a photo this server doesn't know"
+            );
+        }
+    }
+
+    /// What an edit needs to render (`edit_info`), and the LUTs' and stocks' files it names, are open to the phone only
+    /// with the library; a photo it hasn't opened is unknown to it, and a LUT or stock is named by its id alone.
+    #[tokio::test]
+    async fn what_an_edit_needs_is_the_librarys() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
+        let key = "0".repeat(40);
+        let mut asks = vec![
+            format!("/api/device/library/assets/{key}/render"),
+            format!("/api/device/library/assets/{key}/camera-profile"),
+            format!("/api/device/library/assets/{key}/meta"),
+        ];
+        if cfg!(feature = "luts") {
+            asks.push("/api/device/library/luts/0123456789abcdef/file".into());
+            asks.push("/api/device/library/luts/..%2F..%2Fconfig/file".into());
+        }
+        if cfg!(feature = "film") {
+            asks.push("/api/device/library/stocks/contract-pan-400/file".into());
+            asks.push("/api/device/library/stocks/..%2Fluts/file".into());
+        }
+        let status = |uri: String| {
+            let routes = routes.clone();
+            let token = token.clone();
+            async move {
+                routes
+                    .oneshot(request("GET", &uri, Some(&token), None))
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        };
+        for uri in &asks {
+            assert_eq!(
+                status(uri.clone()).await,
+                StatusCode::FORBIDDEN,
+                "{uri} before the library is open"
+            );
+        }
+        let open = request(
+            "PUT",
+            &format!("/api/devices/{id}/grants"),
+            None,
+            Some(serde_json::json!({ "library": true })),
+        );
+        routes.clone().oneshot(open).await.unwrap();
+        for uri in &asks {
+            assert_eq!(
+                status(uri.clone()).await,
+                StatusCode::NOT_FOUND,
+                "{uri}: nothing this server has"
+            );
+        }
+    }
+
+    /// With the library open, the phone keeps its person's timelines on the server: one it makes is the browser's
+    /// too, with its version, and a save from an older version is merged as the browser's are.
+    #[cfg(feature = "video-editor")]
+    #[tokio::test]
+    async fn a_phone_with_the_library_keeps_its_timelines_here() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
+        let at = "/api/device/library/video/timelines";
+        let made = request(
+            "POST",
+            at,
+            Some(&token),
+            Some(serde_json::json!({ "name": "Cut" })),
+        );
+        assert_eq!(
+            routes.clone().oneshot(made).await.unwrap().status(),
+            StatusCode::FORBIDDEN,
+            "not before the library is open"
+        );
+        let open = request(
+            "PUT",
+            &format!("/api/devices/{id}/grants"),
+            None,
+            Some(serde_json::json!({ "library": true })),
+        );
+        routes.clone().oneshot(open).await.unwrap();
+        let made = request(
+            "POST",
+            at,
+            Some(&token),
+            Some(serde_json::json!({ "name": "Cut" })),
+        );
+        let resp = routes.clone().oneshot(made).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let t = json(resp).await;
+        let one = format!("{at}/{}", t["id"].as_str().unwrap());
+        let got = json(
+            routes
+                .clone()
+                .oneshot(request("GET", &one, Some(&token), None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(got["timeline"]["name"], "Cut");
+        assert!(got["head"].is_string());
+        // The browser's list has it: the same person's timelines.
+        let web = Router::new()
+            .route("/api/video/timelines", get(crate::video::timelines::list))
+            .with_state(app.clone());
+        let listed = json(
+            web.oneshot(request("GET", "/api/video/timelines", None, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(listed["timelines"][0]["name"], "Cut");
+    }
+
+    /// The library is closed to a device until its person opens it, and only its person can; closed again, it is
+    /// refused at once.
+    #[tokio::test]
+    async fn the_library_is_open_to_a_device_only_when_its_person_allows_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let routes = routes(&app);
+        let code = code(&routes).await;
+        let v = json(paired(&routes, &code).await).await;
+        let (token, id) = (
+            v["token"].as_str().unwrap().to_string(),
+            v["deviceId"].as_str().unwrap().to_string(),
+        );
+        let recent = || request("GET", "/api/device/library/recent", Some(&token), None);
+        assert_eq!(
+            routes.clone().oneshot(recent()).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        let grants = |on: bool| {
+            request(
+                "PUT",
+                &format!("/api/devices/{id}/grants"),
+                None,
+                Some(serde_json::json!({ "library": on })),
+            )
+        };
+        // Someone else can't open it.
+        let someone = person::Person {
+            id: "u2".into(),
+            name: String::new(),
+            email: String::new(),
+            api_key: String::new(),
+            storage_label: None,
+            admin: false,
+        };
+        let (r2, g) = (routes.clone(), grants(true));
+        let resp = person::run_as(someone, async move { r2.oneshot(g).await.unwrap() }).await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            routes.clone().oneshot(recent()).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+
+        let listed = json(routes.clone().oneshot(grants(true)).await.unwrap()).await;
+        assert_eq!(listed["grants"], serde_json::json!(["helper", LIBRARY]));
+        let resp = routes.clone().oneshot(recent()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(json(resp).await, serde_json::json!([]));
+        let caps = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "GET",
+                    "/api/device/capabilities",
+                    Some(&token),
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(
+            caps["device"]["grants"],
+            serde_json::json!(["helper", LIBRARY])
+        );
+        // Twice on is still one grant; off closes it at once.
+        let listed = json(routes.clone().oneshot(grants(true)).await.unwrap()).await;
+        assert_eq!(listed["grants"], serde_json::json!(["helper", LIBRARY]));
+        json(routes.clone().oneshot(grants(false)).await.unwrap()).await;
+        assert_eq!(
+            routes.clone().oneshot(recent()).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        // Still behind the token.
+        let anon = request("GET", "/api/device/library/recent", None, None);
+        assert_eq!(
+            routes.clone().oneshot(anon).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    /// Footage into Immich: a video the phone brought in goes to its person's Immich (a stub here) rather than the
+    /// videos folder, is known by its key where Immich keeps it, to that person only, and is never listed with the
+    /// library's own films. A SHA-1 Immich holds is answered with its asset.
+    #[cfg(all(feature = "video", feature = "immich"))]
+    #[tokio::test]
+    async fn an_imported_video_goes_to_its_persons_immich() {
+        use crate::{footage, immich_footage};
+        use std::sync::Mutex as StdMutex;
+        let tmp = tempfile::tempdir().unwrap();
+        let film = tmp.path().join("made.mp4");
+        let made = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=160x90:rate=10:duration=1")
+            .args(["-c:v", "libsvtav1", "-preset", "12"])
+            .arg(&film)
+            .status();
+        if !made.is_ok_and(|s| s.success()) {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let bytes = std::fs::read(&film).unwrap();
+        let key = tonality_video::media::key(&film).unwrap();
+
+        // The stub: an upload is filed in its library under the person's folder; the asset says where.
+        let library = tmp.path().join("immich-library");
+        let uploads: Arc<StdMutex<Vec<(String, String)>>> = Arc::default();
+        let stub = {
+            let (library, uploads, want) = (library.clone(), uploads.clone(), bytes.clone());
+            Router::new()
+                .route(
+                    "/api/assets",
+                    axum::routing::post(
+                        move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+                            let (library, uploads, want) =
+                                (library.clone(), uploads.clone(), want.clone());
+                            async move {
+                                let key = headers["x-api-key"].to_str().unwrap().to_string();
+                                assert!(body.windows(want.len()).any(|w| w == want), "the whole film");
+                                let text = String::from_utf8_lossy(&body);
+                                assert!(text.contains("2026-12-16T12:00:00.000Z"));
+                                let mut u = uploads.lock().unwrap();
+                                let status = if u.is_empty() { "created" } else { "duplicate" };
+                                u.push((key, status.into()));
+                                let dir = library.join("ann/2026");
+                                std::fs::create_dir_all(&dir).unwrap();
+                                std::fs::write(dir.join("made.mp4"), &want).unwrap();
+                                Json(serde_json::json!({ "id": "asset-1", "status": status }))
+                            }
+                        },
+                    ),
+                )
+                .route(
+                    "/api/assets/{id}",
+                    get(|axum::extract::Path(id): axum::extract::Path<String>| async move {
+                        Json(serde_json::json!({
+                            "id": id, "originalPath": "/data/library/ann/2026/made.mp4",
+                            "originalFileName": "made.mp4",
+                        }))
+                    }),
+                )
+                .route(
+                    "/api/assets/bulk-upload-check",
+                    axum::routing::post(|Json(v): Json<serde_json::Value>| async move {
+                        let results: Vec<_> = v["assets"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|a| {
+                                if a["checksum"] == "a".repeat(40) {
+                                    serde_json::json!({ "id": a["id"], "action": "reject", "reason": "duplicate", "assetId": "asset-1" })
+                                } else {
+                                    serde_json::json!({ "id": a["id"], "action": "accept" })
+                                }
+                            })
+                            .collect();
+                        Json(serde_json::json!({ "results": results }))
+                    }),
+                )
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, stub).await.unwrap() });
+
+        let videos = tmp.path().join("videos");
+        std::fs::create_dir_all(&videos).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        config.devices.videos_in_immich = true;
+        config.immich.url = url;
+        let mut internal = crate::config::Root::new("internal", &library);
+        internal.immich_prefix = Some("/data/library".into());
+        config.roots.push(internal);
+        let app = App::new(config).unwrap();
+        let s = app.signin.as_ref().unwrap();
+        let rec = serde_json::json!({
+            "userId": "ann", "name": "ann", "email": "", "isAdmin": false,
+            "apiKeySealed": s.seal_key("key-ann"), "createdAt": "",
+        });
+        app.store.put("sessions", "sa", &rec).await.unwrap();
+        let routes = Router::new()
+            .route("/api/devices/pairings", axum::routing::post(make_pairing))
+            .route(PAIR, axum::routing::post(pair))
+            .route(
+                "/api/device/footage/uploads",
+                axum::routing::post(footage::start),
+            )
+            .route(
+                "/api/device/footage/uploads/{id}",
+                get(footage::status).patch(footage::append),
+            )
+            .route(
+                "/api/device/footage/immich/check",
+                axum::routing::post(immich_footage::check),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                app.clone(),
+                crate::signin::layer,
+            ))
+            .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+            .with_state(app.clone());
+        let mut pairing = request("POST", "/api/devices/pairings", None, None);
+        pairing
+            .headers_mut()
+            .insert(header::COOKIE, "tonality_session=sa".parse().unwrap());
+        let v = json(routes.clone().oneshot(pairing).await.unwrap()).await;
+        let code = v["code"].as_str().unwrap().to_string();
+        let token = json(paired(&routes, &code).await).await["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Already in Immich, by its SHA-1: needn't be sent.
+        let v = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "POST",
+                    "/api/device/footage/immich/check",
+                    Some(&token),
+                    Some(serde_json::json!({ "sha1": ["a".repeat(40), "b".repeat(40)] })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(v["results"][0]["asset"], "asset-1");
+        assert!(v["results"][1]["asset"].is_null());
+
+        let new = serde_json::json!({
+            "take": "imported", "name": "made.mp4", "size": bytes.len(),
+            "sha256": hex::encode(Sha256::digest(&bytes)), "day": "2026-12-16",
+        });
+        let start = || {
+            request(
+                "POST",
+                "/api/device/footage/uploads",
+                Some(&token),
+                Some(new.clone()),
+            )
+        };
+        let v = json(routes.clone().oneshot(start()).await.unwrap()).await;
+        let id = v["id"].as_str().unwrap().to_string();
+        let v = json(
+            routes
+                .clone()
+                .oneshot(piece(&id, &token, 0, &bytes))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(v["done"], true);
+        assert!(v["immich"]["state"] == "sending" || v["immich"]["state"] == "sent");
+        let mut sent = serde_json::Value::Null;
+        for _ in 0..200 {
+            sent = json(
+                routes
+                    .clone()
+                    .oneshot(request(
+                        "GET",
+                        &format!("/api/device/footage/uploads/{id}"),
+                        Some(&token),
+                        None,
+                    ))
+                    .await
+                    .unwrap(),
+            )
+            .await;
+            if sent["immich"]["state"] != "sending" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(sent["immich"]["state"], "sent", "{sent}");
+        assert_eq!(sent["immich"]["asset"], "asset-1");
+        assert_eq!(sent["immich"]["key"], key.as_str());
+        assert_eq!(
+            uploads.lock().unwrap().as_slice(),
+            &[("key-ann".to_string(), "created".to_string())],
+            "sent once, with its person's key"
+        );
+        // Nothing of it is left in the videos folder.
+        let left: Vec<_> = walk(&videos).into_iter().filter(|p| p.is_file()).collect();
+        assert!(left.is_empty(), "{left:?}");
+        // Asked to send it again: nothing to send.
+        let v = json(routes.clone().oneshot(start()).await.unwrap()).await;
+        assert_eq!(v["done"], true);
+        assert_eq!(v["immich"]["state"], "sent");
+
+        // Its person finds it by its key, where Immich keeps it; another person doesn't; no listing shows it.
+        let ann = crate::person::Person {
+            id: "ann".into(),
+            name: "ann".into(),
+            email: String::new(),
+            api_key: "key-ann".into(),
+            storage_label: None,
+            admin: false,
+        };
+        let bob = crate::person::Person {
+            id: "bob".into(),
+            api_key: "key-bob".into(),
+            ..ann.clone()
+        };
+        let found = crate::person::run_as(
+            ann,
+            immich_footage::settle(&app, &key, std::time::Duration::from_secs(5)),
+        )
+        .await
+        .expect("ann's film, read where Immich keeps it");
+        assert_eq!(
+            app.video.source_path(&found),
+            library.join("ann/2026/made.mp4")
+        );
+        assert!(app.video.is_held(&found));
+        assert!(
+            crate::person::run_as(bob, immich_footage::clip(&app, &key, app.video.get(&key)))
+                .await
+                .is_none(),
+            "another person's film is not theirs to open"
+        );
+        assert!(app.video.list().is_empty());
+        assert_eq!(app.video.query(&[], "", 0, 10).total, 0);
+    }
+
+    pub(crate) fn request(
         method: &str,
         path: &str,
         token: Option<&str>,
@@ -727,14 +1616,14 @@ mod tests {
         }
     }
 
-    async fn json(resp: Response) -> serde_json::Value {
+    pub(crate) async fn json(resp: Response) -> serde_json::Value {
         let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
             .await
             .unwrap();
         serde_json::from_slice(&bytes).unwrap()
     }
 
-    async fn code(routes: &Router) -> String {
+    pub(crate) async fn code(routes: &Router) -> String {
         let resp = routes
             .clone()
             .oneshot(request("POST", "/api/devices/pairings", None, None))
@@ -752,7 +1641,7 @@ mod tests {
         v["code"].as_str().unwrap().to_string()
     }
 
-    async fn paired(routes: &Router, code: &str) -> Response {
+    pub(crate) async fn paired(routes: &Router, code: &str) -> Response {
         routes
             .clone()
             .oneshot(request(
@@ -776,6 +1665,209 @@ mod tests {
             .header(crate::footage::OFFSET, offset.to_string())
             .body(Body::from(bytes.to_vec()))
             .unwrap()
+    }
+
+    /// With an allowance, the phone's footage already here counts (its takes found by their `mosaic.json`), the
+    /// phone is told what is left, and a file that would go past it is refused before it is sent.
+    #[tokio::test]
+    async fn footage_past_its_allowance_is_refused() {
+        use crate::footage;
+        let tmp = tempfile::tempdir().unwrap();
+        let videos = tmp.path().join("videos");
+        let earlier = videos.join("2026/2026-12-01/run-20261201-090000/take-01");
+        std::fs::create_dir_all(&earlier).unwrap();
+        std::fs::write(earlier.join("mosaic.json"), "{}").unwrap();
+        // Two gigabytes, sparse: counted as the phone's, taking no room.
+        std::fs::File::create(earlier.join("mosaic.mosaic"))
+            .unwrap()
+            .set_len(2 << 30)
+            .unwrap();
+        // A film of the library's own, not a take: not counted.
+        std::fs::write(videos.join("2026/clip.mov"), vec![0u8; 1000]).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.devices.videos = Some(videos.clone());
+        config.devices.videos_reserve = 0;
+        config.devices.videos_quota = 3;
+        let app = App::new(config).unwrap();
+        let routes = Router::new()
+            .route("/api/devices/pairings", axum::routing::post(make_pairing))
+            .route(PAIR, axum::routing::post(pair))
+            .route("/api/device/capabilities", get(capabilities))
+            .route(
+                "/api/device/footage/uploads",
+                axum::routing::post(footage::start),
+            )
+            .layer(axum::middleware::from_fn_with_state(app.clone(), layer))
+            .with_state(app.clone());
+        let code = code(&routes).await;
+        let token = json(paired(&routes, &code).await).await["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let caps = json(
+            routes
+                .clone()
+                .oneshot(request(
+                    "GET",
+                    "/api/device/capabilities",
+                    Some(&token),
+                    None,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let space = &caps["footage"]["space"];
+        assert_eq!(space["quota"], 3u64 << 30);
+        assert_eq!(
+            space["used"],
+            (2u64 << 30) + 2,
+            "the take whole, and nothing else"
+        );
+        assert_eq!(space["left"], (1u64 << 30) - 2);
+
+        let upload = |size: u64| {
+            request(
+                "POST",
+                "/api/device/footage/uploads",
+                Some(&token),
+                Some(serde_json::json!({
+                    "take": "run-20261215-100000/take-01", "name": "mosaic.mosaic", "size": size,
+                    "sha256": "0".repeat(64), "day": "2026-12-15",
+                })),
+            )
+        };
+        let resp = routes.clone().oneshot(upload(2 << 30)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::INSUFFICIENT_STORAGE);
+        let why = String::from_utf8(
+            axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(why.contains("Settings → Devices"), "{why}");
+        let resp = routes.clone().oneshot(upload(1000)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED, "what fits is taken");
+        // Two started together count together: the first is still to come when the second asks.
+        let another = |name: &str| {
+            request(
+                "POST",
+                "/api/device/footage/uploads",
+                Some(&token),
+                Some(serde_json::json!({
+                    "take": "run-20261215-110000/take-01", "name": name, "size": 600u64 << 20,
+                    "sha256": "1".repeat(64), "day": "2026-12-15",
+                })),
+            )
+        };
+        let resp = routes.clone().oneshot(another("a.mosaic")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let resp = routes.clone().oneshot(another("b.mosaic")).await.unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::INSUFFICIENT_STORAGE,
+            "the first one's 600 MB still to come"
+        );
+
+        // Raised in Settings → Devices: over the configuration's, and the larger file fits; taken back, the
+        // configuration's again.
+        let settings = Router::new()
+            .route(
+                "/api/devices/footage",
+                get(footage::footage_space).put(footage::set_allowance),
+            )
+            .with_state(app.clone());
+        let set = |gb: serde_json::Value| {
+            request(
+                "PUT",
+                "/api/devices/footage",
+                None,
+                Some(serde_json::json!({ "quotaGb": gb })),
+            )
+        };
+        let v = json(settings.clone().oneshot(set(10.into())).await.unwrap()).await;
+        assert_eq!(
+            (
+                &v["quotaGb"],
+                &v["setHere"],
+                &v["configGb"],
+                &v["mayChange"]
+            ),
+            (&10.into(), &true.into(), &3.into(), &true.into())
+        );
+        assert_eq!(v["quota"], 10u64 << 30);
+        let resp = routes.clone().oneshot(upload(2 << 30)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let v = json(
+            settings
+                .clone()
+                .oneshot(set(serde_json::Value::Null))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!((&v["quotaGb"], &v["setHere"]), (&3.into(), &false.into()));
+    }
+
+    /// With sign-in, only an Immich administrator changes the allowance; anyone signed in sees it.
+    #[cfg(feature = "immich")]
+    #[tokio::test]
+    async fn only_the_administrator_sets_the_footage_allowance() {
+        use crate::footage;
+        let tmp = tempfile::tempdir().unwrap();
+        let videos = tmp.path().join("videos");
+        std::fs::create_dir_all(&videos).unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().join("state");
+        config.immich.url = "http://127.0.0.1:9".into();
+        config.devices.videos = Some(videos);
+        let app = App::new(config).unwrap();
+        let settings = Router::new()
+            .route(
+                "/api/devices/footage",
+                get(footage::footage_space).put(footage::set_allowance),
+            )
+            .with_state(app.clone());
+        let person = |admin: bool| person::Person {
+            id: "u1".into(),
+            name: String::new(),
+            email: String::new(),
+            api_key: String::new(),
+            storage_label: None,
+            admin,
+        };
+        let put = || {
+            request(
+                "PUT",
+                "/api/devices/footage",
+                None,
+                Some(serde_json::json!({ "quotaGb": 50 })),
+            )
+        };
+        let r = settings.clone();
+        let resp = person::run_as(
+            person(false),
+            async move { r.oneshot(put()).await.unwrap() },
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        let r = settings.clone();
+        let v = person::run_as(person(false), async move {
+            json(
+                r.oneshot(request("GET", "/api/devices/footage", None, None))
+                    .await
+                    .unwrap(),
+            )
+            .await
+        })
+        .await;
+        assert_eq!((&v["mayChange"], &v["quotaGb"]), (&false.into(), &0.into()));
+        let r = settings.clone();
+        let resp =
+            person::run_as(person(true), async move { r.oneshot(put()).await.unwrap() }).await;
+        assert_eq!(json(resp).await["quotaGb"], 50);
     }
 
     #[tokio::test]
@@ -825,6 +1917,11 @@ mod tests {
         )
         .await;
         assert_eq!(caps["footage"]["videos"], true);
+        assert_eq!(
+            caps["footage"]["space"]["quota"], 0,
+            "no allowance but the disk's"
+        );
+        assert!(caps["footage"]["space"]["left"].as_u64().unwrap() > 0);
 
         let file: Vec<u8> = (0..100_000u32).map(|i| (i * 7 % 251) as u8).collect();
         let sha = hex::encode(Sha256::digest(&file));
@@ -1177,6 +2274,7 @@ mod tests {
             email: String::new(),
             api_key: String::new(),
             storage_label: None,
+            admin: false,
         };
         let routes2 = routes.clone();
         let path = format!("/api/devices/{id}");

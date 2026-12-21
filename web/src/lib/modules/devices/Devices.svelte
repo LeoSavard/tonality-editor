@@ -5,6 +5,8 @@ and a way to remove it, and Connect a phone, which shows a pairing code as a QR 
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
+	import FootageSpace from './FootageSpace.svelte';
+	import FootageInImmich from './FootageInImmich.svelte';
 
 	/** Mirrors `tonality_api::devices::Listed`. */
 	type Device = { id: string; name: string; pairedAt: string; lastUsed: string | null; grants: string[] };
@@ -59,6 +61,18 @@ and a way to remove it, and Connect a phone, which shows a pairing code as a QR 
 		await load();
 	}
 
+	/** Library mode: whether the device may browse and edit this server's photos and films, as here. */
+	async function allowLibrary(d: Device, on: boolean) {
+		error = '';
+		const r = await fetch(`/api/devices/${encodeURIComponent(d.id)}/grants`, {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ library: on })
+		}).catch(() => null);
+		if (!r?.ok) error = `Couldn't change what ${d.name} may open.`;
+		await load();
+	}
+
 	function ago(stamp: string): string {
 		const s = (Date.now() - Date.parse(stamp)) / 1000;
 		if (!Number.isFinite(s)) return '';
@@ -77,18 +91,25 @@ and a way to remove it, and Connect a phone, which shows a pairing code as a QR 
 <section class="mt-8" aria-labelledby="devices-heading">
 	<h2 id="devices-heading" class="text-sm font-medium">Devices</h2>
 	<p class="mt-1 text-sm text-fg-2">
-		Tonalité for iPhone can hand this server the work a phone does poorly: masks from the models, and full-size exports. A photo stays in the
-		phone's library; the phone sends a copy for that work, and nothing is written into this server's folders.
+		Your iPhone can ask this server for masks and full-size exports, and open its library.
 	</p>
+	<FootageSpace class="mt-2" editable />
+	<FootageInImmich class="mt-3" />
 	{#if devices?.length}
 		<ul class="mt-3 grid gap-2" aria-label="Paired devices">
 			{#each devices as d (d.id)}
-				<li class="flex items-center justify-between gap-3 rounded-card border border-line bg-raised p-3 text-sm">
-					<span class="min-w-0">
-						<span class="block truncate font-medium">{d.name}</span>
-						<span class="mt-0.5 block text-xs text-fg-2">Paired {ago(d.pairedAt)} · {d.lastUsed ? `last used ${ago(d.lastUsed)}` : 'not used yet'}</span>
-					</span>
-					<Button onclick={() => remove(d)} aria-label="Remove {d.name}">Remove</Button>
+				<li class="rounded-card border border-line bg-raised p-3 text-sm">
+					<div class="flex items-center justify-between gap-3">
+						<span class="min-w-0">
+							<span class="block truncate font-medium">{d.name}</span>
+							<span class="mt-0.5 block text-xs text-fg-2">Paired {ago(d.pairedAt)} · {d.lastUsed ? `last used ${ago(d.lastUsed)}` : 'not used yet'}</span>
+						</span>
+						<Button onclick={() => remove(d)} aria-label="Remove {d.name}">Remove</Button>
+					</div>
+					<label class="mt-2 flex min-h-control items-center gap-2 text-sm">
+						<input type="checkbox" checked={d.grants.includes('library')} onchange={(e) => allowLibrary(d, e.currentTarget.checked)} />
+						Can open this server's photos and films
+					</label>
 				</li>
 			{/each}
 		</ul>

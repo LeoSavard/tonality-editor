@@ -9,9 +9,12 @@ The photos: those opened lately, and the folders Tonalité is configured for. Ho
 	import OpenLink from '$lib/modules/immich/OpenLink.svelte';
 	import Intake from '$lib/modules/intake/Intake.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
+	import { keepList } from '$lib/editor/photo-list';
 
 	/** Set: this is the Photos page, under a Home of its own, and this is the way back to it. */
 	let { back }: { back?: string } = $props();
+	/** This page, where the editor's way back returns. */
+	const here = $derived(back ? '/photos' : '/');
 
 	type Recent = { assetKey: string; fileName: string; openedAt: string };
 	let recent = $state<Recent[] | null>(null);
@@ -23,12 +26,23 @@ The photos: those opened lately, and the folders Tonalité is configured for. Ho
 	/** Bumped per photo a batch changed, so its thumbnail is fetched again. */
 	let thumbVersion = $state<Record<string, number>>({});
 	function toggleSelect(e: MouseEvent, key: string) {
-		if (!selecting) return;
+		// Opened: the recent photos as shown are its previous and next (Recent reorders itself as each is opened).
+		if (!selecting) return keepList({ items: (recent ?? []).map((r) => ({ key: r.assetKey, name: r.fileName })) });
 		e.preventDefault();
 		selected = selected.includes(key) ? selected.filter((k) => k !== key) : [...selected, key];
 	}
 	function stopSelecting() {
 		(selecting = false), (selected = []);
+	}
+	/** The chosen photos taken off Recent (the files and their edits stay). */
+	async function removeFromRecent() {
+		try {
+			const r = await api('/api/recent/remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: selected }) });
+			recent = await r.json();
+			stopSelecting();
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
 	}
 
 	$effect(() => {
@@ -56,8 +70,8 @@ The photos: those opened lately, and the folders Tonalité is configured for. Ho
 			<a href="/settings" class="inline-flex min-h-control items-center rounded-control px-3 text-sm text-fg-2 hover:bg-panel">Settings</a>
 		</nav>
 	</header>
-	<p class="mt-2 text-sm text-fg-2">
-		Develop your photos: open one from a folder and edit it. The edit is kept in an XMP sidecar beside the photo; the photo itself is never changed.
+	<p class="mt-2 max-w-prose text-sm text-fg-2">
+		Open a photo from a folder to edit it.
 		<Info term="xmp-sidecar" label="an XMP sidecar" />
 	</p>
 	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
@@ -66,7 +80,7 @@ The photos: those opened lately, and the folders Tonalité is configured for. Ho
 
 	{#if recent && !recent.length}
 		<!-- A first visit: nothing opened yet, so the folders are the way in. -->
-		<FolderBrowser />
+		<FolderBrowser {here} />
 	{/if}
 	{#if recent?.length}
 		<div class="mt-8 mb-3 flex items-center gap-2">
@@ -76,7 +90,7 @@ The photos: those opened lately, and the folders Tonalité is configured for. Ho
 		<ul class="grid grid-cols-2 gap-3 sm:grid-cols-4">
 			{#each recent as r (r.assetKey)}
 				<li>
-					<a href="/edit/{r.assetKey}" class="relative block overflow-hidden rounded bg-panel hover:bg-raised {selected.includes(r.assetKey) ? 'ring-2 ring-fg' : ''}" onclick={(e) => toggleSelect(e, r.assetKey)}>
+					<a href="/edit/{r.assetKey}{back ? `?back=${encodeURIComponent(here)}` : ''}" class="relative block overflow-hidden rounded bg-panel hover:bg-raised {selected.includes(r.assetKey) ? 'ring-2 ring-fg' : ''}" onclick={(e) => toggleSelect(e, r.assetKey)}>
 						{#if selecting}
 							<span class="absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full text-xs {selected.includes(r.assetKey) ? 'bg-fg text-ground' : 'bg-ground text-transparent ring-1 ring-fg-2'}" aria-hidden="true">✓</span>
 							<span class="sr-only">{selected.includes(r.assetKey) ? 'Selected:' : 'Not selected:'}</span>
@@ -89,7 +103,7 @@ The photos: those opened lately, and the folders Tonalité is configured for. Ho
 		</ul>
 	{/if}
 	{#if selecting && selected.length}
-		<SelectionBar keys={selected} {names} onclear={stopSelecting} ondone={(changed) => (thumbVersion = { ...thumbVersion, ...Object.fromEntries(changed.map((k) => [k, Date.now()])) })} />
+		<SelectionBar keys={selected} {names} onclear={stopSelecting} onremove={removeFromRecent} ondone={(changed) => (thumbVersion = { ...thumbVersion, ...Object.fromEntries(changed.map((k) => [k, Date.now()])) })} />
 	{/if}
-	{#if !recent || recent.length}<FolderBrowser />{/if}
+	{#if !recent || recent.length}<FolderBrowser {here} />{/if}
 </main>

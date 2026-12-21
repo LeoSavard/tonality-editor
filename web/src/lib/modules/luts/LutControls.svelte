@@ -67,12 +67,13 @@ and the space it was built in, which the file itself doesn't say. -->
 </div>
 {#if error}<p class="text-xs text-warning">{error}</p>{/if}
 {#if edit.lut}
-	{#if isMissing(edit.lut.id)}<p class="text-xs text-warning">This server doesn’t have “{edit.lut.name}”: the photo isn’t shown until it is uploaded again, or the edit goes on without it.</p>{/if}
+	{#if isMissing(edit.lut.id)}<p class="text-xs text-warning">“{edit.lut.name}” isn’t on this server: upload it, or edit without it.</p>{/if}
 	<Slider id="lut-amount" term="lut" label="Amount" value={edit.lut.amount} min={0} max={100} defaultValue={100} format={(v) => `${decimals(v)} %`} onchange={(v) => onchange((e) => { if (e.lut) e.lut.amount = v; })} {oncommit} />
 	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Built for">
 		{#each SPACES as s (s.id)}
 			<button type="button" role="radio" aria-checked={space.id === s.id} class={choice(space.id === s.id)} onclick={() => { onchange((e) => { if (e.lut) e.lut.space = s.id; }); oncommit(); }}>{s.label}</button>
 		{/each}
 	</div>
-	<Help>{space.note} A LUT applies after everything else, to the picture as displayed; pick the space it was built in, which the file doesn’t say.</Help>
+	<Help>Pick the space the LUT was built in; the file doesn’t say.</Help>
+	<Help>{space.note}</Help>
 {/if}

@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+# What the phone's side changed that the server's side should know (docs/PEER.md): read from its repository, not
+# relayed between sessions. Shows only what is new since the last `--mark`, and only the files the two sides share.
+#
+#   dev/peer              what is new: the notes written for the server in full, the phone's video, parity and merge notes by name
+#   dev/peer --mark       it has been read: the next run starts from here
+#   dev/peer --contract   copies the phone's examples (its contract/phone/) into contract/phone/ here, for the
+#                         server's contract tests; says what changed
+#   dev/peer --all        everything watched, as it stands (a first read)
+#
+# TONALITY_PEER_REF picks the phone's branch (default: the one its docs/PEER.md names as its working branch).
+# It keeps a mirror of its own under ~/.cache/tonality-peer and never touches a checkout.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+peer_name="tonalite-ios"
+peer_url="${TONALITY_PEER_URL:-https://github.com/LeoSavard/tonalite-ios.git}"
+# In full: what is written for this side, and the decisions both hold.
+read_in_full=(docs/PEER.md)
+# By name and size of change only: look closer when one matters to the work at hand.
+read_by_name=(docs/VIDEO-EDITOR.md docs/PARITY.md docs/MERGES.md contract)
+
+cache="$HOME/.cache/tonality-peer"
+mirror="$cache/$peer_name.git"
+marker="$cache/$peer_name.read"
+mkdir -p "$cache"
+
+if [[ ! -d "$mirror" ]]; then
+  git clone --quiet --bare --filter=blob:none "$peer_url" "$mirror"
+  git -C "$mirror" config remote.origin.fetch '+refs/heads/*:refs/heads/*'
+fi
+git -C "$mirror" fetch --quiet --prune origin || echo "peer: could not fetch; showing what was fetched last" >&2
+
+# The phone's branch: the one its docs/PEER.md names ("Working branch: `name`"), read from whichever branch changed
+# that file last; before it has one, the branch committed to last.
+pick() {
+  local best="" newest=0 b t named
+  while IFS= read -r b; do
+    t="$(git -C "$mirror" log -1 --format=%ct "$b" -- docs/PEER.md 2>/dev/null || true)"
+    if [[ -n "$t" && "$t" -gt "$newest" ]]; then newest="$t"; best="$b"; fi
+  done < <(git -C "$mirror" for-each-ref --sort=-committerdate --format='%(refname:short)' refs/heads)
+  if [[ -n "$best" ]]; then
+    named="$(git -C "$mirror" show "$best:docs/PEER.md" | sed -n 's/^Working branch: *`\{0,1\}\([^` ]*\).*/\1/p' | head -1)"
+    if [[ -n "$named" ]] && git -C "$mirror" rev-parse --verify --quiet "refs/heads/$named" >/dev/null; then echo "$named"; else echo "$best"; fi
+  else
+    git -C "$mirror" for-each-ref --sort=-committerdate --count=1 --format='%(refname:short)' refs/heads
+  fi
+}
+ref="${TONALITY_PEER_REF:-$(pick)}"
+head="$(git -C "$mirror" rev-parse "$ref")"
+since="$(cat "$marker" 2>/dev/null || true)"
+if [[ -n "$since" ]] && ! git -C "$mirror" cat-file -e "$since^{commit}" 2>/dev/null; then since=""; fi
+
+case "${1:-}" in
+  --mark)
+    echo "$head" > "$marker"
+    echo "peer: $peer_name $ref read up to ${head:0:7}"
+    exit 0 ;;
+  --contract)
+    rm -rf contract/phone.new
+    mkdir -p contract/phone.new
+    if git -C "$mirror" cat-file -e "$ref:contract/phone" 2>/dev/null; then
+      git -C "$mirror" archive "$ref" contract/phone | tar -x -C contract/phone.new --strip-components=2
+    fi
+    echo "$peer_name $ref ${head:0:7}" > contract/phone.new/SOURCE
+    if [[ -d contract/phone ]] && diff -rq -x SOURCE contract/phone contract/phone.new >/dev/null; then
+      rm -rf contract/phone.new
+      echo "peer: the phone's examples are unchanged"
+    else
+      [[ -d contract/phone ]] && diff -rq -x SOURCE contract/phone contract/phone.new || true
+      rm -rf contract/phone
+      mv contract/phone.new contract/phone
+      echo "peer: the phone's examples copied from $ref ${head:0:7}; run the contract tests (cargo test -p tonality-api contract)"
+    fi
+    exit 0 ;;
+  --all) since="" ; all=1 ;;
+  "") all=0 ;;
+  *) echo "usage: dev/peer [--mark | --contract | --all]" >&2; exit 2 ;;
+esac
+
+echo "peer: $peer_name, branch $ref at ${head:0:7}$([[ -n "$since" ]] && echo ", since ${since:0:7}")"
+if [[ "$since" == "$head" ]]; then echo "Nothing new."; exit 0; fi
+
+if [[ -z "$since" && "$all" == 0 ]]; then
+  # Never read here: the notes for this side in full, the rest by name.
+  echo "Not read here before. The notes for the server, as they stand (dev/peer --all for everything watched):"
+  git -C "$mirror" show "$ref:docs/PEER.md" 2>/dev/null || echo "(the phone has no docs/PEER.md yet)"
+  exit 0
+fi
+
+if [[ "$all" == 1 ]]; then
+  for f in "${read_in_full[@]}"; do
+    echo; echo "== $f"
+    git -C "$mirror" show "$ref:$f" 2>/dev/null || echo "(not there)"
+  done
+  echo; echo "== also watched"
+  git -C "$mirror" ls-tree -r --name-only "$ref" -- "${read_by_name[@]}"
+  exit 0
+fi
+
+new=0
+for f in "${read_in_full[@]}"; do
+  # Only the lines added or changed, without the diff's own headers.
+  added="$(git -C "$mirror" diff --unified=0 "$since" "$head" -- "$f" | grep -E '^\+' | grep -v -E '^\+\+\+' | sed 's/^+//' || true)"
+  if [[ -n "$added" ]]; then
+    new=1
+    echo; echo "== $f, new or changed lines"
+    echo "$added"
+  fi
+done
+stat="$(git -C "$mirror" diff --stat "$since" "$head" -- "${read_by_name[@]}")"
+if [[ -n "$stat" ]]; then
+  new=1
+  echo; echo "== changed, by name (git -C $mirror diff ${since:0:7} ${head:0:7} -- <path> to read one)"
+  echo "$stat"
+fi
+[[ "$new" == 1 ]] || echo "Nothing new in what the two sides share."
+echo; echo "dev/peer --mark once read."

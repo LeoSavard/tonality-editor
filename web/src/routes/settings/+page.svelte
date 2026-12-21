@@ -3,6 +3,7 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 Settings: one choice of output space drives the viewport, the loupe and the export default, so what you
 judge on screen is what the exported file holds. -->
 <script lang="ts">
+	import { logging, session, setLogging } from '$lib/debuglog';
 	import Info from '$lib/ui/kit/Info.svelte';
 	import { onMount } from 'svelte';
 	import { DEFAULTS, saveSettings, settings, SPACE_LABELS } from '$lib/settings';
@@ -13,7 +14,11 @@ judge on screen is what the exported file holds. -->
 	import Devices from '$lib/modules/devices/Devices.svelte';
 
 	/** Which modules this server has: a module's settings show only with it. */
+	/** Whether this browser records the diagnostic log. */
+	let recording = $state(logging());
 	let capabilities = $state<ModuleCapabilities | null>(null);
+	/** Which build the server is: its version and commit. */
+	const build = $derived((capabilities as { build?: { version: string; revision: string } } | null)?.build);
 
 	let current = $state<Settings>({ ...DEFAULTS });
 	let status = $state<'loading' | 'idle' | 'saving' | 'saved' | 'failed'>('loading');
@@ -59,8 +64,7 @@ judge on screen is what the exported file holds. -->
 	<section class="mt-6">
 		<h2 class="flex items-center gap-1 text-sm font-medium">Output space <Info term="colour-space" label="sRGB and Display P3" /></h2>
 		<p class="mt-1 text-sm text-fg-2">
-			The viewport, the loupe and new exports all use this. Editing in the space you export to means the colours you see are the colours you get —
-			pick a wider space and the screen can show reds the file can't hold.
+			Used by the viewport, the loupe and new exports.
 		</p>
 		<div class="mt-3 grid gap-2">
 			{#each SPACES as space (space.value)}
@@ -83,8 +87,7 @@ judge on screen is what the exported file holds. -->
 	<section class="mt-8">
 		<h2 class="text-sm font-medium">Clipping warnings</h2>
 		<p class="mt-1 text-sm text-fg-2">
-			Mark the pixels that have no detail left in the output space — red where they reach white, blue where they reach black. You can still toggle
-			them per photo from the histogram.
+			Red marks lost highlights, blue lost shadows. Toggle them per photo on the histogram.
 		</p>
 		<div class="mt-3 grid gap-2">
 			{#each [['clipHighlights', 'Start with highlight warnings on'], ['clipShadows', 'Start with shadow warnings on']] as [key, label] (key)}
@@ -104,11 +107,10 @@ judge on screen is what the exported file holds. -->
 	<section class="mt-8">
 		<h2 class="text-sm font-medium">Hand</h2>
 		<p class="mt-1 text-sm text-fg-2">
-			On a phone, a strip 40 px wide beside the tools always scrolls them, so a swipe there never moves the curve, a colour wheel or a slider.
-			It goes on the side of the thumb that scrolls.
+			Puts the tools, and the strip that scrolls them, on your thumb's side.
 		</p>
 		<div class="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Hand">
-			{#each [['right', 'Right-handed', 'Strip on the right'], ['left', 'Left-handed', 'Strip on the left']] as [value, label, blurb] (value)}
+			{#each [['left', 'Left-handed', 'Tools on the left'], ['right', 'Right-handed', 'Tools on the right']] as [value, label, blurb] (value)}
 				{@const on = current.handedness === value}
 				<button type="button" role="radio" aria-checked={on} class="rounded p-3 text-left {on ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => update({ handedness: value as Settings['handedness'] })}>
 					<span class="block text-sm font-medium">{label}</span>
@@ -124,4 +126,31 @@ judge on screen is what the exported file holds. -->
 	{#if capabilities && hasModule(capabilities, 'masks')}<ModelsSettings />{/if}
 	{#if capabilities && hasModule(capabilities, 'immich')}<Account />{/if}
 	{#if capabilities?.modules?.includes('devices')}<Devices />{/if}
+	<!-- For a fault that shows only on this device: what the page does is recorded and sent to this server, where
+	whoever runs it reads it (docs/ARCHITECTURE.md, "The diagnostic log"). -->
+	<section class="mt-8">
+		<label class="flex min-h-control items-center justify-between gap-3 text-sm">
+			<span>
+				<span class="block font-medium">Record a diagnostic log</span>
+				<span class="mt-0.5 block text-fg-2">Sends what you touch and what the pages do to this server, to find a fault. No photos. Stays on, in this browser, until you turn it off.</span>
+			</span>
+			<input
+				type="checkbox"
+				class="size-6 shrink-0 accent-fg"
+				checked={recording}
+				data-testid="settings.log"
+				onchange={(e) => {
+					setLogging(e.currentTarget.checked);
+					recording = logging();
+				}}
+			/>
+		</label>
+		{#if recording}<p class="mt-1 text-xs text-muted tabular-nums" data-testid="settings.log.session">Session {session()}</p>{/if}
+	</section>
+	<!-- Which build runs, to tell whether something seen is already fixed or new to it (the owner, 2026-12-19). -->
+	{#if build}
+		<p class="mt-10 text-xs text-muted tabular-nums" data-testid="build">
+			Tonalité {build.version}{build.revision !== 'unknown' ? ` · build ${build.revision}` : ''}
+		</p>
+	{/if}
 </main>

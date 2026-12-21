@@ -7,6 +7,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
 	import { destinations, importPhoto, loadFolder, type Destination, type Folder, type FolderItem } from './intake';
+	import { keepList } from '$lib/editor/photo-list';
 
 	let folder = $state<Folder | null>(null);
 	onMount(async () => (folder = await loadFolder()));
@@ -158,8 +159,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 				<p id="full-title" class="font-medium">{folder.name ?? 'The editing folder'} is full — {folder.items?.length ?? 0} of {folder.limit}.</p>
 				{#if folder.nextOut}
 					<p class="mt-1 text-fg-2">
-						Importing another photo will remove <span class="font-mono">{folder.nextOut}</span>, the oldest one you have already exported. The
-						exported file is unaffected; what goes is the original in this folder, and its edits with it.
+						Importing removes <span class="font-mono">{folder.nextOut}</span>, the oldest exported, with its edits; the export stays.
 					</p>
 					<div class="mt-2 flex flex-wrap gap-2">
 						<button type="button" class="h-9 rounded bg-raised px-3" onclick={proceedAnyway}>Remove it and import</button>
@@ -167,8 +167,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 					</div>
 				{:else}
 					<p class="mt-1 text-fg-2">
-						Nothing in it has been exported yet, so there is no photo Tonalité is willing to remove for you — each one is the only copy of its
-						own work. Export what you want to keep, or remove one below.
+						Nothing in it is exported yet. Export or remove a photo below first.
 					</p>
 					<div class="mt-2">
 						<button type="button" class="h-9 rounded px-3 text-fg-2 underline underline-offset-4" onclick={() => (blocked = false)}>Close</button>
@@ -196,7 +195,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 					     a duplicate key throws, taking the whole section — the import button with it. -->
 					{#each folder.items as f (f.at)}
 						<li class="w-40 shrink-0 overflow-hidden rounded bg-panel sm:w-[calc((100%-2.25rem)/4)]">
-							<a href="/edit/{f.assetKey}" class="block hover:bg-raised">
+							<a href="/edit/{f.assetKey}" class="block hover:bg-raised" onclick={() => keepList({ items: (folder?.items ?? []).map((x) => ({ key: x.assetKey, name: x.fileName })) })}>
 								<img src="/api/assets/{f.assetKey}/thumb" alt="" class="aspect-[3/2] w-full bg-raised object-cover" loading="lazy" />
 								<span class="block truncate p-2 text-sm">{f.fileName}</span>
 							</a>
@@ -220,8 +219,7 @@ Renders nothing where there is neither a library nor an editing folder. -->
 				</ul>
 				{#if moreInfo}
 					<p class="mt-2 text-xs text-fg-2">
-						Removing takes two taps and deletes the original and its edits from this folder. Anything you have exported is already elsewhere and
-						is not touched.
+						Removing deletes the original and its edits here; your exports aren't touched.
 					</p>
 				{/if}
 			{:else}

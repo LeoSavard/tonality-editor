@@ -15,6 +15,9 @@ ADD --checksum=sha256:bbea5b0b3ee389849cffa7ddae89de064a90abd2b055fc5aa99aac68db
 
 # The export, on the CPU: PyTorch only traces the network here.
 FROM python:3.12-slim AS export
+# PyTorch's plain CPU kernels: its AVX2 ones die with an illegal instruction on a CPU without AVX2 (an Ivy Bridge Xeon,
+# 2026-12-19). The export only traces the graph, so it gives the same ONNX either way.
+ENV ATEN_CPU_CAPABILITY=default
 RUN pip install --no-cache-dir --root-user-action=ignore --index-url https://download.pytorch.org/whl/cpu \
       torch==2.7.1 torchvision==0.22.1 \
  && pip install --no-cache-dir --root-user-action=ignore \

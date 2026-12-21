@@ -27,6 +27,12 @@ use crate::App;
 /// The takes being developed now, by folder: a second develop of one waits for the first by being refused.
 static DEVELOPING: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
 
+/// Whether the take in `dir` is being developed now (a timeline's export waits for it).
+#[cfg(feature = "video-editor")]
+pub(crate) fn developing(dir: &FsPath) -> bool {
+    DEVELOPING.lock().unwrap().contains(dir)
+}
+
 /// A develop's size, and the film it writes.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -137,6 +143,14 @@ pub async fn list(State(app): State<Arc<App>>) -> Response {
                 json!({ "file": p.file_name().map(|n| n.to_string_lossy()), "key": key })
             })
             .collect();
+        // Its films kept in the person's Immich, by the names they would have in the take.
+        #[cfg(feature = "immich")]
+        for f in crate::immich_footage::take_films(&app, &take.path).await {
+            if !take.films.iter().any(|v| v["file"] == f.file.as_str()) {
+                take.films
+                    .push(json!({ "file": f.file, "key": f.key, "inImmich": true }));
+            }
+        }
         takes.push(take);
     }
     takes.reverse();
@@ -228,6 +242,32 @@ pub(crate) fn start(
     let (app2, job2, file2) = (app.clone(), job.clone(), file.clone());
     crate::person::spawn(async move {
         let outcome = async {
+            // Footage into Immich: the film is written outside the take, then sent to the person's Immich. A film
+            // the take holds already (developed before) is the answer still, unless asked again.
+            #[cfg(feature = "immich")]
+            let kept_here = !force && dir.join(&file2).is_file();
+            #[cfg(feature = "immich")]
+            let to_immich = match crate::immich_footage::target(&app2).await {
+                Some(target) if !kept_here => {
+                    let videos = videos(&app2).map(FsPath::to_path_buf);
+                    let take = videos
+                        .as_deref()
+                        .and_then(|v| dir.strip_prefix(v).ok())
+                        .map(|t| t.to_string_lossy().into_owned());
+                    match (videos, take) {
+                        (Some(videos), Some(take)) => Some((target, videos, take)),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            #[cfg(feature = "immich")]
+            if let Some(((immich, person), videos, take)) = to_immich {
+                return to_immich_film(
+                    &app2, &job2, &dir, &file2, &download, force, body.clone(), immich, person, videos, take,
+                )
+                .await;
+            }
             let resp = app2
                 .http
                 .post(app2.worker("/v1/video/develop"))
@@ -241,7 +281,7 @@ pub(crate) fn start(
             // The film is a clip now: read it, so its key opens it in the editor.
             let film = dir.join(&file2);
             let key = tokio::task::spawn_blocking(move || tonality_video::media::key(&film)).await??;
-            super::scan(&app2).await?;
+            super::clips_of(&app2, vec![dir.join(&file2)]).await;
             job2.push(
                 "done",
                 json!({
@@ -265,6 +305,93 @@ pub(crate) fn start(
         job_id: job.id.clone(),
         file,
     })
+}
+
+/// A take's develop where footage goes into Immich: written in the videos folder's `.incoming` (out of the take,
+/// where Immich's own scan of the folder would take it too), sent to the person's Immich under the take's name, and
+/// recorded with the take, so its motion is found. A film of the take already in their Immich is the answer unless
+/// asked again (`force`).
+#[cfg(feature = "immich")]
+#[allow(clippy::too_many_arguments)]
+async fn to_immich_film(
+    app: &Arc<App>,
+    job: &crate::export::Job,
+    dir: &FsPath,
+    file: &str,
+    download: &str,
+    force: bool,
+    mut body: serde_json::Value,
+    immich: crate::immich::Immich,
+    person: crate::person::Person,
+    videos: PathBuf,
+    take: String,
+) -> anyhow::Result<()> {
+    use crate::immich_footage as footage;
+    if !force
+        && let Some(f) = footage::take_films(app, &take)
+            .await
+            .into_iter()
+            .find(|f| f.file == file)
+    {
+        footage::settle(app, &f.key, std::time::Duration::from_secs(5)).await;
+        job.push(
+            "done",
+            json!({ "file": file, "key": f.key, "asset": f.asset, "inImmich": true, "download": download }),
+        );
+        return Ok(());
+    }
+    let staging = videos.join(".incoming").join(format!("develop-{}", job.id));
+    std::fs::create_dir_all(&staging)?;
+    let staged = staging.join(file);
+    body["out"] = json!(staged);
+    body["force"] = json!(true);
+    let sent = async {
+        let resp = app
+            .http
+            .post(app.worker("/v1/video/develop"))
+            .json(&body)
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            anyhow::bail!("{}", resp.text().await.unwrap_or_default());
+        }
+        let done = crate::export::relay_progress(resp, job).await?;
+        job.push("progress", json!({ "stage": "immich", "overall": 0.99 }));
+        // When it was recorded: the mosaic's time, where Immich finds none in the film.
+        let mosaic = dir.join("mosaic.json");
+        let captured = std::fs::metadata(&mosaic)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| tonality_xmp::rfc3339(d.as_secs() as i64))
+            .unwrap_or_else(tonality_xmp::utc_now);
+        let name = footage::name_for_take(&take, file);
+        let (key, asset, _) = footage::send(
+            app,
+            &immich,
+            &person,
+            &staged,
+            &name,
+            &captured,
+            Some((&take, file)),
+        )
+        .await?;
+        anyhow::Ok((done, key, asset))
+    }
+    .await;
+    // The film is the person's Immich's now (or failed): nothing of it is kept here.
+    let _ = std::fs::remove_dir_all(&staging);
+    let (done, key, asset) = sent?;
+    // Read where Immich files it, so its key opens it at once; a while at most; else when first asked for.
+    footage::settle(app, &key, std::time::Duration::from_secs(120)).await;
+    job.push(
+        "done",
+        json!({
+            "file": file, "bytes": done["bytes"], "width": done["width"], "height": done["height"],
+            "download": download, "key": key, "asset": asset, "inImmich": true,
+        }),
+    );
+    Ok(())
 }
 
 #[cfg(test)]

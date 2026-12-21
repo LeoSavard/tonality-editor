@@ -20,7 +20,7 @@ detail-layer	full	core	detail-layer-smoke.mjs	$BASE $LIB/2026/10.October/2026-10
 detail	full	core	detail-smoke.mjs	$BASE $(key $LIB/2026/10.October/2026-10-27/cm_5639.NEF) $OUT/detail.png
 export	full	core	export-smoke.mjs	$BASE $(key $LIB/2026/10.October/2026-10-27/cm_5639.NEF) $OUT
 tools	full	core	tools-smoke.mjs	$BASE $(key $LIB/2026/10.October/2026-10-27/cm_5639.NEF) $OUT
-folders	full	core	folders-smoke.mjs	$BASE library 2026/10.October/2026-10-27 cm_5639.NEF
+folders	full	core	folders-smoke.mjs	$BASE library smoke/folders cm_5639.NEF
 gpu-recovery	full	core	gpu-recovery-smoke.mjs	$BASE/edit/$(key $LIB/2026/10.October/2026-10-27/cm_5639.NEF)
 gradient	full	core	gradient-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
 highlight-recovery	full	core	highlight-recovery-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF $OUT
@@ -46,7 +46,7 @@ mask-edges	full	masks	mask-edges-smoke.mjs	$BASE $LIB/smoke/masks/IMG_1768.CR2
 peaking	full	masks	peaking-smoke.mjs	$BASE $LIB/smoke/masks/IMG_1768.CR2
 masks-on-request	full	masks	masks-on-request.mjs	$BASE $LIB/2017/08.August/2017-08-26/xtrans-blown.dng $OUT
 depth-edges	full	depth	depth-edges.mjs	$BASE $LIB/smoke/depth/IMG_1768.CR2 $OUT
-devices	full	devices	devices-smoke.mjs	$BASE
+devices	full	devices	devices-smoke.mjs	$BASE $LIB/smoke/masks/IMG_1768.CR2
 film-standards	standards	film	film-smoke.mjs	$BASE $LIB/smoke/film/IMG_1768.CR2 standards
 core-editor	core	core	editor-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
 core-incomplete	core	core	incomplete-smoke.mjs	$BASE $LIB/smoke/incomplete/cm_5639.NEF
@@ -63,7 +63,18 @@ tone-audit	full	core	tone-audit.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_563
 preview-check	none	core	preview-check.mjs	$LIB/crawl/2026/raw/cm_5639.NEF $LIB/crawl/2026/raw/_D5N3075.NEF $LIB/crawl/2026/raw/DSC01899.ARW $LIB/crawl/2026/raw/DSCF5152.RAF $LIB/crawl/2026/raw/interop.dng $LIB/2018/06.June/2018-06-25/d5test_3085.RAF $LIB/2019/03.March/2019-03-12/IMG_1768.CR2 $LIB/2017/08.August/2017-08-26/xtrans-blown.dng
 video	video	video	video-smoke.mjs	$BASE take-hlg
 video-device	video	video	video-device-smoke.mjs	$BASE 2026-12-14 take-01
+video-pending	video	video-editor	video-pending-smoke.mjs	$BASE 2026-12-14 take-02
 video-develop	video	video	video-develop-smoke.mjs	$BASE 2026-12-14 take-02
 video-timeline	video	video-editor	video-timeline-smoke.mjs	$BASE take-hlg.mov street-sdr.mp4
 video-steady	video	video-steady	video-steady-smoke.mjs	$BASE shaken.mp4 2026-12-14 take-01
 video-formats	video	video-formats	video-formats-smoke.mjs	$BASE take-hlg 2026-12-14 take-02
+push	video	devices	push-smoke.mjs	$BASE $DATA $LIB/2026/10.October/2026-10-27/cm_5639.NEF $LIB/2019/03.March/2019-03-12/IMG_1768.CR2 $OUT
+# Regressions (docs/REGRESSIONS.md; also the `regressions` stage, nightly): the golden renders against the owner's
+# blessed baselines (testdata/cache/golden, never committed), on the GPU and on the software renderer; the JSON the
+# phone reads against web/scripts/api-contract.json; the pages' fixed bugs.
+golden	video	core	golden.mjs	$BASE $LIB/golden $OUT --baselines /src/testdata/cache/golden
+golden-software	software	core	golden.mjs	$BASE $LIB/golden $OUT --baselines /src/testdata/cache/golden --photos
+api-contract	video	devices	api-contract.mjs	$BASE $LIB/golden/IMG_3129.dng
+regressions	video	core	regressions-smoke.mjs	$BASE $LIB/golden/IMG_3058.dng $LIB/golden/IMG_3129.dng $DATA/sent $OUT
+video-immich	videoimmich	video	video-immich-smoke.mjs	$BASE $STUB $DATA 2026-12-14 take-02
+crawl-found	full	core	crawl-found-smoke.mjs	$BASE $LIB/crawl/2026/phone/DSC_0094.JPG library smoke/crawl-found

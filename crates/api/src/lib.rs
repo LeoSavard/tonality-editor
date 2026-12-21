@@ -4,11 +4,27 @@
 //! loopback, or put it behind something that authenticates (docs/INSTALL.md). The worker does the decoding
 //! and rendering and is reached over HTTP on the same host.
 
+pub mod client_log;
 pub mod config;
+// The contract with the phone (docs/PEER.md): its examples read, this server's written (contract/).
+#[cfg(all(
+    test,
+    feature = "devices",
+    feature = "video-editor",
+    feature = "intake",
+    feature = "masks"
+))]
+mod contract;
 #[cfg(feature = "copies")]
 mod copies;
 #[cfg(feature = "devices")]
+pub(crate) mod device_assets;
+#[cfg(feature = "devices")]
 pub mod devices;
+#[cfg(feature = "devices")]
+pub mod edit_info;
+#[cfg(feature = "video-editor")]
+pub mod events;
 pub mod export;
 mod folders;
 #[cfg(feature = "devices")]
@@ -17,20 +33,28 @@ pub(crate) mod hooks;
 #[cfg(feature = "immich")]
 pub mod immich;
 #[cfg(feature = "immich")]
+pub(crate) mod immich_copies;
+#[cfg(all(feature = "devices", feature = "immich", feature = "video"))]
+pub mod immich_footage;
+#[cfg(feature = "immich")]
 pub(crate) mod immich_source;
 #[cfg(feature = "intake")]
-mod intake;
+pub(crate) mod intake;
 mod lensfun;
 #[cfg(feature = "luts")]
 pub mod luts;
 #[cfg(feature = "masks")]
 mod masks;
+#[cfg(feature = "devices")]
+pub mod originals;
 pub mod person;
 #[cfg(feature = "immich")]
 mod picks;
 pub mod presets;
 #[cfg(feature = "proof")]
 pub mod proof;
+#[cfg(all(feature = "devices", feature = "video"))]
+pub mod push;
 #[cfg(feature = "immich")]
 pub mod signin;
 #[cfg(feature = "film")]
@@ -75,9 +99,25 @@ pub struct App {
     /// The footage this server reads (module `video`).
     #[cfg(feature = "video")]
     pub video: tonality_video::library::Library,
+    /// What changed of each person's timelines, held for the event stream (module `video-editor`).
+    #[cfg(feature = "video-editor")]
+    pub events: events::Events,
 }
 
 impl App {
+    /// Whether the server has a photo folder of the person's: one of footage alone has none (the stills a clip's
+    /// grade is made on are a root of the server's own, not one).
+    pub fn has_photo_folders(&self) -> bool {
+        #[cfg(feature = "video")]
+        let stills = Some(video::stills_root(&self.config).mount);
+        #[cfg(not(feature = "video"))]
+        let stills: Option<std::path::PathBuf> = None;
+        self.config
+            .roots
+            .iter()
+            .any(|r| Some(&r.mount) != stills.as_ref())
+    }
+
     pub fn new(#[allow(unused_mut)] mut config: Config) -> Result<Arc<Self>> {
         // The stills a clip's grade is made on (module `video`): a root of the server's own.
         #[cfg(feature = "video")]
@@ -104,6 +144,8 @@ impl App {
             devices,
             #[cfg(feature = "video")]
             video,
+            #[cfg(feature = "video-editor")]
+            events: events::Events::default(),
         }))
     }
 
@@ -122,9 +164,18 @@ impl App {
         &self,
         path: &std::path::Path,
     ) -> reqwest::Result<reqwest::Response> {
+        self.ingest_for(path, true).await
+    }
+
+    /// `ingest`; `warm` false for a photo only shown as a tile, whose editor's proxy isn't built ahead.
+    pub(crate) async fn ingest_for(
+        &self,
+        path: &std::path::Path,
+        warm: bool,
+    ) -> reqwest::Result<reqwest::Response> {
         self.http
             .post(self.worker("/v1/ingest"))
-            .json(&serde_json::json!({ "path": path }))
+            .json(&serde_json::json!({ "path": path, "warm": warm }))
             .send()
             .await
     }
@@ -138,6 +189,12 @@ impl App {
                 if jobs > 0 {
                     tracing::info!("housekeeping: dropped {jobs} finished jobs");
                 }
+                // A device's uploads past `[devices] keep_days` since their last use (docs/DEVICES.md, "Uploads").
+                #[cfg(feature = "devices")]
+                device_assets::sweep(&app).await;
+                // The mosaics made for the phone, past `[devices] keep_days` since they were last read.
+                #[cfg(feature = "devices")]
+                originals::sweep(&app).await;
                 tokio::time::sleep(Duration::from_secs(3600)).await;
             }
         });
@@ -206,7 +263,26 @@ pub(crate) fn cant_open(file_name: &str) -> String {
 
 pub(crate) fn internal(e: anyhow::Error) -> Response {
     tracing::error!("{e:#}");
+    if disk_full(&e) {
+        return (StatusCode::INSUFFICIENT_STORAGE, DISK_FULL).into_response();
+    }
     (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")).into_response()
+}
+
+/// What a request that could not be kept because the server's disk is full is answered, with `507`.
+pub(crate) const DISK_FULL: &str =
+    "The server's disk is full, so this could not be kept: free some space on it, then try again.";
+
+/// Whether `e` came of a full disk (or a quota reached): a save, a timeline or a pairing code on a full disk was
+/// answered 500 with "No space left on device (os error 28)" (the stress test's disk that fills), where the person can
+/// do something about it.
+pub(crate) fn disk_full(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            io.kind() == std::io::ErrorKind::StorageFull
+                || matches!(io.raw_os_error(), Some(28 | 122))
+        })
+    })
 }
 
 /// Ingest an original found by browsing, remember where its key points, add it to Recent.
@@ -215,18 +291,10 @@ pub(crate) async fn admit(
     path: std::path::PathBuf,
     file_name: String,
 ) -> Result<String> {
-    let resp = app.ingest(&path).await?;
-    if !resp.status().is_success() {
-        anyhow::bail!("{}", resp.text().await.unwrap_or_default());
-    }
-    let meta: serde_json::Value = resp.json().await?;
-    let key = meta["assetKey"].as_str().unwrap_or_default().to_string();
-    let rec = AssetRecord { path, file_name };
-    app.store.put("assets", &key, &rec).await?;
-    crate::person::admitted(app, &key).await;
+    let key = admit_for(app, path, file_name.clone(), true).await?;
     let item = RecentItem {
         asset_key: key.clone(),
-        file_name: rec.file_name,
+        file_name,
         opened_at: tonality_xmp::utc_now(),
     };
     app.store
@@ -238,6 +306,27 @@ pub(crate) async fn admit(
             d
         })
         .await?;
+    Ok(key)
+}
+
+/// A photo known by its key, for the person asking, without being opened: not in Recent. `warm`: its editor's
+/// proxy built ahead, as a photo opened wants.
+pub(crate) async fn admit_for(
+    app: &Arc<App>,
+    path: std::path::PathBuf,
+    file_name: String,
+    warm: bool,
+) -> Result<String> {
+    let resp = app.ingest_for(&path, warm).await?;
+    if !resp.status().is_success() {
+        anyhow::bail!("{}", resp.text().await.unwrap_or_default());
+    }
+    let meta: serde_json::Value = resp.json().await?;
+    let key = meta["assetKey"].as_str().unwrap_or_default().to_string();
+    anyhow::ensure!(!key.is_empty(), "the worker gave no key");
+    let rec = AssetRecord { path, file_name };
+    app.store.put("assets", &key, &rec).await?;
+    crate::person::admitted(app, &key).await;
     Ok(key)
 }
 
@@ -264,6 +353,28 @@ async fn put_settings(State(app): State<Arc<App>>, Json(settings): Json<Settings
         .await;
     match saved {
         Ok(_) => Json(settings).into_response(),
+        Err(e) => internal(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct Forget {
+    keys: Vec<String>,
+}
+
+/// `POST /api/recent/remove` `{ keys }`: those photos taken off the person's Recent (the owner, 2026-12-19). The
+/// files, their edits and their sidecars stay; a photo opened again comes back. Answers Recent as it then is.
+async fn recent_remove(State(app): State<Arc<App>>, Json(f): Json<Forget>) -> Response {
+    let saved = app
+        .store
+        .update("desk", &crate::person::id(), |found: Option<Desk>| {
+            let mut d = found.unwrap_or_default();
+            d.recent.retain(|r| !f.keys.contains(&r.asset_key));
+            d
+        })
+        .await;
+    match saved {
+        Ok(_) => recent(State(app)).await,
         Err(e) => internal(e),
     }
 }
@@ -308,7 +419,16 @@ pub(crate) fn split_key(key: &str) -> Option<(&str, Option<&str>)> {
 /// The asset record, if the photo has been opened and is still where it was. A photo that moved is opened
 /// again from its folder: its key is its content, so its sidecar and cached proxies are found again.
 pub(crate) async fn asset_for(app: &App, key: &str) -> Option<AssetRecord> {
-    if !valid_key(key) || !crate::person::may_open(app, key).await {
+    if !crate::person::may_open(app, key).await {
+        return None;
+    }
+    asset_record(app, key).await
+}
+
+/// The asset record, whoever is asking: `asset_for` without asking whether they may open it. For a device that has
+/// proved it holds the file (`device_assets`), which is its own warrant.
+pub(crate) async fn asset_record(app: &App, key: &str) -> Option<AssetRecord> {
+    if !valid_key(key) {
         return None;
     }
     let rec: AssetRecord = app.store.get("assets", key).await?;
@@ -379,6 +499,11 @@ pub(crate) async fn pixels(app: &Arc<App>, key: &str, worker_path: String) -> Re
     let Some(rec) = asset_for(app, key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    pixels_for(app, &rec, worker_path).await
+}
+
+/// `pixels` for a photo already found: its record says where the worker can read it again.
+pub(crate) async fn pixels_for(app: &App, rec: &AssetRecord, worker_path: String) -> Response {
     let fetch = || async { relay(app.http.get(app.worker(&worker_path)).send().await).await };
     let mut resp = fetch().await;
     if !resp.status().is_success() {
@@ -431,6 +556,7 @@ async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response
         return StatusCode::NOT_FOUND.into_response();
     };
     let path = rec.path.clone();
+    let for_copy = copy.is_some();
     let Ok(edit) = tokio::task::spawn_blocking(move || {
         SidecarDoc::load(&path)
             .and_then(|d| d.edit_for(copy.as_deref()))
@@ -440,13 +566,43 @@ async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response
     else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
+    // A photo not edited is shown by Immich's own thumbnail where Immich has one (`immich_copies`).
+    #[cfg(feature = "immich")]
+    if !for_copy
+        && tonality_xmp::etag_of(&edit) == tonality_xmp::etag_of(&EditParams::default())
+        && let Some(a) = crate::immich_copies::asset_of(&app, &rec.path, None).await
+        && let Some(r) = crate::immich_copies::thumbnail(&app, &rec.path, &a, THUMB_EDGE).await
+    {
+        return r;
+    }
+    #[cfg(not(feature = "immich"))]
+    let _ = for_copy;
+    let mut out = render_thumb(&app, &key, &rec.path, &edit, THUMB_EDGE).await;
+    if out.status().is_success() {
+        out.headers_mut().insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("private, max-age=3600"),
+        );
+    }
+    out
+}
+
+/// A photo the worker knows rendered through `edit` at `edge`, as JPEG; the grey tile for an edit this install
+/// can't render completely.
+pub(crate) async fn render_thumb(
+    app: &App,
+    key: &str,
+    path: &std::path::Path,
+    edit: &EditParams,
+    edge: u32,
+) -> Response {
     let req = serde_json::json!({
         "key": key,
-        "path": rec.path,
+        "path": path,
         "edit": edit,
-        "longEdge": THUMB_EDGE,
+        "longEdge": edge,
     });
-    let mut out = relay(
+    let out = relay(
         app.http
             .post(app.worker("/v1/preview"))
             .json(&req)
@@ -465,12 +621,6 @@ async fn thumb(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response
             INCOMPLETE_THUMB,
         )
             .into_response();
-    }
-    if out.status().is_success() {
-        out.headers_mut().insert(
-            header::CACHE_CONTROL,
-            header::HeaderValue::from_static("private, max-age=3600"),
-        );
     }
     out
 }
@@ -527,13 +677,43 @@ pub const MODULES: &[&str] = &[
 
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
 /// the build's `modules` added.
+/// Which build this is: its version (the image's, else the crate's) and the commit it was built from (`unknown` where
+/// it wasn't built by `./install`), for Settings to show (the owner, 2026-12-19).
+pub(crate) fn build() -> serde_json::Value {
+    let given = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .filter(|v| !v.is_empty() && v != "dev" && v != "unknown")
+    };
+    serde_json::json!({
+        "version": given("TONALITY_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+        "revision": given("TONALITY_REVISION").unwrap_or_else(|| "unknown".into()),
+    })
+}
+
 async fn capabilities(State(app): State<Arc<App>>) -> Response {
     let resp = match app.http.get(app.worker("/v1/capabilities")).send().await {
         Ok(r) if r.status().is_success() => r,
         other => return relay(other).await,
     };
     match resp.json::<serde_json::Value>().await {
-        Ok(worker) => Json(with_modules(worker, MODULES)).into_response(),
+        Ok(worker) => {
+            let mut out = with_modules(worker, MODULES);
+            out["photos"] = serde_json::json!(app.has_photo_folders());
+            out["build"] = build();
+            // Whether a browser may import films and pictures here (`/api/video/imports`): a videos folder to file
+            // them in.
+            #[cfg(all(feature = "devices", feature = "video-editor"))]
+            {
+                out["videoImports"] = serde_json::json!(app.config.devices.videos.is_some());
+            }
+            // Whether a folder can be sent here from a computer (`/api/push`, the Send footage page).
+            #[cfg(all(feature = "devices", feature = "video"))]
+            {
+                out["push"] = serde_json::json!(push::offered(&app));
+            }
+            Json(out).into_response()
+        }
         Err(e) => (
             StatusCode::BAD_GATEWAY,
             format!("The worker's capabilities didn't parse: {e}"),
@@ -628,6 +808,14 @@ struct EditState {
     /// This save branched: another device had saved since the version it was made from. Both are kept.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     forked: bool,
+    /// This save was made from an older version and put together with what was saved since: `edit` is the two
+    /// together, and is what the editor should now show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    merged: Option<tonality_xmp::Merged>,
+    /// This save was made from an older version and changed a setting the newer one changed too: it is kept
+    /// as its own branch (`forked`), and these are the settings to choose between.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conflict: Option<tonality_xmp::Conflict>,
     /// The SHA-1 this sidecar was saved for, when it isn't this photo's: the file beside it was renamed into
     /// place or rewritten since (DESIGN.md §4, `sc:SourceSHA1`). The edit is still shown — a DNG rewritten by
     /// another program is the same picture — and the next save ties the sidecar to this file.
@@ -675,6 +863,8 @@ impl EditState {
             write,
             exports: doc.exports(),
             forked,
+            merged: None,
+            conflict: None,
             saved_for,
             copy: this,
             copies: history.copies,
@@ -720,15 +910,42 @@ async fn get_edit(State(app): State<Arc<App>>, Path(key): Path<String>) -> Respo
 #[error("the edit changed since it was loaded")]
 struct Stale;
 
+/// What a change to a sidecar did to its history, beyond the edit it leaves: a save forked, merged, or clashed.
+#[derive(Default)]
+struct Outcome {
+    forked: bool,
+    merged: Option<tonality_xmp::Merged>,
+    conflict: Option<tonality_xmp::Conflict>,
+}
+
+impl From<bool> for Outcome {
+    fn from(forked: bool) -> Self {
+        Outcome {
+            forked,
+            ..Outcome::default()
+        }
+    }
+}
+
+impl From<tonality_xmp::Committed> for Outcome {
+    fn from(c: tonality_xmp::Committed) -> Self {
+        Outcome {
+            forked: c.forked,
+            merged: c.merged,
+            conflict: c.conflict,
+        }
+    }
+}
+
 /// Change a photo's sidecar through the guarded writer, off the async runtime, and answer with the edit state
-/// it leaves. `change` returns whether the save forked. The failures a person can act on carry their own
+/// it leaves. `change` says what it did to the history (`Outcome`; a bare `bool` is whether it forked). The failures a person can act on carry their own
 /// message and status; anything else is a bug here and goes to the log as one.
-async fn write_sidecar(
+async fn write_sidecar<O: Into<Outcome>>(
     app: &Arc<App>,
     key: &str,
     copy: Option<String>,
     rec: &AssetRecord,
-    mut change: impl FnMut(&mut SidecarDoc) -> anyhow::Result<bool> + Send + 'static,
+    mut change: impl FnMut(&mut SidecarDoc) -> anyhow::Result<O> + Send + 'static,
 ) -> Response {
     let roots = app.config.canonical_mounts();
     let path = rec.path.clone();
@@ -738,8 +955,10 @@ async fn write_sidecar(
         let write = tonality_xmp::write_access_beside(&path);
         let mut state = None;
         let saved = tonality_xmp::update(&path, &roots, |doc| {
-            let forked = change(doc)?;
-            state = Some(EditState::of(doc, &key, copy.as_deref(), write, forked)?);
+            let done: Outcome = change(doc)?.into();
+            let mut s = EditState::of(doc, &key, copy.as_deref(), write, done.forked)?;
+            (s.merged, s.conflict) = (done.merged, done.conflict);
+            state = Some(s);
             Ok(())
         });
         let stale = || {
@@ -788,8 +1007,9 @@ async fn write_sidecar(
 }
 
 /// `PUT /api/assets/{key}/edit`. The editor sends the history node it edited from as `base`: a save from a
-/// node that is no longer the head forks instead of failing, and a `checkpoint` (sent after a pause) folds
-/// into the checkpoint before it. A bare edit, from a client that predates history, still needs `If-Match`.
+/// node that is no longer the head is merged with what was saved since (`merged`), or, when both changed a
+/// setting differently, kept as a branch with the clashes listed (`conflict`) — never refused. A `checkpoint`
+/// (sent after a pause) folds into the checkpoint before it. A bare edit, from a client that predates history, still needs `If-Match`.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum SaveBody {
@@ -806,6 +1026,9 @@ struct Save {
     checkpoint: bool,
     #[serde(default)]
     session: Option<String>,
+    /// The conflicting save this one settles (a conflict's `yours`), sent with `base` set to its `theirs`.
+    #[serde(default)]
+    resolves: Option<String>,
 }
 
 async fn put_edit(
@@ -849,18 +1072,17 @@ async fn put_edit(
                     anyhow::bail!(Stale);
                 }
                 let base = doc.history().head;
-                Ok(doc
-                    .commit(
-                        &Commit {
-                            edit: &edit,
-                            base: &base,
-                            checkpoint: false,
-                            session: None,
-                            user: None,
-                        },
-                        &key,
-                    )?
-                    .forked)
+                doc.commit(
+                    &Commit {
+                        edit: &edit,
+                        base: &base,
+                        checkpoint: false,
+                        session: None,
+                        user: None,
+                        resolves: None,
+                    },
+                    &key,
+                )
             })
             .await;
         }
@@ -873,8 +1095,9 @@ async fn put_edit(
             checkpoint: save.checkpoint,
             session: save.session.as_deref(),
             user: None,
+            resolves: save.resolves.as_deref(),
         };
-        Ok(doc.commit_to(into.as_deref(), &c, &key)?.forked)
+        doc.commit_to(into.as_deref(), &c, &key)
     })
     .await
 }
@@ -1104,6 +1327,7 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
                 .layer(axum::extract::DefaultBodyLimit::max(luts::LUT_LIMIT)),
         )
         .route("/api/luts/{id}", get(luts::table).delete(luts::remove))
+        .route("/api/luts/{id}/file", get(luts::file))
     };
     #[cfg(feature = "proof")]
     let api = api
@@ -1186,9 +1410,21 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             axum::routing::post(devices::make_pairing),
         )
         .route("/api/devices", get(devices::list))
+        .route(
+            "/api/devices/footage",
+            get(footage::footage_space).put(footage::set_allowance),
+        )
         .route("/api/devices/{id}", axum::routing::delete(devices::revoke))
+        .route(
+            "/api/devices/{id}/grants",
+            axum::routing::put(devices::set_grants),
+        )
         .route(devices::PAIR, axum::routing::post(devices::pair))
         .route("/api/device/capabilities", get(devices::capabilities))
+        .route(
+            "/api/device/client-log",
+            axum::routing::post(client_log::post),
+        )
         .route("/api/device/self", axum::routing::delete(devices::forget))
         // Footage into the videos folder: pieces of any size, streamed to disk.
         .route(
@@ -1202,11 +1438,56 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
                 .delete(footage::cancel)
                 .layer(axum::extract::DefaultBodyLimit::disable()),
         )
-        .route("/api/device/footage/take", get(footage::take));
+        .route("/api/device/footage/take", get(footage::take))
+        // Helper mode's photos (docs/DEVICES.md, "Proving it has the photo"): a claim and its answer, an upload streamed
+        // into the cache, and the photo forgotten. A key the device hasn't proved is `404` on each.
+        .route(
+            "/api/device/assets/{key}",
+            axum::routing::put(device_assets::upload)
+                .delete(device_assets::forget)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/device/assets/{key}/claim",
+            axum::routing::post(device_assets::claim),
+        )
+        .route(
+            "/api/device/assets/{key}/claim/answer",
+            axum::routing::post(device_assets::answer),
+        );
+    // A proved photo's model masks, made by the server's models for the phone in place of its own (module `masks`):
+    // as `/api/assets/{key}/masks` gives them.
+    #[cfg(all(feature = "devices", feature = "masks"))]
+    let api = api
+        .route("/api/device/assets/{key}/masks", get(device_assets::masks))
+        .route(
+            "/api/device/assets/{key}/masks/refine",
+            axum::routing::post(device_assets::refine),
+        )
+        .route(
+            "/api/device/assets/{key}/masks/{name}",
+            get(device_assets::mask),
+        );
+    // Footage into the person's Immich rather than the videos folder, where the administrator turns it on.
+    #[cfg(all(feature = "devices", feature = "immich", feature = "video"))]
+    let api = api
+        .route(
+            "/api/devices/footage/immich",
+            get(immich_footage::get_setting).put(immich_footage::put_setting),
+        )
+        .route(
+            "/api/device/footage/immich/check",
+            axum::routing::post(immich_footage::check),
+        );
     // Video: the footage, each clip's edit, its poster, preview and render.
     #[cfg(feature = "video")]
     let api = api
         .route("/api/video/clips", get(video::list))
+        .route(
+            "/api/video/library",
+            get(video::library_get).put(video::library_put),
+        )
+        .route("/api/video/folders/{root}/list", get(video::folder_list))
         .route("/api/video/clips/{key}", get(video::one))
         .route(
             "/api/video/clips/{key}/edit",
@@ -1231,6 +1512,7 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
     // Timelines (module `video-editor`).
     #[cfg(feature = "video-editor")]
     let api = api
+        .route("/api/video/clips/{key}/peaks", get(video::peaks::peaks))
         .route(
             "/api/video/timelines",
             get(video::timelines::list).post(video::timelines::create),
@@ -1244,6 +1526,65 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         .route(
             "/api/video/timelines/{id}/export",
             axum::routing::post(video::timelines::export),
+        )
+        .route(
+            "/api/video/pictures/{key}/preview",
+            get(video::timelines::picture_preview),
+        )
+        .route(
+            "/api/video/timelines/{id}/history",
+            get(video::timelines::history),
+        )
+        .route(
+            "/api/video/timelines/{id}/exports",
+            get(video::timelines::exports),
+        )
+        .route(
+            "/api/video/timelines/{id}/exports/{job}",
+            axum::routing::delete(video::timelines::cancel_export),
+        )
+        .route(
+            "/api/video/timelines/{id}/exports/{job}/file",
+            get(video::timelines::export_file),
+        )
+        .route(
+            "/api/video/timelines/{id}/history/checkout",
+            axum::routing::post(video::timelines::checkout),
+        )
+        .route(
+            "/api/video/timelines/{id}/history/{node}",
+            get(video::timelines::version),
+        )
+        .route(
+            "/api/video/timelines/{id}/history/{node}/label",
+            axum::routing::put(video::timelines::label),
+        )
+        .route(
+            "/api/video/timelines/{id}/history/{node}/after",
+            axum::routing::delete(video::timelines::delete_after),
+        );
+    // A film or a picture imported from a browser (the timeline page's Import from Files), filed as the phone's imports
+    // are: in the videos folder (module `devices`), streamed to disk.
+    #[cfg(all(feature = "devices", feature = "video-editor"))]
+    let api = api.route(
+        "/api/video/imports",
+        axum::routing::post(footage::import).layer(axum::extract::DefaultBodyLimit::disable()),
+    );
+    // Send footage (modules `devices` and `video`): a folder from a computer into the folders this server reads, by a
+    // plan, then each file in pieces streamed to disk.
+    #[cfg(all(feature = "devices", feature = "video"))]
+    let api = api
+        .route(
+            "/api/push/plan",
+            axum::routing::post(push::plan).layer(axum::extract::DefaultBodyLimit::max(32 << 20)),
+        )
+        .route("/api/push/uploads", axum::routing::post(push::start))
+        .route(
+            "/api/push/uploads/{id}",
+            get(push::status)
+                .patch(push::append)
+                .delete(push::cancel)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
         );
     // Steadying (module `video-steady`).
     #[cfg(feature = "video-steady")]
@@ -1286,6 +1627,9 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         "/api/device/video/timelines/export",
         axum::routing::post(video::device::export_timeline),
     );
+    // The event stream (module `video-editor`): the signed-in person's timelines changed elsewhere.
+    #[cfg(feature = "video-editor")]
+    let api = api.route("/api/events", get(events::web));
     api
 }
 
@@ -1293,17 +1637,21 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
 pub fn router(app: Arc<App>, web: Router<()>) -> Router {
     app.start_housekeeping();
     app.start_lensfun_sync();
+    #[cfg(feature = "video")]
+    video::start(&app);
     let api = Router::new()
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/capabilities", get(capabilities))
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/recent", get(recent))
+        .route("/api/recent/remove", axum::routing::post(recent_remove))
         .route("/api/folders", get(folders::roots))
         .route("/api/folders/{root}/list", get(folders::list))
         .route(
             "/api/folders/{root}/open",
             axum::routing::post(folders::open),
         )
+        .route("/api/folders/{root}/thumb", get(folders::thumb))
         .route("/open", get(folders::open_path))
         .route("/api/presets", get(presets::list).post(presets::create))
         .route("/api/presets/{id}", axum::routing::delete(presets::remove))
@@ -1333,11 +1681,27 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
         .route("/api/exports/{id}/events", get(export::events))
         .route("/api/exports/{id}/file", get(export::file))
         .route(
+            "/api/client-log",
+            axum::routing::post(client_log::post).get(client_log::get),
+        )
+        .route(
             "/api/debug/parity",
             axum::routing::post(parity_upload)
                 .layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
         );
+    // An api path this build doesn't have is a 404, never the web app's page: a page tells a module left out by it.
+    let api = api.route(
+        "/api/{*rest}",
+        axum::routing::any(|| async { (StatusCode::NOT_FOUND, "No such api in this server.") }),
+    );
+    #[cfg(feature = "devices")]
+    let api = api.merge(device_library());
     let routes = module_routes(&app, api).fallback_service(web);
+    // The diagnostic log: inside the sign-in and the devices' check, so a request is written with its person.
+    let routes = routes.layer(axum::middleware::from_fn_with_state(
+        app.clone(),
+        client_log::layer,
+    ));
     // Immich (module `immich`): a photo opened from Immich, then — around everything, so it runs first — every
     // request signed in, and run as its person.
     #[cfg(feature = "immich")]
@@ -1369,8 +1733,23 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
                             "text/event-stream",
                         )
                         // A film is compressed already, and sought by ranges a compressed body can't answer.
+                        .and(tower_http::compression::predicate::NotForContentType::new(
+                            "video/",
+                        ))
+                        // So is a photo's file (`originals::original`, any picture but a drawing) and a
+                        // mosaic's samples, deflated already.
                         .and(
-                            tower_http::compression::predicate::NotForContentType::new("video/"),
+                            |_: StatusCode,
+                             _: axum::http::Version,
+                             h: &axum::http::HeaderMap,
+                             _: &axum::http::Extensions| {
+                                let kind = h
+                                    .get(header::CONTENT_TYPE)
+                                    .and_then(|v| v.to_str().ok())
+                                    .unwrap_or("");
+                                !(kind.starts_with("image/") && !kind.starts_with("image/svg")
+                                    || kind.starts_with("application/zlib"))
+                            },
                         ),
                     ),
                 ),
@@ -1378,9 +1757,237 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
         .with_state(app)
 }
 
+/// Library mode (docs/DEVICES.md): the browser's own routes for the photos and films of this server, under
+/// `/api/device/library/`, for a device whose person allowed it (`devices::LIBRARY`). Each runs as in the browser,
+/// as the device's person: the same folders, the same edits and histories, Recent kept as theirs.
+#[cfg(feature = "devices")]
+fn device_library() -> Router<Arc<App>> {
+    use axum::routing::post;
+    const AT: &str = "/api/device/library";
+    let r = Router::new()
+        .route(&format!("{AT}/folders"), get(folders::roots))
+        .route(&format!("{AT}/folders/{{root}}/list"), get(folders::list))
+        .route(&format!("{AT}/folders/{{root}}/open"), post(folders::open))
+        .route(&format!("{AT}/folders/{{root}}/thumb"), get(folders::thumb))
+        .route(&format!("{AT}/recent"), get(recent))
+        .route(
+            &format!("{AT}/recent/remove"),
+            axum::routing::post(recent_remove),
+        )
+        // The meta names `render`: what the edit takes to render beyond the proxy (`edit_info`).
+        .route(&format!("{AT}/assets/{{key}}/meta"), get(edit_info::meta))
+        .route(
+            &format!("{AT}/assets/{{key}}/render"),
+            get(edit_info::render),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/camera-profile"),
+            get(edit_info::camera_profile),
+        )
+        // The photo's own file, and what LibRaw unpacked of it, for the phone's own ingest (`originals`; tonalite-ios
+        // PEER.md P-28).
+        .route(
+            &format!("{AT}/assets/{{key}}/original"),
+            get(originals::original),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/mosaic"),
+            get(originals::mosaic),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/mosaic/data"),
+            get(originals::mosaic_data),
+        )
+        .route(&format!("{AT}/assets/{{key}}/proxy"), get(proxy))
+        .route(&format!("{AT}/assets/{{key}}/thumb"), get(thumb))
+        .route(
+            &format!("{AT}/assets/{{key}}/edit"),
+            get(get_edit).put(put_edit),
+        )
+        .route(&format!("{AT}/assets/{{key}}/history"), get(get_history))
+        // A version opened, named, or the later ones deleted, from a device as from the browser (tonalite-ios PEER.md
+        // P-16): a version opened on the phone is the server's current edit, so its next save is from the head.
+        .route(
+            &format!("{AT}/assets/{{key}}/history/checkout"),
+            axum::routing::post(checkout),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/history/{{node}}/label"),
+            axum::routing::put(label),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/history/{{node}}/after"),
+            axum::routing::delete(delete_after),
+        );
+    // The install's LUTs (module `luts`), and each one's `.cube` as it was uploaded, which an edit's `lut` names.
+    #[cfg(feature = "luts")]
+    let r = r
+        .route(&format!("{AT}/luts"), get(luts::list))
+        .route(&format!("{AT}/luts/{{id}}/file"), get(luts::file));
+    // The install's stocks (module `film`): the list, a stock as the browser renders it, its file as it was imported
+    // and a colour stock's profile, which an edit's `film.stock` or `monochrome.film` names.
+    #[cfg(feature = "film")]
+    let r = r
+        .route(&format!("{AT}/stocks"), get(stocks::list))
+        .route(&format!("{AT}/stocks/{{id}}"), get(stocks::get))
+        .route(&format!("{AT}/stocks/{{id}}/file"), get(stocks::file))
+        .route(&format!("{AT}/stocks/{{id}}/profile"), get(stocks::profile));
+    // The films (module `video`): browsed and listed as on the Videos page; a clip, its edit, poster and preview.
+    #[cfg(feature = "video")]
+    let r = r
+        .route(&format!("{AT}/video/library"), get(video::library_get))
+        .route(
+            &format!("{AT}/video/folders/{{root}}/list"),
+            get(video::folder_list),
+        )
+        .route(&format!("{AT}/video/clips"), get(video::list))
+        .route(&format!("{AT}/video/clips/{{key}}"), get(video::one))
+        .route(
+            &format!("{AT}/video/clips/{{key}}/edit"),
+            axum::routing::put(video::put_edit),
+        )
+        .route(
+            &format!("{AT}/video/clips/{{key}}/poster"),
+            get(video::poster),
+        )
+        .route(
+            &format!("{AT}/video/clips/{{key}}/proxy"),
+            post(video::proxy),
+        )
+        .route(
+            &format!("{AT}/video/clips/{{key}}/proxy.mp4"),
+            get(video::proxy_file),
+        );
+    // A photo's model masks (module `masks`), made by the server's models for the phone in place of its own:
+    // `masks::list` (`{ available, names, faces, airlight, madeBy, refined, refinable }`), each mask a greyscale PNG
+    // in the proxy's frame, the subject's edge refined, and the models this server has.
+    #[cfg(feature = "masks")]
+    let r = r
+        .route(&format!("{AT}/assets/{{key}}/masks"), get(masks::list))
+        .route(
+            &format!("{AT}/assets/{{key}}/masks/refine"),
+            post(masks::refine),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/masks/{{name}}"),
+            get(masks::one),
+        )
+        .route(&format!("{AT}/models"), get(masks::models));
+    // The person's timelines (module `video-editor`), with their versions: a cut started on the phone is finished in
+    // a browser, and the other way, each save merged as the web's are (docs/VIDEO.md, "A timeline's history").
+    #[cfg(feature = "video-editor")]
+    let r = r
+        .route(
+            &format!("{AT}/video/timelines"),
+            get(video::timelines::list).post(video::timelines::create),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}"),
+            get(video::timelines::one)
+                .put(video::timelines::put)
+                .delete(video::timelines::delete),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/history"),
+            get(video::timelines::history),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/history/checkout"),
+            post(video::timelines::checkout),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/history/{{node}}"),
+            get(video::timelines::version),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/history/{{node}}/label"),
+            axum::routing::put(video::timelines::label),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/history/{{node}}/after"),
+            axum::routing::delete(video::timelines::delete_after),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/export"),
+            post(video::timelines::export_for_device),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/exports"),
+            get(video::timelines::exports),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/exports/{{job}}"),
+            axum::routing::delete(video::timelines::cancel_export),
+        )
+        .route(
+            &format!("{AT}/video/timelines/{{id}}/exports/{{job}}/file"),
+            get(video::timelines::export_file),
+        )
+        // The event stream: the person's timelines changed elsewhere, as Server-Sent Events (docs/DEVICES.md).
+        .route(&format!("{AT}/events"), get(events::device));
+    r.route_layer(axum::middleware::from_fn(devices::library_gate))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Photos taken off Recent go from it, the others stay in their order, and keys it hasn't change nothing.
+    #[tokio::test]
+    async fn photos_are_taken_off_recent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        let app = App::new(config).unwrap();
+        let key = |c: char| c.to_string().repeat(40);
+        app.store
+            .update("desk", &crate::person::id(), |_: Option<Desk>| Desk {
+                recent: ['a', 'b', 'c']
+                    .into_iter()
+                    .map(|c| RecentItem {
+                        asset_key: key(c),
+                        file_name: format!("{c}.dng"),
+                        opened_at: String::new(),
+                    })
+                    .collect(),
+                settings: Settings::default(),
+            })
+            .await
+            .unwrap();
+        let r = recent_remove(
+            State(app.clone()),
+            Json(Forget {
+                keys: vec![key('b'), key('f')],
+            }),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(r.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let left: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+        let names: Vec<_> = left
+            .iter()
+            .map(|x| x["fileName"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["a.dng", "c.dng"]);
+    }
+
+    /// A write that failed for a full disk is answered 507 with a sentence saying so, not 500 with the system's words;
+    /// any other failure is still a 500.
+    #[tokio::test]
+    async fn a_full_disk_is_said_plainly() {
+        let full = anyhow::Error::from(std::io::Error::from_raw_os_error(28))
+            .context("writing state/timelines/one.json");
+        let r = internal(full);
+        assert_eq!(r.status(), StatusCode::INSUFFICIENT_STORAGE);
+        let body = axum::body::to_bytes(r.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(std::str::from_utf8(&body).unwrap(), DISK_FULL);
+        let other = internal(anyhow::anyhow!("something else"));
+        assert_eq!(other.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
 
     /// The app's routes get its page, the build's files themselves, and a build file that isn't there a 404,
     /// never the page: a tab from an earlier build asking for its old names must fail plainly.
@@ -1419,6 +2026,41 @@ mod tests {
         let (status, kind) = get("/edit/some-photo").await;
         assert_eq!(status, 200);
         assert!(kind.starts_with("text/html"), "{kind}");
+    }
+
+    /// An api path this build hasn't is a 404 with a sentence, never the web app's page: the Videos page broke on a
+    /// build without `video-editor`, its timelines' path answered with the page (2bd68f9; docs/REGRESSIONS.md).
+    #[tokio::test]
+    async fn an_api_path_this_build_hasnt_is_not_found() {
+        use tower::ServiceExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let web = tempfile::tempdir().unwrap();
+        std::fs::write(web.path().join("index.html"), "<!doctype html>").unwrap();
+        let mut config = config::Config::default();
+        config.server.state_dir = tmp.path().to_path_buf();
+        let app = router(App::new(config).unwrap(), web_dir(web.path()));
+        for path in ["/api/no-such-thing", "/api/video/timelines/no-such/history"] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    axum::http::Request::get(path)
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            if path.starts_with("/api/video") && cfg!(feature = "video-editor") {
+                continue;
+            }
+            assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{path}");
+            let kind = resp
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_string();
+            assert!(!kind.starts_with("text/html"), "{path}: {kind}");
+        }
     }
 
     /// A virtual copy's key is the photo's and `~c` with six hex digits; anything else after a `~` is no key.
@@ -1515,6 +2157,7 @@ mod tests {
                 checkpoint: false,
                 session: None,
                 user: None,
+                resolves: None,
             };
             d.commit_to(None, &c, "aaaa").map(|_| ())
         })

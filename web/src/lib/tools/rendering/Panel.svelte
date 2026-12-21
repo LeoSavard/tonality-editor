@@ -37,9 +37,9 @@ On an upright phone the pad fills the tool sheet. -->
 		{#if developed || !fill}
 			<p class="text-xs leading-snug text-fg-2">
 				{#if developed}
-					A JPEG, HEIC or other developed file keeps the tones it was given; the pad acts on RAW files.
+					A JPEG or HEIC keeps its tones; the pad acts on RAWs.
 				{:else}
-					Drag the marker. Right: the curves act on red, green and blue apart, so contrast adds colour. Up: bright colours run to white. A new photo starts at X 50, Y 25, the cameras' average.
+					Drag the marker. New photos start at X 50, Y 25.
 				{/if}
 			</p>
 		{/if}

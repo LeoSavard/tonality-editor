@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Presets, copy and paste, and sync across a selection end to end (DESIGN.md §15, "Presets, copy and paste,
-// sync"): on photo A, Exposure set and the Light section alone copied; pasted onto B, which takes the exposure
-// and keeps its own white balance; Light kept from A as a preset; on the home page, B and C selected and the
-// preset applied to both, each as a new version; the preset applied in the editor; the preset exported as a file and imported back. The presets
+// sync"): on photo A, Exposure set and the Light section alone copied; pasted onto B from the top bar, which takes the exposure
+// and keeps its own white balance; Light kept from A as a preset; on the Photos page, B and C selected and the
+// preset applied to both as it is chosen, each as a new version; the preset applied in the editor; the preset exported as a file and imported back. The presets
 // the test made are deleted at the end.
 //
 //   node web/scripts/presets-smoke.mjs <base-url> <photo A> <photo B> <photo C>
@@ -56,18 +56,17 @@ try {
 	await label.locator('xpath=following-sibling::input').press('Enter');
 	await page.waitForTimeout(800);
 	await openSection('History');
-	await page.getByRole('button', { name: 'Copy…' }).click();
+	await page.getByRole('button', { name: 'Choose what to copy' }).click();
 	for (const box of await page.getByRole('checkbox').all()) if (await box.isChecked()) await box.uncheck();
 	await page.getByRole('checkbox', { name: 'Light' }).check();
 	await page.getByRole('button', { name: 'Copy these' }).click();
 	await page.waitForTimeout(5500);
 	check((await edit(a)).exposure.ev === 0.8, 'A saves Exposure +0.8');
 
-	// B: paste.
+	// B: paste, from the top bar's Paste, there while a look is copied.
 	const wbBefore = (await edit(b)).whiteBalance;
 	await open(photos[1]);
-	await openSection('History');
-	await page.getByRole('button', { name: 'Paste', exact: true }).click();
+	await page.getByRole('button', { name: 'Paste look', exact: true }).click();
 	await page.waitForTimeout(5500);
 	const pastedB = await edit(b);
 	check(pastedB.exposure.ev === 0.8, 'pasting the Light section onto B gives it Exposure +0.8');
@@ -77,7 +76,9 @@ try {
 	await open(photos[0]);
 	await openSection('History');
 	await page.getByRole('button', { name: 'Save as preset…' }).click();
-	await page.locator('#preset-name').fill('Smoke bright');
+	// The field opens focused, so typing names the preset (docs/UX-REVIEW-2.md, A4).
+	await page.keyboard.type('Smoke bright');
+	check((await page.locator('#preset-name').inputValue()) === 'Smoke bright', 'the name field is ready to type in');
 	for (const box of await page.getByRole('checkbox').all()) if (await box.isChecked()) await box.uncheck();
 	await page.getByRole('checkbox', { name: 'Light' }).check();
 	await page.getByRole('button', { name: 'Save preset' }).click();
@@ -88,20 +89,22 @@ try {
 	check(preset && preset.sections.join() === 'light' && preset.edit.exposure.ev === 0.8, 'the preset keeps Light, at +0.8');
 	check(preset.edit.whiteBalance.mode === 'asShot', "and nothing of A's other sections");
 
-	// Home: select B and C, apply the preset.
+	// The photos page: select B and C, apply the preset.
 	await page.request.post(`${base}/api/assets/${b}/history/checkout`, { data: { node: 'original' } });
 	const versionsC = (await (await page.request.get(`${base}/api/assets/${c}/history`)).json()).nodes.length;
-	await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+	// The photos: Home, or their own page with module `video`, where Home is the Photos/Videos chooser.
+	const photosPage = (await (await page.request.get(`${base}/api/capabilities`)).json()).modules?.includes('video') ? '/photos' : '/';
+	await page.goto(`${base}${photosPage}`, { waitUntil: 'networkidle' });
 	await page.getByRole('button', { name: 'Select' }).first().click();
-	for (const key of [b, c]) await page.locator(`a[href="/edit/${key}"]`).first().click();
+	for (const key of [b, c]) await page.locator(`a[href="/edit/${key}"], a[href^="/edit/${key}?"]`).first().click();
+	// Applied as it is chosen.
 	await page.locator('#batch-preset').selectOption(preset.id);
-	await page.getByRole('button', { name: 'Apply preset' }).click();
-	await page.getByText('Applied to 2 of 2.').waitFor({ timeout: 30000 });
+	await page.getByText('Applied “Smoke bright” to 2 of 2.').waitFor({ timeout: 30000 });
 	const [eb, ec] = [await edit(b), await edit(c)];
 	check(eb.exposure.ev === 0.8 && ec.exposure.ev === 0.8, 'applied to a selection of two, both take Exposure +0.8');
 	const after = (await (await page.request.get(`${base}/api/assets/${c}/history`)).json()).nodes.length;
 	check(after === versionsC + 1, `each as a version of its own (C: ${versionsC} → ${after} versions)`);
-	check(page.url() === `${base}/`, 'and selecting did not open a photo');
+	check(page.url() === `${base}${photosPage}`, 'and selecting did not open a photo');
 
 	// In the editor: C back to its original, the preset applied from the History tool.
 	await page.request.post(`${base}/api/assets/${c}/history/checkout`, { data: { node: 'original' } });
@@ -130,6 +133,19 @@ try {
 	const twins = presets.filter((p) => p.name === 'Smoke bright');
 	for (const p of twins) if (!made.includes(p.id)) made.push(p.id);
 	check(twins.length === 2 && twins[1].edit.exposure.ev === 0.8, 'and Import reads it back as a preset');
+
+	// Remove from Recent (the owner, 2026-12-19): C chosen, the button asks for a second tap, then C is off Recent;
+	// its file and edit stay.
+	await page.goto(`${base}${photosPage}`, { waitUntil: 'networkidle' });
+	await page.getByRole('button', { name: 'Select' }).first().click();
+	await page.locator(`a[href="/edit/${c}"], a[href^="/edit/${c}?"]`).first().click();
+	const remove = page.getByRole('button', { name: 'Remove from Recent' });
+	await remove.click();
+	await page.getByRole('button', { name: 'Remove 1? Tap again' }).click();
+	await page.locator(`a[href="/edit/${c}"], a[href^="/edit/${c}?"]`).first().waitFor({ state: 'detached', timeout: 10000 });
+	const recentNow = await (await page.request.get(`${base}/api/recent`)).json();
+	check(!recentNow.some((r) => r.assetKey === c) && recentNow.some((r) => r.assetKey === b), 'Remove from Recent takes the photo off Recent after a second tap, the others stay');
+	check((await edit(c)).exposure?.ev === 0.8, 'and its edit is untouched');
 	console.log(steps.map((s) => `ok  ${s}`).join('\n'));
 } finally {
 	for (const id of made) await page.request.delete(`${base}/api/presets/${id}`).catch(() => {});

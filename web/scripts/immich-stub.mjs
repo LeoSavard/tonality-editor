@@ -128,6 +128,14 @@ http
 			}
 			return send(res, 201, { id, status: 'created' });
 		}
+		if (req.method === 'POST' && url.pathname === '/api/assets/bulk-upload-check') {
+			const q = JSON.parse((await read(req)).toString());
+			const results = q.assets.map(({ id, checksum }) => {
+				const held = mine.find((a) => a.checksum === checksum);
+				return held ? { id, action: 'reject', reason: 'duplicate', assetId: held.id } : { id, action: 'accept' };
+			});
+			return send(res, 200, { results });
+		}
 		if (req.method === 'POST' && url.pathname === '/api/stacks') {
 			const q = JSON.parse((await read(req)).toString());
 			log.push({ call: 'stack', user: user.name, assetIds: q.assetIds });

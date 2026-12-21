@@ -7,6 +7,8 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 	import { onMount } from 'svelte';
 	import Chip from '$lib/ui/kit/Chip.svelte';
 	import { refineWithMasks, setRefineWithMasks } from './refine-setting';
+	/** A text whose hyphens never break a line (U+2011), its spaces still wrapping: "Apache-2.0" kept whole. */
+	const unbroken = (s: string) => s.replace(/-/g, '\u2011');
 
 	/** Mirrors `tonality_worker::models::Status`. */
 	type ModelStatus = {
@@ -44,12 +46,16 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 {#snippet card(m: ModelStatus)}
 	<li class="rounded-card border border-line bg-raised p-3 text-sm">
 		<div class="flex items-baseline justify-between gap-2">
-			<span class="font-medium">{m.name}</span>
-			<span class="text-xs {m.state === 'installed' ? 'text-fg' : 'text-warning'}">{m.delivery === 'add-on' && m.state === 'installed' ? 'Built on this server' : STATE_LABELS[m.state]}</span>
+			<span class="min-w-0 flex-1 font-medium">{m.name}</span>
+			<!-- The state keeps to its corner: a short one ("On this server") on one line however long the name, a long
+			     one wrapping within half the card rather than squeezing the name or widening the card. -->
+			<span class="max-w-[50%] shrink-0 text-right text-xs {m.state === 'installed' ? 'text-fg' : 'text-warning'}">{m.delivery === 'add-on' && m.state === 'installed' ? 'Built on this server' : STATE_LABELS[m.state]}</span>
 		</div>
-		<p class="mt-0.5 text-xs text-fg-2">{m.enables} · {m.licence}{m.delivery === 'on-demand' ? ' · downloaded, never shipped' : ''}</p>
-		{#if m.cost}<p class="mt-0.5 text-xs text-fg-2">{m.cost}</p>{/if}
-		{#if m.restrictions}<p class="mt-0.5 text-xs text-warning">{m.restrictions}</p>{/if}
+		<!-- A licence's name is never broken at its hyphen (Apache-2.0): its hyphens don't break, its spaces still wrap,
+		     as an add-on's licence is a whole sentence. -->
+		<p class="mt-0.5 max-w-prose text-xs break-words text-fg-2">{m.enables} · {unbroken(m.licence)}{m.delivery === 'on-demand' ? ' · downloaded, never shipped' : ''}</p>
+		{#if m.cost}<p class="mt-0.5 max-w-prose text-xs text-fg-2">{m.cost}</p>{/if}
+		{#if m.restrictions}<p class="mt-0.5 max-w-prose text-xs text-warning">{m.restrictions}</p>{/if}
 		{#if m.command}
 			<p class="mt-1.5 text-xs text-fg-2">On the server, from Tonalité's folder:</p>
 			<code class="mt-0.5 block rounded-control bg-ground px-2 py-1 font-mono text-xs text-fg select-all">{m.command}</code>
@@ -59,14 +65,14 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 
 <section class="mt-8" aria-labelledby="models-heading">
 	<h2 id="models-heading" class="text-sm font-medium">Models</h2>
-	<p class="mt-1 text-sm text-fg-2">The machine-learning models Tonalité can run, what each makes possible, and the licence its weights come under. They run on this server's GPU; nothing is sent elsewhere.</p>
+	<p class="mt-1 text-sm text-fg-2">Models run on this server's GPU; nothing is sent elsewhere.</p>
 	{#if models}
 		<ul class="mt-3 grid gap-2">
 			{#each shipped as m (m.id)}{@render card(m)}{/each}
 		</ul>
 		{#if canRefine}
 			<h3 class="mt-5 text-sm font-medium">Refine edges</h3>
-			<p class="mt-1 text-sm text-fg-2">ViTMatte redraws the subject's edge from the photo: hair, fur and soft outlines. As a second step, it runs only when you press Refine edges in Masks; with the first, every "ML-assisted masks" takes a few seconds more.</p>
+			<p class="mt-1 text-sm text-fg-2">ViTMatte redraws soft edges, hair and fur: when you ask, or with every mask.</p>
 			<div class="mt-2 flex gap-2" role="group" aria-label="When to refine edges">
 				<Chip pressed={!refineToo} onclick={() => { refineToo = false; setRefineWithMasks(false); }}>As a second step</Chip>
 				<Chip pressed={refineToo} onclick={() => { refineToo = true; setRefineWithMasks(true); }}>With the first</Chip>
@@ -74,7 +80,7 @@ builds for itself from their publisher's weights (docs/MODULES.md, "Add-ons"), w
 		{/if}
 		{#if addOns.length}
 			<h3 class="mt-5 text-sm font-medium">Add-ons</h3>
-			<p class="mt-1 text-sm text-fg-2">Stronger models no image ships. Your server downloads one from its publisher and builds it for itself when you ask, once; it then takes over from the built-in model, and Tonalité carries none of it otherwise.</p>
+			<p class="mt-1 text-sm text-fg-2">Stronger models, downloaded from their publisher and built on this server once, when you ask.</p>
 			<ul class="mt-3 grid gap-2">
 				{#each addOns as m (m.id)}{@render card(m)}{/each}
 			</ul>

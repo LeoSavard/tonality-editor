@@ -27,7 +27,10 @@ fn rcd_rgb() -> vec3f {
   let S1 = eps + abs(sg(0, 0) - sg(0, 2));
   let W1 = eps + abs(sg(0, 0) - sg(-2, 0));
   let E1 = eps + abs(sg(0, 0) - sg(2, 0));
-  var out = vec2f(0.0);
+  // An array, not a vec2f: `out[k] = …` on a vector is a store to one of its components by a computed index, which
+  // a desktop Vulkan driver compiles to a store to the other component in rcd_tile.wgsl's kernels: red and blue
+  // swapped at every green pixel. Valid WGSL either way; this way every driver gets it right.
+  var out: array<f32, 2>;
   for (var k = 0; k < 2; k++) {
     let c = select(2, 0, k == 0);
     let SNabs = abs(rb(c, 0, -1) - rb(c, 0, 1));
@@ -44,5 +47,5 @@ fn rcd_rgb() -> vec3f {
     let h_est = (E_grad * W_est + W_grad * E_est) / (E_grad + W_grad);
     out[k] = clamp(sg(0, 0) + mix(v_est, h_est, vh_discr), 0.0, 65535.0);
   }
-  return vec3f(out.x, sg(0, 0), out.y);
+  return vec3f(out[0], sg(0, 0), out[1]);
 }

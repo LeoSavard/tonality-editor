@@ -80,6 +80,8 @@ fn mime_for(file_name: &str) -> &'static str {
         Some("png") => "image/png",
         Some("heic") => "image/heic",
         Some("heif") => "image/heif",
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("mov") => "video/quicktime",
         _ => "application/octet-stream",
     }
 }
@@ -128,6 +130,25 @@ impl Immich {
         Ok(serde_json::from_value(v["assets"]["items"].clone())?)
     }
 
+    /// `GET /api/assets/{id}/{what}` as it comes, `headers` passed on (a range): Immich's own copies of an asset,
+    /// its thumbnail (`thumbnail?size=…`) and its encoded video (`video/playback`). Needs `asset.view`.
+    pub async fn fetch(
+        &self,
+        key: &str,
+        id: &str,
+        what: &str,
+        headers: &[(&str, &[u8])],
+    ) -> Result<reqwest::Response> {
+        let mut req = self
+            .http
+            .get(self.url(&format!("/assets/{id}/{what}")))
+            .header("x-api-key", key);
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        req.send().await.context("reaching Immich")
+    }
+
     /// `GET /api/assets/{id}/thumbnail?size=thumbnail` — needs `asset.view`.
     pub async fn thumbnail(&self, key: &str, id: &str) -> Result<reqwest::Response> {
         let r = self
@@ -171,6 +192,86 @@ impl Immich {
             .as_str()
             .map(String::from)
             .context("Immich didn't return an asset id")
+    }
+
+    /// `POST /api/assets` (multipart) with a file read as it is sent, not held in memory: a film of tens of
+    /// gigabytes. Answers the asset's id, and whether Immich had it already (`duplicate`: the same content for this
+    /// person). Needs `asset.upload`.
+    pub async fn upload_file(
+        &self,
+        key: &str,
+        path: &std::path::Path,
+        file_name: &str,
+        captured_at: &str,
+    ) -> Result<(String, bool)> {
+        use tokio::io::AsyncReadExt;
+        let file = tokio::fs::File::open(path)
+            .await
+            .with_context(|| format!("opening {}", path.display()))?;
+        let len = file.metadata().await?.len();
+        let chunks = futures_util::stream::unfold(file, |mut f| async move {
+            let mut buf = vec![0u8; 1 << 20];
+            match f.read(&mut buf).await {
+                Ok(0) => None,
+                Ok(n) => {
+                    buf.truncate(n);
+                    Some((Ok::<_, std::io::Error>(buf), f))
+                }
+                Err(e) => Some((Err(e), f)),
+            }
+        });
+        let part =
+            reqwest::multipart::Part::stream_with_length(reqwest::Body::wrap_stream(chunks), len)
+                .file_name(file_name.to_string())
+                .mime_str(mime_for(file_name))?;
+        let form = reqwest::multipart::Form::new()
+            .part("assetData", part)
+            .text("filename", file_name.to_string())
+            .text("fileCreatedAt", captured_at.to_string())
+            .text("fileModifiedAt", tonality_xmp::utc_now());
+        let r = self
+            .http
+            .post(self.url("/assets"))
+            .header("x-api-key", key)
+            .multipart(form)
+            .send()
+            .await
+            .context("uploading to Immich")?;
+        let v: Value = Self::check(r).await?.json().await?;
+        let id = v["id"]
+            .as_str()
+            .map(String::from)
+            .context("Immich didn't return an asset id")?;
+        Ok((id, v["status"] == "duplicate"))
+    }
+
+    /// `POST /api/assets/bulk-upload-check` — which of these SHA-1s (hex) this person's Immich holds already: for
+    /// each, the asset id holding it, or `None`. Needs `asset.upload`.
+    pub async fn held(&self, key: &str, sha1s: &[String]) -> Result<Vec<Option<String>>> {
+        let assets: Vec<Value> = sha1s
+            .iter()
+            .enumerate()
+            .map(|(i, c)| json!({ "id": i.to_string(), "checksum": c }))
+            .collect();
+        let r = self
+            .http
+            .post(self.url("/assets/bulk-upload-check"))
+            .header("x-api-key", key)
+            .json(&json!({ "assets": assets }))
+            .send()
+            .await
+            .context("reaching Immich")?;
+        let v: Value = Self::check(r).await?.json().await?;
+        let mut out = vec![None; sha1s.len()];
+        for r in v["results"].as_array().into_iter().flatten() {
+            let i = r["id"].as_str().and_then(|i| i.parse::<usize>().ok());
+            if let Some(slot) = i.and_then(|i| out.get_mut(i))
+                && r["action"] == "reject"
+            {
+                *slot = r["assetId"].as_str().map(String::from);
+            }
+        }
+        Ok(out)
     }
 
     /// `GET /api/assets/{id}` — needs `asset.read`.

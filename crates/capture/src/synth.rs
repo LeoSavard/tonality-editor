@@ -190,6 +190,7 @@ pub fn write_take(
         size: [mw, mh],
         chroma: layout.movie_chroma(),
         fps: layout.fps,
+        fps_den: 1,
         // The mosaic's track is not turned: `mosaic.json` says which way up the picture is.
         rotation: 0,
         codec: Codec::X265,

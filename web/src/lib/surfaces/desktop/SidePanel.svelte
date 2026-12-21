@@ -3,7 +3,8 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 The desktop's panel beside the photo: the photo's name and whether it is saved, undo, redo and export, and every tool in
 the groups' order. Two levels (the owner's call, 2026-11-19): a group is a menu with a clear title and what it holds
 under it, and folds when clicked; its tools are submenus, indented under it, each folding on its own. Which are open is
-remembered per device, and so is the panel's width, which its left edge drags (the arrow keys move it too). The
+remembered per device, and so is the panel's width, which its inner edge drags, the arrow keys too (its left edge, or its right where Settings →
+Hand puts it on the left); until it is dragged, it grows with the screen. The
 histogram, Measure and the viewing aids are a fixed block under the header, as the original build has them: the tools
 scroll beneath it, so no open tool pushes them out of reach. -->
 <script lang="ts">
@@ -26,7 +27,8 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	import { page } from '$app/state';
 	import { backHref, backLabel } from '$lib/editor/back';
 
-	let { ed }: { ed: Editor } = $props();
+	/** `left`: the panel is at the screen's left (Settings → Hand), its inner edge, the one dragged, its right. */
+	let { ed, left = false }: { ed: Editor; left?: boolean } = $props();
 
 	// ---------- the groups that are open, remembered per device
 	const GROUPS_KEY = 'tonality.openGroups';
@@ -51,11 +53,15 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		}
 	}
 
-	// ---------- the panel's width, dragged by its left edge
+	// ---------- the panel's width, dragged by its inner edge
 	const WIDTH_KEY = 'tonality.panelWidth';
 	const MIN = 280;
-	const max = () => Math.max(MIN, Math.min(720, Math.round(innerWidth * 0.6)));
-	let width = $state(
+	let vw = $state(innerWidth);
+	const max = () => Math.max(MIN, Math.min(720, Math.round(vw * 0.6)));
+	/** The width it starts at until it is dragged: wider on a wide screen, 18 % of it between 320 and 480 px. */
+	const usual = $derived(Math.min(480, Math.max(320, Math.round(vw * 0.18))));
+	/** The width dragged to, remembered per device; none, the usual width. */
+	let width = $state<number | null>(
 		(() => {
 			try {
 				const v = Number(localStorage.getItem(WIDTH_KEY));
@@ -63,17 +69,23 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 			} catch {
 				// The usual width.
 			}
-			return 320;
+			return null;
 		})()
 	);
-	const shown = $derived(Math.min(width, max()));
+	const shown = $derived(Math.min(width ?? usual, max()));
 	let dragging = $state(false);
 	function keep() {
 		try {
-			localStorage.setItem(WIDTH_KEY, String(Math.round(width)));
+			if (width === null) localStorage.removeItem(WIDTH_KEY);
+			else localStorage.setItem(WIDTH_KEY, String(Math.round(width)));
 		} catch {
 			// The width lasts as long as the page.
 		}
+	}
+	/** Back to the usual width, which follows the screen's again. */
+	function reset() {
+		width = null;
+		keep();
 	}
 	function down(e: PointerEvent) {
 		(e.currentTarget as Element).setPointerCapture(e.pointerId);
@@ -81,7 +93,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	}
 	function move(e: PointerEvent) {
 		if (!dragging) return;
-		width = Math.min(max(), Math.max(MIN, innerWidth - e.clientX));
+		width = Math.min(max(), Math.max(MIN, left ? e.clientX : vw - e.clientX));
 	}
 	function up() {
 		if (!dragging) return;
@@ -90,16 +102,53 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	}
 	function key(e: KeyboardEvent) {
 		const step = e.shiftKey ? 64 : 16;
-		if (e.key === 'ArrowLeft') width = Math.min(max(), shown + step);
-		else if (e.key === 'ArrowRight') width = Math.max(MIN, shown - step);
-		else if (e.key === 'Home') width = 320;
+		// The arrow towards the photo widens the panel, whichever side it is on.
+		if (e.key === (left ? 'ArrowRight' : 'ArrowLeft')) width = Math.min(max(), shown + step);
+		else if (e.key === (left ? 'ArrowLeft' : 'ArrowRight')) width = Math.max(MIN, shown - step);
+		else if (e.key === 'Home') width = null;
 		else return;
 		e.preventDefault();
 		keep();
 	}
 
-	/** Home, or the clip whose grade this still is (module `video`). */
-	const back = $derived(backHref(page.url));
+	// ---------- a fold opened low in the panel is brought into view
+	let scroller: HTMLDivElement;
+	/** The fold whose title was just clicked: only it is scrolled to, never one the panel reopens as it loads. */
+	let clicked: HTMLDetailsElement | null = null;
+	function clickedTitle(e: MouseEvent) {
+		clicked = (e.currentTarget as HTMLElement).parentElement as HTMLDetailsElement;
+	}
+	/** Scrolls the tools just far enough to show the fold opened, never past its title. */
+	function reveal(d: HTMLDetailsElement) {
+		if (clicked !== d) return;
+		clicked = null;
+		if (!d.open) return;
+		const behavior: ScrollBehavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+		const bring = () => {
+			const box = scroller.getBoundingClientRect();
+			const r = d.getBoundingClientRect();
+			const by = Math.min(r.bottom - box.bottom, r.top - box.top);
+			if (by > 1) scroller.scrollBy({ top: by, behavior });
+		};
+		requestAnimationFrame(bring);
+		// Again once what the fold fetches has come in (History's versions, the masks): it may have grown.
+		setTimeout(bring, 400);
+	}
+
+	/** The photos (the folder the photo was chosen in), or the clip whose grade this still is (module `video`). */
+	const back = $derived(backHref(page.url, hasModule(ed.capabilities, 'video')));
+
+	/**
+	 * A group opened by a click opens its tool too — the one last chosen in it, else its first — so a tool is one click
+	 * away rather than two nested folds (docs/UX-REVIEW-2.md). Not when one of its tools is open already.
+	 */
+	function openingGroup(e: MouseEvent, id: GroupId) {
+		const group = (e.currentTarget as HTMLElement).parentElement as HTMLDetailsElement;
+		if (group.open || group.querySelector('details[open]')) return;
+		const g = ed.groups.find((x) => x.id === id);
+		const tool = g && (document.getElementById(`section-${ed.toolFor(g)}`) as HTMLDetailsElement | null);
+		if (tool) tool.open = true;
+	}
 </script>
 
 {#snippet tool(t: Tool, nested: boolean)}
@@ -112,10 +161,13 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 			if (t.id === 'detail') ed.detailOpen = open;
 			if (t.id === 'crop') ed.cropOpen = open;
 			ed.rememberOpen(t.id, open);
+			reveal(e.currentTarget as HTMLDetailsElement);
 		}}
 	>
 		<!-- The chevron is drawn (\`before:\`), so the summary's text is the tool's name alone. -->
-		<summary class="flex min-h-8 cursor-pointer list-none items-center gap-1.5 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] group-open/t:before:rotate-90 {nested ? 'text-sm font-medium text-fg' : 'text-base font-semibold text-fg'}">{t.label}</summary>
+		<summary
+			onclick={(e) => { clickedTitle(e); if (!((e.currentTarget as HTMLElement).parentElement as HTMLDetailsElement).open) ed.rememberTool(t.id); }}
+			class="flex min-h-8 cursor-pointer list-none items-center gap-1.5 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] group-open/t:before:rotate-90 {nested ? 'text-sm font-medium text-fg' : 'text-base font-semibold text-fg'}">{t.label}</summary>
 		<div class="pt-1 pb-2 pl-1.5">
 			<!-- Sharpening and noise renders its loupe at full resolution: only while open. -->
 			{#if t.id !== 'detail' || ed.detailOpen}<ToolPanel {ed} id={t.id as ToolId} />{/if}
@@ -123,12 +175,15 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	</details>
 {/snippet}
 
+<svelte:window bind:innerWidth={vw} />
+
 <aside class="relative flex min-h-0 shrink-0 flex-col bg-panel" style="width: {shown}px" aria-label="Editing tools">
-	<!-- The left edge: drag it, or focus it and use the arrow keys, to make the panel wider or narrower. -->
+	<!-- The inner edge (the left, or the right where the panel is on the left): drag it, or focus it and use the arrow
+	     keys, to make the panel wider or narrower. -->
 	<!-- WAI-ARIA's window splitter: a focusable separator with a value is a widget, which Svelte's check doesn't know. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 	<div
-		class="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none outline-none hover:bg-line focus-visible:bg-fg/40 {dragging ? 'bg-fg/40' : ''}"
+		class="group/edge absolute inset-y-0 {left ? '-right-1' : '-left-1'} z-10 w-2 cursor-col-resize touch-none outline-none hover:bg-line focus-visible:bg-fg/40 {dragging ? 'bg-fg/40' : ''}"
 		role="separator"
 		aria-orientation="vertical"
 		aria-label="Width of the tools panel: drag, or use the arrow keys"
@@ -142,9 +197,13 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		onpointerup={up}
 		onpointercancel={up}
 		onkeydown={key}
-		ondblclick={() => ((width = 320), keep())}
-	></div>
-	<header class="grid gap-2 px-4 pt-3 pb-2">
+		ondblclick={reset}
+	>
+		<!-- The grip: shown where the pointer or the keyboard is on the edge, so it reads as something to drag. -->
+		<span class="pointer-events-none absolute top-1/2 left-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg-2 transition-opacity group-hover/edge:opacity-100 group-focus-visible/edge:opacity-100 {dragging ? 'opacity-100' : 'opacity-0'}" aria-hidden="true"></span>
+	</div>
+	<!-- minmax(0, …): the column is the panel's width, so a long name or camera line is cut short, never widens it. -->
+	<header class="grid grid-cols-[minmax(0,1fr)] gap-2 px-4 pt-3 pb-2">
 		<div class="flex items-start gap-2">
 			<a href={back} class="-ml-2 grid min-h-8 min-w-8 shrink-0 place-items-center rounded-full text-fg hover:bg-raised" aria-label={backLabel(back)} title={backLabel(back)}><Icon name="back" /></a>
 			<div class="min-w-0 flex-1">
@@ -157,7 +216,13 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		<div class="flex gap-2">
 			<IconButton icon="undo" label="Undo" title="Undo (⌘Z)" disabled={!ed.session.canUndo || ed.readOnly} onclick={() => ed.session.undo()} />
 			<IconButton icon="redo" label="Redo" title="Redo (⇧⌘Z)" disabled={!ed.session.canRedo || ed.readOnly} onclick={() => ed.session.redo()} />
-			<Button class="ml-auto" disabled={!ed.edit} title="Export (E)" onclick={() => (ed.exporting = true)}>Export</Button>
+			{#if ed.lookCopied && !ed.readOnly}<IconButton icon="paste" label="Paste look" show title="Paste the look from {ed.lookCopied.from} (⌘V)" disabled={!ed.edit} onclick={() => ed.pasteLook()} />{/if}
+			<!-- The previous and next photo of the folder or list it was opened from; ← → and [ ] too. -->
+			{#if ed.inList}
+				<IconButton icon="previous" label="Previous photo" title="Previous photo (← or [)" class="ml-auto" disabled={!ed.previousPhoto || ed.stepping} onclick={() => ed.step(-1)} />
+				<IconButton icon="next" label="Next photo" title="Next photo (→ or ])" disabled={!ed.nextPhoto || ed.stepping} onclick={() => ed.step(1)} />
+			{/if}
+			<Button class={ed.inList ? '' : 'ml-auto'} disabled={!ed.edit} title="Export (E)" onclick={() => (ed.exporting = true)}>Export</Button>
 		</div>
 		<Notices {ed} />
 	</header>
@@ -216,7 +281,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		{#if ed.proofView.on && !ed.fallback && hasModule(ed.capabilities, 'proof')}<div class="mt-1"><ProofControls value={ed.proofView.options} onchange={ed.setProof} /></div>{/if}
 	</div>
 
-	<div class="min-h-0 flex-1 overflow-y-auto pr-4 pb-3 pl-3">
+	<div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto pr-4 pb-3 pl-3">
 		{#each ed.groups as g (g.id)}
 			{#if g.tools.length === 1}
 				<!-- A group of one tool is that tool: a menu with nothing under it to tell apart. -->
@@ -226,9 +291,12 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 					id="group-{g.id}"
 					class="group/g border-t border-line py-1"
 					open={openGroups.has(g.id) || g.tools.some((id) => ed.openSections.has(id))}
-					ontoggle={(e) => rememberGroup(g.id, (e.currentTarget as HTMLDetailsElement).open)}
+					ontoggle={(e) => {
+						rememberGroup(g.id, (e.currentTarget as HTMLDetailsElement).open);
+						reveal(e.currentTarget as HTMLDetailsElement);
+					}}
 				>
-					<summary class="flex min-h-10 cursor-pointer list-none items-start gap-1.5 py-1 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] before:mt-0.5 group-open/g:before:rotate-90">
+					<summary onclick={(e) => { clickedTitle(e); openingGroup(e, g.id); }} class="flex min-h-10 cursor-pointer list-none items-start gap-1.5 py-1 before:inline-block before:w-3 before:text-fg-2 before:transition-transform before:content-['›'] before:mt-0.5 group-open/g:before:rotate-90">
 						<span class="grid">
 							<span class="text-base font-semibold text-fg">{g.label}</span>
 							<span class="text-xs text-fg-2">{subtitle(g, ed.sections)}</span>

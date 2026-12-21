@@ -5,17 +5,19 @@
 //! develop gives the same frame with no ffmpeg between. So the pipes change nothing, the frames come in order, and
 //! each is paired with its own gain and matrix.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tonality_capture::analysis;
 use tonality_capture::develop::{Chroma, Developer, Mosaic, Size};
 use tonality_capture::ffmpeg::{Codec, Tools};
 use tonality_capture::movie::{self, Options};
 use tonality_capture::synth::{self, Rate, Scene};
 use tonality_capture::take::{self, MosaicLayout, Take, btp2_pack};
-use tonality_capture::{analysis, gpu};
 use tonality_engine::Gpu;
 
-fn ready() -> Option<(Gpu, Tools)> {
+fn ready() -> Option<(common::Turn, Tools)> {
     let tools = match Tools::find(None) {
         Ok(t) => t,
         Err(e) => {
@@ -23,13 +25,7 @@ fn ready() -> Option<(Gpu, Tools)> {
             return None;
         }
     };
-    match gpu::open(std::env::var("TONALITY_CAPTURE_GPU").ok().as_deref()) {
-        Ok(g) => Some((g, tools)),
-        Err(e) => {
-            eprintln!("skipped, with no GPU: {e:#}");
-            None
-        }
-    }
+    Some((common::open()?, tools))
 }
 
 /// A folder of this test's own, emptied.
@@ -397,4 +393,141 @@ fn another_encoder_can_be_asked_for() {
             "{name}"
         );
     }
+}
+
+/// A stand-in for the ProRes RAW decoder program (`prores::Program`): a Python script that says a movie of `frames`
+/// frames of one colour on a BGGR sensor, and writes them as the program does, the third one undecodable.
+fn fake_decoder(dir: &Path, sensor: [u32; 2], frames: u32) -> Option<PathBuf> {
+    fake_decoder_dying(dir, sensor, frames, frames)
+}
+
+/// `fake_decoder`, whose decode fails (exit 3) at frame `dies_at`, though its probe says `frames`.
+fn fake_decoder_dying(dir: &Path, sensor: [u32; 2], frames: u32, dies_at: u32) -> Option<PathBuf> {
+    if Command::new("python3").arg("--version").output().is_err() {
+        eprintln!("skipped, with no python3");
+        return None;
+    }
+    let [w, h] = sensor;
+    let [r, g, b] = Scene::FLAT;
+    let script = format!(
+        r#"#!/usr/bin/env python3
+import json, struct, sys
+W, H, N = {w}, {h}, {frames}
+DIES_AT = {dies_at}
+header = {{"version": 1, "vendor": "test", "width": W, "height": H, "pattern": "BGGR", "black": 256, "white": 65520,
+          "crop": {{"left": 0, "right": 0, "top": 0, "bottom": 0}}, "wbRed": 1, "wbBlue": 1,
+          "matrix": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "gain": 1, "colourTemperature": 6500}}
+if sys.argv[1] == "probe":
+    print(json.dumps({{"tracks": [{{"id": 1, "codec": "aprn", "width": W, "height": H, "timeScale": 600, "frames": N,
+        "duration": 20 * N, "frameDuration": 20, "matrix": [65536, 0, 0, 0, 65536, 0, 0, 0, 1073741824], "first": header}}]}}))
+    sys.exit(0)
+level = lambda v: int(round(256 + v * (65520 - 256)))
+# BGGR: blue at (0, 0), red at (1, 1).
+rows = [b"".join(struct.pack("<H", level([{b}, {g}][x % 2] if y % 2 == 0 else [{g}, {r}][x % 2])) for x in range(W)) for y in range(2)]
+picture = b"".join(rows[y % 2] for y in range(H))
+out = sys.stdout.buffer
+option = lambda name: int(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else None
+for i in range(option("--from") or 0, N, option("--step") or 1):
+    if i >= DIES_AT:
+        sys.exit(3)
+    if i == 2:
+        info = {{"index": i, "width": 0, "height": 0, "error": "a damaged frame"}}
+        body = b""
+    else:
+        info = {{"index": i, "width": W, "height": H, "damaged": 0, "header": header}}
+        body = picture
+    j = json.dumps(info).encode()
+    out.write(b"PRRF" + struct.pack("<I", len(j)) + j + body)
+"#
+    );
+    let path = dir.join("tonality-prores-raw");
+    std::fs::write(&path, script).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Some(path)
+}
+
+/// A ProRes RAW movie, its frames from the decoder program, developed into a lossless film: every frame there (the
+/// undecodable one as the frame before it), each the colour it was, at the movie's rate.
+#[test]
+fn a_prores_raw_movie_develops_from_the_decoders_frames() {
+    use tonality_capture::prores::{self, Program};
+    let Some((gpu, tools)) = ready() else { return };
+    let dir = folder("prores-raw-develop");
+    let sensor = [96, 64];
+    let Some(path) = fake_decoder(&dir, sensor, 5) else {
+        return;
+    };
+    let movie = dir.join("A001_C001.mov");
+    std::fs::write(&movie, b"a movie only the stand-in reads").unwrap();
+    let out = dir.join("developed.mov");
+    let options = Options {
+        chroma: Chroma::C444,
+        codec: Codec::X265,
+        crf: Some(0.0),
+        ..Options::default()
+    };
+    let report =
+        prores::develop_movie(&gpu, &tools, &Program { path }, &movie, &out, &options).unwrap();
+    assert_eq!((report.frames, report.filled), (4, 1));
+    assert_eq!(
+        [report.width, report.height],
+        [96 - 1 - 6, 64 - 1 - 6].map(|v| v / 2 * 2)
+    );
+    assert_eq!(
+        probe(&tools, &out, "stream=r_frame_rate,color_transfer"),
+        "color_transfer=arib-std-b67\nr_frame_rate=30/1\n"
+    );
+    let codes: Vec<u16> = decoded(&tools, &out, Chroma::C444.pix_fmt())
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| u16::from_le_bytes(*b))
+        .collect();
+    let per_frame = 3 * (report.width * report.height) as usize;
+    assert_eq!(codes.len(), 5 * per_frame, "five frames");
+    let first = &codes[..per_frame];
+    assert!(
+        codes.chunks(per_frame).all(|f| f == first),
+        "every frame the same colour"
+    );
+    let luma = &first[..(report.width * report.height) as usize];
+    let (lo, hi) = (luma.iter().min().unwrap(), luma.iter().max().unwrap());
+    assert!(hi - lo <= 1, "one colour: luma from {lo} to {hi}");
+    // Developed before: kept, not developed again.
+    let again = prores::develop_movie(
+        &gpu,
+        &tools,
+        &Program {
+            path: dir.join("tonality-prores-raw"),
+        },
+        &movie,
+        &out,
+        &options,
+    )
+    .unwrap();
+    assert!(again.skipped);
+}
+
+/// A decoder program that stops partway fails the develop: no film shorter than its movie is left behind.
+#[test]
+fn a_decoder_that_stops_partway_fails_the_develop() {
+    use tonality_capture::prores::{self, Program};
+    let Some((gpu, tools)) = ready() else { return };
+    let dir = folder("prores-raw-dies");
+    let Some(path) = fake_decoder_dying(&dir, [96, 64], 12, 7) else {
+        return;
+    };
+    let movie = dir.join("A001_C002.mov");
+    std::fs::write(&movie, b"a movie only the stand-in reads").unwrap();
+    let out = dir.join("developed.mov");
+    let options = Options {
+        chroma: Chroma::C444,
+        codec: Codec::X265,
+        crf: Some(0.0),
+        ..Options::default()
+    };
+    let failed = prores::develop_movie(&gpu, &tools, &Program { path }, &movie, &out, &options);
+    assert!(failed.is_err(), "a short film was kept: {failed:?}");
+    assert!(!out.exists(), "nothing filed");
 }

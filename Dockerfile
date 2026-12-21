@@ -6,6 +6,8 @@
 # `--target ml` adds `tonality-ml` and the models' weights for the `masks` module (build it with that module).
 # `--build-arg VIDEO=1` adds ffmpeg, which the `video` module runs (build it with that module; the installer does).
 # `--build-arg FORMATS=1` builds that ffmpeg with the GPU's HEVC encoders, NVENC and VA-API, for `video-formats`.
+# `--build-context prores-raw=DIR` builds a ProRes RAW decoder's program from DIR into the image (the `prores-raw`
+# stages below). No decoder is in this repository: without it, the image has none.
 ARG VIDEO=0
 ARG FORMATS=0
 # The models tonality-ml runs, pinned by SHA-256, converted to ONNX that burn-onnx imports. Two need a Python
@@ -97,6 +99,22 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
  && cp target/release/tonality-ml /usr/local/bin/tonality-ml \
  && rm -r /models/src
 
+# A ProRes RAW decoder for module `video-formats` (docs/VIDEO.md, "Formats"), run as a separate program, as ffmpeg is.
+# This repository holds none: the stage `prores-raw` is empty, and the image gets no decoder, unless the build is given
+# a decoder's source in its place (`--build-context prores-raw=DIR`; the installer's `prores_raw` setting). The source
+# is a Cargo package whose binary `tonality-prores-raw`, built with features `cli` and `gpu`, speaks the protocol of
+# docs/VIDEO.md ("ProRes RAW").
+FROM scratch AS prores-raw
+FROM rust:1-trixie AS prores-raw-build
+COPY --from=prores-raw / /prr/
+RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/prr-target \
+    mkdir -p /out \
+ && if [ -f /prr/Cargo.toml ]; then \
+      cd /prr && CARGO_TARGET_DIR=/prr-target cargo build --release --locked --features cli,gpu \
+        --bin tonality-prores-raw \
+   && cp /prr-target/release/tonality-prores-raw /out/; \
+    fi
+
 # ffmpeg for module `video` (docs/VIDEO.md, "ffmpeg in the image"), run as a separate program and never linked. Built
 # from its release, pinned by SHA-256 (its signature checked against FFmpeg's release key when the pin was taken), as
 # LGPL: no --enable-gpl, no --enable-nonfree, so no x264 or x265. With dav1d and SVT-AV1 (BSD), Debian's. Its own
@@ -143,14 +161,15 @@ LABEL org.opencontainers.image.title="Tonalité" \
       org.opencontainers.image.version="${VERSION}"
 # libEGL, libXext and libX11 are needed by NVIDIA's Vulkan driver inside containers; mesa-vulkan-drivers is
 # the open driver for Intel and AMD GPUs (pass /dev/dri) and the software renderer when there is no GPU.
-# /cache, /state and /photos exist in the image, owned by the user Tonalité runs as: Docker takes a fresh
-# volume's ownership from the image's directory at that path, and a root-owned one could not be written.
+# /cache, /state, /photos and /videos exist in the image, owned by the user Tonalité runs as: Docker takes a
+# fresh volume's ownership from the image's directory at that path, and a root-owned one could not be written
+# (/videos is a volume of its own where the installer is told `videos=volume`).
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libvulkan1 mesa-vulkan-drivers libegl1 libxext6 libx11-6 libgomp1 libjpeg62-turbo zlib1g \
       libimage-exiftool-perl ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 1000 --create-home tonality \
- && mkdir -p /cache /state /photos && chown tonality:tonality /cache /state /photos
+ && mkdir -p /cache /state /photos /videos && chown tonality:tonality /cache /state /photos /videos
 
 # Opt-in HEIC support, off in the published image. Every HEIF decoder worth having is LGPL (libheif), which
 # an Apache-2.0 image can't link, and HEVC carries patent-pool royalties regardless of the decoder's copyright
@@ -177,12 +196,17 @@ RUN if [ "$VIDEO" = "1" ]; then \
         && ffmpeg -hide_banner -encoders | grep -q hevc_vaapi; fi; \
     fi
 COPY --from=build /usr/local/bin/tonality /usr/local/bin/tonality
+# The ProRes RAW decoder's program, where the build was given one (the `prores-raw` stages); nothing otherwise.
+COPY --from=prores-raw-build /out/ /usr/local/bin/
 COPY --from=build /src/web/build /usr/share/tonality/web
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/doc/tonality/
 COPY third_party/libraw/LICENSE.CDDL /usr/share/doc/tonality/LibRaw-LICENSE.CDDL
 COPY assets/icc/LICENSE /usr/share/doc/tonality/Compact-ICC-Profiles-LICENSE
+COPY assets/fonts/LICENSE /usr/share/doc/tonality/Inter-LICENSE
 # `video`: NVENC's library, for module `video-formats`' HEVC (asked for whatever the build; unused without it).
 ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics,video
+# The build, for Settings to say which one runs (the owner, 2026-12-19): last, so a new commit rebuilds nothing above.
+ENV TONALITY_VERSION="${VERSION}" TONALITY_REVISION="${REVISION}"
 USER tonality
 ENTRYPOINT ["tonality"]
 # There is no sign-in: publish the port to loopback, or put your own authenticating proxy in front.

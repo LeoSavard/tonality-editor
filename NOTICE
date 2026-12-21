@@ -36,6 +36,8 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
 - libjpeg-turbo — the libjpeg-turbo Project and the Independent JPEG Group (IJG licence, BSD-3-Clause, Zlib):
   LibRaw decodes lossy DNGs through it. Linked into the released single file; a system library in the image.
 - Compact-ICC-Profiles — Clinton Ingram (CC0-1.0).
+- Inter — the Inter Project Authors (SIL Open Font License 1.1): Inter Display, unchanged, with which the worker
+  draws a timeline's titles (module `video-editor`).
 - LittleCMS — Marti Maria Saguer (MIT), compiled in through lcms2-sys and lcms2 (Kornel Lesiński, MIT), only in
   builds with the `proof` module: soft proofing through printer profiles.
 - QR Code generator library (the `qrcodegen` crate) — Project Nayuki (MIT), only in builds with the `devices`

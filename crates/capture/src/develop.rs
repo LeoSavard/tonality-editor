@@ -20,9 +20,10 @@ use crate::gpu::{self, Kernels, Readback};
 use crate::take::{MosaicFrame, MosaicLayout};
 use anyhow::{Result, bail};
 use bytemuck::bytes_of;
+use std::cell::RefCell;
 use tonality_capture_shaders::{Btp2Params, GreyParams, HalfParams, OutputParams};
 use tonality_engine::Gpu;
-use tonality_engine::ingest::IngestParams;
+use tonality_engine::ingest::{IngestParams, Scratch};
 use wgpu::TextureFormat as F;
 
 /// What the develop makes of the mosaic.
@@ -158,6 +159,8 @@ struct Ingest {
 struct Full {
     sensels: wgpu::Texture,
     ingest: tonality_engine::ingest::Ingest,
+    /// The ingest's textures, kept from one frame to the next.
+    scratch: RefCell<Scratch>,
 }
 
 fn view(t: &wgpu::Texture) -> wgpu::TextureView {
@@ -192,8 +195,7 @@ pub struct Developer<'g> {
     full: Option<Full>,
     luma: wgpu::Texture,
     chroma_plane: wgpu::Texture,
-    read_luma: Readback,
-    read_chroma: Readback,
+    read: [Readback; 2],
 }
 
 /// RCD's outermost rows and columns are off colour (it has no neighbours there): the full-size picture leaves
@@ -262,6 +264,7 @@ impl<'g> Developer<'g> {
             Size::Full => Some(Full {
                 sensels: gpu::texture(gpu, w, h, F::R32Uint),
                 ingest: tonality_engine::ingest::Ingest::new(gpu)?,
+                scratch: RefCell::default(),
             }),
             _ => None,
         };
@@ -311,8 +314,7 @@ impl<'g> Developer<'g> {
             },
             ingest,
             full,
-            read_luma: Readback::new(gpu, &luma),
-            read_chroma: Readback::new(gpu, &chroma_plane),
+            read: [Readback::new(gpu, &luma), Readback::new(gpu, &chroma_plane)],
             luma,
             chroma_plane,
         })
@@ -515,10 +517,9 @@ impl<'g> Developer<'g> {
     ) -> Result<()> {
         let (gpu, k, l) = (self.gpu, &self.kernels, &self.layout);
         let [w, h] = self.developed;
-        let mut unpack = gpu.device.create_command_encoder(&Default::default());
         k.get("mosaic_unpack").dispatch(
             gpu,
-            &mut unpack,
+            enc,
             &[bytes_of(&l.params(MosaicLayout::ORIGIN, [w, h]))],
             &[
                 &view(&self.src_luma),
@@ -527,10 +528,11 @@ impl<'g> Developer<'g> {
             ],
             l.plane_size(),
         );
-        gpu.queue.submit([unpack.finish()]);
         let (black, white) = l.levels();
-        let rgb = full.ingest.demosaic_texture(
+        let rgb = full.ingest.encode_demosaic(
             gpu,
+            enc,
+            &mut full.scratch.borrow_mut(),
             &tonality_engine::ingest::MosaicTexture {
                 texture: &full.sensels,
                 black: [black; 4],
@@ -580,19 +582,202 @@ impl<'g> Developer<'g> {
             Some(full) => self.develop_full(full, &mut enc, frame)?,
             None => self.encode(&mut enc, frame),
         }
-        self.read_luma.copy(&mut enc, &self.luma);
-        self.read_chroma.copy(&mut enc, &self.chroma_plane);
+        self.read[0].copy(&mut enc, &self.luma);
+        self.read[1].copy(&mut enc, &self.chroma_plane);
         self.gpu.queue.submit([enc.finish()]);
 
         out.resize(self.output_bytes(), 0);
+        picture(self.gpu, &self.read, None, self.output, self.chroma, out)
+    }
+}
+
+/// A Bayer mosaic of the sensor's own values developed at full size: ProRes RAW's frames, as its decoder program gives
+/// them (`crate::prores`). The same passes as a take's full size (`Developer`, `Size::Full`): the mosaic cropped to
+/// start on red, Tonalité's ingest on it (normalisation, highlight reconstruction, RCD) at the frame's own levels, and
+/// the HLG output through the frame's matrix and gain, RCD's border left out.
+///
+/// A frame is begun (`begin`: uploaded, its passes given to the GPU) and later finished (`finish`: its picture read
+/// back). Beginning the next frame before finishing one keeps the GPU at work while the calling thread uploads and
+/// reads back; `develop` does both for one frame.
+pub struct SensorDeveloper<'g> {
+    gpu: &'g Gpu,
+    kernels: Kernels,
+    pub chroma: Chroma,
+    /// See `Developer::clip`.
+    pub clip: f32,
+    /// Stops of exposure on top of the camera's gain.
+    pub exposure: f32,
+    /// The sensor's frame, and where the first red sensel is in it (column, row).
+    pub sensor: [u32; 2],
+    pub red_at: [u32; 2],
+    /// The picture written.
+    pub output: [u32; 2],
+    full: Full,
+    luma: wgpu::Texture,
+    chroma_plane: wgpu::Texture,
+    /// The buffers of the frames finished, for the next ones begun: the luma plane's and the chroma plane's.
+    spare: RefCell<Vec<[Readback; 2]>>,
+}
+
+/// A frame `SensorDeveloper::begin` gave the GPU, for `SensorDeveloper::finish` to read back.
+pub struct Pending {
+    submitted: wgpu::SubmissionIndex,
+    read: [Readback; 2],
+}
+
+impl<'g> SensorDeveloper<'g> {
+    /// The develop of a `sensor`-sized mosaic whose first red sensel is at `red_at` (column, row; each 0 or 1).
+    pub fn new(gpu: &'g Gpu, sensor: [u32; 2], red_at: [u32; 2], chroma: Chroma) -> Result<Self> {
+        if red_at.iter().any(|&v| v > 1) {
+            bail!("red is at {red_at:?} of a 2 × 2 cell");
+        }
+        let developed = [
+            sensor[0].saturating_sub(red_at[0]) / 2 * 2,
+            sensor[1].saturating_sub(red_at[1]) / 2 * 2,
+        ];
+        let output = [
+            developed[0].saturating_sub(2 * BORDER) / 2 * 2,
+            developed[1].saturating_sub(2 * BORDER) / 2 * 2,
+        ];
+        if output[0] < 2 || output[1] < 2 {
+            bail!("a {} × {} mosaic is too small", sensor[0], sensor[1]);
+        }
+        let last = format!("hlg_{}", chroma.suffix());
+        let kernels = Kernels::new(gpu, &[last.as_str()])?;
+        let luma = gpu::texture(gpu, output[0], output[1], F::R32Uint);
+        let [cw, ch] = chroma.plane(output);
+        let chroma_plane = gpu::texture(gpu, cw, ch, F::Rg32Uint);
+        Ok(Self {
+            gpu,
+            kernels,
+            chroma,
+            clip: 0.98,
+            exposure: 0.0,
+            sensor,
+            red_at,
+            output,
+            full: Full {
+                // The sensels as they come, sixteen bits each: the ingest's normalisation reads the same numbers
+                // from them as from thirty-two.
+                sensels: gpu::upload(gpu, developed[0], developed[1], F::R16Uint),
+                ingest: tonality_engine::ingest::Ingest::new(gpu)?,
+                scratch: RefCell::default(),
+            },
+            luma,
+            chroma_plane,
+            spare: RefCell::default(),
+        })
+    }
+
+    /// The bytes of a developed frame, in `chroma.pix_fmt()`.
+    pub fn output_bytes(&self) -> usize {
+        self.chroma.frame_bytes(self.output)
+    }
+
+    /// Develops one frame: `sensels` the sensor's values row by row (`sensor` in size), `black` and `white` their
+    /// levels, `frame` its gain and matrix (camera RGB, white-balanced, → XYZ); `out` receives the picture
+    /// (`output_bytes()` of `chroma.pix_fmt()`). It waits for the GPU.
+    pub fn develop(
+        &self,
+        sensels: &[u16],
+        black: f32,
+        white: f32,
+        frame: &MosaicFrame,
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
+        let pending = self.begin(sensels, black, white, frame)?;
+        self.finish(pending, out)
+    }
+
+    /// Gives one frame to the GPU, as `develop` takes it, and returns without waiting: `sensels` is free again, and
+    /// `finish` reads the picture. Frames are finished in the order they were begun.
+    pub fn begin(
+        &self,
+        sensels: &[u16],
+        black: f32,
+        white: f32,
+        frame: &MosaicFrame,
+    ) -> Result<Pending> {
+        let [sw, sh] = self.sensor;
+        if sensels.len() != (sw * sh) as usize {
+            bail!(
+                "a frame of {} sensels, where the sensor has {} × {}",
+                sensels.len(),
+                sw,
+                sh
+            );
+        }
+        let gpu = self.gpu;
+        // The crop to red is where the upload starts: the texture's rows are read from the sensor's where they lie.
+        let first = (self.red_at[1] * sw + self.red_at[0]) as usize;
+        gpu::fill_from(
+            gpu,
+            &self.full.sensels,
+            bytemuck::cast_slice(&sensels[first..]),
+            2 * sw,
+        );
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let rgb = self.full.ingest.encode_demosaic(
+            gpu,
+            &mut enc,
+            &mut self.full.scratch.borrow_mut(),
+            &tonality_engine::ingest::MosaicTexture {
+                texture: &self.full.sensels,
+                black: [black; 4],
+                white,
+                // R G / G2 B: the crop starts on red.
+                pattern: std::array::from_fn(|y| {
+                    std::array::from_fn(|x| [[0, 1], [3, 2]][y % 2][x % 2])
+                }),
+                period: 2,
+            },
+            [1.0; 3],
+            self.clip,
+        )?;
+        let o = OutputParams {
+            in_size: [rgb.width(), rgb.height()],
+            out_size: self.output,
+            origin: [BORDER; 2],
+            _pad: [0; 2],
+            to_output: to_output(&frame.matrix, frame.gain, self.exposure),
+        };
+        self.kernels
+            .get(&format!("hlg_{}", self.chroma.suffix()))
+            .dispatch(
+                gpu,
+                &mut enc,
+                &[bytes_of(&o)],
+                &[&view(&rgb), &view(&self.luma), &view(&self.chroma_plane)],
+                [self.output[0] / 2, self.output[1] / 2],
+            );
+        // The one set of textures serves every frame in flight, since the GPU runs the frames one after another;
+        // only what the calling thread reads later is a frame's own.
+        let read = self.spare.borrow_mut().pop().unwrap_or_else(|| {
+            [
+                Readback::new(gpu, &self.luma),
+                Readback::new(gpu, &self.chroma_plane),
+            ]
+        });
+        read[0].copy(&mut enc, &self.luma);
+        read[1].copy(&mut enc, &self.chroma_plane);
+        let submitted = gpu.queue.submit([enc.finish()]);
+        Ok(Pending { submitted, read })
+    }
+
+    /// Waits for a frame `begin` gave the GPU and reads its picture into `out` (`output_bytes()` of
+    /// `chroma.pix_fmt()`).
+    pub fn finish(&self, pending: Pending, out: &mut Vec<u8>) -> Result<()> {
+        out.resize(self.output_bytes(), 0);
         picture(
             self.gpu,
-            &self.read_luma,
-            &self.read_chroma,
+            &pending.read,
+            Some(&pending.submitted),
             self.output,
             self.chroma,
             out,
-        )
+        )?;
+        self.spare.borrow_mut().push(pending.read);
+        Ok(())
     }
 }
 
@@ -601,8 +786,8 @@ impl<'g> Developer<'g> {
 /// the top ten bits of sixteen, as the phone's buffers want it; here the code itself is kept.
 fn picture(
     gpu: &Gpu,
-    read_luma: &Readback,
-    read_chroma: &Readback,
+    [read_luma, read_chroma]: &[Readback; 2],
+    submitted: Option<&wgpu::SubmissionIndex>,
     size: [u32; 2],
     chroma: Chroma,
     out: &mut [u8],
@@ -613,7 +798,7 @@ fn picture(
     // A texel's low 16 bits hold the code in their top ten.
     let code = |lo: u8, hi: u8| (u16::from_le_bytes([lo, hi]) >> 6).to_le_bytes();
     let mut at = 0;
-    read_luma.rows(gpu, |row| {
+    read_luma.rows_after(gpu, submitted, |row| {
         let texels = row.as_chunks::<4>().0;
         let dst = luma[at..at + 2 * texels.len()].as_chunks_mut::<2>().0;
         for (d, s) in dst.iter_mut().zip(texels) {
@@ -622,7 +807,7 @@ fn picture(
         at += 2 * texels.len();
     })?;
     let mut at = 0;
-    read_chroma.rows(gpu, |row| {
+    read_chroma.rows_after(gpu, submitted, |row| {
         let texels = row.as_chunks::<8>().0;
         let n = 2 * texels.len();
         let b = cb[at..at + n].as_chunks_mut::<2>().0;
@@ -800,12 +985,12 @@ pub fn btp2_half(
         &[&view(&words), &view(&luma), &view(&chroma_plane)],
         [plane[0] / 2, plane[1] / 2],
     );
-    let (read_luma, read_chroma) = (Readback::new(gpu, &luma), Readback::new(gpu, &chroma_plane));
-    read_luma.copy(&mut enc, &luma);
-    read_chroma.copy(&mut enc, &chroma_plane);
+    let read = [Readback::new(gpu, &luma), Readback::new(gpu, &chroma_plane)];
+    read[0].copy(&mut enc, &luma);
+    read[1].copy(&mut enc, &chroma_plane);
     gpu.queue.submit([enc.finish()]);
     let mut out = vec![0; chroma.frame_bytes(plane)];
-    picture(gpu, &read_luma, &read_chroma, plane, chroma, &mut out)?;
+    picture(gpu, &read, None, plane, chroma, &mut out)?;
     Ok(out)
 }
 

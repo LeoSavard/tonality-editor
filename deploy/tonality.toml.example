@@ -43,3 +43,9 @@ refresh_days = 30
 # The largest file of footage, and what the videos folder's disk keeps free, in gigabytes.
 # footage_limit = 256
 # videos_reserve = 20
+
+# Send footage (modules `devices` and `video`; docs/VIDEO.md, "Send footage"): the root photos sent from a computer are
+# filed in, by that root's own storage template (`template` in its [[roots]]): a library Immich scans, say. New files
+# are only added there, never one moved, renamed or replaced. Unset: the uploads folder (`intake = true`).
+# [push]
+# photos = "Photos"

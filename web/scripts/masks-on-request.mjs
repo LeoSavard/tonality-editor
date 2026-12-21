@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The model masks wait for the person (the owner, 2026-12-01): opens a photo on a phone-sized page, opens Masks and
-// adds a gradient, and fails if the editor asked for the photo's masks; then presses "ML-assisted masks" and fails
-// unless they arrive with the models credited. Then "Refine edges", the second step (the owner, 2026-12-04): offered
+// adds a gradient, and fails if the editor asked for the photo's masks; then presses Subject, offered from the start,
+// and fails unless the masks arrive with the models credited and the Subject layer is added by itself. Then "Refine edges", the second step (the owner, 2026-12-04): offered
 // exactly when the set says the subject can be refined, and when pressed, the subject is ViTMatte's and asked for
 // under its new address. Saves the panel before, after and refined. Test photos only.
 // Usage: node scripts/masks-on-request.mjs <base url> <photo path, absolute or folder-relative> <out dir>
@@ -46,9 +46,16 @@ if (masks.length) {
 	failed = true;
 } else console.log('ok: no masks asked for on opening Masks and adding a gradient');
 const answer = page.waitForResponse((resp) => new URL(resp.url()).pathname === `/api/assets/${key}/masks`, { timeout: 300_000 });
-await tap('ML-assisted masks', true);
+await tap('Subject', true);
 const set = await (await answer).json();
 await page.waitForTimeout(1500);
+if (set.names.includes('subject')) {
+	const added = await page.getByRole('option', { name: 'Subject', exact: true }).count();
+	if (!added) {
+		console.log('FAIL: the Subject layer was not added when the masks arrived');
+		failed = true;
+	} else console.log('ok: Subject, chosen before the masks were made, was added when they arrived');
+}
 await page.screenshot({ path: `${out}/2-after.png` });
 console.log(`masks offered: ${set.names.join(', ')}; credited: ${JSON.stringify(set.madeBy ?? {})}`);
 if (!set.madeBy || !set.madeBy.subject) {

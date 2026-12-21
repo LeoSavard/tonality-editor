@@ -1,8 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 Export: saves the edit first, creates a job, and follows it over Server-Sent Events, then hands the finished
-file to this device. The render runs whether or not this page stays open. -->
+file to this device: on a desktop it downloads as soon as it is made; on a phone or tablet "Save to this device"
+opens the share sheet, which only a tap may open. The render runs whether or not this page stays open. The format,
+quality and size chosen are kept for the next export on this device; the colour space follows the editor's. -->
 <script lang="ts">
+	import Info from '$lib/ui/kit/Info.svelte';
 	import ExportDestination from '$lib/modules/immich/ExportDestination.svelte';
 	type Settings = { format: 'jpeg' | 'tiff'; quality: number; longEdge: number | null; colorSpace: 'srgb' | 'display-p3' | 'rec2020' };
 	type Props = { assetKey: string; colorSpace: Settings['colorSpace']; prepare: () => Promise<string | null>; onclose: () => void };
@@ -21,9 +24,13 @@ file to this device. The render runs whether or not this page stays open. -->
 	let error = $state('');
 	let warning = $state('');
 	let saving = $state(false);
-	// Set when the render was started to put the file on this device: the share sheet opens as soon as it
-	// finishes, instead of asking for a second tap on a button that has just been replaced by itself.
+	/** A desktop (a mouse that hovers): the file downloads by itself when it is made, with no share sheet. */
+	const desktop = typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+	// Set when the render was started on a desktop: the file downloads as soon as it is made, instead of asking for
+	// another click on a button that has just appeared.
 	let thenSave = $state(false);
+	/** The file was downloaded by itself: the button then offers it again. */
+	let saved = $state(false);
 	let source: EventSource | null = null;
 
 	// The space comes from the editor (the settings page choice), so the export matches what was on screen;
@@ -52,7 +59,7 @@ file to this device. The render runs whether or not this page stays open. -->
 			source?.close();
 			if (thenSave) {
 				thenSave = false;
-				saveToDevice();
+				saveToDevice(false);
 			}
 		});
 		// The render succeeded, but something after them didn't — recording the version in the
@@ -67,12 +74,13 @@ file to this device. The render runs whether or not this page stays open. -->
 		});
 	}
 
-	/** Export with the sheet's settings; `save` hands the file over the moment it is made. */
-	async function start(save = true) {
+	/** Export with the sheet's settings; on a desktop the file is downloaded the moment it is made. */
+	async function start() {
 		try {
 			localStorage.setItem('tonality.export', JSON.stringify(settings));
 		} catch {}
-		thenSave = save;
+		thenSave = desktop;
+		saved = false;
 		phase = 'running';
 		stage = 'Saving your edit';
 		overall = 0;
@@ -101,10 +109,11 @@ file to this device. The render runs whether or not this page stays open. -->
 
 	/**
 	 * Put the finished file on the device this page is running on. The share sheet is the one that ends in
-	 * "Save Image" on a phone, so it's tried first; a browser without it — or one that refuses because the
-	 * fetch cost us the user gesture — falls back to an ordinary download of the same URL.
+	 * "Save Image" on a phone, so it's tried first (`share`, from a tap; never on a desktop); a browser without it —
+	 * or one that refuses because the fetch cost us the user gesture — falls back to an ordinary download of the
+	 * same URL.
 	 */
-	async function saveToDevice() {
+	async function saveToDevice(share = !desktop) {
 		if (!result?.download) return;
 		saving = true;
 		error = '';
@@ -113,7 +122,7 @@ file to this device. The render runs whether or not this page stays open. -->
 			if (!r.ok) throw new Error((await r.text()) || r.statusText);
 			const blob = await r.blob();
 			const file = new File([blob], result.file, { type: blob.type || 'application/octet-stream' });
-			if (navigator.canShare?.({ files: [file] })) {
+			if (share && navigator.canShare?.({ files: [file] })) {
 				await navigator.share({ files: [file], title: result.file });
 				return;
 			}
@@ -122,6 +131,7 @@ file to this device. The render runs whether or not this page stays open. -->
 			a.href = url;
 			a.download = result.file;
 			a.click();
+			saved = true;
 			setTimeout(() => URL.revokeObjectURL(url), 30_000);
 		} catch (e) {
 			// Dismissing the share sheet is a choice, not a failure.
@@ -178,7 +188,7 @@ file to this device. The render runs whether or not this page stays open. -->
 						{/each}
 					</div>
 					{#if settings.colorSpace === 'rec2020'}
-						<p class="text-xs text-fg-2">The widest of the three, for further editing or print. No screen shows all of it, and it shows its full range only where the file is opened colour-managed; a 16-bit TIFF keeps the most.</p>
+						<p class="text-xs text-fg-2">Widest: for print or further editing. Best in a 16-bit TIFF. <Info term="colour-space" label="Rec.2020" /></p>
 					{/if}
 				</fieldset>
 				<ExportDestination bind:value={destination} />
@@ -195,12 +205,12 @@ file to this device. The render runs whether or not this page stays open. -->
 			</div>
 		{:else if result}
 			<div class="grid gap-3 text-sm" aria-live="polite">
-				<p>Exported <span class="font-mono">{result.file}</span>{result.immichAssetId ? ', into Immich, stacked with the original' : ''}.</p>
+				<p>Exported <span class="font-mono">{result.file}</span>{result.immichAssetId ? ', into Immich, stacked with the original' : ''}.{saved ? ' Downloaded.' : ''}</p>
 				{#if warning}<p class="text-warning">{warning}</p>{/if}
 				{#if error}<p class="text-danger">{error}</p>{/if}
 				{#if result.download}
-					<button type="button" class="h-control rounded-control bg-fg font-medium text-ground disabled:opacity-60" disabled={saving} onclick={saveToDevice}>
-						{saving ? 'Preparing…' : 'Save to this device'}
+					<button type="button" class="h-control rounded-control bg-fg font-medium text-ground disabled:opacity-60" disabled={saving} onclick={() => saveToDevice()}>
+						{saving ? 'Preparing…' : saved ? 'Download again' : 'Save to this device'}
 					</button>
 				{/if}
 			</div>

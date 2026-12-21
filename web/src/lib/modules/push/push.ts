@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+// Send footage (modules `devices` and `video`, `tonality_api::push`; docs/VIDEO.md, "Send footage"): a folder from this
+// computer listed, planned by the server (what each file is, where it goes, what is already there), then sent file by
+// file in pieces that resume where they stopped.
+import { api, HttpError } from '$lib/api';
+
+/** One file chosen: the file, and its path inside what was chosen (the chosen folder's own name first). */
+export type Chosen = { file: File; path: string };
+
+export type Kind = 'photo' | 'video' | 'picture' | 'export' | 'take' | 'sidecar' | 'unknown' | 'skipped';
+export type Standing = 'send' | 'here' | 'refused' | 'unreadable' | 'skipped';
+export type To = 'photos' | 'videos' | 'immich';
+
+/** One file of the plan (`tonality_api::push::Planned`). */
+export type Planned = {
+	path: string;
+	size: number;
+	modified: number;
+	kind: Kind;
+	state: Standing;
+	ticked: boolean;
+	day: string;
+	name: string;
+	to?: To;
+	dest?: string;
+	take?: string;
+	within?: string;
+	of?: string;
+	imported: boolean;
+	why?: string;
+};
+
+/** The room the videos folder has (`footage::Space`), in bytes. */
+export type Space = { free: number; quota: number; used: number; left: number };
+
+export type Plan = {
+	plan: string;
+	files: Planned[];
+	counts: {
+		photos: number;
+		videos: number;
+		pictures: number;
+		exports: number;
+		takes: number;
+		sidecars: number;
+		here: number;
+		refused: number;
+		unreadable: number;
+		skipped: number;
+	};
+	bytes: number;
+	space: Space | null;
+	piece: number;
+};
+
+/** A day as `yyyy-mm-dd`, on this computer's clock. */
+function localDay(ms: number): string {
+	const d = new Date(ms || Date.now());
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Ask the server what it would do with these files. */
+export async function plan(chosen: Chosen[]): Promise<Plan> {
+	const files = chosen.map(({ file, path }) => ({ path, size: file.size, modified: file.lastModified, day: localDay(file.lastModified) }));
+	const r = await api('/api/push/plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ files }) });
+	return r.json();
+}
+
+/** The files of a folder picked with `<input webkitdirectory>`. */
+export function fromInput(list: FileList): Chosen[] {
+	return [...list].map((file) => ({ file, path: file.webkitRelativePath || file.name }));
+}
+
+/** The files of what was dropped: folders read through, each file with its path. */
+export async function fromDrop(items: DataTransferItemList): Promise<Chosen[]> {
+	const entries = [...items].map((i) => i.webkitGetAsEntry?.()).filter((e): e is FileSystemEntry => !!e);
+	const out: Chosen[] = [];
+	async function walk(entry: FileSystemEntry, prefix: string) {
+		const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+		if (entry.isFile) {
+			const file = await new Promise<File>((ok, fail) => (entry as FileSystemFileEntry).file(ok, fail));
+			out.push({ file, path });
+		} else if (entry.isDirectory) {
+			const reader = (entry as FileSystemDirectoryEntry).createReader();
+			// A directory reader answers in batches until it answers none.
+			for (;;) {
+				const batch = await new Promise<FileSystemEntry[]>((ok, fail) => reader.readEntries(ok, fail));
+				if (!batch.length) break;
+				for (const e of batch) await walk(e, path);
+			}
+		}
+	}
+	for (const e of entries) await walk(e, '');
+	return out;
+}
+
+/** What became of a file sent: its last answer (`to`, `path`, `here`, `key`, `immich`). */
+export type Sent = { to?: To; path?: string; here?: boolean; key?: string; immich?: string };
+
+/** The plan went (the server restarted, or a day passed): make it again and go on. */
+export class PlanGone extends Error {}
+
+/**
+ * Send one file of `planId` in pieces of `piece` bytes, from where the server has it; `onprogress` told the bytes
+ * there. `signal` pauses it: what arrived stays, and the next call resumes from there.
+ */
+export async function send(planId: string, c: Chosen, piece: number, onprogress: (bytes: number) => void, signal: AbortSignal): Promise<Sent> {
+	let r: Response;
+	try {
+		r = await api('/api/push/uploads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: planId, path: c.path }), signal });
+	} catch (e) {
+		if (e instanceof HttpError && e.status === 404 && /plan/.test(e.message)) throw new PlanGone(e.message);
+		throw e;
+	}
+	let at: { id?: string; offset: number; size: number; done: boolean } & Sent = await r.json();
+	onprogress(at.offset);
+	if (at.done) return at;
+	const id = at.id!;
+	let offset = at.offset;
+	while (offset < c.file.size) {
+		const end = Math.min(offset + piece, c.file.size);
+		const answer = await patch(id, offset, c.file.slice(offset, end), (n) => onprogress(offset + n), signal);
+		if (answer.status === 409 && typeof answer.body?.offset === 'number') {
+			offset = answer.body.offset;
+			continue;
+		}
+		if (answer.status < 200 || answer.status >= 300) throw new Error(answer.text || `The server refused ${c.file.name} (${answer.status}).`);
+		at = answer.body;
+		offset = at.offset;
+		onprogress(offset);
+	}
+	return at;
+}
+
+type Answer = { status: number; body: any; text: string };
+
+/** One piece, with its progress as it goes (an XMLHttpRequest: `fetch` doesn't tell an upload's progress). */
+function patch(id: string, offset: number, blob: Blob, onprogress: (n: number) => void, signal: AbortSignal): Promise<Answer> {
+	return new Promise((resolve, reject) => {
+		const x = new XMLHttpRequest();
+		x.open('PATCH', `/api/push/uploads/${id}`);
+		x.setRequestHeader('upload-offset', String(offset));
+		x.upload.onprogress = (e) => onprogress(e.loaded);
+		x.onload = () => {
+			let body: any = null;
+			try {
+				body = JSON.parse(x.responseText);
+			} catch {
+				body = null;
+			}
+			resolve({ status: x.status, body, text: x.responseText });
+		};
+		x.onerror = () => reject(new Error('The connection to the server was lost.'));
+		x.onabort = () => reject(new DOMException('Paused', 'AbortError'));
+		signal.addEventListener('abort', () => x.abort(), { once: true });
+		if (signal.aborted) return x.abort();
+		x.send(blob);
+	});
+}
+
+/** Whether this server takes folders sent from a computer (`/api/capabilities`' `push`). */
+export async function offered(): Promise<boolean> {
+	try {
+		const r = await fetch('/api/capabilities');
+		return r.ok && !!(await r.json()).push;
+	} catch {
+		return false;
+	}
+}
+
+/** Bytes as a person reads them. */
+export function size(n: number): string {
+	if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
+	if (n < 1e9) return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+	return `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} GB`;
+}
+
+/** "1 photo", "3 photos". */
+export function count(n: number, one: string, many = `${one}s`): string {
+	return `${n} ${n === 1 ? one : many}`;
+}

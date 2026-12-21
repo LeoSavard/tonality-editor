@@ -1,0 +1,51 @@
+{
+  "bytes": 12288,
+  "counts": {
+    "exports": 0,
+    "here": 0,
+    "photos": 1,
+    "pictures": 0,
+    "refused": 0,
+    "sidecars": 0,
+    "skipped": 0,
+    "takes": 0,
+    "unreadable": 0,
+    "videos": 1
+  },
+  "files": [
+    {
+      "day": "2026-12-01",
+      "dest": "2026/2026-12-01/DSC_0001.NEF",
+      "imported": false,
+      "kind": "photo",
+      "modified": 1796000000000,
+      "name": "DSC_0001.NEF",
+      "path": "CARD/DCIM/100TEST/DSC_0001.NEF",
+      "size": 4096,
+      "state": "send",
+      "ticked": true,
+      "to": "photos"
+    },
+    {
+      "day": "2026-12-01",
+      "dest": "2026/2026-12-01/C0001.MP4",
+      "imported": false,
+      "kind": "video",
+      "modified": 1796000000000,
+      "name": "C0001.MP4",
+      "path": "CARD/PRIVATE/M4ROOT/CLIP/C0001.MP4",
+      "size": 8192,
+      "state": "send",
+      "ticked": true,
+      "to": "videos"
+    }
+  ],
+  "piece": 67108864,
+  "plan": "<varies>",
+  "space": {
+    "free": "<varies>",
+    "left": "<varies>",
+    "quota": 0,
+    "used": 0
+  }
+}

@@ -41,6 +41,9 @@ pub struct SteadyRequest {
     /// again without reading the film.
     #[serde(default)]
     pub previous: Option<Steadying>,
+    /// The take's folder, where its motion is, when the film is kept elsewhere (in Immich); else beside the film.
+    #[serde(default)]
+    pub motion: Option<std::path::PathBuf>,
 }
 
 /// `frame`, a texture of `size` (the clip decoded, turned by `edit`), steadied at `time` seconds of the file.
@@ -64,17 +67,15 @@ pub fn frame(
     kit.warp.apply(&kit.gpu, &frame, &params)
 }
 
-/// The take's motion beside the film, if its three files are there and read.
-fn motion_beside(path: &Path, c: &Clip) -> Option<Result<TakeMotion>> {
-    let dir = path.parent()?;
+/// The take's motion in `dir`, if its files are there and read.
+fn motion_in(dir: &Path, c: &Clip) -> Option<Result<TakeMotion>> {
     if !steady::MOTION_FILES.iter().all(|f| dir.join(f).is_file()) {
         return None;
     }
     Some((|| {
         let motion = std::fs::read_to_string(dir.join("motion.csv"))?;
         let frames = std::fs::read_to_string(dir.join("frames.csv"))?;
-        let stats = std::fs::read_to_string(dir.join("stats.json"))?;
-        let sensor = TakeMotion::sensor_of(&stats).unwrap_or((c.width, c.height));
+        let sensor = TakeMotion::sensor_beside(dir, (c.width, c.height));
         TakeMotion::parse(&motion, &frames, sensor)
     })())
 }
@@ -89,7 +90,8 @@ pub fn measure(req: &SteadyRequest, tx: &Sender<Progress>) -> Result<Steadying> 
         });
     };
     let budget = steady::budget(req.budget);
-    match motion_beside(&req.path, c) {
+    let dir = req.motion.as_deref().or_else(|| req.path.parent());
+    match dir.and_then(|d| motion_in(d, c)) {
         Some(Ok(take)) => {
             stage("motion", 0.5);
             return Ok(steady::from_motion(
@@ -156,9 +158,12 @@ fn run(req: &SteadyRequest, outbox: &Path, tx: &Sender<Progress>) -> Result<Prog
 /// `POST /v1/video/steady`: the clip's shaking measured, its progress streamed as an export's, the steadying in the
 /// outbox as `steady.json`. On the CPU (and ffmpeg's decoding): no GPU needed, but one at a time with the GPU's work,
 /// as it reads every frame.
-pub async fn handler(State(w): State<Arc<Worker>>, Json(req): Json<SteadyRequest>) -> Response {
+pub async fn handler(State(w): State<Arc<Worker>>, Json(mut req): Json<SteadyRequest>) -> Response {
     if crate::outbox_dir(&w, &req.job_id).is_none() || !req.path.is_absolute() {
         return StatusCode::BAD_REQUEST.into_response();
+    }
+    if let Err(e) = crate::video::as_developed(&w, &mut req.path, &mut req.clip) {
+        return (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response();
     }
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Progress>();
     let w2 = w.clone();

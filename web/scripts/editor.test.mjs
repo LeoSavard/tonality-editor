@@ -7,8 +7,10 @@ import { FIT, insideQuad, placeOnCanvas, zoomAround, MAX_ZOOM } from '../src/lib
 import { actionFor, SHORTCUTS } from '../src/lib/editor/keys.ts';
 import { saveStatus, retryDelay, mayKeepAlive } from '../src/lib/editor/save-status.ts';
 import { chooseSource } from '../src/lib/editor/retouch.ts';
-import { cameraLine, histogramFromHeader, middleEllipsis } from '../src/lib/editor/photo-info.ts';
+import { cameraLine, fNumber, histogramFromHeader, middleEllipsis } from '../src/lib/editor/photo-info.ts';
 import { GROUPS, TOOLS, groupOf, subtitle, toolById } from '../src/lib/editor/catalog.ts';
+import { backHref, backLabel, backQuery } from '../src/lib/editor/back.ts';
+import { pathIn, placeIn } from '../src/lib/editor/photo-list.ts';
 import { sentence } from '../src/lib/errors.ts';
 import { tiles, bandThresholds, BAND_NOISE, CHROMA_NOISE, TILE, MARGIN } from '../src/lib/gpu/denoise-plan.ts';
 import { samples, colourFit, curveFrom, gradeWeights, oklab, withDefaultLook, withLookOf, forComparing, putLook, GRADE_CHROMA, bandStats, bandUpdate, bandWeights, BAND_NAMES, matchCamera } from '../src/lib/editor/match-camera.ts';
@@ -59,6 +61,8 @@ test('each shortcut does what the list says', () => {
 	assert.equal(actionFor({ key: 'z', metaKey: true }, s), 'undo');
 	assert.equal(actionFor({ key: 'Z', ctrlKey: true, shiftKey: true }, s), 'redo');
 	assert.equal(actionFor({ key: 's', ctrlKey: true }, s), 'save');
+	assert.equal(actionFor({ key: 'v', metaKey: true }, s), 'paste');
+	assert.equal(actionFor({ key: 'V', ctrlKey: true, shiftKey: true }, s), null, '⇧⌘V is the browser’s');
 	assert.equal(actionFor({ key: '\\' }, s), 'before');
 	assert.equal(actionFor({ key: 'e' }, s), 'export');
 	assert.equal(actionFor({ key: 'r' }, s), 'crop');
@@ -69,10 +73,51 @@ test('each shortcut does what the list says', () => {
 	assert.ok(SHORTCUTS.some(([k]) => k.includes('⌘S')));
 });
 
+test('← → and [ ] step through the photos; ⌘[, ⌥← and ⇧→ are left alone', () => {
+	const s = { sheetOpen: false, picking: false };
+	assert.equal(actionFor({ key: 'ArrowLeft' }, s), 'previous');
+	assert.equal(actionFor({ key: 'ArrowRight' }, s), 'next');
+	assert.equal(actionFor({ key: '[' }, s), 'previous');
+	assert.equal(actionFor({ key: ']' }, s), 'next');
+	assert.equal(actionFor({ key: '[', altKey: true, ctrlKey: true }, s), 'previous', 'typed with AltGr on a French Canadian keyboard');
+	assert.equal(actionFor({ key: '[', metaKey: true }, s), null, '⌘[ is the browser’s back');
+	assert.equal(actionFor({ key: 'ArrowLeft', altKey: true }, s), null, '⌥← is the browser’s back');
+	assert.equal(actionFor({ key: 'ArrowRight', shiftKey: true }, s), null);
+	assert.ok(SHORTCUTS.some(([k]) => k.includes('[ ]')));
+});
+
 test('Escape closes a sheet first, then puts a picker away, else does nothing', () => {
 	assert.equal(actionFor({ key: 'Escape' }, { sheetOpen: true, picking: true }), 'close');
 	assert.equal(actionFor({ key: 'Escape' }, { sheetOpen: false, picking: true }), 'stop-picking');
 	assert.equal(actionFor({ key: 'Escape' }, { sheetOpen: false, picking: false }), null);
+});
+
+// ---------- the way back, and the previous and next photo
+
+test('the way back is the page that opened the photo, else the photos, never the chooser', () => {
+	const at = (q) => new URL(`http://x/edit/abc${q}`);
+	assert.equal(backHref(at('')), '/');
+	assert.equal(backHref(at(''), true), '/photos', 'with module video, Home is the Photos/Videos chooser');
+	assert.equal(backHref(at('?back=%2Fphotos%23folders'), true), '/photos#folders');
+	assert.equal(backHref(at('?back=%2Fvideos%2Fk1')), '/videos/k1');
+	assert.equal(backHref(at('?back=%2F%2Fevil.example'), true), '/photos', 'another site is refused');
+	assert.equal(backLabel('/photos#folders'), 'Back to the folder');
+	assert.equal(backLabel('/photos'), 'Back to the photos');
+	assert.equal(backLabel('/videos/k1'), 'Back to the clip');
+	assert.equal(backQuery(at('?back=%2Fphotos&server')), '?back=%2Fphotos', 'only the way back goes on to the next photo');
+	assert.equal(backQuery(at('')), '');
+});
+
+test('a photo is found in its list by key, a folder’s by name until its key is known', () => {
+	const recent = { items: [{ key: 'a', name: 'A.dng' }, { key: 'b', name: 'B.dng' }] };
+	assert.equal(placeIn(recent, ['b~copy', 'b']), 1, 'a virtual copy is its photo’s place');
+	assert.equal(placeIn(recent, ['c'], 'B.dng'), -1, 'outside a folder, a name alone is not enough');
+	const folder = { folder: { root: 0, dir: '2025/phone' }, items: [{ name: 'A.dng' }, { name: 'B.dng', key: 'b' }, { name: 'C.dng' }] };
+	assert.equal(placeIn(folder, ['b'], 'B.dng'), 1);
+	assert.equal(placeIn(folder, ['c'], 'C.dng'), 2);
+	assert.equal(placeIn(folder, ['z'], 'Z.dng'), -1);
+	assert.equal(pathIn(folder.folder, 'C.dng'), '2025/phone/C.dng');
+	assert.equal(pathIn({ dir: '' }, 'C.dng'), 'C.dng');
 });
 
 // ---------- saving
@@ -128,6 +173,13 @@ test('a heal takes from the place most like the target, inside the picture', () 
 test('the camera line skips what the file didn’t record', () => {
 	assert.equal(cameraLine({ make: 'Nikon', model: 'D5', iso: 800, shutterS: 1 / 250, aperture: 2.8 }), 'Nikon D5 · ISO 800 · 1/250 · f/2.8');
 	assert.equal(cameraLine({ iso: 0, shutterS: 0, aperture: 0 }), '');
+	// As the file stores them (an iPhone's 2.7988281 and 1.78), written as photographers write them.
+	assert.equal(cameraLine({ make: 'Apple', model: 'iPhone', iso: 125, shutterS: 1 / 121, aperture: 2.7988281 }), 'Apple iPhone · ISO 125 · 1/121 · f/2.8');
+	assert.equal(fNumber(1.78), 'f/1.8');
+	assert.equal(fNumber(4), 'f/4');
+	assert.equal(fNumber(11.3137), 'f/11');
+	assert.equal(cameraLine({ iso: 100, shutterS: 2.5, aperture: 0 }), 'ISO 100 · 2.5s');
+	assert.equal(cameraLine({ iso: 100, shutterS: 1.3333333, aperture: 0 }), 'ISO 100 · 1.3s');
 });
 
 test('a long file name keeps its start and its extension', () => {

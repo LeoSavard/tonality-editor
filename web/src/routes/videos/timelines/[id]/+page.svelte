@@ -1,405 +1,423 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-A timeline (module `video-editor`, docs/VIDEO.md, "The pages"): the phone's timeline (`VideoEditor.swift`) in the web's
-kit. The viewer plays the storyline from each clip's preview, the selected item from its in to its out and on to the
-next; the storyline lists the items, each its clip with the clip's own edit (its grade, sound and angle, made on the
-clip's page), cut by the item. Set in, Set out and Split at the playhead; Earlier, Later, Remove; Add a clip; the frame
-and the rate; Export with its progress, then the film to play or download. Every change is kept as it is made. -->
+A timeline (module `video-editor`, docs/VIDEO.md, "The pages"): the phone's page (`VideoEditor.swift`, the owner's
+layout of 2026-12-16) in the web's kit, never scrolling. From the top: the bar (back, the name, the timeline's settings
+and its ⋯ menu: Rename, Exports, Delete); the picture in the timeline's own shape, as large as the rest leaves it (a
+tap plays or pauses); undo, redo, the time, Play, History and Export; one line on where the timeline stands; the tools
+(+, Edit clip; Transform, cut at the playhead, separate the sound, remove); while something is chosen, its speed and
+fades, or the Transform row; what waits to go on the timeline; and the timeline. On a phone on its side or a tablet,
+the picture sits left with the rows beside it; on a desktop the rows go under it; the timeline runs the full width at
+the bottom, taller on a big screen. The page's state and what it does with the tracks' and the picture's reports are
+`cut/editor.svelte.ts`; the tracks are `cut/Tracks.svelte`, the picture `cut/Viewer.svelte`. -->
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
 	import Button from '$lib/ui/kit/Button.svelte';
 	import Sheet from '$lib/ui/kit/Sheet.svelte';
-	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
-	import type { EditParams } from '$lib/types';
-	import { clip as loadClip, clips as loadClips, clock, follow, posterUrl, proxy as askProxy, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import IconButton from '$lib/ui/kit/IconButton.svelte';
+	import ClipBrowser from '$lib/modules/video/ClipBrowser.svelte';
+	import { library as loadLibrary, takes as loadTakes, type Library } from '$lib/modules/video/video';
+	import Tracks from '$lib/modules/video/cut/Tracks.svelte';
+	import Viewer from '$lib/modules/video/cut/Viewer.svelte';
+	import TransformRow from '$lib/modules/video/cut/TransformRow.svelte';
+	import CutIcon, { type CutIconName } from '$lib/modules/video/cut/CutIcon.svelte';
+	import Menu from '$lib/modules/video/cut/Menu.svelte';
+	import TimingRow from '$lib/modules/video/cut/TimingRow.svelte';
+	import WaitingArea from '$lib/modules/video/cut/WaitingArea.svelte';
+	import TitleEditor from '$lib/modules/video/cut/TitleEditor.svelte';
+	import TimelineSettings from '$lib/modules/video/cut/TimelineSettings.svelte';
+	import HistorySheet from '$lib/modules/video/cut/HistorySheet.svelte';
+	import ExportsSheet from '$lib/modules/video/cut/ExportsSheet.svelte';
+	import TakesSheet from '$lib/modules/video/cut/TakesSheet.svelte';
+	import { Editor } from '$lib/modules/video/cut/editor.svelte';
+	import { recordActions } from '$lib/debuglog';
+	import { ClipStore } from '$lib/modules/video/cut/clipstore';
+	import type { Use } from '$lib/modules/video/cut/clipplan';
+	import { layers, sounds } from '$lib/modules/video/cut/compose';
+	import { previewUrl } from '$lib/modules/video/media';
+	import { time } from '$lib/modules/video/cut/model';
 	import * as tl from '$lib/modules/video/timeline';
-	import type { Timeline } from '$lib/modules/video/timeline';
 
-	const id = $derived(page.params.id ?? '');
-
-	let timeline = $state<Timeline | null>(null);
-	let clips = $state<Record<string, Clip>>({});
-	/** Each clip's own edit and grade (the still's, where the grade is made on one), by key. */
-	let edits = $state<Record<string, { edit: ClipEdit; grade: EditParams | null }>>({});
-	let previews = $state<Record<string, Proxy>>({});
-	let error = $state('');
-	let sel = $state(0);
-	/** The playhead, in seconds of the selected item's clip. */
-	let time = $state(0);
-
-	const item = $derived(timeline?.items[sel] ?? null);
-	const clip = $derived(item ? clips[item.key] : null);
-	const own = $derived(item ? edits[item.key] : null);
-	const starts = $derived(timeline ? tl.starts(timeline) : []);
-	/** The playhead on the storyline. */
-	const at = $derived(item ? (starts[sel] ?? 0) + Math.max(0, time - item.in_s) : 0);
-
-	async function know(key: string) {
-		if (edits[key]) return;
-		try {
-			const r = await loadClip(key);
-			clips = { ...clips, [key]: r.clip };
-			edits = { ...edits, [key]: { edit: r.edit, grade: r.grade } };
-		} catch {
-			/* A clip gone from the folders: the storyline says so. */
-		}
-		watchPreview(key);
+	/** Files dragged in from outside the page (not a waiting piece, which is the page's own). */
+	const carriesFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+	function dragover(e: DragEvent) {
+		if (!filesOffered || !carriesFiles(e)) return;
+		e.preventDefault();
+		dropping = true;
 	}
-	const timers: ReturnType<typeof setTimeout>[] = [];
-	async function watchPreview(key: string) {
-		let p: Proxy;
-		try {
-			p = await askProxy(key);
-		} catch (e) {
-			p = { state: 'failed', error: e instanceof Error ? e.message : String(e) };
-		}
-		previews = { ...previews, [key]: p };
-		if (p.state === 'queued' || p.state === 'making') timers.push(setTimeout(() => watchPreview(key), 1500));
+	function drop(e: DragEvent) {
+		if (!filesOffered || !carriesFiles(e)) return;
+		e.preventDefault();
+		dropping = false;
+		editor.importFiles([...(e.dataTransfer?.files ?? [])]);
 	}
 
-	onMount(async () => {
-		try {
-			const r = await tl.get(id);
-			timeline = r.timeline;
-			clips = r.clips;
-			time = r.timeline.items[0]?.in_s ?? 0;
-			await Promise.all([...new Set(r.timeline.items.map((i) => i.key))].map(know));
-		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+	// svelte-ignore state_referenced_locally
+	// What the page does is recorded where the diagnostic log is on (`$lib/debuglog`): each of the editor's actions.
+	const editor = recordActions(new Editor(page.params.id ?? ''), 'action', ['played', 'isPicture', 'clashed', 'know', 'knowAll', 'heard', 'live', 'change', 'flush', 'destroy', 'restyle', 'loadVersions', 'loadExports', 'seedUndo'], ['scrub', 'step', 'trim', 'move', 'transform', 'opacity']);
+	const t = $derived(editor.timeline);
+
+	/** The sheet open over the page, and the title being edited. */
+	let sheet = $state<'settings' | 'history' | 'exports' | 'rename' | 'delete' | 'server' | 'takes' | null>(null);
+	let titleIndex = $state<number | null>(null);
+	let newName = $state('');
+	/** The server's clips, for Import from your server; whether it has the phone's takes. */
+	let library = $state<Library | null>(null);
+	let takesOffered = $state(false);
+	/** Whether this server takes films and pictures from this computer (Import from Files, or a file dropped here). */
+	let filesOffered = $state(false);
+	let picker = $state<HTMLInputElement | null>(null);
+	/** A file is being dragged over the page from outside it. */
+	let dropping = $state(false);
+
+	onMount(() => {
+		editor.load();
+		loadTakes()
+			.then((t) => (takesOffered = t !== null))
+			.catch(() => (takesOffered = false));
+		tl.importsOffered().then((on) => (filesOffered = on));
+	});
+	onDestroy(() => editor.destroy());
+
+	// ---------- the clips' previews, kept on this device (`cut/clipstore.ts`)
+	/** How much of each clip's preview is here, 0 to 1, and the address of each one whole and about to play. */
+	let stored = $state<Record<string, number>>({});
+	let films = $state<Record<string, string>>({});
+	// (`?clips=server` in the page's address leaves the store out: every film played from the server, as before it.)
+	const store = page.url.searchParams.get('clips') === 'server' ? null : new ClipStore({
+		url: previewUrl,
+		estimate: () => navigator.storage?.estimate?.() ?? Promise.resolve({}),
+		onchange: (key, part, film) => {
+			if (stored[key] !== part) stored[key] = part;
+			if (film === undefined) delete films[key];
+			else if (films[key] !== film) films[key] = film;
 		}
 	});
-	onDestroy(() => {
-		timers.forEach(clearTimeout);
-		clearTimeout(saveTimer);
-		stopFollowing?.();
+	onDestroy(() => store?.close());
+	/** The clips on the page to be played, as the viewer says. */
+	let laid = $state<string[]>([]);
+	/** Every clip the timeline plays whose preview is ready, where it lies. */
+	const uses = $derived.by<Use[]>(() => {
+		if (!t) return [];
+		const all = layers(t);
+		const of = (u: { key: string; start: number; end: number; inS: number; outS: number }): Use => ({ key: u.key, start: u.start, end: u.end, inS: u.inS, outS: u.outS, length: editor.clips[u.key]?.duration });
+		return [...all.filter((l) => l.kind === 'video'), ...sounds(t, all).filter((s) => s.of === null)].filter((u) => editor.previews[u.key]?.state === 'ready').map(of);
 	});
+	// The playhead's own second is enough to order by: the store isn't asked at every frame played.
+	const around = $derived(Math.floor(editor.at));
+	$effect(() => store?.want(uses, around, laid));
 
-	// ---------- keeping the timeline: each change, a moment after the last
-	let saveTimer: ReturnType<typeof setTimeout> | undefined;
-	let saving = $state(false);
-	function change(next: Timeline | null) {
-		if (!next) return;
-		timeline = next;
-		clearTimeout(saveTimer);
-		saveTimer = setTimeout(save, 400);
-	}
-	async function save() {
-		if (!timeline) return;
-		const sent = $state.snapshot(timeline) as Timeline;
-		saving = true;
+	async function openServer() {
+		sheet = 'server';
 		try {
-			const back = await tl.save(sent);
-			if (JSON.stringify($state.snapshot(timeline)) === JSON.stringify(sent)) timeline = back;
-			error = '';
+			library ??= await loadLibrary();
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
-		}
-		saving = false;
-	}
-	function select(i: number, t?: number) {
-		if (!timeline?.items[i]) return;
-		sel = i;
-		time = t ?? timeline.items[i].in_s;
-		if (video) video.currentTime = time;
-	}
-
-	// ---------- the viewer
-	let video = $state<HTMLVideoElement | null>(null);
-	let playing = $state(false);
-	/** Playing on into the next item once this one's preview has loaded. */
-	let goingOn = false;
-	const turns = $derived(own?.edit.turns ?? 0);
-	const odd = $derived(turns % 2 === 1);
-	const frameAspect = $derived(timeline ? timeline.width / timeline.height : 16 / 9);
-	const clipAspect = $derived(clip ? (odd ? clip.height / clip.width : clip.width / clip.height) : frameAspect);
-	const ready = $derived(!!item && previews[item.key]?.state === 'ready');
-	const grade = $derived(item ? (item.grade ?? (own?.edit.still ? own.grade : own?.edit.grade) ?? null) : null);
-	const poster = $derived(item && own ? posterUrl(item.key, own.edit, grade as EditParams | null, time, 1280) : '');
-
-	function play() {
-		if (!video || !item) return;
-		if (video.paused) {
-			if (video.currentTime < item.in_s || video.currentTime >= item.out_s - 0.05) video.currentTime = item.in_s;
-			video.play();
-		} else video.pause();
-	}
-	function ontime() {
-		if (!video || !item || !timeline) return;
-		time = video.currentTime;
-		if (!video.paused && time >= item.out_s) {
-			video.pause();
-			if (sel + 1 < timeline.items.length) {
-				goingOn = true;
-				select(sel + 1);
-			} else video.currentTime = item.out_s;
+			editor.error = e instanceof Error ? e.message : String(e);
 		}
 	}
-	function onloaded() {
-		if (!video) return;
-		video.currentTime = time;
-		if (goingOn) {
-			goingOn = false;
-			video.play();
-		}
-	}
-	$effect(() => {
-		if (!video || !own) return;
-		video.volume = Math.min(1, 10 ** (own.edit.volumeDb / 20));
-		video.muted = own.edit.muted;
-	});
 
-	// ---------- the storyline
-	function setIn() {
-		if (timeline && clip) change(tl.trim(timeline, sel, { in_s: time }, clip.duration));
-	}
-	function setOut() {
-		if (timeline && clip) change(tl.trim(timeline, sel, { out_s: time }, clip.duration));
-	}
-	function splitHere() {
-		if (!timeline) return;
-		const next = tl.split(timeline, at);
-		if (!next) {
-			error = 'A cut can’t be within a frame of another.';
+	// ---------- the picture: as large as its area allows, in the timeline's own shape
+	let areaWidth = $state(0);
+	let areaHeight = $state(0);
+	const aspect = $derived(t ? t.width / Math.max(t.height, 1) : 16 / 9);
+	const pictureWidth = $derived(Math.max(0, Math.min(areaWidth, areaHeight * aspect)));
+
+	// ---------- the keyboard (a desktop's): the phone's gestures, mapped
+	function keys(e: KeyboardEvent) {
+		if (e.defaultPrevented || sheet || titleIndex !== null || !t) return;
+		const target = e.target as HTMLElement | null;
+		if (target?.closest('input, textarea, select, [contenteditable], [role="menu"], [role="slider"], [role="dialog"]')) return;
+		const mod = e.metaKey || e.ctrlKey;
+		if (mod && e.key.toLowerCase() === 'z') {
+			e.preventDefault();
+			if (e.shiftKey) editor.redo();
+			else editor.undo();
 			return;
 		}
-		change(next);
-		select(sel + 1, time);
-	}
-	function shift(by: number) {
-		if (!timeline) return;
-		const to = sel + by;
-		if (to < 0 || to >= timeline.items.length) return;
-		change(tl.move(timeline, sel, to));
-		sel = to;
-	}
-	function removeItem() {
-		if (!timeline) return;
-		change(tl.removeAt(timeline, sel));
-		select(Math.max(0, Math.min(sel, timeline.items.length - 1)));
+		if (mod || e.altKey) return;
+		if (e.key === ' ') {
+			e.preventDefault();
+			editor.toggle();
+		} else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+			e.preventDefault();
+			const by = e.key === 'ArrowLeft' ? -1 : 1;
+			if (e.shiftKey) editor.scrub(editor.at + by);
+			else editor.step(by);
+		} else if (e.key === 'Delete' || e.key === 'Backspace') {
+			if (!editor.selection && !editor.chosen.length) return;
+			e.preventDefault();
+			editor.removeSelected();
+		} else if (e.key === 'Escape') editor.letGo();
 	}
 
-	// ---------- adding a clip
-	let adding = $state(false);
-	let library = $state<Clip[] | null>(null);
-	/** The server was still looking through its folders: the library is what it had found, asked again next time. */
-	let partial = $state(false);
-	async function openAdd() {
-		adding = true;
-		try {
-			if (!library || partial) {
-				const r = await loadClips();
-				library = r.clips;
-				partial = !!r.scanning;
-			}
-		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+	// ---------- the tools
+	const removeLabel = $derived(
+		editor.chosen.length ? `Remove the ${editor.chosen.length} chosen` : editor.selection?.kind === 'sound' ? 'Remove the sound' : editor.selection?.kind === 'overlay' ? 'Remove the overlay' : editor.selection ? 'Remove the clip' : 'Remove'
+	);
+	const canEdit = $derived(editor.selectedKey !== null || editor.selectedTitle !== null);
+
+	/** The status line: one thing, the most pressing. */
+	const status = $derived.by((): { text: string; tone: 'danger' | 'warning' | 'quiet'; open?: () => void } | null => {
+		if (editor.error) return { text: editor.error, tone: 'danger', open: () => (editor.error = '') };
+		if (editor.importing.length) {
+			const i = editor.importing[0];
+			return { text: `Importing ${i.name}, ${Math.round(i.share * 100)} %${editor.importing.length > 1 ? ` (${editor.importing.length - 1} more after it)` : ''}`, tone: 'quiet' };
 		}
-	}
-	async function addClip(c: Clip) {
-		if (!timeline) return;
-		adding = false;
-		const where = timeline.items.length ? sel + 1 : 0;
-		clips = { ...clips, [c.key]: c };
-		change(tl.add(timeline, c.key, c.duration, where));
-		await know(c.key);
-		select(where);
-	}
-
-	// ---------- the frame and the rate
-	const frameValue = $derived(timeline ? `${timeline.width}x${timeline.height}` : '');
-	function setFrame(v: string) {
-		const [w, h] = v.split('x').map(Number);
-		if (timeline && w && h) change({ ...timeline, width: w, height: h });
-	}
-
-	// ---------- the export
-	let job = $state<{ id: string; file: string } | null>(null);
-	let progress = $state<RenderEvent | null>(null);
-	let stopFollowing: (() => void) | undefined;
-	let codec = $state<Codec>('av1');
-	async function exportFilm() {
-		clearTimeout(saveTimer);
-		await save();
-		error = '';
-		progress = null;
-		try {
-			const started = await tl.exportTimeline(id, codec);
-			job = { id: started.jobId, file: started.file };
-			stopFollowing?.();
-			stopFollowing = follow(started.jobId, (e) => (progress = e));
-		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
-		}
-	}
-	const exporting = $derived(!!job && (!progress || progress.kind === 'progress'));
-	const STAGES: Record<string, string> = { frames: 'Developing the frames', encode: 'Finishing the picture', sound: 'Making the sound', join: 'Putting them together' };
-
-	async function deleteTimeline() {
-		if (!timeline || !confirm(`Delete “${timeline.name}”? Its clips stay where they are.`)) return;
-		try {
-			await tl.remove(timeline.id);
-			await goto('/videos');
-		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
-		}
-	}
+		if (editor.exportLine) return { text: editor.exportLine, tone: editor.progress?.kind === 'failed' ? 'warning' : 'quiet', open: () => (sheet = 'exports') };
+		if (editor.notice?.kind === 'conflict') return { text: 'Changed on another device too: choose what to keep', tone: 'warning', open: () => (sheet = 'history') };
+		if (editor.notice) return { text: editor.notice.text, tone: 'quiet', open: () => ((editor.notice = null), (sheet = 'history')) };
+		if (editor.progress?.kind === 'done') return { text: `Exported: ${editor.progress.file}`, tone: 'quiet', open: () => (sheet = 'exports') };
+		if (editor.saving) return { text: 'Saving…', tone: 'quiet' };
+		return t ? { text: editor.summary, tone: 'quiet' } : null;
+	});
 </script>
 
-<svelte:head><title>{timeline?.name ?? 'Timeline'} · Tonalité</title></svelte:head>
+{#snippet tool(icon: CutIconName, label: string, onclick: () => void, disabled: boolean, pressed = false, danger = false)}
+	<button
+		type="button"
+		aria-label={label}
+		title={label}
+		aria-pressed={pressed || undefined}
+		{disabled}
+		class="inline-flex min-h-control min-w-control shrink-0 items-center justify-center rounded-control active:scale-[0.97] disabled:opacity-40 {pressed ? 'border border-pick bg-pick-ground text-fg' : 'border border-line bg-raised'} {danger ? 'text-danger' : 'text-fg'}"
+		{onclick}><CutIcon name={icon} /></button
+	>
+{/snippet}
 
-<main class="mx-auto min-h-dvh max-w-3xl bg-ground px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-fg">
-	<header class="flex items-center gap-2">
-		<a href="/videos" class="inline-flex min-h-control items-center text-sm text-fg-2">← Videos</a>
-		<span class="ml-auto truncate text-sm text-fg-2">{saving ? 'Saving' : ''}</span>
+<svelte:head><title>{t?.name ?? 'Timeline'} · Tonalité</title></svelte:head>
+
+<!-- A film or a picture from this computer: Import from Files' picker, or one dropped anywhere on the page. -->
+<input
+	bind:this={picker}
+	type="file"
+	multiple
+	class="hidden"
+	accept="video/*,image/*,.mov,.mp4,.m4v,.mts,.m2ts,.mkv,.heic,.heif,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2"
+	onchange={(e) => {
+		editor.importFiles([...(e.currentTarget.files ?? [])]);
+		e.currentTarget.value = '';
+	}}
+/>
+<svelte:window onkeydown={keys} ondragover={dragover} ondragleave={(e) => !e.relatedTarget && (dropping = false)} ondrop={drop} />
+{#if dropping}
+	<div class="pointer-events-none fixed inset-2 z-40 grid place-items-center rounded-card border-2 border-dashed border-pick bg-ground/70 text-sm text-fg" aria-hidden="true">Drop to import it: it will wait above the timeline</div>
+{/if}
+
+<main class="flex h-dvh flex-col overflow-hidden bg-ground text-fg">
+	<!-- The bar: back, the name, the settings and the timeline's menu. -->
+	<header class="flex min-h-12 shrink-0 items-center gap-1 px-2 pt-[env(safe-area-inset-top)]">
+		<a href="/videos" class="inline-flex min-h-control min-w-control items-center gap-1 rounded-control px-1.5 text-sm text-fg hover:bg-raised" aria-label="Back to Videos"><CutIcon name="chevron-back" /><span class="max-sm:hidden">Videos</span></a>
+		<h1 class="min-w-0 flex-1 truncate text-center text-base font-medium">{t?.name ?? ''}</h1>
+		<button type="button" class="grid min-h-control min-w-control place-items-center rounded-control text-fg hover:bg-raised disabled:opacity-40" aria-label="Timeline settings" title="Timeline settings" disabled={!t} onclick={() => (sheet = 'settings')}><CutIcon name="gear" /></button>
+		<Menu
+			label="Timeline"
+			tone="quiet"
+			square
+			disabled={!t}
+			entries={[
+				{ label: 'Rename', onclick: () => ((newName = t?.name ?? ''), (sheet = 'rename')) },
+				{ label: 'Exports', onclick: () => (sheet = 'exports') },
+				{ label: 'Delete this timeline', danger: true, icon: 'bin', onclick: () => (sheet = 'delete') }
+			]}><CutIcon name="ellipsis" /></Menu
+		>
 	</header>
-	{#if error}<p class="mt-2 text-sm text-danger" role="alert">{error}</p>{/if}
 
-	{#if timeline}
-		<input class="mt-2 min-h-control w-full rounded-control border border-line bg-raised px-3 text-base text-fg" aria-label="Name" value={timeline.name} onchange={(e) => timeline && change({ ...timeline, name: e.currentTarget.value })} />
-
-		<!-- The viewer: the timeline's frame, the selected item's clip fitted in it, turned as the clip is. -->
-		<div class="relative mx-auto mt-3 overflow-hidden rounded-card bg-black" style="aspect-ratio: {frameAspect}; width: min(100%, calc(55dvh * {frameAspect}))">
-			{#if item && clip}
-				<div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" style="aspect-ratio: {clipAspect}; {clipAspect > frameAspect ? 'width: 100%' : 'height: 100%'}">
-					{#if ready}
-						<!-- A film of one's own has no captions to give. -->
-						<!-- svelte-ignore a11y_media_has_caption -->
-						<video
-							bind:this={video}
-							src="/api/video/clips/{item.key}/proxy.mp4"
-							class="absolute top-1/2 left-1/2"
-							style="width: {odd ? 100 / clipAspect : 100}%; height: {odd ? 100 * clipAspect : 100}%; transform: translate(-50%, -50%) rotate({turns * 90}deg)"
-							playsinline
-							preload="metadata"
-							onloadedmetadata={onloaded}
-							ontimeupdate={ontime}
-							onplay={() => (playing = true)}
-							onpause={() => (playing = false)}
-						></video>
-					{/if}
-					{#if poster && (!ready || !playing)}
-						<img src={poster} alt="" class="absolute inset-0 size-full object-contain" />
-					{/if}
+	{#if t}
+		<!-- The rows' width on a desktop: the picture's, or 40rem where it is narrower. -->
+		<div
+			class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto_auto_var(--tracks)] gap-x-4 gap-y-2 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] [--tracks:clamp(10rem,30dvh,16rem)] [grid-template-areas:'viewer'_'transport'_'controls'_'tracks'] landscape:max-lg:grid-cols-[minmax(0,1fr)_minmax(17rem,22rem)] landscape:max-lg:grid-rows-[minmax(0,1fr)_auto_var(--tracks)] landscape:max-lg:[--tracks:38dvh] landscape:max-lg:[grid-template-areas:'viewer_controls'_'transport_controls'_'tracks_tracks'] lg:[--tracks:clamp(13rem,36dvh,30rem)]"
+			style="--rows: max({Math.round(pictureWidth)}px, 40rem)"
+		>
+			<!-- The picture, in the timeline's own shape, as large as its area leaves it. -->
+			<div class="relative grid min-h-0 min-w-0 place-items-center [grid-area:viewer]" bind:clientWidth={areaWidth} bind:clientHeight={areaHeight}>
+				<div class="relative" style="width: {pictureWidth}px; height: {pictureWidth / aspect}px">
+					<Viewer
+						timeline={t}
+						at={editor.at}
+						playing={editor.playing}
+						clips={editor.clips}
+						edits={editor.edits}
+						previews={editor.previews}
+						selection={editor.selection}
+						transforming={editor.transformed}
+						edge={editor.edge}
+						ontime={(s) => editor.played(s)}
+						onended={() => editor.ended()}
+						ontoggle={() => editor.toggle()}
+						ontransform={(s, tr, done) => editor.transform(s, tr, done)}
+						{films}
+						onlaid={(keys, streaming) => {
+							laid = keys;
+							store?.hold(streaming);
+						}}
+					/>
 				</div>
-			{:else}
-				<p class="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-fg-2">{timeline.items.length ? 'This clip is no longer in the folders.' : 'Add a clip to start the timeline.'}</p>
-			{/if}
-		</div>
-
-		<div class="mt-3 flex items-center gap-2">
-			<Button disabled={!ready} onclick={play}>{playing ? 'Pause' : 'Play'}</Button>
-			<span class="text-sm text-fg-2 tabular-nums">{clock(at)} / {clock(tl.duration(timeline))}</span>
-			<span class="ml-auto text-xs text-muted tabular-nums">{timeline.width} × {timeline.height} · {tl.fps(timeline)} fps</span>
-		</div>
-		{#if item && clip}
-			<input type="range" class="mt-2 w-full accent-pick" min="0" max={clip.duration} step="0.01" value={time} aria-label="Playhead in the clip" oninput={(e) => { time = +e.currentTarget.value; if (video) video.currentTime = time; }} />
-			<div class="relative mt-1 h-1 rounded-control bg-raised" aria-hidden="true">
-				<div class="absolute inset-y-0 rounded-control bg-pick" style="left: {(item.in_s / clip.duration) * 100}%; width: {((item.out_s - item.in_s) / clip.duration) * 100}%"></div>
 			</div>
-			<div class="mt-3 flex flex-wrap gap-2">
-				<Button onclick={setIn}>Set in</Button>
-				<Button onclick={setOut}>Set out</Button>
-				<Button onclick={splitHere}>Split</Button>
-				<Button disabled={sel === 0} onclick={() => shift(-1)}>Earlier</Button>
-				<Button disabled={sel >= timeline.items.length - 1} onclick={() => shift(1)}>Later</Button>
-				<Button variant="quiet" onclick={removeItem}>Remove</Button>
-				<a href="/videos/{item.key}" class="inline-flex min-h-control items-center rounded-control px-3 text-sm text-fg-2 hover:bg-raised">The clip’s grade, sound and angle →</a>
-			</div>
-		{/if}
 
-		<section class="mt-6">
-			<div class="flex items-center gap-2">
-				<h2 class="text-sm font-medium">Storyline</h2>
-				<span class="text-xs text-muted tabular-nums">{timeline.items.length} {timeline.items.length === 1 ? 'clip' : 'clips'}</span>
-				<Button class="ml-auto" variant="primary" onclick={openAdd}>Add a clip</Button>
-			</div>
-			<ol class="mt-3 space-y-2">
-				{#each timeline.items as it, i (i)}
-					{@const c = clips[it.key]}
-					{@const e = edits[it.key]}
-					<li>
-						<button type="button" class="flex w-full items-center gap-3 rounded-card p-2 text-left {i === sel ? 'bg-raised ring-1 ring-pick' : 'bg-panel hover:bg-raised'}" aria-current={i === sel} onclick={() => select(i)}>
-							{#if e}
-								<img src={posterUrl(it.key, e.edit, (it.grade ?? (e.edit.still ? e.grade : e.edit.grade) ?? null) as EditParams | null, it.in_s, 240)} alt="" class="aspect-video w-24 shrink-0 rounded-photo bg-raised object-cover" loading="lazy" />
-							{:else}
-								<span class="aspect-video w-24 shrink-0 rounded-photo bg-raised"></span>
-							{/if}
-							<span class="min-w-0 flex-1">
-								<span class="block truncate text-sm">{c?.name ?? 'A clip no longer in the folders'}</span>
-								<span class="block text-xs text-muted tabular-nums">{clock(starts[i] ?? 0)} · {clock(it.in_s)}–{clock(it.out_s)} · {tl.length(it).toFixed(1)} s</span>
-							</span>
-						</button>
-					</li>
-				{/each}
-			</ol>
-		</section>
-
-		<section class="mt-6 rounded-card bg-panel p-4">
-			<h2 class="text-base">Frame and rate</h2>
-			<div class="mt-3 flex flex-wrap gap-2">
-				<select class="min-h-control rounded-control border border-line bg-raised px-2 text-sm text-fg" aria-label="Frame" value={frameValue} onchange={(e) => setFrame(e.currentTarget.value)}>
-					{#each tl.FRAMES as f (f.label)}<option value="{f.size[0]}x{f.size[1]}">{f.label}</option>{/each}
-					{#if !tl.FRAMES.some((f) => `${f.size[0]}x${f.size[1]}` === frameValue)}<option value={frameValue}>{timeline.width} × {timeline.height}</option>{/if}
-				</select>
-				<select class="min-h-control rounded-control border border-line bg-raised px-2 text-sm text-fg" aria-label="Frame rate" value={String(tl.fps(timeline))} onchange={(e) => timeline && change({ ...timeline, fps_num: +e.currentTarget.value, fps_den: 1 })}>
-					{#each tl.RATES as r (r)}<option value={String(r)}>{r} fps</option>{/each}
-				</select>
-			</div>
-			<p class="mt-2 text-xs text-muted">Each clip is fitted into the frame with black around it, and its frames conformed to the rate by their times.</p>
-		</section>
-
-		<section class="mt-6 rounded-card bg-panel p-4">
-			<h2 class="text-base">Export</h2>
-			<p class="mt-1 text-sm text-fg-2">An HDR movie (HLG, {codec === 'hevc' ? 'HEVC' : 'AV1'} 10-bit, with its sound), {timeline.width} × {timeline.height} at {tl.fps(timeline)} fps, {clock(tl.duration(timeline))} long.</p>
-			<CodecChoice bind:value={codec} />
-			<Button class="mt-3" variant="primary" disabled={exporting || !timeline.items.length} onclick={exportFilm}>{exporting ? 'Exporting…' : 'Export'}</Button>
-			{#if progress?.kind === 'progress' || (job && !progress)}
-				{@const overall = progress?.kind === 'progress' ? progress.overall : 0}
-				<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-raised" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(overall * 100)}>
-					<div class="h-full bg-pick" style="width: {overall * 100}%"></div>
-				</div>
-				<p class="mt-1 text-xs text-muted tabular-nums">{progress?.kind === 'progress' ? (STAGES[progress.stage] ?? progress.stage) : 'Queued'} · {Math.round(overall * 100)} %</p>
-			{:else if progress?.kind === 'failed'}
-				<p class="mt-3 text-sm text-danger" role="alert">{progress.message}</p>
-			{:else if progress?.kind === 'done'}
-				<!-- svelte-ignore a11y_media_has_caption -->
-				<video class="mt-3 w-full rounded-photo bg-raised" src={progress.download} controls playsinline preload="metadata"></video>
-				<div class="mt-2 flex items-center gap-2">
-					<a href="{progress.download}?download=1" class="inline-flex min-h-control items-center rounded-control border border-line bg-raised px-3 text-sm text-fg">Download</a>
-					<span class="text-xs text-muted tabular-nums">{progress.file} · {(progress.bytes / 1e6).toFixed(1)} MB</span>
-				</div>
-			{/if}
-		</section>
-
-		<Button class="mt-6" variant="quiet" onclick={deleteTimeline}>Delete this timeline</Button>
-	{:else if !error}
-		<p class="mt-4 text-sm text-fg-2">Opening the timeline…</p>
-	{/if}
-
-	{#if adding}
-		<Sheet title="Add a clip" wide onclose={() => (adding = false)}>
-			{#if !library}
-				<p class="text-sm text-fg-2">Looking through the folders…</p>
-			{:else if !library.length}
-				<p class="text-sm text-fg-2">No films in the folders yet.</p>
-			{:else}
-				{#if partial}
-					<p class="mb-3 text-xs text-muted">Still looking through the folders: these are the clips found so far.</p>
+			<!-- Undo, redo, the time, Play, History and Export (the phone's transport). -->
+			<div class="flex min-w-0 items-center gap-2 [grid-area:transport] lg:mx-auto lg:w-full lg:max-w-(--rows)">
+				<IconButton icon="undo" label="Undo" tone="quiet" disabled={!editor.canUndo} onclick={() => editor.undo()} />
+				<IconButton icon="redo" label="Redo" tone="quiet" disabled={!editor.canRedo} onclick={() => editor.redo()} />
+				<span class="shrink-0 text-xs whitespace-nowrap text-fg-2 tabular-nums" role="timer" aria-label="Playhead at {time(editor.at)} of {time(editor.total)}">{time(editor.at)} / {time(editor.total)}</span>
+				<span class="min-w-0 flex-1"></span>
+				<button
+					type="button"
+					class="grid min-h-control min-w-control place-items-center rounded-control border border-line bg-raised text-fg active:scale-[0.97] disabled:opacity-40"
+					aria-label={editor.playing ? 'Pause' : 'Play'}
+					title={editor.playing ? 'Pause (space)' : 'Play (space)'}
+					disabled={editor.total <= 0}
+					onclick={() => editor.toggle()}><CutIcon name={editor.playing ? 'pause' : 'play'} /></button
+				>
+				<span class="min-w-0 flex-1"></span>
+				<IconButton icon="history" label="History" onclick={() => (sheet = 'history')} />
+				{#if editor.exporting}
+					<button type="button" class="grid min-h-control w-[54px] place-items-center" aria-label="Exporting, {Math.round(editor.exportShare * 100)} percent" onclick={() => (sheet = 'exports')}>
+						<span class="block h-1.5 w-full overflow-hidden rounded-full bg-raised" role="progressbar" aria-label="Exporting" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(editor.exportShare * 100)}>
+							<span class="block h-full bg-pick" style="width: {editor.exportShare * 100}%"></span>
+						</span>
+					</button>
+					<!-- Stops it at once: the server frees its GPU and throws the half-made film away. -->
+					<IconButton icon="close" label="Cancel the export" title="Cancel the export" onclick={() => editor.cancelExport()} />
+				{:else}
+					<Button disabled={editor.total <= 0 || !t.items.length} onclick={() => editor.exportFilm()}>Export</Button>
 				{/if}
-				<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-					{#each library as c (c.key)}
-						<li>
-							<button type="button" class="block w-full overflow-hidden rounded-card bg-panel text-left hover:bg-raised" onclick={() => addClip(c)}>
-								<img src="/api/video/clips/{c.key}/poster?longEdge=480" alt="" class="aspect-video w-full rounded-photo bg-raised object-cover" loading="lazy" />
-								<span class="block truncate px-2 pt-2 text-sm">{c.name}</span>
-								<span class="block px-2 pb-2 text-xs text-muted tabular-nums">{clock(c.duration)}</span>
-							</button>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		</Sheet>
+			</div>
+
+			<div class="flex min-h-0 min-w-0 flex-col gap-2 [grid-area:controls] landscape:max-lg:justify-center-safe landscape:max-lg:overflow-y-auto lg:mx-auto lg:w-full lg:max-w-(--rows)">
+				<!-- Where the timeline stands, in one line. -->
+				{#if status}
+					{#if status.open}
+						<button type="button" class="truncate text-left text-xs {status.tone === 'danger' ? 'text-danger' : status.tone === 'warning' ? 'text-warning' : 'text-fg-2'}" role={status.tone === 'danger' ? 'alert' : 'status'} onclick={status.open}>{status.text}</button>
+					{:else}
+						<p class="truncate text-xs text-fg-2 tabular-nums" role="status">{status.text}</p>
+					{/if}
+				{/if}
+
+				<!-- The tools: +, Edit clip; then, for what is chosen, Transform, cut, separate the sound, remove. -->
+				<div class="flex items-center gap-2">
+					<Menu
+						label="Import"
+						tone="primary"
+						square
+						testid="video.import"
+						entries={[
+							{ label: 'Text', icon: 'text', hint: 'A title, to drag onto the timeline; its style is chosen with Edit clip', onclick: () => editor.waitTitle() },
+							{ label: 'Import from your server', icon: 'server', onclick: openServer },
+							...(filesOffered ? [{ label: 'Import from Files', icon: 'folder' as const, hint: 'A film or a picture from this computer; dropping one on the page does the same', onclick: () => picker?.click() }] : []),
+							...(takesOffered ? [{ label: 'Import from takes', icon: 'takes' as const, onclick: () => (sheet = 'takes') }] : [])
+						]}><CutIcon name="plus" /></Menu
+					>
+					<button
+						type="button"
+						class="inline-flex min-h-control shrink-0 items-center gap-1.5 rounded-control border border-line bg-raised px-2.5 text-sm text-fg active:scale-[0.97] disabled:opacity-40"
+						title={editor.selectedTitle !== null ? 'Its words, style, size and colour' : 'Its grade, sound and angle, wherever it is used'}
+						disabled={!canEdit}
+						onclick={() => editor.editClip((k) => (titleIndex = k))}><CutIcon name="film-edit" />Edit clip</button
+					>
+					<span class="min-w-0 flex-1"></span>
+					{@render tool('crop-rotate', editor.transformed ? 'Stop transforming the clip' : 'Transform the clip', () => editor.toggleTransform(), !editor.selection || editor.selection.kind === 'sound', !!editor.transformed)}
+					{@render tool('scissors', 'Cut the clip at the playhead', () => editor.split(), !t.items.length)}
+					{@render tool(editor.soundApart ? 'sound-back' : 'sound-apart', editor.soundApart ? 'Bring the clip’s sound back' : 'Separate the clip’s sound', () => editor.separate(), editor.selection?.kind !== 'item', editor.soundApart)}
+					{@render tool('bin', removeLabel, () => editor.removeSelected(), !editor.selection && !editor.chosen.length)}
+				</div>
+
+				<!-- While something is chosen: its speed and fades, or the Transform row while that tool is on. -->
+				{#if editor.transformed}
+					<TransformRow timeline={t} selection={editor.transformed} ontransform={(s, tr, done) => editor.transform(s, tr, done)} onopacity={(s, v, done) => editor.opacity(s, v, done)} oncrop={(on) => (editor.cropping = on)} cropping={editor.cropping} />
+				{:else if editor.timing}
+					<TimingRow timing={editor.timing} onspeed={(v) => editor.setSpeed(v)} onfades={(f) => editor.setFades(f)} />
+				{/if}
+
+				{#if editor.waiting.length}<WaitingArea {editor} />{/if}
+			</div>
+
+			<!-- The timeline, the full width at the bottom. -->
+			<div class="min-h-0 min-w-0 [grid-area:tracks]">
+				<Tracks
+					timeline={t}
+					at={editor.at}
+					playing={editor.playing}
+					selection={editor.selection}
+					chosen={editor.chosen}
+					clips={editor.trackClips}
+					{stored}
+					thumb={editor.thumb}
+					carrying={editor.carrying}
+					onscrub={(s) => editor.scrub(s)}
+					onselect={(s, add) => editor.select(s, add)}
+					onchoose={(all) => editor.choose(all)}
+					ontrim={(s, edge, v, done) => editor.trim(s, edge, v, done)}
+					onedge={(s) => (editor.edge = s)}
+					onmove={(s, to, done) => editor.move(s, to, done)}
+					ondrop={(piece, to) => editor.drop(piece, to)}
+					onremove={() => editor.removeSelected()}
+					onescape={() => editor.letGo()}
+					ontoggle={() => editor.toggle()}
+				/>
+			</div>
+		</div>
+	{:else}
+		<p class="px-4 pt-4 text-sm {editor.error ? 'text-danger' : 'text-fg-2'}" role={editor.error ? 'alert' : undefined}>{editor.error || 'Opening the timeline…'}</p>
 	{/if}
 </main>
+
+{#if t && sheet === 'settings'}<TimelineSettings {editor} onclose={() => (sheet = null)} />{/if}
+{#if sheet === 'history'}
+	<HistorySheet
+		{editor}
+		onclose={() => {
+			sheet = null;
+			// Seen: the clash's other side is in History.
+			if (editor.notice?.kind === 'conflict') editor.notice = null;
+		}}
+	/>
+{/if}
+{#if sheet === 'exports'}<ExportsSheet {editor} onclose={() => (sheet = null)} />{/if}
+{#if sheet === 'takes'}<TakesSheet {editor} onclose={() => (sheet = null)} />{/if}
+{#if titleIndex !== null}<TitleEditor {editor} index={titleIndex} onclose={() => (titleIndex = null)} />{/if}
+
+{#if sheet === 'server'}
+	<Sheet title="Import from your server" wide onclose={() => (sheet = null)}>
+		{#if !library}
+			<p class="text-sm text-fg-2">Opening the library…</p>
+		{:else}
+			<ClipBrowser
+				{library}
+				place="timeline-{editor.id}"
+				onpick={(c) => {
+					editor.waitClip(c);
+					sheet = null;
+				}}
+			/>
+		{/if}
+	</Sheet>
+{/if}
+
+{#if sheet === 'rename'}
+	<Sheet title="Name of the timeline" onclose={() => (sheet = null)}>
+		<form
+			class="grid gap-3"
+			onsubmit={(e) => {
+				e.preventDefault();
+				editor.rename(newName);
+				sheet = null;
+			}}
+		>
+			<input class="min-h-control w-full rounded-control border border-line bg-raised px-3 text-base text-fg" aria-label="Name" bind:value={newName} {@attach (el) => (el.focus(), el.select())} />
+			<div class="flex justify-end gap-2">
+				<Button onclick={() => (sheet = null)}>Cancel</Button>
+				<Button type="submit" variant="primary">Rename</Button>
+			</div>
+		</form>
+	</Sheet>
+{/if}
+
+{#if sheet === 'delete' && t}
+	<Sheet title="Delete “{t.name}”?" onclose={() => (sheet = null)}>
+		<p class="text-sm text-fg-2">Its clips and exports stay.</p>
+		<div class="mt-4 flex justify-end gap-2">
+			<Button onclick={() => (sheet = null)}>Cancel</Button>
+			<button type="button" class="inline-flex min-h-control items-center gap-1.5 rounded-control bg-danger px-3 text-sm text-ground" onclick={() => editor.deleteTimeline()}><CutIcon name="bin" />Delete the timeline</button>
+		</div>
+	</Sheet>
+{/if}

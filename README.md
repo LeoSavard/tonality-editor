@@ -75,7 +75,7 @@ Everything builds and runs in a container. Run `./dev/bootstrap` once, then `./d
 or `./dev/serve` for a local server (it prints its address). Start with [docs/HANDOFF.md](docs/HANDOFF.md), which
 says where the work stands. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) maps the code,
 [docs/DESIGN.md](docs/DESIGN.md) is the specification, and [docs/STYLE.md](docs/STYLE.md) is the style guide every
-screen follows.
+screen follows; [docs/UI.md](docs/UI.md) keeps what the web and the iPhone app share.
 
 ## Who made what
 
@@ -89,7 +89,8 @@ All of the following was written for this project; none of it was copied from an
 
 - **The design and the documents**: the develop pipeline, its order and its controls
   ([docs/DESIGN.md](docs/DESIGN.md)), and everything else in `docs/`, including the research notes, the style
-  guide, the banner and the icons.
+  guide, the banner and the icons, with the icon's Munsell solid (`docs/icon/`: its Blender script, scene and first
+  render).
 - **The program**: the binary (`crates/tonality`), the web server (`crates/api`), the renderer and exporter
   (`crates/worker`, `crates/engine`).
 - **RAW reading**: `crates/raw`, the layer over LibRaw, with lens corrections built from lensfun's published models
@@ -117,6 +118,7 @@ All of the following was written for this project; none of it was copied from an
 | LibRaw | [LibRaw](https://github.com/LibRaw/LibRaw) (LibRaw LLC, building on Dave Coffin's dcraw) | CDDL-1.0 | Included unchanged, in `third_party/libraw` |
 | CIE colour-matching functions and illuminants | [colour-science](https://github.com/colour-science/colour) (the CIE's standard data) | BSD-3-Clause | Tables in `crates/color/src/spectral_data.rs` |
 | ICC profiles | [saucecontrol](https://github.com/saucecontrol/Compact-ICC-Profiles) (Clinton Ingram) | CC0-1.0 | `assets/icc/`, unchanged |
+| Inter typeface | [rsms](https://github.com/rsms/inter) (the Inter Project Authors) | OFL-1.1 | Inter Display Regular and Bold, `assets/fonts/`, unchanged: the titles a timeline's export draws |
 | Gamut compression | [aces-aswf](https://github.com/aces-aswf/aces-core), in aces-core | Apache-2.0 | Its formulas, in `shaders/develop/gamut.wgsl` |
 | OKLab | [Björn Ottosson](https://bottosson.github.io/posts/oklab/) | Published method | Its constants, in `shaders/common/color.wgsl` |
 | YuNet face detector | [ShiqiYu](https://github.com/ShiqiYu), via [opencv/opencv_zoo](https://github.com/opencv/opencv_zoo) | MIT | Converted to Rust in `crates/ml-models/yunet` |

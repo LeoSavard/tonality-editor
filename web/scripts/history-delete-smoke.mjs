@@ -113,8 +113,12 @@ try {
       )
         if (!d.open) d.open = true;
     });
+  // A version's row in the tree (it says whether its actions are open), not a snapshot's buttons below it.
   const row = (name) =>
-    page.getByRole("button", { name: new RegExp(`^${name}`) }).last();
+    page
+      .locator("button[aria-expanded]")
+      .filter({ hasText: new RegExp(`^${name}`) })
+      .first();
   await row(keep).click();
   await page.getByRole("button", { name: "Delete later versions" }).click();
   const dialog = page.getByRole("alertdialog", {

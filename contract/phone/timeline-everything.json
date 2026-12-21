@@ -1,0 +1,224 @@
+{
+  "audio" : [
+    {
+      "at_s" : 5,
+      "id" : "sound-1",
+      "in_s" : 0,
+      "key" : "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "out_s" : 4,
+      "owner" : "item-2"
+    }
+  ],
+  "audio_codec" : "aac",
+  "audio_kbps" : 256,
+  "audio_sample_rate" : 48000,
+  "colour_space" : "rec2100-hlg",
+  "fill" : true,
+  "fps_den" : 1,
+  "fps_num" : 60,
+  "height" : 2160,
+  "id" : "contract-1",
+  "items" : [
+    {
+      "fade_in" : 0.5,
+      "fade_out" : 1,
+      "grade" : {
+        "colorGrading" : {
+          "balance" : 0,
+          "blending" : 50,
+          "global" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          },
+          "highlights" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          },
+          "midtones" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          },
+          "shadows" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          }
+        },
+        "exposure" : {
+          "ev" : 0.5
+        },
+        "mixer" : {
+          "aqua" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          },
+          "blue" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          },
+          "green" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          },
+          "magenta" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          },
+          "orange" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          },
+          "purple" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          },
+          "red" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          },
+          "yellow" : {
+            "hue" : 0,
+            "luminance" : 0,
+            "saturation" : 0
+          }
+        },
+        "processVersion" : 12,
+        "saturation" : 0,
+        "tone" : {
+          "blackEv" : -8,
+          "contrast" : 1,
+          "curve" : [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "gamutMap" : 0,
+          "perChannel" : 50,
+          "toWhite" : 25,
+          "whiteEv" : 3.63
+        },
+        "vibrance" : 0,
+        "whiteBalance" : {
+          "mode" : "asShot"
+        }
+      },
+      "id" : "item-1",
+      "in_s" : 0,
+      "key" : "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "out_s" : 10,
+      "speed" : 2,
+      "transform" : {
+        "crop" : {
+          "bottom" : 0.1,
+          "left" : 0.02,
+          "right" : 0.02,
+          "top" : 0
+        },
+        "rotation" : 3,
+        "scale" : 1.2,
+        "x" : 0.1,
+        "y" : -0.05
+      }
+    },
+    {
+      "id" : "item-2",
+      "in_s" : 0,
+      "key" : "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "out_s" : 4,
+      "sound_apart" : true
+    },
+    {
+      "id" : "item-3",
+      "in_s" : 0,
+      "key" : "dddddddddddddddddddddddddddddddddddddddd",
+      "kind" : "picture",
+      "out_s" : 4
+    }
+  ],
+  "name" : "Everything",
+  "overlays" : [
+    {
+      "at_s" : 2,
+      "fade_in" : 0.25,
+      "fade_out" : 0.25,
+      "id" : "overlay-1",
+      "in_s" : 1,
+      "key" : "cccccccccccccccccccccccccccccccccccccccc",
+      "kind" : "video",
+      "lane" : 0,
+      "opacity" : 0.8,
+      "out_s" : 3,
+      "speed" : 0.5,
+      "transform" : {
+        "crop" : {
+          "bottom" : 0,
+          "left" : 0,
+          "right" : 0,
+          "top" : 0
+        },
+        "rotation" : 0,
+        "scale" : 0.4,
+        "x" : 0.25,
+        "y" : 0.25
+      }
+    },
+    {
+      "at_s" : 1,
+      "id" : "overlay-2",
+      "in_s" : 0,
+      "key" : "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "kind" : "picture",
+      "lane" : -1,
+      "out_s" : 3
+    },
+    {
+      "at_s" : 0.5,
+      "id" : "overlay-3",
+      "in_s" : 0,
+      "key" : "title",
+      "kind" : "title",
+      "lane" : 1,
+      "out_s" : 4,
+      "title" : {
+        "align" : "leading",
+        "bold" : true,
+        "box" : true,
+        "colour" : "#ffffff",
+        "size" : 0.045,
+        "style" : "lower-third",
+        "text" : "Name\nWhat they do"
+      },
+      "transform" : {
+        "crop" : {
+          "bottom" : 0,
+          "left" : 0,
+          "right" : 0,
+          "top" : 0
+        },
+        "rotation" : 0,
+        "scale" : 1,
+        "x" : -0.22,
+        "y" : 0.3
+      }
+    }
+  ],
+  "updated" : 0,
+  "video_codec" : "hevc",
+  "video_mbps" : 0,
+  "width" : 3840
+}

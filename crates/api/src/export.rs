@@ -63,9 +63,42 @@ pub(crate) struct Job {
     created: std::time::Instant,
     events: Mutex<Vec<JobEvent>>,
     notify: tokio::sync::Notify,
+    /// Cancelled by the person (a timeline's export, `DELETE …/exports/{job}`, module `video-editor`): whatever runs
+    /// it stops.
+    #[cfg_attr(not(feature = "video-editor"), allow(dead_code))]
+    cancelled: std::sync::atomic::AtomicBool,
+    #[cfg_attr(not(feature = "video-editor"), allow(dead_code))]
+    stop: tokio::sync::Notify,
 }
 
 impl Job {
+    /// Cancel the job, if it hasn't finished: answers whether it was still running.
+    #[cfg_attr(not(feature = "video-editor"), allow(dead_code))]
+    pub(crate) fn cancel(&self) -> bool {
+        if self.finished() {
+            return false;
+        }
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        // `notify_one` keeps its permit when no one waits yet, so a cancel is never missed.
+        self.stop.notify_one();
+        true
+    }
+
+    /// Whether the job was cancelled.
+    #[cfg_attr(not(feature = "video-editor"), allow(dead_code))]
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Resolves once the job is cancelled: raced against the work, which is dropped then.
+    #[cfg_attr(not(feature = "video-editor"), allow(dead_code))]
+    pub(crate) async fn stopped(&self) {
+        if !self.is_cancelled() {
+            self.stop.notified().await;
+        }
+    }
+
     pub(crate) fn push(&self, kind: &str, data: Value) {
         let mut ev = self.events.lock().unwrap();
         let id = ev.len() as u64 + 1;
@@ -81,6 +114,29 @@ impl Job {
     /// The job's latest event: its kind and what it said (the phone's video jobs, polled).
     #[cfg(all(feature = "devices", feature = "video"))]
     pub(crate) fn last(&self) -> Option<(String, Value)> {
+        self.events
+            .lock()
+            .unwrap()
+            .last()
+            .map(|e| (e.kind.clone(), e.data.clone()))
+    }
+
+    /// The job's events after the first `after`: each kind and what it said (a job followed by another, as a
+    /// timeline's export follows a take's develop).
+    #[cfg(all(feature = "devices", feature = "video-editor"))]
+    pub(crate) fn since(&self, after: usize) -> Vec<(String, Value)> {
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .skip(after)
+            .map(|e| (e.kind.clone(), e.data.clone()))
+            .collect()
+    }
+
+    /// The job's latest event, its kind and what it said: where a timeline's export stands.
+    #[cfg(feature = "video-editor")]
+    pub(crate) fn last_event(&self) -> Option<(String, Value)> {
         self.events
             .lock()
             .unwrap()
@@ -129,6 +185,8 @@ impl Jobs {
             created: std::time::Instant::now(),
             events: Mutex::new(Vec::new()),
             notify: tokio::sync::Notify::new(),
+            cancelled: std::sync::atomic::AtomicBool::new(false),
+            stop: tokio::sync::Notify::new(),
         });
         self.by_id
             .lock()
@@ -427,6 +485,17 @@ async fn run(
 
 /// The worker's progress (ndjson: `stage`, `done`, `failed`) relayed into `job`, until its `done`, which is returned.
 pub(crate) async fn relay_progress(resp: reqwest::Response, job: &Job) -> Result<Value> {
+    relay_progress_within(resp, job, 0.0, 1.0).await
+}
+
+/// `relay_progress`, for a job of which the worker's part is one step: its `overall` is placed in the job's from
+/// `from`, over `share` of it.
+pub(crate) async fn relay_progress_within(
+    resp: reqwest::Response,
+    job: &Job,
+    from: f64,
+    share: f64,
+) -> Result<Value> {
     let mut stream = resp.bytes_stream();
     let mut buf = Vec::new();
     let mut done: Option<Value> = None;
@@ -436,10 +505,15 @@ pub(crate) async fn relay_progress(resp: reqwest::Response, job: &Job) -> Result
             let line: Vec<u8> = buf.drain(..=nl).collect();
             let v: Value = serde_json::from_slice(&line)?;
             match v["event"].as_str() {
-                Some("stage") => job.push(
-                    "progress",
-                    json!({ "stage": v["stage"], "overall": v["overall"] }),
-                ),
+                Some("stage") => {
+                    let overall = v["overall"]
+                        .as_f64()
+                        .map_or(v["overall"].clone(), |o| json!(from + share * o));
+                    job.push(
+                        "progress",
+                        json!({ "stage": v["stage"], "overall": overall }),
+                    )
+                }
                 Some("done") => done = Some(v),
                 Some("failed") => bail!("{}", v["message"].as_str().unwrap_or("render failed")),
                 _ => {}
@@ -594,6 +668,8 @@ mod tests {
                 created: std::time::Instant::now() - age,
                 events: Mutex::default(),
                 notify: Default::default(),
+                cancelled: Default::default(),
+                stop: Default::default(),
             });
             j.push(kind, json!({}));
             jobs.by_id.lock().unwrap().insert(id.into(), j);
@@ -704,6 +780,8 @@ mod tests {
             created: std::time::Instant::now(),
             events: Mutex::default(),
             notify: Default::default(),
+            cancelled: Default::default(),
+            stop: Default::default(),
         });
         app.jobs.by_id.lock().unwrap().insert("j1".into(), job);
         let as_ = |id: &str| crate::person::Person {
@@ -712,6 +790,7 @@ mod tests {
             email: String::new(),
             api_key: String::new(),
             storage_label: None,
+            admin: false,
         };
         let app2 = app.clone();
         assert!(

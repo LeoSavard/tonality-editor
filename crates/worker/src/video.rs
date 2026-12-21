@@ -276,6 +276,18 @@ impl<'a> Developer<'a> {
         })
     }
 
+    /// `texture` cropped and straightened as the grade crops and straightens what it develops (as it is without
+    /// a grade, or where the grade moves nothing): a picture's alpha, kept beside it, follows its picture.
+    pub(crate) fn warped(&self, texture: wgpu::Texture) -> wgpu::Texture {
+        match &self.grade {
+            Some(grade) => self
+                .rendering
+                .warp(self.kit, grade, &texture, 0)
+                .unwrap_or(texture),
+            None => texture,
+        }
+    }
+
     /// The picture's size once developed: the grade's crop and straighten change it.
     pub(crate) fn output_size(&self, size: [u32; 2]) -> [u32; 2] {
         match self
@@ -454,8 +466,112 @@ fn cache_dir(w: &Worker, kind: &str) -> PathBuf {
     w.cache.join("video").join(kind)
 }
 
+/// Where a clip's proxy is kept, named by its lines: one made at another size isn't found, and is made again.
 fn proxy_path(w: &Worker, key: &str) -> PathBuf {
+    cache_dir(w, "proxies").join(format!("{key}.{}.mp4", media::PROXY_LINES))
+}
+
+/// Where a clip's proxy was kept before proxies were named by their lines; removed when the clip's is asked for.
+fn old_proxy_path(w: &Worker, key: &str) -> PathBuf {
     cache_dir(w, "proxies").join(format!("{key}.mp4"))
+}
+
+/// Where a ProRes RAW clip's film is developed (docs/VIDEO.md, "ProRes RAW"): HEVC (`.mov`) where this worker
+/// encodes it, else AV1 (`.mp4`).
+fn raw_films(w: &Worker, key: &str) -> [PathBuf; 2] {
+    let dir = cache_dir(w, "prores-raw");
+    [
+        dir.join(format!("{key}.mov")),
+        dir.join(format!("{key}.mp4")),
+    ]
+}
+
+/// A ProRes RAW clip's developed film, where there is one.
+pub(crate) fn raw_film(w: &Worker, key: &str) -> Option<PathBuf> {
+    raw_films(w, key).into_iter().find(|p| p.is_file())
+}
+
+/// Each developed film's own clip, probed once.
+static RAW_FILMS: std::sync::LazyLock<Mutex<HashMap<PathBuf, Clip>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// A ProRes RAW clip read as the film developed of it: `path` and `clip` become that film's, an HLG film any part of
+/// the video module reads, keeping the clip's key, place, names and turns. Anything else is left as it is. An error
+/// where the clip has no developed film yet: its preview develops it.
+pub(crate) fn as_developed(w: &Worker, path: &mut PathBuf, clip: &mut Clip) -> Result<()> {
+    if clip.colour != media::Colour::ProResRaw {
+        return Ok(());
+    }
+    let Some(film) = raw_film(w, &clip.key) else {
+        bail!(
+            "this ProRes RAW clip isn't developed yet: open its page, and making its preview develops it"
+        );
+    };
+    let found = RAW_FILMS.lock().unwrap().get(&film).cloned();
+    let mut developed = match found {
+        Some(c) => c,
+        None => {
+            let c = media::probe(&film, clip.root, &clip.rel, clip.key.clone())?;
+            RAW_FILMS.lock().unwrap().insert(film.clone(), c.clone());
+            c
+        }
+    };
+    developed.key.clone_from(&clip.key);
+    developed.rel.clone_from(&clip.rel);
+    developed.root = clip.root;
+    developed.name.clone_from(&clip.name);
+    developed.created.clone_from(&clip.created);
+    developed.camera.clone_from(&clip.camera);
+    developed.make.clone_from(&clip.make);
+    // Developed as the sensor has it: the clip's own turns stand it up.
+    developed.upright = clip.upright;
+    *clip = developed;
+    *path = film;
+    Ok(())
+}
+
+/// The ProRes RAW clip at `movie` developed into its film (`tonality_capture::prores`), told how far it is from 0 to
+/// 1; the film's path.
+fn develop_raw(
+    kit: &Kit,
+    w: &Worker,
+    key: &str,
+    movie: &Path,
+    progress: impl Fn(f64) + Send + Sync + 'static,
+) -> Result<PathBuf> {
+    use tonality_capture::{develop::Chroma, ffmpeg, movie as take_movie, prores};
+    let Some(program) = prores::Program::find() else {
+        bail!("this server has no ProRes RAW decoder (tonality-prores-raw)");
+    };
+    let [mov, mp4] = raw_films(w, key);
+    let (codec, out, crf) = match tonality_video::ffmpeg::hevc() {
+        Some(tonality_video::ffmpeg::Hevc::Nvenc) => (ffmpeg::Codec::Nvenc, mov, 18.0),
+        Some(tonality_video::ffmpeg::Hevc::Vaapi) => (
+            ffmpeg::Codec::Vaapi {
+                device: tonality_video::ffmpeg::VAAPI_DEVICE.into(),
+            },
+            mov,
+            18.0,
+        ),
+        // SVT-AV1 at a quality kept for grading, above the renders'.
+        None => (ffmpeg::Codec::SvtAv1, mp4, 20.0),
+    };
+    let tools = ffmpeg::Tools::find(None)?;
+    let options = take_movie::Options {
+        chroma: Chroma::C420,
+        codec,
+        crf: Some(crf),
+        progress: Some(take_movie::Progress::new(move |done, total| {
+            progress(if total > 0 {
+                done as f64 / total as f64
+            } else {
+                0.5
+            })
+        })),
+        ..take_movie::Options::default()
+    };
+    prores::develop_movie(&kit.gpu, &tools, &program, movie, &out, &options)?;
+    Ok(out)
 }
 
 pub(crate) fn no_gpu() -> Response {
@@ -473,10 +589,13 @@ fn failed(e: anyhow::Error) -> Response {
 /// `POST /v1/video/poster`: a frame at the clip's grade, a JPEG, cached by everything that makes it.
 pub async fn poster_handler(
     State(w): State<Arc<Worker>>,
-    Json(req): Json<PosterRequest>,
+    Json(mut req): Json<PosterRequest>,
 ) -> Response {
     if let Some(refused) = refuse(&req.clip.edit) {
         return refused;
+    }
+    if let Err(e) = as_developed(&w, &mut req.clip.path, &mut req.clip.clip) {
+        return failed(e);
     }
     let Some(kit) = w.gpu.clone() else {
         return no_gpu();
@@ -507,18 +626,34 @@ pub async fn poster_handler(
     }
 }
 
-/// `POST /v1/video/proxy`: where the clip's proxy stands, starting it when there is none.
-pub async fn proxy_handler(State(w): State<Arc<Worker>>, Json(req): Json<ClipRequest>) -> Response {
+/// `POST /v1/video/proxy`: where the clip's proxy stands, starting it when there is none. A ProRes RAW clip is first
+/// developed into its film (`develop_raw`), as part of making its preview, which is then made from that film.
+pub async fn proxy_handler(
+    State(w): State<Arc<Worker>>,
+    Json(mut req): Json<ClipRequest>,
+) -> Response {
     let key = req.clip.key.clone();
     if !media::is_key(&key) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    if !req.clip.colour.proxyable() {
+    let raw = req.clip.colour == media::Colour::ProResRaw;
+    if raw && !tonality_video::ffmpeg::prores_raw() {
+        return Json(Proxy::None {
+            reason: "ProRes RAW needs this server's decoder, which it doesn't have".into(),
+        })
+        .into_response();
+    }
+    if raw && raw_film(&w, &key).is_some() {
+        if let Err(e) = as_developed(&w, &mut req.path, &mut req.clip) {
+            return failed(e);
+        }
+    } else if !raw && !req.clip.colour.proxyable() {
         return Json(Proxy::None {
             reason: format!("{} footage has no preview yet", req.clip.colour.label()),
         })
         .into_response();
     }
+    let _ = std::fs::remove_file(old_proxy_path(&w, &key));
     if proxy_path(&w, &key).exists() {
         return Json(Proxy::Ready).into_response();
     }
@@ -534,7 +669,9 @@ pub async fn proxy_handler(State(w): State<Arc<Worker>>, Json(req): Json<ClipReq
         }
     }
     let w2 = w.clone();
+    let needs_develop = req.clip.colour == media::Colour::ProResRaw;
     tokio::spawn(async move {
+        let mut req = req;
         let _turn = w2.proxies.turn.lock().await;
         let out = proxy_path(&w2, &key);
         let tmp = out.with_extension("mp4.part");
@@ -542,11 +679,37 @@ pub async fn proxy_handler(State(w): State<Arc<Worker>>, Json(req): Json<ClipReq
             w2.proxies.states.lock().unwrap().insert(key.clone(), p);
         };
         set(Proxy::Making { progress: 0.0 });
+        // A ProRes RAW clip's develop is most of the work: four fifths of the way, then the preview.
+        let share = if needs_develop { 0.8 } else { 0.0 };
         let made = async {
+            if needs_develop {
+                let Some(kit) = w2.gpu.clone() else {
+                    anyhow::bail!("this worker has no GPU; ProRes RAW needs one");
+                };
+                // The GPU is shared with photos: one develop at a time, as an export.
+                let _slot = w2.export_slot.acquire().await;
+                let (w3, key3, movie) = (w2.clone(), key.clone(), req.path.clone());
+                let states = w2.clone();
+                let key4 = key.clone();
+                tokio::task::spawn_blocking(move || {
+                    develop_raw(&kit, &w3, &key3, &movie, move |p| {
+                        states.proxies.states.lock().unwrap().insert(
+                            key4.clone(),
+                            Proxy::Making {
+                                progress: share * p,
+                            },
+                        );
+                    })
+                })
+                .await??;
+                as_developed(&w2, &mut req.path, &mut req.clip)?;
+            }
             tokio::fs::create_dir_all(cache_dir(&w2, "proxies")).await?;
             let args = media::proxy_args(&req.clip, &req.path, &tmp);
             tonality_video::ffmpeg::run(args, req.clip.duration, |p| {
-                set(Proxy::Making { progress: p })
+                set(Proxy::Making {
+                    progress: share + (1.0 - share) * p,
+                })
             })
             .await?;
             tokio::fs::rename(&tmp, &out).await?;
@@ -570,16 +733,35 @@ pub async fn proxy_handler(State(w): State<Arc<Worker>>, Json(req): Json<ClipReq
 /// A file, with ranges, as a film needs to be played and sought.
 async fn serve(path: PathBuf, content_type: &'static str, req: Request) -> Response {
     use tower::ServiceExt;
-    if !path.is_file() {
+    let Some(tag) = std::fs::metadata(&path)
+        .ok()
+        .filter(|m| m.is_file())
+        .map(|m| file_tag(m.len(), m.modified().ok()))
+    else {
         return StatusCode::NOT_FOUND.into_response();
-    }
+    };
     match tower_http::services::ServeFile::new_with_mime(path, &content_type.parse().unwrap())
         .oneshot(req)
         .await
     {
-        Ok(r) => r.into_response(),
+        Ok(r) => {
+            let mut r = r.into_response();
+            if let Ok(v) = tag.parse() {
+                r.headers_mut().insert(axum::http::header::ETAG, v);
+            }
+            r
+        }
         Err(never) => match never {},
     }
+}
+
+/// A served file's `ETag`, from its size and when it was written: a page that keeps a film (the timeline's clip
+/// store) tells by it that the film was made again.
+fn file_tag(len: u64, modified: Option<std::time::SystemTime>) -> String {
+    let at = modified
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    format!("\"{len:x}-{at:x}\"")
 }
 
 /// `GET /v1/video/proxy/{key}`: the proxy, with ranges.
@@ -625,6 +807,10 @@ pub async fn still_handler(
     if req.out.extension().and_then(|e| e.to_str()) != Some("png") || !req.at.is_finite() {
         return StatusCode::BAD_REQUEST.into_response();
     }
+    let mut req = req;
+    if let Err(e) = as_developed(&w, &mut req.clip.path, &mut req.clip.clip) {
+        return failed(e);
+    }
     let _slot = w.export_slot.acquire().await;
     match tokio::task::spawn_blocking(move || still(&kit, &req)).await {
         Ok(Ok([width, height])) => {
@@ -646,6 +832,10 @@ pub async fn render_handler(
     let Some(kit) = w.gpu.clone() else {
         return no_gpu();
     };
+    let mut req = req;
+    if let Err(e) = as_developed(&w, &mut req.clip.path, &mut req.clip.clip) {
+        return failed(e);
+    }
     if crate::outbox_dir(&w, &req.job_id).is_none()
         || req.file_name.contains('/')
         || req.file_name.starts_with('.')
@@ -699,6 +889,10 @@ pub struct DevelopRequest {
     /// Develop again over a film already there.
     #[serde(default)]
     pub force: bool,
+    /// Where the film goes instead, absolute (its name still `file_name`'s kind): a film the server sends on to Immich
+    /// is written outside the take, where Immich's scan of the folder won't take it too.
+    #[serde(default)]
+    pub out: Option<PathBuf>,
 }
 
 fn develop_size(name: &str) -> Option<tonality_capture::develop::Size> {
@@ -747,7 +941,10 @@ pub fn develop(kit: &Kit, req: &DevelopRequest, tx: &Sender<Progress>) -> Result
         ),
     };
     let tools = ffmpeg::Tools::find(None)?;
-    let out = req.take.join(&req.file_name);
+    let out = req
+        .out
+        .clone()
+        .unwrap_or_else(|| req.take.join(&req.file_name));
     let tx2 = tx.clone();
     let options = movie::Options {
         size,
@@ -816,7 +1013,10 @@ pub async fn develop_handler(
     if let Some(refused) = develop_codec(&req.file_name).and_then(refuse_codec) {
         return refused;
     }
-    if !name_ok || develop_size(&req.size).is_none() || !req.take.is_absolute() {
+    let out_ok = req.out.as_ref().is_none_or(|o| {
+        o.is_absolute() && o.extension() == std::path::Path::new(&req.file_name).extension()
+    });
+    if !name_ok || !out_ok || develop_size(&req.size).is_none() || !req.take.is_absolute() {
         return StatusCode::BAD_REQUEST.into_response();
     }
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Progress>();

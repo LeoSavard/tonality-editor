@@ -43,6 +43,11 @@ tonality-capture: the open-gate recorder's takes, developed on this machine's GP
       --out FILE           one take only: where the movie goes
       --no-sound  --force (write again a movie already there)
 
+  tonality-capture prores-raw <movie> --out FILE [--codec ...] [--crf N] [--mbit N] [--exposure STOPS]
+                           [--frames N] [--no-sound] [--force]
+      A ProRes RAW movie developed as a take's full size, its frames from the decoder program
+      (TONALITY_PRORES_RAW, or tonality-prores-raw on the path; not part of this repository).
+
   tonality-capture info <take>...                 what a take holds, and its size a minute
   tonality-capture frames <take> [--every N] [--skip N] [--frames N] [--out DIR]
       Frames of the mosaic as numbers: DIR/frameNNNNN.npy, 16-bit sensels of the whole sensor (NumPy),
@@ -216,6 +221,7 @@ fn run(args: &[String]) -> Result<()> {
     }
     match command.as_str() {
         "develop" => develop(&a),
+        "prores-raw" => prores_raw(&a),
         "info" => info(&a),
         "frames" => frames(&a),
         "maps" => maps(&a),
@@ -257,6 +263,74 @@ fn progress(done: u64, total: u64) {
     let _ = std::io::stderr().flush();
 }
 
+/// What a develop did, said on standard error.
+fn tell(r: &movie::Report) {
+    eprintln!(
+        "\r  {} frames ({} filled) → {} × {} {} in {:.1} s: {:.1} frames a second",
+        r.frames, r.filled, r.width, r.height, r.pix_fmt, r.seconds, r.frames_per_second
+    );
+    eprintln!(
+        "  GPU {:.1} ms a frame; waited {:.1} s for the decoder, {:.1} s for the encoder",
+        r.gpu_ms, r.waited_for_decoder, r.waited_for_encoder
+    );
+    eprintln!(
+        "  {}: {:.1} MB, {:.1} Mbit/s",
+        r.movie,
+        r.bytes as f64 / 1e6,
+        r.mbit_per_second
+    );
+}
+
+fn codec_of(a: &Args) -> Result<Codec> {
+    Ok(
+        match (a.text("encoder"), a.text("codec").unwrap_or("x265")) {
+            (Some(args), _) => Codec::Custom(args.split_whitespace().map(str::to_string).collect()),
+            (None, "x265") => Codec::X265,
+            (None, "nvenc") => Codec::Nvenc,
+            (None, "prores") => Codec::ProRes,
+            (None, "av1") => Codec::SvtAv1,
+            (None, other) => bail!("--codec {other}: x265, nvenc, prores or av1"),
+        },
+    )
+}
+
+fn prores_raw(a: &Args) -> Result<()> {
+    use tonality_capture::prores::{self, Program};
+    let [movie] = a.paths.as_slice() else {
+        bail!("prores-raw: one movie is wanted");
+    };
+    let out = a
+        .text("out")
+        .map(PathBuf::from)
+        .context("prores-raw: --out FILE is wanted (the movie's folder may be read only)")?;
+    let program = Program::find().context(
+        "no ProRes RAW decoder: set TONALITY_PRORES_RAW, or put tonality-prores-raw on the path",
+    )?;
+    let options = Options {
+        chroma: a.chroma()?,
+        codec: codec_of(a)?,
+        mbit: a.number("mbit")?,
+        crf: a.number("crf")?,
+        preset: a.text("preset").map(str::to_string),
+        exposure: a.number("exposure")?.unwrap_or(0.0),
+        frames: a.number("frames")?,
+        sound: !a.has("no-sound"),
+        force: a.has("force"),
+        progress: Some(movie::Progress::new(progress)),
+        ..Options::default()
+    };
+    let tools = Tools::find(a.text("ffmpeg"))?;
+    let gpu = open_gpu(a)?;
+    eprintln!("{}", movie.display());
+    let r = prores::develop_movie(&gpu, &tools, &program, movie, &out, &options)?;
+    if r.skipped {
+        eprintln!("  {} is already there (--force writes it again)", r.movie);
+    } else {
+        tell(&r);
+    }
+    Ok(())
+}
+
 fn develop(a: &Args) -> Result<()> {
     if a.paths.is_empty() {
         bail!("develop: a take's folder, or a folder of takes, is wanted");
@@ -279,14 +353,7 @@ fn develop(a: &Args) -> Result<()> {
             takes.len()
         );
     }
-    let codec = match (a.text("encoder"), a.text("codec").unwrap_or("x265")) {
-        (Some(args), _) => Codec::Custom(args.split_whitespace().map(str::to_string).collect()),
-        (None, "x265") => Codec::X265,
-        (None, "nvenc") => Codec::Nvenc,
-        (None, "prores") => Codec::ProRes,
-        (None, "av1") => Codec::SvtAv1,
-        (None, other) => bail!("--codec {other}: x265, nvenc, prores or av1"),
-    };
+    let codec = codec_of(a)?;
     let options = Options {
         size: a.size()?,
         chroma: a.chroma()?,
@@ -311,28 +378,7 @@ fn develop(a: &Args) -> Result<()> {
             Ok(r) if r.skipped => {
                 eprintln!("  {} is already there (--force writes it again)", r.movie)
             }
-            Ok(r) => {
-                eprintln!(
-                    "\r  {} frames ({} filled) → {} × {} {} in {:.1} s: {:.1} frames a second",
-                    r.frames,
-                    r.filled,
-                    r.width,
-                    r.height,
-                    r.pix_fmt,
-                    r.seconds,
-                    r.frames_per_second
-                );
-                eprintln!(
-                    "  GPU {:.1} ms a frame; waited {:.1} s for the decoder, {:.1} s for the encoder",
-                    r.gpu_ms, r.waited_for_decoder, r.waited_for_encoder
-                );
-                eprintln!(
-                    "  {}: {:.1} MB, {:.1} Mbit/s",
-                    r.movie,
-                    r.bytes as f64 / 1e6,
-                    r.mbit_per_second
-                );
-            }
+            Ok(r) => tell(&r),
             Err(e) => {
                 failed += 1;
                 eprintln!("\r  failed: {e:#}");
