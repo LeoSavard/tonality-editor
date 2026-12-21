@@ -30,6 +30,10 @@
     },
     "videos": true
   },
+  "library": {
+    "mosaic": true,
+    "originals": true
+  },
   "limits": {
     "device": 8589934592,
     "keepDays": 7,

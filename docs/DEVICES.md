@@ -51,6 +51,8 @@ grant, behind the token as everything under the prefix.
 | GET | `/api/device/library/assets/{key}/meta` | `/api/assets/{key}/meta`, with `render`: the route below |
 | GET | `/api/device/library/assets/{key}/render` | none (the browser works it out itself): what the edit takes to render beyond the proxy, below |
 | GET | `/api/device/library/assets/{key}/camera-profile` | none: the camera profile the photo's file carries, below; `404` where it carries none |
+| GET | `/api/device/library/assets/{key}/original` | none: the photo's file as it is on disk, with ranges (below) |
+| GET | `/api/device/library/assets/{key}/mosaic`, `…/mosaic/data` | none: what LibRaw unpacked of the photo, described, and its samples, for the phone's own ingest (below); `422` with a sentence where there is none |
 | GET | `/api/device/library/luts`, `…/luts/{id}/file` | `/api/luts`, `/api/luts/{id}/file` (module `luts`): the install's LUTs; one's `.cube` exactly as it was uploaded |
 | GET | `/api/device/library/stocks`, `…/stocks/{id}`, `…/stocks/{id}/file`, `…/stocks/{id}/profile` | `/api/stocks`, `/api/stocks/{id}`, `…/file`, `…/profile` (module `film`): the install's stocks; one as the browser renders it (`model` for black and white, `slide` for colour); its file as it was imported; a colour stock's profile (binary, `SlideProfile::to_bytes`) |
 | GET | `/api/device/library/assets/{key}/proxy?long_edge=` | `/api/assets/{key}/proxy`: RGBA16F, compressed as `Accept-Encoding` asks (br, gzip; zstd only when asked) |
@@ -124,6 +126,100 @@ the DNG 1.4 specification's opcodes:
 The files an edit names come by id from the install's own LUTs and stocks, under the same grant; nothing else is
 served by these routes, and a name that isn't an id is `404`. Depth (Lens blur, haze) and the models' masks come
 from `…/masks`, as before.
+
+### A photo's original and its mosaic
+
+The phone unpacks some RAW files itself and runs the server's ingest on them (tonalite-ios PEER.md P-23). For a file
+it can't unpack (a compressed NEF, a CR2, a RAF…: P-28) it asks the server for what LibRaw unpacked, with every number
+the server's ingest takes from LibRaw and the shim, and runs the same kernels on the same samples: an edit then looks
+the same on both. Only LibRaw's outputs go, never its source. Both routes (`crates/api/src/originals.rs`) answer for
+the photos `…/meta` answers for, by the same key and the same checks: `403` without the `library` grant, `404` for a
+photo the device's person hasn't opened or a virtual copy the photo doesn't have (a copy's key gives its photo's
+file and mosaic). `/api/device/capabilities` says the server has them: `library: { originals: true, mosaic: true }`.
+
+**`GET /api/device/library/assets/{key}/original`**: the file as it is on disk. `ETag` is the file's SHA-1 in quotes
+(its key), `Content-Type` is by extension (`image/x-nikon-nef`, `image/x-adobe-dng`, `image/jpeg`…;
+`application/octet-stream` for one it doesn't name), `Content-Disposition: attachment` with the file's name (and
+`filename*` in UTF-8). One range is served (`Range: bytes=a-b`, `a-`, `-n`; `206` with `Content-Range`, `416` past the
+end); `If-Range` naming another `ETag`, or several ranges, get the whole file. `If-None-Match` with the `ETag` is
+`304`. Never compressed on the way.
+
+**`GET /api/device/library/assets/{key}/mosaic`**: the description (JSON), made on the first request (LibRaw's unpack
+and the deflate take a few seconds for a 20-megapixel NEF) and kept in the worker's cache (`mosaic/`, a read keeps it,
+`[devices] keep_days` unread removes it): the second request is a file read. It has an `ETag` (`304` to a matching
+`If-None-Match`). Example: `contract/server/device-mosaic.json` (a NIKON D5's NEF), written by the
+api's test `contract::the_mosaic_description_is_its_example`.
+
+```json
+{
+  "assetKey": "b49b9a0babca9c7e7d14d65bddf830956fa3d0bc",
+  "libraw": "0.22.2-Release",
+  "samples": {
+    "route": "/api/device/library/assets/b49b…c0bc/mosaic/data",
+    "width": 5584, "height": 3728, "format": "u16le", "length": 41634304,
+    "encoding": "deflate", "bytes": 26705586, "etag": "\"m1-d1e1419b3eb02952cb7b3301ac02e84d\"",
+    "asUnpacked": true
+  },
+  "ingest": {
+    "black": [400.0, 400.0, 400.0, 400.0], "white": 16383.0,
+    "pattern": [[0, 1, 0, 1, 0, 1], [3, 2, 3, 2, 3, 2], "… six rows"], "period": 2,
+    "crop": null, "flip": 0, "wb": [2.23876953125, 1.0, 1.5126953125], "clip": 0.98,
+    "color": { "asShotMul": [2.23876953125, 1.0, 1.5126953125], "baselineExposure": null,
+               "calibrations": [{ "temperatureK": 6504.0, "xyzToCamera": [[0.92, -0.3522, -0.0992], "…"] }] }
+  },
+  "readings": { "black": 400, "cblack": [0, 0, 0, 0, 0, 0], "maximum": 16383, "cam_mul": ["…"], "pre_mul": ["…"],
+                "rgb_cam": ["…"], "flip": 0, "filters": 3031741620, "xtrans": ["…"], "raw_width": 5584,
+                "raw_height": 3728, "width": 5584, "height": 3728, "left_margin": 0, "top_margin": 0,
+                "raw_inset_crops": ["…"], "make": "Nikon", "model": "D5", "…": "…" }
+}
+```
+
+- `samples`: the visible area (`width` × `height`, before orientation) as LibRaw left it after its unpack: LibRaw's
+  raw image from `top_margin`, `left_margin` (`readings`), one 16-bit sample per pixel, row-major, no padding,
+  little-endian (`format: "u16le"`); `length` bytes once inflated. `route` gives them; `bytes` is their deflated size
+  and `etag` their `ETag`. `asUnpacked` is `true` where the samples are exactly LibRaw's; `false` only for a DNG whose
+  black level varies within a colour (`BlackLevelDeltaH`/`V`, or a `BlackLevelRepeatDim` pattern that doesn't follow
+  the CFA): the shim has taken that variation out of the samples, rounded to the nearest unit, so that `ingest.black`
+  is one level per colour, and the samples are what the ingest reads. No such file is in the owner's library (S-22).
+- `ingest`: what the server's GPU ingest takes (`tonality_engine::MosaicInput` and its white balance), exactly:
+  - `black` per CFA colour (0 R, 1 G, 2 B, 3 G2) and `white`, in the samples' units: the ingest normalises each
+    sample as `(v − black[c]) / (white − black[c])`. `black` composes LibRaw's `black`, `cblack[c]` and its repeat
+    pattern (`cblack[4]`, `cblack[5]`, from `cblack[6]`), averaged per colour over the pattern; for a DNG, LibRaw's
+    fractional levels (`dng_levels`) where they agree with its integers. `white` is LibRaw's `maximum`.
+  - `pattern`: the colour of `(row % period, col % period)` from the visible area's corner, always 6 × 6 (a Bayer
+    pattern repeats in it); `period` 2 (Bayer) or 6 (X-Trans; `readings.xtrans` is LibRaw's own pattern).
+  - `crop`: the picture within the samples, `[x, y, width, height]`, a DNG's `DefaultCrop` as the file states it, or
+    `null` for all of them. The demosaic runs on the whole mosaic and keeps this. The makers' own framings
+    (`readings.raw_inset_crops`) are not applied: the picture is the whole visible area.
+  - `flip`: LibRaw's orientation, applied after the demosaic and the crop (4 transposes, 2 mirrors top to bottom, 1
+    left to right).
+  - `wb`: the as-shot multipliers the ingest's highlight reconstruction and demosaic take, green 1: LibRaw's
+    `cam_mul` (red and blue over green), else its `pre_mul`, else `[2, 1, 1.5]`.
+  - `clip`: the clip level the ingest measures from these samples (`tonality_color::levels::mosaic_clip`, the
+    browser's `levels.ts`), for checking the phone's own measurement.
+  - `color`: the colour the develop pass takes in place of `rgb_cam` (`tonality_color::camera::CameraColor`, as the
+    meta's `info.color` holds it): `calibrations`, XYZ → camera RGB at each illuminant's temperature (a DNG's
+    `ColorMatrix1/2` composed with its `CameraCalibration` and `AnalogBalance`; else LibRaw's matrix for the camera,
+    `cam_xyz`, at 6504 K), interpolated by the white balance's temperature; `asShotMul` the white balance a photo
+    starts at. The camera profile a DNG carries, the lens correction and the camera's exposure intent are the meta's
+    and `…/render`'s, as before.
+- `readings`: everything `tonality-dev raw-readings` prints (`crates/raw/src/readings.rs`), after the unpack, in
+  LibRaw's own names.
+- `libraw`: the release that unpacked it.
+
+**`GET /api/device/library/assets/{key}/mosaic/data`**: the samples as a zlib stream (RFC 1950, deflate inside),
+`Content-Length` its size. To a client whose `Accept-Encoding` takes `deflate` (URLSession sends `gzip, deflate, br`) it
+is sent as `Content-Type: application/octet-stream` with `Content-Encoding: deflate`, which URLSession undoes itself:
+the body it hands over is the `length` bytes of samples. To any other it is `Content-Type: application/zlib`, the same
+bytes. With Apple's Compression framework (`COMPRESSION_ZLIB` reads raw DEFLATE), skip the stream's two-byte header;
+the last four bytes are its Adler-32. `ETag` as `samples.etag`, `304` to a matching `If-None-Match`. On the D5's NEF:
+41.6 MB of samples, 26.7 MB deflated (64 %; the NEF itself is 43.6 MB, uncompressed).
+
+**No mosaic**: `422` with a sentence, from both routes (the refusal is kept, so a second asking is cheap): a file LibRaw
+can't unpack ("LibRaw can't unpack broken.NEF (…)."), a DNG this server reads without LibRaw (the JPEG XL and linear
+DNGs: "LibRaw can't unpack IMG_3752.dng: this server reads it without LibRaw (a JPEG XL or linear DNG), and it has no
+mosaic to send. The proxy is the picture."), one without a mosaic of one colour per pixel (sRAW, Foveon), and a
+developed picture (JPEG, HEIC, PNG, TIFF). The phone develops those from the proxy, as before.
 
 ### The event stream
 
@@ -482,6 +578,11 @@ needs (sending photos into the editing folder is more than `helper`).
 - **Claims and uploads** (`device_assets.rs`'s tests). A key the device hasn't proved is `404` on every route. A
   wrong nonce answer proves nothing. An upload whose SHA-1 differs is refused and leaves nothing behind. Uploads
   expire and stay within the limits.
+- **Originals and mosaics** (`originals.rs`'s tests). Both are `403` without the grant and `404` for a photo the
+  server doesn't know. The original is served whole and by ranges (`206`, `416`, `If-Range`, `304`), never compressed
+  again. A NEF's mosaic says its size and LibRaw's numbers; its samples inflate (as zlib, and as raw DEFLATE past the
+  header) to exactly LibRaw's; the second request comes from the cache; what no one read for `keep_days` goes. A
+  file LibRaw refuses, and a JPEG XL DNG, are `422` with a sentence.
 - **Exports from an edit** match an export of the same edit saved as a sidecar, pixel for pixel.
 - **Footage.** Pieces resume where the file stands, a piece at the wrong offset is refused with that offset, the last
   piece files the file by day and take, a file whose SHA-256 differs is thrown away, a name that would leave the

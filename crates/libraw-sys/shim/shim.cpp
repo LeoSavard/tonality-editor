@@ -345,7 +345,8 @@ int sc_get_mosaic(void *raw, sc_mosaic *out) {
     for (double v : dh) mh += v / dh.size();
     for (double v : dv) mv += v / dv.size();
   }
-  if (varies || !dh.empty() || !dv.empty()) {
+  out->adjusted = varies || !dh.empty() || !dv.empty();
+  if (out->adjusted) {
     std::vector<float> tile((size_t)ty * tx, 0.f);
     if (varies)
       for (unsigned y = 0; y < ty; y++)

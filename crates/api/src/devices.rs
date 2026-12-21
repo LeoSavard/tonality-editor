@@ -834,6 +834,9 @@ pub async fn capabilities(
         // A photo's model masks for the phone (module `masks`): `assets` the claims, uploads and masks under
         // `/api/device/assets/{key}`; absent without it.
         "masks": masks_capabilities(),
+        // Library mode's routes beyond the browser's (`originals`), under the `library` grant: a photo's own file
+        // (`…/assets/{key}/original`) and what LibRaw unpacked of it (`…/assets/{key}/mosaic`, docs/DEVICES.md).
+        "library": { "originals": true, "mosaic": true },
     }))
     .into_response()
 }

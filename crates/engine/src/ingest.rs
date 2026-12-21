@@ -119,55 +119,14 @@ impl Scratch {
 /// `IngestParams::clip` for a mosaic: `tonality_color::levels::ingest_clip` from the brightest sample and each
 /// CFA colour's top of range. `web/src/lib/gpu/levels.ts` is the browser's copy.
 fn clip_level(m: &MosaicInput) -> f32 {
-    use tonality_color::levels::{TopOfRange, clip_threshold, ingest_clip};
-    let mut tops: [TopOfRange; 4] = std::array::from_fn(|c| TopOfRange::new(m.white, m.black[c]));
-    // Most samples lie below the histogram's floor and `add` would drop them; an integer test a little under
-    // it skips them first (`add` still decides), which keeps this scan to a fraction of the ingest's time.
-    let skip = (0..4)
-        .map(|c| (m.black[c] + TopOfRange::FLOOR * (m.white - m.black[c])) as u16)
-        .min()
-        .unwrap_or(0)
-        .saturating_sub(1);
-    // Bands of rows on every core, each with its own histograms, folded together after.
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let width = m.width as usize;
-    let band = (m.height as usize).div_ceil(threads).max(1) * width;
-    let max = std::thread::scope(|s| {
-        let jobs: Vec<_> = m
-            .data
-            .chunks(band)
-            .enumerate()
-            .map(|(b, data)| {
-                let mut tops = tops.clone();
-                s.spawn(move || {
-                    let mut max = 0u16;
-                    for (r, row) in data.chunks_exact(width).enumerate() {
-                        let y = b * band / width + r;
-                        let colours = &m.pattern[y % m.period as usize];
-                        max = max.max(row.iter().copied().max().unwrap_or(0));
-                        for (x, &v) in row.iter().enumerate() {
-                            if v > skip {
-                                tops[colours[x % m.period as usize] as usize].add(v as f32);
-                            }
-                        }
-                    }
-                    (max, tops)
-                })
-            })
-            .collect();
-        let mut max = 0u16;
-        for job in jobs {
-            let (m, part) = job.join().expect("clip level scan");
-            max = max.max(m);
-            for (t, p) in tops.iter_mut().zip(part.iter()) {
-                t.merge(p);
-            }
-        }
-        max
-    });
-    let blk = m.black.iter().copied().fold(f32::MAX, f32::min);
-    let white_obs = ((max as f32 - blk) / (m.white - blk)).min(1.0);
-    ingest_clip(white_obs, clip_threshold(&tops))
+    tonality_color::levels::mosaic_clip(
+        m.data,
+        m.width as usize,
+        &m.pattern,
+        m.period,
+        m.black,
+        m.white,
+    )
 }
 
 /// The part of the demosaic's output that is the crop, `[x, y, width, height]` in that output, or `None` for all of

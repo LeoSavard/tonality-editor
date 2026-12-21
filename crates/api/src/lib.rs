@@ -45,6 +45,8 @@ mod lensfun;
 pub mod luts;
 #[cfg(feature = "masks")]
 mod masks;
+#[cfg(feature = "devices")]
+pub mod originals;
 pub mod person;
 #[cfg(feature = "immich")]
 mod picks;
@@ -190,6 +192,9 @@ impl App {
                 // A device's uploads past `[devices] keep_days` since their last use (docs/DEVICES.md, "Uploads").
                 #[cfg(feature = "devices")]
                 device_assets::sweep(&app).await;
+                // The mosaics made for the phone, past `[devices] keep_days` since they were last read.
+                #[cfg(feature = "devices")]
+                originals::sweep(&app).await;
                 tokio::time::sleep(Duration::from_secs(3600)).await;
             }
         });
@@ -1728,8 +1733,23 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
                             "text/event-stream",
                         )
                         // A film is compressed already, and sought by ranges a compressed body can't answer.
+                        .and(tower_http::compression::predicate::NotForContentType::new(
+                            "video/",
+                        ))
+                        // So is a photo's file (`originals::original`, any picture but a drawing) and a
+                        // mosaic's samples, deflated already.
                         .and(
-                            tower_http::compression::predicate::NotForContentType::new("video/"),
+                            |_: StatusCode,
+                             _: axum::http::Version,
+                             h: &axum::http::HeaderMap,
+                             _: &axum::http::Extensions| {
+                                let kind = h
+                                    .get(header::CONTENT_TYPE)
+                                    .and_then(|v| v.to_str().ok())
+                                    .unwrap_or("");
+                                !(kind.starts_with("image/") && !kind.starts_with("image/svg")
+                                    || kind.starts_with("application/zlib"))
+                            },
                         ),
                     ),
                 ),
@@ -1763,6 +1783,20 @@ fn device_library() -> Router<Arc<App>> {
         .route(
             &format!("{AT}/assets/{{key}}/camera-profile"),
             get(edit_info::camera_profile),
+        )
+        // The photo's own file, and what LibRaw unpacked of it, for the phone's own ingest (`originals`; tonalite-ios
+        // PEER.md P-28).
+        .route(
+            &format!("{AT}/assets/{{key}}/original"),
+            get(originals::original),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/mosaic"),
+            get(originals::mosaic),
+        )
+        .route(
+            &format!("{AT}/assets/{{key}}/mosaic/data"),
+            get(originals::mosaic_data),
         )
         .route(&format!("{AT}/assets/{{key}}/proxy"), get(proxy))
         .route(&format!("{AT}/assets/{{key}}/thumb"), get(thumb))

@@ -24,6 +24,10 @@ What the server and the phone send each other, as files both sides' tests read (
     through a stock, the correction off; through a colour stock. Written by `what_an_edit_needs_to_render_is_its_example`
     from the fixture (LibRaw and ExifTool read it, lensfun's lines for that lens in the test correct it), and skipped,
     saying so, without the fixture or ExifTool.
+  - `device-mosaic.json`: `GET /api/device/library/assets/{key}/mosaic` (docs/DEVICES.md, "A photo's original and its
+    mosaic") for the same NIKON D5's NEF: what LibRaw unpacked, described. Written by `the_mosaic_description_is_its_example`
+    from the fixture, skipped, saying so, without it. The samples' deflated size and `ETag` are `"<varies>"`: a newer
+    compressor can change them.
   - Other files here are other tests' (each test writes only its own, and never removes one).
 - The same test reads `phone/timeline-everything.json`. The server reads it with its timeline and overlay readers.
   A save and a read by the phone's routes keep every field: a grade compares as the edit it reads as, since the
