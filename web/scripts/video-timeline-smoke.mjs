@@ -227,6 +227,112 @@ try {
 		check(seen.bare <= 2, `and the viewer is not left black as it starts (${seen.bare} page frames with neither film nor still)`);
 		await phone.close();
 	}
+	// A phone's browser wedges a film sent to a time while it is still going to another (iOS; the owner's recording:
+	// seeking for good, its time creeping, its sound alone playing): stood in for by a page whose seeks take 150 ms,
+	// say they hold nothing meanwhile, and wedge so until the film is loaded afresh. The playhead dragged, then Play:
+	// no film is sent anywhere while it is going somewhere, and it plays; and one wedged all the same is loaded
+	// afresh, and plays.
+	{
+		const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+		await phone.addInitScript(() => {
+			const told = (window.__wedge = { seeks: 0, over: 0, wedges: 0, reloads: 0, frames: 0, next: false });
+			const proto = HTMLMediaElement.prototype;
+			const [play, pause, load] = [proto.play, proto.pause, proto.load];
+			const time = Object.getOwnPropertyDescriptor(proto, 'currentTime');
+			const real = (name) => Object.getOwnPropertyDescriptor(proto, name).get;
+			const [seekingReal, pausedReal] = [real('seeking'), real('paused')];
+			const busy = (el) => seekingReal.call(el) || performance.now() < (el.__until ?? 0);
+			Object.defineProperty(proto, 'currentTime', {
+				get() { return this.__wedged ? this.__base + (performance.now() - this.__wedged) * 0.00001 : time.get.call(this); },
+				set(v) {
+					told.seeks++;
+					const over = !!this.__wedged || (busy(this) && this.readyState >= 1);
+					if (over) told.over++;
+					if (over || (told.next && this.readyState >= 1)) {
+						if (!this.__wedged) {
+							told.wedges++;
+							this.__fake = !pausedReal.call(this);
+							pause.call(this);
+						}
+						told.next = false;
+						this.__base = v;
+						this.__wedged = performance.now();
+						return;
+					}
+					const mine = (this.__seek = (this.__seek ?? 0) + 1);
+					this.__until = performance.now() + 150;
+					time.set.call(this, v);
+					setTimeout(() => {
+						if (this.__seek !== mine || this.__wedged) return;
+						const e = new Event('seeked');
+						e.__ours = true;
+						this.dispatchEvent(e);
+					}, 150);
+				}
+			});
+			document.addEventListener('seeked', (e) => !e.__ours && e.stopImmediatePropagation(), true);
+			proto.play = function () {
+				if (!this.__wedged) return play.call(this);
+				this.__fake = true;
+				return Promise.resolve();
+			};
+			proto.pause = function () {
+				this.__fake = false;
+				return pause.call(this);
+			};
+			proto.load = function () {
+				if (this.__wedged) told.reloads++;
+				this.__wedged = this.__until = 0;
+				this.__fake = false;
+				return load.call(this);
+			};
+			const own = (name, get) => {
+				const d = Object.getOwnPropertyDescriptor(proto, name);
+				Object.defineProperty(proto, name, { ...d, get() { return get(this, d.get.call(this)); } });
+			};
+			const none = document.createElement('video').buffered;
+			own('seeking', (el, r) => !!el.__wedged || r || performance.now() < (el.__until ?? 0));
+			own('paused', (el, r) => (el.__wedged ? !el.__fake : r));
+			own('buffered', (el, r) => (!el.__wedged && performance.now() < (el.__until ?? 0) ? none : r));
+			const frames = HTMLVideoElement.prototype.requestVideoFrameCallback;
+			HTMLVideoElement.prototype.requestVideoFrameCallback = function (f) {
+				return frames.call(this, (now, m) => {
+					if (this.__wedged) return void this.requestVideoFrameCallback(f);
+					if (!pausedReal.call(this)) told.frames++;
+					f(now, m);
+				});
+			};
+		});
+		await phone.goto(`${base}/videos/timelines/${t.id}`, { waitUntil: 'networkidle' });
+		const go = phone.getByRole('button', { name: 'Play', exact: true });
+		await go.and(phone.locator(':not([disabled])')).waitFor({ timeout: 30000 });
+		await phone.waitForFunction(() => document.querySelectorAll('video').length >= 2, null, { timeout: 30000 });
+		await phone.waitForTimeout(500);
+		const drag = async () => {
+			for (let i = 0; i < 3; i++) for (const k of ['Shift+ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'Shift+ArrowLeft', 'ArrowRight', 'ArrowRight', 'ArrowLeft']) {
+				await phone.keyboard.press(k);
+				await phone.waitForTimeout(8);
+			}
+		};
+		const plays = (within) => phone.waitForFunction(() => [...document.querySelectorAll('[aria-label^="Playhead at"]')].some((e) => e.textContent.includes('0:02.00 /')), null, { timeout: within }).then(() => true, () => false);
+		await drag();
+		await phone.keyboard.press(' ');
+		let ended = await plays(4000);
+		let seen = await phone.evaluate(() => ({ ...window.__wedge }));
+		check(seen.seeks > 0 && seen.over === 0 && seen.wedges === 0, `the playhead dragged on a phone that wedges a film sought over: no film is sent anywhere while it is going somewhere (${seen.seeks} seeks, ${seen.over} over one under way)`);
+		check(ended && seen.frames >= 10, `and Play at once after the drag plays to the end (${seen.frames} frames shown)`);
+		// Wedged all the same (the next seek, whatever the page does): loaded afresh, and played.
+		await phone.keyboard.press('Home');
+		await phone.waitForTimeout(600);
+		await phone.evaluate(() => Object.assign(window.__wedge, { next: true, frames: 0 }));
+		await drag();
+		await phone.keyboard.press(' ');
+		ended = await plays(8000);
+		seen = await phone.evaluate(() => ({ ...window.__wedge }));
+		check(seen.wedges === 1 && seen.reloads >= 1 && seen.over === 0, `a film wedged all the same is loaded afresh (${seen.wedges} wedged, ${seen.reloads} loaded afresh)`);
+		check(ended && seen.frames >= 10, `and plays to the end (${seen.frames} frames shown)`);
+		await phone.close();
+	}
 	// The clip store (cut/clipstore.ts): on a slow line the previews come to the device, the line on each clip filling;
 	// then, with no line at all, the playhead is moved about and the timeline played: every film plays from the
 	// device, at once, and nothing is asked of the server for it.
