@@ -76,7 +76,8 @@ browser ──POST /api/exports──▶ api ──/v1/render──▶ worker (f
 no WebGPU: POST …/preview → worker develops the proxy with the same shaders → JPEG, placed and zoomed in the page;
            zoomed in, POST …/preview {region} → the part on screen, at the size it is shown;
            the eyedroppers and Measure, POST …/sample → read from the proxy WebGPU would have;
-           a heal's source, POST …/spot-source → chosen there as the browser chooses it
+           a heal's source, POST …/spot-source → chosen there as the browser chooses it;
+           a proxy of a new size (zoom, crop) → made from the photo's full-resolution session, not the file
 ```
 
 Per pixel, in order: decode and ingest (the worker, or the browser for a photo on the device) → detail (the worker;

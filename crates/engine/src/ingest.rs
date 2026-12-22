@@ -590,17 +590,26 @@ impl Ingest {
 
     /// Box-reduce then bilinear-resample an RGBA16F texture to `long_edge` (never larger), kept on the GPU.
     pub fn downsample(&self, gpu: &Gpu, rgb: wgpu::Texture, long_edge: u32) -> wgpu::Texture {
+        let (sw, sh) = (rgb.width(), rgb.height());
+        let scale = (long_edge as f64 / sw.max(sh) as f64).min(1.0);
+        let size = [
+            ((sw as f64 * scale).round() as u32).max(1),
+            ((sh as f64 * scale).round() as u32).max(1),
+        ];
+        self.downsample_to(gpu, rgb, size)
+    }
+
+    /// `downsample` to `size` exactly (no larger than the texture): a proxy of the size another decode gives.
+    pub fn downsample_to(&self, gpu: &Gpu, rgb: wgpu::Texture, size: [u32; 2]) -> wgpu::Texture {
         let with = |in_size: [u32; 2], out_size: [u32; 2]| IngestParams {
             in_size,
             out_size,
             ..bytemuck::Zeroable::zeroed()
         };
-        let (sw, sh) = (rgb.width(), rgb.height());
-        let scale = (long_edge as f64 / sw.max(sh) as f64).min(1.0);
-        let (tw, th) = (
-            ((sw as f64 * scale).round() as u32).max(1),
-            ((sh as f64 * scale).round() as u32).max(1),
-        );
+        let [tw, th] = [
+            size[0].clamp(1, rgb.width()),
+            size[1].clamp(1, rgb.height()),
+        ];
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let mut cur = rgb;
         while cur.width() >= tw * 2 && cur.height() >= th * 2 {
@@ -654,6 +663,41 @@ mod tests {
                 }
             })
         })
+    }
+
+    /// A proxy is the full-resolution demosaic the loupe and the worker's sessions hold, downsampled: the worker makes
+    /// a proxy of a new size from an open session this way (`derive_full`) and must get the decode's pixels, to the
+    /// bit, whatever `demosaic`'s last argument.
+    #[test]
+    fn a_proxy_is_the_full_demosaic_downsampled() {
+        let Ok(gpu) = crate::test_gpu() else {
+            eprintln!("skipped: no GPU");
+            return;
+        };
+        let ing = Ingest::new(gpu).unwrap();
+        let rggb = std::array::from_fn(|y| std::array::from_fn(|x| [[0, 1], [3, 2]][y % 2][x % 2]));
+        let (width, height) = (301u32, 203u32);
+        let data: Vec<u16> = (0..width * height)
+            .map(|i| (64 + (i.wrapping_mul(2654435761) % 3900)) as u16)
+            .collect();
+        let m = MosaicInput {
+            width,
+            height,
+            data: &data,
+            black: [64.0; 4],
+            white: 4000.0,
+            pattern: rggb,
+            period: 2,
+            crop: None,
+        };
+        let wb = [2.0, 1.0, 1.5];
+        let full = ing.demosaic(gpu, &m, wb, true).unwrap();
+        for edge in [150, 97, 64] {
+            let proxy = ing.proxy(gpu, &m, wb, edge).unwrap();
+            let derived = ing.downsample_and_read(gpu, full.clone(), edge).unwrap();
+            assert_eq!((proxy.width, proxy.height), (derived.width, derived.height));
+            assert!(proxy.data == derived.data, "at {edge}, the same pixels");
+        }
     }
 
     /// A mosaic already on the GPU, cropped by the caller, at the clip level `demosaic` measures, develops to the

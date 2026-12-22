@@ -174,8 +174,12 @@ pub struct Worker {
     gpu: Option<Arc<export::Kit>>,
     /// One full-resolution render at a time.
     export_slot: Semaphore,
-    /// Full-resolution linear buffers of recently opened photos, for loupe tiles (most recent first).
+    /// Full-resolution linear buffers of recently opened photos (most recent first): what loupe tiles are cut from,
+    /// and what a proxy of a new size is made from without decoding the file again (`Worker::proxy`,
+    /// `Worker::preview_proxy`). At most `SESSION_LIMIT` of them and `SESSION_BYTES` together.
     sessions: Mutex<Vec<Session>>,
+    /// Photos whose session is being opened in the background (`warm_session`).
+    warming: Mutex<std::collections::HashSet<String>>,
     lensfun: Arc<lensfun::Lensfun>,
     /// `tonality-ml` (module `masks`), where the program and its weights are installed; masks are unavailable
     /// without it.
@@ -348,6 +352,7 @@ impl Worker {
             gpu,
             export_slot: Semaphore::new(1),
             sessions: Mutex::new(Vec::new()),
+            warming: Default::default(),
             lensfun,
             #[cfg(feature = "masks")]
             // Warmed in the background when the models changed since the last start (`Ml::warm_in_background`).
@@ -379,6 +384,93 @@ impl Worker {
             plain(tone_map),
             cache_generation()
         ))
+    }
+
+    /// A proxy (`png`: its focus mask) made from the photo's session for the preview of an editor without WebGPU,
+    /// where the session's arithmetic isn't the decode's to the last bit (`preview_proxy`): kept apart from the
+    /// decode's own, which the editor with WebGPU reads.
+    fn session_proxy_path(&self, key: &str, edge: u32, tone_map: bool, png: bool) -> PathBuf {
+        let (dir, ext) = if png {
+            ("focus", "png")
+        } else {
+            ("proxies", "f16")
+        };
+        self.cache.join(dir).join(format!(
+            "{key}{}-{}-{edge}-session.{ext}",
+            plain(tone_map),
+            cache_generation()
+        ))
+    }
+
+    /// The proxy the preview of an editor without WebGPU develops at `edge`, and where its focus mask is. The cached
+    /// one if there is one; else made from the photo's session if it is open (`derive_full`) — a mosaic's through
+    /// `proxy`, the same pixels a decode gives, and another's (a linear DNG, a JPEG) kept apart
+    /// (`session_proxy_path`), its half-float arithmetic a few parts in ten thousand from the decode's; else decoded.
+    /// A session being opened (`warm_session`) is waited for: it is the photo's decode, done once.
+    async fn preview_proxy(
+        self: &Arc<Self>,
+        key: &str,
+        edge: u32,
+        tone_map: bool,
+    ) -> Result<((u32, u32, Bytes), PathBuf)> {
+        let tone_map = self.camera_tone_map(key, tone_map).await;
+        let (out, focus) = (
+            self.session_proxy_path(key, edge, tone_map, false),
+            self.session_proxy_path(key, edge, tone_map, true),
+        );
+        if self.cached_proxy(key, edge, tone_map).await.is_none() {
+            if let Some(found) = read_proxy(&out).await {
+                return Ok((found, focus));
+            }
+            if let (Some(held), Some(kit)) = (self.session(key, tone_map), self.gpu.clone())
+                && matches!(
+                    held.decode,
+                    export::SourceDecode::LinearDng | export::SourceDecode::Decoded
+                )
+            {
+                let o = out.clone();
+                let started = std::time::Instant::now();
+                tokio::task::spawn_blocking(move || -> Result<()> {
+                    let (full, _) = derive_full(&kit, &held, edge)?.context("not derivable")?;
+                    // The focus mask when peaking asks for it (`session_focus`).
+                    write_proxies(&full, &[(edge, o, None)])
+                })
+                .await??;
+                tracing::info!(
+                    "preview proxy at {edge} from its session in {:.0} ms",
+                    started.elapsed().as_secs_f64() * 1e3
+                );
+                let found = read_proxy(&out).await.context("proxy was not written")?;
+                return Ok((found, focus));
+            }
+        }
+        let found = self.proxy(key, edge, tone_map).await?;
+        Ok((found, self.focus_path(key, edge, tone_map)))
+    }
+
+    /// The focus mask at `at` (`preview_proxy`'s), made from the proxy beside it if it is a session's, as a decode
+    /// makes one: the focus measure of the picture at that size, max-pooled to it.
+    async fn session_focus(&self, at: &std::path::Path) -> Option<Vec<u8>> {
+        if let Ok(png) = tokio::fs::read(at).await {
+            return Some(png);
+        }
+        let name = at.file_name()?.to_str()?;
+        let (stem, edge) = name.strip_suffix("-session.png")?.rsplit_once('-')?;
+        let edge: u32 = edge.parse().ok()?;
+        let proxy = self
+            .cache
+            .join("proxies")
+            .join(format!("{stem}-{edge}-session.f16"));
+        let (w, h, bytes) = read_proxy(&proxy).await?;
+        let at = at.to_path_buf();
+        tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+            let img = tonality_engine::RgbaF32::from_f16_bytes(w, h, &bytes);
+            write_focus_png(&at, &tonality_engine::focus_energy(&img).max_pooled(edge))?;
+            Ok(std::fs::read(&at)?)
+        })
+        .await
+        .ok()?
+        .ok()
     }
 
     /// Whether a photo is decoded with its file's own tone map, asked `wanted`: always for a file that carries
@@ -576,28 +668,31 @@ impl Worker {
             })
             .collect();
         let gpu = self.gpu.clone();
+        // An open session of a mosaic makes the proxy without the file: the same pixels a decode would give.
+        let held = gpu
+            .as_ref()
+            .and_then(|_| self.session(key, tone_map))
+            .filter(|h| h.decode == export::SourceDecode::Mosaic);
         tokio::task::spawn_blocking(move || -> Result<()> {
             let started = std::time::Instant::now();
             let largest = edges.iter().map(|(e, _, _)| *e).max().unwrap_or(edge);
-            let full = decode_full(&path, info.as_ref(), gpu.as_deref(), largest, tone_map)?;
-            // Full-resolution, on the demosaiced image, before any develop setting applies (§ ingest, not §
-            // develop) — so it caches like the proxy and never has to be recomputed when a slider moves.
-            let focus = tonality_engine::focus_energy(&full);
-            for (e, out, focus_out) in edges {
-                let p = full.downsampled(e);
-                let mut bytes = Vec::with_capacity(8 + p.data.len() * 2);
-                bytes.extend_from_slice(&p.width.to_le_bytes());
-                bytes.extend_from_slice(&p.height.to_le_bytes());
-                bytes.extend_from_slice(&p.to_f16_bytes());
-                let tmp = unique_tmp(&out);
-                std::fs::write(&tmp, &bytes)?;
-                std::fs::rename(&tmp, &out)?;
-
-                let pooled = focus.max_pooled(e);
-                write_focus_png(&focus_out, &pooled)?;
-            }
+            let derived = match (&held, gpu.as_deref()) {
+                (Some(held), Some(kit)) => derive_full(kit, held, largest)?.map(|(full, _)| full),
+                _ => None,
+            };
+            let from = if derived.is_some() {
+                "its session"
+            } else {
+                "the file"
+            };
+            let full = match derived {
+                Some(full) => full,
+                None => decode_full(&path, info.as_ref(), gpu.as_deref(), largest, tone_map)?,
+            };
+            let edges: Vec<_> = edges.into_iter().map(|(e, p, f)| (e, p, Some(f))).collect();
+            write_proxies(&full, &edges)?;
             tracing::info!(
-                "proxy for {} in {:.0} ms",
+                "proxy for {} from {from} in {:.0} ms",
                 path.display(),
                 started.elapsed().as_secs_f64() * 1e3
             );
@@ -760,13 +855,183 @@ pub struct Session {
     key: String,
     /// Decoded with the tone map the file carries (`EditParams::camera_tone_map`).
     tone_map: bool,
+    held: Held,
+}
+
+/// What a session holds of its photo: the full-resolution source on the GPU, the orientation it still has to have
+/// applied, its noise, how it develops, and how it was decoded (which says how a proxy is made from it).
+#[derive(Clone)]
+struct Held {
     source: Arc<wgpu::Texture>,
     flip: i32,
     noise: tonality_engine::detail::Noise,
     rendering: export::Rendering,
+    decode: export::SourceDecode,
+}
+
+impl Held {
+    /// The GPU memory its source takes.
+    fn bytes(&self) -> u64 {
+        self.source.width() as u64 * self.source.height() as u64 * 8
+    }
 }
 
 const SESSION_LIMIT: usize = 2;
+/// The most the sessions' sources may take of the GPU's memory together: two photos of 60 megapixels. The most
+/// recently used is kept even alone above it.
+const SESSION_BYTES: u64 = 1 << 30;
+
+impl Worker {
+    /// The session of `key` decoded with or without its tone map, made the most recently used.
+    fn session(&self, key: &str, tone_map: bool) -> Option<Held> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let i = sessions
+            .iter()
+            .position(|s| s.key == key && s.tone_map == tone_map)?;
+        let s = sessions.remove(i);
+        let held = s.held.clone();
+        sessions.insert(0, s);
+        Some(held)
+    }
+
+    /// The session of `key`, decoded from `path` if there is none (on the calling thread: a blocking one), and kept
+    /// as the most recently used, the least recently used given up beyond `SESSION_LIMIT` or `SESSION_BYTES`.
+    fn open_session(
+        &self,
+        kit: &export::Kit,
+        key: &str,
+        path: &std::path::Path,
+        tone_map: bool,
+    ) -> Result<Held> {
+        if let Some(held) = self.session(key, tone_map) {
+            return Ok(held);
+        }
+        let started = std::time::Instant::now();
+        let (tex, flip, rendering, decode) = export::full_source_kind(kit, path, tone_map)?;
+        let noise = kit.detail.noise(&kit.gpu, &tex)?;
+        let held = Held {
+            source: Arc::new(tex),
+            flip,
+            noise,
+            rendering,
+            decode,
+        };
+        tracing::info!(
+            "session for {}{} in {:.0} ms ({} MB on the GPU)",
+            path.display(),
+            if tone_map {
+                ""
+            } else {
+                " without its tone map"
+            },
+            started.elapsed().as_secs_f64() * 1e3,
+            held.bytes() >> 20
+        );
+        let mut sessions = self.sessions.lock().unwrap();
+        // Two requests on a cold photo both decode it; keep one, or the pair fills every slot.
+        sessions.retain(|s| s.key != key);
+        sessions.insert(
+            0,
+            Session {
+                key: key.to_string(),
+                tone_map,
+                held: held.clone(),
+            },
+        );
+        sessions.truncate(SESSION_LIMIT);
+        let mut total = 0;
+        sessions.retain(|s| {
+            total += s.held.bytes();
+            total == s.held.bytes() || total <= SESSION_BYTES
+        });
+        Ok(held)
+    }
+
+    /// Open the photo's session in the background, if it has none and isn't being opened, so that the first zoom or
+    /// crop of an editor without WebGPU finds it (`preview_proxy`). A proxy asked for before it is open is decoded as
+    /// ever, not kept waiting for it.
+    fn warm_session(self: &Arc<Self>, key: String, path: PathBuf, tone_map: bool) {
+        let Some(kit) = self.gpu.clone() else {
+            return;
+        };
+        if self.session(&key, tone_map).is_some()
+            || !self.warming.lock().unwrap().insert(key.clone())
+        {
+            return;
+        }
+        let w = self.clone();
+        tokio::spawn(async move {
+            let _slot = w.decode_slots.acquire().await;
+            let (w2, k) = (w.clone(), key.clone());
+            let opened = tokio::task::spawn_blocking(move || {
+                w2.open_session(&kit, &k, &path, tone_map).map(|_| ())
+            })
+            .await;
+            w.warming.lock().unwrap().remove(&key);
+            if let Ok(Err(e)) = opened {
+                tracing::warn!("{e:#}");
+            }
+        });
+    }
+}
+
+/// The picture `decode_full` would make at `largest`, made from a session instead of the file by the ingest's own
+/// downsample on the GPU (`Ingest::downsample`). For a mosaic that is what a decode does to its demosaic: the same
+/// passes, so the same pixels (`exact`). A linear DNG's decode bins its pixels by a whole factor and a JPEG's averages
+/// them on the CPU: the session's picture is made the same size, by the downsample, the same light a little
+/// differently resampled. `None` for a source decoded otherwise for its proxies (LibRaw's).
+fn derive_full(
+    kit: &export::Kit,
+    held: &Held,
+    largest: u32,
+) -> Result<Option<(tonality_engine::RgbaF32, bool)>> {
+    use export::SourceDecode;
+    let source = (*held.source).clone();
+    let (small, exact) = match held.decode {
+        SourceDecode::Mosaic => (kit.ingest.downsample(&kit.gpu, source, largest), true),
+        // `linear_dng::decode_with`'s size: each side divided by a whole factor, rounded up.
+        SourceDecode::LinearDng => {
+            let (w, h) = (source.width(), source.height());
+            let factor = w.max(h).div_ceil(largest.max(1)).max(1);
+            let size = [w.div_ceil(factor), h.div_ceil(factor)];
+            (kit.ingest.downsample_to(&kit.gpu, source, size), false)
+        }
+        SourceDecode::Decoded => (kit.ingest.downsample(&kit.gpu, source, largest), false),
+        SourceDecode::LibRaw => return Ok(None),
+    };
+    let img = tonality_engine::read_rgba16(&kit.gpu, &small)?;
+    Ok(Some((img.oriented(held.flip), exact)))
+}
+
+/// Write the proxy and focus mask at each of `edges` (its edge, the proxy's path, the focus mask's: `None` to leave
+/// it for later) from `full`, the photo at the largest of them: the proxy area-averaged from it, the focus mask
+/// max-pooled from its focus measure.
+fn write_proxies(
+    full: &tonality_engine::RgbaF32,
+    edges: &[(u32, PathBuf, Option<PathBuf>)],
+) -> Result<()> {
+    // Full-resolution, on the demosaiced image, before any develop setting applies (§ ingest, not § develop) — so
+    // it caches like the proxy and never has to be recomputed when a slider moves.
+    let focus = edges
+        .iter()
+        .any(|(_, _, f)| f.is_some())
+        .then(|| tonality_engine::focus_energy(full));
+    for (e, out, focus_out) in edges {
+        let p = full.downsampled(*e);
+        let mut bytes = Vec::with_capacity(8 + p.data.len() * 2);
+        bytes.extend_from_slice(&p.width.to_le_bytes());
+        bytes.extend_from_slice(&p.height.to_le_bytes());
+        bytes.extend_from_slice(&p.to_f16_bytes());
+        let tmp = unique_tmp(out);
+        std::fs::write(&tmp, &bytes)?;
+        std::fs::rename(&tmp, out)?;
+
+        if let (Some(focus), Some(focus_out)) = (&focus, focus_out) {
+            write_focus_png(focus_out, &focus.max_pooled(*e))?;
+        }
+    }
+    Ok(())
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1015,10 +1280,12 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
             .unwrap_or(4096);
     }
     let tone_map = req.edit.camera_tone_map();
-    let proxy = match w.proxy(&req.key, edge, tone_map).await {
+    let (proxy, focus_at) = match w.preview_proxy(&req.key, edge, tone_map).await {
         Ok(p) => p,
         Err(e) => return internal(e),
     };
+    // Zooming in or cropping asks for a larger proxy next: the photo's session makes it without the file.
+    w.warm_session(req.key.clone(), req.path.clone(), tone_map);
     let rendering = match w.cached_meta(&req.key).await {
         Ok(m) => export::Rendering::of(&m.info),
         Err(e) => return internal(e),
@@ -1029,9 +1296,8 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
     let focus = match req.overlays & overlays::PEAKING {
         0 => None,
         _ => w
-            .focus(&req.key, edge, tone_map)
+            .session_focus(&focus_at)
             .await
-            .ok()
             .and_then(|png| overlays::decode_grey(&png).ok()),
     };
     // On the subject alone, weighed by its mask (module `masks`), as the editor's Subject is with WebGPU.
@@ -1274,42 +1540,13 @@ fn loupe_png(
     depth: Option<&depth::DepthMap>,
 ) -> Result<Vec<u8>> {
     let tone_map = req.edit.camera_tone_map();
-    let session = {
-        let mut sessions = w.sessions.lock().unwrap();
-        sessions
-            .iter()
-            .position(|s| s.key == req.key && s.tone_map == tone_map)
-            .map(|i| {
-                let s = sessions.remove(i);
-                let out = (s.source.clone(), s.flip, s.noise, s.rendering.clone());
-                sessions.insert(0, s);
-                out
-            })
-    };
-    let (source, flip, noise, rendering) = match session {
-        Some(s) => s,
-        None => {
-            let (tex, flip, rendering) = export::full_source_for(kit, &req.path, tone_map)?;
-            let noise = kit.detail.noise(&kit.gpu, &tex)?;
-            let tex = Arc::new(tex);
-            let mut sessions = w.sessions.lock().unwrap();
-            // Two loupe requests on a cold photo both decode it; keep one, or the pair fills every slot.
-            sessions.retain(|s| s.key != req.key);
-            sessions.insert(
-                0,
-                Session {
-                    key: req.key.clone(),
-                    tone_map,
-                    source: tex.clone(),
-                    flip,
-                    noise,
-                    rendering: rendering.clone(),
-                },
-            );
-            sessions.truncate(SESSION_LIMIT);
-            (tex, flip, noise, rendering)
-        }
-    };
+    let Held {
+        source,
+        flip,
+        noise,
+        rendering,
+        ..
+    } = w.open_session(kit, &req.key, &req.path, tone_map)?;
     // The spots on the whole frame, before any tile is cut: a heal takes from wherever its source is.
     let source = match export::retouch(kit, &rendering, &req.edit, &source, flip) {
         Some(t) => Arc::new(t),
@@ -5586,6 +5823,95 @@ mod tests {
             "IMG_1.png",
             "and the cached copy says so too"
         );
+    }
+
+    /// A proxy of a new size for the preview of an editor without WebGPU comes from the photo's open session, not the
+    /// file: for a linear DNG, the size its decode would have and the same light within the half floats' rounding
+    /// and a resampling's, kept apart from the decode's own proxies. The sessions are given up beyond their limit,
+    /// the least recently used first.
+    #[tokio::test]
+    async fn a_new_size_is_made_from_the_photos_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        // A smooth gradient with a soft ripple: what resampling leaves alone.
+        let (pw, ph) = (600u32, 400u32);
+        let rgb: Vec<f32> = (0..pw * ph)
+            .flat_map(|i| {
+                let (x, y) = ((i % pw) as f32 / pw as f32, (i / pw) as f32 / ph as f32);
+                let ripple = 0.05 * (x * 20.0).sin() * (y * 14.0).cos();
+                [0.1 + 0.6 * x + ripple, 0.2 + 0.3 * y, 0.5 - 0.3 * x * y]
+            })
+            .collect();
+        let color = tonality_color::camera::SourceSpace::Srgb.camera_color();
+        let path = tmp.path().join("gradient.dng");
+        tonality_raw::dng_write::write(
+            &path,
+            pw,
+            ph,
+            &rgb,
+            &tonality_raw::dng_write::DngMeta {
+                make: "Test",
+                model: "Gradient",
+                software: "test",
+                color: &color,
+                orientation: 1,
+                noise: None,
+                linear_response_limit: Some(1.0),
+            },
+        )
+        .unwrap();
+        let key = w.ingest(path.clone()).await.unwrap().asset_key;
+        let (w2, k, p) = (w.clone(), key.clone(), path.clone());
+        let held = tokio::task::spawn_blocking(move || w2.open_session(&kit, &k, &p, true))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(held.decode, export::SourceDecode::LinearDng);
+        for edge in [300, 256] {
+            let ((sw, sh, made), focus) = w.preview_proxy(&key, edge, true).await.unwrap();
+            assert!(
+                focus.to_string_lossy().ends_with("-session.png"),
+                "kept apart"
+            );
+            assert!(
+                w.session_focus(&focus).await.is_some(),
+                "its focus mask made when asked"
+            );
+            let (dw, dh, decoded) = w.proxy(&key, edge, true).await.unwrap();
+            assert_eq!((sw, sh), (dw, dh), "at {edge}, the decode's size");
+            let (a, b) = (
+                tonality_engine::RgbaF32::from_f16_bytes(sw, sh, &made),
+                tonality_engine::RgbaF32::from_f16_bytes(dw, dh, &decoded),
+            );
+            let worst = a
+                .data
+                .iter()
+                .zip(&b.data)
+                .map(|(x, y)| (x - y).abs())
+                .fold(0f32, f32::max);
+            assert!(worst < 0.01, "at {edge}, {worst} apart at most");
+        }
+        // Another two photos' sessions: the first is given up.
+        for name in ["b", "c"] {
+            let other = tmp.path().join(format!("{name}.dng"));
+            std::fs::copy(&path, &other).unwrap();
+            let k = format!("{key}{name}");
+            let kit = w.gpu.clone().unwrap();
+            let w2 = w.clone();
+            tokio::task::spawn_blocking(move || w2.open_session(&kit, &k, &other, true))
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        assert!(
+            w.session(&key, true).is_none(),
+            "the least recently used goes"
+        );
+        assert_eq!(w.sessions.lock().unwrap().len(), SESSION_LIMIT);
     }
 
     /// The map is keyed by asset, so it would otherwise hold one entry per photo ever opened.

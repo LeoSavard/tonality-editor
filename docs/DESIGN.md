@@ -353,7 +353,17 @@ IngestGeneration` (`crates/engine/src/ingest.rs`):
 6. **Mark the clipped pixels**: alpha is 1 where any sample under the pixel was at or above the clip level.
 7. **Orient** the result by the EXIF `flip`.
 8. **Keep the full resolution on the GPU** (45 MP in RGBA16F is about 360 MB) for loupe tiles. The worker keeps the
-   last two photos' buffers (`SESSION_LIMIT`).
+   last two photos' buffers (`SESSION_LIMIT`), at most 1 GiB together (`SESSION_BYTES`, the most recently used kept
+   even alone above it), the least recently used given up first. A buffer is also what a proxy of a new size is made
+   from, rather than the file decoded again: for a RAW's mosaic, the ingest's own downsample of the demosaic, so the
+   very pixels a decode gives (`derive_full`, engine test `a_proxy_is_the_full_demosaic_downsampled`), written to the
+   cache like any proxy. A linear DNG's decode bins by a whole factor and a JPEG's averages on the CPU, so their
+   buffer makes the preview's proxies of an editor without WebGPU only, at the decode's size, by the downsample over
+   half floats (within 0.01 of the decode's on a test gradient): kept apart (`-session` in the cache's names), so
+   the proxies WebGPU reads stay the decode's. The preview of an editor without WebGPU opens the photo's buffer in
+   the background once it has answered (`warm_session`), so its first zoom or crop needs no decode: on a 48 MP
+   ProRAW, a zoom to 3,072 px went from 5.5 s to 1.0 s, a crop from 4.7 s to 0.6 s, a zoom to 4,096 px from 7.7 s
+   to 1.9 s, once the buffer is open (6.5 s after the first picture; a zoom before that decodes as it did).
 9. **Downsample** with an area filter, in linear light, to the requested long edge. Alpha becomes the fraction of
    clipped source pixels under each output pixel.
 10. **Store** the proxy as RGBA16F, little-endian, in `/cache`. The api compresses it as it sends it: brotli for

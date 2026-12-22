@@ -372,6 +372,20 @@ try {
 		if (id) await page.request.delete(`${base}/api/proofs/${id}`);
 	} else console.log('--  no printer profile given, or no module proof: the soft proof is not checked');
 
+	// ---------- a zoom to a size not asked for before, the photo open a while: its proxy is made from the photo's
+	// session on the server rather than decoded from the file again (3–9 s on the GPU before).
+	await page.keyboard.press('0');
+	await settle();
+	await page.mouse.move(cx, cy);
+	const zoomedAt = Date.now();
+	const deep = page.waitForResponse((r) => r.url().endsWith('/preview') && JSON.parse(r.request().postData() ?? '{}').longEdge === 4096, { timeout: 60000 });
+	await page.mouse.wheel(0, -2000);
+	await deep;
+	await page.waitForFunction(() => { const t = document.querySelector('img[data-tile]'); return t?.complete && t.naturalWidth > 0; }, null, { timeout: 30000 });
+	const firstZoom = (Date.now() - zoomedAt) / 1000;
+	const TARGET = 3.5;
+	check(firstZoom < TARGET, `the sharper part at a new size (4,096 px) shows ${firstZoom.toFixed(1)} s after the zoom (target: under ${TARGET} s)`);
+
 	check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 	console.log(`${steps.length} checks passed in ${name}`);
 } finally {
