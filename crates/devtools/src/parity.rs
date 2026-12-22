@@ -12,8 +12,9 @@ use tonality_color::params::{EditParams, MaskAdjustment, MixerBand, WhiteBalance
 use tonality_color::{DisplaySpace, SourceKind};
 use tonality_engine::{DevelopPass, Gpu, RgbaF32};
 
-pub const MEAN_LIMIT: f32 = 0.5;
-pub const P99_LIMIT: f32 = 2.0;
+// The bounds are the colour crate's, so the contract with the phone (`contract/server/pipeline.json`) reads them
+// from the same place.
+pub use tonality_color::parity::{MEAN_LIMIT, P99_LIMIT};
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
