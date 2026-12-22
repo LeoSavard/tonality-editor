@@ -1080,6 +1080,9 @@ mask doesn't change when a slider moves. The editor fetches it with the proxy (`
 the view pass paints amber wherever it counts as in focus (`peak_t`), keeping red and blue for clipping. With the
 module `masks`, peaking can be kept to the subject, and each face's eyes are rated for sharpness
 (`$lib/modules/masks/peaking`). An export from the server paints the same overlays (`crates/worker/src/overlays.rs`).
+Without WebGPU the server's preview paints peaking, on the subject alone too (`PEAK_SUBJECT`, `weigh_by_mask`, the
+browser's `weighByMask` in Rust), and the editor rates the eyes from the focus mask WebGPU would peak with, at the
+same size, so the marks are the same either way.
 
 ### An edit and the rendering it was made under
 
@@ -1318,7 +1321,7 @@ whose originals it moves).
 | PUT | `/api/assets/{key}/history/{node}/label` | Name a version |
 | DELETE | `/api/assets/{key}/history/{node}/after` | Delete every version after a node and make it current; on `original`, the reset |
 | POST | `/api/assets/{key}/loupe` | A 1:1 tile, developed on the server |
-| POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG, with its histogram in `x-histogram` — for browsers without WebGPU: `{ edit, colorSpace, longEdge, overlays, region?, mask? }`. `overlays` is the view's flags, painted in as `view.wgsl` draws them (1 highlight clipping, 2 shadow clipping, 4 focus peaking, 8 the mask of layer `mask` shown, greying what it leaves out); with `region` (left, top, right, bottom, fractions of the output), only that part, and no histogram: what a zoomed-in editor shows |
+| POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG, with its histogram in `x-histogram` — for browsers without WebGPU: `{ edit, colorSpace, longEdge, overlays, region?, mask? }`. `overlays` is the view's flags, painted in as `view.wgsl` draws them (1 highlight clipping, 2 shadow clipping, 4 focus peaking, 8 the mask of layer `mask` shown, greying what it leaves out, 32 with 4 peaking on the subject alone, the focus mask weighed by the subject mask as `weighByMask` does); with `region` (left, top, right, bottom, fractions of the output), only that part, and no histogram: what a zoomed-in editor shows |
 | POST, GET | `/api/exports`, `/api/exports/{id}/events` | Start an export; its progress as `text/event-stream` |
 | GET | `/api/exports/{id}`, `/api/exports/{id}/file` | An export's status; the rendered file, for a download |
 | POST | `/api/debug/parity` | A browser's parity renders, where `parity_uploads` is on |

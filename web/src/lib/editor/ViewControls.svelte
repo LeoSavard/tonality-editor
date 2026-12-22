@@ -19,7 +19,7 @@ View sheet; on a desktop, the chips under the histogram. The histogram, the loup
 <div class="grid gap-3 pointer-fine:gap-2">
 	<div class="flex flex-wrap gap-2 pointer-fine:gap-1.5" role="group" aria-label="Viewing aids">
 		{#if withPeaking}<Chip pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }}>Focus peaking</Chip>{/if}
-		{#if !ed.fallback && ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
+		{#if ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
 			<Chip pressed={ed.peakSubject} title="Peak only on the subject: is the subject sharp?" onclick={() => { ed.peakSubject = !ed.peakSubject; ed.applyPeaking(); }}>Subject</Chip>
 		{/if}
 		{#if withLoupe}<Chip pressed={ed.loupeOver} title="The detail at full resolution, over the photo" onclick={() => (ed.loupeOver = !ed.loupeOver)}>Loupe</Chip>{/if}

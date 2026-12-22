@@ -60,6 +60,19 @@ try {
 		await page.waitForFunction(() => document.querySelector('img[src^="blob:"]:not([data-tile])')?.complete, null, { timeout: 30000 });
 		await page.waitForTimeout(1500);
 	};
+	/** How many pixels of a 192 px copy of the shown picture are focus peaking's colour (`overlays::PEAK_COLOUR`). */
+	const peakCount = () =>
+		picture.evaluate((img) => {
+			const c = document.createElement('canvas');
+			const k = 192 / Math.max(img.naturalWidth, img.naturalHeight);
+			[c.width, c.height] = [Math.round(img.naturalWidth * k), Math.round(img.naturalHeight * k)];
+			const g = c.getContext('2d');
+			g.drawImage(img, 0, 0, c.width, c.height);
+			const d = g.getImageData(0, 0, c.width, c.height).data;
+			let n = 0;
+			for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 250) < 40 && Math.abs(d[i + 1] - 219) < 40 && d[i + 2] < 90) n++;
+			return n;
+		});
 	/** The mean saturation (max − min channel) and level of the shown picture's top and bottom quarters, 0…1. */
 	const pictureStats = () =>
 		picture.evaluate((img) => {
@@ -198,6 +211,39 @@ try {
 	const off = await pictureStats();
 	check(on.top.sat < off.top.sat * 0.7 || on.bottom.sat < off.bottom.sat * 0.7, `what the gradient leaves out goes grey (saturation ${JSON.stringify(on)} vs ${JSON.stringify(off)})`);
 	check(Math.abs(on.top.sat - off.top.sat) < 0.02 || Math.abs(on.bottom.sat - off.bottom.sat) < 0.02, 'and what it covers keeps its colour');
+
+	// ---------- focus peaking on the subject alone, and the eyes (module `masks`, when the server has the models)
+	const caps = await (await page.request.get(`${base}/api/capabilities`)).json();
+	if (caps.maskNames?.includes('subject') && caps.models !== false) {
+		// A face where the photo has none (a synthetic one, as a family photo is not for a test): the manifest the
+		// editor reads says so; the subject mask itself is the server's.
+		const face = { score: 0.9, bounds: [0.4, 0.3, 0.2, 0.3], landmarks: [[0.45, 0.42], [0.55, 0.42], [0.5, 0.5], [0.46, 0.56], [0.54, 0.56]] };
+		await page.route((u) => u.pathname.endsWith('/masks'), async (route) => {
+			const real = await (await route.fetch()).json().catch(() => ({}));
+			await route.fulfill({ json: { ...real, available: true, names: [...new Set([...(real.names ?? []), 'subject'])], faces: [face] } });
+		});
+		await page.getByRole('button', { name: 'Subject', exact: true }).first().click();
+		await page.getByRole('option', { name: /Subject/ }).first().waitFor({ timeout: 120000 });
+		await page.getByRole('button', { name: 'Focus peaking', exact: true }).first().click();
+		const eyes = page.locator('[role=img][aria-label*="eye of face 1"]');
+		await eyes.nth(1).waitFor({ timeout: 60000 });
+		const at = await place();
+		const marks = await eyes.evaluateAll((els) => els.map((e) => ({ x: e.getBoundingClientRect().x + e.getBoundingClientRect().width / 2, y: e.getBoundingClientRect().y + e.getBoundingClientRect().height / 2, label: e.getAttribute('aria-label') })));
+		const off = marks.map((m) => Math.min(...face.landmarks.slice(0, 2).map(([u, v]) => Math.hypot(m.x - (at.x + u * at.w), m.y - (at.y + v * at.h)))));
+		check(marks.length === 2 && off.every((d) => d < at.w * 0.03), `both eyes are marked where the face has them (${marks.map((m) => m.label).join('; ')})`);
+		const peakOnly = await peakCount();
+		const subjectChip = page.getByRole('button', { name: 'Subject', exact: true }).and(page.locator('[aria-pressed]'));
+		await subjectChip.first().click();
+		await settle();
+		check((asked.at(-1).overlays & 36) === 36, `Subject asks the server to peak on the subject alone (overlays ${asked.at(-1).overlays})`);
+		const peakSubject = await peakCount();
+		check(peakSubject <= peakOnly, `and it peaks on no more than peaking everywhere (${peakSubject} against ${peakOnly} marked pixels in a 192 px copy)`);
+		await subjectChip.first().click();
+		await page.getByRole('button', { name: 'Focus peaking', exact: true }).first().click();
+		await page.unroute((u) => u.pathname.endsWith('/masks'));
+		await page.getByRole('button', { name: /^Remove Subject/ }).first().click();
+		await settle();
+	} else console.log('--  no model masks on this server: peaking on the subject and the eyes are not checked');
 
 	check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 	console.log(`${steps.length} checks passed in ${name}`);

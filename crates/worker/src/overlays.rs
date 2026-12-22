@@ -17,6 +17,9 @@ pub const PEAKING: u32 = 4;
 pub const SHOW_MASK: u32 = 8;
 /// With `SHOW_MASK`: the mask is inverted, as its adjustment is. The worker sets it from the layer.
 pub const MASK_INVERTED: u32 = 16;
+/// With `PEAKING`: peak only on the subject, the focus mask weighed by the subject mask (module `masks`), as the
+/// editor's Subject does with WebGPU (`$lib/modules/masks/peaking.ts`, `weighByMask`).
+pub const PEAK_SUBJECT: u32 = 32;
 
 /// `view.wgsl`'s focus peaking colour, sRGB-encoded, and the share of the focus mask that counts as in focus
 /// (`PEAK_THRESHOLD` in `view.ts`).
@@ -143,6 +146,32 @@ pub fn region(img: &RgbaF32, region: [f32; 4]) -> RgbaF32 {
     }
 }
 
+/// `focus` × `subject`, both 8-bit masks read as 0…1, at the focus mask's size with the subject read at its nearest
+/// pixel, rounded to 8 bits: the browser's `weighByMask` (`$lib/modules/masks/peaking.ts`), so peaking on the subject
+/// marks the same pixels with WebGPU and without.
+pub fn weigh_by_mask(focus: &RgbaF32, subject: &RgbaF32) -> RgbaF32 {
+    let byte = |v: f32| (v * 255.0).round() as u32;
+    let (fw, fh) = (focus.width as usize, focus.height as usize);
+    let (sw, sh) = (subject.width as usize, subject.height as usize);
+    let mut data = Vec::with_capacity(focus.data.len());
+    for y in 0..fh {
+        let sy = (((y as f64 + 0.5) * sh as f64 / fh as f64).floor() as usize).min(sh - 1);
+        for x in 0..fw {
+            let sx = (((x as f64 + 0.5) * sw as f64 / fw as f64).floor() as usize).min(sw - 1);
+            let f = byte(focus.data[(y * fw + x) * 4]);
+            let s = byte(subject.data[(sy * sw + sx) * 4]);
+            // JavaScript's Math.round: halves go up.
+            let v = ((f * s) as f64 / 255.0 + 0.5).floor() as f32 / 255.0;
+            data.extend_from_slice(&[v; 4]);
+        }
+    }
+    RgbaF32 {
+        width: focus.width,
+        height: focus.height,
+        data,
+    }
+}
+
 /// An 8-bit grey PNG as a picture, 0…1 in every channel: how the cached focus mask is read back.
 pub(crate) fn decode_grey(png_bytes: &[u8]) -> anyhow::Result<tonality_engine::RgbaF32> {
     use anyhow::Context;
@@ -258,6 +287,27 @@ mod tests {
         let mut k = img(&[colour]);
         paint(&mut k, 0, None, Some(&mask));
         assert_eq!(&k.data[0..3], &colour, "not asked: not shown");
+    }
+
+    /// Peaking on the subject: the focus measure where the subject is, nothing where it isn't, in 8-bit steps as
+    /// `weighByMask` rounds them; a subject mask of another size is read at its nearest pixel.
+    #[test]
+    fn the_subject_weighs_the_focus_mask() {
+        let grey = |w: u32, v: &[u8]| RgbaF32 {
+            width: w,
+            height: 1,
+            data: v.iter().flat_map(|&b| [b as f32 / 255.0; 4]).collect(),
+        };
+        let focus = grey(4, &[200, 200, 255, 129]);
+        let subject = grey(2, &[0, 128]);
+        let out = weigh_by_mask(&focus, &subject);
+        let bytes: Vec<u8> = out
+            .data
+            .chunks(4)
+            .map(|p| (p[0] * 255.0).round() as u8)
+            .collect();
+        // 255 × 128 / 255 = 128; 129 × 128 / 255 = 64.75 → 65.
+        assert_eq!(bytes, [0, 0, 128, 65]);
     }
 
     #[test]

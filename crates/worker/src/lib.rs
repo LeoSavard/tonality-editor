@@ -958,6 +958,20 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
             .ok()
             .and_then(|png| overlays::decode_grey(&png).ok()),
     };
+    // On the subject alone, weighed by its mask (module `masks`), as the editor's Subject is with WebGPU.
+    #[cfg(feature = "masks")]
+    let focus = match focus {
+        Some(f) if req.overlays & overlays::PEAK_SUBJECT != 0 => {
+            match w.mask(&req.key, "subject").await {
+                Ok(Some(png)) => match overlays::decode_grey(&png) {
+                    Ok(subject) => Some(overlays::weigh_by_mask(&f, &subject)),
+                    Err(_) => Some(f),
+                },
+                _ => Some(f),
+            }
+        }
+        f => f,
+    };
     match tokio::task::spawn_blocking(move || {
         preview_jpeg(&kit, &rendering, &req, proxy, &masks, depth.as_ref(), focus)
     })

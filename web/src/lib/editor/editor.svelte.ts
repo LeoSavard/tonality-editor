@@ -578,17 +578,22 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (document.documentElement.dataset.picture !== 'shown') document.documentElement.dataset.picture = 'shown';
 		markerPos = cropping || clean ? null : imageToScreen(afPoint());
 		spotMarks = !cropping && !clean && (section === 'retouch' || retouchTool !== 'off') ? markSpots() : [];
+		placeEyes();
+		// The zoom readout: device pixels per output pixel, which is what the double tap's 100 % means. 0 at fit,
+		// where there is nothing to say and nothing to go back to.
+		zoomPercent = viewport.zoom > 1.001 ? Math.round(imageRect().fit * viewport.zoom * 100) : 0;
+		if (cropping) layoutTick++;
+		placeCamera();
+	}
+
+	/** Each face's eyes, marked sharp or soft where they sit on screen, while peaking. */
+	function placeEyes() {
 		eyeMarks = peaking && !cropping && !clean
 			? eyes.flatMap((e) => {
 					const p = imageToScreen({ x: e.at[0], y: e.at[1] });
 					return p ? [{ ...p, sharp: e.sharp, label: `${e.side === 'right' ? 'Right' : 'Left'} eye of face ${e.face + 1}: ${e.sharp ? 'sharp' : 'soft'} (${Math.round(e.score * 100)} %)` }] : [];
 				})
 			: [];
-		// The zoom readout: device pixels per output pixel, which is what the double tap's 100 % means. 0 at fit,
-		// where there is nothing to say and nothing to go back to.
-		zoomPercent = viewport.zoom > 1.001 ? Math.round(imageRect().fit * viewport.zoom * 100) : 0;
-		if (cropping) layoutTick++;
-		placeCamera();
 	}
 
 	// ---------- the camera's own rendering beside the edit, at the edit's zoom and position
@@ -1628,6 +1633,14 @@ export function createEditor(editKey: string, url: () => URL) {
 		void [clipHigh, clipLow, peaking, clean, maskSelected, maskShown, brush.mode];
 		if (fallback) untrack(() => renderPreview());
 	});
+	// And peaking with the model masks rates the eyes (`applyPeaking`), once the faces are known.
+	$effect(() => {
+		void [peaking, maskSet];
+		if (fallback && peaking && maskSet?.faces?.length) untrack(() => applyPeaking());
+	});
+
+	/** Peaking on the subject alone, painted by the server (`tonality_worker::overlays::PEAK_SUBJECT`). */
+	const PEAK_SUBJECT = 32;
 
 	/**
 	 * The proxy's long edge with WebGPU on this screen, as `start` asks for it: what 100 % is measured against,
@@ -1661,7 +1674,7 @@ export function createEditor(editKey: string, url: () => URL) {
 				colorSpace: display,
 				// Painted in by the server, as the view pass would draw them; none while cropping. The mask shown is the
 				// edit's layer, on the edit's side only.
-				overlays: cropping || clean ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0) | (mask !== undefined ? SHOW_MASK : 0),
+				overlays: cropping || clean ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0) | (peaking && peakSubject && maskSet?.names.includes('subject') ? PEAK_SUBJECT : 0) | (mask !== undefined ? SHOW_MASK : 0),
 				...(mask !== undefined ? { mask } : {})
 			},
 			out: [shown[0] * k, shown[1] * k] as [number, number]
@@ -1753,6 +1766,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		fallbackPlace = { x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k };
 		zoomPercent = viewport.zoom > 1.001 ? Math.round(r.fit * viewport.zoom * 100) : 0;
 		markerPos = cropping || clean ? null : imageToScreen(afPoint());
+		placeEyes();
 		layoutTick++;
 		placeCamera();
 		clearTimeout(tileTimer);
@@ -1878,6 +1892,17 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * eyes rated from the photo's own (an eye is sharp or not whatever else is).
 	 */
 	async function applyPeaking() {
+		// Without WebGPU the server weighs the focus mask by the subject's (`PEAK_SUBJECT`); the eyes are rated here
+		// from the focus mask WebGPU would peak with, at the same size.
+		if (fallback) {
+			if (!focusGrey && peaking) {
+				const edge = editingEdge();
+				focusGrey = await decodeFocus(await (await api(`/api/assets/${key}/focus?edge=${edge}${toneMapFor(edit) ? '' : '&camera_tone_map=false'}`)).blob()).catch(() => null);
+			}
+			eyes = focusGrey && maskSet?.faces?.length ? rateEyes(focusGrey, maskSet.faces) : [];
+			renderPreview();
+			return;
+		}
 		if (!focusGrey || !focusMaskBytes) return;
 		eyes = maskSet?.faces?.length ? rateEyes(focusGrey, maskSet.faces) : [];
 		if (peakSubject && maskSet?.names.includes('subject') && maskLibrary) {
@@ -2051,6 +2076,9 @@ export function createEditor(editKey: string, url: () => URL) {
 			clipHigh = prefs.clipHighlights;
 			clipLow = prefs.clipShadows;
 			if (!device) {
+				// The model masks' manifest and values come all the same, for the masks panel, the eyes and tap to focus.
+				maskLibrary = new MaskLibrary(null, key);
+				maskLibraryReady = true;
 				status = 'Rendering on the server…';
 				await renderPreview();
 				status = '';

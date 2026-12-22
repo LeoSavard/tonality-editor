@@ -245,8 +245,8 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 		<div class="mt-1 flex flex-wrap items-center justify-between gap-2">
 			<div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Viewing aids">
 				<Chip pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }}>Focus peaking</Chip>
-				<!-- Without WebGPU: no peaking on the subject alone nor soft proof, which only the GPU here draws. -->
-				{#if !ed.fallback && ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
+				<!-- Without WebGPU: no soft proof, which only the GPU here draws. -->
+				{#if ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
 					<Chip pressed={ed.peakSubject} title="Peak only on the subject: is the subject sharp?" onclick={() => { ed.peakSubject = !ed.peakSubject; ed.applyPeaking(); }}>Subject</Chip>
 				{/if}
 				<Chip pressed={ed.loupeOver} title="The detail at full resolution, over the photo (Z opens Sharpening and noise's own)" onclick={() => (ed.loupeOver = !ed.loupeOver)}>Loupe</Chip>
