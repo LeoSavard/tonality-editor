@@ -566,6 +566,79 @@ pub async fn proxy_file(
     relay_ranged(&app, &format!("/v1/video/proxy/{key}"), &headers).await
 }
 
+/// What a graded preview is asked through (`…/graded`): nothing, the clip's own edit; or `grade`, the grade a
+/// timeline gives the clip where it uses it with one of its own (an item's), on the clip's edit otherwise.
+#[derive(Default, Deserialize)]
+pub struct GradedBody {
+    #[serde(default)]
+    grade: Option<tonality_color::EditParams>,
+}
+
+/// `POST /api/video/clips/{key}/graded`: where the clip's graded preview stands, starting it when there is none
+/// (docs/VIDEO.md, "Graded previews"): the proxy's size, every frame graded, turned, steadied and cropped as the clip
+/// renders, so a page plays it graded. `{ state, version }`, its film at `…/graded/{version}.mp4` once `ready`. A
+/// clip whose edit grades and steadies nothing has none (`{ state: "none" }`): its preview is the one to play.
+pub async fn graded(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let asked: GradedBody = if body.iter().all(u8::is_ascii_whitespace) {
+        GradedBody::default()
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(b) => b,
+            Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        }
+    };
+    let Some(clip) = clip_for(&app, &key).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut edit = resolved(&app, edit_of(&app, &clip).await).await;
+    if let Some(grade) = asked.grade {
+        edit.grade = Some(grade);
+    }
+    if edit.grade.is_none() && edit.steady.is_none() {
+        return Json(json!({ "state": "none", "reason": "nothing to grade" })).into_response();
+    }
+    if !renderable(&clip) {
+        return Json(json!({ "state": "none", "reason": unrenderable(&clip).1 })).into_response();
+    }
+    let body = clip_body(&app, &clip, &edit);
+    crate::relay(
+        app.http
+            .post(app.worker("/v1/video/graded"))
+            .json(&body)
+            .send()
+            .await,
+    )
+    .await
+}
+
+/// `GET /api/video/clips/{key}/graded/{version}.mp4`: a graded preview (`graded`), with ranges.
+pub async fn graded_file(
+    State(app): State<Arc<App>>,
+    Path((key, file)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(version) = file.strip_suffix(".mp4") else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !media::is_key(&key) || version.is_empty() || !version.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let mut resp = relay_ranged(&app, &format!("/v1/video/graded/{key}/{version}"), &headers).await;
+    if resp.status().is_success() {
+        // Named by what makes it: the same name is the same film.
+        resp.headers_mut().insert(
+            header::CACHE_CONTROL,
+            "private, max-age=86400".parse().unwrap(),
+        );
+    }
+    resp
+}
+
 /// `GET /api/video/clips/{key}/source`: the film itself, with ranges, for a browser that can play it.
 pub async fn source(
     State(app): State<Arc<App>>,

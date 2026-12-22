@@ -5,6 +5,9 @@
 //!
 //! - **A poster**: one frame at the clip's grade, SDR, a JPEG (`/v1/video/poster`).
 //! - **A proxy**: what the browser plays, made in the background, one at a time (`/v1/video/proxy`).
+//! - **A graded preview**: the proxy's size and encoding, every frame of the file through the clip's grade as a
+//!   render develops it (turned, steadied, cropped), so the browser plays the clip graded; made in the background,
+//!   one at a time, named by the edit that makes it (`/v1/video/graded`).
 //! - **A render**: every frame from the clip's in to its out, turned, through the develop for an HLG screen's
 //!   headroom, the grade's crop and straighten, back to HLG, into a 10-bit AV1 film with its sound
 //!   (`/v1/video/render`); progress as an export's, the film in the outbox, served with ranges.
@@ -435,6 +438,92 @@ pub fn render(
     })
 }
 
+/// What a graded preview is made of: the edit without what the page applies itself as it plays (its in and out, its
+/// level and mute), so that changing those makes no new one.
+fn graded_edit(edit: &ClipEdit) -> ClipEdit {
+    ClipEdit {
+        in_s: 0.0,
+        out_s: None,
+        volume_db: 0.0,
+        muted: false,
+        grade_from: None,
+        still: None,
+        ..edit.clone()
+    }
+}
+
+/// The name of a graded preview of `key` through `edit` (`graded_edit`): it changes with the grade, the turn and the
+/// steadying, so a preview of an edit since changed is never played as this one's.
+pub fn graded_version(key: &str, edit: &ClipEdit) -> String {
+    use sha1::Digest;
+    let mut h = sha1::Sha1::new();
+    h.update(key.as_bytes());
+    h.update(serde_json::to_vec(&graded_edit(edit)).unwrap_or_default());
+    hex::encode(&h.finalize()[..10])
+}
+
+/// A graded preview's size: the proxy's lines (`media::proxy_size`), the clip turned as its edit turns it.
+fn graded_size(c: &Clip, edit: &ClipEdit) -> [u32; 2] {
+    let (w, h) = media::proxy_size(c);
+    fit(edit.turned([c.width, c.height]), w.max(h))
+}
+
+/// A graded preview made: every frame of the file, from its first, through the clip's grade for an HLG screen as
+/// `render` develops them (its turn, steadying, crop and straighten), at the proxy's size, into an AV1 film with the
+/// file's sound as recorded. Told how far it is, 0 to 1. `gpu` is taken for each frame's develop and let go between
+/// them, so a photo's work or a poster asked meanwhile waits a frame, not the whole film.
+pub fn graded(
+    kit: &Kit,
+    req: &ClipRequest,
+    out: &Path,
+    gpu: &tokio::sync::Semaphore,
+    progress: impl Fn(f64),
+) -> Result<()> {
+    let runtime = tokio::runtime::Handle::current();
+    let turn = || runtime.block_on(gpu.acquire()).ok();
+    let c = &req.clip;
+    let edit = graded_edit(&req.edit);
+    let params = params_for(c)?;
+    let size = graded_size(c, &edit);
+    let first = turn();
+    let developer = Developer::new(
+        kit,
+        &edit,
+        DisplaySpace::Rec2020,
+        transfer::HLG_HEADROOM,
+        size,
+    )?;
+    drop(first);
+    let out_size = developer.output_size(size).map(|v| (v & !1).max(2));
+    let mut reader = FrameReader::open(&req.path, c, &edit, size)?;
+    let mut writer = FrameWriter::create_preview(out, out_size, c, &req.path)?;
+    let (num, den) = tonality_video::ffmpeg::rate(c);
+    let total = (c.duration * f64::from(num) / f64::from(den)).max(1.0);
+    while let Some(frame) = reader.read_frame()? {
+        let held = turn();
+        let linear = kit.video.to_linear(&kit.gpu, frame, size, &params)?;
+        let at = writer.frames as f64 * f64::from(den) / f64::from(num);
+        let linear = steadied(kit, c, &edit, size, at, linear);
+        let developed = developer.develop(linear)?;
+        let mut hlg = kit.video.to_hlg(&kit.gpu, &developed)?;
+        drop(held);
+        if [developed.width(), developed.height()] != out_size {
+            hlg = crop_even(&hlg, [developed.width(), developed.height()], out_size);
+        }
+        writer.write(&hlg)?;
+        if writer.frames % 12 == 0 {
+            progress((writer.frames as f64 / total).min(0.99));
+        }
+    }
+    reader.finish()?;
+    let frames = writer.frames;
+    writer.finish()?;
+    if frames == 0 {
+        bail!("the clip has no frames");
+    }
+    Ok(())
+}
+
 /// A decoded frame (`size`, turned by `edit`) steadied at `at` seconds of the file, where the edit has a steadying
 /// (module `video-steady`; without it, a steadied edit is refused before any frame is read).
 pub(crate) fn steadied(
@@ -469,6 +558,36 @@ fn cache_dir(w: &Worker, kind: &str) -> PathBuf {
 /// Where a clip's proxy is kept, named by its lines: one made at another size isn't found, and is made again.
 fn proxy_path(w: &Worker, key: &str) -> PathBuf {
     cache_dir(w, "proxies").join(format!("{key}.{}.mp4", media::PROXY_LINES))
+}
+
+/// Where a clip's graded preview through the edit named `version` (`graded_version`) is kept, with its lines.
+fn graded_path(w: &Worker, key: &str, version: &str) -> PathBuf {
+    cache_dir(w, "graded").join(format!("{key}.{version}.{}.mp4", media::PROXY_LINES))
+}
+
+/// How many graded previews of one clip are kept: its own grade's, and a timeline's own grades of it. Older ones go
+/// as new ones are made.
+const GRADED_KEPT: usize = 3;
+
+/// The clip's graded previews but the newest `GRADED_KEPT`, removed.
+fn prune_graded(w: &Worker, key: &str) {
+    let Ok(dir) = std::fs::read_dir(cache_dir(w, "graded")) else {
+        return;
+    };
+    let prefix = format!("{key}.");
+    let mut made: Vec<(std::time::SystemTime, PathBuf)> = dir
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(&prefix) && name.ends_with(".mp4")
+        })
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    made.sort_by_key(|a| std::cmp::Reverse(a.0));
+    for (_, old) in made.into_iter().skip(GRADED_KEPT) {
+        let _ = std::fs::remove_file(old);
+    }
 }
 
 /// Where a clip's proxy was kept before proxies were named by their lines; removed when the clip's is asked for.
@@ -728,6 +847,121 @@ pub async fn proxy_handler(
         }
     });
     Json(Proxy::Queued).into_response()
+}
+
+/// Where a clip's graded preview stands, and its name (`graded_version`): `…/graded/{key}/{version}` once ready.
+#[derive(Serialize)]
+pub struct Graded {
+    #[serde(flatten)]
+    pub state: Proxy,
+    pub version: String,
+}
+
+/// `POST /v1/video/graded`: where the clip's graded preview through its edit stands, starting it when there is none:
+/// a proxy graded as the clip renders (`graded`). Made one at a time, the GPU taken as an export takes it. A ProRes
+/// RAW clip is made from its developed film, which its proxy develops first.
+pub async fn graded_handler(
+    State(w): State<Arc<Worker>>,
+    Json(mut req): Json<ClipRequest>,
+) -> Response {
+    let key = req.clip.key.clone();
+    if !media::is_key(&key) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if let Some(refused) = refuse(&req.edit) {
+        return refused;
+    }
+    let version = graded_version(&key, &req.edit);
+    let answer = |state: Proxy| {
+        Json(Graded {
+            state,
+            version: version.clone(),
+        })
+        .into_response()
+    };
+    if req.clip.colour == media::Colour::ProResRaw && raw_film(&w, &key).is_none() {
+        return answer(Proxy::None {
+            reason: "this ProRes RAW clip isn't developed yet: its preview develops it".into(),
+        });
+    }
+    if let Err(e) = as_developed(&w, &mut req.path, &mut req.clip) {
+        return failed(e);
+    }
+    if transfer::code(req.clip.colour).is_none() {
+        return answer(Proxy::None {
+            reason: format!("{} footage isn't graded yet", req.clip.colour.label()),
+        });
+    }
+    let out = graded_path(&w, &key, &version);
+    if out.exists() {
+        return answer(Proxy::Ready);
+    }
+    let Some(kit) = w.gpu.clone() else {
+        return no_gpu();
+    };
+    let id = format!("{key}.{version}");
+    {
+        let mut states = w.graded.states.lock().unwrap();
+        match states.get(&id) {
+            Some(p @ (Proxy::Queued | Proxy::Making { .. })) => return answer(p.clone()),
+            _ => {
+                states.insert(id.clone(), Proxy::Queued);
+            }
+        }
+    }
+    let w2 = w.clone();
+    tokio::spawn(async move {
+        let _turn = w2.graded.turn.lock().await;
+        let set = {
+            let (w3, id) = (w2.clone(), id.clone());
+            move |p: Proxy| {
+                w3.graded.states.lock().unwrap().insert(id.clone(), p);
+            }
+        };
+        set(Proxy::Making { progress: 0.0 });
+        let tmp = out.with_extension("mp4.part");
+        let made = async {
+            tokio::fs::create_dir_all(cache_dir(&w2, "graded")).await?;
+            // The GPU is shared with photos: one develop at a time, as an export's, taken frame by frame.
+            let (tmp2, set2, w3) = (tmp.clone(), set.clone(), w2.clone());
+            tokio::task::spawn_blocking(move || {
+                graded(&kit, &req, &tmp2, &w3.export_slot, |p| {
+                    set2(Proxy::Making { progress: p })
+                })
+            })
+            .await??;
+            tokio::fs::rename(&tmp, &out).await?;
+            anyhow::Ok(())
+        }
+        .await;
+        match made {
+            Ok(()) => {
+                prune_graded(&w2, &key);
+                set(Proxy::Ready);
+            }
+            Err(e) => {
+                tracing::warn!("graded preview {key}: {e:#}");
+                let _ = tokio::fs::remove_file(&tmp).await;
+                set(Proxy::Failed {
+                    error: format!("{e:#}"),
+                });
+            }
+        }
+    });
+    answer(Proxy::Queued)
+}
+
+/// `GET /v1/video/graded/{key}/{version}`: a graded preview, with ranges.
+pub async fn graded_file(
+    State(w): State<Arc<Worker>>,
+    UrlPath((key, version)): UrlPath<(String, String)>,
+    req: Request,
+) -> Response {
+    if !media::is_key(&key) || version.is_empty() || !version.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    serve(graded_path(&w, &key, &version), "video/mp4", req).await
 }
 
 /// A file, with ranges, as a film needs to be played and sought.

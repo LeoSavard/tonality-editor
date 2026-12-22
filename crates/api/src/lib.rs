@@ -1609,6 +1609,14 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             axum::routing::post(video::proxy),
         )
         .route("/api/video/clips/{key}/proxy.mp4", get(video::proxy_file))
+        .route(
+            "/api/video/clips/{key}/graded",
+            axum::routing::post(video::graded),
+        )
+        .route(
+            "/api/video/clips/{key}/graded/{file}",
+            get(video::graded_file),
+        )
         .route("/api/video/clips/{key}/source", get(video::source))
         .route(
             "/api/video/clips/{key}/render",

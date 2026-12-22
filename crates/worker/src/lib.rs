@@ -188,6 +188,9 @@ pub struct Worker {
     /// Clips' proxies being made (module `video`).
     #[cfg(feature = "video")]
     proxies: video::Proxies,
+    /// Clips' graded previews being made, by key and version (module `video`).
+    #[cfg(feature = "video")]
+    graded: video::Proxies,
 }
 
 /// What this worker provides beyond the core when it packs an edit (`tonality_color::params::Provided`).
@@ -359,6 +362,8 @@ impl Worker {
             ml: ml::Ml::discover(&cache_for_ml).map(Arc::new).inspect(|ml| ml.warm_in_background()),
             #[cfg(feature = "video")]
             proxies: Default::default(),
+            #[cfg(feature = "video")]
+            graded: Default::default(),
         }))
     }
 
@@ -1945,6 +1950,8 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/video/poster", post(video::poster_handler))
         .route("/v1/video/proxy", post(video::proxy_handler))
         .route("/v1/video/proxy/{key}", get(video::proxy_file))
+        .route("/v1/video/graded", post(video::graded_handler))
+        .route("/v1/video/graded/{key}/{version}", get(video::graded_file))
         .route("/v1/video/render", post(video::render_handler))
         .route("/v1/video/still", post(video::still_handler))
         .route("/v1/video/develop", post(video::develop_handler))
@@ -5507,6 +5514,125 @@ mod tests {
             ("hevc", "hvc1", 10, Colour::Hlg, true)
         );
         assert!((probed.duration - 1.0).abs() < 0.1, "{}", probed.duration);
+    }
+
+    /// Module `video`: a clip's graded preview is the whole film, turned and graded as its render, an HLG AV1 film at
+    /// the proxy's size with its sound; its name changes with the grade and the turn, not with the in and out or the
+    /// level, which the page applies as it plays.
+    #[cfg(feature = "video")]
+    #[tokio::test]
+    async fn a_graded_preview_is_the_whole_clip_through_its_grade() {
+        use tonality_video::edit::ClipEdit;
+        use tonality_video::media::{self, Colour};
+        if !tonality_video::ffmpeg::available() {
+            return eprintln!("skipping: no ffmpeg with SVT-AV1");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("clip.mp4");
+        let made = std::process::Command::new(tonality_video::ffmpeg::program())
+            .args(["-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=320x180:rate=30:duration=2")
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=2"])
+            .args([
+                "-vf",
+                &format!(
+                    "format=yuv420p10le,setparams={}",
+                    Colour::Hlg.tags(false).unwrap()
+                ),
+            ])
+            .args([
+                "-c:v",
+                "libsvtav1",
+                "-preset",
+                "12",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
+            .arg(&src)
+            .env("SVT_LOG", "1")
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let clip = media::probe(&src, 0, "clip.mp4", media::key(&src).unwrap()).unwrap();
+        let mut grade = tonality_color::EditParams::default();
+        grade.exposure.ev = 0.5;
+        let edit = ClipEdit {
+            in_s: 0.5,
+            out_s: Some(1.5),
+            turns: 1,
+            volume_db: -6.0,
+            grade: Some(grade.clone()),
+            ..Default::default()
+        };
+        let named = video::graded_version(&clip.key, &edit);
+        let cut = ClipEdit {
+            in_s: 0.0,
+            out_s: None,
+            volume_db: 0.0,
+            muted: true,
+            ..edit.clone()
+        };
+        assert_eq!(
+            video::graded_version(&clip.key, &cut),
+            named,
+            "the in and out, level and mute make no new one"
+        );
+        let mut brighter = edit.clone();
+        brighter.grade.as_mut().unwrap().exposure.ev = 1.0;
+        assert_ne!(
+            video::graded_version(&clip.key, &brighter),
+            named,
+            "a new grade does"
+        );
+        let turned = ClipEdit {
+            turns: 2,
+            ..edit.clone()
+        };
+        assert_ne!(
+            video::graded_version(&clip.key, &turned),
+            named,
+            "so does a turn"
+        );
+
+        let _turn = GPU_TURN.lock().await;
+        let w = Worker::new(tmp.path().join("cache")).unwrap();
+        let Some(kit) = w.gpu.clone() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let req = video::ClipRequest {
+            path: src.clone(),
+            clip: clip.clone(),
+            edit,
+        };
+        let out = tmp.path().join("graded.mp4");
+        let o2 = out.clone();
+        let gpu = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+        let told = std::sync::Arc::new(std::sync::Mutex::new(0.0f64));
+        let t2 = told.clone();
+        tokio::task::spawn_blocking(move || {
+            video::graded(&kit, &req, &o2, &gpu, |p| *t2.lock().unwrap() = p)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(*told.lock().unwrap() > 0.5, "its progress was told");
+        let probed = media::probe(&out, 0, "f", "k".into()).unwrap();
+        assert_eq!(
+            (
+                probed.codec.as_str(),
+                probed.colour,
+                probed.width,
+                probed.height,
+                probed.has_audio
+            ),
+            ("av1", Colour::Hlg, 180, 320, true)
+        );
+        assert!(
+            (probed.duration - 2.0).abs() < 0.1,
+            "the whole film: {}",
+            probed.duration
+        );
     }
 
     /// Module `video`, end to end on a clip ffmpeg makes: a graded render, turned and cut, is an HLG film of the

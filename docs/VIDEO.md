@@ -1080,13 +1080,43 @@ as the server's own proxy of one is.
 **Sound** (Level, Mute), **Grade** (the frame under the playhead opened in the photo editor, as on the phone), and
 **Render** with its progress, then the movie to play or download. With `video-steady`, **Steady**.
 
-*Built in step 3.* The player plays Immich's own encode of the clip where Immich has one (module `immich`; below),
-else the worker's AV1 preview (made once per clip, 720 lines at most, by ranges), turned as the clip is; while paused, the graded frame under the playhead is drawn over it (the worker's poster, through the clip's
-edit). **Grade this frame** keeps the frame under the playhead as a still and opens it in the photo editor, whose way
+*Built in step 3.* **One player for a take and a timeline** (the owner, 2026-12-21, from the phone: docs/PEER.md P-34):
+the clip plays in the timeline's own viewer (`cut/Viewer.svelte`) over a timeline of the clip alone, whole, in its
+own shape, with the clip's edit as the server keeps it (its grade, level and mute); a tap on the picture plays or
+pauses. Under it, the timeline's strip (`cut/Tracks.svelte`, `fixed`) of that clip, one clip tall with its sound,
+and its playhead: a drag across it seeks, a pinch scales the time, a scrub held still zooms in fine; nothing on it is
+chosen, trimmed or moved. There is no Play button, time or slider; the in and out stay marked under it. The viewer
+plays Immich's own encode of the clip where Immich has one (module `immich`; below), else the worker's AV1 preview
+(made once per clip, 720 lines at most, by ranges), turned as the clip is, and its **graded preview** once there is
+one (below); paused, the graded frame under the playhead (the worker's poster, through the clip's edit). "Graded
+frame", the switch that showed the graded still over the paused player, is gone: the grade plays. **Grade this frame** keeps the frame under the playhead as a still and opens it in the photo editor, whose way
 back is the clip; from then on the still's edit is the grade, read from its sidecar for each poster and render. A
 grade can also be a **Paste look** (a look copied in the photo editor, its sections onto the clip's grade, or onto the
 default edit where it has none) or a **preset**, applied as it is chosen; **As it came** takes it off. On a wide
 screen (from 1280 px) the player takes the room, as tall as the screen allows, and the tools sit in a column beside it.
+
+**Graded previews** (the owner, 2026-12-21: "the grade shows in the viewer"; P-34). A graded clip plays graded on
+its page and in a timeline's viewer, on the storyline and on the lanes, its LUT and colour stock with it. The server
+makes it: `POST /api/video/clips/{key}/graded` (a body `{ grade }` for a timeline item's own grade) answers where it
+stands, `{ state, version }`, starting it when there is none, and `GET …/graded/{version}.mp4` is the film, by ranges.
+It is the proxy's size and encoding (AV1, SVT-AV1 preset 10, CRF 32, 720 lines), every frame of the file run through
+the worker's `Developer` exactly as a render runs it (`video::graded`: linear in, the grade for an HLG screen, the
+turn, the steadying, the grade's crop and straighten, back to HLG), with the file's sound as recorded: the page sets
+the level and mute, and its in and out, so changing those makes no new one. It is named by the rest of the edit
+(`graded_version`: the clip's key and its grade, turn and steadying, hashed), so a changed grade is a new name and a
+new film; the worker keeps three per clip and removes the older. Made one at a time, the GPU taken frame by frame as
+an export takes it, so a poster or a photo asked meanwhile waits a frame, not the film. The viewer
+(`cut/graded.svelte.ts`) asks for one for each video whose edit grades or steadies it, plays it once it is ready
+(already turned and cropped, so laid in its box as the clip's frame through its edit is), and until then, or where
+it can't be had or played, plays the ungraded preview with the graded stills over it when paused, as before. A
+browser that doesn't play AV1 is never asked to. A clip whose edit grades nothing has none. The timeline's clip store
+keeps the ungraded previews only, so a graded one plays from the server. **Why on the server:** the browser can't
+grade a playing film to match the render. A `<video>` element gives WebGPU the picture after the browser's own
+colour handling, which tone-maps an HLG or log film to the screen in its own way, so the develop would start from
+other light than the render's `VideoPass::to_linear`; and the photo develop has no per-frame path for video. The
+render's own develop, run once per grade, is what the export is, LUTs and stocks included, on every browser and on
+an iPhone without WebGPU or the battery for it. The cost is the encode's time and the disk of a second proxy per
+graded clip, made again when the grade changes. Test: `web/scripts/video-player-smoke.mjs`.
 
 **A timeline** (`video-editor`): the phone's page (`VideoEditor.swift`, the owner's layout of 2026-12-16) in the web's
 kit, agreeing with it in its layout, order, words and icons (the owner, 2026-12-17: "Use the phone's design as
@@ -1286,7 +1316,7 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
    clip's edit and its render as a worker job, the routes, the Videos and clip pages, Home in two zones, ffmpeg in
    both images. *Done.* The api's routes: `GET /api/video/clips` (now a page of the clips known, by their tags: "The library"), `GET
    /api/video/clips/{key}` (the clip and the person's edit), `PUT …/edit` (made sane, kept per person in the state
-   directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4` (`?own=1`: the server's own, where Immich's encode would be given; "Immich's copies"), `GET …/source`, `POST …/render` (a job answered
+   directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4` (`?own=1`: the server's own, where Immich's encode would be given; "Immich's copies"), `POST …/graded` and `GET …/graded/{version}.mp4` (the graded preview: "Graded previews"), `GET …/source`, `POST …/render` (a job answered
    at `/api/exports/{id}` and its events, as an export's), `GET /api/video/renders/{id}/file` (`?download=1`). Films
    are served by ranges and never compressed; the worker's carry an `ETag` (their size and when they were written). The folders: `[video] folders`, and `[devices] videos`; the installer
    asks for the first and mounts them read only at `/films/N`. The worker test renders a film ffmpeg makes;
