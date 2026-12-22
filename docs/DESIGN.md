@@ -710,7 +710,7 @@ exist to render sensor light don't apply to it.
 - Measured on an iPhone HEIC at default settings: a mean difference from the file of 0.03/255, and none above
   0.12/255.
 
-**Negatives** (module `film`; `EditParams.negative`; Colour → Film → Film negative). A film negative, photographed or
+**Negatives** (module `film`; `EditParams.negative`; Black and white → Medium → Film negative). A film negative, photographed or
 scanned, is inverted by its density at the very start of develop (`shaders/develop/negative.wgsl`), so every stage
 after it treats the result as any photo's light.
 
@@ -722,6 +722,12 @@ after it treats the result as any photo's light.
   rebate if it shows. The white balance starts where the inverted picture's mean is grey: with the mask divided out,
   only the light's and the stock's balance is left. "Pick the film base" takes the base from the rebate instead. The
   white-balance eyedropper inverts what it samples first.
+- **A negative keeps its look.** The edit holds `negative` apart from `monochrome` and `film`, so a negative is
+  inverted to colour, rendered as colour film, or as black and white. B&W and film's one menu, **Medium** (the owner,
+  2026-12-21, from the phone: docs/PEER.md P-32), offers No film, Colour film, Black & white and Film negative, the
+  chosen one on its label and chosen again back to No film; under Film negative come Pick the film base, Film
+  contrast (γ) and "Rendered as" Colour film or Black & white (neither for colour; a second tap goes back to it), then
+  that look's controls. Leaving Film negative takes the negative off and its white balance back to as shot.
 - **Copied with black and white, and grain**, since a roll's base and γ are the same from frame to frame.
 - **It needs the module.** The stage itself isn't gated, but an edit with a negative needs `film` (§4, "What an edit
   needs"): a build without the module doesn't render it, and offers to edit without it.
@@ -770,7 +776,7 @@ see it, instead of taking a weighted sum of RGB.
   film and filter (`mono_lut`, rebuilt per pack in well under a millisecond), read by the develop pass right after
   the camera matrix (`develop/mono.wgsl`, from eight corners, since `r32float` isn't filterable), and passed on to the
   tone map as a neutral. Film rendering gives way when both are set, and developed files can be black and white too.
-- **Film types** are classes of sensitivity: panchromatic (classic), extended-red panchromatic (modern flat-grain),
+- **Film types** (the editor's **Emulsion** section) are classes of sensitivity: panchromatic (classic), extended-red panchromatic (modern flat-grain),
   orthochromatic, and blue-sensitive (collodion; the ultraviolet that real plates saw isn't in any RAW). A named stock
   is different: it is a file imported from its datasheet (module `film`; "Stocks", below), which brings its own
   measured sensitivity and characteristic curve.
