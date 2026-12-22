@@ -102,7 +102,7 @@ with a Continue that goes on to the page that was asked for. -->
 							{#if p.version}<span class="text-xs text-muted tabular-nums">{p.version}</span>{/if}
 						</p>
 						<p class="mt-1 text-sm text-fg-2">{p.what}</p>
-						<p class="mt-1 text-xs text-muted">{p.by} · <span data-testid="credits.licence">{p.licence}</span></p>
+						<p class="mt-1 text-xs text-muted">{p.by} · <span class="whitespace-nowrap" data-testid="credits.licence">{p.licence}</span></p>
 						{#if marks(p).length}
 							<p class="mt-1.5 flex flex-wrap gap-1.5">
 								{#each marks(p) as m (m)}<span class="rounded-control border border-line px-1.5 text-xs text-fg-2">{m}</span>{/each}
