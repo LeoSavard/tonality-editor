@@ -399,6 +399,8 @@ const VOLATILE: &[&str] = &[
     "version",
     "revision",
     "modules",
+    // The encoders this machine's ffmpeg has: HEVC where a GPU encodes it, AV1 everywhere.
+    "codecs",
     "freeGb",
     "available",
     "room",

@@ -1,5 +1,7 @@
 # The contract's examples
 
+*Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
+
 What the server and the phone send each other, as files both sides' tests read (docs/PEER.md, "The rule").
 
 - `phone/`: the phone's examples, copied from tonalite-ios by `dev/peer --contract`, with the commit they came from

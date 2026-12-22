@@ -47,10 +47,7 @@
   "server": "tonality",
   "version": "<varies>",
   "video": {
-    "codecs": [
-      "av1",
-      "hevc"
-    ],
+    "codecs": "<varies>",
     "develop": true,
     "fades": true,
     "formats": true,
