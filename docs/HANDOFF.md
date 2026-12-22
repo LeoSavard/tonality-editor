@@ -22,6 +22,26 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
+## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`
+
+The owner's decision on Clarity's strength (it was waiting on them, "Waiting on the owner" below): "The aim of the
+project is to offer choices for all different users, I think that it's fine to let people go beyond what I would
+personally use, for people who prefer smaller adjustments, there's always a fine tuning option." So Clarity now
+reaches the common range: small values stay gentle, the top of the slider reaches the strong, gritty look.
+
+- **Built:** `PROCESS_VERSION` 14 (`CLARITY_VERSION`). Raised, Clarity acts on a wide band (a third self-guided
+  filter, 3 % of the long edge, ε 0.5: moderate edges count as detail) with a response curve (gain 2.5 · c · (½ +
+  ½|c|)), weighted to the midtones against the picture's black and white; lowered, on the edge-preserving band as
+  before, so edges stay. An edit saved before version 14 keeps the old Clarity exactly (its uniform is the old one, bit
+  for bit). Texture, Dehaze and the light controls' base are unchanged. DESIGN.md §7, "Local contrast".
+- **Measured** on `hilite-d5-sky-8pc.NEF` (the smoke test's measure, the worker's preview): +30 raises local contrast
+  6 %, +80 24 % (the old +80, 5 %). `local-smoke` now wants +80 ≥ 20 % in the worker and 15 % in the browser's canvas
+  (measured 21 %), +30 below +80, the brightness within 0.15 log₂, and an edit at version 13 at the old strength.
+- **For the owner, by eye:** A/B renders of `IMG_3129.dng`, `IMG_3058.dng` and `hilite-d5-sky-8pc.NEF` at −50, 0,
+  +30, +60, +100 and the old +100 were handed over with the branch. At +100 there is a visible glow where the trees
+  meet the sky; at +30 none.
+- **The phone:** PEER.md S-28 (the formula, the constants, the version rule and a test vector).
+
 ## ProRAW's own tone map (2026-12-08, merged 2026-12-21), branch `profile-gain-table-map`
 
 The owner turned Apple's ProRAW tone map on in Tonalité for iPhone after its A/B and asked for it in the server too
@@ -437,7 +457,7 @@ requests merged in order, and 0.1.1 released once all was merged and clean.
 - **Release check on the merged result (RTX A4000):** every gate passes (fmt, Clippy core/full/ml and newest Rust,
   tests core/full/ml/software renderer, web check and tests, licences), the installer test, parity, the crawl and
   all smoke cases but two, the two waiting on the owner below ("Waiting on the owner (both colour, so not
-  changed)"): `local` (Clarity's strength) and `raw-parity` (a DNG's embedded profile in the browser). `defringe`
+  changed)"): `local` (Clarity's strength; decided and calibrated 2026-12-21) and `raw-parity` (a DNG's embedded profile in the browser). `defringe`
   failed once in the long run and passed alone, before and after the merges: a timing flake, not fixed.
 - **A question for the owner, found on the way:** Focus peaking's eye ratings and its Subject toggle need the masks,
   which since "masks on request" come only after "ML-assisted masks". Pressing Focus peaking alone shows no eyes.
@@ -653,10 +673,8 @@ test, since fixed (three runs out of three pass). Found and fixed on the way:
 
 **Waiting on the owner (both colour, so not changed):**
 
-1. **Clarity's strength.** `local-smoke` wants Clarity +80 to raise local contrast by 10 %; it raises it by 5 % on
-   `hilite-d5-sky-8pc.NEF` and not measurably on `cm_5639.NEF`. Browser and server agree (parity `local`, mean
-   ΔE 0.01), so this is the strength, not a renderer bug: either Clarity is weaker than when the test was written,
-   or the test's 10 % is to be lowered. An A/B on a few photos would decide it.
+1. **Clarity's strength: decided, calibrated to the common range, 2026-12-21** (the section of that date, above).
+   `local-smoke` measured 5 % at +80 on `hilite-d5-sky-8pc.NEF` with the old Clarity; the new one, 24 %.
 2. **A DNG's embedded camera profile isn't read by the browser's decode.** `xtrans-blown.dng` develops on a phone
    without the "Adobe Standard" profile the server applies, so its colours differ from the server's. The original
    project's browser decode didn't read it either: a gap, not a regression. A change here is a change to

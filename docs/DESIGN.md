@@ -591,9 +591,10 @@ setting, and asked for it to be part of Highlights: none of it at 0, all of it a
 An edit that stored `keepDetail` still loads; the field is ignored.
 
 - **The model.** A pixel's luminance is illumination times reflectance (Land's Retinex; Durand and Dorsey, 2002, for
-  splitting base and detail). In stops, that is a sum: u = base + detail. The base is the clarity band's self-guided
-  filter of the source's log luminance (He, Sun and Tang, 2010; the map that Texture and Clarity already build),
-  which follows strong edges. The detail is what is left, limited to ±`LOCAL_LIMIT` stops, as Clarity's is.
+  splitting base and detail). In stops, that is a sum: u = base + detail. The base is the edge-preserving middle
+  band's self-guided filter of the source's log luminance (He, Sun and Tang, 2010; B_m of the map that Texture and
+  Clarity already build, "Local contrast" below, at every process version), which follows strong edges. The detail
+  is what is left, limited to ±`LOCAL_LIMIT` stops, as Clarity's is.
 - **The control.** w = clamp(−Highlights / 100, 0, 1) (`light_uniform`, tested by
   `highlights_down_keeps_detail_in_proportion`). The Highlights ramp reads u − w·detail in place of u, and the pixel
   keeps its own u under everything else: v = (1 + c)·(u + h·ramp(u − w·detail) + s·ramp(−u)). At w = 1, the illumination
@@ -607,6 +608,46 @@ An edit that stored `keepDetail` still loads; the field is ignored.
   their fine contrast.
 - **The cost.** Highlights below 0 is one more reason to build the local-contrast map (`local[2]`). The browser and
   the server build it the same way, and the `light-region` parity case holds them to it.
+
+**Local contrast: Texture and Clarity** (`EditParams.presence`; `local_contrast` in `develop/local.wgsl`, mirrored
+by `tonality_color::params::local_contrast_stops`; Light → Texture, Clarity, Dehaze). Both act on the scene's light,
+before Dehaze and the light controls, as a gain on all three channels alike: hue and saturation stay, only contrast
+moves. The detail is measured in the source's log₂ luminance ℓ against self-guided filters of it (He, Sun and Tang,
+2010), built once per photo over the frame averaged down to 1,024 on the long edge (`DevelopPass::local_map`, the
+browser's `LocalMap`): a filter of radius r and ε (in stops squared) follows any edge stronger than about √ε stops
+and smooths what is gentler. The map holds three: the texture band's base B_f (r 0.3 % of the long edge, ε 0.04), an
+edge-preserving middle base B_m (2.5 %, ε 0.25) and, from process version 14, Clarity's wide base B_w (3 %, ε 0.5).
+The change, in stops, is softly limited to ±1.5 (`LOCAL_LIMIT`): Δ′ = 1.5 · tanh(Δ / 1.5), and the pixel is
+multiplied by 2^Δ′.
+
+- **Texture**: Δ = T · (ℓ − B_f), T = Texture / 100. +100 doubles the fine band in stops, −100 removes it.
+- **Clarity, from process version 14** (`CLARITY_VERSION`; the owner's choice, 2026-12-21: "offer choices for all
+  different users", calibrated to the common range). Raised, it acts on the wide band B_f − B_w, which takes in
+  moderate edges — a cloud's rim, a clump of leaves against the next — up to about three quarters of a stop. Lowered,
+  it acts on the edge-preserving band B_f − B_m, so inner texture flattens and edges stay. Its gain follows a curve,
+  r = c · (½ + ½ |c|) for c = Clarity / 100: 2.5 r above zero (`CLARITY_GAIN_MAX`), r below. So +10 is a gain of
+  0.14, +30 of 0.49, +60 of 1.2, +100 of 2.5 (the band 3.5 times its contrast in stops), and −100 takes the band
+  away. It is weighted to the midtones by the level of the pixel's surroundings, exposed, in stops from grey:
+  e = log₂(Y / 0.18) − (ℓ − B_w), Y the pixel's luminance as develop has it there. The weight rises over the first
+  2.5 stops above the picture's black and falls over the last 1.5 below its white (smoothsteps; a RAW's black and
+  white are the tone map's, `DevelopParams::tone` x and y, a developed file's −6 and +2.47), so the deep shadows'
+  noise and the highlights near clipping are left alone. Δ = T · (ℓ − B_f) + gain · weight · band.
+- **Clarity before process version 14** keeps its own picture: Δ = T · (ℓ − B_f) + c · (B_f − B_m), +100 doubling
+  the edge-preserving band and −100 removing it. That band was too narrow for what Clarity commonly means: ε 0.25
+  boosts only what is gentler than half a stop, so +80 raised the measured local contrast of `hilite-d5-sky-8pc.NEF`
+  by 5 %. The uniform says which (`Presence::uniform`: `local` z is 1 before 14, 2 from it, with y Clarity / 100 or
+  the gain).
+- **Measured** (the worker's preview, `web/scripts/local-smoke.mjs`'s measure: the mean distance of each pixel's log
+  luminance from its 9 × 9 neighbourhood's, over the middle of the frame, 1,200 px): on `hilite-d5-sky-8pc.NEF` +30
+  raises it by 6 %, +80 by 24 % (the old +80, 5 %), +100 by 33 %, with the frame 0.06 log₂ darker at +80; on
+  `IMG_3129.dng` (trees against the sky) +30 by 18 %, +100 by 79 %. A halo where trees meet the sky is not visible at
+  +30, faint at +60, and a visible glow at +100, the gritty end the slider is meant to reach. On a synthetic 3.3-stop
+  edge (`clarity_raises_middle_detail_without_halos`), 8 px out, +30 leaves about a tenth of a stop, as the old +100
+  did, and +100 a third.
+- **The other users of the map are unchanged.** The light controls' base ("Light, by region", `local_detail`) is
+  B_m at every version, Dehaze has its own map, and the texture band is the same.
+- **The cost**: a third guided filter over the averaged-down frame, and a fourth layer in develop's maps (`MAP_LAYERS`
+  4: the local map's first layer, Dehaze's, the airlight, the wide band).
 
 **Clipped highlights keep their colour** (`INGEST_GENERATION` 6; `hilite_fill` in `ingest/common.wgsl`, and the
 `hilite_*` passes). A clipped photosite recorded a floor, not a value. The reconstruction (vkdt's push-pull pyramid,
@@ -1049,7 +1090,10 @@ current one. One thing depends on it: from **12** (`CAMERA_POINTS_VERSION`, 2026
 sliders are stored as positions (`black_ev`, `white_ev` from the old points) and move both alike, so an edit from
 before keeps its picture and its slider values, and a new one reads 0 at its start. From **13**
 (`CAMERA_TONE_MAP_VERSION`, 2026-12-08), the tone map a ProRAW carries is on unless the edit turns it off; an edit from
-before reads Off (§5, "The camera's own tone map"). A new edit also starts with
+before reads Off (§5, "The camera's own tone map"). From **14** (`CLARITY_VERSION`, 2026-12-21), Clarity is
+calibrated to the common range; an edit from before keeps the Clarity it was made with (§7, "Local contrast"). A
+preset or a pasted Light section brings Clarity's value, and the photo's own version renders it, as for the tone map
+when the edit has not chosen. A new edit also starts with
 the tone pad at X 50, Y 25 and Out-of-gamut colour at 100; those three fields read 0 when absent from a saved
 edit, so no version is needed for them. Pasting "Tone rendering" carries the version, since it decides where the
 points sit. The choice was the owner's, by a blind A/B (docs/research/rendering-pipeline.md, "The defaults").

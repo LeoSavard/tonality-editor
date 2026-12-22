@@ -14,10 +14,11 @@ use crate::mat::{self, M3};
 /// ones included; there are no older renderings to migrate from. 12: a RAW's Blacks and Whites at 0 sit on the
 /// cameras' points (`CAMERA_POINTS_VERSION`); an edit from before keeps its version, and with it its points. 13: a
 /// file's own tone map (Apple's ProRAW) is on unless the edit turns it off (`CAMERA_TONE_MAP_VERSION`); an edit
-/// from before has it off, as its picture was made.
+/// from before has it off, as its picture was made. 14: Clarity calibrated to the common range (`CLARITY_VERSION`);
+/// an edit from before keeps the Clarity it was made with.
 /// Bump it when the same stored edit would render a different picture, and say how an edit from before keeps its
 /// own (docs/DESIGN.md, "Process version").
-pub const PROCESS_VERSION: u32 = 13;
+pub const PROCESS_VERSION: u32 = 14;
 
 /// From this process version, a RAW's Blacks and Whites at 0 put black and white on `CAMERA_BLACK_EV` and
 /// `CAMERA_WHITE_EV`; before it, on `DEFAULT_BLACK_EV` and `DEFAULT_WHITE_EV`. The sliders move both alike from
@@ -29,6 +30,12 @@ pub const CAMERA_POINTS_VERSION: u32 = 12;
 /// the edit says otherwise (`EditParams::camera_tone_map`); before it, it is not, as the decode then never applied
 /// one. The owner's choice (2026-12-08): a switch saved with each photo, on for a new one.
 pub const CAMERA_TONE_MAP_VERSION: u32 = 13;
+
+/// From this process version, Clarity is calibrated to the common range (`Presence::clarity_gain`, the wide band
+/// `CLARITY_WIDE_RADIUS` and `CLARITY_WIDE_EPS`, weighted to the midtones in `develop/local.wgsl`); before it, it
+/// raises the band between `TEXTURE_RADIUS` and `CLARITY_RADIUS` in proportion, as it always had. The owner's
+/// choice (2026-12-21): small values stay gentle, and the top of the slider reaches the strong, gritty look.
+pub const CLARITY_VERSION: u32 = 14;
 
 /// An edit stored without a process version is from before there were two sets of points.
 fn unversioned() -> u32 {
@@ -146,15 +153,17 @@ pub struct EditParams {
     pub camera_tone_map: Option<bool>,
 }
 
-/// Local contrast at two scales and haze, each −100…100. Texture and Clarity: 0 leaves the picture alone, 100
-/// doubles the band's contrast in stops, −100 removes it.
+/// Local contrast at two scales and haze, each −100…100. Texture: 0 leaves the picture alone, 100 doubles the band's
+/// contrast in stops, −100 removes it. Clarity: as its process version says (`CLARITY_VERSION`, `clarity_gain`).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase", default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "edit/"))]
 pub struct Presence {
     /// Fine detail: what lies within `TEXTURE_RADIUS` of the long edge, of up to about a fifth of a stop.
     pub texture: f64,
-    /// Middle detail: between `TEXTURE_RADIUS` and `CLARITY_RADIUS`, of up to about half a stop.
+    /// Middle detail, the midtones' above all: from process version 14, between `TEXTURE_RADIUS` and
+    /// `CLARITY_WIDE_RADIUS`, of up to about three quarters of a stop, raised; lowered against the edge-preserving band
+    /// (`CLARITY_RADIUS`). Before, the edge-preserving band both ways.
     pub clarity: f64,
     /// Haze, by the dark channel prior (DESIGN.md §7, "Dehaze"): 100 removes what the prior finds, −100 doubles
     /// it. Works without the depth model; the Depth section's Haze is the same air with distance from the model.
@@ -165,20 +174,100 @@ pub struct Presence {
 /// long edge, and gentler than √ε stops, is the band; anything stronger is an edge and kept as it is.
 pub const TEXTURE_RADIUS: f64 = 0.003;
 pub const TEXTURE_EPS: f64 = 0.04;
-/// The clarity band's: out to this share of the long edge, gentler than √ε stops.
+/// The edge-preserving middle band's: out to this share of the long edge, gentler than √ε stops. Clarity's band
+/// before process version 14, and from it Clarity's below zero; the light controls' base at any version
+/// (`local_detail`).
 pub const CLARITY_RADIUS: f64 = 0.025;
 pub const CLARITY_EPS: f64 = 0.25;
+/// Clarity's wide band above zero, from process version 14: further out, and a larger ε, so moderate edges —
+/// a cloud's rim, a clump of leaves against the next — count as detail and are raised with it.
+pub const CLARITY_WIDE_RADIUS: f64 = 0.03;
+pub const CLARITY_WIDE_EPS: f64 = 0.5;
+/// Clarity +100's gain on its band from process version 14: the band's contrast in stops is multiplied by one
+/// more than this.
+pub const CLARITY_GAIN_MAX: f64 = 2.5;
+/// The response curve's slope at 0, as a share of the straight line's: below one, small values stay gentle.
+pub const CLARITY_GAIN_LINEAR: f64 = 0.5;
 
 impl Presence {
-    /// The uniform's `local`: each band's change in contrast (−1…1), 1 when either is non-zero, and Dehaze
-    /// (−1…1).
-    pub fn uniform(p: Option<&Presence>) -> [f32; 4] {
+    /// The uniform's `local` for an edit at `process_version`: x Texture's change in contrast (−1…1); y
+    /// Clarity's gain on its band (`clarity_gain`); z 0 when both are at rest, else 1 for Clarity before
+    /// `CLARITY_VERSION` and 2 from it; w Dehaze (−1…1).
+    pub fn uniform(p: Option<&Presence>, process_version: u32) -> [f32; 4] {
         let Some(p) = p else { return [0.0; 4] };
-        let unit = |v: f64| (v.clamp(-100.0, 100.0) / 100.0) as f32;
+        let unit = |v: f64| v.clamp(-100.0, 100.0) / 100.0;
         let (t, c) = (unit(p.texture), unit(p.clarity));
-        let on = if t != 0.0 || c != 0.0 { 1.0 } else { 0.0 };
-        [t, c, on, unit(p.dehaze)]
+        if t == 0.0 && c == 0.0 {
+            return [0.0, 0.0, 0.0, unit(p.dehaze) as f32];
+        }
+        if process_version < CLARITY_VERSION {
+            return [t as f32, c as f32, 1.0, unit(p.dehaze) as f32];
+        }
+        [
+            t as f32,
+            Self::clarity_gain(c) as f32,
+            2.0,
+            unit(p.dehaze) as f32,
+        ]
     }
+
+    /// Clarity's gain on its band from process version 14, for `c` = Clarity / 100: the band's contrast in stops
+    /// is multiplied by 1 + gain. The response r = c · (λ + (1 − λ)·|c|), λ = `CLARITY_GAIN_LINEAR`, is odd,
+    /// rises with c, and is gentle near 0; above zero it is scaled to `CLARITY_GAIN_MAX` on the wide band, below
+    /// it reaches −1 at −100, which takes the edge-preserving band away.
+    pub fn clarity_gain(c: f64) -> f64 {
+        let c = c.clamp(-1.0, 1.0);
+        let r = c * (CLARITY_GAIN_LINEAR + (1.0 - CLARITY_GAIN_LINEAR) * c.abs());
+        if c > 0.0 { CLARITY_GAIN_MAX * r } else { r }
+    }
+}
+
+/// The furthest local contrast moves a pixel, in stops, approached smoothly (`develop/local.wgsl`'s `LOCAL_LIMIT`).
+pub const LOCAL_LIMIT: f64 = 1.5;
+/// Clarity's midtone weight from process version 14 (`develop/local.wgsl`, which this mirrors): it fades in over
+/// this many stops above black, and out over `CLARITY_HIGHLIGHT_RAMP` below white.
+pub const CLARITY_SHADOW_RAMP: f64 = 2.5;
+pub const CLARITY_HIGHLIGHT_RAMP: f64 = 1.5;
+/// A developed file's black and white for that weight, in stops from grey: its white is 1 in linear light.
+pub const CLARITY_DEVELOPED_RANGE: [f64; 2] = [-6.0, 2.47];
+
+/// Texture and Clarity's change to one pixel, in stops, as `local_contrast` in `develop/local.wgsl` makes it (the
+/// shader's mirror, for tests and for the phone's develop): `l` the source's log₂ luminance (Rec.2020 weights,
+/// floored at 2⁻¹²), `exposed` the same of the pixel as develop has it when Clarity acts (after white balance,
+/// exposure and the camera matrix), `coef` the map's first layer at the pixel (the texture band's a and b, then the
+/// edge-preserving band's), `wide` its second (the wide band's a and b), `local` the uniform's
+/// (`Presence::uniform`) and `range` black and white in stops from grey (a RAW's `DevelopParams::tone` x and y; a
+/// developed file's `CLARITY_DEVELOPED_RANGE`). The pixel is multiplied by 2 to the result.
+pub fn local_contrast_stops(
+    l: f64,
+    exposed: f64,
+    coef: [f64; 4],
+    wide: [f64; 2],
+    local: [f32; 4],
+    range: [f64; 2],
+) -> f64 {
+    let (t, c) = (local[0] as f64, local[1] as f64);
+    let fine = coef[0] * l + coef[1];
+    let mid = coef[2] * l + coef[3];
+    let delta = if local[2] > 1.5 {
+        let wide_base = wide[0] * l + wide[1];
+        let band = if c > 0.0 {
+            fine - wide_base
+        } else {
+            fine - mid
+        };
+        let level = exposed - 0.18f64.log2() - (l - wide_base);
+        let smooth = |a: f64, b: f64, x: f64| {
+            let u = ((x - a) / (b - a)).clamp(0.0, 1.0);
+            u * u * (3.0 - 2.0 * u)
+        };
+        let weight = smooth(range[0], range[0] + CLARITY_SHADOW_RAMP, level)
+            * (1.0 - smooth(range[1] - CLARITY_HIGHLIGHT_RAMP, range[1], level));
+        t * (l - fine) + c * weight * band
+    } else {
+        t * (l - fine) + c * (fine - mid)
+    };
+    LOCAL_LIMIT * (delta / LOCAL_LIMIT).tanh()
 }
 
 /// One grading wheel: a colour to push toward and how far, and a lightness change.
@@ -1604,8 +1693,9 @@ pub struct DevelopParams {
     pub grade: [[f32; 4]; 4],
     /// Colour grading: x 1 on, y the shadows/highlights crossover in OKLab lightness, z the overlap exponent.
     pub grade_split: [f32; 4],
-    /// Texture and Clarity (`Presence::uniform`): the fine and middle bands' change in contrast, −1…1; z 1 when
-    /// either is on or the light controls keep detail, so develop reads the local-contrast map; w Dehaze, −1…1 (0: no haze map is read).
+    /// Texture and Clarity (`Presence::uniform`): Texture's change in contrast, −1…1, and Clarity's gain on its
+    /// band; z 0 when develop reads no local-contrast map, 1 when it does with Clarity as before process version 14
+    /// (or the light controls keep detail), 2 with Clarity as from 14; w Dehaze, −1…1 (0: no haze map is read).
     pub local: [f32; 4],
     /// The light controls (`light_uniform`): Highlights' and Shadows' slope changes, Contrast as a slope less
     /// one, and in w how much of a pixel's fine contrast they leave alone, 0…1 (0: each pixel on its own
@@ -1967,6 +2057,153 @@ mod tests {
             .parse()
             .unwrap();
         assert_eq!(value, DEFAULT_WHITE_EV);
+    }
+
+    /// Clarity from process version 14: 0 is the identity, the response is odd and rises with the slider, gentle near
+    /// 0 and `CLARITY_GAIN_MAX` at +100, −1 at −100; an edit from before keeps its uniform exactly as it was.
+    #[test]
+    fn clarity_is_calibrated_from_version_14_and_kept_before() {
+        assert_eq!(Presence::clarity_gain(0.0), 0.0);
+        let at = |v: f64, version: u32| {
+            Presence::uniform(
+                Some(&Presence {
+                    clarity: v,
+                    ..Default::default()
+                }),
+                version,
+            )
+        };
+        assert_eq!(at(0.0, PROCESS_VERSION), [0.0; 4]);
+        // The response curve, before its two scales, is odd.
+        let r = |c: f64| {
+            let g = Presence::clarity_gain(c);
+            if c > 0.0 { g / CLARITY_GAIN_MAX } else { g }
+        };
+        let mut last = f64::NEG_INFINITY;
+        for i in -100..=100 {
+            let c = i as f64 / 100.0;
+            assert!((r(-c) + r(c)).abs() < 1e-12, "odd at {c}");
+            let g = Presence::clarity_gain(c);
+            assert!(g > last || i == -100, "rises at {c}");
+            last = g;
+            let u = at(i as f64, PROCESS_VERSION);
+            assert_eq!(u[1], g as f32);
+            assert_eq!(u[2], if i == 0 { 0.0 } else { 2.0 });
+        }
+        assert_eq!(Presence::clarity_gain(1.0), CLARITY_GAIN_MAX);
+        assert_eq!(Presence::clarity_gain(-1.0), -1.0);
+        // Past the slider's ends, the ends.
+        assert_eq!(at(250.0, PROCESS_VERSION), at(100.0, PROCESS_VERSION));
+        // Gentle near 0: +10 well under the straight line through +100's gain.
+        assert!(Presence::clarity_gain(0.1) < 0.6 * 0.1 * CLARITY_GAIN_MAX);
+        // Before version 14, exactly the old uniform: Clarity / 100 on the edge-preserving band, z 1.
+        for version in [CLARITY_VERSION - 1, CAMERA_POINTS_VERSION, unversioned()] {
+            for v in [-100.0, -37.5, 0.0, 12.0, 80.0, 100.0, 140.0] {
+                let p = Presence {
+                    texture: 20.0,
+                    clarity: v,
+                    dehaze: -10.0,
+                };
+                let c = v.clamp(-100.0, 100.0) / 100.0;
+                assert_eq!(
+                    Presence::uniform(Some(&p), version),
+                    [0.2, c as f32, 1.0, -0.1]
+                );
+            }
+        }
+        // A new edit is at the new calibration; one saved before reads its own version back.
+        assert!(EditParams::default().process_version >= CLARITY_VERSION);
+        let mut json = serde_json::to_value(EditParams::default()).unwrap();
+        json["processVersion"] = (CLARITY_VERSION - 1).into();
+        let old: EditParams = serde_json::from_value(json).unwrap();
+        assert_eq!(old.process_version, CLARITY_VERSION - 1);
+    }
+
+    /// The phone's test vector (docs/PEER.md, S-28): one map texel's coefficients, a RAW's black and white at the
+    /// cameras' points, the pixel exposed 1.5× its source, and the change in stops at five settings — Texture 0
+    /// and Clarity +30, +100 and −50 at version 14, Clarity +60 at 13, and Texture +20 with Clarity +30 at 14.
+    #[test]
+    fn local_contrast_matches_the_phones_test_vector() {
+        let (coef, wide, range) = ([0.95, -0.1, 0.85, -0.4], [0.75, -0.8], [-5.8, 4.65]);
+        let settings = [
+            (0.0, 30.0, 14),
+            (0.0, 100.0, 14),
+            (0.0, -50.0, 14),
+            (0.0, 60.0, 13),
+            (20.0, 30.0, 14),
+        ];
+        let table: [(f64, [f64; 5]); 7] = [
+            (
+                -10.0,
+                [-0.080781, -0.404411, 0.033486, -0.409358, -0.160245],
+            ),
+            (-7.0, [-0.335482, -1.234801, 0.149502, -0.237973, -0.382612]),
+            (-4.0, [-0.048733, -0.247711, 0.037492, -0.059968, -0.068702]),
+            (-2.5, [0.097363, 0.482269, -0.018749, 0.029996, 0.092383]),
+            (0.0, [0.335482, 1.234801, -0.11229, 0.179141, 0.354424]),
+            (2.0, [0.33705, 1.237517, -0.119641, 0.296063, 0.374795]),
+            (3.5, [0.0, 0.0, 0.0, 0.381443, 0.054975]),
+        ];
+        for (l, want) in table {
+            for ((texture, clarity, version), want) in settings.iter().zip(want) {
+                let local = Presence::uniform(
+                    Some(&Presence {
+                        texture: *texture,
+                        clarity: *clarity,
+                        dehaze: 0.0,
+                    }),
+                    *version,
+                );
+                let got = local_contrast_stops(l, l + 1.5f64.log2(), coef, wide, local, range);
+                assert!(
+                    (got - want).abs() < 2e-6,
+                    "ℓ {l}, Texture {texture}, Clarity {clarity}, version {version}: {got} against {want}"
+                );
+            }
+        }
+    }
+
+    /// `local_contrast_stops` mirrors `develop/local.wgsl` with the shader's own constants.
+    #[test]
+    fn the_shaders_local_constants_are_these() {
+        let wgsl = include_str!("../../../shaders/develop/local.wgsl");
+        let value = |name: &str| -> &str {
+            let prefix = format!("const {name} = ");
+            let line = wgsl
+                .lines()
+                .find(|l| l.starts_with(&prefix))
+                .unwrap_or_else(|| panic!("{name} in local.wgsl"));
+            line[prefix.len()..].trim_end_matches(';')
+        };
+        let number = |name: &str| value(name).parse::<f64>().unwrap();
+        assert_eq!(number("LOCAL_LIMIT"), LOCAL_LIMIT);
+        assert_eq!(number("CLARITY_SHADOW_RAMP"), CLARITY_SHADOW_RAMP);
+        assert_eq!(number("CLARITY_HIGHLIGHT_RAMP"), CLARITY_HIGHLIGHT_RAMP);
+        let [lo, hi] = CLARITY_DEVELOPED_RANGE;
+        assert_eq!(
+            value("CLARITY_DEVELOPED_RANGE"),
+            format!("vec2f({lo:.1}, {hi})")
+        );
+    }
+
+    /// The browser builds the local-contrast map with the same bands (`web/src/lib/gpu/local.ts`).
+    #[test]
+    fn the_browsers_bands_are_these() {
+        let ts = include_str!("../../../web/src/lib/gpu/local.ts");
+        let value = |name: &str| -> f64 {
+            let prefix = format!("const {name} = ");
+            let line = ts
+                .lines()
+                .find(|l| l.starts_with(&prefix))
+                .unwrap_or_else(|| panic!("{name} in local.ts"));
+            line[prefix.len()..].trim_end_matches(';').parse().unwrap()
+        };
+        assert_eq!(value("TEXTURE_RADIUS"), TEXTURE_RADIUS);
+        assert_eq!(value("TEXTURE_EPS"), TEXTURE_EPS);
+        assert_eq!(value("CLARITY_RADIUS"), CLARITY_RADIUS);
+        assert_eq!(value("CLARITY_EPS"), CLARITY_EPS);
+        assert_eq!(value("CLARITY_WIDE_RADIUS"), CLARITY_WIDE_RADIUS);
+        assert_eq!(value("CLARITY_WIDE_EPS"), CLARITY_WIDE_EPS);
     }
 
     /// A file's own tone map (Apple's ProRAW): on for a new edit, off for one saved before process version 13, as
