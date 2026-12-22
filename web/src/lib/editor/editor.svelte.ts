@@ -1411,6 +1411,15 @@ export function createEditor(editKey: string, url: () => URL) {
 		return ((await r.json()) as { rgb: [number, number, number] | null }).rgb;
 	}
 
+	/**
+	 * The soft proof, when it is on, for the server to apply after develop as WebGPU's develop does (module `proof`):
+	 * the options, which the server composes into the proof's table.
+	 */
+	function proofAsked(): { proof?: object } {
+		const o = proofView.options;
+		return hasModule(capabilities, 'proof') && proofView.on && o?.id ? { proof: $state.snapshot(o) } : {};
+	}
+
 	/** The proxy as decoded, box-averaged to at most `edge` a side: `DevelopPass.sourcePixels`, or the server's. */
 	async function sourcePixels(edge: number): Promise<[number, number, number][]> {
 		if (!fallback) return develop.sourcePixels(edge);
@@ -1432,7 +1441,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		const r = await api(`/api/assets/${key}/sample`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ edit: $state.snapshot(side === 'before' ? compareEdit() : edit!), colorSpace: display, longEdge: editingEdge(), at: probePoint ?? [-1, -1], radius: PROBE_RADIUS, from: 'developed' })
+			body: JSON.stringify({ edit: $state.snapshot(side === 'before' ? compareEdit() : edit!), colorSpace: display, longEdge: editingEdge(), at: probePoint ?? [-1, -1], radius: PROBE_RADIUS, from: 'developed', ...proofAsked() })
 		}).catch(() => null);
 		const found = r?.ok ? ((await r.json()) as { rgb: [number, number, number] | null; max: number; clipping?: Clipping }) : null;
 		if (mine !== probeSeq[side] || !found) return;
@@ -1687,7 +1696,7 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	// Without WebGPU, an overlay switched on or off is a new preview from the server.
 	$effect(() => {
-		void [clipHigh, clipLow, peaking, clean, maskSelected, maskShown, brush.mode];
+		void [clipHigh, clipLow, peaking, clean, maskSelected, maskShown, brush.mode, proofView.on, proofView.options];
 		if (fallback) untrack(() => renderPreview());
 	});
 	// And peaking with the model masks rates the eyes (`applyPeaking`), once the faces are known.
@@ -1732,7 +1741,8 @@ export function createEditor(editKey: string, url: () => URL) {
 				// Painted in by the server, as the view pass would draw them; none while cropping. The mask shown is the
 				// edit's layer, on the edit's side only.
 				overlays: cropping || clean ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0) | (peaking && peakSubject && maskSet?.names.includes('subject') ? PEAK_SUBJECT : 0) | (mask !== undefined ? SHOW_MASK : 0),
-				...(mask !== undefined ? { mask } : {})
+				...(mask !== undefined ? { mask } : {}),
+				...proofAsked()
 			},
 			out: [shown[0] * k, shown[1] * k] as [number, number]
 		};

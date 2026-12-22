@@ -255,9 +255,10 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   every section, saves, opens versions, and prints the saved edit. Run it before and after a refactor of the editor
   and compare the output: the same edit means the same behaviour. Run it from `web/`, with
   `TONALITY_DEV_EXTRA="--network host" ./dev/run …`, against `./dev/serve`.
-- **The editor without WebGPU**, `web/scripts/fallback-editor-smoke.mjs <url> <photo path>`: zoom, pan, the sharper
-  render of the part on screen, a slider's change shown while it moves with one render at a time, before and after,
-  the histogram. In Firefox where Playwright has it (the dev image ships only Chromium; Firefox needs its browser
+- **The editor without WebGPU**, `web/scripts/fallback-editor-smoke.mjs <url> <photo path> [profile.icc]`: zoom, pan
+  (the wheel and the keys), the sharper render of the part on screen, a slider's change shown while it moves with one
+  render at a time, before and after, the histogram, a mask shown, peaking on the subject and the eyes (a synthetic
+  face), and with a printer profile the soft proof. In Firefox where Playwright has it (the dev image ships only Chromium; Firefox needs its browser
   and GTK installed), else Chromium with WebGPU switched off; it prints which.
 - **The tools that read the photo, with WebGPU and without**, `web/scripts/fallback-tools-smoke.mjs <url> <photo path>
   [tool]`: each tool used at the same place in Chromium with WebGPU and then without, from the original each time,

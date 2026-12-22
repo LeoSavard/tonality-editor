@@ -4,13 +4,17 @@
 // move its picture at once and bring a sharper render of the part on screen; a slider's change shows while it is
 // being made, with one render at a time and the last one the edit as it ended; before and after, and the histogram.
 //
-//   node scripts/fallback-editor-smoke.mjs <base-url> <photo path on the server>
+//   node scripts/fallback-editor-smoke.mjs <base-url> <photo path on the server> [printer profile .icc]
+//
+// With a printer profile (module `proof`), the soft proof too: uploaded, on, its warning, off; deleted at the end.
 //
 // In Firefox where Playwright has it here, else Chromium with WebGPU switched off; it says which. Run from web/ inside
 // the dev container with --network host, against `./dev/serve`. The photo's edit is reset to the original first.
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { chromium, firefox } from 'playwright';
 
-const [base, photo] = process.argv.slice(2);
+const [base, photo, icc] = process.argv.slice(2);
 if (!base || !photo) throw new Error('usage: fallback-editor-smoke.mjs <base-url> <photo path>');
 
 /** Firefox if it starts here (the dev image ships only Chromium), else Chromium with no WebGPU. */
@@ -35,6 +39,7 @@ try {
 	const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
 	const errors = [];
 	page.on('pageerror', (e) => errors.push(e.message));
+	await page.addInitScript(() => localStorage.removeItem('tonality.proof'));
 	/** Every preview asked of the server, with what it asked. */
 	const asked = [];
 	page.on('request', (r) => {
@@ -60,12 +65,11 @@ try {
 		await page.waitForFunction(() => document.querySelector('img[src^="blob:"]:not([data-tile])')?.complete, null, { timeout: 30000 });
 		await page.waitForTimeout(1500);
 	};
-	/** How many pixels of a 192 px copy of the shown picture are focus peaking's colour (`overlays::PEAK_COLOUR`). */
+	/** How many pixels of the shown picture are focus peaking's colour (`overlays::PEAK_COLOUR`). */
 	const peakCount = () =>
 		picture.evaluate((img) => {
 			const c = document.createElement('canvas');
-			const k = 192 / Math.max(img.naturalWidth, img.naturalHeight);
-			[c.width, c.height] = [Math.round(img.naturalWidth * k), Math.round(img.naturalHeight * k)];
+			[c.width, c.height] = [img.naturalWidth, img.naturalHeight];
 			const g = c.getContext('2d');
 			g.drawImage(img, 0, 0, c.width, c.height);
 			const d = g.getImageData(0, 0, c.width, c.height).data;
@@ -189,6 +193,12 @@ try {
 	await page.waitForFunction((s) => document.querySelector('img[src^="blob:"]:not([data-tile])')?.getAttribute('src') === s, edited, { timeout: 5000 });
 	check(asked.length === n, 'and back to the edit at once, from the render kept');
 
+	// Exposure back to 0: what follows wants the photo's own light (peaking finds nothing in a blown-out picture).
+	const exposureLabel = page.locator('#exposure-label').first();
+	await exposureLabel.locator('xpath=following-sibling::button').click();
+	await exposureLabel.locator('xpath=following-sibling::input').fill('0');
+	await exposureLabel.locator('xpath=following-sibling::input').press('Enter');
+
 	// ---------- a mask shown over the photo: the server paints it in (`SHOW_MASK`), as the view pass would
 	const summary = page.locator('summary').filter({ hasText: /^Masks$/ }).last();
 	await summary.evaluate((s) => {
@@ -237,13 +247,40 @@ try {
 		await settle();
 		check((asked.at(-1).overlays & 36) === 36, `Subject asks the server to peak on the subject alone (overlays ${asked.at(-1).overlays})`);
 		const peakSubject = await peakCount();
-		check(peakSubject <= peakOnly, `and it peaks on no more than peaking everywhere (${peakSubject} against ${peakOnly} marked pixels in a 192 px copy)`);
+		check(peakSubject <= peakOnly, `and it peaks on no more than peaking everywhere (${peakSubject} against ${peakOnly} marked pixels)`);
 		await subjectChip.first().click();
 		await page.getByRole('button', { name: 'Focus peaking', exact: true }).first().click();
 		await page.unroute((u) => u.pathname.endsWith('/masks'));
 		await page.getByRole('button', { name: /^Remove Subject/ }).first().click();
 		await settle();
 	} else console.log('--  no model masks on this server: peaking on the subject and the eyes are not checked');
+
+	// ---------- the soft proof: the server applies the proof's table after develop, as WebGPU's develop does
+	if (icc && caps.modules?.includes('proof')) {
+		await settle();
+		const plain = await pictureStats();
+		const plainSrc = (await place()).src;
+		await page.getByRole('button', { name: 'Soft proof', exact: true }).first().click();
+		await page.locator('input[type=file][accept=".icc,.icm"]').first().setInputFiles({ name: basename(icc), mimeType: 'application/vnd.iccprofile', buffer: readFileSync(icc) });
+		await page.getByRole('radio', { name: 'Perceptual' }).waitFor({ timeout: 20000 });
+		await settle();
+		const proof = asked.at(-1).proof;
+		check(proof?.id?.length === 16 && proof.warn === true, `proof on: the render asks for it (${JSON.stringify(proof)})`);
+		const warned = await pictureStats();
+		await page.getByRole('button', { name: 'Gamut warning' }).click();
+		await settle();
+		check(asked.at(-1).proof?.warn === false, 'the warning off: asked without it');
+		const proofed = await pictureStats();
+		const chroma = (p) => p.top.sat + p.bottom.sat;
+		check(chroma(proofed) < chroma(plain), `the proofed picture is duller (${JSON.stringify(plain)} → ${JSON.stringify(proofed)})`);
+		check(JSON.stringify(warned) !== JSON.stringify(proofed), `and the warning showed on it (${JSON.stringify(warned)})`);
+		await page.getByRole('button', { name: 'Soft proof', exact: true }).first().click();
+		await settle();
+		const back = await place();
+		check(back.src === plainSrc, 'proof off: the picture as it was, from the render kept');
+		const id = (await (await page.request.get(`${base}/api/proofs`)).json()).find((p) => p.name === basename(icc).replace(/\.ic[cm]$/, ''))?.id;
+		if (id) await page.request.delete(`${base}/api/proofs/${id}`);
+	} else console.log('--  no printer profile given, or no module proof: the soft proof is not checked');
 
 	check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 	console.log(`${steps.length} checks passed in ${name}`);

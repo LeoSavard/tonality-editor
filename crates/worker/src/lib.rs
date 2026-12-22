@@ -790,6 +790,56 @@ pub struct PreviewRequest {
     /// The layer of `edit.masks` whose mask `overlays::SHOW_MASK` shows over the picture.
     #[serde(default)]
     pub mask: Option<usize>,
+    /// A soft proof over the picture, as the browser's develop applies it after the look.
+    #[serde(default)]
+    pub proof: Option<ProofTable>,
+}
+
+/// A soft proof (module `proof`) as the api composes it for an editor without WebGPU (`proof::for_worker`): the table
+/// over the display's encoded colour, `size` on a side, RGBA floats little-endian in base64, alpha the gamut warning;
+/// and whether the warning is shown.
+#[derive(Deserialize)]
+pub struct ProofTable {
+    pub size: u32,
+    pub table: String,
+    #[serde(default)]
+    pub warn: bool,
+}
+
+impl ProofTable {
+    /// The proof over `developed`, as the browser's develop applies it after the look (`lut::proof_uniform`).
+    fn apply(
+        &self,
+        kit: &export::Kit,
+        developed: &wgpu::Texture,
+        display: tonality_color::DisplaySpace,
+    ) -> Result<wgpu::Texture> {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(&self.table)?;
+        let table: Vec<f32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        let n = self.size as usize;
+        anyhow::ensure!(n >= 2 && table.len() == n * n * n * 4, "not a proof table");
+        let header = tonality_color::lut::CubeHeader {
+            size: self.size,
+            domain_min: [0.0; 3],
+            domain_max: [1.0; 3],
+        };
+        let uniform = tonality_color::lut::proof_uniform(display, &header, self.warn);
+        Ok(kit.develop.apply_look(
+            &kit.gpu,
+            developed,
+            &tonality_engine::develop::Look {
+                uniform: &uniform,
+                size: self.size,
+                table: &table,
+            },
+        ))
+    }
 }
 
 /// A mask texture (one of `Rendering::mask_textures`, `r8unorm` or RGBA16F) read back, its value in the first channel.
@@ -820,6 +870,7 @@ fn develop_proxy(
     (width, height, bytes): (u32, u32, &[u8]),
     masks: &[Option<tonality_engine::RgbaF32>],
     depth: Option<&depth::DepthMap>,
+    proof: Option<&ProofTable>,
 ) -> Result<(wgpu::Texture, Vec<Option<wgpu::Texture>>)> {
     let source = tonality_engine::upload_rgba16(
         &kit.gpu,
@@ -848,6 +899,11 @@ fn develop_proxy(
             slide.as_ref(),
         ),
     )?;
+    // The soft proof last, as the browser's develop applies it after the look.
+    let developed = match proof {
+        Some(p) => p.apply(kit, &developed, color_space)?,
+        None => developed,
+    };
     Ok((developed, mask_textures))
 }
 
@@ -872,6 +928,7 @@ fn preview_jpeg(
         (width, height, &bytes),
         masks,
         depth,
+        req.proof.as_ref(),
     )?;
     let developed = rendering
         .warp(kit, &req.edit, &developed, 0)
@@ -1035,6 +1092,9 @@ pub struct SampleRequest {
     /// the proxy is averaged down to.
     pub radius: u32,
     pub from: sample::From,
+    /// A soft proof, for Measure's probe of the picture as shown.
+    #[serde(default)]
+    pub proof: Option<ProofTable>,
 }
 
 /// `POST /v1/sample`: the mean colour of a small square of the photo, as an eyedropper or the Measure probe of the
@@ -1088,6 +1148,7 @@ async fn sample_handler(State(w): State<Arc<Worker>>, Json(req): Json<SampleRequ
             (width, height, &bytes),
             &masks,
             depth.as_ref(),
+            req.proof.as_ref(),
         )?;
         let img = tonality_engine::read_rgba16(&kit.gpu, &developed)?;
         // A point outside the picture reads nothing, as the browser's probe; the clipping is counted all the same.

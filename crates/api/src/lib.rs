@@ -1306,6 +1306,26 @@ struct PreviewBody {
     /// The layer whose mask the overlay `SHOW_MASK` shows over the picture.
     #[serde(default)]
     mask: Option<usize>,
+    /// A soft proof over the picture (module `proof`): the browser's `ProofOptions`.
+    #[serde(default)]
+    proof: Option<serde_json::Value>,
+}
+
+/// The soft proof an editor without WebGPU asked for, as the worker applies it (`proof::for_worker`); `null` without
+/// the module, or without a proof.
+async fn proof_for_worker(
+    app: &App,
+    asked: Option<&serde_json::Value>,
+    display: tonality_color::DisplaySpace,
+) -> serde_json::Value {
+    #[cfg(feature = "proof")]
+    if let Some(asked) = asked {
+        return proof::for_worker(app, asked, display)
+            .await
+            .unwrap_or(serde_json::Value::Null);
+    }
+    let _ = (app, asked, display);
+    serde_json::Value::Null
 }
 
 /// `POST /api/assets/{key}/preview` — the whole photo developed on the server, as JPEG, for browsers that
@@ -1318,7 +1338,7 @@ async fn preview(
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let req = serde_json::json!({ "key": key, "path": rec.path, "edit": body.edit, "colorSpace": body.color_space, "longEdge": body.long_edge, "overlays": body.overlays, "region": body.region, "mask": body.mask });
+    let req = serde_json::json!({ "key": key, "path": rec.path, "edit": body.edit, "colorSpace": body.color_space, "longEdge": body.long_edge, "overlays": body.overlays, "region": body.region, "mask": body.mask, "proof": proof_for_worker(&app, body.proof.as_ref(), body.color_space).await });
     relay(
         app.http
             .post(app.worker("/v1/preview"))
@@ -1345,6 +1365,12 @@ async fn sample(
     };
     fields.insert("key".into(), key.into());
     fields.insert("path".into(), serde_json::json!(rec.path));
+    let display = fields
+        .get("colorSpace")
+        .and_then(|d| serde_json::from_value(d.clone()).ok())
+        .unwrap_or_default();
+    let proof = proof_for_worker(&app, fields.get("proof"), display).await;
+    fields.insert("proof".into(), proof);
     relay(
         app.http
             .post(app.worker("/v1/sample"))
