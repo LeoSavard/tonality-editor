@@ -184,8 +184,126 @@ impl RetouchPass {
     }
 }
 
+/// The proxy's log luminance (log2 of the channels' mean, at least 2⁻¹⁶·⁶), box-averaged by the whole number of
+/// pixels that brings its long side to at most `edge`, the remainder left out: where a heal or clone looks for its
+/// source (`choose_source`). The browser's `DevelopPass.proxyLuminance`, step for step — the sums kept in f32 as its
+/// `Float32Array` keeps them — so both choose the same source. `px` gives the proxy's RGBA at a pixel.
+pub fn source_luminance(
+    width: u32,
+    height: u32,
+    edge: u32,
+    px: impl Fn(u32, u32) -> [f32; 4],
+) -> (Vec<f32>, [usize; 2]) {
+    let k = width.max(height).div_ceil(edge.max(1)).max(1) as usize;
+    let (w, h) = (width as usize / k, height as usize / k);
+    let mut lum = vec![0f32; w * h];
+    for y in 0..h * k {
+        for x in 0..w * k {
+            let p = px(x as u32, y as u32);
+            let i = (y / k) * w + x / k;
+            lum[i] = (lum[i] as f64 + (p[0] as f64 + p[1] as f64 + p[2] as f64)) as f32;
+        }
+    }
+    let n = (3 * k * k) as f64;
+    for v in &mut lum {
+        *v = (*v as f64 / n).max(1e-5).log2() as f32;
+    }
+    (lum, [w, h])
+}
+
+/// Where a heal or clone at `p` (0…1 of the picture) with radius `r` (a share of the long edge) takes its patch from:
+/// of the places 2.2, 2.8 and 3.6 radii away in 24 directions, inside the picture, the one whose surroundings — three
+/// rings of 24 samples of `lum` (`source_luminance`, `size` its width and height) — are most like the target's, so
+/// the edge the patch blends into is the same kind of surface. The browser's `chooseSource`
+/// (`web/src/lib/editor/retouch.ts`) in the same order of operations, so with WebGPU and without the same source is
+/// chosen; `editor.test.mjs` and the test below hold both to the same answers.
+pub fn choose_source(lum: &[f32], size: [usize; 2], p: [f64; 2], r: f64) -> [f64; 2] {
+    use std::f64::consts::PI;
+    let (w, h) = (size[0] as f64, size[1] as f64);
+    let long = w.max(h);
+    // JavaScript's Math.round: halves go up.
+    let round = |v: f64| (v + 0.5).floor();
+    let at = |x: f64, y: f64| {
+        let yi = round(y).max(0.0).min(h - 1.0) as usize;
+        let xi = round(x).max(0.0).min(w - 1.0) as usize;
+        lum[yi * size[0] + xi] as f64
+    };
+    let rings = |cx: f64, cy: f64| {
+        let mut v = Vec::with_capacity(72);
+        for k in [1.2, 1.45, 1.7] {
+            for a in 0..24 {
+                let t = (a as f64 / 24.0) * 2.0 * PI;
+                v.push(at(cx + t.cos() * k * r * long, cy + t.sin() * k * r * long));
+            }
+        }
+        v
+    };
+    let (tx, ty) = (p[0] * w, p[1] * h);
+    let target = rings(tx, ty);
+    let mut best = [p[0] + 2.5 * r * (long / w), p[1]];
+    let mut best_score = f64::INFINITY;
+    for d in [2.2, 2.8, 3.6] {
+        for a in 0..24 {
+            let t = (a as f64 / 24.0) * 2.0 * PI;
+            let (cx, cy) = (tx + t.cos() * d * r * long, ty + t.sin() * d * r * long);
+            let reach = 1.8 * r * long;
+            if cx < reach || cy < reach || cx > w - reach || cy > h - reach {
+                continue;
+            }
+            let c = rings(cx, cy);
+            let score = c
+                .iter()
+                .zip(&target)
+                .fold(0.0, |s, (v, t)| s + (v - t).abs())
+                / c.len() as f64;
+            if score < best_score {
+                best_score = score;
+                best = [cx / w, cy / h];
+            }
+        }
+    }
+    best
+}
+
 #[cfg(test)]
 mod tests {
+    /// A synthetic luminance (whole steps of a tenth, so f32 holds it exactly in both languages) and the sources the
+    /// browser's `chooseSource` picks on it, from `editor.test.mjs`: the port must pick the very same, bit for bit.
+    #[test]
+    fn the_source_chosen_is_the_browsers() {
+        let (w, h) = (96usize, 64usize);
+        let lum: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                ((x * x * 31 + y * 17 + x * y * 7) % 101) as f32 / 10.0
+            })
+            .collect();
+        let cases = [
+            ([0.5, 0.5], 0.03, [0.5, 0.33799999999999997]),
+            ([0.25, 0.6], 0.05, [0.22152990503872272, 0.7593777613376963]),
+            ([0.8, 0.3], 0.02, [0.8695466594928131, 0.27204754312892776]),
+            ([0.1, 0.1], 0.04, [0.10000000000000002, 0.31600000000000006]),
+        ];
+        for (p, r, want) in cases {
+            assert_eq!(
+                choose_source(&lum, [w, h], p, r),
+                want,
+                "at {p:?}, radius {r}"
+            );
+        }
+    }
+
+    /// The luminance is the log of the mean of whole squares, the rest of the picture left out, and never below 2⁻¹⁶·⁶.
+    #[test]
+    fn the_luminance_averages_whole_squares() {
+        // 5 × 3 to at most 2 a side: one square of 3, the mean of its channels' sums.
+        let (lum, size) = source_luminance(5, 3, 2, |x, y| [x as f32, y as f32, 1.0, 0.0]);
+        assert_eq!(size, [1, 1]);
+        assert_eq!(lum, vec![((9.0 + 9.0 + 9.0) / 27.0f64).log2() as f32]);
+        let (dark, _) = source_luminance(2, 2, 4, |_, _| [0.0; 4]);
+        assert_eq!(dark, vec![(1e-5f64).log2() as f32; 4]);
+    }
+
     use super::*;
     use crate::{RgbaF32, read_rgba16, upload_rgba16};
 

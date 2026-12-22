@@ -17,10 +17,10 @@ import { DenoisePass, type Noise } from '$lib/gpu/denoise';
 import { ColorPacker } from '$lib/color/pack';
 import { api } from '$lib/api';
 import { sentence } from '$lib/errors';
-import type { Reading } from '$lib/measure';
+import type { Clipping, Reading } from '$lib/measure';
 import { saveSettings, settings } from '$lib/settings';
 import { beforeNavigate, goto } from '$app/navigation';
-import { FIT, holds, insideQuad, placeOnCanvas, sharpEdge, visibleRegion, zoomAround, type Region } from './viewport';
+import { FIT, holds, insideQuad, placeOnCanvas, sharpEdge, visibleRegion, zoomAround, zoomStep, type Region } from './viewport';
 import { actionFor } from './keys';
 import { backQuery } from './back';
 import { keepList, keptList, pathIn, placeIn } from './photo-list';
@@ -120,6 +120,8 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * screen, so flipping to the compared version and back leaves both renderings' numbers to read together.
 	 */
 	let measured = $state<{ edit: Reading | null; before: Reading | null }>({ edit: null, before: null });
+	/** Measure is open: without WebGPU, its numbers are asked of the server only then (`measureOnServer`). */
+	let measureOpen = $state(false);
 	/** Where the probe reads, in the picture's own frame (0…1) — so it holds through a crop, a turn and the flip. */
 	let probePoint = $state<[number, number] | null>(null);
 	/** The probe is waiting for a tap on the photo. */
@@ -331,7 +333,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	let maskShown = $state(false);
 	let brush = $state<BrushSettings>({ mode: 'off', size: 50, feather: 50, flow: 100 });
 	/** Painting happens on the photo while a layer is selected and the brush is on. */
-	const painting = $derived(!fallback && !readOnly && !toolsHidden && !cropping && brush.mode !== 'off' && maskSelected !== null && (wide || section === 'masks'));
+	const painting = $derived(!readOnly && !toolsHidden && !cropping && brush.mode !== 'off' && maskSelected !== null && (wide || section === 'masks'));
 	/** The camera's own rendering beside the edit (a RAW's embedded JPEG); false once it turned out to have none. */
 	let showCamera = $state(false);
 	let cameraMissing = $state(false);
@@ -358,6 +360,13 @@ export function createEditor(editKey: string, url: () => URL) {
 	let histogramStale = false;
 	/** The brush outline on screen, CSS pixels. */
 	let brushCursor = $state<{ x: number; y: number; r: number } | null>(null);
+	/**
+	 * Without WebGPU, the stroke being painted as it goes, drawn over the server's picture until the server has
+	 * rendered it: its path in CSS pixels over the canvas, the brush's radius there, and its settings.
+	 */
+	let strokeLine = $state<{ points: { x: number; y: number }[]; r: number; erase: boolean; feather: number; flow: number; saved?: number } | null>(null);
+	/** Strokes ended without WebGPU so far: a render asked for after the `saved`-th has it. */
+	let strokesSaved = 0;
 	/** Geometry frames, by geometry and picture size. */
 	const frames = new Map<string, Frame>();
 	/** The uniforms the corrected proxy was made with: they also move markers set in sensor geometry. */
@@ -517,6 +526,11 @@ export function createEditor(editKey: string, url: () => URL) {
 		else develop.render();
 	}
 
+	/** The selected layer, when its mask is shown over the photo: Show is on, or the brush is. */
+	function shownMask(): MaskAdjustment | undefined {
+		return maskSelected !== null && (maskShown || brush.mode !== 'off') && !before && !clean ? edit?.masks?.[maskSelected] : undefined;
+	}
+
 	function draw() {
 		frame = 0;
 		// The page left before this frame came: its canvas is gone (the photo may still be loading, and ask for more).
@@ -562,7 +576,7 @@ export function createEditor(editKey: string, url: () => URL) {
 			if (probePoint) readProbe(side, probePoint);
 			histogramStale = false;
 		}
-		const showing = maskSelected !== null && (maskShown || brush.mode !== 'off') && !before && !clean ? edit.masks?.[maskSelected] : undefined;
+		const showing = shownMask();
 		const overlay = showing && layerTexture(maskSelected!, showing);
 		view.useOverlay(overlay);
 		const maskFlags = overlay ? SHOW_MASK | (showing.invert ? MASK_INVERTED : 0) : 0;
@@ -573,17 +587,22 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (document.documentElement.dataset.picture !== 'shown') document.documentElement.dataset.picture = 'shown';
 		markerPos = cropping || clean ? null : imageToScreen(afPoint());
 		spotMarks = !cropping && !clean && (section === 'retouch' || retouchTool !== 'off') ? markSpots() : [];
+		placeEyes();
+		// The zoom readout: device pixels per output pixel, which is what the double tap's 100 % means. 0 at fit,
+		// where there is nothing to say and nothing to go back to.
+		zoomPercent = viewport.zoom > 1.001 ? Math.round(imageRect().fit * viewport.zoom * 100) : 0;
+		if (cropping) layoutTick++;
+		placeCamera();
+	}
+
+	/** Each face's eyes, marked sharp or soft where they sit on screen, while peaking. */
+	function placeEyes() {
 		eyeMarks = peaking && !cropping && !clean
 			? eyes.flatMap((e) => {
 					const p = imageToScreen({ x: e.at[0], y: e.at[1] });
 					return p ? [{ ...p, sharp: e.sharp, label: `${e.side === 'right' ? 'Right' : 'Left'} eye of face ${e.face + 1}: ${e.sharp ? 'sharp' : 'soft'} (${Math.round(e.score * 100)} %)` }] : [];
 				})
 			: [];
-		// The zoom readout: device pixels per output pixel, which is what the double tap's 100 % means. 0 at fit,
-		// where there is nothing to say and nothing to go back to.
-		zoomPercent = viewport.zoom > 1.001 ? Math.round(imageRect().fit * viewport.zoom * 100) : 0;
-		if (cropping) layoutTick++;
-		placeCamera();
 	}
 
 	// ---------- the camera's own rendering beside the edit, at the edit's zoom and position
@@ -762,22 +781,20 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	/** A point of the proxy (0…1, before lens correction) → the canvas, in CSS pixels. */
 	function spotToScreen(p: [number, number]) {
-		const proxy = develop?.proxy;
+		const proxy = proxyDims();
 		if (!proxy) return null;
-		return imageToScreen(correctedPoint(lensUniform, proxy.width, proxy.height, { x: p[0], y: p[1] }));
+		return imageToScreen(correctedPoint(lensUniform, proxy[0], proxy[1], { x: p[0], y: p[1] }));
 	}
 
 	/** The spots as the overlay draws them: centre, source and radius on screen. */
 	function markSpots() {
-		const proxy = develop?.proxy;
-		if (!proxy || !develop.output || !edit?.spots?.length) return [];
-		const r = imageRect();
-		const outW = displayFrame()?.frame.size[0] ?? develop.output.width;
-		const scale = r.w / outW / devicePixelRatio;
+		const proxy = proxyDims();
+		if (!proxy || !shownHere() || !edit?.spots?.length) return [];
+		const scale = imageRect().w / outputWidth() / devicePixelRatio;
 		return edit.spots.flatMap((s) => {
 			const at = spotToScreen(s.at);
 			if (!at) return [];
-			return [{ at, from: s.kind === 'redEye' ? null : spotToScreen(s.from), r: s.radius * Math.max(proxy.width, proxy.height) * scale }];
+			return [{ at, from: s.kind === 'redEye' ? null : spotToScreen(s.from), r: s.radius * Math.max(proxy[0], proxy[1]) * scale }];
 		});
 	}
 
@@ -787,6 +804,15 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * like the target's, so the edge it blends into is the same kind of surface.
 	 */
 	async function chooseSource(p: [number, number], r: number): Promise<[number, number]> {
+		// Without WebGPU the server looks, in the same proxy with the same code ported (`retouch::choose_source`).
+		if (fallback) {
+			const resp = await api(`/api/assets/${key}/spot-source`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ edit: $state.snapshot(edit!), longEdge: editingEdge(), at: p, radius: r })
+			});
+			return ((await resp.json()) as { from: [number, number] }).from;
+		}
 		const { lum, size } = await develop.proxyLuminance(512);
 		return findSource(lum, size, p, r);
 	}
@@ -1289,15 +1315,13 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * clipped pixels left out) becomes the neutral the temperature and tint are solved for.
 	 */
 	async function pickWhite(e: PointerEvent) {
-		const proxy = develop?.proxy;
 		const p = screenToSource(px(e));
-		if (!p || !proxy || !packer || !meta || p.some((v) => v < 0 || v > 1)) return;
+		if (!p || !(fallback || develop?.proxy) || !packer || !meta || p.some((v) => v < 0 || v > 1)) return;
 		// What is under the tap: a square about 9 CSS pixels across at any zoom, in proxy pixels (at least 3 × 3
 		// to average noise, at most 33 × 33 so a thin grey line still counts).
-		const outW = displayFrame()?.frame.size[0] ?? develop.output!.width;
-		const perCanvasPx = outW / imageRect().w;
+		const perCanvasPx = outputWidth() / imageRect().w;
 		const radius = Math.min(16, Math.max(1, Math.round(4 * devicePixelRatio * perCanvasPx)));
-		const rgb = await develop.sampleSource(p, radius);
+		const rgb = await sampleSource(p, radius);
 		// Stay armed when the spot is no good: the message asks for another one, so taking the tool away would
 		// make that impossible without reaching for the button again.
 		if (!rgb || rgb.some((v) => v <= 0)) {
@@ -1321,7 +1345,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * and a white balance that makes the inverted picture's mean grey (`startNegative`).
 	 */
 	async function setNegative(on: boolean) {
-		if (!edit || !packer || !develop) return;
+		if (!edit || !packer || !(fallback || develop)) return;
 		if (!on) {
 			update((ed) => {
 				delete ed.negative;
@@ -1330,7 +1354,7 @@ export function createEditor(editKey: string, url: () => URL) {
 			committed();
 			return;
 		}
-		const { negative, mean } = startNegative(await develop.sourcePixels(256));
+		const { negative, mean } = startNegative(await sourcePixels(256));
 		const wb = packer.whiteFromNeutral(cameraColor(), mean);
 		const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
 		update((ed) => {
@@ -1344,8 +1368,8 @@ export function createEditor(editKey: string, url: () => URL) {
 	async function pickBase(e: PointerEvent) {
 		pickingBase = false;
 		const p = screenToSource(px(e));
-		if (!p || !develop || !edit?.negative || p.some((v) => v < 0 || v > 1)) return;
-		const rgb = await develop.sampleSource(p, 4);
+		if (!p || !(fallback || develop) || !edit?.negative || p.some((v) => v < 0 || v > 1)) return;
+		const rgb = await sampleSource(p, 4);
 		if (!rgb || rgb.some((v) => v <= 0)) return;
 		update((ed) => {
 			if (ed.negative) ed.negative.base = rgb;
@@ -1377,6 +1401,71 @@ export function createEditor(editKey: string, url: () => URL) {
 		committed();
 	}
 
+	/**
+	 * The proxy's width of the output shown, in its pixels: the GPU's output, or without WebGPU the proxy WebGPU would
+	 * have on this screen (`previewOut`), so a square read under a tap is as many pixels either way.
+	 */
+	function outputWidth(): number {
+		if (fallback) return previewOut?.[0] ?? 1;
+		return displayFrame()?.frame.size[0] ?? develop.output!.width;
+	}
+
+	/**
+	 * A square of the photo as decoded (camera RGB, before white balance) around `at` (0…1, before lens correction),
+	 * `radius` proxy pixels out, its clipped pixels left out: `DevelopPass.sampleSource`, or without WebGPU the same
+	 * read by the server from the same proxy (`POST …/sample`). Null when every pixel there is clipped.
+	 */
+	async function sampleSource(at: [number, number], radius: number): Promise<[number, number, number] | null> {
+		if (!fallback) return develop.sampleSource(at, radius);
+		const r = await api(`/api/assets/${key}/sample`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ edit: $state.snapshot(before ? compareEdit() : edit!), colorSpace: display, longEdge: editingEdge(), at, radius, from: 'source' })
+		});
+		return ((await r.json()) as { rgb: [number, number, number] | null }).rgb;
+	}
+
+	/**
+	 * The soft proof, when it is on, for the server to apply after develop as WebGPU's develop does (module `proof`):
+	 * the options, which the server composes into the proof's table.
+	 */
+	function proofAsked(): { proof?: object } {
+		const o = proofView.options;
+		return hasModule(capabilities, 'proof') && proofView.on && o?.id ? { proof: $state.snapshot(o) } : {};
+	}
+
+	/** The proxy as decoded, box-averaged to at most `edge` a side: `DevelopPass.sourcePixels`, or the server's. */
+	async function sourcePixels(edge: number): Promise<[number, number, number][]> {
+		if (!fallback) return develop.sourcePixels(edge);
+		const r = await api(`/api/assets/${key}/sample`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ edit: $state.snapshot(edit!), colorSpace: display, longEdge: editingEdge(), at: [0, 0], radius: edge, from: 'blocks' })
+		});
+		return ((await r.json()) as { blocks: [number, number, number][] }).blocks;
+	}
+
+	/**
+	 * Without WebGPU, Measure read by the server from the version on `side` developed as WebGPU would develop it here
+	 * (`POST …/sample`, `developed`): the probe, and how much of the output is at white and at black, counted at
+	 * the same size. While Measure is open, or a probe is set.
+	 */
+	async function measureOnServer(side: 'edit' | 'before') {
+		const mine = ++probeSeq[side];
+		const r = await api(`/api/assets/${key}/sample`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ edit: $state.snapshot(side === 'before' ? compareEdit() : edit!), colorSpace: display, longEdge: editingEdge(), at: probePoint ?? [-1, -1], radius: PROBE_RADIUS, from: 'developed', ...proofAsked() })
+		}).catch(() => null);
+		const found = r?.ok ? ((await r.json()) as { rgb: [number, number, number] | null; max: number; clipping?: Clipping }) : null;
+		if (mine !== probeSeq[side] || !found) return;
+		const kept = measured[side];
+		measured = {
+			...measured,
+			[side]: { label: sideLabel(side), clipping: found.clipping ?? kept?.clipping ?? null, probe: probePoint && found.rgb ? { rgb: found.rgb, max: found.max } : null }
+		};
+	}
+
 	// ---------- measuring
 
 	/** What the readout calls each side of the flip. */
@@ -1387,7 +1476,7 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	/** A canvas pixel → the picture's own frame (0…1), the frame the developed texture is in. */
 	function screenToPicture(point: { x: number; y: number }): [number, number] | null {
-		if (!develop?.output) return null;
+		if (!shownHere()) return null;
 		const r = imageRect();
 		const o: [number, number] = [(point.x - r.x) / r.w, (point.y - r.y) / r.h];
 		if (o.some((v) => v < 0 || v > 1)) return null;
@@ -1410,6 +1499,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	}
 
 	async function readProbe(side: 'edit' | 'before', at: [number, number]) {
+		if (fallback) return measureOnServer(side);
 		const mine = ++probeSeq[side];
 		const probe = await develop.sampleDeveloped(at, PROBE_RADIUS);
 		if (mine !== probeSeq[side]) return;
@@ -1441,20 +1531,40 @@ export function createEditor(editKey: string, url: () => URL) {
 		[before ? measured.before : measured.edit, before ? measured.edit : measured.before].filter((r): r is Reading => !!r)
 	);
 
+	/**
+	 * The proxy's size: the GPU's, or without WebGPU the one WebGPU would have on this screen (`editingEdge`), which a
+	 * stroke's spacing and simplifying are measured in, so a stroke is saved alike either way.
+	 */
+	function proxyDims(): [number, number] | null {
+		const proxy = develop?.proxy;
+		if (proxy) return [proxy.width, proxy.height];
+		const size = fallback ? pictureSize() : null;
+		if (!size) return null;
+		const k = Math.min(1, editingEdge() / Math.max(size[0], size[1]));
+		return [Math.max(1, Math.round(size[0] * k)), Math.max(1, Math.round(size[1] * k))];
+	}
+
 	/** The brush's radius in proxy pixels, and on screen in CSS pixels. */
 	function brushRadius() {
-		const proxy = develop?.proxy;
-		if (!proxy || !develop.output) return { px: 0, css: 0 };
-		const px = brushStroke(brush).radius * Math.max(proxy.width, proxy.height);
+		const proxy = proxyDims();
+		if (!proxy || !shownHere()) return { px: 0, css: 0 };
+		const px = brushStroke(brush).radius * Math.max(proxy[0], proxy[1]);
 		const r = imageRect();
-		const outW = displayFrame()?.frame.size[0] ?? develop.output.width;
-		return { px, css: (px * (r.w / outW)) / devicePixelRatio };
+		return { px, css: (px * (r.w / outputWidth())) / devicePixelRatio };
 	}
 
 	function startStroke(e: PointerEvent) {
 		const i = maskSelected;
 		const m = i !== null ? edit?.masks?.[i] : undefined;
 		const p = screenToSource(px(e));
+		// Without WebGPU the stroke is collected and drawn over the picture as it goes; the server renders it once it ends.
+		if (fallback) {
+			if (i === null || !m || !p) return;
+			const settings = brushStroke(brush);
+			stroke = { pointerId: e.pointerId, layer: i, settings, points: [p], drawn: 0 };
+			strokeLine = { points: [{ x: e.offsetX, y: e.offsetY }], r: brushRadius().css, erase: settings.erase, feather: settings.feather, flow: settings.flow };
+			return;
+		}
 		if (i === null || !m || !p || !edit?.masks || !develop.output) return;
 		// Whatever is waiting to be developed first, so both renders below start from the edit as it is.
 		if (developDirty) draw();
@@ -1481,18 +1591,20 @@ export function createEditor(editKey: string, url: () => URL) {
 	}
 
 	function extendStroke(e: PointerEvent) {
-		const proxy = develop?.proxy;
-		if (!stroke || !proxy) return;
+		const dims = proxyDims();
+		if (!stroke || !dims) return;
+		const proxy = { width: dims[0], height: dims[1] };
 		// Spaced at a fraction of the radius: smooth curves, without a point per pixel moved.
 		const spacing = Math.max(1, 0.15 * stroke.settings.radius * Math.max(proxy.width, proxy.height));
 		let last = stroke.points[stroke.points.length - 1];
 		for (const ev of e.getCoalescedEvents?.() ?? [e]) {
+			strokeLine?.points.push({ x: ev.offsetX, y: ev.offsetY });
 			const p = screenToSource(px(ev));
 			if (!p || Math.hypot((p[0] - last[0]) * proxy.width, (p[1] - last[1]) * proxy.height) < spacing) continue;
 			stroke.points.push(p);
 			last = p;
 		}
-		if (stroke.points.length > stroke.drawn) schedule();
+		if (stroke.points.length > stroke.drawn && !fallback) schedule();
 	}
 
 	/**
@@ -1533,12 +1645,15 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	/** The stroke into the edit, simplified and rounded: a few dozen points, not one per pointer event. */
 	function endStroke() {
-		const proxy = develop?.proxy;
+		const dims = proxyDims();
+		const proxy = dims && { width: dims[0], height: dims[1] };
 		const s = stroke;
 		if (s && s.drawn < s.points.length && preview) drawStroke();
 		stroke = null;
-		painter.end();
-		endPreview();
+		if (!fallback) {
+			painter.end();
+			endPreview();
+		}
 		const m = s && edit?.masks?.[s.layer];
 		if (!s || !m || !proxy) return;
 		const radiusPx = s.settings.radius * Math.max(proxy.width, proxy.height);
@@ -1546,6 +1661,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		const inPx = s.points.map(([x, y]) => [x * proxy.width, y * proxy.height] as [number, number]);
 		const points = simplify(inPx, Math.max(0.5, radiusPx * 0.1)).map(([x, y]) => [round(x / proxy.width), round(y / proxy.height)] as [number, number]);
 		const saved = { erase: s.settings.erase, radius: round(s.settings.radius), feather: round(s.settings.feather), flow: round(s.settings.flow), points };
+		if (strokeLine) strokeLine.saved = ++strokesSaved;
 		setMask(s.layer, { strokes: [...($state.snapshot(m.strokes) ?? []), saved] });
 		committed();
 	}
@@ -1553,6 +1669,11 @@ export function createEditor(editKey: string, url: () => URL) {
 	/** A second finger arrived: that was a pinch, not a stroke. */
 	function cancelStroke() {
 		if (!stroke) return;
+		if (fallback) {
+			stroke = null;
+			strokeLine = null;
+			return;
+		}
 		const entry = layerTextures.get(stroke.layer);
 		painter.cancel();
 		stroke = null;
@@ -1620,9 +1741,17 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	// Without WebGPU, an overlay switched on or off is a new preview from the server.
 	$effect(() => {
-		void [clipHigh, clipLow, peaking, clean];
+		void [clipHigh, clipLow, peaking, clean, maskSelected, maskShown, brush.mode, proofView.on, proofView.options];
 		if (fallback) untrack(() => renderPreview());
 	});
+	// And peaking with the model masks rates the eyes (`applyPeaking`), once the faces are known.
+	$effect(() => {
+		void [peaking, maskSet];
+		if (fallback && peaking && maskSet?.faces?.length) untrack(() => applyPeaking());
+	});
+
+	/** Peaking on the subject alone, painted by the server (`tonality_worker::overlays::PEAK_SUBJECT`). */
+	const PEAK_SUBJECT = 32;
 
 	/**
 	 * The proxy's long edge with WebGPU on this screen, as `start` asks for it: what 100 % is measured against,
@@ -1649,12 +1778,16 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (cropping && !before && size) shownEdit.geometry = cropView(shownEdit.geometry ?? NO_GEOMETRY, size);
 		const shown = displayFrame()?.frame.size ?? size ?? [1, 1];
 		const k = size ? editingEdge() / Math.max(size[0], size[1]) : 1;
+		const mask = !compared && !cropping && shownMask() ? maskSelected! : undefined;
 		return {
 			body: {
 				edit: shownEdit,
 				colorSpace: display,
-				// Painted in by the server, as the view pass would draw them; none while cropping.
-				overlays: cropping || clean ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0)
+				// Painted in by the server, as the view pass would draw them; none while cropping. The mask shown is the
+				// edit's layer, on the edit's side only.
+				overlays: cropping || clean ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0) | (peaking && peakSubject && maskSet?.names.includes('subject') ? PEAK_SUBJECT : 0) | (mask !== undefined ? SHOW_MASK : 0),
+				...(mask !== undefined ? { mask } : {}),
+				...proofAsked()
 			},
 			out: [shown[0] * k, shown[1] * k] as [number, number]
 		};
@@ -1700,12 +1833,21 @@ export function createEditor(editKey: string, url: () => URL) {
 		try {
 			do {
 				previewPending = false;
+				const askedStrokes = strokesSaved;
 				const asked = previewRequest();
 				const made = await fetchRender({ ...asked.body, longEdge: screenEdge() });
-				if (made.histogram) histogram = made.histogram;
+				const side = before ? 'before' : 'edit';
+				if (made.histogram) {
+					histogram = made.histogram;
+					recordClipping(side, made.histogram);
+				}
+				// Measure read again in the version as it now is, as each develop does with WebGPU.
+				if (probePoint || measureOpen) measureOnServer(side);
 				// The split's other side, which a slider moving leaves as it was: from the renders kept, mostly.
 				splitUrl = split && !before ? (await fetchRender({ ...previewRequest(true).body, longEdge: screenEdge() })).url : null;
 				previewUrl = made.url;
+				// The stroke drawn as it went gives way to the server's render of it, once one has it.
+				if (strokeLine?.saved !== undefined && strokeLine.saved <= askedStrokes) strokeLine = null;
 				previewOut = asked.out;
 				previewKey = JSON.stringify(asked.body);
 				schedule();
@@ -1745,6 +1887,8 @@ export function createEditor(editKey: string, url: () => URL) {
 		fallbackPlace = { x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k };
 		zoomPercent = viewport.zoom > 1.001 ? Math.round(r.fit * viewport.zoom * 100) : 0;
 		markerPos = cropping || clean ? null : imageToScreen(afPoint());
+		placeEyes();
+		spotMarks = !cropping && !clean && (section === 'retouch' || retouchTool !== 'off') ? markSpots() : [];
 		layoutTick++;
 		placeCamera();
 		clearTimeout(tileTimer);
@@ -1870,6 +2014,17 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * eyes rated from the photo's own (an eye is sharp or not whatever else is).
 	 */
 	async function applyPeaking() {
+		// Without WebGPU the server weighs the focus mask by the subject's (`PEAK_SUBJECT`); the eyes are rated here
+		// from the focus mask WebGPU would peak with, at the same size.
+		if (fallback) {
+			if (!focusGrey && peaking) {
+				const edge = editingEdge();
+				focusGrey = await decodeFocus(await (await api(`/api/assets/${key}/focus?edge=${edge}${toneMapFor(edit) ? '' : '&camera_tone_map=false'}`)).blob()).catch(() => null);
+			}
+			eyes = focusGrey && maskSet?.faces?.length ? rateEyes(focusGrey, maskSet.faces) : [];
+			renderPreview();
+			return;
+		}
 		if (!focusGrey || !focusMaskBytes) return;
 		eyes = maskSet?.faces?.length ? rateEyes(focusGrey, maskSet.faces) : [];
 		if (peakSubject && maskSet?.names.includes('subject') && maskLibrary) {
@@ -2043,6 +2198,9 @@ export function createEditor(editKey: string, url: () => URL) {
 			clipHigh = prefs.clipHighlights;
 			clipLow = prefs.clipShadows;
 			if (!device) {
+				// The model masks' manifest and values come all the same, for the masks panel, the eyes and tap to focus.
+				maskLibrary = new MaskLibrary(null, key);
+				maskLibraryReady = true;
 				status = 'Rendering on the server…';
 				await renderPreview();
 				status = '';
@@ -2295,23 +2453,23 @@ export function createEditor(editKey: string, url: () => URL) {
 		}
 		const still = Math.hypot(px(e).x - downAt.x, px(e).y - downAt.y) < 8 * devicePixelRatio && now - downAt.t < 300;
 		if (still && pointers.size === 0) {
-			if (retouchTool !== 'off' && !fallback && !readOnly && develop?.output) {
+			if (retouchTool !== 'off' && !readOnly && shownHere()) {
 				addSpot(e);
 				return;
 			}
-			if (pickingWhite && !fallback && develop?.output) {
+			if (pickingWhite && shownHere()) {
 				pickWhite(e);
 				return;
 			}
-			if (pickingFocus && !fallback && develop?.output) {
+			if (pickingFocus && shownHere()) {
 				pickFocus(e);
 				return;
 			}
-			if (pickingBase && !fallback && develop?.output) {
+			if (pickingBase && shownHere()) {
 				pickBase(e);
 				return;
 			}
-			if (probing && !fallback && develop?.output) {
+			if (probing && shownHere()) {
 				pickProbe(e);
 				return;
 			}
@@ -2398,6 +2556,16 @@ export function createEditor(editKey: string, url: () => URL) {
 				schedule();
 				break;
 			}
+			case 'zoom-in':
+			case 'zoom-out':
+				// About the middle of the view, as a pinch there would.
+				if (!shownHere()) break;
+				zoomAt({ x: canvas.width / 2, y: canvas.height / 2 }, zoomStep(viewport.zoom, imageRect().fit, action === 'zoom-in' ? 1 : -1));
+				break;
+			case 'zoom-fit':
+				viewport = { ...FIT };
+				schedule();
+				break;
 		}
 	}
 
@@ -2914,8 +3082,14 @@ export function createEditor(editKey: string, url: () => URL) {
 		get readProbe() { return readProbe; },
 		get pickProbe() { return pickProbe; },
 		get clearProbe() { return clearProbe; },
+		get measureOpen() { return measureOpen; },
+		set measureOpen(v) {
+			measureOpen = v;
+			if (v && fallback) measureOnServer(before ? 'before' : 'edit');
+		},
 		get readings() { return readings; },
 		get brushRadius() { return brushRadius; },
+		get strokeLine() { return strokeLine; },
 		get startStroke() { return startStroke; },
 		get extendStroke() { return extendStroke; },
 		get drawStroke() { return drawStroke; },

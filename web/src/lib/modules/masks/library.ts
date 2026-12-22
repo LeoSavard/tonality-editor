@@ -44,8 +44,9 @@ export class MaskLibrary {
 	/** The subject mask is the refined one: asked for under its own address, as masks are cached by address. */
 	private refined = false;
 
+	/** `device` null without WebGPU: the manifest and the values on the CPU still come, no textures. */
 	constructor(
-		private device: GPUDevice,
+		private device: GPUDevice | null,
 		readonly key: string
 	) {}
 
@@ -90,7 +91,10 @@ export class MaskLibrary {
 		if (!p) {
 			p = api(this.url(name))
 				.then((r) => r.arrayBuffer())
-				.then((png) => greyTexture(this.device, png, `mask ${name}`))
+				.then((png) => {
+					if (!this.device) throw new Error('no WebGPU: masks are not textures here');
+					return greyTexture(this.device, png, `mask ${name}`);
+				})
 				.then((t) => {
 					this.loaded.set(name, t);
 					return t;

@@ -1304,6 +1304,29 @@ struct PreviewBody {
     /// Only this part of the picture (left, top, right, bottom, fractions of the output): a zoomed-in view.
     #[serde(default)]
     region: Option<[f32; 4]>,
+    /// The layer whose mask the overlay `SHOW_MASK` shows over the picture.
+    #[serde(default)]
+    mask: Option<usize>,
+    /// A soft proof over the picture (module `proof`): the browser's `ProofOptions`.
+    #[serde(default)]
+    proof: Option<serde_json::Value>,
+}
+
+/// The soft proof an editor without WebGPU asked for, as the worker applies it (`proof::for_worker`); `null` without
+/// the module, or without a proof.
+async fn proof_for_worker(
+    app: &App,
+    asked: Option<&serde_json::Value>,
+    display: tonality_color::DisplaySpace,
+) -> serde_json::Value {
+    #[cfg(feature = "proof")]
+    if let Some(asked) = asked {
+        return proof::for_worker(app, asked, display)
+            .await
+            .unwrap_or(serde_json::Value::Null);
+    }
+    let _ = (app, asked, display);
+    serde_json::Value::Null
 }
 
 /// `POST /api/assets/{key}/preview` — the whole photo developed on the server, as JPEG, for browsers that
@@ -1316,11 +1339,68 @@ async fn preview(
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let req = serde_json::json!({ "key": key, "path": rec.path, "edit": body.edit, "colorSpace": body.color_space, "longEdge": body.long_edge, "overlays": body.overlays, "region": body.region });
+    let req = serde_json::json!({ "key": key, "path": rec.path, "edit": body.edit, "colorSpace": body.color_space, "longEdge": body.long_edge, "overlays": body.overlays, "region": body.region, "mask": body.mask, "proof": proof_for_worker(&app, body.proof.as_ref(), body.color_space).await });
     relay(
         app.http
             .post(app.worker("/v1/preview"))
             .json(&req)
+            .send()
+            .await,
+    )
+    .await
+}
+
+/// `POST /api/assets/{key}/sample` — the mean colour of a small square of the photo, read on the server for an editor
+/// without WebGPU: its eyedroppers and Measure probe (`tonality_worker::sample`). The body is the worker's
+/// `SampleRequest` without the key and path.
+async fn sample(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    Json(mut body): Json<serde_json::Value>,
+) -> Response {
+    let Some(rec) = asset_for(&app, &key).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(fields) = body.as_object_mut() else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    fields.insert("key".into(), key.into());
+    fields.insert("path".into(), serde_json::json!(rec.path));
+    let display = fields
+        .get("colorSpace")
+        .and_then(|d| serde_json::from_value(d.clone()).ok())
+        .unwrap_or_default();
+    let proof = proof_for_worker(&app, fields.get("proof"), display).await;
+    fields.insert("proof".into(), proof);
+    relay(
+        app.http
+            .post(app.worker("/v1/sample"))
+            .json(&body)
+            .send()
+            .await,
+    )
+    .await
+}
+
+/// `POST /api/assets/{key}/spot-source` — where a new heal or clone takes its patch from, chosen on the server for an
+/// editor without WebGPU as the browser chooses it (`tonality_worker::SpotSourceRequest`, without the key and path).
+async fn spot_source(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    Json(mut body): Json<serde_json::Value>,
+) -> Response {
+    let Some(rec) = asset_for(&app, &key).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(fields) = body.as_object_mut() else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    fields.insert("key".into(), key.into());
+    fields.insert("path".into(), serde_json::json!(rec.path));
+    relay(
+        app.http
+            .post(app.worker("/v1/spot-source"))
+            .json(&body)
             .send()
             .await,
     )
@@ -1704,6 +1784,11 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
         )
         .route("/api/assets/{key}/loupe", axum::routing::post(loupe))
         .route("/api/assets/{key}/preview", axum::routing::post(preview))
+        .route("/api/assets/{key}/sample", axum::routing::post(sample))
+        .route(
+            "/api/assets/{key}/spot-source",
+            axum::routing::post(spot_source),
+        )
         .route("/api/exports", axum::routing::post(export::create))
         .route("/api/exports/{id}", get(export::status))
         .route("/api/exports/{id}/events", get(export::events))

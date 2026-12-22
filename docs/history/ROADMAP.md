@@ -328,6 +328,16 @@ marker and the gradients' handles work too; the crop tool covers what lies outsi
 WebGPU's alone: painting, retouch spots, the eyedroppers, Measure, peaking on the subject, the mask shown over the
 photo, and the soft proof.
 
+**The rest of the editor without WebGPU — done** (2026-12-22; the owner kept the server's fallback rather than add
+WebGL2). `+`, `−` and `0` zoom in both editors. The preview paints a layer's mask over the picture (`SHOW_MASK`),
+peaks on the subject alone (`PEAK_SUBJECT`) and applies the soft proof the api composes; the eyes are rated in the
+page. The eyedroppers, a negative's start and Measure read the photo on the server (`POST …/sample`) from the proxy
+WebGPU would have, and a heal's source is chosen there by a Rust port of the browser's search (`POST …/spot-source`):
+`fallback-tools-smoke.mjs` finds the same answers with WebGPU and without. The brush paints, its stroke drawn over the
+picture as it goes and then rendered by the server. A proxy of a new size comes from the photo's full-resolution
+session instead of a decode (a first zoom on a 48 MP ProRAW from 5.5 s to 1.0 s once the session is open). Left: the
+upright tool, which reads the developed picture's lines in the browser.
+
 **Wide gamut and HDR.** These are separate: Rec.2020 is a gamut, HDR is a transfer function plus headroom.
 
 - *Rec.2020 SDR export — done* (2026-11-06): `DisplaySpace::Rec2020`, offered in the export sheet only, with a

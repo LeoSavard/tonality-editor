@@ -50,6 +50,19 @@ try {
 	if (mode === 'webgpu' && fallback) throw new Error('expected the fallback');
 	if (mode === 'fallback' && !fallback) throw new Error('no WebGPU adapter: run on the GPU host, or pass --fallback');
 
+	// The keys zoom: + a step in (the readout says how far), 0 back to fit (the readout goes). On a desktop: the phone's
+	// layout has no readout, nor a keyboard.
+	await page.waitForFunction(() => document.documentElement.dataset.picture === 'shown', null, { timeout: 120000 });
+	if (!narrow) {
+		const readout = page.getByRole('button', { name: /^Fit · \d+ %$/ });
+		await page.keyboard.press('+');
+		await readout.first().waitFor({ timeout: 5000 });
+		log('+ zooms in:', await readout.first().textContent());
+		await page.keyboard.press('0');
+		await readout.first().waitFor({ state: 'detached', timeout: 5000 });
+		log('0 goes back to fit');
+	}
+
 	/**
 	 * The tool named `label` and its group, from the editor's own catalogue (`$lib/editor/catalog.ts`): a renamed
 	 * tool fails here, by name, instead of waiting out a timeout on a tab that never comes.

@@ -18,7 +18,7 @@ it needs are in `$lib/editor/catalog.ts`. -->
 		tool={ed.retouchTool}
 		selected={ed.spotSelected}
 		settings={ed.spotSettings}
-		readOnly={ed.readOnly || ed.fallback}
+		readOnly={ed.readOnly}
 		ontool={(t) => {
 			ed.retouchTool = t;
 			ed.schedule();

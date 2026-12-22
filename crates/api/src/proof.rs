@@ -341,6 +341,56 @@ pub async fn table(
         .into_response()
 }
 
+/// What an editor without WebGPU asks for with a preview or a sample (`{ id, intent, bpc, paper, warn }`, the browser's
+/// `ProofOptions`), made into what the worker applies after develop (`tonality_worker::ProofTable`): the table for
+/// `display`, its RGBA floats little-endian in base64, and whether the gamut warning is on. `None` for no proof, or one
+/// whose profile isn't here (the picture then shows unproofed, as the browser shows it while its table is missing).
+/// The last few tables are kept, so a slider moving under a proof composes it once.
+pub async fn for_worker(
+    app: &App,
+    asked: &serde_json::Value,
+    display: DisplaySpace,
+) -> Option<serde_json::Value> {
+    use base64::Engine;
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static KEPT: OnceLock<Mutex<HashMap<String, Arc<String>>>> = OnceLock::new();
+    let id = asked.get("id")?.as_str()?.to_string();
+    if !valid_id(&id) {
+        return None;
+    }
+    let mut fields = asked.as_object()?.clone();
+    fields.insert("display".into(), serde_json::to_value(display).ok()?);
+    let options: ProofOptions = serde_json::from_value(serde_json::Value::Object(fields)).ok()?;
+    let warn = asked.get("warn").and_then(|w| w.as_bool()).unwrap_or(false);
+    let kept = KEPT.get_or_init(Default::default);
+    let name = format!("{id}?{options:?}");
+    let found = kept.lock().unwrap().get(&name).cloned();
+    let table = match found {
+        Some(t) => t,
+        None => {
+            let icc = std::fs::read(dir(app).join(format!("{id}.icc"))).ok()?;
+            let rows = tokio::task::spawn_blocking(move || proof_table(&icc, options))
+                .await
+                .ok()?
+                .ok()?;
+            let bytes: Vec<u8> = rows
+                .iter()
+                .flatten()
+                .flat_map(|v| v.to_le_bytes())
+                .collect();
+            let t = Arc::new(base64::engine::general_purpose::STANDARD.encode(bytes));
+            let mut kept = kept.lock().unwrap();
+            if kept.len() >= 8 {
+                kept.clear();
+            }
+            kept.insert(name, t.clone());
+            t
+        }
+    };
+    Some(serde_json::json!({ "size": PROOF_SIZE, "table": *table, "warn": warn }))
+}
+
 /// `DELETE /api/proofs/{id}`.
 pub async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     if !valid_id(&id) {

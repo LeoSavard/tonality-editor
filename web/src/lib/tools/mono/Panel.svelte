@@ -18,7 +18,7 @@ it needs are in `$lib/editor/catalog.ts`. -->
 {#if ed.edit}
 	<MonoSection edit={ed.edit} onchange={ed.update} oncommit={ed.committed} colourFilm={hasModule(ed.capabilities, 'film') && !ed.developed ? startColourFilm : undefined}>
 		{#snippet negative()}
-			{#if hasModule(ed.capabilities, 'film')}<FilmSection edit={ed.edit!} onchange={ed.update} oncommit={ed.committed} developed={ed.developed} onnegative={ed.fallback || ed.readOnly ? undefined : ed.setNegative} pickingBase={ed.fallback || ed.readOnly ? undefined : ed.pickingBase} onpickbase={(on) => (ed.pickingBase = on)} />{/if}
+			{#if hasModule(ed.capabilities, 'film')}<FilmSection edit={ed.edit!} onchange={ed.update} oncommit={ed.committed} developed={ed.developed} onnegative={ed.readOnly ? undefined : ed.setNegative} pickingBase={ed.readOnly ? undefined : ed.pickingBase} onpickbase={(on) => (ed.pickingBase = on)} />{/if}
 		{/snippet}
 		{#snippet film()}
 			{#if hasModule(ed.capabilities, 'film')}<StockControls edit={ed.edit!} onchange={ed.update} oncommit={ed.committed} />{/if}

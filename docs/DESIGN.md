@@ -353,7 +353,17 @@ IngestGeneration` (`crates/engine/src/ingest.rs`):
 6. **Mark the clipped pixels**: alpha is 1 where any sample under the pixel was at or above the clip level.
 7. **Orient** the result by the EXIF `flip`.
 8. **Keep the full resolution on the GPU** (45 MP in RGBA16F is about 360 MB) for loupe tiles. The worker keeps the
-   last two photos' buffers (`SESSION_LIMIT`).
+   last two photos' buffers (`SESSION_LIMIT`), at most 1 GiB together (`SESSION_BYTES`, the most recently used kept
+   even alone above it), the least recently used given up first. A buffer is also what a proxy of a new size is made
+   from, rather than the file decoded again: for a RAW's mosaic, the ingest's own downsample of the demosaic, so the
+   very pixels a decode gives (`derive_full`, engine test `a_proxy_is_the_full_demosaic_downsampled`), written to the
+   cache like any proxy. A linear DNG's decode bins by a whole factor and a JPEG's averages on the CPU, so their
+   buffer makes the preview's proxies of an editor without WebGPU only, at the decode's size, by the downsample over
+   half floats (within 0.01 of the decode's on a test gradient): kept apart (`-session` in the cache's names), so
+   the proxies WebGPU reads stay the decode's. The preview of an editor without WebGPU opens the photo's buffer in
+   the background once it has answered (`warm_session`), so its first zoom or crop needs no decode: on a 48 MP
+   ProRAW, a zoom to 3,072 px went from 5.5 s to 1.0 s, a crop from 4.7 s to 0.6 s, a zoom to 4,096 px from 7.7 s
+   to 1.9 s, once the buffer is open (6.5 s after the first picture; a zoom before that decodes as it did).
 9. **Downsample** with an area filter, in linear light, to the requested long edge. Alpha becomes the fraction of
    clipped source pixels under each output pixel.
 10. **Store** the proxy as RGBA16F, little-endian, in `/cache`. The api compresses it as it sends it: brotli for
@@ -519,8 +529,10 @@ module costs nothing.
    `sc_white_from_neutral`). A tap on the photo maps back through crop, straighten and lens correction to the
    source texture, which is still camera RGB before white balance. The editor reads back a square about 9 CSS
    pixels across there, leaves out the pixels the ingest flagged as clipped, and sets the temperature and tint
-   under which that average is grey. It needs WebGPU, since the source lives on the GPU; without it, the button is
-   hidden.
+   under which that average is grey. Without WebGPU the server reads the square from the same proxy, at the size
+   the editor would have it on this screen (`POST /api/assets/{key}/sample`, `from: source`), so the eyedropper sets
+   the same temperature and tint either way; the film base's eyedropper, and a negative's start
+   (`from: blocks`), likewise.
 2. **Exposure.** A gain of `2^EV`, computed on the CPU. Values above 1.0 pass through untouched.
    **The camera's exposure intent.** Fujifilm's dynamic-range modes expose the sensor one stop (DR200) or two
    (DR400) under what the photographer set and brighten the JPEG by as much; developed as it stands, such a RAW
@@ -1073,6 +1085,11 @@ flip to the compared version and back, and both columns stay on screen, which is
 renderings of one photograph, read side by side instead of judged by eye. *Copy* writes the table as plain
 text, so a measurement can leave the editor.
 
+Without WebGPU, the server reads Measure while it is open or a probe is set (`POST /api/assets/{key}/sample`,
+`from: developed`, `tonality_worker::sample`): the version on that side developed over the proxy WebGPU would have on
+this screen, the probe's square cut and averaged as the browser cuts it, and the clipped counts over the output at
+that size. The numbers are the ones the editor with WebGPU reads (`fallback-tools-smoke.mjs` compares them).
+
 **Focus peaking** judges, too, what the pixels actually hold. The server measures a focus mask at full resolution
 (`crates/engine/src/focus.rs`): high-frequency energy normalized by local contrast, so a crisp edge outscores a
 blurred one of the same amplitude. It works on the demosaiced luminance, before any develop settings apply, so the
@@ -1080,6 +1097,9 @@ mask doesn't change when a slider moves. The editor fetches it with the proxy (`
 the view pass paints amber wherever it counts as in focus (`peak_t`), keeping red and blue for clipping. With the
 module `masks`, peaking can be kept to the subject, and each face's eyes are rated for sharpness
 (`$lib/modules/masks/peaking`). An export from the server paints the same overlays (`crates/worker/src/overlays.rs`).
+Without WebGPU the server's preview paints peaking, on the subject alone too (`PEAK_SUBJECT`, `weigh_by_mask`, the
+browser's `weighByMask` in Rust), and the editor rates the eyes from the focus mask WebGPU would peak with, at the
+same size, so the marks are the same either way.
 
 ### An edit and the rendering it was made under
 
@@ -1318,7 +1338,9 @@ whose originals it moves).
 | PUT | `/api/assets/{key}/history/{node}/label` | Name a version |
 | DELETE | `/api/assets/{key}/history/{node}/after` | Delete every version after a node and make it current; on `original`, the reset |
 | POST | `/api/assets/{key}/loupe` | A 1:1 tile, developed on the server |
-| POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG, with its histogram in `x-histogram` — for browsers without WebGPU; with `region` (left, top, right, bottom, fractions of the output), only that part, and no histogram: what a zoomed-in editor shows |
+| POST | `/api/assets/{key}/spot-source` | Where a new heal or clone takes its patch from, for an editor without WebGPU: `{ edit, longEdge, at: [x, y], radius }` → `{ from: [x, y] }`, chosen as the browser chooses it (`retouch::choose_source`) in the proxy at `longEdge` with the edit's spots applied |
+| POST | `/api/assets/{key}/sample` | What lies under a point, for an editor without WebGPU (`tonality_worker::sample`): `{ edit, colorSpace, longEdge, at: [x, y], radius, from }` over the proxy at `longEdge` (the one WebGPU would have on this screen), `proof?` as for the preview. `from: source` — the proxy as decoded, `at` before lens correction, the square `radius` pixels out with its clipped pixels left out (the eyedroppers) — and `developed` — the edit developed, `at` in the picture before the geometry (Measure's probe) — answer `{ rgb: [r, g, b] \| null, max, count }`, `developed` with `clipping: { atWhite, atBlack, counted }` over the output; `blocks` answers `{ blocks: [[r, g, b], …] }`, the proxy box-averaged to at most `radius` a side (a negative's start) |
+| POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG, with its histogram in `x-histogram` — for browsers without WebGPU: `{ edit, colorSpace, longEdge, overlays, region?, mask?, proof? }`, `proof` the soft proof's options (`{ id, intent, bpc, paper, warn }`, module `proof`), applied after develop as WebGPU applies it. `overlays` is the view's flags, painted in as `view.wgsl` draws them (1 highlight clipping, 2 shadow clipping, 4 focus peaking, 8 the mask of layer `mask` shown, greying what it leaves out, 32 with 4 peaking on the subject alone, the focus mask weighed by the subject mask as `weighByMask` does); with `region` (left, top, right, bottom, fractions of the output), only that part, and no histogram: what a zoomed-in editor shows |
 | POST, GET | `/api/exports`, `/api/exports/{id}/events` | Start an export; its progress as `text/event-stream` |
 | GET | `/api/exports/{id}`, `/api/exports/{id}/file` | An export's status; the rendered file, for a download |
 | POST | `/api/debug/parity` | A browser's parity renders, where `parity_uploads` is on |
@@ -1385,7 +1407,9 @@ perceived. One soft blue accent marks what is selected, and nothing else. The va
   a phone frames.
 
 **Keyboard** (`lib/editor/keys.ts`; `?` lists every shortcut): `\` before and after, `Escape` to close a sheet or
-stop picking, and the others the list shows.
+stop picking, `+` and `−` to zoom a step about the middle of the view (through 50, 100, 200 % and the stops between,
+each press at least a sixth further; `viewport.ts`, `zoomStep`) and `0` back to fit, with WebGPU and without, and the
+others the list shows. With ⌘ or Ctrl, `+`, `−` and `0` stay the browser's own zoom.
 
 **Where the code is**: ARCHITECTURE.md, "Where to change things".
 
@@ -1614,11 +1638,19 @@ skin, in the browser and on export alike).
 - **Why LittleCMS:** it is the reference implementation of ICC transforms, intents and black point compensation (MIT, compiled in through `lcms2-sys`). moxcms, pure Rust, was tried first: it has no black point compensation, treats absolute colorimetric as relative, and mis-transformed one of the two CMYK profiles tested.
 - **Profiles** are uploaded like LUTs and kept in `<state>/proofs/` under their SHA-256's first 16 hex digits. Real printer profiles are licensed, so none is in the repository: the tests build a small-gamut output profile with LittleCMS itself, and `a_real_profile` (ignored; `TONALITY_PROOF_ICC=…`) and `web/scripts/proof-smoke.mjs` run one from disk.
 - **Without the module** there is no Proof button and no `/api/proofs`; nothing in an edit names a proof, so nothing else changes.
-- **Not yet:** the fallback preview without WebGPU shows no proof; ink limits and the output sharpening a print wants are a print module's, not a proof's.
+- **Without WebGPU** the editor sends the proof's options with each preview (`proof`), and the api composes the same table (kept, a few at a time) for the worker, which applies it after develop and the edit's own LUT with the same pass and uniform (`ProofTable::apply`, `lut::proof_uniform`), the gamut warning included; Measure's probe reads the proofed picture, as with WebGPU.
+- **Not yet:** ink limits and the output sharpening a print wants are a print module's, not a proof's.
 
 **Masks.**
 
 - Weights: gradients are analytic in the shader. Brush strokes — normalized points, radius, feather, flow — are rasterized by shared WGSL render passes into `r8unorm` masks, at proxy size on the phone and up to 4,096 px on the server (see the build log).
+- **Painting without WebGPU.** The editor collects a stroke as it does with WebGPU — points spaced at 0.15 of the radius and simplified in the pixels of the proxy WebGPU would have on this screen (`proxyDims`), so the same gesture saves the same stroke (`fallback-tools-smoke.mjs` compares them) — and draws it over the server's picture as it goes: an SVG line the brush's width, round like its dabs, as strong as its flow and softened by its feather, erasing in dark. When the stroke ends the edit changes and the server renders the mask with it (`brush.rs`), shown over the photo as the brush is on; the line goes once that render is on screen. Pressure isn't read, with WebGPU or without.
+- **Retouch without WebGPU.** Spots are added, moved and removed as with WebGPU, the server's preview applying them
+  first (`export::retouch`). A heal or clone's source is chosen by the server (`POST /api/assets/{key}/spot-source`):
+  the browser's `chooseSource` and `proxyLuminance` ported to Rust (`tonality_engine::retouch::choose_source`,
+  `source_luminance`) in the same order of operations, over the proxy WebGPU would have on this screen with the
+  edit's spots applied. Both are held to the same answers on a synthetic luminance (`editor.test.mjs` and the engine
+  test), and `fallback-tools-smoke.mjs` adds the same two heals with WebGPU and without and finds the same sources.
 - **Model masks** (module `masks`: subject, skin, hair, clothes, depth and sky) run on the worker's GPU, or its CPU,
   through `tonality-ml`, a program of its own that the worker starts for a task (addons/README.md, "Which model
   answers"). The packer gives a layer on one its weight only where the caller provides the masks

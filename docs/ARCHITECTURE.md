@@ -74,7 +74,10 @@ browser: develop.wgsl on the proxy, every slider move; view.wgsl draws it; histo
 browser ──PUT …/edit {edit, base, checkpoint, session}──▶ api → tonality-xmp → <original>.xmp (history node)
 browser ──POST /api/exports──▶ api ──/v1/render──▶ worker (full res, same WGSL) → outbox → download
 no WebGPU: POST …/preview → worker develops the proxy with the same shaders → JPEG, placed and zoomed in the page;
-           zoomed in, POST …/preview {region} → the part on screen, at the size it is shown
+           zoomed in, POST …/preview {region} → the part on screen, at the size it is shown;
+           the eyedroppers and Measure, POST …/sample → read from the proxy WebGPU would have;
+           a heal's source, POST …/spot-source → chosen there as the browser chooses it;
+           a proxy of a new size (zoom, crop) → made from the photo's full-resolution session, not the file
 ```
 
 Per pixel, in order: decode and ingest (the worker, or the browser for a photo on the device) → detail (the worker;
@@ -254,10 +257,15 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   every section, saves, opens versions, and prints the saved edit. Run it before and after a refactor of the editor
   and compare the output: the same edit means the same behaviour. Run it from `web/`, with
   `TONALITY_DEV_EXTRA="--network host" ./dev/run …`, against `./dev/serve`.
-- **The editor without WebGPU**, `web/scripts/fallback-editor-smoke.mjs <url> <photo path>`: zoom, pan, the sharper
-  render of the part on screen, a slider's change shown while it moves with one render at a time, before and after,
-  the histogram. In Firefox where Playwright has it (the dev image ships only Chromium; Firefox needs its browser
+- **The editor without WebGPU**, `web/scripts/fallback-editor-smoke.mjs <url> <photo path> [profile.icc]`: zoom, pan
+  (the wheel and the keys), the sharper render of the part on screen, a slider's change shown while it moves with one
+  render at a time, before and after, the histogram, a mask shown, peaking on the subject and the eyes (a synthetic
+  face), and with a printer profile the soft proof. In Firefox where Playwright has it (the dev image ships only Chromium; Firefox needs its browser
   and GTK installed), else Chromium with WebGPU switched off; it prints which.
+- **The tools that read the photo, with WebGPU and without**, `web/scripts/fallback-tools-smoke.mjs <url> <photo path>
+  [tool]`: each tool used at the same place in Chromium with WebGPU and then without, from the original each time,
+  and what each saved compared — the white balance eyedropper, Measure, a film negative and its base, a brush stroke,
+  two heals and their sources, tap to focus.
 
 ### The diagnostic log
 
