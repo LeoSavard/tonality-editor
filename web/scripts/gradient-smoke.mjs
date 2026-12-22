@@ -59,8 +59,15 @@ try {
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
 	key = await open();
 	const canvas = page.locator('canvas').first();
-	await page.waitForTimeout(1500);
-	const before = await bands(page, await canvas.screenshot(), 'image/png');
+	// The first open of a photo draws a smaller proxy before the full one: wait for the canvas to settle.
+	let before = { top: 0, bottom: 0 };
+	for (let i = 0; i < 20; i++) {
+		await page.waitForTimeout(1500);
+		const now = await bands(page, await canvas.screenshot(), 'image/png');
+		const settled = Math.abs(now.top - before.top) < 0.005 * now.top;
+		before = now;
+		if (settled) break;
+	}
 	const preview = async (edit) => {
 		const r = await page.request.post(`${base}/api/assets/${key}/preview`, { data: { edit, colorSpace: 'srgb', longEdge: 800 } });
 		if (!r.ok()) throw new Error(`preview: ${r.status()} ${await r.text()}`);
@@ -75,6 +82,7 @@ try {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});
 	await summary.scrollIntoViewIfNeeded();
+	await page.getByTestId('mask.group.gradients').click();
 	await page.getByRole('button', { name: 'Linear gradient', exact: true }).click();
 	check(await page.getByRole('group', { name: 'Gradient handles' }).isVisible(), 'adding a linear gradient shows its handles');
 	await page.locator('#mask-exposure-label').locator('xpath=following-sibling::button').click();

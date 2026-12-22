@@ -19,6 +19,12 @@ export const MASK_LABELS: Record<string, string> = {
 	color: 'Colour range'
 };
 
+/** A mask's name as the editor shows it: "Person 2" for `person-2`, a person's own mask (the add-on `segment-sam21`). */
+export function maskLabel(name: string): string {
+	const person = /^person-([1-9][0-9]*)$/.exec(name);
+	return person ? `Person ${person[1]}` : (MASK_LABELS[name] ?? name);
+}
+
 /** Whether layers need the models' masks to render: one on a model's mask, or a colour range kept to one (`within`). */
 export function usesModelMasks(layers: { mask: string; color?: { within?: string } | null }[] | undefined): boolean {
 	return (layers ?? []).some((l) => (l.mask !== BRUSH && l.mask !== GRADIENT && l.mask !== COLOR) || !!l.color?.within);

@@ -21,6 +21,8 @@ const EXEMPT = [
 	/^web\/static\/icons\/.*\.(png|ico)$/,
 	/^LICENSE$/,
 	/^assets\/icc\/LICENSE$/,
+	/^assets\/fonts\/LICENSE$/,
+	/^contract\/phone\/SOURCE$/,
 	/^web\/package-lock\.json$/,
 	/\.json$/
 ];

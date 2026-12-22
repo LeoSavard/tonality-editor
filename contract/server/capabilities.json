@@ -1,5 +1,6 @@
 {
   "build": {
+    "processVersion": 14,
     "revision": "<varies>",
     "version": "<varies>"
   },
@@ -46,10 +47,7 @@
   "server": "tonality",
   "version": "<varies>",
   "video": {
-    "codecs": [
-      "av1",
-      "hevc"
-    ],
+    "codecs": "<varies>",
     "develop": true,
     "fades": true,
     "formats": true,

@@ -17,7 +17,6 @@ it needs are in `$lib/editor/catalog.ts`. -->
 		selected={ed.maskSelected}
 		shown={ed.maskShown}
 		brush={ed.brush}
-		canPaint={!ed.fallback}
 		curveLut={ed.maskCurves && ed.maskSelected !== null ? ed.maskCurves.subarray(ed.maskSelected * 4096, (ed.maskSelected + 1) * 4096) : null}
 		disabled={ed.readOnly}
 		onadd={ed.addMask}

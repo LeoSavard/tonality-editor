@@ -127,6 +127,7 @@ All of the following was written for this project; none of it was copied from an
 | Depth Anything V2 Small | [DepthAnything](https://github.com/DepthAnything/Depth-Anything-V2) | Apache-2.0 | Converted to Rust in `crates/ml-models/depth` |
 | Depth Anything 3 Metric-Large | [ByteDance-Seed](https://github.com/ByteDance-Seed/Depth-Anything-3) | Apache-2.0 | The add-on `depth-da3`, downloaded by the server that builds it; not distributed |
 | ViTMatte | [hustvl](https://github.com/hustvl/ViTMatte) (Hust Vision Lab) | MIT (code) | The add-on `matte-vitmatte`, downloaded by the server that builds it; not distributed |
+| SAM 2.1 | [facebookresearch](https://github.com/facebookresearch/sam2) (Meta) | Apache-2.0 | The add-on `segment-sam21`, downloaded by the server that builds it; not distributed |
 | Lens calibrations | [lensfun](https://github.com/lensfun/lensfun) | CC BY-SA 3.0 | Downloaded while running; never shipped |
 
 Tonalité also uses many libraries and programs as they are, without copying their code: among them
@@ -136,7 +137,7 @@ credited, with their licences, in [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](
 other method is implemented from its published paper.
 
 A few files can't hold a line of text, or aren't Tonalité's to change: the ICC profiles and their licence, the
-Apache-2.0 licence text, the compiled `web/src/lib/color/sidecar_color.wasm`, the lock files, the JSON data files
+Inter typeface's licence, the Apache-2.0 licence text, `contract/phone/SOURCE` (one line `dev/peer` writes), the compiled `web/src/lib/color/sidecar_color.wasm`, the lock files, the JSON data files
 (`web/package.json` names its author instead) and the LibRaw submodule.
 
 ## Licence

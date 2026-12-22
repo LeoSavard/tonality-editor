@@ -2,8 +2,8 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 
 /**
- * Local contrast at two scales and haze, each −100…100. Texture and Clarity: 0 leaves the picture alone, 100
- * doubles the band's contrast in stops, −100 removes it.
+ * Local contrast at two scales and haze, each −100…100. Texture: 0 leaves the picture alone, 100 doubles the band's
+ * contrast in stops, −100 removes it. Clarity: as its process version says (`CLARITY_VERSION`, `clarity_gain`).
  */
 export type Presence = { 
 /**
@@ -11,7 +11,9 @@ export type Presence = {
  */
 texture: number, 
 /**
- * Middle detail: between `TEXTURE_RADIUS` and `CLARITY_RADIUS`, of up to about half a stop.
+ * Middle detail, the midtones' above all: from process version 14, between `TEXTURE_RADIUS` and
+ * `CLARITY_WIDE_RADIUS`, of up to about three quarters of a stop, raised; lowered against the edge-preserving band
+ * (`CLARITY_RADIUS`). Before, the edge-preserving band both ways.
  */
 clarity: number, 
 /**

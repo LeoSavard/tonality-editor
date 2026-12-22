@@ -98,7 +98,10 @@ pub(crate) async fn one_for(app: &App, key: &str, rec: &AssetRecord, name: &str)
     pixels_for(app, rec, format!("/v1/assets/{key}/masks/{name}")).await
 }
 
-/// A mask's name as the worker spells them (`face-skin`): nothing else reaches its path.
+/// A mask's name as the worker spells them (`face-skin`, `person-2`): nothing else reaches its path.
 fn mask_name(name: &str) -> bool {
-    name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }

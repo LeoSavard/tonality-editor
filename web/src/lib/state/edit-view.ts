@@ -5,7 +5,7 @@
 // The sliders and the history both read through here, so "Whites −12" in the history is the number the
 // Whites slider showed.
 import type { EditParams, Geometry, MaskAdjustment, MixerBand } from '$lib/types';
-import { MASK_LABELS } from '$lib/masks';
+import { maskLabel } from '$lib/masks';
 import { clean, decimals, signed } from '$lib/ui/format';
 
 /**
@@ -168,6 +168,7 @@ export function describeChanges(from: EditParams, to: EditParams): string[] {
 		if (from.lensBlur.range !== to.lensBlur.range) out.push(`Depth of field ${decimals(to.lensBlur.range)}`);
 	}
 	if ((from.haze ?? 0) !== (to.haze ?? 0)) out.push(`Haze ${signed(to.haze ?? 0)}`);
+	if (to.cameraToneMap !== undefined && from.cameraToneMap !== to.cameraToneMap) out.push(to.cameraToneMap ? 'ProRAW tone map on' : 'ProRAW tone map off');
 	if (JSON.stringify(from.colorGrading ?? null) !== JSON.stringify(to.colorGrading ?? null)) out.push(to.colorGrading ? 'Colour grading adjusted' : 'No colour grading');
 	if (ownCurve(from) !== ownCurve(to)) out.push('Curve edited');
 	out.push(...describeGeometry(from.geometry ?? NO_GEOMETRY, to.geometry ?? NO_GEOMETRY));
@@ -225,7 +226,7 @@ const layerMixer = (m: MaskAdjustment) => JSON.stringify(m.mixer ?? null);
 /** "Subject exposure +0.50 EV", "Skin mask added": a mask adjustment is named by what its mask covers. */
 function describeMasks(from: MaskAdjustment[], to: MaskAdjustment[]): string[] {
 	const out: string[] = [];
-	const name = (m: MaskAdjustment) => `${m.invert ? 'not ' : ''}${(MASK_LABELS[m.mask] ?? m.mask).toLowerCase()}`;
+	const name = (m: MaskAdjustment) => `${m.invert ? 'not ' : ''}${maskLabel(m.mask).toLowerCase()}`;
 	const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 	to.forEach((m, i) => {
 		const was = from[i];
@@ -296,6 +297,8 @@ export const PICKS: { id: string; label: string; module?: string; take: (into: E
 			e.tone.shadows = f.tone.shadows ?? 0;
 			if (f.presence) e.presence = structuredClone(f.presence);
 			else delete e.presence;
+			// A ProRAW's own tone map, where the edit chose: it moves the light as much as Exposure does.
+			if (f.cameraToneMap !== undefined) e.cameraToneMap = f.cameraToneMap;
 		}
 	},
 	{

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // The whole-frame maps develop reads, in the browser, pass for pass as on the server:
-// - Texture and Clarity's (`DevelopPass::local_map`): two self-guided filters (`tonality_engine::guided`, the same
-//   `client/guided_*.wgsl`) of the averaged-down picture's log luminance, their coefficients packed side by side
-//   (`client/local_pack.wgsl`).
+// - Texture and Clarity's (`DevelopPass::local_map`): three self-guided filters (`tonality_engine::guided`, the same
+//   `client/guided_*.wgsl`) of the averaged-down picture's log luminance, the first two's coefficients packed side by
+//   side (`client/local_pack.wgsl`), the third's (Clarity's wide band) on its own.
 // - Dehaze's (`tonality_engine::haze`): the dark channel, the airlight, the transmission (`client/haze_*.wgsl`), and
 //   the guided filter's coefficients for it.
 import statsWgsl from './wgsl/client_guided_stats.wgsl?raw';
@@ -21,6 +21,8 @@ const TEXTURE_RADIUS = 0.003;
 const TEXTURE_EPS = 0.04;
 const CLARITY_RADIUS = 0.025;
 const CLARITY_EPS = 0.25;
+const CLARITY_WIDE_RADIUS = 0.03;
+const CLARITY_WIDE_EPS = 0.5;
 /** `tonality_engine::haze`: the dark channel's patch and the refinement's radius (shares of the long edge), its ε,
  * and ω. */
 const HAZE_PATCH = 0.012;
@@ -118,21 +120,24 @@ export class LocalMap {
 
 	/**
 	 * The map for a frame `frame` pixels across from `small`, the whole frame averaged down by `k` (the
-	 * adjacency map's source, `developer::map_scale`). Into `out` (rgba32float, `small`'s size).
+	 * adjacency map's source, `developer::map_scale`). Into `out` and Clarity's wide band into `wide` (rgba32float,
+	 * `small`'s size): the server's two layers.
 	 */
-	build(small: GPUTexture, frame: [number, number], k: number, out: GPUTexture) {
+	build(small: GPUTexture, frame: [number, number], k: number, out: GPUTexture, wide: GPUTexture) {
 		const texels = Math.max(frame[0], frame[1]) / k;
 		const temps: GPUBuffer[] = [];
 		const scratch: GPUTexture[] = [];
 		const encoder = this.device.createCommandEncoder();
 		const fine = this.band(encoder, small, TEXTURE_RADIUS * texels, TEXTURE_EPS, temps, scratch);
 		const mid = this.band(encoder, small, CLARITY_RADIUS * texels, CLARITY_EPS, temps, scratch);
+		const wideBand = this.band(encoder, small, CLARITY_WIDE_RADIUS * texels, CLARITY_WIDE_EPS, temps, scratch);
 		const p = this.device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM });
 		temps.push(p);
 		this.run(encoder, this.pack, [{ buffer: p }, fine.createView(), mid.createView(), out.createView()], [out.width, out.height]);
+		encoder.copyTextureToTexture({ texture: wideBand }, { texture: wide }, [wide.width, wide.height]);
 		this.device.queue.submit([encoder.finish()]);
 		this.device.queue.onSubmittedWorkDone().then(() => {
-			for (const t of [fine, mid, ...scratch]) t.destroy();
+			for (const t of [fine, mid, wideBand, ...scratch]) t.destroy();
 			for (const b of temps) b.destroy();
 		});
 	}

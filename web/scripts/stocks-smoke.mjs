@@ -64,7 +64,8 @@ try {
 	await section.evaluate((s) => {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});
-	await page.getByRole('radio', { name: 'Black & white' }).click();
+	await page.getByRole('button', { name: /^Medium/ }).last().click();
+	await page.getByRole('radiogroup', { name: 'Medium' }).getByRole('radio', { name: 'Black & white', exact: true }).click();
 	await page.waitForTimeout(2000);
 	const canvas = page.locator('canvas').first();
 	const generic = await canvas.screenshot();

@@ -187,6 +187,17 @@ export class ClipStore {
 		});
 	}
 
+	/** A clip's preview is another film from now on (`url` gives another address for it: the server's own, in place
+	 *  of an encode this browser shows no picture of): what is held of it is let go, and it is fetched anew. */
+	renew(key: string) {
+		if (this.closed) return;
+		void this.opened.then(async () => {
+			this.skipped.delete(key);
+			await this.forget(key);
+			this.pump();
+		});
+	}
+
 	/** While held, no piece is asked for, and those being fetched are dropped, unless the line has shown itself fast:
 	 *  a film playing from the server has a slow line to itself. */
 	hold(on: boolean) {

@@ -53,6 +53,7 @@ try {
 	});
 	// The models make nothing for a photo until asked (the owner, 2026-12-01): Hair, offered from the start, asks
 	// them, and its layer is added once they answer.
+	await page.getByTestId('mask.group.people').click({ timeout: 120000 });
 	await page.getByRole('button', { name: 'Hair', exact: true }).click({ timeout: 120000 });
 	await page.getByRole('option', { name: 'Hair', exact: true }).waitFor({ timeout: 120000 });
 	await page.waitForTimeout(3000);

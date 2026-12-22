@@ -16,8 +16,9 @@ override HDR: bool = false;
 @group(0) @binding(3) var mono_lut: texture_3d<f32>;
 // The whole-frame maps at low resolution, rgba32float (not filterable everywhere, so `map_texel` interpolates by
 // hand), one array to stay well inside the fragment stage's sixteen textures: layer 0 Texture and Clarity's two
-// bands' guided-filter coefficients (`develop/local.wgsl`), layer 1 Dehaze's transmission coefficients, and the
-// airlight in texel (0, 0) of layer 2 (`develop/haze.wgsl`, working space before exposure). 1×1 when unused.
+// bands' guided-filter coefficients (`develop/local.wgsl`), layer 1 Dehaze's transmission coefficients, the
+// airlight in texel (0, 0) of layer 2 (`develop/haze.wgsl`, working space before exposure), and layer 3 Clarity's
+// wide band's coefficients (process version 14). 1×1 when unused.
 @group(0) @binding(4) var maps: texture_2d_array<f32>;
 // Black and white's adjacency map (`tonality_color::developer`): the film's log exposure around each place, over
 // the whole frame at the maps' size; 1×1 when there is none.
@@ -101,7 +102,9 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   var detail = 0.0;
   if (P.local.z > 0.5 && textureDimensions(maps).x > 1u) {
     let coef = map_texel(0, vec2f(at) + 0.5, frame);
-    c = local_contrast(c, src.rgb, coef, P.local);
+    let wide = map_texel(3, vec2f(at) + 0.5, frame);
+    let range = select(P.tone.xy, CLARITY_DEVELOPED_RANGE, developed);
+    c = local_contrast(c, src.rgb, coef, wide, P.local, range);
     detail = local_detail(src.rgb, coef);
   }
   // Dehaze, on the scene's light: the airlight scaled into this pixel's exposure, the transmission at this

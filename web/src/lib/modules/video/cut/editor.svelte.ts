@@ -19,7 +19,9 @@ import type { EditParams } from '$lib/types';
 import * as tl from '../timeline';
 import type { Timeline, Title, Transform } from '../timeline';
 import { clip as loadClip, follow, posterUrl, proxy as askProxy, rememberedCodec, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '../video';
+import { keepOwnPreviews, otherCopy, wantsOwnPreviews } from '../copies';
 import * as cut from './model';
+import { fileNote, moved, pieceLevel, sliderOf, type Level } from './gain';
 import { pictureUrl } from '../media';
 import type { Piece, Place, Sel } from './model';
 
@@ -29,7 +31,7 @@ export type Carrying = { piece: Piece; x: number; y: number };
 /** What a clash's setting is called. */
 const CHANGED: Record<string, string> = { name: 'the name', size: 'the frame', rate: 'the rate', items: 'the storyline', audio: 'the separated sound', 'items/order': 'the storyline’s order', overlays: 'the overlays' };
 /** What an item's, a sound's or an overlay's clashing field is called. */
-const FIELDS: Record<string, string> = { in_s: 'in point', out_s: 'out point', at_s: 'place', key: 'clip', grade: 'grade', sound_apart: 'sound', lane: 'lane', opacity: 'opacity', transform: 'place in the frame', speed: 'speed', fade_in: 'fade in', fade_out: 'fade out', title: 'words' };
+const FIELDS: Record<string, string> = { in_s: 'in point', out_s: 'out point', at_s: 'place', key: 'clip', grade: 'grade', sound_apart: 'sound', lane: 'lane', opacity: 'opacity', transform: 'place in the frame', speed: 'speed', fade_in: 'fade in', fade_out: 'fade out', gain_db: 'level', muted: 'mute', title: 'words' };
 /** The export's stages, in words. */
 const STAGES: Record<string, string> = { frames: 'Developing the frames', encode: 'Finishing the picture', sound: 'Making the sound', join: 'Putting them together' };
 /** What a cancelled export's job says (the server's `CANCELLED`). */
@@ -98,6 +100,8 @@ export class Editor {
 	private stopFollowing: (() => void) | undefined;
 	private stopHearing: (() => void) | undefined;
 	private seeding = 0;
+	/** Where the Level slider was last moved to, until it is let go (`keepLevel`). */
+	private levelAt: number | null = null;
 
 	constructor(id: string) {
 		this.id = id;
@@ -226,10 +230,28 @@ export class Editor {
 		const keys = new Set([...t.items.filter((i) => i.kind !== 'picture').map((i) => i.key), ...(t.audio ?? []).map((s) => s.key), ...(t.overlays ?? []).filter((o) => (o.kind ?? 'video') === 'video').map((o) => o.key)]);
 		for (const k of keys) this.know(k);
 	}
+	/** The clips whose preview is the server's own, asked for by name: this browser showed no picture of Immich's
+	 *  encode of them. */
+	private own = new Set<string>();
+	/** This browser can't show Immich's encode of a clip (the viewer's finding): the server's own preview is asked
+	 *  for in its place, and made if there is none yet. `always`: it showed no picture of it and said nothing (a codec
+	 *  it doesn't decode), so every clip's own preview is asked for, here, from now on: the other clips' now, each
+	 *  before its time comes rather than as it does. Returns the clips whose preview is asked for anew. */
+	ownPreview(key: string, always: boolean): string[] {
+		if (always) keepOwnPreviews();
+		const encodes = always ? Object.keys(this.previews).filter((k) => otherCopy(this.previews[k], false) === 'own') : [];
+		const anew = [key, ...encodes].filter((k, i, all) => !this.own.has(k) && all.indexOf(k) === i);
+		for (const k of anew) {
+			this.own.add(k);
+			this.previews = { ...this.previews, [k]: { state: 'queued' } };
+			this.watchPreview(k);
+		}
+		return anew;
+	}
 	private async watchPreview(key: string) {
 		let p: Proxy;
 		try {
-			p = await askProxy(key);
+			p = await askProxy(key, this.own.has(key) || wantsOwnPreviews());
 		} catch (e) {
 			p = { state: 'failed', error: e instanceof Error ? e.message : String(e) };
 		}
@@ -313,6 +335,7 @@ export class Editor {
 	}
 	/** What waits to be kept, kept now. */
 	async flush() {
+		this.keepLevel();
 		if (this.saveTimer === undefined) return this.saveQueue;
 		clearTimeout(this.saveTimer);
 		return this.save();
@@ -519,6 +542,7 @@ export class Editor {
 
 	/** A block chosen (null: none); `add` (⇧-click), it joins those chosen, or leaves them. */
 	select(s: Sel | null, add = false) {
+		this.keepLevel();
 		if (!add || !s) {
 			this.selection = s;
 			this.chosen = [];
@@ -535,6 +559,7 @@ export class Editor {
 	}
 	/** Those a box covers. */
 	choose(all: Sel[]) {
+		this.keepLevel();
 		this.selection = null;
 		this.transforming = false;
 		this.chosen = all;
@@ -729,6 +754,50 @@ export class Editor {
 		const key = this.selectedKey;
 		if (key) goto(`/videos/${key}`);
 	}
+	// ---------- the chosen pieces' own level (the Level slider, `gain.ts`): kept in the timeline, on top of each
+	// clip's own (its page's), a change of the timeline as a speed or a fade is: one step of undo when let go.
+
+	/** The pieces with a sound of their own among what is chosen, in the order chosen: the Level slider's, the first
+	 *  being the one it shows. A clip whose film has no sound is left out. */
+	get levelSels(): Sel[] {
+		const t = this.timeline;
+		if (!t) return [];
+		const all = this.selection ? [this.selection] : this.chosen;
+		return all.filter((s) => {
+			const p = cut.soundPiece(t, s);
+			return !!p && this.clips[p.key]?.hasAudio !== false;
+		});
+	}
+	/** Where the Level slider stands: the first chosen piece's own level, Off where it is muted. */
+	get level(): number | null {
+		const s = this.levelSels[0];
+		const p = s && this.timeline ? cut.soundPiece(this.timeline, s) : null;
+		return p ? sliderOf(pieceLevel(p)) : null;
+	}
+	/** The note beside the slider where the first chosen piece's clip has a level of its own ("File −6 dB"). */
+	get fileLevel(): string | null {
+		const s = this.levelSels[0];
+		const p = s && this.timeline ? cut.soundPiece(this.timeline, s) : null;
+		return p ? fileNote(this.edits[p.key]?.edit) : null;
+	}
+	/** The Level slider moved to `v` (`gain.ts`'s `moved`, from where the pieces were as it began to move): heard at
+	 *  once, as the player plays each piece's level; kept, one step of undo and one version, when `done`. */
+	setLevel(v: number, done: boolean) {
+		const sels = this.levelSels;
+		if (!sels.length) return;
+		this.levelAt = done ? null : v;
+		this.live((t) => {
+			const base: Record<string, Level> = {};
+			for (const s of sels) base[cut.selKey(s)] = pieceLevel(cut.soundPiece(t, s) ?? undefined);
+			const next = moved(base, cut.selKey(sels[0]), v);
+			return cut.setLevels(t, sels.map((sel) => ({ sel, level: next[cut.selKey(sel)] })));
+		}, done);
+	}
+	/** The Level slider let go: where it was moved to kept. */
+	keepLevel() {
+		if (this.levelAt !== null) this.setLevel(this.levelAt, true);
+	}
+
 	/** A title's words and look changed: kept. */
 	setTitle(k: number, title: Title) {
 		if (!this.timeline) return;

@@ -39,6 +39,13 @@ pub extern "C" fn sc_develop_uniform_bytes() -> u32 {
     std::mem::size_of::<tonality_color::params::DevelopParams>() as u32
 }
 
+/// From which process version a file's own tone map is on when the edit doesn't say (`EditParams::camera_tone_map`):
+/// the browser decides with this which proxy to fetch.
+#[unsafe(no_mangle)]
+pub extern "C" fn sc_camera_tone_map_version() -> u32 {
+    tonality_color::params::CAMERA_TONE_MAP_VERSION
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn sc_alloc(len: usize) -> *mut u8 {
     let mut v = Vec::<u8>::with_capacity(len);

@@ -17,6 +17,10 @@ Fixes, in this order:
                initializer. burn-onnx declares such a weight and writes none: "Missing tensors" when it loads.
   clip         Min and Max against a constant scalar become Clip, and a Max then a Min one Clip. burn-onnx
                0.22.0-pre.4 imports them either way: this is one node where there were two.
+  reshapes     A Reshape's target with -1 in it (or 0, a dimension copied) becomes the shape its output has, where the
+               graph knows it. burn-onnx 0.22.0-pre.4 worked one such -1 out wrongly in SAM 2.1 Small's and Tiny's
+               encoders (a 1024 x 2 x 2 x 384 query where 1024 x 4 x 4 x 96 was meant, after a MaxPool), and the
+               build passed: the first run stopped at the next MatMul. Given explicitly, all 113 and 85 compute right.
   unused       Nodes and initializers nothing reads any more are dropped.
 
 And one applied only with --also layernorm:
@@ -422,6 +426,33 @@ def fix_clip(graph):
     return log
 
 
+def fix_reshapes(graph):
+    """A Reshape's -1 and 0 written as the dimensions its output has, where those are all known."""
+    made, shapes = 0, {}
+    for node in graph.g.node:
+        if node.op_type != "Reshape" or len(node.input) < 2:
+            continue
+        target = graph.constant(node.input[1])
+        out = graph.shape(node.output[0])
+        if target is None or out is None or None in out or len(out) != target.size:
+            continue
+        flat = target.reshape(-1).tolist()
+        if -1 not in flat and (0 not in flat or attribute(node, "allowzero", 0)):
+            continue
+        # One initializer a shape, however many Reshapes end in it; named before any other is added.
+        if tuple(out) not in shapes:
+            name = graph.fresh(f"{node.input[1]}_explicit")
+            graph.add_initializer(name, np.array(out, np.int64))
+            graph.inits[name] = graph.g.initializer[-1]
+            shapes[tuple(out)] = name
+        node.input[1] = shapes[tuple(out)]
+        made += 1
+    if not made:
+        return []
+    graph.index()
+    return [f"reshapes: {made} Reshape targets with -1 or 0 given as their output's shape"]
+
+
 def fix_unused(graph):
     """Nodes and initializers nothing reads."""
     dropped_nodes = 0
@@ -450,6 +481,7 @@ FIXES = {
     "parameters": fix_parameters,
     "layernorm": lambda graph, support: fix_layernorm(graph),
     "clip": lambda graph, support: fix_clip(graph),
+    "reshapes": lambda graph, support: fix_reshapes(graph),
     "unused": lambda graph, support: fix_unused(graph),
 }
 # Applied only when asked for (--also): they keep the graph's values in f32 but move its f16 results, and no model

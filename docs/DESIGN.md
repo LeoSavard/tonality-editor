@@ -353,7 +353,17 @@ IngestGeneration` (`crates/engine/src/ingest.rs`):
 6. **Mark the clipped pixels**: alpha is 1 where any sample under the pixel was at or above the clip level.
 7. **Orient** the result by the EXIF `flip`.
 8. **Keep the full resolution on the GPU** (45 MP in RGBA16F is about 360 MB) for loupe tiles. The worker keeps the
-   last two photos' buffers (`SESSION_LIMIT`).
+   last two photos' buffers (`SESSION_LIMIT`), at most 1 GiB together (`SESSION_BYTES`, the most recently used kept
+   even alone above it), the least recently used given up first. A buffer is also what a proxy of a new size is made
+   from, rather than the file decoded again: for a RAW's mosaic, the ingest's own downsample of the demosaic, so the
+   very pixels a decode gives (`derive_full`, engine test `a_proxy_is_the_full_demosaic_downsampled`), written to the
+   cache like any proxy. A linear DNG's decode bins by a whole factor and a JPEG's averages on the CPU, so their
+   buffer makes the preview's proxies of an editor without WebGPU only, at the decode's size, by the downsample over
+   half floats (within 0.01 of the decode's on a test gradient): kept apart (`-session` in the cache's names), so
+   the proxies WebGPU reads stay the decode's. The preview of an editor without WebGPU opens the photo's buffer in
+   the background once it has answered (`warm_session`), so its first zoom or crop needs no decode: on a 48 MP
+   ProRAW, a zoom to 3,072 px went from 5.5 s to 1.0 s, a crop from 4.7 s to 0.6 s, a zoom to 4,096 px from 7.7 s
+   to 1.9 s, once the buffer is open (6.5 s after the first picture; a zoom before that decodes as it did).
 9. **Downsample** with an area filter, in linear light, to the requested long edge. Alpha becomes the fraction of
    clipped source pixels under each output pixel.
 10. **Store** the proxy as RGBA16F, little-endian, in `/cache`. The api compresses it as it sends it: brotli for
@@ -393,6 +403,37 @@ cache kept answering, upside down. Files from an earlier generation can never be
 sweeps them at start-up. Cached metadata records the generation it was read under, and is read again when that
 differs. It holds the orientation, the oriented size and the AF point, which is how support for the mirrored EXIF
 orientations (2, 4, 5 and 7) reached photos opened before it.
+
+**The camera's own tone map** (`INGEST_GENERATION` 8; `crates/raw/src/gain_table_map.rs`). A linear DNG can carry gain
+tables the camera made for that one shot (`ProfileGainTableMap`, DNG 1.6). Apple's ProRAW does: it is the local tone
+map Photos applies, which lifts a backlit frame's shadows and holds its sky. Without it a ProRAW opens far darker than
+the iPhone shows it (the owner's report, 2026-12-07: a backlit frame's median 0.04 against Photos' 0.25).
+`linear_dng::decode` applies it as the specification describes. The tables are spread over a grid (12 × 16 on an
+iPhone 17 Pro, 257 entries each). Each pixel's gain is read from the four tables around it, between them, at its
+brightness: a weighted mix of its red, green, blue, smallest and largest channel, in RIMM (linear ProPhoto) after
+BaselineExposure. The gain multiplies the camera RGB, at full resolution and before the averaging down, with the clip
+flag read before it. It is the starting point the develop works from, like the white balance the file states. Checked
+against Apple's decoder (`CIRAWFilter`), which applies the same map: with its extended dynamic range at 0, Apple
+applies the tables exactly as the specification says. Gains of 4 and 8 written into a copy of the owner's ProRAW come
+out 4.000 and 8.000, and a table that steps from 4× to 1× at one input steps at that input. On the real table the two
+agree within 0.005 stop at every gain. With Apple's extended dynamic range at 1, as Tonalité for iPhone decoded until
+2026-12-08, Apple raises the tones above about 0.7 by up to 1.3 stops and applies the tables at four fifths of their
+gain (1 + 0.8 × (gain − 1)), which is neither the specification nor this decode. The phone now decodes at 0, so the
+two develop a ProRAW alike: mean ΔE2000 0.75 between the phone's rendering and the server's, the median lightness
+equal (2.62 and +3.3 L* before).
+
+*On or off, saved with each photo* (`EditParams::camera_tone_map`, `PROCESS_VERSION` 13; the owner's choice,
+2026-12-08). Light shows a switch, "ProRAW tone map", for a file that carries a map (`RawInfo::camera_tone_map`). A
+new photo starts On. An edit saved before version 13 reads Off and keeps the picture it was made on, since the decode
+then never applied a map. The map stays in the decode, at full resolution, where the specification places it: the
+worker keeps a photo's proxy, focus mask and loupe source once with it and once without (`-plain` in the cache's
+names), and the edit's switch picks which. The browser fetches the other proxy when the switch, Undo or a version
+from History turns it over (`camera_tone_map=false` on `/proxy` and `/focus`); the first time costs a decode, about
+4 s for a 36-megapixel ProRAW in the dev container. A colour-range mask is selected from the proxy the edit has, as
+the browser selects it; the masks the models make are made once per photo, from the proxy with the map.
+`…/render` tells a paired phone which proxy an edit develops from (`cameraToneMap`, DEVICES.md, "What an edit needs to
+render"). The release check's `camera-tone-map` smoke (`web/scripts/camera-tone-map-smoke.mjs`) checks it on an iPhone
+17 Pro's ProRAW among the fixtures.
 
 **One decode per photo.** Opening a photo fans out into four requests that all want the same decode: `/open`'s
 background pre-build, the `meta` route's re-ingest pre-build, and the client's own proxy and focus fetches for the
@@ -488,8 +529,10 @@ module costs nothing.
    `sc_white_from_neutral`). A tap on the photo maps back through crop, straighten and lens correction to the
    source texture, which is still camera RGB before white balance. The editor reads back a square about 9 CSS
    pixels across there, leaves out the pixels the ingest flagged as clipped, and sets the temperature and tint
-   under which that average is grey. It needs WebGPU, since the source lives on the GPU; without it, the button is
-   hidden.
+   under which that average is grey. Without WebGPU the server reads the square from the same proxy, at the size
+   the editor would have it on this screen (`POST /api/assets/{key}/sample`, `from: source`), so the eyedropper sets
+   the same temperature and tint either way; the film base's eyedropper, and a negative's start
+   (`from: blocks`), likewise.
 2. **Exposure.** A gain of `2^EV`, computed on the CPU. Values above 1.0 pass through untouched.
    **The camera's exposure intent.** Fujifilm's dynamic-range modes expose the sensor one stop (DR200) or two
    (DR400) under what the photographer set and brighten the JPEG by as much; developed as it stands, such a RAW
@@ -560,9 +603,10 @@ setting, and asked for it to be part of Highlights: none of it at 0, all of it a
 An edit that stored `keepDetail` still loads; the field is ignored.
 
 - **The model.** A pixel's luminance is illumination times reflectance (Land's Retinex; Durand and Dorsey, 2002, for
-  splitting base and detail). In stops, that is a sum: u = base + detail. The base is the clarity band's self-guided
-  filter of the source's log luminance (He, Sun and Tang, 2010; the map that Texture and Clarity already build),
-  which follows strong edges. The detail is what is left, limited to ±`LOCAL_LIMIT` stops, as Clarity's is.
+  splitting base and detail). In stops, that is a sum: u = base + detail. The base is the edge-preserving middle
+  band's self-guided filter of the source's log luminance (He, Sun and Tang, 2010; B_m of the map that Texture and
+  Clarity already build, "Local contrast" below, at every process version), which follows strong edges. The detail
+  is what is left, limited to ±`LOCAL_LIMIT` stops, as Clarity's is.
 - **The control.** w = clamp(−Highlights / 100, 0, 1) (`light_uniform`, tested by
   `highlights_down_keeps_detail_in_proportion`). The Highlights ramp reads u − w·detail in place of u, and the pixel
   keeps its own u under everything else: v = (1 + c)·(u + h·ramp(u − w·detail) + s·ramp(−u)). At w = 1, the illumination
@@ -576,6 +620,46 @@ An edit that stored `keepDetail` still loads; the field is ignored.
   their fine contrast.
 - **The cost.** Highlights below 0 is one more reason to build the local-contrast map (`local[2]`). The browser and
   the server build it the same way, and the `light-region` parity case holds them to it.
+
+**Local contrast: Texture and Clarity** (`EditParams.presence`; `local_contrast` in `develop/local.wgsl`, mirrored
+by `tonality_color::params::local_contrast_stops`; Light → Texture, Clarity, Dehaze). Both act on the scene's light,
+before Dehaze and the light controls, as a gain on all three channels alike: hue and saturation stay, only contrast
+moves. The detail is measured in the source's log₂ luminance ℓ against self-guided filters of it (He, Sun and Tang,
+2010), built once per photo over the frame averaged down to 1,024 on the long edge (`DevelopPass::local_map`, the
+browser's `LocalMap`): a filter of radius r and ε (in stops squared) follows any edge stronger than about √ε stops
+and smooths what is gentler. The map holds three: the texture band's base B_f (r 0.3 % of the long edge, ε 0.04), an
+edge-preserving middle base B_m (2.5 %, ε 0.25) and, from process version 14, Clarity's wide base B_w (3 %, ε 0.5).
+The change, in stops, is softly limited to ±1.5 (`LOCAL_LIMIT`): Δ′ = 1.5 · tanh(Δ / 1.5), and the pixel is
+multiplied by 2^Δ′.
+
+- **Texture**: Δ = T · (ℓ − B_f), T = Texture / 100. +100 doubles the fine band in stops, −100 removes it.
+- **Clarity, from process version 14** (`CLARITY_VERSION`; the owner's choice, 2026-12-21: "offer choices for all
+  different users", calibrated to the common range). Raised, it acts on the wide band B_f − B_w, which takes in
+  moderate edges — a cloud's rim, a clump of leaves against the next — up to about three quarters of a stop. Lowered,
+  it acts on the edge-preserving band B_f − B_m, so inner texture flattens and edges stay. Its gain follows a curve,
+  r = c · (½ + ½ |c|) for c = Clarity / 100: 2.5 r above zero (`CLARITY_GAIN_MAX`), r below. So +10 is a gain of
+  0.14, +30 of 0.49, +60 of 1.2, +100 of 2.5 (the band 3.5 times its contrast in stops), and −100 takes the band
+  away. It is weighted to the midtones by the level of the pixel's surroundings, exposed, in stops from grey:
+  e = log₂(Y / 0.18) − (ℓ − B_w), Y the pixel's luminance as develop has it there. The weight rises over the first
+  2.5 stops above the picture's black and falls over the last 1.5 below its white (smoothsteps; a RAW's black and
+  white are the tone map's, `DevelopParams::tone` x and y, a developed file's −6 and +2.47), so the deep shadows'
+  noise and the highlights near clipping are left alone. Δ = T · (ℓ − B_f) + gain · weight · band.
+- **Clarity before process version 14** keeps its own picture: Δ = T · (ℓ − B_f) + c · (B_f − B_m), +100 doubling
+  the edge-preserving band and −100 removing it. That band was too narrow for what Clarity commonly means: ε 0.25
+  boosts only what is gentler than half a stop, so +80 raised the measured local contrast of `hilite-d5-sky-8pc.NEF`
+  by 5 %. The uniform says which (`Presence::uniform`: `local` z is 1 before 14, 2 from it, with y Clarity / 100 or
+  the gain).
+- **Measured** (the worker's preview, `web/scripts/local-smoke.mjs`'s measure: the mean distance of each pixel's log
+  luminance from its 9 × 9 neighbourhood's, over the middle of the frame, 1,200 px): on `hilite-d5-sky-8pc.NEF` +30
+  raises it by 6 %, +80 by 24 % (the old +80, 5 %), +100 by 33 %, with the frame 0.06 log₂ darker at +80; on
+  `IMG_3129.dng` (trees against the sky) +30 by 18 %, +100 by 79 %. A halo where trees meet the sky is not visible at
+  +30, faint at +60, and a visible glow at +100, the gritty end the slider is meant to reach. On a synthetic 3.3-stop
+  edge (`clarity_raises_middle_detail_without_halos`), 8 px out, +30 leaves about a tenth of a stop, as the old +100
+  did, and +100 a third.
+- **The other users of the map are unchanged.** The light controls' base ("Light, by region", `local_detail`) is
+  B_m at every version, Dehaze has its own map, and the texture band is the same.
+- **The cost**: a third guided filter over the averaged-down frame, and a fourth layer in develop's maps (`MAP_LAYERS`
+  4: the local map's first layer, Dehaze's, the airlight, the wide band).
 
 **Clipped highlights keep their colour** (`INGEST_GENERATION` 6; `hilite_fill` in `ingest/common.wgsl`, and the
 `hilite_*` passes). A clipped photosite recorded a floor, not a value. The reconstruction (vkdt's push-pull pyramid,
@@ -626,7 +710,7 @@ exist to render sensor light don't apply to it.
 - Measured on an iPhone HEIC at default settings: a mean difference from the file of 0.03/255, and none above
   0.12/255.
 
-**Negatives** (module `film`; `EditParams.negative`; Colour → Film → Film negative). A film negative, photographed or
+**Negatives** (module `film`; `EditParams.negative`; Black and white → Medium → Film negative). A film negative, photographed or
 scanned, is inverted by its density at the very start of develop (`shaders/develop/negative.wgsl`), so every stage
 after it treats the result as any photo's light.
 
@@ -638,6 +722,12 @@ after it treats the result as any photo's light.
   rebate if it shows. The white balance starts where the inverted picture's mean is grey: with the mask divided out,
   only the light's and the stock's balance is left. "Pick the film base" takes the base from the rebate instead. The
   white-balance eyedropper inverts what it samples first.
+- **A negative keeps its look.** The edit holds `negative` apart from `monochrome` and `film`, so a negative is
+  inverted to colour, rendered as colour film, or as black and white. B&W and film's one menu, **Medium** (the owner,
+  2026-12-21, from the phone: docs/PEER.md P-32), offers No film, Colour film, Black & white and Film negative, the
+  chosen one on its label and chosen again back to No film; under Film negative come Pick the film base, Film
+  contrast (γ) and "Rendered as" Colour film or Black & white (neither for colour; a second tap goes back to it), then
+  that look's controls. Leaving Film negative takes the negative off and its white balance back to as shot.
 - **Copied with black and white, and grain**, since a roll's base and γ are the same from frame to frame.
 - **It needs the module.** The stage itself isn't gated, but an edit with a negative needs `film` (§4, "What an edit
   needs"): a build without the module doesn't render it, and offers to edit without it.
@@ -686,7 +776,7 @@ see it, instead of taking a weighted sum of RGB.
   film and filter (`mono_lut`, rebuilt per pack in well under a millisecond), read by the develop pass right after
   the camera matrix (`develop/mono.wgsl`, from eight corners, since `r32float` isn't filterable), and passed on to the
   tone map as a neutral. Film rendering gives way when both are set, and developed files can be black and white too.
-- **Film types** are classes of sensitivity: panchromatic (classic), extended-red panchromatic (modern flat-grain),
+- **Film types** (the editor's **Emulsion** section) are classes of sensitivity: panchromatic (classic), extended-red panchromatic (modern flat-grain),
   orthochromatic, and blue-sensitive (collodion; the ultraviolet that real plates saw isn't in any RAW). A named stock
   is different: it is a file imported from its datasheet (module `film`; "Stocks", below), which brings its own
   measured sensitivity and characteristic curve.
@@ -1001,6 +1091,11 @@ flip to the compared version and back, and both columns stay on screen, which is
 renderings of one photograph, read side by side instead of judged by eye. *Copy* writes the table as plain
 text, so a measurement can leave the editor.
 
+Without WebGPU, the server reads Measure while it is open or a probe is set (`POST /api/assets/{key}/sample`,
+`from: developed`, `tonality_worker::sample`): the version on that side developed over the proxy WebGPU would have on
+this screen, the probe's square cut and averaged as the browser cuts it, and the clipped counts over the output at
+that size. The numbers are the ones the editor with WebGPU reads (`fallback-tools-smoke.mjs` compares them).
+
 **Focus peaking** judges, too, what the pixels actually hold. The server measures a focus mask at full resolution
 (`crates/engine/src/focus.rs`): high-frequency energy normalized by local contrast, so a crisp edge outscores a
 blurred one of the same amplitude. It works on the demosaiced luminance, before any develop settings apply, so the
@@ -1008,6 +1103,9 @@ mask doesn't change when a slider moves. The editor fetches it with the proxy (`
 the view pass paints amber wherever it counts as in focus (`peak_t`), keeping red and blue for clipping. With the
 module `masks`, peaking can be kept to the subject, and each face's eyes are rated for sharpness
 (`$lib/modules/masks/peaking`). An export from the server paints the same overlays (`crates/worker/src/overlays.rs`).
+Without WebGPU the server's preview paints peaking, on the subject alone too (`PEAK_SUBJECT`, `weigh_by_mask`, the
+browser's `weighByMask` in Rust), and the editor rates the eyes from the focus mask WebGPU would peak with, at the
+same size, so the marks are the same either way.
 
 ### An edit and the rendering it was made under
 
@@ -1016,7 +1114,12 @@ module `masks`, peaking can be kept to the subject, and each face's eyes are rat
 current one. One thing depends on it: from **12** (`CAMERA_POINTS_VERSION`, 2026-12), a RAW's Blacks and Whites at
 0 put black and white on the cameras' points, −5.8 and +4.65 stops from middle grey, instead of −8 and +3.63. The
 sliders are stored as positions (`black_ev`, `white_ev` from the old points) and move both alike, so an edit from
-before keeps its picture and its slider values, and a new one reads 0 at its start. A new edit also starts with
+before keeps its picture and its slider values, and a new one reads 0 at its start. From **13**
+(`CAMERA_TONE_MAP_VERSION`, 2026-12-08), the tone map a ProRAW carries is on unless the edit turns it off; an edit from
+before reads Off (§5, "The camera's own tone map"). From **14** (`CLARITY_VERSION`, 2026-12-21), Clarity is
+calibrated to the common range; an edit from before keeps the Clarity it was made with (§7, "Local contrast"). A
+preset or a pasted Light section brings Clarity's value, and the photo's own version renders it, as for the tone map
+when the edit has not chosen. A new edit also starts with
 the tone pad at X 50, Y 25 and Out-of-gamut colour at 100; those three fields read 0 when absent from a saved
 edit, so no version is needed for them. Pasting "Tone rendering" carries the version, since it decides where the
 points sit. The choice was the owner's, by a blind A/B (docs/research/rendering-pipeline.md, "The defaults").
@@ -1241,7 +1344,9 @@ whose originals it moves).
 | PUT | `/api/assets/{key}/history/{node}/label` | Name a version |
 | DELETE | `/api/assets/{key}/history/{node}/after` | Delete every version after a node and make it current; on `original`, the reset |
 | POST | `/api/assets/{key}/loupe` | A 1:1 tile, developed on the server |
-| POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG — for browsers without WebGPU |
+| POST | `/api/assets/{key}/spot-source` | Where a new heal or clone takes its patch from, for an editor without WebGPU: `{ edit, longEdge, at: [x, y], radius }` → `{ from: [x, y] }`, chosen as the browser chooses it (`retouch::choose_source`) in the proxy at `longEdge` with the edit's spots applied |
+| POST | `/api/assets/{key}/sample` | What lies under a point, for an editor without WebGPU (`tonality_worker::sample`): `{ edit, colorSpace, longEdge, at: [x, y], radius, from }` over the proxy at `longEdge` (the one WebGPU would have on this screen), `proof?` as for the preview. `from: source` — the proxy as decoded, `at` before lens correction, the square `radius` pixels out with its clipped pixels left out (the eyedroppers) — and `developed` — the edit developed, `at` in the picture before the geometry (Measure's probe) — answer `{ rgb: [r, g, b] \| null, max, count }`, `developed` with `clipping: { atWhite, atBlack, counted }` over the output; `blocks` answers `{ blocks: [[r, g, b], …] }`, the proxy box-averaged to at most `radius` a side (a negative's start) |
+| POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG, with its histogram in `x-histogram` — for browsers without WebGPU: `{ edit, colorSpace, longEdge, overlays, region?, mask?, proof? }`, `proof` the soft proof's options (`{ id, intent, bpc, paper, warn }`, module `proof`), applied after develop as WebGPU applies it. `overlays` is the view's flags, painted in as `view.wgsl` draws them (1 highlight clipping, 2 shadow clipping, 4 focus peaking, 8 the mask of layer `mask` shown, greying what it leaves out, 32 with 4 peaking on the subject alone, the focus mask weighed by the subject mask as `weighByMask` does); with `region` (left, top, right, bottom, fractions of the output), only that part, and no histogram: what a zoomed-in editor shows |
 | POST, GET | `/api/exports`, `/api/exports/{id}/events` | Start an export; its progress as `text/event-stream` |
 | GET | `/api/exports/{id}`, `/api/exports/{id}/file` | An export's status; the rendered file, for a download |
 | POST | `/api/debug/parity` | A browser's parity renders, where `parity_uploads` is on |
@@ -1308,7 +1413,9 @@ perceived. One soft blue accent marks what is selected, and nothing else. The va
   a phone frames.
 
 **Keyboard** (`lib/editor/keys.ts`; `?` lists every shortcut): `\` before and after, `Escape` to close a sheet or
-stop picking, and the others the list shows.
+stop picking, `+` and `−` to zoom a step about the middle of the view (through 50, 100, 200 % and the stops between,
+each press at least a sixth further; `viewport.ts`, `zoomStep`) and `0` back to fit, with WebGPU and without, and the
+others the list shows. With ⌘ or Ctrl, `+`, `−` and `0` stay the browser's own zoom.
 
 **Where the code is**: ARCHITECTURE.md, "Where to change things".
 
@@ -1537,11 +1644,19 @@ skin, in the browser and on export alike).
 - **Why LittleCMS:** it is the reference implementation of ICC transforms, intents and black point compensation (MIT, compiled in through `lcms2-sys`). moxcms, pure Rust, was tried first: it has no black point compensation, treats absolute colorimetric as relative, and mis-transformed one of the two CMYK profiles tested.
 - **Profiles** are uploaded like LUTs and kept in `<state>/proofs/` under their SHA-256's first 16 hex digits. Real printer profiles are licensed, so none is in the repository: the tests build a small-gamut output profile with LittleCMS itself, and `a_real_profile` (ignored; `TONALITY_PROOF_ICC=…`) and `web/scripts/proof-smoke.mjs` run one from disk.
 - **Without the module** there is no Proof button and no `/api/proofs`; nothing in an edit names a proof, so nothing else changes.
-- **Not yet:** the fallback preview without WebGPU shows no proof; ink limits and the output sharpening a print wants are a print module's, not a proof's.
+- **Without WebGPU** the editor sends the proof's options with each preview (`proof`), and the api composes the same table (kept, a few at a time) for the worker, which applies it after develop and the edit's own LUT with the same pass and uniform (`ProofTable::apply`, `lut::proof_uniform`), the gamut warning included; Measure's probe reads the proofed picture, as with WebGPU.
+- **Not yet:** ink limits and the output sharpening a print wants are a print module's, not a proof's.
 
 **Masks.**
 
 - Weights: gradients are analytic in the shader. Brush strokes — normalized points, radius, feather, flow — are rasterized by shared WGSL render passes into `r8unorm` masks, at proxy size on the phone and up to 4,096 px on the server (see the build log).
+- **Painting without WebGPU.** The editor collects a stroke as it does with WebGPU — points spaced at 0.15 of the radius and simplified in the pixels of the proxy WebGPU would have on this screen (`proxyDims`), so the same gesture saves the same stroke (`fallback-tools-smoke.mjs` compares them) — and draws it over the server's picture as it goes: an SVG line the brush's width, round like its dabs, as strong as its flow and softened by its feather, erasing in dark. When the stroke ends the edit changes and the server renders the mask with it (`brush.rs`), shown over the photo as the brush is on; the line goes once that render is on screen. Pressure isn't read, with WebGPU or without.
+- **Retouch without WebGPU.** Spots are added, moved and removed as with WebGPU, the server's preview applying them
+  first (`export::retouch`). A heal or clone's source is chosen by the server (`POST /api/assets/{key}/spot-source`):
+  the browser's `chooseSource` and `proxyLuminance` ported to Rust (`tonality_engine::retouch::choose_source`,
+  `source_luminance`) in the same order of operations, over the proxy WebGPU would have on this screen with the
+  edit's spots applied. Both are held to the same answers on a synthetic luminance (`editor.test.mjs` and the engine
+  test), and `fallback-tools-smoke.mjs` adds the same two heals with WebGPU and without and finds the same sources.
 - **Model masks** (module `masks`: subject, skin, hair, clothes, depth and sky) run on the worker's GPU, or its CPU,
   through `tonality-ml`, a program of its own that the worker starts for a task (addons/README.md, "Which model
   answers"). The packer gives a layer on one its weight only where the caller provides the masks

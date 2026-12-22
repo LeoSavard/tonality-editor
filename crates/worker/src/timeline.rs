@@ -391,7 +391,9 @@ fn raw_still(
     fill: bool,
 ) -> Result<Still> {
     use crate::export;
-    let (source, flip, rendering) = export::full_source_for(kit, path)?;
+    // A photo never edited is a new edit, with the tone map its file carries (`EditParams::camera_tone_map`).
+    let tone_map = tonality_color::params::EditParams::default().camera_tone_map();
+    let (source, flip, rendering) = export::full_source_for(kit, path, tone_map)?;
     let unedited = rendering.unedited();
     let developed = export::develop(
         kit,
@@ -1152,11 +1154,12 @@ pub fn export(
                 silent: item.sound_apart,
                 speed: item.speed(),
                 fades: item.fades(),
+                gain: item.gain(),
             }
         })
         .collect();
-    // A video overlay's sound is mixed in as a separated sound is: where it starts, at its clip's level and mute, at
-    // its speed. None where its sound is apart: that plays from the timeline's `audio`, laid there.
+    // A video overlay's sound is mixed in as a separated sound is: where it starts, at its clip's level and mute with
+    // its own on top, at its speed. None where its sound is apart: that plays from the timeline's `audio`, laid there.
     let overlay_sounds: Vec<(SeparatedSound, &Path, &Clip, &ClipEdit)> = req
         .overlays
         .iter()

@@ -147,9 +147,14 @@ judge on screen is what the exported file holds. -->
 		</label>
 		{#if recording}<p class="mt-1 text-xs text-muted tabular-nums" data-testid="settings.log.session">Session {session()}</p>{/if}
 	</section>
+	<!-- The projects Tonalité is built on, as the first start showed them ($lib/credits). -->
+	<a href="/credits" class="mt-8 flex min-h-control items-center justify-between gap-3 rounded-control border border-line bg-raised px-3 py-2 text-sm" data-testid="settings.credits">
+		<span class="font-medium">Credits</span>
+		<span class="text-right text-xs text-muted">The projects Tonalité is built on, and their licences ›</span>
+	</a>
 	<!-- Which build runs, to tell whether something seen is already fixed or new to it (the owner, 2026-12-19). -->
 	{#if build}
-		<p class="mt-10 text-xs text-muted tabular-nums" data-testid="build">
+		<p class="mt-3 text-xs text-muted tabular-nums" data-testid="build">
 			Tonalité {build.version}{build.revision !== 'unknown' ? ` · build ${build.revision}` : ''}
 		</p>
 	{/if}

@@ -318,6 +318,26 @@ GPU. The loupe and export already ran on the server and are unaffected.
 
 **The histogram and overlays in fallback — done** (2026-11-06; DESIGN.md build log, "The histogram and overlays without WebGPU"): the server's preview returns `histogram.wgsl`'s counts in `x-histogram` and paints highlight and shadow clipping and focus peaking in, as the view pass would. Still hidden in fallback: the AF marker, the Measure readout and the loupe overlay, which need the picture's geometry on this side.
 
+**Zoom, pan and live sliders in fallback — done** (2026-12-21). The server's JPEG lies under the canvas, which nothing
+draws into without WebGPU and so keeps the gestures, and is placed where the view pass would draw the output
+(`imageRect`): wheel, pinch, double tap, drag and the Fit readout work as with WebGPU, at once. Zoomed past the
+screen-sized render, the part on screen is asked for (`region`) at the size it is shown, a moment after zoom and pan
+stop. A change asks for a render as it is made (one in flight, the latest after it); the last eight renders are kept,
+so before and after, and undo, show at once. The split, the camera's rendering, the loupe over the photo, the AF
+marker and the gradients' handles work too; the crop tool covers what lies outside the straightened picture. Still
+WebGPU's alone: painting, retouch spots, the eyedroppers, Measure, peaking on the subject, the mask shown over the
+photo, and the soft proof.
+
+**The rest of the editor without WebGPU — done** (2026-12-22; the owner kept the server's fallback rather than add
+WebGL2). `+`, `−` and `0` zoom in both editors. The preview paints a layer's mask over the picture (`SHOW_MASK`),
+peaks on the subject alone (`PEAK_SUBJECT`) and applies the soft proof the api composes; the eyes are rated in the
+page. The eyedroppers, a negative's start and Measure read the photo on the server (`POST …/sample`) from the proxy
+WebGPU would have, and a heal's source is chosen there by a Rust port of the browser's search (`POST …/spot-source`):
+`fallback-tools-smoke.mjs` finds the same answers with WebGPU and without. The brush paints, its stroke drawn over the
+picture as it goes and then rendered by the server. A proxy of a new size comes from the photo's full-resolution
+session instead of a decode (a first zoom on a 48 MP ProRAW from 5.5 s to 1.0 s once the session is open). Left: the
+upright tool, which reads the developed picture's lines in the browser.
+
 **Wide gamut and HDR.** These are separate: Rec.2020 is a gamut, HDR is a transfer function plus headroom.
 
 - *Rec.2020 SDR export — done* (2026-11-06): `DisplaySpace::Rec2020`, offered in the export sheet only, with a

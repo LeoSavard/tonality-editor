@@ -230,36 +230,32 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	<!-- The histogram and how the photo is viewed: fixed, the tools scroll below. -->
 	<div class="shrink-0 border-b border-line px-4 pb-2">
 		<!-- Without WebGPU the server counts the histogram and paints the overlays into its preview
-		     (`tonality_worker::overlays`); the measuring tools still need the picture here. -->
+		     (`tonality_worker::overlays`), and reads the probe (`POST …/sample`). -->
 		<div class="transition-opacity {ed.painting ? 'opacity-30' : ''}" title={ed.painting ? 'Paused while painting' : undefined}>
 			<Histogram data={ed.histogram} clipHigh={ed.clipHigh} clipLow={ed.clipLow} ontoggle={(w) => { if (w === 'high') ed.clipHigh = !ed.clipHigh; else ed.clipLow = !ed.clipLow; ed.schedule(); }} />
 		</div>
-		{#if !ed.fallback}
-			<details class="mt-1">
-				<summary class="flex min-h-6 cursor-pointer items-center text-xs text-fg-2">Measure</summary>
-				<div class="mt-1">
-					<Readout readings={ed.readings} probing={ed.probing} onprobe={(on) => (ed.probing = on)} probed={!!ed.probePoint} onclear={ed.clearProbe} title="{ed.meta?.fileName ?? 'photo'} · {SPACE_LABELS[ed.displaySpace]}" />
-				</div>
-			</details>
-		{/if}
+		<details class="mt-1" ontoggle={(e) => (ed.measureOpen = e.currentTarget.open)}>
+			<summary class="flex min-h-6 cursor-pointer items-center text-xs text-fg-2">Measure</summary>
+			<div class="mt-1">
+				<Readout readings={ed.readings} probing={ed.probing} onprobe={(on) => (ed.probing = on)} probed={!!ed.probePoint} onclear={ed.clearProbe} title="{ed.meta?.fileName ?? 'photo'} · {SPACE_LABELS[ed.displaySpace]}" />
+			</div>
+		</details>
 		<div class="mt-1 flex flex-wrap items-center justify-between gap-2">
 			<div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Viewing aids">
 				<Chip pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }}>Focus peaking</Chip>
-				{#if !ed.fallback}
-					{#if ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
-						<Chip pressed={ed.peakSubject} title="Peak only on the subject: is the subject sharp?" onclick={() => { ed.peakSubject = !ed.peakSubject; ed.applyPeaking(); }}>Subject</Chip>
-					{/if}
-					<Chip pressed={ed.loupeOver} title="The detail at full resolution, over the photo (Z opens Sharpening and noise's own)" onclick={() => (ed.loupeOver = !ed.loupeOver)}>Loupe</Chip>
-					{#if hasModule(ed.capabilities, 'proof')}
-						<Chip pressed={ed.proofView.on} title="Soft proof: how the photo will look printed through a printer profile, and what the print can't hold" onclick={() => { ed.proofView.on = !ed.proofView.on; ed.schedule(true); }}>Soft proof</Chip>
-					{/if}
-					<Chip pressed={ed.split} title="The compared version — as shot until you choose one in History — left of a line you can drag, the edit right of it" onclick={() => ed.setSplit(!ed.split)}>Split</Chip>
-					{#if ed.cameraOffered}
-						<Chip pressed={ed.showCamera} title="The camera's own rendering beside the edit" onclick={() => { ed.showCamera = !ed.showCamera; if (ed.showCamera) ed.split = false; ed.schedule(); }}>Camera's rendering</Chip>
-					{/if}
-					{#if ed.meta?.info.afPoint}
-						<Chip pressed={ed.showAfPoint} onclick={() => (ed.showAfPoint = !ed.showAfPoint)}>AF point</Chip>
-					{/if}
+								{#if ed.peaking && ed.modelMasks && ed.maskSet?.names.includes('subject')}
+					<Chip pressed={ed.peakSubject} title="Peak only on the subject: is the subject sharp?" onclick={() => { ed.peakSubject = !ed.peakSubject; ed.applyPeaking(); }}>Subject</Chip>
+				{/if}
+				<Chip pressed={ed.loupeOver} title="The detail at full resolution, over the photo (Z opens Sharpening and noise's own)" onclick={() => (ed.loupeOver = !ed.loupeOver)}>Loupe</Chip>
+				{#if hasModule(ed.capabilities, 'proof')}
+					<Chip pressed={ed.proofView.on} title="Soft proof: how the photo will look printed through a printer profile, and what the print can't hold" onclick={() => { ed.proofView.on = !ed.proofView.on; ed.schedule(true); }}>Soft proof</Chip>
+				{/if}
+				<Chip pressed={ed.split} title="The compared version — as shot until you choose one in History — left of a line you can drag, the edit right of it" onclick={() => ed.setSplit(!ed.split)}>Split</Chip>
+				{#if ed.cameraOffered}
+					<Chip pressed={ed.showCamera} title="The camera's own rendering beside the edit" onclick={() => { ed.showCamera = !ed.showCamera; if (ed.showCamera) ed.split = false; ed.schedule(); }}>Camera's rendering</Chip>
+				{/if}
+				{#if ed.meta?.info.afPoint}
+					<Chip pressed={ed.showAfPoint} onclick={() => (ed.showAfPoint = !ed.showAfPoint)}>AF point</Chip>
 				{/if}
 			</div>
 			<!-- "Output", not "Display": the space decides the export as well as the screen. -->
@@ -278,7 +274,7 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 				{#if ed.matchNote}<span class="text-xs text-fg-2" role="status">{ed.matchNote}</span>{/if}
 			</div>
 		{/if}
-		{#if ed.proofView.on && !ed.fallback && hasModule(ed.capabilities, 'proof')}<div class="mt-1"><ProofControls value={ed.proofView.options} onchange={ed.setProof} /></div>{/if}
+		{#if ed.proofView.on && hasModule(ed.capabilities, 'proof')}<div class="mt-1"><ProofControls value={ed.proofView.options} onchange={ed.setProof} /></div>{/if}
 	</div>
 
 	<div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto pr-4 pb-3 pl-3">

@@ -2,6 +2,7 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // A film negative (`tonality_color::params::Negative`), as the editor needs it outside develop: inverting a
 // sampled camera colour the way develop does, and the starting base and balance when one is turned on.
+import type { EditParams } from '$lib/generated/edit/EditParams';
 import type { Negative } from '$lib/generated/edit/Negative';
 
 /** `tonality_color::params::NEGATIVE_SCALE`. */
@@ -27,4 +28,10 @@ export function startNegative(px: [number, number, number][]): { negative: Negat
 	const mean: [number, number, number] = [0, 0, 0];
 	for (const p of px) invertNegative(p, negative).forEach((v, k) => (mean[k] += v / px.length));
 	return { negative, mean };
+}
+
+/** A negative taken off an edit: the white balance, which it set from the inverted picture, back to as shot. */
+export function takeNegativeOff(e: EditParams) {
+	delete e.negative;
+	e.whiteBalance = { ...e.whiteBalance, mode: 'asShot' };
 }

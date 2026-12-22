@@ -7342,6 +7342,7 @@ dependencies = [
  "tonality-ml-hr",
  "tonality-ml-multiclass",
  "tonality-ml-probe",
+ "tonality-ml-sam21",
  "tonality-ml-small",
  "tonality-ml-vitmatte",
  "tonality-ml-yunet",
@@ -7393,6 +7394,15 @@ dependencies = [
 
 [[package]]
 name = "tonality-ml-probe"
+version = "0.1.2"
+dependencies = [
+ "burn",
+ "burn-onnx",
+ "burn-store",
+]
+
+[[package]]
+name = "tonality-ml-sam21"
 version = "0.1.2"
 dependencies = [
  "burn",

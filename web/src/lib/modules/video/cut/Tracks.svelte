@@ -11,6 +11,8 @@ measurements, rows and gestures are the phone's, its layout and time maths in `t
 - A tap chooses a block: a yellow outline (`warning`) and a bracket at each end. Dragging a bracket trims; held still
   a moment, the timeline zooms in about the edge (fine) and goes back half a second after it is let go. A scrub held
   still zooms in the same way.
+- Fixed (`fixed`, a clip's page: the phone's player strip, docs/PEER.md P-34): nothing is chosen, trimmed or moved; a
+  drag anywhere scrubs, a pinch scales the time, a scrub held still zooms in fine.
 - A block held is lifted and moved: among the storyline's clips, onto a lane over or under it, along a lane, or into
   the storyline. A waiting piece (`carrying`) lands by the same rules; where it would go is drawn.
 - A blank space held and dragged draws a box that chooses what it covers, the timeline moving on at its ends.
@@ -66,9 +68,14 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 		onremove?: () => void;
 		onescape?: () => void;
 		ontoggle?: () => void;
+		/** A strip that shows and seeks and does nothing else (a clip's page): its blocks are neither chosen, trimmed
+		 *  nor moved, a drag on one scrubs as on an empty part, and no box is drawn. */
+		fixed?: boolean;
+		/** What it is called to a screen reader. */
+		label?: string;
 		class?: string;
 	};
-	let { timeline, at, playing, selection, chosen, clips, stored = {}, thumb, carrying, onscrub, onselect, onchoose, ontrim, onedge, onmove, ondrop, onremove, onescape, ontoggle, class: extra = '' }: Props = $props();
+	let { timeline, at, playing, selection, chosen, clips, stored = {}, thumb, carrying, onscrub, onselect, onchoose, ontrim, onedge, onmove, ondrop, onremove, onescape, ontoggle, fixed = false, label = 'Timeline', class: extra = '' }: Props = $props();
 
 	let root = $state<HTMLDivElement>();
 	let width = $state(0);
@@ -145,7 +152,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 
 	// ---------- what a block shows
 
-	type Shown = { icon: GlyphName; name: string; spoken: string; edited: boolean; silent: boolean; key: string | null; picture: boolean; dark: boolean; in_s: number; out_s: number; speed: number; wave: 'under' | 'whole' | null };
+	type Shown = { icon: GlyphName; name: string; spoken: string; edited: boolean; silent: boolean; key: string | null; picture: boolean; dark: boolean; in_s: number; out_s: number; speed: number; /** Its sound: under its picture (a storyline clip's, where the rows leave room), along its foot (a lane clip's, or a storyline clip's with two rows of sounds apart, where it has sound: `L.laneWave`), or the whole block (a sound apart). */ wave: 'under' | 'foot' | 'whole' | null };
 	function shownOf(s: Sel): Shown {
 		const none: Shown = { icon: 'film', name: '', spoken: '', edited: false, silent: false, key: null, picture: false, dark: false, in_s: 0, out_s: 0, speed: 1, wave: null };
 		if (s.kind === 'item') {
@@ -161,7 +168,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 			if ((it.fade_in ?? 0) > 0 || (it.fade_out ?? 0) > 0) said.push('faded');
 			if (edited) said.push('its own settings changed');
 			if (it.sound_apart) said.push('its sound separated');
-			return { ...none, icon: picture ? 'picture' : 'film', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken: said.join(', '), edited, silent: !!it.sound_apart, key: it.key, picture, in_s: it.in_s, out_s: it.out_s, speed, wave: rows.stripped ? 'under' : null };
+			return { ...none, icon: picture ? 'picture' : 'film', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken: said.join(', '), edited, silent: !!it.sound_apart, key: it.key, picture, in_s: it.in_s, out_s: it.out_s, speed, wave: L.storylineWave(it, rows.stripped, picture ? null : (sound(it.key)?.peaks.length ?? null)) };
 		}
 		if (s.kind === 'sound') {
 			const a = timeline.audio?.[s.index];
@@ -182,7 +189,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 			((o.opacity ?? 1) < 1 ? `, ${Math.round((o.opacity ?? 1) * 100)} % opaque` : '') +
 			(speed !== 1 ? `, at ${L.speedLabel(speed)}` : '') +
 			(o.sound_apart ? ', its sound separated' : '');
-		return { ...none, icon: kind === 'video' ? 'over' : kind === 'title' ? 'title' : 'picture', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken, edited: kind === 'video' && !!clip?.edited, silent: !!o.sound_apart, key: kind === 'title' ? null : o.key, picture: kind === 'picture', dark: kind === 'title', in_s: o.in_s ?? 0, out_s: o.out_s, speed };
+		return { ...none, icon: kind === 'video' ? 'over' : kind === 'title' ? 'title' : 'picture', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken, edited: kind === 'video' && !!clip?.edited, silent: !!o.sound_apart, key: kind === 'title' ? null : o.key, picture: kind === 'picture', dark: kind === 'title', in_s: o.in_s ?? 0, out_s: o.out_s, speed, wave: kind === 'video' && !o.sound_apart && L.laneWave(o, sound(o.key)?.peaks.length ?? null) ? 'foot' : null };
 	}
 
 	/** A block as it is drawn: where it is in the rows' pixels, what it shows, and the part of it in view. */
@@ -476,6 +483,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 
 	function hitOf(e: PointerEvent): Hit {
 		const el = e.target as Element;
+		if (fixed) return el.closest('[data-ruler]') ? { on: 'ruler' } : { on: 'blank' };
 		const block = el.closest<HTMLElement>('[data-block]');
 		if (block) {
 			const [kind, index] = block.dataset.block!.split(':');
@@ -531,8 +539,8 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 		down = { id: e.pointerId, ...p };
 		const hit = hitOf(e);
 		// With a mouse, Ctrl (⌘ on a Mac, where Ctrl + click is the other button) and a drag draws the box.
-		const g: Gesture = { is: 'wait', hit, touch, shift: e.shiftKey, box: !touch && (e.ctrlKey || e.metaKey) };
-		if (touch) {
+		const g: Gesture = { is: 'wait', hit, touch, shift: e.shiftKey, box: !fixed && !touch && (e.ctrlKey || e.metaKey) };
+		if (touch && !fixed) {
 			// Held still: a bracket trims (fine soon after), a block is lifted, a blank space begins the box.
 			if (hit.on === 'bracket')
 				g.timer = setTimeout(() => {
@@ -741,7 +749,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 	function keydown(e: KeyboardEvent) {
 		byPointer = false;
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
-		const on = (e.target as Element).closest<HTMLElement>('[data-bracket], [data-block]');
+		const on = fixed ? null : (e.target as Element).closest<HTMLElement>('[data-bracket], [data-block]');
 		const [kind, index] = (on?.closest<HTMLElement>('[data-block]')?.dataset.block ?? ':').split(':');
 		const sel = on ? { kind: kind as Sel['kind'], index: Number(index) } : null;
 		const edge = on?.dataset.bracket as Edge | undefined;
@@ -753,8 +761,8 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 				scrubTo(L.step(timeline, at, by * (e.shiftKey ? Math.max(1, Math.round(fps(timeline))) : 1)));
 			}
 		} else if (e.key === ' ') ontoggle?.();
-		else if (e.key === 'Delete' || e.key === 'Backspace') onremove?.();
-		else if (e.key === 'Escape') onescape?.();
+		else if (!fixed && (e.key === 'Delete' || e.key === 'Backspace')) onremove?.();
+		else if (!fixed && e.key === 'Escape') onescape?.();
 		else if (e.key === 'Enter' && sel) onselect(sel, e.shiftKey);
 		else return;
 		e.preventDefault();
@@ -769,8 +777,8 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 	bind:clientHeight={height}
 	class="tracks relative size-full touch-none overflow-hidden rounded-card bg-strip select-none {byPointer ? 'by-pointer' : ''} {extra}"
 	role="group"
-	aria-label="Timeline"
-	data-testid="video.timeline"
+	aria-label={label}
+	data-testid={fixed ? 'video.strip' : 'video.timeline'}
 	tabindex="0"
 	onpointerdown={pointerdown}
 	onpointermove={pointermove}
@@ -799,16 +807,16 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 				{@const picked = L.same(selection, b.sel)}
 				{@const boxedIn = L.among(chosen, b.sel)}
 				{@const lifted = !!moving && (L.same(moving.sel, b.sel) || (boxedIn && L.among(chosen, moving.sel)))}
-				{@const picture = b.show.wave === 'under' ? L.LANE : b.height}
+				{@const picture = b.show.wave === 'under' ? L.LANE : b.show.wave === 'foot' ? L.LANE_PICTURE : b.height}
 				<div
-					class="absolute outline-offset-2 {lifted ? 'cursor-grabbing' : 'cursor-pointer'}"
+					class="absolute outline-offset-2 {lifted ? 'cursor-grabbing' : fixed ? 'cursor-ew-resize' : 'cursor-pointer'}"
 					style="left: {b.x}px; top: {b.top}px; width: {b.w}px; height: {b.height}px; z-index: {lifted ? 2 : picked ? 1 : 0}; {lifted
 						? `transform: translate(${moving!.dx}px, ${b.sel.kind === 'sound' ? 0 : moving!.dy}px) scale(1.04); filter: drop-shadow(0 4px 8px rgb(0 0 0 / 0.6))`
 						: ''}"
-					role="button"
-					tabindex="0"
+					role={fixed ? 'img' : 'button'}
+					tabindex={fixed ? undefined : 0}
 					aria-label={b.show.spoken}
-					aria-pressed={picked || boxedIn}
+					aria-pressed={fixed ? undefined : picked || boxedIn}
 					data-block="{b.sel.kind}:{b.sel.index}"
 					data-testid="video.{b.sel.kind}.{b.sel.index}"
 				>
@@ -819,8 +827,14 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 						{/each}
 						{#if b.show.wave === 'under'}
 							<!-- Its sound, under its picture; flat where it was separated. -->
-							<div class="absolute inset-x-0 bottom-0 bg-strip/85" style="height: {L.STRIP}px">
+							<div class="absolute inset-x-0 bottom-0 bg-strip/85" style="height: {L.STRIP}px" data-wave="storyline">
 								<Wave peaks={b.show.silent || b.show.picture || !b.show.key ? null : sound(b.show.key)} start={b.show.in_s} end={b.show.out_s} width={b.w} height={L.STRIP} from={b.from} to={b.to} />
+							</div>
+						{:else if b.show.wave === 'foot' && b.show.key}
+							<!-- A lane clip's sound, along its foot, as a storyline clip's; a storyline clip's too where two rows of sounds
+							     apart leave no room under it: which clips are heard is seen at a glance. -->
+							<div class="absolute inset-x-0 bottom-0 bg-strip/85" style="height: {L.STRIP}px" data-wave={b.sel.kind === 'item' ? 'storyline-foot' : 'lane'}>
+								<Wave peaks={sound(b.show.key)} start={b.show.in_s} end={b.show.out_s} width={b.w} height={L.STRIP} from={b.from} to={b.to} />
 							</div>
 						{:else if b.show.wave === 'whole' && b.show.key}
 							<div class="absolute inset-x-0 bottom-0" style="top: 18px">

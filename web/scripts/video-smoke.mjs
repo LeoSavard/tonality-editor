@@ -79,9 +79,11 @@ try {
 	const { clip } = await (await fetch(`${base}/api/video/clips/${key}`)).json();
 	check(clip.duration > 1, `the clip's page: ${clip.name}, ${clip.duration.toFixed(1)} s`);
 
-	await page.getByRole('button', { name: 'Play' }).and(page.locator(':not([disabled])')).waitFor({ timeout: 120000 });
-	check(true, 'its preview is made, and plays');
-	const video = page.locator('main video').first();
+	// The player is the timeline's viewer and strip over the clip alone (docs/PEER.md P-34): its film is in the viewer
+	// once the preview is made; the strip seeks (video-player-smoke.mjs tries its gestures).
+	const video = page.locator('[data-player] video').first();
+	await video.waitFor({ state: 'attached', timeout: 120000 });
+	check(true, 'its preview is made, and is in the player');
 	const ready = await video.evaluate((v) => new Promise((ok) => {
 		if (v.readyState >= 1) return ok(true);
 		v.addEventListener('loadedmetadata', () => ok(true), { once: true });
@@ -92,10 +94,20 @@ try {
 	const proxy = await fetch(`${base}/api/video/clips/${key}/proxy.mp4`, { headers: { range: 'bytes=0-99' } });
 	check(proxy.status === 206 && proxy.headers.get('content-range')?.startsWith('bytes 0-99/'), 'the preview is served by ranges');
 
-	const playhead = page.getByRole('slider', { name: 'Playhead' });
-	await playhead.fill('0.5');
+	const strip = page.getByTestId('video.strip');
+	const at = async () => Number(await page.locator('[data-at]').getAttribute('data-at'));
+	/** The playhead put at `t` by the strip's keys: a second, then a frame, at a time. */
+	const seek = async (t) => {
+		await strip.focus();
+		for (let i = 0; i < 300; i++) {
+			const d = t - (await at());
+			if (Math.abs(d) <= 0.02) return;
+			await page.keyboard.press(`${Math.abs(d) > 1 ? 'Shift+' : ''}${d > 0 ? 'ArrowRight' : 'ArrowLeft'}`);
+		}
+	};
+	await seek(0.5);
 	await page.getByRole('button', { name: 'Set in' }).click();
-	await playhead.fill(String(Math.min(clip.duration - 0.2, 2)));
+	await seek(Math.min(clip.duration - 0.2, 2));
 	await page.getByRole('button', { name: 'Set out' }).click();
 	await page.getByRole('button', { name: 'Rotate ↻' }).click();
 	if (clip.hasAudio) await page.getByRole('button', { name: 'Mute' }).click();
@@ -126,7 +138,7 @@ try {
 	check(size && Math.abs(size[2] - (kept.outS - kept.inS)) < 0.2, 'for the clip\'s length');
 
 	// The grade made on a frame in the photo editor, which comes back to the clip.
-	await page.getByRole('slider', { name: 'Playhead' }).fill('1');
+	await seek(1);
 	await page.getByRole('button', { name: 'Grade this frame' }).click();
 	await page.waitForURL(/\/edit\/[0-9a-f]{40}\?back=/, { timeout: 60000 });
 	const still = new URL(page.url()).pathname.split('/').pop();

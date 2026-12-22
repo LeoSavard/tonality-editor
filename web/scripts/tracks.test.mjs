@@ -316,6 +316,26 @@ test("a clip's sound: the loudest peak in each bar, for the part in view", () =>
 	assert.ok(L.bars(peaks, 50, 2, 2.1, 400, 0, 400).every((p) => Math.abs(p - 0.8) < 1e-6));
 });
 
+test("a lane clip's sound is drawn along its foot where it is heard from its lane, the lane no taller", () => {
+	// (The owner, 2026-12-21: only the storyline's clips showed their sound.)
+	assert.equal(L.laneWave({ kind: 'video' }, 200), true);
+	assert.equal(L.laneWave({}, 200), true, 'a lane clip is a video where nothing says otherwise');
+	assert.equal(L.laneWave({ kind: 'video' }, null), false, 'not until its peaks are read');
+	assert.equal(L.laneWave({ kind: 'video' }, 0), false, 'nor for a film without sound');
+	assert.equal(L.laneWave({ kind: 'video', sound_apart: true }, 200), false, 'nor where its sound was separated');
+	assert.equal(L.laneWave({ kind: 'picture' }, 200), false);
+	assert.equal(L.laneWave({ kind: 'title' }, 200), false);
+	assert.equal(L.LANE_PICTURE + L.STRIP, L.LANE, 'its picture gives the room');
+	// A storyline clip's, under its picture where there is room, else along its foot (the owner, P-34).
+	assert.equal(L.storylineWave({ kind: 'video' }, true, null), 'under', 'under its picture, flat until its peaks come');
+	assert.equal(L.storylineWave({ kind: 'video' }, false, 200), 'foot', 'two rows of sounds apart: along its foot');
+	assert.equal(L.storylineWave({ kind: 'video' }, false, null), null);
+	assert.equal(L.storylineWave({ kind: 'video', sound_apart: true }, false, 200), null, 'its sound separated: drawn apart');
+	assert.equal(L.storylineWave({ kind: 'picture' }, false, 200), null);
+	const rows = L.layout(full, 400);
+	assert.ok(L.blocks(full, rows).filter((b) => b.sel.kind === 'overlay').every((b) => b.height === L.LANE), "a lane clip is the phone's lane high");
+});
+
 test("the server's bytes are peaks from 0 to 1", () => {
 	const p = decode(new Uint8Array([0, 255, 51]), 50);
 	assert.equal(p.rate, 50);

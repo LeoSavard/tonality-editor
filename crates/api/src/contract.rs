@@ -399,6 +399,8 @@ const VOLATILE: &[&str] = &[
     "version",
     "revision",
     "modules",
+    // The encoders this machine's ffmpeg has: HEVC where a GPU encodes it, AV1 everywhere.
+    "codecs",
     "freeGb",
     "available",
     "room",
@@ -485,7 +487,8 @@ fn example(name: &str, answer: &Value, tmp: &Path, out: &mut Vec<String>) {
 }
 
 /// A timeline with every field this server writes and reads: storyline clips with a grade, a speed, fades, a
-/// transform, a sound apart and a picture; a separated sound; a video, a picture and a title over the storyline;
+/// transform, a sound apart, a level of its own (`gain_db`, `muted`) and a picture; a separated sound; a video, a
+/// picture and a title over the storyline;
 /// the phone's export settings.
 fn server_timeline() -> Value {
     let (a, b, p) = ("a".repeat(40), "b".repeat(40), "c".repeat(40));
@@ -497,13 +500,14 @@ fn server_timeline() -> Value {
             { "id": "i1", "key": a, "in_s": 0.5, "out_s": 4.0, "speed": 2.0, "fade_in": 0.5,
               "grade": { "processVersion": 12, "exposure": { "ev": 0.5 } },
               "transform": { "x": 0.1, "y": -0.05, "scale": 1.2, "rotation": 3.0 } },
-            { "id": "i2", "key": b, "in_s": 0.0, "out_s": 3.0, "fade_out": 1.0, "sound_apart": true },
+            { "id": "i2", "key": b, "in_s": 0.0, "out_s": 3.0, "fade_out": 1.0, "sound_apart": true, "gain_db": -6.0 },
             { "id": "i3", "kind": "picture", "key": p, "in_s": 0.0, "out_s": 2.0 }
         ],
-        "audio": [ { "id": "s1", "key": b, "in_s": 0.0, "out_s": 3.0, "at_s": 1.75 } ],
+        "audio": [ { "id": "s1", "key": b, "in_s": 0.0, "out_s": 3.0, "at_s": 1.75, "gain_db": -6.0, "muted": true } ],
         "overlays": [
             { "id": "o1", "kind": "video", "key": a, "in_s": 1.0, "out_s": 2.5, "at_s": 0.5, "lane": 1,
-              "speed": 0.5, "opacity": 0.8, "fade_in": 0.25, "transform": { "x": 0.3, "y": 0.2, "scale": 0.4 } },
+              "speed": 0.5, "opacity": 0.8, "fade_in": 0.25, "gain_db": 3.5,
+              "transform": { "x": 0.3, "y": 0.2, "scale": 0.4 } },
             { "id": "o2", "kind": "picture", "key": p, "in_s": 0.0, "out_s": 2.0, "at_s": 1.0, "lane": -1 },
             { "id": "o3", "kind": "title", "key": "title", "in_s": 0.0, "out_s": 2.0, "at_s": 0.0, "lane": 2,
               "title": { "text": "Everything", "style": "lower-third", "size": 0.07, "colour": "#ffe08a",
@@ -762,6 +766,81 @@ async fn what_an_edit_needs_to_render_is_its_example() {
     assert!(out.is_empty(), "{}", out.join("\n"));
 }
 
+/// An iPhone's ProRAW, which carries its own tone map (`ProfileGainTableMap`), as the golden renders' photo of trees.
+const PRORAW: &str = "library/audit34/07/IMG_3129.dng";
+
+/// A ProRAW's own tone map, as `contract/server/device-render-proraw.json` keeps it: the meta says the file carries
+/// one (`info.cameraToneMap`), and `…/render` says whether the edit has it on (`cameraToneMap`): on for a new edit,
+/// off for one saved before process version 13, as the edit says once it says. Nothing in `needs`: the tone map is
+/// the core's. Skipped, saying so, without the fixture.
+#[tokio::test]
+async fn a_proraws_tone_map_is_its_example() {
+    let root = std::env::var_os("TONALITY_FIXTURES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/cache"));
+    let fixture = root.join(PRORAW);
+    if !fixture.is_file() {
+        return eprintln!("skipped: no {} among the fixtures", fixture.display());
+    }
+    let info =
+        tonality_raw::linear_dng::info(&fixture, &tonality_raw::decoded::exif(&fixture)).unwrap();
+    assert!(
+        info.camera_tone_map,
+        "an iPhone's ProRAW carries a tone map"
+    );
+    let key = tonality_xmp::sha1_file(&fixture).unwrap();
+    let s = server_with(Some(worker_of(key.clone(), info).await)).await;
+    let tmp = s.tmp.path().to_path_buf();
+    std::fs::copy(&fixture, tmp.join("photos/2026/IMG_3129.dng")).unwrap();
+    let at = "/api/device/library";
+    let (status, opened) = s
+        .call(
+            "POST",
+            &format!("{at}/folders/0/open"),
+            Some(json!({ "path": "2026/IMG_3129.dng" })),
+            true,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let (_, meta) = s
+        .call("GET", &format!("{at}/assets/{key}/meta"), None, true)
+        .await;
+    assert_eq!(meta["info"]["cameraToneMap"], true, "{meta}");
+    let render = format!("{at}/assets/{key}/render");
+    let mut out = Vec::new();
+    let new = serde_json::to_value(tonality_color::EditParams::default()).unwrap();
+    let mut before = new.clone();
+    before["processVersion"] = json!(tonality_color::params::CAMERA_TONE_MAP_VERSION - 1);
+    let mut turned_on = before.clone();
+    turned_on["cameraToneMap"] = json!(true);
+    for (name, edit, on) in [
+        (Some("device-render-proraw"), new, true),
+        (None, before, false),
+        (None, turned_on, true),
+    ] {
+        let (_, state) = s
+            .call("GET", &format!("{at}/assets/{key}/edit"), None, true)
+            .await;
+        let (status, saved) = s
+            .call(
+                "PUT",
+                &format!("{at}/assets/{key}/edit"),
+                Some(json!({ "edit": edit, "base": state["head"] })),
+                true,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let (status, got) = s.call("GET", &render, None, true).await;
+        assert_eq!(status, StatusCode::OK, "{got}");
+        assert_eq!(got["cameraToneMap"], json!(on), "{edit}");
+        assert_eq!(got["needs"], json!([]));
+        if let Some(name) = name {
+            example(name, &got, &tmp, &mut out);
+        }
+    }
+    assert!(out.is_empty(), "{}", out.join("\n"));
+}
+
 // ---------- what LibRaw unpacked (docs/DEVICES.md, "A photo's original and its mosaic")
 
 /// The mosaic's description as `contract/server/device-mosaic.json` keeps it: the D5's NEF above, unpacked by LibRaw
@@ -803,5 +882,47 @@ async fn the_mosaic_description_is_its_example() {
     }
     let mut out = Vec::new();
     example("device-mosaic", &got, &tmp, &mut out);
+    assert!(out.is_empty(), "{}", out.join("\n"));
+}
+
+// ---------- the credits (docs/PEER.md, S-29)
+
+/// The credits as `contract/server/credits.json` keeps them: `GET /api/device/credits`, the same list as the
+/// browser's `GET /api/credits` (asked without a session), cut to a few entries of each kind so a dependency's update
+/// doesn't change the example. The hash, and as in every example the versions and modules, are `"<varies>"`.
+#[tokio::test]
+async fn the_credits_are_their_example() {
+    let s = server().await;
+    let (status, phone) = s.call("GET", "/api/device/credits", None, true).await;
+    assert_eq!(status, StatusCode::OK, "{phone}");
+    let (status, browser) = s.call("GET", "/api/credits", None, false).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(phone, browser);
+    let keep = |kind: &str, field: &str, names: &[&str]| -> Value {
+        let kept: Vec<Value> = phone[kind]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| names.contains(&e[field].as_str().unwrap()))
+            .cloned()
+            .collect();
+        assert_eq!(
+            kept.len(),
+            names.len(),
+            "{kind}: {names:?} are each in the credits once"
+        );
+        Value::Array(kept)
+    };
+    let mut example_list = phone.clone();
+    example_list["hash"] = json!("<varies>");
+    example_list["projects"] = keep(
+        "projects",
+        "id",
+        &["libraw", "wgpu", "depth-da3", "svelte", "vite"],
+    );
+    example_list["rust"] = keep("rust", "name", &["wgpu", "burn", "lcms2"]);
+    example_list["npm"] = keep("npm", "name", &["svelte", "vite"]);
+    let mut out = Vec::new();
+    example("credits", &example_list, s.tmp.path(), &mut out);
     assert!(out.is_empty(), "{}", out.join("\n"));
 }

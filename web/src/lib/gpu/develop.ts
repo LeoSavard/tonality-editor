@@ -29,8 +29,8 @@ const MONO = 68;
 const LOCAL = 96;
 const DEVELOPER = 108;
 const FILM = 120;
-/** Layers of develop's whole-frame maps: local contrast, Dehaze's transmission, the airlight. */
-const MAP_LAYERS = 3;
+/** Layers of develop's whole-frame maps: local contrast, Dehaze's transmission, the airlight, Clarity's wide band. */
+const MAP_LAYERS = 4;
 
 /** One of a colour stock's tables (module `film`): `side`³ of four floats, read corner by corner (rgba32float can't filter). */
 function slideTexture(device: GPUDevice, label: string, side: number): GPUTexture {
@@ -69,7 +69,7 @@ export class DevelopPass {
 	/** The whole-frame maps (`./local`): the averaged-down picture they are made from, Texture and Clarity's map,
 	 * Dehaze's map and airlight, and the array develop binds them in (`MAP_LAYERS`), or what it binds without. */
 	private localMap: LocalMap;
-	private local?: { small: GPUTexture; map: GPUTexture; haze: GPUTexture; air: GPUTexture; maps: GPUTexture; params: GPUBuffer };
+	private local?: { small: GPUTexture; map: GPUTexture; wide: GPUTexture; haze: GPUTexture; air: GPUTexture; maps: GPUTexture; params: GPUBuffer };
 	private noMaps: GPUTexture;
 	private boundMaps?: GPUTexture;
 	/** Black and white's adjacency map and what it is made in (`tonality_color::developer`): the averaged-down picture,
@@ -396,12 +396,13 @@ export class DevelopPass {
 		const k = Math.max(1, Math.ceil(Math.max(w, h) / MAP_LONG));
 		const [mw, mh] = [Math.ceil(w / k), Math.ceil(h / k)];
 		if (this.local?.map.width !== mw || this.local?.map.height !== mh) {
-			if (this.local) for (const t of [this.local.small, this.local.map, this.local.haze, this.local.air, this.local.maps]) t.destroy();
+			if (this.local) for (const t of [this.local.small, this.local.map, this.local.wide, this.local.haze, this.local.air, this.local.maps]) t.destroy();
 			const wide = (label: string, size: [number, number]) =>
 				this.device.createTexture({ label, size, format: 'rgba32float', usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
 			this.local = {
 				small: this.storage('maps source', mw, mh),
 				map: wide('local map', [mw, mh]),
+				wide: wide('clarity wide band', [mw, mh]),
 				haze: wide('haze map', [mw, mh]),
 				air: wide('airlight', [1, 1]),
 				maps: this.device.createTexture({ label: 'develop maps', size: [mw, mh, MAP_LAYERS], format: 'rgba32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST }),
@@ -414,12 +415,13 @@ export class DevelopPass {
 		let encoder = this.device.createCommandEncoder();
 		this.dispatch(encoder, this.mapDown, l.params, input, l.small);
 		this.device.queue.submit([encoder.finish()]);
-		if (this.needsLocalMap) this.localMap.build(l.small, [w, h], k, l.map);
+		if (this.needsLocalMap) this.localMap.build(l.small, [w, h], k, l.map, l.wide);
 		if (this.needsHazeMap) this.localMap.haze(l.small, [w, h], k, this.uniform, l.haze, l.air);
 		encoder = this.device.createCommandEncoder();
 		encoder.copyTextureToTexture({ texture: l.map }, { texture: l.maps, origin: [0, 0, 0] }, [mw, mh]);
 		encoder.copyTextureToTexture({ texture: l.haze }, { texture: l.maps, origin: [0, 0, 1] }, [mw, mh]);
 		encoder.copyTextureToTexture({ texture: l.air }, { texture: l.maps, origin: [0, 0, 2] }, [1, 1]);
+		encoder.copyTextureToTexture({ texture: l.wide }, { texture: l.maps, origin: [0, 0, 3] }, [mw, mh]);
 		this.device.queue.submit([encoder.finish()]);
 	}
 

@@ -134,17 +134,21 @@ export const ENTRIES: Entry[] = [
 	{
 		id: 'clarity',
 		term: 'Clarity',
-		short: 'Local contrast at the scale of shapes: midtone detail raised or softened, edges left alone.',
+		short: 'Local contrast at the scale of shapes, the midtones’ above all: small values a gentle lift, the top a strong, gritty one.',
 		body: [
-			'Clarity raises or lowers the difference between two edge-preserving blurs of the photo’s log luminance: a fine one (about 0.3 % of the long edge) and a wider one (2.5 %). Both are self-guided filters, which follow strong edges, so nothing halos. It is a gain on all three channels alike: hue and saturation stay, only contrast moves.'
+			'Clarity raises or lowers detail in the photo’s log luminance between a fine edge-preserving blur (about 0.3 % of the long edge) and a wider one. Raised, the wide blur reaches 3 % of the long edge and smooths anything gentler than about three quarters of a stop, so cloud structure and clumps of leaves are raised with the finer detail; lowered, the wider blur is a stricter one (2.5 %, half a stop), so inner textures flatten while edges stay. It is a gain on all three channels alike: hue and saturation stay, only contrast moves.',
+			'The gain follows a curve: +10 to +25 is a subtle lift, +30 to +50 clearly punchier, +60 to +100 a gritty relief, with a glow along strong edges near the top. It is weighted to the midtones, fading out over the 2.5 stops above black and the 1.5 below white, so deep shadows and near-clipped highlights stay as they are.',
+			'An edit saved before process version 14 keeps the Clarity it was made with: the stricter band both ways, in proportion to the slider.'
 		],
 		formulas: [
-			{ tex: '\\Delta = T\\,(\\ell - B_f) + C\\,(B_f - B_m), \\qquad I\' = I \\cdot 2^{\\,1.5\\tanh(\\Delta / 1.5)}', says: 'ℓ is the pixel’s log₂ luminance, B_f and B_m its fine and wide guided-filter bases; T = Texture/100, C = Clarity/100. The change is softly limited to ±1.5 stops.' }
+			{ tex: '\\Delta = T\\,(\\ell - B_f) + g(C)\\,w(e)\\,(B_f - B_w), \\qquad I\' = I \\cdot 2^{\\,1.5\\tanh(\\Delta / 1.5)}', says: 'ℓ is the pixel’s log₂ luminance, B_f and B_w its fine and wide guided-filter bases (B_w the stricter B_m when Clarity is below zero); T = Texture/100. The change is softly limited to ±1.5 stops.' },
+			{ tex: 'g(C) = 2.5\\,C\\,(\\tfrac12 + \\tfrac12 C) \\;(C > 0), \\qquad g(C) = C\\,(\\tfrac12 + \\tfrac12 |C|) \\;(C < 0)', says: 'C = Clarity/100: gentle near 0, the band 3.5 times its contrast at +100, removed at −100. w(e) is the midtone weight at the surroundings’ level e, in stops from middle grey.' }
 		],
 		units: '−100…100.',
 		code: [
 			{ file: 'shaders/develop/local.wgsl', symbol: 'fn local_contrast' },
-			{ file: 'crates/color/src/params.rs', symbol: 'CLARITY_RADIUS' }
+			{ file: 'crates/color/src/params.rs', symbol: 'pub fn clarity_gain' },
+			{ file: 'crates/color/src/params.rs', symbol: 'CLARITY_WIDE_RADIUS' }
 		],
 		sources: [{ title: 'K. He, J. Sun, X. Tang, “Guided Image Filtering”, IEEE TPAMI 35(6), 2013' }],
 		related: ['texture', 'highlights-shadows']
@@ -306,6 +310,25 @@ export const ENTRIES: Entry[] = [
 			{ file: 'crates/color/src/params.rs', symbol: 'pub gamut_map' }
 		],
 		related: ['tone-rendering', 'hue-chroma-luminance']
+	},
+	{
+		id: 'camera-tone-map',
+		term: 'ProRAW tone map',
+		short: 'The tone map the iPhone made for this photo and stored in it, applied before Tonalité’s rendering, or left off.',
+		body: [
+			"Apple's ProRAW carries a grid of gain tables the iPhone made for the shot (ProfileGainTableMap, DNG 1.6): the local tone map Photos applies, which lifts a backlit frame's shadows and holds its sky. On, each pixel of the RAW is multiplied by the gain its table gives for its brightness, at full resolution, before anything else, as the DNG specification places it. Off, Tonalité's rendering alone, which is far darker on a backlit frame.",
+			"Saved with each photo. A new photo starts On; an edit made before December 2026, when Tonalité did not apply the map, stays Off and keeps its picture. Only a file that carries a map shows the switch. Turning it over decodes the photo again (once; both are then kept)."
+		],
+		formulas: [
+			{ tex: "c' = g(u, v, t)\\, c, \\quad t = \\operatorname{clamp}\\big(w \\cdot (R, G, B, \\min, \\max),\\; 0,\\; 1\\big)", says: 'c the pixel’s camera RGB; (R, G, B) the same pixel in linear ProPhoto RGB (RIMM, D50) after the file’s BaselineExposure; w the map’s five input weights; g the gain, interpolated bilinearly between the tables around the pixel’s position (u, v) and linearly along the table at t times its length.' }
+		],
+		code: [
+			{ file: 'crates/raw/src/gain_table_map.rs', symbol: 'pub fn gain' },
+			{ file: 'crates/raw/src/linear_dng.rs', symbol: 'fn camera_tone_map' },
+			{ file: 'crates/color/src/params.rs', symbol: 'pub fn camera_tone_map' }
+		],
+		sources: [{ title: 'Digital Negative (DNG) Specification 1.6.0.0, ProfileGainTableMap (pages 69–71)' }],
+		related: ['exposure', 'tone-rendering']
 	},
 	{
 		id: 'tone-rendering',
@@ -648,7 +671,8 @@ export const ENTRIES: Entry[] = [
 		term: 'Masks',
 		short: 'Adjustments for part of the photo: a brush, a gradient, a colour range or a mask the models made.',
 		body: [
-			'Each mask weights its layer at every pixel, 0 to 1, and the layers add up on top of the global edit: white balance and exposure, the tone map’s settings, colour, the layer’s own curve, contrast and saturation, each blended toward the layer’s by its weight. No masks is exactly the global edit.'
+			'Each mask weights its layer at every pixel, 0 to 1, and the layers add up on top of the global edit: white balance and exposure, the tone map’s settings, colour, the layer’s own curve, contrast and saturation, each blended toward the layer’s by its weight. No masks is exactly the global edit.',
+			'Where the server has the add-on segment-sam21, each person in the photo has a mask of their own: Person 1, Person 2…, the largest first. Each is found by their face, or as part of the subject where the face isn’t in view, and where two people overlap each pixel goes to the one the model is surer of.'
 		],
 		formulas: [{ tex: 'p_{\\text{pixel}} = p_{\\text{global}} + \\sum_i m_i(x)\\,\\Delta p_i', says: 'For each setting p, the layers’ changes Δp_i weighted by their masks m_i at the pixel x.' }],
 		code: [{ file: 'shaders/develop/masks.wgsl', symbol: 'Mask layers' }],
@@ -660,7 +684,7 @@ export const ENTRIES: Entry[] = [
 		short: 'Each ML-assisted mask names the model that made it; which one runs depends on the room on the server’s GPU.',
 		body: [
 			'The subject: BiRefNet HR-matting at 2048 × 2048 where it is installed and the GPU has about 7 GB free; otherwise BiRefNet lite at 1024 × 1024, in full precision. When the GPU hasn’t room even for that, the server’s processor makes the same mask at the same size, more slowly: never a smaller model. Refine edges then redraws BiRefNet lite’s edge with ViTMatte, which reads the photo in a band around it (hair, fur, soft outlines); BiRefNet HR-matting draws that edge itself, so its masks aren’t refined.',
-			'Depth: Depth Anything 3 Metric-Large where it is installed and fits, else Depth Anything V2 Small. Skin, hair and clothes: MediaPipe multi-class segmentation. Faces: YuNet. The models leave the GPU two minutes after the last request, and give most of its memory back three seconds after each.'
+			'Depth: Depth Anything 3 Metric-Large where it is installed and fits, else Depth Anything V2 Small. Skin, hair and clothes: MediaPipe multi-class segmentation. Faces: YuNet. Each person (Person 1, Person 2…): SAM 2.1, prompted with a point on the face and a box around the person in the subject mask. The models leave the GPU two minutes after the last request, and give most of its memory back three seconds after each.'
 		],
 		code: [
 			{ file: 'crates/ml/src/lib.rs', symbol: 'pub fn subject' },

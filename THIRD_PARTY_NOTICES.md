@@ -100,6 +100,31 @@ build machine's own package (`crates/libraw-sys/build.rs`, `TONALITY_STATIC_LIBS
 the system's shared library. For a program that links it statically, its licences ask for this sentence in the
 documentation, which NOTICE also carries: this software is based in part on the work of the Independent JPEG Group.
 
+## Svelte, SvelteKit and Tailwind CSS — MIT
+The web app (`web/`) is compiled by SvelteKit and Svelte, and its pages carry their runtime, with what that runtime
+brings: devalue, esm-env and clsx. Its styles are made by Tailwind CSS, whose base styles are part of them. Each is
+used unmodified from npm, under the MIT licence:
+
+- Svelte: Copyright (c) 2016-2025 Svelte Contributors (https://github.com/sveltejs/svelte).
+- SvelteKit: Copyright (c) 2020 the SvelteKit contributors (https://github.com/sveltejs/kit).
+- devalue: Copyright (c) 2018-19 the devalue contributors (https://github.com/rich-harris/devalue).
+- esm-env: Copyright 2022 Benjamin McCann (https://github.com/benmccann/esm-env).
+- clsx: Copyright (c) Luke Edwards (https://github.com/lukeed/clsx).
+- Tailwind CSS: Copyright (c) Tailwind Labs, Inc. (https://github.com/tailwindlabs/tailwindcss).
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## ts-rs — MIT
 Aleph Alpha GmbH and the ts-rs contributors. A build-time code generator: it writes `web/src/lib/generated/` from
 `tonality-color`'s types (`--features ts`) and is not compiled into the published image.
@@ -163,6 +188,61 @@ converted by the Dockerfile's `ml-onnx` stages, for that image and for `dev/ml-m
   (Apache-2.0). Only the Small model is Apache-2.0: the Base and Large weights are CC-BY-NC-4.0 and not used.
   Paper: Yang et al., "Depth Anything V2", NeurIPS 2024.
 
+The two MIT licences among them, as their publishers give them: MIT asks for its notice with every copy of the
+weights.
+
+YuNet, https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/LICENSE:
+
+```
+MIT License
+
+Copyright (c) 2020 Shiqi Yu <shiqi.yu@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+BiRefNet, https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE (the licence the weights' model card names):
+
+```
+MIT License
+
+Copyright (c) 2024 ZhengPeng
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 Add-ons (`addons/`) are built by each server for itself and never distributed by Tonalité; their recipes name the
 models they fetch:
 
@@ -184,6 +264,12 @@ models they fetch:
   doesn't fit) — MIT. Copyright Peng Zheng and contributors. Weights and code
   https://huggingface.co/ZhengPeng7/BiRefNet_lite (revision `aa62cd8`), exported to ONNX in the recipe. Paper for
   both: Zheng et al., "Bilateral Reference for High-Resolution Dichotomous Image Segmentation", CAAI AIR, 2024.
+- **SAM 2.1** (add-on `segment-sam21`: a mask for each person) — code and weights Apache-2.0. Copyright (c) Meta
+  Platforms, Inc. and affiliates. Source: https://github.com/facebookresearch/sam2; weights
+  https://huggingface.co/facebook/sam2.1-hiera-base-plus (revision `b732075`), and, chosen in the recipe,
+  `sam2.1-hiera-tiny` (`de431c4`), `sam2.1-hiera-small` (`ee5bba1`) and `sam2.1-hiera-large` (`665f8e2`), loaded
+  and exported through Hugging Face transformers (Apache-2.0). Paper: Ravi et al., "SAM 2: Segment Anything in
+  Images and Videos", arXiv 2408.00714, 2024.
 - The recipes' build images (not shipped) use PyTorch (BSD-3-Clause), ONNX Runtime (MIT), onnxscript (MIT), timm
   (Apache-2.0), kornia (Apache-2.0) and einops (MIT).
 

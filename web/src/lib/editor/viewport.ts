@@ -36,6 +36,21 @@ export function zoomAround(at: { x: number; y: number }, next: number, canvas: [
 	return { zoom: z, panX: (at.x - cx) * (1 - k) + from.panX * k, panY: (at.y - cy) * (1 - k) + from.panY * k };
 }
 
+/** What + and − step through: the photo's own pixels per device pixel, as the zoom readout says them (100 % = 1). */
+export const ZOOM_STOPS = [0.0625, 0.125, 0.25, 1 / 3, 0.5, 2 / 3, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
+
+/**
+ * The zoom (1 = fit) a press of + (`dir` 1) or − (−1) goes to from `zoom`, `fit` being the scale at fit
+ * (`placeOnCanvas`): the next of `ZOOM_STOPS` at least a sixth beyond the scale shown, so every press shows, held to
+ * fit…MAX_ZOOM, so − ends at fit.
+ */
+export function zoomStep(zoom: number, fit: number, dir: 1 | -1): number {
+	const scale = zoom * fit;
+	const stop = dir > 0 ? ZOOM_STOPS.find((s) => s > scale * 1.15) : [...ZOOM_STOPS].reverse().find((s) => s < scale / 1.15);
+	const next = stop === undefined ? (dir > 0 ? MAX_ZOOM : 1) : stop / fit;
+	return Math.min(MAX_ZOOM, Math.max(1, next));
+}
+
 /** Inside the convex outline the picture makes after straightening and keystone. */
 export function insideQuad(quad: [number, number][], [x, y]: [number, number]): boolean {
 	let sign = 0;
@@ -47,4 +62,42 @@ export function insideQuad(quad: [number, number][], [x, y]: [number, number]): 
 		else if (Math.sign(cross) !== sign) return false;
 	}
 	return true;
+}
+
+/** A part of the picture: left, top, right, bottom, as fractions of it. */
+export type Region = [number, number, number, number];
+
+/**
+ * The sizes the server is asked for beyond the screen's: few, since each new size is a decode of its own there
+ * (`tonality_worker`'s preview rounds a cropped photo's the same way).
+ */
+const SHARP_EDGES = [2048, 2560, 3072, 4096];
+
+/**
+ * Without WebGPU, the long edge of a sharper render to ask the server for while zoomed in: the smallest of a few
+ * sizes that holds as many pixels as the screen shows of the picture, `shown` its larger side in device pixels. 0 when
+ * the render at the screen's size, `base` on its long edge, is sharp enough already.
+ */
+export function sharpEdge(shown: number, base: number): number {
+	if (shown <= base * 1.15) return 0;
+	const edge = SHARP_EDGES.find((e) => e >= shown) ?? SHARP_EDGES[SHARP_EDGES.length - 1];
+	return edge > base ? edge : 0;
+}
+
+/**
+ * The part of the picture on a canvas of `canvas` pixels, the picture at `rect` on it (`placeOnCanvas`), and that part
+ * with `margin` of it more on every side, so a short pan stays inside what was rendered: `seen` and `wanted`, clamped
+ * to the picture.
+ */
+export function visibleRegion(rect: { x: number; y: number; w: number; h: number }, canvas: [number, number], margin = 0.15): { seen: Region; wanted: Region } {
+	const c = (v: number) => Math.min(1, Math.max(0, v));
+	const s = [-rect.x / rect.w, -rect.y / rect.h, (canvas[0] - rect.x) / rect.w, (canvas[1] - rect.y) / rect.h];
+	const [mw, mh] = [(s[2] - s[0]) * margin, (s[3] - s[1]) * margin];
+	return { seen: [c(s[0]), c(s[1]), c(s[2]), c(s[3])], wanted: [c(s[0] - mw), c(s[1] - mh), c(s[2] + mw), c(s[3] + mh)] };
+}
+
+/** `outer` holds all of `inner`. */
+export function holds(outer: Region, inner: Region): boolean {
+	const e = 1e-6;
+	return outer[0] <= inner[0] + e && outer[1] <= inner[1] + e && outer[2] >= inner[2] - e && outer[3] >= inner[3] - e;
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-// Film negatives end to end (DESIGN.md §7, "Negatives"): Film → Film negative on a photo, and what follows — the
+// Film negatives end to end (DESIGN.md §7, "Negatives"): Medium → Film negative on a photo, and what follows — the
 // edit saved with a base and a white balance of its own, and the picture inverted in the browser's canvas and in
 // the worker's `/preview` alike (where the photo was light it is now dark); then off again.
 //
@@ -58,10 +58,19 @@ try {
 	await summary.evaluate((s) => {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});
-	const toggle = page.getByRole('button', { name: 'Film negative', exact: true }).last();
-	await toggle.scrollIntoViewIfNeeded();
-	await toggle.click();
+	// B&W and film's Medium menu (the owner, 2026-12-21: docs/PEER.md P-32): Film negative is one of its options.
+	const menu = page.getByRole('button', { name: /^Medium/ }).last();
+	const medium = async (name) => {
+		await menu.scrollIntoViewIfNeeded();
+		await menu.click();
+		await page.getByRole('radiogroup', { name: 'Medium' }).getByRole('radio', { name, exact: true }).click();
+	};
+	const label = async () => (await menu.locator('[data-medium]').innerText()).trim();
+	check((await label()) === 'No film', `the menu says No film to begin with (${await label()})`);
+	await medium('Film negative');
 	await page.waitForTimeout(6000);
+	check((await label()) === 'Film negative', 'and Film negative once chosen');
+	check((await page.getByRole('radiogroup', { name: 'Medium' }).count()) === 0, 'the menu closes on a choice');
 	const saved = (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
 	console.log('edit', JSON.stringify({ negative: saved.negative, whiteBalance: saved.whiteBalance }));
 	check(saved.negative?.base?.length === 3 && saved.negative.gamma === 0.6, 'Film negative saves a base and γ 0.6');
@@ -77,10 +86,31 @@ try {
 	const w = await correlation(page, await preview(positive), 'image/jpeg', await preview(saved), 'image/jpeg');
 	console.log('worker correlation', w.toFixed(3));
 	check(w < -0.3, `the worker's preview is inverted too (correlation ${w.toFixed(2)})`);
-	await toggle.click();
+	// A negative keeps its look (`negative` apart from `monochrome`): rendered as black and white, it is both, and
+	// opened again it is still both, under Film negative.
+	const renderedAs = (name) => page.getByRole('group', { name: 'Rendered as' }).getByRole('button', { name, exact: true });
+	await renderedAs('Black & white').click();
+	await page.waitForTimeout(5000);
+	const both = (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
+	check(!!both.negative && both.monochrome?.film === 'panchromatic', `Rendered as Black & white keeps the negative and adds black and white (${JSON.stringify({ negative: !!both.negative, monochrome: both.monochrome })})`);
+	check((await label()) === 'Film negative', 'the menu still says Film negative');
+	await open();
+	await summary.evaluate((s) => {
+		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
+	});
+	await menu.waitFor({ timeout: 30000 });
+	check((await label()) === 'Film negative' && (await renderedAs('Black & white').getAttribute('aria-pressed')) === 'true', 'opened again: Film negative, rendered as black and white');
+	check((await page.getByRole('radiogroup', { name: 'Emulsion' }).count()) === 1, "and black and white's Emulsion under it");
+	await renderedAs('Black & white').click();
+	await page.waitForTimeout(5000);
+	const colour = (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
+	check(!!colour.negative && !colour.monochrome, 'tapped again, the negative is inverted to colour, still a negative');
+	// Chosen again, Film negative goes back to No film: a positive, as shot.
+	await medium('Film negative');
 	await page.waitForTimeout(5500);
 	const off = (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
-	check(!off.negative && off.whiteBalance.mode === 'asShot', 'off again leaves a positive, as shot');
+	check(!off.negative && off.whiteBalance.mode === 'asShot', 'chosen again, it leaves a positive, as shot');
+	check((await label()) === 'No film', 'and the menu says No film');
 	console.log(steps.map((s) => `ok  ${s}`).join('\n'));
 } finally {
 	await browser.close();

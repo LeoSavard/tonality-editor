@@ -31,6 +31,13 @@ buttons pick one. -->
 	let loading = $state(false);
 	let error = $state('');
 	let seq = 0;
+	/**
+	 * One tile asked for at a time: a change while one is made waits for it, and only the latest is asked for then. On a
+	 * slow server, a tile per change piled up past the six requests a browser makes to one server at once, and the
+	 * edit's saves waited behind them.
+	 */
+	let asking = false;
+	let next: string | null = null;
 
 	$effect(() => {
 		const body = JSON.stringify({ center, size: [0, 0], edit, colorSpace, scale });
@@ -59,6 +66,11 @@ buttons pick one. -->
 	}
 
 	async function refresh(json: string) {
+		if (asking) {
+			next = json;
+			return;
+		}
+		asking = true;
 		const mine = ++seq;
 		const body = JSON.parse(json);
 		// The tile in image pixels: the box's device pixels at 100 %, fewer when it is to be shown enlarged.
@@ -77,7 +89,12 @@ buttons pick one. -->
 		} catch (e) {
 			if (mine === seq) error = e instanceof Error ? e.message : String(e);
 		} finally {
-			if (mine === seq) loading = false;
+			asking = false;
+			if (next !== null) {
+				const latest = next;
+				next = null;
+				refresh(latest);
+			} else if (mine === seq) loading = false;
 		}
 	}
 </script>

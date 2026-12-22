@@ -255,10 +255,10 @@ pub fn pack_with(
     let tone = tone_params(edit, developed, curve.as_ref());
     let (grade, grade_split) = ColorGrading::uniform(edit.color_grading.as_ref());
     let light = light_uniform(&edit.tone);
-    let mut local = Presence::uniform(edit.presence.as_ref());
+    let mut local = Presence::uniform(edit.presence.as_ref(), edit.process_version);
     if light[3] > 0.0 {
         // Highlights below zero reads the pixel's surroundings from the local-contrast map.
-        local[2] = 1.0;
+        local[2] = local[2].max(1.0);
     }
     let mut params = DevelopParams {
         wb_mul: wb.mul.map(|v| v as f32),
@@ -559,8 +559,11 @@ mod tests {
 
     #[test]
     fn presence_packs_its_bands_and_is_absent_at_rest() {
-        assert_eq!(Presence::uniform(None), [0.0; 4]);
-        assert_eq!(Presence::uniform(Some(&Presence::default()))[2], 0.0);
+        assert_eq!(Presence::uniform(None, PROCESS_VERSION), [0.0; 4]);
+        assert_eq!(
+            Presence::uniform(Some(&Presence::default()), PROCESS_VERSION)[2],
+            0.0
+        );
         let e = EditParams {
             presence: Some(Presence {
                 texture: -50.0,
@@ -571,6 +574,19 @@ mod tests {
         };
         let p = pack(
             &e,
+            &crate::camera::nikon_d850(),
+            SourceKind::Raw,
+            DisplaySpace::Srgb,
+        );
+        let d: &DevelopParams = bytemuck::from_bytes(&p.uniform);
+        assert_eq!(d.local, [-0.5, CLARITY_GAIN_MAX as f32, 2.0, 0.4]);
+        // An edit from before process version 14 keeps the Clarity it was made with.
+        let old = EditParams {
+            process_version: CLARITY_VERSION - 1,
+            ..e.clone()
+        };
+        let p = pack(
+            &old,
             &crate::camera::nikon_d850(),
             SourceKind::Raw,
             DisplaySpace::Srgb,

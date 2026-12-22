@@ -86,6 +86,7 @@ try {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});
 	const before = await canvas.screenshot();
+	await page.getByTestId('mask.group.tools').click();
 	await page.getByRole('button', { name: 'Colour range', exact: true }).click();
 	await set('mask-exposure', 1.5);
 	const skinShot = await canvas.screenshot();

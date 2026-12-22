@@ -22,6 +22,17 @@ export const NARROWEST = 6;
 /** A thumbnail's width along a block: a lane's height at 16:9. */
 export const TILE = Math.round((LANE * 16) / 9);
 
+/** Whether a lane clip's sound is drawn along its foot, as a storyline clip's is under its picture: a video heard
+ *  from its lane (not a picture or a title, nor a clip whose sound was separated), once its peaks are read, and only
+ *  where its film has sound (`peaks`: how many were read; none yet, or none at all, and nothing is drawn). */
+export const laneWave = (o: { kind?: string; sound_apart?: boolean }, peaks: number | null): boolean => (o.kind ?? 'video') === 'video' && !o.sound_apart && !!peaks;
+/** A lane clip's picture where its sound is drawn along its foot (`laneWave`): the lane is no taller for it, as the
+ *  phone's lanes are (`LANE`), so the picture gives the room. */
+export const LANE_PICTURE = LANE - STRIP;
+/** Where a storyline clip's sound is drawn: under its picture where the rows leave room (`Rows.stripped`), else along
+ *  its foot as a lane clip's (`laneWave`; the owner, 2026-12-21, P-34), else not at all. */
+export const storylineWave = (it: { kind?: string; sound_apart?: boolean }, stripped: boolean, peaks: number | null): 'under' | 'foot' | null => (stripped ? 'under' : laneWave(it, peaks) ? 'foot' : null);
+
 /** The timeline's own height with `rows` rows in view: the phone shows two and a part of a third (2.3). */
 export const heightFor = (rows: number) => RULER + GAP + rows * (LANE + GAP);
 

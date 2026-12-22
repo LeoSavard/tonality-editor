@@ -7,6 +7,8 @@
     "body-skin",
     "hair",
     "clothes",
+    "person-1",
+    "person-2",
     "depth",
     "sky"
   ],
@@ -40,7 +42,8 @@
           0.49,
           0.3
         ]
-      ]
+      ],
+      "person": "person-1"
     }
   ],
   "airlight": [
@@ -55,6 +58,7 @@
     "face-skin": "MediaPipe multi-class segmentation",
     "faces": "YuNet",
     "hair": "MediaPipe multi-class segmentation",
+    "person": "SAM 2.1, prompted by each face",
     "skin": "MediaPipe multi-class segmentation",
     "sky": "Depth Anything 3 Metric-Large's farthest plane, its edges from the photo",
     "subject": "BiRefNet HR-matting"

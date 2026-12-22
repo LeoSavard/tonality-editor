@@ -8,6 +8,7 @@ made when they couldn't. -->
 <script lang="ts">
 	import Info from '$lib/ui/kit/Info.svelte';
 	import type { MaskSet } from './library';
+	import { maskLabel } from '$lib/masks';
 
 	let {
 		set,
@@ -29,13 +30,14 @@ made when they couldn't. -->
 		onask: () => void; refining?: boolean; onrefine?: () => void; onretry?: () => void; disabled?: boolean } = $props();
 
 	/** Each model with the masks it made, in the order they are listed: "BiRefNet, its edges refined by ViTMatte: subject". */
-	const LABELS: Record<string, string> = { subject: 'subject', skin: 'skin', 'face-skin': 'face skin', 'body-skin': 'body skin', hair: 'hair', clothes: 'clothes', depth: 'depth', sky: 'sky', faces: 'faces' };
+	const LABELS: Record<string, string> = { subject: 'subject', skin: 'skin', 'face-skin': 'face skin', 'body-skin': 'body skin', hair: 'hair', clothes: 'clothes', person: 'each person', depth: 'depth', sky: 'sky', faces: 'faces' };
 	const credits = $derived.by(() => {
 		const by = new Map<string, string[]>();
 		for (const mask of Object.keys(LABELS)) {
 			const model = set?.madeBy?.[mask];
 			if (!model) continue;
-			if (mask !== 'faces' && !set?.names.includes(mask)) continue;
+			// Each person's mask (`person-1`…) is credited once, as "each person".
+			if (mask === 'person' ? !set?.names.some((n) => n.startsWith('person-')) : mask !== 'faces' && !set?.names.includes(mask)) continue;
 			if (mask === 'faces' && !set?.faces.length) continue;
 			by.set(model, [...(by.get(model) ?? []), LABELS[mask] ?? mask]);
 		}
@@ -62,7 +64,7 @@ made when they couldn't. -->
 		{#if onretry}<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center justify-self-start rounded-control bg-raised px-2.5 py-1 text-xs text-fg disabled:opacity-40" onclick={onretry}>Try again</button>{/if}
 	</div>
 {:else}
-	{#if missing.length}<p class="text-xs text-fg-2">No {missing.map((m) => LABELS[m] ?? m).join(' or ')} found in this photo.</p>{/if}
+	{#if missing.length}<p class="text-xs text-fg-2">No {missing.map((m) => LABELS[m] ?? maskLabel(m).toLowerCase()).join(' or ')} found in this photo.</p>{/if}
 	{#if set.faces.length}<p class="text-xs text-muted">{set.faces.length} {set.faces.length === 1 ? 'face' : 'faces'} found.</p>{/if}
 	{#if credits.length}
 		<div class="flex items-start gap-1">

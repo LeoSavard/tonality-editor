@@ -65,7 +65,7 @@ step is a commit; `./dev/release-check` ran whole at the end (below).
 - **The More folds are a proposal:** Texture, Clarity, Dehaze; the sharpening radius; Aspect; Defringe;
   interlayer effects and halation. One line each to change (`<More>` in the section).
 - **On the phone itself:** everything was measured on an emulated phone; B6 (three people) is still to do.
-- **Still open from before:** Clarity's strength (`local-smoke`), a DNG's profile in the browser (`raw-parity`).
+- **Still open from before:** Clarity's strength (`local-smoke`; decided and calibrated 2026-12-21, HANDOFF.md), a DNG's profile in the browser (`raw-parity`).
 
 **The release check at the end (20261119-083547, at `0a525cf`): 73 passed, 2 failed** — the two colour questions,
 left for later at the owner's word: `local` (Clarity's strength) and `raw-parity` (a DNG's profile in the browser).

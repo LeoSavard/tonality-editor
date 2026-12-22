@@ -24,4 +24,5 @@ computes it by. -->
 			</li>
 		{/each}
 	</ul>
+	<p class="mt-8 text-sm text-fg-2"><a href="/credits" class="underline underline-offset-2">Credits</a>: the projects Tonalité is built on, and their licences.</p>
 </main>

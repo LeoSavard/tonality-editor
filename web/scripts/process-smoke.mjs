@@ -74,7 +74,8 @@ try {
 		return { edit, shown: await mean(page, await canvas.screenshot()), worker: await mean(page, await r.body()) };
 	};
 
-	await page.getByRole('radio', { name: 'Black & white', exact: true }).click();
+	await page.getByRole('button', { name: /^Medium/ }).last().click();
+	await page.getByRole('radiogroup', { name: 'Medium' }).getByRole('radio', { name: 'Black & white', exact: true }).click();
 	await page.waitForTimeout(3000);
 	const silver = await both();
 	check(silver.edit.monochrome && !silver.edit.monochrome.process, 'black and white is a silver gelatin print until asked otherwise');

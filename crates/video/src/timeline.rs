@@ -86,8 +86,8 @@ pub struct Item {
 
 /// A clip's sound laid on the timeline on its own (the phone's separated audio): cut by `in_s` and `out_s` in seconds
 /// of the clip, starting `at_s` seconds into the timeline, at its clip's own level and mute (`ClipEdit::volume_db`,
-/// `muted`). Sounds may overlap; the lanes the phone stacks them in aren't kept. A sound past the storyline's end
-/// plays on there: the timeline lasts until it ends (`Timeline::length_frames`).
+/// `muted`) with its own on top (`gain`). Sounds may overlap; the lanes the phone stacks them in aren't kept. A sound
+/// past the storyline's end plays on there: the timeline lasts until it ends (`Timeline::length_frames`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SeparatedSound {
     /// The sound's own id, as an item's.
@@ -124,6 +124,12 @@ impl SeparatedSound {
     pub fn fades(&self) -> Fades {
         Fades::of(&self.other)
     }
+
+    /// Its own level on top of its clip's (`gain_db`, `muted`): its clip's item's when it was separated, its own
+    /// from then on.
+    pub fn gain(&self) -> Gain {
+        Gain::of(&self.other)
+    }
 }
 
 impl Item {
@@ -159,6 +165,11 @@ impl Item {
     /// at its end (`fade_in`, `fade_out`; none where left out).
     pub fn fades(&self) -> Fades {
         Fades::of(&self.other)
+    }
+
+    /// This use of the clip's own level on top of the clip's (`gain_db`, `muted`; none where left out).
+    pub fn gain(&self) -> Gain {
+        Gain::of(&self.other)
     }
 
     /// The clip's own edit, cut as this item cuts it, with this item's grade where it has one.
@@ -257,6 +268,49 @@ impl Fades {
             ));
         }
         out
+    }
+}
+
+/// A piece's own level (the owner, 2026-12-21: "make the level per piece"): what a storyline item, a separated sound
+/// or a video overlay adds to its clip's own level (`ClipEdit::volume_db`, which the clip's page sets, wherever the
+/// clip is used), in dB, and whether this piece alone is muted. Kept among the entry's own fields as `gain_db` and
+/// `muted`, left out at 0 and `false`, so a timeline without them is written back as it came and plays as before.
+/// A split keeps it on both halves, and a separated sound starts with its clip's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gain {
+    pub db: f64,
+    pub muted: bool,
+}
+
+impl Gain {
+    /// As a piece's fields hold it: `gain_db` kept to `edit::VOLUME_DB` as the clip's own level is (0 where left out
+    /// or not a number), `muted` only where it is `true`.
+    pub fn of(other: &serde_json::Map<String, serde_json::Value>) -> Self {
+        let (lo, hi) = crate::edit::VOLUME_DB;
+        let db = match other.get("gain_db").and_then(serde_json::Value::as_f64) {
+            Some(v) if v.is_finite() => v.clamp(lo, hi),
+            _ => 0.0,
+        };
+        Gain {
+            db,
+            muted: other.get("muted").and_then(serde_json::Value::as_bool) == Some(true),
+        }
+    }
+
+    /// The level this piece is heard at, in dB, on top of its clip's `edit`: the two added; `None` where either is
+    /// muted (no sound at all).
+    pub fn heard(&self, edit: &ClipEdit) -> Option<f64> {
+        (!self.muted && !edit.muted).then_some(edit.volume_db + self.db)
+    }
+
+    /// The `ffmpeg` filter that plays a sound at `db`, followed by a comma; none at 0 dB (as
+    /// `ClipEdit::volume_filter`).
+    fn filter(db: f64) -> String {
+        if db == 0.0 {
+            String::new()
+        } else {
+            format!("volume={db:.2}dB,")
+        }
     }
 }
 
@@ -564,6 +618,16 @@ pub fn summary(a: &Timeline, b: &Timeline) -> String {
         {
             parts.push("Fades".into());
         }
+        // Any clip's, sound's or overlay's own level (`Gain`), by their places.
+        if pairs().any(|(_, (x, y))| x.gain() != y.gain())
+            || a.audio
+                .iter()
+                .zip(&b.audio)
+                .any(|(x, y)| x.gain() != y.gain())
+            || oa.iter().zip(&ob).any(|(x, y)| x.gain() != y.gain())
+        {
+            parts.push("Level".into());
+        }
         // Where a clip sits in the frame (the item's `transform`, the phone's), none being the identity.
         let framed: Vec<usize> = pairs()
             .filter(|(_, (x, y))| placement(x) != placement(y))
@@ -799,7 +863,7 @@ pub fn letterbox(picture: &[u8], size: [u32; 2], frame: [u32; 2]) -> Vec<u8> {
 /// One stretch of a timeline's sound: the clip's file, what it is, its edit as the item cuts it, and how long the
 /// item's frames last. `silent`: its sound was separated (`Item::sound_apart`), and it is silence here; a stretch
 /// with no clip (`clip` none: a picture in the storyline) is silence too. `speed` and `fades`, the item's
-/// (`Item::speed`, `Item::fades`).
+/// (`Item::speed`, `Item::fades`). `gain`, the item's own level on top of its clip's (`Item::gain`).
 pub struct Sound<'a> {
     pub path: &'a Path,
     pub clip: Option<&'a Clip>,
@@ -808,10 +872,11 @@ pub struct Sound<'a> {
     pub silent: bool,
     pub speed: f64,
     pub fades: Fades,
+    pub gain: Gain,
 }
 
 /// A separated sound as it is mixed in (`SeparatedSound`): its clip's file, what it is, the clip's own edit (its
-/// level and mute), and where it is cut and laid.
+/// level and mute), and where it is cut and laid, with its own level on top (`SeparatedSound::gain`).
 pub struct Laid<'a> {
     pub path: &'a Path,
     pub clip: &'a Clip,
@@ -819,11 +884,11 @@ pub struct Laid<'a> {
     pub sound: &'a SeparatedSound,
 }
 
-/// The `ffmpeg` arguments that make a timeline's sound: each item's, cut to its in and out at its clip's level, or
-/// silence (no sound, muted, separated, or a picture), each exactly as long as its frames, one after another, then
-/// silence to the timeline's end where something lies past the storyline's (`length`, the timeline's length in
-/// seconds: `Timeline::length_frames`); then each separated sound mixed in where it is laid, at its clip's level,
-/// the whole `length` long. 48 kHz stereo AAC into `out`. A sound at another speed is its clip's seconds for its
+/// The `ffmpeg` arguments that make a timeline's sound: each item's, cut to its in and out at its clip's level with
+/// its own added (`Gain`), or silence (no sound, muted, separated, or a picture), each exactly as long as its frames,
+/// one after another, then silence to the timeline's end where something lies past the storyline's (`length`, the
+/// timeline's length in seconds: `Timeline::length_frames`); then each separated sound mixed in where it is laid, at
+/// its clip's level with its own added, the whole `length` long. 48 kHz stereo AAC into `out`. A sound at another speed is its clip's seconds for its
 /// length at that speed, stretched or squeezed keeping its pitch (`tempo_filters`); one with fades ramps from
 /// silence and back to it over them (`Fades::sound_filters`), a separated sound's over what is heard of it (to the
 /// timeline's end, as the phone plays it). A timeline whose sounds end within its storyline, without speeds or
@@ -836,7 +901,8 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], length: f64, out: &Path) -> Ve
     let mut input = 0;
     for (i, it) in items.iter().enumerate() {
         let d = format!("{:.6}", it.seconds);
-        if it.clip.is_some_and(|c| c.has_audio) && !it.edit.muted && !it.silent {
+        let heard = it.gain.heard(it.edit);
+        if let Some(db) = heard.filter(|_| it.clip.is_some_and(|c| c.has_audio) && !it.silent) {
             // The clip's seconds that fill its frames at its speed.
             let read = if it.speed == 1.0 {
                 d.clone()
@@ -850,11 +916,7 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], length: f64, out: &Path) -> Ve
                 read,
             ]);
             a.extend(["-i".into(), it.path.display().to_string()]);
-            let level = it
-                .edit
-                .volume_filter()
-                .map(|v| format!("{v},"))
-                .unwrap_or_default();
+            let level = Gain::filter(db);
             let tempo = tempo_filters(it.speed);
             let fades = it.fades.sound_filters(it.seconds);
             let fades = fades
@@ -888,7 +950,10 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], length: f64, out: &Path) -> Ve
     let until = if tailed { length } else { end };
     let mut mixed = Vec::new();
     for (j, l) in laid.iter().enumerate() {
-        if !l.clip.has_audio || l.edit.muted || l.sound.duration() <= 0.0 {
+        let Some(db) = l.sound.gain().heard(l.edit) else {
+            continue;
+        };
+        if !l.clip.has_audio || l.sound.duration() <= 0.0 {
             continue;
         }
         let speed = l.sound.speed();
@@ -900,11 +965,7 @@ pub fn sound_args(items: &[Sound], laid: &[Laid], length: f64, out: &Path) -> Ve
             format!("{:.6}", l.sound.cut()),
         ]);
         a.extend(["-i".into(), l.path.display().to_string()]);
-        let level = l
-            .edit
-            .volume_filter()
-            .map(|v| format!("{v},"))
-            .unwrap_or_default();
+        let level = Gain::filter(db);
         let delay = (l.sound.at_s.max(0.0) * 1000.0).round() as u64;
         let tempo = tempo_filters(speed);
         // Its fades over what is heard of it, to the timeline's end.
@@ -1208,6 +1269,7 @@ mod tests {
             silent: true,
             speed: 1.0,
             fades: Fades::default(),
+            gain: Gain::default(),
         }];
         let laid_at = SeparatedSound {
             id: None,
@@ -1392,7 +1454,9 @@ mod tests {
         let other = it
             .other
             .iter()
-            .filter(|(k, _)| ["speed", "fade_in", "fade_out"].contains(&k.as_str()))
+            .filter(|(k, _)| {
+                ["speed", "fade_in", "fade_out", "gain_db", "muted"].contains(&k.as_str())
+            })
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         t.audio.push(SeparatedSound {
@@ -1685,6 +1749,7 @@ mod tests {
             silent,
             speed: 1.0,
             fades: Fades::default(),
+            gain: Gain::default(),
         };
         let items = [sound(&loud, 1.0, false), sound(&plain, 0.5, true)];
         let s = SeparatedSound {
@@ -1760,6 +1825,103 @@ mod tests {
         ];
         assert_eq!(sound_args(&items, &laid, 1.5, out), before[0]);
         assert_eq!(sound_args(&items, &[], 1.5, out), before[1]);
+    }
+
+    /// A piece's own level (`gain_db`, `muted`) is added to its clip's in the export, piece by piece: two halves of
+    /// one clip at −6 dB, the second at −20 dB of its own, are played at −6 and −26 dB; a separated sound at +3 dB
+    /// of its own at −3 dB; a piece muted, or its clip muted, is silence. Read as the clip's level is: kept to
+    /// −40…+12 dB, none where it isn't a number, muted only where `true`.
+    #[test]
+    fn each_pieces_level_is_added_to_its_clips() {
+        let clip = sounding(4.0);
+        let p = std::path::PathBuf::from("/a.mp4");
+        let file = ClipEdit {
+            volume_db: -6.0,
+            ..ClipEdit::default()
+        };
+        let muted = ClipEdit {
+            muted: true,
+            ..file.clone()
+        };
+        let gain = |v: serde_json::Value| Gain::of(v.as_object().unwrap());
+        assert_eq!(gain(serde_json::json!({})), Gain::default());
+        assert_eq!(
+            gain(serde_json::json!({ "gain_db": -99, "muted": "yes" })),
+            Gain {
+                db: -40.0,
+                muted: false
+            }
+        );
+        assert_eq!(gain(serde_json::json!({ "gain_db": 30 })).db, 12.0);
+        assert_eq!(gain(serde_json::json!({ "gain_db": "loud" })).db, 0.0);
+        let half = |edit, gain| Sound {
+            path: &p,
+            clip: Some(&clip),
+            edit,
+            seconds: 1.0,
+            silent: false,
+            speed: 1.0,
+            fades: Fades::default(),
+            gain,
+        };
+        let quiet = Gain {
+            db: -20.0,
+            muted: false,
+        };
+        let off = Gain {
+            db: 0.0,
+            muted: true,
+        };
+        let items = [
+            half(&file, Gain::default()),
+            half(&file, quiet),
+            half(&file, off),
+            half(&muted, Gain::default()),
+            half(
+                &file,
+                Gain {
+                    db: 6.0,
+                    muted: false,
+                },
+            ),
+        ];
+        let s: SeparatedSound = serde_json::from_value(serde_json::json!({
+            "key": "k", "in_s": 0, "out_s": 1, "at_s": 0, "gain_db": 3
+        }))
+        .unwrap();
+        let laid = [Laid {
+            path: &p,
+            clip: &clip,
+            edit: &file,
+            sound: &s,
+        }];
+        let args = sound_args(&items, &laid, 5.0, Path::new("/o.m4a"));
+        let graph = &args[args.iter().position(|a| a == "-filter_complex").unwrap() + 1];
+        assert_eq!(
+            graph,
+            "[0:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume=-6.00dB,apad,atrim=duration=1.000000,asetpts=PTS-STARTPTS[a0];\
+             [1:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume=-26.00dB,apad,atrim=duration=1.000000,asetpts=PTS-STARTPTS[a1];\
+             anullsrc=r=48000:cl=stereo,atrim=duration=1.000000,asetpts=PTS-STARTPTS[a2];\
+             anullsrc=r=48000:cl=stereo,atrim=duration=1.000000,asetpts=PTS-STARTPTS[a3];\
+             [2:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=1.000000,asetpts=PTS-STARTPTS[a4];\
+             [3:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume=-3.00dB,atrim=duration=1.000000,asetpts=PTS-STARTPTS,adelay=delays=0:all=1[l0];\
+             [a0][a1][a2][a3][a4]concat=n=5:v=0:a=1[story];[story][l0]amix=inputs=2:duration=first:normalize=0[sound]",
+            "−6 dB, −26 dB, muted by the piece, muted by the clip, 0 dB (−6 + 6: no filter); the sound at −3 dB"
+        );
+        // A sound muted on its own is left out of the mix.
+        let mut hushed = s.clone();
+        hushed.other.insert("muted".into(), true.into());
+        let laid = [Laid {
+            sound: &hushed,
+            ..laid[0]
+        }];
+        let args = sound_args(&items[..1], &laid, 1.0, Path::new("/o.m4a"));
+        assert!(!args.iter().any(|a| a.contains("[l0]")), "{args:?}");
+        // History names it.
+        let a = walk(&[("a", 4.0)]);
+        let mut b = a.clone();
+        b.items[0].other.insert("gain_db".into(), (-6).into());
+        assert_eq!(summary(&a, &b), "Level");
     }
 
     /// The phone's `aClipsSpeedSetsItsLengthAndCutsStayInItsOwnSeconds`: a clip's length on the timeline is its cut
@@ -2047,6 +2209,7 @@ mod tests {
                     fade_in: 0.0,
                     fade_out: 0.25,
                 },
+                gain: Gain::default(),
             },
             Sound {
                 path: &src,
@@ -2056,6 +2219,7 @@ mod tests {
                 silent: true,
                 speed: 1.0,
                 fades: Fades::default(),
+                gain: Gain::default(),
             },
         ];
         let slow: SeparatedSound = serde_json::from_value(serde_json::json!({

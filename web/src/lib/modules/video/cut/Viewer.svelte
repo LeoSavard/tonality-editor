@@ -6,18 +6,23 @@ shows the whole timeline as the export composes it (`compose.ts`): the lanes und
 lanes over it and the titles, each at its time, speed, fades, opacity and place in the frame, fitted or filling as
 the timeline says; and plays it with its sound (`player.svelte.ts`), from the clips' previews. Paused, each clip
 shows its frame through its edit (its grade), a moment after the playhead rests; while it moves and plays, the
-preview's own frames, which are not graded. With the Transform tool on, the chosen clip's outline lies over it
+preview's own frames: graded where the clip is (its graded preview, `graded.svelte.ts`, the server's grade of every
+frame as its render makes it: the owner, 2026-12-21, docs/PEER.md P-34), else as they came, while its graded preview is
+being made or where it can't be had. With the Transform tool on, the chosen clip's outline lies over it
 (`TransformOverlay.svelte`). -->
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import type { EditParams } from '$lib/types';
+	import { otherCopy, ownPreview } from '../copies';
 	import { playTurns, turnsOf, type Clip, type ClipEdit, type Proxy } from '../video';
 	import { fps as rateOf, type Timeline, type Transform } from '../storyline';
 	import { loadTitleFont, TITLE_FONT } from '../title-font';
-	import { frameUrl, pictureUrl, previewUrl } from '../media';
+	import { frameUrl, gradeOf, pictureUrl, previewUrl } from '../media';
+	import { GradedPreviews } from './graded.svelte';
 	import { clipTime, covering, covers, frameTime, layers, near, sounds, titleLook, totalSeconds, veils, type Layer, type Sel } from './compose';
 	import { boxCss, fillsFrame, kept, whole, type Size, type Whole } from './transform';
 	import { AHEAD, Player, type Track } from './player.svelte';
+	import { heard as heardAt } from './gain';
 	import TransformOverlay from './TransformOverlay.svelte';
 	import { log, logging, recent, session, watch } from '$lib/debuglog';
 
@@ -53,9 +58,14 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 		/** The clips on the page now, to be played, by key; and whether one playing under the playhead comes from the
 		 *  server (the store then leaves it the line). */
 		onlaid?: (keys: string[], streaming: boolean) => void;
+		/** This browser can't show Immich's encode of a clip: the server's own preview is to be asked for. `always`:
+		 *  it showed no picture of it and said nothing, as it will of every such encode. */
+		onown?: (key: string, always: boolean) => void;
+		/** What the picture is called to a screen reader. */
+		label?: string;
 	};
 	// `selection` is taken and not read: the picture doesn't mark what is chosen, the timeline does.
-	let { timeline, at, playing, clips, edits, previews, transforming = null, cropping = false, edge = null, ontime, onended, ontoggle, ontransform, onplayer, films = {}, onlaid }: Props = $props();
+	let { timeline, at, playing, clips, edits, previews, transforming = null, cropping = false, edge = null, ontime, onended, ontoggle, ontransform, onplayer, films = {}, onlaid, onown, label = "The timeline's picture" }: Props = $props();
 
 	// ---------- the frame, as large as its place leaves it
 	let box = $state({ width: 0, height: 0 });
@@ -89,6 +99,13 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	untrack(() => onplayer?.(player));
 	// What the films do and the player decides, for the diagnostic log where it is on.
 	player.onsay = (kind, what, again) => log(kind, what, again ? `${kind}:${again}` : '');
+	// What this browser says it plays, once, for the diagnostic log: a film whose picture it doesn't decode comes with
+	// its sound alone, and nothing else says so.
+	if (logging() && typeof document !== 'undefined') {
+		const probe = document.createElement('video');
+		const kinds = { av1: 'video/mp4; codecs="av01.0.05M.10"', h264: 'video/mp4; codecs="avc1.640028"', hevc: 'video/mp4; codecs="hvc1.1.6.L120.90"', aac: 'audio/mp4; codecs="mp4a.40.2"' };
+		log('player', `this browser says it plays: ${Object.entries(kinds).map(([name, type]) => `${name} ${probe.canPlayType(type) || 'no'}`).join(', ')}`);
+	}
 	// Any tap or key on the page lets the browser start sound again (Safari refuses it to a clip the clock starts):
 	// films it muted are heard again at once.
 	const unhush = () => player.unhush();
@@ -102,18 +119,37 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	const now = $derived(going ? player.now : still);
 	const ready = (key: string) => previews[key]?.state === 'ready';
 
+	// ---------- the clips' graded previews: each video's asked for once its clip's edit grades or steadies it
+	const graded = new GradedPreviews();
+	onDestroy(() => graded.close());
+	$effect(() => {
+		for (const l of all) {
+			const own = edits[l.key];
+			if (l.kind !== 'video' || !own) continue;
+			const grade = gradeOf(own, l.grade);
+			untrack(() => graded.ensure(l.key, own.edit, grade, !!l.grade));
+		}
+	});
+	/** A video's graded preview, once it is ready. */
+	function gradedOf(l: Layer): string | undefined {
+		const own = edits[l.key];
+		return own ? graded.url(l.key, own.edit, gradeOf(own, l.grade)) : undefined;
+	}
+	const isGraded = (src: string | undefined) => !!src?.includes('/graded/');
+
 	/** A film that covers the whole frame where it lies: nothing under it is seen while it is opaque. */
 	const full = (l: Layer) => {
 		const source = sourceOf(l);
 		return !!source && fillsFrame(whole(l.transform), source, frame, fills);
 	};
 	/** The clips the player keeps to the clock: each video layer's preview (heard where its sound is its own; when
-	 *  nothing of it is seen, a film over it covering the frame), and each sound apart. */
+	 *  nothing of it is seen, a film over it covering the frame), and each sound apart; each at its clip's level with
+	 *  its own added. Each piece is a film of its own, so a piece's level is heard only while that piece plays. */
 	const tracks = $derived<Track[]>([
 		...all
 			.filter((l) => l.kind === 'video' && ready(l.key))
-			.map((l) => ({ id: `v:${l.id}`, start: l.start, end: l.end, inS: l.inS, outS: l.outS, speed: l.speed, sound: heard.find((s) => s.of === l.id) ?? null, edit: edits[l.key]?.edit, seen: true, veiled: veils(all, all.indexOf(l), full) })),
-		...heard.filter((s) => s.of === null && ready(s.key)).map((s) => ({ id: `a:${s.id}`, start: s.start, end: s.end, inS: s.inS, outS: s.outS, speed: s.speed, sound: s, edit: edits[s.key]?.edit, seen: false }))
+			.map((l) => ({ id: `v:${l.id}`, start: l.start, end: l.end, inS: l.inS, outS: l.outS, speed: l.speed, sound: heard.find((s) => s.of === l.id) ?? null, edit: heardAt(edits[l.key]?.edit, l.level), seen: true, veiled: veils(all, all.indexOf(l), full) })),
+		...heard.filter((s) => s.of === null && ready(s.key)).map((s) => ({ id: `a:${s.id}`, start: s.start, end: s.end, inS: s.inS, outS: s.outS, speed: s.speed, sound: s, edit: heardAt(edits[s.key]?.edit, s.level), seen: false }))
 	]);
 	$effect(() => player.scene(tracks, total, fps));
 	/** Where the playhead was when playing began: the clips lying there keep their stills until their films show. */
@@ -162,17 +198,50 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	/** The clips whose copy on the device this browser wouldn't play, by key: played from the server from then on. */
 	let refused = $state<Record<string, boolean>>({});
 	const local = (key: string): string | undefined => (refused[key] ? undefined : films[key]);
-	/** A film or a sound failed: if it was the device's copy, the server's is played in its place. */
-	function failed(e: Event, key: string) {
-		if ((e.currentTarget as HTMLMediaElement).currentSrc.startsWith('blob:')) refused[key] = true;
+	/** The clips this browser shows no picture of, whatever copy is played, by key: their sound plays on, their still
+	 *  over them, and it is said. */
+	let unseen = $state<Record<string, boolean>>({});
+	/** A clip's film can't be shown from `src` (it failed, or came with its sound and no picture, `soundOnly`): the
+	 *  server's own preview is asked for where it was Immich's encode; else the server's copy is played where it was
+	 *  the device's; else there is no other. Whether another copy is on its way. */
+	function another(key: string, src: string, always: boolean): boolean {
+		const to = otherCopy(previews[key], src.startsWith('blob:'));
+		if (to === 'own') onown?.(key, always);
+		else if (to === 'server') refused[key] = true;
+		return to !== 'none';
 	}
+	/** The preview being made of a clip under the playhead, if one is (its first, or the server's own in place of an
+	 *  encode this browser can't show): said while playing, the clip's still standing for it. */
+	const making = $derived.by(() => {
+		for (const l of laid) {
+			const p = l.kind === 'video' && covers(l, now, fps) ? previews[l.key] : undefined;
+			if (p?.state === 'queued' || p?.state === 'making') return p;
+		}
+		return null;
+	});
+	/** A film or a sound failed: if it was the device's copy, the server's is played in its place; if Immich's
+	 *  encode, one this browser says it can't play, the server's own. */
+	function failed(e: Event, key: string) {
+		const el = e.currentTarget as HTMLMediaElement;
+		const code = el.error?.code ?? 0;
+		if (isGraded(el.currentSrc)) graded.refuse(el.currentSrc);
+		else if (el.currentSrc.startsWith('blob:')) refused[key] = true;
+		else if (code === 3 || code === 4) another(key, el.currentSrc, false);
+	}
+	// A film came with no picture: another copy of it, or it is said.
+	player.onblind = (id, src) => {
+		// A graded preview with no picture: the ungraded one in its place.
+		if (isGraded(src)) return graded.refuse(src);
+		const l = all.find((v) => `v:${v.id}` === id);
+		if (l && !another(l.key, src, true)) unseen[l.key] = true;
+	};
 	/** The address each film on the page plays from, by its element's id. */
 	const from = new Map<string, string>();
-	/** Where a clip's film or sound plays from: the device's copy once it is whole, else the server's. One playing
-	 *  (under the playhead, or running up to its cut) keeps the address it has: changing it would stop it to load
-	 *  again. */
-	function address(id: string, key: string, span: { start: number; end: number }): string {
-		const best = local(key) ?? previewUrl(key);
+	/** Where a clip's film or sound plays from: a video's graded preview once it is ready, else the device's copy once
+	 *  it is whole, else the server's. One playing (under the playhead, or running up to its cut) keeps the address it
+	 *  has: changing it would stop it to load again. */
+	function address(id: string, key: string, span: { start: number; end: number }, film?: Layer): string {
+		const best = (film && gradedOf(film)) ?? local(key) ?? previewUrl(key, ownPreview(previews[key]));
 		named.add(id);
 		const has = from.get(id);
 		// (An address the store took back plays no longer.)
@@ -293,7 +362,7 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 	if (debugging) {
 		watch();
 		const keyOf = (id: string) => (id.startsWith('v:') ? all.find((l) => `v:${l.id}` === id)?.key : heard.find((s) => `a:${s.id}` === id)?.key) ?? '';
-		const kind = (id: string, src: string) => (src.startsWith('blob:') ? 'blob' : !src ? 'none' : (previews[keyOf(id)] as { upright?: boolean } | undefined)?.upright ? 'immich' : 'server');
+		const kind = (id: string, src: string) => (src.startsWith('blob:') ? 'blob' : !src ? 'none' : isGraded(src) ? 'graded' : (previews[keyOf(id)] as { upright?: boolean } | undefined)?.upright ? 'immich' : 'server');
 		const reading = setInterval(() => (debugLines = [...player.debug(kind), `laid=${laid.length} films=${Object.keys(films).length} refused=${Object.keys(refused).length} playedFrom=${playedFrom.toFixed(2)} at=${at.toFixed(2)} going=${going} log=${logging() ? session() : 'off'}`, ...recent(10).map((e) => `${(e.t / 1000).toFixed(2)} ${e.kind} ${e.what}`)]), 200);
 		onDestroy(() => clearInterval(reading));
 	}
@@ -336,11 +405,12 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 			.filter(Boolean)
 			.join('; ');
 	}
-	/** The playing preview inside its layer's box, turned as the clip is shown (Immich's encode is upright already):
-	 *  turned a quarter, it is laid as wide as the box is high, then turned into it. */
-	function filmOf(l: Layer): string {
+	/** The playing preview inside its layer's box, turned as the clip is shown (Immich's encode is upright already, a
+	 *  graded preview turned and cropped as the clip's frames through its edit): turned a quarter, it is laid as wide as
+	 *  the box is high, then turned into it. */
+	function filmOf(l: Layer, src: string | undefined): string {
 		const [c, e] = [clips[l.key], edits[l.key]];
-		const turns = c && e ? playTurns(c, e.edit, previews[l.key]) : 0;
+		const turns = c && e && !isGraded(src) ? playTurns(c, e.edit, previews[l.key]) : 0;
 		const box = sourceOf(l);
 		const size = turns % 2 && box ? `width: ${(100 * box.height) / box.width}%; height: ${(100 * box.width) / box.height}%` : 'width: 100%; height: 100%';
 		return `${size}; transform: translate(-50%, -50%) rotate(${turns * 90}deg)`;
@@ -353,7 +423,7 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 			class="absolute inset-0 isolate overflow-hidden rounded-card bg-black"
 			role="button"
 			tabindex="0"
-			aria-label="The timeline's picture"
+			aria-label={label}
 			title="Plays or pauses"
 			data-viewer="picture"
 			onclick={() => total > 0 && ontoggle?.()}
@@ -384,9 +454,10 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 					lies under it, as it will once it shows, rather than let it through. -->
 					<div class="pointer-events-none absolute top-1/2 left-1/2 overflow-hidden bg-black" style={boxOf(l, index)} data-layer={l.id}>
 						{#if ready(l.key)}
+							{@const src = far(l) ? undefined : address(`v:${l.id}`, l.key, l, l)}
 							<!-- A film of one's own has no captions to give. -->
 							<!-- svelte-ignore a11y_media_has_caption -->
-							<video src={far(l) ? undefined : address(`v:${l.id}`, l.key, l)} class="absolute top-1/2 left-1/2 max-w-none object-cover" style={filmOf(l)} playsinline disablepictureinpicture preload="auto" onerror={(e) => failed(e, l.key)} use:media={`v:${l.id}`}></video>
+							<video {src} class="absolute top-1/2 left-1/2 max-w-none object-cover" style={filmOf(l, src)} data-graded={isGraded(src) ? '' : undefined} playsinline disablepictureinpicture preload="auto" onerror={(e) => failed(e, l.key)} use:media={`v:${l.id}`}></video>
 						{/if}
 						{#if poster}
 							<img
@@ -413,7 +484,11 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 			{#if debugging}
 				<pre class="pointer-events-none fixed inset-x-0 top-0 z-[2000] m-0 max-h-[70vh] overflow-hidden bg-black/75 p-1 font-mono text-[8px] leading-[1.25] whitespace-pre-wrap text-fg" data-viewer="debug">{debugLines.join('\n')}</pre>
 			{/if}
-			{#if going && player.stuck}
+			{#if going && laid.some((l) => l.kind === 'video' && unseen[l.key] && covers(l, now, fps))}
+				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg backdrop-blur-sm" role="status" data-viewer="unseen">This browser can’t show this clip’s picture: its sound plays on.</p>
+			{:else if going && making}
+				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg tabular-nums backdrop-blur-sm" role="status">{making.state === 'making' ? `Making this clip’s preview · ${Math.round(making.progress * 100)} %` : 'This clip’s preview is queued'}</p>
+			{:else if going && player.stuck}
 				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg backdrop-blur-sm" role="status">This clip isn’t loading: playing on without it.</p>
 			{:else if going && player.waiting}
 				<p class="absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-0.5 text-xs text-fg backdrop-blur-sm" role="status">Loading the clip…</p>

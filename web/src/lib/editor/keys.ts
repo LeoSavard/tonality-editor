@@ -19,7 +19,10 @@ export type KeyAction =
 	| 'crop'
 	| 'clipping'
 	| 'previous'
-	| 'next';
+	| 'next'
+	| 'zoom-in'
+	| 'zoom-out'
+	| 'zoom-fit';
 
 /** What the `?` sheet lists, in its order. */
 export const SHORTCUTS: [string, string][] = [
@@ -37,6 +40,8 @@ export const SHORTCUTS: [string, string][] = [
 	['H', 'Hide or show the editing tools'],
 	['F', 'The photo alone: everything on it and the tools hidden, no clip warnings; F again brings them back'],
 	['Double click or double tap', 'Zoom to 100 % and back; in the loupe, 100 → 150 → 200 %'],
+	['+ / −', 'Zoom in or out a step (50, 100, 200 % and between), about the middle of the view'],
+	['0', 'Back to fit'],
 	['Esc', 'Stop picking (white balance, measure), or close a sheet'],
 	['?', 'This list']
 ];
@@ -67,6 +72,10 @@ export function actionFor(e: KeyLike, state: { sheetOpen: boolean; picking: bool
 	if (k === 'z') return 'detail';
 	if (k === 'r') return 'crop';
 	if (k === 'j') return 'clipping';
+	// + is = shifted on most keyboards, − is - unshifted; with ⌘ or Ctrl they are the browser's own zoom, left alone above.
+	if (e.key === '+' || e.key === '=') return 'zoom-in';
+	if (e.key === '-' || e.key === '_' || e.key === '−') return 'zoom-out';
+	if (e.key === '0') return 'zoom-fit';
 	if (!e.shiftKey && e.key === 'ArrowLeft') return 'previous';
 	if (!e.shiftKey && e.key === 'ArrowRight') return 'next';
 	return null;

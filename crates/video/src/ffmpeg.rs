@@ -554,6 +554,31 @@ impl FrameWriter {
         sound: Option<(&Clip, &Path, &ClipEdit)>,
         codec: Codec,
     ) -> Result<Self> {
+        Self::encode(out, size, fps, sound, codec, false)
+    }
+
+    /// A graded preview's film (docs/VIDEO.md, "Graded previews"): the whole clip at its rate in AV1, encoded as fast
+    /// and as small as a proxy is (`media::proxy_args`), with its sound as recorded, the page setting its level.
+    pub fn create_preview(out: &Path, size: [u32; 2], c: &Clip, source: &Path) -> Result<Self> {
+        Self::encode(
+            out,
+            size,
+            rate(c),
+            Some((c, source, &ClipEdit::default())),
+            Codec::Av1,
+            true,
+        )
+    }
+
+    /// `create_with`, or with `quick` at a proxy's speed and quality.
+    fn encode(
+        out: &Path,
+        size: [u32; 2],
+        fps: (u32, u32),
+        sound: Option<(&Clip, &Path, &ClipEdit)>,
+        codec: Codec,
+        quick: bool,
+    ) -> Result<Self> {
         let hevc = match codec {
             Codec::Av1 => None,
             Codec::Hevc => Some(hevc().context(
@@ -610,8 +635,12 @@ impl FrameWriter {
                 cmd.args(["-vf", &vf]).args(h.codec_args());
             }
             None => {
+                let (preset, crf) = if quick { ("10", "32") } else { ("6", "24") };
                 cmd.args(["-vf", &vf])
-                    .args(["-c:v", "libsvtav1", "-preset", "6", "-crf", "24"]);
+                    .args(["-c:v", "libsvtav1", "-preset", preset, "-crf", crf]);
+                if quick {
+                    cmd.args(["-g", "60"]);
+                }
             }
         }
         cmd.args([

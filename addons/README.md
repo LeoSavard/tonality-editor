@@ -42,6 +42,7 @@ The release check's `addons` stage exports every recipe and compiles the program
 | `depth-da3` | Depth Anything 3 Metric-Large (ByteDance Seed); code at `3d835ec`, weights at revision `4010e39` | Apache-2.0, code and weights | Depth comes from DA3 instead of V2 Small, and DA3's own sky mask is taken as the far plane. See docs/research/depth-anything-3.md. |
 | `matte-vitmatte` | ViTMatte-B, trained on Composition-1k (Hust Vision Lab); weights at revision `bf486d0` | Code MIT. The weights are marked Apache-2.0, but were trained on Adobe's Composition-1k, whose terms are understood to limit models trained on it to non-commercial use. | Refines the subject mask's edge as a second step: "Refine edges" in Masks, or with the first mask where the person chose that in Settings. A trimap is made from BiRefNet lite's mask (10 px either side of its edge, at 1024²), and ViTMatte computes the alpha in that band, in full precision. See docs/research/matting.md. |
 | `subject-hr` | BiRefNet HR-matting (Zheng Peng et al.); code and weights at revision `5d6b6f8` | MIT, code and weights, by its model card, which doesn't state the training data | Makes the subject mask with this model at 2048², in f16, instead of BiRefNet lite at 1024²: hair, fur and whiskers are followed to their tips. Refine edges isn't offered on its masks. It takes about 2.6 s a photo and needs 7.1 GB of free GPU memory; with less, the built-in model answers ("Which model answers", below). See docs/research/matting.md. |
+| `segment-sam21` | SAM 2.1 (Meta), Base+ by default (`hiera-base-plus` at revision `b732075`; Tiny, Small and Large pinned beside it, chosen with `./install --set segment_size=…`) | Apache-2.0, code and weights | A mask for each person: `person-1`, `person-2`… after `clothes` in the mask set, each face naming its person. Each face is prompted with a point on it and a box grown to the person's extent in the subject mask; what is left of the subject where the parts model sees hair, skin or clothes is prompted as people without a face in view; where two overlap, each pixel goes to the surer one. Two graphs: the encoder once a photo, in f16 (0.22 s, 0.8 s with its loading; 1.7 GB), the decoder once a person, in f32 (0.04 s; 0.35 GB). Never on the CPU. See docs/research/people-masks.md. |
 | `subject-small` | BiRefNet lite (Zheng Peng et al.), the built-in model's own network; code and weights at revision `aa62cd8` | MIT, code and weights | **No longer used.** Where the GPU has no room for the built-in model, the CPU now runs it at its full 1024², so no task turns to this one. The recipe stays for a machine with a small GPU and a slow CPU. It made the subject at 768² in 1.2 GB, within 1 % of the 1024² mask on three pictures (IoU 0.989 to 0.995), with a less fine edge. |
 
 ## Which model answers
@@ -68,6 +69,7 @@ on top. Each reply names the models that made it (`madeBy`), and the log says wh
 | | Depth Anything V2 Small, then on the CPU | 0.2 GB |
 | Parts | MediaPipe multi-class, then on the CPU | 0.2 GB |
 | Faces | YuNet, then on the CPU | 0.04 GB |
+| People | `segment-sam21`: its encoder once a photo, then its decoder once a person; never on the CPU | Base+: 1.7 GB, then 0.35 GB |
 
 The program itself takes up to 0.26 GB beside the models. Before a model runs, the program compares what it needs
 with what is free. If it doesn't fit, the program:
@@ -76,7 +78,9 @@ with what is free. If it doesn't fit, the program:
 2. then unloads the other models, which load again when asked for;
 3. then lets the next model in the task's list answer, and after the last one, the CPU.
 
-`subject-hr` never runs on the CPU: with four times the pixels, it would take minutes a photo there.
+`subject-hr` never runs on the CPU: with four times the pixels, it would take minutes a photo there. Nor does
+`segment-sam21`: where the GPU has no room for it, the photo has no masks per person, the log says why, and the other
+masks are made as ever.
 
 What each model took under memory ceilings on one GPU, as the lab measured it, is in
 [docs/research/ml-cold-start.md](../docs/research/ml-cold-start.md), §23. A ceiling on a large GPU is not a small
@@ -124,12 +128,19 @@ where to look.
    Put a guess for the last one: `cargo test -p tonality-ml needs -- --test-threads=1 --nocapture` prints what the
    model holds, and fails until the figure is close.
 4. Its task in `crates/ml/src/lib.rs`, as `depth_da3` and `subject_hr` are, after `room` has said it fits.
-5. Its line in `Ml::models`, `Ml::graph`, `Ml::loaded`, `Ml::unload` and `Ml::fixed_input` (its input's shape, for
+5. Its line in `Ml::models`, `Ml::graph`, `Ml::loaded`, `Ml::unload` and `Ml::fixed_inputs` (its inputs' shapes, for
    `check`).
 6. For an add-on, the worker's side: an entry in `ADD_ONS` (`crates/worker/src/models.rs`) with its licence and
    cost; the words it is credited with (`crates/worker/src/ml.rs`); and the size the worker asks for and sends
    (`crates/worker/src/model_masks.rs`). `subject-hr`, for example, sees nothing more than BiRefNet lite unless the
    picture sent is 2048 pixels long, not 1024.
+
+**A model of several graphs**, as SAM 2.1 is (an encoder once a picture, a decoder once a prompt): one add-on id, and
+one crate (`crates/ml-models/sam21`) whose `build.rs` generates each graph as a module of its own from
+`<id>-<graph>.onnx`. Each graph is a model of its own in `POLICIES` (`<id>-<graph>`, with its own precision) and has
+its own references; `addons/Dockerfile` copies each graph's weights beside the program as `<id>-<graph>.bpk`. A graph
+with an integer input (the decoder's `labels`) has it recorded as whole numbers in f32 by `reference.py`;
+`parity::Values::integers` gives them back as integers, and `Ml::graph` feeds them so.
 
 ## What conversions have taught
 

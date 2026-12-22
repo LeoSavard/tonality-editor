@@ -17,6 +17,7 @@ pub mod config;
 mod contract;
 #[cfg(feature = "copies")]
 mod copies;
+pub mod credits;
 #[cfg(feature = "devices")]
 pub(crate) mod device_assets;
 #[cfg(feature = "devices")]
@@ -484,6 +485,17 @@ async fn meta(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response 
 #[derive(Deserialize)]
 struct ProxyQuery {
     long_edge: Option<u32>,
+    /// `false`: without the tone map the photo's file carries (`EditParams::camera_tone_map`).
+    camera_tone_map: Option<bool>,
+}
+
+/// The query a proxy or focus mask without the file's tone map adds, passed on to the worker.
+fn tone_map_query(camera_tone_map: Option<bool>) -> &'static str {
+    if camera_tone_map == Some(false) {
+        "&camera_tone_map=false"
+    } else {
+        ""
+    }
 }
 
 /// A proxy or focus mask from the worker, for a photo this user has opened.
@@ -531,10 +543,11 @@ async fn proxy(
     Query(q): Query<ProxyQuery>,
 ) -> Response {
     let edge = q.long_edge.unwrap_or(2560);
+    let plain = tone_map_query(q.camera_tone_map);
     pixels(
         &app,
         &key,
-        format!("/v1/assets/{key}/proxy?long_edge={edge}"),
+        format!("/v1/assets/{key}/proxy?long_edge={edge}{plain}"),
     )
     .await
 }
@@ -631,6 +644,7 @@ const INCOMPLETE_THUMB: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewB
 #[derive(Deserialize)]
 struct FocusQuery {
     edge: Option<u32>,
+    camera_tone_map: Option<bool>,
 }
 
 /// Focus-peaking mask: PNG bytes at the same edge as a proxy, so the client can pair them up.
@@ -640,7 +654,13 @@ async fn focus(
     Query(q): Query<FocusQuery>,
 ) -> Response {
     let edge = q.edge.unwrap_or(2560);
-    pixels(&app, &key, format!("/v1/assets/{key}/focus?edge={edge}")).await
+    let plain = tone_map_query(q.camera_tone_map);
+    pixels(
+        &app,
+        &key,
+        format!("/v1/assets/{key}/focus?edge={edge}{plain}"),
+    )
+    .await
 }
 
 /// The modules compiled into this build, by cargo feature name (docs/MODULES.md). A module adds its name here
@@ -678,7 +698,8 @@ pub const MODULES: &[&str] = &[
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
 /// the build's `modules` added.
 /// Which build this is: its version (the image's, else the crate's) and the commit it was built from (`unknown` where
-/// it wasn't built by `./install`), for Settings to show (the owner, 2026-12-19).
+/// it wasn't built by `./install`), for Settings to show (the owner, 2026-12-19); and the edit format it writes
+/// (`processVersion`, `tonality_color::params::PROCESS_VERSION`), so a device knows which develop to match.
 pub(crate) fn build() -> serde_json::Value {
     let given = |name: &str| {
         std::env::var(name)
@@ -688,6 +709,7 @@ pub(crate) fn build() -> serde_json::Value {
     serde_json::json!({
         "version": given("TONALITY_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
         "revision": given("TONALITY_REVISION").unwrap_or_else(|| "unknown".into()),
+        "processVersion": tonality_color::params::PROCESS_VERSION,
     })
 }
 
@@ -1281,6 +1303,32 @@ struct PreviewBody {
     /// Overlays the worker paints in, as the view would draw them (`tonality_worker::overlays`).
     #[serde(default)]
     overlays: u32,
+    /// Only this part of the picture (left, top, right, bottom, fractions of the output): a zoomed-in view.
+    #[serde(default)]
+    region: Option<[f32; 4]>,
+    /// The layer whose mask the overlay `SHOW_MASK` shows over the picture.
+    #[serde(default)]
+    mask: Option<usize>,
+    /// A soft proof over the picture (module `proof`): the browser's `ProofOptions`.
+    #[serde(default)]
+    proof: Option<serde_json::Value>,
+}
+
+/// The soft proof an editor without WebGPU asked for, as the worker applies it (`proof::for_worker`); `null` without
+/// the module, or without a proof.
+async fn proof_for_worker(
+    app: &App,
+    asked: Option<&serde_json::Value>,
+    display: tonality_color::DisplaySpace,
+) -> serde_json::Value {
+    #[cfg(feature = "proof")]
+    if let Some(asked) = asked {
+        return proof::for_worker(app, asked, display)
+            .await
+            .unwrap_or(serde_json::Value::Null);
+    }
+    let _ = (app, asked, display);
+    serde_json::Value::Null
 }
 
 /// `POST /api/assets/{key}/preview` — the whole photo developed on the server, as JPEG, for browsers that
@@ -1293,11 +1341,68 @@ async fn preview(
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let req = serde_json::json!({ "key": key, "path": rec.path, "edit": body.edit, "colorSpace": body.color_space, "longEdge": body.long_edge, "overlays": body.overlays });
+    let req = serde_json::json!({ "key": key, "path": rec.path, "edit": body.edit, "colorSpace": body.color_space, "longEdge": body.long_edge, "overlays": body.overlays, "region": body.region, "mask": body.mask, "proof": proof_for_worker(&app, body.proof.as_ref(), body.color_space).await });
     relay(
         app.http
             .post(app.worker("/v1/preview"))
             .json(&req)
+            .send()
+            .await,
+    )
+    .await
+}
+
+/// `POST /api/assets/{key}/sample` — the mean colour of a small square of the photo, read on the server for an editor
+/// without WebGPU: its eyedroppers and Measure probe (`tonality_worker::sample`). The body is the worker's
+/// `SampleRequest` without the key and path.
+async fn sample(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    Json(mut body): Json<serde_json::Value>,
+) -> Response {
+    let Some(rec) = asset_for(&app, &key).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(fields) = body.as_object_mut() else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    fields.insert("key".into(), key.into());
+    fields.insert("path".into(), serde_json::json!(rec.path));
+    let display = fields
+        .get("colorSpace")
+        .and_then(|d| serde_json::from_value(d.clone()).ok())
+        .unwrap_or_default();
+    let proof = proof_for_worker(&app, fields.get("proof"), display).await;
+    fields.insert("proof".into(), proof);
+    relay(
+        app.http
+            .post(app.worker("/v1/sample"))
+            .json(&body)
+            .send()
+            .await,
+    )
+    .await
+}
+
+/// `POST /api/assets/{key}/spot-source` — where a new heal or clone takes its patch from, chosen on the server for an
+/// editor without WebGPU as the browser chooses it (`tonality_worker::SpotSourceRequest`, without the key and path).
+async fn spot_source(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    Json(mut body): Json<serde_json::Value>,
+) -> Response {
+    let Some(rec) = asset_for(&app, &key).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(fields) = body.as_object_mut() else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    fields.insert("key".into(), key.into());
+    fields.insert("path".into(), serde_json::json!(rec.path));
+    relay(
+        app.http
+            .post(app.worker("/v1/spot-source"))
+            .json(&body)
             .send()
             .await,
     )
@@ -1421,6 +1526,7 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         )
         .route(devices::PAIR, axum::routing::post(devices::pair))
         .route("/api/device/capabilities", get(devices::capabilities))
+        .route("/api/device/credits", get(credits::list))
         .route(
             "/api/device/client-log",
             axum::routing::post(client_log::post),
@@ -1503,6 +1609,14 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
             axum::routing::post(video::proxy),
         )
         .route("/api/video/clips/{key}/proxy.mp4", get(video::proxy_file))
+        .route(
+            "/api/video/clips/{key}/graded",
+            axum::routing::post(video::graded),
+        )
+        .route(
+            "/api/video/clips/{key}/graded/{file}",
+            get(video::graded_file),
+        )
         .route("/api/video/clips/{key}/source", get(video::source))
         .route(
             "/api/video/clips/{key}/render",
@@ -1642,6 +1756,10 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
     let api = Router::new()
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/capabilities", get(capabilities))
+        .route("/api/credits", get(credits::list))
+        .route(credits::NOTICE_PATH, get(credits::notice))
+        .route(credits::THIRD_PARTY_PATH, get(credits::third_party))
+        .route(credits::LICENCE_PATH, get(credits::licence))
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/recent", get(recent))
         .route("/api/recent/remove", axum::routing::post(recent_remove))
@@ -1676,6 +1794,11 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
         )
         .route("/api/assets/{key}/loupe", axum::routing::post(loupe))
         .route("/api/assets/{key}/preview", axum::routing::post(preview))
+        .route("/api/assets/{key}/sample", axum::routing::post(sample))
+        .route(
+            "/api/assets/{key}/spot-source",
+            axum::routing::post(spot_source),
+        )
         .route("/api/exports", axum::routing::post(export::create))
         .route("/api/exports/{id}", get(export::status))
         .route("/api/exports/{id}/events", get(export::events))

@@ -12,8 +12,9 @@ type Grade = Record<string, unknown>;
 /** Mirrors `tonality_video::timeline::Item`: its keys are the prototype's, snake case. */
 /** `id`: the item's own, made when it is (a UUID) and kept through its edits, so two saves are put together item by
  *  item (docs/VIDEO.md, "A timeline's history"). `sound_apart`: its sound was separated into the timeline's `audio`,
- *  and its picture plays silent. */
-export type Item = { id?: string; kind?: 'picture'; from?: Record<string, unknown>; key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean; transform?: Transform; speed?: number; fade_in?: number; fade_out?: number };
+ *  and its picture plays silent. `gain_db` and `muted`: this piece's own level on top of its clip's (`cut/gain.ts`), as
+ *  a sound's and an overlay's. */
+export type Item = { id?: string; kind?: 'picture'; from?: Record<string, unknown>; key: string; in_s: number; out_s: number; grade?: Grade | null; sound_apart?: boolean; transform?: Transform; speed?: number; fade_in?: number; fade_out?: number; gain_db?: number; muted?: boolean };
 
 /** Where an item's picture sits in the frame, the phone's (docs/UI.md, "Clip geometry"; `Cut/Transform.swift`): its
  *  centre moved (`x`, `y`, fractions of the frame, right and down), its size (`scale`, 1 as the timeline fits or fills
@@ -30,12 +31,12 @@ export function placed(t: Transform | undefined) {
 
 /** A clip's sound laid on the timeline on its own (`tonality_video::timeline::SeparatedSound`), as the phone writes it:
  *  trimmed, moved and removed on the page's tracks (`cut/model.ts`). `id` as an item's; `from` its clip's. */
-export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: number; at_s: number; speed?: number; fade_in?: number; fade_out?: number; from?: Record<string, unknown> };
+export type SeparatedSound = { id?: string; key: string; in_s: number; out_s: number; at_s: number; speed?: number; fade_in?: number; fade_out?: number; gain_db?: number; muted?: boolean; from?: Record<string, unknown> };
 
 /** A video or a picture over the storyline (`tonality_video::overlay`, the phone's `Cut/Overlay.swift`): from `at_s`
  *  on the timeline for its length, a video cut by `in_s`/`out_s`, a picture shown for `out_s`; on `lane` (0 just above
  *  the storyline, a higher one drawn over a lower), placed by `transform`, at `opacity` (1 where left out). */
-export type Overlay = { id?: string; kind?: 'video' | 'picture' | 'title'; title?: Title; fade_in?: number; fade_out?: number; speed?: number; sound_apart?: boolean; key: string; in_s?: number; out_s: number; at_s?: number; lane?: number; transform?: Transform; opacity?: number; from?: Record<string, unknown> };
+export type Overlay = { id?: string; kind?: 'video' | 'picture' | 'title'; title?: Title; fade_in?: number; fade_out?: number; speed?: number; sound_apart?: boolean; key: string; in_s?: number; out_s: number; at_s?: number; lane?: number; transform?: Transform; opacity?: number; gain_db?: number; muted?: boolean; from?: Record<string, unknown> };
 
 /** A title overlay's words and look (`tonality_video::overlay::Title`, the phone's `Cut/Title.swift`): `size` a share
  *  of the frame's height, `box` black at 55 % behind the words, `align` leading, centre or trailing. */

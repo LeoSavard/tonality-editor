@@ -133,8 +133,20 @@ owner's call, and until then neither side changes to match the other.
   A photo from the server uses the server's masks ("Your server finds the subject, sky, skin, hair and clothes in
   this photo with its models, as its editor does."). `MasksPanel.svelte`; ios: `MasksPanel.swift`, PORT.md
   "Masks".
+- **Add, in groups** (the owner, 2026-12-21, on the phone; the web since, docs/PEER.md P-32): Tools (Brush, Colour
+  range), Gradients (Linear gradient, Radial gradient), People (Subject, Skin, Face skin, Body skin, Hair, Clothes,
+  then Person 1, Person 2…) and Features (Depth, Sky). A group opens with a tap and closes with a second, one open at
+  a time, and is shown only where it has something to add; adding a layer closes it. The layers stay above Add, the
+  models' credits below. `MasksPanel.svelte`; ios: `MasksPanel.AddMenu`.
 - *Refine edges* (ViTMatte) is on the web, in Masks, either "As a second step" or "With the first" (Settings →
   Models). **Open 4:** whether the phone has it (an open decision for the owner). `ModelsSettings.svelte`.
+
+### B&W and film
+
+- **One Medium menu** (the owner, 2026-12-21, on the phone; the web since, P-32): No film, Colour film, Black & white, Film negative; a
+  negative keeps its look ("Rendered as"); black and white's film classes are its Emulsion section. A colour stock
+  chosen again is none (no None chip); the scene's light and White balance's Profile keep their chips.
+  `MonoSection.svelte`; ios: `MonoPanel.filmTypeMenu`.
 
 ### Videos
 

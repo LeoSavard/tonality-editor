@@ -404,8 +404,36 @@ pub fn masks_for<'a>(
 
 /// Full-resolution linear RGB on the GPU, the orientation still to apply, and how to develop it. RAW comes
 /// from LibRaw and the demosaic; a JPEG, HEIC or TIFF was developed by whatever wrote it, so it is decoded
-/// straight to display-linear light, with a colour model standing for its own primaries.
-pub fn full_source_for(kit: &Kit, path: &Path) -> Result<(wgpu::Texture, i32, Rendering)> {
+/// straight to display-linear light, with a colour model standing for its own primaries. `tone_map`: with the tone
+/// map a linear DNG carries (`EditParams::camera_tone_map`).
+pub fn full_source_for(
+    kit: &Kit,
+    path: &Path,
+    tone_map: bool,
+) -> Result<(wgpu::Texture, i32, Rendering)> {
+    full_source_kind(kit, path, tone_map).map(|(t, flip, r, _)| (t, flip, r))
+}
+
+/// How a photo's full-resolution source was decoded (`full_source_kind`), which says how a proxy can be made from it
+/// as `Worker::proxy` decodes one (`derive_proxy` in lib.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceDecode {
+    /// A RAW's mosaic demosaiced on the GPU: the ingest's downsample of it is the very proxy a decode makes.
+    Mosaic,
+    /// A linear DNG at full resolution: a proxy is its pixels binned, as `linear_dng::decode_with` bins them.
+    LinearDng,
+    /// A JPEG, HEIC or TIFF at full resolution: a proxy is its pixels area-averaged.
+    Decoded,
+    /// By LibRaw (X-Trans, or a file with no mosaic), where a proxy is decoded otherwise: none is made from it.
+    LibRaw,
+}
+
+/// `full_source_for`, and how the source was decoded.
+pub fn full_source_kind(
+    kit: &Kit,
+    path: &Path,
+    tone_map: bool,
+) -> Result<(wgpu::Texture, i32, Rendering, SourceDecode)> {
     if tonality_raw::decoded::is_supported(path) {
         let exif = tonality_raw::decoded::exif(path);
         let decoded = tonality_raw::decoded::decode(path, exif.orientation_flip, exif.space)?;
@@ -419,6 +447,7 @@ pub fn full_source_for(kit: &Kit, path: &Path) -> Result<(wgpu::Texture, i32, Re
             tonality_engine::upload_rgba16(&kit.gpu, &img),
             decoded.pending_flip,
             rendering,
+            SourceDecode::Decoded,
         ));
     }
     if tonality_raw::linear_dng::is_supported(path) {
@@ -429,9 +458,10 @@ pub fn full_source_for(kit: &Kit, path: &Path) -> Result<(wgpu::Texture, i32, Re
         );
         let mut rendering = Rendering::of(&info);
         rendering.lens_flip = 0;
-        let d = tonality_raw::linear_dng::decode(
+        let d = tonality_raw::linear_dng::decode_with(
             path,
             kit.gpu.device.limits().max_texture_dimension_2d,
+            tone_map,
         )?;
         let img = RgbaF32 {
             width: d.width,
@@ -442,19 +472,31 @@ pub fn full_source_for(kit: &Kit, path: &Path) -> Result<(wgpu::Texture, i32, Re
             tonality_engine::upload_rgba16(&kit.gpu, &img),
             info.orientation_flip,
             rendering,
+            SourceDecode::LinearDng,
         ));
     }
     let mut raw = RawFile::open(path)?;
     let info = kit.lensfun.described(path, raw.info());
     let mut rendering = Rendering::of(&info);
-    let (texture, flip) = full_source(kit, &mut raw)?;
+    let (texture, flip, demosaiced) = full_source_with(kit, &mut raw)?;
     // `full_source` either leaves the orientation to apply (the GPU demosaic) or has applied it (LibRaw).
     rendering.lens_flip = if flip == 0 { info.orientation_flip } else { 0 };
-    Ok((texture, flip, rendering))
+    let decode = if demosaiced {
+        SourceDecode::Mosaic
+    } else {
+        SourceDecode::LibRaw
+    };
+    Ok((texture, flip, rendering, decode))
 }
 
 /// Full-resolution camera-native linear RGB on the GPU, and the orientation still to apply.
 pub fn full_source(kit: &Kit, raw: &mut RawFile) -> Result<(wgpu::Texture, i32)> {
+    full_source_with(kit, raw).map(|(t, flip, _)| (t, flip))
+}
+
+/// `full_source`, and whether the mosaic was demosaiced on the GPU (rather than by LibRaw, for X-Trans and files
+/// with no mosaic).
+fn full_source_with(kit: &Kit, raw: &mut RawFile) -> Result<(wgpu::Texture, i32, bool)> {
     let info = raw.info();
     let mul = info.color.as_shot_mul;
     let wb = [mul[0] as f32, 1.0, mul[2] as f32];
@@ -470,7 +512,11 @@ pub fn full_source(kit: &Kit, raw: &mut RawFile) -> Result<(wgpu::Texture, i32)>
                 period: m.period,
                 crop: m.crop,
             };
-            (kit.ingest.demosaic(&kit.gpu, &input, wb, true)?, m.flip)
+            (
+                kit.ingest.demosaic(&kit.gpu, &input, wb, true)?,
+                m.flip,
+                true,
+            )
         }
         _ => {
             // X-Trans and non-mosaic files: LibRaw on the CPU (Markesteijn 3-pass for X-Trans), orientation
@@ -486,6 +532,7 @@ pub fn full_source(kit: &Kit, raw: &mut RawFile) -> Result<(wgpu::Texture, i32)>
                     },
                 ),
                 0,
+                false,
             )
         }
     })
@@ -706,7 +753,7 @@ pub fn render(
 ) -> Result<Progress> {
     stage(tx, "decode", 0.02);
     stage(tx, "demosaic", 0.15);
-    let (source, flip, rendering) = full_source_for(kit, &req.path)?;
+    let (source, flip, rendering) = full_source_for(kit, &req.path, req.edit.camera_tone_map())?;
     let developed = develop(
         kit,
         &rendering,

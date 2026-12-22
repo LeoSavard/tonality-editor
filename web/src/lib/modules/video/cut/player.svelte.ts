@@ -8,11 +8,16 @@
  * plays alone, its speed never touched and never sought but where the playhead is moved, and the clock keeps to its
  * picture (`follow`): it stands while that film stalls or has no frame to show. The other clips are nudged faster or
  * slower where they stray from the clock, and sought again only where they stray far. Each sound is at its clip's
- * level through its fades. A clip with no frame to show is asked to play at once and waited for as it plays (a
+ * level with its piece's own added, through its fades. A clip with no frame to show is asked to play at once and waited for as it plays (a
  * phone's browser loads nothing of a paused film), the viewer keeping its still over it (`showing`); one that can't
  * be had is said (`stuck`).
+ *
+ * Its sound is mixed in the page (`mixer.ts`) once a tap has let the browser run it: each film through a gain of its
+ * own, which is how its level is set (on an iPhone, the only way), into the mix the level meter reads.
  */
+import { soundOnly } from '../copies';
 import { covers, cue, follow, level, type Sound } from './compose';
+import { Mixer } from './mixer';
 
 /** A clip the player keeps to the clock: a layer's film (seen, and heard where `sound` is its own), or a sound apart
  *  (an element never seen). */
@@ -25,7 +30,7 @@ export type Track = {
 	speed: number;
 	/** What is heard of it; none where its picture is silent. */
 	sound: Sound | null;
-	/** Its clip's own level and mute. */
+	/** What it is heard at: its clip's own level and mute with the piece's own added (`gain.ts`'s `heard`). */
 	edit: { volumeDb: number; muted: boolean } | undefined;
 	/** Its picture is seen: the clock waits for its frames. */
 	seen: boolean;
@@ -151,7 +156,7 @@ export type Measured = {
 	seeks: number;
 };
 
-type Slot = { id: string; el: HTMLMediaElement; track: Track | null; /** Where it is to be sent once the seek under way ends (or, while the playhead is dragged, once it rests); `rough`: it was last sent roughly, to `roughAt`, and its very frame is owed. */ pending: number | null; rough: boolean; roughAt: number; /** Watches for a seek that never ends; when it was loaded afresh, lately; and where its time was a moment ago, to tell one that creeps. */ guard?: ReturnType<typeof setTimeout>; reloads: number[]; mark: { at: number; ct: number } | null; /** Since when, playing, it has been at a seek with frames to show (the page's time), else 0; and when it was last paused by the player itself. */ seekingSince: number; stopped: number; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; boost?: GainNode; /** Muted because the browser refused to start its sound without a tap: heard again at the next one. */ hushed?: boolean; /** The level last asked of it. */ level: number; /** A tap has played it: the browser lets its sound come and go from then on. */ unlocked: boolean; /** When its last seek was asked while paused (the page's time); and since when, asked to play, it has waited for a seek under way to somewhere else, else 0. */ soughtAt: number; /** What the debug overlay reads (`Player.debug`): its last media events with their times, how its last `play()` ended, the frames told since Play, and how often it was asked again while waited for (`urge`). */ log: string[]; played: string; told: number; urged: number };
+type Slot = { id: string; el: HTMLMediaElement; track: Track | null; /** Where it is to be sent once the seek under way ends (or, while the playhead is dragged, once it rests); `rough`: it was last sent roughly, to `roughAt`, and its very frame is owed. */ pending: number | null; rough: boolean; roughAt: number; /** Watches for a seek that never ends; when it was loaded afresh, lately; and where its time was a moment ago, to tell one that creeps. */ guard?: ReturnType<typeof setTimeout>; reloads: number[]; mark: { at: number; ct: number } | null; /** Since when, playing, it has been at a seek with frames to show (the page's time), else 0; and when it was last paused by the player itself. */ seekingSince: number; stopped: number; waitingSince: number | null; gaveUp: boolean; rate: number; first: boolean; /** Its film is turning over. */ rolling: boolean; /** When it was last asked to play (the page's time). */ asked: number; /** A film whose frames are told as they are shown: the last one's own time, and when it was shown (the page's). */ frames: boolean; shown: { media: number; at: number } | null; /** Muted because the browser refused to start its sound without a tap: heard again at the next one. */ hushed?: boolean; /** The level last asked of it. */ level: number; /** A tap has played it: the browser lets its sound come and go from then on. */ unlocked: boolean; /** When its last seek was asked while paused (the page's time); and since when, asked to play, it has waited for a seek under way to somewhere else, else 0. */ soughtAt: number; /** Its film came with no picture (`soundOnly`): nothing of it is ever on show. */ blind: boolean; /** What the debug overlay reads (`Player.debug`): its last media events with their times, how its last `play()` ended, the frames told since Play, and how often it was asked again while waited for (`urge`). */ log: string[]; played: string; told: number; urged: number };
 
 export class Player {
 	/** Where the timeline is, seconds: the clock's while playing, else where it was last shown. */
@@ -167,6 +172,9 @@ export class Player {
 	/** What a film did and what the player decided, for the diagnostic log (`$lib/debuglog`), where one listens.
 	 *  `again`: said over and over, it is one thing. */
 	onsay: ((kind: 'film' | 'player', what: string, again?: string) => void) | null = null;
+	/** A film came with no picture, its sound alone (`soundOnly`: a codec this browser doesn't decode, of which it
+	 *  says nothing): the viewer plays another copy of it where there is one. */
+	onblind: ((id: string, src: string) => void) | null = null;
 	ontime: (t: number) => void = () => {};
 	onended: () => void = () => {};
 
@@ -189,7 +197,8 @@ export class Player {
 	private frozen = false;
 	/** How long a film takes to start turning over once asked, seconds, as this browser has shown so far. */
 	private latency = 0.08;
-	private audio: AudioContext | null = null;
+	/** The sound, mixed in the page, and read by the level meter. */
+	readonly mixer = new Mixer();
 	/** When Play was last pressed (the page's time), and what the clock stands for, if it does: the debug overlay's. */
 	private pressed = 0;
 	/** When the playhead was last moved while paused (the page's time), and the wait for it to rest. */
@@ -214,6 +223,34 @@ export class Player {
 	}
 	measured: Measured | null = null;
 
+	constructor() {
+		this.mixer.onsay = (what) => this.onsay?.('player', `sound: ${what}`);
+		// The context runs (a tap woke it): every film on the page is heard through it from now on.
+		this.mixer.onstate = (running) => {
+			if (running) for (const slot of this.slots.values()) this.mixed(slot);
+		};
+	}
+
+	/** A film handed to the mix, where it runs, at the level it is to be heard at now. */
+	private mixed(slot: Slot) {
+		if (this.mixer.has(slot.el)) return;
+		const heard = !single() || this.voice === slot;
+		if (this.mixer.take(slot.el, heard ? slot.level : 0)) this.note(slot, 'mixed: heard through the page');
+	}
+
+	/** What the level meter can read of the sound playing: all of it (`on`); nothing yet, the browser not having let
+	 *  the page's sound run (`off`: a tap starts it); or not all, a film being heard that couldn't be mixed
+	 *  (`partial`), or no Web Audio here at all (`none`). */
+	metering(): 'on' | 'off' | 'partial' | 'none' {
+		if (this.mixer.unavailable) return 'none';
+		if (!this.mixer.running) return 'off';
+		for (const slot of this.slots.values()) {
+			const el = slot.el;
+			if (!el.paused && !el.muted && slot.level >= 0.001 && !this.mixer.has(el)) return 'partial';
+		}
+		return 'on';
+	}
+
 	/** The clips to keep to the clock, the timeline's length and its rate. */
 	scene(tracks: Track[], total: number, fps: number) {
 		this.tracks = new Map(tracks.map((t) => [t.id, t]));
@@ -235,6 +272,7 @@ export class Player {
 	/** A clip's element left the page. */
 	detach(id: string, el: HTMLMediaElement) {
 		el.pause();
+		this.mixer.drop(el);
 		clearTimeout(this.slots.get(id)?.guard);
 		if (this.voice?.el === el) this.voice = null;
 		if (this.loud?.slot.el === el) this.loud = null;
@@ -248,7 +286,7 @@ export class Player {
 	attach(id: string, el: HTMLMediaElement) {
 		const had = this.slots.get(id);
 		if (had?.el === el) return;
-		const slot: Slot = { id, level: 0, unlocked: false, soughtAt: 0, rough: false, roughAt: 0, reloads: [], mark: null, seekingSince: 0, stopped: 0, log: [], played: '', told: 0, urged: 0, el, track: this.tracks.get(id) ?? null, pending: null, waitingSince: null, gaveUp: false, rate: 1, first: true, rolling: false, asked: 0, frames: 'requestVideoFrameCallback' in el, shown: null };
+		const slot: Slot = { id, blind: false, level: 0, unlocked: false, soughtAt: 0, rough: false, roughAt: 0, reloads: [], mark: null, seekingSince: 0, stopped: 0, log: [], played: '', told: 0, urged: 0, el, track: this.tracks.get(id) ?? null, pending: null, waitingSince: null, gaveUp: false, rate: 1, first: true, rolling: false, asked: 0, frames: 'requestVideoFrameCallback' in el, shown: null };
 		this.slots.set(id, slot);
 		el.preservesPitch = true;
 		el.addEventListener('seeked', () => {
@@ -266,6 +304,19 @@ export class Player {
 			if (!this.playing) this.place(slot, this.now);
 			else if (slot.pending !== null) this.land(slot);
 		});
+		// A film that came with its sound and no picture: said, once (the viewer has another copy played, or says so).
+		// Nothing of it is on show, and its still stays over it.
+		if ('videoWidth' in el) {
+			el.addEventListener('emptied', () => (slot.blind = false));
+			for (const come of ['loadeddata', 'playing'])
+				el.addEventListener(come, () => {
+					if (slot.blind || !soundOnly(el as HTMLVideoElement)) return;
+					slot.blind = true;
+					this.show1(id, false);
+					this.note(slot, 'no picture: this browser plays its sound alone');
+					this.onblind?.(id, el.currentSrc);
+				});
+		}
 		// A sound, or a film in a browser that doesn't tell its frames: turning over once it says it plays.
 		el.addEventListener('playing', () => {
 			if (slot.frames) return;
@@ -288,13 +339,17 @@ export class Player {
 		for (const turn of ['pause', 'play', 'waiting', 'seeking', 'emptied']) el.addEventListener(turn, () => (slot.mark = null));
 		el.addEventListener('pause', () => this.crowded(slot));
 		if (slot.frames) this.watch(id, slot);
+		this.mixed(slot);
 		this.place(slot, this.now);
 	}
 
-	/** A film stopped by the player itself (not by the browser: `crowded`). */
+	/** A film stopped by the player itself (not by the browser: `crowded`), and silent in the mix. */
 	private halt(slot: Slot) {
 		slot.stopped = performance.now();
 		slot.el.pause();
+		// Silent in the mix until it plays again, when its level comes up from nothing (no click; nor, in WebKit, the
+		// end of what it was playing heard again at the level it had).
+		this.mixer.gain(slot.el, 0);
 	}
 
 	/** A film was paused. By the browser, as it played heard, a moment after another that is heard was asked to play,
@@ -361,6 +416,8 @@ export class Player {
 	 *  film on the page is played by the tap, for a moment where it is paused: a browser that refuses sound to a film
 	 *  no tap has played (Safari) then lets the clock start it, at its cut, with its sound. */
 	unhush() {
+		// (The page's sound too: a browser lets it run only from a tap.)
+		this.mixer.wake();
 		for (const slot of this.slots.values()) {
 			const el = slot.el;
 			if (slot.hushed) {
@@ -561,7 +618,7 @@ export class Player {
 		const lead = this.playing ? this.leader(t) : null;
 		const n = (v: number) => (Number.isFinite(v) ? v.toFixed(2) : String(v));
 		const out = [
-			`${this.playing ? 'PLAYING' : 'paused'} t=${n(t)}/${n(this.total)}${this.starting ? ' starting' : ''}${this.lacking ? ' lacking' : ''}${this.frozen ? ' frozen' : ''}${this.waiting ? ' WAITING' : ''}${this.stuck ? ' STUCK' : ''} lead=${lead?.slot.id ?? '-'} levels=${levels()} +${Math.round(performance.now() - this.pressed)}ms`,
+			`${this.playing ? 'PLAYING' : 'paused'} t=${n(t)}/${n(this.total)}${this.starting ? ' starting' : ''}${this.lacking ? ' lacking' : ''}${this.frozen ? ' frozen' : ''}${this.waiting ? ' WAITING' : ''}${this.stuck ? ' STUCK' : ''} lead=${lead?.slot.id ?? '-'} levels=${levels()} mix=${this.metering()} +${Math.round(performance.now() - this.pressed)}ms`,
 			`why: ${this.why || '-'}`
 		];
 		for (const slot of this.slots.values()) {
@@ -569,8 +626,8 @@ export class Player {
 			const want = track ? (covers(track, t, this.fps) ? cue(track, t).at : track.inS) : NaN;
 			const on = track && covers(track, t, this.fps) ? '*' : ' ';
 			out.push(
-				`${on}${slot.id.slice(0, 10)} ${kind(slot.id, el.currentSrc)} rs${el.readyState} ns${el.networkState}${el.paused ? ' paused' : ' PLAY'}${el.seeking ? ' SEEKING' : ''}${el.ended ? ' ended' : ''} ct=${n(el.currentTime)} want=${n(want)} dur=${n(el.duration)} buf=${el.buffered.length ? `${n(el.buffered.start(0))}-${n(el.buffered.end(el.buffered.length - 1))}` : '-'}`,
-				`   ${el.muted ? 'MUTED' : 'sound'} vol=${n(el.volume)} rate=${n(el.playbackRate)} err=${el.error ? el.error.code : '-'} play()=${slot.played || '-'} rvfc=${slot.frames ? slot.told : `off(${slot.told})`}${slot.rolling ? ' rolling' : ''}${slot.gaveUp ? ' GAVEUP' : ''}${slot.hushed ? ' hushed' : ''}${slot.unlocked ? ' unlocked' : ''} urged=${slot.urged}${slot.pending !== null ? ` pending=${n(slot.pending)}` : ''}${slot.rough ? ' rough' : ''}${slot.reloads.length ? ` reloads=${slot.reloads.length}` : ''}`,
+				`${on}${slot.id.slice(0, 10)} ${kind(slot.id, el.currentSrc)} rs${el.readyState} ns${el.networkState}${el.paused ? ' paused' : ' PLAY'}${el.seeking ? ' SEEKING' : ''}${el.ended ? ' ended' : ''} ct=${n(el.currentTime)} want=${n(want)} dur=${n(el.duration)}${'videoWidth' in el ? ` pic=${(el as HTMLVideoElement).videoWidth}x${(el as HTMLVideoElement).videoHeight}` : ''} buf=${el.buffered.length ? `${n(el.buffered.start(0))}-${n(el.buffered.end(el.buffered.length - 1))}` : '-'}`,
+				`   ${el.muted ? 'MUTED' : 'sound'}${this.mixer.has(el) ? ' mixed' : ''} level=${n(slot.level)} vol=${n(el.volume)} rate=${n(el.playbackRate)} err=${el.error ? el.error.code : '-'} play()=${slot.played || '-'} rvfc=${slot.frames ? slot.told : `off(${slot.told})`}${slot.rolling ? ' rolling' : ''}${slot.gaveUp ? ' GAVEUP' : ''}${slot.hushed ? ' hushed' : ''}${slot.unlocked ? ' unlocked' : ''} urged=${slot.urged}${slot.pending !== null ? ` pending=${n(slot.pending)}` : ''}${slot.rough ? ' rough' : ''}${slot.reloads.length ? ` reloads=${slot.reloads.length}` : ''}`,
 				`   ${slot.log.slice(-8).join(' ')}`
 			);
 		}
@@ -578,6 +635,7 @@ export class Player {
 	}
 
 	private show1(id: string, on: boolean) {
+		if (on && this.slots.get(id)?.blind) return;
 		if (!!this.showing[id] === on) return;
 		if (on) this.showing[id] = true;
 		else delete this.showing[id];
@@ -663,7 +721,7 @@ export class Player {
 		clearTimeout(this.resting);
 		for (const slot of this.slots.values()) clearTimeout(slot.guard);
 		this.slots.clear();
-		this.audio?.close().catch(() => {});
+		this.mixer.close();
 	}
 
 	private settle() {
@@ -1003,17 +1061,20 @@ export class Player {
 		}
 	}
 
-	/** A clip's level: the element's own up to its full level; above it (a clip raised over 0 dB), through a gain of
-	 *  its own, where the browser gives one. Silence is a level of nothing, not the element muted: a muted film's
-	 *  sound is put aside by the browser, and the film stumbles when it is heard again at its cut. */
+	/** A clip's level: through its gain in the page's mix, where it is mixed (`mixer.ts`); else the element's own,
+	 *  up to its full level. Silence is a level of nothing, not the element muted: a muted film's sound is put aside
+	 *  by the browser, and the film stumbles when it is heard again at its cut. */
 	private sound(slot: Slot, to: number) {
 		const el = slot.el;
 		slot.level = to;
+		const mixed = this.mixer.has(el);
 		if (single()) {
 			// One film is heard at a time here: this one if it is the one (`choose`), else it plays muted (heard, it
 			// would stop the one that is). Unmuted outside a tap, the browser may pause it: then it plays on muted
-			// until the next tap.
-			if (levels()) {
+			// until the next tap. Mixed, its gain is its level (an iPhone sets no film's own), nothing where it isn't
+			// the one heard.
+			if (mixed) this.mixer.gain(el, this.voice === slot ? to : 0);
+			else if (levels()) {
 				const volume = Math.min(Math.max(to, WHISPER), 1);
 				if (Math.abs(el.volume - volume) > 0.004) el.volume = volume;
 			}
@@ -1027,20 +1088,14 @@ export class Player {
 			if (playing && el.paused) this.refused(slot);
 			return;
 		}
-		if (to > 1 && !slot.boost) {
-			try {
-				this.audio ??= new AudioContext();
-				const gain = this.audio.createGain();
-				this.audio.createMediaElementSource(el).connect(gain).connect(this.audio.destination);
-				slot.boost = gain;
-			} catch {
-				/* No gain to give: its full level. */
-			}
-		}
-		if (slot.boost) {
-			if (this.audio?.state === 'suspended') this.audio.resume().catch(() => {});
-			slot.boost.gain.value = to;
-			if (el.volume !== 1) el.volume = 1;
+		if (mixed) {
+			// Its level is its gain's, the element itself at full and never muted but where the browser refused its
+			// sound (until the next tap, `unhush`).
+			this.mixer.gain(el, to);
+			if (!el.muted || slot.hushed) return;
+			const playing = !el.paused;
+			el.muted = false;
+			if (playing && el.paused) this.refused(slot);
 			return;
 		}
 		if (!levels()) {
@@ -1071,4 +1126,4 @@ export class Player {
 }
 
 /** No sound: a silent picture's. */
-const NONE: Sound = { id: '', key: '', of: null, start: 0, end: 0, inS: 0, outS: 0, speed: 1, fadeIn: 0, fadeOut: 0 };
+const NONE: Sound = { id: '', key: '', of: null, start: 0, end: 0, inS: 0, outS: 0, speed: 1, fadeIn: 0, fadeOut: 0, level: { volumeDb: 0, muted: false } };

@@ -166,8 +166,8 @@ Module `video-editor` (step 6). A timeline is Tonalité NLE's project as its pro
 `crates/nle/src/project.rs`, whose only history is the prototype's commit, already in this repository's) and as the
 phone reads and writes it (`Cut/Project.swift`): `id`, `name`, `width`, `height`, `fps_num`, `fps_den`, `items` (each
 its own `id` (see "A timeline's history"), `key`, `in_s`, `out_s`, `grade` where the phone gave the item one,
-`speed`, `fade_in` and `fade_out` where it set them: "Speed and fades" below, and `kind: "picture"` for a picture:
-"Pictures in the storyline" below),
+`speed`, `fade_in` and `fade_out` where it set them: "Speed and fades" below, `gain_db` and `muted`: "A piece's own
+level" below, and `kind: "picture"` for a picture: "Pictures in the storyline" below),
 `updated`, snake case, so a project moves between the phone and the server as it is. Its checks are the prototype's (`Timeline::validate`).
 
 Each item is its clip used with the clip's own edit (angle, sound, grade, crop and straighten), cut by the item's in
@@ -202,7 +202,7 @@ api's `video/timelines.rs` the rest:
 | GET | `/api/video/timelines/{id}/exports/{job}/file` | An export's film, by ranges (`?download`: as a file); `404` with a sentence once the worker's outbox no longer has it |
 | POST | `/api/video/imports?name=&day=` | A film or a picture from the browser, the body streamed to disk, filed as the phone's imports are: "Imports from a browser" |
 | POST | `/api/video/timelines/{id}/export` | `{ codec, edits }`, both optional: the export, each clip with the person's edit of it (a still's grade read from its sidecar), or with the one `edits` gives for its key (`{ key: ClipEdit }`, a device's own edit of a clip it keeps itself, in the body export's form; a pending clip's applies to the film developed for it; one that can't be rendered is refused, `422`): `202` with the job; its film at `/api/video/renders/{id}/file`, named after the timeline. A `pending` clip's take is developed first, in the same job (its stages `develop`, then the export's); a `missing` one is refused (`404`, naming them) |
-| GET | `/api/video/clips/{key}/peaks` | A clip's sound for the timeline to draw under its picture, as the phone draws it: bytes, one per fiftieth of a second (`X-Peaks-Rate: 50`), each the loudest sample there from 0 to 255, read once by ffmpeg at 8 kHz in mono and kept while the server runs; no bytes for a clip without sound (`404`: no such clip) |
+| GET | `/api/video/clips/{key}/peaks` | A clip's sound for the timeline to draw under its picture (a storyline clip's) or along its foot (a lane clip's, the lane no taller: `tracks/layout.ts`, `laneWave`), as the phone draws it: bytes, one per fiftieth of a second (`X-Peaks-Rate: 50`), each the loudest sample there from 0 to 255, read once by ffmpeg at 8 kHz in mono and kept while the server runs; no bytes for a clip without sound (`404`: no such clip) |
 | GET | `/api/video/pictures/{key}/preview` | `?width=` (1280 where left out; 64 to 4096): a picture of a timeline (in its storyline or over it) for the web's viewer, the still the export lays (decoded, upright, a RAW developed as never edited), at most that wide and never larger than the file, as a clip's poster shows its frames: developed at the defaults for an SDR screen in sRGB. A JPEG; a PNG where the picture has its own transparency. Kept by the browser (its key names its content); `404` for a picture this server hasn't |
 | POST | `/v1/video/picture` (worker) | `{ key, path, width }`: that preview, kept in the worker's cache by key and width |
 | POST | `/v1/video/timeline` (worker) | `{ jobId, fileName, codec, timeline, clips, pictures, audio, overlays }`: each clip item's clip with its edit as the item cuts it, each picture of the storyline's file (`{ key, path }`, "Pictures in the storyline"; left out where there are none), each separated sound's clip with the clip's own edit, and each overlay with its clip and the clip's own edit, or a picture's file, or a title's words and look ("Overlays"; left out where there are none) |
@@ -431,6 +431,7 @@ storyline's clips move), as the phone writes them (`Cut/Overlay.swift`) and comp
   open, `tonality_raw::formats::RAW_EXTENSIONS`, which `footage::is_picture` takes) is recorded by its key as a JPEG
   is, and drawn as the photo editor shows the photo **never edited**: the worker develops it with the photo export's
   own develop (`export::develop`: the same decode and demosaic, a linear DNG such as ProRAW read as the photos read it,
+  with the tone map a ProRAW carries, on for a photo never edited (DESIGN.md §5, "The camera's own tone map"),
   white balance as shot, the default tone rendering and colour, the lens correction the file or lensfun provides at
   full strength, and the exposure the camera intended, as the editor opens a photo: `Rendering::unedited`), for an SDR
   screen in Rec. 2020's primaries rather than the photo export's sRGB or Display P3, so nothing is clipped to a
@@ -558,6 +559,36 @@ the footage's decode and scaling on the CPU take most of the time (a release bui
   clip's expected one, the fade's first frame black and its end as an unfaded frame, the sound's pitch kept and its
   fade from silence) and `an_overlay_fades_in_its_opacity` (half way into its fade as the same overlay at half
   opacity); the api's `a_title_is_sent_to_the_worker_and_not_refused` (an overlay's fades sent, the capabilities).
+
+**A piece's own level** (the owner, 2026-12-21: "Yes, make the level per piece"): each piece of a timeline (a storyline
+clip, a sound apart, a video on a lane) has a level of its own, heard on top of its clip's (`ClipEdit.volumeDb` and
+`muted`, which the clip's page sets wherever the clip is used), so two halves of one clip, or one clip used twice, can
+each be set alone, and nothing of it follows the clip into another timeline.
+- **The format.** `gain_db` (dB, added to the clip's level) and `muted` (`true`: this piece alone is silent), each
+  optional, left out at 0 and `false`, kept among the entry's own fields (`other`) and written back as they came, so a
+  timeline without them is written and heard as before:
+
+  ```json
+  "items": [{ "id": "<uuid>", "key": "<clip key>", "in_s": 0, "out_s": 4, "gain_db": -6 }],
+  "audio": [{ "id": "<uuid>", "key": "<clip key>", "in_s": 4, "out_s": 10, "at_s": 2, "gain_db": 3, "muted": true }]
+  ```
+
+  Read as the clip's level is (`timeline::Gain::of`; the web's `gain.ts`, `pieceLevel`): `gain_db` kept to −40…+12
+  dB (`edit::VOLUME_DB`), 0 where it isn't a number; `muted` only where it is `true`. A piece is heard at the clip's
+  level plus its own, silent where either is muted (`Gain::heard`); the sum is not kept to the range (−40 and −40 is
+  −80 dB).
+- **Edits.** A piece cut in two keeps its level on both halves; one moved onto a lane or back keeps it. A sound
+  separated starts with its clip's level and mute and has its own from then on (the clip, its picture silent, has
+  none to set while its sound is apart); brought back, the clip takes the level its sound was last heard at where
+  exactly one sound goes, else keeps its own (`cut/model.ts`: `separateSound`, `rejoinSound`, `carried`).
+- **The export** (`timeline::sound_args`): each item's sound through `volume=<clip + piece>dB` (none at 0 dB, as
+  before), silence where either is muted; a separated sound's and a video overlay's alike (`Overlay::sound` carries
+  the overlay's, and the api sends it with the overlay: `with_fades`). History says "Level" where any piece's changed.
+- Tests: `timeline`'s `each_pieces_level_is_added_to_its_clips` (the filter graph of two halves at −6 and −26 dB, a
+  piece muted, a clip muted, −6 + 6 with no filter, a sound at −3 dB, one muted left out; the fields as read), the
+  api's `a_title_is_sent_to_the_worker_and_not_refused` (an overlay's level sent, kept to its range),
+  `scripts/cut.test.mjs` (absent is 0 dB, a split keeps it, several pieces moved together, a sound separated and
+  brought back), and `video-audio-smoke.mjs` (one half at −20 dB heard and exported 20 dB under the other).
 
 **The timeline's length** (the owner, 2026-12-17: a picture after the storyline's end was cut away; the phone's
 `Project.length`):
@@ -1030,18 +1061,62 @@ as the server's own proxy of one is.
   encode, and gets the worker's preview. A film Immich doesn't have is asked about again after ten minutes, as it may
   have imported it meanwhile.
 - A photo not edited is shown by Immich's thumbnail in the same way (`…/thumb`): its preview, for a tile of 480.
+- **A browser that can't show Immich's encode plays the server's own** (the owner's report, 2026-12-21: Play did
+  nothing on a timeline in Chromium on Linux, where a phone and Firefox played it). Immich's encode is of the kind
+  Immich is set to make (H.264 or HEVC, with AAC). A Chromium without that decoder plays such a film's sound and not
+  its picture, and reports nothing: the film loads, says it can play, its time moves, it seeks at once, and no
+  frame of it is ever shown. The page tells it by what came (`web/src/lib/modules/video/copies.ts`, `soundOnly`: a
+  film with data whose picture has no size), and asks for the server's own preview by name: `POST …/proxy?own=1`
+  and `GET …/proxy.mp4?own=1` are the worker's AV1 preview whatever Immich has, made when first asked, and played
+  turned as the clip is (the server's own is not upright). The timeline's page and the clip's both do so; the
+  timeline's lets go what the device held of the encode. The browser keeps that it is one given the server's own
+  (`localStorage`, `tonality.previews.own`), and asks for it from the start from then on. Where the server's own
+  has no picture either, the page says "This browser can’t show this clip’s picture" and the sound plays on, the
+  clip's still over it. An encode the browser refuses outright (a media error) is replaced the same way, for that
+  clip alone. The diagnostic log says what the browser says it plays (`this browser says it plays: …`) and each
+  film that came with no picture. Test: `web/scripts/video-copies-smoke.mjs`, `scripts/copies.test.mjs`.
 
 **A clip**: the player, the clip's length (**Set in**, **Set out** at the playhead), **Rotate** (a quarter turn),
 **Sound** (Level, Mute), **Grade** (the frame under the playhead opened in the photo editor, as on the phone), and
 **Render** with its progress, then the movie to play or download. With `video-steady`, **Steady**.
 
-*Built in step 3.* The player plays Immich's own encode of the clip where Immich has one (module `immich`; below),
-else the worker's AV1 preview (made once per clip, 720 lines at most, by ranges), turned as the clip is; while paused, the graded frame under the playhead is drawn over it (the worker's poster, through the clip's
-edit). **Grade this frame** keeps the frame under the playhead as a still and opens it in the photo editor, whose way
+*Built in step 3.* **One player for a take and a timeline** (the owner, 2026-12-21, from the phone: docs/PEER.md P-34):
+the clip plays in the timeline's own viewer (`cut/Viewer.svelte`) over a timeline of the clip alone, whole, in its
+own shape, with the clip's edit as the server keeps it (its grade, level and mute); a tap on the picture plays or
+pauses. Under it, the timeline's strip (`cut/Tracks.svelte`, `fixed`) of that clip, one clip tall with its sound,
+and its playhead: a drag across it seeks, a pinch scales the time, a scrub held still zooms in fine; nothing on it is
+chosen, trimmed or moved. There is no Play button, time or slider; the in and out stay marked under it. The viewer
+plays Immich's own encode of the clip where Immich has one (module `immich`; below), else the worker's AV1 preview
+(made once per clip, 720 lines at most, by ranges), turned as the clip is, and its **graded preview** once there is
+one (below); paused, the graded frame under the playhead (the worker's poster, through the clip's edit). "Graded
+frame", the switch that showed the graded still over the paused player, is gone: the grade plays. **Grade this frame** keeps the frame under the playhead as a still and opens it in the photo editor, whose way
 back is the clip; from then on the still's edit is the grade, read from its sidecar for each poster and render. A
 grade can also be a **Paste look** (a look copied in the photo editor, its sections onto the clip's grade, or onto the
 default edit where it has none) or a **preset**, applied as it is chosen; **As it came** takes it off. On a wide
 screen (from 1280 px) the player takes the room, as tall as the screen allows, and the tools sit in a column beside it.
+
+**Graded previews** (the owner, 2026-12-21: "the grade shows in the viewer"; P-34). A graded clip plays graded on
+its page and in a timeline's viewer, on the storyline and on the lanes, its LUT and colour stock with it. The server
+makes it: `POST /api/video/clips/{key}/graded` (a body `{ grade }` for a timeline item's own grade) answers where it
+stands, `{ state, version }`, starting it when there is none, and `GET …/graded/{version}.mp4` is the film, by ranges.
+It is the proxy's size and encoding (AV1, SVT-AV1 preset 10, CRF 32, 720 lines), every frame of the file run through
+the worker's `Developer` exactly as a render runs it (`video::graded`: linear in, the grade for an HLG screen, the
+turn, the steadying, the grade's crop and straighten, back to HLG), with the file's sound as recorded: the page sets
+the level and mute, and its in and out, so changing those makes no new one. It is named by the rest of the edit
+(`graded_version`: the clip's key and its grade, turn and steadying, hashed), so a changed grade is a new name and a
+new film; the worker keeps three per clip and removes the older. Made one at a time, the GPU taken frame by frame as
+an export takes it, so a poster or a photo asked meanwhile waits a frame, not the film. The viewer
+(`cut/graded.svelte.ts`) asks for one for each video whose edit grades or steadies it, plays it once it is ready
+(already turned and cropped, so laid in its box as the clip's frame through its edit is), and until then, or where
+it can't be had or played, plays the ungraded preview with the graded stills over it when paused, as before. A
+browser that doesn't play AV1 is never asked to. A clip whose edit grades nothing has none. The timeline's clip store
+keeps the ungraded previews only, so a graded one plays from the server. **Why on the server:** the browser can't
+grade a playing film to match the render. A `<video>` element gives WebGPU the picture after the browser's own
+colour handling, which tone-maps an HLG or log film to the screen in its own way, so the develop would start from
+other light than the render's `VideoPass::to_linear`; and the photo develop has no per-frame path for video. The
+render's own develop, run once per grade, is what the export is, LUTs and stocks included, on every browser and on
+an iPhone without WebGPU or the battery for it. The cost is the encode's time and the disk of a second proxy per
+graded clip, made again when the grade changes. Test: `web/scripts/video-player-smoke.mjs`.
 
 **A timeline** (`video-editor`): the phone's page (`VideoEditor.swift`, the owner's layout of 2026-12-16) in the web's
 kit, agreeing with it in its layout, order, words and icons (the owner, 2026-12-17: "Use the phone's design as
@@ -1067,6 +1142,16 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
   any other that is heard and holds the page up; there the loudest clip under the playhead is heard and every
   other plays muted (`cut/player.svelte.ts`, `single`), so two clips' sounds are not mixed on the phone's page as
   the export mixes them.
+  Once a tap has let the browser run it, the sound is mixed in the page (`cut/mixer.ts`, Web Audio): each film through
+  a gain of its own, its clip's level with its piece's own added ("A piece's own level") through its fades (each piece
+  is a film of its own, so a piece's level is heard only while it plays) (on an iPhone, where a film's own `volume` can't be set, the
+  only way its level is heard), into one mix. A film it can't take (no Web Audio, or a film from another site) is
+  heard as before, unmeasured.
+- **The level meter**, beside the picture on the side away from the hand the controls are for (Settings,
+  Handedness): the mix's left and right as it plays, in dBFS from −60 to 0 (`cut/LevelMeter.svelte`, `cut/meter.ts`),
+  each bar's peak held 1.5 s then falling at 20 dB a second, the bar in the warning colour over −6, a mark lit where
+  the sound reached full scale (until tapped), and the higher held peak in figures. Dimmed, with a word on why, where it
+  can't read the whole sound.
 - **The transport:** Undo, Redo, the time ("0:06.50 / 0:26.37"), Play, History and Export (its progress in its place
   while it runs).
 - **One status line:** where the timeline stands ("0:26.37 · 3840 × 2160 · 60 fps"), Saving…, an export's stage and
@@ -1077,6 +1162,12 @@ reference"; UI.md, "The timeline page agrees with the phone's"). It never scroll
   Remove: each acts on what is chosen, and waits for it.
 - **The timing row**, while something is chosen: Speed (a clip's: ¼×, ½×, ¾×, 1×, 1.5×, 2×, 4×; the slow ones as fractions, the owner's call of 2026-12-17), Fade in, Fade out, each a menu; the
   Transform row instead while that tool is on (`cut/TransformRow.svelte`).
+- **The Level slider**, while a piece with sound of its own is chosen (`cut/gain.ts`): that piece's own level in the
+  timeline (`gain_db`, `muted`: "A piece's own level"), on top of its clip's, −40 to +12 dB with Off (muted) below,
+  0 dB at a double tap; heard at once as it moves, kept when let go as a change of the timeline, as a speed or a fade
+  is (one step of its Undo, one version). Where the clip itself has a level (its page's), the slider's label notes it
+  ("Level · File −6 dB"). Several pieces chosen move together: the slider shows the first one's level and each other
+  moves by as many dB from its own; Off mutes them all, and leaving Off brings them back.
 - **The waiting area**, while something waits: what the + menu chose, each piece dragged onto the timeline (held first
   on a touch screen), or clicked to go into the storyline or over it at the playhead.
 - **The timeline** (`cut/Tracks.svelte`): the lanes over the storyline, the storyline, the lanes under it and the sounds
@@ -1225,7 +1316,7 @@ Each step is a pull request. The history of tonality-nle's pieces comes with the
    clip's edit and its render as a worker job, the routes, the Videos and clip pages, Home in two zones, ffmpeg in
    both images. *Done.* The api's routes: `GET /api/video/clips` (now a page of the clips known, by their tags: "The library"), `GET
    /api/video/clips/{key}` (the clip and the person's edit), `PUT …/edit` (made sane, kept per person in the state
-   directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4`, `GET …/source`, `POST …/render` (a job answered
+   directory), `GET …/poster`, `POST …/proxy` and `GET …/proxy.mp4` (`?own=1`: the server's own, where Immich's encode would be given; "Immich's copies"), `POST …/graded` and `GET …/graded/{version}.mp4` (the graded preview: "Graded previews"), `GET …/source`, `POST …/render` (a job answered
    at `/api/exports/{id}` and its events, as an export's), `GET /api/video/renders/{id}/file` (`?download=1`). Films
    are served by ranges and never compressed; the worker's carry an `ETag` (their size and when they were written). The folders: `[video] folders`, and `[devices] videos`; the installer
    asks for the first and mounts them read only at `/films/N`. The worker test renders a film ffmpeg makes;

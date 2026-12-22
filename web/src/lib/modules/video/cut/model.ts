@@ -8,6 +8,7 @@
  * answering a new timeline and leaving the one given as it was. The storyline's own (`add`, `move`, `trim`, `split`,
  * `removeAt`) are `storyline.ts`'s. Tested by `npm test` (scripts/cut.test.mjs, the phone's CutTests).
  */
+import { pieceLevel, withLevel, type Level } from './gain.ts';
 import { add, frame, length, newId, overlayLength, removeAt, speedOf, starts, storyline, withIds, type Item, type Overlay, type SeparatedSound, type Timeline, type Title, type Transform } from '../storyline.ts';
 
 /** What is chosen on the timeline: a storyline item, a sound apart or an overlay, by its index in its list (the phone's
@@ -94,8 +95,8 @@ export function find(t: Timeline, kind: Sel['kind'], id: string | undefined): Se
 
 // ---------- a clip's sound apart (the owner, 2026-12-16)
 
-/** Item `i`'s sound separated: it goes under the storyline where the picture is, with the clip's speed and fades,
- *  and the picture plays silent. Null where it was separated already, or is a picture's. The sound's index. */
+/** Item `i`'s sound separated: it goes under the storyline where the picture is, with the clip's speed, fades and
+ *  own level (from then on the sound's own), and the picture plays silent. Null where it was separated already, or is a picture's. The sound's index. */
 export function separateSound(t: Timeline, i: number): Placed | null {
 	const it = t.items[i];
 	if (!it || it.sound_apart || it.kind === 'picture') return null;
@@ -104,6 +105,7 @@ export function separateSound(t: Timeline, i: number): Placed | null {
 	s = setNumber(s, 'speed', speedOf(it), 1);
 	s = setNumber(s, 'fade_in', it.fade_in ?? 0, 0);
 	s = setNumber(s, 'fade_out', it.fade_out ?? 0, 0);
+	s = withLevel(s, pieceLevel(it));
 	const items = [...t.items];
 	items[i] = { ...it, sound_apart: true };
 	const audio = [...soundsOf(t), s];
@@ -111,13 +113,16 @@ export function separateSound(t: Timeline, i: number): Placed | null {
 }
 
 /** Item `i`'s sound back under its picture: the sounds apart cut from the same clip over the same part of it go (one
- *  removed or trimmed away before leaves nothing to remove). `t` itself where its sound is its own. */
+ *  removed or trimmed away before leaves nothing to remove). Where exactly one goes, the clip takes its level, as the
+ *  sound was last heard; else it keeps its own. `t` itself where its sound is its own. */
 export function rejoinSound(t: Timeline, i: number): Timeline {
 	const it = t.items[i];
 	if (!it?.sound_apart) return t;
 	const items = [...t.items];
-	items[i] = without(it, 'sound_apart');
-	const audio = soundsOf(t).filter((s) => !(s.key === it.key && s.in_s < it.out_s && s.out_s > it.in_s));
+	const of = (s: SeparatedSound) => s.key === it.key && s.in_s < it.out_s && s.out_s > it.in_s;
+	const gone = soundsOf(t).filter(of);
+	items[i] = without(gone.length === 1 ? withLevel(it, pieceLevel(gone[0])) : it, 'sound_apart');
+	const audio = soundsOf(t).filter((s) => !of(s));
 	return withList({ ...t, items }, 'audio', audio);
 }
 
@@ -280,7 +285,7 @@ export function addPicture(t: Timeline, key: string, seconds = PICTURE_SECONDS, 
 }
 
 /** What an item and an overlay share, carried from one to the other: its place in the frame, where it came from, its
- *  speed, its sound apart and its fades. */
+ *  speed, its sound apart, its fades and its own level. */
 function carried(from: Item | Overlay): Partial<Item & Overlay> {
 	const out: Partial<Item & Overlay> = {};
 	if (from.transform) out.transform = from.transform;
@@ -289,7 +294,7 @@ function carried(from: Item | Overlay): Partial<Item & Overlay> {
 	if (from.sound_apart) out.sound_apart = true;
 	if (from.fade_in) out.fade_in = from.fade_in;
 	if (from.fade_out) out.fade_out = from.fade_out;
-	return out;
+	return withLevel(out, pieceLevel(from));
 }
 
 /** Storyline item `i` taken out and laid on `lane` from `at`, its cut, speed, place in the frame and fades kept; a
@@ -403,6 +408,42 @@ export function setChosenSpeed(t: Timeline, s: Sel, speed: number): Timeline {
 export function setChosenFades(t: Timeline, s: Sel, fades: { in?: number; out?: number }): Timeline {
 	return s.kind === 'item' ? setFades(t, s.index, fades) : s.kind === 'sound' ? setSoundFades(t, s.index, fades) : setOverlayFades(t, s.index, fades);
 }
+
+// ---------- a piece's own level (the owner, 2026-12-21: `gain.ts`)
+
+/** The piece `s` names where it has a sound of its own to set the level of: a storyline clip or a video on a lane
+ *  whose sound isn't apart, or a sound apart. None for a picture, a title, or a clip whose sound plays from its row. */
+export function soundPiece(t: Timeline, s: Sel): Item | SeparatedSound | Overlay | null {
+	if (s.kind === 'item') {
+		const it = t.items[s.index];
+		return it && it.kind !== 'picture' && !it.sound_apart ? it : null;
+	}
+	if (s.kind === 'sound') return soundsOf(t)[s.index] ?? null;
+	const o = overlaysOf(t)[s.index];
+	return o && isVideo(o) && !o.sound_apart ? o : null;
+}
+
+/** The pieces' own levels set, each where `sel` names it; those with no sound of their own are left as they were.
+ *  `t` itself where none changes. */
+export function setLevels(t: Timeline, levels: { sel: Sel; level: Level }[]): Timeline {
+	const items = [...t.items];
+	const audio = [...soundsOf(t)];
+	const overlays = [...overlaysOf(t)];
+	let changed = false;
+	for (const { sel, level } of levels) {
+		const p = soundPiece(t, sel);
+		const was = pieceLevel(p ?? undefined);
+		if (!p || !level || (was.volumeDb === level.volumeDb && was.muted === level.muted)) continue;
+		changed = true;
+		if (sel.kind === 'item') items[sel.index] = withLevel(items[sel.index], level);
+		else if (sel.kind === 'sound') audio[sel.index] = withLevel(audio[sel.index], level);
+		else overlays[sel.index] = withLevel(overlays[sel.index], level);
+	}
+	return changed ? { ...t, items, ...(t.audio ? { audio } : {}), ...(t.overlays ? { overlays } : {}) } : t;
+}
+
+/** A chosen piece's name among others (for `gain.ts`'s `moved`). */
+export const selKey = (s: Sel) => `${s.kind}:${s.index}`;
 
 // ---------- titles (the owner, 2026-12-16)
 

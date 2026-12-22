@@ -7,14 +7,14 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
 	import type { Band, MaskAdjustment, MaskEdge, MixerBand } from '$lib/types';
-	import { BRUSH, COLOR, GRADIENT, MASK_LABELS, type BrushMode, type BrushSettings } from '$lib/masks';
+	import { BRUSH, COLOR, GRADIENT, MASK_LABELS, maskLabel, type BrushMode, type BrushSettings } from '$lib/masks';
 	import type { Gradient } from '$lib/types';
 	import { curvePointOffset, isIdentityCurve, withCurvePoint } from '$lib/state/edit-view';
 	import Slider from '$lib/ui/Slider.svelte';
 	import ColorMixer from '$lib/ui/ColorMixer.svelte';
 	import CurveEditor from '$lib/ui/CurveEditor.svelte';
 	import { decimals, signed } from '$lib/ui/format';
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 
 	type Props = {
 		masks: MaskAdjustment[];
@@ -22,8 +22,6 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		/** The selected layer's mask is shown over the photo. */
 		shown: boolean;
 		brush: BrushSettings;
-		/** Painting needs WebGPU: without it the photo on screen is a JPEG the server made. */
-		canPaint: boolean;
 		/** The selected layer's curve as it renders. */
 		curveLut: Float32Array | null;
 		disabled?: boolean;
@@ -48,7 +46,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		/** A module's own controls for layer `i`, after the colour range's. */
 		layerExtra?: Snippet<[MaskAdjustment, number]>;
 	};
-	let { masks, selected, shown, brush, canPaint, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush, models = [], onmodel, waiting = [], madeBy, notice, layerExtra }: Props = $props();
+	let { masks, selected, shown, brush, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush, models = [], onmodel, waiting = [], madeBy, notice, layerExtra }: Props = $props();
 
 	/** Seconds since the first of `waiting` was chosen, counted while any waits. */
 	let waited = $state(0);
@@ -61,6 +59,36 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	});
 
 	const MAX = 8;
+
+	/** The people the models find, in the order Add offers them; each person's own (`person-1`…) after them. */
+	const PEOPLE = ['subject', 'skin', 'face-skin', 'body-skin', 'hair', 'clothes'];
+	const person = (n: string) => Number(/^person-([1-9][0-9]*)$/.exec(n)?.[1] ?? 0);
+	type AddItem = { name: string; label: string; model: boolean };
+	/** Add's groups: the tools, the gradients, then the models' masks — people and the photo's features (depth,
+	 *  sky, and anything else a model makes) — each only where there is something in it. */
+	const groups = $derived.by(() => {
+		const model = (name: string): AddItem => ({ name, label: maskLabel(name), model: true });
+		const people = [...PEOPLE.filter((n) => models.includes(n)), ...models.filter(person).sort((a, b) => person(a) - person(b))].map(model);
+		const features = models.filter((n) => !PEOPLE.includes(n) && !person(n)).map(model);
+		const all: { id: string; label: string; items: AddItem[] }[] = [
+			{ id: 'tools', label: 'Tools', items: [{ name: BRUSH, label: MASK_LABELS[BRUSH], model: false }, { name: COLOR, label: MASK_LABELS[COLOR], model: false }] },
+			{ id: 'gradients', label: 'Gradients', items: [{ name: 'gradient-linear', label: 'Linear gradient', model: false }, { name: 'gradient-radial', label: 'Radial gradient', model: false }] },
+			{ id: 'people', label: 'People', items: people },
+			{ id: 'features', label: 'Features', items: features }
+		];
+		return all.filter((g) => g.items.length);
+	});
+	/** The group open under Add; closed by a second tap, by opening another, or by a layer added from it. */
+	let open = $state<string | null>(null);
+	let counted = untrack(() => masks.length);
+	$effect(() => {
+		const n = masks.length;
+		if (n > counted) open = null;
+		counted = n;
+	});
+	$effect(() => {
+		if (open && !groups.some((g) => g.id === open)) open = null;
+	});
 	const TEMP_TRACK = 'linear-gradient(90deg,#5f7fb6,#9aa0a6 50%,#c9a15f)';
 	const TINT_TRACK = 'linear-gradient(90deg,#6f9f6f,#9aa0a6 50%,#b07aa6)';
 	const BANDS: Band[] = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'];
@@ -69,7 +97,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	/** "Brush", "Not brush", and a number after the first when a kind is used twice. */
 	function label(i: number): string {
 		const m = masks[i];
-		const base = m.mask === GRADIENT && m.gradient ? (m.gradient.kind === 'linear' ? 'Linear gradient' : 'Radial gradient') : (MASK_LABELS[m.mask] ?? m.mask);
+		const base = m.mask === GRADIENT && m.gradient ? (m.gradient.kind === 'linear' ? 'Linear gradient' : 'Radial gradient') : maskLabel(m.mask);
 		const same = masks.slice(0, i).filter((o) => o.mask === m.mask).length;
 		return `${m.invert ? 'Not ' : ''}${base}${same ? ` ${same + 1}` : ''}`;
 	}
@@ -113,22 +141,26 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	{/if}
 
 	{#if masks.length < MAX}
+		<!-- Add, in groups (the owner, 2026-12-21, from the phone: docs/PEER.md P-32): a tap opens one, a second closes
+		     it, one open at a time; a group is shown only where it has something to add. -->
 		<div class="flex flex-wrap items-center gap-1.5 text-xs">
 			<span class="text-fg-2">Add</span>
-			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(BRUSH)}>{MASK_LABELS[BRUSH]}</button>
-			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-linear')}>Linear gradient</button>
-			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-radial')}>Radial gradient</button>
-			<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(COLOR)}>{MASK_LABELS[COLOR]}</button>
-			{#each models as name (name)}
-				{@const wait = waiting.includes(name)}
-				<button type="button" {disabled} aria-busy={wait} class="inline-flex min-h-control min-w-control items-center justify-center gap-1 rounded-control px-2.5 py-1 text-fg disabled:opacity-40 {wait ? 'border border-pick bg-pick-ground' : 'bg-raised'}" onclick={() => (onmodel ?? onadd)(name)}>
-					{MASK_LABELS[name] ?? name}{#if wait}<span class="text-fg-2 tabular-nums motion-safe:animate-pulse">· {waited} s</span>{/if}
-				</button>
+			{#each groups as g (g.id)}
+				<button type="button" aria-expanded={open === g.id} aria-controls="mask-add-{g.id}" class={chip(open === g.id)} data-testid="mask.group.{g.id}" onclick={() => (open = open === g.id ? null : g.id)}>{g.label}</button>
 			{/each}
 		</div>
+		{#each groups.filter((g) => g.id === open) as g (g.id)}
+			<div id="mask-add-{g.id}" class="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Add from {g.label}">
+				{#each g.items as it (it.name)}
+					{@const wait = waiting.includes(it.name)}
+					<button type="button" {disabled} aria-busy={it.model ? wait : undefined} class="inline-flex min-h-control min-w-control items-center justify-center gap-1 rounded-control px-2.5 py-1 text-fg disabled:opacity-40 {wait ? 'border border-pick bg-pick-ground' : 'bg-raised'}" data-testid="mask.add.{it.name}" onclick={() => (it.model ? (onmodel ?? onadd)(it.name) : onadd(it.name))}>
+						{it.label}{#if wait}<span class="text-fg-2 tabular-nums motion-safe:animate-pulse">· {waited} s</span>{/if}
+					</button>
+				{/each}
+			</div>
+		{/each}
 	{/if}
 	{@render notice?.()}
-	{#if !canPaint}<p class="text-xs text-fg-2">Painting needs WebGPU (Safari 26 or a current Chromium); masks already painted still render here.</p>{/if}
 
 	{#if layer && selected !== null}
 		{@const i = selected}
@@ -136,6 +168,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			<div class="flex items-center justify-between gap-2 text-xs">
 				<span class="truncate font-medium text-fg">{label(i)}</span>
 				<div class="flex shrink-0 gap-1">
+					<!-- The mask over the photo: drawn by the view pass, or without WebGPU painted by the server (`SHOW_MASK`). -->
 					<button type="button" aria-pressed={shown} class={chip(shown)} onclick={() => onshow(!shown)}>Show</button>
 					<button type="button" aria-pressed={layer.invert} {disabled} class={chip(layer.invert)} onclick={() => { onchange(i, { invert: !layer.invert }); oncommit(); }}>Invert</button>
 					<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg-2" aria-label="Remove {label(i)}" onclick={() => onremove(i)}>✕</button>
@@ -184,7 +217,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			{@render group('Brush')}
 			<div class="flex gap-1 text-xs" role="radiogroup" aria-label="Brush">
 				{#each [['off', 'Off'], ['paint', 'Paint'], ['erase', 'Erase']] as [mode, text] (mode)}
-					<button type="button" role="radio" aria-checked={brush.mode === mode} disabled={disabled || (!canPaint && mode !== 'off')} class="{chip(brush.mode === mode)} disabled:opacity-40" onclick={() => onbrush({ mode: mode as BrushMode })}>{text}</button>
+					<button type="button" role="radio" aria-checked={brush.mode === mode} {disabled} class="{chip(brush.mode === mode)} disabled:opacity-40" onclick={() => onbrush({ mode: mode as BrushMode })}>{text}</button>
 				{/each}
 				{#if layer.strokes?.length}
 					<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center ml-auto rounded-control bg-raised px-2.5 py-1 text-fg-2" onclick={() => { onchange(i, { strokes: undefined }); oncommit(); }}>Clear strokes</button>

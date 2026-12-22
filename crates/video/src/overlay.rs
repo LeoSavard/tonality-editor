@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use anyhow::{Result, ensure};
 
-use crate::timeline::{Fades, SeparatedSound, Timeline, speed_of};
+use crate::timeline::{Fades, Gain, SeparatedSound, Timeline, speed_of};
 use crate::transform::Transform;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,13 +163,18 @@ impl Overlay {
         Fades::of(&self.other)
     }
 
+    /// A video's own level on top of its clip's (`gain_db`, `muted`, as an item's: `timeline::Gain`).
+    pub fn gain(&self) -> Gain {
+        Gain::of(&self.other)
+    }
+
     /// A video's sound, mixed in as a separated sound is (`timeline::sound_args`, `Laid`): its cut of its clip,
-    /// laid where the overlay starts, at its clip's level and mute, at its speed keeping its pitch, with the
-    /// overlay's fades, heard to its end (past the storyline's too). None is heard where it is apart
+    /// laid where the overlay starts, at its clip's level and mute with its own on top, at its speed keeping its
+    /// pitch, with the overlay's fades, heard to its end (past the storyline's too). None is heard where it is apart
     /// (`sound_apart`): the export leaves it out.
     pub fn sound(&self) -> SeparatedSound {
         let mut other = serde_json::Map::new();
-        for k in ["fade_in", "fade_out"] {
+        for k in ["fade_in", "fade_out", "gain_db", "muted"] {
             if let Some(v) = self.other.get(k) {
                 other.insert(k.into(), v.clone());
             }
