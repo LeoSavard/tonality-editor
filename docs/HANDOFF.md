@@ -76,8 +76,9 @@ passes do, the same pixels to the bit. A 4224 × 3024 frame took 15.1 ms and mov
 **Waiting on the owner:** a contact sheet of the twelve golden renders before and after ProRAW's tone map (to be made
 with the next work); the icon's proportions (H toward 1.98); publishing the ProRes RAW decoder (ONE-SERVER.md).
 
-**Waiting on the phone:** S-10; S-30's process version 14 and the Level slider heard while it moves. Not yet
-answered here: P-23, P-24, P-25, P-27, P-41 (S-33).
+**From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
+(P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Not yet answered here: P-23,
+P-24, P-25, P-27, P-41 (S-33), and P-36 (a new edit's out-of-gamut at Clip, which the server already does).
 
 ## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`, merged and deployed
 
