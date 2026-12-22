@@ -1120,8 +1120,9 @@ before reads Off (§5, "The camera's own tone map"). From **14** (`CLARITY_VERSI
 calibrated to the common range; an edit from before keeps the Clarity it was made with (§7, "Local contrast"). A
 preset or a pasted Light section brings Clarity's value, and the photo's own version renders it, as for the tone map
 when the edit has not chosen. A new edit also starts with
-the tone pad at X 50, Y 25 and Out-of-gamut colour at 100; those three fields read 0 when absent from a saved
-edit, so no version is needed for them. Pasting "Tone rendering" carries the version, since it decides where the
+the tone pad at X 50, Y 25 and Out-of-gamut colour at 0, Clip (the owner, 2026-12-08: "Out-of-gamut colour should
+be at Clip by default"; it started at 100 from 2026-12 until 2026-12-22); those three fields read 0 when absent
+from a saved edit, so no version is needed for them, and an edit that saved 100 keeps it. Pasting "Tone rendering" carries the version, since it decides where the
 points sit. The choice was the owner's, by a blind A/B (docs/research/rendering-pipeline.md, "The defaults").
 There is no update of an old edit to the current version yet: Reset takes a photo to it. Bumping the version
 drops the worker's cached proxies (`cache_generation`), which are rebuilt as each photo is next opened.
