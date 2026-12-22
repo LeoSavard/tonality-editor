@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-A clip (module `video`, docs/VIDEO.md, "The pages"): the player, the clip's length (Set in, Set out at the playhead),
+A clip (module `video`, docs/VIDEO.md, "The pages"): the player — the timeline's own viewer and strip over a timeline of
+this clip alone (the owner, 2026-12-21, from the phone: docs/PEER.md P-34), a tap on the picture playing or pausing it,
+a drag across the strip seeking, a pinch scaling its time — then the clip's length (Set in, Set out at the playhead),
 its angle (Rotate, a quarter turn), its steadying (module `video-steady`: Steady, measured on the server), its sound (Level, Mute), its grade (the frame under the playhead graded in the photo editor, a look pasted from a photo,
 or a preset), and
 Render with its progress, then the movie to play or download. Every change is kept as it is made. -->
@@ -16,9 +18,12 @@ Render with its progress, then the movie to play or download. Every change is ke
 	import type { EditParams } from '$lib/types';
 	import { goto } from '$app/navigation';
 	import CodecChoice from '$lib/modules/video/CodecChoice.svelte';
-	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, playTurns, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
-	import { keepOwnPreviews, otherCopy, ownPreview, soundOnly, wantsOwnPreviews } from '$lib/modules/video/copies';
-	import { previewUrl } from '$lib/modules/video/media';
+	import { clip as load, clock, colourLabel, follow, IDENTITY, makeStill, posterUrl, proxy as askProxy, render as startRender, saveEdit, sizeOf, steady as startSteady, turnsOf, STEADY_BUDGET, VOLUME_DB, type Clip, type ClipEdit, type Codec, type Proxy, type RenderEvent } from '$lib/modules/video/video';
+	import { keepOwnPreviews, wantsOwnPreviews } from '$lib/modules/video/copies';
+	import type { Timeline } from '$lib/modules/video/storyline';
+	import Viewer from '$lib/modules/video/cut/Viewer.svelte';
+	import Tracks from '$lib/modules/video/cut/Tracks.svelte';
+	import { LANE, RULER, STRIP } from '$lib/modules/video/cut/tracks/layout';
 	import { hasModule } from '$lib/modules';
 	import { HttpError } from '$lib/api';
 
@@ -33,30 +38,11 @@ Render with its progress, then the movie to play or download. Every change is ke
 	let grade = $state<EditParams | null>(null);
 	let error = $state('');
 
-	// ---------- the preview: the worker's AV1 proxy, made once
+	// ---------- the preview: the worker's AV1 proxy, made once (or Immich's encode)
 	let preview = $state<Proxy | null>(null);
 	let previewTimer: ReturnType<typeof setTimeout> | undefined;
 	/** The server's own preview is asked for by name: this browser showed no picture of Immich's encode. */
 	let own = wantsOwnPreviews();
-	/** This browser shows no picture of the preview, whatever copy is played. */
-	let unseen = $state(false);
-	/** The film came (or failed): where it has its sound and no picture (`soundOnly`: a codec this browser doesn't
-	 *  decode, of which it says nothing), the server's own preview is played in place of Immich's encode; where that
-	 *  is the server's own already, it is said. */
-	function arrived(el: HTMLVideoElement, failed = false) {
-		const code = el.error?.code ?? 0;
-		// (No more than its size is loaded of the film here until it plays: asked as that is known.)
-		if (failed ? code !== 3 && code !== 4 : !soundOnly(el, true)) return;
-		if (otherCopy(preview, false) !== 'own') {
-			unseen = !failed;
-			return;
-		}
-		if (!failed) keepOwnPreviews();
-		own = true;
-		preview = { state: 'queued' };
-		clearTimeout(previewTimer);
-		watchPreview();
-	}
 	async function watchPreview() {
 		try {
 			preview = await askProxy(key, own);
@@ -64,6 +50,16 @@ Render with its progress, then the movie to play or download. Every change is ke
 			preview = { state: 'failed', error: e instanceof Error ? e.message : String(e) };
 		}
 		if (preview.state === 'queued' || preview.state === 'making') previewTimer = setTimeout(watchPreview, 1500);
+	}
+	/** The viewer found this browser can't show Immich's encode: the server's own preview is played in its place;
+	 *  `always`, it showed no picture of it and said nothing, as it will of every such encode. */
+	function ownInstead(always: boolean) {
+		if (own) return;
+		if (always) keepOwnPreviews();
+		own = true;
+		preview = { state: 'queued' };
+		clearTimeout(previewTimer);
+		watchPreview();
 	}
 
 	onMount(async () => {
@@ -73,7 +69,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 			edit = r.edit;
 			kept = r.edit;
 			grade = r.grade;
-			time = r.edit.inS;
+			at = r.edit.inS;
 			budget = r.edit.steady?.budget ?? STEADY_BUDGET.start;
 		} catch (e) {
 			error = e instanceof HttpError && e.status === 404 ? 'This clip isn’t here: its film may have been moved or removed.' : e instanceof Error ? e.message : String(e);
@@ -117,45 +113,41 @@ Render with its progress, then the movie to play or download. Every change is ke
 		saving = false;
 	}
 
-	// ---------- the player
-	let video = $state<HTMLVideoElement | null>(null);
-	let time = $state(0);
+	// ---------- the player: a timeline of this clip alone, whole, in its own shape (as the phone's `ClipModel`); the
+	// timeline page's viewer plays it with the clip's edit as the server keeps it (its grade, level and mute), and its
+	// strip, fixed, seeks it
+	/** The playhead, seconds of the clip; playing. */
+	let at = $state(0);
 	let playing = $state(false);
 	const end = $derived(edit.outS ?? clip?.duration ?? 0);
 	/** Turns of the stored picture, as the preview is: the clip's upright ones and the edit's. */
 	const shown = $derived(clip ? turnsOf(clip, edit) : 0);
 	const odd = $derived(shown % 2 === 1);
-	/** Turns of the playing preview, which may be upright already (Immich's encode). */
-	const played = $derived(clip ? playTurns(clip, edit, preview) : 0);
 	/** The picture's width over its height, once turned. */
 	const aspect = $derived(clip ? (odd ? clip.height / clip.width : clip.width / clip.height) : 16 / 9);
-
-	function play() {
-		if (!video) return;
-		if (video.paused) {
-			if (video.currentTime < edit.inS || video.currentTime >= end - 0.05) video.currentTime = edit.inS;
-			video.play();
-		} else video.pause();
-	}
-	function ontime() {
-		if (!video) return;
-		time = video.currentTime;
-		// Played as the clip is: from its in to its out.
-		if (!video.paused && time >= end) {
-			video.pause();
-			video.currentTime = end;
-		}
+	/** The clip alone on a timeline: turned upright, its long side 3840 as a new timeline's, at its own rate. */
+	const alone = $derived.by<Timeline | null>(() => {
+		if (!clip) return null;
+		const long = 3840;
+		const [width, height] = aspect >= 1 ? [long, Math.round(long / aspect / 2) * 2] : [Math.round((long * aspect) / 2) * 2, long];
+		return { id: `clip-${key}`, name: clip.name, width, height, fps_num: clip.fpsNum || 30, fps_den: clip.fpsDen || 1, items: [{ id: 'clip', key, in_s: 0, out_s: clip.duration }], updated: 0 };
+	});
+	/** The edit the viewer and strip show: the server's (its posters are drawn from what it keeps). */
+	const shownEdits = $derived({ [key]: { edit: kept, grade: kept.still ? grade : (kept.grade ?? null) } });
+	const previews = $derived<Record<string, Proxy>>(preview ? { [key]: preview } : {});
+	const stripClips = $derived(clip ? { [key]: { duration: clip.duration, name: clip.name, edited: !!(kept.grade || kept.still || kept.steady || kept.turns || kept.volumeDb || kept.muted) } } : {});
+	/** One clip tall: the ruler, the clip's picture and its sound under it. */
+	const STRIP_HEIGHT = RULER + 8 + LANE + STRIP;
+	function toggle() {
+		if (!clip || preview?.state !== 'ready') return;
+		if (!playing && at >= clip.duration - 0.05) at = 0;
+		playing = !playing;
 	}
 	function seek(t: number) {
-		time = t;
-		if (video) video.currentTime = t;
+		playing = false;
+		at = Math.min(Math.max(0, t), clip?.duration ?? 0);
 	}
-	// The sound as it will be: the level up to the element's 1, and mute.
-	$effect(() => {
-		if (!video) return;
-		video.volume = Math.min(1, 10 ** (edit.volumeDb / 20));
-		video.muted = edit.muted;
-	});
+	const none = () => {};
 
 	// ---------- the grade
 	let presetList = $state<presets.Preset[]>([]);
@@ -163,8 +155,6 @@ Render with its progress, then the movie to play or download. Every change is ke
 	/** The copied look, as read from storage: replaced whole, never changed in place, and so not made deeply reactive
 	 *  (a reactive copy can't be cloned section by section as a paste takes it). */
 	let look = $state.raw<LookClipboard | null>(null);
-	/** The graded frame under the playhead, over the paused player. */
-	let showGrade = $state(true);
 	let defaults: EditParams | null = null;
 	/** The grade a paste or a preset goes onto: the clip's own, else the photo editor's defaults. A plain copy either
 	 *  way, never a reactive one, so the sections taken into it can be cloned. */
@@ -183,7 +173,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 		try {
 			const into = await base();
 			applySections(into, look.edit, look.sections);
-			change({ grade: into, gradeFrom: time, still: null });
+			change({ grade: into, gradeFrom: at, still: null });
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -196,7 +186,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 		try {
 			const into = await base();
 			presets.apply(into, $state.snapshot(p) as presets.Preset);
-			change({ grade: into, gradeFrom: time, still: null });
+			change({ grade: into, gradeFrom: at, still: null });
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -208,9 +198,9 @@ Render with its progress, then the movie to play or download. Every change is ke
 		opening = true;
 		clearTimeout(saveTimer);
 		await save();
-		video?.pause();
+		playing = false;
 		try {
-			const r = await makeStill(key, time);
+			const r = await makeStill(key, at);
 			await goto(`/edit/${r.assetKey}?back=${encodeURIComponent(`/videos/${key}`)}`);
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
@@ -289,7 +279,7 @@ Render with its progress, then the movie to play or download. Every change is ke
 	const STAGES: Record<string, string> = { decode: 'Reading the film', frames: 'Developing the frames', encode: 'Finishing the movie' };
 	const level = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
 	const graded = $derived(!!grade || !!kept.grade);
-	const posterNow = $derived(clip ? posterUrl(key, kept, grade, playing ? undefined : time, 1280) : '');
+	const posterNow = $derived(clip ? posterUrl(key, kept, grade, at, 1280) : '');
 </script>
 
 <svelte:head><title>{clip?.name ?? 'Clip'} · Tonalité</title></svelte:head>
@@ -305,53 +295,32 @@ Render with its progress, then the movie to play or download. Every change is ke
 		<!-- On a wide screen the player takes the room, as tall as the screen allows, and the tools sit beside it. -->
 		<div class="xl:grid xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start xl:gap-8">
 			<div class="xl:sticky xl:top-4">
-				<!-- The player: the picture turned as the clip is; the film plays from the preview once it is made. -->
-				<div class="relative mx-auto overflow-hidden rounded-card bg-panel [--tall:60dvh] xl:[--tall:calc(100dvh-10rem)]" data-player style="aspect-ratio: {aspect}; width: min(100%, calc(var(--tall) * {aspect}))">
-					{#if preview?.state === 'ready'}
-						<!-- A film of one's own has no captions to give. -->
-						<!-- svelte-ignore a11y_media_has_caption -->
-						<video
-							bind:this={video}
-							src={previewUrl(key, ownPreview(preview))}
-							class="absolute top-1/2 left-1/2"
-							style="width: {played % 2 ? 100 / aspect : 100}%; height: {played % 2 ? 100 * aspect : 100}%; transform: translate(-50%, -50%) rotate({played * 90}deg)"
-							playsinline
-							preload="metadata"
-							onloadedmetadata={(e) => {
-								seek(time);
-								arrived(e.currentTarget);
-							}}
-							onloadeddata={(e) => arrived(e.currentTarget)}
-							onplaying={(e) => arrived(e.currentTarget)}
-							onerror={(e) => arrived(e.currentTarget as HTMLVideoElement, true)}
-							ontimeupdate={ontime}
-							onplay={() => (playing = true)}
-							onpause={() => (playing = false)}
-						></video>
-					{/if}
-					{#if preview?.state !== 'ready' || (showGrade && !playing)}
-						<img src={posterNow} alt="" class="absolute inset-0 size-full object-contain" />
+				<!-- The player: the timeline's viewer, the picture turned as the clip is, graded as it is kept; a tap on it
+				     plays or pauses. Before the preview is made, the frame under the playhead. -->
+				<div class="relative mx-auto [--tall:60dvh] xl:[--tall:calc(100dvh-14rem)]" data-player style="aspect-ratio: {aspect}; width: min(100%, calc(var(--tall) * {aspect}))">
+					{#if alone}
+						<Viewer timeline={alone} {at} {playing} clips={{ [key]: clip }} edits={shownEdits} {previews} label="The clip's picture" ontime={(t) => { if (playing) at = t; }} onended={() => { playing = false; at = clip?.duration ?? 0; }} ontoggle={toggle} onown={(_, always) => ownInstead(always)} />
+					{:else}
+						<img src={posterNow} alt="" class="absolute inset-0 size-full rounded-card object-contain" />
 					{/if}
 					{#if preview && preview.state !== 'ready'}
-						<p class="absolute bottom-2 left-2 rounded-control bg-ground/55 px-2 py-1 text-xs text-fg backdrop-blur-sm tabular-nums">
+						<p class="pointer-events-none absolute bottom-2 left-2 z-[1000] rounded-control bg-ground/55 px-2 py-1 text-xs text-fg backdrop-blur-sm tabular-nums">
 							{#if preview.state === 'making'}Making a preview · {Math.round(preview.progress * 100)} %
 							{:else if preview.state === 'queued'}A preview is queued
 							{:else if preview.state === 'failed'}No preview: {preview.error}
 							{:else}{preview.reason}{/if}
 						</p>
-					{:else if unseen && playing}
-						<p class="absolute bottom-2 left-2 rounded-control bg-ground/55 px-2 py-1 text-xs text-fg backdrop-blur-sm" role="status">This browser can’t show this clip’s picture: its sound plays on.</p>
 					{/if}
 				</div>
 
-				<div class="mt-3 flex items-center gap-2">
-					<Button disabled={preview?.state !== 'ready'} onclick={play}>{playing ? 'Pause' : 'Play'}</Button>
-					<span class="text-sm text-fg-2 tabular-nums">{clock(time)} / {clock(clip.duration)}</span>
-					{#if graded}<Chip class="ml-auto" pressed={showGrade} onclick={() => (showGrade = !showGrade)}>Graded frame</Chip>{/if}
-				</div>
-				<!-- The playhead, and under it the clip's length marked on the film. -->
-				<input type="range" class="mt-2 w-full accent-pick" min="0" max={clip.duration} step="0.01" value={time} aria-label="Playhead" oninput={(e) => seek(+e.currentTarget.value)} />
-				<div class="relative mt-1 h-1 rounded-control bg-raised" aria-hidden="true">
+				<!-- Under it, the timeline's strip of this clip alone: a drag across it seeks, a pinch scales its time. -->
+				{#if alone}
+					<div class="mt-3" style="height: {STRIP_HEIGHT}px" data-at={at.toFixed(3)}>
+						<Tracks timeline={alone} {at} {playing} selection={null} chosen={[]} clips={stripClips} thumb={(k, t, width) => posterUrl(k, kept, grade, t, Math.max(64, Math.round(width)))} carrying={null} onscrub={seek} onselect={none} onchoose={none} ontrim={none} onedge={none} onmove={none} ondrop={none} ontoggle={toggle} fixed label="The clip's strip" />
+					</div>
+				{/if}
+				<!-- The clip's length marked on the film. -->
+				<div class="relative mt-2 h-1 rounded-control bg-raised" aria-hidden="true">
 					<div class="absolute inset-y-0 rounded-control bg-pick" style="left: {(edit.inS / clip.duration) * 100}%; width: {((end - edit.inS) / clip.duration) * 100}%"></div>
 				</div>
 			</div>
@@ -360,8 +329,8 @@ Render with its progress, then the movie to play or download. Every change is ke
 					<h2 class="text-sm font-medium">Length</h2>
 					<p class="mt-1 text-sm text-fg-2 tabular-nums">In {clock(edit.inS)} · Out {clock(end)} · {(end - edit.inS).toFixed(1)} s</p>
 					<div class="mt-2 flex flex-wrap gap-2">
-						<Button onclick={() => change({ inS: Math.min(time, end) })}>Set in</Button>
-						<Button onclick={() => change({ outS: Math.max(time, edit.inS) })}>Set out</Button>
+						<Button onclick={() => change({ inS: Math.min(at, end) })}>Set in</Button>
+						<Button onclick={() => change({ outS: Math.max(at, edit.inS) })}>Set out</Button>
 						<Button variant="quiet" disabled={edit.inS === 0 && edit.outS === null} onclick={() => change({ inS: 0, outS: null })}>Whole clip</Button>
 					</div>
 				</section>

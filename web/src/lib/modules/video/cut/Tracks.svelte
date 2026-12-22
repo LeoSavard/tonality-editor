@@ -11,6 +11,8 @@ measurements, rows and gestures are the phone's, its layout and time maths in `t
 - A tap chooses a block: a yellow outline (`warning`) and a bracket at each end. Dragging a bracket trims; held still
   a moment, the timeline zooms in about the edge (fine) and goes back half a second after it is let go. A scrub held
   still zooms in the same way.
+- Fixed (`fixed`, a clip's page: the phone's player strip, docs/PEER.md P-34): nothing is chosen, trimmed or moved; a
+  drag anywhere scrubs, a pinch scales the time, a scrub held still zooms in fine.
 - A block held is lifted and moved: among the storyline's clips, onto a lane over or under it, along a lane, or into
   the storyline. A waiting piece (`carrying`) lands by the same rules; where it would go is drawn.
 - A blank space held and dragged draws a box that chooses what it covers, the timeline moving on at its ends.
@@ -66,9 +68,14 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 		onremove?: () => void;
 		onescape?: () => void;
 		ontoggle?: () => void;
+		/** A strip that shows and seeks and does nothing else (a clip's page): its blocks are neither chosen, trimmed
+		 *  nor moved, a drag on one scrubs as on an empty part, and no box is drawn. */
+		fixed?: boolean;
+		/** What it is called to a screen reader. */
+		label?: string;
 		class?: string;
 	};
-	let { timeline, at, playing, selection, chosen, clips, stored = {}, thumb, carrying, onscrub, onselect, onchoose, ontrim, onedge, onmove, ondrop, onremove, onescape, ontoggle, class: extra = '' }: Props = $props();
+	let { timeline, at, playing, selection, chosen, clips, stored = {}, thumb, carrying, onscrub, onselect, onchoose, ontrim, onedge, onmove, ondrop, onremove, onescape, ontoggle, fixed = false, label = 'Timeline', class: extra = '' }: Props = $props();
 
 	let root = $state<HTMLDivElement>();
 	let width = $state(0);
@@ -476,6 +483,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 
 	function hitOf(e: PointerEvent): Hit {
 		const el = e.target as Element;
+		if (fixed) return el.closest('[data-ruler]') ? { on: 'ruler' } : { on: 'blank' };
 		const block = el.closest<HTMLElement>('[data-block]');
 		if (block) {
 			const [kind, index] = block.dataset.block!.split(':');
@@ -531,8 +539,8 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 		down = { id: e.pointerId, ...p };
 		const hit = hitOf(e);
 		// With a mouse, Ctrl (⌘ on a Mac, where Ctrl + click is the other button) and a drag draws the box.
-		const g: Gesture = { is: 'wait', hit, touch, shift: e.shiftKey, box: !touch && (e.ctrlKey || e.metaKey) };
-		if (touch) {
+		const g: Gesture = { is: 'wait', hit, touch, shift: e.shiftKey, box: !fixed && !touch && (e.ctrlKey || e.metaKey) };
+		if (touch && !fixed) {
 			// Held still: a bracket trims (fine soon after), a block is lifted, a blank space begins the box.
 			if (hit.on === 'bracket')
 				g.timer = setTimeout(() => {
@@ -741,7 +749,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 	function keydown(e: KeyboardEvent) {
 		byPointer = false;
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
-		const on = (e.target as Element).closest<HTMLElement>('[data-bracket], [data-block]');
+		const on = fixed ? null : (e.target as Element).closest<HTMLElement>('[data-bracket], [data-block]');
 		const [kind, index] = (on?.closest<HTMLElement>('[data-block]')?.dataset.block ?? ':').split(':');
 		const sel = on ? { kind: kind as Sel['kind'], index: Number(index) } : null;
 		const edge = on?.dataset.bracket as Edge | undefined;
@@ -753,8 +761,8 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 				scrubTo(L.step(timeline, at, by * (e.shiftKey ? Math.max(1, Math.round(fps(timeline))) : 1)));
 			}
 		} else if (e.key === ' ') ontoggle?.();
-		else if (e.key === 'Delete' || e.key === 'Backspace') onremove?.();
-		else if (e.key === 'Escape') onescape?.();
+		else if (!fixed && (e.key === 'Delete' || e.key === 'Backspace')) onremove?.();
+		else if (!fixed && e.key === 'Escape') onescape?.();
 		else if (e.key === 'Enter' && sel) onselect(sel, e.shiftKey);
 		else return;
 		e.preventDefault();
@@ -769,8 +777,8 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 	bind:clientHeight={height}
 	class="tracks relative size-full touch-none overflow-hidden rounded-card bg-strip select-none {byPointer ? 'by-pointer' : ''} {extra}"
 	role="group"
-	aria-label="Timeline"
-	data-testid="video.timeline"
+	aria-label={label}
+	data-testid={fixed ? 'video.strip' : 'video.timeline'}
 	tabindex="0"
 	onpointerdown={pointerdown}
 	onpointermove={pointermove}
@@ -801,14 +809,14 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 				{@const lifted = !!moving && (L.same(moving.sel, b.sel) || (boxedIn && L.among(chosen, moving.sel)))}
 				{@const picture = b.show.wave === 'under' ? L.LANE : b.show.wave === 'foot' ? L.LANE_PICTURE : b.height}
 				<div
-					class="absolute outline-offset-2 {lifted ? 'cursor-grabbing' : 'cursor-pointer'}"
+					class="absolute outline-offset-2 {lifted ? 'cursor-grabbing' : fixed ? 'cursor-ew-resize' : 'cursor-pointer'}"
 					style="left: {b.x}px; top: {b.top}px; width: {b.w}px; height: {b.height}px; z-index: {lifted ? 2 : picked ? 1 : 0}; {lifted
 						? `transform: translate(${moving!.dx}px, ${b.sel.kind === 'sound' ? 0 : moving!.dy}px) scale(1.04); filter: drop-shadow(0 4px 8px rgb(0 0 0 / 0.6))`
 						: ''}"
-					role="button"
-					tabindex="0"
+					role={fixed ? 'img' : 'button'}
+					tabindex={fixed ? undefined : 0}
 					aria-label={b.show.spoken}
-					aria-pressed={picked || boxedIn}
+					aria-pressed={fixed ? undefined : picked || boxedIn}
 					data-block="{b.sel.kind}:{b.sel.index}"
 					data-testid="video.{b.sel.kind}.{b.sel.index}"
 				>

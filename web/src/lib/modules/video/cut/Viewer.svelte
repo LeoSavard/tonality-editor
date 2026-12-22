@@ -58,9 +58,11 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 		/** This browser can't show Immich's encode of a clip: the server's own preview is to be asked for. `always`:
 		 *  it showed no picture of it and said nothing, as it will of every such encode. */
 		onown?: (key: string, always: boolean) => void;
+		/** What the picture is called to a screen reader. */
+		label?: string;
 	};
 	// `selection` is taken and not read: the picture doesn't mark what is chosen, the timeline does.
-	let { timeline, at, playing, clips, edits, previews, transforming = null, cropping = false, edge = null, ontime, onended, ontoggle, ontransform, onplayer, films = {}, onlaid, onown }: Props = $props();
+	let { timeline, at, playing, clips, edits, previews, transforming = null, cropping = false, edge = null, ontime, onended, ontoggle, ontransform, onplayer, films = {}, onlaid, onown, label = "The timeline's picture" }: Props = $props();
 
 	// ---------- the frame, as large as its place leaves it
 	let box = $state({ width: 0, height: 0 });
@@ -396,7 +398,7 @@ preview's own frames, which are not graded. With the Transform tool on, the chos
 			class="absolute inset-0 isolate overflow-hidden rounded-card bg-black"
 			role="button"
 			tabindex="0"
-			aria-label="The timeline's picture"
+			aria-label={label}
 			title="Plays or pauses"
 			data-viewer="picture"
 			onclick={() => total > 0 && ontoggle?.()}
