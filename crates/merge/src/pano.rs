@@ -29,9 +29,11 @@
 //!    returns them unchanged in any domain.
 //!
 //! With what the device that took the frames said of them (`Priors`: a phone's motion and lens, read by
-//! `package`), `solve_primed` looks for matches where the device puts the frames over each other, lets a frame
-//! that matches nothing stand where it said, holds the others loosely to it, and levels the horizon by the gravity
-//! it measured (docs/research/multi-frame-and-denoise.md, "A phone's panorama").
+//! `package`), `solve_primed` looks for matches where the device puts the frames over each other, matches two
+//! frames that hold no corner by their places instead (`places`: corners and edges, each match weighed in the
+//! adjustment by how surely it is known each way), lets a frame that matches nothing stand where it said, holds
+//! the others loosely to it, and levels the horizon by the gravity it measured, or faces a view straight down or
+//! up (docs/research/multi-frame-and-denoise.md, "A phone's panorama").
 //!
 //! Coordinates: camera space has x right, y down, z forward along the optical axis, in the sensor's own
 //! orientation; a frame's rotation `R` takes world directions to its camera's. Sensor positions are measured
@@ -40,6 +42,7 @@
 use crate::align::{self, Grey, H};
 use crate::blend::{self, Bands, Plane};
 use crate::linalg::{self, M3, V3};
+use crate::places;
 use rayon::prelude::*;
 
 /// Curves are sampled evenly over `0 ..= R_MAX` half-diagonals (as `tonality_color::lens` samples them).
@@ -261,6 +264,19 @@ pub struct Link {
     pub a: Vec<[f64; 2]>,
     pub b: Vec<[f64; 2]>,
     pub inliers: usize,
+    /// How surely each match is known, for a pair matched by its places (`places`: corners and edges, where the
+    /// frames have no corners `align` can hold); empty for a pair matched by `align`'s corners, each worth a pixel
+    /// every way.
+    pub known: Vec<Known>,
+}
+
+/// How surely a match is known in the second frame: two directions of its picture, each of length one and as its
+/// camera sees them (x right, y down, z out of the lens), and what a pixel's distance along each counts for, 1 at
+/// most. An edge says where it is across itself and nothing of where along: one of its two counts for nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct Known {
+    pub ways: [V3; 2],
+    pub weight: [f64; 2],
 }
 
 /// The solved panorama.
@@ -561,12 +577,21 @@ pub fn link(inputs: &[Input], optics: &Optics) -> (Vec<Link>, Vec<f64>) {
 }
 
 /// `link`, with the device's word where it spoke: two frames it puts apart are not compared; two it puts over each
-/// other are matched near where it says (`guided`), and blind if that finds nothing.
+/// other are matched near where it says (`guided`), blind if that finds nothing, and by their places if that finds
+/// nothing either (`places`: a room's edges, where the proxies hold no corner).
 fn link_guided(inputs: &[Input], optics: &Optics, guide: Option<&Guide>) -> (Vec<Link>, Vec<f64>) {
     let feats: Vec<Vec<align::Feature>> = inputs
         .par_iter()
         .map(|f| align::features(&f.proxy, 2000))
         .collect();
+    // Each frame's smaller pictures and its places, for the pairs that have no corners to hold.
+    let placed: Vec<(places::Levels, Vec<[f64; 2]>)> = match guide {
+        Some(_) => inputs
+            .par_iter()
+            .map(|f| (places::Levels::new(&f.proxy), places::corners(&f.proxy, 24)))
+            .collect(),
+        None => vec![],
+    };
     let pairs: Vec<(usize, usize)> = (0..inputs.len())
         .flat_map(|i| (i + 1..inputs.len()).map(move |j| (i, j)))
         .collect();
@@ -604,9 +629,46 @@ fn link_guided(inputs: &[Input], optics: &Optics, guide: Option<&Guide>) -> (Vec
                     if !shared {
                         return None;
                     }
-                    guided(&feats[i], &feats[j], &predict, window, scale)
+                    let corners = guided(&feats[i], &feats[j], &predict, window, scale)
                         .filter(|(a, _)| trusted(a.inliers, a.matches))
-                        .or_else(blind)?
+                        .or_else(blind);
+                    match corners {
+                        Some(found) => found,
+                        None => {
+                            // No corners to hold: the frames' places, each as surely as it is known.
+                            let ((la, at), (lb, _)) = (&placed[i], &placed[j]);
+                            let found = places::pair(la, lb, at, &predict, window);
+                            let kept = places::agreeing(&found, pa.w, pa.h);
+                            if kept.len() < 12
+                                || (kept.len() as f64) < 6.0 + 0.2 * found.len() as f64
+                            {
+                                return None;
+                            }
+                            let ray = |q: [f64; 2]| g.lens.ray(sj.to_unit(q));
+                            let mut link = Link {
+                                i,
+                                j,
+                                a: vec![],
+                                b: vec![],
+                                inliers: kept.len(),
+                                known: vec![],
+                            };
+                            for p in &kept {
+                                let here = ray(p.b);
+                                let way = |d: [f64; 2]| {
+                                    let to = ray([p.b[0] + d[0], p.b[1] + d[1]]);
+                                    linalg::normalize(std::array::from_fn(|k| to[k] - here[k]))
+                                };
+                                link.a.push(si.to_unit(p.a));
+                                link.b.push(sj.to_unit(p.b));
+                                link.known.push(Known {
+                                    ways: [way(p.axis), way(p.across())],
+                                    weight: p.weight(),
+                                });
+                            }
+                            return Some((link, None));
+                        }
+                    }
                 }
                 None => blind()?,
             };
@@ -616,6 +678,7 @@ fn link_guided(inputs: &[Input], optics: &Optics, guide: Option<&Guide>) -> (Vec
                 a: vec![],
                 b: vec![],
                 inliers: a.inliers,
+                known: vec![],
             };
             for &(x, y) in &m {
                 let (p, q) = (&feats[i][x], &feats[j][y]);
@@ -666,8 +729,16 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
 
 /// The frames that join the reference through trusted links, and a first rotation for each: a maximum
 /// spanning tree by inlier count, grown from the reference, each new frame placed by Horn's absolute
-/// orientation on the rays it shares with the frame it joins through.
-fn spanning(n: usize, reference: usize, links: &[Link], lens: &Lens) -> Vec<Option<M3>> {
+/// orientation on the rays it shares with the frame it joins through. A frame that joins through its places
+/// starts instead the device's turn (`said`, its rotations) from that frame: an edge's match says nothing of where
+/// it is along the edge, which Horn's method would take for a place.
+fn spanning(
+    n: usize,
+    reference: usize,
+    links: &[Link],
+    lens: &Lens,
+    said: Option<&[Option<M3>]>,
+) -> Vec<Option<M3>> {
     let mut rot: Vec<Option<M3>> = vec![None; n];
     rot[reference] = Some(linalg::I3);
     loop {
@@ -681,6 +752,12 @@ fn spanning(n: usize, reference: usize, links: &[Link], lens: &Lens) -> Vec<Opti
         } else {
             (l.j, l.i, &l.b, &l.a)
         };
+        let device = said.and_then(|s| Some((s[known]?, s[new]?)));
+        if let (false, Some((sk, sn))) = (l.known.is_empty(), device) {
+            let turn = linalg::mul(&sn, &linalg::transpose(&sk));
+            rot[new] = Some(linalg::mul(&turn, &rot[known].unwrap()));
+            continue;
+        }
         let rk = linalg::transpose(&rot[known].unwrap());
         let w: Vec<V3> = pk.iter().map(|&u| linalg::mulv(&rk, lens.ray(u))).collect();
         let v: Vec<V3> = pn.iter().map(|&u| lens.ray(u)).collect();
@@ -720,7 +797,8 @@ impl Params<'_> {
 }
 
 /// Matched rays' differences in world space, scaled by the focal length into (proxy) pixels: three values a
-/// match.
+/// match. A match known more surely one way than the other (`Known`) gives its difference along each of its two
+/// ways instead, as seen from the second frame and weighed by how surely it is known that way, and a zero.
 fn residuals(links: &[Link], rot: &[Option<M3>], lens: &Lens, px: f64) -> Vec<f64> {
     links
         .par_iter()
@@ -730,13 +808,26 @@ fn residuals(links: &[Link], rot: &[Option<M3>], lens: &Lens, px: f64) -> Vec<f6
                 linalg::transpose(&rot[l.j].unwrap()),
             );
             let s = lens.focal * px;
-            l.a.iter().zip(&l.b).flat_map(move |(&a, &b)| {
-                let (p, q) = (
-                    linalg::mulv(&ri, lens.ray(a)),
-                    linalg::mulv(&rj, lens.ray(b)),
-                );
-                [(p[0] - q[0]) * s, (p[1] - q[1]) * s, (p[2] - q[2]) * s]
-            })
+            let turn = linalg::mul(&rot[l.j].unwrap(), &ri);
+            l.a.iter()
+                .zip(&l.b)
+                .enumerate()
+                .flat_map(move |(k, (&a, &b))| {
+                    if let Some(known) = l.known.get(k) {
+                        let (p, q) = (linalg::mulv(&turn, lens.ray(a)), lens.ray(b));
+                        let d: V3 = std::array::from_fn(|c| (p[c] - q[c]) * s);
+                        return [
+                            known.weight[0] * linalg::dot(d, known.ways[0]),
+                            known.weight[1] * linalg::dot(d, known.ways[1]),
+                            0.0,
+                        ];
+                    }
+                    let (p, q) = (
+                        linalg::mulv(&ri, lens.ray(a)),
+                        linalg::mulv(&rj, lens.ray(b)),
+                    );
+                    [(p[0] - q[0]) * s, (p[1] - q[1]) * s, (p[2] - q[2]) * s]
+                })
         })
         .collect()
 }
@@ -859,6 +950,9 @@ fn adjust(
 /// Level the horizon: world rotated so that y is down — the normal of the plane the cameras' horizontal axes
 /// lie in, signed by the cameras' own up — and z is the cameras' mean direction across it. `gravity` is down as
 /// the device that took the frames measured it, when it did: then nothing is guessed from how they were held.
+///
+/// A view the device says is steeply down or up (a table from above, a ceiling) has no horizon in it, and laid
+/// out about the vertical it is a ring around the pole, a full turn wide. It is faced instead (`faced`).
 fn level(inputs: &[Input], rot: &[Option<M3>], reference: usize, gravity: Option<V3>) -> M3 {
     let mut s = vec![vec![0.0; 3]; 3];
     let (mut up_sum, mut fwd) = ([0.0; 3], [0.0; 3]);
@@ -881,6 +975,9 @@ fn level(inputs: &[Input], rot: &[Option<M3>], reference: usize, gravity: Option
             fwd[k] += z[k];
         }
         count += 1;
+    }
+    if let Some(world) = gravity.and_then(|down| faced(rot, down, fwd, up_sum, count)) {
+        return world;
     }
     let (vals, vecs) = linalg::symmetric_eigen(s);
     let mut order = [0, 1, 2];
@@ -917,6 +1014,50 @@ fn level(inputs: &[Input], rot: &[Option<M3>], reference: usize, gravity: Option
     let z = linalg::normalize(z);
     let x = linalg::cross(down, z);
     [x, down, z]
+}
+
+/// The world for a view steeply down or up: z the frames' mean direction, y down in the pictures as they are
+/// shown, along the frames' own rows or columns. None when the view is not steep (its middle within 60° of
+/// level by `down`, the device's gravity), when it is wide (a frame looks more than 55° from the middle: a
+/// sphere's worth of frames keeps its poles), or when the frames were held every which way about it.
+///
+/// Which way is up in such a picture is the device's guess (pointed at the floor it cannot tell, and its flag
+/// may flip between frames): the frames' sensors say where the rows are, their flags only which of the four
+/// ways round.
+fn faced(rot: &[Option<M3>], down: V3, fwd: V3, up_sum: V3, count: usize) -> Option<M3> {
+    if linalg::norm(fwd) < 0.5 * count as f64 {
+        return None;
+    }
+    let z = linalg::normalize(fwd);
+    if linalg::dot(z, down).abs() < 60f64.to_radians().sin() {
+        return None;
+    }
+    let across = |v: V3| -> V3 {
+        let along = linalg::dot(v, z);
+        std::array::from_fn(|k| v[k] - along * z[k])
+    };
+    let mut rows = [0.0; 3];
+    for r in rot.iter().flatten() {
+        let rt = linalg::transpose(r);
+        if linalg::dot(linalg::mulv(&rt, [0.0, 0.0, 1.0]), z) < 55f64.to_radians().cos() {
+            return None;
+        }
+        let x = linalg::mulv(&rt, [1.0, 0.0, 0.0]);
+        rows = std::array::from_fn(|k| rows[k] + x[k]);
+    }
+    let rows = across(rows);
+    if linalg::norm(rows) < 0.5 * count as f64 {
+        return None;
+    }
+    let e = linalg::normalize(rows);
+    let f = linalg::cross(z, e);
+    // Down in the picture: opposite the frames' own up, or the first of the four when they cancel.
+    let want = across(up_sum).map(|v| -v);
+    let y = [e, f, e.map(|v| -v), f.map(|v| -v)]
+        .into_iter()
+        .max_by(|a, b| linalg::dot(*a, want).total_cmp(&linalg::dot(*b, want)))
+        .unwrap();
+    Some([linalg::cross(y, z), y, z])
 }
 
 /// Sample a log-luminance proxy bilinearly at pixel position `p`.
@@ -1124,7 +1265,13 @@ pub fn solve_primed(
         k1: 0.0,
         vignette: [0.0; 3],
     };
-    let mut start = spanning(inputs.len(), reference, &links, &lens);
+    let mut start = spanning(
+        inputs.len(),
+        reference,
+        &links,
+        &lens,
+        priors.map(|p| &p.rotations[..]),
+    );
     // What joins nothing stands where the device said.
     let mut placed = vec![];
     if let Some(h) = &held {
@@ -1152,6 +1299,8 @@ pub fn solve_primed(
         l.a.retain(|_| *k.next().unwrap());
         let mut k = keep.iter();
         l.b.retain(|_| *k.next().unwrap());
+        let mut k = keep.iter();
+        l.known.retain(|_| *k.next().unwrap());
     }
     kept.retain(|l| l.a.len() >= 8);
     let (rot, lens) = adjust(&kept, &rot, reference, &lens, px, 1.0, held.as_ref());
@@ -2211,6 +2360,188 @@ mod tests {
             sol.rms,
             worst(&sol)
         );
+    }
+
+    /// A scene of soft things: light and shade that change over a few degrees, an edge here and there, and no
+    /// corner anywhere, as a room's walls and shelves on a blurred proxy.
+    fn soft(d: V3) -> f32 {
+        let lon = d[0].atan2(d[2]).to_degrees();
+        let lat = d[1].atan2(d[0].hypot(d[2])).to_degrees();
+        let mut sum = 0.0;
+        for (octave, size) in [11.0, 4.5, 1.8].into_iter().enumerate() {
+            let (u, v) = (lon / size, lat / size);
+            let (i, j) = (u.floor(), v.floor());
+            let (fu, fv) = (u - i, v - j);
+            let (su, sv) = (fu * fu * (3.0 - 2.0 * fu), fv * fv * (3.0 - 2.0 * fv));
+            let c = |di: i64, dj: i64| {
+                let h = hash(
+                    ((i as i64 + di) as u64).wrapping_mul(1_000_003)
+                        ^ ((j as i64 + dj) as u64).wrapping_mul(7_919)
+                        ^ ((octave as u64 + 1) << 44),
+                );
+                (h % 10_000) as f64 / 10_000.0
+            };
+            sum += (c(0, 0) * (1.0 - su) + c(1, 0) * su) * (1.0 - sv)
+                + (c(0, 1) * (1.0 - su) + c(1, 1) * su) * sv;
+        }
+        // The edge of something, soft: a degree wide, slanting across the scene.
+        let edge = 1.0 / (1.0 + (-(lat - 0.3 * lon - 1.0) / 0.25).exp());
+        (0.04 + 0.15 * sum + 0.15 * edge) as f32
+    }
+
+    /// Frames of soft things hold no corner: alone they join nothing, and with the device's word and corners
+    /// only they stood where it said, half a degree and more from where they were. Their places join them: light
+    /// and shade known both ways, the edge across itself, each weighed so.
+    #[test]
+    fn frames_with_no_corners_are_joined_by_their_places() {
+        let t = truth();
+        let (w, h) = (720, 480);
+        let inputs: Vec<Input> = (0..t.rot.len())
+            .map(|i| Input {
+                w,
+                h,
+                proxy: Grey::log_luminance(w, h, render_of(&t, i, w, h, soft).into_iter()),
+                up: [0.0, -1.0],
+                light: t.exposure[i],
+                ceiling: 0.6,
+            })
+            .collect();
+        assert!(solve(&inputs, &t.lens.optics, None).is_err());
+
+        let mut priors = Priors::new(said(&t, 0.0));
+        let off = [
+            [0.5, 0.0, 0.0],
+            [0.0, 0.0, -0.5],
+            [-0.4, 0.0, 0.3],
+            [0.3, 0.5, 0.4],
+        ];
+        for (p, w) in priors.rotations.iter_mut().zip(off) {
+            *p = Some(linalg::mul(
+                &linalg::rodrigues(w.map(f64::to_radians)),
+                &p.unwrap(),
+            ));
+        }
+        priors.focal = Some((t.lens.focal, 0.02));
+        let truth: Vec<Option<M3>> = t.rot.iter().map(|r| Some(*r)).collect();
+        let worst = |v: &[Option<M3>]| {
+            [(0, 1), (1, 2), (2, 3)]
+                .iter()
+                .map(|&(i, j)| degrees_apart(&turn(v, i, j), &turn(&truth, i, j)))
+                .fold(0.0, f64::max)
+        };
+        let sol = solve_primed(&inputs, &t.lens.optics, None, Some(&priors)).expect("solved");
+        let edges: usize = sol
+            .links
+            .iter()
+            .map(|l| l.known.iter().filter(|k| k.weight[1] == 0.0).count())
+            .sum();
+        eprintln!(
+            "the device: {:.3}° off at worst; joined by places: {:.4}°, focal {:.5}, rms {:.3}, {:?} matches, {edges} of them edges",
+            worst(&priors.rotations),
+            worst(&sol.rotations),
+            sol.lens.focal,
+            sol.rms,
+            sol.links
+                .iter()
+                .map(|l| (l.i, l.j, l.a.len()))
+                .collect::<Vec<_>>()
+        );
+        assert!(sol.placed.is_empty() && sol.links.len() >= 3);
+        assert!(sol.links.iter().all(|l| l.known.len() == l.a.len()));
+        assert!(edges > 0);
+        assert!(worst(&priors.rotations) > 0.5);
+        // What is left is the focal length's, which a row of frames leaves nearly open: a third of a part in a
+        // hundred shorter, each turn that much longer.
+        assert!(
+            (sol.lens.focal / t.lens.focal - 1.0).abs() < 0.005,
+            "focal {}",
+            sol.lens.focal
+        );
+        assert!(
+            sol.rms < 0.5 && worst(&sol.rotations) < 0.12,
+            "rms {}, {}°",
+            sol.rms,
+            worst(&sol.rotations)
+        );
+    }
+
+    /// A table from above: two frames straight down with nothing in them to match, a sixth of a radian apart
+    /// along their rows, at any heading and with the middle leaning a hair any way. The device's gravity says
+    /// they look down: the picture faces them, the frames' rows its own, and is no larger than what they saw.
+    /// Laid out about the vertical it was a ring around the pole, a full turn wide.
+    #[test]
+    fn a_view_from_straight_above_is_faced() {
+        let mut t = truth();
+        let (w, h) = (96, 64);
+        let blank = || Input {
+            w,
+            h,
+            proxy: Grey::log_luminance(w, h, std::iter::repeat_n(0.2, w * h)),
+            up: [0.0, -1.0],
+            light: 1.0,
+            ceiling: 0.6,
+        };
+        for heading in [0.3f64, 1.9, 4.0] {
+            for lean in [0.0f64, 1.3, 2.8, 4.6] {
+                // World → camera for a camera looking down (+y), its rows at `heading`.
+                let (c, s) = (heading.cos(), heading.sin());
+                let down: M3 = [[c, 0.0, s], [s, 0.0, -c], [0.0, 1.0, 0.0]];
+                t.rot = [-0.08, 0.08]
+                    .iter()
+                    .map(|along| {
+                        let tilt = [0.004 * lean.cos(), 0.004 * lean.sin() + along, 0.0];
+                        linalg::mul(&linalg::rodrigues(tilt), &down)
+                    })
+                    .collect();
+                let inputs = vec![blank(), blank()];
+                let mut priors = Priors::new(said(&t, 0.0));
+                priors.focal = Some((t.lens.focal, 0.02));
+                let sol =
+                    solve_primed(&inputs, &t.lens.optics, None, Some(&priors)).expect("solved");
+                let lay = layout(&sol, &[(w, h); 2], None, 1.0, 50_000_000, false).unwrap();
+                assert_eq!(lay.projection, Projection::Rectilinear, "{heading} {lean}");
+                assert!(!lay.wrap);
+                // 15 px longer than a frame (0.16 rad at a focal length of 92 px), to the bands' step.
+                assert!(
+                    lay.w <= 128 && lay.h <= 80,
+                    "{} × {} for two frames of 96 × 64 ({heading}, {lean})",
+                    lay.w,
+                    lay.h
+                );
+                // The frames' rows are the picture's, the right way up.
+                for r in sol.rotations.iter().flatten() {
+                    assert!(r[0][0] > 0.99 && r[1][1] > 0.99, "{r:?}");
+                }
+            }
+        }
+        // Shown turned a quarter (the flag of a phone held upright), the picture stands that way.
+        let down: M3 = [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]];
+        t.rot = vec![
+            linalg::mul(&linalg::rodrigues([0.0, -0.08, 0.0]), &down),
+            linalg::mul(&linalg::rodrigues([0.0, 0.08, 0.0]), &down),
+        ];
+        let mut inputs = vec![blank(), blank()];
+        for i in &mut inputs {
+            i.up = [1.0, 0.0];
+        }
+        let mut priors = Priors::new(said(&t, 0.0));
+        priors.focal = Some((t.lens.focal, 0.02));
+        let sol = solve_primed(&inputs, &t.lens.optics, None, Some(&priors)).expect("solved");
+        let lay = layout(&sol, &[(w, h); 2], None, 1.0, 50_000_000, false).unwrap();
+        assert_eq!(lay.projection, Projection::Rectilinear);
+        assert!(lay.h > lay.w, "{} × {}", lay.w, lay.h);
+        // Level frames are levelled as before: nothing is faced.
+        t.rot = vec![rot(-12.0, -3.0, 6.0), rot(12.0, 2.0, 6.0)];
+        let mut priors = Priors::new(said(&t, 0.0));
+        priors.focal = Some((t.lens.focal, 0.02));
+        let sol =
+            solve_primed(&[blank(), blank()], &t.lens.optics, None, Some(&priors)).expect("solved");
+        for (r, truth) in sol.rotations.iter().flatten().zip(&t.rot) {
+            // The world's down is the truth's (+y), seen from each frame.
+            let seen = linalg::mulv(r, [0.0, 1.0, 0.0]);
+            let real = linalg::mulv(truth, [0.0, 1.0, 0.0]);
+            assert!(linalg::dot(seen, real) > 0.9999, "{seen:?} {real:?}");
+        }
     }
 
     /// Frames with nothing in them to match: no panorama without the device, the device's own with it.

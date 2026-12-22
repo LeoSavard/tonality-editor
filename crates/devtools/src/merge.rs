@@ -545,13 +545,24 @@ fn stitch(
         sol.rms.max(0.0)
     );
     for l in &sol.links {
-        println!(
-            "  {} ↔ {}: {} inliers, {} refined",
-            files[l.i],
-            files[l.j],
-            l.inliers,
-            l.a.len()
-        );
+        if l.known.is_empty() {
+            println!(
+                "  {} ↔ {}: {} inliers, {} refined",
+                files[l.i],
+                files[l.j],
+                l.inliers,
+                l.a.len()
+            );
+        } else {
+            println!(
+                "  {} ↔ {}: no corners; {} places agreed, {} kept, {} of them edges",
+                files[l.i],
+                files[l.j],
+                l.inliers,
+                l.a.len(),
+                l.known.iter().filter(|k| k.weight[1] == 0.0).count()
+            );
+        }
     }
     // How far each frame ended from where the device said, against the reference.
     let off = |i: usize| -> Option<f64> {

@@ -37,6 +37,11 @@ phone's panorama".
   for where the phone puts the frames over each other; a frame that matches nothing stands where the phone said;
   the others held loosely to it; the horizon level by its gravity); `linalg::rotation_vector`. `pano::solve` is
   `solve_primed` with nothing said, and solves as before.
+- **Added after the owner's real packages went through it (the same day):** `places` (two frames that hold no
+  corner are matched by their places, corners and edges, each match weighed in the adjustment by how surely it is
+  known each way: `pano::Known`; the phone's own matcher, written again for the proxies) and `pano::faced` (a view
+  straight down or up is laid out facing it, not as a ring around the pole). Only where the device spoke: `pano`
+  and `hdri` on a camera's frames match as before.
 - **Built, in `tonality-dev`:** `pano-package <out.dng> <folder> [--bursts] [--no-motion]` and the options `pano`
   has. `pano` and it share their second half (`stitch`).
 - **Changed for every stitch:** a frame's size is now the demosaic's, not the file's: a Bayer mosaic that does not
@@ -49,14 +54,31 @@ phone's panorama".
   package written by the phone's engine, three ways (as packaged, `--bursts`, `--no-motion`) on the software
   renderer and once on the NVIDIA card, and `pano` on the same five frames (a BGGR mosaic, which it refused
   before). The server's burst merge and the phone's differ by 1 level of 65,520 at most on those frames.
-- **Not checked:** a panorama from a real phone (none exists yet: the phone's side has been compiled on Linux only);
+- **Checked after the additions:** the crate's 35 tests, `cargo fmt`, Clippy with warnings denied (core and full)
+  and `npm test` (183) in the dev container; `pano-package` again on the phone's engine's package, three ways,
+  with the same pairs and numbers as before; and on six real packages from a phone (version 1, from the app's
+  panorama code before this one; read where they are, nothing of them in the repository), before and after:
+  the table in research/multi-frame-and-denoise.md, "On real packages". In short: three captures straight down
+  are one frame's size where they were a sphere's full turn; a 17-frame capture that joined 3 pairs and came out
+  broken joins 15 and comes out whole, with steps of a few tens of pixels left where something nearer than the rest crosses
+  a seam and a thing that moved shown twice; the 10- and 44-frame captures, which were fine, join more pairs and
+  their corners' matches meet as before. `npm test` was failing on this branch before this: `contract/phone/panorama-motion.csv`
+  has no line saying who wrote it and is the phone's to write; it is exempt now, with `SOURCE` beside it.
+- **Not checked:** a package with bursts and a motion file from a real phone (the phone's new capture has not run
+  on one; the real packages are the earlier code's); the workspace's other tests after the additions (only the
+  merge crate changed, and `tonality-dev`'s printing);
   `pano` on the D3 panorama again after the two changes above (the fixture is not on this machine); `cargo deny`
   (no new crate: `serde` and `serde_json` were in the tree); the generated TypeScript's drift check (no type it
   exports was touched).
+- **Known, not fixed:** with the places in, the solved focal length moved from 1.1 % and 0.2 % under the phone's
+  to 2.6 % and 2.8 % under on the two captures that were fine, and nothing here says which is right; no seams
+  around what moved, no per-frame warp, no place for where the camera stood (the phone's merge has all three);
+  `tonality-dev linear-dng` stopped on the 44-frame result (17,912 px wide) where the 12,632 px one developed:
+  not looked into (the merge's own `--png` wrote it).
 - **Waiting on the owner:** where a package goes when it is pushed. Today `push::classify` files a panorama folder's
   DNGs as loose photos and does not send `panorama.json` or `motion.csv` (PEER.md, S-36). Keeping the folder whole
   (as a take's folder is) needs a place for it and a decision on whether the server merges it by itself.
-- **For the phone:** PEER.md, S-36.
+- **For the phone:** PEER.md, S-36 and S-37.
 
 ## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`
 

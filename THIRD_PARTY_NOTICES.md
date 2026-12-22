@@ -282,6 +282,8 @@ without specific prior written permission. Provided "as is", without warranty of
 ## Panorama, HDR and focus-stack methods — from the papers
 Brown and Lowe (IJCV 2007), Shum and Szeliski (IJCV 2000), Horn (JOSA A 1987), Lucas and Kanade (IJCAI 1981),
 Burt and Adelson (ACM ToG 1983), Goldman and Chen (ICCV 2005), Ward's RGBE (Graphics Gems II, 1991), ISO 12232.
+Places matched where frames hold no corner (`tonality_merge::places`): Shi and Tomasi, "Good features to track"
+(CVPR 1994), and Lucas and Kanade's structure tensor for how surely a patch says where it is.
 A burst merged on the mosaic (`tonality_merge::burst`): Hasinoff, Sharlet, Geiss, Adams, Barron, Kainz, Chen and
 Levoy, "Burst photography for high dynamic range and low-light imaging on mobile cameras" (SIGGRAPH Asia 2016);
 Monod, Delon and Veit, "An analysis and implementation of the HDR+ burst denoising method" (IPOL 2021); Wronski,
