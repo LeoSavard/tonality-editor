@@ -230,18 +230,16 @@ scroll beneath it, so no open tool pushes them out of reach. -->
 	<!-- The histogram and how the photo is viewed: fixed, the tools scroll below. -->
 	<div class="shrink-0 border-b border-line px-4 pb-2">
 		<!-- Without WebGPU the server counts the histogram and paints the overlays into its preview
-		     (`tonality_worker::overlays`); the measuring tools still need the picture here. -->
+		     (`tonality_worker::overlays`), and reads the probe (`POST …/sample`). -->
 		<div class="transition-opacity {ed.painting ? 'opacity-30' : ''}" title={ed.painting ? 'Paused while painting' : undefined}>
 			<Histogram data={ed.histogram} clipHigh={ed.clipHigh} clipLow={ed.clipLow} ontoggle={(w) => { if (w === 'high') ed.clipHigh = !ed.clipHigh; else ed.clipLow = !ed.clipLow; ed.schedule(); }} />
 		</div>
-		{#if !ed.fallback}
-			<details class="mt-1">
-				<summary class="flex min-h-6 cursor-pointer items-center text-xs text-fg-2">Measure</summary>
-				<div class="mt-1">
-					<Readout readings={ed.readings} probing={ed.probing} onprobe={(on) => (ed.probing = on)} probed={!!ed.probePoint} onclear={ed.clearProbe} title="{ed.meta?.fileName ?? 'photo'} · {SPACE_LABELS[ed.displaySpace]}" />
-				</div>
-			</details>
-		{/if}
+		<details class="mt-1" ontoggle={(e) => (ed.measureOpen = e.currentTarget.open)}>
+			<summary class="flex min-h-6 cursor-pointer items-center text-xs text-fg-2">Measure</summary>
+			<div class="mt-1">
+				<Readout readings={ed.readings} probing={ed.probing} onprobe={(on) => (ed.probing = on)} probed={!!ed.probePoint} onclear={ed.clearProbe} title="{ed.meta?.fileName ?? 'photo'} · {SPACE_LABELS[ed.displaySpace]}" />
+			</div>
+		</details>
 		<div class="mt-1 flex flex-wrap items-center justify-between gap-2">
 			<div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Viewing aids">
 				<Chip pressed={ed.peaking} onclick={() => { ed.peaking = !ed.peaking; ed.schedule(); }}>Focus peaking</Chip>

@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: Apache-2.0
+// Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+// The editor's tools that read the photo, with WebGPU and without, giving the same answers: each is used at the same
+// place of the photo in Chromium with WebGPU, then in a browser without it (Firefox where Playwright has it, else
+// Chromium with WebGPU off), from the original each time, and what each saved is compared. Without WebGPU the server
+// reads the photo for the editor (`POST …/sample`, `…/spot-source`), from the proxy WebGPU would have on this screen.
+//
+//   node scripts/fallback-tools-smoke.mjs <base-url> <photo path on the server> [tool]
+//
+// With a tool's name (or the start of it), only that one.
+// Run from web/ inside the dev container with --network host, against `./dev/serve` with the GPU. The photo's edit is
+// reset to the original between runs.
+import { chromium, firefox } from 'playwright';
+
+const [base, photo, only] = process.argv.slice(2);
+if (!base || !photo) throw new Error('usage: fallback-tools-smoke.mjs <base-url> <photo path>');
+
+const GPU = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'];
+const withGpu = await chromium.launch({ headless: true, args: ['--no-sandbox', ...GPU] });
+/** Firefox if it starts here (the dev image ships only Chromium), else Chromium with no WebGPU. */
+async function launchFallback() {
+	try {
+		return { browser: await firefox.launch({ headless: true }), name: 'Firefox' };
+	} catch {
+		return { browser: await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-features=WebGPU'] }), name: 'Chromium with WebGPU off' };
+	}
+}
+const fallback = await launchFallback();
+console.log(`without WebGPU: ${fallback.name}`);
+
+const steps = [];
+const check = (ok, what) => {
+	if (!ok) throw new Error(`failed: ${what}`);
+	steps.push(what);
+	console.log(`ok  ${what}`);
+};
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+let key = '';
+const edit = async (page) => (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
+
+/** The editor on the original, in `browser`, its picture shown; `gpu` says which editor it must be. */
+async function open(browser, gpu) {
+	const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 });
+	const errors = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });
+	key = page.url().split('/edit/')[1].split('?')[0];
+	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
+	await page.reload({ waitUntil: 'load' });
+	await page.waitForFunction(() => document.documentElement.dataset.picture === 'shown', null, { timeout: 120000 });
+	await page.waitForTimeout(1500);
+	const fell = (await page.getByText('No WebGPU here').count()) > 0;
+	if (gpu === fell) throw new Error(gpu ? 'no WebGPU adapter here: run on the GPU host' : 'expected the editor without WebGPU');
+	return { page, errors };
+}
+
+/** Open a section of the side panel by its header, and the groups around it. */
+async function section(page, label) {
+	const summary = page.locator('summary').filter({ hasText: label }).last();
+	await summary.evaluate((s) => {
+		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
+	});
+	await summary.scrollIntoViewIfNeeded();
+}
+
+/** Where the photo sits at fit: the same in both editors, which lay it out alike (`placeOnCanvas`). */
+let rect = null;
+const at = (page, u, v) => page.mouse.click(rect.x + u * rect.w, rect.y + v * rect.h);
+
+/** Save now, and the edit once the server has it. */
+async function saved(page) {
+	await page.keyboard.press('Control+s');
+	await page.waitForTimeout(1500);
+	return edit(page);
+}
+
+/** Each tool, run in a page; what it returns is compared between the two editors. */
+const tools = {
+	async 'white balance eyedropper'(page) {
+		await section(page, /^White balance$/);
+		await page.getByRole('button', { name: 'Pick a neutral' }).first().click();
+		await at(page, 0.3, 0.62);
+		await page.waitForFunction(() => !document.querySelector('[aria-label="Pick a neutral"][aria-pressed=true]'), null, { timeout: 30000 });
+		return (await saved(page)).whiteBalance;
+	},
+	async 'Measure'(page) {
+		const summary = page.locator('summary', { hasText: 'Measure' }).first();
+		await summary.click();
+		await page.getByRole('button', { name: 'Probe' }).click();
+		await at(page, 0.55, 0.45);
+		const row = async (name) => (await page.locator(`tr:has(th:text-is("${name}")) td`).allInnerTexts()).map((t) => t.trim());
+		await page.waitForFunction(() => /^\d+ \d+ \d+$/.test(document.querySelector('tr:has(th) td')?.closest('table')?.querySelector('tr:nth-child(3) td')?.textContent?.trim() ?? ''), null, { timeout: 30000 }).catch(() => {});
+		await page.waitForTimeout(2500);
+		return { code: (await row('probe, 0…255'))[0], linear: Number((await row('probe, linear'))[0]), highest: Number((await row('highest channel'))[0]), white: (await row('at white'))[0], black: (await row('at black'))[0] };
+	},
+	async 'film negative and its base'(page) {
+		await section(page, /^(Black and white|Black & white and film)$/);
+		await page.getByRole('button', { name: 'Film negative' }).click();
+		await page.getByRole('button', { name: 'Pick the film base' }).waitFor({ timeout: 30000 });
+		const first = await saved(page);
+		await page.getByRole('button', { name: 'Pick the film base' }).click();
+		await at(page, 0.08, 0.08);
+		await page.waitForTimeout(1500);
+		const picked = await saved(page);
+		return { started: { negative: first.negative, whiteBalance: first.whiteBalance }, base: picked.negative?.base };
+	},
+	async 'tap to focus'(page) {
+		await section(page, /^Depth$/);
+		const ask = page.getByRole('button', { name: 'ML-assisted depth' });
+		if (await ask.count()) await ask.click();
+		const label = page.locator('#blur-amount-label');
+		await label.waitFor({ timeout: 180000 });
+		await label.locator('xpath=following-sibling::button').click();
+		const input = label.locator('xpath=following-sibling::input');
+		await input.fill('40');
+		await input.press('Enter');
+		await page.getByRole('button', { name: 'Tap to focus' }).click();
+		await at(page, 0.5, 0.4);
+		await page.waitForTimeout(1500);
+		return (await saved(page)).lensBlur;
+	}
+};
+
+/** Measure's numbers agree when the code values are the same and the linear ones within the GPUs' rounding. */
+const agree = {
+	Measure: (a, b) => a.code === b.code && Math.abs(a.linear - b.linear) <= 2e-4 && Math.abs(a.highest - b.highest) <= 2e-4 && Math.abs(parseFloat(a.white) - parseFloat(b.white)) <= 0.2 && Math.abs(parseFloat(a.black) - parseFloat(b.black)) <= 0.2
+};
+
+try {
+	{
+		// The photo's place on screen, read where the server's picture lies.
+		const { page } = await open(fallback.browser, false);
+		rect = await page.locator('img[src^="blob:"]:not([data-tile])').first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+		await page.close();
+	}
+	const caps = await (await (await withGpu.newPage()).request.get(`${base}/api/capabilities`)).json();
+	for (const [name, run] of Object.entries(tools)) {
+		if (only && !name.startsWith(only)) continue;
+		if ((name.startsWith('film') && !caps.modules?.includes('film')) || (name === 'tap to focus' && !(caps.modules?.includes('depth') && caps.maskNames?.includes('depth')))) {
+			console.log(`--  ${name}: no film module here`);
+			continue;
+		}
+		const results = [];
+		for (const [browser, gpu] of [[withGpu, true], [fallback.browser, false]]) {
+			const { page, errors } = await open(browser, gpu);
+			results.push(await run(page));
+			check(errors.length === 0, `${name} ${gpu ? 'with' : 'without'} WebGPU: no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+			await page.close();
+		}
+		const [a, b] = results;
+		check(a !== undefined && a !== null && (name !== 'white balance eyedropper' || a.mode === 'custom') && (agree[name] ?? same)(a, b), `${name}: the same with WebGPU and without (${JSON.stringify(a)} | ${JSON.stringify(b)})`);
+	}
+	console.log(`${steps.length} checks passed`);
+} finally {
+	await withGpu.close();
+	await fallback.browser.close();
+}

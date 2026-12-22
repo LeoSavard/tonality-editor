@@ -17,7 +17,7 @@ import { DenoisePass, type Noise } from '$lib/gpu/denoise';
 import { ColorPacker } from '$lib/color/pack';
 import { api } from '$lib/api';
 import { sentence } from '$lib/errors';
-import type { Reading } from '$lib/measure';
+import type { Clipping, Reading } from '$lib/measure';
 import { saveSettings, settings } from '$lib/settings';
 import { beforeNavigate, goto } from '$app/navigation';
 import { FIT, holds, insideQuad, placeOnCanvas, sharpEdge, visibleRegion, zoomAround, zoomStep, type Region } from './viewport';
@@ -120,6 +120,8 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * screen, so flipping to the compared version and back leaves both renderings' numbers to read together.
 	 */
 	let measured = $state<{ edit: Reading | null; before: Reading | null }>({ edit: null, before: null });
+	/** Measure is open: without WebGPU, its numbers are asked of the server only then (`measureOnServer`). */
+	let measureOpen = $state(false);
 	/** Where the probe reads, in the picture's own frame (0…1) — so it holds through a crop, a turn and the flip. */
 	let probePoint = $state<[number, number] | null>(null);
 	/** The probe is waiting for a tap on the photo. */
@@ -1299,15 +1301,13 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * clipped pixels left out) becomes the neutral the temperature and tint are solved for.
 	 */
 	async function pickWhite(e: PointerEvent) {
-		const proxy = develop?.proxy;
 		const p = screenToSource(px(e));
-		if (!p || !proxy || !packer || !meta || p.some((v) => v < 0 || v > 1)) return;
+		if (!p || !(fallback || develop?.proxy) || !packer || !meta || p.some((v) => v < 0 || v > 1)) return;
 		// What is under the tap: a square about 9 CSS pixels across at any zoom, in proxy pixels (at least 3 × 3
 		// to average noise, at most 33 × 33 so a thin grey line still counts).
-		const outW = displayFrame()?.frame.size[0] ?? develop.output!.width;
-		const perCanvasPx = outW / imageRect().w;
+		const perCanvasPx = outputWidth() / imageRect().w;
 		const radius = Math.min(16, Math.max(1, Math.round(4 * devicePixelRatio * perCanvasPx)));
-		const rgb = await develop.sampleSource(p, radius);
+		const rgb = await sampleSource(p, radius);
 		// Stay armed when the spot is no good: the message asks for another one, so taking the tool away would
 		// make that impossible without reaching for the button again.
 		if (!rgb || rgb.some((v) => v <= 0)) {
@@ -1331,7 +1331,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * and a white balance that makes the inverted picture's mean grey (`startNegative`).
 	 */
 	async function setNegative(on: boolean) {
-		if (!edit || !packer || !develop) return;
+		if (!edit || !packer || !(fallback || develop)) return;
 		if (!on) {
 			update((ed) => {
 				delete ed.negative;
@@ -1340,7 +1340,7 @@ export function createEditor(editKey: string, url: () => URL) {
 			committed();
 			return;
 		}
-		const { negative, mean } = startNegative(await develop.sourcePixels(256));
+		const { negative, mean } = startNegative(await sourcePixels(256));
 		const wb = packer.whiteFromNeutral(cameraColor(), mean);
 		const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
 		update((ed) => {
@@ -1354,8 +1354,8 @@ export function createEditor(editKey: string, url: () => URL) {
 	async function pickBase(e: PointerEvent) {
 		pickingBase = false;
 		const p = screenToSource(px(e));
-		if (!p || !develop || !edit?.negative || p.some((v) => v < 0 || v > 1)) return;
-		const rgb = await develop.sampleSource(p, 4);
+		if (!p || !(fallback || develop) || !edit?.negative || p.some((v) => v < 0 || v > 1)) return;
+		const rgb = await sampleSource(p, 4);
 		if (!rgb || rgb.some((v) => v <= 0)) return;
 		update((ed) => {
 			if (ed.negative) ed.negative.base = rgb;
@@ -1387,6 +1387,62 @@ export function createEditor(editKey: string, url: () => URL) {
 		committed();
 	}
 
+	/**
+	 * The proxy's width of the output shown, in its pixels: the GPU's output, or without WebGPU the proxy WebGPU would
+	 * have on this screen (`previewOut`), so a square read under a tap is as many pixels either way.
+	 */
+	function outputWidth(): number {
+		if (fallback) return previewOut?.[0] ?? 1;
+		return displayFrame()?.frame.size[0] ?? develop.output!.width;
+	}
+
+	/**
+	 * A square of the photo as decoded (camera RGB, before white balance) around `at` (0…1, before lens correction),
+	 * `radius` proxy pixels out, its clipped pixels left out: `DevelopPass.sampleSource`, or without WebGPU the same
+	 * read by the server from the same proxy (`POST …/sample`). Null when every pixel there is clipped.
+	 */
+	async function sampleSource(at: [number, number], radius: number): Promise<[number, number, number] | null> {
+		if (!fallback) return develop.sampleSource(at, radius);
+		const r = await api(`/api/assets/${key}/sample`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ edit: $state.snapshot(before ? compareEdit() : edit!), colorSpace: display, longEdge: editingEdge(), at, radius, from: 'source' })
+		});
+		return ((await r.json()) as { rgb: [number, number, number] | null }).rgb;
+	}
+
+	/** The proxy as decoded, box-averaged to at most `edge` a side: `DevelopPass.sourcePixels`, or the server's. */
+	async function sourcePixels(edge: number): Promise<[number, number, number][]> {
+		if (!fallback) return develop.sourcePixels(edge);
+		const r = await api(`/api/assets/${key}/sample`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ edit: $state.snapshot(edit!), colorSpace: display, longEdge: editingEdge(), at: [0, 0], radius: edge, from: 'blocks' })
+		});
+		return ((await r.json()) as { blocks: [number, number, number][] }).blocks;
+	}
+
+	/**
+	 * Without WebGPU, Measure read by the server from the version on `side` developed as WebGPU would develop it here
+	 * (`POST …/sample`, `developed`): the probe, and how much of the output is at white and at black, counted at
+	 * the same size. While Measure is open, or a probe is set.
+	 */
+	async function measureOnServer(side: 'edit' | 'before') {
+		const mine = ++probeSeq[side];
+		const r = await api(`/api/assets/${key}/sample`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ edit: $state.snapshot(side === 'before' ? compareEdit() : edit!), colorSpace: display, longEdge: editingEdge(), at: probePoint ?? [-1, -1], radius: PROBE_RADIUS, from: 'developed' })
+		}).catch(() => null);
+		const found = r?.ok ? ((await r.json()) as { rgb: [number, number, number] | null; max: number; clipping?: Clipping }) : null;
+		if (mine !== probeSeq[side] || !found) return;
+		const kept = measured[side];
+		measured = {
+			...measured,
+			[side]: { label: sideLabel(side), clipping: found.clipping ?? kept?.clipping ?? null, probe: probePoint && found.rgb ? { rgb: found.rgb, max: found.max } : null }
+		};
+	}
+
 	// ---------- measuring
 
 	/** What the readout calls each side of the flip. */
@@ -1397,7 +1453,7 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	/** A canvas pixel → the picture's own frame (0…1), the frame the developed texture is in. */
 	function screenToPicture(point: { x: number; y: number }): [number, number] | null {
-		if (!develop?.output) return null;
+		if (!shownHere()) return null;
 		const r = imageRect();
 		const o: [number, number] = [(point.x - r.x) / r.w, (point.y - r.y) / r.h];
 		if (o.some((v) => v < 0 || v > 1)) return null;
@@ -1420,6 +1476,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	}
 
 	async function readProbe(side: 'edit' | 'before', at: [number, number]) {
+		if (fallback) return measureOnServer(side);
 		const mine = ++probeSeq[side];
 		const probe = await develop.sampleDeveloped(at, PROBE_RADIUS);
 		if (mine !== probeSeq[side]) return;
@@ -1723,7 +1780,13 @@ export function createEditor(editKey: string, url: () => URL) {
 				previewPending = false;
 				const asked = previewRequest();
 				const made = await fetchRender({ ...asked.body, longEdge: screenEdge() });
-				if (made.histogram) histogram = made.histogram;
+				const side = before ? 'before' : 'edit';
+				if (made.histogram) {
+					histogram = made.histogram;
+					recordClipping(side, made.histogram);
+				}
+				// Measure read again in the version as it now is, as each develop does with WebGPU.
+				if (probePoint || measureOpen) measureOnServer(side);
 				// The split's other side, which a slider moving leaves as it was: from the renders kept, mostly.
 				splitUrl = split && !before ? (await fetchRender({ ...previewRequest(true).body, longEdge: screenEdge() })).url : null;
 				previewUrl = made.url;
@@ -2335,19 +2398,19 @@ export function createEditor(editKey: string, url: () => URL) {
 				addSpot(e);
 				return;
 			}
-			if (pickingWhite && !fallback && develop?.output) {
+			if (pickingWhite && shownHere()) {
 				pickWhite(e);
 				return;
 			}
-			if (pickingFocus && !fallback && develop?.output) {
+			if (pickingFocus && shownHere()) {
 				pickFocus(e);
 				return;
 			}
-			if (pickingBase && !fallback && develop?.output) {
+			if (pickingBase && shownHere()) {
 				pickBase(e);
 				return;
 			}
-			if (probing && !fallback && develop?.output) {
+			if (probing && shownHere()) {
 				pickProbe(e);
 				return;
 			}
@@ -2960,6 +3023,11 @@ export function createEditor(editKey: string, url: () => URL) {
 		get readProbe() { return readProbe; },
 		get pickProbe() { return pickProbe; },
 		get clearProbe() { return clearProbe; },
+		get measureOpen() { return measureOpen; },
+		set measureOpen(v) {
+			measureOpen = v;
+			if (v && fallback) measureOnServer(before ? 'before' : 'edit');
+		},
 		get readings() { return readings; },
 		get brushRadius() { return brushRadius; },
 		get startStroke() { return startStroke; },

@@ -15,6 +15,7 @@
 editor-wide	full	core	editor-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
 editor-narrow	full	core	editor-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF --narrow
 fallback-editor	full	core	fallback-editor-smoke.mjs	$BASE $LIB/golden/IMG_3129.dng
+fallback-tools	full	core	fallback-tools-smoke.mjs	$BASE $LIB/golden/IMG_3129.dng
 color-range	full	core	color-range-smoke.mjs	$BASE $LIB/2025/08.August/2025-08-14/hilite-d5-sky-8pc.NEF
 defringe	full	core	defringe-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF
 detail-layer	full	core	detail-layer-smoke.mjs	$BASE $LIB/2026/10.October/2026-10-27/cm_5639.NEF

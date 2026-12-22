@@ -1329,6 +1329,32 @@ async fn preview(
     .await
 }
 
+/// `POST /api/assets/{key}/sample` — the mean colour of a small square of the photo, read on the server for an editor
+/// without WebGPU: its eyedroppers and Measure probe (`tonality_worker::sample`). The body is the worker's
+/// `SampleRequest` without the key and path.
+async fn sample(
+    State(app): State<Arc<App>>,
+    Path(key): Path<String>,
+    Json(mut body): Json<serde_json::Value>,
+) -> Response {
+    let Some(rec) = asset_for(&app, &key).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(fields) = body.as_object_mut() else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    fields.insert("key".into(), key.into());
+    fields.insert("path".into(), serde_json::json!(rec.path));
+    relay(
+        app.http
+            .post(app.worker("/v1/sample"))
+            .json(&body)
+            .send()
+            .await,
+    )
+    .await
+}
+
 /// The web app from a folder: a built `web/` (`--web`, or the image's `/usr/share/tonality/web`), every path
 /// it does not hold answered with its `index.html`, as a single-page app wants — except under `/_app/`, the
 /// build's own files: one that isn't there is a 404. A page from an earlier build asks for files by names this
@@ -1701,6 +1727,7 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
         )
         .route("/api/assets/{key}/loupe", axum::routing::post(loupe))
         .route("/api/assets/{key}/preview", axum::routing::post(preview))
+        .route("/api/assets/{key}/sample", axum::routing::post(sample))
         .route("/api/exports", axum::routing::post(export::create))
         .route("/api/exports/{id}", get(export::status))
         .route("/api/exports/{id}/events", get(export::events))

@@ -519,8 +519,10 @@ module costs nothing.
    `sc_white_from_neutral`). A tap on the photo maps back through crop, straighten and lens correction to the
    source texture, which is still camera RGB before white balance. The editor reads back a square about 9 CSS
    pixels across there, leaves out the pixels the ingest flagged as clipped, and sets the temperature and tint
-   under which that average is grey. It needs WebGPU, since the source lives on the GPU; without it, the button is
-   hidden.
+   under which that average is grey. Without WebGPU the server reads the square from the same proxy, at the size
+   the editor would have it on this screen (`POST /api/assets/{key}/sample`, `from: source`), so the eyedropper sets
+   the same temperature and tint either way; the film base's eyedropper, and a negative's start
+   (`from: blocks`), likewise.
 2. **Exposure.** A gain of `2^EV`, computed on the CPU. Values above 1.0 pass through untouched.
    **The camera's exposure intent.** Fujifilm's dynamic-range modes expose the sensor one stop (DR200) or two
    (DR400) under what the photographer set and brighten the JPEG by as much; developed as it stands, such a RAW
@@ -1073,6 +1075,11 @@ flip to the compared version and back, and both columns stay on screen, which is
 renderings of one photograph, read side by side instead of judged by eye. *Copy* writes the table as plain
 text, so a measurement can leave the editor.
 
+Without WebGPU, the server reads Measure while it is open or a probe is set (`POST /api/assets/{key}/sample`,
+`from: developed`, `tonality_worker::sample`): the version on that side developed over the proxy WebGPU would have on
+this screen, the probe's square cut and averaged as the browser cuts it, and the clipped counts over the output at
+that size. The numbers are the ones the editor with WebGPU reads (`fallback-tools-smoke.mjs` compares them).
+
 **Focus peaking** judges, too, what the pixels actually hold. The server measures a focus mask at full resolution
 (`crates/engine/src/focus.rs`): high-frequency energy normalized by local contrast, so a crisp edge outscores a
 blurred one of the same amplitude. It works on the demosaiced luminance, before any develop settings apply, so the
@@ -1321,6 +1328,7 @@ whose originals it moves).
 | PUT | `/api/assets/{key}/history/{node}/label` | Name a version |
 | DELETE | `/api/assets/{key}/history/{node}/after` | Delete every version after a node and make it current; on `original`, the reset |
 | POST | `/api/assets/{key}/loupe` | A 1:1 tile, developed on the server |
+| POST | `/api/assets/{key}/sample` | What lies under a point, for an editor without WebGPU (`tonality_worker::sample`): `{ edit, colorSpace, longEdge, at: [x, y], radius, from }` over the proxy at `longEdge` (the one WebGPU would have on this screen). `from: source` — the proxy as decoded, `at` before lens correction, the square `radius` pixels out with its clipped pixels left out (the eyedroppers) — and `developed` — the edit developed, `at` in the picture before the geometry (Measure's probe) — answer `{ rgb: [r, g, b] \| null, max, count }`, `developed` with `clipping: { atWhite, atBlack, counted }` over the output; `blocks` answers `{ blocks: [[r, g, b], …] }`, the proxy box-averaged to at most `radius` a side (a negative's start) |
 | POST | `/api/assets/{key}/preview` | The whole photo developed on the server, JPEG, with its histogram in `x-histogram` — for browsers without WebGPU: `{ edit, colorSpace, longEdge, overlays, region?, mask? }`. `overlays` is the view's flags, painted in as `view.wgsl` draws them (1 highlight clipping, 2 shadow clipping, 4 focus peaking, 8 the mask of layer `mask` shown, greying what it leaves out, 32 with 4 peaking on the subject alone, the focus mask weighed by the subject mask as `weighByMask` does); with `region` (left, top, right, bottom, fractions of the output), only that part, and no histogram: what a zoomed-in editor shows |
 | POST, GET | `/api/exports`, `/api/exports/{id}/events` | Start an export; its progress as `text/event-stream` |
 | GET | `/api/exports/{id}`, `/api/exports/{id}/file` | An export's status; the rendered file, for a download |

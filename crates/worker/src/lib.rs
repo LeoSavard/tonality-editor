@@ -41,6 +41,7 @@ pub mod needs;
 pub mod overlays;
 #[cfg(feature = "masks")]
 pub mod people;
+pub mod sample;
 #[cfg(feature = "video-steady")]
 pub mod steady;
 #[cfg(feature = "film")]
@@ -807,6 +808,49 @@ fn read_mask_texture(
     tonality_engine::read_rgba16(gpu, tex)
 }
 
+/// The develop pass the browser would have run, run here over the cached proxy (`width` × `height`, RGBA16F
+/// `bytes`) with the same parameters and shaders: the developed picture before the geometry, as the browser's
+/// `develop.output` holds it, and the layers' mask textures it was developed with.
+#[allow(clippy::too_many_arguments)]
+fn develop_proxy(
+    kit: &export::Kit,
+    rendering: &export::Rendering,
+    edit: &tonality_color::EditParams,
+    color_space: tonality_color::DisplaySpace,
+    (width, height, bytes): (u32, u32, &[u8]),
+    masks: &[Option<tonality_engine::RgbaF32>],
+    depth: Option<&depth::DepthMap>,
+) -> Result<(wgpu::Texture, Vec<Option<wgpu::Texture>>)> {
+    let source = tonality_engine::upload_rgba16(
+        &kit.gpu,
+        &tonality_engine::RgbaF32::from_f16_bytes(width, height, bytes),
+    );
+    // The proxy is oriented already, as the spots are.
+    let source = export::retouch(kit, rendering, edit, &source, 0).unwrap_or(source);
+    let source = rendering.correct(kit, edit, source);
+    let depth = depth::in_frame(kit, rendering, edit, depth, &source, 0);
+    let source = depth::effects(kit, edit, depth.as_ref(), source, [width, height], [0, 0]);
+    let packed = rendering.pack(edit, color_space);
+    // The proxy is oriented already, as the masks are.
+    let mask_textures = rendering.mask_textures(kit, edit, masks, 0, [width, height]);
+    let look = luts::for_edit(edit, color_space)?;
+    let slide = stocks::slide_for_edit(edit);
+    let developed = kit.develop.render(
+        &kit.gpu,
+        &source,
+        &packed.uniform,
+        &packed.lut,
+        &export::masks_for(
+            &packed,
+            &mask_textures,
+            [0.0; 4],
+            look.as_ref(),
+            slide.as_ref(),
+        ),
+    )?;
+    Ok((developed, mask_textures))
+}
+
 /// The develop pass the browser would have run, run here instead, over the same cached proxy and with the
 /// same parameters and shaders — so a browser without WebGPU sees the same picture, just later. See
 /// docs/history/ROADMAP.md, "Browsers without WebGPU".
@@ -820,39 +864,14 @@ fn preview_jpeg(
     focus: Option<tonality_engine::RgbaF32>,
 ) -> Result<(Vec<u8>, Vec<u32>)> {
     let (width, height, bytes) = proxy;
-    let source = tonality_engine::upload_rgba16(
-        &kit.gpu,
-        &tonality_engine::RgbaF32::from_f16_bytes(width, height, &bytes),
-    );
-    // The proxy is oriented already, as the spots are.
-    let source = export::retouch(kit, rendering, &req.edit, &source, 0).unwrap_or(source);
-    let source = rendering.correct(kit, &req.edit, source);
-    let depth = depth::in_frame(kit, rendering, &req.edit, depth, &source, 0);
-    let source = depth::effects(
+    let (developed, mask_textures) = develop_proxy(
         kit,
+        rendering,
         &req.edit,
-        depth.as_ref(),
-        source,
-        [width, height],
-        [0, 0],
-    );
-    let packed = rendering.pack(&req.edit, req.color_space);
-    // The proxy is oriented already, as the masks are.
-    let mask_textures = rendering.mask_textures(kit, &req.edit, masks, 0, [width, height]);
-    let look = luts::for_edit(&req.edit, req.color_space)?;
-    let slide = stocks::slide_for_edit(&req.edit);
-    let developed = kit.develop.render(
-        &kit.gpu,
-        &source,
-        &packed.uniform,
-        &packed.lut,
-        &export::masks_for(
-            &packed,
-            &mask_textures,
-            [0.0; 4],
-            look.as_ref(),
-            slide.as_ref(),
-        ),
+        req.color_space,
+        (width, height, &bytes),
+        masks,
+        depth,
     )?;
     let developed = rendering
         .warp(kit, &req.edit, &developed, 0)
@@ -994,6 +1013,108 @@ async fn preview(State(w): State<Arc<Worker>>, Json(req): Json<PreviewRequest>) 
             )
                 .into_response()
         }
+        Ok(Err(e)) => internal(e),
+        Err(e) => internal(e.into()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SampleRequest {
+    pub key: String,
+    pub path: PathBuf,
+    pub edit: tonality_color::EditParams,
+    #[serde(default)]
+    pub color_space: tonality_color::DisplaySpace,
+    /// The long edge of the proxy read: the one the editor with WebGPU would have on this screen.
+    pub long_edge: u32,
+    /// Where, 0…1: of the proxy as decoded (`from: source`, before lens correction and geometry), or of the developed
+    /// picture before the geometry (`developed`).
+    pub at: [f64; 2],
+    /// The square's reach either side of the pixel at `at`, in the proxy's pixels; for `from: blocks`, the long side
+    /// the proxy is averaged down to.
+    pub radius: u32,
+    pub from: sample::From,
+}
+
+/// `POST /v1/sample`: the mean colour of a small square of the photo, as an eyedropper or the Measure probe of the
+/// editor with WebGPU reads it (`sample.rs`).
+async fn sample_handler(State(w): State<Arc<Worker>>, Json(req): Json<SampleRequest>) -> Response {
+    if let Some(refused) = needs::refuse(&req.edit) {
+        return refused;
+    }
+    w.paths
+        .lock()
+        .unwrap()
+        .insert(req.key.clone(), req.path.clone());
+    let edge = req.long_edge.clamp(256, 4096);
+    let radius = req.radius.min(64);
+    // `Blocks` takes `radius` as the long side to average down to.
+    let (width, height, bytes) = match w.proxy(&req.key, edge, req.edit.camera_tone_map()).await {
+        Ok(p) => p,
+        Err(e) => return internal(e),
+    };
+    if req.from == sample::From::Blocks {
+        let pixels = sample::blocks(width, height, req.radius.clamp(1, 1024), |x, y| {
+            sample::f16_pixel(&bytes, width, x, y)
+        });
+        return Json(serde_json::json!({ "blocks": pixels })).into_response();
+    }
+    if req.from == sample::From::Source {
+        let found = sample::patch(width, height, req.at, radius, true, |x, y| {
+            sample::f16_pixel(&bytes, width, x, y)
+        });
+        return Json(found).into_response();
+    }
+    let Some(kit) = w.gpu.clone() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "This worker has no GPU; the developed picture needs one.",
+        )
+            .into_response();
+    };
+    let rendering = match w.cached_meta(&req.key).await {
+        Ok(m) => export::Rendering::of(&m.info),
+        Err(e) => return internal(e),
+    };
+    let masks = w.mask_images(&req.key, &req.edit).await;
+    let depth = w.depth_map(&req.key, &req.edit).await;
+    let read = tokio::task::spawn_blocking(move || -> Result<sample::Sample> {
+        let (developed, _) = develop_proxy(
+            &kit,
+            &rendering,
+            &req.edit,
+            req.color_space,
+            (width, height, &bytes),
+            &masks,
+            depth.as_ref(),
+        )?;
+        let img = tonality_engine::read_rgba16(&kit.gpu, &developed)?;
+        // A point outside the picture reads nothing, as the browser's probe; the clipping is counted all the same.
+        let mut found = if req.at.iter().all(|v| (0.0..=1.0).contains(v)) {
+            sample::patch(img.width, img.height, req.at, radius, false, |x, y| {
+                let i = (y as usize * img.width as usize + x as usize) * 4;
+                [
+                    img.data[i],
+                    img.data[i + 1],
+                    img.data[i + 2],
+                    img.data[i + 3],
+                ]
+            })
+        } else {
+            sample::Sample::default()
+        };
+        // Over the output, cropped and turned, as the histogram Measure reads counts it.
+        let histogram = match rendering.warp(&kit, &req.edit, &developed, 0) {
+            Some(out) => overlays::histogram(&tonality_engine::read_rgba16(&kit.gpu, &out)?),
+            None => overlays::histogram(&img),
+        };
+        found.clipping = Some(sample::Clipping::of(&histogram));
+        Ok(found)
+    })
+    .await;
+    match read {
+        Ok(Ok(found)) => Json(found).into_response(),
         Ok(Err(e)) => internal(e),
         Err(e) => internal(e.into()),
     }
@@ -1415,6 +1536,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/render", post(render))
         .route("/v1/loupe", post(loupe))
         .route("/v1/preview", post(preview))
+        .route("/v1/sample", post(sample_handler))
         .route("/v1/outbox/{job}/{file}", get(outbox_file))
         .route("/v1/outbox/{job}", axum::routing::delete(outbox_delete))
         .route("/v1/ingest", post(ingest))

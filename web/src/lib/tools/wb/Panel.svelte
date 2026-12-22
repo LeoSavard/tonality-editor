@@ -9,4 +9,4 @@ it needs are in `$lib/editor/catalog.ts`. -->
 	let { ed }: { ed: Editor } = $props();
 </script>
 
-{#if ed.edit}<WhiteBalanceSection edit={ed.edit} onchange={ed.update} oncommit={ed.committed} developed={ed.developed} asShot={ed.asShotWb} picking={ed.fallback || ed.readOnly ? undefined : ed.pickingWhite} onpick={(on) => (ed.pickingWhite = on)} fileProfile={ed.meta?.info.color.profile?.name} />{/if}
+{#if ed.edit}<WhiteBalanceSection edit={ed.edit} onchange={ed.update} oncommit={ed.committed} developed={ed.developed} asShot={ed.asShotWb} picking={ed.readOnly ? undefined : ed.pickingWhite} onpick={(on) => (ed.pickingWhite = on)} fileProfile={ed.meta?.info.color.profile?.name} />{/if}
