@@ -26,6 +26,10 @@
 //! `tonality-dev hdr <out.dng> <raw>…`     a bracket merged into one linear DNG
 //! `tonality-dev pano <out.dng> <raw>… [--projection rectilinear|cylindrical|spherical] [--scale s]
 //!                  [--no-crop] [--lensfun <dir>] [--png <out.png>]`  frames stitched into one linear DNG
+//! `tonality-dev pano-package <out.dng> <folder> [--bursts] [--no-motion] [--projection …] [--scale s]
+//!                  [--no-crop] [--png <out.png>]`  a panorama packaged by Tonalité for iPhone, carried on from
+//!                                        its folder: its frames (with `--bursts`, the sensor's own, merged
+//!                                        here), placed with the phone's motion, stitched into one linear DNG
 //! `tonality-dev hdri <out.exr|out.hdr> <raw>… [--brackets n] [--space rec709|rec2020|acescg] [--half]
 //!                  [--absolute] [--scale s] [--lensfun <dir>] [--png <out.png>]`  brackets merged per
 //!                                        direction, stitched onto the whole sphere
@@ -148,6 +152,10 @@ fn main() -> Result<()> {
         ["hdr", out, files @ ..] if files.len() >= 2 => merge::hdr(out.as_ref(), files),
         #[cfg(feature = "merge")]
         ["pano", out, args @ ..] if args.len() >= 2 => merge::pano(out.as_ref(), args),
+        #[cfg(feature = "merge")]
+        ["pano-package", out, args @ ..] if !args.is_empty() => {
+            merge::pano_package(out.as_ref(), args)
+        }
         #[cfg(feature = "merge")]
         ["hdri", out, args @ ..] if !args.is_empty() => merge::hdri(out.as_ref(), args),
         #[cfg(feature = "merge")]

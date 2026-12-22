@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-//! The `merge` module's commands (docs/MODULES.md): `align`, `hdr`, `pano`, `hdri` and `stack`, through
-//! `tonality_merge`. Tools for now; the editor has no merge yet.
+//! The `merge` module's commands (docs/MODULES.md): `align`, `hdr`, `pano`, `pano-package`, `hdri` and `stack`,
+//! through `tonality_merge`. Tools for now; the editor has no merge yet.
 
 use anyhow::{Result, bail};
 
@@ -414,62 +414,80 @@ fn grey_proxy(w: usize, h: usize, rgb: &[f32], edge: usize) -> tonality_merge::a
     tonality_merge::align::Grey::log_luminance(ow, oh, lum.into_iter())
 }
 
-/// `pano <out.dng> <raw>… [options]`: frames turned about one point, stitched into one linear DNG
-/// (`tonality_merge::pano`). The lens profile is the first file's own, or lensfun's from `--lensfun <dir>`;
-/// without either the solve fits distortion and vignetting itself. Frames are solved on proxies, then each
-/// is demosaiced at full resolution, warped and blended in turn, so only one full frame is held at a time.
-pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
-    use tonality_merge::pano::{self, Canvas, Input, Projection};
-    let t0 = std::time::Instant::now();
-    let mut files = vec![];
-    let (mut projection, mut scale, mut crop, mut lensfun, mut png) = (None, 1.0, true, None, None);
-    let mut it = args.iter();
-    while let Some(&a) = it.next() {
-        let mut value = || {
-            it.next()
-                .copied()
-                .ok_or_else(|| anyhow::anyhow!("{a} needs a value"))
-        };
+/// How `pano` and `pano-package` lay a stitch out and where they write it.
+struct Shape {
+    projection: Option<tonality_merge::pano::Projection>,
+    scale: f64,
+    crop: bool,
+    png: Option<std::path::PathBuf>,
+}
+
+impl Shape {
+    fn new() -> Self {
+        Self {
+            projection: None,
+            scale: 1.0,
+            crop: true,
+            png: None,
+        }
+    }
+
+    /// Takes `a` if it is one of the options every stitch has; `value` gives the word after it.
+    fn option<'a>(&mut self, a: &str, mut value: impl FnMut() -> Result<&'a str>) -> Result<bool> {
+        use tonality_merge::pano::Projection;
         match a {
             "--projection" => {
                 let v = value()?;
-                projection =
+                self.projection =
                     Some(Projection::parse(v).ok_or_else(|| anyhow::anyhow!("no projection {v}"))?)
             }
-            "--scale" => scale = value()?.parse()?,
-            "--no-crop" => crop = false,
-            "--lensfun" => lensfun = Some(std::path::PathBuf::from(value()?)),
-            "--png" => png = Some(std::path::PathBuf::from(value()?)),
-            f => files.push(f),
+            "--scale" => self.scale = value()?.parse()?,
+            "--no-crop" => self.crop = false,
+            "--png" => self.png = Some(std::path::PathBuf::from(value()?)),
+            _ => return Ok(false),
         }
+        Ok(true)
     }
-    anyhow::ensure!(files.len() >= 2, "a panorama needs two frames");
+}
+
+/// The frames of a stitch and what is known of them before it.
+struct Frames<'a> {
+    names: Vec<String>,
+    /// Each frame's own file: its size, which way up, its colour.
+    infos: Vec<tonality_raw::RawInfo>,
+    /// What each let in (shutter × ISO ÷ f²): the exposure solve's prior.
+    lights: Vec<f64>,
+    optics: tonality_merge::pano::Optics,
+    /// What the device that took them said of where they looked, when it did.
+    priors: Option<tonality_merge::pano::Priors>,
+    /// The focal length the device gives, in pixels of the frame it took; held to two parts in a hundred, as
+    /// Tonalité for iPhone's own merge holds it. Read with `priors`.
+    focal_pixels: Option<f64>,
+    /// The solved focal length, said the way the frames' own files say theirs.
+    focal_note: &'a dyn Fn(f64) -> String,
+    software: &'a str,
+}
+
+/// The second half of `pano` and `pano-package`: frames solved on proxies, then each demosaiced at full
+/// resolution, warped and blended in turn, so only one full frame is held at a time. `mosaic` gives a frame's
+/// sensor data, and is asked twice for each.
+fn stitch(
+    out: &std::path::Path,
+    frames: &Frames,
+    shape: &Shape,
+    mosaic: &mut dyn FnMut(usize) -> Result<tonality_raw::Mosaic>,
+    t0: std::time::Instant,
+) -> Result<()> {
+    use tonality_merge::linalg;
+    use tonality_merge::pano::{self, Canvas, Input};
+    let files = &frames.names;
     let gpu = tonality_engine::Gpu::new_headless()?;
     let ingest = tonality_engine::Ingest::new(&gpu)?;
-    let raws: Vec<tonality_raw::RawFile> = files
-        .iter()
-        .map(|f| tonality_raw::RawFile::open(f.as_ref()))
-        .collect::<Result<_, _>>()?;
-    let mut info = raws[0].info().clone();
-    tonality_raw::read_extras(files[0].as_ref(), &mut info);
-    let focal = info.focal_length_mm;
-    for (r, f) in raws.iter().zip(&files) {
-        let fl = r.info().focal_length_mm;
-        anyhow::ensure!(
-            (fl - focal).abs() <= 0.01 * focal.max(1.0),
-            "{f} is at {fl} mm and {} at {focal} mm: one panorama is one focal length",
-            files[0]
-        );
-    }
-    let (optics, lens_label) = pano_optics(&info, lensfun.as_deref());
-    println!(
-        "{} {} · {} · {focal} mm · lens: {}",
-        info.make, info.model, info.lens, lens_label
-    );
     // One white balance for every frame (the middle one's), so the proxies compare alike.
-    let mul = raws[raws.len() / 2].info().color.as_shot_mul;
+    let middle = &frames.infos[files.len() / 2];
+    let mul = middle.color.as_shot_mul;
     let wb = [mul[0] as f32, 1.0, mul[2] as f32];
-    fn mosaic(m: &tonality_raw::Mosaic) -> tonality_engine::MosaicInput<'_> {
+    fn input(m: &tonality_raw::Mosaic) -> tonality_engine::MosaicInput<'_> {
         tonality_engine::MosaicInput {
             width: m.width,
             height: m.height,
@@ -482,12 +500,14 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         }
     }
     let mut inputs = vec![];
-    for r in &raws {
-        let m = r.mosaic()?;
-        let p = ingest.proxy(&gpu, &mosaic(&m), wb, 1600)?;
-        let i = r.info();
+    for (k, i) in frames.infos.iter().enumerate() {
+        let m = mosaic(k)?;
+        // The frame's size is the demosaic's: a mosaic that doesn't start on red loses a row or a column to it, so
+        // the file's own size is not always the picture's.
+        let rgb = ingest.demosaic(&gpu, &input(&m), wb, false)?;
+        let (sw, sh) = (rgb.width(), rgb.height());
+        let p = ingest.downsample_and_read(&gpu, rgb, 1600)?;
         let up = sensor_up(i.orientation_flip);
-        let [sw, sh] = i.sensor_size();
         inputs.push(Input {
             w: sw as usize,
             h: sh as usize,
@@ -497,40 +517,76 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
                 p.data.chunks(4).map(|c| (c[0] + c[1] + c[2]) / 3.0),
             ),
             up,
-            light: i.shutter_s as f64 * i.iso as f64 / (i.aperture as f64).max(0.7).powi(2),
+            light: frames.lights[k],
             ceiling: 0.6,
         });
     }
-    let sol = pano::solve(&inputs, &optics, None).map_err(anyhow::Error::msg)?;
-    let diag_mm = |crop: f64| 43.27 / crop;
+    let optics = &frames.optics;
+    let half_diagonal = 0.5 * (inputs[0].w as f64).hypot(inputs[0].h as f64);
+    let mut priors = frames.priors.clone();
+    if let (Some(p), Some(px)) = (&mut priors, frames.focal_pixels) {
+        p.focal = Some((px / half_diagonal, 0.02));
+    }
+    let sol =
+        pano::solve_primed(&inputs, optics, None, priors.as_ref()).map_err(anyhow::Error::msg)?;
     println!(
-        "solved in {:.1} s: reference {} · focal {:.4} half-diagonals (homographies said {:.4}){} · k1 {:+.4} · rms {:.3} px of the proxy",
+        "solved in {:.1} s: reference {} · focal {:.4} half-diagonals ({} said {:.4}){} · k1 {:+.4} · rms {:.3} px of the proxy",
         t0.elapsed().as_secs_f64(),
         files[sol.reference],
         sol.lens.focal,
+        if priors.as_ref().is_some_and(|p| p.focal.is_some()) {
+            "the device"
+        } else {
+            "homographies"
+        },
         sol.focal_initial,
-        info.lens_identity
-            .as_ref()
-            .and_then(|l| l.crop_factor)
-            .map_or(String::new(), |c| format!(
-                " = {:.1} mm on this sensor (EXIF {focal} mm)",
-                sol.lens.focal * diag_mm(c) / 2.0
-            )),
+        (frames.focal_note)(sol.lens.focal * half_diagonal),
         sol.lens.k1,
-        sol.rms
+        sol.rms.max(0.0)
     );
     for l in &sol.links {
-        println!(
-            "  {} ↔ {}: {} inliers, {} refined",
-            files[l.i],
-            files[l.j],
-            l.inliers,
-            l.a.len()
-        );
+        if l.known.is_empty() {
+            println!(
+                "  {} ↔ {}: {} inliers, {} refined",
+                files[l.i],
+                files[l.j],
+                l.inliers,
+                l.a.len()
+            );
+        } else {
+            println!(
+                "  {} ↔ {}: no corners; {} places agreed, {} kept, {} of them edges",
+                files[l.i],
+                files[l.j],
+                l.inliers,
+                l.a.len(),
+                l.known.iter().filter(|k| k.weight[1] == 0.0).count()
+            );
+        }
     }
+    // How far each frame ended from where the device said, against the reference.
+    let off = |i: usize| -> Option<f64> {
+        let p = &priors.as_ref()?.rotations;
+        let turn = |v: &[Option<linalg::M3>]| {
+            Some(linalg::mul(&v[i]?, &linalg::transpose(&v[sol.reference]?)))
+        };
+        let apart = linalg::mul(&turn(&sol.rotations)?, &linalg::transpose(&turn(p)?));
+        Some(linalg::norm(linalg::rotation_vector(&apart)).to_degrees())
+    };
     for (i, f) in files.iter().enumerate() {
         match sol.rotations[i] {
-            Some(_) => println!("  {f}: gain {:+.2} EV", sol.gains[i].log2()),
+            Some(_) => println!(
+                "  {f}: gain {:+.2} EV{}{}",
+                sol.gains[i].log2(),
+                off(i).map_or(String::new(), |d| format!(
+                    ", {d:.2}° from where the device said"
+                )),
+                if sol.placed.contains(&i) {
+                    "; no matches join it to the reference, placed by the device's word"
+                } else {
+                    ""
+                }
+            ),
             None => println!("  {f}: joins nothing; left out"),
         }
     }
@@ -541,8 +597,15 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         );
     }
     let sizes: Vec<(usize, usize)> = inputs.iter().map(|i| (i.w, i.h)).collect();
-    let lay = pano::layout(&sol, &sizes, projection, scale, 600_000_000, false)
-        .map_err(anyhow::Error::msg)?;
+    let lay = pano::layout(
+        &sol,
+        &sizes,
+        shape.projection,
+        shape.scale,
+        600_000_000,
+        false,
+    )
+    .map_err(anyhow::Error::msg)?;
     println!(
         "{:?}, {} × {}{}, {} bands",
         lay.projection,
@@ -552,12 +615,12 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         lay.levels
     );
     let mut canvas = Canvas::new(&sol, &sizes, lay.clone());
-    for (i, r) in raws.iter().enumerate() {
+    for i in 0..files.len() {
         if sol.rotations[i].is_none() {
             continue;
         }
-        let m = r.mosaic()?;
-        let tex = ingest.demosaic(&gpu, &mosaic(&m), wb, true)?;
+        let m = mosaic(i)?;
+        let tex = ingest.demosaic(&gpu, &input(&m), wb, true)?;
         let img = tonality_engine::read_rgba16(&gpu, &tex)?;
         anyhow::ensure!(
             (img.width as usize, img.height as usize) == sizes[i],
@@ -581,7 +644,7 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         );
     }
     let (img, seen) = canvas.finish();
-    let (x0, y0, x1, y1) = if crop {
+    let (x0, y0, x1, y1) = if shape.crop {
         pano::largest_rectangle(&seen, lay.w, lay.h, 8)
     } else {
         (0, 0, lay.w, lay.h)
@@ -595,7 +658,7 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         })
         .collect();
     drop(img);
-    let ri = raws[sol.reference].info();
+    let ri = &frames.infos[sol.reference];
     let limit = sol
         .rotations
         .iter()
@@ -611,8 +674,8 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         &tonality_raw::dng_write::DngMeta {
             make: &ri.make,
             model: &ri.model,
-            software: "Tonality (tonality-dev pano)",
-            color: &raws[raws.len() / 2].info().color,
+            software: frames.software,
+            color: &middle.color,
             orientation: 1,
             noise: None,
             // A frame's white, in the reference's radiance, is its gain (more where vignetting was lifted).
@@ -623,12 +686,12 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         "{} × {}{} → {} ({:.0} MB) in {:.0} s",
         w,
         h,
-        if crop { " cropped" } else { "" },
+        if shape.crop { " cropped" } else { "" },
         out.display(),
         std::fs::metadata(out)?.len() as f64 / 1e6,
         t0.elapsed().as_secs_f64()
     );
-    if let Some(png) = png {
+    if let Some(png) = &shape.png {
         let f = w.max(h).div_ceil(2400);
         let (ow, oh) = (w.div_ceil(f), h.div_ceil(f));
         let mut sum = vec![0f32; ow * oh * 4];
@@ -652,14 +715,380 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
         };
         let packed = tonality_color::pack(
             &Default::default(),
-            &raws[raws.len() / 2].info().color,
+            &middle.color,
             tonality_raw::SourceKind::Raw,
             tonality_color::DisplaySpace::Srgb,
         );
         let pass = tonality_engine::DevelopPass::new(&gpu)?;
-        write_png(&pass.run(&gpu, &small, &packed.uniform, &packed.lut)?, &png)?;
+        write_png(&pass.run(&gpu, &small, &packed.uniform, &packed.lut)?, png)?;
     }
     Ok(())
+}
+
+/// `pano <out.dng> <raw>… [options]`: frames turned about one point, stitched into one linear DNG
+/// (`tonality_merge::pano`). The lens profile is the first file's own, or lensfun's from `--lensfun <dir>`;
+/// without either the solve fits distortion and vignetting itself. Frames are solved on proxies, then each
+/// is demosaiced at full resolution, warped and blended in turn, so only one full frame is held at a time.
+pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
+    let t0 = std::time::Instant::now();
+    let mut files = vec![];
+    let (mut shape, mut lensfun) = (Shape::new(), None);
+    let mut it = args.iter();
+    while let Some(&a) = it.next() {
+        let mut value = || {
+            it.next()
+                .copied()
+                .ok_or_else(|| anyhow::anyhow!("{a} needs a value"))
+        };
+        match a {
+            "--lensfun" => lensfun = Some(std::path::PathBuf::from(value()?)),
+            a if shape.option(a, &mut value)? => {}
+            f => files.push(f),
+        }
+    }
+    anyhow::ensure!(files.len() >= 2, "a panorama needs two frames");
+    let raws: Vec<tonality_raw::RawFile> = files
+        .iter()
+        .map(|f| tonality_raw::RawFile::open(f.as_ref()))
+        .collect::<Result<_, _>>()?;
+    let mut info = raws[0].info().clone();
+    tonality_raw::read_extras(files[0].as_ref(), &mut info);
+    let focal = info.focal_length_mm;
+    for (r, f) in raws.iter().zip(&files) {
+        let fl = r.info().focal_length_mm;
+        anyhow::ensure!(
+            (fl - focal).abs() <= 0.01 * focal.max(1.0),
+            "{f} is at {fl} mm and {} at {focal} mm: one panorama is one focal length",
+            files[0]
+        );
+    }
+    let (optics, lens_label) = pano_optics(&info, lensfun.as_deref());
+    println!(
+        "{} {} · {} · {focal} mm · lens: {}",
+        info.make, info.model, info.lens, lens_label
+    );
+    let infos: Vec<tonality_raw::RawInfo> = raws.iter().map(|r| r.info()).collect();
+    let crop_factor = info.lens_identity.as_ref().and_then(|l| l.crop_factor);
+    // The crop factor is of the file's own frame: half its width and height, to turn pixels back into its diagonals.
+    let half_frame = infos[0].sensor_size().map(|v| v as f64 / 2.0);
+    let frames = Frames {
+        names: files.iter().map(|f| f.to_string()).collect(),
+        lights: infos
+            .iter()
+            .map(|i| i.shutter_s as f64 * i.iso as f64 / (i.aperture as f64).max(0.7).powi(2))
+            .collect(),
+        infos,
+        optics,
+        priors: None,
+        focal_pixels: None,
+        focal_note: &|pixels| {
+            crop_factor.map_or(String::new(), |c| {
+                let [w, h] = half_frame;
+                format!(
+                    " = {:.1} mm on this sensor (EXIF {focal} mm)",
+                    pixels / w.hypot(h) * (43.27 / c) / 2.0
+                )
+            })
+        },
+        software: "Tonality (tonality-dev pano)",
+    };
+    stitch(out, &frames, &shape, &mut |i| Ok(raws[i].mosaic()?), t0)
+}
+
+/// `pano-package <out.dng> <folder> [options]`: a panorama as Tonalité for iPhone packages it
+/// (`tonality_merge::package`; docs/research/multi-frame-and-denoise.md, "A phone's panorama"), carried on from
+/// its folder: each direction's mosaic DNG, or with `--bursts` the sensor's own frames of it merged here
+/// (`tonality_merge::burst`) where the phone kept them; the frames solved with what the phone's motion said of
+/// them (`pano::Priors`: a frame that matches nothing stands where it said, and the horizon is level by its
+/// gravity), `--no-motion` to solve from the frames alone; then stitched as `pano` does.
+pub fn pano_package(out: &std::path::Path, args: &[&str]) -> Result<()> {
+    use tonality_merge::package::{Frame, Package};
+    use tonality_merge::{burst, pano};
+    let t0 = std::time::Instant::now();
+    let (mut shape, mut folder, mut bursts, mut use_motion) = (Shape::new(), None, false, true);
+    let mut it = args.iter();
+    while let Some(&a) = it.next() {
+        let mut value = || {
+            it.next()
+                .copied()
+                .ok_or_else(|| anyhow::anyhow!("{a} needs a value"))
+        };
+        match a {
+            "--bursts" => bursts = true,
+            "--no-motion" => use_motion = false,
+            a if shape.option(a, &mut value)? => {}
+            f if folder.is_none() && !f.starts_with("--") => folder = Some(std::path::Path::new(f)),
+            other => bail!("pano-package takes one folder; what is {other}?"),
+        }
+    }
+    let folder = folder.ok_or_else(|| anyhow::anyhow!("pano-package needs a panorama's folder"))?;
+    let package = Package::read(folder).map_err(anyhow::Error::msg)?;
+    let n = package.frames.len();
+    anyhow::ensure!(n >= 2, "a panorama needs two frames");
+    let motion = package.motion(folder);
+    println!(
+        "{} · {} lens · {n} directions · taken {}{}",
+        package
+            .device
+            .as_deref()
+            .unwrap_or("a device that does not say"),
+        package.lens,
+        package.taken,
+        match &package.held {
+            Some(h) => format!(
+                " · held at {} from the {}",
+                match (h.exposure_seconds, h.iso) {
+                    (Some(s), Some(iso)) => format!("1/{:.0} s, ISO {iso:.0}", 1.0 / s),
+                    _ => "what the camera chose".into(),
+                },
+                if h.from == "survey" {
+                    "survey"
+                } else {
+                    "first frame"
+                }
+            ),
+            None if package.exposure_held => " · exposure held".into(),
+            None => " · exposure not held".into(),
+        }
+    );
+    if let Some(p) = &package.survey {
+        println!(
+            "  surveyed: {:.1} stops of scene, {} frame{} a direction, {:.2} px of blur{}",
+            p.scene_stops,
+            p.burst,
+            if p.burst == 1 { "" } else { "s" },
+            p.blur_pixels,
+            p.parallax_pixels
+                .map_or(String::new(), |v| format!(", {v:.0} px of parallax"))
+        );
+    }
+    match (&package.motion, &motion) {
+        (Some(file), Some(m)) => println!(
+            "  motion: {} samples over {:.1} s ({}, {})",
+            m.samples.len(),
+            m.samples.last().unwrap().time - m.samples[0].time,
+            file.reference,
+            file.file
+        ),
+        (Some(file), None) => println!(
+            "  motion: {} does not read; the record's rotations stand",
+            file.file
+        ),
+        (None, _) => println!("  motion: none packaged; the record's rotations stand"),
+    }
+    for note in &package.notes {
+        println!("  note: {note}");
+    }
+
+    let open = |name: &str| -> Result<tonality_raw::RawFile> {
+        tonality_raw::RawFile::open(&folder.join(name)).map_err(|e| anyhow::anyhow!("{name}: {e}"))
+    };
+    let raws: Vec<tonality_raw::RawFile> = package
+        .frames
+        .iter()
+        .map(|f| open(&f.file))
+        .collect::<Result<_>>()?;
+    let infos: Vec<tonality_raw::RawInfo> = raws.iter().map(|r| r.info()).collect();
+
+    // Where the phone said each frame looked: the record's rotation; for a burst merged here, its reference's.
+    let mut said: Vec<tonality_merge::linalg::M3> =
+        package.frames.iter().map(|f| f.rotation.matrix()).collect();
+    // Each direction merged here from the sensor's frames, where they were kept and asked for.
+    let mut remerged: Vec<Option<tonality_raw::Mosaic>> = (0..n).map(|_| None).collect();
+    if bursts {
+        let mut directions = 0;
+        for (i, f) in package.frames.iter().enumerate() {
+            let kept = f.kept();
+            if kept.is_empty() {
+                continue;
+            }
+            let mut mosaics: Vec<tonality_raw::Mosaic> = kept
+                .iter()
+                .map(|name| Ok(open(name)?.mosaic()?))
+                .collect::<Result<_>>()?;
+            let first = &mosaics[0];
+            anyhow::ensure!(
+                first.period == 2 && first.black.iter().all(|b| *b == first.black[0]),
+                "{}: a burst is merged on a Bayer mosaic of one black level",
+                kept[0]
+            );
+            for (m, name) in mosaics.iter().zip(&kept) {
+                anyhow::ensure!(
+                    (m.width, m.height, m.white, m.black, m.pattern)
+                        == (
+                            first.width,
+                            first.height,
+                            first.white,
+                            first.black,
+                            first.pattern
+                        ),
+                    "{name} is not a frame of {}'s burst: another size, pattern or levels",
+                    f.file
+                );
+            }
+            let (black, white) = (first.black[0], first.white);
+            let data: Vec<&[u16]> = mosaics.iter().map(|m| &m.data[..]).collect();
+            let done = f.merged.as_ref();
+            let merged = burst::merge(
+                &data,
+                first.width as usize,
+                first.height as usize,
+                black,
+                white,
+                done.map(|m| m.reference).filter(|r| *r < kept.len()),
+                done.and_then(|m| m.noise)
+                    .map(|[a, b]| burst::Noise { a, b }),
+            )
+            .map_err(|e| anyhow::anyhow!("{}: {e}", f.file))?;
+            let far = merged
+                .moved
+                .iter()
+                .map(|m| m.0.abs().max(m.1.abs()))
+                .max()
+                .unwrap_or(0);
+            println!(
+                "  {}: {} of the sensor's frames merged on {}, worth {:.1}{}; noise {:.3}·x + {:.1}; the hand moved up to {far} sensels",
+                f.file,
+                kept.len(),
+                kept[merged.reference],
+                merged.effective,
+                done.map_or(String::new(), |m| format!(
+                    " (the phone's merge: {:.1})",
+                    m.effective
+                )),
+                merged.noise.a,
+                merged.noise.b
+            );
+            said[i] = burst_rotation(f, merged.reference, motion.as_ref()).unwrap_or(said[i]);
+            let mut m = mosaics.swap_remove(merged.reference);
+            m.black = m.black.map(|b| b * merged.levels);
+            m.white *= merged.levels;
+            m.data = merged.data;
+            // Against the phone's own merge of the same frames, where it is the same shape: the two are one
+            // method written twice, so they should agree to a level or so.
+            let theirs = raws[i].mosaic()?;
+            if (theirs.width, theirs.height, theirs.white) == (m.width, m.height, m.white) {
+                let (sum, most) =
+                    theirs
+                        .data
+                        .iter()
+                        .zip(&m.data)
+                        .fold((0u64, 0u16), |(sum, most), (a, b)| {
+                            let d = a.abs_diff(*b);
+                            (sum + d as u64, most.max(d))
+                        });
+                println!(
+                    "    against the phone's own merge: {:.2} of {:.0} levels apart on average, {most} at most",
+                    sum as f64 / m.data.len() as f64,
+                    m.white
+                );
+            }
+            remerged[i] = Some(m);
+            directions += 1;
+        }
+        anyhow::ensure!(
+            directions > 0,
+            "--bursts: this panorama's bursts were not kept (the phone keeps them when \"Keep frames\" is on)"
+        );
+    }
+
+    // What the phone's motion says of each frame's exposure: how far it turned while the shutter was open.
+    if let Some(m) = &motion {
+        for f in &package.frames {
+            let (Some(e), Some(px)) = (f.exposure_seconds, f.focal_pixels()) else {
+                continue;
+            };
+            if let Some(turned) = m.turned(f.time - e / 2.0, f.time + e / 2.0) {
+                let blur = turned * px;
+                if blur > 1.0 {
+                    println!(
+                        "  {}: the phone turned {blur:.1} px while it was exposed",
+                        f.file
+                    );
+                }
+            }
+        }
+    }
+
+    // The phone's own word for its lens: the middle of what its frames say.
+    let mut focals: Vec<f64> = package
+        .frames
+        .iter()
+        .filter_map(Frame::focal_pixels)
+        .collect();
+    focals.sort_by(f64::total_cmp);
+    let focal = focals.get(focals.len() / 2).copied();
+    let priors = use_motion.then(|| pano::Priors::new(said.iter().map(|r| Some(*r)).collect()));
+    // What each frame let in: the record's, since the phone held it; the files' own when it does not say.
+    let lights: Vec<f64> = package
+        .frames
+        .iter()
+        .zip(&infos)
+        .map(|(f, i)| match (f.exposure_seconds, f.iso) {
+            (Some(s), Some(iso)) if s > 0.0 && iso > 0.0 => s * iso,
+            _ => i.shutter_s as f64 * i.iso as f64,
+        })
+        .collect();
+    let lights = if lights.iter().all(|l| *l > 0.0) {
+        lights
+    } else {
+        vec![1.0; n]
+    };
+    let frames = Frames {
+        names: package.frames.iter().map(|f| f.file.clone()).collect(),
+        infos,
+        lights,
+        optics: pano::Optics {
+            center: package.frames[0].center().unwrap_or([0.5, 0.5]),
+            ..Default::default()
+        },
+        priors,
+        focal_pixels: focal,
+        focal_note: &|pixels| {
+            focal.map_or(String::new(), |f| {
+                format!(
+                    " = {pixels:.0} px, {:+.2} % from the phone's {f:.0}",
+                    (pixels / f - 1.0) * 100.0
+                )
+            })
+        },
+        software: "Tonality (tonality-dev pano-package)",
+    };
+    stitch(
+        out,
+        &frames,
+        &shape,
+        &mut |i| match &remerged[i] {
+            // Asked twice, so a copy each time.
+            Some(m) => Ok(tonality_raw::Mosaic {
+                width: m.width,
+                height: m.height,
+                data: m.data.clone(),
+                black: m.black,
+                white: m.white,
+                pattern: m.pattern,
+                period: m.period,
+                flip: m.flip,
+                crop: m.crop,
+                adjusted: m.adjusted,
+            }),
+            None => Ok(raws[i].mosaic()?),
+        },
+        t0,
+    )
+}
+
+/// Where the phone said the camera looked for frame `k` of a direction's burst: the record's own word for that
+/// frame, else its motion at the frame's time.
+fn burst_rotation(
+    f: &tonality_merge::package::Frame,
+    k: usize,
+    motion: Option<&tonality_merge::package::Motion>,
+) -> Option<tonality_merge::linalg::M3> {
+    let b = f.burst.as_ref()?.get(k)?;
+    b.rotation
+        .map(|r| r.matrix())
+        .or_else(|| motion?.rotation_at(b.time))
 }
 
 /// `hdri <out.exr|.hdr> <raw>… [options]`: an HDRI — brackets merged per direction (`merge_bracket`), the
