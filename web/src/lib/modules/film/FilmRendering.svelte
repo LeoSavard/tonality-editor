@@ -48,7 +48,7 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 		return isUnmeasured(named);
 	});
 
-	/** The stock the rendering names, or none for the per-channel curves. */
+	/** The stock the rendering names, or none for the per-channel curves (the chosen stock tapped again). */
 	function choose(id: string | null) {
 		onchange((e) => {
 			if (!e.film) return;
@@ -101,15 +101,15 @@ the Colour film look (`MonoSection`), for a RAW; `startColourFilm` turns it on. 
 	{#if film}
 		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Colour stock</p>
 		<div class="flex flex-wrap gap-1.5 text-xs" role="radiogroup" aria-label="Colour stock">
-			<button type="button" role="radio" aria-checked={!named} class={choice(!named)} onclick={() => choose(null)}>None</button>
+			<!-- No None (the owner, 2026-12-21, P-32): the chosen stock tapped again is none, the curves' own response. -->
 			{#each stocks as s (s.id)}
-				<button type="button" role="radio" aria-checked={named === s.id} class={choice(named === s.id)} onclick={() => choose(s.id)}>{s.name}</button>
+				<button type="button" role="radio" aria-checked={named === s.id} class={choice(named === s.id)} onclick={() => choose(named === s.id ? null : s.id)}>{s.name}</button>
 			{/each}
 		</div>
 		{#if unmeasured}
-			<p class="text-xs text-warning" role="status">“{chosen?.name ?? named}” needs two standards files this server lacks (<a class="underline" href="/help/stocks">how</a>): edit without it meanwhile.</p>
+			<p class="text-xs text-warning" role="status">“{chosen?.name ?? named}” needs two standards files this server lacks (<a class="underline" href="/help/stocks">how</a>): <button type="button" class="underline" onclick={() => choose(null)}>edit without it</button> meanwhile.</p>
 		{:else if named && !chosen && listed}
-			<p class="text-xs text-warning" role="status">“{named}” isn't on this server: import its file, or edit without it.</p>
+			<p class="text-xs text-warning" role="status">“{named}” isn't on this server: import its file, or <button type="button" class="underline" onclick={() => choose(null)}>edit without it</button>.</p>
 		{:else if chosen}
 			<Help>
 				{chosen.maker}, from {chosen.sheet.title}{chosen.sheet.publication ? ` (${chosen.sheet.publication})` : ''}, {chosen.sheet.date}. As a slide on a light table: darker than neutral.

@@ -93,7 +93,9 @@ try {
 
 	const neutral = await canvas.screenshot();
 	const neutralEdit = await saved();
-	await page.getByRole('radio', { name: 'Colour film', exact: true }).click();
+	// B&W and film's Medium menu (the owner, 2026-12-21: docs/PEER.md P-32).
+	await page.getByRole('button', { name: /^Medium/ }).last().click();
+	await page.getByRole('radiogroup', { name: 'Medium' }).getByRole('radio', { name: 'Colour film', exact: true }).click();
 	await page.waitForTimeout(4000);
 	let edit = await saved();
 	check(edit.film?.amount === 100 && edit.film?.interlayer === 45 && !edit.film.stock, 'Colour film turns the film rendering on, with no stock');
@@ -176,6 +178,22 @@ try {
 		check(edit.film && !edit.film.stock && edit.film.halation === 100, 'going on without it keeps the film rendering, on its per-channel curves');
 		check((await preview(edit)).ok(), 'which renders');
 	}
+	// No None among the stocks (the owner, 2026-12-21: P-32): the chosen stock tapped again is none.
+	const stocks = page.getByRole('radiogroup', { name: 'Colour stock' });
+	check((await stocks.getByRole('radio', { name: 'None', exact: true }).count()) === 0, 'the colour stocks have no None');
+	const chip = stocks.getByRole('radio', { name: 'Synthetic colour test stock (not a product)' });
+	if ((await chip.getAttribute('aria-checked')) !== 'true') {
+		await chip.click();
+		await page.waitForTimeout(3000);
+		const back = page.getByRole('alertdialog', { name: 'Incomplete edit' });
+		if (await back.count()) await back.getByRole('button', { name: 'Edit without it' }).waitFor({ timeout: 15000 }).catch(() => {});
+	}
+	check((await saved()).film?.stock === ID, 'the stock chosen');
+	await chip.click();
+	await page.waitForTimeout(4000);
+	edit = await saved();
+	check(edit.film && !edit.film.stock, `tapped again, it is none: the film rendering on its per-channel curves (${JSON.stringify(edit.film)})`);
+	check((await chip.getAttribute('aria-checked')) === 'false', 'and the chip is no longer chosen');
 	await page.request.delete(`${base}/api/stocks/${ID}`);
 	console.log(steps.map((s) => `ok  ${s}`).join('\n'));
 } finally {

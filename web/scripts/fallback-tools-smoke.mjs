@@ -109,7 +109,8 @@ const tools = {
 	},
 	async 'film negative and its base'(page) {
 		await section(page, /^(Black and white|Black & white and film)$/);
-		await page.getByRole('button', { name: 'Film negative' }).click();
+		await page.getByRole('button', { name: /^Medium/ }).click();
+		await page.getByRole('radiogroup', { name: 'Medium' }).getByRole('radio', { name: 'Film negative' }).click();
 		await page.getByRole('button', { name: 'Pick the film base' }).waitFor({ timeout: 30000 });
 		const first = await saved(page);
 		await page.getByRole('button', { name: 'Pick the film base' }).click();

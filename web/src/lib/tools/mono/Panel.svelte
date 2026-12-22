@@ -8,26 +8,39 @@ it needs are in `$lib/editor/catalog.ts`. -->
 	import FilmRendering from '$lib/modules/film/FilmRendering.svelte';
 	import FilmSection from '$lib/modules/film/FilmSection.svelte';
 	import { startColourFilm } from '$lib/modules/film/look';
+	import { takeNegativeOff } from '$lib/modules/film/negative';
 	import LayeredGrain from '$lib/modules/film/LayeredGrain.svelte';
 	import StockControls from '$lib/modules/film/StockControls.svelte';
 	import type { Editor } from '$lib/editor/editor.svelte';
 
 	let { ed }: { ed: Editor } = $props();
+	const hasFilm = $derived(hasModule(ed.capabilities, 'film'));
+	// The film-base eyedropper is put away with the negative it was for.
+	$effect(() => {
+		if (!ed.edit?.negative && ed.pickingBase) ed.pickingBase = false;
+	});
 </script>
 
 {#if ed.edit}
-	<MonoSection edit={ed.edit} onchange={ed.update} oncommit={ed.committed} colourFilm={hasModule(ed.capabilities, 'film') && !ed.developed ? startColourFilm : undefined}>
+	<MonoSection
+		edit={ed.edit}
+		onchange={ed.update}
+		oncommit={ed.committed}
+		colourFilm={hasFilm && !ed.developed ? startColourFilm : undefined}
+		onnegative={hasFilm && !ed.developed && !ed.readOnly ? () => ed.setNegative(true) : undefined}
+		negativeOff={takeNegativeOff}
+	>
 		{#snippet negative()}
-			{#if hasModule(ed.capabilities, 'film')}<FilmSection edit={ed.edit!} onchange={ed.update} oncommit={ed.committed} developed={ed.developed} onnegative={ed.readOnly ? undefined : ed.setNegative} pickingBase={ed.readOnly ? undefined : ed.pickingBase} onpickbase={(on) => (ed.pickingBase = on)} />{/if}
+			{#if hasFilm}<FilmSection edit={ed.edit!} onchange={ed.update} oncommit={ed.committed} pickingBase={ed.readOnly ? undefined : ed.pickingBase} onpickbase={(on) => (ed.pickingBase = on)} />{/if}
 		{/snippet}
 		{#snippet film()}
-			{#if hasModule(ed.capabilities, 'film')}<StockControls edit={ed.edit!} onchange={ed.update} oncommit={ed.committed} />{/if}
+			{#if hasFilm}<StockControls edit={ed.edit!} onchange={ed.update} oncommit={ed.committed} />{/if}
 		{/snippet}
 		{#snippet colour()}
-			{#if hasModule(ed.capabilities, 'film')}<FilmRendering edit={ed.edit!} onchange={ed.update} oncommit={ed.committed} developed={ed.developed} />{/if}
+			{#if hasFilm}<FilmRendering edit={ed.edit!} onchange={ed.update} oncommit={ed.committed} developed={ed.developed} />{/if}
 		{/snippet}
 		{#snippet layers()}
-			{#if hasModule(ed.capabilities, 'film')}<LayeredGrain edit={ed.edit!} onchange={ed.update} oncommit={ed.committed} />{/if}
+			{#if hasFilm}<LayeredGrain edit={ed.edit!} onchange={ed.update} oncommit={ed.committed} />{/if}
 		{/snippet}
 	</MonoSection>
 {/if}

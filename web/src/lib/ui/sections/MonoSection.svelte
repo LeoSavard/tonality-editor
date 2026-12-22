@@ -1,8 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0
 Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
-Black and white, and grain (DESIGN.md §7): the light as a film type sees it, through a filter on the lens, under
-the scene's light; and grain, in colour or not. With the `film` module it is the film section too: a scanned
-negative's inversion at the top, and colour film as a third look beside colour and black and white. -->
+Black and white, and grain (DESIGN.md §7): the light as an emulsion sees it, through a filter on the lens, under
+the scene's light; and grain, in colour or not. With the `film` module it is the film section too: colour film as a
+look beside black and white, and a scanned negative's inversion. One menu, Medium, chooses among them (the owner,
+2026-12-21, from the phone: docs/PEER.md P-32): No film, Colour film, Black & white, Film negative. A negative is
+apart from the look in the edit, so it keeps one: under Film negative, its own controls and what it is rendered as. -->
 <script lang="ts">
 	import Help from '$lib/ui/kit/Help.svelte';
 	import Info from '$lib/ui/kit/Info.svelte';
@@ -13,22 +15,49 @@ negative's inversion at the top, and colour film as a third look beside colour a
 	import type { EditParams } from '$lib/generated/edit/EditParams';
 	import type { Snippet } from 'svelte';
 
-	/** What the `film` module adds where it is built in: `negative` above everything — a scanned negative's
-	 *  inversion; `film` to black and white — a stock, the developer; `colourFilm`, which starts colour film on an
-	 *  edit, offering it as a look, and `colour`, its controls; `layers` to grain. */
+	/** What the `film` module adds where it is built in: `negative`, a scanned negative's own controls (its base, its
+	 *  contrast), shown under Film negative; `onnegative`, which makes the photo a negative (its base and balance read
+	 *  from the photo), offering Film negative, and `negativeOff`, which takes one off an edit (its balance back to as
+	 *  shot); `film` to black and white — a stock, the developer; `colourFilm`, which starts colour film on an edit,
+	 *  offering it as a look, and `colour`, its controls; `layers` to grain. */
 	let {
 		edit,
 		onchange,
 		oncommit,
 		negative,
+		onnegative,
+		negativeOff,
 		film,
 		colourFilm,
 		colour,
 		layers
-	}: SectionProps & { negative?: Snippet; film?: Snippet; colourFilm?: (e: EditParams) => void; colour?: Snippet; layers?: Snippet } = $props();
+	}: SectionProps & {
+		negative?: Snippet;
+		onnegative?: () => void;
+		negativeOff?: (e: EditParams) => void;
+		film?: Snippet;
+		colourFilm?: (e: EditParams) => void;
+		colour?: Snippet;
+		layers?: Snippet;
+	} = $props();
 
+	type Look = 'colour' | 'film' | 'mono';
+	type Medium = 'none' | 'film' | 'mono' | 'negative';
 	/** The look: colour, colour film (an edit's film rendering, module `film`), or black and white. */
-	const look = $derived(edit.monochrome ? 'mono' : edit.film ? 'film' : 'colour');
+	const look = $derived<Look>(edit.monochrome ? 'mono' : edit.film ? 'film' : 'colour');
+	/** What the Medium menu shows chosen: a negative whatever its look, else the look. */
+	const medium = $derived<Medium>(edit.negative ? 'negative' : look === 'colour' ? 'none' : look);
+	const MEDIA: { id: Medium; label: string }[] = [
+		{ id: 'none', label: 'No film' },
+		{ id: 'film', label: 'Colour film' },
+		{ id: 'mono', label: 'Black & white' },
+		{ id: 'negative', label: 'Film negative' }
+	];
+	/** The options offered: Colour film and Film negative where the `film` module can make them (a RAW), and shown,
+	 *  not to be chosen, where the edit already has one it can't. */
+	const offered = $derived(MEDIA.filter((m) => (m.id === 'film' ? !!colourFilm || look === 'film' : m.id === 'negative' ? !!onnegative || !!edit.negative : true)));
+	const can = (m: Medium) => (m === 'film' ? !!colourFilm : m === 'negative' ? !!onnegative : true);
+	let choosing = $state(false);
 
 	/** The film types `tonality_color::spectral` knows, and what each does to colours. */
 	const FILMS = [
@@ -52,16 +81,31 @@ negative's inversion at the top, and colour film as a third look beside colour a
 	];
 
 	/** Black and white keeps a colour film's settings for the way back, as it always has; Colour drops both. */
-	function setLook(to: 'colour' | 'film' | 'mono') {
+	function applyLook(e: EditParams, to: Look) {
+		if (to === 'mono') {
+			e.monochrome ??= { film: 'panchromatic', filter: 'none' };
+			return;
+		}
+		delete e.monochrome;
+		if (to === 'colour') delete e.film;
+		else colourFilm?.(e);
+	}
+	function setLook(to: Look) {
 		if (to === look) return;
+		onchange((e) => applyLook(e, to));
+		oncommit();
+	}
+
+	/** One of the Medium menu's options, one change and one undo step; the chosen one chosen again is No film. Film
+	 *  negative makes the photo a negative over the look as it is; the others take a negative off and set the look. */
+	function setMedium(to: Medium) {
+		choosing = false;
+		if (to === medium) to = 'none';
+		if (to === medium || !can(to)) return;
+		if (to === 'negative') return onnegative?.();
 		onchange((e) => {
-			if (to === 'mono') {
-				e.monochrome = { film: 'panchromatic', filter: 'none' };
-				return;
-			}
-			delete e.monochrome;
-			if (to === 'colour') delete e.film;
-			else colourFilm?.(e);
+			if (e.negative) negativeOff?.(e);
+			applyLook(e, to === 'none' ? 'colour' : to);
 		});
 		oncommit();
 	}
@@ -89,19 +133,41 @@ negative's inversion at the top, and colour film as a third look beside colour a
 </script>
 
 <div class="grid gap-2">
-	{@render negative?.()}
-	<div class="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Look">
-		<button type="button" role="radio" aria-checked={look === 'colour'} class={choice(look === 'colour')} onclick={() => setLook('colour')}>Colour</button>
-		{#if colourFilm || look === 'film'}
-			<button type="button" role="radio" aria-checked={look === 'film'} class={choice(look === 'film')} disabled={!colourFilm} onclick={() => setLook('film')}>Colour film</button>
-		{/if}
-		<button type="button" role="radio" aria-checked={look === 'mono'} class={choice(look === 'mono')} onclick={() => setLook('mono')}>Black &amp; white</button>
+	<!-- The menu: opened with a tap and closed with a second or a choice, the chosen option on its label. -->
+	<div class="flex items-center gap-1 text-xs">
+		<button type="button" aria-expanded={choosing} aria-controls="medium-options" class="inline-flex min-h-control min-w-0 flex-1 items-center gap-2 rounded-control px-2.5 py-1 text-left {choosing ? 'bg-fg text-ground' : 'bg-raised text-fg'}" onclick={() => (choosing = !choosing)} onkeydown={(e) => { if (e.key === 'Escape' && choosing) { e.stopPropagation(); choosing = false; } }}>
+			<span class={choosing ? '' : 'text-fg-2'}>Medium</span>
+			<span class="min-w-0 truncate font-medium" data-medium={medium}>{MEDIA.find((m) => m.id === medium)?.label}</span>
+			<svg viewBox="0 0 16 16" class="ml-auto size-3.5 shrink-0" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6l3-3 3 3M5 10l3 3 3-3" /></svg>
+		</button>
+		<Info term={medium === 'negative' ? 'negative' : look === 'film' ? 'characteristic-curve' : 'black-and-white'} label="Medium" />
 	</div>
+	{#if choosing}
+		<div id="medium-options" class="grid gap-1 text-xs" role="radiogroup" aria-label="Medium">
+			{#each offered as m (m.id)}
+				{@const on = medium === m.id}
+				<button type="button" role="radio" aria-checked={on} disabled={!can(m.id)} class="flex min-h-control items-center gap-2 rounded-control px-2.5 py-1 text-left disabled:opacity-40 {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setMedium(m.id)}>
+					<span class="inline-block w-3 text-center" aria-hidden="true">{on ? '✓' : ''}</span>{m.label}
+				</button>
+			{/each}
+		</div>
+	{/if}
+	{#if medium === 'negative'}
+		{@render negative?.()}
+		<p class="pt-1 text-xs font-medium tracking-wide text-muted uppercase">Rendered as</p>
+		<div class="flex flex-wrap gap-1.5 text-xs" role="group" aria-label="Rendered as">
+			{#if colourFilm || look === 'film'}
+				<button type="button" aria-pressed={look === 'film'} disabled={!colourFilm} class="{choice(look === 'film')} disabled:opacity-40" onclick={() => setLook(look === 'film' ? 'colour' : 'film')}>Colour film</button>
+			{/if}
+			<button type="button" aria-pressed={look === 'mono'} class={choice(look === 'mono')} onclick={() => setLook(look === 'mono' ? 'colour' : 'mono')}>Black &amp; white</button>
+		</div>
+		<Help>Neither chosen, the negative is inverted to colour as it is.</Help>
+	{/if}
 	{#if edit.monochrome}
 		{@const mono = edit.monochrome}
 		<!-- The ⓘ beside the heading, not in it: its sheet would take the heading's capitals. -->
-		<div class="flex items-center pt-1"><p class="text-xs font-medium tracking-wide text-muted uppercase">Film type</p><Info term="spectral-sensitivity" label="a film type" /></div>
-		<div class="grid gap-1 text-xs" role="radiogroup" aria-label="Film type">
+		<div class="flex items-center pt-1"><p class="text-xs font-medium tracking-wide text-muted uppercase">Emulsion</p><Info term="spectral-sensitivity" label="an emulsion" /></div>
+		<div class="grid gap-1 text-xs" role="radiogroup" aria-label="Emulsion">
 			{#each FILMS as f (f.id)}
 				{@const on = mono.film === f.id}
 				<button type="button" role="radio" aria-checked={on} class="flex min-h-control flex-col items-start justify-center rounded-control px-2 py-1.5 text-left {on ? 'bg-raised text-fg' : 'text-fg-2 hover:bg-raised/60'}" onclick={() => setMono('film', f.id)}>

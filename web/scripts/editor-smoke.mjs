@@ -187,7 +187,8 @@ try {
 	});
 	await step('black and white', async () => {
 		await section('Black and white');
-		await (await visible(page.getByRole('radio', { name: 'Black & white' }))).click();
+		await (await visible(page.getByRole('button', { name: /^Medium/ }))).click();
+		await (await visible(page.getByRole('radiogroup', { name: 'Medium' }).getByRole('radio', { name: 'Black & white' }))).click();
 		await (await visible(page.getByRole('radio', { name: /^Orthochromatic/ }))).click();
 		await (await visible(page.getByRole('radio', { name: 'Red', exact: true }))).click();
 		await (await visible(page.getByRole('radio', { name: 'Tungsten' }))).click();

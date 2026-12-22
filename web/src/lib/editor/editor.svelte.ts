@@ -35,7 +35,7 @@ import { EditSession, type EditState } from '$lib/state/edit-session.svelte';
 import type { RetouchTool, SpotSettings } from '$lib/ui/sections/section';
 import { hasModule } from '$lib/modules';
 import { inHand as stockInHand, isMissing as stockMissing, slideFor, stockFor } from '$lib/modules/film/stocks';
-import { invertNegative, startNegative } from '$lib/modules/film/negative';
+import { invertNegative, startNegative, takeNegativeOff } from '$lib/modules/film/negative';
 import { lookFor } from '$lib/modules/luts/look';
 import { cachedTable, isMissing as lutMissing, loadTable } from '$lib/modules/luts/luts';
 import { DEPTH, MaskLibrary, type MaskSet } from '$lib/modules/masks/library';
@@ -1347,10 +1347,8 @@ export function createEditor(editKey: string, url: () => URL) {
 	async function setNegative(on: boolean) {
 		if (!edit || !packer || !(fallback || develop)) return;
 		if (!on) {
-			update((ed) => {
-				delete ed.negative;
-				ed.whiteBalance = { ...ed.whiteBalance, mode: 'asShot' };
-			});
+			pickingBase = false;
+			update(takeNegativeOff);
 			committed();
 			return;
 		}
