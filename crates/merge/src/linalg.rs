@@ -57,6 +57,32 @@ pub fn rodrigues(w: V3) -> M3 {
     std::array::from_fn(|i| std::array::from_fn(|j| I3[i][j] + s * kx[i][j] + (1.0 - c) * kk[i][j]))
 }
 
+/// The turn a rotation is, as `rodrigues` takes it: its axis times its angle (at most π).
+pub fn rotation_vector(m: &M3) -> V3 {
+    // The axis times 2 sin(angle).
+    let v = [m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1]];
+    let s = norm(v) / 2.0;
+    // From both the sine and the cosine: the cosine alone says little of a small turn.
+    let t = s.atan2((m[0][0] + m[1][1] + m[2][2] - 1.0) / 2.0);
+    if t < 1e-7 {
+        return v.map(|c| c / 2.0);
+    }
+    if s > 1e-6 {
+        return v.map(|c| c * t / (2.0 * s));
+    }
+    // Half a turn: the axis from the diagonal, its signs from the largest of them.
+    let d: V3 = std::array::from_fn(|i| ((m[i][i] + 1.0) / 2.0).max(0.0).sqrt());
+    let k = (0..3).max_by(|&a, &b| d[a].total_cmp(&d[b])).unwrap();
+    let axis: V3 = std::array::from_fn(|i| {
+        if i == k {
+            d[k]
+        } else {
+            (m[i][k] + m[k][i]) / (4.0 * d[k])
+        }
+    });
+    normalize(axis).map(|c| c * t)
+}
+
 /// The rotation of a unit quaternion (w, x, y, z).
 pub fn from_quaternion(q: [f64; 4]) -> M3 {
     let n = (q.iter().map(|v| v * v).sum::<f64>()).sqrt();
@@ -200,6 +226,27 @@ mod tests {
                 assert!((got[i][j] - r[i][j]).abs() < 1e-9, "{got:?} against {r:?}");
             }
         }
+    }
+
+    /// A turn read back from its rotation, small, ordinary and all but half a turn.
+    #[test]
+    fn a_rotation_gives_its_turn_back() {
+        for w in [
+            [0.0, 0.0, 0.0],
+            [1e-9, -2e-9, 5e-10],
+            [0.3, -0.7, 0.2],
+            [-1.9, 0.4, 2.2],
+            [std::f64::consts::PI - 1e-9, 0.0, 0.0],
+            [0.0, -(std::f64::consts::PI - 1e-4), 0.0],
+        ] {
+            let got = rotation_vector(&rodrigues(w));
+            let off = norm([got[0] - w[0], got[1] - w[1], got[2] - w[2]]);
+            assert!(off < 1e-6, "{w:?} came back {got:?}");
+        }
+        // Exactly half a turn has two axes that say the same: either is right.
+        let half = rodrigues([0.0, 0.0, std::f64::consts::PI]);
+        let got = rotation_vector(&half);
+        assert!((norm(got) - std::f64::consts::PI).abs() < 1e-9 && got[2].abs() > 3.0);
     }
 
     #[test]
