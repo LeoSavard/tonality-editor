@@ -152,6 +152,15 @@ the retouch spots, the AF point, and what is said while it opens. The controls o
 			oncommit={ed.committed}
 		/>
 	{/if}
+	{#if ed.strokeLine && ed.strokeLine.points.length}
+		{@const l = ed.strokeLine}
+		<!-- Without WebGPU, the stroke as it is painted, until the server's render has it: the brush's width, round as its
+		     dabs are, as strong as its flow, softened by its feather; erasing in dark. -->
+		<svg class="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true" data-stroke>
+			<defs><filter id="stroke-feather" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation={(l.r * l.feather) / 3} /></filter></defs>
+			<polyline points={l.points.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={l.erase ? '#000' : '#fff'} stroke-opacity={0.25 + 0.35 * l.flow} stroke-width={l.r * 2} stroke-linecap="round" stroke-linejoin="round" filter={l.feather > 0 ? 'url(#stroke-feather)' : undefined} />
+		</svg>
+	{/if}
 	{#if ed.brushCursor && ed.painting}
 		<div class="pointer-events-none absolute rounded-full border border-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.5)]" style="left: {ed.brushCursor.x - ed.brushCursor.r}px; top: {ed.brushCursor.y - ed.brushCursor.r}px; width: {ed.brushCursor.r * 2}px; height: {ed.brushCursor.r * 2}px;"></div>
 	{/if}

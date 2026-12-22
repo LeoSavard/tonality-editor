@@ -22,8 +22,6 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		/** The selected layer's mask is shown over the photo. */
 		shown: boolean;
 		brush: BrushSettings;
-		/** Painting needs WebGPU: without it the photo on screen is a JPEG the server made. The mask is shown either way. */
-		canPaint: boolean;
 		/** The selected layer's curve as it renders. */
 		curveLut: Float32Array | null;
 		disabled?: boolean;
@@ -48,7 +46,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		/** A module's own controls for layer `i`, after the colour range's. */
 		layerExtra?: Snippet<[MaskAdjustment, number]>;
 	};
-	let { masks, selected, shown, brush, canPaint, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush, models = [], onmodel, waiting = [], madeBy, notice, layerExtra }: Props = $props();
+	let { masks, selected, shown, brush, curveLut, disabled = false, onadd, onremove, onselect, onchange, oncommit, onshow, onbrush, models = [], onmodel, waiting = [], madeBy, notice, layerExtra }: Props = $props();
 
 	/** Seconds since the first of `waiting` was chosen, counted while any waits. */
 	let waited = $state(0);
@@ -115,7 +113,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 	{#if masks.length < MAX}
 		<div class="flex flex-wrap items-center gap-1.5 text-xs">
 			<span class="text-fg-2">Add</span>
-			<button type="button" disabled={disabled || !canPaint} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(BRUSH)}>{MASK_LABELS[BRUSH]}</button>
+			<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(BRUSH)}>{MASK_LABELS[BRUSH]}</button>
 			<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-linear')}>Linear gradient</button>
 			<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd('gradient-radial')}>Radial gradient</button>
 			<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg disabled:opacity-40" onclick={() => onadd(COLOR)}>{MASK_LABELS[COLOR]}</button>
@@ -128,7 +126,6 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		</div>
 	{/if}
 	{@render notice?.()}
-	{#if !canPaint}<p class="text-xs text-fg-2">Painting needs WebGPU (Safari 26 or a current Chromium); masks already painted still render here, and gradients are drawn as with it.</p>{/if}
 
 	{#if layer && selected !== null}
 		{@const i = selected}
@@ -185,7 +182,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			{@render group('Brush')}
 			<div class="flex gap-1 text-xs" role="radiogroup" aria-label="Brush">
 				{#each [['off', 'Off'], ['paint', 'Paint'], ['erase', 'Erase']] as [mode, text] (mode)}
-					<button type="button" role="radio" aria-checked={brush.mode === mode} disabled={disabled || (!canPaint && mode !== 'off')} class="{chip(brush.mode === mode)} disabled:opacity-40" onclick={() => onbrush({ mode: mode as BrushMode })}>{text}</button>
+					<button type="button" role="radio" aria-checked={brush.mode === mode} {disabled} class="{chip(brush.mode === mode)} disabled:opacity-40" onclick={() => onbrush({ mode: mode as BrushMode })}>{text}</button>
 				{/each}
 				{#if layer.strokes?.length}
 					<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center ml-auto rounded-control bg-raised px-2.5 py-1 text-fg-2" onclick={() => { onchange(i, { strokes: undefined }); oncommit(); }}>Clear strokes</button>

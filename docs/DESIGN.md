@@ -1633,6 +1633,7 @@ skin, in the browser and on export alike).
 **Masks.**
 
 - Weights: gradients are analytic in the shader. Brush strokes — normalized points, radius, feather, flow — are rasterized by shared WGSL render passes into `r8unorm` masks, at proxy size on the phone and up to 4,096 px on the server (see the build log).
+- **Painting without WebGPU.** The editor collects a stroke as it does with WebGPU — points spaced at 0.15 of the radius and simplified in the pixels of the proxy WebGPU would have on this screen (`proxyDims`), so the same gesture saves the same stroke (`fallback-tools-smoke.mjs` compares them) — and draws it over the server's picture as it goes: an SVG line the brush's width, round like its dabs, as strong as its flow and softened by its feather, erasing in dark. When the stroke ends the edit changes and the server renders the mask with it (`brush.rs`), shown over the photo as the brush is on; the line goes once that render is on screen. Pressure isn't read, with WebGPU or without.
 - **Model masks** (module `masks`: subject, skin, hair, clothes, depth and sky) run on the worker's GPU, or its CPU,
   through `tonality-ml`, a program of its own that the worker starts for a task (addons/README.md, "Which model
   answers"). The packer gives a layer on one its weight only where the caller provides the masks

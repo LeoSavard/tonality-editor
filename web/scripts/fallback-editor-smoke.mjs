@@ -222,6 +222,62 @@ try {
 	check(on.top.sat < off.top.sat * 0.7 || on.bottom.sat < off.bottom.sat * 0.7, `what the gradient leaves out goes grey (saturation ${JSON.stringify(on)} vs ${JSON.stringify(off)})`);
 	check(Math.abs(on.top.sat - off.top.sat) < 0.02 || Math.abs(on.bottom.sat - off.bottom.sat) < 0.02, 'and what it covers keeps its colour');
 
+	// ---------- the brush: a stroke drawn over the picture as it goes, then the server's render of the mask with it
+	const edit = async () => (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
+	await page.getByRole('button', { name: 'Brush', exact: true }).first().click();
+	await page.getByRole('radio', { name: 'Paint', exact: true }).first().click();
+	await settle();
+	const p0 = await place();
+	const [y, x0, x1] = [p0.y + p0.h * 0.5, p0.x + p0.w * 0.3, p0.x + p0.w * 0.7];
+	await page.mouse.move(x0, y);
+	await page.mouse.down();
+	await page.mouse.move((x0 + x1) / 2, y, { steps: 8 });
+	check((await page.locator('svg[data-stroke] polyline').count()) === 1, 'while it is painted, the stroke is drawn over the picture');
+	await page.mouse.move(x1, y, { steps: 8 });
+	const strokeSrc = (await place()).src;
+	await page.mouse.up();
+	await page.waitForFunction((s) => document.querySelector('img[src^="blob:"]:not([data-tile])')?.getAttribute('src') !== s, strokeSrc, { timeout: 30000 });
+	await settle();
+	check(!(await page.locator('svg[data-stroke]').count()), 'and gives way to the server’s render once it has the stroke');
+	await page.keyboard.press('Control+s');
+	await page.waitForTimeout(1500);
+	const layers = (await edit()).masks;
+	const painted = layers.at(-1);
+	const stroke = painted.strokes?.[0];
+	check(painted.mask === 'brush' && painted.strokes?.length === 1 && !stroke.erase, `the stroke is saved as the layer’s (${stroke?.points.length} points)`);
+	check(near(stroke.radius, 0.0274, 1e-4) && stroke.feather === 0.5 && stroke.flow === 1 && near(stroke.points[0][1], stroke.points.at(-1)[1], 0.01) && stroke.points.at(-1)[0] - stroke.points[0][0] > 0.3, `as a stroke across the photo, with the brush’s size, feather and flow (${JSON.stringify({ ...stroke, points: [stroke.points[0], stroke.points.at(-1)] })})`);
+	const lastAsked = asked.at(-1);
+	check(lastAsked.mask === layers.length - 1 && (lastAsked.overlays & 8) === 8 && lastAsked.edit.masks.at(-1).strokes?.length === 1, 'the render asks for the mask with the stroke, shown');
+	/** Mean saturation of a band of the shown picture: rows `y0`…`y1`, columns `x0`…`x1`, as fractions. */
+	const band = (y0, y1, x0 = 0.35, x1 = 0.65) =>
+		picture.evaluate((img, [y0, y1, x0, x1]) => {
+			const c = document.createElement('canvas');
+			[c.width, c.height] = [200, 150];
+			const g = c.getContext('2d');
+			g.drawImage(img, 0, 0, 200, 150);
+			const d = g.getImageData(Math.round(x0 * 200), Math.round(y0 * 150), Math.max(1, Math.round((x1 - x0) * 200)), Math.max(1, Math.round((y1 - y0) * 150))).data;
+			let sat = 0;
+			for (let i = 0; i < d.length; i += 4) sat += (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2])) / 255;
+			return sat / (d.length / 4);
+		}, [y0, y1, x0, x1]);
+	const along = await band(0.49, 0.51);
+	const away = await band(0.15, 0.25);
+	check(along > 0.02 && away < along * 0.2, `the mask shown has the stroke and nothing else (saturation ${along.toFixed(3)} along it, ${away.toFixed(3)} away)`);
+	// Erasing the right part of it.
+	await page.getByRole('radio', { name: 'Erase', exact: true }).first().click();
+	await page.mouse.move(p0.x + p0.w * 0.55, y);
+	await page.mouse.down();
+	await page.mouse.move(p0.x + p0.w * 0.75, y, { steps: 10 });
+	await page.mouse.up();
+	await settle();
+	check(asked.at(-1).edit.masks.at(-1).strokes?.[1]?.erase === true, 'an erasing stroke is saved as one');
+	const kept = await band(0.49, 0.51, 0.35, 0.45);
+	const erased = await band(0.49, 0.51, 0.62, 0.68);
+	check(kept > 0.02 && erased < kept * 0.2, `and takes the stroke away where it went (${kept.toFixed(3)} kept, ${erased.toFixed(3)} erased)`);
+	await page.getByRole('radio', { name: 'Off', exact: true }).first().click();
+	await page.getByRole('button', { name: /^Remove Brush/ }).first().click();
+	await settle();
+
 	// ---------- focus peaking on the subject alone, and the eyes (module `masks`, when the server has the models)
 	const caps = await (await page.request.get(`${base}/api/capabilities`)).json();
 	if (caps.maskNames?.includes('subject') && caps.models !== false) {

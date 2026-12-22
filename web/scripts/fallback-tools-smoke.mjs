@@ -105,6 +105,18 @@ const tools = {
 		const picked = await saved(page);
 		return { started: { negative: first.negative, whiteBalance: first.whiteBalance }, base: picked.negative?.base };
 	},
+	async 'brush stroke'(page) {
+		await section(page, /^Masks$/);
+		await page.getByRole('button', { name: 'Brush', exact: true }).first().click();
+		await page.getByRole('radio', { name: 'Paint', exact: true }).first().click();
+		const path = [[0.3, 0.45], [0.42, 0.58], [0.55, 0.62], [0.7, 0.5]];
+		await page.mouse.move(rect.x + path[0][0] * rect.w, rect.y + path[0][1] * rect.h);
+		await page.mouse.down();
+		for (const [u, v] of path.slice(1)) await page.mouse.move(rect.x + u * rect.w, rect.y + v * rect.h, { steps: 12 });
+		await page.mouse.up();
+		await page.waitForTimeout(1500);
+		return (await saved(page)).masks?.[0]?.strokes;
+	},
 	async 'tap to focus'(page) {
 		await section(page, /^Depth$/);
 		const ask = page.getByRole('button', { name: 'ML-assisted depth' });
@@ -122,8 +134,12 @@ const tools = {
 	}
 };
 
+/** Two strokes agree point for point, within the rounding of where the same place on screen lands in the photo. */
+const sameStroke = (a, b) => a?.length === 1 && b?.length === 1 && ['erase', 'radius', 'feather', 'flow'].every((k) => a[0][k] === b[0][k]) && a[0].points.length === b[0].points.length && a[0].points.every((p, i) => Math.abs(p[0] - b[0].points[i][0]) <= 2e-4 && Math.abs(p[1] - b[0].points[i][1]) <= 2e-4);
+
 /** Measure's numbers agree when the code values are the same and the linear ones within the GPUs' rounding. */
 const agree = {
+	'brush stroke': sameStroke,
 	Measure: (a, b) => a.code === b.code && Math.abs(a.linear - b.linear) <= 2e-4 && Math.abs(a.highest - b.highest) <= 2e-4 && Math.abs(parseFloat(a.white) - parseFloat(b.white)) <= 0.2 && Math.abs(parseFloat(a.black) - parseFloat(b.black)) <= 0.2
 };
 

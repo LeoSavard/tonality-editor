@@ -333,7 +333,7 @@ export function createEditor(editKey: string, url: () => URL) {
 	let maskShown = $state(false);
 	let brush = $state<BrushSettings>({ mode: 'off', size: 50, feather: 50, flow: 100 });
 	/** Painting happens on the photo while a layer is selected and the brush is on. */
-	const painting = $derived(!fallback && !readOnly && !toolsHidden && !cropping && brush.mode !== 'off' && maskSelected !== null && (wide || section === 'masks'));
+	const painting = $derived(!readOnly && !toolsHidden && !cropping && brush.mode !== 'off' && maskSelected !== null && (wide || section === 'masks'));
 	/** The camera's own rendering beside the edit (a RAW's embedded JPEG); false once it turned out to have none. */
 	let showCamera = $state(false);
 	let cameraMissing = $state(false);
@@ -360,6 +360,13 @@ export function createEditor(editKey: string, url: () => URL) {
 	let histogramStale = false;
 	/** The brush outline on screen, CSS pixels. */
 	let brushCursor = $state<{ x: number; y: number; r: number } | null>(null);
+	/**
+	 * Without WebGPU, the stroke being painted as it goes, drawn over the server's picture until the server has
+	 * rendered it: its path in CSS pixels over the canvas, the brush's radius there, and its settings.
+	 */
+	let strokeLine = $state<{ points: { x: number; y: number }[]; r: number; erase: boolean; feather: number; flow: number; saved?: number } | null>(null);
+	/** Strokes ended without WebGPU so far: a render asked for after the `saved`-th has it. */
+	let strokesSaved = 0;
 	/** Geometry frames, by geometry and picture size. */
 	const frames = new Map<string, Frame>();
 	/** The uniforms the corrected proxy was made with: they also move markers set in sensor geometry. */
@@ -1517,20 +1524,40 @@ export function createEditor(editKey: string, url: () => URL) {
 		[before ? measured.before : measured.edit, before ? measured.edit : measured.before].filter((r): r is Reading => !!r)
 	);
 
+	/**
+	 * The proxy's size: the GPU's, or without WebGPU the one WebGPU would have on this screen (`editingEdge`), which a
+	 * stroke's spacing and simplifying are measured in, so a stroke is saved alike either way.
+	 */
+	function proxyDims(): [number, number] | null {
+		const proxy = develop?.proxy;
+		if (proxy) return [proxy.width, proxy.height];
+		const size = fallback ? pictureSize() : null;
+		if (!size) return null;
+		const k = Math.min(1, editingEdge() / Math.max(size[0], size[1]));
+		return [Math.max(1, Math.round(size[0] * k)), Math.max(1, Math.round(size[1] * k))];
+	}
+
 	/** The brush's radius in proxy pixels, and on screen in CSS pixels. */
 	function brushRadius() {
-		const proxy = develop?.proxy;
-		if (!proxy || !develop.output) return { px: 0, css: 0 };
-		const px = brushStroke(brush).radius * Math.max(proxy.width, proxy.height);
+		const proxy = proxyDims();
+		if (!proxy || !shownHere()) return { px: 0, css: 0 };
+		const px = brushStroke(brush).radius * Math.max(proxy[0], proxy[1]);
 		const r = imageRect();
-		const outW = displayFrame()?.frame.size[0] ?? develop.output.width;
-		return { px, css: (px * (r.w / outW)) / devicePixelRatio };
+		return { px, css: (px * (r.w / outputWidth())) / devicePixelRatio };
 	}
 
 	function startStroke(e: PointerEvent) {
 		const i = maskSelected;
 		const m = i !== null ? edit?.masks?.[i] : undefined;
 		const p = screenToSource(px(e));
+		// Without WebGPU the stroke is collected and drawn over the picture as it goes; the server renders it once it ends.
+		if (fallback) {
+			if (i === null || !m || !p) return;
+			const settings = brushStroke(brush);
+			stroke = { pointerId: e.pointerId, layer: i, settings, points: [p], drawn: 0 };
+			strokeLine = { points: [{ x: e.offsetX, y: e.offsetY }], r: brushRadius().css, erase: settings.erase, feather: settings.feather, flow: settings.flow };
+			return;
+		}
 		if (i === null || !m || !p || !edit?.masks || !develop.output) return;
 		// Whatever is waiting to be developed first, so both renders below start from the edit as it is.
 		if (developDirty) draw();
@@ -1557,18 +1584,20 @@ export function createEditor(editKey: string, url: () => URL) {
 	}
 
 	function extendStroke(e: PointerEvent) {
-		const proxy = develop?.proxy;
-		if (!stroke || !proxy) return;
+		const dims = proxyDims();
+		if (!stroke || !dims) return;
+		const proxy = { width: dims[0], height: dims[1] };
 		// Spaced at a fraction of the radius: smooth curves, without a point per pixel moved.
 		const spacing = Math.max(1, 0.15 * stroke.settings.radius * Math.max(proxy.width, proxy.height));
 		let last = stroke.points[stroke.points.length - 1];
 		for (const ev of e.getCoalescedEvents?.() ?? [e]) {
+			strokeLine?.points.push({ x: ev.offsetX, y: ev.offsetY });
 			const p = screenToSource(px(ev));
 			if (!p || Math.hypot((p[0] - last[0]) * proxy.width, (p[1] - last[1]) * proxy.height) < spacing) continue;
 			stroke.points.push(p);
 			last = p;
 		}
-		if (stroke.points.length > stroke.drawn) schedule();
+		if (stroke.points.length > stroke.drawn && !fallback) schedule();
 	}
 
 	/**
@@ -1609,12 +1638,15 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	/** The stroke into the edit, simplified and rounded: a few dozen points, not one per pointer event. */
 	function endStroke() {
-		const proxy = develop?.proxy;
+		const dims = proxyDims();
+		const proxy = dims && { width: dims[0], height: dims[1] };
 		const s = stroke;
 		if (s && s.drawn < s.points.length && preview) drawStroke();
 		stroke = null;
-		painter.end();
-		endPreview();
+		if (!fallback) {
+			painter.end();
+			endPreview();
+		}
 		const m = s && edit?.masks?.[s.layer];
 		if (!s || !m || !proxy) return;
 		const radiusPx = s.settings.radius * Math.max(proxy.width, proxy.height);
@@ -1622,6 +1654,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		const inPx = s.points.map(([x, y]) => [x * proxy.width, y * proxy.height] as [number, number]);
 		const points = simplify(inPx, Math.max(0.5, radiusPx * 0.1)).map(([x, y]) => [round(x / proxy.width), round(y / proxy.height)] as [number, number]);
 		const saved = { erase: s.settings.erase, radius: round(s.settings.radius), feather: round(s.settings.feather), flow: round(s.settings.flow), points };
+		if (strokeLine) strokeLine.saved = ++strokesSaved;
 		setMask(s.layer, { strokes: [...($state.snapshot(m.strokes) ?? []), saved] });
 		committed();
 	}
@@ -1629,6 +1662,11 @@ export function createEditor(editKey: string, url: () => URL) {
 	/** A second finger arrived: that was a pinch, not a stroke. */
 	function cancelStroke() {
 		if (!stroke) return;
+		if (fallback) {
+			stroke = null;
+			strokeLine = null;
+			return;
+		}
 		const entry = layerTextures.get(stroke.layer);
 		painter.cancel();
 		stroke = null;
@@ -1788,6 +1826,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		try {
 			do {
 				previewPending = false;
+				const askedStrokes = strokesSaved;
 				const asked = previewRequest();
 				const made = await fetchRender({ ...asked.body, longEdge: screenEdge() });
 				const side = before ? 'before' : 'edit';
@@ -1800,6 +1839,8 @@ export function createEditor(editKey: string, url: () => URL) {
 				// The split's other side, which a slider moving leaves as it was: from the renders kept, mostly.
 				splitUrl = split && !before ? (await fetchRender({ ...previewRequest(true).body, longEdge: screenEdge() })).url : null;
 				previewUrl = made.url;
+				// The stroke drawn as it went gives way to the server's render of it, once one has it.
+				if (strokeLine?.saved !== undefined && strokeLine.saved <= askedStrokes) strokeLine = null;
 				previewOut = asked.out;
 				previewKey = JSON.stringify(asked.body);
 				schedule();
@@ -3040,6 +3081,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		},
 		get readings() { return readings; },
 		get brushRadius() { return brushRadius; },
+		get strokeLine() { return strokeLine; },
 		get startStroke() { return startStroke; },
 		get extendStroke() { return extendStroke; },
 		get drawStroke() { return drawStroke; },
