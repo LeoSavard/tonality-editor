@@ -17,6 +17,7 @@ pub mod config;
 mod contract;
 #[cfg(feature = "copies")]
 mod copies;
+pub mod credits;
 #[cfg(feature = "devices")]
 pub(crate) mod device_assets;
 #[cfg(feature = "devices")]
@@ -1443,6 +1444,7 @@ fn module_routes(app: &Arc<App>, api: Router<Arc<App>>) -> Router<Arc<App>> {
         )
         .route(devices::PAIR, axum::routing::post(devices::pair))
         .route("/api/device/capabilities", get(devices::capabilities))
+        .route("/api/device/credits", get(credits::list))
         .route(
             "/api/device/client-log",
             axum::routing::post(client_log::post),
@@ -1664,6 +1666,10 @@ pub fn router(app: Arc<App>, web: Router<()>) -> Router {
     let api = Router::new()
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/capabilities", get(capabilities))
+        .route("/api/credits", get(credits::list))
+        .route(credits::NOTICE_PATH, get(credits::notice))
+        .route(credits::THIRD_PARTY_PATH, get(credits::third_party))
+        .route(credits::LICENCE_PATH, get(credits::licence))
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/recent", get(recent))
         .route("/api/recent/remove", axum::routing::post(recent_remove))

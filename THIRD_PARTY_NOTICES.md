@@ -100,6 +100,31 @@ build machine's own package (`crates/libraw-sys/build.rs`, `TONALITY_STATIC_LIBS
 the system's shared library. For a program that links it statically, its licences ask for this sentence in the
 documentation, which NOTICE also carries: this software is based in part on the work of the Independent JPEG Group.
 
+## Svelte, SvelteKit and Tailwind CSS — MIT
+The web app (`web/`) is compiled by SvelteKit and Svelte, and its pages carry their runtime, with what that runtime
+brings: devalue, esm-env and clsx. Its styles are made by Tailwind CSS, whose base styles are part of them. Each is
+used unmodified from npm, under the MIT licence:
+
+- Svelte: Copyright (c) 2016-2025 Svelte Contributors (https://github.com/sveltejs/svelte).
+- SvelteKit: Copyright (c) 2020 the SvelteKit contributors (https://github.com/sveltejs/kit).
+- devalue: Copyright (c) 2018-19 the devalue contributors (https://github.com/rich-harris/devalue).
+- esm-env: Copyright 2022 Benjamin McCann (https://github.com/benmccann/esm-env).
+- clsx: Copyright (c) Luke Edwards (https://github.com/lukeed/clsx).
+- Tailwind CSS: Copyright (c) Tailwind Labs, Inc. (https://github.com/tailwindlabs/tailwindcss).
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## ts-rs — MIT
 Aleph Alpha GmbH and the ts-rs contributors. A build-time code generator: it writes `web/src/lib/generated/` from
 `tonality-color`'s types (`--features ts`) and is not compiled into the published image.

@@ -32,6 +32,8 @@ What the server and the phone send each other, as files both sides' tests read (
     mosaic") for the same NIKON D5's NEF: what LibRaw unpacked, described. Written by `the_mosaic_description_is_its_example`
     from the fixture, skipped, saying so, without it. The samples' deflated size and `ETag` are `"<varies>"`: a newer
     compressor can change them.
+  - `credits.json`: `GET /api/device/credits` (the same as `GET /api/credits`), the credits (docs/PEER.md, S-29), cut to
+    a few entries of each list so a dependency's update doesn't change it. Written by `the_credits_are_their_example`.
   - Other files here are other tests' (each test writes only its own, and never removes one).
 - The same test reads `phone/timeline-everything.json`. The server reads it with its timeline and overlay readers.
   A save and a read by the phone's routes keep every field: a grade compares as the edit it reads as, since the

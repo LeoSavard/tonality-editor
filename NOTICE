@@ -66,5 +66,8 @@ THIRD_PARTY_NOTICES.md, which ships in the Docker image at /usr/share/doc/tonali
   built by the add-on recipe addons/segment-sam21 on the server that asks for it; not distributed with Tonalité. Its
   recipe's build image uses PyTorch (BSD-3-Clause), Hugging Face transformers (Apache-2.0), ONNX Runtime (MIT) and
   onnxscript (MIT); none of them is shipped.
+- Svelte and SvelteKit — the Svelte contributors (MIT): the web app's pages, compiled with their runtime, which brings
+  devalue (Rich Harris and contributors, MIT), esm-env (Benjamin McCann, MIT) and clsx (Luke Edwards, MIT).
+- Tailwind CSS — Tailwind Labs, Inc. (MIT): the web app's styles, with its base styles compiled in.
 - ts-rs — Aleph Alpha GmbH and contributors (MIT): generates the web app's TypeScript for the edit types.
 - Temml — Ron Kok and contributors (MIT): turns the glossary's formulas into MathML when the web app is built.
