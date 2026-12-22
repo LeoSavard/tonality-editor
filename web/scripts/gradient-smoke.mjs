@@ -82,6 +82,7 @@ try {
 		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
 	});
 	await summary.scrollIntoViewIfNeeded();
+	await page.getByTestId('mask.group.gradients').click();
 	await page.getByRole('button', { name: 'Linear gradient', exact: true }).click();
 	check(await page.getByRole('group', { name: 'Gradient handles' }).isVisible(), 'adding a linear gradient shows its handles');
 	await page.locator('#mask-exposure-label').locator('xpath=following-sibling::button').click();

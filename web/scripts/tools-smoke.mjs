@@ -59,7 +59,8 @@ await shot('cropped');
 
 // ---- a brush mask, lifted a stop
 await page.locator('summary', { hasText: 'Masks' }).click();
-await page.getByRole('button', { name: 'Brush', exact: true }).click();
+await page.getByTestId('mask.group.tools').click();
+await page.getByTestId('mask.add.brush').click();
 const canvas = await page.locator('canvas').first().boundingBox();
 const y = canvas.y + canvas.height * 0.5;
 await page.mouse.move(canvas.x + canvas.width * 0.35, y);

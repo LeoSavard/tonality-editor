@@ -215,6 +215,7 @@ try {
 	});
 	await summary.scrollIntoViewIfNeeded();
 	const shownSrc = (await place()).src;
+	await page.getByTestId('mask.group.gradients').click();
 	await page.getByRole('button', { name: 'Linear gradient', exact: true }).click();
 	const show = page.getByRole('button', { name: 'Show', exact: true }).first();
 	await show.waitFor({ timeout: 5000 });
@@ -233,7 +234,8 @@ try {
 
 	// ---------- the brush: a stroke drawn over the picture as it goes, then the server's render of the mask with it
 	const edit = async () => (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
-	await page.getByRole('button', { name: 'Brush', exact: true }).first().click();
+	await page.getByTestId('mask.group.tools').click();
+	await page.getByTestId('mask.add.brush').click();
 	await page.getByRole('radio', { name: 'Paint', exact: true }).first().click();
 	await settle();
 	const p0 = await place();
@@ -323,7 +325,8 @@ try {
 			const real = await (await route.fetch()).json().catch(() => ({}));
 			await route.fulfill({ json: { ...real, available: true, names: [...new Set([...(real.names ?? []), 'subject'])], faces: [face] } });
 		});
-		await page.getByRole('button', { name: 'Subject', exact: true }).first().click();
+		await page.getByTestId('mask.group.people').click();
+		await page.getByTestId('mask.add.subject').click();
 		await page.getByRole('option', { name: /Subject/ }).first().waitFor({ timeout: 120000 });
 		await page.getByRole('button', { name: 'Focus peaking', exact: true }).first().click();
 		const eyes = page.locator('[role=img][aria-label*="eye of face 1"]');

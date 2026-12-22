@@ -120,7 +120,8 @@ const tools = {
 	},
 	async 'brush stroke'(page) {
 		await section(page, /^Masks$/);
-		await page.getByRole('button', { name: 'Brush', exact: true }).first().click();
+		await page.getByTestId('mask.group.tools').click();
+		await page.getByTestId('mask.add.brush').click();
 		await page.getByRole('radio', { name: 'Paint', exact: true }).first().click();
 		const path = [[0.3, 0.45], [0.42, 0.58], [0.55, 0.62], [0.7, 0.5]];
 		await page.mouse.move(...onScreen(...path[0]));
