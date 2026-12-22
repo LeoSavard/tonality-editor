@@ -173,11 +173,12 @@ async fn person_from(parts: &Parts, app: &App, s: &SignIn) -> Option<Person> {
     })
 }
 
-/// What answers without a session: liveness, sign-in itself, and the web app's own files (its pages ask the api,
-/// which then says to sign in).
+/// What answers without a session: liveness, sign-in itself, the credits, and the web app's own files (its pages ask
+/// the api, which then says to sign in).
 fn public(path: &str) -> bool {
     path == "/api/health"
         || path == "/api/session"
+        || crate::credits::public(path)
         || !(path.starts_with("/api/") || path == "/open")
 }
 
@@ -385,10 +386,11 @@ mod tests {
     }
 
     #[test]
-    fn only_liveness_sign_in_and_the_web_app_answer_without_a_session() {
+    fn only_liveness_sign_in_the_credits_and_the_web_app_answer_without_a_session() {
         assert!(
             public("/api/health") && public("/api/session") && public("/") && public("/edit/abc")
         );
+        assert!(public("/api/credits") && public("/api/credits/notice"));
         assert!(!public("/api/recent") && !public("/api/assets/abc/edit") && !public("/open"));
     }
 

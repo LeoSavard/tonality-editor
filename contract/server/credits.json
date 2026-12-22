@@ -1,0 +1,144 @@
+{
+  "app": {
+    "by": "LeoSavard",
+    "licence": "Apache-2.0",
+    "line": "Written and published by LeoSavard on GitHub",
+    "name": "Tonalité",
+    "url": "https://github.com/LeoSavard/tonality-editor",
+    "version": "<varies>"
+  },
+  "groups": [
+    "Imaging",
+    "Video",
+    "Machine learning",
+    "Colour",
+    "Web",
+    "Fonts",
+    "Tools"
+  ],
+  "hash": "<varies>",
+  "moduleNames": {
+    "browser-raw": "RAW decoding in the browser",
+    "copies": "Virtual copies",
+    "depth": "Depth effects",
+    "devices": "Devices",
+    "embed-web": "The single-file program",
+    "film": "Film",
+    "heif": "HEIC",
+    "immich": "Immich",
+    "intake": "Uploads",
+    "luts": "Look LUTs",
+    "masks": "Model masks",
+    "proof": "Soft proofing",
+    "video": "Video",
+    "video-editor": "Video timelines",
+    "video-formats": "Video formats",
+    "video-steady": "Video steadying"
+  },
+  "npm": [
+    {
+      "app": true,
+      "licence": "MIT",
+      "name": "svelte",
+      "url": "https://svelte.dev",
+      "version": "<varies>"
+    },
+    {
+      "app": false,
+      "licence": "MIT",
+      "name": "vite",
+      "url": "https://vite.dev",
+      "version": "<varies>"
+    }
+  ],
+  "projects": [
+    {
+      "by": "LibRaw LLC, building on dcraw by Dave Coffin",
+      "group": "Imaging",
+      "id": "libraw",
+      "licence": "CDDL-1.0",
+      "name": "LibRaw",
+      "notice": "LibRaw",
+      "url": "https://www.libraw.org/",
+      "version": "<varies>",
+      "what": "Reads every RAW format: the sensor data, the camera’s colour and its metadata. On the server, and compiled to WebAssembly for developing in the browser alone."
+    },
+    {
+      "by": "The wgpu contributors",
+      "crates": [
+        "wgpu",
+        "naga"
+      ],
+      "group": "Imaging",
+      "id": "wgpu",
+      "licence": "MIT OR Apache-2.0",
+      "name": "wgpu and naga",
+      "notice": "wgpu and naga",
+      "url": "https://wgpu.rs/",
+      "version": "<varies>",
+      "what": "Run the develop on the server’s GPU, on Vulkan, Metal or Direct3D 12; naga checks and translates the WGSL shaders the browser runs too."
+    },
+    {
+      "addOn": "depth-da3",
+      "by": "The Depth Anything 3 Team, ByteDance Seed",
+      "group": "Machine learning",
+      "id": "depth-da3",
+      "licence": "Apache-2.0",
+      "model": "Depth Anything 3 Metric-Large",
+      "name": "Depth Anything 3 Metric-Large",
+      "notice": "Depth Anything 3",
+      "url": "https://github.com/ByteDance-Seed/Depth-Anything-3",
+      "what": "Finer depth, in metres, with its own sky mask, in place of the built-in depth."
+    },
+    {
+      "by": "The Svelte contributors",
+      "group": "Web",
+      "id": "svelte",
+      "licence": "MIT",
+      "name": "Svelte and SvelteKit",
+      "notice": "Svelte and SvelteKit",
+      "npm": [
+        "svelte",
+        "@sveltejs/kit"
+      ],
+      "url": "https://svelte.dev/",
+      "what": "The web app: its pages, their state and their navigation, compiled into small scripts."
+    },
+    {
+      "by": "VoidZero and the Vite contributors",
+      "group": "Tools",
+      "id": "vite",
+      "licence": "MIT",
+      "name": "Vite",
+      "npm": [
+        "vite"
+      ],
+      "tool": true,
+      "url": "https://vite.dev/",
+      "version": "<varies>",
+      "what": "Builds the web app."
+    }
+  ],
+  "rust": [
+    {
+      "licence": "MIT OR Apache-2.0",
+      "modules": "<varies>",
+      "name": "burn",
+      "url": "https://github.com/tracel-ai/burn",
+      "version": "<varies>"
+    },
+    {
+      "licence": "MIT",
+      "modules": "<varies>",
+      "name": "lcms2",
+      "url": "https://github.com/kornelski/rust-lcms2",
+      "version": "<varies>"
+    },
+    {
+      "licence": "MIT OR Apache-2.0",
+      "name": "wgpu",
+      "url": "https://github.com/gfx-rs/wgpu",
+      "version": "<varies>"
+    }
+  ]
+}

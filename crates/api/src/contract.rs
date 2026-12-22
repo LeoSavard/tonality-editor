@@ -882,3 +882,45 @@ async fn the_mosaic_description_is_its_example() {
     example("device-mosaic", &got, &tmp, &mut out);
     assert!(out.is_empty(), "{}", out.join("\n"));
 }
+
+// ---------- the credits (docs/PEER.md, S-29)
+
+/// The credits as `contract/server/credits.json` keeps them: `GET /api/device/credits`, the same list as the
+/// browser's `GET /api/credits` (asked without a session), cut to a few entries of each kind so a dependency's update
+/// doesn't change the example. The hash, and as in every example the versions and modules, are `"<varies>"`.
+#[tokio::test]
+async fn the_credits_are_their_example() {
+    let s = server().await;
+    let (status, phone) = s.call("GET", "/api/device/credits", None, true).await;
+    assert_eq!(status, StatusCode::OK, "{phone}");
+    let (status, browser) = s.call("GET", "/api/credits", None, false).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(phone, browser);
+    let keep = |kind: &str, field: &str, names: &[&str]| -> Value {
+        let kept: Vec<Value> = phone[kind]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| names.contains(&e[field].as_str().unwrap()))
+            .cloned()
+            .collect();
+        assert_eq!(
+            kept.len(),
+            names.len(),
+            "{kind}: {names:?} are each in the credits once"
+        );
+        Value::Array(kept)
+    };
+    let mut example_list = phone.clone();
+    example_list["hash"] = json!("<varies>");
+    example_list["projects"] = keep(
+        "projects",
+        "id",
+        &["libraw", "wgpu", "depth-da3", "svelte", "vite"],
+    );
+    example_list["rust"] = keep("rust", "name", &["wgpu", "burn", "lcms2"]);
+    example_list["npm"] = keep("npm", "name", &["svelte", "vite"]);
+    let mut out = Vec::new();
+    example("credits", &example_list, s.tmp.path(), &mut out);
+    assert!(out.is_empty(), "{}", out.join("\n"));
+}
