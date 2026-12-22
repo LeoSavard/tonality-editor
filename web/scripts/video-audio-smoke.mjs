@@ -142,6 +142,8 @@ try {
 	// ---------- the clip cut in two at 1 s, the second half chosen: its own Level slider
 	const clip = page.locator(`[role="button"][aria-label*="${filmName}"]`);
 	await clip.first().click();
+	// The playhead was left at the end: back to the start, then on a second.
+	for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowLeft');
 	await page.keyboard.press('Shift+ArrowRight');
 	await page.getByRole('button', { name: 'Cut the clip at the playhead' }).click();
 	const timelineNow = async () => (await (await fetch(`${base}/api/video/timelines/${made.id}`)).json()).timeline;
@@ -200,7 +202,7 @@ try {
 	};
 	// From the start: the playhead was left at the cut.
 	await clip.first().click();
-	await page.keyboard.press('Shift+ArrowLeft');
+	for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+ArrowLeft');
 	const [first, second] = await playHalves();
 	console.log(`    played: first half ${first} dBFS, second half (−20 dB) ${second} dBFS`);
 	check(Math.abs(first - loud.left) < 3, `the first half is heard as before (${(first - loud.left).toFixed(1)} dB)`);
