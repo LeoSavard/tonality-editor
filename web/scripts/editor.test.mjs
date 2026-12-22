@@ -196,6 +196,17 @@ test('a heal takes from the place most like the target, inside the picture', () 
 
 // ---------- photo info
 
+test('the source a heal takes from is chosen as the server chooses it (tonality_engine::retouch::choose_source)', () => {
+	// The same synthetic luminance and the same answers as the Rust test `the_source_chosen_is_the_browsers`.
+	const [w, h] = [96, 64];
+	const lum = new Float32Array(w * h);
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) lum[y * w + x] = ((x * x * 31 + y * 17 + x * y * 7) % 101) / 10;
+	assert.deepEqual(chooseSource(lum, [w, h], [0.5, 0.5], 0.03), [0.5, 0.33799999999999997]);
+	assert.deepEqual(chooseSource(lum, [w, h], [0.25, 0.6], 0.05), [0.22152990503872272, 0.7593777613376963]);
+	assert.deepEqual(chooseSource(lum, [w, h], [0.8, 0.3], 0.02), [0.8695466594928131, 0.27204754312892776]);
+	assert.deepEqual(chooseSource(lum, [w, h], [0.1, 0.1], 0.04), [0.10000000000000002, 0.31600000000000006]);
+});
+
 test('the camera line skips what the file didn’t record', () => {
 	assert.equal(cameraLine({ make: 'Nikon', model: 'D5', iso: 800, shutterS: 1 / 250, aperture: 2.8 }), 'Nikon D5 · ISO 800 · 1/250 · f/2.8');
 	assert.equal(cameraLine({ iso: 0, shutterS: 0, aperture: 0 }), '');

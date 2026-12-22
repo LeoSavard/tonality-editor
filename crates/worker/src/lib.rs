@@ -1183,6 +1183,78 @@ async fn sample_handler(State(w): State<Arc<Worker>>, Json(req): Json<SampleRequ
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SpotSourceRequest {
+    pub key: String,
+    pub path: PathBuf,
+    /// The edit as it is: its spots are applied first, as the browser looks in the proxy it shows.
+    pub edit: tonality_color::EditParams,
+    /// The long edge of the proxy looked in: the one the editor with WebGPU would have on this screen.
+    pub long_edge: u32,
+    /// The new spot's centre (0…1, before lens correction) and radius (a share of the long edge).
+    pub at: [f64; 2],
+    pub radius: f64,
+}
+
+/// `POST /v1/spot-source`: where a heal or clone at a place takes its patch from, chosen as the browser chooses it
+/// (`tonality_engine::retouch::choose_source`) in the same proxy, the edit's spots applied: `{ "from": [x, y] }`.
+async fn spot_source_handler(
+    State(w): State<Arc<Worker>>,
+    Json(req): Json<SpotSourceRequest>,
+) -> Response {
+    w.paths
+        .lock()
+        .unwrap()
+        .insert(req.key.clone(), req.path.clone());
+    let edge = req.long_edge.clamp(256, 4096);
+    let (width, height, bytes) = match w.proxy(&req.key, edge, req.edit.camera_tone_map()).await {
+        Ok(p) => p,
+        Err(e) => return internal(e),
+    };
+    let rendering = match w.cached_meta(&req.key).await {
+        Ok(m) => export::Rendering::of(&m.info),
+        Err(e) => return internal(e),
+    };
+    let kit = w.gpu.clone();
+    let chosen = tokio::task::spawn_blocking(move || -> Result<[f64; 2]> {
+        use tonality_engine::retouch::{choose_source, source_luminance};
+        let retouched = match kit.as_deref() {
+            Some(kit) if !req.edit.spots.is_empty() => {
+                let source = tonality_engine::upload_rgba16(
+                    &kit.gpu,
+                    &tonality_engine::RgbaF32::from_f16_bytes(width, height, &bytes),
+                );
+                export::retouch(kit, &rendering, &req.edit, &source, 0)
+                    .map(|t| tonality_engine::read_rgba16(&kit.gpu, &t))
+                    .transpose()?
+            }
+            _ => None,
+        };
+        let (lum, size) = match &retouched {
+            Some(img) => source_luminance(width, height, 512, |x, y| {
+                let i = (y as usize * img.width as usize + x as usize) * 4;
+                [
+                    img.data[i],
+                    img.data[i + 1],
+                    img.data[i + 2],
+                    img.data[i + 3],
+                ]
+            }),
+            None => source_luminance(width, height, 512, |x, y| {
+                sample::f16_pixel(&bytes, width, x, y)
+            }),
+        };
+        Ok(choose_source(&lum, size, req.at, req.radius))
+    })
+    .await;
+    match chosen {
+        Ok(Ok(from)) => Json(serde_json::json!({ "from": from })).into_response(),
+        Ok(Err(e)) => internal(e),
+        Err(e) => internal(e.into()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LoupeRequest {
     pub key: String,
     pub path: PathBuf,
@@ -1598,6 +1670,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/loupe", post(loupe))
         .route("/v1/preview", post(preview))
         .route("/v1/sample", post(sample_handler))
+        .route("/v1/spot-source", post(spot_source_handler))
         .route("/v1/outbox/{job}/{file}", get(outbox_file))
         .route("/v1/outbox/{job}", axum::routing::delete(outbox_delete))
         .route("/v1/ingest", post(ingest))

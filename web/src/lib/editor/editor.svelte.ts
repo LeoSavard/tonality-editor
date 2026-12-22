@@ -781,22 +781,20 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	/** A point of the proxy (0…1, before lens correction) → the canvas, in CSS pixels. */
 	function spotToScreen(p: [number, number]) {
-		const proxy = develop?.proxy;
+		const proxy = proxyDims();
 		if (!proxy) return null;
-		return imageToScreen(correctedPoint(lensUniform, proxy.width, proxy.height, { x: p[0], y: p[1] }));
+		return imageToScreen(correctedPoint(lensUniform, proxy[0], proxy[1], { x: p[0], y: p[1] }));
 	}
 
 	/** The spots as the overlay draws them: centre, source and radius on screen. */
 	function markSpots() {
-		const proxy = develop?.proxy;
-		if (!proxy || !develop.output || !edit?.spots?.length) return [];
-		const r = imageRect();
-		const outW = displayFrame()?.frame.size[0] ?? develop.output.width;
-		const scale = r.w / outW / devicePixelRatio;
+		const proxy = proxyDims();
+		if (!proxy || !shownHere() || !edit?.spots?.length) return [];
+		const scale = imageRect().w / outputWidth() / devicePixelRatio;
 		return edit.spots.flatMap((s) => {
 			const at = spotToScreen(s.at);
 			if (!at) return [];
-			return [{ at, from: s.kind === 'redEye' ? null : spotToScreen(s.from), r: s.radius * Math.max(proxy.width, proxy.height) * scale }];
+			return [{ at, from: s.kind === 'redEye' ? null : spotToScreen(s.from), r: s.radius * Math.max(proxy[0], proxy[1]) * scale }];
 		});
 	}
 
@@ -806,6 +804,15 @@ export function createEditor(editKey: string, url: () => URL) {
 	 * like the target's, so the edge it blends into is the same kind of surface.
 	 */
 	async function chooseSource(p: [number, number], r: number): Promise<[number, number]> {
+		// Without WebGPU the server looks, in the same proxy with the same code ported (`retouch::choose_source`).
+		if (fallback) {
+			const resp = await api(`/api/assets/${key}/spot-source`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ edit: $state.snapshot(edit!), longEdge: editingEdge(), at: p, radius: r })
+			});
+			return ((await resp.json()) as { from: [number, number] }).from;
+		}
 		const { lum, size } = await develop.proxyLuminance(512);
 		return findSource(lum, size, p, r);
 	}
@@ -1881,6 +1888,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		zoomPercent = viewport.zoom > 1.001 ? Math.round(r.fit * viewport.zoom * 100) : 0;
 		markerPos = cropping || clean ? null : imageToScreen(afPoint());
 		placeEyes();
+		spotMarks = !cropping && !clean && (section === 'retouch' || retouchTool !== 'off') ? markSpots() : [];
 		layoutTick++;
 		placeCamera();
 		clearTimeout(tileTimer);
@@ -2445,7 +2453,7 @@ export function createEditor(editKey: string, url: () => URL) {
 		}
 		const still = Math.hypot(px(e).x - downAt.x, px(e).y - downAt.y) < 8 * devicePixelRatio && now - downAt.t < 300;
 		if (still && pointers.size === 0) {
-			if (retouchTool !== 'off' && !fallback && !readOnly && develop?.output) {
+			if (retouchTool !== 'off' && !readOnly && shownHere()) {
 				addSpot(e);
 				return;
 			}

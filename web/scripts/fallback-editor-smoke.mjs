@@ -58,6 +58,14 @@ try {
 	const cbox = await canvas.boundingBox();
 	const place = () => picture.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, src: e.getAttribute('src') }; });
 	const fit = await place();
+	/** Open a section of the side panel by its header, and the groups around it. */
+	const section = async (label) => {
+		const summary = page.locator('summary').filter({ hasText: new RegExp(`^${label}$`) }).last();
+		await summary.evaluate((s) => {
+			for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
+		});
+		await summary.scrollIntoViewIfNeeded();
+	};
 	/** Until the last render asked for has come back and is the one shown. */
 	const settle = async () => {
 		await page.waitForTimeout(500);
@@ -277,6 +285,32 @@ try {
 	await page.getByRole('radio', { name: 'Off', exact: true }).first().click();
 	await page.getByRole('button', { name: /^Remove Brush/ }).first().click();
 	await settle();
+
+	// ---------- retouch: a heal added where the photo is tapped, its source chosen by the server, moved, removed
+	await section('Retouch');
+	await page.getByRole('button', { name: 'Heal', exact: true }).click();
+	const pr = await place();
+	await page.mouse.click(pr.x + pr.w * 0.45, pr.y + pr.h * 0.4);
+	const spotHandle = page.getByRole('button', { name: 'Spot 1', exact: true });
+	await spotHandle.waitFor({ timeout: 30000 });
+	await settle();
+	const healed = asked.at(-1).edit.spots;
+	check(healed?.length === 1 && healed[0].kind === 'heal' && Math.hypot(healed[0].from[0] - healed[0].at[0], healed[0].from[1] - healed[0].at[1]) > 0.02, `a tap heals there, from a source the server chose (${JSON.stringify(healed?.[0])})`);
+	check(await page.getByRole('button', { name: 'Spot 1’s source' }).or(page.getByRole('button', { name: "Spot 1's source" })).count() === 1, 'and its centre and source are marked on the photo');
+	const hb = await spotHandle.boundingBox();
+	await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(hb.x + hb.width / 2 + 60, hb.y + hb.height / 2 + 30, { steps: 6 });
+	await page.mouse.up();
+	await settle();
+	const moved = asked.at(-1).edit.spots?.[0];
+	check(moved && moved.at[0] > healed[0].at[0] + 0.02 && near(moved.from[0], healed[0].from[0], 1e-9), `dragging its centre moves it, the source staying (${moved?.at.map((v) => v.toFixed(3)).join(', ')})`);
+	await page.getByRole('button', { name: 'Remove Heal 1' }).click();
+	await settle();
+	await page.keyboard.press('Control+s');
+	await page.waitForTimeout(1500);
+	check(!(await edit()).spots?.length && !(await spotHandle.count()), 'and removing it takes it off the photo');
+	await page.getByRole('button', { name: 'Heal', exact: true }).click();
 
 	// ---------- focus peaking on the subject alone, and the eyes (module `masks`, when the server has the models)
 	const caps = await (await page.request.get(`${base}/api/capabilities`)).json();

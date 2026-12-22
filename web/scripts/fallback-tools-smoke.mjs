@@ -117,6 +117,18 @@ const tools = {
 		await page.waitForTimeout(1500);
 		return (await saved(page)).masks?.[0]?.strokes;
 	},
+	async 'retouch spots'(page) {
+		await section(page, /^Retouch$/);
+		await page.getByRole('button', { name: 'Heal', exact: true }).click();
+		// Two heals: the second's source is looked for in the photo with the first applied.
+		await at(page, 0.4, 0.35);
+		await page.getByRole('button', { name: 'Remove Heal 1' }).waitFor({ timeout: 30000 });
+		await at(page, 0.62, 0.55);
+		await page.getByRole('button', { name: 'Remove Heal 2' }).waitFor({ timeout: 30000 });
+		await page.waitForTimeout(1000);
+		const spots = (await saved(page)).spots;
+		return spots?.map((s) => ({ at: s.at, from: s.from, radius: s.radius }));
+	},
 	async 'tap to focus'(page) {
 		await section(page, /^Depth$/);
 		const ask = page.getByRole('button', { name: 'ML-assisted depth' });
@@ -138,7 +150,20 @@ const tools = {
 const sameStroke = (a, b) => a?.length === 1 && b?.length === 1 && ['erase', 'radius', 'feather', 'flow'].every((k) => a[0][k] === b[0][k]) && a[0].points.length === b[0].points.length && a[0].points.every((p, i) => Math.abs(p[0] - b[0].points[i][0]) <= 2e-4 && Math.abs(p[1] - b[0].points[i][1]) <= 2e-4);
 
 /** Measure's numbers agree when the code values are the same and the linear ones within the GPUs' rounding. */
+/** Spots agree where the same place on screen lands within rounding, and the sources chosen are the same places. */
+const sameSpots = (a, b) =>
+	a?.length === 2 &&
+	b?.length === 2 &&
+	a.every((s, i) => {
+		const t = b[i];
+		// The same place on screen, within rounding; the same source chosen: the same step from it, to the last bits.
+		const placed = ['at', 'from'].every((k) => Math.abs(s[k][0] - t[k][0]) <= 2e-4 && Math.abs(s[k][1] - t[k][1]) <= 2e-4);
+		const step = [0, 1].every((c) => Math.abs(s.from[c] - s.at[c] - (t.from[c] - t.at[c])) <= 1e-9);
+		return placed && step && s.radius === t.radius;
+	});
+
 const agree = {
+	'retouch spots': sameSpots,
 	'brush stroke': sameStroke,
 	Measure: (a, b) => a.code === b.code && Math.abs(a.linear - b.linear) <= 2e-4 && Math.abs(a.highest - b.highest) <= 2e-4 && Math.abs(parseFloat(a.white) - parseFloat(b.white)) <= 0.2 && Math.abs(parseFloat(a.black) - parseFloat(b.black)) <= 0.2
 };
