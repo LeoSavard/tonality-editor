@@ -92,6 +92,23 @@ try {
 	check(near(back.x, fit.x, 1) && near(back.w, fit.w, 1), 'the readout puts the photo back at fit');
 	check(!(await tile.count()), 'and the sharper part goes with the zoom');
 
+	// ---------- the keys: + and − step the zoom about the middle, 0 goes back to fit
+	await page.mouse.click(cbox.x + 5, cbox.y + 5);
+	await page.keyboard.press('+');
+	await page.waitForTimeout(300);
+	const keyed = await place();
+	check(keyed.w > fit.w * 1.2 && near(keyed.x + keyed.w / 2, fit.x + fit.w / 2, 3), `+ zooms in about the middle (${Math.round(fit.w)} → ${Math.round(keyed.w)} px wide)`);
+	await page.keyboard.press('+');
+	await page.waitForTimeout(300);
+	const twice = await place();
+	check(twice.w > keyed.w * 1.2, `+ again, further (${Math.round(twice.w)} px wide)`);
+	await page.keyboard.press('-');
+	await page.waitForTimeout(300);
+	check(near((await place()).w, keyed.w, 2), '− steps back');
+	await page.keyboard.press('0');
+	await page.waitForTimeout(300);
+	check(near((await place()).w, fit.w, 1), '0 goes back to fit');
+
 	// ---------- a slider: the picture changes while it is moved, with one render at a time
 	const exposure = page.getByRole('slider', { name: 'Exposure', exact: true }).first();
 	const sbox = await exposure.boundingBox();

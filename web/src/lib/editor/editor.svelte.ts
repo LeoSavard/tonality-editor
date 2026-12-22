@@ -20,7 +20,7 @@ import { sentence } from '$lib/errors';
 import type { Reading } from '$lib/measure';
 import { saveSettings, settings } from '$lib/settings';
 import { beforeNavigate, goto } from '$app/navigation';
-import { FIT, holds, insideQuad, placeOnCanvas, sharpEdge, visibleRegion, zoomAround, type Region } from './viewport';
+import { FIT, holds, insideQuad, placeOnCanvas, sharpEdge, visibleRegion, zoomAround, zoomStep, type Region } from './viewport';
 import { actionFor } from './keys';
 import { backQuery } from './back';
 import { keepList, keptList, pathIn, placeIn } from './photo-list';
@@ -2398,6 +2398,16 @@ export function createEditor(editKey: string, url: () => URL) {
 				schedule();
 				break;
 			}
+			case 'zoom-in':
+			case 'zoom-out':
+				// About the middle of the view, as a pinch there would.
+				if (!shownHere()) break;
+				zoomAt({ x: canvas.width / 2, y: canvas.height / 2 }, zoomStep(viewport.zoom, imageRect().fit, action === 'zoom-in' ? 1 : -1));
+				break;
+			case 'zoom-fit':
+				viewport = { ...FIT };
+				schedule();
+				break;
 		}
 	}
 

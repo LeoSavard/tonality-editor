@@ -3,7 +3,7 @@
 // The editor's pure parts (src/lib/editor/*.ts) under Node's own test runner: `npm test`. Node strips the types.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FIT, insideQuad, placeOnCanvas, zoomAround, MAX_ZOOM, sharpEdge, visibleRegion, holds } from '../src/lib/editor/viewport.ts';
+import { FIT, insideQuad, placeOnCanvas, zoomAround, zoomStep, MAX_ZOOM, sharpEdge, visibleRegion, holds } from '../src/lib/editor/viewport.ts';
 import { actionFor, SHORTCUTS } from '../src/lib/editor/keys.ts';
 import { saveStatus, retryDelay, mayKeepAlive } from '../src/lib/editor/save-status.ts';
 import { chooseSource } from '../src/lib/editor/retouch.ts';
@@ -84,6 +84,32 @@ test('← → and [ ] step through the photos; ⌘[, ⌥← and ⇧→ are left 
 	assert.equal(actionFor({ key: 'ArrowLeft', altKey: true }, s), null, '⌥← is the browser’s back');
 	assert.equal(actionFor({ key: 'ArrowRight', shiftKey: true }, s), null);
 	assert.ok(SHORTCUTS.some(([k]) => k.includes('[ ]')));
+});
+
+test('+ and − zoom in and out a step, 0 goes back to fit; with ⌘ or Ctrl they are the browser’s', () => {
+	const s = { sheetOpen: false, picking: false };
+	assert.equal(actionFor({ key: '+', shiftKey: true }, s), 'zoom-in');
+	assert.equal(actionFor({ key: '=' }, s), 'zoom-in');
+	assert.equal(actionFor({ key: '-' }, s), 'zoom-out');
+	assert.equal(actionFor({ key: '0' }, s), 'zoom-fit');
+	assert.equal(actionFor({ key: '=', ctrlKey: true }, s), null);
+	assert.equal(actionFor({ key: '0', metaKey: true }, s), null);
+	assert.ok(SHORTCUTS.some(([k]) => k.includes('+')) && SHORTCUTS.some(([k]) => k === '0'), 'the sheet lists them');
+});
+
+test('a zoom step goes to the next stop past the scale shown, and − ends at fit', () => {
+	// At fit the photo is shown at 25 %: + goes to a third, 50 %, 100 %, then −  back down, and fit at the bottom.
+	const fit = 0.25;
+	let z = 1;
+	const seen = [];
+	for (let i = 0; i < 3; i++) seen.push(Math.round((z = zoomStep(z, fit, 1)) * fit * 1000) / 10);
+	assert.deepEqual(seen, [33.3, 50, 66.7]);
+	assert.equal(zoomStep(z, fit, -1) * fit, 0.5);
+	assert.equal(zoomStep(1.2, fit, -1), 1, 'below the first stop is fit');
+	assert.equal(zoomStep(1, 0.62, 1) * 0.62, 1, 'a stop just past fit is skipped: each press shows');
+	assert.equal(zoomStep(MAX_ZOOM, fit, 1), MAX_ZOOM, 'never past the most');
+	// A photo shown larger than its pixels at fit (a small one on a big screen): the stops above fit only.
+	assert.equal(zoomStep(1, 2.5, 1) * 2.5, 3);
 });
 
 test('Escape closes a sheet first, then puts a picker away, else does nothing', () => {

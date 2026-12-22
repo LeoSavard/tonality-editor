@@ -36,6 +36,21 @@ export function zoomAround(at: { x: number; y: number }, next: number, canvas: [
 	return { zoom: z, panX: (at.x - cx) * (1 - k) + from.panX * k, panY: (at.y - cy) * (1 - k) + from.panY * k };
 }
 
+/** What + and − step through: the photo's own pixels per device pixel, as the zoom readout says them (100 % = 1). */
+export const ZOOM_STOPS = [0.0625, 0.125, 0.25, 1 / 3, 0.5, 2 / 3, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
+
+/**
+ * The zoom (1 = fit) a press of + (`dir` 1) or − (−1) goes to from `zoom`, `fit` being the scale at fit
+ * (`placeOnCanvas`): the next of `ZOOM_STOPS` at least a sixth beyond the scale shown, so every press shows, held to
+ * fit…MAX_ZOOM, so − ends at fit.
+ */
+export function zoomStep(zoom: number, fit: number, dir: 1 | -1): number {
+	const scale = zoom * fit;
+	const stop = dir > 0 ? ZOOM_STOPS.find((s) => s > scale * 1.15) : [...ZOOM_STOPS].reverse().find((s) => s < scale / 1.15);
+	const next = stop === undefined ? (dir > 0 ? MAX_ZOOM : 1) : stop / fit;
+	return Math.min(MAX_ZOOM, Math.max(1, next));
+}
+
 /** Inside the convex outline the picture makes after straightening and keystone. */
 export function insideQuad(quad: [number, number][], [x, y]: [number, number]): boolean {
 	let sign = 0;

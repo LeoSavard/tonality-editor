@@ -1385,7 +1385,9 @@ perceived. One soft blue accent marks what is selected, and nothing else. The va
   a phone frames.
 
 **Keyboard** (`lib/editor/keys.ts`; `?` lists every shortcut): `\` before and after, `Escape` to close a sheet or
-stop picking, and the others the list shows.
+stop picking, `+` and `−` to zoom a step about the middle of the view (through 50, 100, 200 % and the stops between,
+each press at least a sixth further; `viewport.ts`, `zoomStep`) and `0` back to fit, with WebGPU and without, and the
+others the list shows. With ⌘ or Ctrl, `+`, `−` and `0` stay the browser's own zoom.
 
 **Where the code is**: ARCHITECTURE.md, "Where to change things".
 
