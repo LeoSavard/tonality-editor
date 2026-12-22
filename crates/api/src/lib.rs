@@ -1303,6 +1303,9 @@ struct PreviewBody {
     /// Only this part of the picture (left, top, right, bottom, fractions of the output): a zoomed-in view.
     #[serde(default)]
     region: Option<[f32; 4]>,
+    /// The layer whose mask the overlay `SHOW_MASK` shows over the picture.
+    #[serde(default)]
+    mask: Option<usize>,
 }
 
 /// `POST /api/assets/{key}/preview` — the whole photo developed on the server, as JPEG, for browsers that
@@ -1315,7 +1318,7 @@ async fn preview(
     let Some(rec) = asset_for(&app, &key).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let req = serde_json::json!({ "key": key, "path": rec.path, "edit": body.edit, "colorSpace": body.color_space, "longEdge": body.long_edge, "overlays": body.overlays, "region": body.region });
+    let req = serde_json::json!({ "key": key, "path": rec.path, "edit": body.edit, "colorSpace": body.color_space, "longEdge": body.long_edge, "overlays": body.overlays, "region": body.region, "mask": body.mask });
     relay(
         app.http
             .post(app.worker("/v1/preview"))

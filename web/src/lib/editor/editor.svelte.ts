@@ -517,6 +517,11 @@ export function createEditor(editKey: string, url: () => URL) {
 		else develop.render();
 	}
 
+	/** The selected layer, when its mask is shown over the photo: Show is on, or the brush is. */
+	function shownMask(): MaskAdjustment | undefined {
+		return maskSelected !== null && (maskShown || brush.mode !== 'off') && !before && !clean ? edit?.masks?.[maskSelected] : undefined;
+	}
+
 	function draw() {
 		frame = 0;
 		// The page left before this frame came: its canvas is gone (the photo may still be loading, and ask for more).
@@ -562,7 +567,7 @@ export function createEditor(editKey: string, url: () => URL) {
 			if (probePoint) readProbe(side, probePoint);
 			histogramStale = false;
 		}
-		const showing = maskSelected !== null && (maskShown || brush.mode !== 'off') && !before && !clean ? edit.masks?.[maskSelected] : undefined;
+		const showing = shownMask();
 		const overlay = showing && layerTexture(maskSelected!, showing);
 		view.useOverlay(overlay);
 		const maskFlags = overlay ? SHOW_MASK | (showing.invert ? MASK_INVERTED : 0) : 0;
@@ -1620,7 +1625,7 @@ export function createEditor(editKey: string, url: () => URL) {
 
 	// Without WebGPU, an overlay switched on or off is a new preview from the server.
 	$effect(() => {
-		void [clipHigh, clipLow, peaking, clean];
+		void [clipHigh, clipLow, peaking, clean, maskSelected, maskShown, brush.mode];
 		if (fallback) untrack(() => renderPreview());
 	});
 
@@ -1649,12 +1654,15 @@ export function createEditor(editKey: string, url: () => URL) {
 		if (cropping && !before && size) shownEdit.geometry = cropView(shownEdit.geometry ?? NO_GEOMETRY, size);
 		const shown = displayFrame()?.frame.size ?? size ?? [1, 1];
 		const k = size ? editingEdge() / Math.max(size[0], size[1]) : 1;
+		const mask = !compared && !cropping && shownMask() ? maskSelected! : undefined;
 		return {
 			body: {
 				edit: shownEdit,
 				colorSpace: display,
-				// Painted in by the server, as the view pass would draw them; none while cropping.
-				overlays: cropping || clean ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0)
+				// Painted in by the server, as the view pass would draw them; none while cropping. The mask shown is the
+				// edit's layer, on the edit's side only.
+				overlays: cropping || clean ? 0 : (clipHigh ? CLIP_HIGHS : 0) | (clipLow ? CLIP_LOWS : 0) | (peaking ? PEAKING : 0) | (mask !== undefined ? SHOW_MASK : 0),
+				...(mask !== undefined ? { mask } : {})
 			},
 			out: [shown[0] * k, shown[1] * k] as [number, number]
 		};

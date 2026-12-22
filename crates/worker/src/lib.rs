@@ -786,6 +786,25 @@ pub struct PreviewRequest {
     /// picture's is the one to show.
     #[serde(default)]
     pub region: Option<[f32; 4]>,
+    /// The layer of `edit.masks` whose mask `overlays::SHOW_MASK` shows over the picture.
+    #[serde(default)]
+    pub mask: Option<usize>,
+}
+
+/// A mask texture (one of `Rendering::mask_textures`, `r8unorm` or RGBA16F) read back, its value in the first channel.
+fn read_mask_texture(
+    gpu: &tonality_engine::Gpu,
+    tex: &wgpu::Texture,
+) -> Result<tonality_engine::RgbaF32> {
+    if tex.format() == wgpu::TextureFormat::R8Unorm {
+        let values = tonality_engine::brush::read_mask(gpu, tex)?;
+        return Ok(tonality_engine::RgbaF32 {
+            width: tex.width(),
+            height: tex.height(),
+            data: values.into_iter().flat_map(|v| [v; 4]).collect(),
+        });
+    }
+    tonality_engine::read_rgba16(gpu, tex)
 }
 
 /// The develop pass the browser would have run, run here instead, over the same cached proxy and with the
@@ -839,6 +858,31 @@ fn preview_jpeg(
         .warp(kit, &req.edit, &developed, 0)
         .unwrap_or(developed);
     let mut img = tonality_engine::read_rgba16(&kit.gpu, &developed)?;
+    // The mask shown, through the geometry as the picture went (`view.wgsl` samples it in the developed frame).
+    let mut flags = req.overlays;
+    let shown = req
+        .mask
+        .filter(|_| flags & overlays::SHOW_MASK != 0)
+        .and_then(|i| {
+            Some((
+                mask_textures.get(i)?.as_ref()?,
+                req.edit.masks.get(i)?.invert,
+            ))
+        });
+    let shown = match shown {
+        Some((tex, invert)) => {
+            if invert {
+                flags |= overlays::MASK_INVERTED;
+            }
+            let warped = rendering.warp(kit, &req.edit, tex, 0);
+            let mask = read_mask_texture(&kit.gpu, warped.as_ref().unwrap_or(tex))?;
+            Some(match req.region {
+                Some(r) => overlays::region(&mask, r),
+                None => mask,
+            })
+        }
+        None => None,
+    };
     // The histogram before any overlay is painted in, as the browser counts the developed picture.
     let histogram = match req.region {
         Some(r) => {
@@ -862,7 +906,7 @@ fn preview_jpeg(
         })
     });
     let focus = focus.transpose()?;
-    overlays::paint(&mut img, req.overlays, focus.as_ref());
+    overlays::paint(&mut img, flags, focus.as_ref(), shown.as_ref());
     Ok((export::jpeg_bytes(&img, 88, req.color_space)?, histogram))
 }
 

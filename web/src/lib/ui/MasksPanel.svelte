@@ -22,7 +22,7 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 		/** The selected layer's mask is shown over the photo. */
 		shown: boolean;
 		brush: BrushSettings;
-		/** Painting, and the mask shown over the photo, need WebGPU: without it the photo on screen is a JPEG the server made. */
+		/** Painting needs WebGPU: without it the photo on screen is a JPEG the server made. The mask is shown either way. */
 		canPaint: boolean;
 		/** The selected layer's curve as it renders. */
 		curveLut: Float32Array | null;
@@ -136,8 +136,8 @@ added on top of it where the mask is. "Show" greys out what the selected mask le
 			<div class="flex items-center justify-between gap-2 text-xs">
 				<span class="truncate font-medium text-fg">{label(i)}</span>
 				<div class="flex shrink-0 gap-1">
-					<!-- The mask over the photo is drawn by the GPU here, as painting is. -->
-					{#if canPaint}<button type="button" aria-pressed={shown} class={chip(shown)} onclick={() => onshow(!shown)}>Show</button>{/if}
+					<!-- The mask over the photo: drawn by the view pass, or without WebGPU painted by the server (`SHOW_MASK`). -->
+					<button type="button" aria-pressed={shown} class={chip(shown)} onclick={() => onshow(!shown)}>Show</button>
 					<button type="button" aria-pressed={layer.invert} {disabled} class={chip(layer.invert)} onclick={() => { onchange(i, { invert: !layer.invert }); oncommit(); }}>Invert</button>
 					<button type="button" {disabled} class="inline-flex min-h-control min-w-control items-center justify-center rounded-control bg-raised px-2.5 py-1 text-fg-2" aria-label="Remove {label(i)}" onclick={() => onremove(i)}>✕</button>
 				</div>

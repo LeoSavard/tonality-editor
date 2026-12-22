@@ -53,6 +53,34 @@ try {
 	const cbox = await canvas.boundingBox();
 	const place = () => picture.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, src: e.getAttribute('src') }; });
 	const fit = await place();
+	/** Until the last render asked for has come back and is the one shown. */
+	const settle = async () => {
+		await page.waitForTimeout(500);
+		await page.waitForFunction(() => !document.querySelector('[role=status]')?.textContent?.includes('Developing'), null, { timeout: 30000 }).catch(() => {});
+		await page.waitForFunction(() => document.querySelector('img[src^="blob:"]:not([data-tile])')?.complete, null, { timeout: 30000 });
+		await page.waitForTimeout(1500);
+	};
+	/** The mean saturation (max − min channel) and level of the shown picture's top and bottom quarters, 0…1. */
+	const pictureStats = () =>
+		picture.evaluate((img) => {
+			const c = document.createElement('canvas');
+			[c.width, c.height] = [96, 72];
+			const g = c.getContext('2d');
+			g.drawImage(img, 0, 0, 96, 72);
+			const d = g.getImageData(0, 0, 96, 72).data;
+			const band = (y0, y1) => {
+				let [sat, lum, n] = [0, 0, 0];
+				for (let y = y0; y < y1; y++)
+					for (let x = 0; x < 96; x++) {
+						const i = (y * 96 + x) * 4;
+						sat += (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2])) / 255;
+						lum += (d[i] + d[i + 1] + d[i + 2]) / 765;
+						n++;
+					}
+				return { sat: Math.round((sat / n) * 1000) / 1000, lum: Math.round((lum / n) * 1000) / 1000 };
+			};
+			return { top: band(0, 18), bottom: band(54, 72) };
+		});
 	check(fit.w > cbox.width * 0.6 || fit.h > cbox.height * 0.6, `at fit the picture fills the view (${Math.round(fit.w)} × ${Math.round(fit.h)})`);
 
 	// The histogram comes with the server's render.
@@ -147,6 +175,29 @@ try {
 	await page.keyboard.press('\\');
 	await page.waitForFunction((s) => document.querySelector('img[src^="blob:"]:not([data-tile])')?.getAttribute('src') === s, edited, { timeout: 5000 });
 	check(asked.length === n, 'and back to the edit at once, from the render kept');
+
+	// ---------- a mask shown over the photo: the server paints it in (`SHOW_MASK`), as the view pass would
+	const summary = page.locator('summary').filter({ hasText: /^Masks$/ }).last();
+	await summary.evaluate((s) => {
+		for (let d = s.parentElement; d; d = d.parentElement?.closest('details') ?? null) if (!d.open) d.open = true;
+	});
+	await summary.scrollIntoViewIfNeeded();
+	const shownSrc = (await place()).src;
+	await page.getByRole('button', { name: 'Linear gradient', exact: true }).click();
+	const show = page.getByRole('button', { name: 'Show', exact: true }).first();
+	await show.waitFor({ timeout: 5000 });
+	check((await show.getAttribute('aria-pressed')) === 'true', 'a new layer’s Show is there, and on');
+	await page.waitForFunction((s) => document.querySelector('img[src^="blob:"]:not([data-tile])')?.getAttribute('src') !== s, shownSrc, { timeout: 30000 });
+	await settle();
+	const withMask = asked.at(-1);
+	check((withMask.overlays & 8) === 8 && withMask.mask === 0, `the render asks for the layer’s mask over it (overlays ${withMask.overlays}, mask ${withMask.mask})`);
+	const on = await pictureStats();
+	await show.click();
+	await settle();
+	check(!(asked.at(-1).overlays & 8) && asked.at(-1).mask === undefined, 'Show off: the render asks for no mask');
+	const off = await pictureStats();
+	check(on.top.sat < off.top.sat * 0.7 || on.bottom.sat < off.bottom.sat * 0.7, `what the gradient leaves out goes grey (saturation ${JSON.stringify(on)} vs ${JSON.stringify(off)})`);
+	check(Math.abs(on.top.sat - off.top.sat) < 0.02 || Math.abs(on.bottom.sat - off.bottom.sat) < 0.02, 'and what it covers keeps its colour');
 
 	check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 	console.log(`${steps.length} checks passed in ${name}`);
