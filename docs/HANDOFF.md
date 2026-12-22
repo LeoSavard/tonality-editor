@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-21.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-22.
 
 ## What this repository is
 
@@ -22,7 +22,63 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
-## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`
+## Where it stands (2026-12-22)
+
+`main` holds everything (pull request #56, 69fab25). Production runs build 02b47d9, every module and the add-ons
+`depth-da3`, `matte-vitmatte`, `subject-hr` and `segment-sam21`. The working branch is `video-prores-raw`. The only
+other branch is `perf/rcd-fill-tile`, kept on purpose (below). Every other branch was merged or done another way, and
+was deleted on 2026-12-22. CI (`ci.yml`) runs only on a tag or by hand: run it on the branch
+(`gh workflow run ci.yml --ref <branch>`) before a pull request to `main`, because `npm test`'s attribution check
+skips itself in a worktree inside the dev container, and only CI's machine catches the contract's machine-dependent
+values.
+
+**Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- The phone's UI decisions on the web (PEER P-32, P-34; S-31): Masks → Add in groups; one "Medium" menu for B&W,
+  colour film and film negative; colour stocks without None; the clip page plays through the timeline's own player and
+  strip; a storyline clip's sound drawn along its foot.
+- **Graded previews** (VIDEO.md, "Graded previews"): a graded or steadied clip plays graded, on its page and in a
+  timeline's viewer, from an AV1 film the worker makes through the render's own develop at the proxy's size, named
+  by the grade (three kept a clip). AV1 only: an iPhone without AV1 decoding plays the ungraded preview.
+- Capabilities say which process version the server writes (`build.processVersion`, 14; S-30).
+- The credits (`/credits`, `/api/credits`, `/api/device/credits`), generated from the lock files (S-29).
+- The no-WebGPU editor's eight missing tools.
+- Each timeline piece has its own level (`gain_db`, `muted`; S-27); the timeline has a level meter, and lane clips
+  have waveforms.
+- Chromium plays the server's own AV1 proxy where it can't play a clip.
+- A mask for each person (`segment-sam21`; S-26; docs/research/people-masks.md).
+- Clarity at process version 14 and ProRAW's own tone map at 13 (their sections below).
+
+**Standing decisions** (hold for all work):
+- No WebGL2 path (2026-12-21): a browser without WebGPU uses the server-rendered editor, which is improved instead.
+  The editor's GPU work is compute shaders; a second pipeline would have to be kept in step.
+- The owner tests in iPhone Safari as a Home Screen web app: design media for its rules first (a paused `<video>`
+  may not load after a seek until played, `volume` is read-only, unmuted playback needs a tap, few videos decode at
+  once). Chromium can't reproduce them: simulate, say what was verified and what reasoned, and ask for a retest.
+- The phone's UI decisions are built on the web without asking again (2026-12-22): they come from the owner's own
+  testing. Exception: the phone's smaller loupe.
+- Previews and playback use Immich's thumbnails and encodes where it has them; the server's own proxies are AV1,
+  720 lines. A developed take imported by Immich is fine (2026-12-22).
+
+**The owner's decisions of 2026-12-22.** To build, in "Next, in order" below. Decided, nothing to build:
+- Proof of holding the file is enough for a device's masks, even where Immich's sharing hides the photo.
+- The credits keep their three behaviours: shown again at Home after a change, skipped by automation,
+  `/api/credits` public.
+- The clip-level fix (3d0edf5) stays on for every edit.
+- The clipped-highlight fill is accepted as it is.
+- A mosaic DNG's `BaselineExposure` stays ignored.
+- The server keeps its model's sky; Apple's sky matte stays the phone's.
+
+**Kept: `perf/rcd-fill-tile`.** Tiled ingest kernels: one pass a tile at a time in workgroup memory for what several
+passes do, the same pixels to the bit. A 4224 × 3024 frame took 15.1 ms and moved 755 MB on a laptop GPU, against
+24.4 ms and 1,980 MB. Made for the open-gate recorder; nothing runs them yet. Offered to the phone (PEER S-34).
+
+**Waiting on the owner:** a contact sheet of the twelve golden renders before and after ProRAW's tone map (to be made
+with the next work); the icon's proportions (H toward 1.98); publishing the ProRes RAW decoder (ONE-SERVER.md).
+
+**Waiting on the phone:** S-10; S-30's process version 14 and the Level slider heard while it moves. Not yet
+answered here: P-23, P-24, P-25, P-27, P-41 (S-33).
+
+## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`, merged and deployed
 
 The owner's decision on Clarity's strength (it was waiting on them, "Waiting on the owner" below): "The aim of the
 project is to offer choices for all different users, I think that it's fine to let people go beyond what I would
@@ -71,12 +127,12 @@ on an older base, is merged here with its history (DESIGN.md §5, "The camera's 
   0.75. The develop shaders, phone against server, 763 colours × 31 edits: within 0.07, but Highlights below zero.
 - **Waiting on the owner:**
   1. The golden renders: all twelve photo cases are on the two ProRAWs and start as never-edited photos, so they now
-     render with the map. Their baselines are for the owner to look at and bless.
-  2. A mosaic DNG's own `BaselineExposure` (also under "The DNG decode checked", below). How other decoders treat the
+     render with the map. Their baselines are for the owner to look at and bless (a contact sheet, 2026-12-22).
+  2. **Decided 2026-12-22: stays ignored.** A mosaic DNG's own `BaselineExposure` (also under "The DNG decode checked", below). How other decoders treat the
      tag, from their documentation only (no code read): Adobe's converters apply it, as the specification intends;
      LibRaw parses it and leaves applying it to the program using it; darktable's "compensate camera exposure"
      corrects the Exif exposure bias and documents no use of it; RawTherapee's documentation says nothing of it.
-  3. The camera's sky matte. An iPhone's ProRAW carries Apple's semantic sky matte (SubIFD 1, 8-bit, a third of the
+  3. **Decided 2026-12-22: the server keeps its model's sky.** The camera's sky matte. An iPhone's ProRAW carries Apple's semantic sky matte (SubIFD 1, 8-bit, a third of the
      photo's size each way). Decided (2026-12-08): Apple's matte for an iPhone's photos, feathered by a colour guided
      filter (He, Sun and Tang), no steepening; built on the phone (tonalite-ios 41fa66b, `SkyMatte`). Not built here:
      this repository's sky mask is unchanged.
@@ -1071,12 +1127,12 @@ Colour and tone are decided by eye. Newer questions are in the dated sections ab
    removed and the ingest's fill gives a clip the colour of its bright rim plus source light. DESIGN.md §7
    "Clipped highlights keep their colour", with what it cannot do. Sheet sent to the owner:
    `testdata/cache/highlights-before-after.jpg` (before | after, at rest and at Highlights −100, six frames).
-   Still the owner's to confirm by eye. Two other fills are kept for comparison, `testdata/cache/fills/`:
+   **Accepted by the owner.** Two other fills are kept for comparison, `testdata/cache/fills/`:
    `common.fill8.wgsl` (near-clip measurements faded: yellow-green ring on `survey_5285.NEF`) and
    `common.fill9.wgsl` (no cap on the surrounding colour's share: a sky stays one saturated blue up to the sun).
 3. **The clip-level fix** (commit 3d0edf5) changes how `survey_5285.NEF` renders: its blown sun is no longer
    magenta. Not answered yet. It is a bug fix (a channel saturating below the others went undetected), but it moves pixels on
-   any body that saturates per channel; say if it should sit behind a switch instead.
+   any body that saturates per channel. **Decided 2026-12-22: on for every edit, no switch.**
 
 ## Findings worth keeping
 
@@ -1243,12 +1299,22 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 
 ## Next, in order
 
-1. The owner's answers above, then build the chosen highlight remedy.
-2. Tiled full-resolution develop (PORTABILITY.md, step 1) — it is also what the browser-alone export needs.
-3. Pipeline cache and a device-sized proxy (PORTABILITY.md, steps 2–3).
-4. macOS and Windows binaries (`.github/workflows/binary.yml` builds Linux only).
-5. The browser-alone local backend (SERVERLESS.md, "Suggested order").
-6. Ratings, flags and keywords in the XMP, and a filtering grid (ROADMAP.md, 8).
+1. The owner's decisions of 2026-12-22 (once the phone's side is up to date too):
+   - clamp an edit's values to their sliders' ranges when saved, as `gain_db` is;
+   - `MALLOC_ARENA_MAX=2` in the installer (glibc's arenas make the server's memory creep; it isn't a leak);
+   - Upright in the no-WebGPU editor, the server finding the lines;
+   - one session for both sides of before/after on a ProRAW in the no-WebGPU editor;
+   - the Send footage command-line tool (the device push routes, written and not mounted; the card picked by number;
+     `--dry-run`);
+   - bugs: "Most enlargement" on a clip page resets on reload; hidden help links are reachable by keyboard; a
+     `geometry.rotate` of 90 is taken silently;
+   - `perf/rcd-fill-tile` brought up to date with this branch.
+2. The phone's open asks (S-33).
+3. Tiled full-resolution develop (PORTABILITY.md, step 1) — it is also what the browser-alone export needs.
+4. Pipeline cache and a device-sized proxy (PORTABILITY.md, steps 2–3).
+5. macOS and Windows binaries (`.github/workflows/binary.yml` builds Linux only).
+6. The browser-alone local backend (SERVERLESS.md, "Suggested order").
+7. Ratings, flags and keywords in the XMP, and a filtering grid (ROADMAP.md, 8).
 
 ## Documents
 
