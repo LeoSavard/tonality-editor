@@ -1,5 +1,6 @@
 {
   "build": {
+    "processVersion": 14,
     "revision": "<varies>",
     "version": "<varies>"
   },

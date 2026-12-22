@@ -698,7 +698,8 @@ pub const MODULES: &[&str] = &[
 /// `GET /api/capabilities` — what the worker can do (`gpu`), relayed, so the editor hides what won't work, with
 /// the build's `modules` added.
 /// Which build this is: its version (the image's, else the crate's) and the commit it was built from (`unknown` where
-/// it wasn't built by `./install`), for Settings to show (the owner, 2026-12-19).
+/// it wasn't built by `./install`), for Settings to show (the owner, 2026-12-19); and the edit format it writes
+/// (`processVersion`, `tonality_color::params::PROCESS_VERSION`), so a device knows which develop to match.
 pub(crate) fn build() -> serde_json::Value {
     let given = |name: &str| {
         std::env::var(name)
@@ -708,6 +709,7 @@ pub(crate) fn build() -> serde_json::Value {
     serde_json::json!({
         "version": given("TONALITY_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
         "revision": given("TONALITY_REVISION").unwrap_or_else(|| "unknown".into()),
+        "processVersion": tonality_color::params::PROCESS_VERSION,
     })
 }
 
