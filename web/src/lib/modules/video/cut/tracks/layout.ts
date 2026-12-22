@@ -29,6 +29,9 @@ export const laneWave = (o: { kind?: string; sound_apart?: boolean }, peaks: num
 /** A lane clip's picture where its sound is drawn along its foot (`laneWave`): the lane is no taller for it, as the
  *  phone's lanes are (`LANE`), so the picture gives the room. */
 export const LANE_PICTURE = LANE - STRIP;
+/** Where a storyline clip's sound is drawn: under its picture where the rows leave room (`Rows.stripped`), else along
+ *  its foot as a lane clip's (`laneWave`; the owner, 2026-12-21, P-34), else not at all. */
+export const storylineWave = (it: { kind?: string; sound_apart?: boolean }, stripped: boolean, peaks: number | null): 'under' | 'foot' | null => (stripped ? 'under' : laneWave(it, peaks) ? 'foot' : null);
 
 /** The timeline's own height with `rows` rows in view: the phone shows two and a part of a third (2.3). */
 export const heightFor = (rows: number) => RULER + GAP + rows * (LANE + GAP);

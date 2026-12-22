@@ -326,6 +326,12 @@ test("a lane clip's sound is drawn along its foot where it is heard from its lan
 	assert.equal(L.laneWave({ kind: 'picture' }, 200), false);
 	assert.equal(L.laneWave({ kind: 'title' }, 200), false);
 	assert.equal(L.LANE_PICTURE + L.STRIP, L.LANE, 'its picture gives the room');
+	// A storyline clip's, under its picture where there is room, else along its foot (the owner, P-34).
+	assert.equal(L.storylineWave({ kind: 'video' }, true, null), 'under', 'under its picture, flat until its peaks come');
+	assert.equal(L.storylineWave({ kind: 'video' }, false, 200), 'foot', 'two rows of sounds apart: along its foot');
+	assert.equal(L.storylineWave({ kind: 'video' }, false, null), null);
+	assert.equal(L.storylineWave({ kind: 'video', sound_apart: true }, false, 200), null, 'its sound separated: drawn apart');
+	assert.equal(L.storylineWave({ kind: 'picture' }, false, 200), null);
 	const rows = L.layout(full, 400);
 	assert.ok(L.blocks(full, rows).filter((b) => b.sel.kind === 'overlay').every((b) => b.height === L.LANE), "a lane clip is the phone's lane high");
 });

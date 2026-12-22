@@ -145,7 +145,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 
 	// ---------- what a block shows
 
-	type Shown = { icon: GlyphName; name: string; spoken: string; edited: boolean; silent: boolean; key: string | null; picture: boolean; dark: boolean; in_s: number; out_s: number; speed: number; /** Its sound: under its picture (a storyline clip's), along its foot (a lane clip's, where it has sound: `L.laneWave`), or the whole block (a sound apart). */ wave: 'under' | 'foot' | 'whole' | null };
+	type Shown = { icon: GlyphName; name: string; spoken: string; edited: boolean; silent: boolean; key: string | null; picture: boolean; dark: boolean; in_s: number; out_s: number; speed: number; /** Its sound: under its picture (a storyline clip's, where the rows leave room), along its foot (a lane clip's, or a storyline clip's with two rows of sounds apart, where it has sound: `L.laneWave`), or the whole block (a sound apart). */ wave: 'under' | 'foot' | 'whole' | null };
 	function shownOf(s: Sel): Shown {
 		const none: Shown = { icon: 'film', name: '', spoken: '', edited: false, silent: false, key: null, picture: false, dark: false, in_s: 0, out_s: 0, speed: 1, wave: null };
 		if (s.kind === 'item') {
@@ -161,7 +161,7 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 			if ((it.fade_in ?? 0) > 0 || (it.fade_out ?? 0) > 0) said.push('faded');
 			if (edited) said.push('its own settings changed');
 			if (it.sound_apart) said.push('its sound separated');
-			return { ...none, icon: picture ? 'picture' : 'film', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken: said.join(', '), edited, silent: !!it.sound_apart, key: it.key, picture, in_s: it.in_s, out_s: it.out_s, speed, wave: rows.stripped ? 'under' : null };
+			return { ...none, icon: picture ? 'picture' : 'film', name: name + (speed !== 1 ? ` · ${L.speedLabel(speed)}` : ''), spoken: said.join(', '), edited, silent: !!it.sound_apart, key: it.key, picture, in_s: it.in_s, out_s: it.out_s, speed, wave: L.storylineWave(it, rows.stripped, picture ? null : (sound(it.key)?.peaks.length ?? null)) };
 		}
 		if (s.kind === 'sound') {
 			const a = timeline.audio?.[s.index];
@@ -823,8 +823,9 @@ timeline has the focus: Space, ← → (a frame; ⇧ a second), Delete, Escape; 
 								<Wave peaks={b.show.silent || b.show.picture || !b.show.key ? null : sound(b.show.key)} start={b.show.in_s} end={b.show.out_s} width={b.w} height={L.STRIP} from={b.from} to={b.to} />
 							</div>
 						{:else if b.show.wave === 'foot' && b.show.key}
-							<!-- A lane clip's sound, along its foot, as a storyline clip's: which clips are heard is seen at a glance. -->
-							<div class="absolute inset-x-0 bottom-0 bg-strip/85" style="height: {L.STRIP}px" data-wave="lane">
+							<!-- A lane clip's sound, along its foot, as a storyline clip's; a storyline clip's too where two rows of sounds
+							     apart leave no room under it: which clips are heard is seen at a glance. -->
+							<div class="absolute inset-x-0 bottom-0 bg-strip/85" style="height: {L.STRIP}px" data-wave={b.sel.kind === 'item' ? 'storyline-foot' : 'lane'}>
 								<Wave peaks={sound(b.show.key)} start={b.show.in_s} end={b.show.out_s} width={b.w} height={L.STRIP} from={b.from} to={b.to} />
 							</div>
 						{:else if b.show.wave === 'whole' && b.show.key}
