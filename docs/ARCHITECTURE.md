@@ -36,7 +36,9 @@ tonality-template     Immich's storage template (module `immich` only): the fold
                      found by date and name; used by tonality-api's resolver and the editing folder
 tonality-devtools     tonality-dev: parity fixtures, ingest/develop of one file, levels, lens and profile checks,
                      stock checks (module `film`), and the merges (feature `merge`)
-tonality-merge        aligning frames, HDR merge, panoramas, HDRIs, focus stacks; tools only, through tonality-dev
+tonality-merge        aligning frames, HDR merge, panoramas, HDRIs, focus stacks, a burst merged on the mosaic, and a
+                     panorama as Tonalité for iPhone packages it (`package`, `pano::Priors`, and `places` for its
+                     frames that hold no corner); tools only, through tonality-dev
 tonality-camfit       measures each camera's own rendering from the JPEGs inside its RAW files (a study tool)
 
 tonality-ml           the models program (module `masks`): the GPU device, the socket protocol, preprocessing,

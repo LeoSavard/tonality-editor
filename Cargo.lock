@@ -7315,6 +7315,8 @@ version = "0.1.2"
 dependencies = [
  "exr",
  "rayon",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
