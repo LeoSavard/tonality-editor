@@ -28,8 +28,8 @@ ROADMAP.md.
 `depth-da3`, `matte-vitmatte`, `subject-hr` and `segment-sam21`. The working branch is `video-prores-raw`. The only
 other branch is `perf/rcd-fill-tile`, kept on purpose (below). Every other branch was merged or done another way, and
 was deleted on 2026-12-22. GitHub's CI is off on purpose (the free tier's minutes): don't
-start `ci.yml` on GitHub. The checks run on the owner's own CI machine on the local network instead. Run them before a
-pull request to `main`: `npm test`'s attribution check skips itself in a worktree inside the dev container, and only a
+start `ci.yml` on GitHub. The checks are `dev/ci-checks`, run on the owner's Beelink for every pushed branch head
+(`beelink/checks` on the commit; docs/CI.md) and by `./dev/run ./dev/ci-checks` before pushing. A plain checkout matters: `npm test`'s attribution check skips itself in a worktree inside the dev container, and only a
 machine without a GPU encoder catches the contract's machine-dependent values (both were found that way on
 2026-12-22).
 
@@ -1331,6 +1331,7 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 | STOCKS.md | From a film datasheet to a stock file |
 | ASSESSMENT.md | Tonalité against Lightroom, feature by feature and by method |
 | ROADMAP.md | The longer view |
+| CI.md | Where the checks run: dev/ci-checks, the owner's Beelink, GitHub's CI kept off |
 | PORTABILITY.md | Rendering without NVIDIA: measured, done, and left to do |
 | SERVERLESS.md | The single file, and the design for the browser alone |
 | INTEGRATION-PLAN.md, -2, -3; UX-PLAN.md, UX-REVIEW.md | Finished plans and the review behind the UX plan, kept as records |

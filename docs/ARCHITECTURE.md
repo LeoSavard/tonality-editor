@@ -188,8 +188,9 @@ The global Saturation slider (PR #4: one commit for the core, one for the UI) is
   phone, through a tunnel to `./dev/serve`, since Safari's WebGPU needs HTTPS. The page posts its renders as a run
   under `<state>/parity/<run>/`. Then `tonality-dev parity compare web/static/parity testdata/parity-out <run dir>`
   checks them against this machine's native renders (run `parity native` first if the fixtures changed).
-- **Before pushing, run what CI runs** (`.github/workflows/ci.yml`). CI itself runs only on a release tag (`v*`) or
-  by hand, so that Actions minutes go to major releases: an ordinary push is checked here or not at all. `check` and
+- **Before pushing, run what CI runs:** `./dev/run ./dev/ci-checks` (docs/CI.md), every step or some (`--list`). The
+  owner's Beelink runs the same on every pushed branch head and posts `beelink/checks`; GitHub's own CI stays off (its
+  free minutes), so never start it. `check` and
   `test` passing is *not* the gate; Clippy is, with warnings denied:
 
   ```bash
