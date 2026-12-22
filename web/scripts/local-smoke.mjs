@@ -2,7 +2,8 @@
 // Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
 // Texture, Clarity and Dehaze end to end (DESIGN.md §7, "Local contrast", "Dehaze"): Clarity raised in the editor,
 // and the picture checked in both renderers — the browser's canvas and the worker's `/preview` — for more local
-// contrast at the same overall brightness; then Clarity and Texture lowered for less; Dehaze raised for more; and
+// contrast at the same overall brightness, +30 less than +80, and an edit from before process version 14 at the old
+// strength; then Clarity and Texture lowered for less; Dehaze raised for more; and
 // the saved edit for its `presence`.
 //
 //   node web/scripts/local-smoke.mjs <base-url> <photo path on the server>
@@ -65,8 +66,15 @@ try {
 	// Texture, Clarity and Dehaze are a tool of the Light group: opened, with the group around it.
 	await page.evaluate(() => { document.getElementById('group-light').open = true; document.getElementById('section-presence').open = true; });
 	const canvas = page.locator('canvas').first();
-	await page.waitForTimeout(1500);
-	const before = await measure(page, await canvas.screenshot(), 'image/png');
+	// The first open of a photo draws a smaller proxy before the full one: wait for the canvas to settle.
+	let before = { contrast: 0, mean: 0 };
+	for (let i = 0; i < 20; i++) {
+		await page.waitForTimeout(1500);
+		const now = await measure(page, await canvas.screenshot(), 'image/png');
+		const settled = Math.abs(now.contrast - before.contrast) < 0.005 * now.contrast;
+		before = now;
+		if (settled) break;
+	}
 	const preview = async (edit) => {
 		const r = await page.request.post(`${base}/api/assets/${key}/preview`, { data: { edit, colorSpace: 'srgb', longEdge: 1200 } });
 		if (!r.ok()) throw new Error(`preview: ${r.status()} ${await r.text()}`);
@@ -87,18 +95,32 @@ try {
 		await input.press('Enter');
 		await page.waitForTimeout(1500);
 	};
+	// Clarity calibrated to the common range (process version 14, the owner's choice of 2026-12-21): +30 is a
+	// gentle lift, +80 a strong one. On hilite-d5-sky-8pc.NEF the worker's preview measured +6 % at +30 and +24 % at
+	// +80 (the old calibration +5 % at +80), the browser's canvas +21 % at +80, and the frame 0.04 to 0.06 log₂ darker
+	// at +80; so +80 must reach 15 % in the canvas and 20 % in the worker, +30 stay under +80, and the brightness
+	// hold within 0.15.
+	await set('clarity', 30);
+	const gentle = await measure(page, await canvas.screenshot(), 'image/png');
 	await set('clarity', 80);
 	const after = await measure(page, await canvas.screenshot(), 'image/png');
-	console.log('browser', JSON.stringify({ before, after }));
-	check(after.contrast > before.contrast * 1.1, `Clarity +80 raises the browser's local contrast (${before.contrast.toFixed(4)} → ${after.contrast.toFixed(4)})`);
+	console.log('browser', JSON.stringify({ before, gentle, after }));
+	check(gentle.contrast > before.contrast * 1.02 && gentle.contrast < after.contrast, `Clarity +30 raises the browser's local contrast less than +80 (${before.contrast.toFixed(4)} → ${gentle.contrast.toFixed(4)} → ${after.contrast.toFixed(4)})`);
+	check(after.contrast > before.contrast * 1.15, `Clarity +80 raises the browser's local contrast by 15 % (${before.contrast.toFixed(4)} → ${after.contrast.toFixed(4)})`);
 	check(Math.abs(after.mean - before.mean) < 0.15, `at about the same brightness (${before.mean.toFixed(3)} → ${after.mean.toFixed(3)} log₂)`);
 
 	await page.waitForTimeout(5500);
 	const saved = (await (await page.request.get(`${base}/api/assets/${key}/edit`)).json()).edit;
 	check(saved.presence?.clarity === 80, `the saved edit holds it (${JSON.stringify(saved.presence)})`);
 	const workerAfter = await preview(saved);
-	console.log('worker', JSON.stringify({ workerBefore, workerAfter }));
-	check(workerAfter.contrast > workerBefore.contrast * 1.1, `the worker's preview agrees (${workerBefore.contrast.toFixed(4)} → ${workerAfter.contrast.toFixed(4)})`);
+	const workerGentle = await preview({ ...saved, presence: { ...saved.presence, clarity: 30 } });
+	// The same at the old calibration: an edit from before process version 14 keeps the Clarity it was made with.
+	const workerOld = await preview({ ...saved, processVersion: 13 });
+	console.log('worker', JSON.stringify({ workerBefore, workerGentle, workerAfter, workerOld }));
+	check(workerAfter.contrast > workerBefore.contrast * 1.2, `the worker's preview agrees (${workerBefore.contrast.toFixed(4)} → ${workerAfter.contrast.toFixed(4)})`);
+	check(workerGentle.contrast > workerBefore.contrast * 1.02 && workerGentle.contrast < workerAfter.contrast, `and orders +30 under +80 (${workerGentle.contrast.toFixed(4)})`);
+	check(Math.abs(workerAfter.mean - workerBefore.mean) < 0.15, `at about the same brightness (${workerBefore.mean.toFixed(3)} → ${workerAfter.mean.toFixed(3)} log₂)`);
+	check(workerOld.contrast > workerBefore.contrast && workerOld.contrast < workerAfter.contrast * 0.9, `an edit from before version 14 keeps the old, gentler Clarity (${workerOld.contrast.toFixed(4)})`);
 
 	await set('clarity', -80);
 	await set('texture', -80);

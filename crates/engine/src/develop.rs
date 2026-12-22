@@ -11,8 +11,8 @@ use crate::{Gpu, RgbaF32};
 use tonality_color::params::{DevelopParams, MAX_MASKS};
 use tonality_color::spline::LUT_SIZE;
 
-/// Layers of develop's whole-frame maps: local contrast, Dehaze's transmission, the airlight.
-pub const MAP_LAYERS: u32 = 3;
+/// Layers of develop's whole-frame maps: local contrast, Dehaze's transmission, the airlight, Clarity's wide band.
+pub const MAP_LAYERS: u32 = 4;
 
 pub struct DevelopPass {
     pipeline: wgpu::RenderPipeline,
@@ -535,13 +535,17 @@ impl DevelopPass {
     }
 
     /// Texture and Clarity's map for a frame `frame` pixels across, from `small` (`map_source`'s: the whole
-    /// frame averaged down to at most 1,024 on the long edge): two self-guided filters of its log luminance, the
-    /// texture band's and the clarity band's (`tonality_color::params::TEXTURE_RADIUS` and the rest, shares of
-    /// the long edge), their coefficients side by side in one RGBA32F texel. It depends on the photo alone, not
-    /// on the edit, so a caller may keep it while the sliders move.
+    /// frame averaged down to at most 1,024 on the long edge): three self-guided filters of its log luminance, the
+    /// texture band's, the edge-preserving middle band's and Clarity's wide band's
+    /// (`tonality_color::params::TEXTURE_RADIUS` and the rest, shares of the long edge). Two RGBA32F layers: the
+    /// first two's coefficients side by side, then the wide band's (a, b). It depends on the photo alone, not on
+    /// the edit, so a caller may keep it while the sliders move.
     pub fn local_map(&self, gpu: &Gpu, small: &wgpu::Texture, frame: [u32; 2]) -> wgpu::Texture {
         use crate::guided::{GUIDE, Guided};
-        use tonality_color::params::{CLARITY_EPS, CLARITY_RADIUS, TEXTURE_EPS, TEXTURE_RADIUS};
+        use tonality_color::params::{
+            CLARITY_EPS, CLARITY_RADIUS, CLARITY_WIDE_EPS, CLARITY_WIDE_RADIUS, TEXTURE_EPS,
+            TEXTURE_RADIUS,
+        };
         let size = [small.width(), small.height()];
         // Radii in the map's own texels.
         let texels = frame[0].max(frame[1]) as f64 / tonality_color::maps::map_scale(frame) as f64;
@@ -562,11 +566,26 @@ impl DevelopPass {
                 )
                 .0
         };
-        let (fine, mid) = (
+        let (fine, mid, wide) = (
             band(TEXTURE_RADIUS, TEXTURE_EPS),
             band(CLARITY_RADIUS, CLARITY_EPS),
+            band(CLARITY_WIDE_RADIUS, CLARITY_WIDE_EPS),
         );
-        let map = texture(gpu, size[0], size[1], wgpu::TextureFormat::Rgba32Float);
+        let packed = texture(gpu, size[0], size[1], wgpu::TextureFormat::Rgba32Float);
+        let map = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("local map"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 2,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         self.local_pack.run(
             gpu,
@@ -576,9 +595,29 @@ impl DevelopPass {
             &[
                 Res::View(&view(&fine)),
                 Res::View(&view(&mid)),
-                Res::View(&view(&map)),
+                Res::View(&view(&packed)),
             ],
         );
+        for (from, layer) in [(&packed, 0), (&wide, 1)] {
+            enc.copy_texture_to_texture(
+                from.as_image_copy(),
+                wgpu::TexelCopyTextureInfo {
+                    texture: &map,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: layer,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         gpu.queue.submit([enc.finish()]);
         map
     }
@@ -598,8 +637,9 @@ impl DevelopPass {
     }
 
     /// The whole-frame maps as develop binds them: one array of `MAP_LAYERS` (the fragment stage allows sixteen
-    /// sampled textures, and develop is at that), layer 0 the local-contrast map, 1 Dehaze's, and the airlight in
-    /// texel (0, 0) of layer 2. `None` when neither is wanted.
+    /// sampled textures, and develop is at that), layer 0 the local-contrast map's first layer, 1 Dehaze's, the
+    /// airlight in texel (0, 0) of layer 2, and 3 the local-contrast map's second (Clarity's wide band). `None`
+    /// when neither is wanted.
     fn maps(
         gpu: &Gpu,
         local: Option<&wgpu::Texture>,
@@ -621,9 +661,18 @@ impl DevelopPass {
             view_formats: &[],
         });
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        let mut copy = |from: &wgpu::Texture, layer: u32| {
+        let mut copy = |from: &wgpu::Texture, from_layer: u32, layer: u32| {
             enc.copy_texture_to_texture(
-                from.as_image_copy(),
+                wgpu::TexelCopyTextureInfo {
+                    texture: from,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: from_layer,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
                 wgpu::TexelCopyTextureInfo {
                     texture: &array,
                     mip_level: 0,
@@ -642,11 +691,12 @@ impl DevelopPass {
             );
         };
         if let Some(l) = local {
-            copy(l, 0);
+            copy(l, 0, 0);
+            copy(l, 1, 3);
         }
         if let Some((m, a)) = haze {
-            copy(m, 1);
-            copy(a, 2);
+            copy(m, 0, 1);
+            copy(a, 0, 2);
         }
         gpu.queue.submit([enc.finish()]);
         Some(array)
@@ -1538,8 +1588,138 @@ mod tests {
         assert!(clipped.data.iter().all(|v| (0.0..=1.0).contains(v)));
     }
 
-    /// Clarity raises middle-scale detail in stops and leaves a hard edge with little halo; at rest the pass is the
-    /// one before, bit for bit; a tile given the whole frame's map develops as that part of the whole does.
+    /// `local_contrast` in `develop/local.wgsl` is what `tonality_color::params::local_contrast_stops` says, pixel
+    /// for pixel, at either Clarity: a map of known coefficients, a grey ramp, and develop's halation pass, which
+    /// hands back the light as Texture and Clarity leave it.
+    #[test]
+    fn local_contrast_is_its_mirror() {
+        use tonality_color::params::{CLARITY_VERSION, Presence, local_contrast_stops};
+        let Ok(gpu) = crate::test_gpu() else {
+            return eprintln!("skipping: no GPU");
+        };
+        let pass = DevelopPass::new(gpu).unwrap();
+        let (w, h) = (64u32, 4u32);
+        // Grey from 11 stops under grey to 4.5 over, along the row.
+        let level = |x: u32| 0.18 * (-11.0 + 15.5 * x as f32 / (w - 1) as f32).exp2();
+        let src = RgbaF32 {
+            width: w,
+            height: h,
+            data: (0..w * h)
+                .flat_map(|i| {
+                    let v = level(i % w);
+                    [v, v, v, 0.0]
+                })
+                .collect(),
+        };
+        let (coef, wide) = ([0.9f32, -0.2, 0.7, -0.8], [0.4f32, -1.5]);
+        let map = gpu.device.create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 2,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            bytemuck::cast_slice(
+                &[
+                    vec![coef; (w * h) as usize].concat(),
+                    vec![[wide[0], wide[1], 0.0, 0.0]; (w * h) as usize].concat(),
+                ]
+                .concat(),
+            ),
+        );
+        let exposure = 1.5f32;
+        let tone = [-5.8f32, 4.65];
+        let lut: Vec<f32> = (0..4096).map(|i| i as f32 / 4095.0).collect();
+        let tex = crate::upload_rgba16(gpu, &src);
+        let mut worst = 0.0f64;
+        let mut rest = None;
+        for (texture, clarity, version) in [
+            (0.0, 0.0, CLARITY_VERSION),
+            (0.0, 100.0, CLARITY_VERSION),
+            (0.0, 30.0, CLARITY_VERSION),
+            (40.0, -70.0, CLARITY_VERSION),
+            (-20.0, 60.0, CLARITY_VERSION - 1),
+        ] {
+            let local = Presence::uniform(
+                Some(&Presence {
+                    texture,
+                    clarity,
+                    dehaze: 0.0,
+                }),
+                version,
+            );
+            let mut p: DevelopParams = bytemuck::Zeroable::zeroed();
+            p.wb_mul = [1.0; 3];
+            p.exposure = exposure;
+            p.cam_to_work = [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+            ];
+            p.work_to_disp = p.cam_to_work;
+            p.tone = [tone[0], tone[1], 1.0, 0.0];
+            p.local = local;
+            // The halation map's pass: the light as it stands before film, red channel.
+            p.film[2] = 1.0;
+            p.mono[2] = 1.0;
+            let out = crate::read_rgba16(
+                gpu,
+                &pass
+                    .render(
+                        gpu,
+                        &tex,
+                        bytemuck::bytes_of(&p),
+                        &lut,
+                        &Masks {
+                            local: Some(&map),
+                            ..Masks::none()
+                        },
+                    )
+                    .unwrap(),
+            )
+            .unwrap();
+            // The ramp as the source holds it (half floats), developed with neither: what the others are against.
+            if rest.is_none() {
+                rest = Some(out);
+                continue;
+            }
+            let at_rest = rest.as_ref().unwrap();
+            for x in 0..w {
+                let i = ((w + x) * 4) as usize;
+                let v = at_rest.data[i] as f64 / exposure as f64;
+                let got = (out.data[i] as f64 / at_rest.data[i] as f64).log2();
+                let l = v.max(2f64.powi(-12)).log2();
+                let want = local_contrast_stops(
+                    l,
+                    (exposure as f64 * v).max(2f64.powi(-12)).log2(),
+                    coef.map(f64::from),
+                    [wide[0] as f64, wide[1] as f64],
+                    local,
+                    [tone[0] as f64, tone[1] as f64],
+                );
+                worst = worst.max((got - want).abs());
+                assert!(
+                    (got - want).abs() < 4e-3,
+                    "Texture {texture}, Clarity {clarity} at version {version}, x {x}: {got} against {want}"
+                );
+            }
+        }
+        eprintln!("worst {worst:.5} stops");
+    }
+
+    /// Clarity raises middle-scale detail in stops and leaves a hard edge with little halo (before process version
+    /// 14, and from it at +30); at rest the pass is the one before, bit for bit; a tile given the whole frame's map
+    /// develops as that part of the whole does.
     #[test]
     fn clarity_raises_middle_detail_without_halos() {
         let Ok(gpu) = crate::test_gpu() else {
@@ -1625,6 +1805,34 @@ mod tests {
         // the bright side's stop for stop — and bounded here so it can't grow unnoticed.
         let (d, b) = halo(&clear);
         assert!(d.abs() < 0.12 && b.abs() < 0.09, "halo {d} {b}");
+        // From process version 14 (`CLARITY_VERSION`): +30 raises the ripple less than the old +100 and leaves the
+        // edge as clean; +100 raises it about twice as far, and its halo, which a strong Clarity is expected to
+        // show, stays bounded.
+        let calibrated = |clarity: f64| {
+            develop(&uniform(tonality_color::params::Presence::uniform(
+                Some(&tonality_color::params::Presence {
+                    clarity,
+                    ..Default::default()
+                }),
+                tonality_color::params::CLARITY_VERSION,
+            )))
+        };
+        let (gentle, strong) = (calibrated(30.0), calibrated(100.0));
+        eprintln!(
+            "version 14: +30 ripple {:.3}, edge {:?}; +100 ripple {:.3}, edge {:?}",
+            swing(&gentle),
+            halo(&gentle),
+            swing(&strong),
+            halo(&strong)
+        );
+        // Measured 0.393 and 0.823 stops against 0.287 at rest and 0.494 at the old +100; edges, 8 px out, about
+        // a tenth of a stop at +30 (as the old +100) and a third at +100.
+        assert!(swing(&gentle) > 1.2 * before && swing(&gentle) < after);
+        assert!(swing(&strong) > 1.5 * after, "+100 {}", swing(&strong));
+        let (d, b) = halo(&gentle);
+        assert!(d.abs() < 0.12 && b.abs() < 0.09, "+30 halo {d} {b}");
+        let (d, b) = halo(&strong);
+        assert!(d.abs() < 0.45 && b.abs() < 0.4, "+100 halo {d} {b}");
         let fine = develop(&uniform([1.0, 0.0, 1.0, 0.0]));
         eprintln!(
             "texture: ripple {:.3} stops, edge {:?}",
@@ -1647,27 +1855,37 @@ mod tests {
         };
         let mut params: tonality_color::params::MaskParams = bytemuck::Zeroable::zeroed();
         params.frame = [1300.0, 0.0, w as f32, h as f32];
-        let tile = crate::read_rgba16(
-            gpu,
-            &pass
-                .render(
-                    gpu,
-                    &crate::upload_rgba16(gpu, &cut),
-                    &uniform([0.0, 1.0, 1.0, 0.0]),
-                    &lut,
-                    &Masks {
-                        params,
-                        local: Some(&map),
-                        ..Masks::none()
-                    },
-                )
-                .unwrap(),
-        )
-        .unwrap();
-        let worst = (0..256)
-            .map(|x| (at(&tile, x) - at(&clear, 1300 + x)).abs())
-            .fold(0.0, f32::max);
-        assert!(worst < 1e-3, "worst difference {worst}");
+        // Both Clarities: before process version 14, and from it, which reads the map's second layer.
+        let wide = tonality_color::params::Presence::uniform(
+            Some(&tonality_color::params::Presence {
+                clarity: 100.0,
+                ..Default::default()
+            }),
+            tonality_color::params::CLARITY_VERSION,
+        );
+        for (local, whole) in [([0.0, 1.0, 1.0, 0.0], &clear), (wide, &strong)] {
+            let tile = crate::read_rgba16(
+                gpu,
+                &pass
+                    .render(
+                        gpu,
+                        &crate::upload_rgba16(gpu, &cut),
+                        &uniform(local),
+                        &lut,
+                        &Masks {
+                            params,
+                            local: Some(&map),
+                            ..Masks::none()
+                        },
+                    )
+                    .unwrap(),
+            )
+            .unwrap();
+            let worst = (0..256)
+                .map(|x| (at(&tile, x) - at(whole, 1300 + x)).abs())
+                .fold(0.0, f32::max);
+            assert!(worst < 1e-3, "worst difference {worst}");
+        }
     }
 
     /// Highlights at −100 on a bright region with a ripple in it, next to a dark one: toned per pixel the ripple

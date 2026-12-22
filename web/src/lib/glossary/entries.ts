@@ -134,17 +134,21 @@ export const ENTRIES: Entry[] = [
 	{
 		id: 'clarity',
 		term: 'Clarity',
-		short: 'Local contrast at the scale of shapes: midtone detail raised or softened, edges left alone.',
+		short: 'Local contrast at the scale of shapes, the midtones’ above all: small values a gentle lift, the top a strong, gritty one.',
 		body: [
-			'Clarity raises or lowers the difference between two edge-preserving blurs of the photo’s log luminance: a fine one (about 0.3 % of the long edge) and a wider one (2.5 %). Both are self-guided filters, which follow strong edges, so nothing halos. It is a gain on all three channels alike: hue and saturation stay, only contrast moves.'
+			'Clarity raises or lowers detail in the photo’s log luminance between a fine edge-preserving blur (about 0.3 % of the long edge) and a wider one. Raised, the wide blur reaches 3 % of the long edge and smooths anything gentler than about three quarters of a stop, so cloud structure and clumps of leaves are raised with the finer detail; lowered, the wider blur is a stricter one (2.5 %, half a stop), so inner textures flatten while edges stay. It is a gain on all three channels alike: hue and saturation stay, only contrast moves.',
+			'The gain follows a curve: +10 to +25 is a subtle lift, +30 to +50 clearly punchier, +60 to +100 a gritty relief, with a glow along strong edges near the top. It is weighted to the midtones, fading out over the 2.5 stops above black and the 1.5 below white, so deep shadows and near-clipped highlights stay as they are.',
+			'An edit saved before process version 14 keeps the Clarity it was made with: the stricter band both ways, in proportion to the slider.'
 		],
 		formulas: [
-			{ tex: '\\Delta = T\\,(\\ell - B_f) + C\\,(B_f - B_m), \\qquad I\' = I \\cdot 2^{\\,1.5\\tanh(\\Delta / 1.5)}', says: 'ℓ is the pixel’s log₂ luminance, B_f and B_m its fine and wide guided-filter bases; T = Texture/100, C = Clarity/100. The change is softly limited to ±1.5 stops.' }
+			{ tex: '\\Delta = T\\,(\\ell - B_f) + g(C)\\,w(e)\\,(B_f - B_w), \\qquad I\' = I \\cdot 2^{\\,1.5\\tanh(\\Delta / 1.5)}', says: 'ℓ is the pixel’s log₂ luminance, B_f and B_w its fine and wide guided-filter bases (B_w the stricter B_m when Clarity is below zero); T = Texture/100. The change is softly limited to ±1.5 stops.' },
+			{ tex: 'g(C) = 2.5\\,C\\,(\\tfrac12 + \\tfrac12 C) \\;(C > 0), \\qquad g(C) = C\\,(\\tfrac12 + \\tfrac12 |C|) \\;(C < 0)', says: 'C = Clarity/100: gentle near 0, the band 3.5 times its contrast at +100, removed at −100. w(e) is the midtone weight at the surroundings’ level e, in stops from middle grey.' }
 		],
 		units: '−100…100.',
 		code: [
 			{ file: 'shaders/develop/local.wgsl', symbol: 'fn local_contrast' },
-			{ file: 'crates/color/src/params.rs', symbol: 'CLARITY_RADIUS' }
+			{ file: 'crates/color/src/params.rs', symbol: 'pub fn clarity_gain' },
+			{ file: 'crates/color/src/params.rs', symbol: 'CLARITY_WIDE_RADIUS' }
 		],
 		sources: [{ title: 'K. He, J. Sun, X. Tang, “Guided Image Filtering”, IEEE TPAMI 35(6), 2013' }],
 		related: ['texture', 'highlights-shadows']
