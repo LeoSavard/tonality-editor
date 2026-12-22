@@ -47,7 +47,10 @@ async function open(browser, gpu) {
 	await page.goto(`${base}/open?path=${encodeURIComponent(photo)}`, { waitUntil: 'load' });
 	key = page.url().split('/edit/')[1].split('?')[0];
 	await page.request.post(`${base}/api/assets/${key}/history/checkout`, { data: { node: 'original' } });
+	// With WebGPU the editor shows a small proxy first and then its own: the tools read that one, so it is waited for.
+	const proxied = gpu && page.waitForResponse((r) => /\/proxy\?long_edge=(?!768\b)\d+/.test(r.url()), { timeout: 120000 });
 	await page.reload({ waitUntil: 'load' });
+	if (proxied) await (await proxied).finished();
 	await page.waitForFunction(() => document.documentElement.dataset.picture === 'shown', null, { timeout: 120000 });
 	await page.waitForTimeout(1500);
 	const fell = (await page.getByText('No WebGPU here').count()) > 0;
