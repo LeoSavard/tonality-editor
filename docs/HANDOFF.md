@@ -3,7 +3,7 @@
 *Part of [Tonalité](https://github.com/LeoSavard/tonality-editor), by [LeoSavard](https://github.com/LeoSavard) on GitHub.*
 
 Where the work stands, what waits on the owner, and what comes next. Read this first, then ARCHITECTURE.md (the
-code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-21.
+code map) and DESIGN.md (the specification). The sections below are dated, newest first. Last updated 2026-12-22.
 
 ## What this repository is
 
@@ -21,6 +21,42 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 [part 2](INTEGRATION-PLAN-2.md), [part 3](INTEGRATION-PLAN-3.md), the installer). Production is an installed build
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
+
+## A phone's panorama, carried on here (2026-12-22), branch `panorama-package`
+
+The owner's request to Tonalité for iPhone that day: a panorama taken as bursts of the sensor's frames with the
+phone's motion, "packaged with the images so that a server can take the package and carry on the development process
+if a user so chooses" (tonalite-ios pull request 15, its `docs/PANORAMA.md`). This is the server's side: reading the
+package and merging it, as a developer's tool like every merge here (MODULES.md). The research and what was measured
+are in [research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "A burst on the mosaic" and "A
+phone's panorama".
+
+- **Built, in `tonality-merge`:** `package` (the record `panorama.json`, versions 1 and 2, and `motion.csv`: where
+  the camera looked at any time); `burst` (several of the sensor's frames into one mosaic of sixteen times the
+  levels: the phone's merge, written again from the same papers); `pano::Priors` and `solve_primed` (matches looked
+  for where the phone puts the frames over each other; a frame that matches nothing stands where the phone said;
+  the others held loosely to it; the horizon level by its gravity); `linalg::rotation_vector`. `pano::solve` is
+  `solve_primed` with nothing said, and solves as before.
+- **Built, in `tonality-dev`:** `pano-package <out.dng> <folder> [--bursts] [--no-motion]` and the options `pano`
+  has. `pano` and it share their second half (`stitch`).
+- **Changed for every stitch:** a frame's size is now the demosaic's, not the file's: a Bayer mosaic that does not
+  start on red loses a row and a column to the ingest, and `pano` refused such a camera ("demosaiced to 958×718,
+  expected (960, 720)"). And a frame's outermost two pixels are left out (`pano::EDGE`): a row of them showed as a
+  line inside the panorama.
+- **Checked here:** the crate's 31 tests on the host (`cargo test -p tonality-merge --release`), which read the
+  phone's examples in `contract/phone/`; in the dev container, on the software renderer: `cargo fmt`, Clippy with
+  warnings denied and the workspace's tests, core (530) and full (727), `npm test` (183); `pano-package` on a
+  package written by the phone's engine, three ways (as packaged, `--bursts`, `--no-motion`) on the software
+  renderer and once on the NVIDIA card, and `pano` on the same five frames (a BGGR mosaic, which it refused
+  before). The server's burst merge and the phone's differ by 1 level of 65,520 at most on those frames.
+- **Not checked:** a panorama from a real phone (none exists yet: the phone's side has been compiled on Linux only);
+  `pano` on the D3 panorama again after the two changes above (the fixture is not on this machine); `cargo deny`
+  (no new crate: `serde` and `serde_json` were in the tree); the generated TypeScript's drift check (no type it
+  exports was touched).
+- **Waiting on the owner:** where a package goes when it is pushed. Today `push::classify` files a panorama folder's
+  DNGs as loose photos and does not send `panorama.json` or `motion.csv` (PEER.md, S-36). Keeping the folder whole
+  (as a take's folder is) needs a place for it and a decision on whether the server merges it by itself.
+- **For the phone:** PEER.md, S-36.
 
 ## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`
 

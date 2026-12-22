@@ -83,6 +83,100 @@ this server's CPU has no AVX2); Hugin and Enblend/Enfuse are GPL — excluded. T
 (`ilia3101/Panorama`) carries an "Anti-Capitalist Software Licence" — not permissive, excluded. Building it
 here is the plan; the GPU does detection, warping and blending, the CPU only the small solvers.
 
+## A burst on the mosaic
+
+*Built 2026-12-22 (`tonality_merge::burst`), for the owner's request of that day to Tonalité for iPhone: a panorama
+whose every direction is several of the sensor's frames merged, "without reusing the proraw apple files since they
+already include tone curves that are detrimental to the blending of the frames".*
+
+Several frames of one exposure, taken a thirtieth of a second apart, hold more light than one: where nothing moved,
+their mean has one frame's noise over the square root of their number. The merge is done **on the mosaic**, before
+any demosaic, white balance or tone curve, so its result is a frame like any other, with finer levels: it is
+developed exactly as a single frame is, and frames merged this way blend with each other as single frames do. A
+ProRAW is the opposite case: already demosaiced, fused and locally toned by the phone, so two of them disagree where
+they overlap.
+
+- **Alignment** is HDR+'s (Hasinoff et al., SIGGRAPH Asia 2016, §4, read with Monod, Delon and Veit's analysis, IPOL
+  2021): the sharpest frame is the reference; the others are aligned to it tile by tile, coarse to fine, on a grey
+  picture of half the mosaic's size, so a tile moves by whole 2 × 2 blocks and every sensel stays on its own colour.
+  Nothing is resampled.
+- **The merge** is Wronski et al.'s robustness weight (SIGGRAPH 2019, §5.2) in place of HDR+'s Wiener filter: a
+  frame counts at a place by how far it is from the reference there against what the sensor's noise alone would
+  give. What moved between frames is taken from the reference alone.
+- **The noise** is a · x + b at level x above black, as a DNG's `NoiseProfile` writes it; when the frames state none
+  it is measured from the burst itself.
+- **The result** is a mosaic of up to sixteen times the sensor's levels (a 12-bit sensor's frames fill 16 bits), its
+  black and white scaled the same.
+
+It is the same merge as the phone's (`BurstMerge.swift` in tonalite-ios: the same steps and constants), written
+twice from the same papers so that either side can make a direction from its frames. **Measured, 2026-12-22:** on
+five bursts of four frames written by the phone's engine (a made-up scene, the sensor's noise added, the hand a
+block off between frames), the two merges differ by 1 level of 65,520 at most, 0.00 on average.
+
+## A phone's panorama
+
+*Built 2026-12-22 (`tonality_merge::package`, `pano::Priors`, `tonality-dev pano-package`). Tonalité for iPhone's
+side is its `docs/PANORAMA.md`; what the two share is in `contract/phone/panorama.json` and `panorama-motion.csv`.*
+
+Tonalité for iPhone takes a panorama as a **package**: a folder with a mosaic DNG for each direction (a burst merged
+as above, or one frame), the burst's own frames when the person asked to keep them, the phone's motion over the
+capture (`motion.csv`, Core Motion's device motion as it came, a hundred samples a second), and `panorama.json`:
+where each frame looked, with which lens, how it was exposed and focused, what the survey before the capture
+planned and what the guide asked for. Exposure, focus and white balance are held for the whole capture. The phone
+merges it itself; the package is so that a server can carry on from the sensor's frames instead.
+
+What the server does with one (`tonality-dev pano-package <out.dng> <folder>`; a developer's tool, as every merge
+here still is):
+
+1. **Reads the record and the motion** (`package`): version 1 or 2; a file the record names that is not a plain
+   name of its folder is refused. The motion's attitude is read whichever way round takes the world's down to where
+   the phone measured gravity, and gives the camera's rotation at any time, between samples along the shortest turn.
+2. **Each direction's frame** is its DNG, or with `--bursts` the sensor's own frames merged here (`burst`), on the
+   reference the phone chose and with the noise it measured, and compared with the phone's own merge.
+3. **Solves with what the phone said** (`pano::solve_primed`), four ways:
+   - **Matches are looked for where the phone puts the frames over each other.** Two frames it puts apart are not
+     compared. For two it puts together, each feature is looked for near where its rotations and lens put it in the
+     other frame; the pairs that agree vote for how far off the phone was; the homography of those that agree with
+     the vote is fitted, and the matches are those near it. Things that repeat (tiles, windows) match each other
+     blind as well as they match themselves, and the ratio test then drops them all; near where the phone says, a
+     thing matches only itself. Blind matching is still tried when this finds nothing.
+   - **A frame that matches nothing stands where the phone said**, carried by the frame taken before it (a
+     gyroscope drifts slowly, so what it says of two frames a few seconds apart is worth more than what it says of
+     the whole) rather than being left out: a bare wall, a ceiling, the sky.
+   - **The others are held loosely to the phone's word**: a degree for a frame, three tenths between two taken one
+     after the other, two parts in a hundred for the focal length, each weighed against a match one pixel of the
+     full frame off, as the phone's own adjustment weighs them. Hundreds of matches a frame outweigh that, except
+     along what a row of frames leaves nearly open (a longer focal length with smaller turns fits the overlaps
+     almost as well), where the phone's word decides.
+   - **The horizon is level by the gravity the phone measured**, not guessed from how the frames were held.
+4. **Stitches as `pano` does.** A frame's outermost two pixels are now left out of every stitch: a demosaic has no
+   neighbours there, and a row of them inside a panorama showed as a line.
+
+**Measured, 2026-12-22** (the crate's tests; a made-up scene on the sphere, 720 × 480 frames):
+
+- A wall of one thing repeated every 4°: blind, "no two frames overlap"; guided, every neighbouring pair matched
+  (277 to 305 matches) and the frames within 0.09° of the truth, with the phone a third of a degree further off at
+  each frame.
+- A frame of a bare wall among four that match, the phone drifting 0.12° a frame, every frame held rolled 8°: the
+  wall stands 0.12° from the truth (one frame's drift, not the three since the reference); down is within 0.12° of
+  the truth's.
+- Frames that match, the phone half a degree off for each (up, down, rolled): within 0.003° of the truth, better
+  than without the phone (0.035°, from the focal length the phone gives). Its focal length 2 % off: the solved one
+  0.12 % off, the frames 0.09° apart over 72°, the seams as good (0.10 px).
+
+**End to end, 2026-12-22:** a package written by the phone's own engine in its Linux tests' container (five
+directions of 960 × 720, four frames each, kept; the motion drifting 0.03° a second), merged by `pano-package` on
+the software renderer: seven pairs matched with 106 to 350 inliers (blind: four, with 109 to 138), 0.22 px between
+matched rays, the focal length 0.06 % from the phone's, the frames 0.05° to 0.30° from where the phone said, the
+picture without a visible seam. The phone's made-up scene had to be given hard-edged squares for that: the corner
+detector here finds nothing to hold in its soft blobs, where the phone's own matcher does.
+
+**Not done:** no real capture has been through it (the phone's side has not run on a phone yet). The matches are
+still made on 1600-pixel proxies, a quarter of a phone frame's width. No moving-object seams and no per-frame warp
+for parallax, both of which the phone's merge has. The server's push still files a panorama folder's DNGs as loose
+photos and does not read `panorama.json` or `motion.csv` (PEER.md, S-36): until the owner decides where a package
+goes, one reaches this tool by copying its folder.
+
 ## HDRIs
 
 An HDRI is a **full-sphere (360°×180°) equirectangular HDR image used to light 3D scenes**, so it is the

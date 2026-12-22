@@ -282,6 +282,12 @@ without specific prior written permission. Provided "as is", without warranty of
 ## Panorama, HDR and focus-stack methods — from the papers
 Brown and Lowe (IJCV 2007), Shum and Szeliski (IJCV 2000), Horn (JOSA A 1987), Lucas and Kanade (IJCAI 1981),
 Burt and Adelson (ACM ToG 1983), Goldman and Chen (ICCV 2005), Ward's RGBE (Graphics Gems II, 1991), ISO 12232.
+A burst merged on the mosaic (`tonality_merge::burst`): Hasinoff, Sharlet, Geiss, Adams, Barron, Kainz, Chen and
+Levoy, "Burst photography for high dynamic range and low-light imaging on mobile cameras" (SIGGRAPH Asia 2016);
+Monod, Delon and Veit, "An analysis and implementation of the HDR+ burst denoising method" (IPOL 2021); Wronski,
+Garcia-Dorado, Ernst, Kelly, Krainin, Liang, Levoy and Milanfar, "Handheld multi-frame super-resolution" (SIGGRAPH
+2019). The adjustment's loss and method: Huber (Annals of Mathematical Statistics, 1964), Levenberg (1944),
+Marquardt (1963).
 Implemented from the publications; no code was copied.
 
 ## ExifTool — Perl licence (Artistic or GPL)
