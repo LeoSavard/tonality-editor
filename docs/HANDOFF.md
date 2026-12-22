@@ -27,10 +27,11 @@ ROADMAP.md.
 `main` holds everything (pull request #56, 69fab25). Production runs build 02b47d9, every module and the add-ons
 `depth-da3`, `matte-vitmatte`, `subject-hr` and `segment-sam21`. The working branch is `video-prores-raw`. The only
 other branch is `perf/rcd-fill-tile`, kept on purpose (below). Every other branch was merged or done another way, and
-was deleted on 2026-12-22. CI (`ci.yml`) runs only on a tag or by hand: run it on the branch
-(`gh workflow run ci.yml --ref <branch>`) before a pull request to `main`, because `npm test`'s attribution check
-skips itself in a worktree inside the dev container, and only CI's machine catches the contract's machine-dependent
-values.
+was deleted on 2026-12-22. GitHub's CI is off on purpose (the free tier's minutes): don't
+start `ci.yml` on GitHub. The checks run on the owner's own CI machine on the local network instead. Run them before a
+pull request to `main`: `npm test`'s attribution check skips itself in a worktree inside the dev container, and only a
+machine without a GPU encoder catches the contract's machine-dependent values (both were found that way on
+2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
 - The phone's UI decisions on the web (PEER P-32, P-34; S-31): Masks → Add in groups; one "Medium" menu for B&W,
