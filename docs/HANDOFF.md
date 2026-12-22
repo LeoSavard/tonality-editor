@@ -70,20 +70,20 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 - The server keeps its model's sky; Apple's sky matte stays the phone's.
 
 **Out-of-gamut colour starts at Clip (0) for a new edit** (the owner's rule of 2026-12-08, applied 2026-12-22; PEER
-P-36, S-36). It had been written then and left unmerged. Absent still reads 0 and a saved 100 keeps it, so no process
+P-36, S-38). It had been written then and left unmerged. Absent still reads 0 and a saved 100 keeps it, so no process
 version. Three golden cases move (the two `exposure-curve` cases, mean ΔE 5.2 and 3.7, and `IMG_3129-film`, 0.18):
 colours pushed past the display now clip per channel instead of being compressed. Their baselines wait for the
 owner to look at them before `--bless`.
 
 **`perf/rcd-fill-tile` is superseded.** Its tiled ingest kernels reached `main` on 2026-12-14 inside
 `tonality-capture-shaders`, with a later driver fix (`rcd_rb_at_g`, 48f900a). The phone gets them through
-`tonality-capture-msl` (PEER S-37). The branch waits for the owner's word to be deleted.
+`tonality-capture-msl` (PEER S-39). The branch waits for the owner's word to be deleted.
 
 **Waiting on the owner:** a contact sheet of the twelve golden renders before and after ProRAW's tone map (to be made
 with the next work); the icon's proportions (H toward 1.98); publishing the ProRes RAW decoder (ONE-SERVER.md).
 
 **From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
-(P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-36: P-23,
+(P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
 P-24, P-27, P-36, P-41. For the owner: P-25 (device routes to import and remove a colour stock) and P-42 (a panorama
 package, merged on the server and kept whole by Send footage).
 
