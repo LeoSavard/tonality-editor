@@ -33,13 +33,18 @@ reaches the common range: small values stay gentle, the top of the slider reache
   filter, 3 % of the long edge, ε 0.5: moderate edges count as detail) with a response curve (gain 2.5 · c · (½ +
   ½|c|)), weighted to the midtones against the picture's black and white; lowered, on the edge-preserving band as
   before, so edges stay. An edit saved before version 14 keeps the old Clarity exactly (its uniform is the old one, bit
-  for bit). Texture, Dehaze and the light controls' base are unchanged. DESIGN.md §7, "Local contrast".
+  for bit). Texture, Dehaze and the light controls' base are unchanged. DESIGN.md §7, "Local contrast". A preset or a
+  pasted Light section brings Clarity's value and the photo's own version renders it, as the tone map does when an
+  edit has not chosen; pasting Tone rendering carries the version, as before. The bump drops the worker's cached
+  proxies (`pv14` in their names), rebuilt as each photo is next opened.
 - **Measured** on `hilite-d5-sky-8pc.NEF` (the smoke test's measure, the worker's preview): +30 raises local contrast
   6 %, +80 24 % (the old +80, 5 %). `local-smoke` now wants +80 ≥ 20 % in the worker and 15 % in the browser's canvas
   (measured 21 %), +30 below +80, the brightness within 0.15 log₂, and an edit at version 13 at the old strength.
 - **For the owner, by eye:** A/B renders of `IMG_3129.dng`, `IMG_3058.dng` and `hilite-d5-sky-8pc.NEF` at −50, 0,
   +30, +60, +100 and the old +100 were handed over with the branch. At +100 there is a visible glow where the trees
   meet the sky; at +30 none.
+- **Checked:** every gate; the smoke cases `local`, `presets`, `editor-wide`; parity (`local` mean ΔE2000 0.000 on the
+  GPU, 0.017 on SwiftShader); the golden renders on the GPU and the software renderer, all unmoved (none uses Clarity).
 - **The phone:** PEER.md S-28 (the formula, the constants, the version rule and a test vector).
 
 ## ProRAW's own tone map (2026-12-08, merged 2026-12-21), branch `profile-gain-table-map`
