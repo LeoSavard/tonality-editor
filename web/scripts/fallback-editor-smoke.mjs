@@ -82,7 +82,8 @@ try {
 			g.drawImage(img, 0, 0, c.width, c.height);
 			const d = g.getImageData(0, 0, c.width, c.height).data;
 			let n = 0;
-			for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 250) < 40 && Math.abs(d[i + 1] - 219) < 40 && d[i + 2] < 90) n++;
+			// (250, 219, 38), a little off through the JPEG and the browser's colour management.
+			for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] > 165 && d[i + 2] < 110 && d[i] - d[i + 2] > 120) n++;
 			return n;
 		});
 	/** The mean saturation (max − min channel) and level of the shown picture's top and bottom quarters, 0…1. */
@@ -331,13 +332,15 @@ try {
 		const marks = await eyes.evaluateAll((els) => els.map((e) => ({ x: e.getBoundingClientRect().x + e.getBoundingClientRect().width / 2, y: e.getBoundingClientRect().y + e.getBoundingClientRect().height / 2, label: e.getAttribute('aria-label') })));
 		const off = marks.map((m) => Math.min(...face.landmarks.slice(0, 2).map(([u, v]) => Math.hypot(m.x - (at.x + u * at.w), m.y - (at.y + v * at.h)))));
 		check(marks.length === 2 && off.every((d) => d < at.w * 0.03), `both eyes are marked where the face has them (${marks.map((m) => m.label).join('; ')})`);
+		await settle();
+		check((asked.at(-1).overlays & 36) === 4, `peaking asks the server to paint it (overlays ${asked.at(-1).overlays})`);
 		const peakOnly = await peakCount();
 		const subjectChip = page.getByRole('button', { name: 'Subject', exact: true }).and(page.locator('[aria-pressed]'));
 		await subjectChip.first().click();
 		await settle();
 		check((asked.at(-1).overlays & 36) === 36, `Subject asks the server to peak on the subject alone (overlays ${asked.at(-1).overlays})`);
 		const peakSubject = await peakCount();
-		check(peakSubject <= peakOnly, `and it peaks on no more than peaking everywhere (${peakSubject} against ${peakOnly} marked pixels)`);
+		check(peakOnly > 0 && peakSubject <= peakOnly, `and it peaks on no more than peaking everywhere (${peakSubject} against ${peakOnly} marked pixels)`);
 		await subjectChip.first().click();
 		await page.getByRole('button', { name: 'Focus peaking', exact: true }).first().click();
 		await page.unroute((u) => u.pathname.endsWith('/masks'));

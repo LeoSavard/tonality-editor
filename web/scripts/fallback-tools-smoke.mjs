@@ -52,6 +52,7 @@ async function open(browser, gpu) {
 	await page.waitForTimeout(1500);
 	const fell = (await page.getByText('No WebGPU here').count()) > 0;
 	if (gpu === fell) throw new Error(gpu ? 'no WebGPU adapter here: run on the GPU host' : 'expected the editor without WebGPU');
+	await place(page);
 	return { page, errors };
 }
 
@@ -64,9 +65,18 @@ async function section(page, label) {
 	await summary.scrollIntoViewIfNeeded();
 }
 
-/** Where the photo sits at fit: the same in both editors, which lay it out alike (`placeOnCanvas`). */
+/** The photo's proportions, and where it sits at fit in a page: centred in the canvas, as large as it allows
+ *  (`placeOnCanvas`), wherever each browser's layout puts the canvas. */
+let aspect = 1;
 let rect = null;
-const at = (page, u, v) => page.mouse.click(rect.x + u * rect.w, rect.y + v * rect.h);
+async function place(page) {
+	const c = await page.locator('canvas[data-view]').boundingBox();
+	const k = Math.min(c.width / aspect, c.height);
+	rect = { x: c.x + (c.width - k * aspect) / 2, y: c.y + (c.height - k) / 2, w: k * aspect, h: k };
+}
+/** A point of the photo on screen, in whole CSS pixels: Firefox rounds a pointer's position, Chromium doesn't. */
+const onScreen = (u, v) => [Math.round(rect.x + u * rect.w), Math.round(rect.y + v * rect.h)];
+const at = (page, u, v) => page.mouse.click(...onScreen(u, v));
 
 /** Save now, and the edit once the server has it. */
 async function saved(page) {
@@ -110,9 +120,10 @@ const tools = {
 		await page.getByRole('button', { name: 'Brush', exact: true }).first().click();
 		await page.getByRole('radio', { name: 'Paint', exact: true }).first().click();
 		const path = [[0.3, 0.45], [0.42, 0.58], [0.55, 0.62], [0.7, 0.5]];
-		await page.mouse.move(rect.x + path[0][0] * rect.w, rect.y + path[0][1] * rect.h);
+		await page.mouse.move(...onScreen(...path[0]));
 		await page.mouse.down();
-		for (const [u, v] of path.slice(1)) await page.mouse.move(rect.x + u * rect.w, rect.y + v * rect.h, { steps: 12 });
+		// Steps of whole pixels too: a straight run between points whose ends are whole, 8 px at a time.
+		for (const [u, v] of path.slice(1)) await page.mouse.move(...onScreen(u, v), { steps: 1 });
 		await page.mouse.up();
 		await page.waitForTimeout(1500);
 		return (await saved(page)).masks?.[0]?.strokes;
@@ -170,9 +181,9 @@ const agree = {
 
 try {
 	{
-		// The photo's place on screen, read where the server's picture lies.
+		// The photo's proportions, read from the server's picture.
 		const { page } = await open(fallback.browser, false);
-		rect = await page.locator('img[src^="blob:"]:not([data-tile])').first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+		aspect = await page.locator('img[src^="blob:"]:not([data-tile])').first().evaluate((e) => e.naturalWidth / e.naturalHeight);
 		await page.close();
 	}
 	const caps = await (await (await withGpu.newPage()).request.get(`${base}/api/capabilities`)).json();
