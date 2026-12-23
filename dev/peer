@@ -53,6 +53,28 @@ head="$(git -C "$mirror" rev-parse "$ref")"
 since="$(cat "$marker" 2>/dev/null || true)"
 if [[ -n "$since" ]] && ! git -C "$mirror" cat-file -e "$since^{commit}" 2>/dev/null; then since=""; fi
 
+# The phone writes its notes on whichever branch it works on, and merges them into its working branch later: an entry
+# that is on another branch and not yet on $ref is shown too, named by its branch (found 2026-12-22: P-36 to P-39 were
+# on web-ui-port for a day while video-editor, the working branch, had none of them). Shown until the phone merges it;
+# --mark doesn't hide it.
+elsewhere() {
+  [[ -n "${TONALITY_PEER_REF:-}" ]] && return 0
+  local ours b shown="" line printed=0
+  ours="$(git -C "$mirror" show "$ref:docs/PEER.md" 2>/dev/null | grep -E '^\| [A-Z]+-[0-9]+ ' || true)"
+  while IFS= read -r b; do
+    [[ "$b" == "$ref" ]] && continue
+    [[ "$(git -C "$mirror" log -1 --format=%ct "$b" -- docs/PEER.md 2>/dev/null || echo 0)" -gt \
+       "$(git -C "$mirror" log -1 --format=%ct "$ref" -- docs/PEER.md 2>/dev/null || echo 0)" ]] || continue
+    while IFS= read -r line; do
+      grep -qxF -- "$line" <<< "$ours" && continue
+      grep -qxF -- "$line" <<< "$shown" && continue
+      shown+="$line"$'\n'
+      [[ "$printed" == 1 ]] || { echo; echo "== docs/PEER.md entries on other branches, not yet on $ref"; printed=1; }
+      echo "[$b] $line"
+    done < <(git -C "$mirror" show "$b:docs/PEER.md" 2>/dev/null | grep -E '^\| [A-Z]+-[0-9]+ ' || true)
+  done < <(git -C "$mirror" for-each-ref --sort=-committerdate --format='%(refname:short)' refs/heads)
+}
+
 case "${1:-}" in
   --mark)
     echo "$head" > "$marker"
@@ -72,7 +94,7 @@ case "${1:-}" in
       [[ -d contract/phone ]] && diff -rq -x SOURCE contract/phone contract/phone.new || true
       rm -rf contract/phone
       mv contract/phone.new contract/phone
-      echo "peer: the phone's examples copied from $ref ${head:0:7}; run the contract tests (cargo test -p tonality-api contract)"
+      echo "peer: the phone's examples copied from $ref ${head:0:7}; run the contract tests (cargo test -p tonality-api contract, and -p tonality-worker contract for the pipeline)"
     fi
     exit 0 ;;
   --all) since="" ; all=1 ;;
@@ -81,7 +103,7 @@ case "${1:-}" in
 esac
 
 echo "peer: $peer_name, branch $ref at ${head:0:7}$([[ -n "$since" ]] && echo ", since ${since:0:7}")"
-if [[ "$since" == "$head" ]]; then echo "Nothing new."; exit 0; fi
+if [[ "$since" == "$head" ]]; then echo "Nothing new on $ref."; elsewhere; exit 0; fi
 
 if [[ -z "$since" && "$all" == 0 ]]; then
   # Never read here: the notes for this side in full, the rest by name.
@@ -117,4 +139,5 @@ if [[ -n "$stat" ]]; then
   echo "$stat"
 fi
 [[ "$new" == 1 ]] || echo "Nothing new in what the two sides share."
+elsewhere
 echo; echo "dev/peer --mark once read."

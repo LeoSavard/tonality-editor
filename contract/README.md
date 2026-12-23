@@ -10,6 +10,9 @@ What the server and the phone send each other, as files both sides' tests read (
   - `pipeline.json`, once the phone writes one: its own constants in `server/pipeline.json`'s shape, for what it
     implements. The worker's test `contract::the_phones_pipeline_is_the_servers` holds every key of it to the
     server's value, and passes, saying so, while the file is absent.
+  - `panorama.json`, `panorama-motion.csv`: a panorama's record with every field the phone writes (version 2) and
+    the motion file that goes with it (docs/research/multi-frame-and-denoise.md, "A phone's panorama"). Read by
+    `tonality-merge`'s tests (`package.rs`), which need no feature and no fixture.
 - `server/`: the server's own examples, written by its tests from its code (`TONALITY_CONTRACT_WRITE=1` writes them
   again after a change that is meant). The phone copies them the same way and its `ContractTests` read them.
   - Written by `crates/api/src/contract.rs` (run with the api's features: `cargo test -p tonality-api --lib --features

@@ -1,0 +1,215 @@
+{
+  "device" : "iPhone18,1",
+  "exposureHeld" : true,
+  "frames" : [
+    {
+      "angularSpeed" : 0.0125,
+      "blurPixels" : 0.15,
+      "burst" : [
+        {
+          "angularSpeed" : 0.0125,
+          "exposureSeconds" : 0.004,
+          "file" : "001-main-b01.dng",
+          "iso" : 50,
+          "rotation" : {
+            "m" : [
+              0,
+              0,
+              -1,
+              0,
+              1,
+              0,
+              1,
+              0,
+              0
+            ]
+          },
+          "time" : 1000.375
+        },
+        {
+          "angularSpeed" : 0.0125,
+          "exposureSeconds" : 0.004,
+          "file" : "001-main-b02.dng",
+          "iso" : 50,
+          "rotation" : {
+            "m" : [
+              0,
+              0,
+              -1,
+              0,
+              1,
+              0,
+              1,
+              0,
+              0
+            ]
+          },
+          "time" : 1000.5
+        },
+        {
+          "angularSpeed" : 0.0125,
+          "exposureSeconds" : 0.004,
+          "file" : "001-main-b03.dng",
+          "iso" : 50,
+          "rotation" : {
+            "m" : [
+              0,
+              0,
+              -1,
+              0,
+              1,
+              0,
+              1,
+              0,
+              0
+            ]
+          },
+          "time" : 1000.625
+        }
+      ],
+      "exposureSeconds" : 0.004,
+      "fieldOfView" : 69.5,
+      "file" : "001-main.dng",
+      "focalLength35" : 24,
+      "height" : 3024,
+      "intrinsics" : [
+        3050,
+        0,
+        2112,
+        0,
+        3050,
+        1512,
+        0,
+        0,
+        1
+      ],
+      "iso" : 50,
+      "lensPosition" : 0.7,
+      "merged" : {
+        "effective" : 2.75,
+        "frames" : 3,
+        "noise" : [
+          0.5,
+          9
+        ],
+        "reference" : 1
+      },
+      "pitch" : 0,
+      "rotation" : {
+        "m" : [
+          0,
+          0,
+          -1,
+          0,
+          1,
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "target" : 0,
+      "time" : 1000.5,
+      "width" : 4224,
+      "yaw" : 0
+    },
+    {
+      "exposureSeconds" : 0.004,
+      "file" : "002-main.dng",
+      "height" : 3024,
+      "iso" : 50,
+      "pitch" : 0,
+      "rotation" : {
+        "m" : [
+          0,
+          0,
+          -1,
+          -1,
+          0,
+          0,
+          0,
+          1,
+          0
+        ]
+      },
+      "target" : 2,
+      "time" : 1004.5,
+      "width" : 4224,
+      "yaw" : 90
+    }
+  ],
+  "guide" : {
+    "across" : 50.125,
+    "halfAcross" : 71.5,
+    "high" : 43,
+    "low" : -28.5,
+    "overlap" : 0.35,
+    "targets" : [
+      [
+        0,
+        0
+      ],
+      [
+        32.5,
+        0
+      ],
+      [
+        65,
+        0
+      ],
+      [
+        0,
+        42
+      ],
+      [
+        45,
+        42
+      ]
+    ],
+    "up" : 64.5,
+    "yaw" : 28.5
+  },
+  "held" : {
+    "exposureSeconds" : 0.004,
+    "from" : "survey",
+    "iso" : 50,
+    "lensPosition" : 0.7,
+    "whiteBalanceGains" : [
+      2.25,
+      1,
+      1.5
+    ]
+  },
+  "lens" : "main",
+  "motion" : {
+    "clock" : "host",
+    "file" : "motion.csv",
+    "rate" : 100,
+    "reference" : "xArbitraryZVertical",
+    "samples" : 1200
+  },
+  "notes" : [
+    "the frames' rotations from the phone's motion (Core Motion) at the middle of each exposure, refined by the merge"
+  ],
+  "survey" : {
+    "blurPixels" : 0.25,
+    "burst" : 3,
+    "exposureSeconds" : 0.004,
+    "extent" : {
+      "halfAcross" : 1.25,
+      "high" : 0.75,
+      "low" : -0.5,
+      "yaw" : 0.5
+    },
+    "iso" : 50,
+    "lensPosition" : 0.7,
+    "notes" : [
+      "near and far things: one focus cannot hold both sharp"
+    ],
+    "overlap" : 0.35,
+    "parallaxPixels" : 12,
+    "sceneStops" : 9.5
+  },
+  "taken" : "2026-12-22T10:00:00Z",
+  "version" : 2
+}

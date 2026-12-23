@@ -8,9 +8,11 @@ import { api, HttpError } from '$lib/api';
 /** One file chosen: the file, and its path inside what was chosen (the chosen folder's own name first). */
 export type Chosen = { file: File; path: string };
 
-export type Kind = 'photo' | 'video' | 'picture' | 'export' | 'take' | 'sidecar' | 'unknown' | 'skipped';
+export type Kind = 'photo' | 'video' | 'picture' | 'export' | 'take' | 'panorama' | 'sidecar' | 'unknown' | 'skipped';
 export type Standing = 'send' | 'here' | 'refused' | 'unreadable' | 'skipped';
-export type To = 'photos' | 'videos' | 'immich';
+export type To = 'photos' | 'videos' | 'immich' | 'panoramas';
+/** When a panorama's package is merged into one DNG here (`tonality_api::panoramas::Merge`). */
+export type Merge = 'arrival' | 'later';
 
 /** One file of the plan (`tonality_api::push::Planned`). */
 export type Planned = {
@@ -25,6 +27,9 @@ export type Planned = {
 	to?: To;
 	dest?: string;
 	take?: string;
+	/** A panorama's file: its package (`pano-…`), and when it is merged. */
+	package?: string;
+	merge?: Merge;
 	within?: string;
 	of?: string;
 	imported: boolean;
@@ -43,6 +48,7 @@ export type Plan = {
 		pictures: number;
 		exports: number;
 		takes: number;
+		panoramas: number;
 		sidecars: number;
 		here: number;
 		refused: number;
@@ -103,12 +109,13 @@ export class PlanGone extends Error {}
 
 /**
  * Send one file of `planId` in pieces of `piece` bytes, from where the server has it; `onprogress` told the bytes
- * there. `signal` pauses it: what arrived stays, and the next call resumes from there.
+ * there. `signal` pauses it: what arrived stays, and the next call resumes from there. `panoramaMerge`: for a
+ * panorama's file, when its package is merged.
  */
-export async function send(planId: string, c: Chosen, piece: number, onprogress: (bytes: number) => void, signal: AbortSignal): Promise<Sent> {
+export async function send(planId: string, c: Chosen, piece: number, onprogress: (bytes: number) => void, signal: AbortSignal, panoramaMerge?: Merge): Promise<Sent> {
 	let r: Response;
 	try {
-		r = await api('/api/push/uploads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: planId, path: c.path }), signal });
+		r = await api('/api/push/uploads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: planId, path: c.path, panoramaMerge }), signal });
 	} catch (e) {
 		if (e instanceof HttpError && e.status === 404 && /plan/.test(e.message)) throw new PlanGone(e.message);
 		throw e;
@@ -157,6 +164,73 @@ function patch(id: string, offset: number, blob: Blob, onprogress: (n: number) =
 		if (signal.aborted) return x.abort();
 		x.send(blob);
 	});
+}
+
+/** A way a panorama's package is merged here (`tonality_merge::ways::Way`): the phone's picture, which is the first;
+ * the same picture at the frames' own size; this server's own merge. */
+export type WayName = 'phone' | 'larger' | 'server';
+
+/** Where a package stands (`tonality_api::panoramas::Standing`). */
+export type PanoramaState = 'receiving' | 'ready' | 'queued' | 'merging' | 'merged' | 'failed' | 'cancelled';
+
+/** A merge filed in the photo folder: where, and the photo's key. */
+export type Filed = { path: string; key: string | null };
+
+/** One way of a package (`tonality_api::panoramas::ways_view`): where its merge stands, or `offered` with what it would
+ * be (`width`, `height`, `times` the phone's) and the memory it `needs`, in bytes, and whether that `fits` what is free. */
+export type PanoramaWay = {
+	way: WayName;
+	state: 'offered' | 'queued' | 'merging' | 'merged' | 'failed' | 'cancelled';
+	progress?: number;
+	stage?: string;
+	error?: string;
+	result?: Filed;
+	width?: number;
+	height?: number;
+	times?: number;
+	needs?: number;
+	fits?: boolean;
+};
+
+/** A panorama's package kept here (`tonality_api::panoramas::view`). */
+export type Panorama = {
+	id: string;
+	merge: Merge;
+	state: PanoramaState;
+	day: string;
+	missing: string[];
+	files: { name: string; size: number }[];
+	progress: number;
+	stage?: string;
+	error?: string;
+	result?: Filed;
+	ways: PanoramaWay[];
+	/** The memory free on the server now, in bytes, where it says. */
+	memoryFree?: number;
+};
+
+/** The panoramas sent here by whoever asks, newest first: what was made of each, not what could be. */
+export async function panoramas(): Promise<Panorama[]> {
+	const r = await api('/api/panoramas');
+	return (await r.json()).panoramas ?? [];
+}
+
+const one = (id: string) => `/api/panoramas/${encodeURIComponent(id)}`;
+
+/** One panorama, with the ways on offer and what each needs. */
+export async function panorama(id: string): Promise<Panorama> {
+	return (await api(one(id))).json();
+}
+
+/** Merge a panorama one way: the first merge (`phone`), or a further picture beside it. The panorama as it then stands. */
+export async function mergePanorama(id: string, way: WayName): Promise<Panorama> {
+	const r = await api(`${one(id)}/merge`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ way }) });
+	return r.json();
+}
+
+/** Give up a panorama's merge under way, one way's. */
+export async function stopPanorama(id: string, way: WayName): Promise<Panorama> {
+	return (await api(`${one(id)}/merge?way=${way}`, { method: 'DELETE' })).json();
 }
 
 /** Whether this server takes folders sent from a computer (`/api/capabilities`' `push`). */

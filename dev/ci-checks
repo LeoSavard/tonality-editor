@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality-editor
+# The checks GitHub's CI ran (.github/workflows/ci.yml), as one script, run from the checkout's root inside the dev
+# image (docs/CI.md). The owner's Beelink runs it on every branch head (dev/beelink-ci); run it here before pushing:
+#   ./dev/run ./dev/ci-checks                  # every step
+#   ./dev/run ./dev/ci-checks fmt clippy-core  # only these
+#   ./dev/run ./dev/ci-checks --list
+# Every step runs even after one fails, so a red result names everything that is broken. The last line says what
+# passed or what failed (dev/beelink-ci posts it as the commit's status). Needs no network once `fetch` has run:
+#   ./dev/ci-checks fetch   # crates and npm packages; runs no package's code (npm's scripts are skipped)
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+export CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only
+# Jobs, not threads: each rustc of the full build's test binaries can take 1–2 GB, and the Beelink has 12 GB in all.
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"
+full=(--features tonality/full,tonality-devtools/full)
+
+step_fetch() {
+  cargo fetch --locked && (cd web && npm ci --ignore-scripts --no-audit --no-fund)
+}
+step_fmt() { cargo fmt --all --check; }
+# Every module's dependencies, as CI's cargo-deny step; skipped where the image has no cargo-deny (the dev image).
+step_licences() {
+  if ! command -v cargo-deny > /dev/null; then echo "cargo-deny isn't installed here: skipped"; return 0; fi
+  cargo deny --all-features --offline check licenses
+}
+step_clippy-core() { cargo clippy --offline --workspace --exclude 'tonality-ml*' --all-targets -- -D warnings; }
+step_test-core() { cargo test --offline --workspace --exclude 'tonality-ml*'; }
+step_clippy-full() { cargo clippy --offline --workspace --exclude 'tonality-ml*' --all-targets "${full[@]}" -- -D warnings; }
+step_test-full() { cargo test --offline --workspace --exclude 'tonality-ml*' "${full[@]}"; }
+# The web app's edit types are generated from tonality-color and committed: fail if they've drifted.
+step_generated-ts() {
+  TS_RS_EXPORT_DIR="$PWD/web/src/lib/generated" cargo test --offline -q -p tonality-color --features ts export_bindings \
+    && node web/scripts/attribute-generated.mjs \
+    && ! git -c safe.directory='*' status --porcelain -- web/src/lib/generated | tee /dev/stderr | grep -q .
+}
+# svelte-check and the web's unit tests, the attribution check among them (it needs git, so not in a dev-container
+# worktree: here it runs).
+step_web() { (cd web && npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json && npm test); }
+step_install() { ./dev/test-install; }
+# tonality-ml (module `masks`) on its own: burn is slow to build and nothing else needs it.
+step_ml() {
+  cargo clippy --offline -p 'tonality-ml*' --all-targets -- -D warnings && cargo test --offline -p 'tonality-ml*'
+}
+# The renderer in the browser against the server's, on SwiftShader (no GPU needed), and the browser's clip level.
+step_parity() {
+  local dt=(cargo run --offline -q -p tonality-devtools --features full --)
+  cargo run --offline -q -p tonality-shaders -- web/src/lib/gpu/wgsl \
+    && cargo build --offline --release -p tonality-color-wasm --target wasm32-unknown-unknown \
+    && cp "${TONALITY_TARGET_DIR:-${CARGO_TARGET_DIR:-target}}/wasm32-unknown-unknown/release/tonality_color_wasm.wasm" web/src/lib/color/tonality_color.wasm \
+    && "${dt[@]}" parity fixtures web/static/parity \
+    && "${dt[@]}" parity native web/static/parity testdata/parity-out \
+    && (cd web && npm run build && node scripts/parity-browser.mjs ../testdata/parity-out --swiftshader) \
+    && "${dt[@]}" parity compare web/static/parity testdata/parity-out \
+    && (cd web && node scripts/levels-check.mjs)
+}
+
+all=(fmt licences clippy-core test-core clippy-full test-full generated-ts web install ml parity)
+case "${1:-}" in
+  --list) printf '%s\n' fetch "${all[@]}"; exit 0 ;;
+  -h | --help) sed -n '2,12p' "$0"; exit 0 ;;
+esac
+steps=("$@")
+[[ ${#steps[@]} -gt 0 ]] || steps=("${all[@]}")
+
+failed=() passed=0 start=$SECONDS
+for s in "${steps[@]}"; do
+  if ! declare -F "step_$s" > /dev/null; then echo "no step '$s' (see --list)" >&2; exit 2; fi
+  t=$SECONDS
+  echo "::: $s"
+  if "step_$s"; then
+    passed=$((passed + 1)); echo "::: $s passed ($((SECONDS - t)) s)"
+  else
+    failed+=("$s"); echo "::: $s FAILED ($((SECONDS - t)) s)"
+  fi
+done
+mins=$(((SECONDS - start + 59) / 60))
+if [[ ${#failed[@]} -eq 0 ]]; then
+  echo "passed: $passed steps in $mins min"
+else
+  echo "FAILED: ${failed[*]} ($passed passed, $mins min)"
+  exit 1
+fi
