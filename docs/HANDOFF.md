@@ -196,8 +196,8 @@ suggestion, the owner, 2026-12-23: "Go with your suggestion, also implement this
   apply geometry, so `unedited`'s crop does nothing there. (5) This server's own merge (`server`, `straight`) is
   cut as it was, not tagged. It draws all of its picture before it cuts (`own::stitch`), so keeping it all would
   cost a file a tenth larger and nothing else; whether it should, with (1) put right in the same change, is
-  asked of the owner (2026-12-23). (6) A browser with WebGPU on a real display, and the phone, whose app side is
-  not compiled.
+  asked of the owner (2026-12-23). (6) A browser with WebGPU on a real display, and a phone: its app side builds
+  on the Mac and Core Image does not apply the tag itself (its P-53), but nothing of it has run on a phone.
 - **For the phone:** PEER S-52; its side is on its branch `merge-crop` (2ce9a0b, its P-53).
 
 ## The server's own merge with its lines kept straight, a way to ask for (2026-12-23), branch `straight-lines-option`
