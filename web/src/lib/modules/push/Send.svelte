@@ -3,10 +3,12 @@ Part of Tonalité, by LeoSavard on GitHub: https://github.com/LeoSavard/tonality
 Send footage (`$lib/modules/push`, docs/VIDEO.md, "Send footage"; docs/UI.md): a folder from this computer — a camera's
 card, the phone's library drive, any folder — dropped or chosen, planned by the server (what each file is, where it
 goes, what is already there), then sent file by file, with each file's progress and the whole's, paused and resumed,
-and at the end what was sent, skipped or refused. Mostly a computer's page, laid out phone first as every page. -->
+and at the end what was sent, skipped or refused; under it, the phone's panoramas kept here and what can be made of
+each (`Panoramas.svelte`). Mostly a computer's page, laid out phone first as every page. -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
+	import Panoramas from './Panoramas.svelte';
 	import { count, fromDrop, fromInput, plan as makePlan, PlanGone, send, size, type Chosen, type Plan, type Planned } from './push';
 
 	let { back = '/' }: { back?: string } = $props();
@@ -24,6 +26,8 @@ and at the end what was sent, skipped or refused. Mostly a computer's page, laid
 	let mergeOnArrival = $state(true);
 	/** Whether "Where each file goes" is open: it opens as sending starts, where each file's share shows. */
 	let listOpen = $state(false);
+	/** Counts each send that ended or paused: the panoramas kept here are read again. */
+	let arrivals = $state(0);
 
 	/** Each file's progress while sending, by its path. */
 	type Progress = { bytes: number; state: 'waiting' | 'sending' | 'sent' | 'here' | 'failed'; message?: string; dest?: string };
@@ -160,7 +164,12 @@ and at the end what was sent, skipped or refused. Mostly a computer's page, laid
 		}
 	}
 
-	/** Send what is left: photos, films and takes first, three at a time; then their sidecars, beside them. */
+	/** A panorama's record, `panorama.json`: the server takes a package for whole once every file its record names is
+	 * there, and what the phone's merge decided (`merge.json`) is not one of them. Sent last, the record finds it there. */
+	const isRecord = (f: Planned) => f.kind === 'panorama' && f.name === 'panorama.json';
+
+	/** Send what is left: photos, films and takes first, three at a time; then their sidecars, beside them; then each
+	 * panorama's record, which makes its package whole. */
 	async function run() {
 		if (!plan) return;
 		error = '';
@@ -171,8 +180,8 @@ and at the end what was sent, skipped or refused. Mostly a computer's page, laid
 		const left = (f: Planned) => !['sent', 'here', 'failed'].includes(progress[f.path]?.state ?? '');
 		for (const f of toSend) if (!progress[f.path]) progress[f.path] = { bytes: 0, state: 'waiting' };
 		try {
-			for (const sidecars of [false, true]) {
-				const queue = toSend.filter((f) => (f.kind === 'sidecar') === sidecars && left(f));
+			for (const pass of [(f: Planned) => f.kind !== 'sidecar' && !isRecord(f), (f: Planned) => f.kind === 'sidecar', isRecord]) {
+				const queue = toSend.filter((f) => pass(f) && left(f));
 				const worker = async () => {
 					for (let f = queue.shift(); f; f = queue.shift()) await one(f, signal);
 				};
@@ -185,6 +194,7 @@ and at the end what was sent, skipped or refused. Mostly a computer's page, laid
 				phase = 'paused';
 			}
 		}
+		arrivals++;
 	}
 
 	function pause() {
@@ -353,4 +363,6 @@ and at the end what was sent, skipped or refused. Mostly a computer's page, laid
 			</div>
 		</details>
 	{/if}
+
+	<Panoramas {arrivals} />
 </main>

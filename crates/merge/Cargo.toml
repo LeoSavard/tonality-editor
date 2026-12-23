@@ -27,3 +27,5 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 [dev-dependencies]
 # The contract test rounds its picture to half floats, as a merged file holds it.
 half.workspace = true
+# A package's folder, for what each way would make of it.
+tempfile.workspace = true

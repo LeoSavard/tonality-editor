@@ -35,5 +35,11 @@
   "missing": [],
   "owner": "<varies>",
   "progress": 0.0,
-  "state": "ready"
+  "state": "ready",
+  "ways": [
+    {
+      "state": "offered",
+      "way": "phone"
+    }
+  ]
 }

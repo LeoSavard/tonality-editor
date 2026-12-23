@@ -594,9 +594,16 @@ struct Filed {
 
 fn filed_key(p: &Planned) -> String {
     let file = p.path.rsplit(['/', '\\']).next().unwrap_or(&p.path);
+    // A panorama's files have the same names in every package (`panorama.json`, `motion.csv`, `001-main.dng`),
+    // often the same sizes and, copied to a computer together, the same second: its package, and the folder in it,
+    // are part of what the file is, or a second package's would be taken for the first's and never sent.
+    let of = match p.kind {
+        Kind::Panorama => format!("{}/{}\n", p.package.as_deref().unwrap_or(""), p.within),
+        _ => String::new(),
+    };
     hex::encode(
         &Sha256::digest(format!(
-            "{:?}\n{file}\n{}\n{}",
+            "{:?}\n{of}{file}\n{}\n{}",
             p.kind,
             p.size,
             p.modified / 1000

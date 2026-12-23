@@ -97,6 +97,10 @@ pub fn needs_own(frames: u64, canvas: u64) -> u64 {
     (1_000_000_000 + frames * 67 / 10 + canvas * 42) / 6 * 7
 }
 
+/// How much larger than the picture it is cut to this server's own solve's picture is taken to be, for what it
+/// will need: 1.01 to 1.25 on the owner's packages.
+const OWN_CANVAS: f64 = 1.15;
+
 /// The memory this machine can give now, bytes, where it says (Linux's `MemAvailable`).
 pub fn free_memory() -> Option<u64> {
     let text = std::fs::read_to_string("/proc/meminfo").ok()?;
@@ -174,16 +178,24 @@ pub fn offers(folder: &Path, limits: &Limits) -> Result<Vec<Offer>, String> {
             needs: needs(frames, (s.width * s.height) as u64),
         });
     }
-    // The server's own picture before it is cut: about the phone's at the frames' own scale where the phone
-    // decided, else no more than its frames.
+    // The server's own picture before it is cut, which is what its memory goes by: about the phone's at the
+    // frames' own scale, held to the limits in its own shape (a wide picture's long side meets the longest side
+    // allowed long before its pixels would fill a square of it), and a seventh more for what the cut removes;
+    // where the phone decided nothing, no more than its frames. An estimate, within a quarter over on the owner's
+    // packages (15.0, 14.1 and 8.1 GB said where 13.3, 11.2 and 6.4 were taken): the merge itself asks again
+    // once it has solved, of the picture it will really make (`own::stitch`).
     let canvas = match &decided {
         Some(d) => {
             let s = &d.solution;
-            let full = (s.frames[0].focal / s.plan_focal).max(1.0);
-            within(
-                limits,
-                ((s.width * s.height) as f64 * full * full).round() as u64,
-            )
+            let (w, h) = (s.width as f64, s.height as f64);
+            let mut by = (s.frames[0].focal / s.plan_focal).max(1.0);
+            if limits.max_edge > 0 {
+                by = by.min(limits.max_edge as f64 / w.max(h));
+            }
+            if limits.max_pixels > 0 {
+                by = by.min((limits.max_pixels as f64 / (w * h)).sqrt());
+            }
+            (w * h * by * by * OWN_CANVAS).round() as u64
         }
         None => within(limits, frames),
     };
@@ -388,5 +400,135 @@ mod tests {
         }
         assert_eq!(within(&Limits::EDITOR, 1 << 40), 16_384 * 16_384);
         assert_eq!(within(&Limits::EDITOR, 1000), 1000);
+    }
+
+    /// What the phone decided of the contract's package (`contract/phone/panorama.json`, two frames of 4224 ×
+    /// 3024), at two thirds of the frames' scale.
+    fn decided_small() -> Decided {
+        let placed = |name: &str| stitch::Placed {
+            name: name.into(),
+            rotation: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            focal: 3000.0,
+            cx: 2112.0,
+            cy: 1512.0,
+            k1: 0.0,
+            k2: 0.0,
+            stand: None,
+            warp: None,
+            gain: 0.0,
+            tone: None,
+        };
+        Decided {
+            version: 1,
+            method: stitch::METHOD.into(),
+            notes: vec![stitch::METHOD.into(), "4000 × 2000".into()],
+            solution: stitch::Solution {
+                method: stitch::METHOD.into(),
+                root: 0,
+                frames: vec![placed("001-main.dng"), placed("002-main.dng")],
+                surface: None,
+                falloff: Default::default(),
+                projection: stitch::render::Projection::Flat,
+                middle: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                plan_focal: 2000.0,
+                origin: vec![-2000.0, -1000.0],
+                width: 4000,
+                height: 2000,
+                seams: None,
+                baseline_exposure: 0.0,
+                headroom: 1.0,
+            },
+        }
+    }
+
+    /// A package the phone has not merged is offered the phone's way and this server's own; one it has, at less
+    /// than its frames' scale, the same picture larger too, with its size and how many times; what the phone
+    /// decided of other frames counts for nothing; a folder without a record is an error.
+    #[test]
+    fn each_way_is_offered_with_what_it_would_be() {
+        let tmp = tempfile::tempdir().unwrap();
+        let record = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contract/phone/panorama.json");
+        std::fs::copy(&record, tmp.path().join(crate::package::FILE)).unwrap();
+        let frames = 2 * 4224 * 3024;
+
+        let alone = offers(tmp.path(), &Limits::EDITOR).unwrap();
+        assert_eq!(
+            alone.iter().map(|o| o.way).collect::<Vec<_>>(),
+            [Way::Phone, Way::Server]
+        );
+        assert_eq!((alone[0].width, alone[0].times), (None, None));
+        assert_eq!(alone[0].needs, needs(frames, frames));
+        assert_eq!(alone[1].needs, needs_own(frames, frames));
+
+        let decided = decided_small();
+        let write = |d: &Decided| {
+            std::fs::write(
+                tmp.path().join(stitch::DECIDED_NAME),
+                serde_json::to_vec(d).unwrap(),
+            )
+            .unwrap()
+        };
+        write(&decided);
+        let all = offers(tmp.path(), &Limits::EDITOR).unwrap();
+        assert_eq!(all.iter().map(|o| o.way).collect::<Vec<_>>(), Way::ALL);
+        assert_eq!((all[0].width, all[0].height), (Some(4000), Some(2000)));
+        assert_eq!(
+            (all[1].width, all[1].height, all[1].times),
+            (Some(6000), Some(3000), Some(1.5))
+        );
+        assert_eq!(all[1].needs, needs(frames, 6000 * 3000));
+        assert!(all[0].needs < all[1].needs && all[1].needs < all[2].needs);
+        assert_eq!(
+            all[2].needs,
+            needs_own(frames, (6000.0 * 3000.0 * OWN_CANVAS).round() as u64),
+            "its own picture taken to be the larger one's size, and what the cut removes"
+        );
+        // As a route says one: the size where it is known, nothing where it is not.
+        assert_eq!(
+            serde_json::to_value(&all[1]).unwrap(),
+            serde_json::json!({
+                "way": "larger", "width": 6000, "height": 3000, "times": 1.5, "needs": all[1].needs,
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(&all[2]).unwrap(),
+            serde_json::json!({ "way": "server", "needs": all[2].needs })
+        );
+        // A limit under the frames' scale holds the larger picture to it; at the phone's size there is none.
+        let held = offers(
+            tmp.path(),
+            &Limits {
+                max_pixels: 0,
+                max_edge: 5000,
+            },
+        )
+        .unwrap();
+        assert_eq!((held[1].width, held[1].times), (Some(5000), Some(1.25)));
+        assert_eq!(
+            held[2].needs,
+            needs_own(frames, (5000.0 * 2500.0 * OWN_CANVAS).round() as u64),
+            "held to the longest side in the picture's own shape, not a square of it"
+        );
+        let none = offers(
+            tmp.path(),
+            &Limits {
+                max_pixels: 0,
+                max_edge: 4000,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            none.iter().map(|o| o.way).collect::<Vec<_>>(),
+            [Way::Phone, Way::Server]
+        );
+
+        // Decisions of other frames: as if the phone had decided nothing.
+        let mut other = decided.clone();
+        other.solution.frames[1].name = "003-main.dng".into();
+        write(&other);
+        assert_eq!(offers(tmp.path(), &Limits::EDITOR).unwrap(), alone);
+
+        assert!(offers(&tmp.path().join("nothing"), &Limits::EDITOR).is_err());
     }
 }

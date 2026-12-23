@@ -9,10 +9,19 @@
 //! DNG, is filed in the photo folder as a photo sent here is, on the package's day, as `merged_<package>.dng`: the
 //! master the phone edits in library mode, by the key kept for it.
 //!
+//! That first merge is the phone's way (`tonality_merge::ways::Way::Phone`): the picture the phone made, or would
+//! make. Once it is filed, two more can be asked for (the owner, 2026-12-23: "Offer a choice to the user after they
+//! received their render from the server to either have the same, but higher resolution, or the server's better
+//! render, at the cost of compute that not everyone can afford"): `larger`, the same picture at the frames' own
+//! scale, and `server`, this server's own merge. Each is a photo of its own, filed beside the first as
+//! `merged_<package>_larger.dng` and `merged_<package>_server.dng` with its own key; the first is never replaced.
+//! A single package's answer says what each would be and what memory it needs, as the worker says it
+//! (`/v1/panorama/ways`).
+//!
 //! Where a package stands is kept beside its files, in `<package>/.tonality.json`: whose it is, the choice, the state
 //! (`receiving`, `ready`, `queued`, `merging`, `merged`, `failed`, `cancelled`), the files still to come, the merge's
-//! progress, why it failed, and where its DNG went. A package is its sender's (`push::owner`), and the person's who
-//! sent it, from the browser or their phone alike.
+//! progress, why it failed, and where its DNG went; then the same for each further way asked for (`renders`). A
+//! package is its sender's (`push::owner`), and the person's who sent it, from the browser or their phone alike.
 
 use std::collections::HashSet;
 use std::path::{Path as FsPath, PathBuf};
@@ -27,6 +36,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tonality_merge::ways::Way;
 
 use crate::App;
 use crate::devices::Device;
@@ -39,8 +49,11 @@ pub const STATE: &str = ".tonality.json";
 /// Where a package's file waits while it arrives (`push::Upload::part`), in `DIR`: on the same disk, so filing it is
 /// a rename.
 pub(crate) const INCOMING: &str = ".incoming";
-/// The merge as the worker writes it, in the package's folder, before it is filed.
-const OUT: &str = ".merged.dng";
+/// The merge as the worker writes it one way, in the package's folder, before it is filed: `.merged.dng` for the
+/// first, `.merged_larger.dng`, `.merged_server.dng`.
+fn out_name(way: Way) -> String {
+    format!(".merged{}.dng", way.suffix())
+}
 
 /// How often a merge under way is asked after.
 #[cfg(not(test))]
@@ -83,21 +96,26 @@ pub struct Filed {
     pub key: Option<String>,
 }
 
-/// `.tonality.json`.
+/// A merged picture as the worker said it (`/v1/panorama/merge/{id}`'s `made`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Picture {
+    pub width: usize,
+    pub height: usize,
+    /// The method that made it.
+    #[serde(default)]
+    pub method: String,
+    /// The larger way: how many times larger than the phone's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub times: Option<f64>,
+}
+
+/// One merge of a package, where it stands: the first (the phone's way), whose fields the record keeps at its top
+/// as it did before there were ways, or a further one (`Render`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Record {
-    /// Who sent it (`push::owner`): `device:<id>` or `web:<person>`.
-    owner: String,
-    /// The person it is for (`person::id`).
-    person: String,
-    merge: Merge,
+struct Going {
     state: Standing,
-    /// The day it is filed under, `yyyy-mm-dd`: the plan's for its files (`push::Planned::day`).
-    day: String,
-    /// The files its record names that aren't here yet; `panorama.json` until it is.
-    #[serde(default)]
-    missing: Vec<String>,
     /// How far the merge is, 0 to 1, and what it is doing.
     #[serde(default)]
     progress: f64,
@@ -110,6 +128,115 @@ struct Record {
     /// The worker's id for the merge under way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     job: Option<String>,
+    /// The picture, as the worker said it once merged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    made: Option<Picture>,
+}
+
+impl Going {
+    fn new(state: Standing) -> Self {
+        Going {
+            state,
+            progress: 0.0,
+            stage: None,
+            error: None,
+            result: None,
+            job: None,
+            made: None,
+        }
+    }
+
+    fn under_way(&self) -> bool {
+        matches!(self.state, Standing::Queued | Standing::Merging)
+    }
+}
+
+/// A further way the package was asked to be merged, after its first.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Render {
+    way: Way,
+    #[serde(flatten)]
+    going: Going,
+}
+
+/// `.tonality.json`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Record {
+    /// Who sent it (`push::owner`): `device:<id>` or `web:<person>`.
+    owner: String,
+    /// The person it is for (`person::id`).
+    person: String,
+    merge: Merge,
+    /// The day it is filed under, `yyyy-mm-dd`: the plan's for its files (`push::Planned::day`).
+    day: String,
+    /// The files its record names that aren't here yet; `panorama.json` until it is.
+    #[serde(default)]
+    missing: Vec<String>,
+    /// Where the package stands, and its first merge: `state`, `progress`, `stage`, `error`, `result`, `job`, `made`.
+    #[serde(flatten)]
+    first: Going,
+    /// The further ways asked for, each where it stands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    renders: Vec<Render>,
+}
+
+impl Record {
+    /// The merge one way: the first, or the further one if it was asked for.
+    fn going(&self, way: Way) -> Option<&Going> {
+        match way {
+            Way::Phone => Some(&self.first),
+            _ => self.renders.iter().find(|x| x.way == way).map(|x| &x.going),
+        }
+    }
+
+    fn going_mut(&mut self, way: Way) -> Option<&mut Going> {
+        match way {
+            Way::Phone => Some(&mut self.first),
+            _ => self
+                .renders
+                .iter_mut()
+                .find(|x| x.way == way)
+                .map(|x| &mut x.going),
+        }
+    }
+
+    /// Whether a further way can be asked for at all: once the first is filed; this server's own also where the
+    /// first failed, its matching being another.
+    fn further(&self, way: Way) -> bool {
+        self.first.state == Standing::Merged
+            || (way == Way::Server && self.first.state == Standing::Failed)
+    }
+
+    /// Why merging it `way` can't start now, if it can't.
+    fn held(&self, way: Way) -> Option<String> {
+        if self.first.state == Standing::Receiving {
+            return Some(format!(
+                "It isn't all here yet: {} of its files are still to come.",
+                self.missing.len()
+            ));
+        }
+        if way == Way::Phone {
+            return match self.first.state {
+                Standing::Queued | Standing::Merging => Some("It is being merged already.".into()),
+                Standing::Merged => Some("It is merged already.".into()),
+                _ => None,
+            };
+        }
+        if !self.further(way) {
+            return Some(
+                "It is merged as the phone would first: another way is offered once that is done."
+                    .into(),
+            );
+        }
+        match self.going(way).map(|g| g.state) {
+            Some(Standing::Queued | Standing::Merging) => {
+                Some("It is being merged that way already.".into())
+            }
+            Some(Standing::Merged) => Some("It is merged that way already.".into()),
+            _ => None,
+        }
+    }
 }
 
 /// Who sent a package's file, as `arrived` is told.
@@ -122,8 +249,9 @@ pub(crate) struct Sender {
 
 /// One change to a package's record at a time.
 static LOCK: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
-/// The packages being merged by this process: one kept as `queued` or `merging` that isn't stopped with it.
-static RUNNING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+/// The merges under way in this process, by the package's folder and the way: one kept as `queued` or `merging`
+/// that isn't here stopped with it. (By folder, not name: the tests run several servers in one process.)
+static RUNNING: LazyLock<Mutex<HashSet<(PathBuf, Way)>>> = LazyLock::new(Default::default);
 
 /// A name this server keeps a package or its file by: letters, digits, `.`, `_`, `-`, not starting with a dot.
 pub(crate) fn plain(name: &str) -> bool {
@@ -155,13 +283,16 @@ pub(crate) fn place(app: &App, package: &str, within: &str, name: &str) -> Optio
 
 fn load(dir: &FsPath) -> Option<Record> {
     let mut r: Record = serde_json::from_slice(&std::fs::read(dir.join(STATE)).ok()?).ok()?;
-    let name = dir.file_name()?.to_string_lossy().into_owned();
-    if matches!(r.state, Standing::Queued | Standing::Merging)
-        && !RUNNING.lock().unwrap().contains(&name)
-    {
-        r.state = Standing::Failed;
-        r.error = Some("The merge stopped when this server did: start it again.".into());
-        r.job = None;
+    let running = RUNNING.lock().unwrap();
+    for way in Way::ALL {
+        if let Some(g) = r.going_mut(way)
+            && g.under_way()
+            && !running.contains(&(dir.to_path_buf(), way))
+        {
+            g.state = Standing::Failed;
+            g.error = Some("The merge stopped when this server did: start it again.".into());
+            g.job = None;
+        }
     }
     Some(r)
 }
@@ -193,22 +324,22 @@ fn missing(dir: &FsPath) -> Result<Vec<String>, String> {
 
 /// `r` brought up to what has arrived, while it is still arriving.
 fn refresh(dir: &FsPath, r: &mut Record) {
-    if !matches!(r.state, Standing::Receiving | Standing::Ready) {
+    if !matches!(r.first.state, Standing::Receiving | Standing::Ready) {
         return;
     }
     match missing(dir) {
         Ok(m) => {
-            r.state = if m.is_empty() {
+            r.first.state = if m.is_empty() {
                 Standing::Ready
             } else {
                 Standing::Receiving
             };
             r.missing = m;
-            r.error = None;
+            r.first.error = None;
         }
         Err(e) => {
-            r.state = Standing::Failed;
-            r.error = Some(format!("Its record doesn't read: {e}"));
+            r.first.state = Standing::Failed;
+            r.first.error = Some(format!("Its record doesn't read: {e}"));
         }
     }
 }
@@ -226,8 +357,88 @@ fn visible(r: &Record, device: &Option<Extension<Device>>) -> bool {
     r.owner == crate::push::owner(device) || r.person == crate::person::id()
 }
 
+/// A package's ways as the routes answer them, `[{ way, state, … }]`: each merge asked for where it stands
+/// (`progress` and `stage` under way, `error`, `result`, the picture's `width` and `height` once made), the first
+/// `offered` while it waits to be asked; and, with what the worker `offers` (`/v1/panorama/ways`, asked for a single
+/// package's answer), each way that can be asked for now as `offered`, with the `width`, `height` and `times` it
+/// would have where they are known, the memory it `needs` and whether that `fits` what is free. None while files
+/// are still to come.
+fn ways_view(r: &Record, offers: Option<&Value>) -> Vec<Value> {
+    let mut out = vec![];
+    if r.first.state == Standing::Receiving {
+        return out;
+    }
+    for way in Way::ALL {
+        let offer = offers
+            .and_then(|o| o["ways"].as_array())
+            .and_then(|l| l.iter().find(|w| w["way"] == way.name()));
+        let going = r.going(way).filter(|g| g.state != Standing::Ready);
+        // What can be asked for now is said with what it would be.
+        let open = r.held(way).is_none();
+        let mut e = match going {
+            Some(g) => {
+                let mut e = json!({ "way": way, "state": g.state });
+                if g.under_way() {
+                    e["progress"] = json!(g.progress);
+                }
+                for (k, x) in [
+                    ("stage", json!(g.stage)),
+                    ("error", json!(g.error)),
+                    ("result", json!(g.result)),
+                ] {
+                    if !x.is_null() {
+                        e[k] = x;
+                    }
+                }
+                if let Some(p) = g.made.as_ref().filter(|_| g.state == Standing::Merged) {
+                    e["width"] = json!(p.width);
+                    e["height"] = json!(p.height);
+                    if let Some(t) = p.times {
+                        e["times"] = json!(t);
+                    }
+                }
+                e
+            }
+            None if open && (way == Way::Phone || offer.is_some()) => {
+                json!({ "way": way, "state": "offered" })
+            }
+            None => continue,
+        };
+        if let Some(o) = offer.filter(|_| open) {
+            for k in ["width", "height", "times", "needs", "fits"] {
+                if !o[k].is_null() {
+                    e[k] = o[k].clone();
+                }
+            }
+        }
+        out.push(e);
+    }
+    out
+}
+
+/// Whether the worker's offers would add anything to the package's answer: some way can be asked for now.
+fn wants_offers(r: &Record) -> bool {
+    Way::ALL.into_iter().any(|way| r.held(way).is_none())
+}
+
+/// What each way would make of the package in `dir`, asked of the worker: `{ free, ways: [{ way, width?, height?,
+/// times?, needs, fits }] }`; `None` when it doesn't answer.
+async fn offers(app: &App, dir: &FsPath) -> Option<Value> {
+    let r = app
+        .http
+        .post(app.worker("/v1/panorama/ways"))
+        .timeout(Duration::from_secs(5))
+        .json(&json!({ "dir": dir }))
+        .send()
+        .await
+        .ok()
+        .filter(|r| r.status().is_success())?;
+    r.json::<Value>().await.ok()
+}
+
 /// A package as the routes answer it: `{ id, owner, merge, state, day, missing, files, progress, stage?, error?,
-/// result? }`.
+/// result?, made?, ways }`: `state` to `result` the package's and its first merge's, `made` that picture's size, `ways`
+/// every merge of it asked for (`ways_view`; a single package's answer adds the ways on offer, and `memoryFree`).
 fn view(dir: &FsPath, r: &Record) -> Value {
     let id = dir
         .file_name()
@@ -248,16 +459,18 @@ fn view(dir: &FsPath, r: &Record) -> Value {
         "id": id,
         "owner": r.owner,
         "merge": r.merge,
-        "state": r.state,
+        "state": r.first.state,
         "day": r.day,
         "missing": r.missing,
         "files": files,
-        "progress": r.progress,
+        "progress": r.first.progress,
+        "ways": ways_view(r, None),
     });
     for (k, x) in [
-        ("stage", json!(r.stage)),
-        ("error", json!(r.error)),
-        ("result", json!(r.result)),
+        ("stage", json!(r.first.stage)),
+        ("error", json!(r.first.error)),
+        ("result", json!(r.first.result)),
+        ("made", json!(r.first.made)),
     ] {
         if !x.is_null() {
             v[k] = x;
@@ -276,48 +489,30 @@ pub(crate) async fn arrived(app: &Arc<App>, package: &str, from: &Sender) -> Opt
             owner: from.owner.clone(),
             person: from.person.clone(),
             merge: from.merge,
-            state: Standing::Receiving,
             day: from.day.clone(),
             missing: vec![],
-            progress: 0.0,
-            stage: None,
-            error: None,
-            result: None,
-            job: None,
+            first: Going::new(Standing::Receiving),
+            renders: vec![],
         });
         refresh(&dir, &mut r);
         save(&dir, &r);
-        r.state == Standing::Ready && r.merge == Merge::Arrival
+        r.first.state == Standing::Ready && r.merge == Merge::Arrival
     };
-    if start && let Err((_, why)) = begin(app, package).await {
+    if start && let Err((_, why)) = begin(app, package, Way::Phone).await {
         tracing::info!("panoramas: {package} not merged on arrival: {why}");
     }
     let _g = LOCK.lock().await;
     load(&dir).map(|r| view(&dir, &r))
 }
 
-/// Start merging `package`: it is whole, and not merging nor merged.
-async fn begin(app: &Arc<App>, package: &str) -> Result<(), (StatusCode, String)> {
+/// Start merging `package` one `way`: it is whole; the first (`Way::Phone`) not merging nor merged; a further one
+/// once the first is filed, and not merging nor merged that way itself (`Record::held`).
+async fn begin(app: &Arc<App>, package: &str, way: Way) -> Result<(), (StatusCode, String)> {
     let dir = dir_of(app, package).ok_or((StatusCode::NOT_FOUND, "No such panorama.".into()))?;
     let _g = LOCK.lock().await;
     let mut r = load(&dir).ok_or((StatusCode::NOT_FOUND, "No such panorama.".into()))?;
-    match r.state {
-        Standing::Ready | Standing::Failed | Standing::Cancelled => {}
-        Standing::Receiving => {
-            return Err((
-                StatusCode::CONFLICT,
-                format!(
-                    "It isn't all here yet: {} of its files are still to come.",
-                    r.missing.len()
-                ),
-            ));
-        }
-        Standing::Queued | Standing::Merging => {
-            return Err((StatusCode::CONFLICT, "It is being merged already.".into()));
-        }
-        Standing::Merged => {
-            return Err((StatusCode::CONFLICT, "It is merged already.".into()));
-        }
+    if let Some(why) = r.held(way) {
+        return Err((StatusCode::CONFLICT, why));
     }
     match missing(&dir) {
         Ok(m) if m.is_empty() => {}
@@ -337,49 +532,59 @@ async fn begin(app: &Arc<App>, package: &str) -> Result<(), (StatusCode, String)
             ));
         }
     }
-    r.state = Standing::Queued;
-    r.missing = vec![];
-    r.progress = 0.0;
-    r.stage = None;
-    r.error = None;
-    r.job = None;
-    RUNNING.lock().unwrap().insert(package.to_string());
+    match way {
+        Way::Phone => {
+            r.missing = vec![];
+            r.first = Going::new(Standing::Queued);
+        }
+        _ => {
+            r.renders.retain(|x| x.way != way);
+            r.renders.push(Render {
+                way,
+                going: Going::new(Standing::Queued),
+            });
+            r.renders.sort_by_key(|x| x.way);
+        }
+    }
+    RUNNING.lock().unwrap().insert((dir.clone(), way));
     save(&dir, &r);
     let (app, package) = (app.clone(), package.to_string());
     crate::person::spawn(async move {
-        run(&app, &package, &dir).await;
-        RUNNING.lock().unwrap().remove(&package);
+        run(&app, &package, &dir, way).await;
+        RUNNING.lock().unwrap().remove(&(dir, way));
     });
     Ok(())
 }
 
 /// How a merge by the worker ended.
 enum Ended {
-    Merged,
+    /// With the picture as the worker said it.
+    Merged(Option<Picture>),
     Failed(String),
     Cancelled,
 }
 
-/// `f` applied to the package's record while its merge is under way (not given up meanwhile); whether it was.
-async fn while_merging(dir: &FsPath, f: impl FnOnce(&mut Record)) -> bool {
+/// `f` applied to the package's merge `way`, in its record, while it is under way (not given up meanwhile); whether
+/// it was.
+async fn while_merging(dir: &FsPath, way: Way, f: impl FnOnce(&mut Going)) -> bool {
     let _g = LOCK.lock().await;
     let Some(mut r) = load(dir) else {
         return false;
     };
-    if !matches!(r.state, Standing::Queued | Standing::Merging) {
+    let Some(g) = r.going_mut(way).filter(|g| g.under_way()) else {
         return false;
-    }
-    f(&mut r);
+    };
+    f(g);
     save(dir, &r);
     true
 }
 
 /// The merge asked of the worker, followed to its end.
-async fn by_worker(app: &App, dir: &FsPath, out: &FsPath) -> Ended {
+async fn by_worker(app: &App, dir: &FsPath, out: &FsPath, way: Way) -> Ended {
     let resp = app
         .http
         .post(app.worker("/v1/panorama/merge"))
-        .json(&json!({ "dir": dir, "out": out }))
+        .json(&json!({ "dir": dir, "out": out, "way": way }))
         .send()
         .await;
     let resp = match resp {
@@ -402,7 +607,7 @@ async fn by_worker(app: &App, dir: &FsPath, out: &FsPath) -> Ended {
     else {
         return Ended::Failed("The worker gave the merge no id.".into());
     };
-    if !while_merging(dir, |r| r.job = Some(id.clone())).await {
+    if !while_merging(dir, way, |g| g.job = Some(id.clone())).await {
         let _ = app
             .http
             .delete(app.worker(&format!("/v1/panorama/merge/{id}")))
@@ -436,7 +641,9 @@ async fn by_worker(app: &App, dir: &FsPath, out: &FsPath) -> Ended {
         }
         unanswered = 0;
         match v["state"].as_str() {
-            Some("merged") => return Ended::Merged,
+            Some("merged") => {
+                return Ended::Merged(serde_json::from_value(v["made"].clone()).ok());
+            }
             Some("failed") => {
                 return Ended::Failed(
                     v["error"]
@@ -448,12 +655,12 @@ async fn by_worker(app: &App, dir: &FsPath, out: &FsPath) -> Ended {
             Some("cancelled") => return Ended::Cancelled,
             state => {
                 let merging = state == Some("merging");
-                let going = while_merging(dir, |r| {
+                let going = while_merging(dir, way, |g| {
                     if merging {
-                        r.state = Standing::Merging;
+                        g.state = Standing::Merging;
                     }
-                    r.progress = v["progress"].as_f64().unwrap_or(r.progress);
-                    r.stage = v["stage"].as_str().map(str::to_string).or(r.stage.take());
+                    g.progress = v["progress"].as_f64().unwrap_or(g.progress);
+                    g.stage = v["stage"].as_str().map(str::to_string).or(g.stage.take());
                 })
                 .await;
                 if !going {
@@ -465,24 +672,24 @@ async fn by_worker(app: &App, dir: &FsPath, out: &FsPath) -> Ended {
     }
 }
 
-/// Merge the package in `dir`, file the DNG, and keep how it ended.
-async fn run(app: &Arc<App>, package: &str, dir: &FsPath) {
-    let out = dir.join(OUT);
+/// Merge the package in `dir` one `way`, file the DNG, and keep how it ended.
+async fn run(app: &Arc<App>, package: &str, dir: &FsPath, way: Way) {
+    let out = dir.join(out_name(way));
     let _ = std::fs::remove_file(&out);
-    let ended = by_worker(app, dir, &out).await;
-    let day = {
-        let _g = LOCK.lock().await;
-        load_running(dir).map(|r| r.day).unwrap_or_default()
-    };
+    let ended = by_worker(app, dir, &out, way).await;
     // Given up meanwhile: nothing is filed.
-    let wanted = {
+    let (day, wanted) = {
         let _g = LOCK.lock().await;
-        load_running(dir).is_some_and(|r| matches!(r.state, Standing::Queued | Standing::Merging))
+        let r = load_running(dir);
+        (
+            r.as_ref().map(|r| r.day.clone()).unwrap_or_default(),
+            r.is_some_and(|r| r.going(way).is_some_and(Going::under_way)),
+        )
     };
     let filed = match ended {
-        Ended::Merged if !wanted => None,
-        Ended::Merged if out.is_file() => Some(file_merge(app, package, &out, &day).await),
-        Ended::Merged => Some(Err("The worker wrote no DNG.".to_string())),
+        Ended::Merged(_) if !wanted => None,
+        Ended::Merged(_) if out.is_file() => Some(file_merge(app, package, &out, &day, way).await),
+        Ended::Merged(_) => Some(Err("The worker wrote no DNG.".to_string())),
         _ => None,
     };
     let _ = std::fs::remove_file(&out);
@@ -490,22 +697,26 @@ async fn run(app: &Arc<App>, package: &str, dir: &FsPath) {
     let Some(mut r) = load_running(dir) else {
         return;
     };
+    let Some(g) = r.going_mut(way) else {
+        return;
+    };
     match (ended, filed) {
-        (_, Some(Ok((f, note)))) => {
-            r.state = Standing::Merged;
-            r.progress = 1.0;
-            r.error = note;
-            r.result = Some(f);
+        (Ended::Merged(made), Some(Ok((f, note)))) => {
+            g.state = Standing::Merged;
+            g.progress = 1.0;
+            g.error = note;
+            g.result = Some(f);
+            g.made = made;
         }
         (_, Some(Err(why))) | (Ended::Failed(why), None) => {
-            r.state = Standing::Failed;
-            r.error = Some(why);
+            g.state = Standing::Failed;
+            g.error = Some(why);
         }
-        _ => r.state = Standing::Cancelled,
+        _ => g.state = Standing::Cancelled,
     }
-    r.stage = None;
-    r.job = None;
-    tracing::info!("panoramas: {package} {:?}", r.state);
+    g.stage = None;
+    g.job = None;
+    tracing::info!("panoramas: {package} {}: {:?}", way.name(), g.state);
     save(dir, &r);
 }
 
@@ -515,17 +726,19 @@ fn load_running(dir: &FsPath) -> Option<Record> {
 }
 
 /// The merge at `out` filed in the photo folder on `day`, as a photo sent here is (`push::photo_dir`,
-/// `push::free_place`), as `merged_<package>.dng`, and known by its key; a note where it was filed but not read.
+/// `push::free_place`), as `merged_<package>.dng` (the first) or `merged_<package>_larger.dng`,
+/// `merged_<package>_server.dng` beside it, and known by its key; a note where it was filed but not read.
 async fn file_merge(
     app: &Arc<App>,
     package: &str,
     out: &FsPath,
     day: &str,
+    way: Way,
 ) -> Result<(Filed, Option<String>), String> {
     #[cfg(feature = "intake")]
     {
         let (dir, root) = crate::push::photo_dir(app, day)?;
-        let name = format!("merged_{package}.dng");
+        let name = format!("merged_{package}{}.dng", way.suffix());
         let size = std::fs::metadata(out).map_err(|e| e.to_string())?.len();
         // Copied first beside the photo folder (its staging folder, under a name no library's scan reads), then
         // moved into place in one step: the photo folder may be on another disk than this server's storage.
@@ -570,7 +783,10 @@ async fn file_merge(
             return Err("The merge could not be filed in the photo folder.".into());
         };
         let path = crate::push::relative(&at, &root);
-        tracing::info!("panoramas: {package} merged, filed at {path}");
+        tracing::info!(
+            "panoramas: {package} merged ({}), filed at {path}",
+            way.name()
+        );
         let file_name = at
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -591,7 +807,7 @@ async fn file_merge(
     }
     #[cfg(not(feature = "intake"))]
     {
-        let _ = (app, package, out, day);
+        let _ = (app, package, out, day, way);
         Err(
             "This server has no folder for photos (module intake): the merge can't be filed."
                 .into(),
@@ -599,21 +815,32 @@ async fn file_merge(
     }
 }
 
-/// Give up the merge of `package` under way.
-async fn stop(app: &App, package: &str) -> Result<(), (StatusCode, String)> {
+/// Give up the merge of `package` under way: `way`'s, or every one where none is said.
+async fn stop(app: &App, package: &str, way: Option<Way>) -> Result<(), (StatusCode, String)> {
     let dir = dir_of(app, package).ok_or((StatusCode::NOT_FOUND, "No such panorama.".into()))?;
-    let job = {
+    let jobs = {
         let _g = LOCK.lock().await;
         let mut r = load(&dir).ok_or((StatusCode::NOT_FOUND, "No such panorama.".into()))?;
-        if !matches!(r.state, Standing::Queued | Standing::Merging) {
+        let mut any = false;
+        let mut jobs = vec![];
+        for w in Way::ALL {
+            if way.is_some_and(|only| only != w) {
+                continue;
+            }
+            if let Some(g) = r.going_mut(w).filter(|g| g.under_way()) {
+                g.state = Standing::Cancelled;
+                g.stage = None;
+                jobs.extend(g.job.clone());
+                any = true;
+            }
+        }
+        if !any {
             return Err((StatusCode::CONFLICT, "It isn't being merged.".into()));
         }
-        r.state = Standing::Cancelled;
-        r.stage = None;
         save(&dir, &r);
-        r.job.take()
+        jobs
     };
-    if let Some(id) = job {
+    for id in jobs {
         let _ = app
             .http
             .delete(app.worker(&format!("/v1/panorama/merge/{id}")))
@@ -623,10 +850,11 @@ async fn stop(app: &App, package: &str) -> Result<(), (StatusCode, String)> {
     Ok(())
 }
 
-/// What `/api/device/capabilities` says of panoramas: `{ receive, merge }`, `merge` whether this server's worker
-/// merges them (`/v1/capabilities`' `panoramaMerge`).
+/// What `/api/device/capabilities` says of panoramas: `{ receive, merge, ways }`, `merge` whether this server's
+/// worker merges them (`/v1/capabilities`' `panoramaMerge`), `ways` the ways it can (`panoramaWays`: `phone`, the
+/// first, then `larger` and `server`, asked for once the first is filed); none where it merges none.
 pub async fn capabilities(app: &App) -> Value {
-    let merge = app
+    let said = app
         .http
         .get(app.worker("/v1/capabilities"))
         .timeout(Duration::from_secs(2))
@@ -634,16 +862,18 @@ pub async fn capabilities(app: &App) -> Value {
         .await
         .ok()
         .filter(|r| r.status().is_success());
-    let merge = match merge {
-        Some(r) => r
-            .json::<Value>()
-            .await
-            .ok()
-            .and_then(|v| v["panoramaMerge"].as_bool())
-            .unwrap_or(false),
-        None => false,
+    let said = match said {
+        Some(r) => r.json::<Value>().await.unwrap_or(Value::Null),
+        None => Value::Null,
     };
-    json!({ "receive": true, "merge": merge })
+    let merge = said["panoramaMerge"].as_bool().unwrap_or(false);
+    // A worker that merges and names no way (an older one) merges the phone's way.
+    let ways = match (&said["panoramaWays"], merge) {
+        (Value::Array(w), true) => json!(w),
+        (_, true) => json!([Way::Phone]),
+        _ => json!([]),
+    };
+    json!({ "receive": true, "merge": merge, "ways": ways })
 }
 
 // ---------- the routes
@@ -663,10 +893,30 @@ fn theirs(
     Ok((dir, r))
 }
 
+/// One package, with the ways on offer as the worker says them (`ways_view`) and the memory free there
+/// (`memoryFree`, bytes, where it says).
 async fn answer(app: &App, device: &Option<Extension<Device>>, id: &str) -> Response {
+    let (dir, wants) = {
+        let _g = LOCK.lock().await;
+        match theirs(app, device, id) {
+            Ok((dir, r)) => (dir, wants_offers(&r)),
+            Err(r) => return *r,
+        }
+    };
+    // Asked without the lock: the worker reads the package's record and what the phone decided.
+    let offered = if wants { offers(app, &dir).await } else { None };
     let _g = LOCK.lock().await;
     match theirs(app, device, id) {
-        Ok((dir, r)) => Json(view(&dir, &r)).into_response(),
+        Ok((dir, r)) => {
+            let mut v = view(&dir, &r);
+            if let Some(o) = &offered {
+                v["ways"] = json!(ways_view(&r, Some(o)));
+                if !o["free"].is_null() {
+                    v["memoryFree"] = o["free"].clone();
+                }
+            }
+            Json(v).into_response()
+        }
         Err(r) => *r,
     }
 }
@@ -722,28 +972,88 @@ pub async fn set(
         };
         r.merge = c.merge;
         save(&dir, &r);
-        r.state == Standing::Ready && r.merge == Merge::Arrival
+        r.first.state == Standing::Ready && r.merge == Merge::Arrival
     };
-    if start && let Err((_, why)) = begin(&app, &id).await {
+    if start && let Err((_, why)) = begin(&app, &id, Way::Phone).await {
         tracing::info!("panoramas: {id} not merged: {why}");
     }
     answer(&app, &device, &id).await
 }
 
-/// `POST /api/panoramas/{id}/merge` — merge it now: `202` and the package (`queued`); `409` while files of it are
-/// still to come, or it is merging or merged.
+/// What `POST …/merge` may say: which way, the phone's where nothing is said.
+#[derive(Default, Deserialize)]
+pub struct Asked {
+    #[serde(default)]
+    pub way: Way,
+}
+
+#[derive(Default, Deserialize)]
+pub struct Which {
+    #[serde(default)]
+    pub way: Option<Way>,
+}
+
+/// `POST /api/panoramas/{id}/merge { way? }` — merge it now, the phone's `way` where none is said (no body, or
+/// `{}`): `202` and the package (`queued`); `409` while files of it are still to come, or it is merging or merged.
+/// `way: "larger"` or `"server"`, once the first is filed: another picture beside it (`ways` in the package says
+/// which are on offer, and what each needs); `409` before that, while it is merging or merged that way, or when
+/// there is nothing larger to make; `422` for a way this server doesn't know.
 pub async fn start(
     State(app): State<Arc<App>>,
     device: Option<Extension<Device>>,
     Path(id): Path<String>,
+    body: axum::body::Bytes,
 ) -> Response {
-    {
+    let way = if body.iter().all(u8::is_ascii_whitespace) {
+        Way::Phone
+    } else {
+        match serde_json::from_slice::<Option<Asked>>(&body) {
+            Ok(asked) => asked.unwrap_or_default().way,
+            Err(_) => {
+                return refuse(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "The way to merge it is one of phone, larger, server.",
+                );
+            }
+        }
+    };
+    let dir = {
         let _g = LOCK.lock().await;
-        if let Err(r) = theirs(&app, &device, &id) {
-            return *r;
+        match theirs(&app, &device, &id) {
+            Ok((dir, r)) => {
+                if let Some(why) = r.held(way) {
+                    return refuse(StatusCode::CONFLICT, &why);
+                }
+                dir
+            }
+            Err(r) => return *r,
+        }
+    };
+    // A further way is one the worker offers of this package: the larger only where there is a larger to make.
+    if way != Way::Phone {
+        let Some(offered) = offers(&app, &dir).await else {
+            return refuse(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "This server's worker isn't answering: it can't be merged now.",
+            );
+        };
+        let there = offered["ways"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|w| w["way"] == way.name()));
+        if !there {
+            return refuse(
+                StatusCode::CONFLICT,
+                match way {
+                    Way::Larger => {
+                        "There is no larger picture to make of it: the phone's is as large as its frames, or as \
+                         this server's editor opens whole, or the phone decided nothing of it."
+                    }
+                    _ => "This server doesn't merge it that way.",
+                },
+            );
         }
     }
-    if let Err((status, why)) = begin(&app, &id).await {
+    if let Err((status, why)) = begin(&app, &id, way).await {
         return refuse(status, &why);
     }
     let mut r = answer(&app, &device, &id).await;
@@ -751,11 +1061,13 @@ pub async fn start(
     r
 }
 
-/// `DELETE /api/panoramas/{id}/merge` — give the merge up: the package (`cancelled`); `409` when none is under way.
+/// `DELETE /api/panoramas/{id}/merge[?way=…]` — give the merge up, `way`'s or every one under way: the package
+/// (`cancelled`); `409` when none is under way.
 pub async fn cancel(
     State(app): State<Arc<App>>,
     device: Option<Extension<Device>>,
     Path(id): Path<String>,
+    axum::extract::Query(which): axum::extract::Query<Which>,
 ) -> Response {
     {
         let _g = LOCK.lock().await;
@@ -763,7 +1075,7 @@ pub async fn cancel(
             return *r;
         }
     }
-    if let Err((status, why)) = stop(&app, &id).await {
+    if let Err((status, why)) = stop(&app, &id, which.way).await {
         return refuse(status, &why);
     }
     answer(&app, &device, &id).await
@@ -805,7 +1117,7 @@ pub async fn file(
 }
 
 #[cfg(all(test, feature = "intake"))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::push::{Kind, Listed, Standing as Push, classify};
     use axum::{
@@ -923,7 +1235,7 @@ mod tests {
 
     /// What the stand-in worker does with a merge asked of it.
     #[derive(Clone, Copy, PartialEq)]
-    enum Does {
+    pub(crate) enum Does {
         /// Writes a small file where the DNG goes.
         Writes,
         /// Fails, saying why.
@@ -932,12 +1244,49 @@ mod tests {
         Holds,
     }
 
-    /// A worker that merges as `does` says, and knows any file by its SHA-1.
-    async fn worker(does: Arc<Mutex<Does>>) -> String {
+    /// What the stand-in worker offers of any package: the phone's way, the same half as large again, and its own,
+    /// for which it hasn't the memory.
+    pub(crate) fn offered() -> Value {
+        json!({
+            "free": 8_000_000_000u64,
+            "ways": [
+                { "way": "phone", "width": 4000, "height": 2000, "needs": 1_000_000_000u64, "fits": true },
+                { "way": "larger", "width": 6000, "height": 3000, "times": 1.5, "needs": 2_000_000_000u64,
+                  "fits": true },
+                { "way": "server", "needs": 9_000_000_000u64, "fits": false },
+            ],
+        })
+    }
+
+    /// A worker that merges as `does` says, each way a picture of its own, offers what `offers` holds, and knows
+    /// any file by its SHA-1.
+    pub(crate) async fn worker(does: Arc<Mutex<Does>>, offers: Arc<Mutex<Value>>) -> String {
         type Jobs = Arc<Mutex<std::collections::HashMap<String, Value>>>;
         let jobs: Jobs = Default::default();
         let (j1, j2, j3) = (jobs.clone(), jobs.clone(), jobs.clone());
         let r = Router::new()
+            .route(
+                "/v1/capabilities",
+                get(|| async {
+                    Json(json!({
+                        "gpu": true, "panoramaMerge": true, "panoramaWays": ["phone", "larger", "server"],
+                    }))
+                }),
+            )
+            .route(
+                "/v1/panorama/ways",
+                post(move |Json(b): Json<Value>| {
+                    let offers = offers.lock().unwrap().clone();
+                    async move {
+                        assert!(
+                            PathBuf::from(b["dir"].as_str().unwrap())
+                                .join("panorama.json")
+                                .is_file()
+                        );
+                        Json(offers)
+                    }
+                }),
+            )
             .route(
                 "/v1/ingest",
                 post(|Json(b): Json<Value>| async move {
@@ -953,11 +1302,21 @@ mod tests {
                         let dir = PathBuf::from(b["dir"].as_str().unwrap());
                         assert!(dir.join("panorama.json").is_file());
                         let out = PathBuf::from(b["out"].as_str().unwrap());
+                        // The way as the api asks it, always said.
+                        let way = b["way"].as_str().unwrap().to_string();
                         let id = crate::store::random_hex(8);
                         let state = match does {
                             Does::Writes => {
-                                std::fs::write(&out, b"merged DNG").unwrap();
-                                json!({ "id": id, "state": "merged", "progress": 1.0 })
+                                let (text, width) = match way.as_str() {
+                                    "phone" => ("merged DNG".to_string(), 4000),
+                                    way => (format!("merged DNG, {way}"), 6000),
+                                };
+                                std::fs::write(&out, text).unwrap();
+                                json!({
+                                    "id": id, "state": "merged", "progress": 1.0,
+                                    "made": { "way": way, "width": width, "height": width / 2,
+                                              "method": "Tonalité stitch 1", "asDecided": way == "phone" },
+                                })
                             }
                             Does::Fails => json!({
                                 "id": id, "state": "failed", "progress": 0.2,
@@ -1006,6 +1365,7 @@ mod tests {
         tmp: tempfile::TempDir,
         photos: PathBuf,
         does: Arc<Mutex<Does>>,
+        offers: Arc<Mutex<Value>>,
         routes: Router,
     }
 
@@ -1016,10 +1376,11 @@ mod tests {
         std::fs::create_dir_all(&photos).unwrap();
         std::fs::create_dir_all(&videos).unwrap();
         let does = Arc::new(Mutex::new(Does::Writes));
+        let offers = Arc::new(Mutex::new(offered()));
         let mut config = crate::config::Config::default();
         config.server.state_dir = tmp.path().join("state");
         config.server.cache_dir = tmp.path().join("cache");
-        config.server.worker_url = worker(does.clone()).await;
+        config.server.worker_url = worker(does.clone(), offers.clone()).await;
         config.devices.videos = Some(videos);
         config.devices.videos_reserve = 0;
         config.roots.push(crate::config::Root {
@@ -1045,6 +1406,7 @@ mod tests {
             tmp,
             photos,
             does,
+            offers,
             routes,
         }
     }
@@ -1130,14 +1492,15 @@ mod tests {
             v
         }
 
-        /// The package once it is no longer `queued` nor `merging`.
+        /// The package once it is no longer `queued` nor `merging`, any way.
         async fn settled(&self, id: &str) -> Value {
+            let going = |v: &Value| matches!(v["state"].as_str(), Some("queued" | "merging"));
             for _ in 0..400 {
                 let (st, v) = self
                     .json("GET", &format!("/api/panoramas/{id}"), Value::Null)
                     .await;
-                assert_eq!(st, StatusCode::OK, "{v}");
-                if !matches!(v["state"].as_str(), Some("queued" | "merging")) {
+                assert_eq!(st, StatusCode::OK, "{id}: {v}");
+                if !going(&v) && !v["ways"].as_array().is_some_and(|w| w.iter().any(going)) {
                     return v;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1146,9 +1509,50 @@ mod tests {
         }
 
         fn merged(&self, pano: &str) -> PathBuf {
-            self.photos
-                .join(format!("2026/12.December/2026-12-20/merged_{pano}.dng"))
+            self.merged_as(pano, "")
         }
+
+        /// Where a further way's picture is filed: beside the first, by its suffix.
+        fn merged_as(&self, pano: &str, suffix: &str) -> PathBuf {
+            self.photos.join(format!(
+                "2026/12.December/2026-12-20/merged_{pano}{suffix}.dng"
+            ))
+        }
+
+        /// The package sent whole, to be merged on arrival or later.
+        async fn sent(&self, pano: &str, merge: &str) {
+            let files = package(pano);
+            let plan = self.plan(&files, merge).await;
+            for (p, b) in &files {
+                self.send(&plan, p, b).await;
+            }
+        }
+
+        async fn ask(&self, pano: &str, way: Value) -> (StatusCode, Value) {
+            self.json("POST", &format!("/api/panoramas/{pano}/merge"), way)
+                .await
+        }
+
+        /// A way asked for and refused: the status, and the sentence.
+        async fn refused(&self, pano: &str, way: &str) -> (StatusCode, String) {
+            let (st, _, body) = self
+                .call(
+                    "POST",
+                    &format!("/api/panoramas/{pano}/merge"),
+                    Body::from(json!({ "way": way }).to_string()),
+                    &[("content-type", "application/json".into())],
+                )
+                .await;
+            (st, String::from_utf8_lossy(&body).into_owned())
+        }
+    }
+
+    /// The package's way `name`, as its answer has it.
+    fn way<'a>(v: &'a Value, name: &str) -> &'a Value {
+        v["ways"]
+            .as_array()
+            .and_then(|w| w.iter().find(|w| w["way"] == name))
+            .unwrap_or(&Value::Null)
     }
 
     /// A package's files as the phone writes them: its record (two directions, the first with a kept frame of its
@@ -1223,7 +1627,10 @@ mod tests {
             v["result"]["key"],
             tonality_xmp::sha1_file(&s.merged(pano)).unwrap()
         );
-        assert!(!state.join(OUT).exists(), "nothing left of the merge here");
+        assert!(
+            !state.join(out_name(Way::Phone)).exists(),
+            "nothing left of the merge here"
+        );
         // Nothing of it in the photo folder's staging.
         assert_eq!(
             std::fs::read_dir(s.photos.join(crate::intake::STAGING))
@@ -1326,6 +1733,269 @@ mod tests {
         assert_eq!(v["state"], "merged", "{v}");
         assert!(v.get("error").is_none(), "{v}");
         assert!(s.merged(pano).is_file());
+    }
+
+    /// Once the first merge is filed, the package's answer offers the two further ways with what each would be and
+    /// need; each asked for is a picture of its own beside the first, with its own key, the first left as it was;
+    /// one that fails says why and can be asked again; none is made twice.
+    #[tokio::test]
+    async fn further_ways_are_offered_once_it_is_merged() {
+        let pano = "pano-20261220-131313";
+        let s = server().await;
+        s.sent(pano, "later").await;
+        // Whole, not merged: the first is on offer, with what it needs; the others not yet.
+        let (_, v) = s
+            .json("GET", &format!("/api/panoramas/{pano}"), Value::Null)
+            .await;
+        assert_eq!(v["state"], "ready");
+        assert_eq!(
+            v["ways"],
+            json!([{ "way": "phone", "state": "offered", "width": 4000, "height": 2000,
+                     "needs": 1_000_000_000u64, "fits": true }]),
+            "{v}"
+        );
+        assert_eq!(v["memoryFree"], 8_000_000_000u64);
+        for further in ["larger", "server"] {
+            let (st, why) = s.refused(pano, further).await;
+            assert_eq!(st, StatusCode::CONFLICT, "{why}");
+            assert!(why.contains("once that is done"), "{why}");
+        }
+        let (st, why) = s.refused(pano, "best").await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
+        assert!(why.contains("phone, larger, server"), "{why}");
+        // The phone's way, said or not, is the first merge.
+        let (st, _) = s.ask(pano, json!({ "way": "phone" })).await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        let v = s.settled(pano).await;
+        assert_eq!(v["state"], "merged", "{v}");
+        assert_eq!(v["made"]["width"], 4000);
+        let first = v["result"].clone();
+        assert_eq!(
+            way(&v, "phone"),
+            &json!({ "way": "phone", "state": "merged", "width": 4000, "height": 2000, "result": first })
+        );
+        assert_eq!(
+            way(&v, "larger"),
+            &json!({ "way": "larger", "state": "offered", "width": 6000, "height": 3000, "times": 1.5,
+                     "needs": 2_000_000_000u64, "fits": true })
+        );
+        assert_eq!(
+            way(&v, "server"),
+            &json!({ "way": "server", "state": "offered", "needs": 9_000_000_000u64, "fits": false })
+        );
+        // What the phone is told this server does with panoramas.
+        let app = App::new({
+            let mut config = crate::config::Config::default();
+            config.server.state_dir = s.tmp.path().join("state2");
+            config.server.worker_url = worker(s.does.clone(), s.offers.clone()).await;
+            config
+        })
+        .unwrap();
+        assert_eq!(
+            capabilities(&app).await,
+            json!({ "receive": true, "merge": true, "ways": ["phone", "larger", "server"] })
+        );
+        // The list says what was made, and asks the worker nothing.
+        let (_, all) = s.json("GET", "/api/panoramas", Value::Null).await;
+        assert_eq!(all["panoramas"][0]["ways"].as_array().unwrap().len(), 1);
+
+        // The same, larger: a photo of its own beside the first.
+        let (st, v) = s.ask(pano, json!({ "way": "larger" })).await;
+        assert_eq!(st, StatusCode::ACCEPTED, "{v}");
+        assert_eq!(v["state"], "merged", "the package stays merged: {v}");
+        let v = s.settled(pano).await;
+        let larger = way(&v, "larger");
+        assert_eq!(
+            (larger["state"].as_str(), larger["width"].as_u64()),
+            (Some("merged"), Some(6000)),
+            "{v}"
+        );
+        assert!(larger.get("needs").is_none(), "made: no longer on offer");
+        assert_eq!(
+            std::fs::read(s.merged_as(pano, "_larger")).unwrap(),
+            b"merged DNG, larger"
+        );
+        assert_eq!(
+            larger["result"]["path"],
+            format!("2026/12.December/2026-12-20/merged_{pano}_larger.dng")
+        );
+        assert_eq!(
+            larger["result"]["key"],
+            tonality_xmp::sha1_file(&s.merged_as(pano, "_larger")).unwrap()
+        );
+        assert_ne!(larger["result"]["key"], first["key"]);
+        assert_eq!(v["result"], first, "the first is as it was");
+        assert_eq!(std::fs::read(s.merged(pano)).unwrap(), b"merged DNG");
+        let (st, why) = s.refused(pano, "larger").await;
+        assert_eq!(st, StatusCode::CONFLICT, "{why}");
+        assert!(why.contains("that way already"), "{why}");
+
+        // This server's own: it fails (its memory), says why, the package still merged; asked again, it is made.
+        *s.does.lock().unwrap() = Does::Fails;
+        let (st, _) = s.ask(pano, json!({ "way": "server" })).await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        let v = s.settled(pano).await;
+        let own = way(&v, "server");
+        assert_eq!(
+            (
+                v["state"].as_str(),
+                own["state"].as_str(),
+                own["error"].as_str()
+            ),
+            (
+                Some("merged"),
+                Some("failed"),
+                Some("No two frames overlap.")
+            ),
+            "{v}"
+        );
+        assert_eq!(own["needs"], 9_000_000_000u64, "on offer again: {v}");
+        assert!(!s.merged_as(pano, "_server").exists());
+        *s.does.lock().unwrap() = Does::Writes;
+        let (st, _) = s.ask(pano, json!({ "way": "server" })).await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        let v = s.settled(pano).await;
+        assert_eq!(way(&v, "server")["state"], "merged", "{v}");
+        assert!(way(&v, "server").get("error").is_none(), "{v}");
+        assert_eq!(
+            std::fs::read(s.merged_as(pano, "_server")).unwrap(),
+            b"merged DNG, server"
+        );
+        let state = s.tmp.path().join("state/panoramas").join(pano);
+        for w in Way::ALL {
+            assert!(!state.join(out_name(w)).exists());
+        }
+        // Three photos, three keys.
+        let keys: HashSet<&str> = ["phone", "larger", "server"]
+            .iter()
+            .map(|w| way(&v, w)["result"]["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys.len(), 3);
+    }
+
+    /// A way the worker doesn't offer of a package (nothing larger to make) is refused with a sentence, nothing
+    /// queued; a further way under way is given up by its name, the first left merged; where the first failed,
+    /// this server's own can still be asked for. And a second package whose files are named, sized and dated as
+    /// the first's is its own.
+    #[tokio::test]
+    async fn a_further_way_is_refused_or_given_up_alone() {
+        let pano = "pano-20261220-141414";
+        let s = server().await;
+        s.sent(pano, "arrival").await;
+        assert_eq!(s.settled(pano).await["state"], "merged");
+        *s.offers.lock().unwrap() = json!({
+            "free": null,
+            "ways": [
+                { "way": "phone", "needs": 1, "fits": true },
+                { "way": "server", "needs": 2, "fits": true },
+            ],
+        });
+        let (st, why) = s.refused(pano, "larger").await;
+        assert_eq!(st, StatusCode::CONFLICT, "{why}");
+        assert!(why.contains("no larger picture"), "{why}");
+        let (_, v) = s
+            .json("GET", &format!("/api/panoramas/{pano}"), Value::Null)
+            .await;
+        assert!(way(&v, "larger").is_null(), "{v}");
+        assert!(v.get("memoryFree").is_none(), "{v}");
+
+        *s.does.lock().unwrap() = Does::Holds;
+        let (st, _) = s.ask(pano, json!({ "way": "server" })).await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        for _ in 0..400 {
+            let (_, v) = s
+                .json("GET", &format!("/api/panoramas/{pano}"), Value::Null)
+                .await;
+            if way(&v, "server")["state"] == "merging" {
+                assert_eq!(way(&v, "server")["stage"], "stitching");
+                assert_eq!(way(&v, "server")["progress"], 0.3);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let (st, _) = s
+            .json(
+                "DELETE",
+                &format!("/api/panoramas/{pano}/merge?way=larger"),
+                Value::Null,
+            )
+            .await;
+        assert_eq!(st, StatusCode::CONFLICT, "the larger isn't under way");
+        let (st, v) = s
+            .json(
+                "DELETE",
+                &format!("/api/panoramas/{pano}/merge?way=server"),
+                Value::Null,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(
+            (v["state"].as_str(), way(&v, "server")["state"].as_str()),
+            (Some("merged"), Some("cancelled")),
+            "{v}"
+        );
+        tokio::time::sleep(POLL * 5).await;
+        let v = s.settled(pano).await;
+        assert_eq!(way(&v, "server")["state"], "cancelled", "{v}");
+        assert!(!s.merged_as(pano, "_server").exists());
+        assert!(s.merged(pano).is_file());
+
+        // A first merge that failed: this server's own, another matching, can be asked for; the larger can't.
+        let other = "pano-20261220-151515";
+        *s.does.lock().unwrap() = Does::Fails;
+        // Its files have the first package's names, sizes and times: they are its own all the same, sent and kept
+        // in its own folder.
+        let again = s.plan(&package(other), "arrival").await;
+        assert_eq!(
+            (
+                again["counts"]["panoramas"].as_u64(),
+                again["counts"]["here"].as_u64()
+            ),
+            (Some(1), Some(0)),
+            "{again}"
+        );
+        s.sent(other, "arrival").await;
+        assert!(
+            s.tmp
+                .path()
+                .join("state/panoramas")
+                .join(other)
+                .join("002-main.dng")
+                .is_file()
+        );
+        let v = s.settled(other).await;
+        assert_eq!(v["state"], "failed", "{v}");
+        assert_eq!(way(&v, "server")["state"], "offered", "{v}");
+        let (st, _) = s.ask(other, json!({ "way": "larger" })).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        *s.does.lock().unwrap() = Does::Writes;
+        let (st, _) = s.ask(other, json!({ "way": "server" })).await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        let v = s.settled(other).await;
+        assert_eq!(
+            (v["state"].as_str(), way(&v, "server")["state"].as_str()),
+            (Some("failed"), Some("merged")),
+            "{v}"
+        );
+        assert!(s.merged_as(other, "_server").is_file());
+        assert!(!s.merged(other).exists());
+    }
+
+    /// A record kept before there were ways reads as it did, and is written with its first merge's fields where
+    /// they were.
+    #[test]
+    fn a_record_from_before_the_ways_reads() {
+        let old = json!({
+            "owner": "device:1", "person": "p", "merge": "arrival", "state": "merged", "day": "2026-12-20",
+            "missing": [], "progress": 1.0, "result": { "path": "a/merged_x.dng", "key": "k" },
+        });
+        let r: Record = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(r.first.state, Standing::Merged);
+        assert_eq!(r.first.result.as_ref().unwrap().key.as_deref(), Some("k"));
+        assert!(r.renders.is_empty() && r.first.made.is_none());
+        assert_eq!(serde_json::to_value(&r).unwrap(), old);
+        assert_eq!(r.held(Way::Phone).as_deref(), Some("It is merged already."));
+        assert!(r.held(Way::Larger).is_none() && r.held(Way::Server).is_none());
     }
 
     /// A merge given up is cancelled, nothing filed; one not under way can't be; a package not all here can't be

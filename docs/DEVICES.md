@@ -335,7 +335,7 @@ in the editor are already there.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/device/pair` | A pairing code for a token (above) |
-| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, merge }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push` and whether this server merges it (`merge`: its worker's `panoramaMerge`, false until the stitch is in); `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream; `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
+| GET | `/api/device/capabilities` | This server's modules, models and limits, so the app offers only what it can do; `panoramas` (`{ receive: true, merge, ways }`, or `null` without module `video`) says a panorama's package is taken through `/api/device/push`, whether this server merges it (`merge`: its worker's `panoramaMerge`) and the ways it can (`ways`: `["phone", "larger", "server"]`, "Panoramas" below; `[]` where it merges none; `contract/server/capabilities-panoramas.json`); `events` (`{ path, kinds, resume }`, or `null` without module `video-editor`) names the event stream; `masks` (`{ assets: true }`, or `null` without module `masks`) says the routes below give a photo's masks; `limits` (`{ upload, device, keepDays }`, bytes and days) bound the uploads |
 | DELETE | `/api/device/self` | Unpaired on the phone: the device is removed here too, and its token stops working |
 | POST | `/api/device/assets/{key}/claim` | "I have this photo": `{ nonce, expiresIn, proved }`, a challenge, or `404` if the server doesn't have it (below) |
 | POST | `/api/device/assets/{key}/claim/answer` | `{ nonce, answer }`: the challenge answered. `200` with the photo as held, `{ key, uploaded, size, expiresIn }`; `403` for a wrong answer; `409` for a challenge not open |
@@ -577,6 +577,12 @@ chosen, and a package that is the first folder itself is refused), then each fil
 goes in the plan's body, or in an upload's to override it; the package keeps the choice its first file came with. The
 last piece of each file answers `panorama`, the package as it then stands.
 
+**The record goes last.** A package is whole once every file its `panorama.json` names is here, and what the phone's
+merge decided (`merge.json`, which the record does not name) is not one of them: sent after the last frame, it would
+arrive at a package already merging, by the phone's method deciding for itself instead of drawing what the phone
+decided. So whoever sends a package sends `panorama.json` after everything else in its folder (the browser's page
+does: `Send.svelte`, `isRecord`); until the record is here the package is `receiving`, `missing: ["panorama.json"]`.
+
 **Where it is.** `<[server] state_dir>/panoramas/<package>/`, the files under their own names, with `.tonality.json`,
 where it stands. Not in the photo folder nor the videos folder: Immich scans both. A file there of the same name and
 size is `here` when sent again; one of another size is refused, never replaced; a package of that name sent by
@@ -591,17 +597,52 @@ it again.").
 **The merge.** One DNG, filed in the photo folder by its storage template on the package's day (its name's, else its
 record's), as `merged_<package>.dng`, the name the phone gives its own merge. Its `key` is the photo's: the phone opens
 it in library mode by `/api/device/library/assets/{key}/original` and edits it as the master (its edit kept by
-`…/assets/{key}/edit`). The package itself stays, its files served back by `…/panoramas/{id}/files/{name}`. Until the
-stitch is in (`tonality_worker::panorama::merge_package`), `capabilities.panoramas.merge` is false and a merge fails
-with "This server can't merge panoramas yet."; the package is kept, `failed`, and merged when asked once it can be.
+`…/assets/{key}/edit`). The package itself stays, its files served back by `…/panoramas/{id}/files/{name}`. Where
+`capabilities.panoramas.merge` is false (a worker without a GPU) a merge fails with a sentence; the package is kept,
+`failed`, and merged when asked once it can be.
+
+**Three ways** (the owner, 2026-12-23: "Offer a choice to the user after they received their render from the server to
+either have the same, but higher resolution, or the server's better render, at the cost of compute that not everyone
+can afford"; `tonality_merge::ways`, docs/research/multi-frame-and-denoise.md, "Three ways"). The merge above is the
+first, `phone`: the picture the phone made (drawn as its `merge.json` decided), or, where the phone merged nothing,
+the one its method makes here. Once it is filed, two more can be asked for, each **another photo beside the first**,
+never in its place: `merged_<package>_larger.dng` and `merged_<package>_server.dng`, each with its own `key`.
+
+- `larger`: what the phone decided, drawn at the frames' own scale. The phone writes 150 million pixels at most, so
+  a large panorama's picture is smaller than its frames; this is the same picture with every pixel the frames
+  have, up to 16,384 on its longer side (what Tonalité's editor opens whole). Offered only where the phone decided
+  and the picture can be larger by a fiftieth or more.
+- `server`: this server's own merge of the same frames (its own matching, its seams blended in bands, cut to a
+  rectangle, in the camera's own colour). Another picture, not the phone's made better: it does not cut around
+  what moved between frames, and takes three to four times the memory and the time. It can also be asked for where
+  the first merge failed.
+
+A single package's answer (`GET …/panoramas/{id}`, and what `PUT`, `POST …/merge` and `DELETE …/merge` answer) says
+them in `ways`, with `memoryFree`, the worker's free memory in bytes where it says. Each entry is `{ way, state }`
+and what goes with the state: `offered` (it can be asked for now) with `width`, `height` and `times` (how many times
+the phone's picture) where they are known before merging, `needs` (the memory it takes at its most, bytes, an
+estimate with a sixth added) and `fits` (whether that is free now); `queued` or `merging` with `progress` and `stage`;
+`merged` with `result: { path, key }`, `width`, `height`; `failed` with `error`, and `cancelled`, both on offer again
+with `needs` and `fits`. The list (`GET …/panoramas`) asks the worker nothing: its `ways` are those asked for so far.
+The package's own `state`, `progress`, `stage`, `error` and `result` stay the first merge's, as before there were
+ways; `made` is that picture's `{ width, height, method }`.
+
+Asking: `POST …/panoramas/{id}/merge` with `{ "way": "larger" }` or `{ "way": "server" }` (no body, `{}` or `{ "way":
+"phone" }` is the first merge, as before): `202` and the package, the way `queued`. `409` with a sentence before the
+first merge is filed, while it is merging or merged that way, or when there is nothing larger to make; `422` for a
+way this server does not know; `503` when its worker does not answer. Nothing is refused for `fits: false`: the
+estimate runs high, and the merge itself asks again, of the picture it will really make, before it holds any of it
+("This server's own merge of it needs about 19 GB of memory for a picture of 16384 × 10296; 12 GB is free."), ending
+`failed` with that sentence and nothing written. `DELETE …/merge?way=larger` gives one way's merge up; without `way`,
+every merge of the package under way.
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/device/library/panoramas` | `{ panoramas: [package] }`, newest name first: the device's own and its person's |
 | GET | `/api/device/library/panoramas/{id}` | One package; `404` for one not theirs |
 | PUT | `/api/device/library/panoramas/{id}` | `{ merge: "arrival" \| "later" }`: the package; to `arrival` while `ready`, merged now |
-| POST | `/api/device/library/panoramas/{id}/merge` | `202`, the package `queued`; `409` with a sentence while files are still to come, or merging, or merged; `422` a record that doesn't read |
-| DELETE | `/api/device/library/panoramas/{id}/merge` | The package, `cancelled`; `409` when nothing is merging |
+| POST | `/api/device/library/panoramas/{id}/merge` | `{ way? }` (`phone`, the default: the first merge; `larger`, `server`: another photo beside it, "Three ways" above): `202`, the package, that way `queued`; `409` with a sentence while files are still to come, or merging, or merged that way, or before the first merge is filed; `422` a record that doesn't read, or a way not known |
+| DELETE | `/api/device/library/panoramas/{id}/merge` | `?way=` one way's merge, else every one under way: the package, `cancelled`; `409` when nothing is merging |
 | GET | `/api/device/library/panoramas/{id}/files/{name}` | A file of it, with one range (`206`, `416`), `ETag` its size and time |
 
 A package (`contract/server/panorama.json`):
@@ -614,6 +655,22 @@ A package (`contract/server/panorama.json`):
 
 `stage` (what the merge is doing) and `error` (a sentence) appear while they mean something; `result` once merged
 (`key` `null`, with `error`, where the DNG was filed but this server couldn't read it).
+
+The same package once its first merge is filed, the larger made and this server's own on offer
+(`contract/server/panorama-ways.json`):
+
+```json
+{ "id": "pano-20261220-161616", "state": "merged", "progress": 1.0, "memoryFree": 8000000000,
+  "made": { "width": 4000, "height": 2000, "method": "Tonalité stitch 1" },
+  "result": { "path": "2026/2026-12-20/merged_pano-20261220-161616.dng", "key": "<sha-1>" },
+  "ways": [
+    { "way": "phone", "state": "merged", "width": 4000, "height": 2000,
+      "result": { "path": "2026/2026-12-20/merged_pano-20261220-161616.dng", "key": "<sha-1>" } },
+    { "way": "larger", "state": "merged", "width": 6000, "height": 3000,
+      "result": { "path": "2026/2026-12-20/merged_pano-20261220-161616_larger.dng", "key": "<another>" } },
+    { "way": "server", "state": "offered", "needs": 9000000000, "fits": false }
+  ], … }
+```
 
 ## On the phone
 

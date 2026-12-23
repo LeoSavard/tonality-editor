@@ -34,6 +34,8 @@ machine without a GPU encoder catches the contract's machine-dependent values (b
 2026-12-22).
 
 **Landed since 2026-12-21** (newest first; PEER.md has the details the phone needs):
+- **A panorama three ways** (branch `panorama-agree`, PEER S-45; "A choice after the first render", below): the first
+  merge is the phone's picture; then the same larger and this server's own can be asked for, each a photo of its own.
 - Panoramas' packages through Send footage (branch `pano-plumbing`, PEER S-41; not merged or deployed): kept whole in
   `<state_dir>/panoramas/`, merged by the worker on arrival or later, filed as `merged_<package>.dng`; the device's
   push routes mounted; `/api/panoramas` and library mode's. The merge itself waits for the stitch
@@ -128,12 +130,52 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
 - **For whoever builds the job** (branch `video-prores-raw`, `crates/worker/src/panorama.rs`): the body of
   `merge_package` there is one call to `stitch::editor::merge_package`, with `tonality-merge`'s feature `editor`
   on. A pushed package keeps its `merge.json` with the folder: with it the job's picture is the phone's.
-- **Waiting on the owner:** whether a package merged here keeps the phone's limit of 150 million pixels (the
-  research section, "Against the server's own solve": the 44-frame package comes out at 0.60 of its frames' scale,
-  where the server's own solve kept it whole; lifting the limit, or drawing the phone's decisions larger, makes a
-  picture that is no longer the phone's own), and which of the two methods' pictures the owner prefers where frames
-  disagree, by eye. Whether the software renderer's ingest of clipped highlights is looked at (the research section,
-  "What is not known", 3) is the owner's to say too.
+- **Answered by the owner, 2026-12-23:** the phone's limit of 150 million pixels is the phone's alone; the server
+  offers more ("A choice after the first render", next).
+- **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
+  section, "What is not known", 3).
+
+## A choice after the first render (2026-12-23), branch `panorama-agree`
+
+The owner, that day: "I want the best quality possible, so if the phone is limited to what was done tonight, that's
+fine, if the server can do better, then by all means it should", and "Offer a choice to the user after they received
+their render from the server to either have the same, but higher resolution, or the server's better render, at the
+cost of compute that not everyone can afford". The ways, the measurements and what is not known are in
+[research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "Three ways"; the routes in DEVICES.md,
+"Three ways"; the page in VIDEO.md, "More from a panorama".
+
+- **Built:** `tonality_merge::ways` (`Way`: `phone`, `larger`, `server`; `offers`, what each would make of a package
+  and the memory it needs, nothing merged; `merge_package`, one way made); `Decided::larger` and
+  `stitch::drawn_larger` (the phone's decisions at the frames' own scale); `stitch::Limits` and `Limits::EDITOR`;
+  `tonality_merge::own` (the server's own solve of a package, moved out of `tonality-dev`, with a longest side and
+  a memory it may not pass); the worker's job takes `way` and says the picture it `made`, and `POST
+  /v1/panorama/ways` says the offers and the memory free; `/api/panoramas/{id}/merge { way }`, each way's standing
+  and filed photo kept in the package's record (`renders`), `ways` in its answer, `capabilities.panoramas.ways`;
+  the page's "Panoramas here" (`Panoramas.svelte`); `tonality-dev pano-package --way`, `--larger`, `--max-edge`.
+- **Two faults found on the way, mended:** a file sent is remembered by its kind, name, size and second, and every
+  package's files have the same names and their frames the same size, so a second package copied to a computer with
+  the first was taken for it, "already here", and never sent (`push::filed_key` now counts a panorama's package
+  and folder); and a package was whole, and merging, once the files its record names had arrived, which
+  `merge.json` is not, so a merge could start before what the phone decided was here (the page now sends each
+  record last, and the phone is asked to: DEVICES.md, "The record goes last").
+- **Checked:** `cargo fmt`, clippy with warnings denied and the tests of `tonality-merge` (46), `tonality-worker` (28)
+  and `tonality-api` (every module on: 150, with the contract's examples and a stand-in worker through every state
+  of every way), `svelte-check`, `npm test`. Then for real, on the NVIDIA card: a dev server of this branch, the
+  17-frame and the 44-frame packages sent from the Send footage page in a browser, merged on arrival as the phone
+  decided, the larger and the server's own asked for from the page, the six photos filed and each opened in the
+  editor (the table in the research section).
+- **Not checked:** the whole workspace's tests and `dev/ci-checks` on this branch head (the home server's session
+  runs them when it lands it); the page's smoke test has no panorama in it (`push-smoke.mjs`); a merge refused for
+  memory on a machine that is really short (the refusal is tested with a stand-in, and by its arithmetic); the
+  phone's side, which does not send a package yet.
+- **Waiting on the owner:** (1) **Full size.** Every way is held to 16 384 pixels on its longer side, because the
+  editor opens a longer picture averaged down by a whole factor (the research section, "The limit is the editor's"):
+  the 44-frame package could be 25 633 × 16 310 and is written at 16 384 × 10 425. Lifting it means the editor
+  drawing a picture in tiles, which is work on the editor, not on the merge. (2) **Which picture is the better one**,
+  by eye: this server's own merge cut through something that moved in the 17-frame package where the phone's method
+  cut around it, so it is offered as another picture, not a better one. Whether it should learn the phone's cut
+  around what moved, or the phone's method the server's blending across seams, is a choice of look to make on the
+  three files a package now gives.
 
 ## A phone's panorama, carried on here (2026-12-22), branch `panorama-package`
 

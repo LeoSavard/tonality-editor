@@ -1282,14 +1282,28 @@ sent, what was already here, and what was refused and why.
   (`Package::files`) is here the package is `ready`, and **merged on arrival** (the default) or **later**, when asked:
   chosen per upload (`panoramaMerge`, the page's "Merge each panorama into one photo as soon as all of it is here"),
   the package keeping the choice its first file came with, and changed afterwards (`PUT /api/panoramas/{id}`). The
+  page sends each package's `panorama.json` after everything else of it: what the phone's merge decided
+  (`merge.json`) is not a file the record names, and must be here when the package becomes whole (DEVICES.md, "The
+  record goes last"). A file is remembered as sent by its kind, name, size and time, and a panorama's by its package
+  and folder too: every package's files have the same names, and their frames the same size. The
   worker merges one package at a time, in the GPU's slot exports take (`POST /v1/panorama/merge`,
-  `tonality_worker::panorama::merge_package`, which the stitch fills in; until it does, a merge fails with "This server
-  can't merge panoramas yet."). The merge is filed in the photo folder as a photo is, on the package's day, as
+  `tonality_worker::panorama::merge_package`). The merge is filed in the photo folder as a photo is, on the package's day, as
   `merged_<package>.dng` (`-1` … where another of that name is there), and known by its key: **the master the phone
   edits in library mode** (`/api/device/library/assets/{key}/original`). The package stays where it is. Where it
   stands is kept in its folder, `.tonality.json`; it is its sender's, and their person's. The routes are below; the
   phone's in DEVICES.md, "Panoramas". Filing the merge needs module `intake`'s photo folder: without one it fails
   with a sentence.
+- **More from a panorama.** (The owner, 2026-12-23.) That merge is the phone's picture. Once it is filed the page's
+  **Panoramas here** (`Panoramas.svelte`, under the plan; the newest six packages of whoever asks) offers two more
+  from the same frames, each a photo of its own beside the first: **The same picture, larger** (the phone's merge
+  drawn from the frames at their own size, with its size and how many times the phone's) and **This server's own
+  merge** (matched again here, blended across its seams, cut to a rectangle; it says that it can leave a piece of
+  what moved behind, and that it takes several times the memory and the time). Each says the memory it needs
+  before it is asked for, and the memory free; where that may not be enough it says so and can still be tried,
+  the merge refusing itself with a sentence before it starts. Under way, a way shows its step and share, with
+  **Stop**; made, its size and **Open** (the editor). The ways, their states and the routes' `way` are in
+  DEVICES.md, "Three ways"; the worker's side is `POST /v1/panorama/merge { dir, out, way? }` and `POST
+  /v1/panorama/ways { dir }` (what each way would make of a package and need, beside the memory free).
 - **Known at once.** A film filed joins the video library (`clips_of`), as the phone's do; the library's scan finds
   the day's folders too, the videos folder being one of its folders.
 
@@ -1303,8 +1317,8 @@ sent, what was already here, and what was refused and why.
 | GET | `/api/panoramas` | The packages of whoever asks, newest name first: `{ panoramas: [package] }` |
 | GET | `/api/panoramas/{id}` | One package (`id` its folder's name, `pano-…`) |
 | PUT | `/api/panoramas/{id}` | `{ merge: "arrival" \| "later" }`: when it is merged, changed; to `arrival` while it is `ready`, it is merged now. The package |
-| POST | `/api/panoramas/{id}/merge` | Merge it now: `202` and the package (`queued`); `409` while files of it are still to come, or while it is merging or merged; `422` a record that doesn't read |
-| DELETE | `/api/panoramas/{id}/merge` | Give the merge up: the package (`cancelled`); `409` when none is under way |
+| POST | `/api/panoramas/{id}/merge` | `{ way? }`: merge it now (`phone`, the default: the first merge), or make another picture of it (`larger`, `server`, once the first is filed): `202` and the package (that way `queued`); `409` while files of it are still to come, while it is merging or merged that way, before the first merge is filed, or when there is nothing larger to make; `422` a record that doesn't read, or a way not known |
+| DELETE | `/api/panoramas/{id}/merge` | Give the merge up, `?way=`'s or every one under way: the package (`cancelled`); `409` when none is under way |
 | GET | `/api/panoramas/{id}/files/{name}` | A file of the package as it arrived (`name` may hold its folder inside the package), with one range where asked for (`206`, `416`), `ETag` its size and time |
 
 A file of the plan: `{ path, size, modified, kind, state, ticked, day, name, to?, dest?, take?, package?, merge?,

@@ -3,14 +3,19 @@
 //! A panorama's package merged into one DNG (docs/VIDEO.md, "Send footage"; docs/DEVICES.md, "Panoramas"): the api
 //! asks once a package sent by the phone is whole, and follows the merge here.
 //!
-//! `POST   /v1/panorama/merge { dir, out }` → `{ state, id }`: `dir` the package's folder (its `panorama.json` and
-//!          every file it names), `out` the DNG to write, absolute, in a folder that exists, not there yet.
-//! `GET    /v1/panorama/merge/{id}`        → `{ id, state, stage, progress, error }`, `state` one of `queued`,
-//!          `merging`, `merged`, `failed`, `cancelled`.
+//! `POST   /v1/panorama/merge { dir, out, way? }` → `{ state, id }`: `dir` the package's folder (its `panorama.json`
+//!          and every file it names), `out` the DNG to write, absolute, in a folder that exists, not there yet,
+//!          `way` one of `phone` (the default), `larger`, `server` (`tonality_merge::ways::Way`).
+//! `GET    /v1/panorama/merge/{id}`        → `{ id, state, stage, progress, error, made }`, `state` one of `queued`,
+//!          `merging`, `merged`, `failed`, `cancelled`; `made` once merged: `{ way, width, height, method,
+//!          asDecided, times? }`.
 //! `DELETE /v1/panorama/merge/{id}`        → `204`: given up; the merge stops at its next progress report.
+//! `POST   /v1/panorama/ways { dir }`      → `{ free, ways: [{ way, width?, height?, times?, needs, fits }] }`:
+//!          what each way would make of the package and the memory it needs (bytes), beside what is free here now,
+//!          nothing merged.
 //!
 //! One merge at a time, in the GPU's slot that exports take (`Worker::export_slot`), on a blocking thread.
-//! The merge itself is `merge_package`, which the stitch fills in (crates/merge/src/stitch/).
+//! The merge itself is `merge_package`, which the stitch fills in (crates/merge/src/stitch/, crates/merge/src/ways.rs).
 
 use std::collections::HashMap;
 use std::path::{Path as FsPath, PathBuf};
@@ -25,6 +30,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
+use tonality_merge::ways::{self, Limits, Made, Way};
 
 use crate::Worker;
 use crate::export::Kit;
@@ -33,31 +39,47 @@ use crate::export::Kit;
 /// (`panoramas.merge` in `/api/device/capabilities`). True once the stitch is in.
 pub const BUILT: bool = true;
 
-/// Merge the package in `package_dir` into one DNG at `out_dng`. `progress(stage, share)` (`Sync`: the stitch calls it from its threads) is told how far it is,
-/// `share` from 0 to 1, and answers `false` when the merge has been given up: it then stops and returns an error.
+/// What a merged picture is held to here: the editor opens a DNG whole up to its longest texture (16,384 pixels a
+/// side, `tonality_raw::linear_dng::decode_with`), and averages a longer one down by a whole factor.
+pub const LIMITS: Limits = Limits::EDITOR;
+
+/// The ways this worker merges a package, as `/v1/capabilities` says them (`panoramaWays`).
+pub fn way_names() -> Vec<&'static str> {
+    Way::ALL.into_iter().map(Way::name).collect()
+}
+
+/// Merge the package in `package_dir` one `way` into one DNG at `out_dng`. `progress(stage, share)` (`Sync`: the
+/// stitch calls it from its threads) is told how far it is, `share` from 0 to 1, and answers `false` when the merge
+/// has been given up: it then stops and returns an error.
 pub fn merge_package(
     kit: &Kit,
     package_dir: &FsPath,
     out_dng: &FsPath,
+    way: Way,
     progress: &(dyn Fn(&str, f64) -> bool + Sync),
-) -> Result<(), String> {
-    // The phone's own method, written again in Rust (`tonality_merge::stitch`, PEER S-44), with its defaults: a
-    // package the phone merged (its `merge.json`) is drawn as the phone decided; one it hasn't, by the same method.
-    tonality_merge::stitch::editor::merge_package(
+) -> Result<Made, String> {
+    // `Way::Phone`: the phone's own method, written again in Rust (`tonality_merge::stitch`, PEER S-44): a package the
+    // phone merged (its `merge.json`) is drawn as the phone decided; one it hasn't, by the same method, as large as
+    // `LIMITS` allow. `Way::Larger`: what the phone decided, drawn at the frames' own scale. `Way::Server`: this
+    // server's own solve (PEER S-45). One that needs more memory than is free now is refused with a sentence
+    // before a frame is developed.
+    ways::merge_package(
         &kit.gpu,
         &kit.ingest,
         package_dir,
         out_dng,
         "Tonalité",
-        &Default::default(),
+        way,
+        &LIMITS,
+        ways::free_memory(),
+        &|line| tracing::debug!("panorama merge: {line}"),
         progress,
     )
-    .map(|_| ())
 }
 
 /// A merge as `Merges` runs it: `merge_package` with the GPU's kit, or a stand-in in the tests.
 pub type MergeFn = Arc<
-    dyn Fn(&FsPath, &FsPath, &(dyn Fn(&str, f64) -> bool + Sync)) -> Result<(), String>
+    dyn Fn(&FsPath, &FsPath, Way, &(dyn Fn(&str, f64) -> bool + Sync)) -> Result<Made, String>
         + Send
         + Sync,
 >;
@@ -88,6 +110,24 @@ struct Standing {
     progress: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    /// The picture, once merged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    made: Option<Picture>,
+}
+
+/// A merged picture as the status says it (`ways::Made` without its notes).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Picture {
+    way: Way,
+    width: usize,
+    height: usize,
+    method: &'static str,
+    /// The phone's way: drawn as the phone decided, not decided here.
+    as_decided: bool,
+    /// The larger way: how many times larger than the phone's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    times: Option<f64>,
 }
 
 struct Job {
@@ -113,6 +153,9 @@ const KEPT: usize = 32;
 pub struct MergeRequest {
     pub dir: PathBuf,
     pub out: PathBuf,
+    /// Which way; the phone's where none is said.
+    #[serde(default)]
+    pub way: Way,
 }
 
 /// Why `r` can't be merged, if it can't: a folder without its record, a DNG out that isn't a new file.
@@ -163,6 +206,7 @@ impl Merges {
                 stage: None,
                 progress: 0.0,
                 error: None,
+                made: None,
             }),
             cancel: AtomicBool::new(false),
         });
@@ -196,27 +240,40 @@ impl Merges {
                     });
                     !j2.cancel.load(Ordering::SeqCst)
                 };
-                merge(&r.dir, &r.out, &progress)
+                merge(&r.dir, &r.out, r.way, &progress)
             })
             .await;
             let cancelled = job.cancel.load(Ordering::SeqCst);
-            let ok = matches!(done, Ok(Ok(()))) && !cancelled && out.is_file();
+            let ok = matches!(done, Ok(Ok(_))) && !cancelled && out.is_file();
             if !ok {
                 let _ = std::fs::remove_file(&out);
             }
             job.set(|s| {
                 if cancelled {
                     s.state = State::Cancelled;
-                } else if ok {
-                    s.state = State::Merged;
-                    s.progress = 1.0;
-                } else {
-                    s.state = State::Failed;
-                    s.error = Some(match done {
-                        Ok(Err(e)) => e,
-                        Ok(Ok(())) => "The merge wrote no DNG.".into(),
-                        Err(e) => format!("The merge crashed: {e}"),
-                    });
+                    return;
+                }
+                match done {
+                    Ok(Ok(made)) if ok => {
+                        s.state = State::Merged;
+                        s.progress = 1.0;
+                        s.made = Some(Picture {
+                            way: made.way,
+                            width: made.width,
+                            height: made.height,
+                            method: made.method,
+                            as_decided: made.as_decided,
+                            times: made.times,
+                        });
+                    }
+                    done => {
+                        s.state = State::Failed;
+                        s.error = Some(match done {
+                            Ok(Err(e)) => e,
+                            Ok(Ok(_)) => "The merge wrote no DNG.".into(),
+                            Err(e) => format!("The merge crashed: {e}"),
+                        });
+                    }
                 }
             });
             let s = job.standing.lock().unwrap().clone();
@@ -278,7 +335,7 @@ fn slot_of(w: &Worker) -> &Semaphore {
     &w.export_slot
 }
 
-/// `POST /v1/panorama/merge { dir, out }`.
+/// `POST /v1/panorama/merge { dir, out, way? }`.
 pub async fn start_handler(
     extract::State(w): extract::State<Arc<Worker>>,
     Json(r): Json<MergeRequest>,
@@ -291,7 +348,7 @@ pub async fn start_handler(
             .into_response();
     };
     let merge: MergeFn =
-        Arc::new(move |dir, out, progress| merge_package(&kit, dir, out, progress));
+        Arc::new(move |dir, out, way, progress| merge_package(&kit, dir, out, way, progress));
     match w.panoramas.start(w.clone(), slot_of, merge, r) {
         Ok(id) => (
             StatusCode::ACCEPTED,
@@ -325,6 +382,43 @@ pub async fn cancel_handler(
     }
 }
 
+#[derive(Deserialize)]
+pub struct WaysRequest {
+    pub dir: PathBuf,
+}
+
+/// What each way would make of the package in `dir` within `limits`, with `free` bytes of memory to give: `{ free,
+/// ways: [offer + fits] }`, `fits` whether what it needs is free (unknown counts as free: the merge itself asks again).
+fn offered(dir: &FsPath, limits: &Limits, free: Option<u64>) -> Result<serde_json::Value, String> {
+    let ways: Vec<serde_json::Value> = ways::offers(dir, limits)?
+        .into_iter()
+        .map(|o| {
+            let mut v = serde_json::to_value(&o).unwrap_or_default();
+            v["fits"] = serde_json::json!(free.is_none_or(|f| o.needs <= f));
+            v
+        })
+        .collect();
+    Ok(serde_json::json!({ "free": free, "ways": ways }))
+}
+
+/// `POST /v1/panorama/ways { dir }`.
+pub async fn ways_handler(Json(r): Json<WaysRequest>) -> Response {
+    if !r.dir.is_absolute() {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "The package's folder is an absolute path.",
+        )
+            .into_response();
+    }
+    let done =
+        tokio::task::spawn_blocking(move || offered(&r.dir, &LIMITS, ways::free_memory())).await;
+    match done {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(why)) => (StatusCode::UNPROCESSABLE_ENTITY, why).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,6 +430,19 @@ mod tests {
         MergeRequest {
             dir: dir.to_path_buf(),
             out: dir.join("out.dng"),
+            way: Way::Phone,
+        }
+    }
+
+    fn made(way: Way) -> Made {
+        Made {
+            way,
+            width: 640,
+            height: 480,
+            method: tonality_merge::stitch::METHOD,
+            as_decided: way == Way::Phone,
+            times: (way == Way::Larger).then_some(1.5),
+            notes: vec![],
         }
     }
 
@@ -361,19 +468,52 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let m = Arc::new(Merges::default());
         let slot = Arc::new(Semaphore::new(1));
-        let writes: MergeFn = Arc::new(|_, out, progress| {
+        let writes: MergeFn = Arc::new(|_, out, way, progress| {
             progress("stitching", 0.5);
-            std::fs::write(out, b"DNG").map_err(|e| e.to_string())
+            std::fs::write(out, b"DNG").map_err(|e| e.to_string())?;
+            Ok(made(way))
         });
         let id = m
-            .start(slot.clone(), own, writes, package(&tmp.path().join("a")))
+            .start(
+                slot.clone(),
+                own,
+                writes.clone(),
+                package(&tmp.path().join("a")),
+            )
             .unwrap();
         let s = until_over(&m, &id).await;
         assert_eq!((s.state, s.progress), (State::Merged, 1.0));
         assert_eq!(s.stage.as_deref(), Some("stitching"));
         assert!(tmp.path().join("a/out.dng").is_file());
+        // The picture is said as it was made: the phone's way where none was asked.
+        let said = serde_json::to_value(&s).unwrap();
+        assert_eq!(
+            said["made"],
+            serde_json::json!({
+                "way": "phone", "width": 640, "height": 480, "method": tonality_merge::stitch::METHOD,
+                "asDecided": true,
+            })
+        );
+        // Another way asked: the merge is told which, and says it back.
+        let r: MergeRequest = serde_json::from_value(serde_json::json!({
+            "dir": tmp.path().join("a"), "out": tmp.path().join("a/larger.dng"), "way": "larger",
+        }))
+        .unwrap();
+        let id = m.start(slot.clone(), own, writes, r).unwrap();
+        let s = until_over(&m, &id).await;
+        let picture = s.made.unwrap();
+        assert_eq!((picture.way, picture.times), (Way::Larger, Some(1.5)));
+        let none: MergeRequest =
+            serde_json::from_value(serde_json::json!({ "dir": "/a", "out": "/a/b.dng" })).unwrap();
+        assert_eq!(none.way, Way::Phone);
+        assert!(
+            serde_json::from_value::<MergeRequest>(
+                serde_json::json!({ "dir": "/a", "out": "/a/b.dng", "way": "best" })
+            )
+            .is_err()
+        );
 
-        let fails: MergeFn = Arc::new(|_, out, _| {
+        let fails: MergeFn = Arc::new(|_, out, _, _| {
             std::fs::write(out, b"half").unwrap();
             Err("No two frames overlap.".into())
         });
@@ -385,7 +525,7 @@ mod tests {
         assert_eq!(s.error.as_deref(), Some("No two frames overlap."));
         assert!(!tmp.path().join("b/out.dng").exists());
 
-        let waits: MergeFn = Arc::new(|_, out, progress| {
+        let waits: MergeFn = Arc::new(|_, out, _, progress| {
             std::fs::write(out, b"half").unwrap();
             while progress("stitching", 0.1) {
                 std::thread::sleep(Duration::from_millis(5));
@@ -400,7 +540,7 @@ mod tests {
             .start(
                 slot.clone(),
                 own,
-                Arc::new(|_, _, _| panic!("never run")),
+                Arc::new(|_, _, _, _| panic!("never run")),
                 package(&tmp.path().join("d")),
             )
             .unwrap();
@@ -414,6 +554,40 @@ mod tests {
         assert_eq!(until_over(&m, &queued).await.state, State::Cancelled);
         assert!(!tmp.path().join("c/out.dng").exists());
         assert!(!m.cancel("nothing"));
+    }
+
+    /// What each way would make of a package (the contract's, two frames the phone has not merged) is said with
+    /// what it needs and whether that is free here: all of them when the machine doesn't say what is free.
+    #[test]
+    fn the_ways_are_offered_with_whether_their_memory_is_free() {
+        let tmp = tempfile::tempdir().unwrap();
+        let record =
+            FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../../contract/phone/panorama.json");
+        std::fs::copy(record, tmp.path().join(tonality_merge::package::FILE)).unwrap();
+        let v = offered(tmp.path(), &LIMITS, Some(2_000_000_000)).unwrap();
+        assert_eq!(v["free"], 2_000_000_000u64);
+        let ways = v["ways"].as_array().unwrap();
+        assert_eq!(
+            ways.iter().map(|w| &w["way"]).collect::<Vec<_>>(),
+            ["phone", "server"]
+        );
+        assert_eq!(
+            (ways[0]["fits"].as_bool(), ways[1]["fits"].as_bool()),
+            (Some(true), Some(false)),
+            "{v}"
+        );
+        assert!(ways[1]["needs"].as_u64().unwrap() > 2_000_000_000);
+        let unknown = offered(tmp.path(), &LIMITS, None).unwrap();
+        assert!(unknown["free"].is_null());
+        assert!(
+            unknown["ways"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|w| w["fits"] == true)
+        );
+        assert!(offered(&tmp.path().join("nothing"), &LIMITS, None).is_err());
+        assert_eq!(way_names(), ["phone", "larger", "server"]);
     }
 
     /// A folder with no record, a DNG out that is there already or not a `.dng`, a relative path: refused.
@@ -431,6 +605,7 @@ mod tests {
         let r = MergeRequest {
             dir: tmp.path().to_path_buf(),
             out: tmp.path().join("x.dng"),
+            way: Way::Phone,
         };
         assert!(refused(&r).unwrap().contains("panorama.json"));
     }

@@ -1929,6 +1929,7 @@ pub fn router(worker: Arc<Worker>) -> Router {
         .route("/v1/lensfun/done", post(lensfun_done))
         .route("/v1/lensfun/{name}", axum::routing::put(lensfun_put))
         .route("/v1/panorama/merge", post(panorama::start_handler))
+        .route("/v1/panorama/ways", post(panorama::ways_handler))
         .route(
             "/v1/panorama/merge/{id}",
             get(panorama::status_handler).delete(panorama::cancel_handler),
@@ -2060,6 +2061,11 @@ async fn capabilities(State(w): State<Arc<Worker>>) -> Response {
         serde_json::json!({ "gpu": w.gpu.is_some(), "adapter": adapter, "models": models });
     // `panoramaMerge`: a panorama's package can be merged here (`panorama::merge_package` built, and a GPU).
     caps["panoramaMerge"] = serde_json::json!(panorama::BUILT && w.gpu.is_some());
+    // `panoramaWays`: the ways it can be merged (`tonality_merge::ways::Way`): the phone's picture, the same larger,
+    // this server's own; `/v1/panorama/ways` says what each would make of one package and whether its memory is free.
+    if panorama::BUILT && w.gpu.is_some() {
+        caps["panoramaWays"] = serde_json::json!(panorama::way_names());
+    }
     // `maskNames`: the masks the models can make, in the editor's order, offered as buttons before any is made
     // (a photo's own set, once made, leaves out what isn't in it).
     #[cfg(feature = "masks")]

@@ -580,14 +580,85 @@ async fn the_servers_answers_are_its_examples() {
     assert!(out.is_empty(), "{}", out.join("\n"));
 }
 
+/// A package merged on arrival by a worker (a stand-in: `panoramas::tests::worker`), then asked for larger: the
+/// package as library mode gives it, with every way where it stands (the first and the larger made, each a photo
+/// with its key; this server's own on offer, with what it needs), and what the capabilities say of panoramas where
+/// the worker merges them.
+#[tokio::test]
+async fn a_panoramas_ways_are_their_example() {
+    use crate::panoramas::tests::{Does, offered, worker};
+    let does = Arc::new(std::sync::Mutex::new(Does::Writes));
+    let offers = Arc::new(std::sync::Mutex::new(offered()));
+    let s = server_with(Some(worker(does, offers).await)).await;
+    let tmp = s.tmp.path().to_path_buf();
+    let pano = "pano-20261220-161616";
+    let at = format!("/api/device/library/panoramas/{pano}");
+    let way = |v: &Value, name: &str| {
+        v["ways"]
+            .as_array()
+            .and_then(|w| w.iter().find(|w| w["way"] == name))
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    s.send_package(pano, "arrival").await;
+    let mut got = Value::Null;
+    for step in ["phone", "larger"] {
+        if step != "phone" {
+            let (status, asked) = s
+                .call(
+                    "POST",
+                    &format!("{at}/merge"),
+                    Some(json!({ "way": step })),
+                    true,
+                )
+                .await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{asked}");
+        }
+        for _ in 0..400 {
+            let (status, v) = s.call("GET", &at, None, true).await;
+            assert_eq!(status, StatusCode::OK, "{v}");
+            got = v;
+            if way(&got, step)["state"] == "merged" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(way(&got, step)["state"], "merged", "{got}");
+    }
+    assert_eq!(got["state"], "merged", "{got}");
+    assert_eq!(way(&got, "server")["state"], "offered", "{got}");
+    let (status, caps) = s.call("GET", "/api/device/capabilities", None, true).await;
+    assert_eq!(status, StatusCode::OK, "{caps}");
+    let mut out = vec![];
+    example("panorama-ways", &got, &tmp, &mut out);
+    example("capabilities-panoramas", &caps["panoramas"], &tmp, &mut out);
+    assert!(out.is_empty(), "{}", out.join("\n"));
+}
+
 impl Server {
     /// The phone's package (`contract/phone/panorama.json`, every file it names made up beside it) sent through the
     /// device's Send footage routes to be merged later: the plan's answer, and the package as library mode gives it.
     async fn send_panorama(&self) -> (Value, Value) {
+        let pano = "pano-20261220-101010";
+        let plan = self.send_package(pano, "later").await;
+        let (status, got) = self
+            .call(
+                "GET",
+                &format!("/api/device/library/panoramas/{pano}"),
+                None,
+                true,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{got}");
+        assert_eq!(got["state"], "ready", "{got}");
+        (plan, got)
+    }
+
+    /// That package sent whole as `pano`, to be merged on `arrival` or `later`: the plan's answer.
+    async fn send_package(&self, pano: &str, merge: &str) -> Value {
         let record = std::fs::read(contract_dir().join("phone/panorama.json")).unwrap();
         let package =
             tonality_merge::package::Package::parse(std::str::from_utf8(&record).unwrap()).unwrap();
-        let pano = "pano-20261220-101010";
         let files: Vec<(String, Vec<u8>)> = package
             .files()
             .into_iter()
@@ -608,7 +679,7 @@ impl Server {
             .call(
                 "POST",
                 "/api/device/push/plan",
-                Some(json!({ "files": listed, "panoramaMerge": "later" })),
+                Some(json!({ "files": listed, "panoramaMerge": merge })),
                 true,
             )
             .await;
@@ -634,17 +705,7 @@ impl Server {
                 .await;
             assert_eq!(status, StatusCode::OK, "{path}: {done}");
         }
-        let (status, got) = self
-            .call(
-                "GET",
-                &format!("/api/device/library/panoramas/{pano}"),
-                None,
-                true,
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{got}");
-        assert_eq!(got["state"], "ready", "{got}");
-        (plan, got)
+        plan
     }
 }
 

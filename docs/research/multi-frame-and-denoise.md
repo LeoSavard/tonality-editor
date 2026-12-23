@@ -314,13 +314,63 @@ The phone's method is the quicker and the lighter from ten frames up. What it co
 0.87 of its frames' scale and the 44-frame one at 0.60, where the solve above keeps the frames' scale. Asked for
 more (`--max-pixels 400000000`, which decides here), the same method writes the 44-frame picture at 25 028 × 15 980
 in 24 s and 8.7 GB, and the 17-frame one at 15 982 × 12 536 in 8 s. A picture drawn as the phone decided is the
-phone's size: drawing those decisions larger is not built. The two also lay a picture out differently (the phone's
+phone's size; the same decisions drawn larger came next ("Three ways", below). The two also lay a picture out differently (the phone's
 stays flat up to a wider view and keeps the parts no frame saw, black: 12 to 26 % of these; the solve above takes a
 cylinder sooner and cuts to the largest whole rectangle) and keep its colour differently (the solve above in the
 camera's own RGB with the camera's matrices, the phone's in Rec. 2020 with the white balance applied). Which is the
 better picture where frames disagree (things at several distances, something that moved) was looked at on previews
 only, where the two fail differently, and is the owner's to judge; sharpness and noise at full size were not
 compared.
+
+**Three ways (2026-12-23).** The owner, that day: "I want the best quality possible, so if the phone is limited to
+what was done tonight, that's fine, if the server can do better, then by all means it should", and "Offer a choice to
+the user after they received their render from the server to either have the same, but higher resolution, or the
+server's better render, at the cost of compute that not everyone can afford". So a package is merged first as the
+phone would have, and two more pictures can then be asked for, each a file of its own (`ways`, `Way`):
+
+- **`phone`**, the first. Drawn as the phone decided where its `merge.json` is there and fits the frames; else by
+  the phone's method deciding here, within this server's limits rather than the phone's 150 million pixels.
+- **`larger`**: what the phone decided, at the frames' own scale (`Decided::larger`, `stitch::drawn_larger`).
+  Nothing is searched or fitted again: every frame stays where the phone found it to look, with its lens, its
+  exposure, its tones and its share of the picture; the picture's focal length, its origin and its size alone are
+  multiplied. The seams are the phone's, on a grid whose cells are as much larger to the nearest pixel, each new cell
+  given the frame of the cell that was at its middle. The file's headroom is measured again, there being other
+  pixels. Tested on the contract's cases: the larger picture averaged back down is within 0.0075 of white of the
+  small one on average, where a picture one pixel off is 0.036 away (`what_was_decided_is_drawn_larger`).
+- **`server`**: the solve of "Panoramas", above (`own`, moved from `tonality-dev` into the library): its own
+  matches, its seams by the nearest frame and blended in bands, cut to the largest rectangle, in the camera's colour.
+
+**The limit is the editor's, not the merge's.** `tonality_raw::linear_dng::decode_with` opens a linear DNG whose
+longer side is over the graphics card's largest texture (16 384 pixels, the engine's `max_texture_dimension_2d`)
+averaged down by a whole factor: a picture 16 385 wide is shown and exported at 8 193. So every way is held to
+16 384 on its longer side here (`Limits::EDITOR`): the 44-frame package at its frames' scale would be 25 633 ×
+16 310 by the phone's method, and is written at 16 384 × 10 425. The merge writes the larger file readily (8.7 GB,
+above); it is the editor that would have to draw in tiles before it is worth writing.
+
+On the NVIDIA card, through the worker's job, the routes and the browser's page as a person uses them (a dev server
+of this branch, the packages sent from the Send footage page; time is the merge's, memory the most held, measured
+on the same merges run by `tonality-dev pano-package --way`):
+
+| Frames | `phone` | `larger` | `server` |
+|---|---|---|---|
+| 10 | 12 828 × 8 260, 5 s, 2.3 GB | none: the phone's is at its frames' scale already | 12 248 × 7 208, 12 s, 6.4 GB |
+| 17 | 13 846 × 10 832, 7 s, 3.4 GB | 15 987 × 12 507 (1.155 times), 8 s, 4.0 GB | 12 200 × 11 072, 19 s, 11.2 GB |
+| 44 | 15 354 × 9 770, 14 s, 5.5 GB | 16 384 × 10 425 (1.067 times), 14 s, 5.8 GB | 16 384 × 10 296 (0.92 of its frames' scale), 48 s, 13.3 GB |
+
+**What a way needs is said before it is asked for** (`ways::offers`, the worker's `/v1/panorama/ways`): the memory
+the phone's method holds at its most is about 0.3 GB + 7.1 bytes a frame pixel + 12 a picture pixel, and the server's
+own solve 1 GB + 6.7 a frame pixel + 42 a pixel of its picture before it is cut (six and three runs, within 0.15 GB
+and 0.6 GB); a sixth is added. The server's own picture is not known until it has solved, so what is offered takes
+it for the larger picture's size and a seventh more (15.0, 14.1 and 8.1 GB said for the three above), and the merge
+asks again of the real one before it blends. A merge that needs more than the machine has free (`MemAvailable`) is
+refused with a sentence before it holds any of it, and nothing is written; a person is told, not stopped, where the
+estimate says it may not fit.
+
+**Where the two differ to the eye.** On the 17-frame package something moved between frames. The phone's method
+cuts its seams around what moved and keeps it whole; the server's own solve, whose seams go by the nearest frame,
+cut through it and left a piece of it apart from the rest. So `server` is another picture, not the phone's made
+better, and is offered in those words. Where nothing moved, which of the two is the better picture is the owner's
+to judge by eye, on the three files a package now gives.
 
 **The merged file** is written as the phone writes its own (`stitch::editor::write`): half floats (rounded to the
 nearest, as the phone's writer does) in linear Rec. 2020 (D65), `ColorMatrix1` Rec. 2020's and the neutral 1, 1, 1,
@@ -340,8 +390,11 @@ theirs differs. (3) On the software renderer (lavapipe), the ingest gave blue 0 
 frame of the 17-frame package (102 of the frame's 38 million codes far from the phone's; on the card, none): the software renderer's ingest of a
 clipped highlight is worth a look by whoever next works on it. (4) `--bursts` (the sensor's own frames merged here
 against the phone's merge of them) is `--own`'s: the phone's method merges a kept burst only where the phone has
-not, as the phone does. (5) Nothing calls this but `tonality-dev`: a job for a pushed package is being built on
-another branch, and wants `stitch::editor::merge_package` and no more.
+not, as the phone does. (5) The larger picture's seams are the phone's on a coarser footing (a cell of the phone's
+grid is 9 pixels; drawn 1.15 times larger it stands for 10): against the same method deciding at full size, which
+cuts its seams again and so is another picture, it was not compared by eye. (6) The server's own solve against the
+phone's method where nothing moved, at full size: sharpness, noise and the seams were not compared ("Where the two
+differ to the eye", above). (7) The phone's side of the choice: it does not send a package yet.
 
 ## HDRIs
 
