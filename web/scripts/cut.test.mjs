@@ -42,6 +42,7 @@ import {
 	soundPiece,
 	syncPair,
 	syncSound,
+	cutAt,
 	follow,
 	unwire,
 	wireOf,
@@ -710,9 +711,25 @@ test('what a storyline clip holds on its wire stays with it', () => {
 	assert.deepEqual([trimmed.audio[0].at_s, trimmed.overlays[0].at_s], [-103, 48]);
 	// Its end trimmed, or a clip after it changed: nothing moves.
 	assert.equal(follow(t, trim(t, 0, { out_s: 5 }, 100)).audio[0].at_s, -102);
-	// Cut in two, both halves hold it where it is.
-	const halves = follow(t, split(t, 1));
-	assert.deepEqual([halves.items.slice(0, 2).map((i) => i.wire), halves.audio[0].at_s], [['s', 's'], -102]);
+	// Cut in two at 1 s, its sound is cut there too: the new sound is the second half's, wired to it, and says so;
+	// cam3, which starts after the cut, goes with the second sound. Nothing moves.
+	const halves = follow(t, cutAt(t, 1));
+	const [a1, a2] = halves.audio;
+	assert.deepEqual([a1.id, a1.in_s, a1.out_s, a1.at_s], ['s', 0, 103, -102]);
+	assert.deepEqual([a2.in_s, a2.out_s, a2.at_s, a2.gain_db, a2.sync.offset_s], [103, 600, 1, 3, 100]);
+	assert.deepEqual(halves.items.slice(0, 2).map((i) => i.wire), ['s', a2.id]);
+	assert.deepEqual([a1.sync.to, a2.sync.to], ['a', halves.items[1].id]);
+	assert.deepEqual([halves.overlays[0].wire, halves.overlays[0].at_s], [a2.id, 49]);
+	// Each half holds its own sound from then on: a clip put in between moves the second half's, not the first's.
+	const apart = follow(halves, { ...halves, items: [halves.items[0], { id: 'n', key: 'cam4', in_s: 0, out_s: 2 }, ...halves.items.slice(1)] });
+	assert.deepEqual([apart.audio[0].at_s, apart.audio[1].at_s, apart.overlays[0].at_s], [-102, 3, 51]);
+	// A sound that doesn't reach the cut stays whole with the first half; the second has no wire.
+	const short = { ...t, audio: [{ ...t.audio[0], out_s: 102.5 }] };
+	const kept = cutAt(short, 1);
+	assert.deepEqual([kept.audio.length, kept.items[0].wire, kept.items[1].wire], [1, 's', undefined]);
+	// A clip with no wire is cut as it always was.
+	const plain = cutAt(shoot(), 1);
+	assert.deepEqual([plain.items.length, plain.audio, plain.items[1].wire], [3, shoot().audio, undefined]);
 	// Taken onto a lane, the clip takes its wire along; put back in the storyline, the wire comes to where it is.
 	const lane = itemToLane(t, 0, 20, 0).timeline;
 	assert.deepEqual([lane.overlays.at(-1).at_s, lane.overlays.at(-1).wire, lane.audio[0].at_s, lane.overlays.find((x) => x.id === 'o').at_s], [20, 's', -82, 69]);

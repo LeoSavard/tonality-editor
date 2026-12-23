@@ -713,7 +713,13 @@ through a series of checks to match them"; the method and what is left of the pl
     version). The first wired storyline clip decides;
   - a wired clip taken from the storyline onto a lane keeps its wire and takes the rest along to where it lands;
     put back into the storyline, the rest comes to where it is;
-  - cut in two, both halves are wired; the sound removed, the wires go with it; the **wire-off** tool (shown while
+  - **cut in two, the clip's sound is cut with it**, at the same moment of the timeline, and the second half is
+    wired to the new sound (the owner, 2026-12-23: "If a clip gets split, the sound also gets split and the new
+    sound and clip are wired together"; `cutAt`, the phone's `Project.split`). The new sound says it was lined up
+    with the second half (`sync.to`); the lane videos on the wire that start at the cut or after it go with it. A
+    sound that doesn't cross the cut by a frame each side stays whole with the half on its side, the other unwired;
+  - a trim of the clip never trims its sound (the owner, the same day): the sound stays whole, and in step;
+  - the sound removed, the wires go with it; the **wire-off** tool (shown while
     what is chosen is on a wire) takes a clip's wire off, or all of a sound's;
   - a clip's speed changed after a sync is not followed by the sound: sync again.
   The tracks draw each wire as a line from the clip to its sound (`tracks/layout.ts`'s `wires`, `video.wire`).
@@ -1124,7 +1130,10 @@ A file of sound alone in a videos folder is one of its clips, beside the films: 
   grade, a render or a steadying (`422`, "it is a sound, with no picture"), and no place in a storyline or on a
   lane: an export of a timeline that has one there is refused with the same sentence.
 - **Imported from the browser** (`POST /api/video/imports`) as a film is, and filed with the day's imports; kept in
-  the videos folder even where footage goes to Immich, which keeps films and pictures.
+  the videos folder even where footage goes to Immich, which keeps films and pictures. **Sent by the phone** (a
+  sound it brought in, by the footage uploads, take `imported`) the same: filed in the videos folder, never handed
+  to Immich (`Upload::for_immich`; the owner, 2026-12-23), and read as a clip as it arrives. That path with Immich
+  on has no test.
 - **On the pages.** The library shows it with a sound's mark and no link to a clip page (there is nothing to grade).
   A timeline's **Import from your server**, or a file dropped on the page, lays it whole as a sound at the playhead,
   under the storyline, chosen (`cut/model.ts`'s `addSound`): ready for the Sync tool, or to stay as music or a

@@ -730,7 +730,8 @@ pub fn takes_in(dir: &Path) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// The films in `dir` itself, not its folders, as a walk keeps them: a take's films, leaving out its packed mosaic.
+/// The clips in `dir` itself, not its folders, as a walk keeps them: a take's films, leaving out its packed mosaic,
+/// and a folder's sounds (`is_clip`).
 pub fn films_in(dir: &Path) -> Result<Vec<PathBuf>> {
     let mosaic = mosaic_movie(dir);
     let mut out: Vec<PathBuf> = std::fs::read_dir(dir)?
@@ -738,7 +739,7 @@ pub fn films_in(dir: &Path) -> Result<Vec<PathBuf>> {
         .filter(is_file)
         .filter(|e| {
             let name = e.file_name().to_string_lossy().to_string();
-            !name.starts_with('.') && mosaic.as_deref() != Some(name.as_str()) && is_film(&name)
+            !name.starts_with('.') && mosaic.as_deref() != Some(name.as_str()) && is_clip(&name)
         })
         .map(|e| e.path())
         .collect();
@@ -854,6 +855,13 @@ mod tests {
         let rels: Vec<_> = out.iter().map(|(_, r, _)| r.as_str()).collect();
         assert_eq!(rels, ["A001.mov", "ZOOM0001.WAV", "room.flac"]);
         assert!(is_sound("ZOOM0001.WAV") && !is_film("ZOOM0001.WAV") && is_clip("a.m4a"));
+        // Read with the folder's films when it is opened, or when one arrives from a phone.
+        let names: Vec<_> = films_in(dir.path())
+            .unwrap()
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names, ["A001.mov", "ZOOM0001.WAV", "room.flac"]);
         assert!(!is_sound("A001.mov") && !is_clip("notes.txt"));
     }
 

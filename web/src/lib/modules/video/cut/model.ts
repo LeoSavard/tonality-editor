@@ -9,7 +9,7 @@
  * `removeAt`) are `storyline.ts`'s. Tested by `npm test` (scripts/cut.test.mjs, the phone's CutTests).
  */
 import { pieceLevel, withLevel, type Level } from './gain.ts';
-import { add, frame, length, newId, overlayLength, removeAt, shown, speedOf, starts, storyline, withIds, type Item, type Overlay, type SeparatedSound, type Synced, type Timeline, type Title, type Transform } from '../storyline.ts';
+import { add, frame, length, locate, newId, overlayLength, removeAt, shown, split, speedOf, starts, storyline, withIds, type Item, type Overlay, type SeparatedSound, type Synced, type Timeline, type Title, type Transform } from '../storyline.ts';
 
 /** What is chosen on the timeline: a storyline item, a sound apart or an overlay, by its index in its list (the phone's
  *  `VideoModel.Selection`). */
@@ -206,6 +206,41 @@ export function follow(before: Timeline, after: Timeline): Timeline {
 		}
 	}
 	return next;
+}
+
+/** The storyline clip at `time` cut in two (`storyline.ts`'s `split`), and the sound it is wired to cut with it, at
+ *  the same moment of the timeline: the second half is wired to the new sound, which says it was lined up with it
+ *  (the owner, 2026-12-23: "If a clip gets split, the sound also gets split and the new sound and clip are wired
+ *  together"). The lane videos on the wire that start at the cut or after it go with the second sound. A sound that
+ *  doesn't cross the cut by a frame each side stays whole, with the half on its side, the other half unwired. Null
+ *  where the clip can't be cut there. */
+export function cutAt(t: Timeline, time: number): Timeline | null {
+	const at = locate(t, time);
+	const next = split(t, time);
+	if (!at || !next) return null;
+	const i = at.index;
+	const wire = next.items[i].wire;
+	const j = wire ? soundsOf(next).findIndex((s) => s.id === wire) : -1;
+	if (j < 0) return next;
+	const [s, f, cut] = [soundsOf(next)[j], frame(next), starts(next)[i + 1]];
+	const items = [...next.items];
+	if (cut - s.at_s < f || soundEnd(s) - cut < f) {
+		// Whole, with the half on its side.
+		const k = s.at_s >= cut - f ? i : i + 1;
+		items[k] = without(items[k], 'wire');
+		return { ...next, items };
+	}
+	const mid = s.in_s + (cut - s.at_s) * speedOf(s);
+	let first: SeparatedSound = without({ ...s, out_s: mid }, 'fade_out');
+	let rest: SeparatedSound = without({ ...s, id: newId(), in_s: mid, at_s: cut }, 'fade_in');
+	if (s.sync) rest.sync = { ...s.sync, to: items[i + 1].id };
+	first = setNumber(first, 'fade_in', keepFades(s.fade_in ?? 0, 0, soundLength(first))[0], 0);
+	rest = setNumber(rest, 'fade_out', keepFades(0, s.fade_out ?? 0, soundLength(rest))[1], 0);
+	const audio = [...soundsOf(next)];
+	audio.splice(j, 1, first, rest);
+	items[i + 1] = { ...items[i + 1], wire: rest.id };
+	const overlays = overlaysOf(next).map((o) => (o.wire === wire && startOf(o) >= cut - 1e-9 ? { ...o, wire: rest.id } : o));
+	return { ...next, items, audio, ...(next.overlays ? { overlays } : {}) };
 }
 
 /** The wire of what `s` names taken off: a piece's own, or, for a sound, that of every piece wired to it. */

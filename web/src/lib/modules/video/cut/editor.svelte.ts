@@ -719,7 +719,7 @@ export class Editor {
 	/** The clip under the playhead cut in two there. */
 	split() {
 		if (!this.timeline) return;
-		const next = tl.split(this.timeline, this.at);
+		const next = cut.cutAt(this.timeline, this.at);
 		if (!next) {
 			this.error = 'Put the playhead inside a clip, a frame or more from its ends, to cut it there.';
 			return;

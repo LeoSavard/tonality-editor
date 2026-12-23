@@ -188,10 +188,12 @@ impl Upload {
     }
 
     /// Whether it goes to Immich where footage does: a video brought in, or a film developed from a take (the
-    /// phone's `developed.mov`), never a take's mosaic or its sidecars.
+    /// phone's `developed.mov`), never a take's mosaic or its sidecars, and never a sound brought in (a recorder's
+    /// file: Immich keeps films and pictures; it is filed in the videos folder, as a browser's import of one is; the
+    /// owner, 2026-12-23).
     #[cfg(all(feature = "immich", feature = "video"))]
     fn for_immich(&self) -> bool {
-        self.imported()
+        (self.imported() && !tonality_video::library::is_sound(&self.name))
             || (self.name.starts_with("developed") && tonality_video::library::is_film(&self.name))
     }
 
