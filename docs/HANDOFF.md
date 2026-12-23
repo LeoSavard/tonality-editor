@@ -321,6 +321,37 @@ phone's panorama".
 - **For the phone:** PEER.md, S-36 and S-37.
 
 ## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`, merged and deployed
+## The pipeline as a contract with the phone (2026-12-22), branch `helper/pipeline-contract`
+
+The owner's rule for the two pipelines (2026-12-22): "Each new feature or process version change is systematically
+done for both platforms in parallel", and they "have to agree systematically on each step in order to keep results
+consistent", a user getting "the exact same result on both platforms". The server's half of what holds it by test
+(PEER.md, "The rule", item 5; contract/README.md).
+
+- **Built:** `contract/server/pipeline.json`, written from the code's constants by the worker's test
+  `contract::the_pipeline_is_its_example` (`crates/worker/src/contract.rs`, test-only; the worker sees every
+  constant: `tonality-color`, `tonality-engine` and its own generations) and compared on every run, the api's
+  compare-or-write convention (`TONALITY_CONTRACT_WRITE=1` writes it again; a difference fails, naming each key).
+  Grouped, keys the constants' names in camelCase, sorted: `process` (the version and the versions each change of
+  rendering took), `ingest` (the three generations), `develop` (the maps' layers and long edge; every pixel-shaping
+  `pub const` of `params.rs` and `params/pack.rs` under `localContrast`, `tone`, `light`, `grading`, `negative`,
+  `defringe`, `mixer`, `film`, `masks`; the engine's `haze` and `sky`) and `parity`. The parity bounds moved from
+  `tonality-dev` to `tonality_color::parity` (`MEAN_LIMIT`, `P99_LIMIT`; devtools re-exports them) so the worker can
+  read them. A second test, `contract::the_phones_pipeline_is_the_servers`, holds every key of the phone's
+  `contract/phone/pipeline.json` to the server's value once `dev/peer --contract` has copied one, and passes, saying
+  so, until then. Single-precision constants are written as their shortest decimal (`0.06`, not the double it widens
+  to).
+- **Checked:** `cargo fmt --all --check`; Clippy with warnings denied on the three crates, core and with every module
+  of theirs on; the two contract tests, first writing the file, then holding it, then with a tampered copy and a
+  made-up phone file (both fail naming the keys); the colour crate's and `tonality-dev`'s tests; `npm test`.
+- **The phone:** PEER.md S-42 (the file's shape, and the ask: its `ContractTests` reading the server's copy in place
+  of the hard-coded 14, and its own `contract/phone/pipeline.json`).
+- **Not done:** constants outside `params.rs` that also shape pixels are not in the file yet (`jmh.rs`'s vibrance
+  and gamut mapping, `depth.rs`'s blur and haze reach, `spline::LUT_SIZE`, `tone.rs`'s headroom); the shaders'
+  own `const`s (`GUIDED_LUMA`, `GUIDED_LOG_FLOOR`) have no Rust twin to write from. Add them as the phone comes to
+  implement each.
+
+## Clarity calibrated to the common range (2026-12-21), branch `helper/clarity`
 
 The owner's decision on Clarity's strength (it was waiting on them, "Waiting on the owner" below): "The aim of the
 project is to offer choices for all different users, I think that it's fine to let people go beyond what I would

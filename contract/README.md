@@ -7,6 +7,9 @@ What the server and the phone send each other, as files both sides' tests read (
 - `phone/`: the phone's examples, copied from tonalite-ios by `dev/peer --contract`, with the commit they came from
   in `SOURCE`. The server's tests read them. Never edited here.
   - `timeline-everything.json`: a timeline with every field the phone writes, in the server's terms.
+  - `pipeline.json`, once the phone writes one: its own constants in `server/pipeline.json`'s shape, for what it
+    implements. The worker's test `contract::the_phones_pipeline_is_the_servers` holds every key of it to the
+    server's value, and passes, saying so, while the file is absent.
   - `panorama.json`, `panorama-motion.csv`: a panorama's record with every field the phone writes (version 2) and
     the motion file that goes with it (docs/research/multi-frame-and-denoise.md, "A phone's panorama"). Read by
     `tonality-merge`'s tests (`package.rs`), which need no feature and no fixture.
@@ -39,6 +42,14 @@ What the server and the phone send each other, as files both sides' tests read (
     compressor can change them.
   - `credits.json`: `GET /api/device/credits` (the same as `GET /api/credits`), the credits (docs/PEER.md, S-29), cut to
     a few entries of each list so a dependency's update doesn't change it. Written by `the_credits_are_their_example`.
+  - `pipeline.json`: not a route's answer but the pipeline itself (docs/PEER.md, "The rule", 5): the process version
+    and the versions each change of rendering took (`process`), the worker's generations (`ingest`), every constant
+    that shapes a pixel in the develop (`develop`: the maps' layers and long edge, then `localContrast`, `tone`,
+    `light`, `grading`, `negative`, `defringe`, `mixer`, `film`, `masks`, `haze`, `sky`, each key a constant's own
+    name in camelCase) and the parity bounds (`parity`). Written from the constants by the worker's test
+    `contract::the_pipeline_is_its_example` (`cargo test -p tonality-worker contract::`; `TONALITY_CONTRACT_WRITE=1`
+    writes it), keys sorted, floats as the code holds them, so a change diffs line by line. The phone's tests hold
+    its own constants to it; a process version bump or a new constant lands with the file, or the test fails.
   - Other files here are other tests' (each test writes only its own, and never removes one).
 - The same test reads `phone/timeline-everything.json`. The server reads it with its timeline and overlay readers.
   A save and a read by the phone's routes keep every field: a grade compares as the edit it reads as, since the
