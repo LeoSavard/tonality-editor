@@ -113,6 +113,7 @@ ranged, painted and edged by the brush passes before develop samples them.
 | What's stored in the sidecar | `crates/xmp` — it serializes `EditParams` generically, field names in PascalCase |
 | Edit history and versions | `crates/xmp/src/history.rs`, `web/src/lib/ui/HistoryPanel.svelte` |
 | Export and versions | `crates/api/src/export.rs`, `crates/worker/src/export.rs` |
+| The event stream (module `video-editor`): a timeline's or a photo edit's new head told to the other devices as it happens | `crates/api/src/events.rs` (`timeline`, `edit`; pushed from `video/timelines.rs` and `write_sidecar` in `lib.rs`), `web/src/lib/events.ts` (one `EventSource` for the page), `web/src/lib/state/edit-events.ts` (what the photo editor does with one); [`DEVICES.md`](DEVICES.md), "The event stream" |
 | The editor's tools: names, groups, order, module, glossary terms | `web/src/lib/editor/catalog.ts` (plain data: the app, the smoke scripts and the tests read it) |
 | A tool's controls | `web/src/lib/tools/<id>/Panel.svelte`, which wires `web/src/lib/ui/sections/*` (and a module's components) to the editor; `web/src/lib/tools/registry.ts` loads them and filters by what the server offers |
 | The editor's behaviour: develop, view, geometry, brush, pickers, gestures, keys | `web/src/lib/editor/editor.svelte.ts` (`createEditor`), with its pure parts beside it, each tested in `web/scripts/editor.test.mjs`: `viewport.ts`, `keys.ts`, `save-status.ts`, `retouch.ts`, `photo-info.ts` |

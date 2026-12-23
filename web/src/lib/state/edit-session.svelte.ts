@@ -4,7 +4,9 @@
 // (DESIGN.md §4, "Edit history"), the per-device draft, in-session undo, and the version tools. Nothing here
 // draws: the page passes hooks for what follows a change on screen.
 import { api, HttpError } from '$lib/api';
+import { listen } from '$lib/events';
 import { clearDraft, loadDraft, saveDraft, type Draft } from '$lib/state/drafts';
+import { reaction, type EditChanged } from '$lib/state/edit-events';
 import { mayKeepAlive, retryDelay } from '$lib/editor/save-status';
 import { PICKS } from '$lib/state/edit-view';
 import { UndoStack } from '$lib/state/undo';
@@ -66,6 +68,11 @@ export class EditSession {
 	merged = $state(false);
 	/** The sidecar was last saved for a different file (its `sourceSha1`); cleared by the next save. */
 	savedFor = $state<string | null>(null);
+	/**
+	 * Another device saved this photo while this one has changes unsaved (the event stream said so): nothing is read,
+	 * the next save's merge puts the two together; cleared by that save. For the page to show, when it comes to it.
+	 */
+	behind = $state(false);
 	canUndo = $state(false);
 	canRedo = $state(false);
 	versions = $state<HistoryState | null>(null);
@@ -95,6 +102,8 @@ export class EditSession {
 	private lensDefaulted = false;
 	/** The same for the exposure the camera intended (`info.exposureIntent`, Fujifilm's DR modes). */
 	private exposureDefaulted = false;
+	/** Stops hearing the event stream (`listen`); set while listening. */
+	private stopHearing: (() => void) | undefined;
 
 	constructor(
 		private readonly key: string,
@@ -261,6 +270,7 @@ export class EditSession {
 				await saveDraft(this.key, { edit: $state.snapshot(this.edit), baseEtag: this.etag, savedAt: Date.now() });
 			}
 			if (this.versions) this.loadVersions();
+			this.behind = false;
 			this.saveFailed = null;
 			this.failures = 0;
 			this.stopRetry();
@@ -299,6 +309,62 @@ export class EditSession {
 		this.offline = !online;
 		if (!online) return this.stopRetry();
 		if (this.dirty && this.saveFailed) this.commit();
+	}
+
+	/**
+	 * Hear the server say this photo was saved elsewhere (`$lib/events`, the `edit` events of
+	 * `tonality_api::events`): with nothing unsaved here, the edit is read again and shown, the view kept; with
+	 * changes unsaved, nothing now (`behind`), the next save's merge handles it. Nothing before `begin` (the head
+	 * isn't known), nothing twice; stopped by `end`, and called again where the page mounts again.
+	 */
+	listen() {
+		if (this.stopHearing || !this.head) return;
+		this.stopHearing = listen<EditChanged>('edit', (e) => this.heard(e));
+	}
+
+	/** The page is leaving this photo, or its canvas: stop hearing. */
+	end() {
+		this.stopHearing?.();
+		this.stopHearing = undefined;
+	}
+
+	private heard(e: EditChanged | null) {
+		// A version opened or deleted after here raises an event of this editor's own, at a head its answer brings.
+		const busy = this.saving || this.versionsBusy;
+		const what = reaction(e, { key: this.key, head: this.head, dirty: this.dirty, saving: busy });
+		if (what === 'behind') this.behind = true;
+		if (what === 'reload') void this.refresh();
+	}
+
+	/**
+	 * Read the edit as the server now holds it, and show it: the version another device saved. Only where nothing
+	 * here is unsaved, asked again once the answer is in, as a save may have begun meanwhile. The view stays; the
+	 * in-session undo starts over from what is shown, as after a version opened.
+	 */
+	private async refresh() {
+		if (this.dirty || this.saving || this.versionsBusy) return;
+		let state: EditState;
+		try {
+			state = await (await api(`/api/assets/${this.key}/edit`)).json();
+		} catch {
+			// The next event, or the next save, says more.
+			return;
+		}
+		if (this.dirty || this.saving || this.versionsBusy || state.head === this.head) return;
+		this.edit = state.edit;
+		this.etag = state.etag;
+		this.head = state.head;
+		this.readOnly = state.readOnly;
+		this.savedFor = state.savedFor ?? null;
+		this.copy = state.copy ?? this.copy;
+		this.copies = state.copies ?? this.copies;
+		this.lensDefaulted = false;
+		this.exposureDefaulted = false;
+		this.undoStack.reset($state.snapshot(this.edit));
+		this.syncUndo();
+		this.hooks.redraw();
+		this.hooks.settled();
+		if (this.versions) this.loadVersions();
 	}
 
 	/** Back to the edit as saved: this device's unsaved changes go, its draft with them. */

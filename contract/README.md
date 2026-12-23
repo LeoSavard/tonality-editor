@@ -19,7 +19,12 @@ What the server and the phone send each other, as files both sides' tests read (
   - `timeline-everything.json`: `GET /api/device/library/video/timelines/{id}` for a timeline with every field the
     server writes; `timeline-save.json` the save's answer, `timelines.json` the list, `timeline-history.json` its
     versions, `timeline-exports.json` its exports.
-  - `capabilities.json`: `GET /api/device/capabilities`.
+  - `capabilities.json`: `GET /api/device/capabilities`. Its `events.kinds` lists what the event stream sends
+    (`timeline`, `edit`).
+  - `event-edit.json`: one `edit` event's `data:` as `GET /api/device/library/events` sends it (docs/DEVICES.md,
+    "The event stream") after a photo's save: the full key the route names (`<key>` or `<key>~<copy id>`), the
+    history head and the edit's etag the save left, and when (`at`, `"<varies>"`). The `etag` is the edit's own
+    hash, so it is fixed for the example's edit.
   - `library-folders.json`, `library-folder-list.json`: the library's folders and one folder's list.
   - `push-plan.json`: `POST /api/push/plan` for a camera's card.
   - `import.json`: `POST /api/video/imports`, a picture.

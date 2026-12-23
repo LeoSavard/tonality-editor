@@ -164,6 +164,39 @@ impl Server {
         )
     }
 
+    /// The phone's event stream, open: what it hears is read frame by frame.
+    async fn stream(&self) -> crate::events::testing::Frames {
+        let req = Request::builder()
+            .method("GET")
+            .uri("/api/device/library/events")
+            .header("x-forwarded-proto", "https")
+            .header("x-forwarded-for", "203.0.113.7")
+            .header(header::AUTHORIZATION, format!("Bearer {}", self.token))
+            .body(Body::empty())
+            .unwrap();
+        crate::events::testing::Frames::of(self.routes.clone().oneshot(req).await.unwrap())
+    }
+
+    /// A photo in the photo folder, opened: its key, as the routes name it.
+    async fn photo(&self, name: &str) -> String {
+        let path = self.tmp.path().join("photos/2026").join(name);
+        std::fs::write(&path, b"raw").unwrap();
+        let key = "0123456789abcdef0123456789abcdef01234567".to_string();
+        self.app
+            .store
+            .put(
+                "assets",
+                &key,
+                &crate::AssetRecord {
+                    path,
+                    file_name: name.into(),
+                },
+            )
+            .await
+            .unwrap();
+        key
+    }
+
     /// A timeline made by the phone and saved as `t` (its own id given it): the answer to the save, and the
     /// timeline's id.
     async fn save_timeline(&self, t: &Value) -> (Value, String) {
@@ -517,8 +550,8 @@ fn server_timeline() -> Value {
 }
 
 /// The answers the phone reads, as `contract/server/` keeps them: a timeline with every field the server writes,
-/// its history and exports, the device's capabilities, the library's folders and a folder's list, a computer's
-/// folder planned, and a picture imported.
+/// its history and exports, the device's capabilities, a photo's save as the event stream tells it, the library's
+/// folders and a folder's list, a computer's folder planned, and a picture imported.
 #[tokio::test]
 async fn the_servers_answers_are_its_examples() {
     let s = server().await;
@@ -539,6 +572,28 @@ async fn the_servers_answers_are_its_examples() {
     example("timeline-exports", &exports, &tmp, &mut out);
     let (_, caps) = s.call("GET", "/api/device/capabilities", None, true).await;
     example("capabilities", &caps, &tmp, &mut out);
+    // A photo saved, as the stream tells the phone of it (docs/DEVICES.md, "The event stream"): the `edit` event.
+    let key = s.photo("DSC_0001.NEF").await;
+    let mut heard = s.stream().await;
+    let ready = heard.next(std::time::Duration::from_secs(5)).await.unwrap();
+    assert_eq!(ready.event, "ready");
+    let mut edit = serde_json::to_value(tonality_color::EditParams::default()).unwrap();
+    edit["exposure"]["ev"] = json!(0.5);
+    let (status, saved) = s
+        .call(
+            "PUT",
+            &format!("/api/device/library/assets/{key}/edit"),
+            Some(json!({ "edit": edit, "base": "original" })),
+            true,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let event = heard.next(std::time::Duration::from_secs(5)).await.unwrap();
+    assert_eq!(event.event, "edit");
+    assert_eq!(event.data["head"], saved["head"]);
+    let mut data = event.data.clone();
+    data["at"] = json!("<varies>");
+    example("event-edit", &data, &tmp, &mut out);
     let (_, folders) = s
         .call("GET", "/api/device/library/folders", None, true)
         .await;
