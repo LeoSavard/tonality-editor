@@ -38,6 +38,9 @@ button runs the two files through a series of checks to match them". The server 
 - A recorder's WAV has no way into the library yet (AUDIO-SYNC.md §9, "Not built", 1): the next step, and the one
   that makes Sync serve an external recorder.
 - By ear: a long take's drift played out through the sound's `speed` (`atempo` at about 1.0001), against a resample.
+- A sound is never cut by Sync (the owner, the same day). A second **storyline** clip matched to a sound already
+  lined up with another gets a second whole sound, heard with the first where both run: to say whether it should
+  do otherwise (VIDEO.md, "Sync audio", "The rule").
 - By eye: the page in a browser. `npm run check` and the model's tests pass; no smoke script drives the tool yet.
 
 **Found in the review and fixed here:** what is chosen was let go by every save (`Editor.adopt` now finds it again by

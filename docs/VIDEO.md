@@ -686,14 +686,19 @@ through a series of checks to match them"; the method and what is left of the pl
 - **The format.** A sound laid by Sync keeps what was found, among its own fields: `sync: { to, offset_s, rate?, method,
   verdict }` (`to` the id of the piece it was laid under; `rate` left out at 1).
   The server keeps it as any field it doesn't read; the phone reads and writes it (`Sound.synced`).
-- **The rule** (`cut/model.ts`'s `syncSound`, the phone's `Project.syncSound`, with the same tests): the sound is cut
-  to what the piece shows, `offset_s + rate × in_s` to `offset_s + rate × out_s` of its own clip (less where the
-  recording begins later or ends sooner), starts where that is seen, and plays at the piece's speed. A drift that
-  would move it more than `DRIFT_PLAYED` (20 ms) over the piece is played out, the sound's `speed` multiplied by
-  `rate`; a smaller one is split about the piece's middle. The piece's own sound is muted (its `muted`), kept under
-  it. A sound already synced to another piece that is still on the timeline stays as it is, and a new sound is laid
-  for this piece: the one recording, chosen once, serves every clip. Refused where the recording has nothing of what
-  the piece shows.
+- **The rule** (`cut/model.ts`'s `syncSound`, the phone's `Project.syncSound`, with the same tests). **The sound is
+  never cut** (the owner, 2026-12-23: "Don't cut the audio after it's been matched, that reduces the number of clicks
+  for matching multiple clips to a sound"): it keeps its `in_s` and `out_s` and is moved, so that the moment of its
+  own clip at `offset_s + rate × in_s` (the piece's first) is heard where the piece starts, at the piece's speed; only
+  where it would begin before the timeline does is its head left out. A drift that would move it more than
+  `DRIFT_PLAYED` (20 ms) over the piece is played out, the sound's `speed` multiplied by `rate`; a smaller one is
+  split about the piece's middle. The piece's own sound is muted (its `muted`), kept under it. **A sound already
+  lined up with another piece that is still on the timeline stays where it is**, being the one the others are
+  matched to: a video on a lane is moved to it, to where the sound holds its first moment (its lane, or the nearest
+  free one). A storyline clip can't be moved by time, and a lane's video whose first moment the sound's cut doesn't
+  hold has nowhere to go: for those a second sound is laid, whole too, lined up with the piece, and the two are heard
+  together wherever both run until one is trimmed (the owner is to say whether that case should do otherwise).
+  Refused where the recording has nothing of what the piece shows.
 - **The page.** A clip and a sound chosen (⇧-click, or the box), then the Sync tool; or one of them chosen, the tool
   pressed, and the other tapped (how a touch screen chooses two). Several clips and one sound: each is matched in
   turn. The sheet that follows lists each clip with its verdict and every check's sentence; an unsure match is laid

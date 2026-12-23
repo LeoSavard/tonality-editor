@@ -40,5 +40,5 @@ lays it all the same, to be judged by ear. Sure and likely matches are laid alre
 			</li>
 		{/each}
 	</ul>
-	<p class="mt-3 text-xs text-fg-2">A synced sound is cut to its clip and laid under it; the clip’s own sound stays, muted. Undo takes it back.</p>
+	<p class="mt-3 text-xs text-fg-2">A synced sound is moved, whole, to line up with its clip; the clip’s own sound stays, muted. A sound already lined up with one clip stays for the next: a clip on a lane moves to it. Undo takes it back.</p>
 </Sheet>

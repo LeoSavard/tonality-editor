@@ -458,14 +458,22 @@ export function syncPair(t: Timeline, chosen: Sel[]): { videos: Sel[]; sound: Se
 	return sounds.length === 1 && videos.length >= 1 && sounds.length + videos.length === chosen.length ? { videos, sound: sounds[0] } : null;
 }
 
-/** Sound `sound` laid under the piece `video` where the two were recorded together: `found.offset_s` is where in the
- *  sound's clip the piece's clip begins, `found.rate` the sound's clock against it (the server's
- *  `tonality_video::sync::Report`). The sound is cut to what the piece shows (to what the recording has of it, where
- *  it begins later or ends sooner; `soundSeconds` its clip's length), starts where that is seen, plays at the piece's
- *  speed (and at the drift's, where that matters: `DRIFT_PLAYED`), keeps its level, and says what it was synced to
- *  (`sync`). The piece's own sound is muted, kept under it. A sound already synced to another piece that is still
- *  there stays as it is, and a new one is laid for this piece: one recording chosen once serves every clip of a
- *  shoot. Null where the recording has nothing of what the piece shows, or `video` isn't a clip. The sound's index. */
+/** Sound `sound` lined up with the piece `video` where the two were recorded together: `found.offset_s` is where in
+ *  the sound's clip the piece's clip begins, `found.rate` the sound's clock against it (the server's
+ *  `tonality_video::sync::Report`). **The sound is never cut** (the owner, 2026-12-23: one sound stays whole for
+ *  every clip matched to it): it keeps its in and out, and is moved so that what the piece shows is heard under it,
+ *  at the piece's speed (and at the drift's, where that matters: `DRIFT_PLAYED`); only where it would begin before
+ *  the timeline does is its head left out. It says what it was lined up with (`sync`), and the piece's own sound is
+ *  muted, kept under it.
+ *
+ *  A sound already lined up with another piece that is still there is the one the others are matched to, and stays
+ *  where it is: a video on a lane is moved to it instead, to where the sound holds its first moment (on its lane,
+ *  or the nearest free one). A storyline clip can't be moved by time, and a lane's video whose first moment the
+ *  sound doesn't hold has nowhere to go: for those a second sound is laid, whole too, lined up with the piece, and
+ *  the two are heard together wherever both run, until one is trimmed.
+ *
+ *  Null where the recording has nothing of what the piece shows (`soundSeconds` its clip's length), or `video`
+ *  isn't a clip. The index of the sound the piece now goes with. */
 export function syncSound(t: Timeline, video: Sel, sound: Sel, found: Omit<Synced, 'to'>, soundSeconds = Infinity): Placed | null {
 	const was = soundsOf(t)[sound.index];
 	const piece = video.kind === 'item' ? t.items[video.index] : video.kind === 'overlay' ? overlaysOf(t)[video.index] : undefined;
@@ -473,38 +481,42 @@ export function syncSound(t: Timeline, video: Sel, sound: Sel, found: Omit<Synce
 	if (!was || !piece || !where || piece.kind === 'picture' || piece.kind === 'title') return null;
 	const [pin, pout, speed] = [piece.in_s ?? 0, piece.out_s, speedOf(piece)];
 	const drift = (found.rate ?? 1) - 1;
-	// The drift played out, or the sound laid right at the piece's middle.
+	// The drift played out, or the sound right at the piece's middle.
 	const played = Math.abs(drift) * (pout - pin) > DRIFT_PLAYED;
 	const rate = played ? 1 + drift : 1;
 	const offset = played ? found.offset_s : found.offset_s + (drift * (pin + pout)) / 2;
+	// The piece's first and last moments, in the sound's clip.
 	const [from, to] = [offset + rate * pin, offset + rate * pout];
-	const [lo, hi] = [Math.max(from, 0), Math.min(to, soundSeconds)];
-	if (hi - lo < frame(t) * speed) return null;
-	let s: SeparatedSound = { ...was, id: was.id ?? newId(), in_s: lo, out_s: hi, at_s: where.start + (lo - from) / (rate * speed) };
+	if (Math.min(to, soundSeconds) - Math.max(from, 0) < frame(t) * speed) return null;
+	// The piece's own sound stays under it, muted (one step of undo with the rest).
+	const quiet = <T extends Item | Overlay>(p: T): T => (p.sound_apart ? p : withLevel(p, { ...pieceLevel(p), muted: true }));
+	const muted = (u: Timeline): Timeline => {
+		if (video.kind === 'item') return { ...u, items: u.items.map((it, i) => (i === video.index ? quiet(it) : it)) };
+		return { ...u, overlays: overlaysOf(u).map((o, k) => (k === video.index ? quiet(o) : o)) };
+	};
+	const taken = !!was.sync?.to && was.sync.to !== piece.id && [...t.items, ...overlaysOf(t)].some((p) => p.id === was.sync!.to);
+	if (taken && video.kind === 'overlay' && from >= was.in_s - 1e-9 && from < was.out_s) {
+		// The sound is where the others were matched to it: this video goes to where it holds its first moment.
+		const at = was.at_s + (from - was.in_s) / speedOf(was);
+		return { timeline: muted(moveOverlay(t, video.index, at, laneOf(piece as Overlay))), index: sound.index };
+	}
+	// The sound moved, whole: its in at the timeline time the piece's lining up gives it.
+	let s: SeparatedSound = { ...was, id: was.id ?? newId(), at_s: where.start + (was.in_s - from) / (rate * speed) };
 	s = setNumber(s, 'speed', clampSpeed(speed * rate), 1);
+	if (s.at_s < 0) s = { ...s, in_s: s.in_s - s.at_s * speedOf(s), at_s: 0 };
+	if (s.out_s - s.in_s < frame(t) * speedOf(s)) return null;
 	const [fadeIn, fadeOut] = keepFades(was.fade_in ?? 0, was.fade_out ?? 0, soundLength(s));
 	s = setNumber(setNumber(s, 'fade_in', fadeIn, 0), 'fade_out', fadeOut, 0);
 	const sync: Synced = { to: piece.id, offset_s: found.offset_s, method: found.method, verdict: found.verdict };
 	if (found.rate !== undefined && found.rate !== 1) sync.rate = found.rate;
 	s.sync = sync;
 	const audio = [...soundsOf(t)];
-	// Synced to another piece that is still there: that one keeps its sound, this one gets its own.
-	const taken = !!was.sync?.to && was.sync.to !== piece.id && [...t.items, ...overlaysOf(t)].some((p) => p.id === was.sync!.to);
 	let index = sound.index;
 	if (taken) {
 		s.id = newId();
 		index = audio.push(s) - 1;
 	} else audio[index] = s;
-	// The piece's own sound stays under it, muted (one step of undo with the rest).
-	const quiet = <T extends Item | Overlay>(p: T): T => (p.sound_apart ? p : withLevel(p, { ...pieceLevel(p), muted: true }));
-	if (video.kind === 'item') {
-		const items = [...t.items];
-		items[video.index] = quiet(items[video.index]);
-		return { timeline: { ...t, items, audio }, index };
-	}
-	const overlays = [...overlaysOf(t)];
-	overlays[video.index] = quiet(overlays[video.index]);
-	return { timeline: { ...t, overlays, audio }, index };
+	return { timeline: muted({ ...t, audio }), index };
 }
 
 /** A chosen piece's name among others (for `gain.ts`'s `moved`). */

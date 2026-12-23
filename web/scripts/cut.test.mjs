@@ -525,40 +525,49 @@ test('sync audio takes one sound and the clips to lay it under, and nothing else
 	assert.equal(syncPair(t, [a, s, p]), null);
 });
 
-test('a synced sound is cut to its clip, laid under it, and the clip muted', () => {
+test('a synced sound is moved whole to line up with its clip, and the clip muted', () => {
 	const t = shoot();
-	// cam1 begins 100 s into the recording: its 2 s to 6 s are the recording's 102 s to 106 s.
+	// cam1 begins 100 s into the recording: its 2 s, the storyline's start, is the recording's 102 s. The sound
+	// can't begin 102 s before the timeline does: its head is left out, and nothing else of it.
 	const r = syncSound(t, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 600);
 	assert.equal(r.index, 0);
 	const s = r.timeline.audio[0];
-	assert.deepEqual([s.id, s.in_s, s.out_s, s.at_s, s.speed, s.gain_db], ['s', 102, 106, 0, undefined, 3]);
+	assert.deepEqual([s.id, s.in_s, s.out_s, s.at_s, s.speed, s.gain_db], ['s', 102, 600, 0, undefined, 3]);
 	assert.deepEqual(s.sync, { to: 'a', offset_s: 100, method: 'waveform', verdict: 'sure' });
 	assert.equal(r.timeline.items[0].muted, true);
 	assert.equal(t.items[0].muted, undefined, 'the timeline given is left as it was');
+	// A recorder started 3 s after cam1: the whole sound, from where the clip's 3 s is seen.
+	const late = syncSound(t, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(-3), 600).timeline.audio[0];
+	assert.deepEqual([late.in_s, late.out_s, late.at_s], [0, 600, 1]);
 });
 
-test('a sound synced to one clip stays, and the next clip gets its own', () => {
+test('a sound lined up with one clip stays: a lane video moves to it, a storyline clip gets a second sound', () => {
 	const first = syncSound(shoot(), { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 600).timeline;
-	// cam2 at twice the speed, after cam1's 4 s: its 10 s take 5 s, and its sound plays at 2 too.
+	// cam3's 1 s is the recording's 151 s, which the sound (from its 102 s at 0) plays at 49 s: the video goes there.
+	const lane = syncSound(first, { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(150), 600);
+	assert.equal(lane.index, 0);
+	assert.deepEqual(lane.timeline.audio, first.audio);
+	assert.deepEqual([lane.timeline.overlays[0].at_s, lane.timeline.overlays[0].muted], [49, true]);
+	// cam2 in the storyline, at twice the speed after cam1's 4 s, can't move: a second sound, whole, at its speed.
 	const r = syncSound(first, { kind: 'item', index: 1 }, { kind: 'sound', index: 0 }, found(200), 600);
 	assert.equal(r.index, 1);
-	assert.equal(r.timeline.audio.length, 2);
 	assert.deepEqual(r.timeline.audio[0], first.audio[0]);
 	const s = r.timeline.audio[1];
-	assert.deepEqual([s.in_s, s.out_s, s.at_s, s.speed, s.sync.to], [200, 210, 4, 2, 'b']);
+	assert.deepEqual([s.in_s, s.out_s, s.at_s, s.speed, s.sync.to], [192, 600, 0, 2, 'b']);
+	// (Its 0 s is the recording's 200 s, seen at 4 s: the sound's 102 s would be 45 s before the timeline's start.)
 	assert.notEqual(s.id, 's');
+	// A lane video whose first moment the sound doesn't hold (before its in) gets a second sound too.
+	const early = syncSound(first, { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(50), 600);
+	assert.equal(early.index, 1);
+	assert.equal(early.timeline.overlays[0].at_s, 5);
 	// Synced again to the same clip, the sound itself moves.
 	const again = syncSound(first, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(101), 600);
 	assert.equal(again.timeline.audio.length, 1);
 	assert.equal(again.timeline.audio[0].in_s, 103);
 });
 
-test('a recording that covers part of a clip is laid where it begins, or not at all', () => {
+test('a recording with nothing of a clip is not laid', () => {
 	const t = shoot();
-	// The recorder was started 3 s after cam1: the clip's 2 s to 3 s have no recording.
-	const r = syncSound(t, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(-3), 600);
-	const s = r.timeline.audio[0];
-	assert.deepEqual([s.in_s, s.out_s, s.at_s], [0, 3, 1]);
 	// It ended before the clip's cut begins.
 	assert.equal(syncSound(t, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100), 101), null);
 	// A picture has no sound to match.
@@ -566,24 +575,28 @@ test('a recording that covers part of a clip is laid where it begins, or not at 
 });
 
 test('a video on a lane is synced where it lies', () => {
+	// cam3's 1 s, at 5 s of the timeline, is the recording's 51 s: the sound's 46 s is at 0.
 	const r = syncSound(shoot(), { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(50), 600);
 	const s = r.timeline.audio[0];
-	assert.deepEqual([s.in_s, s.out_s, s.at_s, s.sync.to], [51, 53, 5, 'o']);
+	assert.deepEqual([s.in_s, s.out_s, s.at_s, s.sync.to], [46, 600, 0, 'o']);
 	assert.equal(r.timeline.overlays[0].muted, true);
+	// A sound that begins after the timeline does is moved and nothing of it left out.
+	const short = { ...shoot(), audio: [{ id: 's', key: 'rec', in_s: 50, out_s: 60, at_s: 30 }] };
+	const m = syncSound(short, { kind: 'overlay', index: 0 }, { kind: 'sound', index: 0 }, found(50), 600).timeline.audio[0];
+	assert.deepEqual([m.in_s, m.out_s, m.at_s], [50, 60, 4]);
 });
 
 test('a small drift is split about the middle, a large one played out', () => {
-	const t = shoot();
+	const t = { ...shoot(), audio: [{ id: 's', key: 'rec', in_s: 110, out_s: 600, at_s: 0 }] };
 	// 100 parts in a million over cam1's 4 s is 0.4 ms: the sound keeps its pace, right at the clip's middle (4 s).
 	const small = syncSound(t, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(100, 1.0001), 600).timeline.audio[0];
 	assert.equal(small.speed, undefined);
-	assert.ok(Math.abs(small.in_s - (102 + 0.0004)) < 1e-9 && Math.abs(small.out_s - small.in_s - 4) < 1e-9);
+	assert.ok(Math.abs(small.at_s - (110 - 102.0004)) < 1e-9 && small.in_s === 110 && small.out_s === 600);
 	assert.equal(small.sync.rate, 1.0001);
 	// The same drift over half an hour is 180 ms: the sound plays at the recorder's pace.
-	const long = { ...t, items: [{ id: 'a', key: 'cam1', in_s: 0, out_s: 1800 }] };
+	const long = { ...t, items: [{ id: 'a', key: 'cam1', in_s: 0, out_s: 1800 }], audio: [{ id: 's', key: 'rec', in_s: 10, out_s: 1810.18, at_s: 7 }] };
 	assert.ok(0.0001 * 1800 > DRIFT_PLAYED);
 	const s = syncSound(long, { kind: 'item', index: 0 }, { kind: 'sound', index: 0 }, found(10, 1.0001), 4000).timeline.audio[0];
-	assert.ok(Math.abs(s.speed - 1.0001) < 1e-12);
-	assert.ok(Math.abs(s.out_s - s.in_s - 1800.18) < 1e-9);
+	assert.ok(Math.abs(s.speed - 1.0001) < 1e-12 && s.at_s === 0);
 	assert.ok(Math.abs((s.out_s - s.in_s) / s.speed - 1800) < 1e-9, 'as long as its picture');
 });

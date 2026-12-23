@@ -160,7 +160,8 @@ series of checks to match them", on the server's timeline and the phone's.
 2. **The thresholds on real recordings** (§8). They are set on synthetic sounds (noise in bursts, another
    microphone's echo and hiss, AAC at 48 kb/s through ffmpeg): `Z_MIN`, the verdict's limits, `RIVAL`. The owner's
    camera and recorder pairs are to say whether "sure" is sure.
-3. **The sync group** (§4): a synced sound is a sound like any other once laid. It doesn't follow its clip when the
+3. **The sync group** (§4): a synced sound is a sound like any other once moved into place, whole (never cut: the
+   owner, 2026-12-23). It doesn't follow its clip when the
    clip is trimmed or moved (it says what it was synced to, `sync.to`, so Sync pressed again puts it right).
 4. **Drift by resampling** (§4). A drift that would move the sound more than 20 ms over the piece is played out
    through the sound's `speed`, which every player and the export already keep the pitch of (ffmpeg's `atempo`, at

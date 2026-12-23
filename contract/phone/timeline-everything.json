@@ -15,7 +15,7 @@
       "id" : "sound-2",
       "in_s" : 1.2502000000000002,
       "key" : "cccccccccccccccccccccccccccccccccccccccc",
-      "out_s" : 11.2502,
+      "out_s" : 4,
       "speed" : 2,
       "sync" : {
         "method" : "waveform",
