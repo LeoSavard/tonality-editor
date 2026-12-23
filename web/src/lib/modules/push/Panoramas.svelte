@@ -8,7 +8,7 @@ own beside the first; nothing is replaced. -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import Button from '$lib/ui/kit/Button.svelte';
-	import { mergePanorama, panorama, panoramas, size, stopPanorama, type Panorama, type PanoramaWay, type WayName } from './push';
+	import { mergePanorama, panorama, panoramas, shownWays, size, stopPanorama, type Panorama, type PanoramaWay, type WayName } from './push';
 
 	/** Changed by the page when something was sent: the panoramas are read again. */
 	let { arrivals = 0 }: { arrivals?: number } = $props();
@@ -120,7 +120,7 @@ own beside the first; nothing is replaced. -->
 					<p class="text-xs text-muted">{headline(p)}</p>
 					{#if p.state === 'failed' && !p.ways.length}<p class="mt-2 text-sm text-danger">{p.error}</p>{/if}
 					<ul class="mt-2 divide-y divide-line">
-						{#each p.ways as w (w.way)}
+						{#each shownWays(p.ways) as w (w.way)}
 							{@const busy = asking[`${p.id}/${w.way}`]}
 							<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2" data-testid="way" data-way={w.way} data-state={w.state}>
 								<div class="min-w-0 flex-1 basis-64">

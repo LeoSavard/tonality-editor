@@ -1402,9 +1402,19 @@ fn round_up(v: usize, m: usize) -> usize {
     v.div_ceil(m) * m
 }
 
+/// How far from the picture's middle, across and up, a frame may reach for the picture still to be flat: what
+/// Tonalité for iPhone's own merge allows (`stitch`'s `shape`), so a capture the phone draws with its straight lines
+/// straight is drawn so here. A flat picture stretches by 1 / cos² of that angle at its edge: three times at 55°.
+const FLAT_REACH: f64 = 55.0;
+
 /// Choose the projection (when not given), the plane's extent and the canvas's size. `scale` 1 keeps the
 /// reference frame's full resolution at the panorama's centre. `sphere` asks for the whole sphere whatever the
 /// frames cover — an HDRI's 2 : 1 equirectangular canvas, uncovered directions black.
+///
+/// The projection chosen is flat (straight lines stay straight) while the frames cover under 100° across and
+/// under 100° up, or more than that while none reaches further than `FLAT_REACH` from the middle either way (the
+/// owner, 2026-12-23: the picture that keeps its lines straight is the better one); wider, a cylinder (verticals
+/// stay straight, other lines bow) up to 65° above and below level; a sphere beyond.
 pub fn layout(
     sol: &Solution,
     sizes: &[(usize, usize)],
@@ -1427,6 +1437,8 @@ pub fn layout(
     let mut bins = [false; 72];
     let (mut lat0, mut lat1) = (f64::MAX, f64::MIN);
     let mut poles = [false; 2];
+    // The furthest any frame reaches from the middle (the world's z), across or up: behind it, no flat picture.
+    let mut reach = 0.0f64;
     for (_, s, r) in &frames {
         let dirs = frame_directions(lens, r, s, 33);
         for row in dirs.chunks(33) {
@@ -1450,6 +1462,11 @@ pub fn layout(
             let lat = d[1].atan2(d[0].hypot(d[2]));
             lat0 = lat0.min(lat);
             lat1 = lat1.max(lat);
+            reach = reach.max(if d[2] > 0.0 {
+                (d[0].abs().max(d[1].abs()) / d[2]).atan()
+            } else {
+                f64::MAX
+            });
         }
         for (k, pole) in [[0.0, -1.0, 0.0], [0.0, 1.0, 0.0]].into_iter().enumerate() {
             if sees(lens, r, s, pole) {
@@ -1494,8 +1511,9 @@ pub fn layout(
     } else {
         projection
     };
+    let narrow = span < 100f64.to_radians() && (lat1 - lat0) < 100f64.to_radians();
     let projection = projection.unwrap_or(
-        if span < 100f64.to_radians() && (lat1 - lat0) < 100f64.to_radians() && !full_turn {
+        if (narrow || reach < FLAT_REACH.to_radians()) && !full_turn {
             Projection::Rectilinear
         } else if !poles[0] && !poles[1] && lat0 > -65f64.to_radians() && lat1 < 65f64.to_radians()
         {
@@ -3036,6 +3054,51 @@ mod tests {
             "rms {}, {}°",
             sol.rms,
             worst(&sol.rotations)
+        );
+    }
+
+    /// A row of frames a little wider than 100° is still drawn flat, its straight lines straight, while no frame
+    /// reaches further than 55° from the middle: the phone's own limit. Wider, it is a cylinder as before, and a
+    /// narrower row that reaches further to one side is flat as it was.
+    #[test]
+    fn a_row_within_55_degrees_of_its_middle_is_flat() {
+        let mut lens = truth().lens;
+        lens.k1 = 0.0;
+        let (w, h) = (720, 480);
+        let lay = |yaws: &[f64]| {
+            let sol = Solution {
+                lens: lens.clone(),
+                rotations: yaws.iter().map(|y| Some(rot(*y, 0.0, 0.0))).collect(),
+                gains: vec![1.0; yaws.len()],
+                reference: 0,
+                links: Vec::new(),
+                rms: 0.0,
+                focal_initial: lens.focal,
+                placed: Vec::new(),
+            };
+            layout(
+                &sol,
+                &vec![(w, h); yaws.len()],
+                None,
+                0.5,
+                50_000_000,
+                false,
+            )
+            .unwrap()
+        };
+        // A frame is 55° wide: 104° across, 52° either side of the middle.
+        let flat = lay(&[-24.5, 0.0, 24.5]);
+        assert_eq!(flat.projection, Projection::Rectilinear);
+        // 113° across, 56.5° either side.
+        assert_eq!(lay(&[-29.0, 0.0, 29.0]).projection, Projection::Cylindrical);
+        // 87° across, 59.5° to one side: under 100°, so flat as it was.
+        assert_eq!(lay(&[-32.0, 0.0]).projection, Projection::Rectilinear);
+        // The flat picture holds all the frames saw: twice the tangent of 52° wide, at half the frames' size.
+        let wide = 2.0 * 51.97f64.to_radians().tan() * lens.focal * 0.5 * (360f64.hypot(240.0));
+        assert!(
+            (flat.w as f64 - wide).abs() < 40.0,
+            "{} for {wide:.0}",
+            flat.w
         );
     }
 

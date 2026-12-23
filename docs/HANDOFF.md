@@ -138,6 +138,32 @@ phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "Th
 - **Waiting on the owner:** whether the software renderer's ingest of clipped highlights is looked at (the research
   section, "What is not known", 3).
 
+## The server's own merge keeps its lines straight (2026-12-23), branch `own-straight-lines`
+
+Stacked on `full-size`; not merged, no pull request. The owner, 2026-12-23, having looked at three captures merged
+the phone's way and this server's own: "I prefer the server's implementation with the crop already done. I wonder
+if it keeps lines straight? If so, that's the clear winner for me."
+
+- **It did on two of the three, and now does on the third.** `pano::layout` drew a flat picture (straight lines
+  straight) under 100° each way and a cylinder beyond; the phone's merge is flat while every corner is within 55°
+  of the middle. So the widest of the three captures, a little over 100° across, was flat from the phone and a
+  cylinder from here. The layout is now flat too wherever no frame reaches further than 55° from the middle across
+  or up (`FLAT_REACH`); what was flat before is flat still, since the old rule stands beside the new.
+- **Measured** on the NVIDIA card, the six real packages of the research section: the three of two frames are flat
+  (one was a cylinder: 3,072 × 4,224 where it was 2,432 × 4,224), the 10- and 17-frame ones as they were (12,248 ×
+  7,208 in 12 s with 6.3 GB; 12,200 × 11,072 in 19 s with 11.2 GB), the 44-frame one 22,464 × 11,736 flat in 62 s
+  with 24.5 GB held, where the cylinder was 17,912 × 11,192 in 55 s with 15.1 GB: a flat picture's canvas grows
+  with the tangent (28,672 × 17,280 before the cut, 20,864 × 12,160 as a cylinder).
+- **The order on the page.** *This server's own merge* is listed before *The same picture, larger*
+  (`push.ts`, `shownWays`); the wire's order is `Way::ALL`'s, unchanged. The phone's screen does the same (its
+  `PanoramaWay.shownOrder`, branch `panorama-agree`).
+- **Checks run:** `tonality-merge`'s tests (the new one lays out rows of 104°, 113° and a lopsided 87°);
+  `./dev/ci-checks` whole on the software renderer, its 11 steps pass; `svelte-check` on the page, no errors.
+- **Not checked:** the page in a browser (the order is one sort; no smoke test has a panorama in it); a capture
+  between 100° and 110° on a server short of memory (the merge is then drawn smaller, `own::stitch`, as for any
+  picture that does not fit).
+- **For the owner, by eye:** the widest capture both ways, flat and as a cylinder (the questions' document, P3).
+
 ## Pictures larger than a texture (2026-12-23), branch `full-size`
 
 Stacked on `panorama-agree` (82361bb); not merged, no pull request. The owner's answer that day to "whether to lift
@@ -249,7 +275,8 @@ cost of compute that not everyone can afford". The ways, the measurements and wh
   memory on a machine that is really short (the refusal is tested with a stand-in, and by its arithmetic); the
   phone's side, which does not send a package yet.
 - **Waiting on the owner:** (1) **Full size**: answered ("Yes", 2026-12-23) and done on the branch `full-size`
-  ("Pictures larger than a texture", above). (2) **Which picture is the better one**,
+  ("Pictures larger than a texture", above). (2) **Which picture is the better one**: answered, 2026-12-23, this
+  server's own ("The server's own merge keeps its lines straight", above). What was asked, as it stood:
   by eye. This server's own merge cut through something that moved in the 17-frame package where the phone's method
   cut around it; that is mended (`Tonalité pano 2`: its seams are cut around what moved, by the phone's cut, and a
   frame is kept out of the blend where it differs; the research section, "The server's own seams"). What is left

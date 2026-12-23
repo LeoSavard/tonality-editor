@@ -617,10 +617,14 @@ never in its place: `merged_<package>_larger.dng` and `merged_<package>_server.d
   picture of any size at its own pixels), or as large as the worker's free memory allows where that is less.
   Offered only where the phone decided and the picture can be larger by a fiftieth or more.
 - `server`: this server's own merge of the same frames (its own matching, its seams cut around what moved between
-  frames and blended in bands, cut to a rectangle, in the camera's own colour). Another picture, not the phone's
+  frames and blended in bands, cut to a rectangle, in the camera's own colour; flat, its straight lines straight,
+  wherever the phone's picture is: while no frame reaches further than 55° from the middle). Another picture, not the phone's
   made finer: the frames are matched and placed again, so its framing and its seams are its own, and it takes two
   to four times the memory and the time. Its step under way reads `Developing`, `Solving`, `Cutting seams`,
   `Blending`, `Finishing`, `Writing`. It can also be asked for where the first merge failed.
+
+Shown, the server's own comes before the larger (the owner, 2026-12-23: of the two, the server's own is the better
+picture): the page and the phone order what they show; the answers below list `larger` first, as before.
 
 A single package's answer (`GET …/panoramas/{id}`, and what `PUT`, `POST …/merge` and `DELETE …/merge` answer) says
 them in `ways`, with `memoryFree`, the worker's free memory in bytes where it says. Each entry is `{ way, state }`

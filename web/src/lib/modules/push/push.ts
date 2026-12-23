@@ -170,6 +170,16 @@ function patch(id: string, offset: number, blob: Blob, onprogress: (n: number) =
  * the same picture at the frames' own size; this server's own merge. */
 export type WayName = 'phone' | 'larger' | 'server';
 
+/** The order the ways are shown in: the first merge, then this server's own, then the first drawn larger (the owner,
+ * 2026-12-23: of the two that can be asked for, the server's own is the better picture). The server lists them as
+ * `tonality_merge::ways::Way::ALL` does, which the wire keeps. */
+const SHOWN_ORDER: WayName[] = ['phone', 'server', 'larger'];
+
+/** A package's ways in the order they are shown. */
+export function shownWays<T extends { way: WayName }>(ways: T[]): T[] {
+	return [...ways].sort((a, b) => SHOWN_ORDER.indexOf(a.way) - SHOWN_ORDER.indexOf(b.way));
+}
+
 /** Where a package stands (`tonality_api::panoramas::Standing`). */
 export type PanoramaState = 'receiving' | 'ready' | 'queued' | 'merging' | 'merged' | 'failed' | 'cancelled';
 

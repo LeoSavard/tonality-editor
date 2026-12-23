@@ -317,8 +317,8 @@ The phone's method is the quicker and the lighter from ten frames up. What it co
 more (`--max-pixels 400000000`, which decides here), the same method writes the 44-frame picture at 25 028 × 15 980
 in 24 s and 8.7 GB, and the 17-frame one at 15 982 × 12 536 in 8 s. A picture drawn as the phone decided is the
 phone's size; the same decisions drawn larger came next ("Three ways", below). The two also lay a picture out differently (the phone's
-stays flat up to a wider view and keeps the parts no frame saw, black: 12 to 26 % of these; the solve above takes a
-cylinder sooner and cuts to the largest whole rectangle) and keep its colour differently (the solve above in the
+stays flat up to a wider view and keeps the parts no frame saw, black: 12 to 26 % of these; the solve above took a
+cylinder sooner, until "Straight lines" below, and cuts to the largest whole rectangle) and keep its colour differently (the solve above in the
 camera's own RGB with the camera's matrices, the phone's in Rec. 2020 with the white balance applied). Which is the
 better picture where frames disagree (things at several distances, something that moved) was looked at on previews
 only, where the two fail differently, and is the owner's to judge; sharpness and noise at full size were not
@@ -413,7 +413,20 @@ too (`pano::Canvas::cut`), before any frame is blended and from what the solve a
 **Where the two still differ to the eye.** `server` is another picture, not the phone's made finer: its frames are
 matched and placed again (other framing, by a few pixels to a few tens), it is cut to a rectangle, and its seams
 are hidden by a blend across them in every band where the phone's are softened over a cell. Which of the two is
-the better picture is the owner's to judge by eye, on the three files a package gives.
+the better picture is the owner's to judge by eye, on the three files a package gives. The owner, 2026-12-23, of
+three captures merged both ways: "I prefer the server's implementation with the crop already done. I wonder if it
+keeps lines straight? If so, that's the clear winner for me."
+
+**Straight lines (2026-12-23, branch `own-straight-lines`).** A flat picture keeps every straight line straight
+and stretches toward its edges (by 1 / cos² of the angle from its middle: three times at 55°); a cylinder keeps
+verticals straight and bows the rest. `pano::layout` chose flat under 100° each way; the phone's merge
+(`stitch`'s `shape`) is flat while every frame's corner is within 55° of the middle, across and up. Of the three
+captures the owner looked at, two were flat here and the widest, a little over 100° across, was a cylinder, flat
+from the phone. The layout is now flat as well wherever no frame reaches further than 55° from the middle, so a
+capture the phone draws flat is flat here; wider, both take a cylinder. On that capture: 22,464 × 11,736 flat in 62 s
+with 24.5 GB held, where the cylinder was 17,912 × 11,192 in 55 s with 15.1 GB (the canvas before the cut is 28,672
+× 17,280 against 20,864 × 12,160: what the tangent costs). Of the table of 2026-12-22 above, the first row's
+cylinder is flat now (3,072 × 4,224); the other rows are as they were.
 
 **The merged file** is written as the phone writes its own (`stitch::editor::write`): half floats (rounded to the
 nearest, as the phone's writer does) in linear Rec. 2020 (D65), `ColorMatrix1` Rec. 2020's and the neutral 1, 1, 1,
