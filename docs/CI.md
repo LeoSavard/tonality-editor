@@ -34,6 +34,7 @@ In a worktree inside the dev container, the web's attribution check skips itself
 As the phone's runner (tonalite-ios `docs/CI.md`):
 - **It pulls.** It fetches from GitHub and posts a commit status; nothing on it listens for GitHub. It is not a GitHub self-hosted runner, so a stranger's pull request can never run code on the machine.
 - **The owner's branches only**, never a fork's.
+- **A commit without `dev/ci-checks` gets no status**: no green tick that checked nothing (the owner, 2026-12-23).
 - **A throwaway rootless container for each run.** The network is on for `fetch` only. The run is capped at 11 cores and 10 GB, and mounts only `~/tonality-ci` and its build cache, the volume `tonality-ci-cache`.
 - **One machine-wide lock with the phone's runner.** Both take `~/ci-machine.lock`, because the machine has 12 cores and 12 GB in all. A run waits for the other's to end.
 - **The clean room is never touched.** The machine also holds the owner's RAW clean room (containers `cleanroom` and `cleanroom-proxy`), which must never see LibRaw's source, and this repository carries it (`third_party/libraw`). The runner touches no container but its own, mounts nothing of `~/cleanroom*`, and refuses to work in a folder there.

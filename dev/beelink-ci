@@ -118,6 +118,12 @@ for commit in "${heads[@]}"; do
   [[ -e "$base/state/$commit" ]] && continue
   short="${commit:0:12}" logfile="$base/logs/$commit.log"
   : > "$logfile"
+  # Nothing to check: no status at all, rather than a green tick that checked nothing (the owner, 2026-12-23).
+  if ! git -C "$base/repo" cat-file -e "$commit:dev/ci-checks" 2>/dev/null; then
+    echo none > "$base/state/$commit"
+    log "$short: no dev/ci-checks in this commit: nothing posted"
+    continue
+  fi
   status "$commit" pending "Waiting for the Beelink"
   exec 8> "$machine_lock"
   flock -w 21600 8 || { log "$short: the machine stayed busy for 6 h; next pass"; exec 8>&-; continue; }
@@ -131,8 +137,6 @@ for commit in "${heads[@]}"; do
   elif ! git -C "$base/repo" worktree add -q --detach "$wt" "$commit" \
       || ! git -C "$wt" submodule update -q --init --reference "$base/repo/third_party/libraw" >> "$logfile" 2>&1; then
     description="The checkout failed: see logs/$commit.log on the Beelink"
-  elif [[ ! -x "$wt/dev/ci-checks" ]]; then
-    result=success description="No dev/ci-checks in this commit: nothing checked"
   elif ! in_container "$wt" on "$logfile" fetch; then
     description="Fetching crates and packages failed: see logs/$commit.log"
   elif in_container "$wt" off "$logfile"; then

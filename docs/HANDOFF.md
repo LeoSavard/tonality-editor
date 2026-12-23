@@ -85,8 +85,12 @@ owner to look at them before `--bless`.
 `tonality-capture-shaders`, with a later driver fix (`rcd_rb_at_g`, 48f900a). The phone gets them through
 `tonality-capture-msl` (PEER S-39). The branch waits for the owner's word to be deleted.
 
-**Waiting on the owner:** a contact sheet of the twelve golden renders before and after ProRAW's tone map (to be made
-with the next work); the icon's proportions (H toward 1.98); publishing the ProRes RAW decoder (ONE-SERVER.md).
+**The owner's answers of 2026-12-23** (asked in the Claude Doc "Questions for Tonalité", where every question for the
+owner now goes): `video-prores-raw` into `main`, yes; pull requests #58 to #60 reviewed before any merge; the Beelink
+posts no status for a commit it can't check (`dev/beelink-ci`); unused Docker images removed (the installer's rollback
+image kept); the work below in the order listed; the icon's H raised toward 1.98; the ProRes RAW decoder not published
+yet (the patent questions are open); the phone wires panorama sending now (PEER S-48); the `full-size` branch landed
+once it passes every check. The golden renders were blessed on 2026-12-22.
 
 **From the phone:** S-10 was answered by P-11 (absent grade fields read as 0); the phone writes process version 14
 (P-37) and plays the Level slider while it moves (P-38), on its branch `web-ui-port`. Answered in S-38: P-23,
@@ -1476,7 +1480,7 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
 
 ## Next, in order
 
-1. The owner's decisions of 2026-12-22 (once the phone's side is up to date too):
+1. The owner's decisions of 2026-12-22, in this order (the owner, 2026-12-23):
    - clamp an edit's values to their sliders' ranges when saved, as `gain_db` is;
    - `MALLOC_ARENA_MAX=2` in the installer (glibc's arenas make the server's memory creep; it isn't a leak);
    - Upright in the no-WebGPU editor, the server finding the lines;
@@ -1485,8 +1489,8 @@ stand-ins inside `tonality-dev parity fixtures`, so they need no files.
      `--dry-run`);
    - bugs: "Most enlargement" on a clip page resets on reload; hidden help links are reachable by keyboard; a
      `geometry.rotate` of 90 is taken silently;
-   - `perf/rcd-fill-tile` brought up to date with this branch.
-2. The phone's open asks (S-33).
+   - the icon's H raised toward 1.98 (`docs/icon/munsell_solid.py`; colour kept within 1/255).
+2. Pull requests #58 to #60 (another session's), reviewed before any merge.
 3. Tiled full-resolution develop (PORTABILITY.md, step 1) — it is also what the browser-alone export needs.
 4. Pipeline cache and a device-sized proxy (PORTABILITY.md, steps 2–3).
 5. macOS and Windows binaries (`.github/workflows/binary.yml` builds Linux only).
