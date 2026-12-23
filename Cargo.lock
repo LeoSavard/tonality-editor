@@ -7314,9 +7314,13 @@ name = "tonality-merge"
 version = "0.1.2"
 dependencies = [
  "exr",
+ "half",
  "rayon",
  "serde",
  "serde_json",
+ "tonality-color",
+ "tonality-engine",
+ "tonality-raw",
 ]
 
 [[package]]

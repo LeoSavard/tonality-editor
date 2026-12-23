@@ -666,7 +666,7 @@ fn stitch(
         .filter(|(r, _)| r.is_some())
         .map(|(_, g)| *g)
         .fold(f64::MAX, f64::min);
-    tonality_raw::dng_write::write(
+    tonality_raw::dng_write::write_with(
         out,
         w as u32,
         h as u32,
@@ -681,6 +681,11 @@ fn stitch(
             // A frame's white, in the reference's radiance, is its gain (more where vignetting was lifted).
             linear_response_limit: Some(limit),
         },
+        // Which solve made it, as a phone's package merged by the phone's method says its own.
+        &tonality_raw::dng_write::DngNotes {
+            description: Some(&format!("method: {}", pano::METHOD)),
+            ..Default::default()
+        },
     )?;
     println!(
         "{} × {}{} → {} ({:.0} MB) in {:.0} s",
@@ -692,35 +697,7 @@ fn stitch(
         t0.elapsed().as_secs_f64()
     );
     if let Some(png) = &shape.png {
-        let f = w.max(h).div_ceil(2400);
-        let (ow, oh) = (w.div_ceil(f), h.div_ceil(f));
-        let mut sum = vec![0f32; ow * oh * 4];
-        let mut n = vec![0f32; ow * oh];
-        for y in 0..h {
-            for x in 0..w {
-                let d = (y / f) * ow + x / f;
-                for k in 0..3 {
-                    sum[d * 4 + k] += rgb[(y * w + x) * 3 + k].max(0.0);
-                }
-                n[d] += 1.0;
-            }
-        }
-        for (p, k) in sum.chunks_mut(4).zip(&n) {
-            p.iter_mut().for_each(|v| *v /= k);
-        }
-        let small = tonality_engine::RgbaF32 {
-            width: ow as u32,
-            height: oh as u32,
-            data: sum,
-        };
-        let packed = tonality_color::pack(
-            &Default::default(),
-            &middle.color,
-            tonality_raw::SourceKind::Raw,
-            tonality_color::DisplaySpace::Srgb,
-        );
-        let pass = tonality_engine::DevelopPass::new(&gpu)?;
-        write_png(&pass.run(&gpu, &small, &packed.uniform, &packed.lut)?, png)?;
+        crate::phone_merge::preview(&gpu, w, h, &rgb, &middle.color, png)?;
     }
     Ok(())
 }
@@ -797,7 +774,9 @@ pub fn pano(out: &std::path::Path, args: &[&str]) -> Result<()> {
 
 /// `pano-package <out.dng> <folder> [options]`: a panorama as Tonalité for iPhone packages it
 /// (`tonality_merge::package`; docs/research/multi-frame-and-denoise.md, "A phone's panorama"), carried on from
-/// its folder: each direction's mosaic DNG, or with `--bursts` the sensor's own frames of it merged here
+/// its folder. Merged as the phone itself merges it (`tonality_merge::stitch`, through `phone_merge`), so that the
+/// picture is the one the phone would have made; `--own` is the server's own solve instead, which is the rest of
+/// this: each direction's mosaic DNG, or with `--bursts` the sensor's own frames of it merged here
 /// (`tonality_merge::burst`) where the phone kept them; the frames solved with what the phone's motion said of
 /// them (`pano::Priors`: a frame that matches nothing stands where it said, and the horizon is level by its
 /// gravity), `--no-motion` to solve from the frames alone; then stitched as `pano` does.
@@ -805,6 +784,32 @@ pub fn pano_package(out: &std::path::Path, args: &[&str]) -> Result<()> {
     use tonality_merge::package::{Frame, Package};
     use tonality_merge::{burst, pano};
     let t0 = std::time::Instant::now();
+    if !args.contains(&"--own") {
+        // As the phone merges it.
+        let (mut options, mut folder) = (crate::phone_merge::Options::default(), None);
+        let mut it = args.iter();
+        while let Some(&a) = it.next() {
+            let mut value = || {
+                it.next()
+                    .copied()
+                    .ok_or_else(|| anyhow::anyhow!("{a} needs a value"))
+            };
+            match a {
+                a if options.option(a, &mut value)? => {}
+                "--bursts" | "--no-motion" | "--projection" | "--scale" | "--no-crop" => bail!(
+                    "{a} is the server's own solve's: with --own. Without it a package is merged as the phone \
+                     merges it, which takes --no-tones, --no-seams, --no-adjust and --max-pixels"
+                ),
+                f if folder.is_none() && !f.starts_with("--") => {
+                    folder = Some(std::path::Path::new(f))
+                }
+                other => bail!("pano-package takes one folder; what is {other}?"),
+            }
+        }
+        let folder =
+            folder.ok_or_else(|| anyhow::anyhow!("pano-package needs a panorama's folder"))?;
+        return crate::phone_merge::pano_package(out, folder, &options);
+    }
     let (mut shape, mut folder, mut bursts, mut use_motion) = (Shape::new(), None, false, true);
     let mut it = args.iter();
     while let Some(&a) = it.next() {
@@ -814,6 +819,7 @@ pub fn pano_package(out: &std::path::Path, args: &[&str]) -> Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("{a} needs a value"))
         };
         match a {
+            "--own" => {}
             "--bursts" => bursts = true,
             "--no-motion" => use_motion = false,
             a if shape.option(a, &mut value)? => {}

@@ -22,6 +22,39 @@ The three integration plans that brought them back are finished ([INTEGRATION-PL
 of this repository ("Production", below). What comes next is in "Next, in order", near the end, and in
 ROADMAP.md.
 
+## The phone's merge and the server's are one (2026-12-22), branch `panorama-agree`
+
+The owner, that day: "get the server and phone to agree completely in how they merge images … the phone and server
+renders to be the same, or have both versions coexist in peace." What was built and measured is in
+[research/multi-frame-and-denoise.md](research/multi-frame-and-denoise.md), "The phone's own merge, here"; the
+phone's side is its branch of the same name (tonalite-ios, docs/PANORAMA.md, "The same merge on the server").
+
+- **Built, in `tonality-merge`:** `stitch`, the phone's merge written again file for file (`METHOD`, "Tonalité
+  stitch 1"); `stitch::Decided` and `stitch::drawn`, a picture drawn from what a merge decided (the package's
+  `merge.json`, which the phone's merge now writes); `stitch::editor` (feature `editor`), the editor's ingest and DNG
+  writer around it: `merge_package(gpu, ingest, folder, out, software, options, progress)` is a folder in and the
+  merged file out. `pano::METHOD` names the server's own solve.
+- **Built around it:** `Ingest::demosaic_at` (a demosaic at a clip level the caller gives: a panorama's frames
+  share one); `dng_write::write_with` and `DngNotes` (a merge's name, description and date; text written as the
+  phone writes it); `tonality-dev pano-package` now merges as the phone does (`--own` for the solve it had,
+  `--solve`, `--decided`, `--solution`, `--pictures`, `--keep-pictures`) and `tonality-dev same <a.dng> <b.dng>`
+  says how far two merged files are from each other.
+- **Checked:** `cargo fmt`, clippy on the core and the full builds with warnings denied, the workspace's tests, core
+  (538) and full (735), among them `tonality-merge`'s 38 (the contract held on every number to the last digit, a
+  picture drawn as decided the same to the last value, decisions of another method or other frames refused), and
+  `npm test` (183), in the dev container. On six real packages against the phone's
+  engine run on Linux: the same picture to every value from the same developed frames, deciding or drawing as
+  decided; the same size and at most 0.010 % of values differing when this server develops and draws as the phone
+  decided (the table in the research section).
+- **Not checked:** the phone's GPU develop against this one, and a Mac's arithmetic against Linux's (the research
+  section, "What is not known"); `cargo deny` (no crate was added: `half` was in the workspace, and is now this
+  crate's too, for its tests).
+- **For whoever builds the job** (branch `video-prores-raw`, `crates/worker/src/panorama.rs`): the body of
+  `merge_package` there is one call to `stitch::editor::merge_package`, with `tonality-merge`'s feature `editor`
+  on. A pushed package keeps its `merge.json` with the folder: with it the job's picture is the phone's.
+- **Waiting on the owner:** nothing new. Whether the software renderer's ingest of clipped highlights is looked
+  at (the research section, "What is not known", 3) is the owner's to say.
+
 ## A phone's panorama, carried on here (2026-12-22), branch `panorama-package`
 
 The owner's request to Tonalité for iPhone that day: a panorama taken as bursts of the sensor's frames with the

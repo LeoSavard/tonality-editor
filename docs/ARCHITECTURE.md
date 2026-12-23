@@ -38,7 +38,9 @@ tonality-devtools     tonality-dev: parity fixtures, ingest/develop of one file,
                      stock checks (module `film`), and the merges (feature `merge`)
 tonality-merge        aligning frames, HDR merge, panoramas, HDRIs, focus stacks, a burst merged on the mosaic, and a
                      panorama as Tonalité for iPhone packages it (`package`, `pano::Priors`, and `places` for its
-                     frames that hold no corner); tools only, through tonality-dev
+                     frames that hold no corner; `stitch`, the phone's own merge written again and held to the
+                     phone's `contract/phone/panorama-merge.json`, with the editor's ingest and DNG writer behind
+                     the feature `editor`); tools only, through tonality-dev
 tonality-camfit       measures each camera's own rendering from the JPEGs inside its RAW files (a study tool)
 
 tonality-ml           the models program (module `masks`): the GPU device, the socket protocol, preprocessing,

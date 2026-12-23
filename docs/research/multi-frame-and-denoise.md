@@ -222,10 +222,87 @@ phone's word.
 
 **Not done:** the phone's new capture has not run on a phone yet, so no package with bursts and a motion file from a
 real sensor has been through it. The matches are still made on 1600-pixel proxies, a quarter of a phone frame's width.
-No moving-object seams, no per-frame warp and no place for where the camera stood, all of which the phone's merge has.
+No moving-object seams, no per-frame warp and no place for where the camera stood, all of which the phone's merge has
+(and which a package now gets: the phone's own method is the next section, and this solve is `pano-package --own`).
 The server's push still files a panorama folder's DNGs as loose photos and does not read `panorama.json` or
 `motion.csv` (PEER.md, S-36): until the owner decides where a package goes, one reaches this tool by copying its
 folder.
+
+## The phone's own merge, here
+
+*Built 2026-12-22 (`tonality_merge::stitch`, `tonality-dev pano-package` and `same`), branch `panorama-agree`. The
+phone's side is its `docs/PANORAMA.md`, "The same merge on the server"; what the two share is
+`contract/phone/panorama-merge.json`.*
+
+The owner, that day: "get the server and phone to agree completely in how they merge images … I would like to get
+the phone and server renders to be the same, or have both versions coexist in peace." The section above is the
+server's own solve of a phone's package (Brown and Lowe's adjustment, a multi-band blend); the phone's merge is
+another method (alignment about the motion's word, matches of corners and edges weighed by how surely each is
+known, an adjustment with the lens and where the camera stood, warps, exposures and tones, seams cut around what
+differs). Two methods give two pictures. So the phone's is now here too, and is what a package gets.
+
+**One method, written twice.** `stitch` is Tonalité for iPhone's `Stitch` written again in Rust, file for file
+(`align`, `matches`, `adjust`, `lens`, `photometric`, `seams`, `maxflow`, `render`, `picture`, `mosaic` and the
+top-level `merge`), in the phone's order and at its precision: `f32` where it has `Float`, sums added in the same
+sequence, the first of equals where it takes the first; what runs on every core is what gives the same answer in any
+order. `stitch::METHOD` ("Tonalité stitch 1") is the phone's `Merge.method`: the last of a merge's notes before the
+picture's size, so in the merged file's description. The solve of the section above stays, for any camera's frames
+(`pano`) and for a package by `pano-package --own`, and says `method: Tonalité pano 1` in what it makes. The
+package's numbers are read to the last digit (`serde_json`'s `float_roundtrip`, in this crate's manifest): without it
+a rotation's sixteenth digit came out one off.
+
+**A contract.** `contract/phone/panorama-merge.json`, made by the phone's tests, holds what its merge decides of two
+made-up panoramas (each frame's rotation, focal length, lens, stand, warp, gain and tones, the fall-off, the plan,
+the seams, the headroom, and the picture at 48 places). Their pictures are drawn with additions, multiplications,
+divisions and square roots alone, which every machine rounds alike; `stitch::contract` draws them again to the bit,
+merges them, and is held to the file: on Linux the two agree on every number to the last digit. When the phone's
+method changes, its `Merge.method` and the file change and the test here fails until `stitch` follows.
+
+**What was decided goes with the package.** One method is not enough for one picture. The develop is the editor's
+ingest on each side's own graphics hardware, and the phone's and this server's results differ in 0.001 to 0.016 % of
+a capture's codes (a third to a half of them by one of 65 535, nearly all the rest by two to eight). That is nothing
+to the eye, and enough for a search to land elsewhere: which corners pass, which matches are kept, whether a turn
+alone explains the frames. So the phone's merge writes what it decided beside its picture, `merge.json`
+(`stitch::Decided`: the method, the notes and the `Solution`, the seams' cells as runs), and it goes with the
+package. `stitch::merge` draws from it when the folder has it and it is this method's and of these frames
+(`stitch::drawn`: nothing searched or fitted, each frame put where it was found to look, with its lens, its
+exposure, its share of the picture and the same headroom); without it, or with `Options::decide`, it decides by the
+same method. The phone can draw from a server's decisions the same way (its `Merge.panorama(_:as:)`).
+
+**Measured, 2026-12-22**, on six real packages (2 frames of each of three lenses, then 10, 17 and 44 telephoto
+frames; read where they are, nothing of them in the repository), the phone's engine run on Linux (its
+`panorama-merge`) against `pano-package`, the two files compared value by value (`tonality-dev same`):
+
+| | The two pictures |
+|---|---|
+| The same developed frames (`--pictures`), each side deciding | the same, every value, on all six (38 to 450 million values); what was decided the same to the last digit |
+| The same developed frames, drawn here as the phone decided | the same, every value, on all six |
+| Developed here, drawn as the phone decided | the same size; 0.004 to 0.010 % of the values differ on the NVIDIA card (0.001 to 0.003 % on the software renderer), those that do by 0.00001 to 0.0002 of white on average and by 0.003 at the farthest |
+| Developed here and decided here (`--solve`) | the 2-frame packages as the line above; the 10-frame one 6 pixels narrower and 8 lower (1167 of 1261 matches kept, the phone 1180 of 1264); the 17-frame one 18 narrower and 14 higher on the card, and on the software renderer another outcome altogether (it kept where the camera stood, which the phone tried and left); the 44-frame one 28 narrower and 16 higher (10 166 of 12 213 matches, the phone 9 564 of 11 613) |
+
+On the card, deciding here takes 3 to 16 s and drawing as decided 1 to 14 s (the 44-frame package, 150 million
+pixels); the phone's engine on this machine's processor, its develop included, 7 to 92 s.
+
+**The merged file** is written as the phone writes its own (`stitch::editor::write`): half floats (rounded to the
+nearest, as the phone's writer does) in linear Rec. 2020 (D65), `ColorMatrix1` Rec. 2020's and the neutral 1, 1, 1,
+`BaselineExposure` the editor's 1.15 stops and what the headroom takes, `UniqueCameraModel` "Tonalite merge", the
+notes as `ImageDescription`, and the date its first frame was taken by the phone's clock, in TIFF's `DateTime` and
+EXIF's `DateTimeOriginal` with `OffsetTimeOriginal` (`stitch::taken_local`: the record's `taken` is in UTC, and the
+folder's name, which the phone writes by its own clock, tells how far that clock was from it). `dng_write` gained
+`write_with` and `DngNotes` for these, and writes text as the phone does (é as e, × as x, ° as deg). `Software` is
+whoever wrote the file. The phone's file has a preview and says DNG 1.7.1; this one has neither: the pictures are
+what was compared.
+
+**What is not known.** (1) The phone's own GPU develop (Metal) against this server's: the phone's engine was run
+here with its develop on the processor, which is the same kernels. It should differ as little; no phone has run
+this. (2) A Mac's arithmetic against Linux's: a sine's last digit differs, the contract is compared within what
+that leaves, and the phone's tests on a Mac say whether a decision turns on it. Drawing as decided does not depend
+on either. (3) On the software renderer (lavapipe), the ingest gave blue 0 at about thirty clipped pixels of one
+frame of the 17-frame package (102 of the frame's 38 million codes far from the phone's; on the card, none): the software renderer's ingest of a
+clipped highlight is worth a look by whoever next works on it. (4) `--bursts` (the sensor's own frames merged here
+against the phone's merge of them) is `--own`'s: the phone's method merges a kept burst only where the phone has
+not, as the phone does. (5) Nothing calls this but `tonality-dev`: a job for a pushed package is being built on
+another branch, and wants `stitch::editor::merge_package` and no more.
 
 ## HDRIs
 

@@ -21,7 +21,7 @@ film = []
 # Look LUTs: the `look` parity case.
 luts = []
 # Multi-frame merges (docs/MODULES.md): `align`, `hdr`, `pano`, `hdri` and `stack`, through tonality-merge.
-merge = ["dep:tonality-merge"]
+merge = ["dep:tonality-merge", "tonality-merge/editor"]
 
 [dependencies]
 anyhow.workspace = true

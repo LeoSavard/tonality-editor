@@ -45,6 +45,10 @@ use crate::linalg::{self, M3, V3};
 use crate::places;
 use rayon::prelude::*;
 
+/// This solve's name and number, said in what it makes: a phone's package merged by the phone's own method says
+/// `stitch::METHOD` instead.
+pub const METHOD: &str = "Tonalité pano 1";
+
 /// Curves are sampled evenly over `0 ..= R_MAX` half-diagonals (as `tonality_color::lens` samples them).
 pub const R_MAX: f64 = 1.5;
 
